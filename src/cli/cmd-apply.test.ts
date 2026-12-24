@@ -2686,11 +2686,10 @@ ${"-- "}
     });
 
     it("runs the commit hook with the caller's config and language", async () => {
-      const seen = join(projectRoot, "hook-seen.txt");
       const hookPath = join(projectRoot, ".git", "hooks", "pre-commit");
       writeFileSync(
         hookPath,
-        `#!/bin/sh\nprintf '%s|%s' "$LANG" "$(git config user.name)" > ${seen}\n`,
+        `#!/bin/sh\nprintf '%s|%s' "$LANG" "$(git config user.name)" > hook-seen.txt\n`,
         "utf8",
       );
       chmodSync(hookPath, 0o755);

@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 
 import { z } from "zod";
 
@@ -57,7 +58,6 @@ import {
   findScopedGate,
   formatGateResult,
   GATE_FORMATS,
-  noGatesWarning,
   requireGateBase,
   requiresBaseSnapshot,
   runGates,
@@ -120,6 +120,7 @@ import {
   resolveShowLookupMode,
   exactLookupScope,
 } from "./show-search-mode";
+import { STATE_CONFIG_BASENAMES } from "./state-dir";
 import {
   composeExploreResult,
   composeNodeResult,
@@ -958,7 +959,7 @@ export async function runPreparedGate(
   if (gates.length === 0) {
     const envelope: GateEnvelope = {
       status: "pass",
-      generalWarning: noGatesWarning(config.stateDir),
+      generalWarning: `No gates are configured (looked in ${STATE_CONFIG_BASENAMES.map((basename) => join(config.stateDir, basename)).join(", ")}).`,
       gates: [],
     };
     if (isEphemeralMode()) return { envelope, freshness: null };

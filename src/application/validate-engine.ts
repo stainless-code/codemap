@@ -4,7 +4,7 @@ import {
   readUtf8WithinProjectRoot,
   rejectUnsafeProjectRelativePath,
 } from "../path-containment";
-import { createProjectPathNormalizer, toProjectPath } from "../repo-paths";
+import { createProjectPathNormalizer } from "../repo-paths";
 
 export interface ValidateRow {
   path: string;
@@ -70,14 +70,4 @@ export function computeValidateRows(
   }
   rows.sort((a, b) => a.path.localeCompare(b.path));
   return rows;
-}
-
-/**
- * `path.relative()` returns backslash-separated paths on Windows; the index
- * always stores forward slashes (tinyglobby / Bun.Glob / git diff all emit
- * POSIX), so we normalize here to make `indexByPath.get(rel)` succeed
- * cross-platform.
- */
-export function toProjectRelative(projectRoot: string, p: string): string {
-  return toProjectPath(projectRoot, p);
 }

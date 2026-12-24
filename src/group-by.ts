@@ -69,39 +69,33 @@ interface OwnerRule {
   owners: string[];
 }
 
-function codeownersPlaces(dir: string): string[] {
-  return [
-    join(dir, ".github", "CODEOWNERS"),
-    join(dir, "CODEOWNERS"),
-    join(dir, "docs", "CODEOWNERS"),
-  ];
+function codeownersFiles(root: string): { path: string; base: string }[] {
+  const top = findGitTop(root);
+  const bases = top !== undefined && top !== root ? [root, top] : [root];
+  return bases.flatMap((base) =>
+    [
+      join(base, ".github", "CODEOWNERS"),
+      join(base, "CODEOWNERS"),
+      join(base, "docs", "CODEOWNERS"),
+    ].map((path) => ({ path, base })),
+  );
 }
 
 export function codeownersCandidates(root: string): string[] {
-  const candidates = codeownersPlaces(root);
-  const top = findGitTop(root);
-  if (top !== undefined && top !== root) {
-    candidates.push(...codeownersPlaces(top));
-  }
-  return candidates;
+  return codeownersFiles(root).map((file) => file.path);
 }
 
 export function loadCodeowners(root: string): Bucketizer | null {
-  const top = findGitTop(root);
-  const bases = top !== undefined && top !== root ? [root, top] : [root];
-  for (const base of bases) {
-    for (const path of codeownersPlaces(base)) {
-      if (!existsSync(path)) continue;
-      const rules = parseCodeowners(readFileSync(path, "utf-8"));
-      if (base === root) {
-        return (candidate: string) =>
-          rules.findLast((rule) => rule.regex.test(candidate))?.owners[0];
-      }
-      const prefix = relative(top!, root).split(sep).join("/") + "/";
+  for (const { path, base } of codeownersFiles(root)) {
+    if (!existsSync(path)) continue;
+    const rules = parseCodeowners(readFileSync(path, "utf-8"));
+    if (base === root) {
       return (candidate: string) =>
-        rules.findLast((rule) => rule.regex.test(prefix + candidate))
-          ?.owners[0];
+        rules.findLast((rule) => rule.regex.test(candidate))?.owners[0];
     }
+    const prefix = relative(base, root).split(sep).join("/") + "/";
+    return (candidate: string) =>
+      rules.findLast((rule) => rule.regex.test(prefix + candidate))?.owners[0];
   }
   return null;
 }

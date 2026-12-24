@@ -1057,6 +1057,28 @@ export function dropAll(db: CodemapDatabase) {
   `);
 }
 
+export function hasIndexedFile(db: CodemapDatabase, path: string): boolean {
+  const row = db.query("SELECT 1 FROM files WHERE path = ?").get(path);
+  return row !== undefined && row !== null;
+}
+
+export function indexedFileLookup(db: CodemapDatabase): {
+  has(path: string): boolean;
+} {
+  const stmt = db.query("SELECT 1 FROM files WHERE path = ?");
+  const cache = new Map<string, boolean>();
+  return {
+    has(path: string): boolean {
+      const hit = cache.get(path);
+      if (hit !== undefined) return hit;
+      const row = stmt.get(path);
+      const found = row !== undefined && row !== null;
+      cache.set(path, found);
+      return found;
+    },
+  };
+}
+
 export function getMeta(db: CodemapDatabase, key: string): string | undefined {
   const row = db
     .query<{ value: string }>("SELECT value FROM meta WHERE key = ?")

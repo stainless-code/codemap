@@ -29,9 +29,8 @@ export function resolveIntentionalGitPair(
   };
 }
 
-export function gitSpawnEnv(
+export function gitEnvWithoutRepoVars(
   cwd: string = process.cwd(),
-  opts?: { forceLocale?: boolean },
 ): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = { ...process.env };
   for (const name of GIT_REPO_VARS) delete env[name];
@@ -40,9 +39,14 @@ export function gitSpawnEnv(
     env.GIT_DIR = pair.gitDir;
     env.GIT_WORK_TREE = pair.workTree;
   }
-  if (opts?.forceLocale !== false) {
-    env.LC_ALL = "C";
-    env.LANG = "C";
-  }
+  return env;
+}
+
+export function gitSpawnEnv(
+  cwd: string = process.cwd(),
+): Record<string, string | undefined> {
+  const env = gitEnvWithoutRepoVars(cwd);
+  env.LC_ALL = "C";
+  env.LANG = "C";
   return env;
 }

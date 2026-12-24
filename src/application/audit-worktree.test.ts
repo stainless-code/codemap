@@ -24,8 +24,13 @@ import type { CodemapDatabase } from "../db";
 import { gitSpawnEnv } from "../git-env";
 import { initCodemap, resetCodemapForTest } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
+import { deterministicGitEnv } from "../test-helpers/git-repo";
+import {
+  commitProjectFiles,
+  gitRun,
+  initGitRepository,
+} from "../test-helpers/git-repo";
 import { tempDirs } from "../test-helpers/temp-dirs";
-import { runAuditFromRef } from "./audit-engine";
 import {
   _wipeCacheForTests,
   isGitRepo,
@@ -34,75 +39,24 @@ import {
   resolveMergeBase,
   resolveSha,
   withWorktreeSnapshot,
-} from "./audit-worktree";
+} from "./audit-cache";
+import { runAuditFromRef } from "./audit-engine";
 
 const tempDir = tempDirs();
 
-// Production `audit-worktree.ts` already strips GIT_* env vars on its
-// own git spawns; the fixture-side helpers below mirror that for the
-// `git init` / `git commit` calls used to set up the repo.
 let projectRoot: string;
 let baseSha: string;
 let headSha: string;
 
-function fixtureEnv(): NodeJS.ProcessEnv {
-  const e: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (k.startsWith("GIT_") || k.startsWith("HUSKY")) continue;
-    e[k] = v;
-  }
-  e.GIT_AUTHOR_DATE = "2026-01-01T00:00:00Z";
-  e.GIT_COMMITTER_DATE = "2026-01-01T00:00:00Z";
-  return e;
-}
-
-function git(args: string[]): void {
-  const r = spawnSync("git", args, {
-    cwd: projectRoot,
-    env: fixtureEnv(),
-  });
-  if (r.status !== 0) {
-    throw new Error(
-      `git ${args.join(" ")} failed: ${r.stderr.toString().trim()}`,
-    );
-  }
-}
-
-function commitFiles(message: string, files: Record<string, string>): string {
-  for (const [rel, content] of Object.entries(files)) {
-    const abs = join(projectRoot, rel);
-    mkdirSync(join(abs, ".."), { recursive: true });
-    writeFileSync(abs, content);
-  }
-  git(["add", "."]);
-  const commit = spawnSync("git", ["commit", "-m", message, "--no-gpg-sign"], {
-    cwd: projectRoot,
-    env: fixtureEnv(),
-  });
-  if (commit.status !== 0) {
-    throw new Error(`git commit failed: ${commit.stderr.toString().trim()}`);
-  }
-  const sha = spawnSync("git", ["rev-parse", "HEAD"], {
-    cwd: projectRoot,
-    env: fixtureEnv(),
-  })
-    .stdout.toString()
-    .trim();
-  return sha;
-}
-
 beforeEach(() => {
   projectRoot = tempDir("audit-base-");
-  git(["init", "-q", "-b", "main"]);
-  git(["config", "user.email", "test@example.com"]);
-  git(["config", "user.name", "Test"]);
-  git(["config", "commit.gpgsign", "false"]);
+  initGitRepository(projectRoot);
 
-  baseSha = commitFiles("base", {
+  baseSha = commitProjectFiles(projectRoot, "base", {
     "src/a.ts": "export const a = 1;\n",
   });
   rmSync(join(projectRoot, "src", "a.ts"));
-  headSha = commitFiles("head", {
+  headSha = commitProjectFiles(projectRoot, "head", {
     "src/b.ts": "export const b = 2;\n",
   });
 });
@@ -118,7 +72,7 @@ describe("gitSpawnEnv", () => {
     try {
       const env = gitSpawnEnv("/some/project");
       expect(env.GIT_DIR).toBe(join("/some/project", ".git"));
-      expect(env.GIT_WORK_TREE).toBe("/some/project");
+      expect(env.GIT_WORK_TREE).toBe(join("/some/project", "."));
       expect(env.GIT_INDEX_FILE).toBeUndefined();
     } finally {
       for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) {
@@ -230,23 +184,6 @@ describe("gitSpawnEnv", () => {
       for (const name of names) {
         if (saved[name] === undefined) delete process.env[name];
         else process.env[name] = saved[name];
-      }
-    }
-  });
-
-  it("keeps the caller's language when forceLocale is off", () => {
-    const saved = { ...process.env };
-    process.env.LANG = "xx_TEST";
-    process.env.LC_ALL = "xx_TEST";
-    try {
-      const env = gitSpawnEnv(projectRoot, { forceLocale: false });
-      expect(env.LANG).toBe("xx_TEST");
-      expect(env.LC_ALL).toBe("xx_TEST");
-      expect(gitSpawnEnv(projectRoot).LANG).toBe("C");
-    } finally {
-      for (const key of ["LANG", "LC_ALL"]) {
-        if (saved[key] === undefined) delete process.env[key];
-        else process.env[key] = saved[key];
       }
     }
   });
@@ -369,24 +306,26 @@ describe("resolveSha", () => {
   });
 
   it("names shallow history when the merge base is beyond the shallow boundary", () => {
-    git(["checkout", "-q", "-b", "side", baseSha]);
+    gitRun(projectRoot, "checkout", "-q", "-b", "side", baseSha);
     try {
-      commitFiles("side", { "src/side.ts": "export const s = 1;\n" });
+      commitProjectFiles(projectRoot, "side", {
+        "src/side.ts": "export const s = 1;\n",
+      });
     } finally {
-      git(["checkout", "-q", "main"]);
+      gitRun(projectRoot, "checkout", "-q", "main");
     }
     const shallow = mkdtempSync(join(tmpdir(), "shallow-mb-"));
     try {
       const clone = spawnSync(
         "git",
         ["clone", "--quiet", "--depth", "1", `file://${projectRoot}`, shallow],
-        { env: fixtureEnv(), encoding: "utf8" },
+        { env: deterministicGitEnv(), encoding: "utf8" },
       );
       expect(clone.status).toBe(0);
       const fetch = spawnSync(
         "git",
         ["fetch", "--quiet", "--depth", "1", "origin", "side"],
-        { cwd: shallow, env: fixtureEnv(), encoding: "utf8" },
+        { cwd: shallow, env: deterministicGitEnv(), encoding: "utf8" },
       );
       expect(fetch.status).toBe(0);
       const r = resolveMergeBase("FETCH_HEAD", shallow);
@@ -398,7 +337,7 @@ describe("resolveSha", () => {
       }
     } finally {
       rmSync(shallow, { recursive: true, force: true });
-      git(["branch", "-D", "side"]);
+      gitRun(projectRoot, "branch", "-D", "side");
     }
   });
 
@@ -414,7 +353,7 @@ describe("resolveSha", () => {
       const clone = spawnSync(
         "git",
         ["clone", "--quiet", "--depth", "1", `file://${projectRoot}`, shallow],
-        { env: fixtureEnv(), encoding: "utf8" },
+        { env: deterministicGitEnv(), encoding: "utf8" },
       );
       expect(clone.status).toBe(0);
       const r = resolveSha("HEAD~1", shallow);
@@ -612,7 +551,7 @@ describe("populateWorktree + lookupCacheEntry", () => {
     expect(existsSync(join(worktreePath, ".git"))).toBe(false);
     const list = spawnSync("git", ["worktree", "list", "--porcelain"], {
       cwd: projectRoot,
-      env: fixtureEnv(),
+      env: deterministicGitEnv(),
     });
     expect(list.status).toBe(0);
     expect(list.stdout.toString()).not.toContain(worktreePath);
@@ -1028,15 +967,15 @@ describe("runAuditFromRef — deprecated attribution", () => {
   beforeEach(() => {
     depProjectRoot = mkdtempSync(join(tmpdir(), "audit-dep-"));
     projectRoot = depProjectRoot;
-    git(["init", "-q", "-b", "main"]);
-    git(["config", "user.email", "test@example.com"]);
-    git(["config", "user.name", "Test"]);
-    git(["config", "commit.gpgsign", "false"]);
+    gitRun(projectRoot, "init", "-q", "-b", "main");
+    gitRun(projectRoot, "config", "user.email", "test@example.com");
+    gitRun(projectRoot, "config", "user.name", "Test");
+    gitRun(projectRoot, "config", "commit.gpgsign", "false");
 
-    commitFiles("base", {
+    commitProjectFiles(projectRoot, "base", {
       "src/a.ts": "/** @deprecated */\nexport function legacyFn() {}\n",
     });
-    commitFiles("head", {
+    commitProjectFiles(projectRoot, "head", {
       "src/b.ts": "/** @deprecated */\nexport function newFn() {}\n",
     });
 
@@ -1193,13 +1132,15 @@ describe("project in a subfolder of its repository", () => {
     repoRoot = mkdtempSync(join(tmpdir(), "audit-subfolder-"));
     projectRoot = repoRoot;
     pkgRoot = join(repoRoot, "packages", "app");
-    git(["init", "-q", "-b", "main"]);
-    git(["config", "user.email", "test@example.com"]);
-    git(["config", "user.name", "Test"]);
-    git(["config", "commit.gpgsign", "false"]);
+    gitRun(projectRoot, "init", "-q", "-b", "main");
+    gitRun(projectRoot, "config", "user.email", "test@example.com");
+    gitRun(projectRoot, "config", "user.name", "Test");
+    gitRun(projectRoot, "config", "commit.gpgsign", "false");
 
-    emptyBaseSha = commitFiles("root only", { "other.txt": "other\n" });
-    pkgBaseSha = commitFiles("base", {
+    emptyBaseSha = commitProjectFiles(projectRoot, "root only", {
+      "other.txt": "other\n",
+    });
+    pkgBaseSha = commitProjectFiles(projectRoot, "base", {
       "tsconfig.base.json": '{"compilerOptions":{}}\n',
       "packages/app/tsconfig.json":
         '{"extends":"../../tsconfig.base.json","compilerOptions":{}}\n',
@@ -1207,7 +1148,7 @@ describe("project in a subfolder of its repository", () => {
       "packages/app/src/c.ts": "export const c = 3;\n",
     });
     rmSync(join(pkgRoot, "src", "c.ts"));
-    headSha = commitFiles("head", {
+    headSha = commitProjectFiles(projectRoot, "head", {
       "packages/app/src/b.ts": "export const b = 2;\n",
     });
 
@@ -1406,11 +1347,11 @@ describe("subfolder archive edge cases", () => {
   } {
     const repo = mkdtempSync(join(tmpdir(), "audit-edge-"));
     projectRoot = repo;
-    git(["init", "-q", "-b", "main"]);
-    git(["config", "user.email", "test@example.com"]);
-    git(["config", "user.name", "Test"]);
-    git(["config", "commit.gpgsign", "false"]);
-    const sha = commitFiles("base", files);
+    gitRun(projectRoot, "init", "-q", "-b", "main");
+    gitRun(projectRoot, "config", "user.email", "test@example.com");
+    gitRun(projectRoot, "config", "user.name", "Test");
+    gitRun(projectRoot, "config", "commit.gpgsign", "false");
+    const sha = commitProjectFiles(projectRoot, "base", files);
     return { repo, project: join(repo, pkgRel), sha };
   }
 
@@ -1495,11 +1436,11 @@ describe("snapshot extraction edge cases", () => {
   } {
     const repo = mkdtempSync(join(tmpdir(), "audit-snap-"));
     projectRoot = repo;
-    git(["init", "-q", "-b", "main"]);
-    git(["config", "user.email", "test@example.com"]);
-    git(["config", "user.name", "Test"]);
-    git(["config", "commit.gpgsign", "false"]);
-    const sha = commitFiles("base", files);
+    gitRun(projectRoot, "init", "-q", "-b", "main");
+    gitRun(projectRoot, "config", "user.email", "test@example.com");
+    gitRun(projectRoot, "config", "user.name", "Test");
+    gitRun(projectRoot, "config", "commit.gpgsign", "false");
+    const sha = commitProjectFiles(projectRoot, "base", files);
     return { repo, sha };
   }
 
@@ -1572,11 +1513,11 @@ describe("snapshot extraction edge cases", () => {
     });
     try {
       symlinkSync(join("src", "a.ts"), join(repo, "link.ts"));
-      git(["add", "."]);
-      git(["commit", "-q", "-m", "add link", "--no-gpg-sign"]);
+      gitRun(projectRoot, "add", ".");
+      gitRun(projectRoot, "commit", "-q", "-m", "add link", "--no-gpg-sign");
       const linkSha = spawnSync("git", ["rev-parse", "HEAD"], {
         cwd: repo,
-        env: fixtureEnv(),
+        env: deterministicGitEnv(),
       })
         .stdout.toString()
         .trim();
@@ -1603,7 +1544,7 @@ describe("snapshot extraction edge cases", () => {
     });
     try {
       const run = (cwd: string, args: string[]) => {
-        const r = spawnSync("git", args, { cwd, env: fixtureEnv() });
+        const r = spawnSync("git", args, { cwd, env: deterministicGitEnv() });
         if (r.status !== 0)
           throw new Error(
             `git ${args.join(" ")} failed: ${r.stderr.toString().trim()}`,
@@ -1618,7 +1559,8 @@ describe("snapshot extraction edge cases", () => {
       run(sourceRepo, ["add", "."]);
       run(sourceRepo, ["commit", "-q", "-m", "sub base", "--no-gpg-sign"]);
 
-      git([
+      gitRun(
+        projectRoot,
         "-c",
         "protocol.file.allow=always",
         "submodule",
@@ -1626,8 +1568,15 @@ describe("snapshot extraction edge cases", () => {
         "-q",
         sourceRepo,
         join("vendor", "sub"),
-      ]);
-      git(["commit", "-q", "-m", "add submodule", "--no-gpg-sign"]);
+      );
+      gitRun(
+        projectRoot,
+        "commit",
+        "-q",
+        "-m",
+        "add submodule",
+        "--no-gpg-sign",
+      );
       const withSubSha = run(repo, ["rev-parse", "HEAD"]);
 
       const populated = await populateWorktree({
@@ -1648,14 +1597,17 @@ describe("snapshot extraction edge cases", () => {
 
   it("keeps an LFS pointer as a pointer instead of downloading its target", async () => {
     const lfsCheck = spawnSync("git", ["lfs", "version"], {
-      env: fixtureEnv(),
+      env: deterministicGitEnv(),
     });
     if (lfsCheck.status !== 0) return;
     const repo = mkdtempSync(join(tmpdir(), "audit-lfs-"));
     projectRoot = repo;
     try {
       const run = (args: string[]) => {
-        const r = spawnSync("git", args, { cwd: repo, env: fixtureEnv() });
+        const r = spawnSync("git", args, {
+          cwd: repo,
+          env: deterministicGitEnv(),
+        });
         if (r.status !== 0)
           throw new Error(
             `git ${args.join(" ")} failed: ${r.stderr.toString().trim()}`,
@@ -1683,7 +1635,7 @@ describe("snapshot extraction edge cases", () => {
       const sha = run(["rev-parse", "HEAD"]);
       const install = spawnSync("git", ["lfs", "install", "--local"], {
         cwd: repo,
-        env: fixtureEnv(),
+        env: deterministicGitEnv(),
       });
       if (install.status !== 0) return;
 
@@ -1710,8 +1662,8 @@ describe("snapshot extraction edge cases", () => {
       "drop/d.ts": "export const d = 1;\n",
     });
     try {
-      git(["sparse-checkout", "init", "--cone"]);
-      git(["sparse-checkout", "set", "keep"]);
+      gitRun(projectRoot, "sparse-checkout", "init", "--cone");
+      gitRun(projectRoot, "sparse-checkout", "set", "keep");
       expect(existsSync(join(repo, "drop", "d.ts"))).toBe(false);
 
       const populated = await populateWorktree({
@@ -1733,14 +1685,14 @@ describe("snapshot extraction edge cases", () => {
     const repo = mkdtempSync(join(tmpdir(), "audit-case-"));
     projectRoot = repo;
     try {
-      git(["init", "-q", "-b", "main"]);
-      git(["config", "user.email", "test@example.com"]);
-      git(["config", "user.name", "Test"]);
-      git(["config", "commit.gpgsign", "false"]);
+      gitRun(projectRoot, "init", "-q", "-b", "main");
+      gitRun(projectRoot, "config", "user.email", "test@example.com");
+      gitRun(projectRoot, "config", "user.name", "Test");
+      gitRun(projectRoot, "config", "commit.gpgsign", "false");
       const run = (args: string[], input?: string) => {
         const r = spawnSync("git", args, {
           cwd: repo,
-          env: fixtureEnv(),
+          env: deterministicGitEnv(),
           input,
         });
         if (r.status !== 0)
@@ -1797,15 +1749,15 @@ describe("snapshot extraction edge cases", () => {
     const repo = mkdtempSync(join(tmpdir(), "audit-long-"));
     projectRoot = repo;
     try {
-      git(["init", "-q", "-b", "main"]);
-      git(["config", "user.email", "test@example.com"]);
-      git(["config", "user.name", "Test"]);
-      git(["config", "commit.gpgsign", "false"]);
-      git(["config", "core.longpaths", "true"]);
+      gitRun(projectRoot, "init", "-q", "-b", "main");
+      gitRun(projectRoot, "config", "user.email", "test@example.com");
+      gitRun(projectRoot, "config", "user.name", "Test");
+      gitRun(projectRoot, "config", "commit.gpgsign", "false");
+      gitRun(projectRoot, "config", "core.longpaths", "true");
       const run = (args: string[], input?: string) => {
         const r = spawnSync("git", args, {
           cwd: repo,
-          env: fixtureEnv(),
+          env: deterministicGitEnv(),
           input,
         });
         if (r.status !== 0)
@@ -1846,7 +1798,7 @@ describe("isGitRepo in worktrees, submodules and inherited GIT_DIR", () => {
     const wtParent = mkdtempSync(join(tmpdir(), "audit-wt-"));
     const wtRoot = join(wtParent, "wt");
     try {
-      git(["worktree", "add", "-q", wtRoot, "HEAD"]);
+      gitRun(projectRoot, "worktree", "add", "-q", wtRoot, "HEAD");
       const deep = join(wtRoot, "src");
       expect(isGitRepo(deep)).toBe(true);
       expect(resolveSha("HEAD", deep)).toEqual({ sha: headSha });
@@ -1859,7 +1811,7 @@ describe("isGitRepo in worktrees, submodules and inherited GIT_DIR", () => {
     const sourceRepo = mkdtempSync(join(tmpdir(), "audit-sub-src-"));
     try {
       const run = (cwd: string, args: string[]) => {
-        const r = spawnSync("git", args, { cwd, env: fixtureEnv() });
+        const r = spawnSync("git", args, { cwd, env: deterministicGitEnv() });
         if (r.status !== 0)
           throw new Error(
             `git ${args.join(" ")} failed: ${r.stderr.toString().trim()}`,
@@ -1876,7 +1828,8 @@ describe("isGitRepo in worktrees, submodules and inherited GIT_DIR", () => {
       run(sourceRepo, ["commit", "-q", "-m", "sub base", "--no-gpg-sign"]);
       const subSha = run(sourceRepo, ["rev-parse", "HEAD"]);
 
-      git([
+      gitRun(
+        projectRoot,
         "-c",
         "protocol.file.allow=always",
         "submodule",
@@ -1884,7 +1837,7 @@ describe("isGitRepo in worktrees, submodules and inherited GIT_DIR", () => {
         "-q",
         sourceRepo,
         join("vendor", "sub"),
-      ]);
+      );
       const inner = join(projectRoot, "vendor", "sub", "src");
       expect(existsSync(join(projectRoot, "vendor", "sub", ".git"))).toBe(true);
       expect(isGitRepo(inner)).toBe(true);
@@ -1899,7 +1852,7 @@ describe("isGitRepo in worktrees, submodules and inherited GIT_DIR", () => {
     const saved = process.env.GIT_DIR;
     try {
       const run = (cwd: string, args: string[]) => {
-        const r = spawnSync("git", args, { cwd, env: fixtureEnv() });
+        const r = spawnSync("git", args, { cwd, env: deterministicGitEnv() });
         if (r.status !== 0)
           throw new Error(
             `git ${args.join(" ")} failed: ${r.stderr.toString().trim()}`,
@@ -1940,7 +1893,7 @@ describe("isGitRepo in worktrees, submodules and inherited GIT_DIR", () => {
     try {
       const r = spawnSync("git", ["init", "-q", "-b", "main"], {
         cwd: fresh,
-        env: fixtureEnv(),
+        env: deterministicGitEnv(),
       });
       expect(r.status).toBe(0);
       expect(isGitRepo(fresh)).toBe(true);
@@ -1959,7 +1912,10 @@ describe("isGitRepo in worktrees, submodules and inherited GIT_DIR", () => {
 function commitFilesDecoy(decoy: string): void {
   writeFileSync(join(decoy, "d.ts"), "export const d = 1;\n");
   const run = (args: string[]) => {
-    const r = spawnSync("git", args, { cwd: decoy, env: fixtureEnv() });
+    const r = spawnSync("git", args, {
+      cwd: decoy,
+      env: deterministicGitEnv(),
+    });
     if (r.status !== 0)
       throw new Error(
         `git ${args.join(" ")} failed: ${r.stderr.toString().trim()}`,

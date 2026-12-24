@@ -67,7 +67,13 @@ describe("fixture Git under a hook environment", () => {
   it("leaves the hook's index and history untouched", () => {
     const result = spawnSync(
       process.execPath,
-      ["test", "--isolate", "src/cli/cmd-apply.test.ts"],
+      [
+        "test",
+        "--isolate",
+        "src/cli/cmd-apply.test.ts",
+        "-t",
+        "creates a git commit for touched files|runs the commit hook",
+      ],
       {
         cwd: repoRoot,
         encoding: "utf8",

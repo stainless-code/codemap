@@ -20,6 +20,7 @@ import { closeDb, createTables, insertFile, setMeta } from "../db";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
 import { openCodemapDatabase } from "../sqlite-db";
+import { gitRun as git, commitProjectFiles } from "../test-helpers/git-repo";
 import { extensionMatcher, readGitTree } from "./git-tree";
 import { DEFAULT_INCLUDE_GLOBS, getChangedFiles } from "./index-engine";
 import { computeResolverInputFingerprint } from "./index-fingerprint";
@@ -33,16 +34,6 @@ beforeEach(() => {
 
 afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
-function git(cwd: string, ...args: string[]): string {
-  const identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
-  const result = Bun.spawnSync(["git", ...identity, ...args], {
-    cwd,
-    env: process.env,
-  });
-  if (result.exitCode !== 0) throw new Error(result.stderr.toString());
-  return result.stdout.toString().trim();
-}
-
 function write(...paths: string[]): void {
   for (const path of paths) {
     const file = join(repo, path);
@@ -52,9 +43,7 @@ function write(...paths: string[]): void {
 }
 
 function commit(): string {
-  git(repo, "add", "-A");
-  git(repo, "commit", "-qm", "c");
-  return git(repo, "rev-parse", "HEAD");
+  return commitProjectFiles(repo, "c");
 }
 
 function changesSince(

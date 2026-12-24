@@ -2,6 +2,7 @@ import { readdirSync } from "node:fs";
 import { join, posix } from "node:path";
 
 import type { CodemapDatabase } from "../db";
+import { indexedFileLookup } from "../db";
 import { matchesDefaultTestSuffix } from "../glob-match";
 import {
   entryOf,
@@ -244,7 +245,7 @@ function entryTargets(ownPackage: OwnPackage, subpath: string): string[] {
 
 export function indexedGraph(db: CodemapDatabase, root: string): ImportGraph {
   let byPackage: Map<string, IndexedImport[]> | undefined;
-  const indexed = db.query("SELECT 1 FROM files WHERE path = ?");
+  const indexed = indexedFileLookup(db);
   const suites = db.query("SELECT 1 FROM test_suites WHERE file_path = ?");
   const edges = db.query<{ importer: string; target: string }>(
     `SELECT from_path AS importer, to_path AS target FROM dependencies
@@ -263,7 +264,7 @@ export function indexedGraph(db: CodemapDatabase, root: string): ImportGraph {
             : entry.resolvedPath,
       }));
     },
-    isProjectFile: (path) => Boolean(indexed.get(path)),
+    isProjectFile: (path) => indexed.has(path),
     hasTestSuite: (file) => Boolean(suites.get(file)),
   };
 }

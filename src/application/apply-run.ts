@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 
 import { closeDb, openDb, openReadonlyDb } from "../db";
 import type { CodemapDatabase } from "../db";
-import { gitSpawnEnv } from "../git-env";
+import { gitEnvWithoutRepoVars, gitSpawnEnv } from "../git-env";
 import {
   canonicalFsPath,
   canonicalizeProjectFilePath,
@@ -606,10 +606,6 @@ interface GitResult {
   error?: Error;
 }
 
-function envWithoutGitRepoOverrides(cwd: string): NodeJS.ProcessEnv {
-  return gitSpawnEnv(cwd, { forceLocale: false });
-}
-
 function runGit(
   cwd: string,
   args: string[],
@@ -771,6 +767,7 @@ function gitCommitAppliedFiles(opts: {
 }): string | undefined {
   if (opts.filePaths.length === 0) return undefined;
   const input = pathspecInput(opts.filePaths);
+  const env = gitEnvWithoutRepoVars(opts.projectRoot);
   const add = runGit(
     opts.projectRoot,
     [
@@ -780,7 +777,7 @@ function gitCommitAppliedFiles(opts: {
       "--pathspec-file-nul",
     ],
     input,
-    envWithoutGitRepoOverrides(opts.projectRoot),
+    env,
   );
   if (add.status !== 0) {
     return failedCommitText("add", add, opts.filePaths);
@@ -797,7 +794,7 @@ function gitCommitAppliedFiles(opts: {
       "--pathspec-file-nul",
     ],
     input,
-    envWithoutGitRepoOverrides(opts.projectRoot),
+    env,
   );
   if (commit.status !== 0) {
     return failedCommitText("commit", commit, opts.filePaths);

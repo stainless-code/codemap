@@ -6,11 +6,11 @@ import { createModuleResolver } from "../resolver";
 import { openCodemapDatabase } from "../sqlite-db";
 import {
   isGitRepo,
-  mirrorRemaps,
   resolveSha,
   withWorktreeSnapshot,
   worktreeDatabasePath,
-} from "./audit-worktree";
+} from "./audit-cache";
+import { mirrorRemaps } from "./audit-mirrors";
 import { getCurrentCommit } from "./index-engine";
 import { projectRow, rowKey } from "./row-identity";
 import { runCodemapIndex } from "./run-index";

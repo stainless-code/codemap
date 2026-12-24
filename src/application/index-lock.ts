@@ -80,11 +80,14 @@ function isAbandonedLock(lockPath: string): boolean {
   );
 }
 
-function releaseIndexLock(lockPath: string, pid: number): void {
+function unlinkQuietly(path: string): void {
   try {
-    const current = readIndexLock(lockPath);
-    if (current?.pid === pid) unlinkSync(lockPath);
+    unlinkSync(path);
   } catch {}
+}
+
+function releaseIndexLock(lockPath: string, pid: number): void {
+  if (readIndexLock(lockPath)?.pid === pid) unlinkQuietly(lockPath);
 }
 
 export function acquireIndexLock(stateDir: string): () => void {

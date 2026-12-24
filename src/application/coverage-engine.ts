@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import type { CodemapDatabase } from "../db";
-import { createProjectPathNormalizer, lazyKnownPaths } from "../repo-paths";
+import { indexedFileLookup } from "../db";
+import { createProjectPathNormalizer } from "../repo-paths";
 import { resolveConfinedPayloadPath } from "./ingest-payload-path";
 
 export interface CoverageRow {
@@ -56,10 +57,7 @@ export function upsertCoverageRows(opts: UpsertOpts): IngestResult {
     filesOutsideRoot.add(refused);
     filesUnmatched.add(refused);
   }
-  const knownPaths = lazyKnownPaths((candidate) => {
-    const row = db.query("SELECT 1 FROM files WHERE path = ?").get(candidate);
-    return row !== undefined && row !== null;
-  });
+  const knownPaths = indexedFileLookup(db);
   const normalize = createProjectPathNormalizer(projectRoot, { knownPaths });
   const normalised: CoverageRow[] = [];
   for (const row of rows) {

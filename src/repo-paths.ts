@@ -16,21 +16,6 @@ export interface ProjectPathOpts {
   preserveUnchanged?: boolean;
 }
 
-export function lazyKnownPaths(hasOne: (path: string) => boolean): {
-  has(path: string): boolean;
-} {
-  const cache = new Map<string, boolean>();
-  return {
-    has(path: string): boolean {
-      const hit = cache.get(path);
-      if (hit !== undefined) return hit;
-      const found = hasOne(path);
-      cache.set(path, found);
-      return found;
-    },
-  };
-}
-
 export interface ResolvedProjectPath {
   path: string;
   ambiguous: boolean;
@@ -77,14 +62,21 @@ function isKnown(
   return existsSync(join(root, rel));
 }
 
-function resolveWithPrefix(
+function resolvePath(
   root: string,
   prefix: string,
-  candidate: string,
-  original: string,
-  opts: ProjectPathOpts | undefined,
+  path: string,
+  opts?: ProjectPathOpts,
 ): ResolvedProjectPath {
-  const unchanged = opts?.preserveUnchanged ? original : candidate;
+  if (isAbsolute(path)) {
+    const rel = relativeToRoot(root, path);
+    if (opts?.preserveUnchanged && (rel === ".." || rel.startsWith("../"))) {
+      return { path, ambiguous: false };
+    }
+    return { path: rel, ambiguous: false };
+  }
+  const candidate = normalizePosix(slashify(path));
+  const unchanged = opts?.preserveUnchanged ? path : candidate;
   if (prefix === "") return { path: unchanged, ambiguous: false };
   const head = `${prefix}/`;
   if (candidate !== prefix && !candidate.startsWith(head)) {
@@ -92,8 +84,7 @@ function resolveWithPrefix(
   }
   const stripped =
     candidate === prefix ? "" : normalizePosix(candidate.slice(head.length));
-  const asIs = isKnown(root, candidate, opts?.knownPaths);
-  if (asIs) {
+  if (isKnown(root, candidate, opts?.knownPaths)) {
     return {
       path: unchanged,
       ambiguous: stripped !== "" && isKnown(root, stripped, opts?.knownPaths),
@@ -108,21 +99,7 @@ export function resolveProjectPath(
   opts?: ProjectPathOpts,
 ): ResolvedProjectPath {
   const root = resolve(projectRoot);
-  if (isAbsolute(path)) {
-    const rel = relativeToRoot(root, path);
-    if (opts?.preserveUnchanged && (rel === ".." || rel.startsWith("../"))) {
-      return { path, ambiguous: false };
-    }
-    return { path: rel, ambiguous: false };
-  }
-  const candidate = normalizePosix(slashify(path));
-  return resolveWithPrefix(
-    root,
-    projectRepoPrefix(root),
-    candidate,
-    path,
-    opts,
-  );
+  return resolvePath(root, projectRepoPrefix(root), path, opts);
 }
 
 export function toProjectPath(
@@ -143,22 +120,7 @@ export function createProjectPathNormalizer(
   return (path: string): string => {
     const hit = cache.get(path);
     if (hit !== undefined) return hit;
-    let result: string;
-    if (isAbsolute(path)) {
-      const rel = relativeToRoot(root, path);
-      result =
-        opts?.preserveUnchanged && (rel === ".." || rel.startsWith("../"))
-          ? path
-          : rel;
-    } else {
-      result = resolveWithPrefix(
-        root,
-        prefix,
-        normalizePosix(slashify(path)),
-        path,
-        opts,
-      ).path;
-    }
+    const result = resolvePath(root, prefix, path, opts).path;
     cache.set(path, result);
     return result;
   };

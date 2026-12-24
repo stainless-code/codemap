@@ -1,9 +1,14 @@
 import { describe, expect, it } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import { fixtureGitEnv } from "../test-helpers/git-env";
+import {
+  commitProjectFiles,
+  initGitRepository,
+  writeProjectFiles,
+} from "../test-helpers/git-repo";
 import { tempDirs } from "../test-helpers/temp-dirs";
 
 const indexTs = join(import.meta.dir, "..", "index.ts");
@@ -27,30 +32,13 @@ const codemap = (root: string, ...args: string[]) =>
   run(root, [process.execPath, indexTs, "--root", root, ...args]);
 
 function write(root: string, files: Record<string, string>): void {
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), text);
-  }
+  writeProjectFiles(root, files);
 }
 
 function repository(files: Record<string, string>): string {
   const root = makeFolder("codemap-index-files-");
-  write(root, files);
-  for (const args of [
-    ["init", "-q"],
-    ["add", "-A"],
-    [
-      "-c",
-      "user.name=t",
-      "-c",
-      "user.email=t@example.com",
-      "commit",
-      "-qm",
-      "init",
-    ],
-  ]) {
-    expect(run(root, ["git", ...args]).exitCode).toBe(0);
-  }
+  initGitRepository(root);
+  commitProjectFiles(root, "init", files);
   return root;
 }
 

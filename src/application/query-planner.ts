@@ -698,6 +698,14 @@ function discardStaleProbe(
   return probe;
 }
 
+function tsconfigSettingOrNearest(): string | null {
+  try {
+    return getTsconfigPath();
+  } catch {
+    return NEAREST_TSCONFIG;
+  }
+}
+
 function closeQuietly(db: CodemapDatabase | undefined): void {
   try {
     db?.close();
@@ -1371,10 +1379,7 @@ export function createGonePathMatcher(
     { dirRel: string; imports: Record<string, unknown> | undefined } | undefined
   >();
 
-  let setting: string | null = NEAREST_TSCONFIG;
-  try {
-    setting = getTsconfigPath();
-  } catch {}
+  const setting: string | null = tsconfigSettingOrNearest();
   const tsconfigs = createTsconfigReader(setting);
 
   function nearestPackage(

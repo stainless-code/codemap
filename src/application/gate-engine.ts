@@ -1,5 +1,3 @@
-import { join } from "node:path";
-
 import type { GateConfig } from "../config";
 import { diffRows } from "../diff-rows";
 import {
@@ -12,8 +10,8 @@ import { getStateDir, isEphemeralMode } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import type { CodemapDatabase } from "../sqlite-db";
 import { answerActions } from "./answer-notes";
+import { resolveMergeBase, withWorktreeSnapshot } from "./audit-cache";
 import { makeWorktreeReindex } from "./audit-engine";
-import { resolveMergeBase, withWorktreeSnapshot } from "./audit-worktree";
 import {
   getFileHashesForRows,
   normaliseRecipeParams,
@@ -36,14 +34,6 @@ import { resolveRecipeParams } from "./recipe-params";
 import { validateRecipeSql } from "./recipes-loader";
 import type { RecipeAction } from "./recipes-loader";
 import { queryRowKey } from "./row-identity";
-import { STATE_CONFIG_BASENAMES } from "./state-dir";
-
-export function noGatesWarning(stateDir: string): string {
-  const looked = STATE_CONFIG_BASENAMES.map((basename) =>
-    join(stateDir, basename),
-  ).join(", ");
-  return `No gates are configured (looked in ${looked}).`;
-}
 
 export interface GateEnvelope {
   status: "pass" | "warn" | "fail";

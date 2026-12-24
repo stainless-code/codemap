@@ -11,6 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { gitRun } from "../test-helpers/git-repo";
+
 let root: string;
 let stateDir: string;
 
@@ -186,12 +188,7 @@ const findingsSql =
   "SELECT file_path AS path, name, line_start FROM symbols WHERE name LIKE 'finding%' ORDER BY name";
 
 function git(...args: string[]) {
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
-  );
-  const result = Bun.spawnSync(["git", ...args], { cwd: root, env });
-  if (result.exitCode !== 0) throw new Error(result.stderr.toString());
-  return result.stdout.toString().trim();
+  return gitAt(root, ...args);
 }
 
 function commit(message: string) {
@@ -357,12 +354,7 @@ function runAt(dir: string, ...args: string[]) {
 }
 
 function gitAt(dir: string, ...args: string[]) {
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
-  );
-  const result = Bun.spawnSync(["git", ...args], { cwd: dir, env });
-  if (result.exitCode !== 0) throw new Error(result.stderr.toString());
-  return result.stdout.toString().trim();
+  return gitRun(dir, ...args);
 }
 
 function commitAt(dir: string, message: string, paths: string[]) {
