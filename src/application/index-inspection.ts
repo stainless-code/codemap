@@ -16,10 +16,10 @@ import type {
 } from "./index-engine";
 import {
   computeIndexFingerprint,
-  computeResolverInputFingerprint,
   readIndexFingerprint,
+  readResolverInputs,
 } from "./index-fingerprint";
-import type { IndexFingerprint } from "./index-fingerprint";
+import type { IndexFingerprint, ResolverInputs } from "./index-fingerprint";
 import {
   haveClonesSettingsChanged,
   isConfiguredAnew,
@@ -29,7 +29,7 @@ import {
 export interface IndexSnapshot {
   listedAt: number;
   tree: GitTree | undefined;
-  resolverInputs: string;
+  resolverInputs: ResolverInputs;
   fingerprint: IndexFingerprint;
   changes: ChangedFiles;
 }
@@ -110,7 +110,7 @@ function inspectInputs(
   tree: GitTree | undefined,
 ) {
   const previous = readIndexFingerprint(db);
-  const resolverInputs = computeResolverInputFingerprint(config, tree);
+  const resolverInputs = readResolverInputs(config, tree);
   const head = tree?.head ?? getCurrentCommit(config.root);
   const current = computeIndexFingerprint(config, head, resolverInputs);
   if (previous?.extraction !== current.extraction) return undefined;

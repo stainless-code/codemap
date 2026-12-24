@@ -32,6 +32,7 @@ import {
   getTsconfigPath,
   initCodemap,
 } from "../runtime";
+import { queryRows } from "./index-engine";
 import { createNativeBackend } from "./native-watch-backend";
 import { readFreshLookup } from "./query-freshness";
 import type { WatchBackend } from "./watcher";
@@ -556,6 +557,37 @@ describe("an import of a file that the watcher doesn't report", () => {
     expect(target()).toBeNull();
   }, 20_000);
 });
+
+it("a lookup right after a change above the project gives the new answer", async () => {
+  const folder = root;
+  write("app/src/a.ts", "export const a = 1;\n");
+  write("app/src/b.ts", "export const b = 1;\n");
+  write("app/src/user.ts", 'import * as x from "@x";\nx;\n');
+  write("app/tsconfig.json", '{"extends":"../base.json"}');
+  const pointTo = (file: string) =>
+    writeFileSync(
+      join(folder, "base.json"),
+      JSON.stringify({ compilerOptions: { paths: { "@x": [file] } } }),
+    );
+  pointTo("./app/src/a.ts");
+  root = join(folder, "app");
+  const lookup = () =>
+    readFreshLookup("impact", () =>
+      queryRows("SELECT to_path FROM dependencies"),
+    );
+  try {
+    await start();
+    expect(await lookup()).toEqual([{ to_path: "src/a.ts" }]);
+    pointTo("./app/src/b.ts");
+    expect(await lookup()).toEqual([{ to_path: "src/b.ts" }]);
+    pointTo("./app/src/a.ts");
+    expect(await lookup()).toEqual([{ to_path: "src/a.ts" }]);
+  } finally {
+    await watching?.stop();
+    watching = undefined;
+    root = folder;
+  }
+}, 30_000);
 
 describe("include", () => {
   it("is what a server watches, too", async () => {

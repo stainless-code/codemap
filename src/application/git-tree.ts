@@ -9,6 +9,7 @@ import { gitSpawnEnv, resolveIntentionalGitPair } from "../git-env";
 import { globSync } from "../glob-sync";
 import { indexablePathStat } from "../path-containment";
 import { isPathExcluded } from "../runtime";
+import { fileState } from "./outer-files";
 
 export const GIT_PATH_BUFFER_BYTES = 64 * 1024 * 1024;
 
@@ -127,10 +128,7 @@ function repositoryState(root: string): string | undefined {
     if (repository === undefined) return undefined;
     const { gitDir, index } = repository;
     return [index, join(gitDir, "HEAD"), join(gitDir, "logs", "HEAD")]
-      .map((path) => {
-        const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
-        return stat && [stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join();
-      })
+      .map(fileState)
       .join(";");
   } catch {
     return undefined;
