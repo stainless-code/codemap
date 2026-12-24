@@ -59,6 +59,7 @@
     "check:perf-baseline": "bun scripts/check-perf-baseline.ts",
     "check:perf-baseline:update": "bun scripts/check-perf-baseline.ts --update",
     "clean": "git clean -xdf -e .env -e docs/research/scratch",
+    "comments:check": "bun scripts/check-added-comments.mjs",
     "dedupe:check": "bun dedupe --check",
     "dev": "bun src/index.ts",
     "docs:api": "bun apps/docs/scripts/rewrite-api-links.ts --clean && typedoc && bun apps/docs/scripts/rewrite-api-links.ts",

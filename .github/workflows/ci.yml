@@ -69,6 +69,24 @@ jobs:
       - name: Run lint
         run: bun run lint:ci
 
+  comments:
+    name: 💬 Added comments
+    needs: skip-ci
+    if: github.event_name == 'pull_request' && needs['skip-ci'].outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Check added comments
+        run: bun run comments:check
+
   typecheck:
     name: ✅ Typecheck
     needs: skip-ci
@@ -365,6 +383,7 @@ jobs:
         skip-ci,
         format,
         lint,
+        comments,
         typecheck,
         test,
         build,
@@ -384,6 +403,7 @@ jobs:
           needs['skip-ci'].outputs.skip != 'true' && (
             needs.format.result != 'success' ||
             needs.lint.result != 'success' ||
+            (github.event_name == 'pull_request' && needs.comments.result != 'success') ||
             needs.typecheck.result != 'success' ||
             needs.test.result != 'success' ||
             needs.build.result != 'success' ||

@@ -69,6 +69,7 @@ export default {
   // `mdx` in format:check; nested `apps/docs/.oxfmtrc.json` ignores `content/**`
   // (oxfmt collapses Blume `:::` fences).
   "*.{css,json,md,mdc,mdx,html,yaml,yml}": "bun run format:check",
+  "{src,scripts}/**/*.{ts,mts,mjs,js}": () => "bun run comments:check",
   "*.{ts,tsx}": [typecheckStagedFiles, relatedTests],
   "*.test.ts": "bun test --isolate",
   "*.test.tsx": "bun test --isolate",

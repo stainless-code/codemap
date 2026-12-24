@@ -25,7 +25,7 @@ Upstream workflow: [`npx skills add haydenbleasel/blume --skill blume-update-doc
 ## Boundaries
 
 - **Only `apps/docs/`** (+ root scripts/config the docs app requires, e.g. `typedoc.json` when regenerating API) — never edit maintainer `docs/` plans/research/audits in a sync PR; never edit library `src/` in a docs-sync PR.
-- **Minimal diffs** — drifted facts only; no cosmetic rewrites, unrelated refactors, or removing source comments in touched files ([`authoring-discipline`](../../rules/authoring-discipline.md)).
+- **Minimal diffs** — drifted facts only; no cosmetic rewrites or unrelated refactors, source comments included ([`authoring-discipline`](../../rules/authoring-discipline.md)).
 - **No PR on a clean no-op; no commit on a failing build.**
 
 ## Reference
