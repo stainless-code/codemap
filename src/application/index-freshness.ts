@@ -10,25 +10,15 @@ import { readResolutionCoverage } from "./resolution-coverage";
 import type { ResolutionCoverage } from "./resolution-coverage";
 import { getWatchSyncState, isWatchActive } from "./watcher";
 
-/**
- * Index-level freshness metadata for agent transports. Complements per-file
- * `validate` / snippet `stale` — answers "is the whole index behind the
- * checkout?" not "did this one file drift?".
- */
+/** Index-level freshness metadata: is the whole index behind the checkout? */
 export interface IndexFreshness {
   auto_indexed?: {
-    /**
-     * `scoped` is the scoped-index path (#304): only the files a recipe's plan
-     * needed were indexed, so the result carries `coverage: "partial"`.
-     */
+    /** `scoped`: only the files a recipe's plan needed were indexed, so `coverage` is `partial`. */
     mode: "full" | "incremental" | "scoped";
     files: number;
     elapsed_ms: number;
   };
-  /**
-   * Whether the index holds the whole tree or only the files scoped plans
-   * covered, with the counts that make the difference visible.
-   */
+  /** Whether the index holds the whole tree or only the files scoped plans covered. */
   coverage: IndexCoverage;
   parse_error_files: number;
   head_commit: string | null;
@@ -50,14 +40,9 @@ export interface IndexFreshness {
 }
 
 export interface ComputeIndexFreshnessOpts {
-  /** Runs `getChangedFiles` (git subprocess). Default false — use on `context`. */
   include_disk_drift?: boolean;
 }
 
-/**
- * Compute cheap + optional disk-drift freshness signals from an open DB.
- * Pure over DB + module-level watcher state + git subprocesses when opted in.
- */
 export function computeIndexFreshness(
   db: CodemapDatabase,
   opts: ComputeIndexFreshnessOpts = {},
@@ -183,24 +168,15 @@ function buildFreshnessWarning(
   return null;
 }
 
-/** Prefix for the MCP secondary content block carrying cheap freshness metadata. */
 export const INDEX_FRESHNESS_MCP_PREFIX = "@codemap/index_freshness\n";
 
-/**
- * Read freshness from the live index DB. Returns null when unavailable.
- * Default is cheap mode (no disk-drift git walk) — pass `{ include_disk_drift: true }`
- * for boot-time / `context` diagnostics.
- */
 export function readIndexFreshness(
   opts: ComputeIndexFreshnessOpts = {},
 ): IndexFreshness | null {
   try {
     // Ephemeral runs have one in-memory handle. Read it through the same guard
-    // the other read paths use (`openReadonlyDb` throws when the handle holds
-    // no complete index) instead of opening the configured `:memory:` path a
-    // second time, which would describe a fresh empty database. An unbuilt or
-    // mid-rebuild handle therefore reports "no freshness" rather than fresh
-    // numbers from partial rows.
+    // the other read paths use instead of opening the configured `:memory:` path a
+    // second time, which would describe a fresh empty database.
     const db = isEphemeralMode()
       ? openReadonlyDb()
       : openCodemapDatabase(undefined, true);
@@ -214,15 +190,10 @@ export function readIndexFreshness(
   }
 }
 
-/** Cheap per-tool freshness — no disk-drift git walk. */
 export function readCheapIndexFreshness(): IndexFreshness | null {
   return readIndexFreshness();
 }
 
-/**
- * Freshness for MCP/HTTP JSON tool wrappers. Reuses embedded
- * `index_freshness` from `context` (avoids a second DB open).
- */
 export function resolveTransportIndexFreshness(
   payload: unknown,
 ): IndexFreshness | null {
@@ -240,10 +211,6 @@ export function resolveTransportIndexFreshness(
   return readCheapIndexFreshness();
 }
 
-/**
- * One-line stderr warning when freshness concerns remain after boot / prime.
- * Used by `codemap mcp` and `codemap serve` only — stdout stays JSON-RPC clean.
- */
 export function warnIndexFreshnessToStderr(
   label: string,
   opts: ComputeIndexFreshnessOpts = { include_disk_drift: true },
@@ -260,11 +227,6 @@ export function formatIndexFreshnessMcpBlock(
   return INDEX_FRESHNESS_MCP_PREFIX + JSON.stringify(freshness);
 }
 
-/**
- * Merge `index_freshness` into JSON object tool payloads. Array payloads stay
- * verbatim — MCP attaches {@link formatIndexFreshnessMcpBlock} as a second block.
- * Skips when the payload already carries freshness (`context` tool).
- */
 export function mergeIndexFreshnessIntoJsonPayload(
   payload: unknown,
   freshness: IndexFreshness | null,

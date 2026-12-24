@@ -30,8 +30,6 @@ import {
 import { openCodemapDatabase } from "./sqlite-db";
 
 describe("createTables() DDL — Node split-on-`;` invariant", () => {
-  // `bun test` masks this regression class; see `.agents/lessons.md`
-  // "Semicolons inside `--` line comments in `db.ts` DDL strings".
   it("contains no comment-only fragments after split-on-`;`", () => {
     const src = readFileSync(join(import.meta.dir, "db.ts"), "utf-8");
     const match = src.match(/createTables[^`]*`([\s\S]+?)`/);
@@ -73,9 +71,6 @@ describe("SQLite layer (in-memory)", () => {
       db.run("DROP TABLE banned_import_rules");
       db.run("DROP TABLE banned_call_rules");
 
-      // Both tables are additive and config-derived, so a missing pair is not
-      // worth a full re-parse: `createSchema` recreates them and the next index
-      // pass reconciles them from config.
       expect(schemaNeedsRebuild(db)).toBe(false);
       createSchema(db);
       expect(
@@ -356,7 +351,6 @@ describe("SQLite layer (in-memory)", () => {
         created_at: 1_700_000_000_000,
       });
 
-      // Re-saving with the same name overwrites in place.
       upsertQueryBaseline(db, {
         name: "fan-out",
         recipe_id: "fan-out",
@@ -369,7 +363,6 @@ describe("SQLite layer (in-memory)", () => {
       expect(getQueryBaseline(db, "fan-out")?.row_count).toBe(1);
       expect(getQueryBaseline(db, "fan-out")?.git_ref).toBe("def5678");
 
-      // Second baseline coexists.
       upsertQueryBaseline(db, {
         name: "pre-refactor",
         recipe_id: null,
@@ -381,12 +374,11 @@ describe("SQLite layer (in-memory)", () => {
       });
 
       const list = listQueryBaselines(db);
-      // Sorted DESC by created_at — pre-refactor first.
       expect(list.map((b) => b.name)).toEqual(["pre-refactor", "fan-out"]);
-      expect(list[0]).not.toHaveProperty("rows_json"); // summary view omits payload
+      expect(list[0]).not.toHaveProperty("rows_json");
 
       expect(deleteQueryBaseline(db, "pre-refactor")).toBe(true);
-      expect(deleteQueryBaseline(db, "pre-refactor")).toBe(false); // already gone
+      expect(deleteQueryBaseline(db, "pre-refactor")).toBe(false);
       expect(listQueryBaselines(db).map((b) => b.name)).toEqual(["fan-out"]);
     } finally {
       closeDb(db);
@@ -399,8 +391,6 @@ describe("SQLite layer (in-memory)", () => {
       createTables(db);
       createIndexes(db);
 
-      // Two files; the second will be deleted to exercise the orphan-cleanup
-      // DELETE that lives in application/coverage-engine.ts (D6).
       for (const path of ["a.ts", "b.ts"]) {
         insertFile(db, {
           path,
@@ -413,7 +403,6 @@ describe("SQLite layer (in-memory)", () => {
         });
       }
 
-      // Natural-key insert (no FK to symbols.id; D6).
       db.run(
         `INSERT INTO coverage (file_path, name, line_start, coverage_pct, hit_statements, total_statements)
          VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)`,
@@ -435,7 +424,7 @@ describe("SQLite layer (in-memory)", () => {
           1,
           null,
           0,
-          0, // total = 0 → coverage_pct NULL (D5 edge)
+          0,
         ],
       );
 
@@ -454,8 +443,6 @@ describe("SQLite layer (in-memory)", () => {
         { file_path: "b.ts", name: "fnC", coverage_pct: null },
       ]);
 
-      // dropAll() drops symbols + indices + every CASCADE-bearing table; the
-      // headline contract for coverage (D6) is that user rows survive that path.
       dropAll(db);
       createTables(db);
       createIndexes(db);
@@ -464,9 +451,6 @@ describe("SQLite layer (in-memory)", () => {
           .n,
       ).toBe(3);
 
-      // After --full reindex, files would normally be re-inserted by the
-      // indexer. Simulate "b.ts was deleted from the project before re-index"
-      // by re-inserting only a.ts.
       insertFile(db, {
         path: "a.ts",
         content_hash: "h-a.ts",
@@ -477,9 +461,6 @@ describe("SQLite layer (in-memory)", () => {
         indexed_at: 0,
       });
 
-      // Orphan-cleanup DELETE — lives in application/coverage-engine.ts at the
-      // end of every ingest. Exercised here so a future schema refactor can't
-      // silently break the contract that motivated D6 (no FK / CASCADE).
       db.run(
         "DELETE FROM coverage WHERE file_path NOT IN (SELECT path FROM files)",
       );
@@ -526,8 +507,6 @@ describe("SQLite layer (in-memory)", () => {
           .get(),
       ).toEqual({ commit_count: 7 });
 
-      // dropAll() is what --full / SCHEMA_VERSION rebuilds invoke. Derived
-      // churn is dropped; the user-data copy must survive.
       dropAll(db);
       createTables(db);
       createIndexes(db);
@@ -549,8 +528,6 @@ describe("SQLite layer (in-memory)", () => {
         indexed_at: 0,
       });
 
-      // A derived pass writes only its own paths: everything it left empty is
-      // filled from the preserved copy.
       replaceFileChurn(db, [], "git");
       expect(
         db
@@ -559,7 +536,6 @@ describe("SQLite layer (in-memory)", () => {
       ).toEqual({ commit_count: 7 });
       expect(ingestCount()).toBe(1);
 
-      // A derived row for the same path wins over the preserved copy.
       replaceFileChurn(
         db,
         [
@@ -582,7 +558,6 @@ describe("SQLite layer (in-memory)", () => {
           .get(),
       ).toEqual({ commit_count: 3 });
 
-      // ... and a later gap fill never overrides it.
       fillIngestedChurnGaps(db);
       expect(
         db
@@ -590,8 +565,6 @@ describe("SQLite layer (in-memory)", () => {
           .get(),
       ).toEqual({ commit_count: 3 });
 
-      // No derived row for the path: the gap fill applies, filtered to
-      // indexed paths.
       replaceFileChurn(db, [], "git");
       fillIngestedChurnGaps(db);
       expect(
@@ -613,9 +586,6 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
-  // #398 item 8: `file_churn_ingest` + `file_churn` are one transaction. A
-  // failure mid-write (here the second row of the batch violates the PK) must
-  // leave both tables exactly as they were instead of half-applied.
   it("rolls back both churn tables when a row fails mid-write", () => {
     const db = openCodemapDatabase(":memory:");
     try {
@@ -663,11 +633,9 @@ describe("SQLite layer (in-memory)", () => {
       ]);
       expect(before.churn).toHaveLength(2);
 
-      // Two rows for one primary key: the first insert lands, the second throws.
       expect(() =>
         replaceIngestedFileChurn(db, [row("b.ts", 99), row("b.ts", 98)]),
       ).toThrow();
-      // Neither the replaced set nor the derived table moved.
       expect(snapshot()).toEqual(before);
     } finally {
       closeDb(db);
@@ -701,8 +669,6 @@ describe("SQLite layer (in-memory)", () => {
         },
       ]);
 
-      // Empty index pass: prune drops the derived row, keeps the user row, and
-      // the gap fill has nothing to filter in because `files` is empty.
       db.run("DELETE FROM files");
       pruneFileChurnOrphans(db);
       fillIngestedChurnGaps(db);
@@ -715,7 +681,6 @@ describe("SQLite layer (in-memory)", () => {
           .get(),
       ).not.toBeNull();
 
-      // File back in scope: the preserved row fills the gap again.
       insertFile(db, {
         path: "a.ts",
         content_hash: "h-a.ts",
@@ -824,7 +789,6 @@ describe("SQLite layer (in-memory)", () => {
         ).run_count,
       ).toBe(3);
 
-      // Indexed rows are wiped on rebuild; user re-indexes with --full.
       expect(
         (db.query("SELECT COUNT(*) AS n FROM files").get() as { n: number }).n,
       ).toBe(0);
@@ -847,9 +811,6 @@ describe("SQLite layer (in-memory)", () => {
         created_at: 1,
       });
 
-      // dropAll() is what `--full` and SCHEMA_VERSION-mismatch rebuilds invoke.
-      // The headline contract of B.6 is that user baselines survive that path —
-      // exercise it explicitly so a future schema refactor can't silently break it.
       dropAll(db);
       createTables(db);
 

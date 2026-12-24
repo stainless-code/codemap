@@ -84,7 +84,6 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/** Point the runtime at the fixture copy, with the options the test needs. */
 function init(options: {
   autoIndex: boolean;
   gates?: ReturnType<typeof filesCapGate>;
@@ -98,7 +97,6 @@ function init(options: {
   configureResolver(getProjectRoot(), getTsconfigPath());
 }
 
-/** A gate that would report `pass` over a partial index but fail over the tree. */
 function filesCapGate(max: number) {
   return [
     {
@@ -110,7 +108,6 @@ function filesCapGate(max: number) {
   ];
 }
 
-/** Leave a partial (scoped) index behind, the state every reader must survive. */
 async function writeScopedIndex(
   files: readonly string[] = [ANCHOR],
 ): Promise<void> {
@@ -161,8 +158,6 @@ describe("index guard — gate", () => {
     const result = await handleGate({});
     expect(result.ok).toBe(true);
     if (!result.ok || typeof result.payload === "string") return;
-    // The scoped index holds a handful of files and would have reported `pass`
-    // against a max of 3; the rebuilt index counts the tree and fails.
     expect(result.payload.status).toBe("fail");
     expect(result.payload.gates[0]?.count).toBeGreaterThan(3);
     expect(coverageState()).toBe("full");
@@ -170,10 +165,6 @@ describe("index guard — gate", () => {
 });
 
 describe("index guard — every whole-index reader", () => {
-  /**
-   * The guard sits in front of each reader, so a partial index with automatic
-   * indexing off reaches none of them: the reader's own body is never entered.
-   */
   const readers: Array<{
     name: string;
     read: () => Promise<{
@@ -206,8 +197,6 @@ describe("index guard — every whole-index reader", () => {
       expect(result.ok).toBe(false);
       expect(result.error).toMatch(/partial/i);
       expect(result.error).toContain("codemap --full");
-      // `gate` reports its verdict in `status`; every other reader maps the
-      // refusal to a client error (400), not a server fault.
       if (reader.name !== "gate") expect(result.status).toBe(400);
     });
   }
@@ -308,9 +297,6 @@ describe("index guard — the bypass", () => {
     const stateDir = getCodemapConfig().stateDir;
     let acquired = false;
     await withCompleteIndex("codemap gate", () => {
-      // A reader that indexes internally (`gate --base`'s worktree snapshot)
-      // takes the lock from its own handle, so the upgrade must have released
-      // it first — otherwise that reader would deadlock on the queue.
       const release = acquireIndexLock(stateDir);
       acquired = true;
       release();
@@ -341,8 +327,6 @@ describe("index guard — the bypass", () => {
     expect(scoped.length).toBeGreaterThan(0);
     expect(coverageState()).toBe("partial");
 
-    // The same run with automatic indexing off is the bypass: its plan is
-    // covered, so it answers from the partial index instead of refusing.
     const again = await readPreparedQuery(
       () => {
         const result = executeAffectedTests({
@@ -362,8 +346,6 @@ describe("index guard — unreadable index", () => {
   it("refuses instead of answering when the index file is damaged", async () => {
     init({ autoIndex: true });
     await writeScopedIndex();
-    // A file that exists but holds no SQLite database: the coverage read fails,
-    // and a failed read says nothing about coverage — never "not partial".
     writeFileSync(getCodemapConfig().databasePath, "not a sqlite database");
     let ran = false;
     await expect(
@@ -402,7 +384,6 @@ describe("coverage union", () => {
       "src/lib/dropped.ts",
     );
 
-    // An unreadable file (or a parse failure) loses its rows in the write.
     withDb((db) =>
       db.run("DELETE FROM files WHERE path = ?", ["src/lib/dropped.ts"]),
     );
@@ -434,8 +415,6 @@ describe("interrupted scoped run", () => {
       spy.mockRestore();
     }
 
-    // Rows were committed before the throw, so the index holds data — but not
-    // the tree. An absent marker would read as `full` and let this answer.
     expect(coverageState()).toBe("partial");
     const read = await handleValidate({});
     expect(read.ok).toBe(false);
@@ -450,8 +429,6 @@ describe("extraction fingerprint", () => {
     await writeScopedIndex();
     expect(withDb((db) => readIndexFingerprint(db))).toBeDefined();
 
-    // A resolver input the extraction fingerprint covers moves; the next scoped
-    // run must notice and rebuild instead of hash-skipping the stale edges.
     write("package.json", '{"imports":{"#lib/*":"./src/lib/*"}}\n');
     const promoted = await runScopedIndexFiles({
       files: [ANCHOR],
@@ -496,8 +473,6 @@ describe("stale importer edges", () => {
     await run();
     expect(affected()).toEqual(["src/__tests__/anchor.test.ts"]);
 
-    // The test drops the import; the disk plan for the next run excludes it,
-    // so only a reconciliation of the indexed importers can drop its edge.
     write("src/__tests__/anchor.test.ts", "export const unrelated = 1;\n");
     await run();
 
@@ -788,7 +763,6 @@ describe("MCP transports", () => {
     expect(summary?.coverage?.coverage).toBe("partial");
     expect(summary?.warnings).toHaveLength(2);
     expect(summary?.warnings?.[0]).toContain("test/missing.test.ts");
-    // testReads warnings ride the general warning block, not graph_warning.
     expect(
       result.blocks.some(
         (text) =>
@@ -805,7 +779,6 @@ describe("MCP transports", () => {
       ),
     ).toBe(false);
 
-    // The same warnings arrive with an empty change set.
     const empty = await callTool("affected", { paths: [] });
     expect(empty.isError).toBe(false);
     expect(empty.payload).toEqual([]);
@@ -980,7 +953,6 @@ describe("CLI transports", () => {
     bunBin = found;
   });
 
-  /** Run the CLI against the fixture copy with an `autoIndex` config file. */
   function configureAutoIndex(autoIndex: boolean): void {
     const stateDir = join(root, ".codemap");
     mkdirSync(stateDir, { recursive: true });
@@ -1027,7 +999,6 @@ describe("CLI transports", () => {
   }
 
   it("refuses `codemap gate` on a partial index with automatic indexing off", async () => {
-    // A scoped run leaves the index partial; the CLI then reads it.
     init({ autoIndex: true });
     await writeScopedIndex();
     configureAutoIndex(false);
@@ -1045,7 +1016,6 @@ describe("CLI transports", () => {
     configureAutoIndex(true);
 
     const result = await runCli(["gate", "--json"]);
-    // Exit 1 is the gate's own verdict now, not a refusal.
     expect(result.exitCode).toBe(1);
     const envelope = JSON.parse(result.out) as {
       status: string;

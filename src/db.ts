@@ -7,65 +7,29 @@ import { getCodemapConfig, getDatabasePath, isEphemeralMode } from "./runtime";
 import { openCodemapDatabase } from "./sqlite-db";
 import type { CodemapDatabase, BindValues } from "./sqlite-db";
 
-/** Raise it when an index of a released version would be wrong for this code:
- *  after a rebuild-forcing DDL change, or when the same files now give other
- *  rows (NOT for additive tables/columns).
- *  See `docs/architecture.md` § Schema Versioning. */
+/**
+ * Raise it when an index of a released version would be wrong for this code.
+ * See `docs/architecture.md` § Schema Versioning.
+ */
 export const SCHEMA_VERSION = 43;
 
-/** Moat-A: default call-graph surfaces exclude callback-synthesis edges. */
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
-/** Calls, and links from a function to the methods of the objects it creates. */
 export const CALL_GRAPH_SQL =
   "(provenance IS NULL OR provenance IN ('ast', 'creates'))";
 
-/**
- * `meta` key tracking the FTS5 state at the last reindex; mismatch with the
- * current resolved config triggers a forced `--full` rebuild
- * (`docs/plans/fts5-mermaid.md` Q3).
- */
 export const META_FTS5_ENABLED_KEY = "fts5_enabled";
 
-/**
- * `meta` key tracking the clone-detection state at the last reindex; mismatch
- * with the current resolved config triggers a forced `--full` rebuild, so the
- * token-stream cache is either complete or absent (never partial).
- */
 export const META_CLONES_ENABLED_KEY = "clones_enabled";
 
 export type { CodemapDatabase };
 
-/**
- * The one in-memory database an ephemeral run indexes into and reads from,
- * together with the resolved config it was created for and the state of the
- * index inside it. Keyed by config identity so `initCodemap` (and the test
- * reset) always starts from a fresh memory database instead of inheriting
- * another run's rows.
- *
- * The build state lives here, not in `src/application/ephemeral.ts`, so it can
- * never outlive the database it describes: `closeEphemeralDatabase()` drops
- * the whole record, and every mutation is keyed to the handle that performed
- * it.
- *
- * There is no in-flight bookkeeping beside `built`: index runs are serialized
- * by the operation queue in `src/application/ephemeral.ts`, and a mutating run
- * clears `built` before its first statement, so `built` alone answers "is a
- * complete index readable right now".
- */
 let ephemeralHandle: {
   config: ResolvedCodemapConfig;
   db: CodemapDatabase;
-  /** `db` holds a complete index and no run is rewriting it. */
   built: boolean;
 } | null = null;
 
-/**
- * In-memory database for the current ephemeral config, created on first use.
- *
- * @throws When the runtime is not in ephemeral mode — callers open the
- * configured database path instead.
- */
 export function getEphemeralDatabase(): CodemapDatabase {
   const config = getCodemapConfig();
   if (config.ephemeral !== true) {
@@ -85,27 +49,15 @@ export function getEphemeralDatabase(): CodemapDatabase {
   return ephemeralHandle.db;
 }
 
-/**
- * The current in-memory handle, or `null` when none exists. Unlike
- * {@link getEphemeralDatabase} this never opens one, so a caller can ask
- * "does this process own an ephemeral database right now?" without creating
- * state.
- */
 export function peekEphemeralDatabase(): CodemapDatabase | null {
   return ephemeralHandle?.db ?? null;
 }
 
-/** True when `db` is the current ephemeral in-memory handle. */
 export function isEphemeralDatabase(db: CodemapDatabase): boolean {
   return ephemeralHandle?.db === db;
 }
 
-/**
- * True when the handle the next ephemeral open would return (the current
- * config's) holds a complete index. A re-init installs a new config and with
- * it a fresh, unbuilt handle, so this is false between that re-init and the
- * next build — never `true` for a database a reader is not about to get.
- */
+/** A re-init installs a new config and with it a fresh, unbuilt handle. */
 export function isEphemeralIndexBuilt(): boolean {
   if (!isEphemeralMode()) return false;
   const held = ephemeralHandle;
@@ -113,56 +65,27 @@ export function isEphemeralIndexBuilt(): boolean {
   return held.built;
 }
 
-/**
- * Error for a synchronous read against an in-memory handle that holds no
- * complete index right now: never built, discarded by `close()`, or being
- * rewritten by a run (which clears the marker before its first statement).
- * The handle is a bare `:memory:` database in that state, so the raw failure
- * would be "no such table: symbols" — which reads like a schema bug instead
- * of the missing build it is.
- */
 export const EPHEMERAL_NOT_BUILT_MESSAGE =
   "Codemap: the ephemeral index is not built yet; use queryAsync() in ephemeral mode, or call index() first.";
 
-/**
- * Refusal shared by the CLI parser (`--ephemeral --no-auto-index`) and
- * `queryAsync(sql, { noAutoIndex: true })`: an ephemeral run has no existing
- * index to read, so "do not build" contradicts "build in memory".
- */
 export const EPHEMERAL_NO_AUTO_INDEX_MESSAGE =
   "codemap: --ephemeral always builds its index in memory, so --no-auto-index contradicts it — drop one of the two.";
 
 /**
- * Record that `db` now holds a complete index. A no-op for any other database,
- * so a run that finishes after its handle was discarded (or replaced by a
- * re-init) cannot mark the next handle built.
+ * A no-op for any other database, so a run that finishes after its handle was
+ * discarded cannot mark the next handle built.
  */
 export function markEphemeralIndexBuilt(db: CodemapDatabase): void {
   if (ephemeralHandle?.db !== db) return;
   ephemeralHandle.built = true;
 }
 
-/**
- * Drop the `built` marker for `db` before a run mutates it, so the handle never
- * certifies partially rewritten rows — and no read can land mid-rebuild: only
- * a run that completes sets it again.
- */
 export function clearEphemeralIndexBuilt(db: CodemapDatabase): void {
   if (ephemeralHandle?.db !== db) return;
   ephemeralHandle.built = false;
 }
 
-/**
- * Close and forget the ephemeral in-memory database (idempotent).
- *
- * Never throws: the handle is forgotten either way, because the run it served
- * is over. A failed close is returned instead, so the one caller with someone
- * to tell (`Codemap#closeAsync()`) can report it while the paths that only need
- * the handle gone ignore it.
- *
- * @returns The error the close threw, or `null` when it closed or there was
- * nothing to close.
- */
+/** Never throws. */
 export function closeEphemeralDatabase(): Error | null {
   const held = ephemeralHandle;
   ephemeralHandle = null;
@@ -183,28 +106,20 @@ export function openDb(): CodemapDatabase {
   return openCodemapDatabase();
 }
 
-/**
- * Read-only handle for query paths. A missing index file is created empty
- * first (read-write, then closed) so querying an unindexed root keeps its
- * old behaviour: `SELECT 1` works and real tables report "no such table".
- */
+/** A missing index file is created empty. */
 export function openReadonlyDb(): CodemapDatabase {
   if (isEphemeralMode()) {
     const db = getEphemeralDatabase();
     // A read cannot wait for a build, and an unbuilt (or mid-rebuild) handle
-    // has no complete index to read: say so instead of surfacing "no such
-    // table". Serialized runs do the mutating, so no in-flight check is needed
-    // beyond the marker a run clears before its first statement.
+    // has no complete index to read.
     if (!isEphemeralIndexBuilt()) throw new Error(EPHEMERAL_NOT_BUILT_MESSAGE);
-    // There is no read-only connection to hand out for an anonymous in-memory
-    // database — it is the one writable handle. Enforce the seam here instead,
-    // so a reader that sets no pragma of its own (`readIndexFreshness`) still
-    // cannot write: `closeDb()` restores `query_only` for the next run.
+    // Enforce the seam here instead, so a reader that sets no pragma of its own
+    // still cannot write: `closeDb()` restores `query_only` for the next run.
     db.run("PRAGMA query_only = 1");
     return db;
   }
   const path = getDatabasePath();
-  // SQLite cannot open an anonymous in-memory database read-only.
+  // External: SQLite cannot open an anonymous in-memory database read-only.
   if (path === ":memory:") return openDb();
   if (!existsSync(path)) closeDb(openDb());
   return openCodemapDatabase(path, true);
@@ -212,9 +127,8 @@ export function openReadonlyDb(): CodemapDatabase {
 
 export function closeDb(db: CodemapDatabase, opts?: { readonly?: boolean }) {
   if (isEphemeralDatabase(db)) {
-    // The in-memory handle outlives each call: it is the whole index for this
-    // run. Undo the `query_only` guard the read paths set, so the next open on
-    // this handle can still write (an ephemeral `index()` after a query).
+    // The in-memory handle outlives each call. Undo the `query_only` guard the
+    // read paths set, so the next open on this handle can still write.
     db.run("PRAGMA query_only = 0");
     return;
   }
@@ -1017,10 +931,6 @@ entry_files AS MATERIALIZED (
       OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path);
   `);
 
-  // Separate statement: FTS5 virtual-table CREATE doesn't accept STRICT and
-  // can't live inside the createTables block above. Always-create (empty when
-  // disabled) so toggling fts5: false → true needs only a rebuild, not a
-  // schema bump. Tokeniser per `docs/plans/fts5-mermaid.md` Q1.
   db.run(
     `CREATE VIRTUAL TABLE IF NOT EXISTS source_fts USING fts5(
       file_path UNINDEXED,
@@ -1030,11 +940,7 @@ entry_files AS MATERIALIZED (
   );
 }
 
-/**
- * Upsert one file's source into `source_fts`. DELETE + INSERT because FTS5
- * virtual tables don't support `INSERT OR REPLACE`. Caller gates on the
- * FTS5 toggle.
- */
+/** DELETE + INSERT because FTS5 virtual tables don't support `INSERT OR REPLACE`. */
 export function upsertSourceFts(
   db: CodemapDatabase,
   filePath: string,
@@ -1044,7 +950,6 @@ export function upsertSourceFts(
   insertSourceFts(db, filePath, content);
 }
 
-/** Insert only: the caller knows `filePath` has no `source_fts` row. */
 export function insertSourceFts(
   db: CodemapDatabase,
   filePath: string,
@@ -1056,19 +961,11 @@ export function insertSourceFts(
   ]);
 }
 
-/**
- * `source_fts` isn't FK-linked to `files` (FTS5 virtual tables can't be FK
- * targets), so CASCADE doesn't reach it — incremental-delete callers must
- * mirror the DELETE explicitly.
- */
+/** FTS5 virtual tables can't be FK targets, so CASCADE doesn't reach it. */
 export function deleteSourceFts(db: CodemapDatabase, filePath: string) {
   db.run("DELETE FROM source_fts WHERE file_path = ?", [filePath]);
 }
 
-/**
- * Batch-delete FTS5 rows via `WHERE file_path IN (?, …)` — FTS5 accepts
- * arbitrary `DELETE … WHERE` predicates (only INSERT/UPDATE have shape constraints).
- */
 export function deleteSourceFtsBatch(db: CodemapDatabase, filePaths: string[]) {
   if (filePaths.length === 0) return;
   const placeholders = filePaths.map(() => "?").join(",");
@@ -1079,9 +976,8 @@ export function deleteSourceFtsBatch(db: CodemapDatabase, filePaths: string[]) {
 }
 
 /**
- * Indexes on what the passes after the inserts find out: bindings and call
- * targets. A rebuild creates them last, because keeping them up to date row by
- * row takes longer than sorting once.
+ * A rebuild creates them last, because keeping them up to date row by row
+ * takes longer than sorting once.
  */
 export function createResolutionIndexes(db: CodemapDatabase) {
   db.run(`
@@ -1099,7 +995,6 @@ export function createIndexes(db: CodemapDatabase) {
   createResolutionIndexes(db);
 }
 
-/** All indexes but those of {@link createResolutionIndexes}. */
 export function createBaseIndexes(db: CodemapDatabase) {
   db.run(`
     -- Covering indexes: include columns returned by common queries to avoid table lookups
@@ -1312,7 +1207,6 @@ export function deleteMeta(db: CodemapDatabase, key: string) {
   db.run("DELETE FROM meta WHERE key = ?", [key]);
 }
 
-/** One row in `boundary_rules`. Shape mirrors the Zod `boundaries` field. */
 export interface BoundaryRuleRow {
   name: string;
   from_glob: string;
@@ -1321,14 +1215,8 @@ export interface BoundaryRuleRow {
 }
 
 /**
- * Replace `boundary_rules` with `rules` — config is the single source of
- * truth, this table is a denormalised lookup. Idempotent; cheap (one row
- * per declared boundary).
- *
- * Atomic via SAVEPOINT: a duplicate `name` (PRIMARY KEY collision — Zod
- * doesn't dedupe) would otherwise wipe the previous good state and leave
- * the table half-populated. SAVEPOINT works inside or outside an open
- * transaction, so callers don't need to coordinate.
+ * Atomic via SAVEPOINT: a duplicate `name` would otherwise wipe the previous
+ * good state. SAVEPOINT works inside or outside an open transaction.
  */
 export function reconcileBoundaryRules(
   db: CodemapDatabase,
@@ -1352,15 +1240,8 @@ export function reconcileBoundaryRules(
 }
 
 /**
- * Replace `banned_import_rules` / `banned_call_rules` with the resolved config
- * rules — config is the single source of truth, these tables are denormalised
- * lookups. Idempotent; cheap (one row per declared rule).
- *
- * Atomic via SAVEPOINT across both tables: a duplicate `name` — config
- * validation rejects per-kind duplicates, but this function is exported for
- * direct callers — would otherwise wipe the previous good state and leave the
- * tables half-populated. SAVEPOINT works inside or outside an open transaction,
- * so callers don't need to coordinate.
+ * Atomic via SAVEPOINT across both tables: a duplicate `name` would otherwise
+ * wipe the previous good state. SAVEPOINT works inside or outside an open transaction.
  */
 export function reconcileRulePacks(
   db: CodemapDatabase,
@@ -1405,7 +1286,6 @@ const WHOLE_PROJECT_TABLES = [
 
 const knownClearStatements = new WeakMap<CodemapDatabase, string[]>();
 
-/** One statement for each table with rows of a file, `symbols` left out. */
 function clearStatements(db: CodemapDatabase): string[] {
   let statements = knownClearStatements.get(db);
   if (statements === undefined) {
@@ -1425,8 +1305,8 @@ function clearStatements(db: CodemapDatabase): string[] {
 }
 
 /**
- * Removes the rows of a file that is indexed again, but not `keptSymbols`: the
- * rows of other files point at those, and deleting one would clear them.
+ * Removes the rows of a file, but not `keptSymbols`: the rows of other files
+ * point at those, and deleting one would clear them.
  */
 export function clearFileData(
   db: CodemapDatabase,
@@ -1448,11 +1328,6 @@ export function clearFileData(
   );
 }
 
-/**
- * Header row for every indexed file; all other rows FK `file_path` here with
- * `ON DELETE CASCADE`. `content_hash` is SHA-256 hex (see `src/hash.ts`) and
- * drives incremental staleness detection.
- */
 export interface FileRow {
   path: string;
   content_hash: string;
@@ -1467,7 +1342,6 @@ export interface FileRow {
 
 export interface ParseErrorRow {
   file_path: string;
-  /** One-based position; zero means unavailable for a thrown parser error. */
   line: number;
   column: number;
   message: string;
@@ -1482,11 +1356,7 @@ export function insertParseErrors(db: CodemapDatabase, rows: ParseErrorRow[]) {
   }
 }
 
-/**
- * Files with parse diagnostics. 0 when the table is absent: indexes built
- * before `parse_errors` existed keep the same SCHEMA_VERSION and gain the
- * table on their next index run, while reads may use a read-only handle.
- */
+/** 0 when the table is absent. */
 export function countParseErrorFiles(db: CodemapDatabase): number {
   const present = db
     .query<{ name: string }>(
@@ -1504,7 +1374,6 @@ export function countParseErrorFiles(db: CodemapDatabase): number {
 const FILE_COLUMNS =
   "content_hash, size, line_count, language, last_modified, indexed_at, is_barrel, has_side_effects";
 
-/** `a = excluded.a, b = excluded.b` for the columns `a, b`. */
 const overwrite = (columns: string): string =>
   columns
     .split(", ")
@@ -1538,12 +1407,6 @@ export function insertFile(
   );
 }
 
-/**
- * Function / const / class / interface / type / enum, plus class members
- * (`method` / `property` / `getter` / `setter`) — class members carry
- * `parent_name`. JSDoc tags in `doc_comment` power the `deprecated-symbols`
- * and `visibility-tags` recipes; `members` is JSON for enums.
- */
 export interface SymbolRow {
   file_path: string;
   name: string;
@@ -1557,64 +1420,28 @@ export interface SymbolRow {
   doc_comment: string | null;
   value: string | null;
   parent_name: string | null;
-  /**
-   * JSDoc visibility tag: `public` / `private` / `internal` / `alpha` / `beta`.
-   * Null when the doc has no visibility tag (or no doc at all). First match
-   * in document order wins when multiple tags are present.
-   */
   visibility: string | null;
-  /**
-   * Cyclomatic complexity (1 + branching nodes). Function-shaped symbols
-   * only; `null` for non-function kinds (interfaces, types, enums, plain
-   * consts) and for symbols without a walked body. Optional for back-
-   * compat with callers that built `SymbolRow` literals before the
-   * column existed; absence binds as `null`.
-   */
   complexity?: number | null;
-  /**
-   * Cognitive complexity by Sonar's rules, per function (same NULL
-   * rules as `complexity`). Optional for back-compat; absence binds as `null`.
-   */
   cognitive_complexity?: number | null;
-  /** Line of the symbol-name token, when it is not `line_start` (a decorator above, for example). */
   name_line?: number;
-  /** 0-based byte column of the symbol-name token start on `name_line` (per [R.6]). Optional for back-compat; defaults to 0. */
   name_column_start?: number;
-  /** 0-based byte column one past the symbol-name token end. Optional for back-compat; defaults to 0. */
   name_column_end?: number;
-  /** Scope where the NAME is declared (parent of the body's own scope). Joins scopes.local_id. Defaults to 0 (module). */
   scope_local_id?: number;
-  /** A class and its members share the `scopes.local_id` of the class body. */
   class_scope_id?: number | null;
-  /** The one class or interface name that the value's type is written with. */
   type_name?: string | null | undefined;
-  /** Body line count (line_end - line_start + 1) for function-shaped symbols. NULL otherwise. */
   body_line_count?: number | null;
-  /** Param count for function-shaped symbols. NULL otherwise. */
   param_count?: number | null;
-  /** Max nesting depth (conditionals/loops/ternaries) for function-shaped symbols. NULL otherwise. */
   nesting_depth?: number | null;
-  /** Stringified return type for function-shaped symbols; NULL when unannotated or N/A. */
   return_type?: string | null;
   is_async?: number;
   is_generator?: number;
-  /**
-   * SHA-256 of canonicalized function body AST for function-shaped symbols
-   * (`function`, `method`, `getter`, `setter`). NULL for non-functions and
-   * trivial bodies (`body_line_count < 2`).
-   */
   body_hash?: string | null;
 }
 
-// SQLite 3.32+ (2020+) default; bun:sqlite + better-sqlite3 13.x both ship
-// with newer SQLite. Older builds default to 999.
+// External: the default limit since SQLite 3.32, https://www.sqlite.org/limits.html#max_variable_number
 const SQLITE_MAX_VARS = 32766;
-// Cap rows per batch even when col_count would allow more — keeps per-batch
-// JS allocations bounded and avoids pathologically long SQL strings.
 const MAX_ROWS_PER_BATCH = 5000;
 
-// Memo per (one, count) tuple — collapses tail-batch placeholder rebuilds (and the
-// resulting unique SQL strings hitting stmtCache) to O(1) cache hits.
 const placeholderCache = new Map<string, Map<number, string>>();
 
 function getPlaceholders(one: string, count: number): string {
@@ -1631,15 +1458,12 @@ function getPlaceholders(one: string, count: number): string {
   return s;
 }
 
-// Memo per `one` (placeholder shape per table) so col-count + batch-size
-// math runs once per table, not per call.
 const batchSizeCache = new Map<string, number>();
 
 function batchSizeForTuple(one: string): number {
   let n = batchSizeCache.get(one);
   if (n !== undefined) return n;
   let cols = 0;
-  // Count `?` chars — placeholder shape is "(?,?,?,...)"; one row's params.
   for (let i = 0; i < one.length; i++) if (one.charCodeAt(i) === 63) cols++;
   n = Math.min(
     MAX_ROWS_PER_BATCH,
@@ -1650,9 +1474,8 @@ function batchSizeForTuple(one: string): number {
 }
 
 /**
- * Rows of the next statement for `rows` remaining ones: exact up to 64, above
- * that a power of two. Prepared statements stay cached for the whole run, and
- * one per row count took gigabytes on a large repository.
+ * Prepared statements stay cached for the whole run, and one per row count took
+ * gigabytes on a large repository.
  */
 function statementRows(rows: number): number {
   return rows <= 64 ? rows : 2 ** Math.floor(Math.log2(rows));
@@ -1684,10 +1507,6 @@ function batchInsertRows(
   extract: (index: number, out: BindValues) => void,
   sqlSuffix = "",
 ) {
-  // Per-table cap: narrow tables (4-col bindings) batch up to 5000 rows;
-  // wide tables (24-col symbols) batch up to floor(32766/24) = 1365. Both
-  // are much higher than the pre-2026-05 fixed 500 → fewer round-trips
-  // through the bun:sqlite / better-sqlite3 binding boundary.
   const batchSize = batchSizeForTuple(one);
   let batchLen = 0;
   for (let i = 0; i < count; i += batchLen) {
@@ -1720,14 +1539,12 @@ function insertPackedRows(
   });
 }
 
-/** Highest `symbols.id`, 0 when empty. Rows inserted later have higher ids. */
 export function maxSymbolId(db: CodemapDatabase): number {
   return db
     .query<{ m: number }>("SELECT COALESCE(MAX(id), 0) AS m FROM symbols")
     .get()!.m;
 }
 
-/** Lowest `symbols.id` above `floor`: the first row inserted after it. */
 export function firstSymbolIdAfter(
   db: CodemapDatabase,
   floor: number,
@@ -1791,10 +1608,7 @@ export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
   );
 }
 
-/**
- * Stores the symbols of a file that is indexed again. One with an id in
- * `keptIds` overwrites that row, the others get new ids. Returns all ids.
- */
+/** One with an id in `keptIds` overwrites that row, the others get new ids. */
 export function replaceSymbols(
   db: CodemapDatabase,
   symbols: SymbolRow[],
@@ -1827,21 +1641,14 @@ export function replaceSymbols(
 
 export type ImportKind = "import" | "require";
 
-/**
- * Raw `import` statement. `specifiers` is JSON; `resolved_path` is null when
- * the resolver couldn't map `source` to an indexed file (see `dependencies`
- * for the resolved edge view).
- */
 export interface ImportRow {
   file_path: string;
   source: string;
-  /** Defaults to ESM resolution when omitted. */
   kind?: ImportKind;
   resolved_path: string | null;
   specifiers: string;
   is_type_only: number;
   line_number: number;
-  /** 1-based line where the import statement ends (edit recipes). */
   line_end?: number | null;
 }
 
@@ -1865,40 +1672,22 @@ export function insertImports(db: CodemapDatabase, imports: ImportRow[]) {
   );
 }
 
-/**
- * Named, default, or re-export. `kind` is `value` / `type` / `re-export`;
- * `re_export_source` is non-null only for `re-export` rows.
- */
 export interface ExportRow {
   file_path: string;
   name: string;
   kind: string;
   is_default: number;
   re_export_source: string | null;
-  /** Indexed target selected by the module resolver. */
   re_export_resolved_path?: string | null;
-  /** Source-side name for a named re-export or a local export under another name. */
   re_export_imported_name?: string | null;
-  /** 1-based line of the exported name token (per [R.6]). */
   line_start: number;
-  /** 1-based line of the export statement end (for multi-line exports). */
   line_end: number;
-  /** 0-based byte column of the exported name token start. */
   column_start: number;
-  /** 0-based byte column one past the exported name token end. */
   column_end: number;
-  /** 1-based line of the source-side name: the local identifier, or the imported name of a re-export. */
   local_line?: number | null;
-  /** 0-based byte column of the source-side name. */
   local_column?: number | null;
-  /** 1 when the export is `export … from 'mod'` (has `re_export_source`). */
   is_re_export: number;
-  /**
-   * 1-based line of the `export` keyword for a re-export, NULL for local
-   * exports. Shared by every name row of a wrapped `export { … } from`.
-   */
   statement_line_start?: number | null;
-  /** 1 for `export type …` and for exported types. */
   is_type_only?: number;
 }
 
@@ -1930,11 +1719,6 @@ export function insertExports(db: CodemapDatabase, exports: ExportRow[]) {
   );
 }
 
-/**
- * React component (PascalCase + JSX return or hook usage). `hooks_used` is
- * JSON, e.g. `'["useState","useEffect"]'`. PascalCase functions that neither
- * return JSX nor call hooks stay in `symbols` only.
- */
 export interface ComponentRow {
   file_path: string;
   name: string;
@@ -1963,18 +1747,9 @@ export function insertComponents(
   );
 }
 
-/**
- * Resolved file-to-file edge derived from `imports.resolved_path`,
- * `exports.re_export_resolved_path`, or a resolved literal dynamic `import()`.
- * Composite PK `(from_path, to_path)`; self-edges and unresolved imports are
- * excluded. `kind` separates static edges (imports + re-exports) from dynamic
- * ones; a static edge wins when a file both imports and dynamically imports
- * the same target.
- */
 export interface DependencyRow {
   from_path: string;
   to_path: string;
-  /** Defaults to `static` when omitted. */
   kind?: "static" | "dynamic";
 }
 
@@ -1988,18 +1763,12 @@ export function insertDependencies(db: CodemapDatabase, deps: DependencyRow[]) {
   );
 }
 
-/**
- * `TODO` / `FIXME` / `HACK` / `NOTE` comment from any indexed file (TS, CSS,
- * Markdown, JSON, YAML, …). `content` excludes the marker prefix.
- */
 export interface MarkerRow {
   file_path: string;
   line_number: number;
   kind: string;
   content: string;
-  /** 0-based byte column where the marker tag (e.g. `TODO`) starts. Optional for back-compat. */
   column_start?: number;
-  /** 0-based byte column one past the marker tag end. Optional for back-compat. */
   column_end?: number;
 }
 
@@ -2021,7 +1790,6 @@ export function insertMarkers(db: CodemapDatabase, markers: MarkerRow[]) {
   );
 }
 
-/** Suppression marker; `line_number > 0` = next-line scope, `0` = file scope. See markers.ts + the `suppressions` DDL. */
 export interface SuppressionRow {
   file_path: string;
   line_number: number;
@@ -2041,10 +1809,6 @@ export function insertSuppressions(
   );
 }
 
-/**
- * CSS custom property (`--token: value`). `scope` is `:root`, `@theme`
- * (Tailwind v4), or the selector text where the property was declared.
- */
 export interface CssVariableRow {
   file_path: string;
   name: string;
@@ -2067,10 +1831,6 @@ export function insertCssVariables(
   );
 }
 
-/**
- * Class name from a CSS selector (no leading `.`). `is_module = 1` for
- * `.module.css` files (names get rewritten by bundlers).
- */
 export interface CssClassRow {
   file_path: string;
   name: string;
@@ -2088,7 +1848,6 @@ export function insertCssClasses(db: CodemapDatabase, classes: CssClassRow[]) {
   );
 }
 
-/** `@keyframes <name>` declaration. */
 export interface CssKeyframeRow {
   file_path: string;
   name: string;
@@ -2108,12 +1867,6 @@ export function insertCssKeyframes(
   );
 }
 
-/**
- * Clone-detection substrate (`clone_groups` / `clone_instances` /
- * `clone_token_streams`). Written only when `clones.enabled` is on; the
- * derived pass in `application/clone-detection.ts` owns group/instance
- * ordering and ids.
- */
 export interface CloneGroupRow {
   id: number;
   mode: string;
@@ -2130,7 +1883,6 @@ export interface CloneInstanceRow {
   token_length: number;
 }
 
-/** One cached token stream joined to its file, ordered by path. */
 export interface CachedCloneTokenStream {
   file_path: string;
   tokens: string[];
@@ -2171,16 +1923,11 @@ export function insertCloneInstances(
   );
 }
 
-/** Clear the derived clone tables (both directions of the toggle use this). */
 export function deleteCloneDetection(db: CodemapDatabase) {
   db.run("DELETE FROM clone_instances");
   db.run("DELETE FROM clone_groups");
 }
 
-/**
- * Cache one file's normalised token stream under its content hash. Upsert:
- * the same content indexed twice (identical files, re-run) writes once.
- */
 export function upsertCloneTokenStream(
   db: CodemapDatabase,
   contentHash: string,
@@ -2205,11 +1952,6 @@ export function upsertCloneTokenStream(
   );
 }
 
-/**
- * Every cached stream for `mode`, joined to the files that currently have that
- * content — identical files yield one stream each, and a stale cache row for a
- * deleted file drops out without a join error.
- */
 export function readCloneTokenStreams(
   db: CodemapDatabase,
   mode: string,
@@ -2230,7 +1972,6 @@ export function readCloneTokenStreams(
     }));
 }
 
-/** Drop cached streams whose content no file has any more (bounds growth). */
 export function pruneCloneTokenStreams(db: CodemapDatabase) {
   db.run(
     `DELETE FROM clone_token_streams
@@ -2238,39 +1979,21 @@ export function pruneCloneTokenStreams(db: CodemapDatabase) {
   );
 }
 
-/**
- * One call site. `caller_scope` is the dot-joined enclosing scope (e.g. `UserService.run`)
- * so same-named methods in different classes stay distinct. A call inside
- * an unnamed callback carries the nearest enclosing named owner as
- * `caller_name` (`<module>` at top level); `caller_scope` keeps the
- * `$anon_<localId>` segments for the callback itself.
- */
 export interface CallRow {
   file_path: string;
   caller_name: string;
   caller_scope: string;
   callee_name: string;
-  /** 1-based line of the callee identifier token (per [R.6]). */
   line_start: number;
-  /** 0-based byte column of the callee identifier start. */
   column_start: number;
-  /** 0-based byte column one past the callee identifier end. */
   column_end: number;
-  /** NULL when the call includes a spread argument. */
   args_count?: number | null;
   is_method_call?: number;
   is_constructor_call?: number;
   is_optional_chain?: number;
   is_optional_member?: number;
-  /**
-   * `ast` from parse; `heuristic` from callback-synthesis pass; NULL = legacy
-   * ast-era rows. `creates` is no call: the caller builds the object, class
-   * instance or prototype that holds the callee.
-   */
   provenance?: "ast" | "heuristic" | "creates" | null;
-  /** Index of the caller in the file's `symbols[]`; `caller_symbol_id` at insert. */
   caller_symbol_index?: number;
-  /** For calls through `this` or `super`: the scope of that class. */
   this_class?: { scopeId: number; isStatic: boolean } | undefined;
 }
 
@@ -2301,7 +2024,6 @@ export function insertPackedCalls(
   );
 }
 
-/** Remove synthesized edges before a scoped re-run (incremental index). */
 export function deleteHeuristicCalls(
   db: CodemapDatabase,
   filePaths?: readonly string[],
@@ -2317,7 +2039,6 @@ export function deleteHeuristicCalls(
   db.run("DELETE FROM calls WHERE provenance = 'heuristic'");
 }
 
-/** Files that calls of `filePaths` depended on when they were last resolved. */
 export function readCallSources(
   db: CodemapDatabase,
   filePaths: readonly string[],
@@ -2331,7 +2052,6 @@ export function readCallSources(
     .map((row) => row.source_path);
 }
 
-/** Files with calls that depended on one of `sourcePaths`. */
 export function filesWithCallsThrough(
   db: CodemapDatabase,
   sourcePaths: readonly string[],
@@ -2345,7 +2065,6 @@ export function filesWithCallsThrough(
     .map((row) => row.file_path);
 }
 
-/** Direct imports are left out: an update already follows those. */
 export function replaceCallSources(
   db: CodemapDatabase,
   filePaths: readonly string[] | undefined,
@@ -2385,7 +2104,6 @@ export function replaceCallSources(
   );
 }
 
-/** Staging row for call sites that did not resolve to a symbol in phase 2. */
 export interface UnresolvedCallRow {
   file_path: string;
   caller_scope: string | null;
@@ -2516,19 +2234,11 @@ export function insertAsyncCalls(db: CodemapDatabase, rows: AsyncCallRow[]) {
   );
 }
 
-/** One row of the `evented_calls` substrate (registration or emit site). */
 export interface EventedCallRow {
   file_path: string;
   method: "on" | "addListener" | "once" | "prependListener" | "emit";
-  /** Flattened callee receiver path (`bus`, `this.events`). */
   receiver: string;
-  /**
-   * Scope-qualified receiver identity used for same-file joins
-   * (`local:<declScopeId>:<root><path>`, `import:<root><path>`,
-   * `this@class:<classScopeId><path>`, `global:<root><path>`).
-   */
   receiver_key: string;
-  /** Local import name when the receiver root is a bare imported binding. */
   receiver_import: string | null;
   event_name: string;
   handler_name: string | null;
@@ -2637,10 +2347,6 @@ export function insertJsxAttributes(
   );
 }
 
-/**
- * Lexical scope row per [R.11]. `parent_local_id` is `null` for the
- * module scope; `owner_symbol_name` is `null` for module + arrow scopes.
- */
 export interface ScopeRow {
   file_path: string;
   local_id: number;
@@ -2661,25 +2367,18 @@ export interface ScopeRow {
   owner_symbol_name: string | null;
 }
 
-/** Identifier use row per [R.11] + [R.13]. */
 export interface ReferenceRow {
   file_path: string;
   name: string;
-  /** 1-based line of the identifier token. */
   line_start: number;
   column_start: number;
   column_end: number;
   kind: "value" | "type" | "jsx" | "member";
-  /** Matches `scopes.local_id` within the same file (`0` = module scope). */
   scope_local_id: number;
   is_write: number;
-  /** 1 when this member occurrence is optional access (`obj?.fn`); per occurrence. */
   is_optional_member?: number;
-  /** 1 when the token is both key and value: `{ size }`, `const { size } = o`. */
   is_shorthand?: number;
-  /** Scope that declares this name without a `symbols` row, so a scope walk stops there. */
   unindexed_scope_local_id?: number | null;
-  /** 1 for the `Model` of `Model.Item` in a type: a namespace fits there, a bare type name never names one. */
   is_qualifier?: number;
 }
 
@@ -2702,7 +2401,6 @@ export function insertPackedReferences(
   insertPackedRows(db, filePath, rows, INSERT_REFERENCES, REFERENCE_VALUES);
 }
 
-/** Per-reference binding row per [R.12]. */
 export interface BindingRow {
   reference_id: number;
   resolved_symbol_id: number | null;
@@ -2719,8 +2417,6 @@ export function insertBindings(db: CodemapDatabase, rows: BindingRow[]) {
   batchInsert(
     db,
     rows,
-    // persistBindings DELETEs orphans first + bindings only runs on full
-    // rebuild (table empty after dropAll). No conflicts → plain INSERT.
     "INSERT INTO bindings (reference_id, resolved_symbol_id, resolution_kind, is_external)",
     "(?,?,?,?)",
     (r, v) =>
@@ -2733,10 +2429,6 @@ export function insertBindings(db: CodemapDatabase, rows: BindingRow[]) {
   );
 }
 
-/**
- * Per-file aggregate metrics row. One row per file. NULL `code_lines` /
- * `comment_lines` for files we don't parse with the AST (rare).
- */
 export interface FileMetricsRow {
   file_path: string;
   total_lines: number;
@@ -2757,9 +2449,6 @@ export function insertFileMetrics(db: CodemapDatabase, rows: FileMetricsRow[]) {
   batchInsert(
     db,
     rows,
-    // Incremental path: deleteFileData(relPath) deletes from `files`, which
-    // CASCADEs through file_metrics' FK before insertFileMetrics runs.
-    // Full rebuild: table empty after dropAll. No conflicts → plain INSERT.
     "INSERT INTO file_metrics (file_path, total_lines, code_lines, blank_lines, comment_lines, let_count, const_count, var_count, function_count, arrow_count, class_count, interface_count, export_count)",
     "(?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
@@ -2781,7 +2470,6 @@ export function insertFileMetrics(db: CodemapDatabase, rows: FileMetricsRow[]) {
   );
 }
 
-/** One row per indexed file with git churn metrics (see `file_churn` table). */
 export interface FileChurnRow {
   file_path: string;
   commit_count: number;
@@ -2793,9 +2481,7 @@ export interface FileChurnRow {
   computed_at: string;
 }
 
-/** Provenance of one `file_churn` row: the writer that produced it. */
 export type ChurnSource = "git" | "config" | "manual";
-/** Derived writers own rows they can recompute; manual rows only come from the gap fill. */
 export type DerivedChurnSource = Exclude<ChurnSource, "manual">;
 
 const FILE_CHURN_COLUMNS =
@@ -2815,16 +2501,6 @@ function pushFileChurnValues(r: FileChurnRow, v: BindValues) {
   );
 }
 
-/**
- * Write derived churn rows, replacing any row already at the same path.
- *
- * `source` is the writer's provenance and every caller passes it: a default
- * would let a non-Git writer (golden fixtures, config JSON) record itself as
- * `git` and misreport who can recompute the row. `INSERT OR REPLACE` is
- * deliberate: a derived writer wins over a manual gap fill for the same path,
- * so a tracked file switches from the hand-ingested value to Git's (or
- * config's) value the moment a derived refresh covers it.
- */
 export function insertFileChurn(
   db: CodemapDatabase,
   rows: FileChurnRow[],
@@ -2842,45 +2518,12 @@ export function insertFileChurn(
   );
 }
 
-/**
- * Fill `file_churn` gaps from the user-ingested copy. One rule: **manual rows
- * fill gaps and never override.**
- *
- * `file_churn_ingest` is user data (survives `dropAll()`, like query_baselines
- * / coverage). `INSERT OR IGNORE` keys on the `file_churn` PK, so every path a
- * derived writer filled — git, config `churn.file`, golden seed — keeps its
- * derived row, and a hand-ingested value appears (tagged `source = 'manual'`)
- * only where nothing derived exists: an untracked file, a non-git project, or a
- * pass whose git log failed.
- *
- * Callers run this after every derived write (`replaceFileChurn` /
- * `mergeFileChurnForPaths` already do) and on the passes that write no derived
- * rows at all (git absent, git log unusable). A derived write replaces the row
- * first, so a path that later gains git history switches to derived.
- *
- * The preserved copy is never pruned against the current `files` snapshot — a
- * thin or empty pass (narrowed include globs, empty checkout) must not destroy
- * rows the user ingested by hand. Paths this pass does not index are filtered
- * here instead, so a later pass with the file back in scope fills them again.
- */
 export function fillIngestedChurnGaps(db: CodemapDatabase) {
   db.run(
     `INSERT OR IGNORE INTO file_churn (${FILE_CHURN_PROVENANCE_COLUMNS}) SELECT ${FILE_CHURN_COLUMNS}, 'manual' FROM file_churn_ingest WHERE file_path IN (SELECT path FROM files)`,
   );
 }
 
-/**
- * Replace the preserved user-ingested churn set, then refresh its manual rows
- * in `file_churn`.
- *
- * `codemap ingest-churn` replaces the whole ingested set (matching the pre-#380
- * replace semantics) so re-ingesting a smaller file list leaves no stale
- * manual rows. Only rows tagged `source = 'manual'` are deleted from
- * `file_churn`; Git/config rows are never touched. The gap fill then writes the
- * new values for every indexed path no derived writer covers, so re-ingesting
- * updated metrics shows up immediately instead of waiting for the next index
- * pass.
- */
 export function replaceIngestedFileChurn(
   db: CodemapDatabase,
   rows: FileChurnRow[],
@@ -2900,17 +2543,6 @@ export function replaceIngestedFileChurn(
   persist();
 }
 
-/**
- * Replace derived churn rows (full-rebuild git / config ingest, golden
- * seed-file-churn).
- *
- * Only derived rows are deleted (`source <> 'manual'`), so manual gap fills for
- * untracked paths survive a derived refresh. The derived rows are inserted with
- * `INSERT OR REPLACE`, so a derived row wins over a manual row for the same
- * path. Gaps left by the derived write are filled from the preserved copy
- * (`fillIngestedChurnGaps`). `source` is required for the same reason as
- * `insertFileChurn`.
- */
 export function replaceFileChurn(
   db: CodemapDatabase,
   rows: FileChurnRow[],
@@ -2924,20 +2556,9 @@ export function replaceFileChurn(
   persist();
 }
 
-/** `meta` key: last `HEAD` when `file_churn` was refreshed (idle skip). */
 export const META_CHURN_INDEXED_COMMIT = "churn_indexed_commit";
-/** `meta` key: `halfLifeDays|since` fingerprint for idle skip after config changes. */
 export const META_CHURN_CONFIG_FINGERPRINT = "churn_config_fingerprint";
 
-/**
- * Replace derived churn rows for `scopePaths` only; other paths are unchanged.
- *
- * Each scoped path loses its derived row and is re-inserted, so a scoped path
- * that produced no derived row gets the manual gap fill instead — the same rule
- * as a full pass, applied to the scope. A manual row at a scoped path is left
- * alone unless the derived write covers it (`INSERT OR REPLACE`). `source` is
- * required for the same reason as `insertFileChurn`.
- */
 export function mergeFileChurnForPaths(
   db: CodemapDatabase,
   rows: FileChurnRow[],
@@ -2957,47 +2578,20 @@ export function mergeFileChurnForPaths(
   persist();
 }
 
-/**
- * Delete every derived churn row, keeping the preserved manual set.
- *
- * Used by the passes with no derived source at all — a checkout that is no
- * longer a Git repository, `git` unresolvable, or a `churn.file` that was
- * removed — where a full refresh can never reproduce the rows a previous Git
- * **or** config pass wrote. Keeping them would feed stale churn to
- * `churn-complexity-hotspots` forever, and `INSERT OR IGNORE` gap fills could
- * never apply a preserved value for the same path. `replaceFileChurn` performs
- * the same delete before its own insert.
- */
 export function clearDerivedFileChurn(db: CodemapDatabase) {
   db.run("DELETE FROM file_churn WHERE source <> 'manual'");
 }
 
-/**
- * Drop churn rows whose `file_path` is no longer indexed (derived rows and
- * manual gap fills alike).
- *
- * Deliberately does **not** prune `file_churn_ingest`: user data must survive a
- * thin pass. The gap fill filters to indexed paths instead (see
- * `fillIngestedChurnGaps`), so a later pass with the file back in scope
- * restores its manual row.
- */
 export function pruneFileChurnOrphans(db: CodemapDatabase) {
   db.run(
     "DELETE FROM file_churn WHERE file_path NOT IN (SELECT path FROM files)",
   );
 }
 
-/**
- * One row per leaf parameter binding, ordered by position. Owner-kind
- * lets `(file_path, owner_name, owner_kind)` disambiguate same-name
- * functions vs methods.
- */
 export interface FunctionParamRow {
   file_path: string;
   owner_name: string;
-  /** 'function' / 'method' / 'arrow' / 'constructor' / 'getter' / 'setter'. */
   owner_kind: string;
-  /** 0-based index in the params array. */
   position: number;
   name: string;
   type_text: string | null;
@@ -3036,19 +2630,12 @@ export function insertFunctionParams(
   );
 }
 
-/**
- * Test suite block — describe / it / test / suite / context with
- * skip/only/todo flags. parent_suite_id stays NULL in the worker output;
- * the orchestrator resolves it after bulk insert (or queries use the
- * line range to infer parent).
- */
 export interface TestSuiteRow {
   file_path: string;
   name: string;
   kind: "describe" | "it" | "test" | "suite" | "context";
   line_start: number;
   line_end: number;
-  /** Index into the per-file rows array — orchestrator resolves to row id. */
   parent_index: number | null;
   is_skipped: number;
   is_only: number;
@@ -3089,14 +2676,12 @@ export function insertTestSuites(db: CodemapDatabase, rows: TestSuiteRow[]) {
   );
 }
 
-/** Operational signal — console.log / debugger / throw / process.env. */
 export interface RuntimeMarkerRow {
   file_path: string;
   kind: "console" | "debugger" | "throw" | "process-env";
   line_start: number;
   column_start: number;
   column_end: number;
-  /** Qualifier — method name for console, env-var name for process-env, expression text for throw, NULL for debugger. */
   detail: string | null;
   scope_local_id: number;
 }
@@ -3123,14 +2708,12 @@ export function insertRuntimeMarkers(
   );
 }
 
-/** Resolved re-export chain — bindings-engine and ad-hoc SQL share this. */
 export interface ReExportChainRow {
   from_file: string;
   from_name: string;
   to_file: string;
   to_name: string;
   hops: number;
-  /** 1 if the walk could not establish a terminal binding. */
   truncated: number;
 }
 
@@ -3141,7 +2724,6 @@ export function insertReExportChains(
   batchInsert(
     db,
     rows,
-    // persistReExportChains DELETEs all rows first. No conflicts → plain INSERT.
     "INSERT INTO re_export_chains (from_file, from_name, to_file, to_name, hops, truncated)",
     "(?,?,?,?,?,?)",
     (r, v) =>
@@ -3156,14 +2738,11 @@ export function insertReExportChains(
   );
 }
 
-/** Per-file SCC assignment per Tarjan's algorithm. */
 export interface ModuleCycleRow {
   file_path: string;
   cycle_id: number;
   cycle_size: number;
-  /** The weakest link that the file's strongest cycle needs. */
   kind: "static" | "lazy" | "type";
-  /** Shortest cycle through the file, such as `a.ts -> b.ts -lazy-> a.ts`. */
   path: string;
 }
 
@@ -3174,7 +2753,6 @@ export function insertModuleCycles(
   batchInsert(
     db,
     rows,
-    // persistModuleCycles DELETEs all rows first. No conflicts → plain INSERT.
     "INSERT INTO module_cycles (file_path, cycle_id, cycle_size, kind, path)",
     "(?,?,?,?,?)",
     (r, v) => v.push(r.file_path, r.cycle_id, r.cycle_size, r.kind, r.path),
@@ -3200,33 +2778,20 @@ export function insertScopes(db: CodemapDatabase, rows: ScopeRow[]) {
   );
 }
 
-/**
- * Per-specifier row for `import { foo, bar as baz }` / `import foo from 'mod'`
- * / `import * as ns from 'mod'`. Side-effect imports (`import "mod"`) emit one
- * `kind='side-effect'` row (no binding names). JOIN to `imports` by
- * (file_path, line, source) when the import statement's other fields are needed.
- */
 export interface ImportSpecifierRow {
   file_path: string;
   source: string;
   line: number;
-  /** 0-based byte column of the local binding token start (per [R.6]). */
   column_start: number;
   column_end: number;
-  /** Name as written in the source module (`foo` in `import { foo as bar }`); equals `local_name` when no alias. */
   imported_name: string;
-  /** 1-based line and 0-based column of the original named import token. */
   imported_line?: number | null;
   imported_column?: number | null;
-  /** Name as bound locally (`bar` in `import { foo as bar }`); equals `imported_name` when no alias. For default + namespace imports, this is the binding name. */
   local_name: string;
   kind: "named" | "default" | "namespace" | "side-effect";
   is_type_only: number;
-  /** Index into the parallel `imports[]` array for this file; resolved to `import_id` at insert. */
   import_index: number;
-  /** 0-based UTF-16 string offset where this specifier starts (including `type`). */
   specifier_column_start?: number | null;
-  /** 0-based UTF-16 string offset one past this specifier's local token. */
   specifier_column_end?: number | null;
 }
 
@@ -3295,11 +2860,6 @@ export function insertImportSpecifiers(
   );
 }
 
-/**
- * Property / method signature on an interface or object-literal type.
- * `symbol_name` references the parent `symbols.name`; `type` is null when
- * the parser can't reconstruct the annotation.
- */
 export interface TypeMemberRow {
   file_path: string;
   symbol_name: string;
@@ -3334,7 +2894,6 @@ export function insertTypeMembers(
   );
 }
 
-/** One extends/implements edge from a class or interface symbol. */
 export interface TypeHeritageRow {
   id?: number;
   child_file_path: string;
@@ -3399,12 +2958,6 @@ export function getAllFileHashes(db: CodemapDatabase): Map<string, string> {
   return map;
 }
 
-/**
- * Snapshot of a `query --recipe <id>` (or ad-hoc SQL) result, captured by
- * `--save-baseline` and replayed by `--baseline`. `rows_json` is the
- * canonical JSON.stringify of the row array — set-diff happens in JS by
- * stringifying current rows and comparing membership.
- */
 export interface QueryBaselineRow {
   name: string;
   recipe_id: string | null;
@@ -3445,7 +2998,7 @@ export function getQueryBaseline(
   db: CodemapDatabase,
   name: string,
 ): QueryBaselineRow | undefined {
-  // bun:sqlite returns null for misses; better-sqlite3 returns undefined. Coerce here.
+  // External: bun:sqlite returns null for misses; better-sqlite3 returns undefined.
   return (
     db
       .query<QueryBaselineRow>(
@@ -3456,7 +3009,6 @@ export function getQueryBaseline(
   );
 }
 
-/** Lightweight metadata view of every saved baseline (omits `rows_json`). */
 export interface QueryBaselineSummaryRow {
   name: string;
   recipe_id: string | null;
@@ -3476,7 +3028,6 @@ export function listQueryBaselines(
     .all();
 }
 
-/** @returns true if a baseline with that name was deleted. */
 export function deleteQueryBaseline(
   db: CodemapDatabase,
   name: string,

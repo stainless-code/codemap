@@ -37,19 +37,10 @@ import {
   isIndexFreshForCall,
 } from "./watcher";
 
-/**
- * What the run is anchored on, when the caller knows. A recipe run passes its
- * anchor and bound params so the planner can index only the files it reads;
- * ad-hoc SQL omits it and always takes the full-index path.
- */
 export interface PreparedQueryOptions {
   noAutoIndex?: boolean | undefined;
   scope?: PreparedQueryScope | undefined;
   label?: string | undefined;
-  /**
-   * `false` lets a commit that changes no indexed file pass without a look at
-   * the Git history. Without it the SQL of `scope` decides.
-   */
   readsChurn?: boolean | undefined;
 }
 
@@ -59,18 +50,8 @@ function watcherHasWork(): boolean {
 }
 
 /**
- * Run `read` against a fresh index, at most once. Retries happen only before
- * the callback: it may print rows or write a baseline, so replaying it would
- * duplicate output and side effects. Watcher contention and a refresh that
- * landed after the callback are handled by the next query, not by a retry.
- *
- * With a recipe `scope` and no usable index, the run is answered from a scoped
- * index: exactly the files the planner names are indexed as one increment of
- * the persistent index, and the result carries partial coverage. An existing
- * full index keeps the ordinary incremental refresh.
- *
- * In a server the wait has a limit. A refresh that already runs then goes on,
- * but a call nobody waits for any more starts no write and never calls `read`.
+ * Run `read` against a fresh index, at most once. Retries happen only before the callback: it may print rows or
+ * write a baseline.
  */
 export function readPreparedQuery<T>(
   read: (freshness: IndexFreshness | null) => T | Promise<T>,
@@ -88,13 +69,7 @@ export function readPreparedQuery<T>(
   );
 }
 
-/**
- * {@link readPreparedQuery} for lookups (`show`, `impact`, `context`, …). They
- * trust a running watcher instead of checking the whole project themselves, and
- * say that the index is outdated when they may not refresh it.
- *
- * A lookup that reads `file_churn` has to say so with `needsChurn`.
- */
+/** A lookup that reads `file_churn` has to say so with `needsChurn`. */
 export async function readFreshLookup<T>(
   label: string,
   read: (freshness: IndexFreshness | null) => T | Promise<T>,
@@ -134,7 +109,6 @@ async function readCheckedFreshness(
   }
 }
 
-/** Freshness with the check a refresh makes, for a run that may not refresh. */
 export async function checkIndexFreshness(
   db: CodemapDatabase,
   results: string,
@@ -157,7 +131,6 @@ export async function checkIndexFreshness(
   };
 }
 
-/** Wait for the changes a watcher already queued. */
 async function settleWatcher(
   deadline = performance.now() + getCodemapConfig().watchSyncTimeoutMs,
 ): Promise<void> {
@@ -178,11 +151,8 @@ async function refreshAndRead<T>(
   const config = getCodemapConfig();
   if (config.databasePath === ":memory:") return await read(null);
   if (opts.noAutoIndex === true || !config.autoIndex) {
-    // Nothing may be written, so a partial index answers only a run whose own
-    // plan it already covers; every other run goes through the guard, which
-    // refuses with the `codemap --full` hint. `allowUpgrade: false` closes the
-    // race where the index turned partial between this probe and the guard:
-    // the flag promises no writes, not a rebuild.
+    // `allowUpgrade: false` closes the race where the index turned partial
+    // between this probe and the guard: the flag promises no writes.
     const allowPartial = planIsCovered(
       opts.scope,
       opts.noAutoIndex === true ? "flag" : "config",
@@ -191,8 +161,6 @@ async function refreshAndRead<T>(
       opts.label ?? "This query",
       () => {
         assertSchemaIsCurrent(config.databasePath);
-        // An allowed run on a partial index still reports what it covers: the
-        // partial answer stays visible instead of looking like the whole tree.
         return allowPartial ? read(readCheapIndexFreshness()) : read(null);
       },
       { allowPartial, allowUpgrade: false },
@@ -236,12 +204,7 @@ async function refreshAndRead<T>(
         wait.assertWaiting();
         watcherPending = watcherHasWork();
         if (watcherPending) return {};
-        // A partial index must never answer a run the scoped path declined
-        // (a whole-repo recipe, or a plan the planner cannot scope). Trust the
-        // coverage marker over the commit stamp: only a full rebuild covers
-        // the tree. This is the whole-index guard's upgrade done inside the
-        // slot this loop already holds — the guard cannot wrap this loop
-        // without nesting the index queue.
+        // A partial index must never answer a run the scoped path declined.
         if (readIndexCoverage(db).coverage === "partial")
           return { mode: "full" };
         const check = await inspectIndex(db, context, needsChurn);
@@ -273,14 +236,6 @@ async function refreshAndRead<T>(
   }
 }
 
-/**
- * Whether a run with automatic indexing off may read from a partial index: only
- * when the index covers every file the run's plan names, which is what makes
- * `{ allowPartial: true }` honest at the guard. A partial index answered
- * outside its coverage returns empty or incomplete rows with exit code 0, so
- * anything else refuses here — with the uncovered files named, which only this
- * caller can work out.
- */
 function planIsCovered(
   scope: PreparedQueryScope | undefined,
   remedy: "flag" | "config",
@@ -298,7 +253,6 @@ function planIsCovered(
       closeDb(db, { readonly: true });
     }
   } catch {
-    // An unreadable index is reported by the query path itself.
     return false;
   }
   if (coverage.coverage !== "partial") return false;
@@ -312,7 +266,6 @@ function planIsCovered(
   throw uncoveredPlanRefusal(coverage, uncovered, remedy);
 }
 
-/** Refuse an index older than this build before any run reads it. */
 export function assertSchemaIsCurrent(databasePath: string): void {
   if (!existsSync(databasePath)) return;
   const db = openReadonlyDb();
@@ -325,7 +278,6 @@ export function assertSchemaIsCurrent(databasePath: string): void {
   }
 }
 
-/** The files a scoped plan names, or `undefined` when the run is whole-repo. */
 function scopedPlanFiles(scope: PreparedQueryScope): string[] | undefined {
   if (!scopeCanBePartial(scope)) return undefined;
   try {
@@ -379,7 +331,6 @@ export function reportQueryFreshness(freshness: IndexFreshness | null): void {
   }
 }
 
-/** One line naming how much of the repo a partial index covers, and for what. */
 export function formatCoverageLine(coverage: IndexCoverage): string {
   const ratio = `${coverage.indexed_files} of ${coverage.include_set_files} files`;
   const anchors =
