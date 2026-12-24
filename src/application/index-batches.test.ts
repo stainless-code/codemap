@@ -14,7 +14,7 @@ import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 installCodemapTestTeardown();
 
 import { resolveCodemapConfig } from "../config";
-import { closeDb, openDb } from "../db";
+import { closeDb, createIndexes, openDb } from "../db";
 import type { CodemapDatabase } from "../db";
 import { configureResolver } from "../resolver";
 import {
@@ -158,6 +158,24 @@ describe("a full rebuild in batches", () => {
       stderr.mockRestore();
     }
   }, 60_000);
+
+  it("leaves no index out", async () => {
+    write("src/a.ts", "export const a = 1;\n");
+    init();
+    const db = openDb();
+    const indexes = () =>
+      db
+        .query("SELECT name FROM sqlite_schema WHERE type = 'index' ORDER BY 1")
+        .all();
+    try {
+      await rebuild(db, 1000);
+      const rebuilt = indexes();
+      createIndexes(db);
+      expect(rebuilt).toEqual(indexes());
+    } finally {
+      closeDb(db);
+    }
+  });
 
   it("never holds more than two batches", async () => {
     for (let i = 0; i < 30; i++)

@@ -11,7 +11,7 @@ import {
   readCallSources,
   replaceCallSources,
   setMeta,
-  updateCallResolution,
+  updateCallResolutions,
 } from "../db";
 import {
   loadBindingIndexContext,
@@ -95,7 +95,7 @@ interface ScopeSpanRow {
 }
 
 export const FILE_REFERENCES_SQL = `SELECT line_start, column_start, kind, scope_local_id FROM "references"
-         WHERE file_path = ? AND is_write = 0 ORDER BY rowid`;
+         WHERE file_path = ? AND is_write = 0 AND kind IN ('value', 'member') ORDER BY rowid`;
 
 /**
  * Scope lookup with a single-entry cache: calls arrive grouped by file
@@ -513,6 +513,7 @@ function resolveCallsInTransaction(
   resolveCreatedMembers(db, filePaths);
 
   const unresolvedRows: UnresolvedCallRow[] = [];
+  const changed: CallRowDb[] = [];
   let resolved = 0;
 
   const scopeLookup = new CallScopeLookup(db);
@@ -539,7 +540,9 @@ function resolveCallsInTransaction(
       target.symbolId !== call.callee_symbol_id ||
       target.kind !== call.callee_resolution_kind
     ) {
-      updateCallResolution(db, call.id, target.symbolId, target.kind);
+      call.callee_symbol_id = target.symbolId;
+      call.callee_resolution_kind = target.kind;
+      changed.push(call);
     }
     if (target !== UNKNOWN && target !== UNRESOLVED) {
       resolved++;
@@ -556,6 +559,7 @@ function resolveCallsInTransaction(
     }
   }
 
+  updateCallResolutions(db, changed);
   replaceCallSources(
     db,
     filePaths?.length ? filePaths : undefined,

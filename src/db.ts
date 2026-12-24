@@ -1076,7 +1076,29 @@ export function deleteSourceFtsBatch(db: CodemapDatabase, filePaths: string[]) {
   );
 }
 
+/**
+ * Indexes on what the passes after the inserts find out: bindings and call
+ * targets. A rebuild creates them last, because keeping them up to date row by
+ * row takes longer than sorting once.
+ */
+export function createResolutionIndexes(db: CodemapDatabase) {
+  db.run(`
+    CREATE INDEX IF NOT EXISTS idx_bindings_resolved ON bindings(resolved_symbol_id);
+    CREATE INDEX IF NOT EXISTS idx_bindings_kind ON bindings(resolution_kind);
+    CREATE INDEX IF NOT EXISTS idx_calls_callee_symbol ON calls(callee_symbol_id)
+      WHERE callee_symbol_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_calls_resolution ON calls(callee_resolution_kind, file_path)
+      WHERE callee_resolution_kind IS NOT NULL;
+  `);
+}
+
 export function createIndexes(db: CodemapDatabase) {
+  createBaseIndexes(db);
+  createResolutionIndexes(db);
+}
+
+/** All indexes but those of {@link createResolutionIndexes}. */
+export function createBaseIndexes(db: CodemapDatabase) {
   db.run(`
     -- Covering indexes: include columns returned by common queries to avoid table lookups
     CREATE INDEX IF NOT EXISTS idx_symbols_name_covering ON symbols(name, kind, file_path, line_start, line_end, signature, is_exported, parent_name, visibility);
@@ -1133,9 +1155,6 @@ export function createIndexes(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_references_file ON "references"(file_path, line_start);
     CREATE INDEX IF NOT EXISTS idx_references_writes ON "references"(name, is_write) WHERE is_write = 1;
 
-    CREATE INDEX IF NOT EXISTS idx_bindings_resolved ON bindings(resolved_symbol_id);
-    CREATE INDEX IF NOT EXISTS idx_bindings_kind ON bindings(resolution_kind);
-
     CREATE INDEX IF NOT EXISTS idx_module_cycles_cid ON module_cycles(cycle_id);
     CREATE INDEX IF NOT EXISTS idx_module_cycles_size ON module_cycles(cycle_size);
 
@@ -1185,10 +1204,6 @@ export function createIndexes(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_calls_caller ON calls(caller_name, file_path);
     CREATE INDEX IF NOT EXISTS idx_calls_callee ON calls(callee_name, file_path);
     CREATE INDEX IF NOT EXISTS idx_calls_position ON calls(file_path, line_start);
-    CREATE INDEX IF NOT EXISTS idx_calls_callee_symbol ON calls(callee_symbol_id)
-      WHERE callee_symbol_id IS NOT NULL;
-    CREATE INDEX IF NOT EXISTS idx_calls_resolution ON calls(callee_resolution_kind, file_path)
-      WHERE callee_resolution_kind IS NOT NULL;
 
     CREATE INDEX IF NOT EXISTS idx_unresolved_calls_file ON unresolved_calls(file_path, line_start);
 
@@ -1643,7 +1658,7 @@ function statementRows(rows: number): number {
 
 function batchInsert<T>(
   db: CodemapDatabase,
-  items: T[],
+  items: readonly T[],
   sqlPrefix: string,
   one: string,
   extract: (item: T, out: BindValues) => void,
@@ -2390,15 +2405,21 @@ export function deleteUnresolvedCalls(
   }
 }
 
-export function updateCallResolution(
+export function updateCallResolutions(
   db: CodemapDatabase,
-  callId: number,
-  calleeSymbolId: number | null,
-  calleeResolutionKind: string | null,
+  calls: readonly {
+    id: number;
+    callee_symbol_id: number | null;
+    callee_resolution_kind: string | null;
+  }[],
 ) {
-  db.run(
-    "UPDATE calls SET callee_symbol_id = ?, callee_resolution_kind = ? WHERE id = ?",
-    [calleeSymbolId, calleeResolutionKind, callId],
+  batchInsert(
+    db,
+    calls,
+    "UPDATE calls SET callee_symbol_id = target.column2, callee_resolution_kind = target.column3 FROM (",
+    "(?,?,?)",
+    (c, v) => v.push(c.id, c.callee_symbol_id, c.callee_resolution_kind),
+    ") AS target WHERE calls.id = target.column1",
   );
 }
 

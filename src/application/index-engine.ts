@@ -19,7 +19,8 @@ import {
   closeDb,
   createSchema,
   createTables,
-  createIndexes,
+  createBaseIndexes,
+  createResolutionIndexes,
   dropAll,
   getMeta,
   setMeta,
@@ -1622,7 +1623,7 @@ export async function indexFiles(
 
   if (fullRebuild) {
     phases?.enter("index_create");
-    createIndexes(db);
+    createBaseIndexes(db);
     phases?.enter("other");
     // The caller keeps PRAGMAs OFF through the bindings / cycles / re-exports
     // phase below — those steps insert another N rows per ref (~243k on a
@@ -1687,6 +1688,12 @@ export async function indexFiles(
       callScopePaths,
       config.synthesis.heuristicCalls,
     );
+  }
+
+  if (fullRebuild) {
+    phases?.enter("index_create");
+    createResolutionIndexes(db);
+    phases?.enter("other");
   }
 
   // Derived clone pass — recomputed from the token-stream cache on every run
