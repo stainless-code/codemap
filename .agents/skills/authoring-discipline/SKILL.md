@@ -1,6 +1,6 @@
 ---
 name: authoring-discipline
-description: Prose depth for comments, JSDoc, and docs — concise comments, preserve existing source comments.
+description: Prose depth for comments, JSDoc, and docs — which source comments may exist, how the comment check decides, concise docs.
 disable-model-invocation: true
 ---
 

@@ -1,5 +1,5 @@
 ---
-description: Authoring discipline for code comments, docs, and committed prose — preserve existing comments, keep new prose concise.
+description: Authoring discipline for code comments, docs, and committed prose — code says what it does without comments, prose stays concise.
 alwaysApply: true
 ---
 
@@ -7,19 +7,26 @@ alwaysApply: true
 
 **Prose depth:** [`authoring-discipline/PROSE.md`](../skills/authoring-discipline/PROSE.md). **Doc lifecycle:** [`docs-governance`](../skills/docs-governance/SKILL.md).
 
-## Preserve existing source comments (non-negotiable)
+## Source comments
 
-1. **Never remove comments** — preserve when editing; update if outdated, don't delete.
-2. **Never remove TODO / FIXME / HACK** — ask user before removing completed TODOs.
-3. **Never remove commented-out code** — ask before removal.
-4. **StrReplace** — copy comments into `new_string`; move comments when restructuring.
+Write a name, a type, a smaller function or a test instead of a comment. Only these may stay or be added:
 
-User-requested **doc audits** may slim redundant markdown; preservation above applies to **source** comments only.
+- License and legal text.
+- A surprise that an external dependency, platform, vendor or protocol forces on us. Link the source; without one, start with `External: <what forces it>`.
+- Doc comments of the public API: what `src/index.ts` exports and `docs:api` publishes.
+- A link to an issue or RFC that explains a constraint code can't express.
+- Tool directives. A suppression needs a reason: `-- <reason>` after a lint rule, plain words after `@ts-expect-error`.
+- JSDoc that is the type system in `.mjs`: `@typedef`, `@param`, `@returns`, inline `@type`.
+
+One exception: a comment that prevents a real mistake stays until a test, a type or a clearer name covers it.
+
+Never delete a comment only to make a number smaller. TODO and FIXME need an issue link: `TODO(#123): …`.
+
+`bun run comments:check` holds what a branch adds to this list. How it decides: [`PROSE.md`](../skills/authoring-discipline/PROSE.md).
 
 ## New prose (defaults)
 
 - **Decision test:** could a teammate re-derive this in 30s? → cut it (details in [`PROSE.md`](../skills/authoring-discipline/PROSE.md)).
-- **JSDoc as types (`.mjs`, `@ts-check`):** `@typedef`, `@param`, `@returns`, inline `@type` are the type system — keep them; apply the decision test only to prose in those blocks.
 - **End-of-turn:** cut duplicate tables/narration; after doc slim → [`docs-governance`](../skills/docs-governance/SKILL.md) slimming audit.
 
 Related: [`concise-reporting`](./concise-reporting.md) · [`docs-lifecycle-sweep`](../skills/docs-lifecycle-sweep/SKILL.md) · [`unslop`](../skills/unslop/SKILL.md).
