@@ -4,6 +4,7 @@ import { readGitTree, startGitTree } from "./git-tree";
 import type { GitTree } from "./git-tree";
 import {
   getChangedFiles,
+  isRebuildFaster,
   getCurrentCommit,
   lookAtIndexedFiles,
   runtimeIndexContext,
@@ -129,7 +130,7 @@ function inspectChanges(
   const { previous, current, resolverInputs, head } = inputs;
 
   const changes = getChangedFiles(db, config, tree, look);
-  if (changes === null) return { mode: "full" };
+  if (changes === null || isRebuildFaster(changes)) return { mode: "full" };
   const isBehind =
     haveFilesChanged(changes) ||
     isConfiguredAnew(db, config) ||

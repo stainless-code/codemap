@@ -252,7 +252,10 @@ export function everydayJobs(options: {
   const updateJob = (name: string, changed: number, isRight: Check) =>
     job(name, async () => {
       const { stdout, ...cost } = await runCli([]);
-      if (!stdout.includes(`Incremental: ${changed} changed, 0 deleted`)) {
+      const isExpected =
+        stdout.includes(`Incremental: ${changed} changed, 0 deleted`) ||
+        stdout.includes(`${changed} files changed, a full rebuild is faster`);
+      if (!isExpected) {
         throw new JobFailure("wrong answer", stdout.slice(0, 2000));
       }
       const check = await runCli([

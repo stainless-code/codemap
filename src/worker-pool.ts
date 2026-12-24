@@ -35,7 +35,8 @@ const PARSE_WORKER_COUNT_RE = /^\d+$/;
 const RECYCLE_EVERY_RE = /^\d+$/;
 
 const DEFAULT_WORKER_RECYCLE_EVERY = 250;
-const INLINE_PARSE_MAX = 12;
+const FILES_PER_WORKER = 25;
+const PARSE_PAUSE_EVERY_MS = 100;
 /** Cap a single worker message budget so one hung file cannot block a huge chunk until sum(timeouts). */
 const CHUNK_TIMEOUT_CAP_MS = 120_000;
 
@@ -370,8 +371,18 @@ async function parseChunkFiles(
   }
 }
 
-function splitWorkerChunks(filePaths: readonly string[]): string[][] {
-  const chunkSize = Math.ceil(filePaths.length / WORKER_COUNT);
+export function parseLaneCount(fileCount: number): number {
+  return Math.min(
+    WORKER_COUNT,
+    Math.max(1, Math.ceil(fileCount / FILES_PER_WORKER)),
+  );
+}
+
+function splitWorkerChunks(
+  filePaths: readonly string[],
+  laneCount: number,
+): string[][] {
+  const chunkSize = Math.ceil(filePaths.length / laneCount);
   const chunks: string[][] = [];
   for (let i = 0; i < filePaths.length; i += chunkSize) {
     chunks.push(filePaths.slice(i, i + chunkSize));
@@ -390,7 +401,13 @@ interface ParseLane {
 
 export class ParseWorkers {
   readonly #lanes: ParseLane[] = [];
+  readonly laneCount: number;
   isDisposed = false;
+  pausedAt = performance.now();
+
+  constructor(laneCount: number = WORKER_COUNT) {
+    this.laneCount = laneCount;
+  }
 
   lane(index: number): ParseLane {
     return (this.#lanes[index] ??= { processed: 0, queue: Promise.resolve() });
@@ -447,24 +464,34 @@ export function parseFilesParallel(
     ]).then((parts) => parts.flat());
   }
 
-  if (filePaths.length <= INLINE_PARSE_MAX) {
-    return Promise.resolve(
-      parseWorkerInput({
-        files: [...filePaths],
-        projectRoot,
-        fts5Enabled,
-        clonesEnabled,
-      }).results,
-    );
+  const pool = workers ?? new ParseWorkers(parseLaneCount(filePaths.length));
+  if (pool.laneCount === 1) {
+    return (async () => {
+      const results: PackedFile[] = [];
+      for (const file of filePaths) {
+        if (performance.now() - pool.pausedAt > PARSE_PAUSE_EVERY_MS) {
+          await new Promise<void>((done) => setImmediate(done));
+          if (pool.isDisposed) throw workersStopped();
+          pool.pausedAt = performance.now();
+        }
+        results.push(
+          ...parseWorkerInput({
+            files: [file],
+            projectRoot,
+            fts5Enabled,
+            clonesEnabled,
+          }).results,
+        );
+      }
+      return results;
+    })();
   }
 
   // If it is missing, this error is clearer than that of a worker that ends.
   oxcParser();
 
   const recycleEvery = parseWorkerRecycleEvery();
-  const chunks = splitWorkerChunks(filePaths);
-
-  const pool = workers ?? new ParseWorkers();
+  const chunks = splitWorkerChunks(filePaths, pool.laneCount);
 
   return Promise.all(
     chunks.map((chunk, index) => {

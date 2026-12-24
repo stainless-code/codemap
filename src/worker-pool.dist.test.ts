@@ -14,7 +14,7 @@ import { globSync } from "./glob-sync";
 const repoRoot = join(import.meta.dir, "..");
 const minimalRoot = join(repoRoot, "fixtures", "minimal");
 const distEntry = join(repoRoot, "dist", "index.mjs");
-const WORKER_POOL_INLINE_PARSE_MAX = 12;
+const WORKER_POOL_FILES_PER_WORKER = 25;
 
 async function expectSubprocessExits(
   spawn: () => ReturnType<typeof Bun.spawn>,
@@ -41,7 +41,7 @@ describe("node dist --full exit delay", () => {
     "subprocess exits promptly after node dist --full (no orphaned timers)",
     async () => {
       const files = globSync(["**/*.ts", "**/*.tsx", "**/*.css"], minimalRoot);
-      expect(files.length).toBeGreaterThan(WORKER_POOL_INLINE_PARSE_MAX);
+      expect(files.length).toBeGreaterThan(WORKER_POOL_FILES_PER_WORKER);
 
       const stateDir = mkdtempSync(join(tmpdir(), "codemap-dist-full-"));
       try {

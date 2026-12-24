@@ -31,6 +31,10 @@ import { hashContent } from "../hash";
 import { configureResolver, resolveModuleSpecifier } from "../resolver";
 import { getCodemapConfig, getProjectRoot, initCodemap } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
+import {
+  commitProjectFiles,
+  initGitRepository,
+} from "../test-helpers/git-repo";
 import { replaceGitLog } from "../test-helpers/git-shim";
 import { tempDirs } from "../test-helpers/temp-dirs";
 import * as workerPool from "../worker-pool";
@@ -108,6 +112,42 @@ function resolutionSnapshot(db: CodemapDatabase) {
       .all(),
   };
 }
+
+describe("an update that touches many files", () => {
+  test.each([
+    { files: 300, changed: 101, mode: "full" },
+    { files: 300, changed: 100, mode: "incremental" },
+    { files: 60, changed: 50, mode: "full" },
+    { files: 60, changed: 49, mode: "incremental" },
+  ])("$changed of $files changed files: $mode", async (sample) => {
+    const root = tempDir("codemap-many-files-");
+    const write = (count: number, value: string) => {
+      for (let i = 0; i < count; i++) {
+        writeFileSync(join(root, `f${i}.ts`), `export const v = ${value};\n`);
+      }
+    };
+    write(sample.files, "1");
+    initGitRepository(root);
+    commitProjectFiles(root, "one");
+    initCodemap(resolveCodemapConfig(root, undefined));
+    configureResolver(root, null);
+    const db = openDb();
+    try {
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      write(sample.changed, "22");
+      const run = await runCodemapIndex(db, {
+        mode: "incremental",
+        quiet: true,
+      });
+      expect([run.mode, run.indexed]).toEqual([
+        sample.mode,
+        sample.mode === "full" ? sample.files : sample.changed,
+      ]);
+    } finally {
+      closeDb(db);
+    }
+  });
+});
 
 describe("runCodemapIndex", () => {
   const inheritedGitEnv = new Map<string, string>();
