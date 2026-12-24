@@ -1,11 +1,7 @@
-/**
- * Type heritage resolver — maps unqualified base names to definition sites
- * using same-file symbols and the import graph (mirrors bindings-engine).
- */
-
 import { appendRows } from "../append-rows";
 import type { CodemapDatabase, TypeHeritageRow } from "../db";
 import {
+  IN_CHUNK,
   findMergedNamespaceMember,
   isGlobalAugmentation,
   isNamespaceGroupExported,
@@ -28,24 +24,13 @@ interface SymbolEntry {
   kind: string;
   scope_local_id: number;
   is_exported: number;
-  /**
-   * `declare global { namespace X }`: the body is written at module scope, so
-   * only the signature tells the global declaration space apart from a
-   * file-local one. A file-local declaration shadows the global one.
-   */
   global_augmentation: boolean;
 }
 
 const MAX_REEXPORT_DEPTH = 10;
 
-/** TypeScript lookup space a heritage clause names. */
 type LookupSpace = "value" | "type";
 
-/**
- * Space a heritage clause resolves in: a class's `extends` is an expression,
- * so it names a value; an interface's `extends` and a class's `implements`
- * name types.
- */
 function heritageSpace(row: TypeHeritageRow): LookupSpace {
   return row.child_kind === "class" && row.relation === "extends"
     ? "value"
@@ -56,8 +41,7 @@ function heritageSpace(row: TypeHeritageRow): LookupSpace {
  * How well a declaration answers a heritage clause in `space`: `0` when the
  * declaration is exclusive to that space, `1` when it occupies both (a class
  * merges with a type, an enum with a value), `2` when it lives in the other
- * space only. Namespaces are never a base: they hold members, they are not a
- * type or a constructor themselves.
+ * space only.
  */
 function spaceRank(kind: string, space: LookupSpace): number {
   if (space === "type") {
@@ -75,17 +59,11 @@ function spaceRank(kind: string, space: LookupSpace): number {
     : 2;
 }
 
-/** A row whose base was written with a qualifier (`API.Base`). */
 function hasPersistedQualifier(row: TypeHeritageRow): boolean {
   const qualified = row.base_qualified_name;
   return qualified != null && qualified !== "(expression)";
 }
 
-/**
- * Declaration `file` publishes as `name`; `"*"` names the module itself. A
- * re-export whose chain breaks publishes nothing: the barrel's own private
- * declaration of the name is never the answer.
- */
 function findExport(
   exportGraph: ExportGraph,
   file: string,
@@ -98,10 +76,8 @@ function findExport(
 }
 
 /**
- * File an unresolved base still depends on: the end of an explicit re-export
- * chain, or `startFile` when that chain is broken. Null once `export *` is
- * involved, because the type recipes match a recorded file by name and could
- * link a private declaration.
+ * Null once `export *` is involved, because the type recipes match a recorded
+ * file by name and could link a private declaration.
  */
 function explicitProvider(
   exportGraph: ExportGraph,
@@ -131,16 +107,6 @@ function explicitProvider(
   return startFile;
 }
 
-/**
- * Declaration a name reaches when a file publishes it, read in `space`: the
- * declaration exclusive to that space first, then one that occupies both (a
- * class, an enum). A class's `extends` names the value, so `const Base = class
- * {}` beats a merged `interface Base`; an interface's `extends` keeps the
- * interface. Module scope wins over a nested homonym, and a declaration that
- * lives in the other space only answers with `otherSpace` — a value clause may
- * take a type-only declaration, a type clause takes no value-only one — never
- * a namespace.
- */
 function selectBaseSymbol(
   candidates: SymbolEntry[],
   space: LookupSpace,
@@ -166,17 +132,10 @@ function selectBaseSymbol(
   // same-file base keeps it — there is nothing to choose between. A type
   // clause never names a value-only declaration: `interface I extends Foo`
   // with only a `function Foo` has no type to bind, and a wrong base is worse
-  // than none. A namespace is never a base, in either space.
   if (space === "type") return null;
   return pool.find((candidate) => candidate.kind !== "namespace") ?? null;
 }
 
-/**
- * A file's default export, read in `space`. The default-export map is the only
- * place the name `default` exists, whatever kind the declaration is, so the
- * clause's lookup space decides instead: an interface answers a type-space
- * clause, a value declaration answers a value-space one.
- */
 function selectDefaultBase(
   file: string,
   space: LookupSpace,
@@ -186,7 +145,6 @@ function selectDefaultBase(
   return symbol && spaceRank(symbol.kind, space) <= 1 ? symbol : null;
 }
 
-/** Base among the module-level declarations of an export's terminal file. */
 function selectExportedBase(
   { file, name }: { file: string; name: string },
   space: LookupSpace,
@@ -202,25 +160,6 @@ function selectExportedBase(
   );
 }
 
-/**
- * Base a child's own lexical chain reaches: the declaration in the innermost
- * scope that has one, then outward through every enclosing scope to module
- * scope. A namespace body answers through its merged group, so a base declared
- * in a sibling declaration of the same namespace is still found. Namespace
- * members are never a fallback for a scope that does not contain them —
- * TypeScript does not put them in module scope, so `class Child extends Base`
- * at module level reaches the import, not `Internal.Base`.
- *
- * A scope prefers the declaration in the clause's own lookup space, so
- * `class C extends Base` takes the class over a same-named interface while
- * `interface I extends Base` keeps the interface. A declaration written in the
- * other space does not stop the walk: a function-local `interface Base` leaves
- * the module-level `class Base` as the base of `class Child extends Base`. Only
- * when no declaration in the clause's own space exists anywhere on the chain
- * does a lone module-scope declaration of the other space answer, which is what
- * `class Dog extends Mammal` names when `Mammal` is an interface; a namespace
- * never does.
- */
 function findLexicalBase(
   row: TypeHeritageRow,
   fileSymbols: Map<string, SymbolEntry[]> | undefined,
@@ -230,7 +169,6 @@ function findLexicalBase(
   const candidates = fileSymbols?.get(row.base_simple_name);
   if (!candidates?.length) return null;
   const inheritedScope = row.child_scope_local_id;
-  // A row without a scope predates the column; it has no chain to walk.
   if (inheritedScope === undefined)
     return selectBaseSymbol(candidates, heritageSpace(row), {
       otherSpace: true,
@@ -244,10 +182,6 @@ function findLexicalBase(
     seen.add(scope);
     const current = scope;
     const inScope = (symbol: SymbolEntry) => symbol.scope_local_id === current;
-    // A declaration in the other lookup space does not answer the clause and,
-    // like TypeScript's own name lookup, does not stop the search either:
-    // `class Base {}` at module scope is still the base of a function-local
-    // `class Child extends Base` next to a function-local `interface Base`.
     const candidate =
       candidates.find((symbol) => inScope(symbol) && rank(symbol) === 0) ??
       candidates.find((symbol) => inScope(symbol) && rank(symbol) === 1) ??
@@ -264,7 +198,6 @@ function findLexicalBase(
         (symbol) => rank(symbol) === 1,
       );
     if (candidate) return candidate;
-    // Module scope is the end of the chain, and its parent is null.
     if (scope === 0) break;
     scope = scopeParents?.get(scope) ?? null;
   }
@@ -279,23 +212,11 @@ function findLexicalBase(
   );
 }
 
-/**
- * Outcome of the qualifier root lookup. `shadowed` is not `missing`: a local
- * declaration of the name that occupies the clause's space hides every outer
- * namespace *and* the import of the same name, so the base stays unresolved
- * instead of binding to a declaration the expression never names.
- */
 type NamespaceRoot =
   | { status: "found"; symbol: SymbolEntry }
   | { status: "shadowed" }
   | { status: "missing" };
 
-/**
- * Namespace declarations of one scope, the file-local space first. A global
- * augmentation is written at module scope too, so only the signature tells it
- * apart; TypeScript lets the file-local declaration shadow the global one
- * whatever order the two appear in.
- */
 function pickNamespaceAt(
   candidates: readonly SymbolEntry[],
   scope: number,
@@ -316,7 +237,6 @@ function pickNamespaceAt(
   );
 }
 
-/** Namespace declaration named `name` reachable from `scope` in `file`. */
 function findNamespaceRoot(
   file: string,
   name: string,
@@ -331,18 +251,10 @@ function findNamespaceRoot(
   const candidates = declarations.filter(
     (symbol) => symbol.kind === "namespace",
   );
-  // A declaration occupies a lookup space when it is not exclusive to the
-  // other one: an interface-only `API` has no value meaning, so it does not
-  // hide the namespace a class's `extends` reaches, while a `const API` does.
-  // A qualified *type* looks its root up in namespace space, so a type-only
-  // declaration in an inner scope is not what `API.Base` names and does not
-  // hide the outer namespace either; a class or an enum, which has members of
-  // its own, still ends the walk.
   const shadows = (symbol: SymbolEntry) =>
     space === "type"
       ? spaceRank(symbol.kind, space) === 1
       : spaceRank(symbol.kind, space) !== 2;
-  // A row without a scope predates the column; module scope is all it has.
   if (scope === undefined) {
     const found = pickNamespaceAt(candidates, 0, namespaceGroups);
     if (found) return { status: "found", symbol: found };
@@ -352,18 +264,10 @@ function findNamespaceRoot(
       ? { status: "shadowed" }
       : { status: "missing" };
   }
-  // The qualifier root sits where the child sits: a namespace declared around
-  // the child's function or method is on its lexical chain, not at module
-  // scope, so the walk covers the same chain a simple base name gets.
   let current: number | undefined = scope;
   while (current !== undefined) {
     const found = pickNamespaceAt(candidates, current, namespaceGroups);
     if (found) return { status: "found", symbol: found };
-    // Any other declaration of the name in the clause's own space shadows
-    // every outer namespace: `const API = { Base: class {} }` in a function
-    // hides the module-level `namespace API`, so `API.Base` has no namespace
-    // to walk and stays unresolved instead of linking to the outer
-    // declaration's member.
     const shadow =
       declarations.find(
         (symbol) => symbol.scope_local_id === current && shadows(symbol),
@@ -380,11 +284,6 @@ function findNamespaceRoot(
   return { status: "missing" };
 }
 
-/**
- * Outcome of walking a qualified base. `resolved` carries the definition site;
- * `provider-only` carries the provider file the qualifier's root was found in
- * when the member path broke, or `null` when the root itself is gone.
- */
 type QualifiedBaseResolution =
   | {
       status: "resolved";
@@ -394,11 +293,6 @@ type QualifiedBaseResolution =
     }
   | { status: "provider-only"; file: string | null };
 
-/**
- * `class Child extends API.Base` / `interface Shape extends API.Contract`:
- * walk the qualifier from a namespace declaration (same-file or imported) to
- * the exported member it names.
- */
 function resolveQualifiedBase(
   row: TypeHeritageRow,
   symbolsByFile: Map<string, Map<string, SymbolEntry[]>>,
@@ -423,8 +317,6 @@ function resolveQualifiedBase(
   const space = heritageSpace(row);
   let file = childFile;
   let kind: "same-file" | "imported" = "same-file";
-  // The provider file the root was found in, kept even when the member walk
-  // below fails: the consumer still depends on that file.
   let providerFile: string | null = null;
   const root = findNamespaceRoot(
     childFile,
@@ -437,14 +329,9 @@ function resolveQualifiedBase(
   );
   let namespace: SymbolEntry | null =
     root.status === "found" ? root.symbol : null;
-  // A local declaration of the name in the clause's space hides the import
-  // too: `import { API }` next to a function-local `const API = { Base }`
-  // names the local object, whose members the resolver cannot walk.
   if (root.status === "shadowed")
     return { status: "provider-only", file: null };
 
-  // Members still to walk once the root is known; `import * as api` consumes
-  // the first persisted segment as a module export instead of a member.
   let remaining = members;
 
   if (!namespace) {
@@ -452,8 +339,6 @@ function resolveQualifiedBase(
     const targetFile = imp
       ? depsByFile.get(childFile)?.get(imp.source)
       : undefined;
-    // The import target is the provider file whether or not it still exports
-    // the qualifier root.
     providerFile = targetFile ?? null;
     if (imp && targetFile) {
       let exported =
@@ -468,8 +353,6 @@ function resolveQualifiedBase(
             targetFile,
         };
       }
-      // `import * as api` and `export * as api` bind a module: `api.Base` names
-      // that module's export `Base`, not a member of a namespace declaration.
       while (exported.name === "*") {
         const moduleFile: string = exported.file;
         const [exportName, ...rest]: string[] = remaining;
@@ -506,9 +389,6 @@ function resolveQualifiedBase(
         scopeIndex.scopeParents.get(exportedFile),
         scopeIndex.namespaceGroups.get(exportedFile),
       );
-      // `export { Internal as API }` publishes the declaration under another
-      // name, so only a declaration published under its own name has to be
-      // exported, and its merged group is what carries the modifier.
       const publishedByAlias =
         exportGraph.localNames.get(exportedFile)?.get(declarationName) !==
         declarationName;
@@ -530,8 +410,6 @@ function resolveQualifiedBase(
   }
   if (!namespace) return { status: "provider-only", file: providerFile };
 
-  // The declaration the next segment is read from; never null, so the member
-  // lookup below keeps its type inside the closure.
   let current: SymbolEntry = namespace;
   for (const [index, memberName] of remaining.entries()) {
     const isBase = index === remaining.length - 1;
@@ -551,10 +429,6 @@ function resolveQualifiedBase(
         memberName,
         matches,
       );
-    // An intermediate member is a namespace; the base is a declaration in the
-    // clause's own space, the one exclusive to it first: `class C extends
-    // API.Base` takes the class (or the `const` holding a constructor) over a
-    // same-named interface, and an interface `extends` keeps the interface.
     const member = isBase
       ? (resolveMember((candidate) => spaceRank(candidate.kind, space) === 0) ??
         resolveMember((candidate) => spaceRank(candidate.kind, space) === 1))
@@ -562,8 +436,6 @@ function resolveQualifiedBase(
     if (!member)
       return {
         status: "provider-only",
-        // Only the imported root is a provider file; a same-file root keeps the
-        // child in its own scope, so its file needs no pointer here.
         file: kind === "imported" ? file : null,
       };
     if (isBase) return { status: "resolved", file, symbol: member, kind };
@@ -588,9 +460,6 @@ function resolveHeritageRow(
   if (row.base_qualified_name === "(expression)") {
     return row;
   }
-  // A persisted qualifier decides the resolution path, not `resolution_kind`:
-  // once resolved, a scoped pass would otherwise fall back to simple-name
-  // lookup and rebind to a same-named module-level symbol.
   if (hasPersistedQualifier(row)) {
     const qualified = resolveQualifiedBase(
       row,
@@ -602,12 +471,6 @@ function resolveHeritageRow(
       exportGraph,
     );
     if (qualified.status === "provider-only") {
-      // The provider changed under a resolved row (`API` stopped being
-      // exported, or its member stopped being a type). Drop the symbol so no
-      // stale target survives, but keep the provider file the qualifier's root
-      // still reaches: `expandHeritageResolveScope` selects consumers through
-      // `base_file_path`, so the row has to stay attached to the file whose
-      // next edit brings the base back.
       return {
         ...row,
         base_file_path: qualified.file,
@@ -645,7 +508,6 @@ function resolveHeritageRow(
   }
 
   const imp = importsByFile.get(row.child_file_path)?.get(row.base_simple_name);
-  // `import * as api` binds the module namespace object, never a base itself.
   if (imp && imp.imported_name !== "*") {
     const targetFile = depsByFile.get(row.child_file_path)?.get(imp.source);
     if (targetFile) {
@@ -675,11 +537,6 @@ function resolveHeritageRow(
   };
 }
 
-/**
- * `changedPaths` and the barrels above them. Re-export edges point from a
- * barrel at the file it re-exports, so following them backwards walks a barrel
- * chain up to its outermost barrel.
- */
 export function withBarrels(
   db: CodemapDatabase,
   changedPaths: readonly string[],
@@ -706,16 +563,8 @@ export function expandHeritageResolveScope(
   changedPaths: readonly string[],
 ): string[] {
   if (changedPaths.length === 0) return [];
-  // An edit to the innermost barrel changes what every barrel above it
-  // publishes, and the consumer's recorded provider is the old terminal file —
-  // not the edited barrel — so one hop would leave that consumer out of the
-  // scoped pass.
   const scope = withBarrels(db, changedPaths);
 
-  // A file in scope rebinds the importers that read it and the heritage rows
-  // that recorded it as their provider. The reverse-barrel closure makes the
-  // scope a transitive superset of the changed paths, so both lists go through
-  // the chunked `selectIn` instead of binding every path in one statement.
   const paths = [...scope];
   for (const row of selectIn<{ file_path: string }>(
     db,
@@ -734,13 +583,6 @@ export function expandHeritageResolveScope(
   return [...scope];
 }
 
-/** SQLite caps one statement's parameters; chunk `IN` lists well under it. */
-const IN_CHUNK = 400;
-
-/**
- * Rows of `sql`, which ends with `… AND <column> IN`, for `values`, split into
- * chunks so a scoped pass with thousands of files stays under the limit.
- */
 function selectIn<T>(
   db: CodemapDatabase,
   sql: string,
@@ -762,8 +604,7 @@ function selectIn<T>(
 
 const HERITAGE_SYMBOL_SELECT =
   "SELECT id, file_path, name, line_start, kind, scope_local_id, is_exported, signature FROM symbols";
-// Value declaration kinds are here because a base can be one:
-// `export const Base = class {}` is imported and extended by name.
+// Value declaration kinds are here because a base can be one.
 // These kinds are most of the table: `+kind` keeps SQLite from looking up each
 // of those rows through an index on `kind`.
 const HERITAGE_SYMBOL_KINDS =
@@ -795,9 +636,7 @@ function toSymbolEntry(row: HeritageSymbolRow): SymbolEntry {
 }
 
 /**
- * Files one scoped pass has to read. A row resolves against its own file, the
- * file it imports from, and the files a re-export chain reaches from there;
- * nothing else can answer a base. Loading the whole index instead makes time
+ * Files one scoped pass has to read. Loading the whole index instead makes time
  * and memory scale with the repository rather than with the pass.
  */
 function heritageFileScope(
@@ -805,8 +644,6 @@ function heritageFileScope(
   childFiles: readonly string[],
 ): { symbolFiles: string[]; exportFiles: string[] } {
   const symbolFiles = new Set(childFiles);
-  // Import targets are the only files a simple base or a qualifier root can be
-  // published by.
   const targets = new Set<string>();
   for (const row of selectIn<{ resolved_path: string | null }>(
     db,
@@ -815,8 +652,6 @@ function heritageFileScope(
   )) {
     if (row.resolved_path) targets.add(row.resolved_path);
   }
-  // A barrel re-exports from the file it names, so the chain reaches further
-  // providers: follow it to its end before deciding which exports to read.
   const exportFiles = new Set<string>();
   let frontier = [...targets];
   while (frontier.length > 0) {
@@ -843,11 +678,6 @@ const HERITAGE_ROW_SELECT = `SELECT id, child_file_path, child_name, child_kind,
               resolution_kind, type_args
        FROM type_heritage`;
 
-/**
- * Heritage rows a scoped pass reads: rows whose child is in scope and rows whose
- * recorded provider is. The same path list binds twice, so the chunk is applied
- * here rather than through `selectIn`.
- */
 function selectHeritageRows(
   db: CodemapDatabase,
   filePaths: readonly string[],
@@ -926,10 +756,6 @@ export function resolveTypeHeritage(
     defaultExportByFile.set(s.file_path, toSymbolEntry(s));
   }
 
-  // Namespace groups only span namespace scopes, but the lexical walk in
-  // `findLexicalBase` needs every scope's parent: a base written inside a
-  // function or class nested in a namespace resolves against that namespace's
-  // scope before module scope, which a namespace-only parent map truncates.
   const { scopeParents, namespaceGroups, namespaceGroupByDeclaration } =
     fileScope
       ? loadScopeIndex(db, { filePaths: fileScope.symbolFiles })

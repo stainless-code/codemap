@@ -458,7 +458,6 @@ describe("resolveCalls", () => {
           line_start: 2,
           scope_local_id: 0,
         }),
-        // Overload signatures expose no body; the implementation follows.
         sym("src/ns.ts", "parse", "function", {
           line_start: 3,
           scope_local_id: 1,
@@ -786,8 +785,6 @@ it("disambiguates same-line scopes by the call token's reference (minified layou
   const db = freshDb();
   try {
     seedFile(db, "src/min.ts");
-    // Two functions on one line, each with its own `helper` local; only the
-    // reference at the call token's column says which scope a call is in.
     insertScopes(db, [
       {
         file_path: "src/min.ts",
