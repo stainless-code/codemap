@@ -311,7 +311,10 @@ export async function runGates(
     {
       projectRoot: root,
       sha: resolved.sha,
-      reindex: makeWorktreeReindex({ pinDatabaseToCache: true }),
+      reindex: makeWorktreeReindex({
+        pinDatabaseToCache: true,
+        headRoot: root,
+      }),
     },
     async (entry) => {
       const baseDb = openCodemapDatabase(entry.dbPath);

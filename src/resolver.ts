@@ -16,9 +16,11 @@ import {
 import type { OwnPackage, OwnPackages } from "./own-packages";
 import { createSourceFinder } from "./own-source";
 import {
+  applyPathRemaps,
   canonicalFsPath,
   projectRelativePathFromResolved,
 } from "./path-containment";
+import type { PathRemap } from "./path-containment";
 import { createTsconfigReader, mappedTargets } from "./tsconfig";
 import type { TsconfigReader } from "./tsconfig";
 
@@ -182,13 +184,15 @@ export type ModuleResolver = ReturnType<typeof createModuleResolver>;
 export function createModuleResolver(
   projectRoot: string,
   tsconfigPath: string | null,
+  options?: { remapPrefixes?: readonly PathRemap[] },
 ) {
   const root = canonicalFsPath(projectRoot);
+  const remapPrefixes = options?.remapPrefixes;
   let diskSpelling: { spell?: DiskSpelling } | undefined;
   let tsconfigs: TsconfigReader | undefined;
   let ownPackages: OwnPackages | undefined;
   const tsconfigReader = (): TsconfigReader =>
-    (tsconfigs ??= createTsconfigReader(tsconfigPath));
+    (tsconfigs ??= createTsconfigReader(tsconfigPath, remapPrefixes));
   const answers = new DiskAnswers();
   const { isBuilt, sourceOf } = createSourceFinder(
     root,
@@ -239,7 +243,12 @@ export function createModuleResolver(
       }
       try {
         const { path, error } = factory.resolveFileSync(file, source);
-        const relative = path && projectRelativePathFromResolved(root, path);
+        const remapped =
+          path !== undefined && remapPrefixes !== undefined
+            ? applyPathRemaps(path, remapPrefixes)
+            : path;
+        const relative =
+          remapped && projectRelativePathFromResolved(root, remapped);
         return relative ? { path: spell(relative) } : { error };
       } catch (error) {
         return { error: String(error) };

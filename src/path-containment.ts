@@ -61,6 +61,25 @@ export function pathEscapesProjectRoot(
   return isAbsolute(filePath) || !isWithinProjectRoot(resolvedRoot, filePath);
 }
 
+export interface PathRemap {
+  from: string;
+  to: string;
+}
+
+export function applyPathRemaps(
+  path: string,
+  remaps: readonly PathRemap[],
+): string {
+  for (const remap of remaps) {
+    if (path === remap.from) return remap.to;
+    const prefix = remap.from.endsWith(sep) ? remap.from : remap.from + sep;
+    if (path.startsWith(prefix)) {
+      return remap.to + path.slice(remap.from.length);
+    }
+  }
+  return path;
+}
+
 /**
  * Map an absolute resolved path to a project-relative path, or `null` when the
  * target is outside the root (rejects string-prefix siblings like

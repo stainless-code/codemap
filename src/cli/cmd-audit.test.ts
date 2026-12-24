@@ -3,13 +3,16 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { resolveAuditBaselines } from "../application/audit-engine";
+import { lookupCacheEntry, resolveSha } from "../application/audit-worktree";
 import { createTables, upsertQueryBaseline } from "../db";
 import type { CodemapDatabase } from "../db";
 import { openCodemapDatabase } from "../sqlite-db";
@@ -658,6 +661,487 @@ describe("audit --base in a subfolder project", () => {
     ]);
     try {
       expectNoDeltas(auditPayload(project, "HEAD"));
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("clean work tree, node_modules not committed", () => {
+  function buildRepo(commits: Array<Record<string, string>>): {
+    repo: string;
+    project: string;
+  } {
+    const repo = mkdtempSync(join(tmpdir(), "codemap-audit-clean-"));
+    const project = join(repo, "packages", "app");
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+    );
+    const git = (...args: string[]) => {
+      const r = Bun.spawnSync(["git", ...args], { cwd: repo, env });
+      if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+      return r.stdout.toString().trim();
+    };
+    git("init", "-q", "-b", "main");
+    for (const [index, files] of commits.entries()) {
+      for (const [rel, content] of Object.entries(files)) {
+        place(repo, rel, content);
+      }
+      git("add", "-A");
+      git(
+        "-c",
+        "user.name=Audit Test",
+        "-c",
+        "user.email=audit@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "-m",
+        `commit ${index}`,
+      );
+    }
+    return { repo, project };
+  }
+
+  function place(repo: string, rel: string, content: string): void {
+    const abs = join(repo, rel);
+    mkdirSync(join(abs, ".."), { recursive: true });
+    writeFileSync(abs, content);
+  }
+
+  function linkDir(from: string, to: string): void {
+    mkdirSync(join(to, ".."), { recursive: true });
+    symlinkSync(from, to, process.platform === "win32" ? "junction" : "dir");
+  }
+
+  function runCli(project: string, ...args: string[]) {
+    const entry = join(import.meta.dir, "..", "index.ts");
+    return Bun.spawnSync(
+      [process.execPath, entry, "--root", project, ...args],
+      { env: { ...process.env } },
+    );
+  }
+
+  function auditClean(project: string): Record<string, any> {
+    expect(runCli(project, "--full").exitCode).toBe(0);
+    const result = runCli(project, "audit", "--base", "HEAD", "--json");
+    expect(result.exitCode).toBe(0);
+    const payload = JSON.parse(result.stdout.toString());
+    expect(payload.error).toBeUndefined();
+    for (const key of ["files", "dependencies", "deprecated"]) {
+      expect(payload.deltas[key].added).toEqual([]);
+      expect(payload.deltas[key].removed).toEqual([]);
+    }
+    expectSameRows(project, "HEAD");
+    return payload;
+  }
+
+  const PROJECTIONS: Record<string, string> = {
+    files:
+      "SELECT path, content_hash, size, line_count, language, is_barrel, has_side_effects FROM files ORDER BY path",
+    dependencies:
+      "SELECT from_path, to_path, kind FROM dependencies ORDER BY from_path, to_path",
+    imports:
+      "SELECT file_path, source, kind, resolved_path, specifiers, is_type_only, line_number, line_end FROM imports ORDER BY file_path, line_number, source",
+    calls:
+      "SELECT file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, is_optional_member, callee_resolution_kind, provenance, this_is_static, (callee_symbol_id IS NOT NULL), (caller_symbol_id IS NOT NULL) FROM calls ORDER BY file_path, line_start, column_start, callee_name",
+  };
+
+  function expectSameRows(project: string, ref: string): void {
+    const resolved = resolveSha(ref, project);
+    if (!("sha" in resolved)) throw new Error("ref did not resolve");
+    const entry = lookupCacheEntry(resolved.sha, { projectRoot: project });
+    if (entry === undefined) throw new Error("no cache entry");
+    const head = openCodemapDatabase(join(project, ".codemap", "index.db"));
+    const base = openCodemapDatabase(entry.dbPath);
+    try {
+      for (const [table, sql] of Object.entries(PROJECTIONS)) {
+        expect([table, base.query(sql).all()]).toEqual([
+          table,
+          head.query(sql).all(),
+        ]);
+      }
+    } finally {
+      head.close();
+      base.close();
+    }
+  }
+
+  const registryTsconfigPkg = {
+    "node_modules/@repo/tsconfig/package.json":
+      '{"name":"@repo/tsconfig","version":"1.0.0","exports":{"./base.json":"./base.json"}}\n',
+  };
+
+  it("registry tsconfig extends at the root", () => {
+    const { repo } = buildRepo([
+      {
+        ".gitignore": "node_modules/\n",
+        "tsconfig.json":
+          '{"extends":"@repo/tsconfig/base.json","compilerOptions":{}}\n',
+        "src/a.ts": 'import { b } from "@/b";\nexport const a = b;\n',
+        "src/b.ts": "export const b = 1;\n",
+      },
+    ]);
+    try {
+      place(
+        repo,
+        "node_modules/@repo/tsconfig/package.json",
+        registryTsconfigPkg[
+          "node_modules/@repo/tsconfig/package.json"
+        ] as string,
+      );
+      place(
+        repo,
+        "node_modules/@repo/tsconfig/base.json",
+        '{"compilerOptions":{"baseUrl":".","paths":{"@/*":["../../../src/*"]}}}\n',
+      );
+      auditClean(repo);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("workspace tsconfig extends through a symlink at the root", () => {
+    const { repo } = buildRepo([
+      {
+        ".gitignore": "node_modules/\n",
+        "packages/tsconfig/package.json":
+          '{"name":"@repo/tsconfig","version":"1.0.0","exports":{"./base.json":"./base.json"}}\n',
+        "packages/tsconfig/base.json":
+          '{"compilerOptions":{"baseUrl":".","paths":{"@/*":["../../src/*"]}}}\n',
+        "tsconfig.json":
+          '{"extends":"@repo/tsconfig/base.json","compilerOptions":{}}\n',
+        "src/a.ts": 'import { b } from "@/b";\nexport const a = b;\n',
+        "src/b.ts": "export const b = 1;\n",
+      },
+    ]);
+    try {
+      linkDir(
+        join(repo, "packages", "tsconfig"),
+        join(repo, "node_modules", "@repo", "tsconfig"),
+      );
+      auditClean(repo);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("chain through a workspace package to a tracked root tsconfig", () => {
+    const { repo } = buildRepo([
+      {
+        ".gitignore": "node_modules/\n",
+        "tsconfig.base.json":
+          '{"compilerOptions":{"baseUrl":".","paths":{"@/*":["src/*"]}}}\n',
+        "packages/tsconfig/package.json":
+          '{"name":"@repo/tsconfig","version":"1.0.0","exports":{"./base.json":"./base.json"}}\n',
+        "packages/tsconfig/base.json":
+          '{"extends":"../../tsconfig.base.json","compilerOptions":{}}\n',
+        "tsconfig.json":
+          '{"extends":"@repo/tsconfig/base.json","compilerOptions":{}}\n',
+        "src/a.ts": 'import { b } from "@/b";\nexport const a = b;\n',
+        "src/b.ts": "export const b = 1;\n",
+      },
+    ]);
+    try {
+      linkDir(
+        join(repo, "packages", "tsconfig"),
+        join(repo, "node_modules", "@repo", "tsconfig"),
+      );
+      auditClean(repo);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("registry tsconfig extends hoisted above a subfolder project", () => {
+    const { repo, project } = buildRepo([
+      {
+        ".gitignore": "node_modules/\n",
+        "packages/app/tsconfig.json":
+          '{"extends":"@repo/tsconfig/base.json","compilerOptions":{}}\n',
+        "packages/app/src/a.ts":
+          'import { b } from "@/b";\nexport const a = b;\n',
+        "packages/app/src/b.ts": "export const b = 1;\n",
+      },
+    ]);
+    try {
+      place(
+        repo,
+        "node_modules/@repo/tsconfig/package.json",
+        '{"name":"@repo/tsconfig","version":"1.0.0","exports":{"./base.json":"./base.json"}}\n',
+      );
+      place(
+        repo,
+        "node_modules/@repo/tsconfig/base.json",
+        '{"compilerOptions":{"baseUrl":".","paths":{"@/*":["../../../packages/app/src/*"]}}}\n',
+      );
+      auditClean(project);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("workspace import with exports to source", () => {
+    const { repo } = buildRepo([
+      {
+        ".gitignore": "node_modules/\n",
+        "packages/ui/package.json":
+          '{"name":"@repo/ui","version":"1.0.0","exports":{".":"./src/index.ts"}}\n',
+        "packages/ui/src/index.ts":
+          "export function uiFn(): number { return 1; }\nexport const uiVal = 2;\n",
+        "src/a.ts":
+          'import { uiFn, uiVal } from "@repo/ui";\nexport const a = uiFn() + uiVal;\n',
+      },
+    ]);
+    try {
+      linkDir(
+        join(repo, "packages", "ui"),
+        join(repo, "node_modules", "@repo", "ui"),
+      );
+      auditClean(repo);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("workspace import through a pnpm layout", () => {
+    const { repo } = buildRepo([
+      {
+        ".gitignore": "node_modules/\n",
+        "packages/ui/package.json":
+          '{"name":"@repo/ui","version":"1.0.0","exports":{".":"./src/index.ts"}}\n',
+        "packages/ui/src/index.ts":
+          "export function uiFn(): number { return 1; }\n",
+        "src/a.ts":
+          'import { uiFn } from "@repo/ui";\nexport const a = uiFn();\n',
+      },
+    ]);
+    try {
+      const storeEntry = join(
+        repo,
+        "node_modules",
+        ".pnpm",
+        "@repo+ui@1.0.0",
+        "node_modules",
+        "@repo",
+        "ui",
+      );
+      linkDir(join(repo, "packages", "ui"), storeEntry);
+      linkDir(
+        join(
+          repo,
+          "node_modules",
+          ".pnpm",
+          "@repo+ui@1.0.0",
+          "node_modules",
+          "@repo",
+          "ui",
+        ),
+        join(repo, "node_modules", "@repo", "ui"),
+      );
+      auditClean(repo);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("registry library import with types and calls", () => {
+    const { repo } = buildRepo([
+      {
+        ".gitignore": "node_modules/\n",
+        "src/a.ts":
+          'import { libFn, Lib } from "left-lib";\nexport const a = libFn() + Lib.make();\n',
+      },
+    ]);
+    try {
+      place(
+        repo,
+        "node_modules/left-lib/package.json",
+        '{"name":"left-lib","version":"1.0.0","main":"index.js","types":"index.d.ts","exports":{".":{"types":"./index.d.ts","default":"./index.js"}}}\n',
+      );
+      place(
+        repo,
+        "node_modules/left-lib/index.d.ts",
+        "export declare function libFn(): number;\nexport declare class Lib { static make(): number; }\n",
+      );
+      place(
+        repo,
+        "node_modules/left-lib/index.js",
+        "export function libFn() { return 1; }\nexport class Lib { static make() { return 2; } }\n",
+      );
+      auditClean(repo);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("css import from a package", () => {
+    const { repo } = buildRepo([
+      {
+        ".gitignore": "node_modules/\n",
+        "src/local.css": ".local { color: blue; }\n",
+        "src/a.ts":
+          'import "ui-lib/styles.css";\nimport "./local.css";\nimport { lib } from "ui-lib";\nexport const a = lib;\n',
+      },
+    ]);
+    try {
+      place(
+        repo,
+        "node_modules/ui-lib/package.json",
+        '{"name":"ui-lib","version":"1.0.0","exports":{"./styles.css":"./styles.css",".":"./index.js"},"main":"index.js"}\n',
+      );
+      place(repo, "node_modules/ui-lib/styles.css", ".btn { color: red; }\n");
+      place(repo, "node_modules/ui-lib/index.js", "export const lib = 1;\n");
+      auditClean(repo);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("pnpm layout at the root with per-package node_modules", () => {
+    const { repo } = buildRepo([
+      {
+        ".gitignore": "node_modules/\n",
+        "packages/tsconfig/package.json":
+          '{"name":"@repo/tsconfig","version":"1.0.0","exports":{"./base.json":"./base.json"}}\n',
+        "packages/tsconfig/base.json":
+          '{"compilerOptions":{"baseUrl":".","paths":{"@/*":["../../packages/app/src/*"]}}}\n',
+        "packages/ui/package.json":
+          '{"name":"@repo/ui","version":"1.0.0","exports":{".":"./src/index.ts"}}\n',
+        "packages/ui/src/index.ts":
+          "export function uiFn(): number { return 1; }\n",
+        "packages/app/tsconfig.json":
+          '{"extends":"@repo/tsconfig/base.json","compilerOptions":{}}\n',
+        "packages/app/src/b.ts": "export const b = 1;\n",
+        "packages/app/src/a.ts":
+          'import { b } from "@/b";\nimport { uiFn } from "@repo/ui";\nimport { z } from "zod-fake";\nexport const a = b + uiFn() + z;\n',
+      },
+    ]);
+    try {
+      const appModules = join(repo, "packages", "app", "node_modules");
+      linkDir(
+        join(repo, "packages", "tsconfig"),
+        join(appModules, "@repo", "tsconfig"),
+      );
+      linkDir(join(repo, "packages", "ui"), join(appModules, "@repo", "ui"));
+      place(
+        repo,
+        "packages/app/node_modules/.pnpm/zod-fake@1.0.0/node_modules/zod-fake/package.json",
+        '{"name":"zod-fake","version":"1.0.0","main":"index.js"}\n',
+      );
+      place(
+        repo,
+        "packages/app/node_modules/.pnpm/zod-fake@1.0.0/node_modules/zod-fake/index.js",
+        "export const z = 1;\n",
+      );
+      linkDir(
+        join(
+          repo,
+          "packages",
+          "app",
+          "node_modules",
+          ".pnpm",
+          "zod-fake@1.0.0",
+          "node_modules",
+          "zod-fake",
+        ),
+        join(appModules, "zod-fake"),
+      );
+      auditClean(repo);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("unhoisted npm tsconfig package in the project's own node_modules", () => {
+    const { repo } = buildRepo([
+      {
+        ".gitignore": "node_modules/\n",
+        "packages/app/tsconfig.json":
+          '{"extends":"@repo/tsconfig/base.json","compilerOptions":{}}\n',
+        "packages/app/src/a.ts":
+          'import { b } from "@/b";\nexport const a = b;\n',
+        "packages/app/src/b.ts": "export const b = 1;\n",
+      },
+    ]);
+    try {
+      place(
+        repo,
+        "packages/app/node_modules/@repo/tsconfig/package.json",
+        '{"name":"@repo/tsconfig","version":"1.0.0","exports":{"./base.json":"./base.json"}}\n',
+      );
+      place(
+        repo,
+        "packages/app/node_modules/@repo/tsconfig/base.json",
+        '{"compilerOptions":{"baseUrl":".","paths":{"@/*":["../../../src/*"]}}}\n',
+      );
+      auditClean(repo);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("resolves a workspace package moved in the repository from its base place", () => {
+    const { repo } = buildRepo([
+      {
+        ".gitignore": "node_modules/\n",
+        "packages/ui-old/package.json":
+          '{"name":"@repo/ui","version":"1.0.0","exports":{".":"./src/index.ts"}}\n',
+        "packages/ui-old/src/index.ts":
+          "export function uiFn(): number { return 1; }\n",
+        "src/a.ts":
+          'import { uiFn } from "@repo/ui";\nexport const a = uiFn();\n',
+      },
+    ]);
+    try {
+      const uiLink = join(repo, "node_modules", "@repo", "ui");
+      linkDir(join(repo, "packages", "ui-old"), uiLink);
+      const env = Object.fromEntries(
+        Object.entries(process.env).filter(
+          ([name]) => !name.startsWith("GIT_"),
+        ),
+      );
+      const git = (...args: string[]) => {
+        const r = Bun.spawnSync(["git", ...args], { cwd: repo, env });
+        if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+        return r.stdout.toString().trim();
+      };
+      renameSync(
+        join(repo, "packages", "ui-old"),
+        join(repo, "packages", "ui-new"),
+      );
+      git("add", "-A");
+      git(
+        "-c",
+        "user.name=Audit Test",
+        "-c",
+        "user.email=audit@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "-m",
+        "move ui",
+      );
+      rmSync(uiLink, { force: true });
+      linkDir(join(repo, "packages", "ui-new"), uiLink);
+
+      expect(runCli(repo, "--full").exitCode).toBe(0);
+      const result = runCli(repo, "audit", "--base", "HEAD~1", "--json");
+      expect(result.exitCode).toBe(0);
+      const payload = JSON.parse(result.stdout.toString());
+      expect(payload.error).toBeUndefined();
+      expect(payload.deltas.dependencies.removed).toEqual([
+        { from_path: "src/a.ts", to_path: "packages/ui-old/src/index.ts" },
+      ]);
+      expect(payload.deltas.dependencies.added).toEqual([
+        {
+          from_path: "src/a.ts",
+          to_path: "packages/ui-new/src/index.ts",
+          attribution: "introduced",
+        },
+      ]);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
