@@ -27,8 +27,6 @@ import type { ParsedEventedCall } from "./evented-calls";
 import type { ParsedJsxAttribute, ParsedJsxElement } from "./jsx";
 import type { ThisClassTracker } from "./this-class";
 
-export type ExtractionTierId = string;
-
 export interface ComponentDetector {
   enter(name: string): void;
   current(): string | null;
@@ -77,10 +75,8 @@ export interface ScopeTracker {
 }
 
 export interface ExtractContext {
-  readonly filePath: string;
   readonly relPath: string;
   readonly source: string;
-  readonly lang: "ts" | "tsx" | "js" | "jsx";
   readonly isTsx: boolean;
   readonly lineMap: number[];
   readonly comments: readonly Comment[];
@@ -130,7 +126,7 @@ export interface NamedFunction {
 }
 
 export interface TierExtractor {
-  readonly tierId: ExtractionTierId;
+  readonly tierId: string;
   register(visitor: VisitorObject, ctx: ExtractContext): void;
   finalize?(ctx: ExtractContext): void;
 }

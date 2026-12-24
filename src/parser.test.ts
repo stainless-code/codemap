@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import { extractFileData, extractVisibility } from "./parser";
+import { extractVisibility } from "./extractors/jsdoc";
+import { extractFileData } from "./parser";
 
 describe("extractFileData", () => {
   describe("TS / JS extension variants (oxc lang + symbols)", () => {

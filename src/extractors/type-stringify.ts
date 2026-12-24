@@ -240,7 +240,7 @@ export function extractLiteralValue(
   return null;
 }
 
-function parameterName(param: ParamPattern): string {
+export function parameterName(param: ParamPattern): string {
   if (param.type === "Identifier") return param.name;
   if (param.type === "AssignmentPattern") {
     return param.left.type === "Identifier" ? param.left.name : "...";

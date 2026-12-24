@@ -755,21 +755,13 @@ export function cloneTokenVisitor(
       walk(node);
     },
   } as unknown as VisitorObject;
-  for (const t of Object.keys(KEYWORD_TOKENS)) {
-    (visitor as unknown as Record<string, unknown>)[t] =
-      listedForTheCoverageTest;
-    (visitor as unknown as Record<string, unknown>)[`${t}:exit`] =
-      listedForTheCoverageTest;
-  }
-  for (const t of SPECIALISED_TOKEN_TYPES) {
-    (visitor as unknown as Record<string, unknown>)[t] =
-      listedForTheCoverageTest;
-    (visitor as unknown as Record<string, unknown>)[`${t}:exit`] =
+  for (const type of [
+    ...Object.keys(KEYWORD_TOKENS),
+    ...SPECIALISED_TOKEN_TYPES,
+    "BlockStatement",
+  ]) {
+    (visitor as unknown as Record<string, unknown>)[type] =
       listedForTheCoverageTest;
   }
-  (visitor as unknown as Record<string, unknown>)["BlockStatement"] =
-    listedForTheCoverageTest;
-  (visitor as unknown as Record<string, unknown>)["BlockStatement:exit"] =
-    listedForTheCoverageTest;
   return visitor;
 }

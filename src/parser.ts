@@ -60,8 +60,6 @@ import {
 import type { ExtractContext, TierExtractor } from "./extractors/types";
 import { oxcParser } from "./lazy-packages";
 
-export { extractVisibility };
-
 interface ExtractedData {
   parseErrors: import("./db").ParseErrorRow[];
   symbols: SymbolRow[];
@@ -281,10 +279,8 @@ export function extractFileData(
   }
 
   const ctx: ExtractContext = {
-    filePath,
     relPath,
     source,
-    lang,
     isTsx,
     lineMap,
     comments: result.comments,

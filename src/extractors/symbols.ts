@@ -4,7 +4,6 @@ import type {
   Expression,
   Function,
   MethodDefinition,
-  ParamPattern,
   PropertyDefinition,
   PropertyKey,
   Span,
@@ -27,6 +26,7 @@ import { pushDestructuredVars, pushParams, pushTypeParams } from "./params";
 import {
   buildFunctionSignature,
   functionShapeColumns,
+  parameterName,
   extractLiteralValue,
   stringifyTypeNode,
   stringifyTypeParams,
@@ -66,17 +66,6 @@ export function memberName(key: PropertyKey, computed: boolean): string | null {
 function keyWithoutQuotes(key: PropertyKey): Span {
   const quote = key.type === "Literal" && typeof key.value === "string" ? 1 : 0;
   return { start: key.start + quote, end: key.end - quote };
-}
-
-function parameterName(param: ParamPattern): string {
-  if (param.type === "Identifier") return param.name;
-  if (param.type === "AssignmentPattern") {
-    return param.left.type === "Identifier" ? param.left.name : "...";
-  }
-  if (param.type === "RestElement") {
-    return param.argument.type === "Identifier" ? param.argument.name : "...";
-  }
-  return "...";
 }
 
 function isFunctionInit(
@@ -495,8 +484,6 @@ function registerSymbolHandlers(
       if (isModuleExports) return;
       addMethod(node, left.property, left.computed, right);
     },
-
-    "VariableDeclaration:exit"() {},
 
     TSTypeAliasDeclaration(node: VisitorNode<"TSTypeAliasDeclaration">) {
       const name = node.id?.name;

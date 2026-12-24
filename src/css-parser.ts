@@ -37,12 +37,10 @@ export function extractCssData(
   const starts = lineStarts(source);
   const astImportOffsets = new Set<number>();
   const astImportLineSources = new Map<string, number>();
-  const pendingImportSources: string[] = [];
   const addImport = (source: string, lineNumber: number) => {
     const trimmed = source.trim();
     if (trimmed === "") return;
-    const line = lineNumber > 0 ? lineNumber : 1;
-    importSources.push({ source: trimmed, line_number: line });
+    importSources.push({ source: trimmed, line_number: lineNumber });
   };
   const isModule = relPath.endsWith(".module.css");
   const seenClasses = new Set<string>();
@@ -96,11 +94,7 @@ export function extractCssData(
         Rule: {
           import(rule) {
             const located = importStatementLocation(starts, rule.value);
-            if (located === undefined) {
-              if (rule.value.url.trim() !== "") {
-                pendingImportSources.push(rule.value.url);
-              }
-            } else {
+            if (located !== undefined) {
               if (located.offset !== undefined) {
                 astImportOffsets.add(located.offset);
               }
@@ -185,7 +179,6 @@ export function extractCssData(
   extractImportSources(source, starts, addImport, {
     offsets: astImportOffsets,
     lineSources: astImportLineSources,
-    pending: pendingImportSources,
   });
 
   markers.push(...extractMarkers(source, relPath));
@@ -452,7 +445,6 @@ function customPropertyLines(
     const value = lineAtOffset(starts, index);
     if (occurrence === undefined) lines.set(match[1], [value]);
     else occurrence.push(value);
-    if (match[0] === "") CUSTOM_PROPERTY_RE.lastIndex++;
   }
   return lines;
 }
@@ -585,7 +577,6 @@ function splitAtCssLineBreaks(source: string): string[] {
 interface AstImportIndex {
   offsets: Set<number>;
   lineSources: Map<string, number>;
-  pending: string[];
 }
 
 function extractImportSources(
@@ -612,12 +603,6 @@ function extractImportSources(
       return;
     }
     if (consumeLineSource(key)) return;
-    const pendingIndex = ast.pending.indexOf(unescaped);
-    if (pendingIndex >= 0) {
-      ast.pending.splice(pendingIndex, 1);
-      addImport(unescaped, line);
-      return;
-    }
     addImport(unescaped, line);
   };
   let match: RegExpExecArray | null;
@@ -635,9 +620,4 @@ function extractImportSources(
     if (!clean.startsWith("@import", match.index)) continue;
     add(body.trim(), match.index);
   }
-  // Any deferred statement this scan did not find is dropped: searching the
-  // raw text for its URL could land on a comment, an unrelated declaration,
-  // or a statement already emitted — a wrong fact is worse than a missing
-  // one.
-  ast.pending.splice(0);
 }

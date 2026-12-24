@@ -166,17 +166,11 @@ export const referencesExtractor: TierExtractor = {
         if (node.operator === "delete") markPatternWrites(node.argument, false);
       },
       VariableDeclarator(node: VisitorNode<"VariableDeclarator">) {
-        if (node.id?.type === "Identifier") {
-          if (node.init) {
-            writePositions.add(node.id.start);
-            suppressedReads.add(node.id.start);
-          } else {
-            suppressedReads.add(node.id.start);
-          }
-        } else if (node.init) {
-          markPatternWrites(node.id, true);
+        if (node.id.type === "Identifier") {
+          if (node.init) writePositions.add(node.id.start);
+          suppressedReads.add(node.id.start);
         } else {
-          markPatternWrites(node.id, false);
+          markPatternWrites(node.id, node.init !== null);
         }
       },
       ForOfStatement: markLoopWrites,
