@@ -1,0 +1,52 @@
+{
+  "cal.com": {
+    "set": "tuning",
+    "url": "https://github.com/calcom/cal.com.git",
+    "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1"
+  },
+  "excalidraw": {
+    "set": "held-out",
+    "url": "https://github.com/excalidraw/excalidraw.git",
+    "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c"
+  },
+  "n8n": {
+    "set": "tuning",
+    "url": "https://github.com/n8n-io/n8n.git",
+    "commit": "0240373f1e037c6edeb7bd6624785146b40a3cd2"
+  },
+  "nest": {
+    "set": "held-out",
+    "url": "https://github.com/nestjs/nest.git",
+    "commit": "ae947f4d266fce1cc198a70fb145b73a69748d55"
+  },
+  "query": {
+    "set": "tuning",
+    "url": "https://github.com/TanStack/query.git",
+    "commit": "40991b1632e48d50b43c0016fdf4253bd78bc62e"
+  },
+  "svelte": {
+    "set": "held-out",
+    "url": "https://github.com/sveltejs/svelte.git",
+    "commit": "2185d00b751f361ddbd42311bad75888785100e1"
+  },
+  "typescript-eslint": {
+    "set": "tuning",
+    "url": "https://github.com/typescript-eslint/typescript-eslint.git",
+    "commit": "6a7b0eaaadc98efa44f277f72b64b8263ec93d63"
+  },
+  "vite": {
+    "set": "held-out",
+    "url": "https://github.com/vitejs/vite.git",
+    "commit": "532716776412666f8f05de6c87fd114fe9241bf0"
+  },
+  "vscode": {
+    "set": "tuning",
+    "url": "https://github.com/microsoft/vscode.git",
+    "commit": "374cee6a2d7870b495e6aec338dbd8bbe7f7e85b"
+  },
+  "zod": {
+    "set": "held-out",
+    "url": "https://github.com/colinhacks/zod.git",
+    "commit": "43ef1883df72bf73116cd49c5f9e5be057a6ced1"
+  }
+}

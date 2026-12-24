@@ -1,0 +1,140 @@
+import { describe, expect, it } from "bun:test";
+
+import { copyLinesFrom } from "../test-helpers/copies";
+
+const hashes = (source: string): number[] => [...copyLinesFrom(source).hashes];
+const values = (source: string): number[] => [...copyLinesFrom(source).values];
+
+describe("extractCopyLines", () => {
+  it("writes one line for each statement, branch, class member and property of a larger object", () => {
+    const lines = copyLinesFrom(
+      [
+        "class Cart {",
+        "  add(item) {",
+        "    if (item.free) return;",
+        "    else this.items.push(item);",
+        "  }",
+        "}",
+        "const options = {",
+        "  a: 1,",
+        "  b: 2,",
+        "  c: 3,",
+        "};",
+      ].join("\n"),
+    );
+    expect([...lines.startLines]).toEqual([1, 2, 3, 3, 4, 4, 7, 8, 9, 10]);
+    expect([...lines.endLines]).toEqual([6, 5, 4, 3, 4, 4, 11, 8, 9, 10]);
+    expect([...lines.parents]).toEqual([-1, 0, 1, 2, 2, 4, -1, 6, 6, 6]);
+    expect([...lines.lastInside]).toEqual([5, 5, 5, 3, 5, 5, 9, 7, 8, 9]);
+  });
+
+  it("counts names, members, operators, calls and values as tokens, and what the code does as logic", () => {
+    const lines = copyLinesFrom(
+      'const price = order.price * 2;\nsave("price", price);',
+    );
+    expect([...lines.tokens]).toEqual([6, 4]);
+    expect([...lines.logic]).toEqual([1, 1]);
+  });
+
+  it("counts a component as logic, but not an element", () => {
+    expect([...copyLinesFrom('<Field size="1" />;').logic]).toEqual([0, 1]);
+    expect([...copyLinesFrom('<input size="1" />;').logic]).toEqual([0, 0]);
+  });
+
+  it("is the same for the same code in another format", () => {
+    const narrow = [
+      "export const Row = ({ item, onSelect }) => {",
+      "  if (!item) {",
+      "    return null",
+      "  }",
+      "  return (",
+      "    <li",
+      "      className='row'",
+      "      onClick={() => onSelect(item.id, { 'keep': true, })}",
+      "    >",
+      "      Item{' '}",
+      "      {item.name} of the",
+      "      list",
+      "    </li>",
+      "  )",
+      "}",
+    ].join("\n");
+    const wide = [
+      "export const Row = ({ item, onSelect }) => {",
+      "  if (!item) return null;",
+      '  return <li className="row" onClick={() => onSelect(item.id, { keep: true })}>Item {item.name} of the list</li>;',
+      "};",
+    ].join("\n");
+    expect(hashes(narrow)).toEqual(hashes(wide));
+    expect(values(narrow)).toEqual(values(wide));
+  });
+
+  it("writes nothing for imports, exports of names and types", () => {
+    expect(
+      hashes(`
+        import { a } from "./a";
+        const b = require("./b");
+        export { a };
+        export * from "./c";
+        interface Shape { size: number }
+        type Name = string;
+        declare function later(): void;
+      `),
+    ).toEqual([]);
+    expect(hashes("const total = sum<number>(a as number, b!);")).toEqual(
+      hashes("const total = sum(a, b);"),
+    );
+  });
+
+  it("reads the code inside a namespace", () => {
+    expect(hashes("namespace Text { save(1); }")).toEqual(hashes("save(1);"));
+  });
+
+  it("ignores which local names a function has, but not in which pattern", () => {
+    const twice = "function run(first, second) { save(first, first); }";
+    expect(hashes("function go(a, b) { save(a, a); }")).toEqual(hashes(twice));
+    expect(hashes("function go(a, b) { save(a, b); }")).not.toEqual(
+      hashes(twice),
+    );
+  });
+
+  it.each([
+    ["a called function", "save(1);", "load(1);"],
+    ["a member", "user.name;", "user.mail;"],
+    ["an operator", "a + b;", "a * b;"],
+    ["an optional member", "user.name;", "user?.name;"],
+    [
+      "yield and yield*",
+      "function* a() { yield b; }",
+      "function* a() { yield* b; }",
+    ],
+    ["++ before and after", "run(a++);", "run(++a);"],
+    ["an optional call", "run();", "run?.();"],
+    ["true and false", "run(true);", "run(false);"],
+    ["a name of the module", "run(total);", "run(sum);"],
+    ["the number of arguments", "run(a, b);", "run(a);"],
+    ["else if", "if (a) b(); else if (c) d();", "if (a) b(); if (c) d();"],
+    ["await", "run();", "await run();"],
+  ])("sees a difference in %s", (_, before, after) => {
+    expect(hashes(before)).not.toEqual(hashes(after));
+  });
+
+  it("keeps texts and numbers apart from the line", () => {
+    expect(hashes('run("a", 1);')).toEqual(hashes('run("b", 2);'));
+    expect(values('run("a", 1);')).not.toEqual(values('run("b", 2);'));
+    expect(values("<b>one</b>;")).not.toEqual(values("<b>two</b>;"));
+  });
+
+  it("gives a large expression a line of its own, so that a change in it leaves the rest", () => {
+    const call = (last: string) =>
+      `render(first(a.b, a.c, a.d, a.e), second(b.a, b.c, b.d, b.${last}));`;
+    const before = hashes(call("e"));
+    const after = hashes(call("f"));
+    expect(before).toHaveLength(3);
+    expect(after.map((hash, at) => hash === before[at])).toEqual([
+      true,
+      true,
+      false,
+    ]);
+  });
+});

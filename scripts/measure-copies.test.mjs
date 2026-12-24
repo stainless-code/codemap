@@ -1,0 +1,44 @@
+import { expect, it } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { parse } from "./copies/corpus";
+import { readLabels } from "./copies/labels";
+import { applyEdits, renameLocals } from "./copies/syntax";
+
+const FIXTURES = join(import.meta.dirname, "../fixtures/benchmark/copies");
+
+it("has a yes or no and a reason for each labelled finding of a pinned repository", () => {
+  const repositories = JSON.parse(
+    readFileSync(join(FIXTURES, "repositories.json"), "utf8"),
+  );
+  const labels = readLabels();
+  expect(labels.length).toBeGreaterThanOrEqual(300);
+  for (const { repository, a, b, copy, why } of labels) {
+    expect(repositories[repository].commit).toMatch(/^[0-9a-f]{40}$/);
+    expect(a).toMatch(/^\S.*:\d+-\d+$/);
+    expect(b).toMatch(/^\S.*:\d+-\d+$/);
+    expect(copy).toMatch(/^(?:yes|no)$/);
+    expect(why).not.toBe("");
+  }
+});
+
+it("renames local names, but no members, keys or types", () => {
+  const source =
+    "function run({ order }) { const id: order = <order>order.order; save({ order, id: order.id }); }";
+  const edits = renameLocals(parse("a.ts", source), new Set(["order"]));
+  expect(applyEdits(source, edits)).toBe(
+    "function run({ order: orderRenamed }) { const id: order = <order>orderRenamed.order; save({ order: orderRenamed, id: orderRenamed.id }); }",
+  );
+});
+
+it("explains itself without a command", () => {
+  const { status, stderr } = spawnSync(
+    process.execPath,
+    [join(import.meta.dirname, "measure-copies.ts")],
+    { encoding: "utf8" },
+  );
+  expect(status).toBe(2);
+  expect(stderr).toStartWith("usage: bun scripts/measure-copies.ts <command>");
+});
