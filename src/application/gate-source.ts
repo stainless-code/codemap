@@ -1,8 +1,10 @@
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -170,11 +172,32 @@ async function loadConfigFromCopy(
   scratch: string,
   copy: ConfigLocation & { root: string },
 ): Promise<CodemapUserConfig> {
+  refuseLinksOut(join(scratch, "base"), copy);
   const file = findConfigFile(copy);
   if (file === undefined) return {};
   if (file.endsWith(".json")) return loadConfigFile(file);
   linkOwnPackage(scratch);
   return validateExportedConfig(file, runConfigFile(file, scratch, copy.root));
+}
+
+function refuseLinksOut(
+  copyDir: string,
+  { stateDir, configFile }: ConfigLocation,
+): void {
+  const inStateDir = existsSync(stateDir)
+    ? readdirSync(stateDir, { recursive: true, encoding: "utf8" })
+    : [];
+  const paths = [stateDir, ...inStateDir.map((path) => join(stateDir, path))];
+  if (configFile !== undefined) paths.push(configFile);
+  for (const path of paths) {
+    if (lstatSync(path, { throwIfNoEntry: false }) === undefined) continue;
+    if (existsSync(path) && isWithinProjectRoot(copyDir, realpathSync(path))) {
+      continue;
+    }
+    throw new Error(
+      `${path} is a link that leads out of the repository, or to a file that isn't in this commit.`,
+    );
+  }
 }
 
 const OWN_PACKAGE = "@stainless-code/codemap";

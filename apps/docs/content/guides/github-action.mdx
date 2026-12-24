@@ -36,7 +36,7 @@ Default `mode: audit` uses `github.base_ref` when `audit-base` is empty. On non-
 
 ## Run gates on pull requests
 
-Commit your [gate configuration](/guides/gates) and use a Codemap CLI version that supports `gate --format sarif`.
+Commit your [gate configuration](/guides/gates) and use Codemap 0.14 or later. Older versions take the limits from the pull request itself.
 
 ```yaml
 name: Codemap gates
@@ -58,6 +58,8 @@ jobs:
 ```
 
 The gates, their limits, and the project recipes they use [come from the base branch](/guides/gates#limits-come-from-the-base-branch), so a pull request can't raise its own limit. A pull request that adds gates learns what they find, and they count after its merge.
+
+Without the input `version`, the Action takes the CLI version from the checkout, so a pull request can choose an older one. Set `version: "0.14.0"` or later in the workflow: it wins over the project pin.
 
 The Action uses the PR base commit SHA. Set `gate-base` to override it or to run on another event, for example with `gate-base: origin/main` on a feature branch. The checkout must contain the base commit and its history.
 

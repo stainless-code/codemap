@@ -120,11 +120,12 @@ export async function createCodemap(
         : process.cwd();
 
   const loaded = await loadUserConfig(root, options.configFile);
-  const merged = parseCodemapUserConfig({ ...loaded, ...options.config });
+  const overrides = options.config && parseCodemapUserConfig(options.config);
+  const merged = parseCodemapUserConfig({ ...loaded, ...overrides });
   const nextConfig = resolveCodemapConfig(root, merged, {
     ephemeral: options.ephemeral === true,
     configFile: options.configFile,
-    overrides: options.config,
+    overrides,
   });
   // Ephemeral state is one in-memory handle keyed to the config, so installing
   // a new config is what makes the next open replace that handle.

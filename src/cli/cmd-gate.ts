@@ -35,11 +35,10 @@ async function bootstrapWithLimits(
     configFile: opts.configFile,
   });
   const { sha, config } = limits.base;
-  await bootstrapCodemap({ ...opts, userConfig: config }).catch(
-    (error: unknown) => {
-      throw baseConfigError(sha, error);
-    },
-  );
+  const userConfig = { ...config, autoIndex: true };
+  await bootstrapCodemap({ ...opts, userConfig }).catch((error: unknown) => {
+    throw baseConfigError(sha, error);
+  });
   return limits;
 }
 

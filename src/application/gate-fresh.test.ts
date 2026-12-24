@@ -382,7 +382,11 @@ describe("gate transports take their limits from the base", () => {
     }
   }
 
-  const raised = { gates: [{ ...GATE_CONFIG.gates[0], max: 5 }] };
+  const raised = {
+    gates: [{ ...GATE_CONFIG.gates[0], max: 5 }],
+    skipBundledFiles: true,
+    fts5: false,
+  };
 
   it("MCP, HTTP, and API name the count, the limit and its change", async () => {
     const repo = makeRepo("export function bad() {}\n");

@@ -298,6 +298,44 @@ it.skipIf(process.platform === "win32")(
   },
 );
 
+it.skipIf(process.platform === "win32")(
+  "refuses a config of the base that is a link out of it",
+  () => {
+    const root = project({ ...PROJECT, "gates.json": config(gate) });
+    symlinkSync(join(root, "gates.json"), join(root, CONFIG));
+    commitProjectFiles(root, "link");
+    commitChange(root, { "gates.json": config(raised) });
+
+    expect(gateAtBase(root).error).toMatch(
+      new RegExp(`${UNUSABLE}.*config\\.json is a link that leads out`),
+    );
+  },
+);
+
+it("builds the index of a fresh checkout with autoIndex: false", () => {
+  const base = JSON.stringify({ autoIndex: false, gates: [gate] });
+  expect(answerFor({}, { base: { ...PROJECT, [CONFIG]: base } })).toMatchObject(
+    failure,
+  );
+});
+
+it("keeps the base index of other settings apart", () => {
+  const introduced = {
+    gates: [{ ...gate, scope: "introduced", max: 0 }],
+  };
+  const root = project({
+    ...PROJECT,
+    [CONFIG]: JSON.stringify(introduced),
+    "ci.json": JSON.stringify({ ...introduced, include: ["src/none.ts"] }),
+    "src/none.ts": "export const none = 1;",
+  });
+  commitChange(root, { "head.txt": "" });
+
+  const other = gateAtBase(root, "--config", "ci.json");
+  expect(other).toMatchObject({ code: 0, gates: [{ count: 0 }] });
+  expect(gateAtBase(root)).toMatchObject({ code: 0, gates: [{ count: 0 }] });
+});
+
 it("counts the working tree without --base", () => {
   const root = project();
   commitChange(root, { [CONFIG]: config({ ...gate, max: 50 }) });

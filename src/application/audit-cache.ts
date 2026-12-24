@@ -39,6 +39,7 @@ export function auditCacheDir(projectRoot: string): string {
 
 export interface WorktreeCacheOpts {
   projectRoot: string;
+  settings?: string;
 }
 
 function entryNamePrefix(): string {
@@ -46,11 +47,13 @@ function entryNamePrefix(): string {
 }
 
 function cacheEntryPath(sha: string, opts: WorktreeCacheOpts): string {
-  const prefix = projectRepoPrefix(opts.projectRoot);
+  const identity = [projectRepoPrefix(opts.projectRoot), opts.settings]
+    .filter(Boolean)
+    .join("\0");
   const suffix =
-    prefix === ""
+    identity === ""
       ? ""
-      : `-${createHash("sha256").update(prefix).digest("hex").slice(0, 16)}`;
+      : `-${createHash("sha256").update(identity).digest("hex").slice(0, 16)}`;
   return join(
     auditCacheDir(opts.projectRoot),
     `${entryNamePrefix()}${sha}${suffix}`,

@@ -992,7 +992,7 @@ export async function runPreparedGate(
       { mayBeAbsent: true },
     );
   }
-  gatePreflight(gates, base);
+  gatePreflight(limits.gates, base);
 
   if (isEphemeralMode()) {
     if (opts.noAutoIndex === true) {

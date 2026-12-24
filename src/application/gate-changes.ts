@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
+import { resolveCodemapConfig } from "../config";
 import type { CodemapUserConfig, GateConfig } from "../config";
 import type { GateEnvelope } from "./gate-engine";
 import type { LoadedRecipes } from "./recipes-loader";
@@ -50,26 +51,30 @@ export interface GateSource {
   recipes: LoadedRecipes;
 }
 
-const COUNTED_SETTINGS = [
-  "include",
-  "excludeDirNames",
-  "skipBundledFiles",
-  "tsconfigPath",
-  "fts5",
-  "clones",
-  "churn",
-  "synthesis",
-  "boundaries",
-  "rules",
-] as const satisfies readonly (keyof CodemapUserConfig)[];
+function countedSettings({ tsconfigPath, ...user }: CodemapUserConfig) {
+  const config = resolveCodemapConfig(".", user);
+  return {
+    include: config.include,
+    excludeDirNames: config.excludeDirNames,
+    skipBundledFiles: config.skipBundledFiles,
+    tsconfigPath,
+    fts5: config.fts5,
+    clones: config.clones,
+    churn: config.churn,
+    synthesis: config.synthesis,
+    boundaries: config.boundaries,
+    rules: config.rules,
+  };
+}
 
 export function changedSettings(
   from: CodemapUserConfig,
   to: CodemapUserConfig,
 ): string[] {
-  return COUNTED_SETTINGS.filter(
-    (key) => !isDeepStrictEqual(from[key], to[key]),
-  );
+  const after = new Map(Object.entries(countedSettings(to)));
+  return Object.entries(countedSettings(from))
+    .filter(([key, value]) => !isDeepStrictEqual(value, after.get(key)))
+    .map(([key]) => key);
 }
 
 export function compareGates(base: GateSource, head: GateSource): GateChanges {

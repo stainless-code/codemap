@@ -123,6 +123,6 @@ export function refuseCommittedIndex({
   const [file] = stdout.split("\0");
   if (!file) return;
   throw new GatePreflightError(
-    `codemap gate: Git tracks ${file}. Codemap writes this file itself, and a committed one can hold any answer. Remove it with \`git rm --cached\`, and commit that.`,
+    `codemap gate: Git tracks ${file}. Codemap writes this file itself, and a committed one can hold any answer. Delete it with \`git rm -f\` (a folder needs \`-r\`), and commit that. Codemap builds it again.`,
   );
 }

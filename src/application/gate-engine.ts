@@ -6,7 +6,7 @@ import {
   PATH_COLUMNS,
 } from "../git-changed";
 import { gitSpawnEnv } from "../git-env";
-import { getStateDir, isEphemeralMode } from "../runtime";
+import { getCodemapConfig, getStateDir, isEphemeralMode } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import type { CodemapDatabase } from "../sqlite-db";
 import { answerActions } from "./answer-notes";
@@ -22,6 +22,7 @@ import { describeGateChanges } from "./gate-changes";
 import type { GateChanges, GateTrial } from "./gate-changes";
 import type { GateLimits } from "./gate-limits";
 import { withQueryRows } from "./index-engine";
+import { computeIndexFingerprint } from "./index-fingerprint";
 import { findMissingData } from "./missing-data";
 import { formatGateAnnotations, formatGateSarif } from "./output-formatters";
 import { renderGateComment } from "./pr-comment-engine";
@@ -195,6 +196,7 @@ function evaluateGate(
           sql,
           recipeId: recipe?.id,
           bindValues: bindValues ?? [],
+          params: recipe?.params,
         }).find(({ isBlind }) => isBlind);
         if (missing !== undefined) throw new Error(missing.message);
         let selected: unknown[] = found;
@@ -280,7 +282,8 @@ function tryNewGates(
       return { count, max };
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      return { error: reason.replace(`Gate "${gate.name}" `, "") };
+      const own = reason.replace(`Gate "${gate.name}"`, "");
+      return { error: own.replace(/^:? /, "") };
     }
   };
   return {
@@ -307,9 +310,13 @@ export async function runGates(
   const changed = config.find((gate) => gate.scope === "changed");
   const scoped = findScopedGate(config);
   let changedFiles: Set<string> | undefined;
+  const scopeErrors = new Map<GateConfig["scope"], string>();
   function evaluate(baseDb?: CodemapDatabase): GateEnvelope {
-    const run = (gate: GateConfig, from = recipes) =>
-      evaluateGate(gate, from, baseDb, changedFiles, root);
+    const run = (gate: GateConfig, from = recipes) => {
+      const error = scopeErrors.get(gate.scope);
+      if (error !== undefined) throw new Error(`Gate "${gate.name}"${error}`);
+      return evaluateGate(gate, from, baseDb, changedFiles, root);
+    };
     const gates = counted.map((gate) => run(gate));
     const failed = gates.filter((gate) => gate.status === "fail");
     const status = failed.some((gate) => gate.level === "error")
@@ -336,21 +343,25 @@ export async function runGates(
   // Argument check first: the same `--base` requirement `Codemap#gate()`
   // applies before it builds the in-memory index.
   const { sha, config: userConfig } = requireGateBase(scoped, base);
-  assertBaseSnapshotGateAllowed(config, base);
   if (changed !== undefined) {
     const files = getFilesChangedSince(sha, root, gitSpawnEnv(root));
-    if (!files.ok)
-      throw new Error(
-        `Gate "${changed.name}": ${files.error.replace(/^--changed-since/, "--base")}`,
-      );
-    changedFiles = files.files;
+    if (files.ok) changedFiles = files.files;
+    else {
+      const reason = files.error.replace(/^--changed-since/, "--base");
+      scopeErrors.set("changed", `: ${reason}`);
+    }
   }
   if (introduced === undefined) return await evaluateLocked();
 
+  const indexed = getCodemapConfig();
   const result = await withWorktreeSnapshot(
     {
       projectRoot: root,
       sha,
+      settings: JSON.stringify([
+        computeIndexFingerprint(indexed, sha, ""),
+        indexed.clones,
+      ]),
       reindex: makeWorktreeReindex({
         pinDatabaseToCache: true,
         headRoot: root,
@@ -367,12 +378,10 @@ export async function runGates(
       }
     },
   );
-  if ("error" in result) {
-    throw new Error(
-      `Gate "${introduced.name}" --base: ${result.error.replace(/^codemap audit: /, "")}`,
-    );
-  }
-  return result;
+  if (!("error" in result)) return result;
+  const reason = result.error.replace(/^codemap audit: /, "");
+  scopeErrors.set("introduced", ` --base: ${reason}`);
+  return await evaluateLocked();
 }
 
 export type GateFormat = "sarif" | "annotations" | "markdown";
