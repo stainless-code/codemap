@@ -1,13 +1,3 @@
-/**
- * Unit tests for `scripts/detect-pm.mjs`. Spawns the script as a child
- * process with controlled `WORKING_DIRECTORY` + `PACKAGE_MANAGER` +
- * `VERSION` env vars; asserts on stdout (when `GITHUB_OUTPUT` is unset
- * the script prints `key=value\n` lines to stdout for inspection).
- *
- * Lockfile fixtures live under `fixtures/detect-pm/<scenario>/` so the
- * test doesn't have to touch the actual repo's lockfile state.
- */
-
 import { describe, expect, it, beforeAll, afterAll } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
@@ -131,7 +121,6 @@ describe("scripts/detect-pm.mjs", () => {
     const out = runDetect({ WORKING_DIRECTORY: dir });
     expect(out.agent).toBe("npm");
     expect(out.install_method).toBe("project-installed");
-    // bin alias is `codemap` regardless of the scoped package name
     expect(out.exec).toContain("codemap");
     expect(out.exec).not.toContain("@stainless-code/codemap@");
   });
@@ -173,7 +162,6 @@ describe("scripts/detect-pm.mjs", () => {
     });
     const out = runDetect({ WORKING_DIRECTORY: dir, VERSION: "1.2.3" });
     expect(out.install_method).toBe("dlx-pinned");
-    // dlx must use the scoped name so the right registry entry resolves
     expect(out.exec).toContain("@stainless-code/codemap@1.2.3");
   });
 
@@ -347,9 +335,6 @@ describe("scripts/detect-pm.mjs", () => {
   });
 
   it("respects packageManager field over lockfile when both present", () => {
-    // Per `package-manager-detector` strategy order — `packageManager-field`
-    // wins over `lockfile`. Useful for monorepos that have a stale
-    // package-lock.json but officially use pnpm via corepack.
     const dir = makeFixture("packageManager-field-fixture", {
       "package.json": JSON.stringify({ packageManager: "pnpm@9.0.0" }),
       "package-lock.json": "{}",

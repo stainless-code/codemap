@@ -3,7 +3,6 @@ import { unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
- * Plan 2 slice 2.2 — measured coverage overrides graph tiers when ingest ran.
  * Each case indexes `fixtures/minimal` itself — do not rely on `test:golden`
  * (which runs after `test:scripts` in `check`) or on a leftover DB.
  */

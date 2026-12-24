@@ -1,8 +1,7 @@
 #!/usr/bin/env bun
 // Run a package script against every changed file — working tree + staged +
 // untracked, deduplicated — the single definition behind the `*:changes`
-// scripts. Usage: bun scripts/run-on-changed-files.ts <package-script>
-// Exits 0 quietly when nothing changed.
+// scripts.
 import { $ } from "bun";
 
 const task = process.argv[2];

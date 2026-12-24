@@ -25,7 +25,6 @@ afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-/** A stand-in for a built codemap: logs its name, writes an index, then runs `body`. */
 function fakeBuild(name, body) {
   const file = join(folder, `${name}.mjs`);
   writeFileSync(

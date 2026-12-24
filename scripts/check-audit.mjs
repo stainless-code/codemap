@@ -6,8 +6,6 @@
  *   1. Runtime (no exceptions) — high/critical in root `dependencies`
  *      closure from `bun.lock` fails.
  *   2. Docs/dev — high/critical fails unless allowlisted with reason/expires.
- *
- * Run as: `bun scripts/check-audit.mjs` (CLI) or import helpers in tests.
  */
 
 import { spawnSync } from "node:child_process";
@@ -47,7 +45,6 @@ function isPlainObject(value) {
 }
 
 /**
- * `>= 1.0.0` and `>=1.0.0` mean the same.
  * @param {string} range
  * @returns {string}
  */
@@ -71,10 +68,6 @@ function isReadableRange(range) {
 }
 
 /**
- * Fail-closed semver check: true means "treat as vulnerable".
- * Only a clean version proven outside a readable comparator range is safe.
- * Every `||` branch must be proven safe. Missing or unreadable ranges and
- * prerelease versions are never safe.
  * @param {unknown} version
  * @param {unknown} range
  * @returns {boolean}
@@ -123,7 +116,6 @@ export function parseBunLock(text) {
 }
 
 /**
- * Split a lock key into logical segments ("@scope/name" is one segment).
  * @param {string} key
  * @returns {string[]}
  */
@@ -142,7 +134,6 @@ function logicalSegments(key) {
 }
 
 /**
- * Parent chain from longest to shortest: "a/b/c" -> ["a/b/c", "a/b", "a"].
  * @param {string} key
  * @returns {string[]}
  */
@@ -266,8 +257,6 @@ export function computeRuntime(lockObj) {
     }
   };
 
-  // Root edges: dependencies, peerDependencies, optionalDependencies.
-  // Root has no optionalPeers list, so a missing root peer fails closed.
   follow("", rootWs["dependencies"], "dependencies", []);
   follow("", rootWs["peerDependencies"], "peerDependencies", []);
   follow("", rootWs["optionalDependencies"], "optionalDependencies", []);
@@ -285,7 +274,6 @@ export function computeRuntime(lockObj) {
     if (!versions.has(name)) versions.set(name, new Set());
     /** @type {Set<string>} */ (versions.get(name)).add(version);
     const meta = entry[2];
-    // Registry entries are [spec, registry, data, hash]. Others (git, folder,
     // workspace) keep their dependencies elsewhere, so reading on would miss them.
     if (typeof entry[1] !== "string" || !isPlainObject(meta)) {
       throw new Error(
@@ -414,7 +402,6 @@ export function checkAudit(auditObj, allowlist, runtime, today) {
     return { failures, warnings };
   }
 
-  // Normalize runtime input
   /** @type {Set<string>} */
   let runtimePackages;
   /** @type {Map<string, unknown> | undefined} */
@@ -446,7 +433,6 @@ export function checkAudit(auditObj, allowlist, runtime, today) {
   /** @type {Set<string>} */
   const matched = new Set();
 
-  // Validate audit shape
   for (const [pkg, advisories] of Object.entries(auditObj)) {
     if (!Array.isArray(advisories)) {
       failures.push(
@@ -489,8 +475,6 @@ export function checkAudit(auditObj, allowlist, runtime, today) {
         typeof a["vulnerable_versions"] === "string"
           ? String(a["vulnerable_versions"])
           : "";
-      // Determine if runtime: any reachable version that cannot be proven
-      // outside the vulnerable range counts as runtime.
       let isRuntime = false;
       if (runtimeVersions) {
         const ver = runtimeVersions.get(pkg);
@@ -510,7 +494,6 @@ export function checkAudit(auditObj, allowlist, runtime, today) {
             isRuntime = vs.some((v) => satisfies(v, vuln));
           }
         } else {
-          // Package name in set but version unknown: treat as runtime
           isRuntime = runtimePackages.has(pkg);
         }
       } else {
@@ -580,8 +563,6 @@ function readJsonFile(path) {
 }
 
 /**
- * The report from a finished `bun audit --json`. Only exit 0 (clean) and exit 1
- * (advisories found) are results; anything else is a tool failure.
  * @param {{ status: number | null; signal: string | null; stdout: string; stderr?: string; error?: Error }} run
  * @returns {Record<string, unknown>}
  */
@@ -674,7 +655,6 @@ function parseArgs(argv) {
 function main() {
   const opts = parseArgs(process.argv);
 
-  // Allowlist
   if (!existsSync(opts.allowlistPath)) {
     console.error(`::error::allowlist file not found: ${opts.allowlistPath}`);
     process.exit(1);
@@ -689,7 +669,6 @@ function main() {
     process.exit(1);
   }
 
-  // Lock
   if (!existsSync(opts.lockPath)) {
     console.error(`::error::bun.lock not found: ${opts.lockPath}`);
     process.exit(1);
@@ -706,7 +685,6 @@ function main() {
     process.exit(1);
   }
 
-  // Audit JSON
   let auditObj;
   if (opts.auditJsonPath) {
     try {

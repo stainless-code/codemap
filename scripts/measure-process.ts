@@ -12,7 +12,6 @@ export function highest(values: (number | undefined)[]): number | undefined {
   return known.length === 0 ? undefined : Math.max(...known);
 }
 
-/** Peak memory of a process and its children, seen from outside. */
 export function watchMemory(pid: number) {
   let peak: number | undefined;
   const sample = (): void => {
@@ -22,7 +21,6 @@ export function watchMemory(pid: number) {
   return {
     peak: () => peak,
     stop: () => clearInterval(timer),
-    /** The peak since the last call, with a sample of right now. */
     takePeak(): number | undefined {
       sample();
       const taken = peak;

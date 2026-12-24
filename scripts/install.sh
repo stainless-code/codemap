@@ -22,7 +22,6 @@ roll_back() {
   if [ -d "$TRASH" ]; then
     rm -rf "$TARGET_DIR"; mv "$TRASH" "$TARGET_DIR"
   elif [ -z "$TRASH" ]; then
-    # The switch is done when the link names the new folder. Then keep it.
     [ "$(readlink "$INSTALL/$BINARY" 2>/dev/null)" != "versions/$VERSION/$BINARY" ] || return 0
     rm -rf "$TARGET_DIR"
   fi
@@ -250,12 +249,9 @@ fetch_file() {
     *) FETCH_REASON="$(printf '%s' "$fetch_out" | tr '\n' ' ' | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//')" ;;
   esac
   [ "$fetch_ok" = 1 ] || return 1
-  # curl's exit code decides; the status only explains a failure. file://
-  # transfers report 000 although they succeed.
   case "$FETCH_HTTP" in 2*|000) return 0 ;; *) return 1 ;; esac
 }
 die_download_failed() {
-  # $1 = url that failed, $2 = message for a true 404 response
   if [ "$FETCH_HTTP" = 404 ]; then
     die "$2"
   fi
@@ -431,7 +427,6 @@ update_profile() {
   PROFILE_MSG="install: appended $INSTALL to PATH in $PROFILE (restart your shell)"
 }
 
-# From here to the switch, cleanup undoes every step.
 previous_target="$(readlink "$INSTALL/$BINARY" 2>/dev/null || true)"
 previous="${previous_target%/"$BINARY"}"; previous="${previous##*/}"
 if [ -f "$RECEIPT" ]; then cp "$RECEIPT" "$TMP/old-receipt" || die "could not read $RECEIPT; old version kept"; fi

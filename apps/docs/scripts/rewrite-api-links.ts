@@ -74,7 +74,6 @@ async function collectMarkdownFiles(
   return files;
 }
 
-/** Blume heading ids: lowercase, spaces→`-`, strip non `[a-z0-9-]`. */
 function slugifyHeading(text: string): string {
   return text
     .trim()
@@ -107,7 +106,6 @@ function collectHeadingSlugs(content: string): Set<string> {
   return slugs;
 }
 
-/** TypeDoc `<a id="…">` member anchors (not markdown headings). */
 const HTML_ID = /<a\s+id="([^"]+)"/g;
 
 function collectHtmlIds(content: string): Set<string> {
@@ -176,7 +174,6 @@ function resolveTargetFile(
   return `${resolved}.mdx`;
 }
 
-/** Resolve an internal link to a `/reference/api` slug (index → `""`). */
 function slugFromPathname(
   sourceFile: string,
   rootDir: string,
@@ -197,7 +194,6 @@ function slugFromPathname(
     return collapseIndexSlug(dashed.slice(API_BASE.length).replace(/^\//, ""));
   }
 
-  // Bare relative slug → resolve to a file.
   if (!dashed.startsWith("/")) {
     const targetFile = resolveTargetFile(sourceFile, rootDir, dashed);
     return targetFile ? fileToSlug(targetFile, rootDir) : null;
@@ -240,7 +236,6 @@ function normalizeAnchor(
   return anchor;
 }
 
-/** Slug relative to the API root (`index.md` → empty). */
 function collapseIndexSlug(slug: string): string {
   if (slug === "index") return "";
   if (slug.endsWith("/index")) return slug.slice(0, -"/index".length);
@@ -252,17 +247,14 @@ function dashify(segment: string): string {
   return segment.replace(/\./g, "-");
 }
 
-/** Drop redundant TypeDoc `src` path segments (`foo/src/bar` → `foo/bar`). */
 function dropSrc(segments: string[]): string[] {
   return segments.filter((segment) => segment !== "src");
 }
 
-/** Drop `src` from a dot-joined slug segment, then dashify (`core.src` → `core`). */
 function cleanSegment(segment: string): string {
   return dashify(dropSrc(segment.split(".")).join("."));
 }
 
-/** Strip ext, drop `src` segments, dashify — for incoming link pathnames. */
 function cleanPathname(pathname: string): string {
   const stripped = pathname.replace(/\.mdx?$/i, "");
   return stripped
@@ -271,7 +263,6 @@ function cleanPathname(pathname: string): string {
     .join("/");
 }
 
-/** Drop `src` from a slash-joined display title, keeping `/` for labels. */
 function cleanTitle(title: string): string {
   return dropSrc(title.split("/")).join("/");
 }
@@ -282,7 +273,6 @@ function fileToSlug(file: string, rootDir: string): string {
   return cleanSegment(collapseIndexSlug(withoutExt));
 }
 
-/** Rename dotted TypeDoc slugs to dash-slugs (idempotent). */
 async function renameToDashSlugs(
   files: string[],
   rootDir: string,
@@ -330,7 +320,6 @@ function rewriteLink(
   const pathname = hashIndex === -1 ? target : target.slice(0, hashIndex);
   const anchor = hashIndex === -1 ? "" : target.slice(hashIndex + 1);
 
-  // Pure in-page anchor (`#foo`) — keep anchor-only, normalize the anchor.
   if (!pathname && anchor) {
     const targetFile = sourceFile;
     const normalizedAnchor = normalizeAnchor(
@@ -384,7 +373,6 @@ function rewriteLink(
     };
   }
 
-  // Already-relative links we can't resolve to a slug — anchor normalize only.
   if (pathname && !pathname.startsWith("/")) {
     const targetFile = resolveTargetFile(sourceFile, rootDir, pathname);
     const normalizedAnchor = normalizeAnchor(
@@ -413,12 +401,10 @@ function rewriteLink(
 const FRONTMATTER_OPEN = /^---\r?\n/;
 const H1_LINE = /^#\s+(.+?)\s*$/;
 
-/** Quote a string as a YAML double-quoted scalar. */
 function yamlString(s: string): string {
   return `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
-/** Move first body H1 into frontmatter `title` and drop the body H1. */
 function extractTitle(content: string): {
   content: string;
   title: string | null;

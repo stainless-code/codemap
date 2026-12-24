@@ -1,8 +1,4 @@
 import { describe, expect, it } from "bun:test";
-/**
- * Plan 2 slice 2.0 — locks reachability tier counts on fixtures/minimal.
- * Run via `bun run test:scripts`.
- */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 

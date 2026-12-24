@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Agent eval harness — local A/B probe or live MCP run (dev/CI only, not shipped in npm).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -1,8 +1,3 @@
-/**
- * End-to-end agents init on a copy of fixtures/minimal (dummy corpus).
- * Exercises template copy, IDE mirrors, pointers, MCP safety, and side-effect re-runs.
- */
-
 import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
@@ -231,8 +226,6 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
         "user-owned codemap slot",
         "utf-8",
       );
-      // A refused target is named as failed and the run reports false
-      // (CLI exit 1) instead of throwing past the remaining targets.
       const refusedLines = [];
       const originalLog = console.log;
       console.log = (...args) => refusedLines.push(args.join(" "));

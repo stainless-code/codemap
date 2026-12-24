@@ -58,7 +58,6 @@ function runRegexTraditional(spec: {
   return { results, filesRead: files.length, bytesRead: totalBytes };
 }
 
-/** Agent-discovery tool sequence for glob → read → grep (no MCP). */
 export function traditionalToolSequence(filesRead: number): string[] {
   const seq: string[] = ["glob"];
   for (let i = 0; i < filesRead; i++) seq.push("read");

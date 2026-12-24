@@ -50,7 +50,6 @@ afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-/** Runs the code of this repository, so that no build is needed. */
 function build(shortcut = "") {
   const file = join(folder, "codemap.mjs");
   writeFileSync(

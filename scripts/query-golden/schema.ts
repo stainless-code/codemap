@@ -28,14 +28,9 @@ export const matchSchema = z.union([
 
 export type GoldenMatch = z.infer<typeof matchSchema>;
 
-/**
- * One-time or per-scenario setup step. Extend the union as more one-shot
- * ingest / reset verbs land.
- */
 export const setupStepSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("ingest-coverage"),
-    /** Path relative to the fixture root (e.g. `coverage/coverage-final.json`). */
     path: z.string().min(1),
   }),
   z.object({
@@ -43,7 +38,6 @@ export const setupStepSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("seed-file-churn"),
-    /** Path relative to fixture root (JSON array of FileChurnRow). */
     path: z.string().min(1),
   }),
 ]);
@@ -60,7 +54,6 @@ export const scenarioSchema = z
       .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
       .optional(),
     match: matchSchema.optional(),
-    /** Runs after global `setup` and before this scenario's query (e.g. clear coverage). */
     preSetup: z.array(setupStepSchema).optional(),
     budgetMs: z.number().positive().optional(),
   })
@@ -75,9 +68,7 @@ export const scenarioSchema = z
   .refine(
     (s) => {
       // Raw-SQL scenarios cannot declare params; recipe-param validation
-      // (`resolveRecipeParams`) only runs on the recipe path. The runtime
-      // check in `query-golden.ts` enforces the same invariant; this
-      // schema-level refine fails at parse time with a clearer message.
+      // (`resolveRecipeParams`) only runs on the recipe path.
       const hasParams = s.params !== undefined;
       const hasSql = typeof s.sql === "string" && s.sql.length > 0;
       return !hasParams || !hasSql;

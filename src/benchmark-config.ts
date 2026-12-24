@@ -34,9 +34,6 @@ interface BenchmarkConfigFile {
   scenarios: ConfigScenario[];
 }
 
-/**
- * Reject mutating or multi-statement SQL. Benchmark JSON is local/trusted but must not run DDL/DML against the codemap index.
- */
 export function assertReadOnlyIndexedSql(sql: string): void {
   const trimmed = sql.trim();
   if (trimmed === "") throw new Error("indexedSql must be non-empty");
@@ -67,10 +64,6 @@ function isBuiltin(t: TraditionalSpec): t is TraditionalBuiltinSpec {
   return "builtin" in t && t.builtin === "fanoutImportLines";
 }
 
-/**
- * All global matches for `regex` in `content`. Advances `lastIndex` after zero-length
- * hits so patterns like `(a|)` cannot stall the benchmark runner.
- */
 export function collectGlobalRegexMatches(
   content: string,
   regex: string,
@@ -189,7 +182,6 @@ function parseConfigJson(raw: string): BenchmarkConfigFile {
 }
 
 /**
- * Load scenarios from a JSON file (**`CODEMAP_BENCHMARK_CONFIG`**).
  * The path is resolved from **`process.cwd()`** via **`resolve(configPath)`** (not relative to this module); use an absolute path or a path relative to the shell cwd.
  */
 export function loadScenariosFromConfigFile(

@@ -1,21 +1,3 @@
-/**
- * Every remote `uses:` in `.github/**` and `action.yml` must pin a 40-hex
- * commit SHA with a trailing version comment (e.g. `owner/repo@<sha> # v7`).
- *
- * Tags and branches are mutable, so an unpinned action can change under us
- * without review. Local (`./`) references are exempt; `docker://` images must
- * pin an immutable `@sha256:` digest.
- *
- * Files are parsed with `Bun.YAML` so multiline scalars (`- uses:` on one line,
- * the ref on the next) and reusable-workflow `jobs.*.uses` are covered. Version
- * comments are read from the raw line that carries each value, and the count of
- * raw `uses:` entries must match the parsed walk — unsupported syntax (e.g. a
- * flow mapping) fails instead of being skipped.
- *
- * Runs as part of `bun run test:scripts` (CI `test` job), so an unpinned
- * `uses:` fails CI.
- */
-
 import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,7 +15,6 @@ const DOCKER_DIGEST_REF = /^docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}$/;
  */
 
 /**
- * Ordered `uses:` occurrences, inline or multiline, skipping comment lines.
  * @param {string} text
  * @returns {RawUses[]}
  */
@@ -41,12 +22,10 @@ function rawUses(text) {
   const lines = text.split("\n");
   /** @type {RawUses[]} */
   const out = [];
-  /** Indent of the key that opened a `|` / `>` block scalar, or -1 outside one. */
   let blockIndent = -1;
   for (const [index, line] of lines.entries()) {
     const indent = line.length - line.trimStart().length;
     if (blockIndent !== -1) {
-      // Block scalar content (e.g. a `run: |` heredoc) is text, not YAML keys.
       if (line.trim() === "" || indent > blockIndent) continue;
       blockIndent = -1;
     }
@@ -82,7 +61,6 @@ function rawUses(text) {
       comment = rest.replace(/^#\s*/, "").trim();
       rest = "";
     }
-    // Quoted scalars parse to the unquoted ref.
     const quoted = /^(["'])(.*)\1$/.exec(rest);
     if (quoted) rest = quoted[2];
     out.push({ line: lineNumber, ref: rest, comment });
@@ -91,8 +69,6 @@ function rawUses(text) {
 }
 
 /**
- * Every `uses:` value the workflow/action schema can carry, in document order:
- * step refs plus reusable-workflow `jobs.<id>.uses`.
  * @param {unknown} doc
  * @returns {string[]}
  */
@@ -313,9 +289,6 @@ describe("GitHub Actions pins", () => {
   });
 
   it("runs every setup-node at a version that satisfies engines.node", () => {
-    // Codemap refuses to start below its engines floor (Node 22.12/22.13
-    // crash its SQLite module), so an Action pinning an older Node would
-    // break every run after publish.
     const engines = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))
       .engines?.node;
     const floor = /^>=(\d+)\.(\d+)\.(\d+)$/.exec(engines ?? "");

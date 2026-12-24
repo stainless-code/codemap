@@ -7,10 +7,6 @@
  * and kept patches, changelogUrl, advisory URL) are artifact fields, so
  * model priors can't sneak in.
  *
- * Usage:
- *   bun run upgrade-packages:evidence [--out <path>] [--only <pkg>]
- *   bun run upgrade-packages:evidence --only immer   # tracer bullet
- *
  * Defaults: --out scripts/upgrade-packages/artifact.json; cache colocated
  * at scripts/upgrade-packages/.cache/ (GHSA 1h, bun pm diff 7d). Artifact
  * schema: see `Evidence` type below.
@@ -26,10 +22,6 @@ import {
   selectPatchPaths,
 } from "./tarball-delta";
 
-// ────────────────────────────────────────────────────────────────────────────
-// Types — the artifact contract the AI agent reads
-// ────────────────────────────────────────────────────────────────────────────
-
 type BumpClass = "patch" | "minor" | "major" | "prerelease" | "no-op";
 
 interface OutdatedPkg {
@@ -37,23 +29,23 @@ interface OutdatedPkg {
   current: string;
   latest: string;
   bumpClass: BumpClass;
-  coupledWith: string[]; // peer/dep that forces a higher band (filled naively here)
+  coupledWith: string[];
   dev: boolean;
 }
 
 interface AdvisoryVuln {
-  id: string; // GHSA id
+  id: string;
   cveId: string | null;
   severity: string;
   vulnerableRange: string | null;
   fixedIn: string | null;
-  installedInRange: boolean; // script-computed vs installed version
+  installedInRange: boolean;
   verdict:
     | "priority-bump"
     | "needs-higher-target"
     | "cleared-at-current"
     | "unpatched"
-    | "check-failed"; // gh/parse/cache failure — inconclusive, not a real vuln
+    | "check-failed";
   url: string;
   error?: string;
 }
@@ -61,8 +53,8 @@ interface AdvisoryVuln {
 interface Usage {
   importedSymbols: string[];
   typeOnlySymbols: string[];
-  sites: string[]; // import file:line
-  callSites: string[]; // reference file:line (codemap only)
+  sites: string[];
+  callSites: string[];
   source: "codemap" | "grep";
 }
 
@@ -79,16 +71,12 @@ interface Evidence {
   };
   outdated: OutdatedPkg[];
   audit: {
-    bunAudit: unknown; // raw bun audit --json payload
+    bunAudit: unknown;
     ghsa: { pkg: string; advisories: AdvisoryVuln[] }[];
   };
   deltas: Record<string, Delta[]>;
   usage: Record<string, Usage>;
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Shell helpers
-// ────────────────────────────────────────────────────────────────────────────
 
 async function run(
   cmd: string[],
@@ -118,7 +106,6 @@ async function run(
   throw new Error("unreachable");
 }
 
-/** Run a command, return stdout even on non-zero exit (for tolerant gatherers). */
 async function runSoft(
   cmd: string[],
 ): Promise<{ ok: boolean; stdout: string; code: number }> {
@@ -145,10 +132,8 @@ async function ghGate() {
   lastGhCall = Date.now();
 }
 
-// ────────────────────────────────────────────────────────────────────────────
 // Disk cache for gh release/advisory data — iterative runs don't re-fetch,
 // so repeated runs (and re-runs after a rate-limit) are fast and don't re-trip it.
-// ────────────────────────────────────────────────────────────────────────────
 
 const SCRIPT_DIR = import.meta.dir;
 const CACHE_DIR = `${SCRIPT_DIR}/.cache`;
@@ -173,7 +158,6 @@ async function readCache(
 
 async function writeCache(key: string, data: string): Promise<void> {
   try {
-    // Bun.write auto-creates parent directories.
     await Bun.write(cachePath(key), data);
   } catch {
     // cache is best-effort
@@ -192,10 +176,6 @@ function stripBunHeader(s: string): string {
     i++;
   return lines.slice(i).join("\n");
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Semver
-// ────────────────────────────────────────────────────────────────────────────
 
 function parseVer(v: string): number[] {
   const core = v.split(/[-+]/)[0];
@@ -216,26 +196,21 @@ function isPrerelease(v: string): boolean {
   return /-(dev|canary|next|beta|alpha|rc|preview)/i.test(v);
 }
 
-/** 0.x semver: the second digit is the minor. */
 function bumpClass(current: string, latest: string): BumpClass {
   if (cmpVer(current, latest) === 0) return "no-op";
   if (isPrerelease(latest) || isPrerelease(current)) return "prerelease";
   const [ca, cb] = parseVer(current);
   const [la, lb] = parseVer(latest);
   if (la !== ca) return "major";
-  // 0.x: second digit is the minor
-  if (ca === 0) return lb !== cb ? "minor" : "patch";
   return lb !== cb ? "minor" : "patch";
 }
 
 export function semverInRange(version: string, range: string | null): boolean {
   if (!range) return false;
-  // Naive but covers the GHSA `vulnerable_version_range` shapes we see:
   // comma- or space-separated comparators (AND), and `||` groups (OR).
   // Not a full semver-range parser — `semver` is not added as a dep for a dev script.
   const orGroups = range.split("||");
   for (const group of orGroups) {
-    // Split on commas OR whitespace between comparators (e.g. ">= 7.0.0 < 9.0.6").
     const clauses = group
       .split(/,|\s+(?=(?:>=|<=|>|<|=))/)
       .map((c) => c.trim())
@@ -277,10 +252,6 @@ export function ghsaVerdict(
   if (!inRange) return "cleared-at-current";
   return "unpatched";
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Gatherers
-// ────────────────────────────────────────────────────────────────────────────
 
 const HIGH_RISK = [
   "better-sqlite3",
@@ -338,13 +309,10 @@ async function parsePackageJson(): Promise<Evidence["inventory"]> {
       add(name, version, true);
     }
   }
-  // Transitive duplicates: parse bun.lock for packages resolved at multiple versions
-  // where one version is a direct dep (the signal the skill cares about).
   const lock = await Bun.file("bun.lock")
     .text()
     .catch(() => "");
   const versionMap = new Map<string, Set<string>>();
-  // bun.lock text format: `"name@version"` lines — collect all name@version.
   for (const m of lock.matchAll(/"(@?[^"@]+)@([^"@]+)"/g)) {
     const [, name, ver] = m;
     if (!versionMap.has(name)) versionMap.set(name, new Set());
@@ -372,9 +340,6 @@ async function parsePackageJson(): Promise<Evidence["inventory"]> {
 export function parseOutdatedTable(stdout: string): OutdatedPkg[] {
   const out: OutdatedPkg[] = [];
   const seen = new Set<string>();
-  // Root table: | Package | Current | Update | Latest |
-  // Workspace table (`bun outdated --filter '*'`): extra trailing Workspace column.
-  // Display suffixes: " (dev)" / " (peer)" / " (optional)".
   for (const line of stdout.split("\n")) {
     if (!line.trim().startsWith("|")) continue;
     const cells = line
@@ -404,7 +369,7 @@ export function parseOutdatedTable(stdout: string): OutdatedPkg[] {
 
 async function parseBunOutdated(): Promise<OutdatedPkg[]> {
   // `--filter '*'` covers every workspace package (root-only `bun outdated`
-  // misses per-package deps). Adds a trailing Workspace column.
+  // misses per-package deps).
   const { ok, stdout, code } = await runSoft([
     "bun",
     "outdated",
@@ -579,7 +544,6 @@ function parseDiffJson(raw: string, label: string): BunPmDiffJson {
   return data as BunPmDiffJson;
 }
 
-/** One current→target tarball span via `bun pm diff`. Stat first, then patches for keep-paths. */
 async function gatherDeltas(
   pkg: string,
   current: string,
@@ -645,10 +609,6 @@ async function mapPool<T, R>(
   return out;
 }
 
-// ────────────────────────────────────────────────────────────────────────────
-// Codemap (parsed imports + call sites) — primary usage source, grep fallback
-// ────────────────────────────────────────────────────────────────────────────
-
 let codemapAvailable: boolean | null = null;
 
 async function checkCodemap(): Promise<boolean> {
@@ -685,9 +645,7 @@ function parseSpecifiers(raw: string): string[] {
   try {
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) return parsed.filter(Boolean);
-  } catch {
-    // fall through
-  }
+  } catch {}
   return String(raw)
     .split(",")
     .map((s) => s.trim())
@@ -696,16 +654,12 @@ function parseSpecifiers(raw: string): string[] {
 
 /**
  * Batched codemap usage: 2 SQL calls total for ALL packages (vs 2 per package).
- * 1) all imports whose source matches any outdated pkg (exact or subpath)
- * 2) all imported references in any of those importing files
- * Then bucket per package in JS, scoping callSites to each pkg's importing files + specifiers.
  */
 async function gatherAllUsage(pkgs: string[]): Promise<Map<string, Usage>> {
   const result = new Map<string, Usage>();
   if (!pkgs.length) return result;
-  if (!(await checkCodemap())) return result; // caller falls back to grep per package
+  if (!(await checkCodemap())) return result;
 
-  // Build WHERE: source IN (pkgs) OR source LIKE 'pkg/%' OR ...
   const inList = pkgs.map((p) => `'${sqlEscape(p)}'`).join(",");
   const likeClauses = pkgs
     .map((p) => `source LIKE '${sqlEscape(p)}/%'`)
@@ -714,7 +668,6 @@ async function gatherAllUsage(pkgs: string[]): Promise<Map<string, Usage>> {
     `SELECT source, file_path, line_number, specifiers, is_type_only FROM imports WHERE source IN (${inList}) OR ${likeClauses}`,
   );
 
-  // Bucket imports per package (exact source, or subpath source.startsWith(pkg + '/'))
   const perPkg = new Map<
     string,
     {
@@ -745,7 +698,6 @@ async function gatherAllUsage(pkgs: string[]): Promise<Map<string, Usage>> {
     }
   }
 
-  // Batched references query: all imported refs in any importing file, with name.
   const allFiles = new Set<string>();
   const allSpecs = new Set<string>();
   for (const b of perPkg.values()) {
@@ -787,7 +739,6 @@ async function gatherAllUsage(pkgs: string[]): Promise<Map<string, Usage>> {
 }
 
 async function grepUsage(pkg: string): Promise<Usage> {
-  // Fallback when codemap is unavailable. Match `from "<pkg>"` / `from "<pkg>/subpath`.
   const pattern = `from ['"]${pkg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(/[^'"]*)?['"]`;
   const { stdout } = await runSoft([
     "rg",
@@ -819,14 +770,12 @@ async function grepUsage(pkg: string): Promise<Usage> {
   };
 }
 
-/** Gather usage for a set of packages: batched codemap, with per-package grep fallback. */
 async function gatherAllUsageWithFallback(
   pkgs: string[],
 ): Promise<Map<string, Usage>> {
   try {
     const mapped = await gatherAllUsage(pkgs);
     if (mapped.size === pkgs.length) return mapped;
-    // codemap returned partial — fill gaps with grep
     for (const p of pkgs) {
       if (!mapped.has(p)) mapped.set(p, await grepUsage(p));
     }
@@ -837,10 +786,6 @@ async function gatherAllUsageWithFallback(
     return mapped;
   }
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// Main
-// ────────────────────────────────────────────────────────────────────────────
 
 async function main() {
   const args = process.argv.slice(2);

@@ -52,7 +52,6 @@ interface HostTarget {
   arch: string;
 }
 
-/** `darwin_arm64` (names of the contract) as Node names them; without a name, this machine. */
 export function requestedTarget(name?: string): HostTarget {
   if (name === undefined) {
     return { platform: process.platform, arch: process.arch };
@@ -63,7 +62,6 @@ export function requestedTarget(name?: string): HostTarget {
   if (platform === undefined || arch === undefined || rest.length > 0) {
     throw new Error(`Unknown target ${name}; expected e.g. darwin_arm64.`);
   }
-  // Windows needs its own tar for zip files, and can't store executable bits for the others.
   if ((platform === "win32") !== (process.platform === "win32")) {
     throw new Error(`${name} can't be built on ${process.platform}.`);
   }
@@ -119,18 +117,12 @@ export function assertSha256(
   }
 }
 
-/** Waits between download attempts: 4 tries in all. */
 export const DOWNLOAD_RETRY_DELAYS_MS = [2000, 5000, 15000] as const;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/**
- * Download `url`, retrying network errors, 408/429 and 5xx responses with
- * growing waits. Any other 4xx (including 404) fails at once — retrying
- * cannot publish what a release does not contain.
- */
 export async function fetchBytesWithRetry(
   url: string,
   fetcher: typeof fetch = fetch,
@@ -206,10 +198,8 @@ async function addProductionDependencies(
   }
   const firewall = Bun.which("sfw");
   const bun = firewall ? [firewall, "bun"] : ["bun"];
-  // No retry here: a frozen-lockfile mismatch fails the same way every
-  // time, and calling it a download failure would hide that.
-  // Nothing is compiled here: the native parts are prebuilt packages, so an
-  // archive for another platform only needs that platform's packages.
+  // No retry here: a frozen-lockfile mismatch fails the same way every time.
+  // Nothing is compiled here: the native parts are prebuilt packages.
   const forTarget =
     platform === process.platform && arch === process.arch
       ? []

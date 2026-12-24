@@ -1,7 +1,3 @@
-/**
- * Capture entries-transcript session logs from real MCP handlers + traditional
- * file-scan arms (dev-only). Writes logs for compare-live-logs.
- */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,7 +30,6 @@ const REPO_ROOT = join(EVAL_DIR, "../..");
 
 type LogEntry = Record<string, unknown>;
 
-/** Mirror shell `${VAR:-default}` — empty string falls back to default. */
 export function envPath(key: string, fallback: string): string {
   const v = process.env[key];
   if (v === undefined || v === "") return fallback;

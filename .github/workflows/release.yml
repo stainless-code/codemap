@@ -73,7 +73,6 @@ jobs:
         id: changesets
         uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
-          # Runs `changeset version` then oxfmt on CHANGELOG.md so `format:check` passes (see docs/packaging.md).
           version-script: bun run version
           publish-script: bun run release
           pr-title: "chore: version packages"

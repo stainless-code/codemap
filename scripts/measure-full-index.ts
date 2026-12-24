@@ -70,9 +70,7 @@ interface Run {
   total_ms?: number;
   peak_memory_bytes?: number;
   index_bytes?: number;
-  /** Of a full index. */
   phases?: Record<string, Cost>;
-  /** Of the everyday jobs. */
   jobs?: Record<string, Cost>;
   failure?: { reason: string; phase?: string; job?: string; detail: string };
 }
@@ -182,7 +180,6 @@ function readReport(path: string): Record<string, unknown> {
   }
 }
 
-/** Phases of one run. "other" is the rest of the process time, start and exit included. */
 function phaseCosts(
   report: Record<string, unknown>,
   totalMs: number,
@@ -371,7 +368,6 @@ function change(sides: (number | undefined)[][]): string {
   return `${percent < 0 ? "−" : "+"}${Math.abs(percent).toFixed(1)}%`;
 }
 
-/** One Markdown table: phases or jobs as rows, the median (lowest–highest) of each build as columns. */
 function printTable(runs: Run[], builds: Build[]): void {
   const sides = builds.map(({ name }) =>
     runs.filter((run) => run.build === name && run.failure === undefined),
@@ -451,7 +447,6 @@ function printTable(runs: Run[], builds: Build[]): void {
   ]);
 }
 
-/** Resolves links also in a path whose last parts don't exist yet. */
 function realPath(path: string): string {
   return existsSync(path)
     ? realpathSync(path)
