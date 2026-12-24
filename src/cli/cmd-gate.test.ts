@@ -285,6 +285,20 @@ it("counts only rows in changed files", () => {
   });
 });
 
+it("fails changed scope for a file in a new folder that is not in git yet", () => {
+  const base = history("export function findingA() {}\n", { addFile: true });
+  mkdirSync(join(root, "fresh"));
+  writeFileSync(
+    join(root, "fresh/new.ts"),
+    "export function findingFresh() {}\n",
+  );
+  expect(scopedGate("changed", base)).toMatchObject({
+    code: 1,
+    status: "fail",
+    rows: [{ path: "fresh/new.ts", name: "findingFresh" }],
+  });
+});
+
 it("ignores reassigned integer row IDs in introduced scope", () => {
   const base = history("export function findingA() {}\n", { addFile: true });
   // Derive different surrogate IDs from each indexed snapshot deterministically.
