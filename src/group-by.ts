@@ -109,14 +109,12 @@ export function codeownersGlobToRegex(pattern: string): RegExp {
   const re = path
     .replace(/^\//, "")
     .replace(/[.+^$()|{}[\]\\]/g, (c) => `\\${c}`)
-    .replace(/\*\*\//g, "::DSTAR_SLASH::")
-    .replace(/\/\*\*/g, "::SLASH_DSTAR::")
-    .replace(/\*\*/g, "::DSTAR::")
-    .replace(/\*/g, "[^/]*")
+    .replace(/(?<=^|\/)\*\*\//g, "::DSTAR_SLASH::")
+    .replace(/\/\*\*$/, "::SLASH_DSTAR::")
+    .replace(/\*+/g, "[^/]*")
     .replace(/\?/g, "[^/]")
     .replace(/::DSTAR_SLASH::/g, "(?:[^/]+/)*")
-    .replace(/::SLASH_DSTAR::/g, "(?:/.*)?")
-    .replace(/::DSTAR::/g, ".*");
+    .replace(/::SLASH_DSTAR::/g, "(?:/.*)?");
 
   const prefix = isAnchored ? "^" : "(?:^|.*/)";
   let suffix = "(?:/.*)?$";
