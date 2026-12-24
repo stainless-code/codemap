@@ -41,9 +41,9 @@ const EXTENSION_ALIAS: Record<ImporterKind, Record<string, string[]>> = {
 };
 
 /**
- * TypeScript reads `x.d.ts` before `x.js` and `x/index.ts`. Those files run, so
- * they stay the target, and a declaration only answers where nothing else does.
- * `node_modules` is left out: packages from npm stay external.
+ * Those files run, so they stay the target, and a declaration only answers
+ * where nothing else does. `node_modules` is left out: packages from npm stay
+ * external.
  */
 const DECLARATION_OPTIONS = {
   extensions: [".d.ts", ".d.mts", ".d.cts"],
@@ -247,10 +247,9 @@ export function createModuleResolver(
     }
 
     /**
-     * oxc-resolver applies no `paths` to a file that no tsconfig includes, such
-     * as a test or a script, and resolves nothing at all below a tsconfig that
-     * extends or references a missing file. The nearest tsconfig still says
-     * what an alias means there.
+     * External: oxc-resolver applies no `paths` to a file that no tsconfig
+     * includes, such as a test or a script, and resolves nothing at all below
+     * a tsconfig that extends or references a missing file.
      */
     function findWithoutProject(
       query: Query,
@@ -394,15 +393,8 @@ export function createModuleResolver(
   }
 
   /**
-   * Drop cached resolvers so the next lookup re-reads the tsconfig (and every
-   * file it `extends`) plus the project `package.json` maps from disk.
-   *
-   * `clearCache()` empties the resolver's lookup caches only, and whether it
-   * reloads config contents is undocumented. A full rebuild runs because the
-   * extraction fingerprint — which covers resolver inputs — changed, so each
-   * factory is rebuilt from those contents: a persisted `resolved_path` must
-   * describe what the new fingerprint was computed from. Local resolvers from
-   * {@link createLocalModuleResolver} belong to a single run and are not kept.
+   * External: the `clearCache()` empties the resolver's lookup caches only, and
+   * whether it reloads config contents is undocumented.
    */
   function refreshModuleResolution(): void {
     diskSpelling = undefined;
@@ -413,16 +405,11 @@ export function createModuleResolver(
   }
 
   /**
-   * Rebuild the cached factories when `fingerprint` differs from the one they
-   * were built from. A long-running process (watch, MCP, HTTP) keeps its
-   * resolvers across runs: another process may have changed the tsconfig or a
-   * `package.json` and rebuilt the index, after which this process's own
-   * fingerprint check looks current. Its factories would then resolve with the
-   * old config and persist stale `resolved_path` values.
-   *
-   * Callers pass the snapshot {@link computeResolverInputFingerprint} returns
-   * for the run, so the factories and the fingerprint persisted by that run
-   * describe the same inputs.
+   * A long-running process (watch, MCP, HTTP) keeps its resolvers across runs:
+   * another process may have changed the tsconfig or a `package.json` and
+   * rebuilt the index, after which this process's own fingerprint check looks
+   * current. Its factories would then resolve with the old config and persist
+   * stale `resolved_path` values.
    */
   function syncResolverInputs(fingerprint: string): void {
     if (inputsFingerprint === fingerprint) return;
@@ -436,10 +423,9 @@ export function createModuleResolver(
   }
 
   /**
-   * Resolve imports for an index update without searching `node_modules`. The
-   * project's own packages can be linked there, so what `isOwnImport` names
-   * uses it, and a declaration file that is found is checked there too, because
-   * a package goes first.
+   * The project's own packages can be linked there, so what `isOwnImport`
+   * names uses it, and a declaration file that is found is checked there too,
+   * because a package goes first.
    */
   function createLocalModuleResolver(isOwnImport: (source: string) => boolean) {
     const lookupLocally = createLookup([]);

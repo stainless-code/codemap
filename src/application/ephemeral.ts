@@ -19,8 +19,6 @@ let tail: Promise<unknown> = Promise.resolve();
 let pending = 0;
 
 /**
- * Run `fn` alone, after every ephemeral operation queued before it.
- *
  * `fn` must not call another queued entry point ({@link ensureEphemeralIndex},
  * {@link runEphemeralIndex}, {@link closeEphemeral}): it would wait for
  * itself. The `*InOperation` helpers are the ones to call from inside a task.
@@ -58,16 +56,10 @@ function assertEphemeralMode(entry: string): void {
 }
 
 /**
- * Build the index into the current handle when it holds none. Call inside
- * {@link runExclusive}.
- *
  * Always a full rebuild: there is no previous in-memory state to diff against,
  * and the persistent index is never read. Always quiet: index progress goes to
  * stdout, which would corrupt `--json` rows — the CLI prints its own one-line
  * report on stderr.
- *
- * @returns The index result for the caller that ran the build, `null` when the
- * handle was already built.
  */
 export async function ensureEphemeralIndexInOperation(): Promise<IndexResult | null> {
   assertEphemeralMode("ensureEphemeralIndex");

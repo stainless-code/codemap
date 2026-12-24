@@ -311,8 +311,7 @@ export function collectFiles({
   const gitFiles = fromArchive ? undefined : listGitFiles(root);
   // Route excludeDirNames into the glob layer as `**/<name>/**` ignores —
   // tinyglobby prunes those subtrees up-front instead of walking + post-
-  // filtering. isPathExcluded stays as defense-in-depth for paths that
-  // somehow slip through (e.g. a future glob backend that ignores `ignore`).
+  // filtering.
   const ignore: string[] = [];
   for (const name of excludeDirNames) ignore.push(`**/${name}/**`);
   const patterns = isDefaultInclude(include) ? DEFAULT_INCLUDE_GLOBS : include;
@@ -341,7 +340,6 @@ function keepGitFiles(
     if (gitFiles.has(path)) files.push(path);
     else unlisted.push(path);
   }
-  // Git keeps the old spelling after a rename that only changes case.
   if (unlisted.length > 0 && createDiskSpelling(root) !== undefined) {
     const listed = new Set([...gitFiles].map(foldPath));
     files.push(...unlisted.filter((path) => listed.has(foldPath(path))));
@@ -383,7 +381,7 @@ export function normalizeTargets(
 
 export const META_LEFT_OUT_FILES = "left_out_files";
 export const META_FILES_LISTED_AT = "files_listed_at";
-/** Some file systems store times in steps of two seconds. */
+/** External: some file systems store times in steps of two seconds. */
 const FOLDER_TIME_STEP_MS = 2_000;
 
 export interface IndexedFilesLook {
@@ -531,7 +529,7 @@ export interface ChangedFiles {
   deleted: string[];
   existingPaths: Set<string>;
   sourceCache: ChangedSourceCache;
-  /** Existing `files.content_hash` map (all indexed paths) — reused by indexFiles to skip its own getAllFileHashes call; read when first used, because a check that finds nothing needs none. */
+  /** Existing `files.content_hash` map (all indexed paths) — reused by indexFiles to skip its own getAllFileHashes call; read when first used. */
   readonly existingHashes: Map<string, string>;
   leftOut?: string[];
   unreadable?: UnreadableFile[];
@@ -588,7 +586,7 @@ export function getChangedFiles(
         );
         if (diffResult.status !== 0) return null;
 
-        // --name-status -z records are STATUS NUL path NUL pairs (paths unquoted).
+        // External: the --name-status -z records are STATUS NUL path NUL pairs (paths unquoted).
         const diffRecords = diffResult.stdout
           .toString()
           .split("\0")
@@ -929,10 +927,7 @@ const PROGRESS_EVERY_FILES = 250;
 
 const REBUILD_BATCH_FILES = 100;
 
-/**
- * Batches that wait for the workers or for their turn to be inserted. With one,
- * the workers stand still whenever an insert takes longer than the parsing.
- */
+/** With one, the workers stand still whenever an insert takes longer than the parsing. */
 const MAX_PARSING_BATCHES = 2;
 
 function dropEdgesToMissingFiles(db: CodemapDatabase): void {
@@ -945,9 +940,8 @@ function dropEdgesToMissingFiles(db: CodemapDatabase): void {
 }
 
 /**
- * The caller opens the transaction. A nested one would be a savepoint, and
- * while that is open SQLite takes milliseconds for each JSX element, because
- * their table references itself.
+ * A nested one would be a savepoint, and while that is open SQLite takes
+ * milliseconds for each JSX element, because their table references itself.
  */
 function insertParsedResults(
   db: CodemapDatabase,
@@ -1010,9 +1004,7 @@ function insertParsedResults(
     }
 
     if (parsed.content !== undefined) {
-      // Plain insert: this path has no row yet. A full rebuild starts empty,
-      // and an incremental run called `deleteFileData` first. A delete here
-      // would read the text of every file inserted so far.
+      // A delete here would read the text of every file inserted so far.
       insertSourceFts(db, parsed.fileRow.path, parsed.content);
     }
 
@@ -1244,8 +1236,7 @@ export async function indexFiles(
     // Resolver inputs (the tsconfig chain, every in-root and ancestor
     // package.json) are part of the extraction fingerprint, so a forced
     // rebuild must resolve imports from the contents the new fingerprint
-    // describes. Refreshing re-creates the resolver factories, which re-reads
-    // those files.
+    // describes.
     resolver.refreshModuleResolution();
     dropAll(db);
     createTables(db);
@@ -1281,7 +1272,7 @@ export async function indexFiles(
 
   if (fullRebuild) {
     // Inserting in path order keeps B-tree pages local (architecture.md §
-    // Sorted inserts). Paths are POSIX-normalized, so byte order suffices.
+    // Sorted inserts).
     const paths = [...safeFilePaths].sort();
     const total = paths.length;
     const batchFiles = options?.batchFiles ?? REBUILD_BATCH_FILES;
@@ -1548,8 +1539,7 @@ export async function indexFiles(
     phases?.enter("other");
     // The caller keeps PRAGMAs OFF through the bindings / cycles / re-exports
     // phase below — those steps insert another N rows per ref (~243k on a
-    // 2k-file tree) and FK validation + fsync per row dominated bindings_ms by
-    // ~83% pre-2026-05. Restored after the rebuild commits.
+    // 2k-file tree) and FK validation + fsync per row dominated bindings_ms.
     stampSchemaVersion(db);
   }
 
@@ -1619,7 +1609,7 @@ export async function indexFiles(
 
   // Derived clone pass — recomputed from the token-stream cache on every run
   // while enabled (full or incremental), so recipes never read a half-updated
-  // snapshot. Skipped entirely when off: no tokenisation, no rows.
+  // snapshot.
   if (config.clones.enabled) {
     phases?.enter("clones");
     const cloneStats = persistCloneDetection(db, {
@@ -1684,9 +1674,8 @@ export async function indexFiles(
 }
 
 /**
- * These queries bind one parameter per file, and SQLite allows 32,766. The
- * heuristic edges add the files of connected emitters, so stay well below.
- * With more files than this, resolving all calls gives the same rows.
+ * External: SQLite allows 32,766 bound parameters; these queries bind one
+ * per file, so stay well below.
  */
 const MAX_CALL_SCOPE_FILES = 10_000;
 
@@ -1719,7 +1708,7 @@ export function deleteFilesFromIndex(
     const batch = deleted.slice(i, i + CHUNK);
     const placeholders = batch.map(() => "?").join(",");
     db.run(`DELETE FROM files WHERE path IN (${placeholders})`, batch);
-    // FK CASCADE doesn't reach `source_fts` (virtual table); mirror manually.
+    // External: FK CASCADE doesn't reach `source_fts` (virtual table); mirror manually.
     deleteSourceFtsBatch(db, batch);
   }
   if (!quiet) {
@@ -1767,9 +1756,6 @@ export async function targetedReindex(
 }
 
 /**
- * Run read-only SQL and print results to stdout (`console.table`, or JSON when `opts.json`).
- * Does not throw on invalid SQL: prints an error and returns **1** (CLI-style). With **`json`**, errors are printed as **`{"error":"<message>"}`** on stdout.
- *
  * When `opts.rows` is provided, the statement is **not** executed: the caller already read those
  * rows (from the same snapshot) and owns `--changed-since` filtering, so nothing can change
  * between the artifact it wrote and the rows printed here.
@@ -1850,10 +1836,8 @@ export function printQueryResult(
 }
 
 /**
- * Open the index, run SQL, return all rows, then close. Used by the public **`Codemap.query`** method.
  * Sets `PRAGMA query_only = 1` so DML/DDL slipping through programmatic `Codemap.query`,
  * `codemap apply` recipe SQL, the `cmd-query` paths, or `test:golden` errors at SQLite instead of mutating.
- * @throws On invalid SQL or database errors (same as `better-sqlite3`-style `.all()`).
  */
 export function queryRows(
   sql: string,
@@ -1887,8 +1871,7 @@ export function withQueryRows<T>(
         db.query<Record<string, unknown>>(sql).all(...(bindValues ?? [])),
         db,
       );
-    // The in-memory index is one handle used synchronously, so nothing can
-    // commit in between. Its transactions take a write lock, which a read can't.
+    // Its transactions take a write lock, which a read can't.
     return isEphemeralMode() ? read() : db.transaction(read)();
   });
 }
@@ -1918,10 +1901,9 @@ function countFts5Rows(db: CodemapDatabase): number {
 }
 
 /**
- * Best-effort FTS5 size telemetry. SQLite's `dbstat` virtual table requires
- * the SQLITE_ENABLE_DBSTAT_VTAB build flag (not always available); fall
- * back to file-bytes accounting via `sum(length(content))` so the line is
- * informational regardless of build flags. (`docs/plans/fts5-mermaid.md` Q7.)
+ * External: SQLite's `dbstat` virtual table requires the
+ * SQLITE_ENABLE_DBSTAT_VTAB build flag (not always available); fall back to
+ * file-bytes accounting via `sum(length(content))`.
  */
 function formatFts5SizeDelta(db: CodemapDatabase): string {
   try {

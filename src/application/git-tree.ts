@@ -88,6 +88,8 @@ export function readGitTree(
     const before = repositoryState(root);
     const position = git(root, POSITION);
     if (position === undefined) return undefined;
+    // In this order a file that is added or committed in between is in one
+    // of the two answers at least.
     const status = git(root, STATUS_WITH_IGNORED);
     const staged = status && git(root, TRACKED);
     const tree = toGitTree(config, position, staged, status);
@@ -174,7 +176,7 @@ function toGitTree(
   const files = new Set<string>();
   const closedFolders: string[] = [];
   const unwatched: string[] = [];
-  // "H 100644 <hash> <stage>\t<path>", with another letter for a marked file.
+  // External: the "H 100644 <hash> <stage>\t<path>", with another letter for a marked file.
   for (const record of staged.stdout.split("\0")) {
     const path = record.slice(record.indexOf("\t") + 1);
     if (path === "") continue;
@@ -243,9 +245,8 @@ function readGitTreeSlowly(
 }
 
 /**
- * Status code and path of each record. Git always writes paths relative to the
- * repository; a path shorter than `prefix` is an ignored folder that holds the
- * project itself, and becomes `""`.
+ * Git always writes paths relative to the repository; a path shorter than
+ * `prefix` is an ignored folder that holds the project itself, and becomes `""`.
  */
 function statusRecords(stdout: string, prefix: string): [string, string][] {
   return stdout

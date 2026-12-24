@@ -76,12 +76,6 @@ import {
 } from "./server-indexing";
 import type { IndexRefresh, IndexResult, IndexTableStats } from "./types";
 
-/**
- * Returns `true` when the persisted `meta.fts5_enabled` differs from the
- * current resolved config and the caller should upgrade an incremental
- * run to a full rebuild (`docs/plans/fts5-mermaid.md` Q3). First-run
- * (`undefined` meta) seeds the value silently.
- */
 function detectFts5ToggleChange(
   db: CodemapDatabase,
   wantEnabled: boolean,
@@ -99,11 +93,6 @@ function detectFts5ToggleChange(
   return true;
 }
 
-/**
- * Clone detection has the same toggle semantics as FTS5: the derived pass can
- * only be correct when every file has a cached token stream, and only a full
- * rebuild tokenises every file. First run (`undefined` meta) seeds silently.
- */
 function detectClonesToggleChange(
   db: CodemapDatabase,
   wantEnabled: boolean,
@@ -337,10 +326,6 @@ function enqueueIndexRun<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Run `operation` in this process's index queue slot and under the
- * cross-process `<state-dir>/index.lock`, so nothing can rebuild the index
- * between a write and the read that follows it.
- *
  * An operation that must also index calls {@link runScopedIndexFilesLocked}
  * rather than an enqueuing entry point: nesting the queue or re-acquiring the
  * lock from the same process deadlocks.
@@ -423,10 +408,7 @@ export async function runScopedIndexFilesLocked(options: {
   try {
     // Before the first row, not after the last: a scoped run that commits part
     // of its plan and then throws would otherwise leave an index whose absent
-    // marker reads as complete. Claiming nothing yet is the honest state, and a
-    // promoted run clears it through `markFullCoverage`. The schema comes
-    // first because a scoped run is exactly the one that can start from an
-    // empty file — the marker needs a `meta` table to live in.
+    // marker reads as complete.
     createSchema(db);
     beginPartialCoverage(db, {
       anchors: options.anchors,
@@ -534,11 +516,9 @@ export function runCodemapIndexIfNeeded<T>(
  * Replace every index table in one transaction, so other connections read the
  * previous complete index until {@link endIndexRebuild}, and an interrupted
  * rebuild leaves it as it was.
- *
- * The in-memory index has no other connection and no journal to roll back.
  */
 function beginIndexRebuild(db: CodemapDatabase, ephemeral?: boolean): void {
-  // SQLite ignores both of these inside a transaction.
+  // External: SQLite ignores both of these inside a transaction.
   db.run("PRAGMA synchronous = OFF");
   db.run("PRAGMA foreign_keys = OFF");
   if (ephemeral) db.run("PRAGMA journal_mode = OFF");
@@ -546,10 +526,9 @@ function beginIndexRebuild(db: CodemapDatabase, ephemeral?: boolean): void {
 }
 
 /**
- * One transaction for everything an update writes, like
- * {@link beginIndexRebuild}: an update that is killed halfway leaves the
- * previous index. An in-memory index can't roll back, because a rebuild turned
- * its journal off.
+ * One transaction for everything an update writes: an update that is killed
+ * halfway leaves the previous index. An in-memory index can't roll back,
+ * because a rebuild turned its journal off.
  */
 function beginIndexUpdate(db: CodemapDatabase, ephemeral?: boolean): void {
   if (ephemeral !== true) beginJoinedTransaction(db);
@@ -650,9 +629,7 @@ async function refreshIndexTables(
   const head = context.fromArchive ? "" : commit;
   // The resolver and the persisted fingerprint must describe the same inputs,
   // in that order: snapshot first, then let the shared resolver rebuild its
-  // factories from that snapshot. An edit made while this run parses then
-  // leaves the old snapshot behind — stale on the next check — instead of
-  // certifying resolution that used the new config as fresh.
+  // factories from that snapshot.
   const resolverInputs =
     snapshot?.resolverInputs ?? computeResolverInputFingerprint(config, tree);
   const fingerprint =

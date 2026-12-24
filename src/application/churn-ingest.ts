@@ -328,7 +328,7 @@ function runGitNumstatLog(
       : scopePaths.flatMap((path) => {
           const gitPath = indexedToGitPath(path, projectPrefix);
           if (!ignoresCase) return [`:(literal)${gitPath}`];
-          // Git can hold an accent in another form than the disk.
+          // External: Git can hold an accent in another form than the disk.
           const forms = new Set([
             gitPath,
             gitPath.normalize("NFC"),
@@ -362,7 +362,7 @@ function gitLogArgs(args: string[]): string[] {
     // Without it Git skips the side of a merge that ended with the same files.
     "--full-history",
     ...args,
-    // Windows allows 32,767 characters in a command.
+    // External: Windows allows 32,767 characters in a command.
     "--stdin",
   ];
 }
@@ -423,14 +423,13 @@ export function readChurnHistoryAhead(options: {
       },
       (error, stdout) => {
         const log = error
-          ? // A log that is read at the end says the same.
-            ({ ok: false, stderr: "unknown" } as const)
+          ? ({ ok: false, stderr: "unknown" } as const)
           : ({ ok: true, stdout } as const);
         const isTooLong = error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
         done(log.ok || isTooLong ? { gitRoot, head, since, log } : undefined);
       },
     );
-    // Git that ends early closes its input, and its exit code tells the rest.
+    // External: Git that ends early closes its input, and its exit code tells the rest.
     log.stdin?.on("error", () => {});
     log.stdin?.end(
       gitLogInput([projectPathspec(projectPrefixIn(gitRoot, projectRoot))]),

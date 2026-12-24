@@ -62,8 +62,7 @@ export function shouldIndexPath(
   return false;
 }
 
-// Path-segment scan, hand-rolled (no .split('/')) so we don't allocate per
-// call — watcher fires on every unrelated edit, this hot-loops.
+// Path-segment scan, hand-rolled (no .split('/')) so we don't allocate per call.
 function hasExcludedSegment(
   relPath: string,
   excludeDirNames: ReadonlySet<string>,
@@ -413,6 +412,8 @@ export function runWatchLoop(opts: WatchLoopOpts): {
   }, debounceMs);
   watchDebouncer = debouncer;
 
+  // External: on macOS chokidar keeps one file open per watched file, and a
+  // process with more than 10,240 open files can't start `git`.
   const createBackend =
     process.platform === "darwin" || process.platform === "win32"
       ? createNativeBackend
@@ -563,9 +564,9 @@ const CHOKIDAR_STABLE_MS = 200;
 const CHOKIDAR_POLL_MS = 50;
 
 /**
- * Backend for Linux and other systems: chokidar v5 with `awaitWriteFinish`
- * (chunked-write detection — handles editors that write large files in chunks)
- * and `atomic` (mv-replace editors don't trigger spurious unlink+add).
+ * External: chokidar `awaitWriteFinish` handles editors that write large
+ * files in chunks, and `atomic` keeps mv-replace editors from firing
+ * unlink+add.
  */
 function createChokidarBackend(
   isIgnored: (relPath: string) => boolean,
@@ -579,10 +580,6 @@ function createChokidarBackend(
       watcher = chokidar().watch(root, {
         ignoreInitial: true,
         atomic: true,
-        // See chokidar docs § Persistence — `awaitWriteFinish: true`
-        // polls file size until stable, defaulting to 2s. We use a
-        // shorter window since codemap reindex is cheap on a single
-        // file and we'd rather react quickly.
         awaitWriteFinish: {
           stabilityThreshold: CHOKIDAR_STABLE_MS,
           pollInterval: CHOKIDAR_POLL_MS,
@@ -596,9 +593,8 @@ function createChokidarBackend(
       watcher.on("unlink", (p) => onEvent("unlink", p));
       watcher.on("error", (err) => onError(err as Error));
       watcher.on("raw", (_event, name, details) => {
-        // With polling, `name` is the whole path and there is no `watchedPath`.
+        // External: with polling, `name` is the whole path and there is no `watchedPath`.
         const { watchedPath = name } = details as { watchedPath?: string };
-        // A watched folder reports the name inside it, a file its own name.
         const isOwnName =
           !name || name === watchedPath || posix.basename(watchedPath) === name;
         const path = isOwnName ? watchedPath : join(watchedPath, name);
