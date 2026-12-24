@@ -134,6 +134,19 @@ describe("new comments", () => {
     );
   });
 
+  it("judges the comment below a hashbang on its own", () => {
+    const hashbang = "#!/usr/bin/env -S bun --smol\n";
+    const result = checkChange(
+      {},
+      {
+        "scripts/a.mjs": hashbang,
+        "scripts/b.mjs": `${hashbang}// Adds one.\n`,
+      },
+    );
+    expectFlags(result, "scripts/b.mjs:2");
+    expect(result.output).toContain("scripts/b.mjs:2: Adds one.\n");
+  });
+
   it("finds a comment inside a template expression", () => {
     expectFlags(
       checkChange({}, { "src/a.ts": "const a = `${/* Adds one. */ 1}`;\n" }),
@@ -195,6 +208,19 @@ describe("comments that the base has already", () => {
 
     it("passes when it only lost words", () => {
       expectPass(shorten("Reads the rows, then the new ones."));
+    });
+
+    it("passes in a file that got another name", () => {
+      const code = "export const rows = [1, 2, 3];\n".repeat(5);
+      commit({
+        "src/a.ts": `// Reads the old rows, then the new ones.\n${code}`,
+      });
+      git("checkout", "-q", "-b", "change");
+      git("mv", "src/a.ts", "src/renamed.ts");
+      commit({
+        "src/renamed.ts": `// Reads the rows, then the new ones.\n${code}`,
+      });
+      expectPass(check());
     });
 
     it("is flagged with one word replaced", () => {
@@ -373,6 +399,20 @@ export type { Later };
             "/** Adds two. */\nfunction own() {}\nexport { own as inner };\n",
           "src/folder/index.ts":
             "/** Adds three. */\nexport interface Later {\n  /** Adds four. */\n  four: 4;\n}\n",
+        },
+      ),
+    );
+  });
+
+  it("passes when the entry exports it from .mts and .mjs files", () => {
+    expectPass(
+      checkChange(
+        {},
+        {
+          "src/index.ts":
+            'export * from "./one.mjs";\nexport * from "./two.mjs";\n',
+          "src/one.mts": "/** Adds one. */\nexport const one = 1;\n",
+          "src/two.mjs": "/** Adds two. */\nexport const two = 2;\n",
         },
       ),
     );

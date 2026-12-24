@@ -56,6 +56,8 @@ function startsItsLine(source, offset) {
 function joinLineComments(source, comments) {
   const joined = [];
   for (const { type, value, start, end } of comments) {
+    const isHashbang = source.startsWith("#!", start);
+    if (isHashbang) continue;
     const text = value.replace(/^[ \t]*\*+/gm, "").trim();
     const isProseLine =
       type === "Line" && !isDirective(text) && startsItsLine(source, start);
@@ -131,7 +133,9 @@ function onlyLostWords(sentence, oldSentence) {
 
 function resolveSource(from, specifier) {
   const path = join(dirname(from), specifier.replace(/\.m?js$/, ""));
-  return [`${path}.ts`, `${path}/index.ts`].find((file) => existsSync(file));
+  return [path, `${path}/index`]
+    .flatMap((name) => [`${name}.ts`, `${name}.mts`, `${name}.mjs`])
+    .find((file) => existsSync(file));
 }
 
 function findPublicNames() {
@@ -209,6 +213,26 @@ function adviceFor(file, program, comment) {
   return ADVICE.comment;
 }
 
+function listChangedFiles(commit) {
+  const fields = git([
+    "diff",
+    "--name-status",
+    "-z",
+    "-M",
+    "--diff-filter=d",
+    commit,
+  ])
+    .stdout.toString()
+    .split("\0");
+  const files = [];
+  while (fields.length > 1) {
+    const [status, oldFile] = fields.splice(0, 2);
+    const file = status.startsWith("R") ? fields.shift() : oldFile;
+    if (CHECKED_FILE.test(file)) files.push({ file, oldFile });
+  }
+  return files;
+}
+
 function lineAt(source, offset) {
   return source.slice(0, offset).split("\n").length;
 }
@@ -223,20 +247,11 @@ if (!mergeBase)
     `No common commit of ${base} and HEAD. Fetch ${base} with its history, or name another one with --base <ref>.`,
   );
 
-const changedFiles = git([
-  "diff",
-  "--name-only",
-  "-z",
-  "--diff-filter=d",
-  mergeBase,
-])
-  .stdout.toString()
-  .split("\0")
-  .filter((file) => CHECKED_FILE.test(file));
+const changedFiles = listChangedFiles(mergeBase);
 
 const problems = [];
 const suspects = [];
-for (const file of changedFiles) {
+for (const { file, oldFile } of changedFiles) {
   const source = readFileSync(file, "utf8");
   const { program, comments, errors } = parse(file, source);
   if (errors.length > 0) {
@@ -249,7 +264,7 @@ for (const file of changedFiles) {
     const advice = adviceFor(file, program, comment);
     if (advice)
       suspects.push({
-        file,
+        oldFile,
         place: `${file}:${lineAt(source, comment.start)}`,
         text: comment.text,
         advice,
@@ -260,12 +275,12 @@ for (const file of changedFiles) {
 const oldSentences =
   suspects.length > 0 ? sentencesByFile(mergeBase) : new Map();
 const known = new Set([...oldSentences.values()].flat());
-for (const { file, place, text, advice } of suspects) {
+for (const { oldFile, place, text, advice } of suspects) {
   const added = sentencesOf(text).filter((sentence) => {
     const words = wordsOf(sentence);
     return (
       !known.has(words) &&
-      !oldSentences.get(file)?.some((old) => onlyLostWords(words, old))
+      !oldSentences.get(oldFile)?.some((old) => onlyLostWords(words, old))
     );
   });
   if (added.length > 0)
