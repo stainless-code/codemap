@@ -19,6 +19,8 @@ export default defineConfig({
   banner: ({ fileName }) =>
     fileName === "index.mjs" ? { js: "#!/usr/bin/env node\n" } : undefined,
   deps: {
+    alwaysBundle: ["zod"],
+    dts: { alwaysBundle: [] },
     neverBundle: [
       "bun",
       "better-sqlite3",
