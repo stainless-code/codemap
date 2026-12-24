@@ -52,16 +52,16 @@ describe("a project recipe that can't be loaded", () => {
     ],
   ])("leaves the others working with %s", (_reason, files, error) => {
     const dir = writeRecipes({ "own.sql": "SELECT 7 AS n", ...files });
-    const warning = new RegExp(
-      `^codemap: skipped a recipe\\. Recipe "broken" at ${join(dir, "broken.sql")}.*${error}.*\n$`,
-    );
+    const brokenFile = "broken.md" in files ? "broken.md" : "broken.sql";
+    const warning = `codemap: skipped a recipe. Recipe "broken" at ${join(dir, brokenFile)}`;
 
     const catalog = runCli("recipes", "--json");
     const ids = JSON.parse(catalog.out).map((r: { id: string }) => r.id);
     expect(ids).toContain("own");
     expect(ids).toContain("fan-out");
     expect(ids).not.toContain("broken");
-    expect(catalog.err).toMatch(warning);
+    expect(catalog.err).toStartWith(warning);
+    expect(catalog.err).toMatch(new RegExp(`^.*${error}.*\n$`));
 
     const own = runCli("query", "--json", "--recipe", "own");
     expect(own.out).toBe('[{"n":7}]\n');
