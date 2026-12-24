@@ -1,3 +1,5 @@
+import { CHANGE_FACTS } from "./change-facts-name";
+
 export const MCP_TOOL_NAMES = [
   "query",
   "query_batch",
@@ -13,6 +15,7 @@ export const MCP_TOOL_NAMES = [
   "snippet",
   "impact",
   "affected",
+  CHANGE_FACTS,
   "trace",
   "explore",
   "node",

@@ -14,6 +14,7 @@ import {
   getCodemapConfig,
 } from "../runtime";
 import { asciiHeaderValue, httpNotes } from "./answer-notes";
+import { CHANGE_FACTS } from "./change-facts-name";
 import {
   readCheapIndexFreshness,
   resolveTransportIndexFreshness,
@@ -49,6 +50,7 @@ import {
   applyDiffInputArgsSchema,
   applyRowsArgsSchema,
   auditArgsSchema,
+  changesArgsSchema,
   gateArgsSchema,
   contextArgsSchema,
   decisionSurfaceArgsSchema,
@@ -61,6 +63,7 @@ import {
   handleApplyDiffInput,
   handleApplyRows,
   handleAudit,
+  handleChanges,
   handleAffected,
   handleContext,
   handleDropBaseline,
@@ -565,6 +568,12 @@ async function dispatchTool(
       const r = validate(impactArgsSchema, args, "impact");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
       result = await handleImpact(r.value);
+      break;
+    }
+    case CHANGE_FACTS: {
+      const r = validate(changesArgsSchema, args, CHANGE_FACTS);
+      if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
+      result = await handleChanges(r.value, opts.root);
       break;
     }
     case "affected": {

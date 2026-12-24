@@ -381,7 +381,7 @@ function walkAffected(
   }
 }
 
-function isSelectedTest(
+export function isSelectedTest(
   file: string,
   { testGlob, testGlobOnly }: TestFilter,
   hasTestSuite: () => boolean,

@@ -56,7 +56,7 @@ Spawns an MCP (Model Context Protocol) server on stdio. Designed to be
 launched by an agent host (Claude Code, Cursor, Codex, generic MCP
 clients) — JSON-RPC on stdin/stdout, logs on stderr.
 
-Tools (24; snake_case — mirrors CLI verbs where a shell twin exists):
+Tools (25; snake_case — mirrors CLI verbs where a shell twin exists):
   query                One read-only SQL statement (optional \`baseline\` for row diff;
                        incompatible with non-json \`format\` / \`group_by\`).
   query_batch          N statements in one round-trip (CLI: codemap query batch).
@@ -78,6 +78,7 @@ Tools (24; snake_case — mirrors CLI verbs where a shell twin exists):
   show                 Symbol metadata: file:line + signature.
   snippet              Same lookup + source text from disk.
   impact               Blast-radius walker; homonym symbols accept in scope.
+  changes              Facts about a change: uses, size, tests, exports.
   affected             Reverse-dependency walk to test paths.
   trace                Shortest call path + budget-capped snippets.
   explore              Callers and callees of several symbols, with source.

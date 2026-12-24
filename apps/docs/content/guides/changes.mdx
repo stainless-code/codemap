@@ -1,0 +1,79 @@
+---
+title: Facts about a change
+description: Who uses what a branch changed, how big it is now, which tests reach it, and what Codemap can't know.
+---
+
+`codemap changes` describes a change for whoever reviews or continues it, a person or an agent. It states what anybody can measure again. It gives no grade, no advice and no "risk".
+
+```bash
+codemap changes --base main
+codemap changes --base main --json
+codemap changes                      # only uncommitted work
+```
+
+The change starts at the merge base of `--base` and `HEAD` and ends at the working tree, with uncommitted and untracked files. MCP and HTTP have the same as the tool `changes`: `{"base": "main", "limit": 30, "format": "markdown"}`.
+
+```md
+## Changes since `HEAD~1` (def0bee6)
+
+3 files: 1 compared, 1 in tests, 1 not compared.
+
+### Declarations
+
+1 changed, 1 removed. Order: files outside this change that use it, then difference in lines. A share says how many functions of this project (without tests) have a smaller value.
+
+- **`isPlainObject`** function `packages/query-core/src/utils.ts:571`: changed, other signature; used in 1 file, 0 outside this change: `packages/query-core/src/utils.ts:354`; lines 35 → 10 (60.3%), cognitive complexity 6 → 2 (82.6%); used in 2 test files: `packages/query-core/src/__tests__/utils.test-d.tsx` +1
+
+Removed, and no file outside this change used them: `hasObjectPrototype`.
+
+### Unknown
+
+- Changed files that aren't TypeScript or JavaScript: .md 1
+- Coverage wasn't measured
+```
+
+## What it lists
+
+One entry per declaration that was added, changed, removed or moved: functions, classes, components, types and constants at the top level of a file, and the methods of classes. A local function belongs to the function around it, a constructor to its class. Declarations in test files are not listed, the diff shows them.
+
+| Fact            | JSON                                 | Measured as                                                                                                                                                                                                                          |
+| --------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Changed         | `change`                             | The code differs. Changed comments and blank lines are only counted (`only_comments`)                                                                                                                                                |
+| Moved           | `moved_from`                         | Same name and kind in another file, with at least half of its lines                                                                                                                                                                  |
+| Other signature | `signature_changed`                  | Name, type, default or number of parameters, return type, type parameters                                                                                                                                                            |
+| Uses            | `used_in`                            | Files that call or name it, without tests, imports and the declaration itself. `files_outside_change` is how many of them this change doesn't touch. `through` names members of a base class or interface whose uses are counted too |
+| Unknown calls   | `possible_calls`                     | Calls of a method of that name where Codemap can't tell the class                                                                                                                                                                    |
+| Size            | `lines`, `cognitive_complexity`      | Before and now. `position_pct` is the [position](/recipes#numbers-with-context) in this project, for functions                                                                                                                       |
+| Tests           | `used_in.test_files`, `nearest_test` | Test files that use it. Without one, the test file with the shortest chain of imports to its file; `null` when there is none                                                                                                         |
+| Coverage        | `coverage_pct`                       | From `codemap ingest-coverage`, else `null`                                                                                                                                                                                          |
+| Exports         | `export`, `package_entries`          | Whether its file exports it, and the package entries that do                                                                                                                                                                         |
+
+Around the list:
+
+- **`package_names`**: names that a package entry offers now or offered before, also through `export *`.
+- **`removed_exports_in_use`**: names that nothing exports any more, although files outside the change import them.
+- **`import_cycles`**: cycles through a file that was in none before. Cycles of type imports don't count.
+- **`removed_without_use_outside`**: declarations that are gone and that only this change used.
+
+## Order and limit
+
+First come declarations that the most files outside the change use, then those whose number of lines changed the most. Path and line decide the rest, so the same commit, base and version give the same bytes. The list stops at 30 entries, or at `--limit`; `-1` lists all. The last line says how many are missing.
+
+Markdown names up to three places of use. `--json` has all of them.
+
+## What it can't know
+
+Read the section `Unknown` (`unknown` in JSON) before you conclude something from a zero:
+
+- files that aren't TypeScript or JavaScript, files outside the index or the project folder, and files that don't parse
+- imports that lead to no file
+- calls of a method on an unknown class, given with each method
+- users of a package entry outside this repository
+
+A test that reads a file instead of importing it doesn't count as reaching it.
+
+## The first run
+
+The first run for a base commit indexes that commit, which takes about as long as a full index. The result stays in `.codemap/audit-cache/` and is shared with `codemap audit --base` and `codemap query --base`.
+
+In a pull request, the [GitHub Action](/guides/github-action#facts-about-a-pull-request) posts the Markdown as a comment.

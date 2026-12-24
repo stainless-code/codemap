@@ -183,6 +183,7 @@ wrapper):
   POST /tool/snippet
   POST /tool/impact
   POST /tool/affected
+  POST /tool/changes
   POST /tool/trace
   POST /tool/explore
   POST /tool/node

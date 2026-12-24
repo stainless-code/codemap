@@ -246,16 +246,8 @@ function describeMember(
       .flatMap(({ file_path, id }) => replacedBy(file_path, id))
       .map((base) => [base.id, base]),
   );
-  const { count } = db
-    .query<{ count: number }>(
-      `SELECT COUNT(DISTINCT c.id) AS count
-       FROM "references" r
-       CROSS JOIN calls c ON c.file_path = r.file_path
-         AND c.line_start = r.line_start AND c.column_start = r.column_start
-       WHERE r.name = ? AND r.kind = 'member'
-         AND c.callee_symbol_id IS NULL AND c.provenance = 'ast'`,
-    )
-    .get(target.name)!;
+  const count =
+    findCallsOnUnknownClass(db, [target.name]).get(target.name)?.length ?? 0;
   return {
     ...(bases.size > 0 && {
       via_base: [...bases.values()].map((base) => ({
@@ -268,6 +260,35 @@ function describeMember(
       possible_calls: { name: `*.${target.name}`, count },
     }),
   };
+}
+
+export interface CallPlace {
+  file_path: string;
+  line_start: number;
+}
+
+export function findCallsOnUnknownClass(
+  db: CodemapDatabase,
+  names: Iterable<string>,
+): Map<string, CallPlace[]> {
+  const calls = new Map<string, CallPlace[]>();
+  const rows = db
+    .query<CallPlace & { name: string }>(
+      `SELECT DISTINCT r.name, c.id, c.file_path, c.line_start
+       FROM json_each(?) wanted
+       CROSS JOIN "references" r ON r.name = wanted.value AND r.kind = 'member'
+       CROSS JOIN calls c ON c.file_path = r.file_path
+         AND c.line_start = r.line_start AND c.column_start = r.column_start
+       WHERE c.callee_symbol_id IS NULL AND c.provenance = 'ast'
+       ORDER BY c.file_path, c.line_start`,
+    )
+    .all(JSON.stringify([...new Set(names)]));
+  for (const { name, file_path, line_start } of rows) {
+    const known = calls.get(name);
+    if (known === undefined) calls.set(name, [{ file_path, line_start }]);
+    else known.push({ file_path, line_start });
+  }
+  return calls;
 }
 
 function resolveTarget(db: CodemapDatabase, raw: string): ImpactTarget {

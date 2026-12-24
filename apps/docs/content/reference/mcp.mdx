@@ -30,6 +30,7 @@ MCP initialize also injects operational **`instructions`** (tool selection playb
 | `trace`             | Call path + snippets                                                 |
 | `explore`           | Callers, callees and files around several symbols, with source        |
 | `node`              | One-hop symbol card                                                  |
+| `changes`           | Facts about a change: uses, size, tests, exports ([guide](/guides/changes)) |
 | `affected`          | Changed sources → tests                                              |
 | `audit`             | Drift vs git `base` and/or baseline prefix / per-delta baselines     |
 | `gate`              | Evaluate gates defined in project config                            |
@@ -54,6 +55,7 @@ MCP initialize also injects operational **`instructions`** (tool selection playb
 | Blast radius                 | `impact`                     | `fan-in` (file hubs)                 |
 | Call path                    | `trace`                      | `call-path`                          |
 | Callers and callees with source | `explore` / `node` | none (`impact` for a complete list) |
+| Review a change              | `changes`                    | —                     |
 | Tests to run                 | `affected`                   | —                     |
 | Drift vs baseline / base     | `audit`                      | —                                    |
 | Cite and check findings      | `decision_surface` / `verify` | —                                   |

@@ -1,0 +1,521 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "bun:test";
+import { rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { Server } from "node:http";
+import { join } from "node:path";
+
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+
+import { createCodemap } from "../api";
+import {
+  commitProjectFiles,
+  deterministicGitEnv,
+  gitRun,
+  initGitRepository,
+  writeProjectFiles,
+} from "../test-helpers/git-repo";
+import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { tempDirs } from "../test-helpers/temp-dirs";
+import type { ChangeFacts, DeclarationFacts } from "./change-facts";
+import { handleRequest } from "./http-server";
+import { createMcpServer } from "./mcp-server";
+import { handleChanges } from "./tool-handlers";
+import type { ChangesArgs } from "./tool-handlers";
+
+installCodemapTestTeardown();
+const tempDir = tempDirs();
+
+type Files = Record<string, string>;
+
+function createProject(before: Files, after: Files, gone: string[] = []) {
+  const root = tempDir("codemap-changes-");
+  initGitRepository(root);
+  const base = commitProjectFiles(root, "base", {
+    ".gitignore": ".codemap/\n",
+    "package.json": "{}\n",
+    ...before,
+  });
+  for (const path of gone) rmSync(join(root, path));
+  writeProjectFiles(root, after);
+  return { root, base };
+}
+
+async function answer(root: string, args: ChangesArgs): Promise<unknown> {
+  await createCodemap({ root });
+  const result = await handleChanges(args, root);
+  if (!result.ok) throw new Error(result.error);
+  return result.payload;
+}
+
+const ask = async (root: string, args: ChangesArgs = {}) =>
+  (await answer(root, { format: "json", ...args })) as ChangeFacts;
+
+const change = async (before: Files, after: Files, gone?: string[]) =>
+  ask(createProject(before, after, gone).root);
+
+const summary = ({ list }: ChangeFacts) =>
+  list.map(({ change, name }) => `${change} ${name}`);
+
+const find = ({ list }: ChangeFacts, name: string): DeclarationFacts =>
+  list.find((facts) => facts.name === name)!;
+
+describe("what counts as a change", () => {
+  it("leaves out declarations where only comments or blank lines differ, and counts them", async () => {
+    const facts = await change(
+      {
+        "a.ts":
+          "export function quiet() {\n  // old\n  return `x`;\n}\nexport function loud() {\n  return 1;\n}\n",
+      },
+      {
+        "a.ts":
+          "export function quiet() {\n\n  /* new\n     words */\n  return `x`; // here\n}\nexport function loud() {\n  return 2;\n}\n",
+      },
+    );
+    expect(summary(facts)).toEqual(["changed loud"]);
+    expect(facts.declarations).toEqual({
+      changed: 1,
+      added: 0,
+      removed: 0,
+      moved: 0,
+      only_comments: 1,
+    });
+  });
+
+  it("tells a changed signature, also when only the type of a parameter differs", async () => {
+    const facts = await change(
+      {
+        "a.ts":
+          "export function typed(id: string) {\n  return id;\n}\nexport function body(id: string) {\n  return id;\n}\n",
+      },
+      {
+        "a.ts":
+          "export function typed(id: number) {\n  return id;\n}\nexport function body(id: string) {\n  return id + 1;\n}\n",
+      },
+    );
+    expect(
+      facts.list.map(({ name, signature_changed }) => [
+        name,
+        signature_changed,
+      ]),
+    ).toEqual([
+      ["typed", true],
+      ["body", false],
+    ]);
+  });
+
+  it("lists the methods of a class, and the class only when its own code or constructor differs", async () => {
+    const methods = (count: string) =>
+      `  count() {\n    return ${count};\n  }\n`;
+    const facts = await change(
+      {
+        "a.ts": [
+          `export class OnlyMethod {\n${methods("1")}}\n`,
+          `export class Constructed {\n  constructor(size: number) {}\n${methods("1")}}\n`,
+          "export class Accessor {\n  value() {\n    return 1;\n  }\n}\n",
+        ].join(""),
+      },
+      {
+        "a.ts": [
+          `export class OnlyMethod {\n${methods("2")}  added() {}\n}\n`,
+          `export class Constructed {\n  constructor(size: string) {}\n${methods("1")}}\n`,
+          "export class Accessor {\n  get value() {\n    return 1;\n  }\n}\n",
+        ].join(""),
+      },
+    );
+    expect(summary(facts).sort()).toEqual([
+      "added OnlyMethod.added",
+      "changed Accessor.value",
+      "changed Constructed",
+      "changed OnlyMethod.count",
+    ]);
+    expect(find(facts, "Constructed").signature_changed).toBe(true);
+    expect(find(facts, "Accessor.value")).toMatchObject({
+      kind: "getter",
+      kind_before: "method",
+    });
+  });
+
+  it("follows a declaration to another file when half of its lines came along", async () => {
+    const steps = (last: string) =>
+      `export function steps() {\n  one();\n  two();\n  ${last}();\n}\n`;
+    const facts = await change(
+      {
+        "old.ts": `${steps("three")}export interface Props {\n  before: string;\n}\n`,
+        "renamed.ts": "export function kept() {\n  return 1;\n}\n",
+      },
+      {
+        "new.ts": `${steps("four")}export interface Props {\n  after: number;\n}\n`,
+        "other-name.ts": "export function kept() {\n  return 1;\n}\n",
+      },
+      ["old.ts", "renamed.ts"],
+    );
+    expect(summary(facts).sort()).toEqual([
+      "added Props",
+      "changed steps",
+      "moved kept",
+    ]);
+    expect(find(facts, "steps")).toMatchObject({
+      file_path: "new.ts",
+      moved_from: "old.ts",
+    });
+    expect(facts.removed_without_use_outside).toEqual([
+      { name: "Props", file_path: "old.ts" },
+    ]);
+  });
+
+  it("starts at the merge base and takes uncommitted and untracked files along", async () => {
+    const { root } = createProject(
+      { "a.ts": "export const a = 1;\n", "b.ts": "export const b = 1;\n" },
+      {},
+    );
+    gitRun(root, "switch", "-q", "-c", "topic");
+    commitProjectFiles(root, "topic", { "a.ts": "export const a = 2;\n" });
+    gitRun(root, "switch", "-q", "main");
+    commitProjectFiles(root, "main", { "b.ts": "export const b = 9;\n" });
+    gitRun(root, "switch", "-q", "topic");
+    writeProjectFiles(root, { "c.ts": "export const c = 1;\n" });
+    expect(summary(await ask(root, { base: "main" }))).toEqual([
+      "added c",
+      "changed a",
+    ]);
+    expect(summary(await ask(root))).toEqual(["added c"]);
+  });
+});
+
+describe("uses", () => {
+  it("counts files, those outside the change first, without imports, exports and the declaration itself", async () => {
+    const facts = await change(
+      {
+        "a.ts":
+          "export function count(n: number): number {\n  return n ? count(n - 1) : 0;\n}\n",
+        "index.ts": 'export { count } from "./a";\n',
+        "only-import.ts": 'import { count } from "./a";\n',
+        "z.ts":
+          'import { count } from "./index";\n\ncount(1);\ncount(2);\nexport const later = count;\n',
+        "changed.ts": 'import { count } from "./a";\ncount(1);\n',
+        "a.test.ts":
+          'import { count } from "./a";\ntest("x", () => count(1));\n',
+      },
+      {
+        "a.ts":
+          "export function count(n: number): number {\n  return n ? count(n - 2) : 0;\n}\n",
+        "changed.ts": 'import { count } from "./a";\ncount(3);\n',
+      },
+    );
+    expect(find(facts, "count").used_in).toEqual({
+      places: [
+        { file_path: "z.ts", line_start: 3 },
+        { file_path: "changed.ts", line_start: 2 },
+      ],
+      files_outside_change: 1,
+      test_files: ["a.test.ts"],
+      through: [],
+    });
+  });
+
+  it("finds a name that a file takes from import(), require or import *", async () => {
+    const lib = (size: number) =>
+      `export function load() {\n  return ${size};\n}\nexport default function main() {\n  return ${size};\n}\n`;
+    const facts = await change(
+      {
+        "lib.ts": lib(1),
+        "dynamic.ts":
+          'export async function go() {\n  const { load } = await import("./lib");\n  load();\n}\n',
+        "require.js": 'const { load } = require("./lib");\nload();\n',
+        "star.ts":
+          'import * as lib from "./lib";\nexport const loaders = [lib.load];\n',
+        "own.ts":
+          'import * as lib from "./lib";\nfunction load() {}\nload();\nexport { lib };\n',
+      },
+      { "lib.ts": lib(2) },
+    );
+    const places = (name: string) =>
+      find(facts, name).used_in.places.map(
+        ({ file_path, line_start }) => `${file_path}:${line_start}`,
+      );
+    expect(places("load")).toEqual([
+      "dynamic.ts:3",
+      "require.js:2",
+      "star.ts:2",
+    ]);
+    expect(places("main")).toEqual(["dynamic.ts:2"]);
+  });
+
+  it("counts calls through an interface, and says how many calls have an unknown class", async () => {
+    const store = (key: string) =>
+      `import type { Store } from "./store";\nexport class Disk implements Store {\n  save(key: string) {\n    return ${key};\n  }\n}\n`;
+    const facts = await change(
+      {
+        "store.ts":
+          "export interface Store {\n  save(key: string): string;\n}\n",
+        "disk.ts": store("key"),
+        "typed.ts":
+          'import type { Store } from "./store";\nexport const typed = (store: Store) => store.save("a");\n',
+        "untyped.ts": 'export const untyped = (store) => store.save("a");\n',
+      },
+      { "disk.ts": store("key.trim()") },
+    );
+    expect(find(facts, "Disk.save")).toMatchObject({
+      used_in: {
+        places: [{ file_path: "typed.ts", line_start: 2 }],
+        files_outside_change: 1,
+        through: ["Store.save"],
+      },
+      possible_calls: {
+        count: 1,
+        first: [{ file_path: "untyped.ts", line_start: 1 }],
+      },
+    });
+  });
+
+  it("names the nearest test file, and null when none imports the file", async () => {
+    const before = {
+      "deep.ts": "export const deep = 1;\n",
+      "middle.ts": 'import { deep } from "./deep";\nexport const m = deep;\n',
+      "b.test.ts": 'import { m } from "./middle";\ntest("m", () => m);\n',
+      "a.test.ts": 'import { m } from "./middle";\ntest("m", () => m);\n',
+      "alone.ts": "export const alone = 1;\n",
+      "type.ts": "export type Size = 1;\n",
+    };
+    const facts = await change(before, {
+      "deep.ts": "export const deep = 2;\n",
+      "alone.ts": "export const alone = 2;\n",
+      "type.ts": "export type Size = 2;\n",
+    });
+    expect(find(facts, "deep").nearest_test).toEqual({
+      file_path: "a.test.ts",
+      imports: 2,
+    });
+    expect(find(facts, "alone").nearest_test).toBeNull();
+    expect(find(facts, "Size")).not.toHaveProperty("nearest_test");
+  });
+});
+
+describe("the rest of the project", () => {
+  it("compares the names that a package offers, also through export *", async () => {
+    const facts = await change(
+      {
+        "lib/package.json": '{"name":"@me/lib","exports":"./index.ts"}',
+        "lib/index.ts": 'export * from "./parts";\n',
+        "lib/parts.ts": "export const kept = 1;\nexport const gone = 1;\n",
+      },
+      { "lib/parts.ts": "export const kept = 2;\nexport const fresh = 1;\n" },
+    );
+    expect(facts.package_names).toEqual([
+      { entry: "@me/lib", added: ["fresh"], removed: ["gone"] },
+    ]);
+    expect(find(facts, "kept").package_entries).toEqual(["@me/lib"]);
+  });
+
+  it("tells a removed export that is still imported, but not one that only changed its file", async () => {
+    const facts = await change(
+      {
+        "a.ts": "export const gone = 1;\nexport const kept = 1;\n",
+        "moved.ts": "export const moved = 1;\n",
+        "user.ts":
+          'import { gone, kept } from "./a";\nimport { moved } from "./moved";\nconsole.log(gone, kept, moved);\n',
+      },
+      {
+        "a.ts": "export const kept = 1;\n",
+        "moved/index.ts": "export const moved = 1;\n",
+      },
+      ["moved.ts"],
+    );
+    expect(facts.removed_exports_in_use).toEqual([
+      { name: "gone", file_path: "a.ts", files_outside_change: ["user.ts"] },
+    ]);
+  });
+
+  it("tells an import cycle that wasn't there, not an older one", async () => {
+    const facts = await change(
+      {
+        "old1.ts": 'import "./old2";\nexport const one = 1;\n',
+        "old2.ts": 'import "./old1";\n',
+        "a.ts": 'import "./b";\n',
+        "b.ts": "export const b = 1;\n",
+      },
+      {
+        "old1.ts": 'import "./old2";\nexport const one = 2;\n',
+        "b.ts": 'import "./a";\nexport const b = 1;\n',
+      },
+    );
+    expect(facts.import_cycles).toEqual([
+      { kind: "static", files: 2, path: "a.ts -> b.ts -> a.ts" },
+    ]);
+  });
+
+  it("gives the size before and now, with the position that the recipes give", async () => {
+    const small = Array.from(
+      { length: 19 },
+      (_, i) => `export function s${i}() {}\n`,
+    ).join("");
+    const big = (branches: number) =>
+      `export function big(n: number) {\n${"  if (n) n++;\n".repeat(branches)}}\n`;
+    const facts = await change(
+      { "small.ts": small, "big.ts": big(2) },
+      { "big.ts": big(3) },
+    );
+    expect(find(facts, "big")).toMatchObject({
+      lines: { base: 4, now: 5, position_pct: 95 },
+      cognitive_complexity: { base: 2, now: 3, position_pct: 95 },
+    });
+  });
+
+  it("says what it can't know", async () => {
+    const { root } = createProject(
+      {
+        "app/package.json": "{}\n",
+        "app/broken.ts": "export const a = 1;\n",
+        "app/a.ts": "export const a = 1;\n",
+        "app/top.ts": "start(1);\n",
+        "app/a.test.ts": 'test("a", () => 1);\n',
+        "app/guide.md": "# One\n",
+        "outside.ts": "export const a = 1;\n",
+      },
+      {
+        "app/broken.ts": "export const = ;\n",
+        "app/a.ts":
+          'import "./missing";\nimport "react";\nexport const a = 2;\n',
+        "app/top.ts": "start(2);\n",
+        "app/a.test.ts": 'test("a", () => 2);\n',
+        "app/guide.md": "# Two\n",
+        "app/node_modules.py": "pass\n",
+        "app/dist/built.js": "export const built = 1;\n",
+        "outside.ts": "export const a = 2;\n",
+      },
+    );
+    const facts = await ask(join(root, "app"));
+    expect(facts.files).toEqual({
+      changed: 7,
+      compared: 2,
+      tests: 1,
+      without_changed_declarations: ["top.ts"],
+    });
+    expect(facts.unknown).toEqual({
+      without_code: [
+        { extension: ".md", files: 1 },
+        { extension: ".py", files: 1 },
+      ],
+      not_indexed: ["dist/built.js"],
+      not_parsed: ["broken.ts"],
+      not_in_base_index: [],
+      outside_project: 1,
+      unresolved_imports: [{ file_path: "a.ts", source: "./missing" }],
+      is_coverage_measured: false,
+    });
+  });
+});
+
+describe("the answer", () => {
+  let root = "";
+  let base = "";
+  let http: Server;
+
+  beforeAll(async () => {
+    ({ root, base } = createProject(
+      {
+        "lib/package.json": '{"name":"@me/lib","exports":"./price.ts"}',
+        "lib/price.ts":
+          "export function price(count: number) {\n  return count * 2;\n}\nexport function tax() {\n  return 1;\n}\nexport const old = 1;\n",
+        "cart.ts": 'import { price } from "./lib/price";\nprice(1);\n',
+        "shop.ts": 'import { price } from "./lib/price";\nprice(2);\n',
+        "price.test.ts":
+          'import { price } from "./lib/price";\ntest("price", () => price(1));\n',
+      },
+      {
+        "lib/price.ts":
+          "export function price(count: number, rate: number) {\n  if (rate > 1) return count * rate;\n  return count * 2;\n}\nexport function tax() {\n  return 2;\n}\n",
+      },
+    ));
+    http = createServer((req, res) => {
+      void handleRequest(req, res, {
+        version: "0.0.0-test",
+        root,
+        host: "127.0.0.1",
+        port: 0,
+        token: undefined,
+      });
+    });
+    await new Promise<void>((done) => http.listen(0, "127.0.0.1", done));
+  });
+
+  beforeEach(async () => {
+    await createCodemap({ root });
+  });
+
+  afterAll(() => {
+    http.close();
+  });
+
+  const markdown =
+    (): string => `## Changes since \`HEAD\` (${base.slice(0, 8)})
+
+1 file: 1 compared, 0 in tests, 0 not compared.
+
+- Exports of \`@me/lib\`: removed \`old\`
+
+### Declarations
+
+2 changed, 1 removed. Order: files outside this change that use it, then difference in lines. A share says how many functions of this project (without tests) have a smaller value.
+
+- **\`price\`** function \`lib/price.ts:1\`: changed, other signature; used in 2 files, 2 outside this change: \`cart.ts:2\`, \`shop.ts:2\`; lines 3 → 4, cognitive complexity 0 → 1; used in 1 test file: \`price.test.ts\`; exported by \`@me/lib\`
+
+Removed, and no file outside this change used them: \`old\`.
+
+Left out: 1 of 2 declarations. All of them: \`--limit -1\`.
+
+### Unknown
+
+- Coverage wasn't measured`;
+
+  it("is short Markdown that says what it left out, the same bytes each time", async () => {
+    const first = await answer(root, { limit: 1 });
+    expect(first).toBe(markdown());
+    expect(await answer(root, { limit: 1 })).toBe(first);
+  });
+
+  it("is the same on the command line, over MCP and over HTTP", async () => {
+    const cli = Bun.spawnSync(
+      [
+        process.execPath,
+        join(import.meta.dir, "../cli-entry.ts"),
+        "changes",
+        "--limit=1",
+      ],
+      { cwd: root, env: deterministicGitEnv() },
+    );
+    expect(cli.stdout.toString()).toBe(`${markdown()}\n`);
+
+    const server = createMcpServer({ version: "0.0.0-test", root });
+    const client = new Client({ name: "test", version: "0.0.0" });
+    const [ours, theirs] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(theirs), client.connect(ours)]);
+    const mcp = (await client.callTool({
+      name: "changes",
+      arguments: { limit: 1 },
+    })) as { content: { text: string }[] };
+    expect(mcp.content[0]!.text).toBe(markdown());
+    await client.close();
+
+    const { port } = http.address() as { port: number };
+    const response = await fetch(`http://127.0.0.1:${port}/tool/changes`, {
+      method: "POST",
+      body: JSON.stringify({ limit: 1 }),
+    });
+    expect(await response.text()).toBe(markdown());
+  });
+
+  it("refuses a ref that it can't resolve", () => {
+    expect(answer(root, { base: "nowhere" })).rejects.toThrow(
+      'codemap: --base: cannot resolve "nowhere" to a commit',
+    );
+  });
+});

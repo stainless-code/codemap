@@ -8,6 +8,7 @@ export default defineMeta({
     "cli-overview",
     "agents-mcp",
     "apply",
+    "changes",
     "affected",
     "audit-baselines",
     "gates",

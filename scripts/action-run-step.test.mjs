@@ -309,6 +309,41 @@ describe("action.yml `Run codemap` step", () => {
     ]);
   });
 
+  it("describes a pull request from its base commit in changes mode", () => {
+    const result = runCodemapStep({
+      MODE: "changes",
+      FORMAT: "sarif",
+      GROUP_BY: "owner",
+      PR_BASE_SHA: "1a2b3c",
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.argv).toEqual(["changes", "--base", "1a2b3c"]);
+  });
+
+  it("posts the Markdown of changes mode as it is", () => {
+    const step = STEPS.find((step) => step.name === "Post PR summary comment");
+    const dir = join(workRoot, "comment");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "gh"), '#!/usr/bin/env bash\necho "$*"\ncat\n', {
+      mode: 0o755,
+    });
+    writeFileSync(join(dir, "changes.md"), "## Changes since `main`\n");
+    const result = spawnSync("bash", ["-e", "-c", step.run], {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        PATH: `${dir}:${process.env.PATH}`,
+        EXEC: "false",
+        MODE: "changes",
+        COMMAND: "",
+        OUTPUT_PATH: "changes.md",
+        PR_NUMBER: "7",
+      },
+    });
+    expect(result.stdout).toBe("pr comment 7 -F -\n## Changes since `main`\n");
+  });
+
   it("propagates the codemap exit code under fail-on: any", () => {
     const result = runCodemapStep({
       MODE: "audit",

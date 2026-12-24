@@ -46,6 +46,9 @@ import {
   runAudit,
   runAuditFromRef,
 } from "./audit-engine";
+import { DEFAULT_CHANGE_LIMIT, withChangeFacts } from "./change-facts";
+import { renderChangeFacts } from "./change-facts-markdown";
+import { CHANGE_FACTS } from "./change-facts-name";
 import { buildContextEnvelope } from "./context-engine";
 import {
   buildDecisionSurfaceForQuery,
@@ -1235,6 +1238,60 @@ async function answerAudit(args: AuditArgs): Promise<ToolResult> {
   } catch (e) {
     return indexReadErr(e);
   }
+}
+
+export const changesArgsSchema = {
+  base: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Git ref. The change starts at the merge base of this ref and HEAD (default HEAD: uncommitted work) and ends at the working tree.",
+    ),
+  limit: z
+    .number()
+    .int()
+    .min(-1)
+    .optional()
+    .describe(
+      `Declarations to list (default ${DEFAULT_CHANGE_LIMIT}, -1 for all).`,
+    ),
+  format: z.enum(["markdown", "json"]).optional(),
+};
+
+export interface ChangesArgs {
+  base?: string | undefined;
+  limit?: number | undefined;
+  format?: "markdown" | "json" | undefined;
+}
+
+export function handleChanges(
+  { base = "HEAD", limit = DEFAULT_CHANGE_LIMIT, format }: ChangesArgs,
+  root: string,
+): Promise<PreparedToolResult> {
+  return withOneWait(async () => {
+    try {
+      return await withChangeFacts({ base, limit, root }, (read) =>
+        withFreshLookup(`codemap ${CHANGE_FACTS}`, () => {
+          const db = openReadonlyDb();
+          try {
+            const facts = read(db);
+            return format === "json"
+              ? ok(facts)
+              : {
+                  ok: true,
+                  format: "markdown",
+                  payload: renderChangeFacts(facts),
+                };
+          } finally {
+            closeDb(db, { readonly: true });
+          }
+        }),
+      );
+    } catch (error) {
+      return err(error instanceof Error ? error.message : String(error));
+    }
+  });
 }
 
 export const contextArgsSchema = {
