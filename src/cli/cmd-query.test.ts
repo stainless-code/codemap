@@ -264,8 +264,6 @@ describe("parseQueryRest", () => {
     if (r.kind === "error") expect(r.message).toContain("unknown --group-by");
   });
 
-  // ---------- baseline flags ----------
-
   it("parses bare --save-baseline + --recipe (default name = recipe id)", () => {
     const r = parseQueryRest(["query", "--save-baseline", "-r", "fan-out"]);
     if (r.kind !== "run") throw new Error("expected run");
@@ -675,7 +673,7 @@ describe("parseQueryRest — --format flag", () => {
     ]);
     if (r.kind !== "run") throw new Error("expected run");
     expect(r.format).toBe("sarif");
-    expect(r.json).toBe(true); // unchanged — flag still set, just overridden
+    expect(r.json).toBe(true);
   });
 
   it("--format text wins over --json (resolved format honored at render time)", () => {
@@ -688,7 +686,6 @@ describe("parseQueryRest — --format flag", () => {
     ]);
     if (r.kind !== "run") throw new Error("expected run");
     expect(r.format).toBe("text");
-    // Renderer reads `format`, not `json` (post-PR #43 fix per CodeRabbit).
   });
 
   it("--format json wins over no flag (renderer uses JSON path)", () => {
@@ -718,10 +715,6 @@ describe("parseQueryRest — --format flag", () => {
     expect(r.kind).toBe("error");
   });
 
-  // Combo-guard regression suite — locks the parse-time rejection of
-  // `--format sarif|annotations` with flags that change the output shape
-  // (different shapes — sarif/annotations only support flat row lists).
-  // Mirrors the formatToolIncompatibility check on the MCP side.
   describe("combo guards (--format sarif|annotations + summary/group-by/baseline)", () => {
     it("rejects --format sarif + --summary on ad-hoc SQL", () => {
       const r = parseQueryRest([

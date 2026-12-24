@@ -11,9 +11,11 @@ import { resolveCodemapConfig } from "../config";
 import { initCodemap } from "../runtime";
 import {
   _resetRecipesCacheForTests,
+  buildRecipeScope,
   getQueryRecipeActions,
   getQueryRecipeCatalogEntry,
   getQueryRecipeSql,
+  isMentionsOnlyRecipe,
   listQueryRecipeCatalog,
   listQueryRecipeIds,
   resolveProjectRecipesDir,
@@ -63,9 +65,6 @@ describe("query-recipes shim — project recipes via runtime root", () => {
     const ids = listQueryRecipeIds();
     expect(ids).toContain("fan-out");
     expect(ids).toContain("deprecated-symbols");
-    // No project recipes; every entry in the catalog has source: "bundled".
-    // (catalog shape is the legacy QueryRecipeCatalogEntry through Tracer 4
-    // — Tracer 4 adds source/body/shadows fields. For now confirm presence.)
     expect(ids.length).toBeGreaterThan(0);
   });
 
@@ -99,6 +98,14 @@ describe("query-recipes shim — project recipes via runtime root", () => {
     expect(getQueryRecipeSql("custom-state-recipe")).toContain("'cm'");
   });
 
+  it("picks up a recipes folder that appears while the process runs", () => {
+    expect(listQueryRecipeIds()).not.toContain("late-recipe");
+    const recipesDir = join(projectRoot, ".codemap", "recipes");
+    mkdirSync(recipesDir, { recursive: true });
+    writeFileSync(join(recipesDir, "late-recipe.sql"), "SELECT 1\n");
+    expect(listQueryRecipeIds()).toContain("late-recipe");
+  });
+
   it("project recipe shadows bundled — getQueryRecipeSql returns project version", () => {
     const recipesDir = join(projectRoot, ".codemap", "recipes");
     mkdirSync(recipesDir, { recursive: true });
@@ -110,8 +117,6 @@ describe("query-recipes shim — project recipes via runtime root", () => {
 
     const sql = getQueryRecipeSql("fan-out");
     expect(sql).toContain("project override");
-    // The bundled fan-out had `actions` (review-coupling) — project version
-    // doesn't carry actions until Tracer 5 wires YAML frontmatter.
     expect(getQueryRecipeActions("fan-out")).toBeUndefined();
   });
 
@@ -195,5 +200,30 @@ describe("query-recipes shim — params metadata", () => {
       { name: "module", type: "string", required: false },
     ]);
     expect(entry?.params?.[0]?.description).toContain("source module");
+  });
+});
+
+describe("buildRecipeScope", () => {
+  it("leaves unknown recipes and invalid params for the run to report", () => {
+    expect(buildRecipeScope("no-such-recipe", undefined)).toBeUndefined();
+    expect(buildRecipeScope("find-references", undefined)).toBeUndefined();
+    expect(buildRecipeScope("find-references", { name: "x" })).toBeDefined();
+  });
+});
+
+describe("isMentionsOnlyRecipe", () => {
+  it("holds only for recipes whose rows no other file can change", () => {
+    const READS_OTHER_FILES =
+      /\b(?:bindings|dependencies|type_heritage|resolved_path|re_export_chains|RECURSIVE)\b/i;
+    const mentionsOnly = listQueryRecipeCatalog().filter((entry) =>
+      isMentionsOnlyRecipe(entry, undefined),
+    );
+    expect(mentionsOnly.map((entry) => entry.id)).toContain("find-references");
+
+    const exceptions = mentionsOnly.filter((entry) =>
+      READS_OTHER_FILES.test(entry.sql),
+    );
+    expect(exceptions.map((entry) => entry.id)).toEqual(["find-import-sites"]);
+    expect(isMentionsOnlyRecipe(exceptions[0]!, { module: "./a" })).toBe(false);
   });
 });

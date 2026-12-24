@@ -9,12 +9,14 @@ installCodemapTestTeardown();
 
 import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, openDb } from "../db";
-import { initCodemap } from "../runtime";
+import { initCodemap, resetCodemapForTest } from "../runtime";
 import {
+  enrichWithRecency,
   loadRecipeRecency,
   pruneRecipeRecency,
   RECENCY_WINDOW_MS,
   recordRecipeRun,
+  resolveRecencyDbPath,
   tryRecordRecipeRun,
 } from "./recipe-recency";
 
@@ -214,7 +216,6 @@ describe("loadRecipeRecency", () => {
       const now = 100 * 24 * 60 * 60 * 1000;
       const tooOld = now - RECENCY_WINDOW_MS - 1;
       const justInside = now - RECENCY_WINDOW_MS + 1;
-      // Raw INSERT — `recordRecipeRun` would eager-prune the ancient row.
       db.run(
         "INSERT INTO recipe_recency (recipe_id, last_run_at, run_count) VALUES (?, ?, 1)",
         ["ancient", tooOld],
@@ -226,7 +227,6 @@ describe("loadRecipeRecency", () => {
       const map = loadRecipeRecency({ db, now });
       expect(map.has("ancient")).toBe(false);
       expect(map.has("still-fresh")).toBe(true);
-      // Read MUST NOT delete — ancient row still on disk.
       const rows = db
         .query<{ recipe_id: string }>(
           "SELECT recipe_id FROM recipe_recency ORDER BY recipe_id",
@@ -236,6 +236,30 @@ describe("loadRecipeRecency", () => {
     } finally {
       closeDb(db);
     }
+  });
+});
+
+describe("enrichWithRecency", () => {
+  it("sees a run that a long-lived server recorded after the last call", () => {
+    const readFanOut = () => enrichWithRecency([{ id: "fan-out" }])[0];
+    expect(readFanOut()).toEqual({
+      id: "fan-out",
+      last_run_at: null,
+      run_count: 0,
+    });
+
+    tryRecordRecipeRun("fan-out");
+
+    expect(readFanOut()?.run_count).toBe(1);
+  });
+});
+
+describe("resolveRecencyDbPath", () => {
+  it("works before the runtime is initialised", () => {
+    resetCodemapForTest();
+    expect(resolveRecencyDbPath({ root: projectRoot, stateDir: ".cm" })).toBe(
+      join(projectRoot, ".cm", "index.db"),
+    );
   });
 });
 
@@ -288,6 +312,30 @@ describe("tryRecordRecipeRun — failure isolation", () => {
     ).toBe(true);
   });
 
+  it.each([
+    ["the runtime is not initialised", resetCodemapForTest],
+    [
+      "the run is ephemeral and its database is discarded",
+      () => {
+        resetCodemapForTest();
+        initCodemap(
+          resolveCodemapConfig(projectRoot, undefined, { ephemeral: true }),
+        );
+      },
+    ],
+  ])("opens no database when %s", (_when, enter) => {
+    enter();
+    let opened = false;
+    tryRecordRecipeRun("any-recipe", {
+      quiet: true,
+      _openDb: () => {
+        opened = true;
+        throw new Error("must not open");
+      },
+    });
+    expect(opened).toBe(false);
+  });
+
   it("respects quiet flag — no stderr warning emitted", () => {
     const warnings: string[] = [];
     const origWarn = console.warn;
@@ -326,7 +374,6 @@ describe("tryRecordRecipeRun — opt-out (recipeRecency: false)", () => {
   it("short-circuits the upsert when recipeRecency: false", () => {
     initCodemap(resolveCodemapConfig(projectRoot, { recipeRecency: false }));
 
-    // Thrower factory — fires only if the short-circuit fails.
     let openDbCalled = false;
     tryRecordRecipeRun("opt-out-recipe", {
       _openDb: () => {

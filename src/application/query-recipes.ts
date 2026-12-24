@@ -28,29 +28,6 @@ export type {
 } from "./recipes-loader";
 import type { RecipeAction, RecipeParam } from "./recipes-loader";
 
-/**
- * Catalog entry surfaced to `recipes --json`, the `codemap://recipes` MCP
- * resource, and the per-id `codemap://recipes/{id}` lookup. Backwards-compat
- * shape with three extensions added in Tracer 4:
- *
- * - **`body`** — full Markdown body of the sibling `<id>.md` (when present);
- *   description is the first non-empty line of that body.
- * - **`source`** — `"bundled"` (ships with the npm package) or `"project"`
- *   (loaded from `<state-dir>/recipes/`).
- * - **`shadows`** — `true` when a project recipe overrides a bundled recipe
- *   of the same id (per plan §9 Q-E — agents read this at session start to
- *   know when a recipe behaves differently from the documented bundled
- *   version). Absent / `false` for non-shadowing entries.
- * - **`params`** — declared recipe parameters in bind order, when the recipe
- *   is parametrised. Each entry carries `name` / `type` / `required` /
- *   `default` / `description`; the same shape `application/recipe-params.ts`
- *   validates against before SQL binding. Omitted on recipes that take no
- *   params.
- * - **`anchor`** — what the scoped-index planner anchors the recipe on:
- *   `symbol`, `file`, or `global`. Always resolved (declared frontmatter first,
- *   then derived from params, then `global`), so every catalog entry carries
- *   one and `codemap recipes` / `recipes --json` expose it.
- */
 export interface QueryRecipeCatalogEntry {
   id: string;
   description: string;
@@ -61,34 +38,15 @@ export interface QueryRecipeCatalogEntry {
   actions?: RecipeAction[];
   params?: RecipeParam[];
   anchor: RecipeAnchor;
-  /**
-   * Planner hints the recipe declares about the graph its SQL walks past the
-   * anchor (`plan_scope`, `plan_depth_param`, `plan_prefix`). Omitted when it
-   * declares none — the planner's one-hop default then applies.
-   */
   plan?: RecipePlanHints;
   source: "bundled" | "project";
   shadows?: boolean;
 }
 
-/**
- * Bundled `.sql` + `.md` recipe directory. Derived off
- * `resolveAgentsTemplateDir()` (which already handles the source-vs-dist
- * depth difference — the bundler flattens every chunk into `dist/`, so a
- * file deeper in `src/` has different hop-count to repo-root in each
- * mode). Same shape as `resolveAgentContentDir()`.
- */
 export function resolveBundledRecipesDir(): string {
   return join(resolveAgentsTemplateDir(), "..", "recipes");
 }
 
-/**
- * Returns `<state-dir>/recipes/` if it exists as a directory, else
- * `undefined`. Per plan §9 Q-C, root-only — no walk-up; same root the
- * CLI's `--root` / `CODEMAP_ROOT` resolves to. Honors `--state-dir` /
- * `CODEMAP_STATE_DIR` via {@link resolveStateDir} when `stateDir` is
- * passed (relative flag) or when the runtime config is initialised.
- */
 export function resolveProjectRecipesDir(
   projectRoot: string,
   stateDir?: string | undefined,
@@ -97,40 +55,21 @@ export function resolveProjectRecipesDir(
     stateDir !== undefined
       ? resolveStateDir({ root: projectRoot, cliFlag: stateDir })
       : resolveStateDir({ root: projectRoot });
+  return existingRecipesDir(stateRoot);
+}
+
+function existingRecipesDir(stateRoot: string): string | undefined {
   const dir = join(stateRoot, "recipes");
   if (!existsSync(dir)) return undefined;
   if (!statSync(dir).isDirectory()) return undefined;
   return dir;
 }
 
-/**
- * Module-cached registry — populated lazily on first access (loader is pure;
- * the cache means we pay the filesystem read once per process lifetime per
- * plan §9 Q-B). Cache key includes `projectDir` so that a process running
- * against multiple roots (test fixtures, multi-root MCP sessions later)
- * re-resolves when the root changes.
- *
- * Per Tracer 5: `actions` come from YAML frontmatter on each `<id>.md` for
- * BOTH bundled and project recipes — uniform shape, no special-casing.
- */
 let cachedRegistry: LoadedRecipe[] | undefined;
 let cachedRegistryProjectDir: string | undefined;
 let projectRootOverride: string | undefined;
 let stateDirOverride: string | undefined;
 
-/**
- * Resolve the project root for project-recipe discovery without requiring
- * `initCodemap()`. The CLI parser validates `--recipe <id>` / `recipes --json`
- * via `getQueryRecipeSql` / `listQueryRecipeCatalog` BEFORE `bootstrapCodemap`
- * runs, so `getProjectRoot()` throws and the loader silently falls back to
- * bundled-only. `main.ts` plumbs the already-resolved `--root` (or
- * `CODEMAP_ROOT` / `cwd` default from `parseBootstrapArgs`) here right after
- * argv parse, giving the loader a project root before bootstrap.
- *
- * Single source of truth: same `root` value `bootstrapCodemap` resolves to
- * — no parallel walk-up heuristic. Cache invalidates when root or
- * `stateDir` changes.
- */
 export function setQueryRecipesProjectRoot(
   root: string | undefined,
   stateDir?: string | undefined,
@@ -147,15 +86,8 @@ function resolveRecipesProjectDir(root: string): string | undefined {
     return resolveProjectRecipesDir(root, stateDirOverride);
   }
   try {
-    if (getProjectRoot() === root) {
-      const dir = join(getStateDir(), "recipes");
-      if (!existsSync(dir)) return undefined;
-      if (!statSync(dir).isDirectory()) return undefined;
-      return dir;
-    }
-  } catch {
-    // Runtime not initialised — fall back to default `.codemap`.
-  }
+    if (getProjectRoot() === root) return existingRecipesDir(getStateDir());
+  } catch {}
   return resolveProjectRecipesDir(root);
 }
 
@@ -185,9 +117,6 @@ function getRegistry(): LoadedRecipe[] {
   return cachedRegistry;
 }
 
-/**
- * Reset the module cache — test-only escape hatch for fixture swaps.
- */
 export function _resetRecipesCacheForTests(): void {
   cachedRegistry = undefined;
   cachedRegistryProjectDir = undefined;
@@ -195,70 +124,48 @@ export function _resetRecipesCacheForTests(): void {
   stateDirOverride = undefined;
 }
 
-/**
- * Bundled read-only SQL for `codemap query --recipe <id>`. Backwards-compat
- * shim — derives from the registry; new callers should use the loader's
- * {@link LoadedRecipe} shape via `listQueryRecipeCatalog()` (richer fields:
- * `body`, `source`, `shadows`).
- */
-export const QUERY_RECIPES: Record<
-  string,
-  { sql: string; description: string; actions?: RecipeAction[] }
-> = new Proxy(
+interface QueryRecipe {
+  sql: string;
+  description: string;
+  actions?: RecipeAction[];
+}
+
+function findQueryRecipe(id: string): QueryRecipe | undefined {
+  const recipe = getRegistry().find((r) => r.id === id);
+  if (recipe === undefined) return undefined;
+  return {
+    sql: recipe.sql,
+    description: recipe.description ?? recipe.id,
+    ...(recipe.actions !== undefined ? { actions: recipe.actions } : {}),
+  };
+}
+
+export const QUERY_RECIPES: Record<string, QueryRecipe> = new Proxy(
   {},
   {
     get(_target, prop) {
-      if (typeof prop !== "string") return undefined;
-      const recipe = getRegistry().find((r) => r.id === prop);
-      if (recipe === undefined) return undefined;
-      return {
-        sql: recipe.sql,
-        description: recipe.description ?? recipe.id,
-        ...(recipe.actions !== undefined ? { actions: recipe.actions } : {}),
-      };
+      return typeof prop === "string" ? findQueryRecipe(prop) : undefined;
     },
     ownKeys() {
       return getRegistry().map((r) => r.id);
     },
     getOwnPropertyDescriptor(_target, prop) {
       if (typeof prop !== "string") return undefined;
-      const recipe = getRegistry().find((r) => r.id === prop);
-      if (recipe === undefined) return undefined;
-      return {
-        enumerable: true,
-        configurable: true,
-        value: {
-          sql: recipe.sql,
-          description: recipe.description ?? recipe.id,
-          ...(recipe.actions !== undefined ? { actions: recipe.actions } : {}),
-        },
-      };
+      const value = findQueryRecipe(prop);
+      if (value === undefined) return undefined;
+      return { enumerable: true, configurable: true, value };
     },
   },
 );
 
-/**
- * Sorted recipe ids (same set as {@link QUERY_RECIPES}).
- */
 export function listQueryRecipeIds(): string[] {
   return getRegistry().map((r) => r.id);
 }
 
-/**
- * Full catalog for **`codemap recipes --json`** and the
- * `codemap://recipes` MCP resource. Per Tracer 4, includes `body`,
- * `source`, and `shadows` fields on each entry.
- */
 export function listQueryRecipeCatalog(): QueryRecipeCatalogEntry[] {
   return getRegistry().map((r) => buildCatalogEntry(r));
 }
 
-/**
- * Single-entry lookup for the `codemap://recipes/{id}` MCP resource and any
- * future `--recipe-json <id>` CLI shape. Returns `undefined` for unknown
- * ids; otherwise the same {@link QueryRecipeCatalogEntry} shape as the
- * full-catalog listing.
- */
 export function getQueryRecipeCatalogEntry(
   id: string,
 ): QueryRecipeCatalogEntry | undefined {
@@ -305,23 +212,14 @@ function recipeExample(recipe: LoadedRecipe): string {
   return args.join(" ");
 }
 
-/**
- * Returns the SQL string for a recipe id, or `undefined` if unknown.
- */
 export function getQueryRecipeSql(id: string): string | undefined {
   return getRegistry().find((r) => r.id === id)?.sql;
 }
 
-/**
- * Returns the {@link RecipeAction} list for a recipe id, or
- * `undefined` if the recipe is unknown OR carries no actions. Recipe-only:
- * ad-hoc SQL never gets actions.
- */
 export function getQueryRecipeActions(id: string): RecipeAction[] | undefined {
   return getRegistry().find((r) => r.id === id)?.actions;
 }
 
-/** {@link getQueryRecipeActions} with `{{param}}` command templates rendered. */
 export function getQueryRecipeActionsRendered(
   id: string,
   params: RecipeParamValues | undefined,
@@ -340,12 +238,6 @@ export function getQueryRecipeActionsRendered(
   );
 }
 
-/**
- * Returns the declared parameter list for a recipe id (in bind order), or
- * `undefined` if the recipe is unknown OR declares no params. Used by the
- * CLI / MCP / HTTP layers to validate caller-supplied params via
- * `application/recipe-params.ts` before SQL binding.
- */
 export function getQueryRecipeParams(id: string): RecipeParam[] | undefined {
   return getRegistry().find((r) => r.id === id)?.params;
 }
@@ -361,12 +253,6 @@ export function unknownQueryRecipeMessage(
   return `${command}: unknown recipe "${id}".${hint} Run \`codemap recipes <term>\` to search the catalog.`;
 }
 
-/**
- * The planner scope of one recipe run: its anchor, the params the run binds
- * (defaults applied), the SQL the plan scopes by-name tables from, and the
- * graph walk it declares. `undefined` for an unknown recipe or invalid params —
- * the run itself reports those; the scope is only an indexing hint.
- */
 export function buildRecipeScope(
   id: string,
   provided: RecipeParamValues | undefined,
@@ -389,13 +275,6 @@ export function buildRecipeScope(
   };
 }
 
-/**
- * Bundled recipes whose rows each come from parsing one file, matched by
- * `<name> = ?`. No import, alias or re-export in another file can change them.
- * A recipe that reads `bindings`, `dependencies`, `type_heritage` or
- * `imports.resolved_path`, or that walks calls, does not belong here, unless it
- * reads them only for a param in {@link CROSS_FILE_PARAMS}.
- */
 const MENTIONS_ONLY_RECIPES: ReadonlySet<string> = new Set([
   "find-call-sites",
   "find-import-sites",
@@ -403,12 +282,10 @@ const MENTIONS_ONLY_RECIPES: ReadonlySet<string> = new Set([
   "find-references",
 ]);
 
-/** The param that makes a recipe listed above follow imports to other files. */
-const CROSS_FILE_PARAMS: Readonly<Record<string, string>> = {
+const PARAM_THAT_FOLLOWS_IMPORTS: Readonly<Record<string, string>> = {
   "find-import-sites": "module",
 };
 
-/** A project recipe has its own SQL, also when it reuses a bundled id. */
 export function isMentionsOnlyRecipe(
   entry: Pick<QueryRecipeCatalogEntry, "id" | "source">,
   params: RecipeParamValues | undefined,
@@ -416,7 +293,7 @@ export function isMentionsOnlyRecipe(
   if (entry.source !== "bundled" || !MENTIONS_ONLY_RECIPES.has(entry.id)) {
     return false;
   }
-  const crossFile = CROSS_FILE_PARAMS[entry.id];
+  const crossFile = PARAM_THAT_FOLLOWS_IMPORTS[entry.id];
   return crossFile === undefined || !params?.[crossFile];
 }
 
