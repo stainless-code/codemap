@@ -112,7 +112,9 @@ export async function readBaseSource(
     const usesRecipes = config.gates?.some(({ recipe }) => recipe) === true;
     if (usesRecipes && !needsWholeCommit) extract(stateDir);
     const recipesDir = join(copy, stateDir, "recipes");
-    config.gates = config.gates?.map((gate) => withNewName(gate, recipesDir));
+    if (location.overrides?.gates === undefined) {
+      config.gates = config.gates?.map((gate) => withNewName(gate, recipesDir));
+    }
     const loaded = loadGateRecipes(config.gates, join(copy, stateDir));
     const brokenProjectRecipes = new Map(
       [...loaded.brokenProjectRecipes].map(([id, error]) => [
