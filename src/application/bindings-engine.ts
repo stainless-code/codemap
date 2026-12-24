@@ -435,7 +435,7 @@ function takeNamespaceDeclaration(
   return undefined;
 }
 
-function isQuotedModule(
+export function isQuotedModule(
   signature: SymbolRow["signature"] | undefined,
 ): boolean {
   return /^(?:declare )?module ["']/.test(signature ?? "");
@@ -1311,6 +1311,123 @@ export function createBindingResolveScope(db: CodemapDatabase) {
   };
 
   return { expand, refresh };
+}
+
+interface NamesAt {
+  names: Set<string>;
+  /** Names that arrived through `export *`. */
+  starred: Set<string>;
+}
+
+/** Follows names from the files that publish them through every re-export. */
+function followReExports(
+  db: CodemapDatabase,
+  published: ReadonlyMap<string, ReadonlySet<string>>,
+): Map<string, NamesAt> {
+  const reExportsOf = db.query<{
+    file_path: string;
+    name: string;
+    imported_name: string | null;
+  }>(
+    `SELECT e.file_path, e.name, e.re_export_imported_name AS imported_name
+     FROM dependencies d
+     CROSS JOIN exports e ON e.file_path = d.from_path
+       AND e.is_re_export = 1 AND e.re_export_resolved_path = d.to_path
+     WHERE d.to_path = ? AND d.kind = 'static'`,
+  );
+  const reached = new Map<string, NamesAt>();
+  const pending: { path: string; added: string[] }[] = [];
+  const add = (path: string, more: Iterable<string>, isStar = false): void => {
+    let at = reached.get(path);
+    if (at === undefined) {
+      at = { names: new Set(), starred: new Set() };
+      reached.set(path, at);
+    }
+    const added: string[] = [];
+    for (const name of more) {
+      if (isStar) at.starred.add(name);
+      if (at.names.has(name)) continue;
+      at.names.add(name);
+      added.push(name);
+    }
+    if (added.length > 0) pending.push({ path, added });
+  };
+  for (const [path, names] of published) add(path, names);
+  for (const { path, added } of pending) {
+    for (const { file_path, name, imported_name } of reExportsOf.all(path)) {
+      if (name === "*") {
+        add(
+          file_path,
+          added.filter((other) => other !== "default"),
+          true,
+        );
+      } else if (imported_name === null || added.includes(imported_name)) {
+        add(file_path, [name]);
+      }
+    }
+  }
+  return reached;
+}
+
+/**
+ * Files that import one of the names from the file that publishes it, directly
+ * or through re-exports.
+ */
+export function filesImportingNames(
+  db: CodemapDatabase,
+  published: ReadonlyMap<string, ReadonlySet<string>>,
+): string[] {
+  // A whole module may be used for any name.
+  const importersOf = db.query<{ file_path: string }>(
+    `SELECT DISTINCT i.file_path
+     FROM imports i LEFT JOIN import_specifiers s ON s.import_id = i.id
+     WHERE i.resolved_path = ? AND (
+       s.imported_name = '*'
+       OR s.imported_name IN (SELECT value FROM json_each(?))
+       OR s.id IS NULL AND i.specifiers <> '[]'
+     )`,
+  );
+  const files = new Set<string>();
+  for (const [path, { names }] of followReExports(db, published)) {
+    if (names.size === 0) continue;
+    for (const row of importersOf.all(path, JSON.stringify([...names]))) {
+      files.add(row.file_path);
+    }
+  }
+  return [...files];
+}
+
+/**
+ * Whether `export *` publishes one of the names next to the same name from
+ * another file, there or in the file itself. They hide each other, so a type
+ * can appear or vanish.
+ */
+export function canHideNames(
+  db: CodemapDatabase,
+  path: string,
+  names: ReadonlySet<string>,
+): boolean {
+  const reached = followReExports(db, new Map([[path, names]]));
+  const starred = new Set(
+    [...reached.values()].flatMap((at) => [...at.starred]),
+  );
+  const hasStar =
+    db
+      .query("SELECT 1 FROM exports WHERE file_path = ? AND name = '*' LIMIT 1")
+      .get(path) != null;
+  if (hasStar) for (const name of names) starred.add(name);
+  if (starred.size === 0) return false;
+  return (
+    db
+      .query(
+        `SELECT 1 FROM json_each(?) wanted
+         CROSS JOIN exports other ON other.name = wanted.value
+         WHERE other.file_path NOT IN (SELECT value FROM json_each(?))
+         LIMIT 1`,
+      )
+      .get(JSON.stringify([...starred]), JSON.stringify([...reached.keys()])) !=
+    null
+  );
 }
 
 interface ReferenceSite {

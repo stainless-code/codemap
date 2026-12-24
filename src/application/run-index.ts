@@ -602,6 +602,11 @@ function endIndexRebuild(
   db.run("PRAGMA foreign_keys = ON");
 }
 
+function countFileChurn(db: CodemapDatabase): number {
+  return db.query<{ n: number }>("SELECT COUNT(*) AS n FROM file_churn").get()!
+    .n;
+}
+
 type IndexRun = IndexRefresh & { stats?: IndexTableStats };
 
 interface IndexBodyOptions extends RunIndexOptions {
@@ -731,6 +736,9 @@ async function refreshIndexTables(
   let churnChangedPaths: string[] | undefined;
   let deletedCount = 0;
   let runFailed = false;
+  let importsChanged = true;
+  /** Rows of every table, when the run already counted them for its report. */
+  let counted: IndexTableStats | undefined;
   /** The left-out files of a run that looked at the whole tree. */
   let leftOut: string[] = [];
   let isWholeTree = false;
@@ -798,6 +806,7 @@ async function refreshIndexTables(
           context,
           phases,
         );
+        ({ importsChanged, stats: counted } = run);
         result = {
           mode: "files",
           indexed: run.indexed,
@@ -861,6 +870,7 @@ async function refreshIndexTables(
             },
             context,
           );
+          ({ importsChanged, stats: counted } = run);
           result = {
             mode: "incremental",
             indexed: run.indexed,
@@ -871,6 +881,7 @@ async function refreshIndexTables(
         } else {
           churnMode = "idle";
           churnChangedPaths = [];
+          importsChanged = false;
           if (!quiet) console.log("  Index is up to date");
           result = {
             mode: "incremental",
@@ -951,15 +962,21 @@ async function refreshIndexTables(
     if (!isCurrent) churn = "";
   }
   phases?.enter("stats");
-  // Without a changed file the stored coverage still holds: another manifest or
-  // tsconfig makes a full run. An explicit run looks for installed packages too.
+  // With the same imports the stored coverage still holds: another manifest or
+  // tsconfig makes a full run. An explicit run without a changed file looks for
+  // installed packages too.
   const hasSameImports =
-    snapshot !== undefined && isWholeTree && churnMode === "idle";
+    !importsChanged && (churnMode !== "idle" || snapshot !== undefined);
   const resolutionCoverage = hasSameImports
     ? readResolutionCoverage(db, config)
     : computeResolutionCoverage(db, config);
   persistResolutionCoverage(db, resolutionCoverage);
-  const stats = options.countRows ? fetchTableStats(db) : undefined;
+  const stats = options.countRows
+    ? // Only the churn has new rows since then.
+      counted
+      ? { ...counted, file_churn: countFileChurn(db) }
+      : fetchTableStats(db)
+    : undefined;
   phases?.enter("other");
   db.transaction(() => {
     // A targeted run cannot certify discovery or extraction of legacy rows.

@@ -104,7 +104,7 @@ beforeAll(() => {
 
 describe("an update that is killed", () => {
   const statements = [
-    "DELETE FROM files",
+    "DELETE FROM symbols",
     "INSERT INTO symbols",
     "INSERT INTO bindings",
     "UPDATE calls",

@@ -1379,6 +1379,58 @@ export function deleteFileData(db: CodemapDatabase, filePath: string) {
   db.run("DELETE FROM files WHERE path = ?", [filePath]);
 }
 
+/** Computed for all files together, so replacing one file leaves them alone. */
+const WHOLE_PROJECT_TABLES = [
+  "re_export_chains",
+  "module_cycles",
+  "package_entries",
+];
+
+const knownClearStatements = new WeakMap<CodemapDatabase, string[]>();
+
+/** One statement for each table with rows of a file, `symbols` left out. */
+function clearStatements(db: CodemapDatabase): string[] {
+  let statements = knownClearStatements.get(db);
+  if (statements === undefined) {
+    const kept = ["symbols", ...WHOLE_PROJECT_TABLES];
+    statements = db
+      .query<{ name: string; column: string }>(
+        `SELECT DISTINCT t.name, k."from" AS "column"
+         FROM sqlite_master t, pragma_foreign_key_list(t.name) k
+         WHERE t.type = 'table' AND k."table" = 'files' AND k.on_delete = 'CASCADE'`,
+      )
+      .all()
+      .filter(({ name }) => !kept.includes(name))
+      .map(({ name, column }) => `DELETE FROM "${name}" WHERE "${column}" = ?`);
+    knownClearStatements.set(db, statements);
+  }
+  return statements;
+}
+
+/**
+ * Removes the rows of a file that is indexed again, but not `keptSymbols`: the
+ * rows of other files point at those, and deleting one would clear them.
+ */
+export function clearFileData(
+  db: CodemapDatabase,
+  filePath: string,
+  keptSymbols: readonly number[],
+): void {
+  deleteSourceFts(db, filePath);
+  for (const sql of clearStatements(db)) db.run(sql, [filePath]);
+  const kept = JSON.stringify(keptSymbols);
+  // These have no column for the file.
+  db.run(
+    "DELETE FROM jsdoc_tags WHERE symbol_id IN (SELECT value FROM json_each(?))",
+    [kept],
+  );
+  db.run(
+    `DELETE FROM symbols WHERE file_path = ?
+       AND id NOT IN (SELECT value FROM json_each(?))`,
+    [filePath, kept],
+  );
+}
+
 /**
  * Header row for every indexed file; all other rows FK `file_path` here with
  * `ON DELETE CASCADE`. `content_hash` is SHA-256 hex (see `src/hash.ts`) and
@@ -1432,10 +1484,29 @@ export function countParseErrorFiles(db: CodemapDatabase): number {
     .get()!.count;
 }
 
-export function insertFile(db: CodemapDatabase, file: FileRow) {
+const FILE_COLUMNS =
+  "content_hash, size, line_count, language, last_modified, indexed_at, is_barrel, has_side_effects";
+
+/** `a = excluded.a, b = excluded.b` for the columns `a, b`. */
+const overwrite = (columns: string): string =>
+  columns
+    .split(", ")
+    .map((column) => `${column} = excluded.${column}`)
+    .join(", ");
+
+/** With `isReplaced` the row exists: other rows point at it, so it stays. */
+export function insertFile(
+  db: CodemapDatabase,
+  file: FileRow,
+  isReplaced = false,
+) {
   db.run(
-    `INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at, is_barrel, has_side_effects)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO files (path, ${FILE_COLUMNS})
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)${
+       isReplaced
+         ? ` ON CONFLICT(path) DO UPDATE SET ${overwrite(FILE_COLUMNS)}`
+         : ""
+     }`,
     [
       file.path,
       file.content_hash,
@@ -1576,6 +1647,7 @@ function batchInsert<T>(
   sqlPrefix: string,
   one: string,
   extract: (item: T, out: BindValues) => void,
+  sqlSuffix = "",
 ) {
   if (items.length === 0) return;
   // Per-table cap: narrow tables (4-col bindings) batch up to 5000 rows;
@@ -1592,7 +1664,7 @@ function batchInsert<T>(
     for (let j = i; j < end; j++) {
       extract(items[j], values);
     }
-    db.run(`${sqlPrefix} VALUES ${placeholders}`, values);
+    db.run(`${sqlPrefix} VALUES ${placeholders}${sqlSuffix}`, values);
   }
 }
 
@@ -1617,44 +1689,88 @@ export function firstSymbolIdAfter(
   );
 }
 
+const SYMBOL_COLUMNS =
+  "file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_line, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash, class_scope_id, type_name";
+
+const SYMBOL_VALUES = SYMBOL_COLUMNS.split(", ")
+  .map(() => "?")
+  .join(",");
+
+function pushSymbol(s: SymbolRow, v: BindValues): void {
+  v.push(
+    s.file_path,
+    s.name,
+    s.kind,
+    s.line_start,
+    s.line_end,
+    s.signature,
+    s.is_exported,
+    s.is_default_export,
+    s.members,
+    s.doc_comment,
+    s.value,
+    s.parent_name,
+    s.visibility,
+    s.complexity ?? null,
+    s.cognitive_complexity ?? null,
+    s.name_line ?? s.line_start,
+    s.name_column_start ?? 0,
+    s.name_column_end ?? 0,
+    s.scope_local_id ?? 0,
+    s.body_line_count ?? null,
+    s.param_count ?? null,
+    s.nesting_depth ?? null,
+    s.return_type ?? null,
+    s.is_async ?? 0,
+    s.is_generator ?? 0,
+    s.body_hash ?? null,
+    s.class_scope_id ?? null,
+    s.type_name ?? null,
+  );
+}
+
 export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
   batchInsert(
     db,
     symbols,
-    "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_line, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash, class_scope_id, type_name)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-    (s, v) =>
-      v.push(
-        s.file_path,
-        s.name,
-        s.kind,
-        s.line_start,
-        s.line_end,
-        s.signature,
-        s.is_exported,
-        s.is_default_export,
-        s.members,
-        s.doc_comment,
-        s.value,
-        s.parent_name,
-        s.visibility,
-        s.complexity ?? null,
-        s.cognitive_complexity ?? null,
-        s.name_line ?? s.line_start,
-        s.name_column_start ?? 0,
-        s.name_column_end ?? 0,
-        s.scope_local_id ?? 0,
-        s.body_line_count ?? null,
-        s.param_count ?? null,
-        s.nesting_depth ?? null,
-        s.return_type ?? null,
-        s.is_async ?? 0,
-        s.is_generator ?? 0,
-        s.body_hash ?? null,
-        s.class_scope_id ?? null,
-        s.type_name ?? null,
-      ),
+    `INSERT INTO symbols (${SYMBOL_COLUMNS})`,
+    `(${SYMBOL_VALUES})`,
+    pushSymbol,
   );
+}
+
+/**
+ * Stores the symbols of a file that is indexed again. One with an id in
+ * `keptIds` overwrites that row, the others get new ids. Returns all ids.
+ */
+export function replaceSymbols(
+  db: CodemapDatabase,
+  symbols: SymbolRow[],
+  keptIds: readonly (number | undefined)[],
+): number[] {
+  // Not MAX(id): the id of a deleted row must never come back.
+  let lastId =
+    db
+      .query<{ seq: number }>(
+        "SELECT seq FROM sqlite_sequence WHERE name = 'symbols'",
+      )
+      .get()?.seq ?? 0;
+  const rows = symbols.map((symbol, index) => ({
+    symbol,
+    id: keptIds[index] ?? ++lastId,
+  }));
+  batchInsert(
+    db,
+    rows,
+    `INSERT INTO symbols (id, ${SYMBOL_COLUMNS})`,
+    `(?,${SYMBOL_VALUES})`,
+    ({ id, symbol }, v) => {
+      v.push(id);
+      pushSymbol(symbol, v);
+    },
+    ` ON CONFLICT(id) DO UPDATE SET ${overwrite(SYMBOL_COLUMNS)}`,
+  );
+  return rows.map(({ id }) => id);
 }
 
 export type ImportKind = "import" | "require";
@@ -2110,7 +2226,8 @@ export interface CallRow {
 export function insertCalls(
   db: CodemapDatabase,
   calls: CallRow[],
-  firstSymbolId?: number,
+  /** Of the file's `symbols[]`: the first one, when they follow each other. */
+  symbolIds?: number | readonly number[],
 ) {
   batchInsert(
     db,
@@ -2132,9 +2249,11 @@ export function insertCalls(
         c.is_optional_chain ?? 0,
         c.is_optional_member ?? 0,
         c.provenance ?? null,
-        firstSymbolId === undefined || c.caller_symbol_index === undefined
+        symbolIds === undefined || c.caller_symbol_index === undefined
           ? null
-          : firstSymbolId + c.caller_symbol_index,
+          : typeof symbolIds === "number"
+            ? symbolIds + c.caller_symbol_index
+            : (symbolIds[c.caller_symbol_index] ?? null),
         c.this_class?.scopeId ?? null,
         c.this_class?.isStatic ? 1 : 0,
       ),
