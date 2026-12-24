@@ -25,9 +25,7 @@ import {
   withIndexSettings,
 } from "./index-settings";
 
-/** What a check read from the disk, so that the run after it need not again. */
 export interface IndexSnapshot {
-  /** Before the first file was looked at. */
   listedAt: number;
   tree: GitTree | undefined;
   resolverInputs: string;
@@ -35,15 +33,12 @@ export interface IndexSnapshot {
   changes: ChangedFiles;
 }
 
-/** The run that brings the index up to date; without `mode` it already is. */
 export interface IndexCheck {
   mode?: "full" | "incremental";
-  /** The run may leave `file_churn` behind: this answer doesn't read it. */
   skipChurn?: boolean;
   snapshot?: IndexSnapshot;
 }
 
-/** Whether a refresh can only be a full rebuild, whatever changed on disk. */
 export async function needsFullRebuild(
   db: CodemapDatabase,
   context: IndexContext,
@@ -74,7 +69,6 @@ export async function inspectIndex(
     try {
       return lookAtIndexedFiles(db, config);
     } catch {
-      // An index without its tables: the check below says what follows from it.
       return undefined;
     }
   };
@@ -84,12 +78,10 @@ export async function inspectIndex(
   return inspectChanges(db, config, listedAt, tree, seen, readsChurn);
 }
 
-/** Without a commit there may be no Git work tree, and a walk has to do. */
 function hasCommit(db: CodemapDatabase): boolean {
   return getMeta(db, "last_indexed_commit") !== "";
 }
 
-/** `undefined` when only a full rebuild can bring the index up to date. */
 function readUsableConfig(
   db: CodemapDatabase,
   context: IndexContext,
@@ -111,7 +103,6 @@ function readUsableConfig(
   return haveClonesSettingsChanged(db, config) ? undefined : config;
 }
 
-/** `undefined` when only a full rebuild can bring the index up to date. */
 function inspectInputs(
   db: CodemapDatabase,
   config: IndexContext["config"],
@@ -121,11 +112,6 @@ function inspectInputs(
   const resolverInputs = computeResolverInputFingerprint(config, tree);
   const head = tree?.head ?? getCurrentCommit(config.root);
   const current = computeIndexFingerprint(config, head, resolverInputs);
-  // Resolver inputs — the configured tsconfig, every file it `extends`, and
-  // every in-root and ancestor package.json — live in `extraction`. Any refresh
-  // re-syncs the module resolver from that same snapshot before resolving
-  // imports, so the `resolved_path` values match the fingerprint that is
-  // persisted.
   if (previous?.extraction !== current.extraction) return undefined;
   return { previous, current, resolverInputs, head };
 }
@@ -150,7 +136,6 @@ function inspectChanges(
     previous.boundaries !== current.boundaries ||
     previous.rules !== current.rules;
   const isChurnBehind = previous.churn !== current.churn;
-  // The new commit is recorded, so that the next check need not ask for its diff.
   const hasMoved = getMeta(db, "last_indexed_commit") !== head;
   if (!isBehind && !(isChurnBehind && (readsChurn || hasMoved))) return {};
   return {
@@ -170,22 +155,8 @@ function haveFilesChanged({ changed, deleted }: ChangedFiles): boolean {
   return changed.length > 0 || deleted.length > 0;
 }
 
-/**
- * Freshness verdict for a read-only preview over an already-open index.
- *
- * A preview must not write, so it cannot refresh. `stale` means the index is
- * behind by additions or input changes: a run would refill those rows, and a
- * scoped index built from the stale file set would miss them. A deletion is
- * stale too: a refresh re-resolves unchanged importers of a deleted file, so
- * their edges can move to files the stale index never links. `inputs-only`
- * means no file was added, changed or deleted, only derived-table inputs such
- * as churn or boundaries. A refreshed run only rewrites those rows, so the
- * preview may keep using the index and still be a superset of what the run
- * reads.
- */
 export type PlanIndexFreshness = "current" | "inputs-only" | "stale";
 
-/** See {@link PlanIndexFreshness}. Reuses the query path's freshness checks. */
 export function inspectPlanIndex(
   db: CodemapDatabase,
   context: IndexContext = runtimeIndexContext(),
@@ -202,7 +173,6 @@ export function inspectPlanIndex(
       ? "stale"
       : "inputs-only";
   } catch {
-    // A probe that cannot complete is not evidence of freshness.
     return "stale";
   }
 }

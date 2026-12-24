@@ -18,10 +18,6 @@ import { findSymbolsByName } from "./show-engine";
 import type { SymbolMatch } from "./show-engine";
 import { toProjectRelative } from "./validate-engine";
 
-/**
- * Fast tier: single `name:` token, no wildcards, no kind/path/in/free-text —
- * route to equality lookup (`name = ?`) instead of `name LIKE`.
- */
 export function resolveExactNameFromParsedQuery(
   parsed: ParsedSearchQuery,
 ): string | undefined {
@@ -42,7 +38,6 @@ const EXACT_NAME_LOOKUP_SQL = `SELECT name, kind, file_path, line_start, line_en
                WHERE name = ?
                ORDER BY file_path ASC, line_start ASC`;
 
-/** Moat-A SQL preview for fast-tier `name:Token` lookups. */
 export function formatExactNameLookupSqlForDisplay(name: string): string {
   const escaped = name.replace(/'/g, "''");
   return EXACT_NAME_LOOKUP_SQL.replace("?", `'${escaped}'`).trim();
@@ -55,7 +50,6 @@ export type ShowLookupMode =
 
 export type ResolvedShowLookupMode = Extract<ShowLookupMode, { ok: true }>;
 
-/** What a lookup by exact name reads: the files that mention the name. */
 export function exactLookupScope(
   mode: ResolvedShowLookupMode,
 ): PreparedQueryScope | undefined {
@@ -75,7 +69,6 @@ export interface ShowSnippetLookupArgs {
   in?: string | undefined;
 }
 
-/** Shared name/query/kind/in rules for CLI argv finalization and MCP/HTTP handlers. */
 export function validateShowSnippetLookupArgs(
   args: ShowSnippetLookupArgs,
 ): { ok: true } | { ok: false; error: string } {
@@ -103,7 +96,6 @@ export interface FormatShowSearchSqlResult {
   warning?: string;
 }
 
-/** Moat-A SQL preview for `--print-sql` (shared FTS resolution + SQL builder). */
 export function formatShowSearchSqlForQuery(
   query: string,
   projectRoot: string,
@@ -144,7 +136,6 @@ export function formatShowSearchSqlForQuery(
 
 export interface ExecuteShowLookupOpts {
   withFtsCli: boolean;
-  /** Exact-name mode only — `kind` from `--kind` / MCP `kind`. */
   exactKind?: string | undefined;
 }
 
@@ -153,7 +144,6 @@ export interface ExecuteShowLookupResult {
   warning?: string;
 }
 
-/** Run exact-name or field-qualified lookup (shared by CLI, MCP, HTTP). */
 export function executeShowLookup(
   db: CodemapDatabase,
   mode: ResolvedShowLookupMode,
@@ -189,7 +179,6 @@ export function executeShowLookup(
   };
 }
 
-/** Parse `--query` and normalize `path:` / `in:` to project-relative keys. */
 export function parseAndNormalizeSearchQuery(
   query: string,
   projectRoot: string,
@@ -210,7 +199,6 @@ export function parseAndNormalizeSearchQuery(
   return { ok: true, parsed };
 }
 
-/** Normalize absolute path prefixes in `in:` globs to project-relative keys. */
 export function normalizeSearchInGlob(
   projectRoot: string,
   glob: string,
@@ -233,7 +221,6 @@ export interface ResolveSearchWithFtsResult {
   warning?: string;
 }
 
-/** When config `fts5` is on or CLI/MCP flag set, use FTS for free-text tokens. */
 export function resolveSearchWithFts(
   db: CodemapDatabase,
   opts: { withFtsCli: boolean; freeTextCount: number },

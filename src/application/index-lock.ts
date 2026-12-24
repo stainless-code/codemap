@@ -13,19 +13,15 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { writeToStateDir } from "./state-dir";
 
-/** Cross-process index lock filename inside `<state-dir>/`. */
 export const INDEX_LOCK_NAME = "index.lock";
 
-/** Default max lock age before auto-steal when the holder PID is still alive. */
 export const DEFAULT_LOCK_MAX_AGE_MS = 4 * 60 * 60 * 1000;
 
-/** How long runs that nobody waits for in a terminal let another run finish. */
 export const PATIENT_LOCK_WAIT_MS = 10 * 60 * 1000;
 
 export interface IndexLockPayload {
   pid: number;
   started_at: string;
-  /** Files written so far, for messages while the run is going on. */
   files?: { done: number; total: number };
 }
 
@@ -77,7 +73,6 @@ export function isStaleLock(
 
 const UNREADABLE_LOCK_MAX_AGE_MS = 5_000;
 
-/** A holder that was killed while it created the lock left it empty. */
 function isAbandonedLock(lockPath: string): boolean {
   const written = statSync(lockPath, { throwIfNoEntry: false })?.mtimeMs;
   return (
@@ -89,15 +84,9 @@ function releaseIndexLock(lockPath: string, pid: number): void {
   try {
     const current = readIndexLock(lockPath);
     if (current?.pid === pid) unlinkSync(lockPath);
-  } catch {
-    // best-effort — stale unlink on next acquire
-  }
+  } catch {}
 }
 
-/**
- * Acquire `<state-dir>/index.lock`. Throws {@link IndexLockHeldError} when a
- * live, non-stale lock exists. Auto-steals stale locks with a stderr warning.
- */
 export function acquireIndexLock(stateDir: string): () => void {
   return writeToStateDir(stateDir, () => createIndexLock(stateDir));
 }
@@ -139,7 +128,6 @@ function createIndexLock(stateDir: string): () => void {
   return () => releaseIndexLock(lockPath, payload.pid);
 }
 
-/** Record how far this process's index run is; a no-op without its lock. */
 export function reportIndexProgress(
   stateDir: string,
   files: { done: number; total: number },
@@ -152,12 +140,11 @@ export function reportIndexProgress(
     writeFileSync(next, `${JSON.stringify({ ...current, files })}\n`);
     renameSync(next, lockPath);
   } catch {
-    // Windows refuses to replace a file that another process is reading.
+    // External: Windows refuses to replace a file that another process is reading.
     rmSync(next, { force: true });
   }
 }
 
-/** Wait for live index work without blocking the event loop. */
 export async function waitForIndexLock(
   stateDir: string,
   timeoutMs = 30_000,
@@ -182,10 +169,6 @@ export async function waitForIndexLock(
   }
 }
 
-/**
- * Remove `index.lock`. Without `--force`, refuses when the holder PID is alive
- * and the lock is not stale.
- */
 export function removeIndexLock(
   stateDir: string,
   opts?: { force?: boolean },

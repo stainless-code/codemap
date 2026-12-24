@@ -20,15 +20,8 @@ const V8_FILENAME_RE = /^coverage-.*\.json$/;
 
 export interface IngestCoverageRunOpts {
   projectRoot: string;
-  /** User path (relative to projectRoot or absolute). */
   path: string;
   runtime?: boolean;
-  /**
-   * MCP / HTTP transports set this: every payload path — the input, the
-   * resolved artifact, and each `coverage-*.json` in a `runtime` directory —
-   * must resolve inside the project root, or the ingest is refused before any
-   * read. CLI leaves it unset; a local user can already read those files.
-   */
   confineToRoot?: boolean;
 }
 
@@ -43,11 +36,6 @@ export interface IngestCoverageRunError {
   error: string;
 }
 
-/**
- * Resolve the user-supplied path to a concrete (artifact, format) pair.
- * Directory inputs probe for `coverage-final.json` and `lcov.info`;
- * presence of both is an explicit error (no precedence guessing).
- */
 export function resolveCoverageArtifact(
   inputPath: string,
   cwd: string,
@@ -117,7 +105,6 @@ async function readJsonFile(filePath: string): Promise<unknown> {
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    // Parser messages quote the offending input — report the path only.
     throw new Error(`codemap ingest-coverage: ${filePath} is not valid JSON.`);
   }
 }
@@ -129,13 +116,11 @@ async function readTextFile(filePath: string): Promise<string> {
   return readFile(filePath, "utf-8");
 }
 
-/** Transport-agnostic ingest — caller owns `openDb` / bootstrap. */
 export async function runIngestCoverageOnDb(
   db: CodemapDatabase,
   opts: IngestCoverageRunOpts,
 ): Promise<IngestCoverageRunOk | IngestCoverageRunError> {
   const confine = opts.confineToRoot === true;
-  /** Refuse a resolved path that escapes the root when confined. */
   const refusal = (absPath: string): IngestCoverageRunError | undefined => {
     if (!confine) return undefined;
     const confined = resolveConfinedPayloadPath(opts.projectRoot, absPath);
@@ -168,7 +153,6 @@ export async function runIngestCoverageOnDb(
       sourcePath = absDir;
       const scripts: V8ScriptCoverage[] = [];
       for (const file of jsonFiles) {
-        // `coverage-*.json` entries can be symlinks that escape the root.
         const refusedFile = refusal(file);
         if (refusedFile !== undefined) return refusedFile;
         const payload = (await readJsonFile(file)) as V8CoveragePayload;
@@ -191,7 +175,6 @@ export async function runIngestCoverageOnDb(
         inputPath,
         opts.projectRoot,
       );
-      // A file inside a directory payload can be a symlink out of the root.
       const refusedArtifact = refusal(absPath);
       if (refusedArtifact !== undefined) return refusedArtifact;
       sourcePath = absPath;

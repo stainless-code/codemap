@@ -31,6 +31,10 @@ describe("isBundledFile", () => {
     expect(rule("LEGACY.JS", "x".repeat(5000))).toBe(true);
   });
 
+  it("leaves a small file alone however long its one line is", () => {
+    expect(rule("small.js", "x".repeat(600))).toBe(false);
+  });
+
   it("knows a path with backslashes", () => {
     expect(isBundledFile(config, ".yarn\\releases\\yarn.cjs")).toBe(true);
     expect(isBundledFile(config, "sub\\.pnp.cjs")).toBe(true);

@@ -346,7 +346,6 @@ describe("runIngestCoverageOnDb", () => {
       if (!outcome.ok) return;
       expect(outcome.result.format).toBe("v8");
       expect(outcome.result.ingested.symbols).toBeGreaterThan(0);
-      // In-root script url: nothing skipped by containment.
       expect(outcome.result.skipped.outside_root).toBe(0);
     } finally {
       closeDb(db);
@@ -666,7 +665,6 @@ describe("runIngestCoverageOnDb — confineToRoot (#397)", () => {
       });
       expect(outcome.ok).toBe(true);
       if (!outcome.ok) return;
-      // The dump itself is inside the root; the path it names is not.
       expect(readSpy.mock.calls.length).toBe(0);
       expect(outcome.result.skipped.outside_root).toBe(1);
       expect(outcome.result.ingested).toEqual({ symbols: 0, files: 0 });

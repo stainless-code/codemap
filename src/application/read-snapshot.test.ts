@@ -31,8 +31,6 @@ describe("readSnapshot", () => {
         const before = reader
           .query<{ count: number }>("SELECT count(*) AS count FROM edge")
           .get();
-        // Same process, same file, different connection: a commit here is the
-        // incremental index run landing mid-walk.
         writer.run("INSERT INTO edge (name) VALUES ('second')");
         const during = reader
           .query<{ count: number }>("SELECT count(*) AS count FROM edge")
@@ -63,7 +61,6 @@ describe("readSnapshot", () => {
           throw new Error("frontier failed");
         }),
       ).toThrow("frontier failed");
-      // The handle is still usable after the rolled-back transaction.
       expect(
         reader
           .query<{ count: number }>("SELECT count(*) AS count FROM edge")

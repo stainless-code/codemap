@@ -1,4 +1,3 @@
-/** v1 field-qualified search tokens (`kind:`, `name:`, `path:`, `in:`). */
 export const SEARCH_QUERY_FIELDS = ["kind", "name", "path", "in"] as const;
 
 export type SearchQueryField = (typeof SEARCH_QUERY_FIELDS)[number];
@@ -6,15 +5,10 @@ export type SearchQueryField = (typeof SEARCH_QUERY_FIELDS)[number];
 const FIELD_SET = new Set<string>(SEARCH_QUERY_FIELDS);
 
 export interface ParsedSearchQuery {
-  /** Exact `symbols.kind` match when set. */
   kind?: string;
-  /** Substring filters on `symbols.name` from explicit `name:` tokens (ANDed). */
   namePatterns: string[];
-  /** Unqualified tokens — `name LIKE` when FTS off, `source_fts MATCH` when FTS on. */
   freeText: string[];
-  /** Optional `file_path` prefix / exact filter from `path:`. */
   path?: string;
-  /** Optional SQLite GLOB on `file_path` from `in:`. */
   inGlob?: string;
 }
 
@@ -22,11 +16,6 @@ export type ParseSearchQueryResult =
   | { ok: true; parsed: ParsedSearchQuery }
   | { ok: false; error: string };
 
-/**
- * Parse a field-qualified symbol search string such as
- * `kind:function name:Auth path:src/`. Quoted values (`name:"useQuery"`)
- * survive whitespace; unknown `field:` names fail fast.
- */
 export function parseSearchQuery(input: string): ParseSearchQueryResult {
   const trimmed = input.trim();
   if (trimmed.length === 0) {
@@ -118,7 +107,6 @@ export function parseSearchQuery(input: string): ParseSearchQueryResult {
   return { ok: true, parsed };
 }
 
-/** Split on whitespace; honour `"..."` / `'...'` segments (including after `field:`). */
 export function tokenizeSearchQuery(input: string): string[] {
   const tokens: string[] = [];
   let i = 0;

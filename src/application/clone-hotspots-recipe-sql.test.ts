@@ -87,31 +87,6 @@ function sqlIsMarker(db: CodemapDatabase, token: string): boolean {
   return row.m === 1;
 }
 
-/**
- * Token-stream fixture, numbers worked out by hand below.
- *
- * Every file is 200 code tokens (no markers), so code rank = stream position + 1.
- * Instances are `token_start` in the stream, `tokenLength` code tokens:
- * - G1 (50 tokens): a.ts @0 → ranks [1,50], b.ts @0 → [1,50]
- * - G2 (50 tokens): a.ts @20 → [21,70] (overlaps G1 by 30 in a.ts), c.ts @0 → [1,50]
- * - G3 (30 tokens): a.ts @150 → [151,180], d.ts @0 → [1,30] — under min 40
- * - G4 (50 tokens): a.ts @70 → [71,120] and a.ts @90 → [91,140] (overlap 30,
- *   two copies in one file), b.ts @50 → [51,100]
- *
- * At min_tokens=40 (G3 excluded):
- * - a.ts: [1,50] ∪ [21,70] = [1,70] (70), plus [71,140] (70) = 140 duplicated,
- *   clone_count 4, group_count 3, shared_with_files {b.ts,c.ts} = 2, total 200
- * - b.ts: [1,50] ∪ [51,100] = [1,100] = 100 (adjacent, no gap counted),
- *   clone_count 2, group_count 2, shared {a.ts} = 1, total 200
- * - c.ts: [1,50] = 50, clone_count 1, group_count 1, shared {a.ts} = 1, total 200
- * - d.ts: only G3 → no row. Rank: a 140 > b 100 > c 50.
- *
- * At min_tokens=30 (G3 included):
- * - a.ts: 140 + [151,180] (30 disjoint) = 170, clone_count 5, group_count 4,
- *   shared {b.ts,c.ts,d.ts} = 3, total 200
- * - d.ts: [1,30] = 30, clone_count 1, group_count 1, shared {a.ts} = 1, total 200
- * Rank: a 170 > b 100 > c 50 > d 30.
- */
 function seedOverlap(db: CodemapDatabase): void {
   seedFiles(db, ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"]);
   for (const p of ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"]) {
@@ -313,7 +288,6 @@ describe("clone-hotspots recipe SQL", () => {
           .map((r) => r.file_path);
       expect(files("", 0)).toEqual(["lib/b.ts", "src/c.ts"]);
       expect(files("", 1)).toHaveLength(4);
-      // The other copy lies outside the prefix and still counts.
       expect(files("src/", 0)).toEqual(["src/c.ts"]);
     } finally {
       db.close();
@@ -364,7 +338,6 @@ describe("clone-hotspots recipe SQL", () => {
           token_length: 10,
         },
       ]);
-      // [1,50] contains [6,15]; union stays 50, not 60. Both groups still counted in clone_count.
       expect(runRecipe(db, 5, "", 20)).toEqual([
         {
           file_path: "src/a.ts",
@@ -423,7 +396,6 @@ describe("clone-hotspots recipe SQL", () => {
           token_length: 50,
         },
       ]);
-      // a: [1,50] ∪ [21,70] = [1,70] = 70 (overlap 30 counted once). If summed would be 100.
       const rows = runRecipe(db, 40, "", 20);
       expect(rows).toEqual([
         {
@@ -452,9 +424,6 @@ describe("clone-hotspots recipe SQL", () => {
   it("counts code tokens only when a span starts or ends next to markers (and when markers sit inside)", () => {
     const { db } = recipeDb();
     try {
-      // Stream: code0, code1, "/", code2, code3, "f:field", code4, code5, "hole", code6, code7, code8
-      // Positions: 0 code0(rank1),1 code1(2),2 "/" marker,3 code2(3),4 code3(4),5 f:field marker,
-      // 6 code4(5),7 code5(6),8 hole marker,9 code6(7),10 code7(8),11 code8(9). Total 9 code.
       const tokens = [
         "code0",
         "code1",
@@ -478,8 +447,6 @@ describe("clone-hotspots recipe SQL", () => {
         { id: 3, mode: "strict", token_length: 2, instance_count: 2 },
       ]);
       insertCloneInstances(db, [
-        // Starts just before "/"? Starts at code1 and runs 3 code tokens crossing "/":
-        // positions 1(code1),3(code2),4(code3) → ranks 2,3,4. Marker at 2 not counted.
         {
           group_id: 1,
           file_path: "src/a.ts",
@@ -496,7 +463,6 @@ describe("clone-hotspots recipe SQL", () => {
           token_start: 1,
           token_length: 3,
         },
-        // Starts immediately after "/" marker: position 3 (code2) for 2 codes → ranks 3,4 (overlap with G1)
         {
           group_id: 2,
           file_path: "src/a.ts",
@@ -513,7 +479,6 @@ describe("clone-hotspots recipe SQL", () => {
           token_start: 3,
           token_length: 2,
         },
-        // Starts immediately after "hole" marker: position 9 (code6) for 2 codes → ranks 7,8
         {
           group_id: 3,
           file_path: "src/a.ts",
@@ -531,8 +496,6 @@ describe("clone-hotspots recipe SQL", () => {
           token_length: 2,
         },
       ]);
-      // Union for a/b: G1 {2,3,4} ∪ G2 {3,4} = {2,3,4} (3) plus G3 {7,8} (2) = 5. Total 9.
-      // If markers were counted as code, stream intervals would be larger (positions 1-4 =4 stream slots, 3-4=2, 9-10=2) and counts would differ.
       expect(runRecipe(db, 2, "", 20)).toEqual([
         {
           file_path: "src/a.ts",
@@ -584,7 +547,6 @@ describe("clone-hotspots recipe SQL", () => {
       for (const token of samples) {
         expect(sqlIsMarker(db, token)).toBe(isCloneMarkerToken(token));
       }
-      // And the counting predicate (NOT marker) agrees on a mixed stream.
       const mixed = ["a", "/", "b", "hole", "c", "f:x", "d", "e"];
       const jsCode = mixed.filter((t) => !isCloneMarkerToken(t)).length;
       const rows = db
@@ -932,7 +894,6 @@ describe("clone-hotspots recipe SQL", () => {
           token_length: 5000,
         },
       ]);
-      // Hand-clamped: token_length 5000 would extend past the 5000-code stream by 0, so union is the whole file.
       const rows = runRecipe(db, 40, "", 20);
       expect(rows).toEqual([
         {
@@ -963,11 +924,8 @@ describe("clone-hotspots recipe SQL", () => {
     const { db } = recipeDb();
     try {
       seedFiles(db, ["src/a.ts", "src/b.ts"]);
-      // Strict streams are 100 code tokens.
       seedStream(db, "src/a.ts", codeStream(100), "strict");
       seedStream(db, "src/b.ts", codeStream(100), "strict");
-      // A stale second mode with a very different length must not double or mix rows.
-      // Renamed streams are 999 tokens; if the query joined without mode it would see two streams per file.
       seedStream(db, "src/a.ts", codeStream(999), "renamed");
       seedStream(db, "src/b.ts", codeStream(999), "renamed");
       insertCloneGroups(db, [

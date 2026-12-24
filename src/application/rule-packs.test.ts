@@ -36,7 +36,6 @@ const recipeSql = () =>
     "utf8",
   );
 
-/** Files referenced by rule-pack fixtures — `imports` / `calls` FK them. */
 function seedFiles(db: ReturnType<typeof openDb>, paths: string[]) {
   for (const path of paths) {
     db.run(
@@ -265,7 +264,6 @@ describe("rule-violations recipe", () => {
           kind: "banned-import",
           name: "no-local-log",
           from_glob: "src/**",
-          // Matches the resolved path, not the relative specifier.
           source_glob: "src/lib/log.ts",
           message: null,
         },
@@ -316,7 +314,6 @@ describe("rule-violations recipe", () => {
           kind: "banned-import",
           name: "no-local-log",
           from_glob: "src/**",
-          // The rule names the specifier as written, not the resolved file.
           source_glob: "./log",
           message: null,
         },
@@ -438,8 +435,6 @@ describe("rule-violations recipe", () => {
     const db = openDb();
     try {
       seedFiles(db, ["src/barrel.ts"]);
-      // A wrapped `export {\n a,\n b,\n} from "banned"` — one row per exported
-      // name, all sharing the statement start on line 1.
       db.run(
         "INSERT INTO exports (file_path, name, kind, is_default, re_export_source, line_start, line_end, column_start, column_end, is_re_export, statement_line_start) VALUES ('src/barrel.ts', 'a', 're-export', 0, 'banned', 2, 5, 2, 3, 1, 1), ('src/barrel.ts', 'b', 're-export', 0, 'banned', 3, 5, 2, 3, 1, 1)",
       );
@@ -480,7 +475,6 @@ describe("rule-violations recipe", () => {
       db.run(
         "INSERT INTO exports (file_path, name, kind, is_default, re_export_source, line_start, line_end, column_start, column_end, is_re_export, statement_line_start) VALUES ('src/barrel.ts', 'a', 're-export', 0, 'banned', 3, 5, 2, 3, 1, 2), ('src/barrel.ts', 'b', 're-export', 0, 'banned', 4, 5, 2, 3, 1, 2)",
       );
-      // The directive sits above `export {` — line 2 — not above each name.
       db.run(
         "INSERT INTO suppressions (file_path, line_number, recipe_id) VALUES ('src/barrel.ts', 2, 'rule-violations')",
       );
@@ -606,8 +600,6 @@ describe("rule packs — index wiring", () => {
     const db = openDb();
     try {
       await runCodemapIndex(db, { mode: "full", quiet: true });
-      // An index written before rule packs existed: the tables are absent,
-      // everything else is current.
       db.run("DROP TABLE banned_import_rules");
       db.run("DROP TABLE banned_call_rules");
 
@@ -641,10 +633,6 @@ describe("rule packs — index wiring", () => {
       closeDb(first);
     }
 
-    // Only generated artifacts under `.codemap/` are gitignored; the config
-    // that declares `rules` is tracked source. The fingerprint is still what
-    // catches a rule set that moved without a git diff to show it, so this
-    // pass reconciles the tables before the query reads them.
     initCodemap(
       resolveCodemapConfig(projectRoot, {
         include: ["**/*.ts"],
@@ -812,7 +800,6 @@ describe("rule packs — index wiring", () => {
             kind: "banned-import",
             name: "no-secret",
             from: "src/**",
-            // Names the resolved file, not the `./secret` specifier.
             source: "src/secret.ts",
           },
         ],
@@ -920,9 +907,6 @@ describe("rule packs — index wiring", () => {
     const setup = openDb();
     try {
       await runCodemapIndex(setup, { mode: "full", quiet: true });
-      // An index written before `rules` joined `meta.index_fingerprint`: the
-      // parts are `<extraction>:<boundaries>:<churn>` and the rule tables were
-      // never reconciled.
       const parts = getMeta(setup, "index_fingerprint")!.split(":");
       expect(parts.length).toBe(4);
       setMeta(
@@ -956,7 +940,6 @@ describe("rule packs — index wiring", () => {
     expect(modes).toEqual(["incremental"]);
     expect(rulesAfterPass).toEqual([{ name: "no-lodash" }]);
 
-    // The back-fill persists the four-part fingerprint: no second pass.
     const second = await readPreparedQuery((freshness) => {
       modes.push(freshness?.auto_indexed?.mode ?? "none");
       return null;

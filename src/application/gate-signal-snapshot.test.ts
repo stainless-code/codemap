@@ -38,7 +38,6 @@ it("reads gate rows and file hashes from one snapshot", async () => {
   ];
   const before = await runGates(gates, root);
 
-  // An indexer commits as soon as the gate's first read connection closes.
   const realOpen = dbModule.openReadonlyDb;
   let opened = 0;
   const open = spyOn(dbModule, "openReadonlyDb").mockImplementation(() => {

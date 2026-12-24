@@ -5,10 +5,14 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 
+import { resolveCodemapConfig } from "../config";
+import { initCodemap } from "../runtime";
+import { resetRuntimeForTest } from "../test-helpers/runtime-reset";
 import { appendIndexError, errorLogPath } from "./error-log";
 import {
   IndexLockHeldError,
@@ -107,6 +111,19 @@ describe("index-lock", () => {
     expect(readIndexLock(lockPath)?.pid).toBe(process.pid);
     release();
   });
+
+  it("steals a lock left empty by a killed holder once it is old", () => {
+    dir = scratchDir("index-lock-empty-");
+    const lockPath = indexLockPath(dir);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(lockPath, "", "utf-8");
+    expect(() => acquireIndexLock(dir)).toThrow(IndexLockHeldError);
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(lockPath, old, old);
+    const release = acquireIndexLock(dir);
+    expect(readIndexLock(lockPath)?.pid).toBe(process.pid);
+    release();
+  });
 });
 
 describe("error-log", () => {
@@ -121,5 +138,16 @@ describe("error-log", () => {
     appendIndexError(dir, "src/a.ts", "boom");
     const text = readFileSync(errorLogPath(dir), "utf-8");
     expect(text).toContain("\tsrc/a.ts\tboom\n");
+  });
+
+  it("appendIndexError writes nothing in ephemeral mode", () => {
+    dir = scratchDir("error-log-ephemeral-");
+    initCodemap(resolveCodemapConfig(dir, {}, { ephemeral: true }));
+    try {
+      appendIndexError(dir, "src/a.ts", "boom");
+      expect(existsSync(errorLogPath(dir))).toBe(false);
+    } finally {
+      resetRuntimeForTest();
+    }
   });
 });

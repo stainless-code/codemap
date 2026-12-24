@@ -44,19 +44,29 @@ export interface IndexPerformanceReport {
   /** Time to glob the project root and collect candidate paths. */
   collect_ms: number;
   /**
-   * Time the main thread parsed or waited for parsed files. A full rebuild parses the next
-   * batch while it inserts the previous one, and that time counts as insert.
+   * Time the main thread parsed or waited for parsed files. A full rebuild
+   * parses the next batch while it inserts the previous one, and that time
+   * counts as insert.
    */
   parse_ms: number;
   /** Bulk SQL INSERT time on the main thread. */
   insert_ms: number;
   /** Deferred B-tree build via `CREATE INDEX` (full rebuild only). */
   index_create_ms: number;
-  /** `resolveBindings` + `persistBindings` wall; scoped to affected files on incremental runs. */
+  /**
+   * `resolveBindings` + `persistBindings` wall; scoped to affected files on
+   * incremental runs.
+   */
   bindings_ms: number;
-  /** `persistModuleCycles` wall; recomputes cycles on full rebuilds and when an update changed an import. */
+  /**
+   * `persistModuleCycles` wall; recomputes cycles on full rebuilds and when
+   * an update changed an import.
+   */
   module_cycles_ms: number;
-  /** `persistReExportChains` wall; recomputes chains on full rebuilds and when an update changed an export. */
+  /**
+   * `persistReExportChains` wall; recomputes chains on full rebuilds and
+   * when an update changed an export.
+   */
   re_export_chains_ms: number;
   /** `resolveTypeHeritage` + persist wall. */
   heritage_ms: number;
@@ -72,7 +82,10 @@ export interface IndexPerformanceReport {
   commit_ms: number;
   /** Time of the run that belongs to no other phase. */
   other_ms: number;
-  /** The whole run: the sum of all phases, `collect_ms`, `churn_ms` and `other_ms` included. */
+  /**
+   * The whole run: the sum of all phases, `collect_ms`, `churn_ms` and
+   * `other_ms` included.
+   */
   run_ms: number;
   /**
    * `indexFiles` wall-clock — `parse + insert + index_create + DDL + bindings
@@ -83,7 +96,8 @@ export interface IndexPerformanceReport {
   total_ms: number;
   /**
    * Highest resident memory during each phase: this process with its worker
-   * threads, plus its child processes where `ps` is usable. 0 for a phase that did not run.
+   * threads, plus its child processes where `ps` is usable. 0 for a phase
+   * that did not run.
    */
   peak_memory_bytes: Record<IndexPhase, number>;
   /** Up to 10 files with the highest per-file parse time, descending. */
@@ -91,7 +105,8 @@ export interface IndexPerformanceReport {
 }
 
 /**
- * Per-run counters; see {@link IndexResult} for the public shape returned from indexing APIs.
+ * Per-run counters; see {@link IndexResult} for the public shape returned
+ * from indexing APIs.
  */
 export interface IndexRunStats {
   /** Number of files written or re-indexed in this run. */
@@ -100,14 +115,18 @@ export interface IndexRunStats {
   skipped: number;
   /** Wall-clock time for the indexing pipeline, in milliseconds. */
   elapsedMs: number;
-  /** `true` if this run dropped and rebuilt all tables; `false` for incremental / targeted. */
+  /**
+   * `true` if this run dropped and rebuilt all tables; `false` for
+   * incremental / targeted.
+   */
   fullRebuild: boolean;
   /** Row counts per table after the run completed. */
   stats: IndexTableStats;
 }
 
 /**
- * Outcome of `Codemap#index` or `runCodemapIndex` (CLI and programmatic index runs).
+ * Outcome of `Codemap#index` or `runCodemapIndex` (CLI and programmatic
+ * index runs).
  */
 export interface IndexResult {
   /** How the index was updated. */
@@ -126,7 +145,10 @@ export interface IndexResult {
    * `index_freshness`.
    */
   resolution_coverage: ResolutionCoverage;
-  /** Set when no file bodies were indexed (already fresh, empty `files` list, or deletions-only pass). */
+  /**
+   * Set when no file bodies were indexed (already fresh, empty `files`
+   * list, or deletions-only pass).
+   */
   idle?: boolean;
 }
 

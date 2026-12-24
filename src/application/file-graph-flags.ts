@@ -5,10 +5,8 @@ const TS_LANGUAGES = "('ts','tsx','mts','cts','js','jsx','mjs','cjs')";
 const VALUE_SYMBOL_KINDS =
   "('function','const','let','var','class','enum','method','getter','setter','property')";
 
-/** Recompute `files.is_barrel` from exports + value-symbol rows (Tier 6 post-pass). */
 export function persistFileBarrelFlags(
   db: CodemapDatabase,
-  /** Files whose rows are new; the flags of all others still hold. */
   filePaths?: readonly string[],
 ): void {
   const isInScope = filePaths

@@ -1,12 +1,4 @@
-/**
- * #384: constructor parameters bind inside the constructor body only.
- *
- * `symbols.ts` used to file them at the class scope, so `bindings-engine`
- * resolved a same-named reference in a *sibling* method to the constructor
- * parameter instead of the module binding. They now live on the constructor's
- * own method scope, which is what JavaScript's scope chain gives: a sibling
- * method never sees them, and parameter properties are reached as `this.x`.
- */
+/** #384: constructor parameters bind inside the constructor body only. */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { execFileSync } from "node:child_process";
@@ -49,7 +41,6 @@ installCodemapTestTeardown();
 
 const BUS_FILE = "src/bus.ts";
 
-/** A resolvable import target: `bus` is a real module-level export. */
 const BUS_SOURCE = `export class Bus {
   on(_event: string, _listener: () => void): void {}
 }
@@ -70,20 +61,14 @@ interface ResolvedReference {
   target_scope_local_id: number | null;
 }
 
-/** Same-directory `./x` resolution — enough for these single-directory files. */
 function resolveImport(from: string, source: string): string | null {
   if (!source.startsWith("./")) return null;
   return posix.join(posix.dirname(from), `${source.slice(2)}.ts`);
 }
 
-/**
- * Index `files` into an in-memory database the way the indexer does, then read
- * every reference back with its binding.
- */
 function resolveProject(files: Record<string, string>): {
   references: ResolvedReference[];
   symbols: Map<string, SymbolRow>;
-  /** First value-space reference on the line (value references only). */
   at: (
     file_path: string,
     name: string,
@@ -231,9 +216,6 @@ describe("#384 constructor parameters scope to the constructor", () => {
   });
 
   it("binds the reference inside the constructor body to the parameter", () => {
-    // The declaration and the use sit on separate lines: line 3's value-space
-    // reference is the parameter's own declaration span, line 4's is the body
-    // use, so the body assertion cannot be satisfied by the declaration.
     const bodyUse = `    bus.start();`;
     const { at, valueRefsAt } = resolveProject({
       [BUS_FILE]: BUS_SOURCE,
@@ -249,7 +231,6 @@ ${bodyUse}
     expect(declaration).toHaveLength(1);
     const inside = at("src/service.ts", "bus", 4);
     expect(valueRefsAt("src/service.ts", "bus", 4)).toHaveLength(1);
-    // The column pins the body use, not the declaration span on line 3.
     expect(inside?.column_start).toBe(bodyUse.indexOf("bus"));
     expect(inside?.resolution_kind).toBe("same-file");
     expect(inside?.target_kind).toBe("param");
@@ -268,24 +249,17 @@ ${bodyUse}
 `,
     });
 
-    // `this.bus` is a member reference, never a value binding — and it is
-    // really there: deleting it from the fixture empties this list.
     const members = memberRefsAt("src/service.ts", "bus", 4);
     expect(members).toHaveLength(1);
     expect(members[0]?.resolution_kind).toBe("missing");
     expect(members[0]?.target_kind).toBeNull();
     expect(members[0]?.target_file).toBeNull();
     expect(valueRefsAt("src/service.ts", "bus", 4)).toEqual([]);
-    // Inside the constructor the bare name still binds the parameter.
-    // Line 3 holds the `private bus` declaration (column 22) and the body's
-    // `bus.start()` use (column 48): pin the use so the declaration span
-    // cannot satisfy this assertion.
     expect(valueRefsAt("src/service.ts", "bus", 3)).toHaveLength(2);
     const paramPropertyUse = valueRefAtColumn("src/service.ts", "bus", 3, 48);
     expect(paramPropertyUse?.column_start).toBe(48);
     expect(paramPropertyUse?.resolution_kind).toBe("same-file");
     expect(paramPropertyUse?.target_kind).toBe("param");
-    // A sibling method's bare name is the import, not the parameter property.
     expect(at("src/service.ts", "bus", 5)?.resolution_kind).toBe("imported");
     expect(at("src/service.ts", "bus", 5)?.target_file).toBe(BUS_FILE);
   });
@@ -301,8 +275,6 @@ ${bodyUse}
     });
 
     expect(at("src/service.ts", "bus", 4)?.resolution_kind).toBe("imported");
-    // Line 3 holds the declaration (column 14) and the body's
-    // `void bus` use (column 34): pin the use.
     expect(valueRefsAt("src/service.ts", "bus", 3)).toHaveLength(2);
     expect(valueRefAtColumn("src/service.ts", "bus", 3, 34)?.target_kind).toBe(
       "param",
@@ -321,9 +293,6 @@ ${bodyUse}
       "src/service.ts": source,
     });
 
-    // Its own parameter binds inside its body only. Line 3 holds the
-    // declaration (column 21) and the body's `void bus` use (column 41):
-    // pin the use so the declaration span cannot satisfy this assertion.
     expect(valueRefsAt("src/service.ts", "bus", 3)).toHaveLength(2);
     const staticUse = valueRefAtColumn("src/service.ts", "bus", 3, 41);
     expect(staticUse?.column_start).toBe(41);
@@ -346,9 +315,6 @@ ${bodyUse}
     const scope = data.scopes.find(
       (candidate) => candidate.local_id === param?.scope_local_id,
     );
-    // `node.kind` is `method` for any static member, so a static method keyed
-    // `constructor` pushes a plain method scope — not a constructor scope and
-    // not the class scope.
     expect([scope?.kind, scope?.owner_symbol_name]).toEqual([
       "method",
       "constructor",
@@ -358,8 +324,6 @@ ${bodyUse}
         (candidate) => candidate.local_id === scope?.parent_local_id,
       )?.kind,
     ).toBe("class");
-    // `function_params` files it as a method owned by that method, so no row
-    // claims a constructor the class does not have.
     expect(
       data.functionParams
         .filter((row) => row.name === "bus")
@@ -368,7 +332,6 @@ ${bodyUse}
     expect(
       data.functionParams.filter((row) => row.owner_kind === "constructor"),
     ).toEqual([]);
-    // The member's own symbol is a method, not a constructor.
     expect(
       data.symbols.find((symbol) => symbol.name === "constructor")?.kind,
     ).toBe("method");
@@ -390,11 +353,6 @@ ${bodyUse}
       "src/service.ts": source,
     });
 
-    // Inside the implementation body the name binds that signature's own
-    // parameter, not an earlier overload's. Line 8 holds the implementation
-    // signature's own `bus` declaration (column 14) and the body's
-    // `bus.on("y")` use (column 26): pin the use so the declaration span
-    // cannot satisfy these assertions.
     const implementationParam = symbols.get("bus@8");
     expect(implementationParam?.kind).toBe("param");
     expect(valueRefsAt("src/service.ts", "bus", 8)).toHaveLength(2);
@@ -404,7 +362,6 @@ ${bodyUse}
     expect(overloadUse?.target_scope_local_id).toBe(
       implementationParam?.scope_local_id,
     );
-    // The sibling method still sees the module import.
     expect(at("src/service.ts", "bus", 9)?.resolution_kind).toBe("imported");
 
     const data = extractFileData(
@@ -418,11 +375,6 @@ ${bodyUse}
     const paramRows = data.functionParams.map(
       (row) => `${row.owner_kind}:${row.owner_name}:${row.name}`,
     );
-    // Decision (#395): one `param` symbol + one `function_params` row per
-    // overload signature, for constructors exactly as for ordinary methods.
-    // Each signature pushes its own method scope, so the rows are distinct.
-    // Special-casing bodyless signatures is not "clean": ambient `.d.ts`
-    // class members are bodyless too and keep their declared parameters.
     expect(paramNames).toEqual([
       "bus@3",
       "bus@4",
@@ -455,7 +407,6 @@ ${bodyUse}
       "method:constructor",
       "method:constructor",
     ]);
-    // One scope per signature: no two rows share a scope.
     expect(
       new Set(
         data.symbols
@@ -475,8 +426,6 @@ const Service = class {
 `,
     });
 
-    // Line 3 holds the declaration (column 14) and the body's
-    // `void x` use (column 32): pin the use.
     expect(valueRefsAt("src/expr.ts", "x", 3)).toHaveLength(2);
     expect(valueRefAtColumn("src/expr.ts", "x", 3, 32)?.target_kind).toBe(
       "param",
@@ -514,16 +463,13 @@ const Service2 = class {
       ["method", "constructor"],
       ["method", "constructor"],
     ]);
-    // The class declaration's constructor sits under the class scope…
     expect(scopeOf(paramScopes[0]?.parent_local_id ?? 0)?.kind).toBe("class");
-    // …and the class expression's under a class scope of its own, without name.
     const own = scopeOf(paramScopes[1]?.parent_local_id ?? 0);
     expect([own?.kind, own?.owner_symbol_name, own?.parent_local_id]).toEqual([
       "class",
       null,
       0,
     ]);
-    // `function_params` keeps the per-class owner it always had.
     expect(
       data.functionParams.find(
         (row) => row.owner_kind === "constructor" && row.name === "bus",
@@ -569,15 +515,9 @@ const Service2 = class {
       )?.owner_name;
     expect(owner("inner")).toBeDefined();
     expect(owner("inner")).not.toBe("Outer");
-    // The outer class's own constructor keeps its class as owner.
     expect(owner("outer")).toBe("Outer");
   });
 });
-
-/* ------------------------------------------------------------------ *
- * Incremental equality: adding or removing a constructor parameter is a
- * pure scope edit, so a scoped run must land where a fresh full index does.
- * ------------------------------------------------------------------ */
 
 let projectRoot: string;
 
@@ -722,7 +662,6 @@ describe("#384 scoped runs match a fresh full index", () => {
 
     write("service.ts", after);
     const scopedPass = await indexProject(options);
-    // Prove the scoped pass processed the edit rather than skipping it.
     expect(scopedPass.indexed).toBeGreaterThan(0);
     expect(
       query<{ content_hash: string }>(
@@ -732,8 +671,6 @@ describe("#384 scoped runs match a fresh full index", () => {
     ).toEqual([{ content_hash: hashContent(after) }]);
     const scoped = snapshotBindings();
 
-    // The sibling method's `bus` is the import either way; the parameter only
-    // ever binds inside the constructor body.
     expect(scoped).toContainEqual(
       expect.objectContaining({
         file_path: "service.ts",
@@ -751,7 +688,6 @@ describe("#384 scoped runs match a fresh full index", () => {
         row.line_start === 3,
     );
     if (paramAfterEdit) {
-      // The declaration and the body use both take the parameter.
       expect(constructorRef.length).toBeGreaterThan(0);
       for (const row of constructorRef) {
         expect(row).toMatchObject({

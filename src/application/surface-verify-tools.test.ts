@@ -35,7 +35,6 @@ installCodemapTestTeardown();
 const ENTRY = join(import.meta.dir, "..", "index.ts");
 const FABRICATED = `sig_${"0".repeat(32)}`;
 
-/** One source file + two recipes: `entry` (no params) and `by-name` (2 params). */
 function makeProject(): string {
   const root = mkdtempSync(join(tmpdir(), "surface-verify-tools-"));
   mkdirSync(join(root, "src"), { recursive: true });
@@ -61,7 +60,7 @@ function makeProject(): string {
 }
 
 function cliRun(root: string, ...args: string[]) {
-  // Pass `process.env` explicitly: by default Bun hands the child the original
+  // External: Pass `process.env` explicitly: by default Bun hands the child the original
   // environment, with the GIT_* variables the test preload removed.
   const result = Bun.spawnSync(
     [process.execPath, ENTRY, "--root", root, ...args],
@@ -186,7 +185,6 @@ async function postHttpToolRaw(
   };
 }
 
-/** POST with chunked transfer encoding and no content length. */
 async function postHttpChunked(
   port: number,
   name: string,
@@ -237,7 +235,6 @@ afterEach(async () => {
   _resetRecipesCacheForTests();
 });
 
-/** Write a surface with the real CLI and return its parsed document. */
 function cliSurface(
   root: string,
   surfacePath: string,
@@ -366,7 +363,6 @@ describe("decision_surface — handler", () => {
 
     const good = handleDecisionSurface({ recipe: "entry" }, root);
     expect(good.ok).toBe(true);
-    // The tool never takes a path — nothing appears under the project.
     expect(existsSync(join(root, "surface.json"))).toBe(false);
   });
 
@@ -384,7 +380,6 @@ describe("decision_surface — handler", () => {
     git(["config", "commit.gpgsign", "false"]);
     git(["add", "."]);
     git(["commit", "-m", "init", "--no-gpg-sign"]);
-    // Only src/entry.ts diverges from HEAD; src/other.ts stays clean.
     writeFileSync(
       join(root, "src", "entry.ts"),
       "export function entry() { return 2; }\n",
@@ -489,7 +484,6 @@ describe("verify — handler", () => {
     const toolReport = stripFreshness(result.payload);
     expect(toolReport.ok).toBe(true);
     expect(toolReport.counts).toEqual(cliReport.counts);
-    // Same verdicts as the CLI; only the source spelling differs.
     expect(toolReport.citations).toEqual(
       (cliReport.citations as Array<Record<string, unknown>>).map((c) => ({
         ...c,
@@ -650,7 +644,6 @@ describe("verify — handler", () => {
     const toolReport = stripFreshness(result.payload);
     expect(toolReport.ok).toBe(false);
     expect(toolReport.counts).toEqual(cliReport.counts);
-    // Same verdicts as the CLI; only the source spelling differs.
     expect(toolReport.citations).toEqual(
       (cliReport.citations as Array<Record<string, unknown>>).map((c) => ({
         ...c,
@@ -687,7 +680,6 @@ describe("verify — handler", () => {
     if (!result.ok) return;
     const toolReport = stripFreshness(result.payload);
     expect(toolReport.counts).toEqual(cliReport.counts);
-    // Same verdicts as the CLI; only the source spelling differs.
     expect(toolReport.citations).toEqual(
       (cliReport.citations as Array<Record<string, unknown>>).map((c) => ({
         ...c,
@@ -757,11 +749,9 @@ describe("verify — handler", () => {
       );
       expect(cli.exitCode).toBe(2);
       const cliError = (JSON.parse(cli.stdout) as { error: string }).error;
-      // The CLI names the file; the inline tool cannot (no path exists).
       expect(badVersion.error).toBe(cliError.replace(` "${tamperedPath}"`, ""));
     }
 
-    // Params recorded for a recipe that declares none cannot bind.
     const unbindable = {
       ...surface,
       params: { bogus: "x" },
@@ -1012,7 +1002,6 @@ describe("verify — MCP + HTTP", () => {
     expect(mcp.isError).toBe(false);
     const mcpReport = stripFreshness(mcp.payload);
     expect(mcpReport.counts).toEqual(cliReport.counts);
-    // Same verdicts as the CLI report; only the source spelling differs.
     const cliCitations: Array<Record<string, unknown>> = cliReport.citations;
     const toolCitations = cliCitations.map((c) => ({
       ...c,
@@ -1272,8 +1261,6 @@ describe("HTTP body limits", () => {
     expect(made.status).toBe(200);
     const surface = made.json as unknown as DecisionSurfaceDocument;
     expect(surface.rows.length).toBe(5000);
-    // The fixture must actually clear the 1 MiB default cap, or the test
-    // proves nothing about the larger verify limit.
     expect(JSON.stringify(surface).length).toBeGreaterThan(1024 * 1024);
 
     const signalId = surface.rows[0]!.signal_id;
@@ -1333,7 +1320,6 @@ describe("HTTP body limits", () => {
     bootInProcess(root);
     httpHandle = await startHttpServer(root);
 
-    // A small chunked body still parses on both tools.
     const small = JSON.stringify({ recipe: "entry" });
     const ok = await postHttpChunked(httpHandle.port, "decision_surface", [
       small.slice(0, 5),
@@ -1341,7 +1327,6 @@ describe("HTTP body limits", () => {
     ]);
     expect(ok.status).toBe(200);
 
-    // Chunked verify over 16 MiB is refused, not buffered whole first.
     const verifyPad = "x".repeat(16 * 1024 * 1024 + 1);
     const overVerify = await postHttpChunked(httpHandle.port, "verify", [
       '{"surface":{},"text":"',
@@ -1351,7 +1336,6 @@ describe("HTTP body limits", () => {
     expect(overVerify.status).toBe(400);
     expect(String(overVerify.json["error"])).toContain("exceeds");
 
-    // Chunked other-tool body past 1 MiB is refused the same way.
     const overOther = await postHttpChunked(httpHandle.port, "query", [
       '{"sql":"',
       "x".repeat(1024 * 1024),
@@ -1360,7 +1344,6 @@ describe("HTTP body limits", () => {
     expect(overOther.status).toBe(400);
     expect(String(overOther.json["error"])).toContain("exceeds");
 
-    // And a chunked verify body with a real surface still checks.
     const verifyBody = JSON.stringify({ surface, cite: [signalId] });
     const checked = await postHttpChunked(httpHandle.port, "verify", [
       verifyBody.slice(0, 20),
@@ -1381,8 +1364,6 @@ describe("decision_surface -> verify on a cold index", () => {
       join(root, "src", "entry.ts"),
       "export function entry() { return 1; }\nentry();\n",
     );
-    // No CLI seed: no index exists, and nothing indexes the project before
-    // the first tool call — auto-index must build what the calls need.
     initCodemap(resolveCodemapConfig(root, undefined));
     configureResolver(getProjectRoot(), getTsconfigPath());
     _resetRecipesCacheForTests();

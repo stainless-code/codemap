@@ -1,29 +1,16 @@
 import type { AffectedSummary } from "./affected-engine";
 import type { RecipeAction } from "./recipes-loader";
 
-/**
- * What belongs to an answer and not to one of its rows. A plain list has no
- * place for it, so it travels next to the list: as MCP content blocks, HTTP
- * headers, or lines on stderr. A new kind of note gets its field here and its
- * line in {@link mcpNotes}, {@link httpNotes} and {@link stderrNotes}.
- */
 export interface AnswerNotes {
-  /** Graph-channel warning (imports mostly unresolved). */
   warning?: string;
-  /** General warning that is not about the import graph. */
   generalWarning?: string;
   affectedSummary?: AffectedSummary;
-  /** What to do with a row. An answer that is an object has them as a key. */
   actions?: readonly RecipeAction[];
 }
 
-/** Node's HTTP client refuses a response with more than 16 KiB of headers. */
+/** External: Node's HTTP client refuses a response with more than 16 KiB of headers. */
 const HEADER_ACTIONS_MAX = 8 * 1024;
 
-/**
- * The recipe's actions, if a row uses them. A row with its own `actions`
- * column keeps it and does not.
- */
 export function answerActions(
   rows: readonly unknown[],
   actions: readonly RecipeAction[] | undefined,
@@ -35,7 +22,6 @@ export function answerActions(
   return used ? { actions } : {};
 }
 
-/** Text of the MCP content blocks after the rows. */
 export function mcpNotes(notes: AnswerNotes): string[] {
   const { warning, generalWarning, affectedSummary, actions } = notes;
   return [
@@ -52,7 +38,6 @@ export function mcpNotes(notes: AnswerNotes): string[] {
   ];
 }
 
-/** HTTP response headers; a caller joins one that is already set with `; `. */
 export function httpNotes(notes: AnswerNotes): [name: string, value: string][] {
   const { warning, generalWarning, affectedSummary, actions } = notes;
   return [
@@ -66,7 +51,6 @@ export function httpNotes(notes: AnswerNotes): [name: string, value: string][] {
   ];
 }
 
-/** Lines for stderr, so that stdout stays the plain list. */
 export function stderrNotes(notes: AnswerNotes): string[] {
   const { warning, generalWarning, actions } = notes;
   return [
@@ -85,7 +69,6 @@ function header(
   return value === undefined ? [] : [[name, asciiHeaderValue(value)]];
 }
 
-/** Long actions of a project recipe go without their descriptions, as types, or not at all. */
 function actionsHeader(actions: readonly RecipeAction[]): string | undefined {
   const full = JSON.stringify(actions);
   if (asciiHeaderValue(full).length <= HEADER_ACTIONS_MAX) return full;
@@ -99,7 +82,6 @@ function actionsHeader(actions: readonly RecipeAction[]): string | undefined {
     : undefined;
 }
 
-// Escape unsafe characters and literal percent signs so the header can be decoded.
 export function asciiHeaderValue(value: string): string {
   return value
     .toWellFormed()

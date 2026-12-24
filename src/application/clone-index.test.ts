@@ -23,7 +23,6 @@ import { runCodemapIndex } from "./run-index";
 
 installCodemapTestTeardown();
 
-/** ~57 normalised tokens — comfortably above the default 40-token floor. */
 const SHARED_BLOCK = `  const rows = orders
     .filter((order) => order.status !== "cancelled")
     .map((order) => ({
@@ -34,7 +33,6 @@ const SHARED_BLOCK = `  const rows = orders
 
 const FILE_A = `export function summariseA(orders) {\n${SHARED_BLOCK}\n  return rows.length;\n}\n`;
 
-// Same block, wrapped in a larger function so the clone sits inside a longer span.
 const FILE_B = `export function summariseB(orders, audit) {\n  audit.push({ step: "start" });\n  if (audit.length > 10) audit.shift();\n${SHARED_BLOCK}\n  audit.push({ step: "done" });\n  return rows.length;\n}\n`;
 
 function templateFile(name: string): string {
@@ -56,7 +54,6 @@ function templateFile(name: string): string {
   ].join("\n");
 }
 
-/** Two short identical snippets — each well under the token floor. */
 const SHORT_CLONES = `export function shortA(value) {\n  const normalised = value.trim().toLowerCase();\n  return normalised;\n}\n\nexport function shortB(value) {\n  const normalised = value.trim().toLowerCase();\n  return normalised;\n}\n`;
 
 function makeRoot(files: Record<string, string>): string {
@@ -82,9 +79,7 @@ async function indexRoot(
 function closeQuietly(db: CodemapDatabase): void {
   try {
     db.close();
-  } catch {
-    // Already closed by the runtime teardown.
-  }
+  } catch {}
 }
 
 function cloneRecipeRows(db: CodemapDatabase) {
@@ -128,8 +123,6 @@ describe("clone detection is opt-in", () => {
   it("tokenises nothing and fills no clone table while disabled", async () => {
     const root = makeRoot({ "a.ts": FILE_A, "b.ts": FILE_B });
     try {
-      // The worker only emits a stream when asked, so a default run has no
-      // tokenisation to pay for at all.
       const off = parseWorkerInput({ files: ["a.ts"], projectRoot: root });
       expect(off.results[0]?.cloneTokens).toBeUndefined();
       const on = parseWorkerInput({
@@ -162,8 +155,6 @@ describe("clone detection is opt-in", () => {
       expect(rows[0]!.mode).toBe("strict");
       expect(rows[0]!.token_length).toBeGreaterThanOrEqual(40);
       expect(rows[0]!.instance_count).toBe(2);
-      // The clone in `b.ts` starts below its first line — it sits inside a
-      // larger function, which whole-function hashing would miss.
       expect(rows[1]!.line_start).toBeGreaterThan(2);
       expect(countRows(db, "clone_token_streams")).toBe(2);
     } finally {
@@ -249,7 +240,6 @@ describe("clone detection is opt-in", () => {
       });
       expect(cloneRecipeRows(db)).toHaveLength(2);
 
-      // Drop the copy in `b.ts`: the group must disappear without --full.
       writeFileSync(join(root, "b.ts"), "export const b = 1;\n");
       await runCodemapIndex(db, { mode: "incremental", quiet: true });
       expect(cloneRecipeRows(db)).toEqual([]);
@@ -325,15 +315,11 @@ describe("clone detection is opt-in", () => {
     let db: CodemapDatabase | undefined;
     try {
       db = openCodemapDatabase(":memory:");
-      // Index with clones off, then delete the meta row a pre-feature index
-      // would not have (the row this branch added).
       initCodemap(resolveCodemapConfig(root, { include: ["**/*.ts"] }));
       configureResolver(root, null);
       await runCodemapIndex(db, { mode: "full", quiet: true });
       db.run("DELETE FROM meta WHERE key = 'clones_enabled'");
 
-      // Now enable clones: incremental must upgrade to full so every file is
-      // tokenised, not just changed ones.
       initCodemap(
         resolveCodemapConfig(root, {
           include: ["**/*.ts"],
@@ -368,9 +354,6 @@ describe("clone detection is opt-in", () => {
       await runCodemapIndex(db, { mode: "full", quiet: true });
       expect(cloneRecipeRows(db)).toHaveLength(2);
 
-      // Raise the floor above every stored group without touching the tree:
-      // the derived pass must rerun (full rebuild) instead of keeping stale
-      // groups on the idle branch.
       initCodemap(
         resolveCodemapConfig(root, {
           include: ["**/*.ts"],
@@ -392,9 +375,6 @@ describe("clone detection is opt-in", () => {
   });
 
   it("stays scoped (no full promotion) for a files run with clones enabled", async () => {
-    // Gards the settings check: a fresh scoped run has no clones_settings
-    // record, but scoped runs declare partial coverage by construction and
-    // must not be promoted to a full rebuild.
     const root = makeRoot({ "a.ts": FILE_A, "b.ts": FILE_B });
     let db: CodemapDatabase | undefined;
     try {
@@ -433,9 +413,6 @@ describe("clone detection is opt-in", () => {
       await runCodemapIndex(db, { mode: "full", quiet: true });
       expect(cloneRecipeRows(db)).toHaveLength(2);
 
-      // Raise the floor above every stored group. A scoped `files` run and
-      // an idle `files: []` run follow — neither recomputes clones over the
-      // whole tree, so neither may certify the new settings.
       initCodemap(
         resolveCodemapConfig(root, {
           include: ["**/*.ts"],
@@ -456,9 +433,6 @@ describe("clone detection is opt-in", () => {
       });
       expect(idle.mode).toBe("files");
 
-      // An incremental run on the unchanged tree must still see the
-      // settings change and recompute groups with the new floor, instead of
-      // keeping the stale groups the scoped/idle runs left behind.
       const result = await runCodemapIndex(db, {
         mode: "incremental",
         quiet: true,
@@ -530,8 +504,6 @@ describe("clone detection is opt-in", () => {
       expect(settings[1]).toBe(40);
       expect(settings[2]).toBe("strict");
 
-      // Simulate an index built with the old tokens: its stored record has no
-      // version, so the settings check must promote this incremental run.
       setMeta(db, "clones_settings", JSON.stringify([true, 40, "strict"]));
       const result = await runCodemapIndex(db, {
         mode: "incremental",

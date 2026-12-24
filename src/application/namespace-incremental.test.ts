@@ -2,11 +2,6 @@
  * #276 incremental equality: a scoped run must land on the same resolution
  * state as a fresh full index for TypeScript namespace members and qualified
  * heritage bases.
- *
- * The trap is a scoped context: the importer is in scope but the namespace's
- * declaring file is not (or the row was already resolved and the scoped pass
- * falls back to simple-name lookup). Both classes of drift show up as a
- * difference from the fresh `--full` snapshot below.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
@@ -95,7 +90,6 @@ class Base {}
 export class Child extends API.Base {}
 `;
 
-/** Provider reached by the consumer through two re-export barrels. */
 const BARREL_NS = `export namespace API {
   export class Base {}
 }
@@ -106,7 +100,6 @@ const BARREL_NS_MEMBER_GONE = `export namespace API {
 }
 `;
 
-/** The barrels still re-export `API`; the provider stopped exporting it. */
 const BARREL_NS_UNEXPORTED = `namespace API {
   export class Base {}
 }
@@ -117,14 +110,13 @@ const BARREL_CHILD_SOURCE = `import { API } from "./barrel-far";
 export class Child extends API.Base {}
 `;
 
-/** The same namespace, declared in the second provider of a retargeted chain. */
 const RETARGETED_NS = `export namespace API {
   export class Base {}
 }
 `;
 
 /**
- * One namespace declared twice at module scope, exported only by the second
+ * External: one namespace declared twice at module scope, exported only by the second
  * declaration. TypeScript rejects this mix with TS2395 ("Individual
  * declarations in merged declaration 'API' must be all exported or all local")
  * but still merges the two symbol tables, so Codemap recovers it as one group:
@@ -148,12 +140,6 @@ export class ChildA extends API.A {}
 export class ChildB extends API.B {}
 `;
 
-/**
- * One namespace declared twice inside another namespace, with `export` on both
- * declarations: valid TypeScript, which merges the pair, so `Outer.API.A` from
- * the first declaration is as reachable as the `B` the second declares.
- * `Second.Inner` repeats it with exported declarations in both positions.
- */
 const NESTED_MERGED_NS_SOURCE = `export namespace Outer {
   export namespace API {
     export class A {}
@@ -190,10 +176,6 @@ export class ChildC extends Second.Inner.C {}
 export class ChildD extends Second.Inner.D {}
 `;
 
-/**
- * The same nesting with no `export` on any declaration of the inner namespace:
- * the merge still happens, but nothing publishes `Hidden`.
- */
 const NESTED_HIDDEN_NS_SOURCE = `export namespace Outer {
   namespace Hidden {
     export class X {}
@@ -212,10 +194,6 @@ export class ChildX extends Outer.Hidden.X {}
 export class ChildY extends Outer.Hidden.Y {}
 `;
 
-/**
- * A namespace member and a module-level type sharing one name in one file. The
- * only way to tell the two targets apart is the line they live on.
- */
 const HOMONYM_NS_SOURCE = `import { X } from "./x";
 
 export namespace API {
@@ -227,13 +205,6 @@ class Base {}
 export class LocalChild extends API.Base {}
 `;
 
-/**
- * Resolution state the scoped run has to reproduce. Symbol row ids are
- * reassigned by every full rebuild, so targets are identified by
- * (file_path, name, line_start) and the resolution kind. The line is what
- * separates `API.Base` from the module-level `Base` in the same file: both
- * carry the same name and kind.
- */
 function snapshotResolution() {
   return {
     calls: query(
@@ -277,7 +248,6 @@ function git(...args: string[]): void {
   execFileSync("git", args, { cwd: projectRoot, stdio: "ignore" });
 }
 
-/** Commit the working tree: an incremental run diffs against the last commit. */
 function commitAll(message: string): void {
   git("add", ".");
   git(
@@ -298,7 +268,6 @@ function commitFixture(): void {
   commitAll("fixture");
 }
 
-/** Drop the index so the next run rebuilds from source. */
 async function indexFresh() {
   rmSync(join(projectRoot, ".codemap"), { recursive: true, force: true });
   await indexProject();
@@ -307,7 +276,6 @@ async function indexFresh() {
 beforeEach(() => {
   projectRoot = realpathSync(mkdtempSync(join(tmpdir(), "ns-incremental-")));
   writeFileSync(join(projectRoot, "package.json"), "{}");
-  // The index lives inside the fixture: keep it out of the fixture's commits.
   writeFileSync(join(projectRoot, ".gitignore"), ".codemap/\n");
   initCodemap(resolveCodemapConfig(projectRoot, {}));
   configureResolver(projectRoot, null);
@@ -359,13 +327,9 @@ describe("#276 scoped runs match a fresh full index", () => {
       ]),
     );
 
-    // Comment only: the symbol graph is unchanged, so a scoped pass has to
-    // produce exactly the full-index resolution state.
     const touched = `${target === "ns.ts" ? NS_SOURCE : CONSUMER_SOURCE}// touch\n`;
     write(target, touched);
     const scopedPass = await indexProject(options);
-    // Snapshot equality also holds when the scoped pass never touches the file,
-    // so prove the pass processed it: the stored content hash is the edit's.
     expect(scopedPass.indexed).toBeGreaterThan(0);
     expect(
       query<{ content_hash: string }>(
@@ -388,8 +352,6 @@ describe("#276 scoped runs match a fresh full index", () => {
 
     const touched = `${NS_SOURCE}// touch\n`;
     write("ns.ts", touched);
-    // An incremental run sees the worktree diff when the edit is uncommitted
-    // and the commit diff when it is committed; both have to reach the file.
     if (commit) commitAll("touch ns");
     const scopedPass = await indexProject({ mode: "incremental" });
     expect(scopedPass.indexed).toBeGreaterThan(0);
@@ -428,10 +390,6 @@ describe("#276 scoped runs match a fresh full index", () => {
         }),
       );
 
-      // The provider stops exporting the namespace the base was reached
-      // through: the resolved row has to lose its target, not keep it. The
-      // provider file stays recorded — the consumer's import still points at
-      // it, and that edge is what re-selects the row when the export returns.
       write("ns.ts", NS_SOURCE_UNEXPORTED);
       await indexProject(options);
       const scoped = snapshotResolution();
@@ -464,11 +422,8 @@ describe("#276 scoped runs match a fresh full index", () => {
   ])(
     "restoring the provider's export re-resolves a cleared qualified target ($label)",
     async ({ options }) => {
-      // Only the provider is edited, so every pass below is scoped to ns.ts.
       const providerEdit = async (source: string, message: string) => {
         write("ns.ts", source);
-        // `incremental` diffs against the last commit, so a provider change
-        // has to be committed to be seen at all.
         if (options.mode === "incremental") commitAll(message);
         await indexProject(options);
       };
@@ -476,7 +431,6 @@ describe("#276 scoped runs match a fresh full index", () => {
       if (options.mode === "incremental") commitFixture();
       await indexProject();
 
-      // Drop the export, then put it back.
       await providerEdit(NS_SOURCE_UNEXPORTED, "drop the export");
       expect(snapshotResolution().type_heritage).toContainEqual(
         expect.objectContaining({
@@ -537,14 +491,8 @@ describe("#276 scoped runs match a fresh full index", () => {
         }),
       );
 
-      // Only the consumer's own edit pulls the row into a scoped pass, and
-      // that pass is the one that clears a target the provider no longer
-      // backs. Neither barrel is edited.
       write("ns.ts", BARREL_NS_MEMBER_GONE);
       await run(["ns.ts"]);
-      // Check the row before the consumer is reindexed: the provider-only pass
-      // has to clear it through the recorded provider file, not a later pass
-      // that re-parses the consumer.
       expect(snapshotResolution().type_heritage).toContainEqual(
         expect.objectContaining({
           child_file_path: "consumer.ts",
@@ -569,9 +517,6 @@ describe("#276 scoped runs match a fresh full index", () => {
         }),
       );
 
-      // The member returns. Only ns.ts is edited and the consumer's import
-      // points at barrel-far, so the row's recorded provider file is the one
-      // edge that can bring the base back.
       write("ns.ts", BARREL_NS);
       await run(["ns.ts"]);
       const scoped = snapshotResolution();
@@ -620,9 +565,6 @@ describe("#276 scoped runs match a fresh full index", () => {
         }),
       );
 
-      // The provider drops the `export` modifier but keeps the declaration, so
-      // every edge the consumer holds still points at a live name: only the
-      // terminal file's own export list can tell the target is gone.
       write("ns.ts", BARREL_NS_UNEXPORTED);
       await run(["ns.ts"]);
       const scoped = snapshotResolution();
@@ -658,9 +600,6 @@ describe("#276 scoped runs match a fresh full index", () => {
         await indexProject({ mode: "files", files: [...paths] });
       };
 
-      // provider-a <- near <- mid <- far <- consumer. The consumer's recorded
-      // provider is `ns-a.ts`, so an edit to `barrel-near.ts` reaches it only
-      // through the whole barrel chain.
       write("ns-a.ts", BARREL_NS);
       write("ns-b.ts", RETARGETED_NS);
       write("barrel-near.ts", `export { API } from "./ns-a";\n`);
@@ -678,8 +617,6 @@ describe("#276 scoped runs match a fresh full index", () => {
         }),
       );
 
-      // Only the innermost barrel is edited: neither provider changes, and the
-      // consumer still imports `barrel-far`.
       write("barrel-near.ts", `export { API } from "./ns-b";\n`);
       await run(["barrel-near.ts"]);
       const scoped = snapshotResolution();
@@ -718,8 +655,6 @@ describe("#276 scoped runs match a fresh full index", () => {
       commitFixture();
       await indexProject();
       const full = snapshotResolution().type_heritage;
-      // `A` is declared in the first declaration, `B` in the second; TypeScript
-      // merges the pair, so the merged group has to answer for both.
       expect(full).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
@@ -739,8 +674,6 @@ describe("#276 scoped runs match a fresh full index", () => {
         ]),
       );
 
-      // Both sides of the merge are resolution inputs, so a scoped pass over
-      // either file has to reproduce the full-index state.
       write("consumer.ts", `${MERGED_CHILD_SOURCE}// touch\n`);
       await run(["consumer.ts"]);
       const afterConsumer = snapshotResolution();
@@ -775,9 +708,6 @@ describe("#276 scoped runs match a fresh full index", () => {
       commitFixture();
       await indexProject();
       const full = snapshotResolution();
-      // `A` is declared in the first declaration, `B` in the second: valid
-      // TypeScript, so the merged group has to answer for both. A reference in
-      // the second declaration reaches a member of the first.
       expect(full.type_heritage).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
@@ -810,8 +740,6 @@ describe("#276 scoped runs match a fresh full index", () => {
           }),
         ]),
       );
-      // A reference inside the exported declaration reaches a member of the
-      // declaration that is not exported.
       expect(full.bindings).toContainEqual(
         expect.objectContaining({
           file_path: "ns.ts",
@@ -855,8 +783,6 @@ describe("#276 scoped runs match a fresh full index", () => {
       write("consumer.ts", NESTED_HIDDEN_CHILD_SOURCE);
       commitFixture();
       await indexProject();
-      // Both declarations merge, but no member of the group is exported, so
-      // nothing outside `Outer` may reach `Hidden`.
       expect(snapshotResolution().type_heritage).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
@@ -892,8 +818,6 @@ describe("#276 scoped runs match a fresh full index", () => {
   ] as const)(
     "a dependency of the namespace file does not rebind API.Base to the homonym ($label)",
     async ({ mode }) => {
-      // ns.ts imports x.ts, so editing x.ts re-resolves ns.ts's rows without
-      // re-parsing ns.ts: the persisted qualified row is all a scoped pass has.
       write("ns.ts", HOMONYM_NS_SOURCE);
       write("x.ts", `export class X {}\n`);
       commitFixture();

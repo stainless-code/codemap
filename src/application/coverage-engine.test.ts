@@ -89,10 +89,10 @@ describe("coverage-engine", () => {
           format: "istanbul",
           sourcePath: "/repo/coverage/coverage-final.json",
           rows: [
-            { file_path: "a.ts", line: 2, hit_count: 1 }, // outer only
-            { file_path: "a.ts", line: 6, hit_count: 1 }, // inner (innermost)
-            { file_path: "a.ts", line: 7, hit_count: 0 }, // inner, miss
-            { file_path: "a.ts", line: 15, hit_count: 1 }, // outer (after inner range)
+            { file_path: "a.ts", line: 2, hit_count: 1 },
+            { file_path: "a.ts", line: 6, hit_count: 1 },
+            { file_path: "a.ts", line: 7, hit_count: 0 },
+            { file_path: "a.ts", line: 15, hit_count: 1 },
           ],
         });
         expect(result.ingested).toEqual({ symbols: 2, files: 1 });
@@ -107,8 +107,6 @@ describe("coverage-engine", () => {
           total_statements: number;
           coverage_pct: number | null;
         }>;
-        // inner: 1 hit / 2 stmts = 50%; outer: 2 hits / 2 stmts = 100%
-        // (outer's range covers lines 5-10 too, but innermost-wins gave them to inner).
         expect(rows).toEqual([
           {
             name: "inner",
@@ -139,9 +137,9 @@ describe("coverage-engine", () => {
           format: "istanbul",
           sourcePath: "/repo/coverage-final.json",
           rows: [
-            { file_path: "a.ts", line: 1, hit_count: 1 }, // top-level expr
-            { file_path: "a.ts", line: 2, hit_count: 0 }, // side-effect import
-            { file_path: "a.ts", line: 15, hit_count: 1 }, // inside fn
+            { file_path: "a.ts", line: 1, hit_count: 1 },
+            { file_path: "a.ts", line: 2, hit_count: 0 },
+            { file_path: "a.ts", line: 15, hit_count: 1 },
           ],
         });
         expect(result.ingested.symbols).toBe(1);
@@ -175,7 +173,7 @@ describe("coverage-engine", () => {
       try {
         insertFile(db, indexedFile("a.ts"));
         insertSymbols(db, [
-          fnSym("a.ts", "ifaceLike", 1, 5), // no statements project here
+          fnSym("a.ts", "ifaceLike", 1, 5),
           fnSym("a.ts", "fn", 10, 20),
         ]);
         upsertCoverageRows({
@@ -243,7 +241,6 @@ describe("coverage-engine", () => {
             { file_path: "b.ts", line: 2, hit_count: 1 },
           ],
         });
-        // Simulate "b.ts deleted between ingests" by removing the files row.
         db.run("DELETE FROM files WHERE path = ?", ["b.ts"]);
         const result = upsertCoverageRows({
           db,
@@ -705,7 +702,6 @@ describe("coverage-engine", () => {
     }
 
     it("maps V8 byte-offset ranges to per-line hits and aggregates per symbol", () => {
-      // 4-line source. `outer` spans lines 1–4; `inner` spans line 2 only.
       const source = [
         "function outer() {",
         "  function inner() { return 1; }",
@@ -716,14 +712,12 @@ describe("coverage-engine", () => {
 
       const db = setupDb();
       try {
-        // Symbols + files use project-relative paths (matches the indexer).
         insertFile(db, { ...indexedFile("src/a.ts"), language: "ts" });
         insertSymbols(db, [
           fnSym("src/a.ts", "outer", 1, 4),
           fnSym("src/a.ts", "inner", 2, 2),
         ]);
 
-        // Whole-file range hit twice; inner range (line 2 only) hit zero times.
         const scripts: V8ScriptCoverage[] = [
           {
             scriptId: "1",
@@ -735,7 +729,6 @@ describe("coverage-engine", () => {
                 ranges: [
                   { startOffset: 0, endOffset: source.length, count: 2 },
                   {
-                    // The byte offsets of line 2: from end of line 1's \n
                     startOffset: source.indexOf("function inner"),
                     endOffset: source.indexOf("}", source.indexOf("inner")),
                     count: 0,
@@ -764,12 +757,60 @@ describe("coverage-engine", () => {
           hit_statements: number;
           total_statements: number;
         }>;
-        // Innermost-wins: inner range (count 0) overrode outer range (count 2) for line 2.
         const inner = rows.find((r) => r.name === "inner")!;
         const outer = rows.find((r) => r.name === "outer")!;
         expect(inner.hit_statements).toBe(0);
         expect(inner.total_statements).toBeGreaterThan(0);
         expect(outer.hit_statements).toBe(outer.total_statements);
+      } finally {
+        closeDb(db);
+      }
+    });
+
+    it("clamps a range that runs past the end of the file", () => {
+      const source = ["function outer() {", "  return 1;", "}", ""].join("\n");
+      const { root, url } = makeTempProject(source);
+
+      const db = setupDb();
+      try {
+        insertFile(db, { ...indexedFile("src/a.ts"), language: "ts" });
+        insertSymbols(db, [fnSym("src/a.ts", "outer", 1, 3)]);
+
+        const scripts: V8ScriptCoverage[] = [
+          {
+            scriptId: "1",
+            url,
+            functions: [
+              {
+                functionName: "outer",
+                isBlockCoverage: true,
+                ranges: [
+                  { startOffset: 0, endOffset: source.length + 30, count: 1 },
+                ],
+              },
+            ],
+          },
+        ];
+
+        ingestV8({
+          db,
+          projectRoot: root,
+          scripts,
+          sourcePath: join(root, ".cov"),
+        });
+
+        const rows = db
+          .query(
+            "SELECT name, hit_statements, total_statements FROM coverage ORDER BY name",
+          )
+          .all() as Array<{
+          name: string;
+          hit_statements: number;
+          total_statements: number;
+        }>;
+        expect(rows).toEqual([
+          { name: "outer", hit_statements: 3, total_statements: 3 },
+        ]);
       } finally {
         closeDb(db);
       }
@@ -896,7 +937,6 @@ describe("coverage-engine", () => {
             },
           ],
         });
-        // Refused before the read: the payload named it, the root did not.
         expect(readSpy.mock.calls.length).toBe(0);
         expect(result.ingested).toEqual({ symbols: 0, files: 0 });
         expect(result.skipped.outside_root).toBe(1);
@@ -1015,9 +1055,8 @@ describe("coverage-engine", () => {
           db,
           projectRoot: root,
           sourcePath: join(root, ".cov"),
-          scripts: [dup, dup, dup], // 3 duplicate dumps
+          scripts: [dup, dup, dup],
         });
-        // Deduplicated by URL → ingested once.
         expect(result.ingested.files).toBe(1);
       } finally {
         closeDb(db);
@@ -1033,7 +1072,6 @@ describe("coverage-engine", () => {
         insertFile(db, { ...indexedFile("src/a.ts"), language: "ts" });
         insertSymbols(db, [fnSym("src/a.ts", "a", 1, 1)]);
 
-        // Process A hit `a()` 7 times; process B never hit it (count 0).
         const hot: V8ScriptCoverage = {
           scriptId: "1",
           url,
@@ -1061,7 +1099,6 @@ describe("coverage-engine", () => {
           db,
           projectRoot: root,
           sourcePath: join(root, ".cov"),
-          // `cold` last — would have zeroed line 1 with last-writer-wins.
           scripts: [hot, cold],
         });
         expect(result.ingested.files).toBe(1);
@@ -1071,7 +1108,6 @@ describe("coverage-engine", () => {
             "SELECT hit_statements, total_statements FROM coverage WHERE name = 'a'",
           )
           .get() as { hit_statements: number; total_statements: number };
-        // Line 1 carries hot's count=7 → line is hit; total = total = 1.
         expect(row.hit_statements).toBe(row.total_statements);
         expect(row.hit_statements).toBeGreaterThan(0);
       } finally {

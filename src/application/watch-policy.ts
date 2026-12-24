@@ -6,7 +6,6 @@ export interface WatchPolicyProbe {
   readProcVersion?: () => string | undefined;
 }
 
-/** Default-ON watcher unless env opts out (mirrors pre-policy CLI behavior). */
 export function envWatchDefaultOn(
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
@@ -28,17 +27,11 @@ export function detectWsl(probe?: WatchPolicyProbe): boolean {
   }
 }
 
-/** True when `root` lives on a WSL2 Windows drive mount (`/mnt/<letter>/...`). */
 export function isWindowsDriveMount(root: string): boolean {
   const normalized = resolve(root).replace(/\\/g, "/");
   return /^\/mnt\/[a-zA-Z](?:\/|$)/.test(normalized);
 }
 
-/**
- * When non-null, the file watcher should not start for `root`.
- * Precedence: `CODEMAP_WATCH=1` → allow; `CODEMAP_WATCH=0` → disable;
- * WSL `/mnt/*` → disable.
- */
 export function watchDisabledReason(
   root: string,
   env: NodeJS.ProcessEnv = process.env,
@@ -65,7 +58,6 @@ export function logWatchDisabled(label: string, reason: string): void {
   );
 }
 
-/** Apply policy after CLI/env resolved the requested watch flag. Logs once when disabled. */
 export function applyWatchPolicy(opts: {
   root: string;
   requestedWatch: boolean;

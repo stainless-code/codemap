@@ -10,16 +10,11 @@ import { getCodemapConfig } from "../runtime";
 import { indexLockPath, isStaleLock, readIndexLock } from "./index-lock";
 import type { IndexRefresh } from "./types";
 
-/**
- * MCP clients commonly give up on a call after 60 s. Answering at 20 s leaves
- * room for the call itself and lets the client retry within that time.
- */
+/** External: MCP clients commonly give up on a call after 60 s. */
 export const SERVER_INDEX_WAIT_MS = 20_000;
 
-/** Seconds an HTTP client should wait before it repeats a refused call. */
 export const INDEX_RETRY_AFTER_SECONDS = 5;
 
-/** The index is still being built; the same call works once it is done. */
 export class IndexBuildingError extends Error {
   constructor(progress: string) {
     super(
@@ -44,16 +39,10 @@ let firstRun: Promise<void> | undefined;
 const callDeadline = new AsyncLocalStorage<number>();
 const arrivedBeforeFirstRun = new AsyncLocalStorage<boolean>();
 
-/**
- * Switch this process to server behaviour: full rebuilds run in a child
- * process, so requests are answered meanwhile, and a call waits for the index
- * for a limited time only.
- */
 export function startServerIndexing(waitMs = SERVER_INDEX_WAIT_MS): void {
   server = { waitMs, stop: new AbortController() };
 }
 
-/** Test-only escape hatch: back to a process that is not a server. */
 export function _resetServerIndexingForTests(): void {
   server = undefined;
   firstRun = undefined;
@@ -63,12 +52,10 @@ export function isServerIndexing(): boolean {
   return server !== undefined;
 }
 
-/** Aborts when the server shuts down, so nothing keeps waiting for a lock. */
 export function serverStopSignal(): AbortSignal | undefined {
   return server?.stop.signal;
 }
 
-/** Calls that need the index wait for `run`, and go on without it if it fails. */
 export function setFirstIndexRun(run: Promise<void>): void {
   firstRun = run.catch((error: unknown) => {
     if (server?.stop.signal.aborted) return;
@@ -78,7 +65,6 @@ export function setFirstIndexRun(run: Promise<void>): void {
   });
 }
 
-/** Marks `call` as one that arrived before the first index run started. */
 export function beforeFirstIndexRun<T>(call: () => T): T {
   return arrivedBeforeFirstRun.run(true, call);
 }
@@ -87,7 +73,6 @@ export function isBeforeFirstIndexRun(): boolean {
   return arrivedBeforeFirstRun.getStore() === true;
 }
 
-/** Stop the running rebuild. The previous index stays as it was. */
 export async function stopServerIndexing(): Promise<void> {
   if (server === undefined) return;
   server.stop.abort();
@@ -101,19 +86,11 @@ export async function stopServerIndexing(): Promise<void> {
   if (readIndexLock(lockPath)?.pid === child.pid) unlinkSync(lockPath);
 }
 
-/** What `work` in {@link withinIndexWait} knows about its caller. */
 export interface IndexWait {
-  /** Throws when the caller already got {@link IndexBuildingError}. */
   assertWaiting(): void;
-  /** The same, and the limit no longer applies: the answer starts now. */
   startAnswer(): void;
 }
 
-/**
- * Wait for the first index run, then for `work`. In a server, reject with
- * {@link IndexBuildingError} once the limit is reached. A refresh that already
- * runs goes on, but `work` must not start to write or answer after that.
- */
 export async function withinIndexWait<T>(
   work: (wait: IndexWait) => Promise<T>,
 ): Promise<T> {
@@ -154,10 +131,6 @@ export async function withinIndexWait<T>(
   }
 }
 
-/**
- * Run a call that waits for the index more than once under one limit. The first
- * index run comes before it, so the call holds nothing that run needs.
- */
 export function withOneIndexWait<T>(call: () => Promise<T>): Promise<T> {
   const deadline = performance.now() + (server?.waitMs ?? 0);
   return callDeadline.run(deadline, async () => {
@@ -184,7 +157,6 @@ const CHILD_PATH = fileURLToPath(
   ),
 );
 
-/** Bring the index up to date in a child process that uses this configuration. */
 export function refreshIndexInChild(): Promise<IndexRefresh | null> {
   const current = server;
   if (current === undefined || current.stop.signal.aborted) {
@@ -194,9 +166,9 @@ export function refreshIndexInChild(): Promise<IndexRefresh | null> {
     const child = fork(CHILD_PATH, [String(process.pid)], {
       execArgv: [],
       serialization: "advanced",
-      // stdout belongs to the MCP protocol.
+      // External: stdout belongs to the MCP protocol.
       stdio: ["ignore", "ignore", "inherit", "ipc"],
-      // Without it, Windows opens a console for the child.
+      // External: Without it, Windows opens a console for the child.
       windowsHide: true,
     });
     current.child = child;

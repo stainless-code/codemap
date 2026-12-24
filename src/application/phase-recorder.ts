@@ -79,10 +79,6 @@ export function printPerformanceReport(report: IndexPerformanceReport): void {
   console.log();
 }
 
-/**
- * Splits an index run into phases for `--performance`: exactly one phase is
- * active at any time, so their times add up to the whole run.
- */
 export class PhaseRecorder {
   #slowestFiles: IndexPerformanceReport["slowest_files"] = [];
   readonly #ms = eachPhase(() => 0);
@@ -156,7 +152,6 @@ export class PhaseRecorder {
     this.#since = now;
   }
 
-  /** Replaces the file in one step, so that a killed run leaves a readable one. */
   #writeReport(content: object): void {
     if (!this.#reportPath) return;
     try {

@@ -67,7 +67,6 @@ NS.usedAfterShadowing();`,
     ["a function passed as a callback", "passedByValue"],
     ["a JSX component use", "UsedAsJsx"],
   ])("keeps an export used by %s", (_pattern, name) => {
-    // A missing declaration would also be absent from the dead list.
     expect(declared.has(name)).toBe(true);
     expect(dead).not.toContain(name);
   });

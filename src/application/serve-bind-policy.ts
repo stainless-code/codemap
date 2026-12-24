@@ -9,16 +9,11 @@ function isIpv4Loopback(host: string): boolean {
   });
 }
 
-/** Hosts safe to bind without mandatory auth (loopback only). */
 export function isLoopbackHost(host: string): boolean {
   const h = host.toLowerCase();
   return h === "localhost" || h === "::1" || h === "[::1]" || isIpv4Loopback(h);
 }
 
-/**
- * `server.listen` expects unbracketed IPv6 literals (`::1`, not `[::1]` —
- * Node rejects the bracketed form with ENOTFOUND).
- */
 export function normalizeServeBindHost(host: string): string {
   if (host.startsWith("[") && host.endsWith("]")) {
     return host.slice(1, -1);
@@ -26,7 +21,6 @@ export function normalizeServeBindHost(host: string): string {
   return host;
 }
 
-/** Error message when a non-loopback bind lacks a token; `undefined` when OK. */
 export function serveBindTokenRequiredMessage(
   host: string,
   token: string | undefined,
@@ -43,7 +37,6 @@ export function serveBindTokenRequiredMessage(
   return undefined;
 }
 
-/** Fail fast before `listen` when bind policy is violated. */
 export function assertServeBindRequiresToken(
   host: string,
   token: string | undefined,
