@@ -484,6 +484,11 @@ export async function runScopedIndexFilesLocked(options: {
 export function refreshStaleIndex(): Promise<IndexRefresh | null> {
   // The check and an incremental run are synchronous and would block requests.
   if (isServerIndexing()) return enqueueIndexRun(refreshIndexInChild);
+  return refreshStaleIndexHere();
+}
+
+/** For when no change is expected: a child process costs more than the check. */
+export function refreshStaleIndexHere(): Promise<IndexRefresh | null> {
   return runCodemapIndexIfNeeded(
     inspectIndex,
     (result) => result,

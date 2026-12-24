@@ -397,7 +397,10 @@ describe("runWatchLoop — backend dispatch + path filter", () => {
         debounceMs: 20,
         backend: Object.assign(fakeBackend(), { whenReady: () => whenReady }),
         onPrime: async () => {
-          looks.push(onDisk);
+          const seen = onDisk;
+          await Bun.sleep(2);
+          expect(isWatchActive()).toBe(false);
+          looks.push(seen);
         },
       });
       return {

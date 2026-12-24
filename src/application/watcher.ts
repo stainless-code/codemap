@@ -18,6 +18,7 @@ import { createNativeBackend } from "./native-watch-backend";
 import {
   rebuildOutdatedIndex,
   refreshStaleIndex,
+  refreshStaleIndexHere,
   runCodemapIndex,
 } from "./run-index";
 import { isServerIndexing, serverStopSignal } from "./server-indexing";
@@ -321,15 +322,13 @@ function serverMayNotBuild(coverage: "full" | "any"): boolean {
 export function createPrimeIndex(opts: {
   quiet: boolean;
   label?: string;
-}): () => Promise<void> {
+}): (isSecondLook?: boolean) => Promise<void> {
   const prefix = opts.label ?? "codemap watch";
-  let isLogged = opts.quiet;
-  return async () => {
+  return async (isSecondLook = false) => {
     if (serverMayNotBuild("full")) return;
     const t0 = performance.now();
-    await refreshStaleIndex();
-    if (!isLogged) {
-      isLogged = true;
+    await (isSecondLook ? refreshStaleIndexHere() : refreshStaleIndex());
+    if (!opts.quiet && !isSecondLook) {
       const ms = Math.round(performance.now() - t0);
       // eslint-disable-next-line no-console -- intentional prime-status log
       console.error(`${prefix}: prime catch-up indexed in ${ms}ms`);
@@ -476,11 +475,11 @@ export interface WatchLoopOpts {
    * `handleAudit` to skip its incremental-index prelude MUST supply
    * this (typically `() => runCodemapIndex({mode: 'incremental'})`),
    * otherwise the watcher is "running but not yet caught up" — see the
-   * `watchActive` JSDoc above. Runs again when the backend needed time to
-   * get ready. If undefined, the flag flips immediately
+   * `watchActive` JSDoc above. A backend that needs time to get ready gets a
+   * second look. If undefined, the flag flips immediately
    * (suitable for tests that don't care about audit prelude behavior).
    */
-  onPrime?: () => Promise<void>;
+  onPrime?: (isSecondLook?: boolean) => Promise<void>;
   /** Override the default debounce; use 0 for testing. */
   debounceMs?: number;
   /**
@@ -670,13 +669,19 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       }
     })();
     // A change between the first look and `whenReady` was never emitted.
-    void Promise.all([primingDone, backendReady]).then(() => {
-      if (backendReady === undefined || stopped || failed) return;
-      secondLook = opts.onPrime!().then(activate, (err: unknown) => {
+    const lookAgain = async (): Promise<void> => {
+      try {
+        await opts.onPrime!(true);
+        activate();
+      } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         // eslint-disable-next-line no-console -- intentional: prime errors must surface
         console.error(`codemap watch: prime failed — ${msg}`);
-      });
+      }
+    };
+    void Promise.all([primingDone, backendReady]).then(() => {
+      if (backendReady === undefined || stopped || failed) return;
+      secondLook = lookAgain();
     });
   }
 
