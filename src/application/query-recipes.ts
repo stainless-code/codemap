@@ -13,6 +13,7 @@ import type { RecipeParamValues } from "./recipe-params";
 import { loadAllRecipes, resolveRecipeAnchor } from "./recipes-loader";
 import type {
   LoadedRecipe,
+  LoadedRecipes,
   RecipeAnchor,
   RecipePlanHints,
 } from "./recipes-loader";
@@ -65,7 +66,7 @@ function existingRecipesDir(stateRoot: string): string | undefined {
   return dir;
 }
 
-let cachedRegistry: LoadedRecipe[] | undefined;
+let cachedRegistry: LoadedRecipes | undefined;
 let cachedRegistryProjectDir: string | undefined;
 let projectRootOverride: string | undefined;
 let stateDirOverride: string | undefined;
@@ -100,7 +101,7 @@ function resolveCurrentProjectRoot(): string | undefined {
   }
 }
 
-function getRegistry(): LoadedRecipe[] {
+function loadRegistry(): LoadedRecipes {
   const root = resolveCurrentProjectRoot();
   const projectDir =
     root !== undefined ? resolveRecipesProjectDir(root) : undefined;
@@ -117,7 +118,29 @@ function getRegistry(): LoadedRecipe[] {
   return cachedRegistry;
 }
 
+const reportedErrors = new Set<string>();
+
+function getRegistry(requestedId?: string): LoadedRecipe[] {
+  const { recipes, brokenProjectRecipes } = loadRegistry();
+  for (const [id, error] of brokenProjectRecipes) {
+    const isAnswer = id === requestedId;
+    if (isAnswer || reportedErrors.has(error)) continue;
+    reportedErrors.add(error);
+    console.error(`codemap: skipped a recipe. ${error}`);
+  }
+  return recipes;
+}
+
+function findRecipe(id: string): LoadedRecipe | undefined {
+  return getRegistry(id).find((recipe) => recipe.id === id);
+}
+
+export function brokenRecipeError(id: string): string | undefined {
+  return loadRegistry().brokenProjectRecipes.get(id);
+}
+
 export function _resetRecipesCacheForTests(): void {
+  reportedErrors.clear();
   cachedRegistry = undefined;
   cachedRegistryProjectDir = undefined;
   projectRootOverride = undefined;
@@ -131,7 +154,7 @@ interface QueryRecipe {
 }
 
 function findQueryRecipe(id: string): QueryRecipe | undefined {
-  const recipe = getRegistry().find((r) => r.id === id);
+  const recipe = findRecipe(id);
   if (recipe === undefined) return undefined;
   return {
     sql: recipe.sql,
@@ -169,7 +192,7 @@ export function listQueryRecipeCatalog(): QueryRecipeCatalogEntry[] {
 export function getQueryRecipeCatalogEntry(
   id: string,
 ): QueryRecipeCatalogEntry | undefined {
-  const recipe = getRegistry().find((r) => r.id === id);
+  const recipe = findRecipe(id);
   return recipe === undefined ? undefined : buildCatalogEntry(recipe);
 }
 
@@ -213,11 +236,11 @@ function recipeExample(recipe: LoadedRecipe): string {
 }
 
 export function getQueryRecipeSql(id: string): string | undefined {
-  return getRegistry().find((r) => r.id === id)?.sql;
+  return findRecipe(id)?.sql;
 }
 
 export function getQueryRecipeActions(id: string): RecipeAction[] | undefined {
-  return getRegistry().find((r) => r.id === id)?.actions;
+  return findRecipe(id)?.actions;
 }
 
 export function getQueryRecipeActionsRendered(
@@ -239,13 +262,15 @@ export function getQueryRecipeActionsRendered(
 }
 
 export function getQueryRecipeParams(id: string): RecipeParam[] | undefined {
-  return getRegistry().find((r) => r.id === id)?.params;
+  return findRecipe(id)?.params;
 }
 
 export function unknownQueryRecipeMessage(
   id: string,
   command = "codemap",
 ): string {
+  const broken = brokenRecipeError(id);
+  if (broken !== undefined) return `${command}: ${broken}`;
   const matches = closestQueryNames(id, listQueryRecipeIds());
   const hint = matches.length
     ? ` Did you mean ${matches.map((name) => `\`${name}\``).join(", ")}?`
@@ -300,5 +325,5 @@ export function isMentionsOnlyRecipe(
 export function getQueryRecipeIdentity(
   id: string,
 ): readonly string[] | undefined {
-  return getRegistry().find((recipe) => recipe.id === id)?.identity;
+  return findRecipe(id)?.identity;
 }

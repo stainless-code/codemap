@@ -181,7 +181,10 @@ describe("loadAllRecipes — bundled + project composition", () => {
   it("loads bundled-only when projectDir is undefined", () => {
     const dir = makeRecipeDir("bundled-only");
     writeFileSync(join(dir, "fan-out.sql"), "SELECT 1\n");
-    const r = loadAllRecipes({ bundledDir: dir, projectDir: undefined });
+    const { recipes: r } = loadAllRecipes({
+      bundledDir: dir,
+      projectDir: undefined,
+    });
     expect(r).toHaveLength(1);
     expect(r[0]!.source).toBe("bundled");
   });
@@ -194,7 +197,7 @@ describe("loadAllRecipes — bundled + project composition", () => {
       join(projectDir, "internal-flaky-tests.sql"),
       "SELECT path FROM files\n",
     );
-    const r = loadAllRecipes({ bundledDir, projectDir });
+    const { recipes: r } = loadAllRecipes({ bundledDir, projectDir });
     expect(r.map((x) => `${x.id}:${x.source}`)).toEqual([
       "fan-out:bundled",
       "internal-flaky-tests:project",
@@ -209,7 +212,7 @@ describe("loadAllRecipes — bundled + project composition", () => {
       join(projectDir, "fan-out.sql"),
       "SELECT 'project version'\n",
     );
-    const r = loadAllRecipes({ bundledDir, projectDir });
+    const { recipes: r } = loadAllRecipes({ bundledDir, projectDir });
     expect(r).toHaveLength(1);
     const recipe = r[0]!;
     expect(recipe.source).toBe("project");
@@ -220,12 +223,20 @@ describe("loadAllRecipes — bundled + project composition", () => {
   it("missing .codemap/recipes/ directory is not an error", () => {
     const bundledDir = makeRecipeDir("bundled");
     writeFileSync(join(bundledDir, "x.sql"), "SELECT 1\n");
-    const r = loadAllRecipes({
+    const { recipes: r } = loadAllRecipes({
       bundledDir,
       projectDir: join(workDir, "does-not-exist"),
     });
     expect(r).toHaveLength(1);
     expect(r[0]!.source).toBe("bundled");
+  });
+
+  it("still throws for a bundled recipe that can't be loaded", () => {
+    const bundledDir = makeRecipeDir("bundled");
+    writeFileSync(join(bundledDir, "x.sql"), "");
+    expect(() => loadAllRecipes({ bundledDir, projectDir: undefined })).toThrow(
+      /is empty/,
+    );
   });
 });
 

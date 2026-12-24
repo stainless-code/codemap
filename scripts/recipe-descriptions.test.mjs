@@ -23,7 +23,7 @@ function descriptionProblems(id, description) {
 }
 
 describe("bundled recipe context pointers", () => {
-  const recipes = loadAllRecipes({
+  const { recipes } = loadAllRecipes({
     bundledDir: join(import.meta.dir, "../templates/recipes"),
     projectDir: undefined,
   });

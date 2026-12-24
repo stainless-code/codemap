@@ -31,6 +31,7 @@ import {
   getQueryRecipeIdentity,
   getQueryRecipeParams,
   getQueryRecipeSql,
+  brokenRecipeError,
 } from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
 import { validateRecipeSql } from "./recipes-loader";
@@ -125,7 +126,9 @@ function evaluateGate(
   const max = gate.max ?? 0;
   const sql = recipe === undefined ? gate.sql : getQueryRecipeSql(recipe);
   if (sql === undefined)
-    throw new Error(`Gate "${name}" recipe: unknown recipe "${recipe}".`);
+    throw new Error(
+      `Gate "${name}" recipe: ${brokenRecipeError(recipe!) ?? `unknown recipe "${recipe}".`}`,
+    );
 
   const source = recipe === undefined ? "sql" : "recipe";
   let bindValues: QueryBindValue[] | undefined;
