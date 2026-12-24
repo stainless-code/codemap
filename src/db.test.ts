@@ -824,26 +824,20 @@ describe("tables that dropAll() keeps", () => {
     try {
       createTables(db);
       dropAll(db);
-      const columns = db
-        .query<{ tbl: string; columns: string }>(
-          `SELECT m.name AS tbl, group_concat(c.name || ' ' || c.type, ', ') AS columns
-           FROM sqlite_schema m, pragma_table_info(m.name) c
-           WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%'
-           GROUP BY m.name`,
+      const definitions = db
+        .query<{ sql: string }>(
+          "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
         )
         .all();
-      expect(
-        Object.fromEntries(columns.map((row) => [row.tbl, row.columns])),
-      ).toEqual({
-        coverage:
-          "file_path TEXT, name TEXT, line_start INTEGER, coverage_pct REAL, hit_statements INTEGER, total_statements INTEGER",
-        file_churn_ingest:
-          "file_path TEXT, commit_count INTEGER, weighted_commits REAL, lines_added INTEGER, lines_removed INTEGER, last_commit_at TEXT, churn_trend TEXT, computed_at TEXT",
-        query_baselines:
-          "name TEXT, recipe_id TEXT, sql TEXT, rows_json TEXT, row_count INTEGER, git_ref TEXT, created_at INTEGER",
-        recipe_recency:
-          "recipe_id TEXT, last_run_at INTEGER, run_count INTEGER",
-      });
+      expect(definitions.map(({ sql }) => sql.replace(/\s+/g, " ")))
+        .toMatchInlineSnapshot(`
+        [
+          "CREATE TABLE coverage ( file_path TEXT NOT NULL, name TEXT NOT NULL, line_start INTEGER NOT NULL, coverage_pct REAL, hit_statements INTEGER NOT NULL, total_statements INTEGER NOT NULL, PRIMARY KEY (file_path, name, line_start) ) STRICT, WITHOUT ROWID",
+          "CREATE TABLE file_churn_ingest ( file_path TEXT PRIMARY KEY, commit_count INTEGER NOT NULL, weighted_commits REAL NOT NULL, lines_added INTEGER NOT NULL, lines_removed INTEGER NOT NULL, last_commit_at TEXT, churn_trend TEXT, computed_at TEXT NOT NULL ) STRICT",
+          "CREATE TABLE query_baselines ( name TEXT PRIMARY KEY, recipe_id TEXT, sql TEXT NOT NULL, rows_json TEXT NOT NULL, row_count INTEGER NOT NULL, git_ref TEXT, created_at INTEGER NOT NULL ) STRICT",
+          "CREATE TABLE recipe_recency ( recipe_id TEXT PRIMARY KEY, last_run_at INTEGER NOT NULL, run_count INTEGER NOT NULL DEFAULT 1 ) STRICT, WITHOUT ROWID",
+        ]
+      `);
     } finally {
       closeDb(db);
     }
