@@ -17,7 +17,7 @@ Answers state facts: names say what is measured, and a value that was not measur
 | `find-leftover-console`     | `find-console-calls`                 |
 | `stale-imports`             | `unused-imports`                     |
 
-Use the new names in gates, in `codemap-ignore` comments, in project recipes that replace a bundled one, and save baselines of these recipes again.
+Use the new names in gates, in `codemap-ignore` comments (a message names the first file with an old one), in project recipes that replace a bundled one, and save baselines of these recipes again.
 
 **Renamed and removed columns**
 
@@ -28,7 +28,7 @@ Use the new names in gates, in `codemap-ignore` comments, in project recipes tha
 | `exported-functions-without-callers` | `confidence`                                | read `coverage_pct` (0 or `null`) and `is_entry_file`             |
 | `find-decorator-usage`               | `target_symbol_id`                          | removed: a row number of the index that changed with every update |
 
-**Renamed commands:** `codemap dead-code` is `codemap no-callers`, `codemap hotspots` is `codemap most-imported`, `codemap coverage-gaps` is `codemap least-covered`.
+**Renamed commands:** `codemap dead-code` is `codemap no-callers`, `codemap hotspots` is `codemap most-imported`, `codemap coverage-gaps` is `codemap least-covered`. An old name fails and names the new one.
 
 **Not measured is `null`**
 
@@ -43,4 +43,6 @@ Use the new names in gates, in `codemap-ignore` comments, in project recipes tha
 
 The catalog groups `CI / dead code / boundaries`, `Coverage & churn risk` and `Smells & quality` are now `Usage & boundaries`, `Coverage & churn` and `Code shape`.
 
-The same code gives the same answer in the same order after an update and after a rebuild.
+**Same commit, same answer:** `churn-complexity` counts the age of a commit in whole days before HEAD instead of before the run, so its numbers change once and then stay the same for a commit. The new index format makes the next run rebuild the index. Rows also come in the same order after an update and after a rebuild.
+
+`codemap file` averages coverage over measured functions only, and `codemap context --for` classifies questions about churn as `churn` instead of `refactor-priority`.

@@ -2,6 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { resolveAgentsTemplateDir } from "../agents-template-path";
+import { RENAMED_RECIPES, renamedMessage } from "../renames";
 import { getProjectRoot, getStateDir } from "../runtime";
 import { renderRecipeActionCommands } from "./apply-command-template";
 import { closestQueryNames } from "./query-errors";
@@ -143,22 +144,11 @@ function findRecipe(id: string): LoadedRecipe | undefined {
   return getRegistry(id).find((recipe) => recipe.id === id);
 }
 
-const RENAMED_RECIPES: ReadonlyMap<string, string> = new Map([
-  ["churn-complexity-hotspots", "churn-complexity"],
-  ["clone-hotspots", "files-by-duplicated-tokens"],
-  ["find-leftover-console", "find-console-calls"],
-  ["high-cognitive-complexity", "functions-by-cognitive-complexity"],
-  ["high-crap-score", "symbols-by-crap-score"],
-  ["stale-imports", "unused-imports"],
-  ["untested-and-dead", "exported-functions-without-callers"],
-  ["worst-covered-exports", "exports-by-coverage"],
-]);
-
 export function brokenRecipeError(id: string): string | undefined {
-  const broken = loadRegistry().brokenProjectRecipes.get(id);
-  if (broken !== undefined) return broken;
-  const renamed = RENAMED_RECIPES.get(id);
-  return renamed && `"${id}" is now called "${renamed}".`;
+  return (
+    loadRegistry().brokenProjectRecipes.get(id) ??
+    renamedMessage(RENAMED_RECIPES, id)
+  );
 }
 
 export class RecipeError extends Error {}
