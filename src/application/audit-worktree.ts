@@ -42,7 +42,7 @@ export interface WorktreeCacheOpts {
 }
 
 function entryNamePrefix(): string {
-  return `v${SCHEMA_VERSION}.2-`;
+  return `v${SCHEMA_VERSION}.3-`;
 }
 
 function cacheEntryPath(sha: string, opts: WorktreeCacheOpts): string {
@@ -552,8 +552,8 @@ export function populateWorktree(
 }
 
 /**
- * Populate a cache entry atomically: per-pid temp dir → `git archive | tar -x`
- * → caller's `reindex` builds the DB → POSIX `rename` to the final slot.
+ * Populate a cache entry atomically: per-pid temp dir → caller's `reindex`
+ * builds the DB → POSIX `rename` to the final slot.
  */
 async function populateWorktreeAndUse<T>(
   opts: PopulateOpts,
@@ -568,13 +568,14 @@ async function populateWorktreeAndUse<T>(
   // the same sha and start within the same millisecond.
   const tmpName = `.tmp.${opts.sha}.${process.pid}.${Date.now()}.${randomUUID()}`;
   const tmpPath = join(cacheRoot, tmpName);
+  const indexPath = `${tmpPath}.index`;
   const finalPath = cacheEntryPath(opts.sha, opts);
 
   const segments = projectPrefixSegments(opts.projectRoot);
   let cleanup = true;
   try {
     mkdirSync(tmpPath, { recursive: true });
-    const extracted = extractArchive(opts, segments, tmpPath);
+    const extracted = extractSnapshot(opts, segments, tmpPath, indexPath);
     if (extracted !== null) return extracted;
 
     const reindexPath = join(tmpPath, ...segments);
@@ -621,6 +622,8 @@ async function populateWorktreeAndUse<T>(
     if (cleanup && existsSync(tmpPath)) {
       removeWorktree(tmpPath);
     }
+    removeWorktree(indexPath);
+    removeWorktree(`${indexPath}.lock`);
   }
 
   evictIfOverLimits(opts.projectRoot, finalPath);
@@ -634,80 +637,131 @@ async function populateWorktreeAndUse<T>(
   });
 }
 
-function extractArchive(
+function extractSnapshot(
   opts: PopulateOpts,
   segments: string[],
   tmpPath: string,
+  indexPath: string,
 ): WorktreeError | null {
-  // `spawnSync`'s default `maxBuffer` (1 MiB) silently truncates real-sized
-  // monorepo tarballs; 1 GiB is the working cap.
-  const maxBuffer = 1024 * 1024 * 1024;
-  const archiveError = (stderr: string): WorktreeError => ({
+  const failed = (stage: string, stderr: string): WorktreeError => ({
     // `worktree-add-failed` code retained for API stability — external
     // consumers discriminate on `code`, not the underlying primitive.
     code: "worktree-add-failed",
-    error: `codemap audit: git archive failed for sha ${opts.sha}${
+    error: `codemap audit: git ${stage} failed for sha ${opts.sha}${
       stderr ? ` (${stderr})` : ""
     }.`,
   });
-  const archiveCwd =
-    segments.length === 0
-      ? opts.projectRoot
-      : (findGitTop(opts.projectRoot) ?? opts.projectRoot);
-  const runArchive = (args: string[]) =>
-    spawnSync("git", args, {
-      cwd: archiveCwd,
-      env: gitSpawnEnv(),
-      maxBuffer,
+  const top = findGitTop(opts.projectRoot) ?? opts.projectRoot;
+  // External: git-lfs run by checkout would download pointer targets an
+  // audit never reads; `lfs.skipSmudge` passes a real git-lfs's pointers
+  // through (the `GIT_LFS_SKIP_SMUDGE` env var instead makes its process
+  // filter re-clean them), the `cat` override covers a missing git-lfs, and
+  // `filter.lfs.process` stays put because an empty value makes it fail.
+  const env: NodeJS.ProcessEnv = {
+    ...gitSpawnEnv(),
+    GIT_INDEX_FILE: indexPath,
+  };
+  const checkoutOptions = [
+    "-c",
+    "lfs.skipSmudge=true",
+    "-c",
+    "filter.lfs.smudge=cat",
+    "-c",
+    "filter.lfs.clean=cat",
+    "-c",
+    "core.longpaths=true",
+  ];
+  const prefixPath = `${tmpPath.split(sep).join("/")}/`;
+  const readTree = (): WorktreeError | null => {
+    const result = spawnSync("git", ["read-tree", opts.sha], {
+      cwd: top,
+      env,
     });
-  const extract = (stdout: Buffer): WorktreeError | null => {
-    const result = spawnSync("tar", ["-xf", "-"], {
-      cwd: tmpPath,
-      input: stdout,
-    });
-    if (result.status === 0) return null;
-    const stderr = result.stderr.toString().trim();
-    return {
-      code: "worktree-add-failed",
-      error: `codemap audit: tar extract failed for sha ${opts.sha}${
-        stderr ? ` (${stderr})` : ""
-      }.`,
-    };
+    return result.status === 0
+      ? null
+      : failed("read-tree", result.stderr.toString().trim());
+  };
+  const checkoutAll = (): WorktreeError | null => {
+    const result = spawnSync(
+      "git",
+      [
+        ...checkoutOptions,
+        "checkout-index",
+        "-f",
+        "-a",
+        `--prefix=${prefixPath}`,
+      ],
+      { cwd: top, env },
+    );
+    return result.status === 0
+      ? null
+      : failed("checkout-index", result.stderr.toString().trim());
   };
 
   if (segments.length === 0) {
-    const archive = runArchive(["archive", "--format=tar", opts.sha]);
-    if (archive.status !== 0) {
-      return archiveError(archive.stderr.toString().trim());
+    return readTree() ?? checkoutAll();
+  }
+
+  // External: spawnSync's default maxBuffer (1 MiB) truncates a monorepo
+  // name list; names alone stay far below this cap.
+  const listing = spawnSync(
+    "git",
+    ["ls-tree", "-r", "-z", "--name-only", opts.sha],
+    { cwd: top, env: gitSpawnEnv(), maxBuffer: 256 * 1024 * 1024 },
+  );
+  if (listing.status !== 0) {
+    return failed("ls-tree", listing.stderr.toString().trim());
+  }
+
+  // External: raw bytes, so a name with non-ASCII, a line break or a
+  // leading `-` reaches checkout-index verbatim; `-z` keeps git from quoting.
+  const prefix = Buffer.from(segments.join("/"), "utf8");
+  const prefixSlash = Buffer.concat([prefix, Buffer.from("/")]);
+  const jsonSuffix = Buffer.from(".json");
+  const names: Buffer[] = [];
+  let hasPrefix = false;
+  let start = 0;
+  const bytes: Buffer = listing.stdout;
+  for (let i = 0; i <= bytes.length; i++) {
+    if (i !== bytes.length && bytes[i] !== 0) continue;
+    if (i === start) {
+      start = i + 1;
+      continue;
     }
-    return extract(archive.stdout);
+    const name = bytes.subarray(start, i);
+    start = i + 1;
+    const underPrefix =
+      name.equals(prefix) ||
+      (name.length > prefixSlash.length &&
+        name.subarray(0, prefixSlash.length).equals(prefixSlash));
+    if (underPrefix) hasPrefix = true;
+    const isJson =
+      name.length >= jsonSuffix.length &&
+      name.subarray(name.length - jsonSuffix.length).equals(jsonSuffix);
+    if (underPrefix || isJson) names.push(name);
   }
+  if (!hasPrefix) return null;
 
-  const literal = `:(top,literal)${segments.join("/")}`;
-  const probe = spawnSync("git", ["ls-tree", opts.sha, "--", literal], {
-    cwd: archiveCwd,
-    env: gitSpawnEnv(),
-  });
-  if (probe.status !== 0) {
-    return archiveError(probe.stderr.toString().trim());
-  }
-  if (probe.stdout.toString().trim() === "") return null;
-
-  let archive = runArchive([
-    "archive",
-    "--format=tar",
-    opts.sha,
-    "--",
-    literal,
-    ":(glob)**/*.json",
-  ]);
-  if (archive.status !== 0) {
-    archive = runArchive(["archive", "--format=tar", opts.sha, "--", literal]);
-  }
-  if (archive.status !== 0) {
-    return archiveError(archive.stderr.toString().trim());
-  }
-  return extract(archive.stdout);
+  const readFailed = readTree();
+  if (readFailed !== null) return readFailed;
+  const input = Buffer.concat(
+    names.flatMap((name) => [name, Buffer.from([0])]),
+  );
+  const result = spawnSync(
+    "git",
+    [
+      ...checkoutOptions,
+      "checkout-index",
+      "-f",
+      "-z",
+      "--stdin",
+      `--prefix=${prefixPath}`,
+    ],
+    { cwd: top, env, input },
+  );
+  return result.status === 0
+    ? null
+    : failed("checkout-index", result.stderr.toString().trim());
 }
 
 function removeWorktree(worktreePath: string): void {
@@ -740,7 +794,6 @@ function evictIfOverLimits(projectRoot: string, protectPath?: string): void {
     } catch {
       continue;
     }
-    if (!stat.isDirectory()) continue;
     if (name.startsWith(".tmp.")) {
       const pid = Number(name.split(".")[3]);
       const isStopped = Number.isInteger(pid) && !isProcessAlive(pid);
@@ -749,6 +802,7 @@ function evictIfOverLimits(projectRoot: string, protectPath?: string): void {
       }
       continue;
     }
+    if (!stat.isDirectory()) continue;
     if (/^v\d+(\.\d+)?-/.test(name) && !name.startsWith(entryNamePrefix())) {
       removeWorktree(path);
       continue;

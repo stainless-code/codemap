@@ -2,9 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
+  readlinkSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -313,7 +316,7 @@ describe("populateWorktree + lookupCacheEntry", () => {
     expect(populated).toMatchObject({ sha: baseSha });
     const worktreePath = (populated as { worktreePath: string }).worktreePath;
     expect(worktreePath.split(/[\\/]/).at(-1)).toMatch(
-      /^v\d+\.2-[0-9a-f]{40}$/,
+      /^v\d+\.3-[0-9a-f]{40}$/,
     );
   });
 
@@ -558,6 +561,79 @@ describe("populateWorktree + lookupCacheEntry", () => {
       reindex: async () => {},
     });
     expect(r).toMatchObject({ code: "worktree-add-failed" });
+    if ("error" in r) expect(r.error).toContain("git read-tree failed");
+  });
+});
+
+describe("snapshot extraction via a temporary index", () => {
+  async function fakeReindex(worktreePath: string): Promise<void> {
+    const db = openCodemapDatabase(join(worktreePath, ".codemap", "index.db"));
+    createTables(db);
+    db.close();
+  }
+
+  function cacheNames(): string[] {
+    const cacheRoot = join(projectRoot, ".codemap", "audit-cache");
+    return existsSync(cacheRoot) ? readdirSync(cacheRoot) : [];
+  }
+
+  it("leaves the user's index untouched and works while index.lock exists", async () => {
+    const indexFile = join(projectRoot, ".git", "index");
+    const before = readFileSync(indexFile);
+    const lockFile = join(projectRoot, ".git", "index.lock");
+    writeFileSync(lockFile, "");
+    try {
+      const populated = await populateWorktree({
+        projectRoot,
+        sha: baseSha,
+        reindex: fakeReindex,
+      });
+      expect(populated).toMatchObject({ sha: baseSha });
+      expect(readFileSync(indexFile).equals(before)).toBe(true);
+      expect(cacheNames().filter((n) => n.startsWith(".tmp."))).toEqual([]);
+    } finally {
+      rmSync(lockFile, { force: true });
+    }
+  });
+
+  it("two concurrent populates of the same sha both succeed", async () => {
+    const [a, b] = await Promise.all([
+      populateWorktree({ projectRoot, sha: baseSha, reindex: fakeReindex }),
+      populateWorktree({ projectRoot, sha: baseSha, reindex: fakeReindex }),
+    ]);
+    expect(a).toMatchObject({ sha: baseSha });
+    expect(b).toMatchObject({ sha: baseSha });
+    expect(cacheNames().filter((n) => n.startsWith(".tmp."))).toEqual([]);
+  });
+
+  it("removes the temporary index when reindex fails", async () => {
+    await populateWorktree({
+      projectRoot,
+      sha: baseSha,
+      reindex: async () => {
+        throw new Error("boom");
+      },
+    });
+    expect(cacheNames().filter((n) => n.startsWith(".tmp."))).toEqual([]);
+  });
+
+  it("sweeps a stopped run's temporary index and lock files", async () => {
+    const stopped = Bun.spawn(["git", "--version"], { stdout: "ignore" });
+    await stopped.exited;
+    const cacheRoot = join(projectRoot, ".codemap", "audit-cache");
+    mkdirSync(cacheRoot, { recursive: true });
+    const orphanIndex = `.tmp.${headSha}.${stopped.pid}.1.x.index`;
+    writeFileSync(join(cacheRoot, orphanIndex), "stale");
+    writeFileSync(join(cacheRoot, `${orphanIndex}.lock`), "stale");
+
+    await populateWorktree({
+      projectRoot,
+      sha: baseSha,
+      reindex: fakeReindex,
+    });
+
+    expect(existsSync(join(cacheRoot, orphanIndex))).toBe(false);
+    expect(existsSync(join(cacheRoot, `${orphanIndex}.lock`))).toBe(false);
   });
 });
 
@@ -1112,7 +1188,7 @@ describe("project in a subfolder of its repository", () => {
     const cacheRoot = join(pkgRoot, ".codemap", "audit-cache");
     expect(readdirSync(cacheRoot)).toHaveLength(1);
     expect(readdirSync(cacheRoot)[0]).toMatch(
-      /^v\d+\.2-[0-9a-f]{40}-[0-9a-f]{16}$/,
+      /^v\d+\.3-[0-9a-f]{40}-[0-9a-f]{16}$/,
     );
 
     const renamed = join(repoRoot, "packages", "web");
@@ -1249,6 +1325,359 @@ describe("subfolder archive edge cases", () => {
     } finally {
       _wipeCacheForTests(project);
       rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("snapshot extraction edge cases", () => {
+  function buildRepo(files: Record<string, string>): {
+    repo: string;
+    sha: string;
+  } {
+    const repo = mkdtempSync(join(tmpdir(), "audit-snap-"));
+    projectRoot = repo;
+    git(["init", "-q", "-b", "main"]);
+    git(["config", "user.email", "test@example.com"]);
+    git(["config", "user.name", "Test"]);
+    git(["config", "commit.gpgsign", "false"]);
+    const sha = commitFiles("base", files);
+    return { repo, sha };
+  }
+
+  async function fakeReindex(worktreePath: string): Promise<void> {
+    const db = openCodemapDatabase(join(worktreePath, ".codemap", "index.db"));
+    createTables(db);
+    db.close();
+  }
+
+  it("includes export-ignore files and leaves export-subst keywords alone", async () => {
+    const { repo, sha } = buildRepo({
+      ".gitattributes": "ignored.ts export-ignore\nid.ts export-subst\n",
+      "ignored.ts": "export const ignored = 1;\n",
+      "id.ts": 'export const id = "$Id$";\n',
+      "src/a.ts": "export const a = 1;\n",
+    });
+    try {
+      let ignored = "";
+      let id = "";
+      const populated = await populateWorktree({
+        projectRoot: repo,
+        sha,
+        reindex: async (worktreePath) => {
+          ignored = readFileSync(join(worktreePath, "ignored.ts"), "utf8");
+          id = readFileSync(join(worktreePath, "id.ts"), "utf8");
+          await fakeReindex(worktreePath);
+        },
+      });
+      expect(populated).toMatchObject({ sha });
+      expect(ignored).toBe("export const ignored = 1;\n");
+      expect(id).toBe('export const id = "$Id$";\n');
+    } finally {
+      _wipeCacheForTests(repo);
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a line break and a leading dash in snapshot names", async () => {
+    if (process.platform === "win32") return;
+    const pkg = join("packages", "app");
+    const { repo, sha } = buildRepo({
+      "tsconfig.base.json": '{"compilerOptions":{}}\n',
+      [join(pkg, "src", "-dash.ts")]: "export const dash = 1;\n",
+      [join(pkg, "src", "line\nbreak.ts")]: "export const line = 1;\n",
+    });
+    const project = join(repo, pkg);
+    try {
+      const seen: Record<string, boolean> = {};
+      const populated = await populateWorktree({
+        projectRoot: project,
+        sha,
+        reindex: async (worktreePath) => {
+          seen.dash = existsSync(join(worktreePath, "src", "-dash.ts"));
+          seen.line = existsSync(join(worktreePath, "src", "line\nbreak.ts"));
+          await fakeReindex(worktreePath);
+        },
+      });
+      expect(populated).toMatchObject({ sha });
+      expect(seen).toEqual({ dash: true, line: true });
+    } finally {
+      _wipeCacheForTests(project);
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("extracts a symbolic link as a link", async () => {
+    if (process.platform === "win32") return;
+    const { repo } = buildRepo({
+      "src/a.ts": "export const a = 1;\n",
+    });
+    try {
+      symlinkSync(join("src", "a.ts"), join(repo, "link.ts"));
+      git(["add", "."]);
+      git(["commit", "-q", "-m", "add link", "--no-gpg-sign"]);
+      const linkSha = spawnSync("git", ["rev-parse", "HEAD"], {
+        cwd: repo,
+        env: fixtureEnv(),
+      })
+        .stdout.toString()
+        .trim();
+      const populated = await populateWorktree({
+        projectRoot: repo,
+        sha: linkSha,
+        reindex: fakeReindex,
+      });
+      expect(populated).toMatchObject({ sha: linkSha });
+      const worktreePath = (populated as { worktreePath: string }).worktreePath;
+      const linkPath = join(worktreePath, "link.ts");
+      expect(lstatSync(linkPath).isSymbolicLink()).toBe(true);
+      expect(readlinkSync(linkPath).split("\\").join("/")).toBe("src/a.ts");
+    } finally {
+      _wipeCacheForTests(repo);
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("checks out a repository with a submodule as an empty folder there", async () => {
+    const sourceRepo = mkdtempSync(join(tmpdir(), "audit-snap-sub-src-"));
+    const { repo } = buildRepo({
+      "src/a.ts": "export const a = 1;\n",
+    });
+    try {
+      const run = (cwd: string, args: string[]) => {
+        const r = spawnSync("git", args, { cwd, env: fixtureEnv() });
+        if (r.status !== 0)
+          throw new Error(
+            `git ${args.join(" ")} failed: ${r.stderr.toString().trim()}`,
+          );
+        return r.stdout.toString().trim();
+      };
+      run(sourceRepo, ["init", "-q", "-b", "main"]);
+      run(sourceRepo, ["config", "user.email", "test@example.com"]);
+      run(sourceRepo, ["config", "user.name", "Test"]);
+      run(sourceRepo, ["config", "commit.gpgsign", "false"]);
+      writeFileSync(join(sourceRepo, "s.ts"), "export const s = 1;\n");
+      run(sourceRepo, ["add", "."]);
+      run(sourceRepo, ["commit", "-q", "-m", "sub base", "--no-gpg-sign"]);
+
+      git([
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        sourceRepo,
+        join("vendor", "sub"),
+      ]);
+      git(["commit", "-q", "-m", "add submodule", "--no-gpg-sign"]);
+      const withSubSha = run(repo, ["rev-parse", "HEAD"]);
+
+      const populated = await populateWorktree({
+        projectRoot: repo,
+        sha: withSubSha,
+        reindex: fakeReindex,
+      });
+      expect(populated).toMatchObject({ sha: withSubSha });
+      const worktreePath = (populated as { worktreePath: string }).worktreePath;
+      expect(existsSync(join(worktreePath, "src", "a.ts"))).toBe(true);
+      expect(existsSync(join(worktreePath, "vendor", "sub"))).toBe(true);
+    } finally {
+      _wipeCacheForTests(repo);
+      rmSync(sourceRepo, { recursive: true, force: true });
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps an LFS pointer as a pointer instead of downloading its target", async () => {
+    const lfsCheck = spawnSync("git", ["lfs", "version"], {
+      env: fixtureEnv(),
+    });
+    if (lfsCheck.status !== 0) return;
+    const repo = mkdtempSync(join(tmpdir(), "audit-lfs-"));
+    projectRoot = repo;
+    try {
+      const run = (args: string[]) => {
+        const r = spawnSync("git", args, { cwd: repo, env: fixtureEnv() });
+        if (r.status !== 0)
+          throw new Error(
+            `git ${args.join(" ")} failed: ${r.stderr.toString().trim()}`,
+          );
+        return r.stdout.toString().trim();
+      };
+      run(["init", "-q", "-b", "main"]);
+      run(["config", "user.email", "test@example.com"]);
+      run(["config", "user.name", "Test"]);
+      run(["config", "commit.gpgsign", "false"]);
+      const pointer =
+        "version https://git-lfs.github.com/spec/v1\noid sha256:abc123\nsize 999\n";
+      writeFileSync(join(repo, "big.bin"), pointer);
+      writeFileSync(join(repo, ".gitattributes"), "*.bin filter=lfs\n");
+      writeFileSync(join(repo, "a.ts"), "export const a = 1;\n");
+      run([
+        "-c",
+        "filter.lfs.clean=cat",
+        "-c",
+        "filter.lfs.smudge=cat",
+        "add",
+        ".",
+      ]);
+      run(["commit", "-qm", "lfs pointer"]);
+      const sha = run(["rev-parse", "HEAD"]);
+      const install = spawnSync("git", ["lfs", "install", "--local"], {
+        cwd: repo,
+        env: fixtureEnv(),
+      });
+      if (install.status !== 0) return;
+
+      let seen = "";
+      const populated = await populateWorktree({
+        projectRoot: repo,
+        sha,
+        reindex: async (worktreePath) => {
+          seen = readFileSync(join(worktreePath, "big.bin"), "utf8");
+          await fakeReindex(worktreePath);
+        },
+      });
+      expect(populated).toMatchObject({ sha });
+      expect(seen).toBe(pointer);
+    } finally {
+      _wipeCacheForTests(repo);
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("checks out files outside a sparse checkout's patterns too", async () => {
+    const { repo, sha } = buildRepo({
+      "keep/k.ts": "export const k = 1;\n",
+      "drop/d.ts": "export const d = 1;\n",
+    });
+    try {
+      git(["sparse-checkout", "init", "--cone"]);
+      git(["sparse-checkout", "set", "keep"]);
+      expect(existsSync(join(repo, "drop", "d.ts"))).toBe(false);
+
+      const populated = await populateWorktree({
+        projectRoot: repo,
+        sha,
+        reindex: fakeReindex,
+      });
+      expect(populated).toMatchObject({ sha });
+      const worktreePath = (populated as { worktreePath: string }).worktreePath;
+      expect(existsSync(join(worktreePath, "drop", "d.ts"))).toBe(true);
+      expect(existsSync(join(worktreePath, "keep", "k.ts"))).toBe(true);
+    } finally {
+      _wipeCacheForTests(repo);
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("does not fail on files that differ only in case", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "audit-case-"));
+    projectRoot = repo;
+    try {
+      git(["init", "-q", "-b", "main"]);
+      git(["config", "user.email", "test@example.com"]);
+      git(["config", "user.name", "Test"]);
+      git(["config", "commit.gpgsign", "false"]);
+      const run = (args: string[], input?: string) => {
+        const r = spawnSync("git", args, {
+          cwd: repo,
+          env: fixtureEnv(),
+          input,
+        });
+        if (r.status !== 0)
+          throw new Error(
+            `git ${args.join(" ")} failed: ${r.stderr.toString().trim()}`,
+          );
+        return r.stdout.toString().trim();
+      };
+      const upper = run(
+        ["hash-object", "-w", "--stdin"],
+        "export const upper = 1;\n",
+      );
+      const lower = run(
+        ["hash-object", "-w", "--stdin"],
+        "export const lower = 2;\n",
+      );
+      run(
+        ["update-index", "--index-info"],
+        `100644 ${upper}\tsrc/Foo.ts\n100644 ${lower}\tsrc/foo.ts\n`,
+      );
+      const tree = run(["write-tree"]);
+      const sha = run(["commit-tree", tree, "-m", "case twins"]);
+      run(["update-ref", "HEAD", sha]);
+
+      const contents: Record<string, string> = {};
+      const populated = await populateWorktree({
+        projectRoot: repo,
+        sha,
+        reindex: async (worktreePath) => {
+          contents.upper = readFileSync(
+            join(worktreePath, "src", "Foo.ts"),
+            "utf8",
+          );
+          contents.lower = readFileSync(
+            join(worktreePath, "src", "foo.ts"),
+            "utf8",
+          );
+          await fakeReindex(worktreePath);
+        },
+      });
+      expect(populated).toMatchObject({ sha });
+      if (process.platform === "linux") {
+        expect(contents.upper).toContain("upper");
+        expect(contents.lower).toContain("lower");
+      }
+    } finally {
+      _wipeCacheForTests(repo);
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("checks out a path longer than 260 characters on Windows", async () => {
+    if (process.platform !== "win32") return;
+    const repo = mkdtempSync(join(tmpdir(), "audit-long-"));
+    projectRoot = repo;
+    try {
+      git(["init", "-q", "-b", "main"]);
+      git(["config", "user.email", "test@example.com"]);
+      git(["config", "user.name", "Test"]);
+      git(["config", "commit.gpgsign", "false"]);
+      git(["config", "core.longpaths", "true"]);
+      const run = (args: string[], input?: string) => {
+        const r = spawnSync("git", args, {
+          cwd: repo,
+          env: fixtureEnv(),
+          input,
+        });
+        if (r.status !== 0)
+          throw new Error(
+            `git ${args.join(" ")} failed: ${r.stderr.toString().trim()}`,
+          );
+        return r.stdout.toString().trim();
+      };
+      const blob = run(
+        ["hash-object", "-w", "--stdin"],
+        "export const deep = 1;\n",
+      );
+      const deepPath = `${Array.from({ length: 12 }, () => "d".repeat(24)).join(
+        "/",
+      )}/deep.ts`;
+      run(["update-index", "--index-info"], `100644 ${blob}\t${deepPath}\n`);
+      const tree = run(["write-tree"]);
+      const sha = run(["commit-tree", tree, "-m", "deep"]);
+      run(["update-ref", "HEAD", sha]);
+
+      const populated = await populateWorktree({
+        projectRoot: repo,
+        sha,
+        reindex: fakeReindex,
+      });
+      expect(populated).toMatchObject({ sha });
+    } finally {
+      _wipeCacheForTests(repo);
+      try {
+        rmSync(repo, { recursive: true, force: true });
+      } catch {}
     }
   });
 });
