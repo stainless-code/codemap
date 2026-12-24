@@ -305,6 +305,7 @@ function indexedFilesAt(db: CodemapDatabase, path: string): string[] {
           .query<{ path: string }>(
             "SELECT path FROM files WHERE path = ? OR (path > ? AND path < ?)",
           )
+          // "0" is the character after "/".
           .all(path, `${path}/`, `${path}0`);
   return rows.map((row) => row.path);
 }
@@ -544,6 +545,8 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       await secondLook;
       debouncer.flushNow();
       await inFlight;
+      // External: chokidar closes its watchers one by one. A server that is
+      // about to exit leaves that to the operating system.
       if (serverStopSignal()?.aborted !== true) await backend.stop();
       watchDebouncer = undefined;
       watchAwaitBatch = undefined;
@@ -595,6 +598,7 @@ function createChokidarBackend(
       watcher.on("raw", (_event, name, details) => {
         // External: with polling, `name` is the whole path and there is no `watchedPath`.
         const { watchedPath = name } = details as { watchedPath?: string };
+        // External: a watched folder reports the name inside it, a file its own name.
         const isOwnName =
           !name || name === watchedPath || posix.basename(watchedPath) === name;
         const path = isOwnName ? watchedPath : join(watchedPath, name);

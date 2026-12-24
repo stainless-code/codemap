@@ -44,6 +44,10 @@ function probeGitWorkTree(projectRoot: string): GitWorkTreeProbe {
   const top = r.stdout?.trim() ?? "";
   if (r.status === 0 && top.length > 0) return { kind: "worktree", root: top };
   const stderr = r.stderr?.trim() ?? "";
+  // External: a linked worktree whose git dir is momentarily unavailable
+  // reports `not a git repository: <gitdir>`; only the plain form proves no
+  // later pass can recompute the rows, so this one stays `unavailable` and
+  // the derived rows survive.
   if (/not a git repository:\s*\S/.test(stderr)) {
     return { kind: "unavailable", detail: stderr };
   }

@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import {
   _resetWatchStateForTests,
+  awaitSeenChanges,
   createDebouncer,
   drainWatchSync,
   getWatchSyncState,
@@ -539,5 +540,81 @@ describe("runWatchLoop — backend dispatch + path filter", () => {
     expect([...calls[0]!]).toEqual(["src/gone.ts"]);
 
     await handle.stop();
+  });
+
+  it("runs onChange batches one after another, never overlapping", async () => {
+    _resetWatchStateForTests();
+    const backend = fakeBackend();
+    let active = 0;
+    let maxActive = 0;
+    let calls = 0;
+    let releaseFirst: (() => void) | undefined;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const handle = runWatchLoop({
+      root: "/tmp/proj",
+      excludeDirNames: exclude,
+      debounceMs: 10,
+      backend,
+      onChange: async () => {
+        calls++;
+        active++;
+        maxActive = Math.max(maxActive, active);
+        if (calls === 1) await firstGate;
+        active--;
+      },
+    });
+    backend.fire("change", "/tmp/proj/src/a.ts");
+    await new Promise((r) => setTimeout(r, 25));
+    backend.fire("change", "/tmp/proj/src/b.ts");
+    await new Promise((r) => setTimeout(r, 25));
+    expect(maxActive).toBe(1);
+    releaseFirst!();
+    await handle.stop();
+    expect(maxActive).toBe(1);
+  });
+
+  it("clears the active flag at the start of stop(), before draining", async () => {
+    _resetWatchStateForTests();
+    const backend = fakeBackend();
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const handle = runWatchLoop({
+      root: "/tmp/proj",
+      excludeDirNames: exclude,
+      debounceMs: 999_999,
+      backend,
+      onChange: async () => {
+        await gate;
+      },
+    });
+    expect(isWatchActive()).toBe(true);
+    backend.fire("change", "/tmp/proj/src/a.ts");
+    const stopping = handle.stop();
+    expect(isWatchActive()).toBe(false);
+    release!();
+    await stopping;
+  });
+
+  it("awaitSeenChanges stops waiting for a file that is written all the time", async () => {
+    _resetWatchStateForTests();
+    const backend = Object.assign(fakeBackend(), {
+      holdsChange: () => true,
+    });
+    const handle = runWatchLoop({
+      root: "/tmp/proj",
+      excludeDirNames: exclude,
+      debounceMs: 10,
+      backend,
+      onChange: () => {},
+    });
+    try {
+      await awaitSeenChanges();
+    } finally {
+      await handle.stop();
+    }
   });
 });

@@ -186,6 +186,10 @@ function pathBelow(root: string, path: string): string | null {
   );
 }
 
+/**
+ * Whether a normalized project-relative path can be read as index input: no
+ * component is a symbolic link, matching full-index discovery.
+ */
 export function isIndexableProjectPath(
   root: string,
   relPath: string,
@@ -389,6 +393,10 @@ export interface IndexedFilesLook {
   folderChangedAt(folder: string): number | undefined;
 }
 
+/**
+ * Git reports a file as deleted once a link leads to it, and
+ * {@link getChangedFiles} looks at those that Git doesn't watch.
+ */
 export function lookAtIndexedFiles(
   db: CodemapDatabase,
   { root, excludeDirNames }: ResolvedCodemapConfig,
@@ -700,6 +708,8 @@ export function getChangedFiles(
       }
     }
 
+    // Only indexed paths can be deleted. `git status` keeps listing an
+    // uncommitted deletion after an earlier run removed it (#369).
     const deletedIndexed = [...deleted].filter((path) => indexed.has(path));
     const existingPaths = indexed;
     for (const path of deletedIndexed) existingPaths.delete(path);
@@ -1279,6 +1289,7 @@ export async function indexFiles(
     const workers = new ParseWorkers();
     const parseBatch = (start: number) => {
       phases?.enter("parse");
+      // A handful of files is parsed right here, not in a worker.
       const batch = parseFilesParallel(
         paths.slice(start, start + batchFiles),
         config,
@@ -1860,6 +1871,7 @@ export function queryRows(
   });
 }
 
+/** Consume query results and their associated index metadata from one snapshot. */
 export function withQueryRows<T>(
   sql: string,
   bindValues: QueryBindValue[] | undefined,

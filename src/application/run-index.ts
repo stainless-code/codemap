@@ -346,6 +346,7 @@ async function withIndexLock<T>(
   // another process to corrupt, and taking the lock would create
   // `<state-dir>/index.lock` — exactly what an ephemeral run must not do.
   if (context.config.ephemeral === true) return operation();
+  // A server that skipped a batch here would miss those edits for good.
   const release = isServerIndexing()
     ? await waitForIndexLock(
         context.config.stateDir,
@@ -360,6 +361,10 @@ async function withIndexLock<T>(
   }
 }
 
+/**
+ * Skipped when a table is absent so a mid-rebuild failure keeps the caller's
+ * original error rather than a "no such table".
+ */
 function reconcileConfigDerivedRules(
   db: CodemapDatabase,
   config: IndexContext["config"],
@@ -556,7 +561,9 @@ async function runCodemapIndexBody(
   } catch (error) {
     try {
       endIndexRebuild(db, "ROLLBACK");
-    } catch {}
+    } catch {
+      // SQLite already rolled back, for example because the disk is full.
+    }
     if (error instanceof PackageLoadError) {
       throw new PackageLoadError(
         `The index was not updated. ${error.message}`,
@@ -769,6 +776,7 @@ async function refreshIndexTables(
         const before = new Set<string>(
           JSON.parse(getMeta(db, META_LEFT_OUT_FILES) ?? "[]") as string[],
         );
+        // A file that this run stops indexing is left out from now on.
         leftOut = [
           ...(diff.leftOut ?? []),
           ...diff.deleted.filter(
@@ -915,6 +923,7 @@ async function refreshIndexTables(
     : undefined;
   phases?.enter("other");
   db.transaction(() => {
+    // A targeted run cannot certify discovery or extraction of legacy rows.
     if (result.mode === "incremental")
       setMeta(db, "last_indexed_commit", commit);
     if (result.mode !== "files")
@@ -949,6 +958,7 @@ async function refreshIndexTables(
   if (!quiet && result.idle !== true) {
     printResolutionCoverage(resolutionCoverage);
   }
+  // Deletion-only runs are idle for churn but still changed the index.
   if (!quiet && stats && (result.idle !== true || deletedCount > 0)) {
     if (performanceReport) printPerformanceReport(performanceReport);
     console.log(
