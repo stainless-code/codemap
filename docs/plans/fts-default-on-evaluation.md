@@ -10,18 +10,18 @@
 
 ## Pre-locked decisions
 
-| #   | Decision                                                                                                    | Source                    |
-| --- | ----------------------------------------------------------------------------------------------------------- | ------------------------- |
-| L.1 | **Measure before flipping default** — benchmark 3 fixture sizes for index time + DB bytes with/without FTS. | Empirical gate            |
-| L.2 | If adopted: change **`config.ts` default** `fts5: true` for new projects only; existing configs unchanged.  | No silent behavior change |
-| L.3 | **`--with-fts`** CLI flag overrides config; config `fts5: false` opts out (no `--no-fts` flag today).       | Explicit escape hatch     |
-| L.4 | Document size tax in README + packaging.md.                                                                 | Transparency              |
+| #   | Decision                                                                                                                    | Source                    |
+| --- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| L.1 | **Measure before flipping default** — benchmark 3 fixture sizes for index time + DB bytes with/without FTS.                 | Empirical gate            |
+| L.2 | If adopted: change the **default in `config-schema.ts`** to `fts5: true` for new projects only; existing configs unchanged. | No silent behavior change |
+| L.3 | **`--with-fts`** CLI flag overrides config; config `fts5: false` opts out (no `--no-fts` flag today).                       | Explicit escape hatch     |
+| L.4 | Document size tax in README + packaging.md.                                                                                 | Transparency              |
 
 ---
 
 ## Measurement protocol
 
-1. Fixtures: codemap self-index, medium TS app (~500 files), large OSS snapshot (public, cached in CI)
+1. Repositories: the six of [`bun run measure`](../benchmark.md#full-index-of-six-repositories), which reports time, peak memory and index size; it needs an option for `--with-fts` first
 2. Metrics: `index.db` bytes, full index wall ms, FTS populate phase ms
 3. Threshold proposal: if median size increase <40% and index increase <15%, recommend default-on
 4. Record results in `docs/benchmark.md` § FTS size tax

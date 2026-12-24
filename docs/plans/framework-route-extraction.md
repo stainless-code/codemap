@@ -2,7 +2,7 @@
 
 > **Status:** open · **Priority:** P2 · **Effort:** L (~3–4 weeks) · **Trigger-gated**
 >
-> **Motivator:** Agents ask "what handles `/api/users`?" and reachability recipes false-positive framework entry files without route awareness. Static HTTP route extraction closes the gap for TS/JS web stacks.
+> **Motivator:** Agents ask "what handles `/api/users`?", and the index has no answer. The view `framework_entry_files` knows files that hold a route by their place, but not the path, the method or the handler.
 >
 > **Roadmap:** [§ Backlog](../roadmap.md#backlog) · extends [c9-plugin-layer](./c9-plugin-layer.md) · ships after C.9 contract exists
 
@@ -10,13 +10,13 @@
 
 ## Pre-locked decisions
 
-| #   | Decision                                                                                                                                           | Source                                                           |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| L.1 | **Extends C.9 plugin contract** — plugins may emit route rows, not just `is_entry` hints.                                                          | [c9-plugin-layer](./c9-plugin-layer.md)                          |
-| L.2 | **Moat-B substrate** — new table `routes` (or `http_routes`): `method`, `path_pattern`, `handler_symbol`, `file_path`, `line_start`, `framework`.  | [Moat B](../roadmap.md#moats-load-bearing)                       |
-| L.3 | **Moat-A exposure** — bundled recipe `http-routes` + parametrised `find-route-by-path`.                                                            | Moat A                                                           |
-| L.4 | **Static extraction only** — regex/AST patterns on oxc-parsed files; no runtime route registration.                                                | [Floor — No JS execution](../roadmap.md#floors-v1-product-shape) |
-| L.5 | **v1 frameworks:** Express, React Router v6, NestJS decorators. Next.js App Router entry hints stay on C.9 `is_entry` until route patterns proven. | TS/JS depth first                                                |
+| #   | Decision                                                                                                                                                  | Source                                                           |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| L.1 | **Extends C.9 plugin contract** — plugins may emit route rows, not just entry-point hints.                                                                | [c9-plugin-layer](./c9-plugin-layer.md)                          |
+| L.2 | **Moat-B substrate** — new table `routes` (or `http_routes`): `method`, `path_pattern`, `handler_symbol`, `file_path`, `line_start`, `framework`.         | [Moat B](../roadmap.md#moats-load-bearing)                       |
+| L.3 | **Moat-A exposure** — bundled recipe `http-routes` + parametrised `find-route-by-path`.                                                                   | Moat A                                                           |
+| L.4 | **Static extraction only** — regex/AST patterns on oxc-parsed files; no runtime route registration.                                                       | [Floor — No JS execution](../roadmap.md#floors-v1-product-shape) |
+| L.5 | **v1 frameworks:** Express, React Router v6, NestJS decorators. Next.js App Router files stay in `framework_entry_files` until route patterns are proven. | TS/JS depth first                                                |
 
 ---
 
@@ -43,7 +43,7 @@ CREATE TABLE http_routes (
 | -------------- | ------------------------------------- | ------------------------------------- |
 | `express`      | `express` import / `app.get/post/...` | CallExpression on `app`/`router`      |
 | `react-router` | `createBrowserRouter`, `<Route path=` | JSX `Route` elements + config objects |
-| `nestjs`       | `@Controller`, `@Get/@Post`           | Decorator metadata on classes/methods |
+| `nestjs`       | `@Controller`, `@Get/@Post`           | The `decorators` table (shipped)      |
 
 ---
 
@@ -70,7 +70,8 @@ CREATE TABLE http_routes (
 ## Dependencies
 
 - **Blocked on** [c9-plugin-layer](./c9-plugin-layer.md) plugin loader (Q1–Q2 minimum)
-- Synergy with JSX callback-synthesis heuristic `calls` (shipped [#164](https://github.com/stainless-code/codemap/pull/164); [architecture § `calls`](../architecture.md#calls--function-scoped-call-edges-deduped-per-file-strict)) for handler resolution
+- [#624](https://github.com/stainless-code/codemap/issues/624) — NestJS routes. A draft query already found nearly all of them from the shipped tables; decide it together with this plan.
+- Synergy with JSX callback-synthesis heuristic `calls` (shipped [#164](https://github.com/stainless-code/codemap/pull/164); [architecture § `calls`](../architecture.md#calls--function-scoped-call-edges-one-row-per-call-strict)) for handler resolution
 
 ---
 

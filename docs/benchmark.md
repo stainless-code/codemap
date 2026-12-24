@@ -345,7 +345,7 @@ Run it again with `nice -n 15 bun run measure --everyday --max-load 10 --build 0
 
 ## Perf baseline (regression guardrail)
 
-Independent of the consumer-facing scenarios above, the repo carries a **per-phase wall guardrail**. It times the current code against a base commit on the same machine. Wired during the [perf-triangulation rollout](./plans/perf-triangulation-rollout.md#what-shipped).
+Independent of the consumer-facing scenarios above, the repo carries a **per-phase wall guardrail**. It times the current code against a base commit on the same machine.
 
 ### Mechanism
 
@@ -364,7 +364,7 @@ Independent of the consumer-facing scenarios above, the repo carries a **per-pha
 | `bun run benchmark` (`src/benchmark.ts`) | Consumers — speedup claims     | `fixtures/minimal` (or `CODEMAP_BENCHMARK_CONFIG`) | Numbers not perf-gated; job is merge-blocking |
 | `bun run check:perf-baseline`            | Maintainers — regression guard | This repo (self-index)                             | Local + weekly scheduled (not merge-blocking) |
 
-The perf-baseline targets _this_ repo because (a) the bindings/cycles tail is only measurable on a tree with real cross-file edges, and (b) the audit triangulation's numbers were captured here.
+The perf-baseline targets _this_ repo because the bindings/cycles tail is only measurable on a tree with real cross-file edges.
 
 ### Tuning knobs
 

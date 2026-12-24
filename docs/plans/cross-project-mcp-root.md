@@ -48,3 +48,4 @@ Ship when a consumer runs multi-root MCP or opens an issue with concrete layout.
 ## Dependencies
 
 - [agents.md](../agents.md) — `index.lock` is per `<state-dir>`, not a global singleton
+- **One project root per process today:** a second `initCodemap` with another `root` throws ([architecture.md § Programmatic usage](../architecture.md#programmatic-usage)). `audit --base` gets around it with an explicit index context; the tool handlers need the same.
