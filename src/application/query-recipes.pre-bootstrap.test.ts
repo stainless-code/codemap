@@ -11,21 +11,8 @@ import {
   setQueryRecipesProjectRoot,
 } from "./query-recipes";
 
-/**
- * Regression — `parseQueryRest` validates `--recipe <id>` / `--print-sql` /
- * `--print-sql <id>` BEFORE `runQueryCmd` calls `bootstrapCodemap`, so the
- * registry has historically seen `getProjectRoot()` throw and silently
- * fallen back to bundled-only. `main.ts` now plumbs the resolved `--root`
- * (from `parseBootstrapArgs`) into `setQueryRecipesProjectRoot` so the
- * parser-phase discovery sees the project's recipes.
- *
- * The tests below deliberately DO NOT call `initCodemap()` — they exercise
- * the override-only path the CLI parser hits.
- */
 describe("setQueryRecipesProjectRoot — pre-bootstrap CLI parse-phase path", () => {
   let projectRoot: string;
-  // Per-test unique ids so the assertions can't collide with a future bundled
-  // recipe of the same name.
   let primaryId: string;
   let otherId: string;
 

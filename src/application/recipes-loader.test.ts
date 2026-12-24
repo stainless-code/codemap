@@ -7,6 +7,7 @@ import {
   FILE_ANCHOR_PARAMS,
   RECIPE_ANCHORS,
   SYMBOL_ANCHOR_PARAMS,
+  assertAdHocSqlAllowed,
   deriveRecipeAnchor,
   extractFrontmatterAndBody,
   loadAllRecipes,
@@ -160,9 +161,7 @@ describe("mergeRecipes", () => {
     const fanOut = r.find((x) => x.id === "fan-out")!;
     expect(fanOut.source).toBe("project");
     expect(fanOut.shadows).toBe(true);
-    // bundled fan-out is filtered out — only one entry per id.
     expect(r.filter((x) => x.id === "fan-out")).toHaveLength(1);
-    // unrelated bundled recipe still present.
     const fanIn = r.find((x) => x.id === "fan-in")!;
     expect(fanIn.source).toBe("bundled");
     expect(fanIn.shadows).toBe(false);
@@ -294,8 +293,6 @@ describe("validateRecipeSql — load-time DML/DDL deny-list", () => {
   });
 
   it("strips block /* */ comments before deciding the first keyword", () => {
-    // Without block-comment stripping, this would mis-detect 'INSERT' from the
-    // comment text and reject a legitimate SELECT recipe.
     expect(() =>
       validateRecipeSql(
         "ok",
@@ -306,9 +303,6 @@ describe("validateRecipeSql — load-time DML/DDL deny-list", () => {
   });
 
   it("rejects DELETE smuggled after a leading block comment (defence in depth)", () => {
-    // A bare `/* SELECT */ DELETE FROM x` would have slipped past a
-    // comment-blind first-keyword scan; block-comment stripping makes the
-    // deny-list see the real first keyword.
     expect(() =>
       validateRecipeSql(
         "bad",
@@ -327,6 +321,22 @@ describe("validateRecipeSql — load-time DML/DDL deny-list", () => {
       ),
     ).toThrow(/empty/);
   });
+});
+
+describe("assertAdHocSqlAllowed", () => {
+  it.each(["ATTACH DATABASE 'x.db' AS e", "DETACH e", "VACUUM INTO 'x.db'"])(
+    "rejects %s, which SQLite runs even on a read-only connection",
+    (sql) => {
+      expect(() => assertAdHocSqlAllowed(sql)).toThrow("is not allowed");
+    },
+  );
+
+  it.each(["", "-- only a comment", "(SELECT 1)", "/* unclosed SELECT 1"])(
+    "rejects %p, whose first keyword it cannot tell",
+    (sql) => {
+      expect(() => assertAdHocSqlAllowed(sql)).toThrow("is not allowed");
+    },
+  );
 });
 
 describe("extractFrontmatterAndBody — YAML actions parser", () => {
@@ -426,6 +436,23 @@ body
     expect(r.actions).toBeUndefined();
     expect(r.params).toBeUndefined();
     expect(r.body.startsWith("body")).toBe(true);
+  });
+
+  it("ignores keys that a newer version may add", () => {
+    const r = extractFrontmatterAndBody(`---
+later: true
+actions:
+  - type: review
+    later: 1
+params:
+  - name: old
+    type: string
+    later: x
+---
+body
+`);
+    expect(r.actions).toEqual([{ type: "review" }]);
+    expect(r.params).toEqual([{ name: "old", type: "string" }]);
   });
 
   it("treats malformed frontmatter (no closing ---) as no frontmatter", () => {
@@ -542,7 +569,6 @@ body
   });
 
   it("ignores a trailing YAML comment on the anchor value", () => {
-    // Exactly the shape the recipes page documents.
     const r = extractFrontmatterAndBody(`---
 anchor: symbol # symbol | file | global
 ---
@@ -560,6 +586,9 @@ body
 `);
     expect(r.anchor).toBe("file");
     expect(r.category).toBe("a # b");
+    expect(() =>
+      extractFrontmatterAndBody(`---\nanchor: "a # b"\n---\nbody\n`),
+    ).toThrow('anchor "a # b" is not valid');
   });
 
   it("names the recipe and file when an anchor is invalid", () => {
@@ -647,16 +676,27 @@ describe("extractFrontmatterAndBody — planner hints", () => {
     ).toThrow(/needs a symbol anchor/);
   });
 
+  it("checks the scope against the anchor derived from params when none is declared", () => {
+    const planFor = (param: string, scope: string) =>
+      extractFrontmatterAndBody(
+        `---\nplan_scope: ${scope}\nparams:\n  - name: ${param}\n    type: string\n---\nbody\n`,
+      ).plan;
+    expect(planFor("file_path", "importers")?.scope).toBe("importers");
+    expect(planFor("name", "calls")?.scope).toBe("calls");
+    expect(() => planFor("file_path", "calls")).toThrow(
+      /needs a symbol anchor, but this recipe is anchored on "file"/,
+    );
+    expect(() => planFor("name", "importers")).toThrow(
+      /needs a file anchor, but this recipe is anchored on "symbol"/,
+    );
+  });
+
   it("rejects plan_prefix when the effective anchor is not file", () => {
-    // The planner expands a prefix only for a file anchor; accepted here it
-    // would silently plan one path where the SQL reads a whole directory.
     expect(() =>
       extractFrontmatterAndBody(
         `---\nanchor: symbol\nplan_prefix: in_file\nparams:\n  - name: name\n    type: string\n  - name: in_file\n    type: string\n---\nbody\n`,
       ),
     ).toThrow(/plan_prefix "in_file" is only planned for a file anchor/);
-    // The check reads the effective anchor, so a declared non-file anchor over
-    // a file-style param is the same mistake.
     expect(() =>
       extractFrontmatterAndBody(
         `---\nanchor: global\nplan_prefix: in_file\nparams:\n  - name: in_file\n    type: string\n---\nbody\n`,
@@ -665,8 +705,6 @@ describe("extractFrontmatterAndBody — planner hints", () => {
   });
 
   it("rejects plan_depth_param without a multi-hop scope", () => {
-    // A depth cap on the default one-hop scope is silently ignored by the
-    // planner, planning narrower than the SQL reads.
     expect(() =>
       extractFrontmatterAndBody(
         `---\nanchor: file\nplan_depth_param: max_depth\n${params}\n---\nbody\n`,
@@ -691,8 +729,6 @@ describe("extractFrontmatterAndBody — planner hints", () => {
 
 describe("extractFrontmatterAndBody — prose keeps its `#`", () => {
   it("does not truncate a param description at `#`", () => {
-    // `stripYamlComment` is for the `anchor:` scalar only; a description is
-    // prose, and `Fix #123` must render whole in `codemap recipes`.
     const r = extractFrontmatterAndBody(
       [
         "---",
@@ -805,8 +841,6 @@ describe("bundled recipes — every recipe declares an anchor", () => {
     expect(anchor("stale-imports")).toBe("file");
     expect(anchor("duplicates")).toBe("global");
     expect(anchor("circular-imports")).toBe("global");
-    // Scans `jsx_attributes` repo-wide and none of its params is a symbol,
-    // so a symbol plan would scope it to zero files.
     expect(anchor("migrate-jsx-prop")).toBe("global");
   });
 
@@ -838,9 +872,6 @@ describe("bundled recipes — every recipe declares an anchor", () => {
   });
 
   it("declares the planner walk on every recipe whose SQL recurses", () => {
-    // A `WITH RECURSIVE` recipe whose plan stopped at one hop under-covered the
-    // run, so each one either declares its walk or is whole-repo (where the
-    // plan is already `full`).
     const recursive = bundled.filter((recipe) =>
       /\bWITH\s+RECURSIVE\b/i.test(recipe.sql),
     );
@@ -857,7 +888,6 @@ describe("bundled recipes — every recipe declares an anchor", () => {
       bundled.find((recipe) => recipe.id === id)?.plan;
     expect(plan("type-ancestors")?.scope).toBe("ancestors");
     expect(plan("type-descendants")?.scope).toBe("descendants");
-    // `in_file` is `LIKE in_file || '%'`, a prefix, not one path.
     expect(plan("stale-imports")).toEqual({
       scope: "neighbours",
       prefixParams: ["in_file"],

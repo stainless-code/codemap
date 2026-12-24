@@ -54,7 +54,7 @@ function write(relPath: string, text: string): void {
   writeFileSync(path, text, "utf8");
 }
 
-/** Without `env`, Bun passes the `GIT_*` variables of a commit hook on. */
+/** External: Without `env`, Bun passes the `GIT_*` variables of a commit hook on. */
 function spawn(...command: string[]) {
   return Bun.spawnSync(command, { env: process.env });
 }

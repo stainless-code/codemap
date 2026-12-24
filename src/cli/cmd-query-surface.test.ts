@@ -14,11 +14,6 @@ import { join } from "node:path";
 import type { DecisionSurfaceDocument } from "../application/decision-surface";
 import { runQueryCmd } from "./cmd-query";
 
-/**
- * End-to-end contract for `codemap query --surface <file>` (#337). Runs the
- * real CLI against a throwaway project so the artifact, the index revision and
- * the refusals are exercised through the same path an agent uses.
- */
 const ENTRY = join(import.meta.dir, "..", "index.ts");
 
 function makeProject(): string {
@@ -74,7 +69,6 @@ describe("codemap query --surface", () => {
         surfacePath,
       );
       expect(withSurface.exitCode, withSurface.stderr).toBe(0);
-      // stdout is byte-identical with and without --surface
       expect(withSurface.stdout).toBe(plain.stdout);
       expect(withSurface.stderr).toContain("Wrote decision surface");
 
@@ -107,7 +101,6 @@ describe("codemap query --surface", () => {
         },
       ]);
 
-      // atomic write: no temp sibling left behind
       expect(
         readdirSync(join(root, ".codemap", "surfaces")).filter((name) =>
           name.endsWith(".tmp"),
@@ -200,8 +193,6 @@ describe("codemap query --surface", () => {
       const after = readSurface(surfacePath).rows[0]!;
 
       expect(after.row.line_start).toBe(Number(before.row.line_start) + 2);
-      // The id survives the move; the evidence hash tracks content, and the
-      // file's bytes did change (two leading newlines), so it moves with them.
       expect(after.signal_id).toBe(before.signal_id);
       expect(after.row_key).toBe(before.row_key);
       expect(after.evidence_hash).not.toBe(before.evidence_hash);
@@ -314,7 +305,6 @@ describe("codemap query --surface", () => {
         symbol_kind: "function",
         symbol_name: "entry",
       });
-      // `params` is sorted for hashing; `param_order` keeps the `?` order.
       expect(doc.param_order).toEqual(["symbol_name", "symbol_kind"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -324,8 +314,6 @@ describe("codemap query --surface", () => {
   it("reads the query once, so stdout and the surface cannot disagree", () => {
     const root = makeProject();
     const surfacePath = join(root, "surface.json");
-    // `random()` returns a different value on every execution, so a second run
-    // of the statement shows up as stdout rows no surface row matches.
     const sql = "SELECT abs(random() % 1000000000000) AS r";
     try {
       const result = run(
@@ -364,7 +352,6 @@ describe("codemap query --surface", () => {
         join(root, "s.json"),
       );
       expect(summary.exitCode).toBe(1);
-      // --json routes parse refusals to the stdout error envelope.
       expect(JSON.parse(summary.stdout)).toEqual({
         error: expect.stringContaining(
           "does not compose with --summary",
@@ -396,7 +383,6 @@ describe("codemap query --surface", () => {
 });
 
 describe("runQueryCmd — --surface refusals for direct callers", () => {
-  /** `--surface` composes only with flags that leave the row set alone. */
   const REFUSED = [
     { offender: "--summary", extra: { summary: true } },
     { offender: "--group-by", extra: { groupBy: "directory" as const } },
@@ -406,8 +392,6 @@ describe("runQueryCmd — --surface refusals for direct callers", () => {
   ];
 
   it("refuses them without writing a file, like the parser", async () => {
-    // A direct caller skips `parseQueryRest`, so the refusals live in the
-    // helper too: nothing is indexed, no rows print, nothing is written.
     const root = mkdtempSync(join(tmpdir(), "codemap-surface-direct-"));
     const surfacePath = join(root, "surface.json");
     const stdout: string[] = [];
@@ -443,8 +427,7 @@ describe("runQueryCmd — --surface refusals for direct callers", () => {
     } finally {
       console.log = originalLog;
       console.error = originalError;
-      // Bun ignores `process.exitCode = undefined`, so restore an absent
-      // value as 0 or this run's failure leaks into the test process.
+      // External: Bun ignores `process.exitCode = undefined`.
       process.exitCode = originalExitCode ?? 0;
       rmSync(root, { recursive: true, force: true });
     }

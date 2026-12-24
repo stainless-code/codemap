@@ -105,6 +105,21 @@ describe("executeQuery", () => {
       executeQuery({ sql: "SELECT COUNT(*) AS n FROM files", root: benchDir }),
     ).toEqual([{ n: 3 }]);
   });
+  it("lets a writing PRAGMA reach SQLite, which refuses it", () => {
+    expect(
+      executeQuery({ sql: "PRAGMA user_version = 99", root: benchDir }),
+    ).toMatchObject({ error: expect.stringContaining("readonly") });
+    expect(
+      executeQuery({ sql: "PRAGMA table_info(files)", root: benchDir }),
+    ).toContainEqual(expect.objectContaining({ name: "path" }));
+  });
+  it("rejects a statement without opening the index", () => {
+    rmSync(join(benchDir, ".codemap"), { recursive: true, force: true });
+    expect(executeQuery({ sql: "VACUUM", root: benchDir })).toMatchObject({
+      error: expect.stringContaining("VACUUM is not allowed"),
+    });
+    expect(existsSync(join(benchDir, ".codemap"))).toBe(false);
+  });
   it("returns per-statement errors for a fully rejected batch without opening the index", () => {
     rmSync(join(benchDir, ".codemap"), { recursive: true, force: true });
     const r = executeQueryBatch({
@@ -177,7 +192,6 @@ describe("executeQuery", () => {
       root: benchDir,
     });
     expect(r).toMatchObject({ error: expect.any(String) });
-    // Confirm the row wasn't actually deleted.
     const after = executeQuery({
       sql: "SELECT COUNT(*) AS n FROM files WHERE language='markdown'",
       root: benchDir,
@@ -191,7 +205,6 @@ describe("executeQuery", () => {
       root: benchDir,
     });
     expect(r).toMatchObject({ error: expect.any(String) });
-    // Confirm the table still exists.
     const after = executeQuery({
       sql: "SELECT COUNT(*) AS n FROM files",
       root: benchDir,

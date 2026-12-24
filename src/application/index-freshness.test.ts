@@ -12,6 +12,7 @@ import * as dbModule from "../db";
 import { closeDb, createTables, openDb, setMeta } from "../db";
 import { initCodemap } from "../runtime";
 import { buildContextEnvelope } from "./context-engine";
+import { markPartialCoverage } from "./index-coverage";
 import * as indexEngine from "./index-engine";
 import {
   computeIndexFreshness,
@@ -102,6 +103,19 @@ describe("computeIndexFreshness", () => {
     } finally {
       revParse.mockRestore();
     }
+  });
+
+  it("names the partial coverage before the missing commit", () => {
+    withEmptyDb((db) => {
+      markPartialCoverage(db, {
+        anchors: ["src/a.ts"],
+        files: [],
+        includeSetFiles: 9,
+      });
+      expect(computeIndexFreshness(db).warning).toContain(
+        "Index coverage is partial",
+      );
+    });
   });
 
   it("reports pending_sync when the watcher debouncer has queued paths", async () => {

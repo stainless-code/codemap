@@ -1,9 +1,3 @@
-/**
- * End-to-end CLI coverage for recipe-recency, including the `--ci` path
- * (recipe succeeds, exit=1 is the gating signal — recency must still record).
- * Per-test temp project + full-index so `--recipe` calls return real rows.
- */
-
 import {
   afterEach,
   beforeAll,
@@ -47,8 +41,6 @@ async function runCli(
 
 let projectRoot: string;
 
-// Minimal indexable project: one TS file with two symbols + an import
-// graph so dependency / symbol / import recipes have rows to return.
 const tinySource = `import { helper } from "./helper";
 
 export function entry(): number {
@@ -77,7 +69,6 @@ beforeEach(async () => {
   writeFileSync(join(projectRoot, "src", "entry.ts"), tinySource, "utf8");
   writeFileSync(join(projectRoot, "src", "helper.ts"), helperSource, "utf8");
   writeFileSync(join(projectRoot, "package.json"), "{}\n", "utf8");
-  // Full index so subsequent --recipe calls have real data.
   const idx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
   expect(idx.exitCode).toBe(0);
 });
@@ -111,20 +102,16 @@ describe("runQueryCmd — recipe-recency CLI write site", () => {
   });
 
   it("records recency on --ci + --format sarif WITH findings (CI gate exits 1, recipe succeeded)", async () => {
-    // Regression: don't undercount when --ci's gate-exit (1) collides
-    // with the success-detection logic. `unimported-exports` reliably
-    // returns rows on this fixture so the gate fires.
     const before = await loadRunCount("unimported-exports");
     const r = await runCli(
       ["query", "--recipe", "unimported-exports", "--format", "sarif", "--ci"],
       { CODEMAP_ROOT: projectRoot },
     );
-    expect(r.exitCode).toBe(1); // CI gate fired (findings present)
-    expect(await loadRunCount("unimported-exports")).toBe(before + 1); // run STILL recorded
+    expect(r.exitCode).toBe(1);
+    expect(await loadRunCount("unimported-exports")).toBe(before + 1);
   });
 
   it("records recency on --ci with NO findings (recipe ran cleanly, no gate fired)", async () => {
-    // `deprecated-symbols` returns 0 rows on a fixture with no `@deprecated`.
     const before = await loadRunCount("deprecated-symbols");
     const r = await runCli(
       ["query", "--recipe", "deprecated-symbols", "--format", "sarif", "--ci"],
@@ -135,9 +122,6 @@ describe("runQueryCmd — recipe-recency CLI write site", () => {
   });
 
   it("does NOT record recency on a recipe failure (deterministic — unknown recipe id)", async () => {
-    // Unknown recipe id is the most stable forced-failure trigger
-    // (param-validation rules can evolve; the "unknown recipe" error
-    // is fundamental to the catalog lookup).
     const r = await runCli(
       ["query", "--recipe", "recipe-does-not-exist", "--json"],
       { CODEMAP_ROOT: projectRoot },
