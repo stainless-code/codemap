@@ -1399,7 +1399,8 @@ export function filesImportingNames(
 
 /**
  * Whether `export *` publishes one of the names next to the same name from
- * another file. They hide each other, so a type can appear or vanish there.
+ * another file, there or in the file itself. They hide each other, so a type
+ * can appear or vanish.
  */
 export function canHideNames(
   db: CodemapDatabase,
@@ -1410,6 +1411,11 @@ export function canHideNames(
   const starred = new Set(
     [...reached.values()].flatMap((at) => [...at.starred]),
   );
+  const hasStar =
+    db
+      .query("SELECT 1 FROM exports WHERE file_path = ? AND name = '*' LIMIT 1")
+      .get(path) != null;
+  if (hasStar) for (const name of names) starred.add(name);
   if (starred.size === 0) return false;
   return (
     db

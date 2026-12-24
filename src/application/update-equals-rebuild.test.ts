@@ -116,7 +116,10 @@ const VARIANTS: Record<string, string[]> = {
     "export const other = 1;\nexport const Part = 1;",
   ],
   "app/hide/right.ts": ["export class Part { turn() {} }"],
-  "app/hide/both.ts": ['export * from "./left";\nexport * from "./right";'],
+  "app/hide/both.ts": [
+    'export * from "./left";\nexport * from "./right";',
+    'export * from "./left";\nexport * from "./right";\nexport const Part = 1;',
+  ],
   "app/hide/holder.ts": [
     'import { Part } from "./both";\nexport class Holder { part!: Part; }',
   ],
@@ -193,8 +196,8 @@ async function differences(): Promise<Record<string, unknown>> {
         (row) => !ours[table]!.includes(row),
       );
       const isEqual =
-        extra.length + missing.length === 0 &&
-        ours[table]!.length === wanted[table]!.length;
+        ours[table]!.length === wanted[table]!.length &&
+        ours[table]!.every((row, index) => row === wanted[table]![index]);
       return isEqual
         ? []
         : [[table, { extra: extra.slice(0, 3), missing: missing.slice(0, 3) }]];
