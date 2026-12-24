@@ -23,7 +23,10 @@ import {
   writeProjectFiles,
 } from "../test-helpers/git-repo";
 import { writeProjectRecipe } from "../test-helpers/project-recipe";
-import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import {
+  installCodemapTestTeardown,
+  resetRuntimeForTest,
+} from "../test-helpers/runtime-reset";
 import { tempDirs } from "../test-helpers/temp-dirs";
 import { handleRequest } from "./http-server";
 import { createMcpServer } from "./mcp-server";
@@ -101,7 +104,10 @@ const things = (count: number): string[] =>
 beforeAll(async () => {
   root = tempDir("codemap-measure-");
   initGitRepository(root);
-  commitProjectFiles(root, "start", { "src/start.ts": fn("start", 1) });
+  commitProjectFiles(root, "start", {
+    ".codemap/config.json": '{"clones": {"enabled": true, "minTokens": 30}}\n',
+    "src/start.ts": fn("start", 1),
+  });
   gitRun(root, "tag", "start");
   gitRun(root, "rm", "-q", "src/start.ts");
   commitProjectFiles(root, "base", {
@@ -347,9 +353,9 @@ describe("refusals", () => {
       "it reads file_churn",
     ],
     [
-      "a base whose config has copied-code detection off",
+      "a base with other settings",
       { recipe: "files-by-duplicated-tokens", base: "start" },
-      "the index of start follows the config of that commit. Copied-code detection is off",
+      "has other settings (clones), so the values can't be compared",
     ],
     [
       "an unknown ref",
@@ -375,6 +381,28 @@ describe("refusals", () => {
       });
     });
   }
+});
+
+it("refuses a base whose index lacks what the recipe reads", async () => {
+  const plain = tempDir("codemap-measure-plain-");
+  initGitRepository(plain);
+  commitProjectFiles(plain, "base", {
+    ".gitignore": ".codemap/\n",
+    "src/a.ts": COPIED,
+  });
+  resetRuntimeForTest();
+  await createCodemap({ root: plain });
+  expect(
+    await answerPreparedRecipe(
+      { recipe: "files-by-duplicated-tokens", base: "main" },
+      plain,
+    ),
+  ).toMatchObject({
+    ok: false,
+    error: expect.stringContaining(
+      "no base value. Copied-code detection is off",
+    ),
+  });
 });
 
 describe("bundled recipes that measure", () => {

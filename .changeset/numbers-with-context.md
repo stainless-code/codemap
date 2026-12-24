@@ -23,7 +23,7 @@ codemap query --recipe large-functions --position --base main --changed-since ma
 ```
 
 - `position_pct` is the share of comparable things with a smaller value, rounded down. Tests and other code are compared apart, and your limits don't change what is compared. With fewer than 20 things it is `null`.
-- `base_value` is `null` when the thing wasn't there. Recipes that read coverage or Git history refuse `--base`.
+- `base_value` is `null` when the thing wasn't there. `--base` is refused for recipes that read coverage or Git history, and when the merge base has other settings.
 - MCP and HTTP: `position: true` and `base: "<ref>"` on `query_recipe`.
 - `codemap query --print-sql <id> --position` prints the calculation, ready to run.
 - Your own recipes get both with a `measure:` block in their Markdown file. Each parameter then says `no_limit: <value>` or `changes_value: true`; without one of them the recipe doesn't load.

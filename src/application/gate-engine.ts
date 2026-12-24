@@ -6,12 +6,10 @@ import {
   PATH_COLUMNS,
 } from "../git-changed";
 import { gitSpawnEnv } from "../git-env";
-import { getCodemapConfig, getStateDir, isEphemeralMode } from "../runtime";
-import { openCodemapDatabase } from "../sqlite-db";
+import { getStateDir, isEphemeralMode } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
 import { answerActions } from "./answer-notes";
-import { withWorktreeSnapshot } from "./audit-cache";
-import { makeWorktreeReindex } from "./audit-engine";
+import { withBaseIndex } from "./audit-engine";
 import {
   getFileHashesForRows,
   normaliseRecipeParams,
@@ -22,7 +20,6 @@ import { describeGateChanges } from "./gate-changes";
 import type { GateChanges, GateTrial } from "./gate-changes";
 import type { GateLimits } from "./gate-limits";
 import { withQueryRows } from "./index-engine";
-import { computeIndexFingerprint } from "./index-fingerprint";
 import { findMissingData } from "./missing-data";
 import { formatGateAnnotations, formatGateSarif } from "./output-formatters";
 import { renderGateComment } from "./pr-comment-engine";
@@ -353,31 +350,7 @@ export async function runGates(
   }
   if (introduced === undefined) return await evaluateLocked();
 
-  const indexed = getCodemapConfig();
-  const result = await withWorktreeSnapshot(
-    {
-      projectRoot: root,
-      sha,
-      settings: JSON.stringify([
-        computeIndexFingerprint(indexed, sha, ""),
-        indexed.clones,
-      ]),
-      reindex: makeWorktreeReindex({
-        pinDatabaseToCache: true,
-        headRoot: root,
-        userConfig,
-      }),
-    },
-    async (entry) => {
-      const baseDb = openCodemapDatabase(entry.dbPath);
-      try {
-        baseDb.run("PRAGMA query_only = 1");
-        return await evaluateLocked(baseDb);
-      } finally {
-        baseDb.close();
-      }
-    },
-  );
+  const result = await withBaseIndex({ sha, userConfig }, evaluateLocked);
   if (!("error" in result)) return result;
   const reason = result.error.replace(/^codemap audit: /, "");
   scopeErrors.set("introduced", ` --base: ${reason}`);

@@ -964,8 +964,9 @@ Flags:
                           don't change what is compared.
   --base <ref>            For the same recipes: add base_value, the number at the merge base of <ref>
                           and HEAD. null when the thing wasn't there under that path and name, wasn't
-                          measured there, or the file has two of that name, now or there. Indexes the base commit once. Not for recipes
-                          that read coverage or Git history.
+                          measured there, or the file has two of that name, now or there. Indexes the base commit once. Refused for
+                          recipes that read coverage or Git history, and when the merge base
+                          has other settings that decide what is counted.
   --group-by <mode>       Partition result rows by mode = owner | directory | package and print as
                           {"group_by": "<mode>", "groups": [{key, count, rows}]} (with --json) or a
                           two-column table (without). Mode definitions:

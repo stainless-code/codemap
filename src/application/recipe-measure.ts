@@ -1,7 +1,10 @@
-import { openCodemapDatabase } from "../sqlite-db";
+import type { CodemapUserConfig } from "../config";
+import { getCodemapConfig } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
-import { resolveMergeBase, withWorktreeSnapshot } from "./audit-cache";
-import { makeWorktreeReindex } from "./audit-engine";
+import { resolveMergeBase } from "./audit-cache";
+import { withBaseIndex } from "./audit-engine";
+import { changedSettings } from "./gate-changes";
+import { readBaseSource } from "./gate-source";
 import { findMissingData } from "./missing-data";
 import { enrichQueryError, measureAlias } from "./query-errors";
 import {
@@ -209,37 +212,43 @@ async function readBaseValues(
   }
   const commit = resolveMergeBase(ref, root);
   if ("error" in commit) throw baseError(commit.error);
-  const values = await withWorktreeSnapshot(
-    {
-      projectRoot: root,
-      sha: commit.sha,
-      reindex: makeWorktreeReindex({
-        pinDatabaseToCache: true,
-        headRoot: root,
-      }),
-    },
-    (entry) => {
-      const db = openCodemapDatabase(entry.dbPath);
-      try {
-        db.run("PRAGMA query_only = 1");
-        const blind = findMissingData(db, {
-          sql: recipe.sql,
-          recipeId: recipe.id,
-          bindValues: [],
-        }).find(({ isBlind }) => isBlind);
-        if (blind !== undefined) {
-          throw new Error(
-            `codemap: no base value: the index of ${ref} follows the config of that commit. ${blind.message}`,
-          );
-        }
-        return readValues(db, recipe);
-      } finally {
-        db.close();
-      }
-    },
-  );
+  const userConfig = await readSameSettings(commit.sha);
+  const values = await withBaseIndex({ sha: commit.sha, userConfig }, (db) => {
+    const blind = findMissingData(db, {
+      sql: recipe.sql,
+      recipeId: recipe.id,
+      bindValues: [],
+    }).find(({ isBlind }) => isBlind);
+    if (blind !== undefined) {
+      throw new Error(`codemap: no base value. ${blind.message}`);
+    }
+    return readValues(db, recipe);
+  });
   if ("error" in values) throw baseError(values.error);
   return values;
+}
+
+async function readSameSettings(sha: string): Promise<CodemapUserConfig> {
+  const { root, stateDir, origin } = getCodemapConfig();
+  const { configFile, overrides, user } = origin;
+  const base = await readBaseSource(sha, {
+    root,
+    stateDir,
+    configFile,
+    overrides,
+  }).catch((error: unknown) => {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `codemap: no base value: the config at the merge base ${sha.slice(0, 10)} can't be used. ${reason}`,
+    );
+  });
+  const changed = changedSettings(base.config, user);
+  if (changed.length > 0) {
+    throw new Error(
+      `codemap: no base value: the merge base ${sha.slice(0, 10)} has other settings (${changed.join(", ")}), so the values can't be compared.`,
+    );
+  }
+  return base.config;
 }
 
 function readValues(
