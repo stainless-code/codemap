@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -21,7 +22,7 @@ import {
   upsertQueryBaseline,
 } from "../db";
 import { hashContent } from "../hash";
-import { initCodemap } from "../runtime";
+import { initCodemap, resetCodemapForTest } from "../runtime";
 import {
   createOutsidePayload,
   linkOutside,
@@ -64,10 +65,10 @@ afterEach(() => {
   rmSync(benchDir, { recursive: true, force: true });
 });
 
-async function makeClient(env?: NodeJS.ProcessEnv) {
+async function makeClient(env?: NodeJS.ProcessEnv, root: string = benchDir) {
   const server = createMcpServer({
     version: "0.0.0-test",
-    root: benchDir,
+    root,
     env,
   });
   const client = new Client({ name: "test-client", version: "0.0.0" });
@@ -78,6 +79,52 @@ async function makeClient(env?: NodeJS.ProcessEnv) {
     client.connect(clientTransport),
   ]);
   return { client, server };
+}
+
+function subfolderProject(): { repo: string; project: string } {
+  const repo = mkdtempSync(join(tmpdir(), "mcp-subfolder-"));
+  const project = join(repo, "packages", "app");
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+  );
+  const git = (...args: string[]) => {
+    const r = spawnSync("git", args, { cwd: repo, env });
+    if (r.status !== 0) throw new Error(r.stderr.toString());
+  };
+  const commit = (message: string) =>
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-q",
+      "-m",
+      message,
+    );
+  git("init", "-q", "-b", "main");
+  mkdirSync(join(project, "src"), { recursive: true });
+  writeFileSync(join(project, "src", "a.ts"), "export const A = 1;\n");
+  git("add", "-A", "--", "packages");
+  commit("base");
+  writeFileSync(join(project, "src", "b.ts"), "export const B = 2;\n");
+  git("add", "-A", "--", "packages");
+  commit("head");
+  resetCodemapForTest();
+  initCodemap(resolveCodemapConfig(project, { autoIndex: false }));
+  const db = openDb();
+  try {
+    createTables(db);
+    markFullCoverage(db);
+    db.run(
+      "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at) VALUES ('src/a.ts', 'h1', 10, 1, 'typescript', 1, 1), ('src/b.ts', 'h2', 10, 1, 'typescript', 1, 1)",
+    );
+  } finally {
+    closeDb(db);
+  }
+  return { repo, project };
 }
 
 function readJson(result: unknown): any {
@@ -861,6 +908,29 @@ describe("MCP server — audit / context / validate tools", () => {
       expect(json.error).toContain("requires a git repository");
     } finally {
       await server.close();
+    }
+  });
+
+  it("audit --base works when the project is a folder in a repository", async () => {
+    const { repo, project } = subfolderProject();
+    try {
+      const { client, server } = await makeClient(undefined, project);
+      try {
+        const r = await client.callTool({
+          name: "audit",
+          arguments: { base: "HEAD~1", no_index: true },
+        });
+        const json = readJson(r);
+        expect(json.error).toBeUndefined();
+        expect(json.deltas.files.added).toEqual([
+          { path: "src/b.ts", attribution: "introduced" },
+        ]);
+        expect(json.deltas.files.removed).toEqual([]);
+      } finally {
+        await server.close();
+      }
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
     }
   });
 

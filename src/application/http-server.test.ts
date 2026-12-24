@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -26,6 +27,7 @@ import {
   getProjectRoot,
   getTsconfigPath,
   initCodemap,
+  resetCodemapForTest,
 } from "../runtime";
 import {
   createOutsidePayload,
@@ -84,12 +86,13 @@ async function startServer(
   opts: {
     token?: string | undefined;
     managedWatchSession?: ManagedWatchSession;
+    root?: string;
   } = {},
 ): Promise<{ port: number; close: () => Promise<void> }> {
   const serverRef: Server = createServer((req, res) => {
     void handleRequest(req, res, {
       version: "0.0.0-test",
-      root: benchDir,
+      root: opts.root ?? benchDir,
       host: "127.0.0.1",
       port: 0,
       token: opts.token,
@@ -115,6 +118,52 @@ async function startServer(
         serverRef.close(() => resolve());
       }),
   };
+}
+
+function subfolderProject(): { repo: string; project: string } {
+  const repo = mkdtempSync(join(tmpdir(), "http-subfolder-"));
+  const project = join(repo, "packages", "app");
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+  );
+  const git = (...args: string[]) => {
+    const r = spawnSync("git", args, { cwd: repo, env });
+    if (r.status !== 0) throw new Error(r.stderr.toString());
+  };
+  const commit = (message: string) =>
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-q",
+      "-m",
+      message,
+    );
+  git("init", "-q", "-b", "main");
+  mkdirSync(join(project, "src"), { recursive: true });
+  writeFileSync(join(project, "src", "a.ts"), "export const A = 1;\n");
+  git("add", "-A", "--", "packages");
+  commit("base");
+  writeFileSync(join(project, "src", "b.ts"), "export const B = 2;\n");
+  git("add", "-A", "--", "packages");
+  commit("head");
+  resetCodemapForTest();
+  initCodemap(resolveCodemapConfig(project, { autoIndex: false }));
+  const db = openDb();
+  try {
+    createTables(db);
+    markFullCoverage(db);
+    db.run(
+      "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at) VALUES ('src/a.ts', 'h1', 10, 1, 'typescript', 1, 1), ('src/b.ts', 'h2', 10, 1, 'typescript', 1, 1)",
+    );
+  } finally {
+    closeDb(db);
+  }
+  return { repo, project };
 }
 
 async function postTool(
@@ -1328,6 +1377,26 @@ describe("http-server — Zod input validation at HTTP boundary", () => {
     });
     expect(r.status).toBe(400);
     expect(r.json.error).toContain("requires a git repository");
+  });
+
+  it("audit --base works when the project is a folder in a repository", async () => {
+    const { repo, project } = subfolderProject();
+    try {
+      serverHandle = await startServer({ root: project });
+      const r = await postTool(serverHandle.port, "audit", {
+        base: "HEAD~1",
+        no_index: true,
+      });
+      expect(r.json.error).toBeUndefined();
+      expect(r.json.deltas.files.added).toEqual([
+        { path: "src/b.ts", attribution: "introduced" },
+      ]);
+      expect(r.json.deltas.files.removed).toEqual([]);
+    } finally {
+      await serverHandle?.close();
+      serverHandle = undefined;
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 
   it("impact without target → 400 with structured error", async () => {

@@ -1,4 +1,13 @@
 import { describe, expect, it } from "bun:test";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { resolveAuditBaselines } from "../application/audit-engine";
 import { createTables, upsertQueryBaseline } from "../db";
@@ -388,6 +397,270 @@ describe("resolveAuditBaselines", () => {
       expect(map).toEqual({});
     } finally {
       db.close();
+    }
+  });
+});
+
+describe("audit --base in a subfolder project", () => {
+  it("reports project-relative paths when the project folder sits in a repository", () => {
+    const repo = mkdtempSync(join(tmpdir(), "codemap-audit-sub-"));
+    try {
+      const project = join(repo, "packages", "app");
+      const env = Object.fromEntries(
+        Object.entries(process.env).filter(
+          ([name]) => !name.startsWith("GIT_"),
+        ),
+      );
+      const git = (...args: string[]) => {
+        const r = Bun.spawnSync(["git", ...args], { cwd: repo, env });
+        if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+        return r.stdout.toString().trim();
+      };
+      const commit = (message: string) => {
+        git(
+          "-c",
+          "user.name=Audit Test",
+          "-c",
+          "user.email=audit@example.com",
+          "-c",
+          "commit.gpgsign=false",
+          "commit",
+          "-q",
+          "-m",
+          message,
+        );
+      };
+      git("init", "-q", "-b", "main");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(join(project, "src", "a.ts"), "export const a = 1;\n");
+      writeFileSync(join(repo, "other.txt"), "other\n");
+      git("add", "-A", "--", "packages", "other.txt");
+      commit("base");
+      rmSync(join(project, "src", "a.ts"));
+      writeFileSync(join(project, "src", "b.ts"), "export const b = 2;\n");
+      git("add", "-A", "--", "packages");
+      commit("head");
+
+      const entry = join(import.meta.dir, "..", "index.ts");
+      const run = (...args: string[]) =>
+        Bun.spawnSync([process.execPath, entry, "--root", project, ...args], {
+          env: { ...process.env },
+        });
+      expect(run("--full").exitCode).toBe(0);
+      const result = run("audit", "--base", "HEAD~1", "--json");
+      expect(result.exitCode).toBe(0);
+      const payload = JSON.parse(result.stdout.toString());
+      expect(payload.error).toBeUndefined();
+      expect(payload.deltas.files.added).toEqual([
+        { path: "src/b.ts", attribution: "introduced" },
+      ]);
+      expect(payload.deltas.files.removed).toEqual([{ path: "src/a.ts" }]);
+      expect(existsSync(join(project, ".codemap", "audit-cache"))).toBe(true);
+      expect(existsSync(join(repo, ".codemap", "audit-cache"))).toBe(false);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  function monorepo(commits: Array<Record<string, string>>): {
+    repo: string;
+    project: string;
+  } {
+    const repo = mkdtempSync(join(tmpdir(), "codemap-audit-mono-"));
+    const project = join(repo, "packages", "app");
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+    );
+    const git = (...args: string[]) => {
+      const r = Bun.spawnSync(["git", ...args], { cwd: repo, env });
+      if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+      return r.stdout.toString().trim();
+    };
+    git("init", "-q", "-b", "main");
+    for (const [index, files] of commits.entries()) {
+      for (const [rel, content] of Object.entries(files)) {
+        const abs = join(repo, rel);
+        mkdirSync(join(abs, ".."), { recursive: true });
+        writeFileSync(abs, content);
+      }
+      git("add", "-A");
+      git(
+        "-c",
+        "user.name=Audit Test",
+        "-c",
+        "user.email=audit@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "-m",
+        `commit ${index}`,
+      );
+    }
+    return { repo, project };
+  }
+
+  function auditPayload(project: string, ref: string): Record<string, any> {
+    const entry = join(import.meta.dir, "..", "index.ts");
+    const run = (...args: string[]) =>
+      Bun.spawnSync([process.execPath, entry, "--root", project, ...args], {
+        env: { ...process.env },
+      });
+    expect(run("--full").exitCode).toBe(0);
+    const result = run("audit", "--base", ref, "--json");
+    expect(result.exitCode).toBe(0);
+    const payload = JSON.parse(result.stdout.toString());
+    expect(payload.error).toBeUndefined();
+    return payload;
+  }
+
+  function expectNoDeltas(payload: Record<string, any>): void {
+    for (const key of ["files", "dependencies", "deprecated"]) {
+      expect(payload.deltas[key].added).toEqual([]);
+      expect(payload.deltas[key].removed).toEqual([]);
+    }
+  }
+
+  const aliasBase = (targets: string) =>
+    JSON.stringify({
+      compilerOptions: {
+        baseUrl: ".",
+        paths: { "@app/*": [targets] },
+      },
+    });
+
+  it("sees the same imports at head and base when the tsconfig extends a file above the project", () => {
+    const { repo, project } = monorepo([
+      {
+        "tsconfig.base.json": aliasBase("packages/app/src/*"),
+        "packages/app/tsconfig.json":
+          '{"extends":"../../tsconfig.base.json","compilerOptions":{}}\n',
+        "packages/app/src/a.ts":
+          'import { b } from "@app/b";\nexport const a = b;\n',
+        "packages/app/src/b.ts": "export const b = 1;\n",
+      },
+    ]);
+    try {
+      expectNoDeltas(auditPayload(project, "HEAD"));
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("follows an extends to a sibling folder", () => {
+    const { repo, project } = monorepo([
+      {
+        "packages/config/base.json":
+          '{"compilerOptions":{"baseUrl":"..","paths":{"@app/*":["app/src/*"]}}}\n',
+        "packages/app/tsconfig.json":
+          '{"extends":"../config/base.json","compilerOptions":{}}\n',
+        "packages/app/src/a.ts":
+          'import { b } from "@app/b";\nexport const a = b;\n',
+        "packages/app/src/b.ts": "export const b = 1;\n",
+      },
+    ]);
+    try {
+      expectNoDeltas(auditPayload(project, "HEAD"));
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("follows an extends array that reaches above the project", () => {
+    const { repo, project } = monorepo([
+      {
+        "tsconfig.base.json": aliasBase("packages/app/src/*"),
+        "packages/app/tsconfig.json":
+          '{"extends":["./extra.json","../../tsconfig.base.json"],"compilerOptions":{}}\n',
+        "packages/app/extra.json": '{"compilerOptions":{"target":"ES2022"}}\n',
+        "packages/app/src/a.ts":
+          'import { b } from "@app/b";\nexport const a = b;\n',
+        "packages/app/src/b.ts": "export const b = 1;\n",
+      },
+    ]);
+    try {
+      expectNoDeltas(auditPayload(project, "HEAD"));
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("follows a chain of two extends above the project", () => {
+    const { repo, project } = monorepo([
+      {
+        "tsconfig.root.json": aliasBase("packages/app/src/*"),
+        "tsconfig.base.json":
+          '{"extends":"./tsconfig.root.json","compilerOptions":{}}\n',
+        "packages/app/tsconfig.json":
+          '{"extends":"../../tsconfig.base.json","compilerOptions":{}}\n',
+        "packages/app/src/a.ts":
+          'import { b } from "@app/b";\nexport const a = b;\n',
+        "packages/app/src/b.ts": "export const b = 1;\n",
+      },
+    ]);
+    try {
+      expectNoDeltas(auditPayload(project, "HEAD"));
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("builds the base index from the base commit's tsconfig above the project", () => {
+    const appFiles = {
+      "packages/app/tsconfig.json":
+        '{"extends":"../../tsconfig.base.json","compilerOptions":{}}\n',
+      "packages/app/src/a.ts":
+        'import { b } from "@app/b";\nexport const a = b;\n',
+      "packages/app/src/b.ts": "export const b = 1;\n",
+    };
+    const { repo, project } = monorepo([
+      { ...appFiles, "tsconfig.base.json": aliasBase("packages/app/src/*") },
+      {
+        "tsconfig.base.json": aliasBase("packages/app/src2/*"),
+        "packages/app/src2/b.ts": "export const b = 2;\n",
+      },
+    ]);
+    try {
+      const payload = auditPayload(project, "HEAD~1");
+      expect(payload.deltas.dependencies.removed).toEqual([
+        { from_path: "src/a.ts", to_path: "src/b.ts" },
+      ]);
+      expect(payload.deltas.dependencies.added).toEqual([
+        {
+          from_path: "src/a.ts",
+          to_path: "src2/b.ts",
+          attribution: "introduced",
+        },
+      ]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("ignores an alias that points outside the project on both sides", () => {
+    const { repo, project } = monorepo([
+      {
+        "tsconfig.base.json": JSON.stringify({
+          compilerOptions: {
+            baseUrl: ".",
+            paths: {
+              "@shared/*": ["shared/*"],
+              "@app/*": ["packages/app/src/*"],
+            },
+          },
+        }),
+        "packages/app/tsconfig.json":
+          '{"extends":"../../tsconfig.base.json","compilerOptions":{}}\n',
+        "shared/x.ts": "export const x = 1;\n",
+        "packages/app/src/b.ts": "export const b = 1;\n",
+        "packages/app/src/a.ts":
+          'import { x } from "@shared/x";\nimport { b } from "@app/b";\nexport const a = x + b;\n',
+      },
+    ]);
+    try {
+      expectNoDeltas(auditPayload(project, "HEAD"));
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
     }
   });
 });
