@@ -1,6 +1,7 @@
 import { closeDb, openReadonlyDb } from "../db";
 import { filterRowsByChangedFiles } from "../git-changed";
 import {
+  codeownersCandidates,
   discoverWorkspaceRoots,
   firstDirectory,
   groupRowsBy,
@@ -144,8 +145,7 @@ export function resolveBucketizer(
     const fn = loadCodeowners(root);
     if (fn === null) {
       return {
-        error:
-          "--group-by owner: no CODEOWNERS file found (looked in .github/CODEOWNERS, CODEOWNERS, docs/CODEOWNERS).",
+        error: `--group-by owner: no CODEOWNERS file found (looked in ${codeownersCandidates(root).join(", ")}).`,
       };
     }
     return { fn, noBucketLabel: "<no-owner>" };

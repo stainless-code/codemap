@@ -11,6 +11,8 @@ import {
   matchesDefaultTestSuffix,
 } from "../glob-match";
 import { createOwnPackages } from "../own-packages";
+import { projectRelativePathLexicalThenCanonical } from "../path-containment";
+import { createProjectPathNormalizer } from "../repo-paths";
 import { getCodemapConfig, getDatabasePath, getProjectRoot } from "../runtime";
 import {
   AFFECTED_DEFAULT_MAX_DEPTH,
@@ -32,7 +34,6 @@ import {
   FILE_LIST_SEPARATOR,
   createGonePathMatcher,
   escapeLike,
-  projectRelativePathLexicalThenCanonical,
   reverseDependencyClosure,
 } from "./query-planner";
 import type { RecipeAction } from "./recipes-loader";
@@ -82,6 +83,7 @@ export function projectRelativeChangedPaths(
 ): string[] {
   const mapped: string[] = [];
   const spell = createDiskSpelling(root) ?? ((path: string) => path);
+  const normalize = createProjectPathNormalizer(root);
   for (const raw of paths) {
     let path = raw
       .trim()
@@ -90,8 +92,10 @@ export function projectRelativeChangedPaths(
     if (isAbsolute(path)) {
       const rel = projectRelativeOf(root, path);
       if (rel !== null && rel.length > 0) path = rel;
+      mapped.push(isAbsolute(path) ? path : spell(path));
+      continue;
     }
-    mapped.push(isAbsolute(path) ? path : spell(path));
+    mapped.push(spell(normalize(path)));
   }
   return normalizeChangedPathList(mapped);
 }

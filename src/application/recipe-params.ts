@@ -1,4 +1,18 @@
+import { createProjectPathNormalizer } from "../repo-paths";
 import type { RecipeParam } from "./recipes-loader";
+
+const PATH_PARAMS: ReadonlySet<string> = new Set([
+  "define_in",
+  "entry",
+  "file",
+  "file_path",
+  "in_file",
+  "path",
+  "path_prefix",
+  "target",
+]);
+
+const CHANGED_FILES_SEPARATOR = "\u001e";
 
 export function recipeParamValuesFromResolved(
   declared: RecipeParam[] | undefined,
@@ -52,7 +66,26 @@ export function resolveRecipeParams(opts: {
   recipeId: string;
   declared: RecipeParam[] | undefined;
   provided: RecipeParamValues | undefined;
+  projectRoot?: string;
 }): ResolveRecipeParamsOk | ResolveRecipeParamsError {
+  const normalizePath = opts.projectRoot
+    ? createProjectPathNormalizer(opts.projectRoot, {
+        preserveUnchanged: true,
+      })
+    : undefined;
+  const pathValue = (
+    name: string,
+    value: Exclude<ResolvedRecipeParamValue, null>,
+  ): Exclude<ResolvedRecipeParamValue, null> => {
+    if (normalizePath === undefined || typeof value !== "string") return value;
+    if (name === "changed_files") {
+      return value
+        .split(CHANGED_FILES_SEPARATOR)
+        .map((part) => normalizePath(part))
+        .join(CHANGED_FILES_SEPARATOR);
+    }
+    return PATH_PARAMS.has(name) ? normalizePath(value) : value;
+  };
   const declared = opts.declared ?? [];
   const provided = opts.provided ?? {};
   if (declared.length === 0) {
@@ -85,7 +118,7 @@ export function resolveRecipeParams(opts: {
           opts.recipeId,
         );
         if (!coercedDefault.ok) return coercedDefault;
-        values.push(coercedDefault.value);
+        values.push(pathValue(param.name, coercedDefault.value));
         continue;
       }
       if (param.required === true) {
@@ -99,7 +132,7 @@ export function resolveRecipeParams(opts: {
     }
     const coerced = coerceParamValue(param, raw, opts.recipeId);
     if (!coerced.ok) return coerced;
-    values.push(coerced.value);
+    values.push(pathValue(param.name, coerced.value));
   }
   return { ok: true, values };
 }

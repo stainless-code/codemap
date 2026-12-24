@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -76,6 +76,112 @@ describe("codemap --files", () => {
     expect(codemap(root, "--files", join(root, "src/a.ts")).exitCode).toBe(0);
 
     expect(symbols(root)).toEqual(["after"]);
+  });
+
+  it("indexes a file of a subfolder project given by its repository-relative path", () => {
+    const root = repository({
+      "apps/web/src/a.ts": "export function before() {}",
+      "apps/api/src/b.ts": "export function other() {}",
+    });
+    const web = join(root, "apps", "web");
+    expect(codemap(web, "--full").exitCode).toBe(0);
+    write(root, { "apps/web/src/a.ts": "export function after() {}" });
+
+    const result = codemap(web, "--files", "apps/web/src/a.ts");
+
+    expect(result.exitCode).toBe(0);
+    expect(symbols(web)).toEqual(["after"]);
+  });
+
+  it("exits 0 and indexes nothing when no --files path belongs to the project", () => {
+    const root = repository({
+      "apps/web/src/a.ts": "export function before() {}",
+      "apps/api/src/b.ts": "export function other() {}",
+    });
+    const web = join(root, "apps", "web");
+    expect(codemap(web, "--full").exitCode).toBe(0);
+
+    const result = codemap(web, "--files", "apps/api/src/b.ts");
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain("none of the paths belongs to the project");
+    expect(result.stderr).toContain("nothing was indexed");
+    expect(result.stdout).not.toContain("Targeted reindex");
+    expect(symbols(web)).toEqual(["before"]);
+  });
+
+  it("summarizes other-package paths in a mixed --files list instead of warning per path", () => {
+    const root = repository({
+      "apps/web/src/a.ts": "export function before() {}",
+      "apps/api/src/b.ts": "export function other() {}",
+      "packages/ui/src/c.ts": "export function third() {}",
+    });
+    const web = join(root, "apps", "web");
+    expect(codemap(web, "--full").exitCode).toBe(0);
+    write(root, { "apps/web/src/a.ts": "export function after() {}" });
+
+    const result = codemap(
+      web,
+      "--files",
+      "apps/web/src/a.ts",
+      "apps/api/src/b.ts",
+      "packages/ui/src/c.ts",
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain(
+      "--files: skipped 2 path(s) outside this project",
+    );
+    expect(result.stderr).not.toContain("apps/api/src/b.ts");
+    expect(result.stderr).not.toContain("packages/ui/src/c.ts");
+    expect(symbols(web)).toEqual(["after"]);
+  });
+
+  it("exits 0 when the only --files path is a deleted file that was never indexed", () => {
+    const root = repository({
+      "apps/web/src/a.ts": "export function before() {}",
+    });
+    const web = join(root, "apps", "web");
+    expect(codemap(web, "--full").exitCode).toBe(0);
+
+    const result = codemap(web, "--files", "apps/web/src/gone.ts");
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain("nothing was indexed");
+    expect(result.stdout).not.toContain("Targeted reindex");
+  });
+
+  it("removes a deleted indexed file named by --files", () => {
+    const root = repository({ "src/a.ts": "export function aSym() {}" });
+    expect(codemap(root, "--full").exitCode).toBe(0);
+    rmSync(join(root, "src", "a.ts"));
+
+    const result = codemap(root, "--files", "src/a.ts");
+
+    expect(result.exitCode).toBe(0);
+    expect(files(root)).toEqual([]);
+  });
+
+  it("warns about an unmatched --files path and indexes the rest", () => {
+    const root = repository({
+      "apps/web/src/a.ts": "export function before() {}",
+    });
+    const web = join(root, "apps", "web");
+    expect(codemap(web, "--full").exitCode).toBe(0);
+    write(root, { "apps/web/src/a.ts": "export function after() {}" });
+
+    const result = codemap(
+      web,
+      "--files",
+      "apps/web/src/a.ts",
+      "apps/web/src/gone.ts",
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain(
+      'no project file matches "apps/web/src/gone.ts"',
+    );
+    expect(symbols(web)).toEqual(["after"]);
   });
 
   it("says that a path leads out of the project, and changes nothing", () => {
@@ -187,5 +293,46 @@ describe("files with an upper-case extension", () => {
       expect(codemap(root, ...args).exitCode).toBe(0);
       expect(files(root)).toEqual(["src/a.ts ts"]);
     }
+  });
+});
+
+describe("paths handed to a subfolder project", () => {
+  it("file accepts repository-relative and absolute paths", () => {
+    const root = repository({
+      "apps/web/src/a.ts": "export function aSym() {}",
+    });
+    const web = join(root, "apps", "web");
+    expect(codemap(web, "--full").exitCode).toBe(0);
+
+    const byRepoPath = codemap(web, "file", "apps/web/src/a.ts");
+    expect(byRepoPath.exitCode).toBe(0);
+    expect(JSON.parse(byRepoPath.stdout).path).toBe("src/a.ts");
+
+    const byAbsolute = codemap(web, "file", join(web, "src", "a.ts"));
+    expect(byAbsolute.exitCode).toBe(0);
+    expect(JSON.parse(byAbsolute.stdout).path).toBe("src/a.ts");
+  });
+
+  it("show --in accepts a repository-relative path", () => {
+    const root = repository({
+      "apps/web/src/a.ts": "export function aSym() {}",
+    });
+    const web = join(root, "apps", "web");
+    expect(codemap(web, "--full").exitCode).toBe(0);
+
+    const result = codemap(
+      web,
+      "show",
+      "aSym",
+      "--in",
+      "apps/web/src/a.ts",
+      "--json",
+    );
+
+    expect(result.exitCode).toBe(0);
+    const payload = JSON.parse(result.stdout);
+    expect(
+      payload.matches.map((m: { file_path: string }) => m.file_path),
+    ).toEqual(["src/a.ts"]);
   });
 });

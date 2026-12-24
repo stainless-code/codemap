@@ -46,6 +46,11 @@ Output (JSON):
     "skipped": { "unmatched_files": K, "outside_root": O },
     "pruned_orphans": O }
 
+Paths inside a report are matched as project-relative, repository-relative
+(when the project is a folder in its repository), or absolute inside the
+project. Files that are not in the index count as unmatched_files. Build
+the index first (\`codemap\`); ingest refuses without one.
+
 Examples:
   codemap ingest-coverage coverage/coverage-final.json
   codemap ingest-coverage coverage/lcov.info
@@ -165,6 +170,11 @@ function renderTerminal(result: IngestResult, sourcePath: string): void {
   if (result.pruned_orphans > 0) {
     console.log(
       `  pruned:   ${result.pruned_orphans} orphan row(s) for files no longer in the index`,
+    );
+  }
+  if (result.ingested.files === 0) {
+    console.log(
+      "  nothing ingested: no file in this report belongs to the project. Report paths are matched as project-relative, repository-relative, or absolute inside the project.",
     );
   }
 }

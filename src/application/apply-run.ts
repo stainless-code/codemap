@@ -4,11 +4,13 @@ import { resolve } from "node:path";
 
 import { closeDb, openDb, openReadonlyDb } from "../db";
 import type { CodemapDatabase } from "../db";
+import { gitSpawnEnv } from "../git-env";
 import {
   canonicalFsPath,
   canonicalizeProjectFilePath,
   isWithinProjectRoot,
 } from "../path-containment";
+import { toProjectPath } from "../repo-paths";
 import {
   getApplyAutoApplyRecipes,
   getCodemapConfig,
@@ -25,7 +27,6 @@ import type {
 } from "./apply-engine";
 import { assertApplyAllowlist, assertApplyAutoFixable } from "./apply-policy";
 import { applyRowsError } from "./apply-row-schema";
-import { gitSpawnEnv } from "./audit-worktree";
 import { hydrateEditRows } from "./edit-rows";
 import { withQueryRows } from "./index-engine";
 import { collectFiles } from "./index-engine";
@@ -111,6 +112,7 @@ export async function runApplyFromRecipe(
     provided: isBundledRename
       ? withProjectPaths(opts.params, opts.projectRoot)
       : opts.params,
+    projectRoot: opts.projectRoot,
   });
   if (!resolved.ok) throw new ApplyRunError(resolved.error);
 
@@ -170,7 +172,7 @@ function withProjectPaths(
   for (const key of ["define_in", "in_file"]) {
     const path = out[key];
     if (typeof path !== "string" || path === "") continue;
-    const inside = projectPath(projectRoot, path);
+    const inside = projectPath(projectRoot, toProjectPath(projectRoot, path));
     if (inside === undefined) {
       throw new ApplyRunError(
         `codemap rename: "${path}" is outside the project.`,
@@ -604,19 +606,15 @@ interface GitResult {
   error?: Error;
 }
 
-function envWithoutGitRepoOverrides(): NodeJS.ProcessEnv {
-  const env = { ...process.env };
-  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) {
-    delete env[name];
-  }
-  return env;
+function envWithoutGitRepoOverrides(cwd: string): NodeJS.ProcessEnv {
+  return gitSpawnEnv(cwd, { forceLocale: false });
 }
 
 function runGit(
   cwd: string,
   args: string[],
   input?: string,
-  env = gitSpawnEnv(),
+  env: NodeJS.ProcessEnv = gitSpawnEnv(cwd),
 ): GitResult {
   const out = spawnSync("git", args, {
     cwd,
@@ -782,7 +780,7 @@ function gitCommitAppliedFiles(opts: {
       "--pathspec-file-nul",
     ],
     input,
-    envWithoutGitRepoOverrides(),
+    envWithoutGitRepoOverrides(opts.projectRoot),
   );
   if (add.status !== 0) {
     return failedCommitText("add", add, opts.filePaths);
@@ -799,7 +797,7 @@ function gitCommitAppliedFiles(opts: {
       "--pathspec-file-nul",
     ],
     input,
-    envWithoutGitRepoOverrides(),
+    envWithoutGitRepoOverrides(opts.projectRoot),
   );
   if (commit.status !== 0) {
     return failedCommitText("commit", commit, opts.filePaths);

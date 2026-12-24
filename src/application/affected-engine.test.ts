@@ -111,6 +111,27 @@ describe("resolveAffectedChangedPaths", () => {
     ).toEqual({ ok: true, paths: ["src/foo.ts"] });
   });
 
+  it("maps repository-relative paths from a subfolder project, including deleted files", () => {
+    const project = join(benchDir, "apps", "web");
+    mkdirSync(join(benchDir, ".git"), { recursive: true });
+    mkdirSync(join(project, "src"), { recursive: true });
+    writeFileSync(join(project, "src", "main.ts"), "export const x = 1;\n");
+    expect(
+      resolveAffectedChangedPaths({
+        root: project,
+        paths: [
+          "apps/web/src/main.ts",
+          "apps/web/src/gone.ts",
+          "apps/api/src/x.ts",
+          "src/main.ts",
+        ],
+      }),
+    ).toEqual({
+      ok: true,
+      paths: ["src/main.ts", "src/gone.ts", "apps/api/src/x.ts"],
+    });
+  });
+
   it("returns empty array for explicit empty paths", () => {
     expect(resolveAffectedChangedPaths({ root: benchDir, paths: [] })).toEqual({
       ok: true,

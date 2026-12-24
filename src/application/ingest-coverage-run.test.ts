@@ -220,6 +220,27 @@ describe("runIngestCoverageOnDb", () => {
     }
   });
 
+  it("says how to build the index when there is none yet", async () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      const artifact = join(projectRoot, "lcov.info");
+      writeFileSync(
+        artifact,
+        "TN:\nSF:src/lib/cache.ts\nDA:1,1\nend_of_file\n",
+      );
+      const outcome = await runIngestCoverageOnDb(db, {
+        projectRoot,
+        path: "lcov.info",
+      });
+      expect(outcome.ok).toBe(false);
+      if (outcome.ok) return;
+      expect(outcome.error).toContain("there is no index");
+      expect(outcome.error).toContain("Run `codemap` once");
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("ingests lcov artifact into coverage table", async () => {
     const db = openCodemapDatabase(":memory:");
     try {

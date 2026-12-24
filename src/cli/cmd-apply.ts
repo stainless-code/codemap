@@ -336,6 +336,7 @@ async function runRecipeApply(opts: {
     recipeId: opts.recipeId,
     declared: getQueryRecipeParams(opts.recipeId),
     provided: opts.params,
+    projectRoot: opts.projectRoot,
   });
   if (!resolved.ok) {
     emitError(resolved.error, opts.json);

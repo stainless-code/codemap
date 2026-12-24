@@ -148,6 +148,93 @@ describe("getFilesChangedSince", () => {
       git(["config", "commit.gpgsign", "false"]);
     });
 
+    it("honors core.excludesFile passed through the environment config", () => {
+      mkdirSync(join(projectRoot, "src"), { recursive: true });
+      writeFileSync(join(projectRoot, "src", "a.ts"), "export const a = 1;\n");
+      commitAll("base");
+      const excludes = join(projectRoot, "excludes.txt");
+      writeFileSync(excludes, "src/secret.ts\n");
+      mkdirSync(join(projectRoot, "src"), { recursive: true });
+      writeFileSync(
+        join(projectRoot, "src", "secret.ts"),
+        "export const s = 1;\n",
+      );
+
+      const saved = { ...process.env };
+      const run = () => {
+        const r = getFilesChangedSince("HEAD", projectRoot);
+        return r.ok ? [...r.files].sort() : r;
+      };
+      expect(run()).toContain("src/secret.ts");
+      try {
+        process.env.GIT_CONFIG_COUNT = "1";
+        process.env.GIT_CONFIG_KEY_0 = "core.excludesFile";
+        process.env.GIT_CONFIG_VALUE_0 = excludes;
+        expect(run()).not.toContain("src/secret.ts");
+      } finally {
+        for (const key of [
+          "GIT_CONFIG_COUNT",
+          "GIT_CONFIG_KEY_0",
+          "GIT_CONFIG_VALUE_0",
+        ]) {
+          if (saved[key] === undefined) delete process.env[key];
+          else process.env[key] = saved[key];
+        }
+      }
+    });
+
+    it("reads the pair repository when no .git is above the folder", () => {
+      mkdirSync(join(projectRoot, "src"), { recursive: true });
+      writeFileSync(join(projectRoot, "src", "a.ts"), "export const a = 1;\n");
+      const head = commitAll("base");
+      writeFileSync(join(projectRoot, "src", "a.ts"), "export const a = 2;\n");
+      const plain = mkdtempSync(join(tmpdir(), "codemap-changed-plain-"));
+      const saved = { ...process.env };
+      try {
+        process.env.GIT_DIR = join(projectRoot, ".git");
+        process.env.GIT_WORK_TREE = projectRoot;
+        const r = getFilesChangedSince("HEAD", plain);
+        expect(r.ok).toBe(true);
+        if (r.ok) expect([...r.files].sort()).toEqual(["src/a.ts"]);
+        expect(head).toHaveLength(40);
+      } finally {
+        for (const key of ["GIT_DIR", "GIT_WORK_TREE"]) {
+          if (saved[key] === undefined) delete process.env[key];
+          else process.env[key] = saved[key];
+        }
+        rmSync(plain, { recursive: true, force: true });
+      }
+    });
+
+    it("answers the same from a subfolder under a hook's GIT_DIR", () => {
+      const sub = join(projectRoot, "apps", "web");
+      mkdirSync(join(sub, "src"), { recursive: true });
+      writeFileSync(join(sub, "src", "w.ts"), "export const w = 1;\n");
+      writeFileSync(join(sub, "src", "v.ts"), "export const v = 1;\n");
+      commitAll("base");
+      writeFileSync(join(sub, "src", "w.ts"), "export const w = 2;\n");
+
+      const saved = { ...process.env };
+      const run = () => {
+        const r = getFilesChangedSince("HEAD", sub);
+        return r.ok ? [...r.files].sort() : r;
+      };
+      const baseline = run();
+      expect(baseline).toEqual(["src/w.ts"]);
+      try {
+        delete process.env.GIT_WORK_TREE;
+        process.env.GIT_DIR = join(projectRoot, ".git");
+        expect(run()).toEqual(baseline);
+        process.env.GIT_DIR = ".git";
+        expect(run()).toEqual(baseline);
+      } finally {
+        for (const key of ["GIT_DIR", "GIT_WORK_TREE"]) {
+          if (saved[key] === undefined) delete process.env[key];
+          else process.env[key] = saved[key];
+        }
+      }
+    });
+
     afterEach(() => {
       rmSync(projectRoot, { recursive: true, force: true });
     });

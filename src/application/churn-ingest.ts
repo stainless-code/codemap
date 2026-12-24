@@ -15,6 +15,7 @@ import {
 } from "../db";
 import type { FileChurnRow } from "../db";
 import { createDiskSpelling, foldPath } from "../disk-spelling";
+import { gitSpawnEnv } from "../git-env";
 import {
   getChurnFilePath,
   getChurnHalfLifeDays,
@@ -22,7 +23,6 @@ import {
   getProjectRoot,
 } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
-import { gitSpawnEnv } from "./audit-worktree";
 import { ingestChurnFromConfigPath } from "./ingest-churn-run";
 
 export const DEFAULT_CHURN_HALF_LIFE_DAYS = 90;
@@ -38,7 +38,7 @@ type GitWorkTreeProbe =
 function probeGitWorkTree(projectRoot: string): GitWorkTreeProbe {
   const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
     cwd: projectRoot,
-    env: gitSpawnEnv(),
+    env: gitSpawnEnv(projectRoot),
     encoding: "utf-8",
   });
   const top = r.stdout?.trim() ?? "";
@@ -241,7 +241,7 @@ const resolveCommit = (projectRoot: string, ref: string): string | null =>
 function revParse(projectRoot: string, ...args: string[]): string | null {
   const r = spawnSync("git", ["rev-parse", ...args], {
     cwd: projectRoot,
-    env: gitSpawnEnv(),
+    env: gitSpawnEnv(projectRoot),
   });
   if (r.status !== 0) return null;
   const commit = r.stdout.toString().trim();
@@ -382,7 +382,7 @@ type GitLog = { ok: true; stdout: string } | { ok: false; stderr: string };
 function runGitLog(cwd: string, pathspecs: string[], args: string[]): GitLog {
   const log = spawnSync("git", gitLogArgs(args), {
     cwd,
-    env: gitSpawnEnv(),
+    env: gitSpawnEnv(cwd),
     encoding: "utf-8",
     input: gitLogInput(pathspecs),
     maxBuffer: MAX_LOG_BYTES,
@@ -421,7 +421,7 @@ export function readChurnHistoryAhead(options: {
       gitLogArgs(numstatArgs(churnRange(since, head))),
       {
         cwd: gitRoot,
-        env: gitSpawnEnv(),
+        env: gitSpawnEnv(gitRoot),
         encoding: "utf-8",
         maxBuffer: MAX_LOG_BYTES,
       },

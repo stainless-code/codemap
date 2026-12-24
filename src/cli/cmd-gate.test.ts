@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -63,6 +64,23 @@ function run(...args: string[]) {
 function setGates(...gates: unknown[]) {
   writeFileSync(join(stateDir, "config.json"), JSON.stringify({ gates }));
 }
+
+it("says on stderr and in JSON that no gates are configured", () => {
+  const result = run("gate", "--json");
+  expect(result.code).toBe(0);
+  const payload = JSON.parse(result.out);
+  expect(payload).toMatchObject({ status: "pass", gates: [] });
+  expect(payload.generalWarning).toContain("No gates are configured");
+  expect(payload.generalWarning).toContain("config.ts");
+  expect(result.err).toContain("No gates are configured");
+});
+
+it("says on stderr in text output that no gates are configured", () => {
+  const result = run("gate");
+  expect(result.code).toBe(0);
+  expect(result.out).toContain("Gates: pass");
+  expect(result.err).toContain("No gates are configured");
+});
 
 it("evaluates a parameterized local recipe and inline SQL with a verdict envelope", () => {
   setGates(recipeGate, sqlGate);
@@ -146,7 +164,11 @@ it("lists gate names and their recipe or SQL sources without querying the index"
 it("returns pass with an empty gate list when no policy is configured", () => {
   const result = run("gate", "--json");
   expect(result.code).toBe(0);
-  expect(JSON.parse(result.out)).toEqual({ status: "pass", gates: [] });
+  expect(JSON.parse(result.out)).toEqual({
+    status: "pass",
+    generalWarning: `No gates are configured (looked in ${join(realpathSync(stateDir), "config.ts")}, ${join(realpathSync(stateDir), "config.js")}, ${join(realpathSync(stateDir), "config.json")}).`,
+    gates: [],
+  });
 });
 
 it("rejects write SQL and leaves indexed rows intact", () => {

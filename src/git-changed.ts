@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 
 import { GIT_PATH_BUFFER_BYTES } from "./application/git-tree";
 import { createDiskSpelling } from "./disk-spelling";
+import { gitSpawnEnv } from "./git-env";
 
 export function getFilesChangedSince(
   ref: string,
@@ -13,12 +14,13 @@ export function getFilesChangedSince(
     return { ok: false, error: "--changed-since requires a non-empty ref" };
   }
 
+  const runEnv = env ?? gitSpawnEnv(root);
   const verify = spawnSync(
     "git",
     ["rev-parse", "--show-prefix", "--verify", `${ref}^{commit}`],
     {
       cwd: root,
-      env,
+      env: runEnv,
     },
   );
   if (verify.status !== 0) {
@@ -41,7 +43,7 @@ export function getFilesChangedSince(
     ],
     {
       cwd: root,
-      env,
+      env: runEnv,
       maxBuffer: GIT_PATH_BUFFER_BYTES,
     },
   );
@@ -59,7 +61,7 @@ export function getFilesChangedSince(
     {
       cwd: root,
       maxBuffer: GIT_PATH_BUFFER_BYTES,
-      env: { ...(env ?? process.env), GIT_OPTIONAL_LOCKS: "0" },
+      env: { ...runEnv, GIT_OPTIONAL_LOCKS: "0" },
     },
   );
   if (status.status !== 0) {

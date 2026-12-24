@@ -281,6 +281,7 @@ export function unknownQueryRecipeMessage(
 export function buildRecipeScope(
   id: string,
   provided: RecipeParamValues | undefined,
+  projectRoot?: string,
 ): PreparedQueryScope | undefined {
   const entry = getQueryRecipeCatalogEntry(id);
   if (entry === undefined) return undefined;
@@ -288,6 +289,7 @@ export function buildRecipeScope(
     recipeId: id,
     declared: entry.params,
     provided,
+    projectRoot,
   });
   if (!resolved.ok) return undefined;
   const params = recipeParamValuesFromResolved(entry.params, resolved.values);

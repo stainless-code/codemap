@@ -17,21 +17,12 @@ import {
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 
 import { SCHEMA_VERSION } from "../db";
+import { gitSpawnEnv } from "../git-env";
 import { canonicalFsPath } from "../path-containment";
 import type { PathRemap } from "../path-containment";
+import { findGitTop } from "../repo-paths";
 import { isEphemeralMode } from "../runtime";
 import { isProcessAlive } from "./session-lifecycle";
-
-export function gitSpawnEnv(): NodeJS.ProcessEnv {
-  const e: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (k.startsWith("GIT_")) continue;
-    e[k] = v;
-  }
-  e.LC_ALL = "C";
-  e.LANG = "C";
-  return e;
-}
 
 const CACHE_DIR_NAME = ".codemap/audit-cache";
 const MAX_CACHE_ENTRIES = 5;
@@ -76,7 +67,7 @@ function shallowHistoryHint(projectRoot: string): string {
   const shallow = spawnSync("git", ["rev-parse", "--is-shallow-repository"], {
     cwd: projectRoot,
     encoding: "utf8",
-    env: gitSpawnEnv(),
+    env: gitSpawnEnv(projectRoot),
   });
   return shallow.status === 0 && shallow.stdout.trim() === "true"
     ? " This clone has shallow history, so older refs may be missing; fetch the rest with `git fetch --unshallow`, then retry."
@@ -98,7 +89,7 @@ export function resolveSha(
     ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`],
     {
       cwd: projectRoot,
-      env: gitSpawnEnv(),
+      env: gitSpawnEnv(projectRoot),
     },
   );
   if (out.status !== 0) {
@@ -122,7 +113,7 @@ export function resolveMergeBase(
   if ("error" in resolved) return resolved;
   const result = spawnSync("git", ["merge-base", resolved.sha, "HEAD"], {
     cwd: projectRoot,
-    env: gitSpawnEnv(),
+    env: gitSpawnEnv(projectRoot),
   });
   if (result.status !== 0) {
     return {
@@ -131,13 +122,6 @@ export function resolveMergeBase(
     };
   }
   return { sha: result.stdout.toString().trim() };
-}
-
-function findGitTop(projectRoot: string): string | undefined {
-  for (let dir = projectRoot; ; dir = dirname(dir)) {
-    if (existsSync(join(dir, ".git"))) return dir;
-    if (dirname(dir) === dir) return undefined;
-  }
 }
 
 export function isGitRepo(projectRoot: string): boolean {
@@ -658,7 +642,7 @@ function extractSnapshot(
   // filter re-clean them), the `cat` override covers a missing git-lfs, and
   // `filter.lfs.process` stays put because an empty value makes it fail.
   const env: NodeJS.ProcessEnv = {
-    ...gitSpawnEnv(),
+    ...gitSpawnEnv(top),
     GIT_INDEX_FILE: indexPath,
   };
   const checkoutOptions = [
@@ -707,7 +691,7 @@ function extractSnapshot(
   const listing = spawnSync(
     "git",
     ["ls-tree", "-r", "-z", "--name-only", opts.sha],
-    { cwd: top, env: gitSpawnEnv(), maxBuffer: 256 * 1024 * 1024 },
+    { cwd: top, env: gitSpawnEnv(top), maxBuffer: 256 * 1024 * 1024 },
   );
   if (listing.status !== 0) {
     return failed("ls-tree", listing.stderr.toString().trim());

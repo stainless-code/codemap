@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import type { CodemapDatabase } from "../db";
+import { createProjectPathNormalizer, lazyKnownPaths } from "../repo-paths";
 import { resolveConfinedPayloadPath } from "./ingest-payload-path";
-import { toProjectRelative } from "./validate-engine";
 
 export interface CoverageRow {
   file_path: string;
@@ -56,12 +56,21 @@ export function upsertCoverageRows(opts: UpsertOpts): IngestResult {
     filesOutsideRoot.add(refused);
     filesUnmatched.add(refused);
   }
+  const knownPaths = lazyKnownPaths((candidate) => {
+    const row = db.query("SELECT 1 FROM files WHERE path = ?").get(candidate);
+    return row !== undefined && row !== null;
+  });
+  const normalize = createProjectPathNormalizer(projectRoot, { knownPaths });
   const normalised: CoverageRow[] = [];
   for (const row of rows) {
-    const rel = toProjectRelative(projectRoot, row.file_path);
+    const rel = normalize(row.file_path);
     if (rel.startsWith("..")) {
       filesUnmatched.add(row.file_path);
       filesOutsideRoot.add(row.file_path);
+      continue;
+    }
+    if (!knownPaths.has(rel)) {
+      filesUnmatched.add(row.file_path);
       continue;
     }
     normalised.push({ ...row, file_path: rel });
@@ -80,7 +89,7 @@ export function upsertCoverageRows(opts: UpsertOpts): IngestResult {
 
   const reportedByFile = new Map<string, ReportedFunction[]>();
   for (const fn of opts.functions ?? []) {
-    const rel = toProjectRelative(projectRoot, fn.file_path);
+    const rel = normalize(fn.file_path);
     const list = reportedByFile.get(rel);
     if (list) list.push(fn);
     else reportedByFile.set(rel, [fn]);

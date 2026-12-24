@@ -499,7 +499,7 @@ async function dispatchTool(
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
       result = await withPreparedQuery(
         () => handleQueryRecipe(r.value, opts.root),
-        buildRecipeScope(r.value.recipe, r.value.params),
+        buildRecipeScope(r.value.recipe, r.value.params, opts.root),
       );
       break;
     }
@@ -518,7 +518,7 @@ async function dispatchTool(
         () => handleDecisionSurface(r.value, opts.root),
         r.value.recipe === undefined
           ? undefined
-          : buildRecipeScope(r.value.recipe, r.value.params),
+          : buildRecipeScope(r.value.recipe, r.value.params, opts.root),
       );
       break;
     }

@@ -1,0 +1,7 @@
+---
+"@stainless-code/codemap": patch
+---
+
+Paths handed to codemap as they come from Git — repository-relative, as `git diff --name-only` prints them — are now understood when the project is a folder inside its repository, such as a package of a monorepo. This covers `affected` (arguments, `--stdin`, and the MCP/HTTP `paths` list, also for deleted and renamed files), `validate`, `--files`, `file` (also with an absolute path), `show`/`snippet`/`impact`/`node --in`, path parameters of recipes, and `apply --diff-input`. Paths of sibling packages in the same list are still ignored. `apply --diff-input` refuses a path that could mean two different files in the project instead of guessing.
+
+Coverage reports are matched the same way: a report whose paths are relative to the repository now lands in a package project, files that are not in the index are counted as `unmatched_files`, and when nothing in a report belongs to the project the result says so instead of reporting success. `ingest-coverage` without an index now says to run `codemap` once first, instead of failing on a missing table. `--files` with only paths outside the project (the usual pre-commit hook in a package after a commit that touches other packages) now indexes nothing, says so in one sentence, and still exits 0; in a mixed list, other packages' files are summarized in one line and only paths that look like this project's files but do not exist warn individually.

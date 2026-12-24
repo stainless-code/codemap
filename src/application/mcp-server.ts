@@ -266,7 +266,7 @@ function registerQueryRecipeTool(server: McpServer, opts: ServerOpts): void {
       wrapToolResult(
         await withPreparedQuery(
           () => handleQueryRecipe(args, opts.root),
-          buildRecipeScope(args.recipe, args.params),
+          buildRecipeScope(args.recipe, args.params, opts.root),
         ),
       ),
   );
@@ -289,7 +289,7 @@ function registerDecisionSurfaceTool(
           () => handleDecisionSurface(args, opts.root),
           args.recipe === undefined
             ? undefined
-            : buildRecipeScope(args.recipe, args.params),
+            : buildRecipeScope(args.recipe, args.params, opts.root),
         ),
       ),
   );

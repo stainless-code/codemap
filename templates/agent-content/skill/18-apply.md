@@ -15,7 +15,7 @@ when: Use when previewing or applying recipe rows, renames, or affected tests.
 
 **diff-json preview:** each hunk includes `ambiguity_count` (occurrences of `before_pattern` on the line that no row claimed); rows sharing one line collapse into a single hunk and apply edits each claimed occurrence right-to-left.
 
-**Affected tests:** **`codemap affected`** (CLI) for CI/shell (`stdin`, `--changed-since`). **`affected`** MCP/HTTP tool for agents. Path sources on CLI: positional → `--stdin` → `--changed-since` → default `HEAD`. On MCP/HTTP: `paths` array → else `changed_since` / `HEAD`. Example:
+**Affected tests:** **`codemap affected`** (CLI) for CI/shell (`stdin`, `--changed-since`). **`affected`** MCP/HTTP tool for agents. Path sources on CLI: positional → `--stdin` → `--changed-since` → default `HEAD`. On MCP/HTTP: `paths` array → else `changed_since` / `HEAD`. Paths may be project-relative, repository-relative (as `git diff --name-only` prints them, also for deleted files), or absolute inside the project; paths of other packages are ignored. Example:
 
 ```bash
 codemap affected --json

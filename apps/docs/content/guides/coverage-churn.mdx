@@ -20,7 +20,7 @@ codemap ingest-coverage ./coverage/tmp --runtime       # V8 directory
 codemap ingest-coverage ./coverage --json
 ```
 
-Auto-detects Istanbul `.json` / LCOV `.info`; pass `--runtime` for V8 dirs. MCP: `ingest_coverage` (`path`, optional `runtime`).
+Auto-detects Istanbul `.json` / LCOV `.info`; pass `--runtime` for V8 dirs. MCP: `ingest_coverage` (`path`, optional `runtime`). Paths inside a report are matched as project-relative, repository-relative (when the project is a folder in its repository), or absolute inside the project. Files that are not in the index count as `unmatched_files`; when nothing in a report belongs to the project, the result says so and no coverage is ingested. Run `codemap` once first to build the index — without one, ingest refuses and names this.
 
 ## Ingest churn
 

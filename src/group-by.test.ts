@@ -125,6 +125,73 @@ describe("codeownersGlobToRegex", () => {
 });
 
 describe("loadCodeowners", () => {
+  it("falls back to the repository root CODEOWNERS, matched repo-relative", () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-co-"));
+    try {
+      mkdirSync(join(dir, ".git"));
+      writeFileSync(
+        join(dir, "CODEOWNERS"),
+        "* @everyone\n/packages/app/src/ @app-team\n",
+      );
+      const project = join(dir, "packages", "app");
+      mkdirSync(project, { recursive: true });
+      const match = loadCodeowners(project)!;
+      expect(match("src/a.ts")).toBe("@app-team");
+      expect(match("other.ts")).toBe("@everyone");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("prefers the project's own CODEOWNERS over the repository's", () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-co-"));
+    try {
+      mkdirSync(join(dir, ".git"));
+      writeFileSync(join(dir, "CODEOWNERS"), "* @repo\n");
+      const project = join(dir, "packages", "app");
+      mkdirSync(project, { recursive: true });
+      writeFileSync(join(project, "CODEOWNERS"), "* @project\n");
+      expect(loadCodeowners(project)!("src/a.ts")).toBe("@project");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the place order at the repository root too", () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-co-"));
+    try {
+      mkdirSync(join(dir, ".git"));
+      mkdirSync(join(dir, ".github"));
+      writeFileSync(join(dir, ".github", "CODEOWNERS"), "* @github\n");
+      writeFileSync(join(dir, "CODEOWNERS"), "* @root\n");
+      const project = join(dir, "packages", "app");
+      mkdirSync(project, { recursive: true });
+      expect(loadCodeowners(project)!("src/a.ts")).toBe("@github");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("names every place looked at when no CODEOWNERS exists anywhere", async () => {
+    const { resolveBucketizer } = await import("./application/query-engine");
+    const dir = mkdtempSync(join(tmpdir(), "codemap-co-"));
+    try {
+      mkdirSync(join(dir, ".git"));
+      const project = join(dir, "packages", "app");
+      mkdirSync(project, { recursive: true });
+      const result = resolveBucketizer("owner", project);
+      expect("error" in result).toBe(true);
+      if ("error" in result) {
+        expect(result.error).toContain(join(project, ".github", "CODEOWNERS"));
+        expect(result.error).toContain(join(project, "CODEOWNERS"));
+        expect(result.error).toContain(join(dir, ".github", "CODEOWNERS"));
+        expect(result.error).toContain(join(dir, "CODEOWNERS"));
+        expect(result.error).toContain(join(dir, "docs", "CODEOWNERS"));
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   it("returns null when no CODEOWNERS file is present", () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-co-"));
     try {

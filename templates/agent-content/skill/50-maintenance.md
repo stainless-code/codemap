@@ -24,7 +24,7 @@ codemap context --compact | jq '.index_freshness'
 codemap validate --json
 ```
 
-**Prefer `--files`** when you know which files you changed — it skips git diff and filesystem scanning for the rest of the tree. Deleted files passed to `--files` are auto-removed from the index.
+**Prefer `--files`** when you know which files you changed — it skips git diff and filesystem scanning for the rest of the tree. Deleted files passed to `--files` are auto-removed from the index. Paths may be project-relative, repository-relative, or absolute inside the project; paths of other packages are skipped with one summary line, a path that looks like a file of this project but does not exist warns individually, and when no path belongs to the project the run indexes nothing, says so in one sentence, and exits 0 — a commit that only touches other packages must not fail a package hook.
 
 Same flags as **`npx @stainless-code/codemap`**, **`pnpm dlx @stainless-code/codemap`**, etc. **`codemap --root /path/to/project`** indexes another working tree.
 

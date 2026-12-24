@@ -1,5 +1,7 @@
 import { closeDb, openDb } from "../db";
 import type { CodemapDatabase } from "../db";
+import { lazyKnownPaths, toProjectPath } from "../repo-paths";
+import { getProjectRoot } from "../runtime";
 import {
   assembleAgentContent,
   assembleMcpInstructions,
@@ -268,12 +270,21 @@ export function unknownSymbolResourceError(
   return `codemap: unknown symbol resource "${symbolResourceUri(name, inPath)}".`;
 }
 
+function normalizeIndexedPath(db: CodemapDatabase, path: string): string {
+  return toProjectPath(getProjectRoot(), path, {
+    knownPaths: lazyKnownPaths((candidate) => {
+      const row = db.query("SELECT 1 FROM files WHERE path = ?").get(candidate);
+      return row !== undefined && row !== null;
+    }),
+  });
+}
+
 export function buildFileRollup(
   path: string,
 ): Record<string, unknown> | undefined {
   const db = openDb();
   try {
-    return buildFileRollupPayload(db, path);
+    return buildFileRollupPayload(db, normalizeIndexedPath(db, path));
   } finally {
     closeDb(db, { readonly: true });
   }
@@ -392,7 +403,7 @@ function buildFileRollupPayload(
 function readFileResource(path: string): ResourcePayload | undefined {
   const db = openDb();
   try {
-    const payload = buildFileRollupPayload(db, path);
+    const payload = buildFileRollupPayload(db, normalizeIndexedPath(db, path));
     if (payload === undefined) return undefined;
     return {
       mimeType: "application/json",
@@ -410,7 +421,13 @@ export function buildSymbolLookup(
   if (name.length === 0) return undefined;
   const db = openDb();
   try {
-    const matches = findSymbolsByName(db, { name, inPath });
+    const matches = findSymbolsByName(db, {
+      name,
+      inPath:
+        inPath !== undefined && inPath.length > 0
+          ? normalizeIndexedPath(db, inPath)
+          : inPath,
+    });
     return buildShowResult(matches) as unknown as Record<string, unknown>;
   } finally {
     closeDb(db, { readonly: true });

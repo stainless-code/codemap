@@ -283,6 +283,54 @@ describe("coverage-engine", () => {
       }
     });
 
+    it("ingests a repository-relative SF path when the project is a subfolder", () => {
+      const repo = tempDir("codemap-coverage-subfolder-");
+      const project = join(repo, "packages", "ui");
+      mkdirSync(join(repo, ".git"), { recursive: true });
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(join(project, "src", "index.ts"), "export const x = 1;\n");
+      const db = setupDb();
+      try {
+        insertFile(db, indexedFile("src/index.ts"));
+        insertSymbols(db, [fnSym("src/index.ts", "fn", 1, 5)]);
+        const result = ingestLcov({
+          db,
+          projectRoot: project,
+          payload:
+            "TN:\nSF:packages/ui/src/index.ts\nFN:1,fn\nFNDA:1,fn\nDA:1,1\nLF:1\nLH:1\nend_of_file\n",
+          sourcePath: "/x/lcov.info",
+        });
+        expect(result.ingested.files).toBe(1);
+        expect(result.skipped.unmatched_files).toBe(0);
+        const rows = db.query("SELECT file_path FROM coverage").all() as Array<{
+          file_path: string;
+        }>;
+        expect(rows.map((r) => r.file_path)).toEqual(["src/index.ts"]);
+      } finally {
+        closeDb(db);
+        rmSync(repo, { recursive: true, force: true });
+      }
+    });
+
+    it("counts unindexed paths as unmatched and ingests nothing", () => {
+      const db = setupDb();
+      try {
+        insertFile(db, indexedFile("a.ts"));
+        insertSymbols(db, [fnSym("a.ts", "fn", 1, 5)]);
+        const result = upsertCoverageRows({
+          db,
+          projectRoot: PROJECT_ROOT,
+          format: "istanbul",
+          sourcePath: "/x",
+          rows: [{ file_path: "src/not-indexed.ts", line: 1, hit_count: 1 }],
+        });
+        expect(result.ingested.files).toBe(0);
+        expect(result.skipped.unmatched_files).toBe(1);
+      } finally {
+        closeDb(db);
+      }
+    });
+
     it("writes the three coverage_last_ingested_* meta keys", () => {
       const db = setupDb();
       try {

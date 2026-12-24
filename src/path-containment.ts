@@ -88,6 +88,19 @@ export function projectRelativePathFromResolved(
   return canonicalizeProjectFilePath(resolvedRoot, abs);
 }
 
+export function projectRelativePathLexicalThenCanonical(
+  root: string,
+  absolutePath: string,
+): string | null {
+  return (
+    projectRelativePathFromResolved(root, absolutePath) ??
+    projectRelativePathFromResolved(
+      canonicalFsPath(root),
+      canonicalFsPath(absolutePath),
+    )
+  );
+}
+
 export function pathTraversesSymlinkOutsideRoot(
   projectRoot: string,
   absPath: string,

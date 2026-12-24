@@ -280,7 +280,11 @@ describe("codemap gate refreshes the index like query", () => {
     writeConfig(root, []);
     const empty = await runGate(root);
     expect(empty.code, empty.err).toBe(0);
-    expect(JSON.parse(empty.out)).toEqual({ status: "pass", gates: [] });
+    expect(JSON.parse(empty.out)).toEqual({
+      status: "pass",
+      generalWarning: `No gates are configured (looked in ${join(root, ".codemap", "config.ts")}, ${join(root, ".codemap", "config.js")}, ${join(root, ".codemap", "config.json")}).`,
+      gates: [],
+    });
     expect(existsSync(indexed)).toBe(false);
 
     writeConfig(root, [{ ...badSymbolGate, scope: "introduced" }]);

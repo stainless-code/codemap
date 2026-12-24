@@ -16,6 +16,7 @@ import { z } from "zod";
 import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, insertFile, openDb, setMeta } from "../db";
 import { upsertQueryBaseline } from "../db";
+import { gitSpawnEnv } from "../git-env";
 import { hashContent } from "../hash";
 import { configureResolver } from "../resolver";
 import { getDatabasePath, initCodemap } from "../runtime";
@@ -25,7 +26,6 @@ import {
 } from "../test-helpers/project-recipe";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { affectedTestsScope } from "./affected-tests-query";
-import { gitSpawnEnv } from "./audit-worktree";
 import { computeEvidenceHash } from "./decision-surface";
 import {
   META_COVERAGE_FILES,

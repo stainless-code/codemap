@@ -1,8 +1,9 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { join, posix } from "node:path";
+import { join, posix, relative, sep } from "node:path";
 
 import { PATH_COLUMNS } from "./git-changed";
 import { globSync } from "./glob-sync";
+import { findGitTop } from "./repo-paths";
 
 export const GROUP_BY_MODES = ["owner", "directory", "package"] as const;
 export type GroupByMode = (typeof GROUP_BY_MODES)[number];
@@ -68,24 +69,41 @@ interface OwnerRule {
   owners: string[];
 }
 
-export function loadCodeowners(root: string): Bucketizer | null {
-  const candidates = [
-    join(root, ".github", "CODEOWNERS"),
-    join(root, "CODEOWNERS"),
-    join(root, "docs", "CODEOWNERS"),
+function codeownersPlaces(dir: string): string[] {
+  return [
+    join(dir, ".github", "CODEOWNERS"),
+    join(dir, "CODEOWNERS"),
+    join(dir, "docs", "CODEOWNERS"),
   ];
-  let body: string | undefined;
-  for (const path of candidates) {
-    if (existsSync(path)) {
-      body = readFileSync(path, "utf-8");
-      break;
+}
+
+export function codeownersCandidates(root: string): string[] {
+  const candidates = codeownersPlaces(root);
+  const top = findGitTop(root);
+  if (top !== undefined && top !== root) {
+    candidates.push(...codeownersPlaces(top));
+  }
+  return candidates;
+}
+
+export function loadCodeowners(root: string): Bucketizer | null {
+  const top = findGitTop(root);
+  const bases = top !== undefined && top !== root ? [root, top] : [root];
+  for (const base of bases) {
+    for (const path of codeownersPlaces(base)) {
+      if (!existsSync(path)) continue;
+      const rules = parseCodeowners(readFileSync(path, "utf-8"));
+      if (base === root) {
+        return (candidate: string) =>
+          rules.findLast((rule) => rule.regex.test(candidate))?.owners[0];
+      }
+      const prefix = relative(top!, root).split(sep).join("/") + "/";
+      return (candidate: string) =>
+        rules.findLast((rule) => rule.regex.test(prefix + candidate))
+          ?.owners[0];
     }
   }
-  if (body === undefined) return null;
-
-  const rules = parseCodeowners(body);
-  return (path: string) =>
-    rules.findLast((rule) => rule.regex.test(path))?.owners[0];
+  return null;
 }
 
 function parseCodeowners(body: string): OwnerRule[] {

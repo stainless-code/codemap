@@ -1212,7 +1212,11 @@ export async function runQueryCmd(opts: {
       scope:
         opts.recipeId === undefined
           ? undefined
-          : buildRecipeScope(opts.recipeId, opts.recipeParams),
+          : buildRecipeScope(
+              opts.recipeId,
+              opts.recipeParams,
+              getProjectRoot(),
+            ),
       readsChurn: readsChurn(opts),
     };
     const runRead = async (): Promise<void> => {
@@ -1269,6 +1273,7 @@ function resolveRecipeBindValues(opts: {
     recipeId: opts.recipeId,
     declared: getQueryRecipeParams(opts.recipeId),
     provided: opts.params,
+    projectRoot: getProjectRoot(),
   });
   if (!resolved.ok) {
     emitErrorMaybeJson(resolved.error, opts.json);
