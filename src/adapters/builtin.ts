@@ -105,8 +105,8 @@ export const BUILTIN_ADAPTERS: readonly LanguageAdapter[] = [
   },
 ];
 
-// WeakMap-keyed so future plugin-registered adapter arrays (c9-plugin-layer.md)
-// also memoise without leaking refs to GC'd arrays.
+// WeakMap-keyed so future plugin-registered adapter arrays also memoise without
+// leaking refs.
 const adapterIndexCache = new WeakMap<
   readonly LanguageAdapter[],
   Map<string, LanguageAdapter>
@@ -116,7 +116,6 @@ function buildAdapterIndex(
   adapters: readonly LanguageAdapter[],
 ): Map<string, LanguageAdapter> {
   const index = new Map<string, LanguageAdapter>();
-  // First-match-wins: skip ext if an earlier adapter already claimed it.
   for (const a of adapters) {
     for (const ext of a.extensions) {
       const key = ext.toLowerCase();

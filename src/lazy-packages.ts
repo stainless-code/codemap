@@ -13,8 +13,7 @@ export class PackageLoadError extends Error {
 
 /**
  * Loads a package at its first use. Every command loads the modules that parse,
- * resolve, glob and watch, but a lookup on a fresh index does none of that, and
- * loading these packages would take it longer than its answer.
+ * resolve, glob and watch, but a lookup on a fresh index does none of that.
  */
 function lazy<T>(name: string): () => T {
   let loaded: T | undefined;

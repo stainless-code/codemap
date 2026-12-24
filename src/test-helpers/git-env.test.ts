@@ -65,7 +65,6 @@ describe("fixture Git under a hook environment", () => {
   afterAll(() => rmSync(decoy, { recursive: true, force: true }));
 
   it("leaves the hook's index and history untouched", () => {
-    // What a pre-commit hook exports to `bun test` (lint-staged).
     const result = spawnSync(
       process.execPath,
       ["test", "--isolate", "src/cli/cmd-apply.test.ts"],

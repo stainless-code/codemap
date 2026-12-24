@@ -8,8 +8,8 @@ import { getProjectRoot, getTsconfigPath, initCodemap } from "./runtime";
 
 /**
  * Ends this process within half a second after the server is gone, also after
- * `kill -9`. "disconnect" is not enough: after parsing, a rebuild keeps the main
- * thread busy until its end. The open transaction is rolled back.
+ * `kill -9`. "disconnect" is not enough: after parsing, a rebuild keeps the
+ * main thread busy until its end.
  */
 const END_WITH_SERVER = `
 const { workerData: serverPid } = require("node:worker_threads");
@@ -19,7 +19,6 @@ setInterval(() => {
   if (gone) process.kill(process.pid, "SIGKILL");
 }, 500);`;
 
-/** Entry of the process that rebuilds the index for `codemap mcp` / `serve`. */
 new Worker(END_WITH_SERVER, {
   eval: true,
   workerData: Number(process.argv[2]),

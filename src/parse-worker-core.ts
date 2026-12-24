@@ -17,11 +17,8 @@ export type { ParsedFile } from "./parsed-types";
 export interface WorkerInput {
   files: string[];
   projectRoot: string;
-  /** Tees `source` into `parsed.content` for the indexer's `source_fts` write. */
   fts5Enabled?: boolean;
-  /** Emits the normalised token stream for `clones.enabled` (default off). */
   clonesEnabled?: boolean;
-  /** Reads markers only, for a file whose own parser failed. */
   textOnly?: boolean;
 }
 

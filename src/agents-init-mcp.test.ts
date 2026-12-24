@@ -35,7 +35,6 @@ const NPM_LOCAL_INVOCATION: ResolvedCodemapInvocation = {
   agent: "npm",
 };
 
-/** Capture console.log lines while `fn` runs (the per-file reasons land there). */
 async function captureLogLines(fn: () => Promise<void>): Promise<string[]> {
   const lines: string[] = [];
   const original = console.log;
@@ -759,6 +758,30 @@ describe("applyAgentsInitMcp", () => {
       });
       expect(result).toBe("unchanged");
       expect(readFileSync(path, "utf-8")).toBe(original);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a file that is not valid UTF-8 instead of rewriting it", () => {
+    const dir = tempDir("codemap-agents-mcp-");
+    try {
+      const path = join(dir, "mcp.json");
+      const latin1 = Buffer.from(
+        '{ "mcpServers": {}, "note": "caf\xe9" }\n',
+        "latin1",
+      );
+      writeFileSync(path, latin1);
+      expect(() =>
+        upsertMcpServersFile({
+          path,
+          label: "mcp.json",
+          entry: { command: "npx", args: ["codemap", "mcp", "--watch"] },
+          force: false,
+          boundaryRoot: dir,
+        }),
+      ).toThrow(/could not parse mcp\.json/);
+      expect(readFileSync(path).equals(latin1)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

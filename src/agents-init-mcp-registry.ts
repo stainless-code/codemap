@@ -2,7 +2,6 @@ import { join } from "node:path";
 
 import type { AgentsInitTarget } from "./agents-init-targets";
 
-/** Stable id for each MCP writer `agents init --mcp` can target. */
 export type AgentsInitMcpTarget =
   | "cursor"
   | "claude-code"
@@ -16,7 +15,6 @@ export type AgentsInitMcpTarget =
 
 export type McpConfigScope = "project" | "user-global";
 
-/** JSON shape the host expects for the codemap server entry. */
 export type McpConfigFormat = "mcpServers" | "vscode-servers" | "amazon-q-ide";
 
 export interface AgentsInitMcpTargetDef {
@@ -24,24 +22,15 @@ export interface AgentsInitMcpTargetDef {
   readonly displayName: string;
   readonly scope: McpConfigScope;
   readonly format: McpConfigFormat;
-  /** Log label (may use `~` for user-global paths). */
   readonly label: string;
-  /** Path segments relative to project root or user home. */
   readonly pathSegments: readonly string[];
   readonly docsUrl: string;
-  /** Written by default when `--mcp` has no integration filter. */
   readonly defaultOnMcp: boolean;
-  /** Cursor / VS Code: inject `--root ${workspaceFolder}`. */
   readonly workspaceRootArg?: boolean | undefined;
-  /** Matching `agents init --interactive` integration pick, when any. */
   readonly integrationTarget?: AgentsInitTarget | undefined;
   readonly postWriteNote?: string | undefined;
 }
 
-/**
- * Single registry for MCP targets — paths, formats, defaults, and docs links.
- * Update here first; `docs/agents.md` MCP table should stay aligned.
- */
 export const AGENTS_INIT_MCP_REGISTRY: readonly AgentsInitMcpTargetDef[] =
   Object.freeze([
     {
@@ -171,7 +160,6 @@ const INTEGRATION_TO_MCP = new Map<AgentsInitTarget, AgentsInitMcpTarget[]>(
   }, new Map<AgentsInitTarget, AgentsInitMcpTarget[]>()),
 );
 
-/** Project-local MCP targets written by default when `--mcp` has no integration filter. */
 export const DEFAULT_AGENTS_INIT_MCP_TARGETS: readonly AgentsInitMcpTarget[] =
   Object.freeze(
     AGENTS_INIT_MCP_REGISTRY.filter((def) => def.defaultOnMcp).map(
@@ -197,11 +185,6 @@ export function resolveMcpConfigPath(
   return join(base, ...def.pathSegments);
 }
 
-/**
- * Map `agents init` integration picks to MCP writers. When integrations are
- * omitted (non-interactive `--mcp`), all `defaultOnMcp` registry entries apply.
- * An empty array means the user selected no integrations — write nothing.
- */
 export function resolveAgentsInitMcpTargets(
   agentsTargets?: AgentsInitTarget[] | undefined,
 ): AgentsInitMcpTarget[] {
@@ -226,7 +209,6 @@ export function resolveAgentsInitMcpTargets(
 export const ALL_AGENTS_INIT_MCP_TARGETS: readonly AgentsInitMcpTarget[] =
   Object.freeze(AGENTS_INIT_MCP_REGISTRY.map((def) => def.id));
 
-/** Count of registry entries with `defaultOnMcp` — useful for docs/tests drift checks. */
 export function countDefaultMcpTargets(): number {
   return AGENTS_INIT_MCP_REGISTRY.filter((def) => def.defaultOnMcp).length;
 }

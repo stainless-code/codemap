@@ -505,8 +505,6 @@ describe("runAgentsInit", () => {
         "# My team codemap override\n",
         "utf-8",
       );
-      // A refused target is named as failed and the run reports false
-      // (CLI exit 1) instead of throwing past the remaining targets.
       const lines: string[] = [];
       const originalLog = console.log;
       console.log = (...args: unknown[]) => {
@@ -579,7 +577,6 @@ describe("runAgentsInit", () => {
   });
 });
 
-/** Minimal inner block for pointer tests (matches legacy migration heuristic). */
 const POINTER_INNER_TEST = `# Codemap
 
 This project uses [Codemap](https://github.com/stainless-code/codemap) — test.
@@ -651,7 +648,6 @@ describe("upsertCodemapPointerFile", () => {
         above + own + below,
       );
 
-      // The user writes about codemap, with everything that the section has.
       const mention = `Never deploy on Fridays.\n\n${POINTER_INNER_TEST}\n`;
       expect(run(mention, 2).toString()).toBe(`${mention}\n${own}\n`);
 
@@ -660,7 +656,6 @@ describe("upsertCodemapPointerFile", () => {
         `${crlf}\r\n${own.replaceAll("\n", "\r\n")}\r\n`,
       );
 
-      // The end marker is gone: the text after the begin marker isn't ours.
       const broken = `${CODMAP_POINTER_BEGIN}\nMine now.\n`;
       expect(run(broken, 2).toString()).toBe(`${broken}\n${own}\n`);
 

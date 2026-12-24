@@ -114,15 +114,11 @@ export async function createCodemap(
 
   const loaded = await loadUserConfig(root, options.configFile);
   const merged = parseCodemapUserConfig({ ...loaded, ...options.config });
-  // The mode guards (leave ephemeral, enter ephemeral, one root per process)
-  // live in `initCodemap` so the CLI / MCP / HTTP boot path gets them too.
   const nextConfig = resolveCodemapConfig(root, merged, {
     ephemeral: options.ephemeral === true,
   });
   // Ephemeral state is one in-memory handle keyed to the config, so installing
-  // a new config is what makes the next open replace that handle. A re-init is
-  // therefore an ephemeral operation like any other: queue it, or it could swap
-  // the handle out from under a build that is already running.
+  // a new config is what makes the next open replace that handle.
   if (options.ephemeral === true || isEphemeralMode()) {
     await runExclusive(() => initCodemap(nextConfig));
   } else {
@@ -197,14 +193,11 @@ export class Codemap {
     index_freshness: IndexFreshness | null;
   }> {
     if (isEphemeralMode()) {
-      // There is no existing in-memory index to read without building, so the
-      // parser's refusal of `--ephemeral --no-auto-index` applies here too.
       if (options?.noAutoIndex === true) {
         throw new Error(EPHEMERAL_NO_AUTO_INDEX_MESSAGE);
       }
       // Both refusals follow from the text alone: check the SQL before the
-      // queue and the build, the order `codemap query --ephemeral` uses, so bad
-      // SQL costs one scan instead of a whole index.
+      // queue and the build.
       assertAdHocSqlAllowed(sql);
       assertSingleQueryStatement(sql);
       // Build (if needed) and read as one queued operation: a queue entry
@@ -300,9 +293,6 @@ export class Codemap {
    * rejection.
    */
   close(): void {
-    // Fire-and-forget: the attached handler keeps a queued failure from
-    // becoming an unhandled rejection, and `closeAsync()` is where a caller
-    // reports it.
     void this.closeAsync().catch(() => {});
   }
 

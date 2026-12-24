@@ -1,9 +1,3 @@
-/**
- * Minimal JSONC editor for MCP/settings config files: comments, trailing
- * commas, a byte-order mark, tabs, CRLF and long numbers survive untouched.
- * Only one member's value span is ever replaced, or one member inserted.
- */
-
 interface JsoncMember {
   key: string;
   keyStart: number;
@@ -123,7 +117,9 @@ function scanObject(
   }
 }
 
-/** Last member wins, matching how JSON.parse reads duplicate keys. */
+/**
+ * External: last member wins, matching how `JSON.parse` reads duplicate keys.
+ */
 function lastMember(
   members: readonly JsoncMember[],
   key: string,
@@ -153,8 +149,7 @@ export function detectJsonEol(text: string): "\n" | "\r\n" {
 
 export function detectJsonIndentUnit(text: string): string {
   for (const m of text.matchAll(/\n([ \t]+)\S/g)) {
-    // A line that only continues a block comment (` * text`) is not a
-    // nesting level; its spaces must not become the indent unit.
+    // A line that only continues a block comment is not a nesting level.
     if (
       m[1] !== undefined &&
       !text.slice(m.index + m[0].length).startsWith("*")
@@ -192,11 +187,6 @@ interface SameLineTrailing {
   hasComment: boolean;
 }
 
-/**
- * Scan spaces/tabs and comments on the same line starting at `from`.
- * A `//` comment runs to the end of its line; the comment stays with the
- * member before it when a new member is inserted after it.
- */
 function scanSameLineTrailing(text: string, from: number): SameLineTrailing {
   let i = from;
   let commentStart = -1;
@@ -204,8 +194,8 @@ function scanSameLineTrailing(text: string, from: number): SameLineTrailing {
     while (text[i] === " " || text[i] === "\t") i++;
     if (text[i] === "/" && text[i + 1] === "/") {
       if (commentStart < 0) commentStart = i;
-      // Stop before `\r` too: in a CRLF file the comment (and the position
-      // a caller inserts at) ends before the `\r\n`, not between them.
+      // Stop before `\r` too: in a CRLF file the comment ends before the
+      // `\r\n`, not between them.
       while (i < text.length && text[i] !== "\n" && text[i] !== "\r") i++;
       return { end: i, commentStart, hasComment: true };
     }
@@ -221,12 +211,6 @@ function scanSameLineTrailing(text: string, from: number): SameLineTrailing {
   return { end: i, commentStart, hasComment: commentStart >= 0 };
 }
 
-/**
- * Insert `memberText` (which starts with the separator that belongs before
- * it: `,` included by the caller where needed) after the member ending at
- * `valueEnd`, keeping a same-line trailing comment with that member.
- * `commaText` is inserted before the comment when no comma follows it.
- */
 function insertAfterMemberWithTrailingComment(
   text: string,
   valueEnd: number,
@@ -243,7 +227,6 @@ function insertAfterMemberWithTrailingComment(
   if (trailing.hasComment) {
     const withMember =
       text.slice(0, trailing.end) + memberText + text.slice(trailing.end);
-    // The comma belongs right after the value, before its trailing spaces.
     const commaAt = valueEnd;
     return withMember.slice(0, commaAt) + commaText + withMember.slice(commaAt);
   }
@@ -273,9 +256,6 @@ function insertMember(
     if (inline) {
       return text.slice(0, closeBrace) + memberText + text.slice(closeBrace);
     }
-    // Keep the whitespace (blank lines, comments) already inside the empty
-    // object: strip only the trailing horizontal indent of the closing
-    // line, then put the member on its own line at member indent.
     const kept = inner.replace(/[ \t]+$/, "");
     const glue = kept === "" || kept.endsWith("\n") ? "" : eol;
     return (
@@ -321,9 +301,7 @@ function insertMember(
 
 interface NavResult {
   objStart: number;
-  /** Indent of the line holding the key that owns `objStart` ("" at root). */
   ownerIndent: string;
-  /** Index in `path` of the first missing intermediate member, or -1. */
   missingAt: number;
 }
 
@@ -347,7 +325,6 @@ function navigate(text: string, path: readonly string[]): NavResult {
   return { objStart, ownerIndent, missingAt: -1 };
 }
 
-/** Set (insert or replace) the member at `path`, creating intermediate objects. */
 export function setObjectMember(
   text: string,
   path: readonly string[],
@@ -393,7 +370,6 @@ export function setObjectMember(
   return fail(0, "cannot create member path");
 }
 
-/** Append a string to the array at `path` unless already present. */
 export function appendToStringArray(
   text: string,
   path: readonly string[],
@@ -445,11 +421,6 @@ export function appendToStringArray(
     if (!inner.includes("\n")) {
       return text.slice(0, closeBracket) + quoted + text.slice(closeBracket);
     }
-    // Empty array with gaps between the brackets. Keep any comment trivia
-    // inside: the value goes on a fresh line after the last comment, at
-    // element indent, and `]` returns to the key's indent. The key line
-    // (not the parent object's) sets both, as with a non-empty array whose
-    // first element sets the element indent.
     const keyIndent = indentOfLineAt(text, member.keyStart);
     const elemIndent = keyIndent + unit;
     let insertAt = arrStart + 1;
@@ -504,7 +475,6 @@ export function appendToStringArray(
   );
 }
 
-/** Tolerant parse for decisions: BOM, comments and trailing commas allowed. */
 export function parseJsonc(text: string): unknown {
   let out = "";
   let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
@@ -528,7 +498,6 @@ export function parseJsonc(text: string): unknown {
       continue;
     }
     if (c === ",") {
-      // Drop a trailing comma (only whitespace/comments before `}` or `]`).
       const next = skipTrivia(text, i + 1);
       if (text[next] !== "}" && text[next] !== "]") out += c;
       i++;

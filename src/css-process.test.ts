@@ -11,7 +11,6 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/** Parse `a.css` and `b.css` with a child that runs `script`. */
 function parseWith(script: string) {
   root = mkdtempSync(join(tmpdir(), "codemap-css-process-"));
   for (const name of ["a", "b"]) {

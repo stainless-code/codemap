@@ -1,10 +1,5 @@
 type Version = [major: number, minor: number, patch: number];
 
-/**
- * Whether an npm range allows a version: `*`, `1`, `1.x`, `1.2.3`, `^`, `~`,
- * comparisons, and lists of them with spaces and `||`. Anything else, such as a
- * tag or a URL, allows none. A pre-release only matches itself and `*`.
- */
 export function satisfiesRange(version: string, range: string): boolean {
   const [release = "", preRelease] = version.split("+")[0]!.split(/-(.*)/);
   const actual = parse(release);

@@ -3,11 +3,6 @@ import { z } from "zod";
 import { DEFAULT_MIN_CLONE_TOKENS } from "./constants";
 import { compileSqliteGlob } from "./glob-match";
 
-/**
- * Why a `testReads` path value is refused, or `null` when it is a usable
- * project-relative path: blank, absolute, escaping (`..`), or a bare `./`
- * are configuration errors, not entries that silently do nothing.
- */
 function testReadsPathIssue(value: string): string | null {
   const trimmed = value.trim();
   if (trimmed.length === 0) return "must not be blank";

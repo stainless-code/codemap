@@ -1,7 +1,3 @@
-/**
- * IDE integration targets for `codemap agents init` — shared by init + MCP registry
- * without importing the full init module.
- */
 export type AgentsInitTarget =
   | "cursor"
   | "claude-md"
@@ -13,7 +9,6 @@ export type AgentsInitTarget =
   | "agents-md"
   | "gemini-md";
 
-/** Same order as interactive multiselect in `agents-init-interactive.ts`. */
 export const AGENTS_INIT_TARGET_IDS: readonly AgentsInitTarget[] = [
   "cursor",
   "claude-md",
@@ -28,7 +23,6 @@ export const AGENTS_INIT_TARGET_IDS: readonly AgentsInitTarget[] = [
 
 const AGENTS_INIT_TARGET_ID_SET = new Set<string>(AGENTS_INIT_TARGET_IDS);
 
-/** Targets that mirror `.agents/rules` (and Cursor also `.agents/skills`) via per-file symlink or copy. */
 export const AGENTS_INIT_SYMLINK_TARGETS: readonly AgentsInitTarget[] = [
   "cursor",
   "windsurf",
@@ -91,10 +85,6 @@ export function parseAgentsInitAgents(raw: string[]): AgentsInitTarget[] {
   return out;
 }
 
-/**
- * Parse `--targets` argv segments (`cursor,copilot` or repeated flags).
- * Dedupes while preserving first-seen order.
- */
 export function parseAgentsInitTargets(raw: string[]): AgentsInitTarget[] {
   const out: AgentsInitTarget[] = [];
   const seen = new Set<AgentsInitTarget>();

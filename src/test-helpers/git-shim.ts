@@ -2,10 +2,6 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
-/**
- * Runs `script` (POSIX shell) for every `git log --numstat` until the returned
- * function is called. All other commands go to Git.
- */
 export function replaceGitLog(script: string): () => void {
   const dir = mkdtempSync(join(tmpdir(), "codemap-git-shim-"));
   const shim = join(dir, "git");

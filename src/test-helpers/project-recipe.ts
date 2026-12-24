@@ -13,7 +13,6 @@ export function writeProjectRecipe(
   writeFileSync(join(dir, `${id}.md`), markdown);
 }
 
-/** An apply recipe that renames a marker word on its line. */
 export function writeRenameMarkerRecipe(root: string): void {
   writeProjectRecipe(
     root,
@@ -43,7 +42,6 @@ Renames a marker word.
   );
 }
 
-/** A query recipe with two required params and an action. */
 export function writeSymbolsByKindRecipe(root: string): void {
   writeProjectRecipe(
     root,

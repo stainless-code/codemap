@@ -1,6 +1,6 @@
 /**
- * Outcome-shaped CLI aliases — thin wrappers over `query --recipe <args>`.
- * Shared by `src/cli/aliases.ts` and `context-engine` cli_entry_hints (keep in sync).
+ * Shared by `src/cli/aliases.ts` and `context-engine` cli_entry_hints (keep in
+ * sync).
  */
 export const OUTCOME_ALIASES = Object.freeze({
   "dead-code": ["untested-and-dead"],

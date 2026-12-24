@@ -41,10 +41,8 @@ let root: string;
 
 beforeAll(() => {
   parent = realpathSync(mkdtempSync(join(tmpdir(), "codemap-tsconfig-")));
-  // TypeScript also walks the folder above for some patterns.
   root = join(parent, "pro.ject");
   for (const file of FILES) write(file, "");
-  // The project itself holds nothing, so only the reference can say "in".
   write("tsconfig.json", {
     files: [],
     references: [{ path: "./tsconfig.app.json" }],
@@ -153,7 +151,6 @@ describe("the files of a tsconfig are the ones TypeScript finds", () => {
     });
   }
 
-  // On Windows, TypeScript matches "/" with no file, because paths start with a drive.
   it.skipIf(process.platform === "win32")(
     "for a pattern that is the root of the disk",
     () => {
@@ -188,6 +185,100 @@ describe("the files of a tsconfig are the ones TypeScript finds", () => {
       const base = config();
       const { codemap, typescript } = included(own, base);
       expect(codemap, JSON.stringify([own, base])).toEqual(typescript);
+    }
+  });
+});
+
+describe("reader rules beyond file inclusion", () => {
+  function project(files: Record<string, string>): string {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "codemap-tsreader-")));
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), content);
+    }
+    return dir;
+  }
+
+  it("a file no project includes gets the nearest tsconfig's conditions", () => {
+    const dir = project({
+      "tsconfig.json": JSON.stringify({
+        include: ["src"],
+        compilerOptions: { customConditions: ["near"] },
+      }),
+      "src/a.ts": "",
+      "other/b.ts": "",
+    });
+    try {
+      const reader = createTsconfigReader(NEAREST_TSCONFIG);
+      expect(reader.conditionsFor(join(dir, "other", "b.ts"))).toEqual([
+        "near",
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("inputsOf reads referenced configs and missing extended files too", () => {
+    const dir = project({
+      "tsconfig.json": JSON.stringify({
+        extends: "./missing-base.json",
+        references: [{ path: "./tsconfig.app.json" }],
+      }),
+      "tsconfig.app.json": "{}",
+    });
+    try {
+      const reader = createTsconfigReader(NEAREST_TSCONFIG);
+      const inputs = reader.inputsOf([join(dir, "tsconfig.json")]);
+      expect(inputs.has(join(dir, "tsconfig.app.json"))).toBe(true);
+      expect(inputs.has(join(dir, "missing-base.json"))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("sourcesOf stays silent without rootDir or composite", () => {
+    const dir = project({
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: { outDir: "dist" },
+      }),
+    });
+    try {
+      const reader = createTsconfigReader(NEAREST_TSCONFIG);
+      expect(reader.sourcesOf(dir, join(dir, "dist", "a.js"))).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a bare * paths pattern is not an alias", () => {
+    const dir = project({
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: {
+          baseUrl: ".",
+          paths: { "*": ["./src/*"] },
+        },
+      }),
+      "a.ts": "",
+    });
+    try {
+      const reader = createTsconfigReader(NEAREST_TSCONFIG);
+      expect(reader.isAlias(join(dir, "a.ts"), "anything")).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads a tsconfig with comments and trailing commas", () => {
+    const dir = project({
+      "tsconfig.json":
+        '{\n  // a comment\n  "compilerOptions": {\n    "customConditions": ["c"],\n  },\n}\n',
+      "a.ts": "",
+    });
+    try {
+      const reader = createTsconfigReader(NEAREST_TSCONFIG);
+      expect(reader.conditionsFor(join(dir, "a.ts"))).toEqual(["c"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

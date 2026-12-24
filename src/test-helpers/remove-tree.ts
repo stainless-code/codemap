@@ -2,7 +2,6 @@ import { rmSync } from "node:fs";
 
 const RETRYABLE = new Set(["EBUSY", "EPERM", "ENOTEMPTY", "EACCES"]);
 
-/** Windows can hold files for a moment after the process that used them ended. */
 export async function removeTree(root: string): Promise<void> {
   const deadline = Date.now() + (process.platform === "win32" ? 10_000 : 0);
   for (;;) {

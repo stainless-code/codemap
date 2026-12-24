@@ -15,7 +15,6 @@ const TYPESCRIPT = [".ts", ".tsx", ".mts", ".cts"];
 const JAVASCRIPT = [".js", ".jsx", ".mjs", ".cjs"];
 const COMPILED = /(?:\.d\.[cm]?ts|\.[cm]?jsx?)$/;
 
-/** Folders that a build adds for one of its formats: `dist/esm/index.js`. */
 const FORMAT_FOLDERS: ReadonlySet<string> = new Set([
   "esm",
   "cjs",
@@ -26,11 +25,6 @@ const FORMAT_FOLDERS: ReadonlySet<string> = new Set([
   "prod",
 ]);
 
-/**
- * Finds the source behind the build of an own package, whether the build is
- * there or not. Paths are relative to the project. It answers only where one
- * file is certain.
- */
 export function createSourceFinder(
   root: string,
   tsconfigs: () => TsconfigReader,
@@ -39,7 +33,6 @@ export function createSourceFinder(
   const isFile = (path: string): boolean =>
     statSync(join(root, path), { throwIfNoEntry: false })?.isFile() ?? false;
 
-  /** Files with one of the names; a TypeScript source goes first. */
   function filesNamed(names: readonly string[]): string[] {
     for (const extensions of [TYPESCRIPT, JAVASCRIPT]) {
       const files = names
@@ -50,7 +43,6 @@ export function createSourceFinder(
     return [];
   }
 
-  /** What the tsconfig files of the package compile to `path`. */
   function compiledFrom(
     { directory }: OwnPackage,
     path: string,
@@ -65,7 +57,6 @@ export function createSourceFinder(
     );
   }
 
-  /** Files that have the name of `path` and the place in `src` for it. */
   function sameNamed(ownPackage: OwnPackage, path: string): string[] {
     const { directory } = ownPackage;
     const segments = posix.relative(directory, withoutExtension(path));
@@ -85,7 +76,6 @@ export function createSourceFinder(
     );
   }
 
-  /** Whether a build writes `path`. */
   function isBuilt(ownPackage: OwnPackage, path: string): boolean {
     if (!COMPILED.test(path)) return false;
     return (
@@ -99,7 +89,6 @@ export function createSourceFinder(
     isFile(path) &&
     !isInBuildFolder(ownPackage, path);
 
-  /** The source of what the manifest names for a subpath (`"."`, `"./v4"`). */
   function sourceOf(
     ownPackage: OwnPackage,
     subpath: string,
@@ -149,13 +138,10 @@ function onlyOne(paths: readonly string[]): string | undefined {
 
 interface Targets {
   types: string | undefined;
-  /** The file that runs. */
   code: string | undefined;
-  /** Whether one file runs for every subpath, but each has its own types. */
   isShared: boolean;
 }
 
-/** The files that the manifest names for a subpath and that a build can write. */
 function targetsOf(
   { directory, exports, main, module, types }: OwnPackage,
   subpath: string,
@@ -186,7 +172,6 @@ function targetsOf(
   };
 }
 
-/** The target that the first matching condition names, as Node picks it. */
 function selectTarget(
   entry: unknown,
   conditions: ReadonlySet<string>,

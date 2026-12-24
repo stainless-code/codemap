@@ -29,10 +29,6 @@ import type { CodemapInvocationMode } from "./codemap-invocation";
 
 export { resolveAgentsTemplateDir } from "./agents-template-path";
 
-/**
- * Every regular file path under `dir` relative to `dir` (POSIX-style `/`).
- * Used for template paths (`--force` removal), template writes, and copy-mode IDE sync.
- */
 export function listRegularFilesRecursive(
   dir: string,
   relPrefix = "",
@@ -54,13 +50,6 @@ export function listRegularFilesRecursive(
   return out;
 }
 
-/**
- * Split a `/`-relative path into segments, rejecting `..` / `.` so callers
- * can't `join(destRoot, ...)` into a path that escapes `destRoot`. Defence
- * in depth — today's callers source `rel` from `listRegularFilesRecursive`
- * (package-controlled, never produces `..`); throwing surfaces future
- * regressions loudly instead of silently writing outside the dest.
- */
 export function relPathToAbsSegments(rel: string): string[] {
   const segments = rel.split("/").filter((s) => s.length > 0);
   for (const seg of segments) {
@@ -108,7 +97,6 @@ function filesContentEqual(a: string, b: string): boolean {
   return readFileSync(a).equals(readFileSync(b));
 }
 
-/** HTML comment — marks files init wrote or mirrors from bundled templates; `--force` overwrites only when present. */
 export const CODMAP_INIT_MANAGED = "<!-- codemap-init:managed -->";
 
 function fileHasCodemapInitMarker(path: string): boolean {
@@ -128,7 +116,6 @@ function refuseOverwriteNonManagedMirror(path: string): void {
   );
 }
 
-/** Bundled template paths under `rules/` and `skills/` (IDE mirrors sync these only). */
 export function resolveBundledAgentMirrorPaths(templateRoot?: string): {
   ruleFiles: string[];
   skillFiles: string[];
@@ -140,7 +127,6 @@ export function resolveBundledAgentMirrorPaths(templateRoot?: string): {
   };
 }
 
-/** Copy listed paths; never deletes paths outside `relPaths`. */
 function copyFilesGranular(
   srcRoot: string,
   destRoot: string,
@@ -171,7 +157,6 @@ function copyFilesGranular(
   }
 }
 
-/** Symlink listed paths; never deletes paths outside `relPaths`. */
 function symlinkFilesGranular(
   srcRoot: string,
   destRoot: string,
@@ -218,7 +203,6 @@ export {
   targetsNeedLinkMode,
 } from "./agents-init-targets";
 
-/** Per-file symlinks vs full file copies into IDE paths. */
 export type AgentsInitLinkMode = "symlink" | "copy";
 
 const POINTER_BODY = `This project uses [Codemap](https://github.com/stainless-code/codemap) — a structural SQLite index for AI agents.
@@ -252,7 +236,6 @@ See [GitHub Docs: custom instructions for Copilot](https://docs.github.com/copil
 
 `;
 
-/** HTML comments — invisible in most Markdown renderers; used to upsert without duplicating on re-run. */
 export const CODMAP_POINTER_BEGIN = "<!-- codemap-pointer:begin -->";
 export const CODMAP_POINTER_END = "<!-- codemap-pointer:end -->";
 
@@ -264,7 +247,10 @@ function escapeRegexChars(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** One whole block. A begin marker that lost its end must not swallow the text up to a later block. */
+/**
+ * One whole block. A begin marker that lost its end must not swallow the text
+ * up to a later block.
+ */
 function codemapPointerBlockRegex(): RegExp {
   const begin = escapeRegexChars(CODMAP_POINTER_BEGIN);
   return new RegExp(
@@ -273,15 +259,6 @@ function codemapPointerBlockRegex(): RegExp {
   );
 }
 
-/**
- * Create or merge a Codemap pointer file. Idempotent: managed section is between
- * {@link CODMAP_POINTER_BEGIN} / {@link CODMAP_POINTER_END}. The file belongs to the user:
- * everything outside the section stays byte for byte, also with `force`.
- * - **No file:** write managed block.
- * - **Existing + markers:** replace the section where it stands (updates stale template text).
- * - **Existing, no markers:** append managed block once, whatever the text says about codemap.
- * - **Not UTF-8:** leave the file alone, because writing it back would damage it.
- */
 export function upsertCodemapPointerFile(
   path: string,
   innerTemplate: string,
@@ -339,32 +316,17 @@ export function upsertCodemapPointerFile(
 }
 
 export interface AgentsInitOptions {
-  /** Project root (`.agents/` is created here). */
   projectRoot: string;
-  /** When `.agents/` exists, replace only files that ship in `templates/agents` (and allow integration overwrites per target). */
   force?: boolean;
-  /** Extra tool integrations (after `.agents/` is written). */
   targets?: AgentsInitTarget[];
-  /**
-   * Used when any symlink-style target is selected (\`cursor\`, \`windsurf\`, \`continue\`, \`cline\`, \`amazon-q\`).
-   * Default \`symlink\`.
-   */
   linkMode?: AgentsInitLinkMode;
-  /** Write MCP config for supported integrations (see `docs/agents.md`). */
   mcp?: boolean;
-  /** Alias for `targets` from `--agent` (merged with `targets`). */
   agents?: AgentsInitTarget[];
-  /** Directory that receives `.agents/` and wiring instead of `projectRoot`. */
   dir?: string;
-  /** Select every integration and every MCP target (including user-global). */
   all?: boolean;
-  /** Wire only hosts that already have a non-empty setup in the project. Never reads the home directory. */
   detect?: boolean;
-  /** Write MCP config when MCP is requested (`mcp` or `mcpWrite`); when false, print it instead. Library default is true; the CLI passes false unless `--write` is given. */
   mcpWrite?: boolean;
-  /** `global` writes configs calling a global `codemap`; `auto` (default) keeps package-manager detection. */
   mcpInvocation?: CodemapInvocationMode;
-  /** Test hook — defaults to `os.homedir()` for user-global MCP configs. */
   homeDir?: string;
 }
 
@@ -606,12 +568,6 @@ function effectiveRootOf(options: AgentsInitOptions): string {
   return options.projectRoot;
 }
 
-/**
- * Reconcile the self-managed `<state-dir>/.gitignore` (per plan §D11 +
- * Tracer 2). Idempotent: writes only on drift; logs only on actual change.
- * Replaces the per-feature root `.gitignore` patching the old version did
- * — root is no longer touched (nested `.gitignore` covers every artifact).
- */
 export function ensureGitignoreCodemapPattern(projectRoot: string): void {
   const stateDir = resolveStateDir({ root: projectRoot });
   const result = ensureStateGitignore(stateDir);
@@ -644,9 +600,6 @@ function wireAgentsRulesTo(
   );
 }
 
-/**
- * Wire Cursor or other tools after `.agents/` exists.
- */
 const TARGET_FAILURE_LABELS: Record<AgentsInitTarget, string> = {
   cursor: ".cursor/rules",
   "claude-md": "CLAUDE.md",
@@ -659,11 +612,6 @@ const TARGET_FAILURE_LABELS: Record<AgentsInitTarget, string> = {
   "gemini-md": "GEMINI.md",
 };
 
-/**
- * Wire one integration per target. A target that refuses (for example a
- * pointer file that is a link outside the project) is named as failed and
- * the remaining targets still run; returns false when any target failed.
- */
 export function applyAgentsInitTargets(
   projectRoot: string,
   targets: AgentsInitTarget[],
@@ -789,7 +737,10 @@ export function applyAgentsInitTargets(
   return allOk;
 }
 
-/** Cursor requires `.mdc` for frontmatter-based rules; templates ship as `.md`. */
+/**
+ * External: Cursor requires `.mdc` for frontmatter-based rules; templates ship
+ * as `.md`.
+ */
 function mdToMdc(rel: string): string {
   return rel.endsWith(".md") ? rel.slice(0, -3) + ".mdc" : rel;
 }
@@ -844,7 +795,6 @@ async function maybeApplyAgentsInitMcp(
   });
 }
 
-/** Side-effect-only path when `.agents/` exists and `--force` is off. */
 function applyMaybeAgentsInitTargetsOnExisting(
   options: AgentsInitOptions,
   root: string,
@@ -863,11 +813,6 @@ function applyMaybeAgentsInitTargetsOnExisting(
   return targetsOk;
 }
 
-/**
- * Copy bundled `rules/` and `skills/` into `<projectRoot>/.agents/`, optional integrations, `.gitignore` hint.
- * **`--force`** deletes only template-backed files, then writes those files again with per-file copies — your other files under **`.agents/`**, **`rules/`**, or **`skills/`** stay.
- * @returns `false` when `.agents/` exists and `--force` was not used (unless only side effects like `--targets` / `--mcp`).
- */
 export async function runAgentsInit(
   options: AgentsInitOptions,
 ): Promise<boolean> {

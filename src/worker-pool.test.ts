@@ -18,7 +18,6 @@ import {
 
 const repoRoot = join(import.meta.dir, "..");
 const minimalRoot = isolatedMinimalFixture();
-/** Mirrors `INLINE_PARSE_MAX` in `worker-pool.ts`. */
 const WORKER_POOL_INLINE_PARSE_MAX = 12;
 
 describe("parseParseWorkerCountOverride", () => {
@@ -100,7 +99,6 @@ describe("parseFilesParallel", () => {
 
     const running = parse();
     const queued = parse();
-    // The first messages are on their way to the workers.
     await Bun.sleep(1);
     workers.dispose();
     expect(await Promise.all([running, queued])).toEqual([stopped, stopped]);

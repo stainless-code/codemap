@@ -1,6 +1,5 @@
 import type { CodemapDatabase } from "../db";
 
-/** Rows about a run, and rows that a user keeps across rebuilds. */
 const NOT_COMPARED = new Set([
   "meta",
   "query_baselines",
@@ -10,7 +9,6 @@ const NOT_COMPARED = new Set([
   "file_churn_ingest",
 ]);
 
-/** Row numbers and times, which differ between two equal indexes. */
 const NOT_COMPARED_COLUMNS = new Set([
   "id",
   "indexed_at",
@@ -21,11 +19,6 @@ const NOT_COMPARED_COLUMNS = new Set([
 
 const quote = (name: string): string => `"${name}"`;
 
-/**
- * All rows of the index as sorted texts, by table. A column that holds the
- * number of another row shows that row instead, so an updated index and a
- * rebuilt one give the same texts.
- */
 export function indexRows(db: CodemapDatabase): Record<string, string[]> {
   const tables = db
     .query<{ name: string }>(
@@ -81,7 +74,6 @@ export function indexRows(db: CodemapDatabase): Record<string, string[]> {
           .map((column) => {
             const target = targets.get(column);
             const value = row[column];
-            // A row that points into its own table is compared by its place.
             if (target === table) return `${column}=${value !== null}`;
             if (target === undefined || value === null) {
               return `${column}=${String(value)}`;

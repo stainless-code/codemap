@@ -11,11 +11,8 @@ import { isAbsolute, join, relative } from "node:path";
  * `../outside.json` would collide.
  */
 export interface OutsidePayload {
-  /** Scratch directory holding the file; remove it when the test ends. */
   dir: string;
-  /** Absolute path — the "absolute path outside the root" argument. */
   absPath: string;
-  /** Root-relative escape path, e.g. `../codemap-outside-payload-abc/churn.json`. */
   escapePath: string;
 }
 
@@ -26,8 +23,8 @@ export function createOutsidePayload(
 ): OutsidePayload {
   const dir = mkdtempSync(join(tmpdir(), "codemap-outside-payload-"));
   const escapePath = relative(projectRoot, dir);
-  // A TMPDIR inside the project root would put the "outside" payload inside
-  // it, and every escape test would pass without testing an escape.
+  // A TMPDIR inside the project root would put the "outside" payload inside it,
+  // and every escape test would pass without testing an escape.
   if (!escapePath.startsWith("..") && !isAbsolute(escapePath)) {
     throw new Error(
       `createOutsidePayload: scratch dir ${dir} is inside ${projectRoot}; point TMPDIR outside the project root.`,
@@ -38,7 +35,6 @@ export function createOutsidePayload(
   return { dir, absPath, escapePath: relative(projectRoot, absPath) };
 }
 
-/** Create `<projectRoot>/<linkName>` as a symlink to `target` (outside). */
 export function linkOutside(
   projectRoot: string,
   linkName: string,

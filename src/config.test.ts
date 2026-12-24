@@ -52,8 +52,6 @@ describe("parseCodemapUserConfig / defineConfig", () => {
     );
   });
 
-  // Item 3: only `strict` tokens are produced, so `renamed`/`loose` must be
-  // rejected at config parse — never stored and read back as strict results.
   it("rejects unimplemented clone modes at config resolution", () => {
     expect(() =>
       parseCodemapUserConfig({ clones: { mode: "renamed" } }),
@@ -127,6 +125,29 @@ describe("resolveCodemapConfig", () => {
     const r = resolveCodemapConfig(dir, user);
     expect(r.databasePath).toBe(join(dir, "data.db"));
     expect(r.include).toEqual(["**/*.ts"]);
+  });
+
+  it("ephemeral wins over a user-config databasePath", () => {
+    const r = resolveCodemapConfig(
+      dir,
+      { databasePath: "data.db" },
+      { ephemeral: true },
+    );
+    expect(r.ephemeral).toBe(true);
+    expect(r.databasePath).toBe(":memory:");
+  });
+
+  it("the CLI flag wins over the config file and says so", () => {
+    const errors: unknown[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => errors.push(args.join(" "));
+    try {
+      const r = resolveCodemapConfig(dir, { fts5: false }, { fts5Cli: true });
+      expect(r.fts5).toBe(true);
+    } finally {
+      console.error = original;
+    }
+    expect(errors.join("\n")).toContain("CLI override");
   });
 
   it("replaces default excludeDirNames when user provides a list", () => {
