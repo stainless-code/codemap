@@ -30,8 +30,12 @@ function fixtureEnv(): NodeJS.ProcessEnv {
   return e;
 }
 
-function git(args: string[]): string {
-  const r = spawnSync("git", args, { cwd: projectRoot, env: fixtureEnv() });
+function git(args: string[], input?: string): string {
+  const r = spawnSync("git", args, {
+    cwd: projectRoot,
+    env: fixtureEnv(),
+    input,
+  });
   if (r.status !== 0) {
     throw new Error(`git ${args.join(" ")}: ${r.stderr.toString().trim()}`);
   }
@@ -168,6 +172,52 @@ describe("getFilesChangedSince", () => {
         ok: true,
         files: new Set(["src/fresh/deep/inner.ts", "src/fresh/new.ts"]),
       });
+    });
+
+    it("answers for a project in a folder of the repository", () => {
+      const project = join(projectRoot, "packages/app");
+      mkdirSync(join(project, "src"), { recursive: true });
+      mkdirSync(join(projectRoot, "src"));
+      writeFileSync(join(project, "src/committed.ts"), "");
+      writeFileSync(join(project, "src/edited.ts"), "");
+      const base = commitAll("add project");
+      writeFileSync(join(project, "src/committed.ts"), "export {};\n");
+      writeFileSync(join(projectRoot, "src/outside-committed.ts"), "");
+      commitAll("change project");
+      writeFileSync(join(project, "src/edited.ts"), "export {};\n");
+      writeFileSync(join(project, "src/new.ts"), "");
+      writeFileSync(join(projectRoot, "src/outside.ts"), "");
+
+      const files = new Set([
+        "src/committed.ts",
+        "src/edited.ts",
+        "src/new.ts",
+      ]);
+      const env = fixtureEnv();
+      expect(getFilesChangedSince(base, project, env)).toEqual({
+        ok: true,
+        files,
+      });
+      expect(
+        getFilesChangedSince(base, project, env, { renamesAsChanges: true }),
+      ).toEqual({ ok: true, files });
+    });
+
+    it("lists more changed files than fit into the default output limit", () => {
+      writeFileSync(join(projectRoot, "a.ts"), "");
+      const base = commitAll("add a");
+      const blob = git(["hash-object", "a.ts"]);
+      const folder = "generated".repeat(10);
+      const count = 12_000;
+      const entries = Array.from(
+        { length: count },
+        (_, i) => `100644 ${blob}\t${folder}/${i}.ts\n`,
+      );
+      git(["update-index", "--add", "--index-info"], entries.join(""));
+      git(["commit", "-q", "-m", "add generated", "--no-gpg-sign"]);
+
+      const r = getFilesChangedSince(base, projectRoot, fixtureEnv());
+      expect(r.ok && r.files.size).toBe(count);
     });
 
     it("does not write the index of Git, also when its file times are old", () => {
