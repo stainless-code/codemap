@@ -629,6 +629,7 @@ async function runCodemapIndexBody(
 ): Promise<IndexRun> {
   const phases = options.performance ? new PhaseRecorder() : undefined;
   const reading: { history?: ReturnType<typeof readChurnHistoryAhead> } = {};
+  const forgetAnswers = context.resolver.keepAnswers();
   try {
     return await refreshIndexTables(db, options, context, reading, phases);
   } catch (error) {
@@ -645,6 +646,7 @@ async function runCodemapIndexBody(
     }
     throw error;
   } finally {
+    forgetAnswers();
     // Nobody waits for it after an error.
     reading.history?.cancel();
     phases?.stop();

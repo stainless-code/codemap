@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -27,7 +28,7 @@ import {
   setMeta,
 } from "../db";
 import { hashContent } from "../hash";
-import { configureResolver } from "../resolver";
+import { configureResolver, resolveModuleSpecifier } from "../resolver";
 import { getCodemapConfig, getProjectRoot, initCodemap } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import { replaceGitLog } from "../test-helpers/git-shim";
@@ -152,6 +153,35 @@ describe("runCodemapIndex", () => {
           ),
       };
     };
+
+    test.each([false, true])(
+      "keeps no answer about own packages (failed: %p)",
+      async (isFailing) => {
+        const root = realpathSync(tempDir("codemap-run-index-"));
+        const write = (path: string, content: string) => {
+          mkdirSync(join(root, path, ".."), { recursive: true });
+          writeFileSync(join(root, path), content);
+        };
+        write("package.json", '{ "workspaces": ["packages/*"] }');
+        write(
+          "packages/foo/package.json",
+          '{ "name": "@local/foo", "main": "./dist/index.js" }',
+        );
+        write("a.ts", 'import "@local/foo";\n');
+        const { db, run } = start(root, isFailing);
+        try {
+          expect(await run()).toEqual(
+            isFailing ? expect.stringContaining("UNIQUE") : "done",
+          );
+          write("packages/foo/src/index.ts", "");
+          expect(resolveModuleSpecifier(join(root, "a.ts"), "@local/foo")).toBe(
+            "packages/foo/src/index.ts",
+          );
+        } finally {
+          closeDb(db);
+        }
+      },
+    );
 
     test.skipIf(process.platform === "win32")(
       "that failed, Git no longer reads the history",

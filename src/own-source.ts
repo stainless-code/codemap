@@ -1,6 +1,7 @@
 import { statSync } from "node:fs";
 import { join, posix, relative } from "node:path";
 
+import type { DiskAnswers } from "./disk-answers";
 import {
   entryOf,
   isDeclarationFile,
@@ -28,11 +29,12 @@ const FORMAT_FOLDERS: ReadonlySet<string> = new Set([
 /**
  * Finds the source behind the build of an own package, whether the build is
  * there or not. Paths are relative to the project. It answers only where one
- * file is certain, and keeps its answers: many files import the same package.
+ * file is certain.
  */
 export function createSourceFinder(
   root: string,
   tsconfigs: () => TsconfigReader,
+  answers: DiskAnswers,
 ) {
   const isFile = (path: string): boolean =>
     statSync(join(root, path), { throwIfNoEntry: false })?.isFile() ?? false;
@@ -48,25 +50,19 @@ export function createSourceFinder(
     return [];
   }
 
-  const compiled = new Map<string, readonly string[]>();
-
   /** What the tsconfig files of the package compile to `path`. */
   function compiledFrom(
     { directory }: OwnPackage,
     path: string,
   ): readonly string[] {
-    const key = `${directory}\0${path}`;
-    let sources = compiled.get(key);
-    if (sources === undefined) {
-      sources = filesNamed(
+    return answers.get(`compiled\0${directory}\0${path}`, () =>
+      filesNamed(
         tsconfigs()
           .sourcesOf(join(root, directory), join(root, withoutExtension(path)))
           .map((source) => relative(root, source).replaceAll("\\", "/"))
           .filter((source) => !source.startsWith("..")),
-      );
-      compiled.set(key, sources);
-    }
-    return sources;
+      ),
+    );
   }
 
   /** Files that have the name of `path` and the place in `src` for it. */
@@ -103,19 +99,16 @@ export function createSourceFinder(
     isFile(path) &&
     !isInBuildFolder(ownPackage, path);
 
-  const sources = new Map<string, string | undefined>();
-
   /** The source of what the manifest names for a subpath (`"."`, `"./v4"`). */
   function sourceOf(
     ownPackage: OwnPackage,
     subpath: string,
     conditions: readonly string[],
   ): string | undefined {
-    const key = [ownPackage.directory, subpath, ...conditions].join("\0");
-    if (!sources.has(key)) {
-      sources.set(key, findSource(ownPackage, subpath, conditions));
-    }
-    return sources.get(key);
+    return answers.get(
+      ["source", ownPackage.directory, subpath, ...conditions].join("\0"),
+      () => findSource(ownPackage, subpath, conditions),
+    );
   }
 
   function findSource(
