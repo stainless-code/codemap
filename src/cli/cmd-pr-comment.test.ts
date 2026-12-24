@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { tempDirs } from "../test-helpers/temp-dirs";
 import { parsePrCommentRest, runPrCommentCmd } from "./cmd-pr-comment";
+
+installCodemapTestTeardown();
+const makeTempDir = tempDirs();
 
 describe("parsePrCommentRest", () => {
   it("parses input path and flags", () => {
@@ -54,7 +58,7 @@ describe("runPrCommentCmd stdin guard", () => {
   });
 
   it("names the expected shape when --shape audit gets SARIF input", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-pr-comment-"));
+    const root = makeTempDir("codemap-pr-comment-");
     const stderr = spyOn(console, "error").mockImplementation(() => {});
     try {
       writeFileSync(
@@ -77,7 +81,6 @@ describe("runPrCommentCmd stdin guard", () => {
       process.exitCode = 0;
     } finally {
       stderr.mockRestore();
-      rmSync(root, { recursive: true, force: true });
     }
   });
 });

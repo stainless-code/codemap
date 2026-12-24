@@ -8,8 +8,11 @@ export function deterministicGitEnv(): NodeJS.ProcessEnv {
     if (name.startsWith("GIT_") || name.startsWith("HUSKY")) continue;
     env[name] = value;
   }
-  env.GIT_AUTHOR_DATE = "2026-01-01T00:00:00Z";
-  env.GIT_COMMITTER_DATE = "2026-01-01T00:00:00Z";
+  for (const role of ["AUTHOR", "COMMITTER"]) {
+    env[`GIT_${role}_NAME`] = "Test";
+    env[`GIT_${role}_EMAIL`] = "test@example.com";
+    env[`GIT_${role}_DATE`] = "2026-01-01T00:00:00Z";
+  }
   return env;
 }
 
