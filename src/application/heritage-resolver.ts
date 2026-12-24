@@ -1,6 +1,7 @@
 import { appendRows } from "../append-rows";
 import type { CodemapDatabase, TypeHeritageRow } from "../db";
 import {
+  IN_CHUNK,
   findMergedNamespaceMember,
   isGlobalAugmentation,
   isNamespaceGroupExported,
@@ -581,9 +582,6 @@ export function expandHeritageResolveScope(
   }
   return [...scope];
 }
-
-/** External: SQLite caps one statement's parameters; chunk `IN` lists well under it. */
-const IN_CHUNK = 400;
 
 function selectIn<T>(
   db: CodemapDatabase,

@@ -71,14 +71,14 @@ function resolveAffectedEmitters(
        WHERE emit.method = 'emit'
          AND reg.file_path IN (${placeholders})`,
     )
-    .all(MAX_HEURISTIC_EDGES_PER_FILE, ...requested) as { file_path: string }[];
+    .all(MAX_HEURISTIC_EDGES_PER_FILE, ...requested);
 
   const affected = new Set(requested);
   for (const row of rows) affected.add(row.file_path);
   return [...affected];
 }
 
-(""); /** The cap bounds the join *input*: a common event name with thousands of
+/** The cap bounds the join *input*: a common event name with thousands of
  * same-receiver registrations would otherwise produce an N×M pair set that
  * the per-file budget discards anyway.
  */
@@ -103,9 +103,6 @@ function registrationCte(): string {
       FROM evented_calls
       WHERE method IN ('on', 'addListener', 'once', 'prependListener')
         AND handler_kind IS NOT NULL
-        -- Only inline handlers need a named caller to attribute the edge to:
-        -- a module-scope inline handler has none. Module-scope *identifier*
-        -- handlers still target their handler symbol, so they are kept.
         AND NOT (
           handler_kind = 'inline'
           AND caller_name = '<module>'
@@ -172,9 +169,7 @@ function loadJsxComponentEdges(
     ${fileClause}
     ORDER BY comp.file_path, je.line_start
   `;
-  return db
-    .query<HeuristicEdgeRow>(sql)
-    .all(...(filePaths ?? [])) as HeuristicEdgeRow[];
+  return db.query<HeuristicEdgeRow>(sql).all(...(filePaths ?? []));
 }
 
 /**
@@ -281,9 +276,7 @@ function loadEmitterHandlerEdges(
   const bindValues: (string | number)[] = [MAX_HEURISTIC_EDGES_PER_FILE];
   if (scoped) bindValues.push(...filePaths);
   bindValues.push(MAX_HEURISTIC_EDGES_PER_FILE);
-  return db
-    .query<HeuristicEdgeRow>(sql)
-    .all(...bindValues) as HeuristicEdgeRow[];
+  return db.query<HeuristicEdgeRow>(sql).all(...bindValues);
 }
 
 function dedupeEdges(

@@ -810,8 +810,8 @@ function bindingRows<T>(
       .all(filePaths[0]!);
   }
   const rows: T[] = [];
-  for (let i = 0; i < filePaths.length; i += BINDING_IN_CHUNK) {
-    const chunk = filePaths.slice(i, i + BINDING_IN_CHUNK);
+  for (let i = 0; i < filePaths.length; i += IN_CHUNK) {
+    const chunk = filePaths.slice(i, i + IN_CHUNK);
     appendRows(
       rows,
       db
@@ -825,7 +825,7 @@ function bindingRows<T>(
 }
 
 /** External: SQLite caps one statement's parameters; chunk `IN` lists well under it. */
-const BINDING_IN_CHUNK = 400;
+export const IN_CHUNK = 400;
 
 export function loadScopeIndex(
   db: CodemapDatabase,
