@@ -106,24 +106,27 @@ function parseCodeowners(body: string): OwnerRule[] {
 
 /** External: [CODEOWNERS syntax](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners#codeowners-syntax). */
 export function codeownersGlobToRegex(pattern: string): RegExp {
-  let p = pattern;
-  const anchored = p.startsWith("/");
-  if (anchored) p = p.slice(1);
-  const dirMatch = p.endsWith("/");
-  if (dirMatch) p = p.slice(0, -1);
+  const isDirectory = pattern.endsWith("/");
+  const isDirectChildren = pattern.endsWith("/*");
+  const path = isDirectory ? pattern.slice(0, -1) : pattern;
+  const isAnchored = path.includes("/");
 
-  const re = p
-    .replace(/[.+^$()|{}[\]\\?]/g, (c) => `\\${c}`)
+  const re = path
+    .replace(/^\//, "")
+    .replace(/[.+^$()|{}[\]\\]/g, (c) => `\\${c}`)
     .replace(/\*\*\//g, "::DSTAR_SLASH::")
     .replace(/\/\*\*/g, "::SLASH_DSTAR::")
     .replace(/\*\*/g, "::DSTAR::")
     .replace(/\*/g, "[^/]*")
+    .replace(/\?/g, "[^/]")
     .replace(/::DSTAR_SLASH::/g, "(?:[^/]+/)*")
     .replace(/::SLASH_DSTAR::/g, "(?:/.*)?")
     .replace(/::DSTAR::/g, ".*");
 
-  const prefix = anchored ? "^" : "(?:^|.*/)";
-  const suffix = dirMatch ? "(?:/.*)?$" : "$";
+  const prefix = isAnchored ? "^" : "(?:^|.*/)";
+  let suffix = "(?:/.*)?$";
+  if (isDirectory) suffix = "/.*$";
+  if (isDirectChildren) suffix = "$";
   return new RegExp(prefix + re + suffix);
 }
 
