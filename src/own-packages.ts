@@ -253,17 +253,29 @@ export function createOwnPackages(root: string) {
     );
   }
 
+  const realPaths = new Map<string, string | undefined>();
+
+  /** `undefined` when nothing is there. */
+  function realPathOf(path: string): string | undefined {
+    if (!realPaths.has(path)) {
+      let real: string | undefined;
+      try {
+        real = realpathSync(join(root, path));
+      } catch {
+        // A folder without an install, or a broken link.
+      }
+      realPaths.set(path, real);
+    }
+    return realPaths.get(path);
+  }
+
   /** Whether the nearest installed package with the name is not a link here. */
   function isCopyInstalled(folder: string, { name, directory }: OwnPackage) {
+    const own = realPathOf(directory);
+    if (own === undefined) return false;
     for (const parent of foldersUpFrom(folder)) {
-      try {
-        return (
-          realpathSync(join(root, parent, "node_modules", name)) !==
-          realpathSync(join(root, directory))
-        );
-      } catch {
-        continue;
-      }
+      const installed = realPathOf(posix.join(parent, "node_modules", name));
+      if (installed !== undefined) return installed !== own;
     }
     return false;
   }

@@ -208,7 +208,7 @@ export function createModuleResolver(
   let ownPackages: OwnPackages | undefined;
   const tsconfigReader = (): TsconfigReader =>
     (tsconfigs ??= createTsconfigReader(tsconfigPath));
-  const { isBuilt, sourceOf } = createSourceFinder(root, tsconfigReader);
+  let ownSources = createSourceFinder(root, tsconfigReader);
 
   function ownPackageOf(file: string, source: string): OwnPackage | undefined {
     if (!isPackageSpecifier(source)) return undefined;
@@ -302,6 +302,7 @@ export function createModuleResolver(
       ownPackage: OwnPackage,
       found: string | null,
     ): string | null {
+      const { isBuilt, sourceOf } = ownSources;
       if (found !== null && !isBuilt(ownPackage, found)) return found;
       const { importKind, conditions } = query;
       const { directory, exports } = ownPackage;
@@ -432,6 +433,7 @@ export function createModuleResolver(
     diskSpelling = undefined;
     tsconfigs = undefined;
     ownPackages = undefined;
+    ownSources = createSourceFinder(root, tsconfigReader);
     lookup = createLookup();
   }
 

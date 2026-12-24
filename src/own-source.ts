@@ -28,7 +28,7 @@ const FORMAT_FOLDERS: ReadonlySet<string> = new Set([
 /**
  * Finds the source behind the build of an own package, whether the build is
  * there or not. Paths are relative to the project. It answers only where one
- * file is certain.
+ * file is certain, and keeps its answers: many files import the same package.
  */
 export function createSourceFinder(
   root: string,
@@ -48,14 +48,25 @@ export function createSourceFinder(
     return [];
   }
 
+  const compiled = new Map<string, readonly string[]>();
+
   /** What the tsconfig files of the package compile to `path`. */
-  function compiledFrom({ directory }: OwnPackage, path: string): string[] {
-    return filesNamed(
-      tsconfigs()
-        .sourcesOf(join(root, directory), join(root, withoutExtension(path)))
-        .map((source) => relative(root, source).replaceAll("\\", "/"))
-        .filter((source) => !source.startsWith("..")),
-    );
+  function compiledFrom(
+    { directory }: OwnPackage,
+    path: string,
+  ): readonly string[] {
+    const key = `${directory}\0${path}`;
+    let sources = compiled.get(key);
+    if (sources === undefined) {
+      sources = filesNamed(
+        tsconfigs()
+          .sourcesOf(join(root, directory), join(root, withoutExtension(path)))
+          .map((source) => relative(root, source).replaceAll("\\", "/"))
+          .filter((source) => !source.startsWith("..")),
+      );
+      compiled.set(key, sources);
+    }
+    return sources;
   }
 
   /** Files that have the name of `path` and the place in `src` for it. */
@@ -92,8 +103,22 @@ export function createSourceFinder(
     isFile(path) &&
     !isInBuildFolder(ownPackage, path);
 
+  const sources = new Map<string, string | undefined>();
+
   /** The source of what the manifest names for a subpath (`"."`, `"./v4"`). */
   function sourceOf(
+    ownPackage: OwnPackage,
+    subpath: string,
+    conditions: readonly string[],
+  ): string | undefined {
+    const key = [ownPackage.directory, subpath, ...conditions].join("\0");
+    if (!sources.has(key)) {
+      sources.set(key, findSource(ownPackage, subpath, conditions));
+    }
+    return sources.get(key);
+  }
+
+  function findSource(
     ownPackage: OwnPackage,
     subpath: string,
     conditions: readonly string[],
@@ -109,7 +134,7 @@ export function createSourceFinder(
     const found =
       code === undefined || isShared ? [] : sameNamed(ownPackage, code);
     if (types !== undefined && !isHandWritten(ownPackage, types)) {
-      const typed = compiledFrom(ownPackage, types);
+      const typed = [...compiledFrom(ownPackage, types)];
       if (typed.length === 0) typed.push(...sameNamed(ownPackage, types));
       if (typed.length === 0 && isDeclarationFile(types)) return undefined;
       found.push(...typed);
