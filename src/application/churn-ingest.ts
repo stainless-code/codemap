@@ -9,6 +9,7 @@ import {
   mergeFileChurnForPaths,
   META_CHURN_CONFIG_FINGERPRINT,
   META_CHURN_INDEXED_COMMIT,
+  META_CHURN_INDEXED_DAY,
   pruneFileChurnOrphans,
   replaceFileChurn,
   setMeta,
@@ -111,20 +112,27 @@ export interface ChurnIngestResult {
   reason?: string;
 }
 
-interface ChurnAcc {
-  commit_count: number;
-  weighted_commits: number;
-  recent_weighted: number;
-  older_weighted: number;
+interface FileCommits {
+  times: number[];
   lines_added: number;
   lines_removed: number;
-  last_commit_at: string | null;
-  last_commit_ts: number;
 }
 
-export function computeChurnTrend(
-  acc: Pick<ChurnAcc, "commit_count" | "recent_weighted" | "older_weighted">,
-): ChurnTrend | null {
+interface GitHead {
+  commit: string;
+  day: number;
+}
+
+const dayOf = (epochSeconds: number): number =>
+  Math.floor(epochSeconds / 86_400);
+
+interface CommitWeights {
+  commit_count: number;
+  recent_weighted: number;
+  older_weighted: number;
+}
+
+export function computeChurnTrend(acc: CommitWeights): ChurnTrend | null {
   if (acc.commit_count < MIN_COMMITS_FOR_TREND) return null;
   const total = acc.recent_weighted + acc.older_weighted;
   if (total <= 0) return null;
@@ -134,20 +142,86 @@ export function computeChurnTrend(
   return "stable";
 }
 
-function accsToRows(
-  byFile: Map<string, ChurnAcc>,
-  computedAt: string,
+function weighCommits(
+  days: readonly number[],
+  headDay: number,
+  halfLifeDays: number,
+): Pick<FileChurnRow, "weighted_commits" | "churn_trend"> {
+  let recent_weighted = 0;
+  let older_weighted = 0;
+  for (const day of days) {
+    const ageDays = Math.max(0, headDay - day);
+    const weight = 0.5 ** (ageDays / halfLifeDays);
+    if (ageDays <= halfLifeDays / 2) recent_weighted += weight;
+    else older_weighted += weight;
+  }
+  return {
+    weighted_commits:
+      Math.round((recent_weighted + older_weighted) * 1000) / 1000,
+    churn_trend: computeChurnTrend({
+      commit_count: days.length,
+      recent_weighted,
+      older_weighted,
+    }),
+  };
+}
+
+function toChurnRows(
+  byFile: ReadonlyMap<string, FileCommits>,
+  headDay: number,
+  halfLifeDays: number,
 ): FileChurnRow[] {
-  return [...byFile.entries()].map(([file_path, a]) => ({
-    file_path,
-    commit_count: a.commit_count,
-    weighted_commits: Math.round(a.weighted_commits * 1000) / 1000,
-    lines_added: a.lines_added,
-    lines_removed: a.lines_removed,
-    last_commit_at: a.last_commit_at,
-    churn_trend: computeChurnTrend(a),
-    computed_at: computedAt,
-  }));
+  const computed_at = new Date().toISOString();
+  return [...byFile].map(([file_path, commits]) => {
+    const times = commits.times.toSorted((a, b) => a - b);
+    const days = times.map(dayOf);
+    return {
+      file_path,
+      commit_count: times.length,
+      ...weighCommits(days, headDay, halfLifeDays),
+      lines_added: commits.lines_added,
+      lines_removed: commits.lines_removed,
+      last_commit_at: new Date(times.at(-1)! * 1000).toISOString(),
+      computed_at,
+      commit_days: JSON.stringify(days),
+    };
+  });
+}
+
+function weighAgain(
+  db: CodemapDatabase,
+  headDay: number,
+  halfLifeDays: number,
+): void {
+  const rows = db
+    .query<{
+      file_path: string;
+      commit_days: string;
+      weighted_commits: number;
+      churn_trend: string | null;
+    }>(
+      `SELECT file_path, commit_days, weighted_commits, churn_trend
+       FROM file_churn WHERE source = 'git'`,
+    )
+    .all();
+  db.transaction(() => {
+    for (const row of rows) {
+      const { weighted_commits, churn_trend } = weighCommits(
+        JSON.parse(row.commit_days) as number[],
+        headDay,
+        halfLifeDays,
+      );
+      if (
+        weighted_commits !== row.weighted_commits ||
+        churn_trend !== row.churn_trend
+      ) {
+        db.run(
+          "UPDATE file_churn SET weighted_commits = ?, churn_trend = ? WHERE file_path = ?",
+          [weighted_commits, churn_trend, row.file_path],
+        );
+      }
+    }
+  })();
 }
 
 function parseGitNumstatLog(
@@ -155,14 +229,11 @@ function parseGitNumstatLog(
   options: {
     indexedPaths: Set<string>;
     projectPrefix: string;
-    halfLife: number;
     scopeFilter?: Set<string>;
     respelled?: ReadonlyMap<string, string>;
   },
-): Map<string, ChurnAcc> {
-  const nowSec = Math.floor(Date.now() / 1000);
-  const recentWindowDays = options.halfLife / 2;
-  const byFile = new Map<string, ChurnAcc>();
+): Map<string, FileCommits> {
+  const byFile = new Map<string, FileCommits>();
   let commitTs = 0;
 
   for (const line of stdout.split("\n")) {
@@ -189,38 +260,14 @@ function parseGitNumstatLog(
     if (!filePath || !options.indexedPaths.has(filePath)) continue;
     if (options.scopeFilter && !options.scopeFilter.has(filePath)) continue;
 
-    const added = Number(addedRaw) || 0;
-    const removed = Number(removedRaw) || 0;
-    const ageDays = Math.max(0, (nowSec - commitTs) / 86_400);
-    const weight = 0.5 ** (ageDays / options.halfLife);
-
-    let acc = byFile.get(filePath);
-    if (!acc) {
-      acc = {
-        commit_count: 0,
-        weighted_commits: 0,
-        recent_weighted: 0,
-        older_weighted: 0,
-        lines_added: 0,
-        lines_removed: 0,
-        last_commit_at: null,
-        last_commit_ts: 0,
-      };
-      byFile.set(filePath, acc);
+    let commits = byFile.get(filePath);
+    if (!commits) {
+      commits = { times: [], lines_added: 0, lines_removed: 0 };
+      byFile.set(filePath, commits);
     }
-    acc.commit_count += 1;
-    acc.weighted_commits += weight;
-    if (ageDays <= recentWindowDays) {
-      acc.recent_weighted += weight;
-    } else {
-      acc.older_weighted += weight;
-    }
-    acc.lines_added += added;
-    acc.lines_removed += removed;
-    if (commitTs >= acc.last_commit_ts) {
-      acc.last_commit_ts = commitTs;
-      acc.last_commit_at = new Date(commitTs * 1000).toISOString();
-    }
+    commits.times.push(commitTs);
+    commits.lines_added += Number(addedRaw) || 0;
+    commits.lines_removed += Number(removedRaw) || 0;
   }
   return byFile;
 }
@@ -232,20 +279,30 @@ export function countFileChurn(db: CodemapDatabase): number {
   );
 }
 
-const resolveGitHead = (projectRoot: string): string | null =>
-  revParse(projectRoot, "HEAD");
+function resolveGitHead(projectRoot: string): GitHead | null {
+  const line = askGit(projectRoot, "rev-list", "-1", "--timestamp", "HEAD");
+  if (line === null) return null;
+  const [time, commit] = line.split(" ");
+  return commit === undefined ? null : { commit, day: dayOf(Number(time)) };
+}
 
 const resolveCommit = (projectRoot: string, ref: string): string | null =>
-  revParse(projectRoot, "--verify", "--end-of-options", `${ref}^{commit}`);
+  askGit(
+    projectRoot,
+    "rev-parse",
+    "--verify",
+    "--end-of-options",
+    `${ref}^{commit}`,
+  );
 
-function revParse(projectRoot: string, ...args: string[]): string | null {
-  const r = spawnSync("git", ["rev-parse", ...args], {
+function askGit(projectRoot: string, ...args: string[]): string | null {
+  const r = spawnSync("git", args, {
     cwd: projectRoot,
     env: gitSpawnEnv(projectRoot),
   });
   if (r.status !== 0) return null;
-  const commit = r.stdout.toString().trim();
-  return commit.length > 0 ? commit : null;
+  const answer = r.stdout.toString().trim();
+  return answer.length > 0 ? answer : null;
 }
 
 export function churnConfigFingerprint(
@@ -257,11 +314,14 @@ export function churnConfigFingerprint(
 
 function stampChurnMeta(
   db: CodemapDatabase,
-  head: string | null,
+  head: GitHead | null,
   halfLifeDays: number,
   since: string | null,
 ): void {
-  if (head) setMeta(db, META_CHURN_INDEXED_COMMIT, head);
+  if (head) {
+    setMeta(db, META_CHURN_INDEXED_COMMIT, head.commit);
+    setMeta(db, META_CHURN_INDEXED_DAY, String(head.day));
+  }
   setMeta(
     db,
     META_CHURN_CONFIG_FINGERPRINT,
@@ -329,8 +389,6 @@ function optionalRuntimeChurnFile(): string | null {
  * paths and 22,000 commits that takes as long as the whole history does.
  */
 const MAX_SCOPED_LOG_PATHS = 500;
-
-const MAX_CHURN_AGE_MS = 7 * 86_400_000;
 
 function runGitNumstatLog(
   gitRootRaw: string,
@@ -464,17 +522,15 @@ function pathsOfNewCommits(
   db: CodemapDatabase,
   projectRoot: string,
   prevHead: string | null,
-  head: string | null,
+  head: string,
 ): string[] | undefined {
-  if (!prevHead || !head) return undefined;
-  const { oldest, others } = db
-    .query<{ oldest: string | null; others: number }>(
-      `SELECT MIN(computed_at) AS oldest, COUNT(*) FILTER (WHERE source = 'config') AS others
-       FROM file_churn WHERE source <> 'manual'`,
+  if (!prevHead) return undefined;
+  const sources = db
+    .query<{ source: string }>(
+      "SELECT DISTINCT source FROM file_churn WHERE source <> 'manual'",
     )
-    .get()!;
-  if (others > 0 || oldest === null) return undefined;
-  if (Date.now() - Date.parse(oldest) > MAX_CHURN_AGE_MS) return undefined;
+    .all();
+  if (sources.length !== 1 || sources[0]?.source !== "git") return undefined;
   if (prevHead === head) return [];
 
   const probe = probeGitWorkTree(projectRoot);
@@ -514,7 +570,7 @@ export function ingestFileChurnFromGit(
     churnFile?: string | null;
     quiet?: boolean;
     scopePaths?: string[];
-    head?: string | null;
+    head?: GitHead | null;
     mode?: ChurnRefreshMode;
     history?: ChurnHistory | undefined;
   },
@@ -584,9 +640,9 @@ export function ingestFileChurnFromGit(
   const ignoresCase = createDiskSpelling(projectRoot) !== undefined;
   const isCurrent =
     !merge &&
-    history?.head === head &&
+    history?.head === head?.commit &&
     history?.since === (since ? resolveCommit(projectRoot, since) : null);
-  const log = isCurrent
+  const log: GitLog = isCurrent
     ? history.log
     : runGitNumstatLog(
         gitRootRaw,
@@ -604,8 +660,8 @@ export function ingestFileChurnFromGit(
       `[churn] churn.since "${since}" was not found, so no Git history is counted from it.`,
     );
   }
-  if (!log.ok) {
-    const reason = `skipped: git log failed (${log.stderr})`;
+  if (!log.ok || head === null) {
+    const reason = `skipped: git log failed (${log.ok ? "HEAD is gone" : log.stderr})`;
     if (!quiet) console.error(`[churn] ${reason}`);
     const fallback = tryConfigChurnFallback(
       db,
@@ -619,17 +675,15 @@ export function ingestFileChurnFromGit(
     return finish({ ok: false, rowCount: countFileChurn(db), reason });
   }
 
-  const computedAt = new Date().toISOString();
   const byFile = parseGitNumstatLog(log.stdout, {
     indexedPaths,
     projectPrefix,
-    halfLife,
     scopeFilter,
     respelled: ignoresCase
       ? new Map([...indexedPaths].map((path) => [foldPath(path), path]))
       : undefined,
   });
-  const rows = accsToRows(byFile, computedAt);
+  const rows = toChurnRows(byFile, head.day, halfLife);
 
   if (merge && scopePaths) {
     mergeFileChurnForPaths(db, rows, scopePaths, "git");
@@ -720,7 +774,13 @@ export function refreshFileChurn(
 
   if (
     mode === "idle" &&
-    canIdleSkipChurn(db, head, prevHead, halfLifeDays, since ?? null)
+    canIdleSkipChurn(
+      db,
+      head?.commit ?? null,
+      prevHead,
+      halfLifeDays,
+      since ?? null,
+    )
   ) {
     const rowCount = countFileChurn(db);
     return {
@@ -769,14 +829,17 @@ export function refreshFileChurn(
     );
   }
 
-  if (options?.changedPaths !== undefined && storedFp === fp && !since) {
-    const touched = pathsOfNewCommits(db, projectRoot, prevHead, head);
+  if (head && options?.changedPaths && storedFp === fp && !since) {
+    const touched = pathsOfNewCommits(db, projectRoot, prevHead, head.commit);
     if (touched !== undefined) {
+      if (getMeta(db, META_CHURN_INDEXED_DAY) !== String(head.day)) {
+        weighAgain(db, head.day, halfLifeDays);
+      }
       const scopePaths = [...new Set([...options.changedPaths, ...touched])];
       if (scopePaths.length > 0) {
         return finish(ingestFileChurnFromGit(db, { ...base, scopePaths }));
       }
-      stampChurnMeta(db, head, halfLifeDays, since ?? null);
+      stampChurnMeta(db, head, halfLifeDays, null);
       return finish({
         ok: true,
         rowCount: countFileChurn(db),

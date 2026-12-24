@@ -12,7 +12,7 @@ params:
     description: Project-relative file path of the symbol DEFINITION (`src/parser.ts`, `src/components/Button.tsx`).
 actions:
   - type: navigate-to-reference
-    description: "Bindings-precise per R.12 — every row's `resolved_symbol_id` matches the named symbol at the given file (not just same-name elsewhere). Pair with `codemap show` to anchor a rename across an entire app. Drops same-name refs that shadow in inner scopes or come from different imports."
+    description: "A use that leads to the symbol `name` defined in `file_path`. Uses of another thing with the same name are left out. `codemap show` prints the definition."
   - type: apply-rename-preview
     description: "App-wide rename diff — uses query param `name` as `old`; replace NEW with the new identifier before apply."
     command: codemap apply rename-preview --params old={{name}},new=NEW,define_in={{file_path}} --dry-run

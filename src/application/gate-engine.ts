@@ -6,6 +6,7 @@ import {
   PATH_COLUMNS,
 } from "../git-changed";
 import { gitSpawnEnv } from "../git-env";
+import { RENAMED_RECIPES, renamedMessage } from "../renames";
 import { getStateDir, isEphemeralMode } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
 import { answerActions } from "./answer-notes";
@@ -24,7 +25,7 @@ import { findMissingData } from "./missing-data";
 import { formatGateAnnotations, formatGateSarif } from "./output-formatters";
 import { renderGateComment } from "./pr-comment-engine";
 import type { QueryBindValue } from "./query-engine";
-import { renamedRecipeError, renderRecipeActions } from "./query-recipes";
+import { renderRecipeActions } from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
 import { validateRecipeSql } from "./recipes-loader";
 import type {
@@ -122,9 +123,11 @@ function findGateRecipe(
   if (id === undefined) return undefined;
   const recipe = recipes.find((candidate) => candidate.id === id);
   if (recipe === undefined) {
-    throw new Error(
-      `Gate "${name}" recipe: ${brokenProjectRecipes.get(id) ?? renamedRecipeError(id) ?? `unknown recipe "${id}".`}`,
-    );
+    const reason =
+      brokenProjectRecipes.get(id) ??
+      renamedMessage(RENAMED_RECIPES, id) ??
+      `unknown recipe "${id}".`;
+    throw new Error(`Gate "${name}" recipe: ${reason}`);
   }
   return recipe;
 }

@@ -13,7 +13,7 @@ actions:
 
 Decorator sites linked to symbols when inspecting decorator application.
 
-Decorators on classes, methods, accessors, properties and parameters (Tier 5).
+Decorators on classes, methods, accessors, properties and parameters.
 
 ```bash
 codemap query --recipe find-decorator-usage

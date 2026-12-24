@@ -479,3 +479,32 @@ describe("exported-functions-without-callers coverage_pct", () => {
     ]);
   });
 });
+
+describe("ignore comments", () => {
+  const project = createProject({
+    "a.ts":
+      "// codemap-ignore-next-line untested-and-dead\nexport function old() {}",
+    "b.ts": `// codemap-ignore-file untested-and-dead
+// codemap-ignore-next-line exported-functions-without-callers
+export function ignored() {}
+export function other() {}`,
+  });
+  beforeAll(() => void project.run("--full"));
+  afterAll(() => rmSync(project.root, { recursive: true, force: true }));
+
+  it("with the old recipe name have no effect, and a message says so once", () => {
+    const { rows, stderr } = project.recipe(
+      "exported-functions-without-callers",
+    );
+    expect(rows.map((row) => row["name"])).toEqual(["old", "other"]);
+    expect(stderr.match(/Ignore comments[^\n]*/g)).toEqual([
+      'Ignore comments with the old name "untested-and-dead" have no effect. Write "exported-functions-without-callers" in a.ts and 1 more.',
+    ]);
+  });
+
+  it("with a name that was never renamed say nothing", () => {
+    expect(project.recipe("unimported-exports").stderr).not.toContain(
+      "Ignore comments",
+    );
+  });
+});

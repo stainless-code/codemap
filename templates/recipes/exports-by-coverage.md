@@ -19,7 +19,7 @@ actions:
     description: "`coverage_pct` is the share of the function's statements that the measured tests ran, null when the report has no entry for the function. The recipe `find-call-sites` lists its calls."
 ---
 
-Exported functions by measured statement coverage, lowest first; 20 by default.
+Exported functions of the files in the coverage report by coverage, lowest first, then those without a measurement (null); 20 by default.
 
 Only files that the coverage report contains are listed. Test files are left out: files with `describe` / `it` / `test` calls, `*.test.*`, `*.spec.*` and `__tests__/` folders. A function without an entry in the report has `coverage_pct` null and comes after the measured ones.
 

@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 
+import { RENAMED_COMMANDS, renamedMessage } from "../renames";
 import { CODEMAP_VERSION } from "../version";
 
 /**
@@ -212,7 +213,9 @@ export function validateIndexModeArgs(rest: string[]): void {
       console.error("Run codemap --help for usage.");
       process.exit(1);
     }
-    console.error(`codemap: unexpected argument "${a}"`);
+    console.error(
+      `codemap: ${renamedMessage(RENAMED_COMMANDS, a) ?? `unexpected argument "${a}"`}`,
+    );
     console.error("Run codemap --help for usage.");
     process.exit(1);
   }

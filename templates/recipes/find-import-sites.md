@@ -12,7 +12,7 @@ params:
     description: Module specifier as written (`./button`, `react`) or project-relative path of the target file (`src/button.ts`), which also matches imports through re-exports. Omit to list imports of the name from every module.
 actions:
   - type: navigate-to-import-sites
-    description: "Each row carries `file_path:line:column_start` for the local-binding token (the rewrite-relevant token per R.6). For type-only specifiers (`import { type Foo }`) `is_type_only = 1`."
+    description: "`file_path`, `line` and `column_start` point at the name that the file uses for the import. `is_type_only` = 1 for a type import (`import { type Foo }`)."
   - type: apply-migrate-import-source
     description: "Rewrite import module path — fill `{{row.source}}` with the row's `source`, NEW_SOURCE with the target module path."
     command: codemap apply migrate-import-source --params old_source={{row.source}},new_source=NEW_SOURCE --dry-run

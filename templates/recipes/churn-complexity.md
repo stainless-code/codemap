@@ -52,9 +52,11 @@ codemap query --recipe churn-complexity --params path_prefix=src/lib/
 codemap ingest-churn churn-metrics.json
 ```
 
+`weighted_commits` counts the commits that changed the file. A commit counts less the older it is, in whole days (UTC) before the day of the newest commit (HEAD): half after `churn.halfLifeDays` (default 90). So the same commit gives the same number whenever you run it.
+
 `churn_complexity_score` = `weighted_commits × complexity`. `churn_complexity_score_normalized` is 0–100 against the highest score among the matching rows, computed before `row_limit` cuts the list.
 
-**Output columns:** shared — `file_path`, `weighted_commits`, `commit_count`, `churn_trend`, `churn_complexity_score`, `churn_complexity_score_normalized`. File grain (`by_symbol=false`, default) — `symbol_name`/`symbol_kind`/`line_start` null; `max_complexity`, `avg_complexity`. Symbol grain (`by_symbol=true`) — `symbol_name`, `symbol_kind`, `line_start`; `max_complexity` = symbol complexity. `churn_trend` is `accelerating`, `stable`, or `cooling` when enough history exists.
+**Output columns:** shared — `file_path`, `weighted_commits`, `commit_count`, `churn_trend`, `churn_complexity_score`, `churn_complexity_score_normalized`. File grain (`by_symbol=false`, default) — `symbol_name`/`symbol_kind`/`line_start` null; `max_complexity`, `avg_complexity`. Symbol grain (`by_symbol=true`) — `symbol_name`, `symbol_kind`, `line_start`; `max_complexity` = symbol complexity. `churn_trend` is `accelerating`, `stable`, or `cooling`: it compares the weight of the commits from the last 45 days before HEAD (half of `churn.halfLifeDays`) with that of the older ones. It is null below 4 commits.
 
 **Ingest JSON** (`ingest-churn` / `ingest_churn` / `churn.file`): array of `{file_path, commit_count, weighted_commits, lines_added?, lines_removed?, last_commit_at?, churn_trend?, computed_at?}`. Manual ingest keeps rows for paths the index does not currently list (they apply once indexed); config `churn.file` applies to indexed paths only.
 

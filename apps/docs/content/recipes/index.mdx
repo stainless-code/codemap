@@ -232,7 +232,7 @@ Needs coverage and/or churn data in the index — see [Coverage & churn](/guides
 
 | Id                           | Outcome                                                                                         |
 | ---------------------------- | ----------------------------------------------------------------------------------------------- |
-| `exports-by-coverage`      | Exported functions by measured coverage, lowest first                                         |
+| `exports-by-coverage`      | Exported functions by measured coverage, lowest first, then unmeasured ones (null)                                         |
 | `files-by-coverage`          | Files ranked ascending by statement coverage                                                    |
 | `symbols-by-crap-score`            | Symbols by CRAP score over measured coverage (`CC² × (1 − coverage/100)³ + CC`); filter with `min_complexity` and `max_coverage` |
 | `churn-complexity`  | Files/symbols by churn × cyclomatic complexity (not the `most-imported` alias → `fan-in`)            |

@@ -257,7 +257,7 @@ export function classifyIntent(intent: string): {
     )
   ) {
     return {
-      classified_as: "refactor-priority",
+      classified_as: "churn",
       matched_recipes: ["churn-complexity", "symbols-by-crap-score", "fan-in"],
       hint: "churn-complexity ranks files by Git churn × complexity; the alias `most-imported` is fan-in, files by importer count.",
     };
