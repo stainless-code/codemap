@@ -363,3 +363,150 @@ zod	50 to 75	test	packages/zod/src/v3/tests/refine.test.ts:8-18	packages/zod/src
 zod	50 to 75	test	packages/zod/src/v4/classic/tests/partial.test.ts:79-92	packages/zod/src/v4/classic/tests/partial.test.ts:94-108	yes	same mask test, false value added	yes
 zod	50 to 75	test	packages/zod/src/v3/tests/map.test.ts:47-66	packages/zod/src/v3/tests/set.test.ts:127-148	yes	same invalid key tests for map and set	yes
 zod	50 to 75	test	packages/zod/src/v4/classic/tests/to-json-schema.test.ts:159-207	packages/zod/src/v4/classic/tests/to-json-schema.test.ts:422-479	yes	same schema snapshots in two tests	yes
+date-fns	from 75	code	pkgs/core/src/locale/fr/_lib/formatDistance/index.ts:5-98	pkgs/core/src/locale/ro/_lib/formatDistance/index.ts:10-104	?		?
+date-fns	from 75	code	pkgs/core/src/locale/es/_lib/match/index.ts:78-139	pkgs/core/src/locale/tr/_lib/match/index.ts:90-151	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/ms/_lib/localize/index.ts:135-170	pkgs/core/src/locale/uz-Cyrl/_lib/localize/index.ts:89-123	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/bs/_lib/localize/index.ts:187-224	pkgs/core/src/locale/sr-Latn/_lib/localize/index.ts:187-224	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/kn/_lib/localize/index.ts:147-174	pkgs/core/src/locale/nn/_lib/localize/index.ts:96-123	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/ro/_lib/localize/index.ts:134-168	pkgs/core/src/locale/uz/_lib/localize/index.ts:138-172	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/id/_lib/localize/index.ts:140-178	pkgs/core/src/locale/it/_lib/localize/index.ts:134-169	?		?
+date-fns	from 75	code	pkgs/core/src/locale/bg/_lib/formatDistance/index.ts:10-102	pkgs/core/src/locale/uz/_lib/formatDistance/index.ts:10-102	?		?
+date-fns	from 75	code	pkgs/core/src/locale/ja-Hira/_lib/localize/index.ts:147-203	pkgs/core/src/locale/ja/_lib/localize/index.ts:142-198	?		?
+date-fns	from 75	code	pkgs/core/src/locale/ar-SA/_lib/match/index.ts:83-142	pkgs/core/src/locale/hy/_lib/match/index.ts:84-143	?		?
+date-fns	from 75	code	pkgs/core/src/locale/ka/_lib/match/index.ts:59-117	pkgs/core/src/locale/sr/_lib/match/index.ts:74-132	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/az/_lib/formatDistance/index.ts:89-110	pkgs/core/src/locale/te/_lib/formatDistance/index.ts:187-211	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/ca/_lib/formatDistance/index.ts:104-121	pkgs/core/src/locale/mt/_lib/formatDistance/index.ts:94-111	?		?
+date-fns	from 75	code	pkgs/core/src/locale/hi/_lib/formatDistance/index.ts:15-103	pkgs/core/src/locale/it/_lib/formatDistance/index.ts:10-98	?		?
+date-fns	50 to 75	code	pkgs/core/src/parse/_lib/parsers/AMPMMidnightParser.ts:6-59	pkgs/core/src/parse/_lib/parsers/DayPeriodParser.ts:7-60	?		?
+date-fns	from 75	code	pkgs/core/src/locale/de/_lib/formatDistance/index.ts:10-197	pkgs/core/src/locale/te/_lib/formatDistance/index.ts:15-203	?		?
+date-fns	from 75	code	pkgs/core/src/locale/mn/_lib/formatDistance/index.ts:10-104	pkgs/core/src/locale/sq/_lib/formatDistance/index.ts:10-101	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/is/_lib/formatDistance/index.ts:89-110	pkgs/core/src/locale/ro/_lib/formatDistance/index.ts:89-110	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/el/_lib/formatDistance/index.ts:89-110	pkgs/core/src/locale/en-CA/_lib/formatDistance/index.ts:89-110	?		?
+date-fns	from 75	code	pkgs/core/src/locale/et/_lib/match/index.ts:73-131	pkgs/core/src/locale/mk/_lib/match/index.ts:68-126	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/en-US/_lib/formatDistance/index.ts:89-110	pkgs/core/src/locale/nl/_lib/formatDistance/index.ts:89-110	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/pt/_lib/localize/index.ts:134-169	pkgs/core/src/locale/te/_lib/localize/index.ts:150-185	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/ckb/_lib/localize/index.ts:160-194	pkgs/core/src/locale/ta/_lib/localize/index.ts:156-190	?		?
+date-fns	from 75	code	pkgs/core/src/locale/bs/_lib/match/index.ts:14-132	pkgs/core/src/locale/sr/_lib/match/index.ts:14-132	?		?
+date-fns	from 75	code	pkgs/core/src/locale/ms/_lib/formatDistance/index.ts:10-110	pkgs/core/src/locale/se/_lib/formatDistance/index.ts:10-110	?		?
+date-fns	from 75	code	pkgs/core/src/locale/ht/_lib/formatDistance/index.ts:10-98	pkgs/core/src/locale/ko/_lib/formatDistance/index.ts:10-98	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/da/_lib/localize/index.ts:140-175	pkgs/core/src/locale/km/_lib/localize/index.ts:134-169	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/kk/_lib/formatDistance/index.ts:227-246	pkgs/core/src/locale/uk/_lib/formatDistance/index.ts:13-34	?		?
+date-fns	from 75	code	pkgs/core/src/locale/be-tarask/_lib/localize/index.ts:160-225	pkgs/core/src/locale/be/_lib/localize/index.ts:160-225	?		?
+date-fns	from 75	code	pkgs/core/src/locale/da/_lib/match/index.ts:14-133	pkgs/core/src/locale/en-US/_lib/match/index.ts:14-133	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/gl/_lib/localize/index.ts:134-169	pkgs/core/src/locale/pt-BR/_lib/localize/index.ts:142-181	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/ko/_lib/localize/index.ts:142-187	pkgs/core/src/locale/sv/_lib/localize/index.ts:135-179	?		?
+date-fns	50 to 75	code	pkgs/core/examples/node-esm/fp.js:4-19	pkgs/core/examples/webpack/fp.js:4-19	?		?
+date-fns	from 75	code	pkgs/core/src/locale/ca/_lib/localize/index.ts:188-236	pkgs/core/src/locale/en-US/_lib/localize/index.ts:133-187	?		?
+date-fns	from 75	code	pkgs/core/src/locale/en-CA/_lib/formatDistance/index.ts:10-98	pkgs/core/src/locale/gu/_lib/formatDistance/index.ts:11-99	?		?
+date-fns	from 75	code	pkgs/core/src/locale/vi/_lib/formatDistance/index.ts:10-110	pkgs/core/src/locale/zh-HK/_lib/formatDistance/index.ts:10-110	?		?
+date-fns	from 75	code	pkgs/core/src/locale/bn/_lib/formatDistance/index.ts:11-99	pkgs/core/src/locale/nl/_lib/formatDistance/index.ts:10-98	?		?
+date-fns	from 75	code	pkgs/core/src/locale/af/_lib/formatDistance/index.ts:10-98	pkgs/core/src/locale/tr/_lib/formatDistance/index.ts:10-98	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/nb/_lib/localize/index.ts:96-129	pkgs/core/src/locale/nl/_lib/localize/index.ts:96-129	?		?
+date-fns	from 75	code	pkgs/core/src/locale/bg/_lib/match/index.ts:70-128	pkgs/core/src/locale/zh-CN/_lib/match/index.ts:73-131	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/az/_lib/localize/index.ts:169-198	pkgs/core/src/locale/ht/_lib/localize/index.ts:104-136	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/bs/_lib/formatRelative/index.ts:3-47	pkgs/core/src/locale/sr-Latn/_lib/formatRelative/index.ts:3-47	?		?
+date-fns	50 to 75	code	pkgs/core/src/eachDayOfInterval/index.ts:66-90	pkgs/core/src/eachHourOfInterval/index.ts:63-87	?		?
+date-fns	from 75	code	pkgs/core/src/locale/mn/_lib/match/index.ts:80-139	pkgs/core/src/locale/pt-BR/_lib/match/index.ts:76-135	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/eu/_lib/localize/index.ts:134-169	pkgs/core/src/locale/mt/_lib/localize/index.ts:129-164	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/de/_lib/formatDistance/index.ts:182-205	pkgs/core/src/locale/gl/_lib/formatDistance/index.ts:89-110	?		?
+date-fns	from 75	code	pkgs/core/src/locale/da/_lib/formatDistance/index.ts:10-110	pkgs/core/src/locale/nl-BE/_lib/formatDistance/index.ts:10-110	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/ru/_lib/formatRelative/index.ts:62-106	pkgs/core/src/locale/sk/_lib/formatRelative/index.ts:55-99	?		?
+date-fns	from 75	code	pkgs/core/src/locale/ko/_lib/match/index.ts:59-117	pkgs/core/src/locale/th/_lib/match/index.ts:77-135	?		?
+date-fns	from 75	code	pkgs/core/src/locale/el/_lib/formatDistance/index.ts:10-110	pkgs/core/src/locale/fa-IR/_lib/formatDistance/index.ts:10-110	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/fa-IR/_lib/formatDistance/index.ts:89-110	pkgs/core/src/locale/it/_lib/formatDistance/index.ts:89-110	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/hy/_lib/localize/index.ts:129-178	pkgs/core/src/locale/is/_lib/localize/index.ts:142-178	?		?
+date-fns	50 to 75	code	pkgs/core/src/tp/eachMonthOfInterval/index.ts:1-21	pkgs/core/src/tp/eachYearOfInterval/index.ts:1-20	?		?
+date-fns	50 to 75	code	pkgs/core/src/locale/bg/_lib/formatRelative/index.ts:63-113	pkgs/core/src/locale/uk/_lib/formatRelative/index.ts:57-108	?		?
+date-fns	from 75	code	pkgs/core/src/locale/oc/_lib/match/index.ts:78-136	pkgs/core/src/locale/uz-Cyrl/_lib/match/index.ts:74-132	?		?
+highlight.js	50 to 75	code	src/languages/isbl.js:1523-1523	src/languages/isbl.js:2229-2229	?		?
+highlight.js	50 to 75	code	src/languages/isbl.js:1522-1523	src/languages/isbl.js:2228-2229	?		?
+highlight.js	50 to 75	code	src/languages/c.js:491-529	src/languages/cpp.js:579-618	?		?
+highlight.js	50 to 75	code	src/languages/isbl.js:2229-2229	src/languages/isbl.js:2229-2229	?		?
+highlight.js	50 to 75	code	src/languages/isbl.js:2229-2229	src/languages/isbl.js:2229-2229	?		?
+highlight.js	50 to 75	code	src/languages/isbl.js:1523-1555	src/languages/isbl.js:2229-2257	?		?
+highlight.js	50 to 75	code	src/languages/ada.js:21-34	src/languages/vhdl.js:10-21	?		?
+highlight.js	50 to 75	code	tools/buildSizeReport.js:81-96	tools/buildSizeReport.js:98-113	?		?
+highlight.js	50 to 75	code	src/languages/isbl.js:2229-2229	src/languages/isbl.js:2229-2229	?		?
+outline	50 to 75	code	server/utils/requestFilteringAgent/index.ts:226-249	server/utils/requestFilteringAgent/index.ts:258-281	?		?
+outline	from 75	code	app/actions/definitions/documents.tsx:601-629	app/actions/definitions/documents.tsx:647-675	?		?
+outline	from 75	code	shared/editor/selection/ColumnSelection.ts:8-135	shared/editor/selection/RowSelection.ts:8-136	?		?
+outline	50 to 75	code	app/scenes/Developer/components/ExampleData.ts:1515-1562	app/scenes/Developer/components/ExampleData.ts:1867-1914	?		?
+outline	50 to 75	code	server/mcp/tools/documents.ts:260-276	server/mcp/tools/documents.ts:323-338	?		?
+outline	from 75	code	server/emails/templates/DocumentMentionedEmail.tsx:52-92	server/emails/templates/GroupDocumentMentionedEmail.tsx:59-99	?		?
+outline	from 75	code	plugins/gitea/client/components/GiteaConnectDialog.tsx:55-92	plugins/gitlab/client/components/GitLabConnectDialog.tsx:74-101	?		?
+outline	50 to 75	code	shared/editor/nodes/Embed.tsx:190-211	shared/editor/nodes/Mention.tsx:411-432	?		?
+outline	50 to 75	code	plugins/linear/server/linear.ts:39-63	plugins/linear/server/linear.ts:67-90	?		?
+outline	50 to 75	code	plugins/figma/server/api/schema.ts:5-18	server/chat/schema.ts:5-18	?		?
+outline	50 to 75	code	server/routes/api/oauthClients/schema.ts:37-65	server/routes/api/oauthClients/schema.ts:85-114	?		?
+outline	from 75	code	server/models/GroupMembership.ts:366-493	server/models/UserMembership.ts:367-509	?		?
+outline	from 75	code	app/scenes/Settings/CustomEmojis.tsx:54-99	plugins/webhooks/client/Settings.tsx:63-104	?		?
+outline	50 to 75	code	shared/editor/commands/link.ts:146-172	shared/editor/commands/link.ts:195-220	?		?
+outline	from 75	code	server/emails/templates/CommentMentionedEmail.tsx:39-186	server/emails/templates/CommentResolvedEmail.tsx:40-177	?		?
+outline	from 75	code	server/routes/api/comments/comments.ts:409-434	server/routes/api/comments/comments.ts:463-488	?		?
+outline	50 to 75	code	app/scenes/Settings/GroupMembers.tsx:169-186	app/scenes/Settings/Templates.tsx:91-108	?		?
+outline	50 to 75	code	server/routes/api/collections/schema.ts:146-175	server/routes/api/documents/schema.ts:686-716	?		?
+outline	50 to 75	code	server/policies/collection.ts:368-405	server/policies/document.ts:370-410	?		?
+outline	50 to 75	code	server/models/Team.ts:437-477	server/models/User.ts:382-422	?		?
+outline	50 to 75	code	app/scenes/DocumentPermanentDelete.tsx:16-36	app/scenes/Trash/components/DeleteDocumentsInTrash.tsx:15-35	?		?
+outline	from 75	code	app/components/Sharing/Collection/SharePopover.tsx:370-442	app/components/Sharing/Document/SharePopover.tsx:388-462	?		?
+outline	50 to 75	code	server/queues/tasks/ExportDocumentTreeTask.ts:69-97	server/queues/tasks/ExportJSONTask.ts:111-145	?		?
+outline	from 75	code	plugins/googleanalytics/client/Settings.tsx:84-117	plugins/umami/client/Settings.tsx:112-158	?		?
+outline	50 to 75	code	plugins/asana/server/api/schema.ts:5-18	plugins/notion/server/api/schema.ts:5-18	?		?
+outline	from 75	code	server/scripts/20221008000000-backfill-crdt.ts:8-34	server/scripts/20221029000000-crdt-to-text.ts:9-38	?		?
+outline	50 to 75	code	app/editor/extensions/PasteHandler.tsx:455-464	app/editor/extensions/PasteHandler.tsx:472-483	?		?
+outline	50 to 75	code	shared/editor/embeds/GitLabSnippet.tsx:6-26	shared/editor/embeds/Pinterest.tsx:8-28	?		?
+outline	50 to 75	code	app/models/Collection.ts:355-376	app/models/base/NavigableModel.ts:185-205	?		?
+outline	50 to 75	code	app/editor/components/SuggestionsMenu.tsx:1111-1135	app/editor/components/SuggestionsMenu.tsx:1169-1189	?		?
+outline	from 75	code	shared/editor/components/Mentions.tsx:460-521	shared/editor/components/Mentions.tsx:542-603	?		?
+outline	50 to 75	code	shared/editor/nodes/Attachment.tsx:99-121	shared/editor/nodes/Video.tsx:133-155	?		?
+outline	50 to 75	code	server/mcp/tools/collections.ts:54-87	server/mcp/tools/notifications.ts:34-67	?		?
+outline	from 75	code	server/queues/tasks/CleanupOldEventsTask.ts:11-67	server/queues/tasks/CleanupOldSearchQueriesTask.ts:11-67	?		?
+outline	from 75	code	server/routes/api/documents/documents.ts:1017-1089	server/routes/api/revisions/revisions.ts:216-286	?		?
+outline	50 to 75	code	app/editor/menus/tableCol.tsx:49-67	app/editor/menus/tableRow.tsx:42-60	?		?
+outline	from 75	code	server/queues/tasks/CommentCreatedNotificationsTask.ts:51-111	server/queues/tasks/CommentUpdatedNotificationsTask.ts:45-102	?		?
+outline	50 to 75	code	server/routes/embeds.ts:58-83	server/routes/embeds.ts:85-111	?		?
+outline	from 75	code	app/scenes/Settings/Groups.tsx:93-140	app/scenes/Settings/Users.tsx:80-125	?		?
+outline	50 to 75	code	server/models/Document.ts:1815-1839	server/models/Document.ts:1850-1873	?		?
+outline	50 to 75	code	.claude/skills/verify-outline/journeys/search-filters.mjs:26-31	.claude/skills/verify-outline/journeys/search-filters.mjs:35-40	?		?
+plotly.js	50 to 75	code	src/traces/icicle/style.js:26-42	src/traces/sunburst/style.js:26-42	?		?
+plotly.js	50 to 75	code	src/traces/carpet/create_i_derivative_evaluator.js:106-115	src/traces/carpet/create_spline_evaluator.js:98-108	?		?
+plotly.js	50 to 75	code	src/lib/geometry2d.js:402-412	src/lib/geometry2d.js:544-552	?		?
+plotly.js	50 to 75	code	src/components/drawing/index.js:1257-1260	src/components/drawing/index.js:1287-1290	?		?
+plotly.js	from 75	code	src/traces/scatterpolargl/defaults.js:35-64	src/traces/scatterternarygl/defaults.js:55-89	?		?
+plotly.js	50 to 75	code	src/traces/cone/convert.js:115-141	src/traces/streamtube/convert.js:188-214	?		?
+plotly.js	50 to 75	code	src/traces/scatterpolar/calc.js:1-28	src/traces/scattersmith/calc.js:1-26	?		?
+plotly.js	from 75	code	src/traces/scattercarpet/defaults.js:45-76	src/traces/scattersmith/defaults.js:34-68	?		?
+plotly.js	from 75	code	src/traces/scatterpolar/defaults.js:28-71	src/traces/scatterternary/defaults.js:50-95	?		?
+plotly.js	50 to 75	code	src/traces/sunburst/plot.js:188-209	src/traces/treemap/plot_one.js:470-487	?		?
+plotly.js	50 to 75	code	src/components/colorbar/attributes.js:207-226	src/traces/indicator/attributes.js:317-336	?		?
+plotly.js	from 75	code	src/traces/scatterpolar/hover.js:1-66	src/traces/scattersmith/hover.js:1-66	?		?
+plotly.js	50 to 75	code	src/traces/quiver/calc.js:219-226	src/traces/scatter/arrays_to_calcdata.js:17-23	?		?
+plotly.js	from 75	code	src/traces/carpet/create_j_derivative_evaluator.js:5-34	src/traces/carpet/create_j_derivative_evaluator.js:76-93	?		?
+plotly.js	50 to 75	code	src/traces/funnel/style.js:1-23	src/traces/waterfall/style.js:1-23	?		?
+plotly.js	50 to 75	code	src/traces/bar/index.js:4-23	src/traces/box/index.js:4-21	?		?
+plotly.js	50 to 75	code	src/components/fx/hover.js:2460-2464	src/plots/gl3d/scene.js:368-372	?		?
+plotly.js	50 to 75	code	src/plots/plots.js:1775-1782	src/plots/plots.js:1788-1795	?		?
+plotly.js	50 to 75	code	src/traces/scattergl/calc.js:111-124	src/traces/scatterternarygl/plot.js:103-114	?		?
+plotly.js	from 75	code	src/plots/cartesian/index.js:738-761	src/traces/parcoords/base_plot.js:25-47	?		?
+plotly.js	50 to 75	code	src/lib/loggers.js:18-34	src/lib/loggers.js:38-54	?		?
+plotly.js	from 75	code	src/traces/contour/convert_to_constraints.js:21-38	src/traces/contour/convert_to_constraints.js:47-68	?		?
+plotly.js	from 75	code	stackgl_modules/index.js:34871-34871	stackgl_modules/index.js:34871-34871	?		?
+plotly.js	from 75	code	src/traces/scattergl/convert.js:536-551	src/traces/scattergl/convert.js:607-622	?		?
+plotly.js	50 to 75	code	src/traces/funnelarea/style.js:1-23	src/traces/pie/style.js:1-23	?		?
+plotly.js	50 to 75	code	src/traces/icicle/draw_descendants.js:17-36	src/traces/treemap/draw_ancestors.js:16-35	?		?
+plotly.js	from 75	code	src/traces/bar/calc.js:1-36	src/traces/funnel/calc.js:1-31	?		?
+plotly.js	50 to 75	code	src/traces/heatmap/hover.js:47-52	src/traces/heatmap/hover.js:54-58	?		?
+plotly.js	50 to 75	code	src/traces/funnel/layout_defaults.js:1-27	src/traces/waterfall/layout_defaults.js:1-27	?		?
+plotly.js	50 to 75	code	src/traces/bar/cross_trace_calc.js:409-424	src/traces/bar/cross_trace_calc.js:434-447	?		?
+plotly.js	50 to 75	code	src/traces/choropleth/calc.js:14-28	src/traces/scattergeo/calc.js:17-33	?		?
+plotly.js	from 75	code	src/plots/polar/index.js:1-62	src/plots/smith/index.js:1-59	?		?
+plotly.js	from 75	code	src/plot_api/subroutines.js:285-307	src/plot_api/subroutines.js:325-344	?		?
+plotly.js	50 to 75	code	src/assets/geo_assets.js:4-21	topojson/index.js:4-21	?		?
+plotly.js	from 75	code	src/plots/cartesian/range_defaults.js:33-58	src/plots/polar/layout_defaults.js:84-109	?		?
+plotly.js	from 75	code	src/components/shapes/draw.js:495-522	src/components/shapes/draw.js:543-571	?		?
+plotly.js	50 to 75	code	src/traces/icicle/index.js:1-30	src/traces/sunburst/index.js:1-30	?		?
+plotly.js	50 to 75	code	src/components/modebar/buttons.js:340-350	src/plots/cartesian/dragbox.js:833-843	?		?
+plotly.js	50 to 75	code	src/traces/scattercarpet/index.js:1-18	src/traces/scatterternary/index.js:1-18	?		?
+plotly.js	from 75	code	src/traces/carpet/set_convert.js:147-158	src/traces/carpet/set_convert.js:160-171	?		?
+plotly.js	50 to 75	code	src/traces/isosurface/convert.js:93-111	src/traces/mesh3d/convert.js:139-158	?		?
+plotly.js	50 to 75	code	src/traces/scatter/defaults.js:1-31	src/traces/scattergl/defaults.js:1-34	?		?

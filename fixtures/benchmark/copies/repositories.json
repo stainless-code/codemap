@@ -63,5 +63,10 @@
     "set": "fresh",
     "url": "https://github.com/outline/outline.git",
     "commit": "617e03809b65e7ec7af2d424881f1cd387116ff1"
+  },
+  "plotly.js": {
+    "set": "fresh",
+    "url": "https://github.com/plotly/plotly.js.git",
+    "commit": "a7d7ccfaeac602dff5180cbeadbb8fd201fbfe29"
   }
 }
