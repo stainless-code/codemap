@@ -21,7 +21,7 @@ import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
 import { openCodemapDatabase } from "../sqlite-db";
 import { gitRun as git, commitProjectFiles } from "../test-helpers/git-repo";
-import { extensionMatcher, readGitTree } from "./git-tree";
+import { includeMatcher, readGitTree } from "./git-tree";
 import { DEFAULT_INCLUDE_GLOBS, getChangedFiles } from "./index-engine";
 import { computeResolverInputFingerprint } from "./index-fingerprint";
 
@@ -297,20 +297,201 @@ describe("readGitTree", () => {
   });
 });
 
-test("extensionMatcher agrees with the glob library", () => {
-  const names = ["a.ts", ".ts", "a.d.ts", "a.TS", "ts", "a.tsx", "a.ts.bak"];
-  write(...names, ...names.map((name) => `.dot/deep/${name}`), "a.md", "b.sh");
+test("includeMatcher agrees with the glob library", () => {
+  write(
+    "src/a.ts",
+    "src/b.tsx",
+    "src/noext",
+    "src/.hidden.ts",
+    "src/.ts",
+    "src/x.TS",
+    "src/sub/c.ts",
+    "src/sub/deep/x.d.ts",
+    "src/sub/page.mdx",
+    "lib/util.ts",
+    "lib/.dot/e.ts",
+    "root.ts",
+    ".env",
+    "README.md",
+    "my dir/g.ts",
+    "weird (1)+x/f.ts",
+  );
   const all = globSync(["**/*"], repo, { ignore: [".git/**"] });
-  for (const [include, globs] of [
-    [DEFAULT_INCLUDE_PATTERNS, DEFAULT_INCLUDE_GLOBS],
-    [["**/*.ts"], ["**/*.ts"]],
-  ] as const) {
-    expect(all.filter(extensionMatcher(include)!).sort()).toEqual(
-      globSync(globs, repo, { ignore: [".git/**"] }).sort(),
+  const srcAll = [
+    "src/.hidden.ts",
+    "src/.ts",
+    "src/a.ts",
+    "src/b.tsx",
+    "src/noext",
+    "src/sub/c.ts",
+    "src/sub/deep/x.d.ts",
+    "src/sub/page.mdx",
+    "src/x.TS",
+  ];
+  const cases: [string[], string[]][] = [
+    [
+      ["src/**/*.ts"],
+      [
+        "src/.hidden.ts",
+        "src/.ts",
+        "src/a.ts",
+        "src/sub/c.ts",
+        "src/sub/deep/x.d.ts",
+      ],
+    ],
+    [["src/**"], srcAll],
+    [["./src/**"], srcAll],
+    [
+      ["src/*"],
+      [
+        "src/.hidden.ts",
+        "src/.ts",
+        "src/a.ts",
+        "src/b.tsx",
+        "src/noext",
+        "src/x.TS",
+      ],
+    ],
+    [
+      ["**/*.ts"],
+      [
+        "lib/.dot/e.ts",
+        "lib/util.ts",
+        "my dir/g.ts",
+        "root.ts",
+        "src/.hidden.ts",
+        "src/.ts",
+        "src/a.ts",
+        "src/sub/c.ts",
+        "src/sub/deep/x.d.ts",
+        "weird (1)+x/f.ts",
+      ],
+    ],
+    [["*.ts"], ["root.ts"]],
+    [
+      ["src/a.ts", ".env"],
+      [".env", "src/a.ts"],
+    ],
+    [
+      ["src/**/*.{ts,tsx}"],
+      [
+        "src/.hidden.ts",
+        "src/.ts",
+        "src/a.ts",
+        "src/b.tsx",
+        "src/sub/c.ts",
+        "src/sub/deep/x.d.ts",
+      ],
+    ],
+    [["src/**/*.d.ts"], ["src/sub/deep/x.d.ts"]],
+    [
+      ["src/**", "!src/sub/**"],
+      [
+        "src/.hidden.ts",
+        "src/.ts",
+        "src/a.ts",
+        "src/b.tsx",
+        "src/noext",
+        "src/x.TS",
+      ],
+    ],
+    [
+      ["!src/sub/**", "src/**"],
+      [
+        "src/.hidden.ts",
+        "src/.ts",
+        "src/a.ts",
+        "src/b.tsx",
+        "src/noext",
+        "src/x.TS",
+      ],
+    ],
+    [["my dir/**"], ["my dir/g.ts"]],
+    [["**"], [...all].sort()],
+    [["src/**/*.TS"], ["src/x.TS"]],
+    [["src/**/a.ts"], ["src/a.ts"]],
+    [
+      ["**/*.ts", "src/*.mdx"],
+      [
+        "lib/.dot/e.ts",
+        "lib/util.ts",
+        "my dir/g.ts",
+        "root.ts",
+        "src/.hidden.ts",
+        "src/.ts",
+        "src/a.ts",
+        "src/sub/c.ts",
+        "src/sub/deep/x.d.ts",
+        "weird (1)+x/f.ts",
+      ],
+    ],
+  ];
+  for (const [include, expected] of cases) {
+    const matcher = includeMatcher(include);
+    expect({ include, matcherDefined: matcher !== undefined }).toEqual({
+      include,
+      matcherDefined: true,
+    });
+    expect(all.filter(matcher!).sort()).toEqual([...expected].sort());
+    expect(all.filter(matcher!).sort()).toEqual(
+      globSync(include, repo, { ignore: [".git/**"] }).sort(),
     );
   }
-  expect(extensionMatcher(["**/*.ts", "docs/*.md"])).toBeUndefined();
-  expect(extensionMatcher(["**/*.{ts,m*}"])).toBeUndefined();
+  expect(all.filter(includeMatcher(DEFAULT_INCLUDE_PATTERNS)!).sort()).toEqual(
+    globSync(DEFAULT_INCLUDE_GLOBS, repo, { ignore: [".git/**"] }).sort(),
+  );
+  const folded = includeMatcher(["Components/**"], true)!;
+  expect(
+    ["components/a.ts", "COMPONENTS/a.ts", "Components/a.ts"].filter(folded),
+  ).toEqual(["components/a.ts", "COMPONENTS/a.ts", "Components/a.ts"]);
+  expect(includeMatcher(["Components/**"])!("components/a.ts")).toBe(false);
+  for (const include of [
+    ["src/\\**"],
+    ["weird (1)+x/**"],
+    ["/src/**"],
+    ["**/*.{ts,m*}"],
+    ["src/[ab].ts"],
+  ]) {
+    expect(includeMatcher(include)).toBeUndefined();
+  }
+});
+
+test("includeMatcher excludes what the glob library excludes, folders too", () => {
+  write(
+    "a.ts",
+    "!a.ts",
+    "src/a.ts",
+    "src/!a.ts",
+    "src/b.js",
+    "src/sub/a.ts",
+    "src/sub/deep/b.js",
+    "src/x.ts/deep/a.ts",
+    "sub/sub/a.ts",
+    "lib/.dot/a.ts",
+  );
+  const walk = (include: string[]) =>
+    globSync(include, repo, { ignore: [".git/**"] }).sort();
+  const all = walk(["**/*"]);
+  const exclusions = ["", "src/", "sub/", "src/sub/", "./"].flatMap((folder) =>
+    ["*", "**", "*.ts", "a.ts", "!a.ts", "src", "sub", "x.ts"].flatMap(
+      (name) => [`!${folder}${name}`, `!${folder}**/${name}`],
+    ),
+  );
+  for (const included of ["**/*", "**/*.ts", "src/**"]) {
+    for (const excluded of [...exclusions, "!!a.ts"]) {
+      const include = [included, excluded];
+      const matcher = includeMatcher(include);
+      if (matcher === undefined) continue;
+      expect({ include, files: all.filter(matcher) }).toEqual({
+        include,
+        files: walk(include),
+      });
+    }
+  }
+  expect(includeMatcher(["src/**/*.ts"])!("src/a\nb.ts")).toBe(true);
+  for (const excluded of ["!sub", "!src/sub", "!src/sub/*", "!**/sub"]) {
+    expect(includeMatcher(["**/*.ts", excluded])).toBeDefined();
+  }
 });
 
 describe("getChangedFiles", () => {

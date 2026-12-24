@@ -302,30 +302,83 @@ function findManifests(
   return manifests;
 }
 
-export function includeExtensionMatcher(
-  include: readonly string[],
-): (path: string) => boolean {
-  const anyFolder = include.map((pattern) =>
-    pattern.replace(/^.*\*(?=\.(?:\w+|\{[\w,]+\})$)/, "**/*"),
-  );
-  return extensionMatcher(anyFolder) ?? (() => true);
+const SIMPLE_INCLUDE =
+  /^(!)?(?:\.\/)?(?!!)((?:[^/*?[\]{}()|\\]+\/)*)(\*\*\/)?([^/]+)$/;
+
+function escapeRegExpText(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-export function extensionMatcher(
-  include: readonly string[],
-): ((path: string) => boolean) | undefined {
-  const extensions = new Set<string>();
-  for (const pattern of include) {
-    const match = /^\*\*\/\*\.(?:(\w+)|\{(\w+(?:,\w+)*)\})$/.exec(pattern);
-    if (match === null) return undefined;
-    for (const ext of (match[1] ?? match[2]!).split(",")) extensions.add(ext);
+function extensionText(part: string): string | undefined {
+  if (!part.startsWith("*.")) return undefined;
+  const tail = part.slice(2);
+  const extensions = /^\{(.+,.+)\}$/.exec(tail)?.[1]?.split(",") ?? [tail];
+  if (!extensions.every((ext) => /^[\w-]+(\.[\w-]+)*$/.test(ext))) {
+    return undefined;
   }
-  const ignoresCase = isDefaultInclude(include);
-  return (path) => {
-    const name = posix.basename(path);
-    const dot = name.lastIndexOf(".");
-    if (dot < 0) return false;
-    const ext = name.slice(dot + 1);
-    return extensions.has(ignoresCase ? ext.toLowerCase() : ext);
-  };
+  return `\\.(?:${extensions.map(escapeRegExpText).join("|")})`;
+}
+
+function nameText(part: string): string | undefined {
+  if (part === "*") return "[^/]+";
+  if (part === "**") return ".+";
+  return /[*?[\]{}()|\\]/.test(part) ? undefined : escapeRegExpText(part);
+}
+
+function includePatternText(
+  pattern: string,
+): { negated: boolean; folder: string; text: string } | undefined {
+  const match = SIMPLE_INCLUDE.exec(pattern);
+  if (match === null) return undefined;
+  const folders = (match[2] ?? "").split("/").filter(Boolean);
+  if (folders.some((folder) => folder === "." || folder === "..")) {
+    return undefined;
+  }
+  const folder = folders.join("/");
+  const start = folder === "" ? "^" : `^${escapeRegExpText(folder)}/`;
+  const isDeep = match[3] !== undefined;
+  const parsed = { negated: match[1] !== undefined, folder };
+  const extension = extensionText(match[4]!);
+  if (extension !== undefined) {
+    if (isDeep && folder === "") return { ...parsed, text: extension };
+    return {
+      ...parsed,
+      text: `${start}${isDeep ? ".*" : "[^/]*"}${extension}`,
+    };
+  }
+  const name = nameText(match[4]!);
+  if (name === undefined) return undefined;
+  return { ...parsed, text: `${start}${isDeep ? "(?:.*/)?" : ""}${name}` };
+}
+
+export function includeMatcher(
+  include: readonly string[],
+  foldCase = false,
+): ((path: string) => boolean) | undefined {
+  const included: string[] = [];
+  const excluded: string[] = [];
+  const includedFolders: string[] = [];
+  for (const pattern of include) {
+    const parsed = includePatternText(pattern);
+    if (parsed === undefined) return undefined;
+    (parsed.negated ? excluded : included).push(parsed.text);
+    if (!parsed.negated) includedFolders.push(parsed.folder);
+  }
+  const flags = foldCase || isDefaultInclude(include) ? "is" : "s";
+  const includedRe =
+    included.length > 0
+      ? new RegExp(`(?:${included.join("|")})$`, flags)
+      : null;
+  const excludedRe =
+    excluded.length > 0
+      ? new RegExp(`(?:${excluded.join("|")})(?:/|$)`, flags)
+      : null;
+  const isRootExcluded = includedFolders.some(
+    (folder) => excludedRe?.test(folder) === true,
+  );
+  if (isRootExcluded) return undefined;
+  return (path: string): boolean =>
+    includedRe !== null &&
+    includedRe.test(path) &&
+    !(excludedRe?.test(path) ?? false);
 }

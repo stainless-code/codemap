@@ -186,6 +186,28 @@ describe("runWatchLoop — backend dispatch + path filter", () => {
     expect(backend.stopped).toBe(true);
   });
 
+  it("follows files outside the include folders, which --files can index", async () => {
+    const backend = fakeBackend();
+    const calls: ReadonlySet<string>[] = [];
+    const handle = runWatchLoop({
+      root: "/tmp/proj",
+      excludeDirNames: exclude,
+      include: ["src/**/*.ts", "!src/gen/**"],
+      onChange: (paths) => {
+        calls.push(paths);
+      },
+      debounceMs: 20,
+      backend,
+    });
+
+    backend.fire("change", "/tmp/proj/extra.ts");
+    backend.fire("change", "/tmp/proj/extra.txt");
+
+    await new Promise((r) => setTimeout(r, 60));
+    expect(calls.map((paths) => [...paths])).toEqual([["extra.ts"]]);
+    await handle.stop();
+  });
+
   it("filters out unindexed extensions BEFORE debouncing", async () => {
     const backend = fakeBackend();
     const calls: ReadonlySet<string>[] = [];
