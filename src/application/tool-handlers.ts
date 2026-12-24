@@ -1129,7 +1129,9 @@ async function answerAudit(args: AuditArgs): Promise<ToolResult> {
                   ref: args.base,
                   perDeltaOverrides: perDelta,
                   projectRoot: getProjectRoot(),
-                  reindex: makeWorktreeReindex(),
+                  reindex: makeWorktreeReindex({
+                    headRoot: getProjectRoot(),
+                  }),
                 })
               : runAudit({
                   db,

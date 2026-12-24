@@ -2,15 +2,23 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
+  writeFileSync,
 } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 
 import { SCHEMA_VERSION } from "../db";
+import { canonicalFsPath } from "../path-containment";
+import type { PathRemap } from "../path-containment";
 import { isEphemeralMode } from "../runtime";
 import { isProcessAlive } from "./session-lifecycle";
 
@@ -33,6 +41,10 @@ export interface WorktreeCacheOpts {
   projectRoot: string;
 }
 
+function entryNamePrefix(): string {
+  return `v${SCHEMA_VERSION}.2-`;
+}
+
 function cacheEntryPath(sha: string, opts: WorktreeCacheOpts): string {
   const segments = projectPrefixSegments(opts.projectRoot);
   const suffix =
@@ -42,7 +54,7 @@ function cacheEntryPath(sha: string, opts: WorktreeCacheOpts): string {
   return join(
     opts.projectRoot,
     CACHE_DIR_NAME,
-    `v${SCHEMA_VERSION}-${sha}${suffix}`,
+    `${entryNamePrefix()}${sha}${suffix}`,
   );
 }
 
@@ -140,6 +152,351 @@ function projectPrefixSegments(projectRoot: string): string[] {
     .filter((segment) => segment !== "" && segment !== ".");
 }
 
+interface MirrorEntry {
+  name: string;
+  linkTarget: string;
+}
+
+interface MirrorLevel {
+  segments: string[];
+  entries: MirrorEntry[];
+}
+
+function mirrorEntry(
+  absPath: string,
+  name: string,
+  isLink: boolean,
+): MirrorEntry {
+  let linkTarget = "";
+  if (isLink) {
+    try {
+      linkTarget = readlinkSync(absPath).split("\\").join("/");
+    } catch {}
+  }
+  return { name, linkTarget };
+}
+
+function chainLevelSegments(segments: string[]): string[][] {
+  const levels: string[][] = [];
+  for (let depth = 0; depth <= segments.length; depth++) {
+    levels.push(segments.slice(0, depth));
+  }
+  return levels;
+}
+
+function packageFolderSegments(rootDir: string): string[][] {
+  const folders: string[][] = [];
+  const stack: Array<[string, string[]]> = [[rootDir, []]];
+  while (stack.length > 0) {
+    const [dir, rel] = stack.pop()!;
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    let hasManifest = false;
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) {
+        if (entry.name === "node_modules" || entry.name === ".codemap") {
+          continue;
+        }
+        stack.push([join(dir, entry.name), [...rel, entry.name]]);
+      } else if (
+        entry.isFile() &&
+        (entry.name === "package.json" || entry.name === "tsconfig.json")
+      ) {
+        hasManifest = true;
+      }
+    }
+    if (hasManifest) folders.push(rel);
+  }
+  return folders;
+}
+
+function allMirrorLevelSegments(
+  extractRoot: string,
+  projectRoot: string,
+): string[][] {
+  const byKey = new Map<string, string[]>();
+  const add = (segments: string[]) => byKey.set(segments.join("/"), segments);
+  for (const segments of chainLevelSegments(
+    projectPrefixSegments(projectRoot),
+  )) {
+    add(segments);
+  }
+  for (const segments of packageFolderSegments(extractRoot)) {
+    add(segments);
+  }
+  return [...byKey.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, segments]) => segments);
+}
+
+function mirrorLevels(top: string, levelSegsList: string[][]): MirrorLevel[] {
+  const levels: MirrorLevel[] = [];
+  const byName = (a: { name: string }, b: { name: string }) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+  for (const levelSegments of levelSegsList) {
+    const modulesDir = join(top, ...levelSegments, "node_modules");
+    let dirents;
+    try {
+      dirents = readdirSync(modulesDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    const level: MirrorLevel = { segments: levelSegments, entries: [] };
+    for (const dirent of [...dirents].sort(byName)) {
+      const name = dirent.name;
+      if (name.startsWith(".")) continue;
+      if (name.startsWith("@")) {
+        let sub;
+        try {
+          sub = readdirSync(join(modulesDir, name), {
+            withFileTypes: true,
+          });
+        } catch {
+          continue;
+        }
+        for (const subDirent of [...sub].sort(byName)) {
+          if (subDirent.name.startsWith(".")) continue;
+          level.entries.push(
+            mirrorEntry(
+              join(modulesDir, name, subDirent.name),
+              `${name}/${subDirent.name}`,
+              subDirent.isSymbolicLink(),
+            ),
+          );
+        }
+      } else {
+        level.entries.push(
+          mirrorEntry(join(modulesDir, name), name, dirent.isSymbolicLink()),
+        );
+      }
+    }
+    levels.push(level);
+  }
+  return levels;
+}
+
+function mirrorStampForLevels(
+  projectRoot: string,
+  levelSegsList: string[][],
+): string {
+  const top = findGitTop(projectRoot);
+  if (top === undefined) return "none";
+  const levels = mirrorLevels(top, levelSegsList);
+  const signature = [
+    levelSegsList.map((segments) => segments.join("/")),
+    levels.map((level) => [
+      level.segments.join("/"),
+      level.entries.map((entry) => [entry.name, entry.linkTarget]),
+    ]),
+  ];
+  return createHash("sha256")
+    .update(JSON.stringify(signature))
+    .digest("hex")
+    .slice(0, 16);
+}
+
+const MIRROR_STAMP_REL = join(".codemap", "audit-links.json");
+
+function writeMirrorStamp(
+  entryRoot: string,
+  levelSegsList: string[][],
+  stamp: string,
+): void {
+  try {
+    const path = join(entryRoot, MIRROR_STAMP_REL);
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(
+      path,
+      JSON.stringify({
+        levels: levelSegsList.map((segments) => segments.join("/")),
+        stamp,
+      }),
+    );
+  } catch {}
+}
+
+function mirrorStampMatches(entryRoot: string, projectRoot: string): boolean {
+  try {
+    const parsed = JSON.parse(
+      readFileSync(join(entryRoot, MIRROR_STAMP_REL), "utf8"),
+    ) as { levels?: unknown; stamp?: unknown };
+    if (!Array.isArray(parsed.levels) || typeof parsed.stamp !== "string") {
+      return false;
+    }
+    const levelSegsList: string[][] = [];
+    for (const level of parsed.levels) {
+      if (typeof level !== "string") return false;
+      levelSegsList.push(level === "" ? [] : level.split("/"));
+    }
+    return parsed.stamp === mirrorStampForLevels(projectRoot, levelSegsList);
+  } catch {
+    return false;
+  }
+}
+
+function isInside(parent: string, child: string): boolean {
+  const rel = relative(parent, child);
+  return (
+    rel !== "" &&
+    rel !== ".." &&
+    !rel.startsWith(`..${sep}`) &&
+    !isAbsolute(rel)
+  );
+}
+
+function makeLink(target: string, dest: string): void {
+  symlinkSync(target, dest, process.platform === "win32" ? "junction" : "dir");
+}
+
+function extractManifestIndex(extractRoot: string): Map<string, string> {
+  const byName = new Map<string, string | undefined>();
+  const stack: Array<[string, string]> = [[extractRoot, ""]];
+  while (stack.length > 0) {
+    const [dir, rel] = stack.pop()!;
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      const entryRel = rel === "" ? entry.name : `${rel}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (entry.name === "node_modules" || entry.name === ".codemap") {
+          continue;
+        }
+        stack.push([join(dir, entry.name), entryRel]);
+      } else if (entry.name === "package.json") {
+        try {
+          const parsed = JSON.parse(
+            readFileSync(join(dir, entry.name), "utf8"),
+          ) as { name?: unknown };
+          if (typeof parsed.name === "string" && parsed.name !== "") {
+            const seen = byName.get(parsed.name);
+            const relDir = rel;
+            byName.set(
+              parsed.name,
+              seen === undefined || seen === relDir ? relDir : undefined,
+            );
+          }
+        } catch {}
+      }
+    }
+  }
+  const index = new Map<string, string>();
+  for (const [name, relDir] of byName) {
+    if (relDir !== undefined) index.set(name, relDir);
+  }
+  return index;
+}
+
+export function mirrorRemaps(
+  headProjectRoot: string,
+  snapshotProjectRoot: string,
+): PathRemap[] {
+  const top = findGitTop(headProjectRoot);
+  if (top === undefined) return [];
+  const segments = projectPrefixSegments(headProjectRoot);
+  let snapshotTop = snapshotProjectRoot;
+  for (let i = 0; i < segments.length; i++) {
+    snapshotTop = dirname(snapshotTop);
+  }
+  const snapshotTopCanonical = canonicalFsPath(snapshotTop);
+  const byKey = new Map<string, string[]>();
+  for (const levelSegments of chainLevelSegments(segments)) {
+    byKey.set(levelSegments.join("/"), levelSegments);
+  }
+  for (const levelSegments of packageFolderSegments(snapshotTop)) {
+    byKey.set(levelSegments.join("/"), levelSegments);
+  }
+  const remaps: PathRemap[] = [];
+  for (const levelSegments of byKey.values()) {
+    const headModules = join(top, ...levelSegments, "node_modules");
+    if (!existsSync(headModules)) continue;
+    remaps.push({
+      from: canonicalFsPath(headModules),
+      to: join(snapshotTopCanonical, ...levelSegments, "node_modules"),
+    });
+  }
+  return remaps;
+}
+
+function materializeMirrors(
+  extractRoot: string,
+  projectRoot: string,
+  levelSegsList: string[][],
+): void {
+  const top = findGitTop(projectRoot);
+  if (top === undefined) return;
+  const levels = mirrorLevels(top, levelSegsList);
+  let manifests: Map<string, string> | undefined;
+  for (const level of levels) {
+    const wtModules = join(top, ...level.segments, "node_modules");
+    const exModules = join(extractRoot, ...level.segments, "node_modules");
+    if (existsSync(exModules)) continue;
+    const classified = level.entries.map((entry) => {
+      const wtEntry = join(wtModules, ...entry.name.split("/"));
+      let real: string | undefined;
+      if (entry.linkTarget !== "") {
+        try {
+          real = realpathSync(wtEntry);
+        } catch {}
+      } else {
+        real = wtEntry;
+      }
+      const rel =
+        real !== undefined && isInside(top, real)
+          ? relative(top, real)
+          : undefined;
+      const inRepoRel =
+        rel !== undefined && !rel.split(/[\\/]/).includes("node_modules")
+          ? rel
+          : undefined;
+      return { entry, real, inRepoRel };
+    });
+    try {
+      if (!classified.some((c) => c.inRepoRel !== undefined)) {
+        mkdirSync(join(exModules, ".."), { recursive: true });
+        makeLink(wtModules, exModules);
+        continue;
+      }
+      mkdirSync(exModules, { recursive: true });
+      for (const c of classified) {
+        const dest = join(exModules, ...c.entry.name.split("/"));
+        let target: string | undefined;
+        if (c.inRepoRel !== undefined) {
+          const exTarget = join(extractRoot, ...c.inRepoRel.split(/[\\/]/));
+          if (existsSync(exTarget)) {
+            target = exTarget;
+          } else {
+            manifests ??= extractManifestIndex(extractRoot);
+            const baseRel = manifests.get(c.entry.name);
+            if (baseRel !== undefined) {
+              target =
+                baseRel === ""
+                  ? extractRoot
+                  : join(extractRoot, ...baseRel.split("/"));
+            }
+          }
+        } else if (c.real !== undefined) {
+          target = c.real;
+        }
+        if (target === undefined) continue;
+        try {
+          mkdirSync(join(dest, ".."), { recursive: true });
+          makeLink(target, dest);
+        } catch {}
+      }
+    } catch {}
+  }
+}
+
 const CACHE_ENTRY_DB_REL = ".codemap/index.db";
 
 export function worktreeDatabasePath(worktreePath: string): string {
@@ -150,12 +507,14 @@ export function lookupCacheEntry(
   sha: string,
   opts: WorktreeCacheOpts,
 ): PopulatedCacheEntry | undefined {
+  const entryRoot = cacheEntryPath(sha, opts);
   const worktreePath = join(
-    cacheEntryPath(sha, opts),
+    entryRoot,
     ...projectPrefixSegments(opts.projectRoot),
   );
   const dbPath = worktreeDatabasePath(worktreePath);
   if (!existsSync(dbPath)) return undefined;
+  if (!mirrorStampMatches(entryRoot, opts.projectRoot)) return undefined;
   return {
     worktreePath,
     dbPath,
@@ -224,6 +583,10 @@ async function populateWorktreeAndUse<T>(
     }
     mkdirSync(reindexPath, { recursive: true });
 
+    const levelSegsList = allMirrorLevelSegments(tmpPath, opts.projectRoot);
+    const stamp = mirrorStampForLevels(opts.projectRoot, levelSegsList);
+    materializeMirrors(tmpPath, opts.projectRoot, levelSegsList);
+
     try {
       await opts.reindex(reindexPath, opts.sha);
     } catch (err) {
@@ -235,16 +598,24 @@ async function populateWorktreeAndUse<T>(
       };
     }
 
+    writeMirrorStamp(tmpPath, levelSegsList, stamp);
+
     try {
       renameSync(tmpPath, finalPath);
       cleanup = false;
     } catch {
       const winner = lookupCacheEntry(opts.sha, opts);
       if (winner !== undefined) return use(winner);
-      return {
-        code: "worktree-add-failed",
-        error: `codemap audit: cache rename failed for sha ${opts.sha} and no existing entry found.`,
-      };
+      try {
+        removeWorktree(finalPath);
+        renameSync(tmpPath, finalPath);
+        cleanup = false;
+      } catch {
+        return {
+          code: "worktree-add-failed",
+          error: `codemap audit: cache rename failed for sha ${opts.sha} and no existing entry found.`,
+        };
+      }
     }
   } finally {
     if (cleanup && existsSync(tmpPath)) {
@@ -378,6 +749,10 @@ function evictIfOverLimits(projectRoot: string, protectPath?: string): void {
       }
       continue;
     }
+    if (/^v\d+(\.\d+)?-/.test(name) && !name.startsWith(entryNamePrefix())) {
+      removeWorktree(path);
+      continue;
+    }
     entries.push({
       sha: name,
       path,
@@ -418,7 +793,7 @@ function dirSizeBytes(path: string): number {
         stack.push(full);
       } else {
         try {
-          total += statSync(full).size;
+          total += lstatSync(full).size;
         } catch {}
       }
     }

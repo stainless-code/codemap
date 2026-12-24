@@ -347,7 +347,9 @@ export async function runAuditCmd(opts: {
                   ref: opts.base,
                   perDeltaOverrides: opts.perDelta,
                   projectRoot: getProjectRoot(),
-                  reindex: makeWorktreeReindex(),
+                  reindex: makeWorktreeReindex({
+                    headRoot: getProjectRoot(),
+                  }),
                 })
               : runAudit({
                   db,

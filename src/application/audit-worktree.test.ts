@@ -7,6 +7,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  symlinkSync,
   truncateSync,
   utimesSync,
   writeFileSync,
@@ -15,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { resolveCodemapConfig } from "../config";
-import { closeEphemeralDatabase, createTables } from "../db";
+import { SCHEMA_VERSION, closeEphemeralDatabase, createTables } from "../db";
 import type { CodemapDatabase } from "../db";
 import { initCodemap, resetCodemapForTest } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
@@ -311,7 +312,117 @@ describe("populateWorktree + lookupCacheEntry", () => {
     });
     expect(populated).toMatchObject({ sha: baseSha });
     const worktreePath = (populated as { worktreePath: string }).worktreePath;
-    expect(worktreePath.split(/[\\/]/).at(-1)).toMatch(/^v\d+-[0-9a-f]{40}$/);
+    expect(worktreePath.split(/[\\/]/).at(-1)).toMatch(
+      /^v\d+\.2-[0-9a-f]{40}$/,
+    );
+  });
+
+  async function fakeReindex(worktreePath: string): Promise<void> {
+    const db = openCodemapDatabase(join(worktreePath, ".codemap", "index.db"));
+    createTables(db);
+    db.close();
+  }
+
+  it("ignores and sweeps an entry left by the old layout name", async () => {
+    const oldEntry = join(
+      projectRoot,
+      ".codemap",
+      "audit-cache",
+      `v${SCHEMA_VERSION}-${baseSha}`,
+    );
+    mkdirSync(join(oldEntry, ".codemap"), { recursive: true });
+    writeFileSync(join(oldEntry, ".codemap", "index.db"), "");
+
+    expect(lookupCacheEntry(baseSha, { projectRoot })).toBeUndefined();
+    const populated = await populateWorktree({
+      projectRoot,
+      sha: baseSha,
+      reindex: fakeReindex,
+    });
+    expect(populated).toMatchObject({ sha: baseSha });
+    expect(existsSync(oldEntry)).toBe(false);
+    expect(lookupCacheEntry(baseSha, { projectRoot })).toMatchObject({
+      sha: baseSha,
+    });
+  });
+
+  it("misses the cache when node_modules appears or disappears after populate", async () => {
+    const modules = join(projectRoot, "node_modules");
+    await populateWorktree({
+      projectRoot,
+      sha: baseSha,
+      reindex: fakeReindex,
+    });
+    expect(lookupCacheEntry(baseSha, { projectRoot })).toMatchObject({
+      sha: baseSha,
+    });
+
+    mkdirSync(join(modules, "some-lib"), { recursive: true });
+    writeFileSync(join(modules, "some-lib", "package.json"), "{}\n");
+    expect(lookupCacheEntry(baseSha, { projectRoot })).toBeUndefined();
+
+    await populateWorktree({
+      projectRoot,
+      sha: baseSha,
+      reindex: fakeReindex,
+    });
+    expect(lookupCacheEntry(baseSha, { projectRoot })).toMatchObject({
+      sha: baseSha,
+    });
+
+    rmSync(modules, { recursive: true, force: true });
+    expect(lookupCacheEntry(baseSha, { projectRoot })).toBeUndefined();
+  });
+
+  it("keeps the hit when a hidden folder appears in node_modules", async () => {
+    const modules = join(projectRoot, "node_modules");
+    mkdirSync(join(modules, "some-lib"), { recursive: true });
+    writeFileSync(join(modules, "some-lib", "package.json"), "{}\n");
+    await populateWorktree({
+      projectRoot,
+      sha: baseSha,
+      reindex: fakeReindex,
+    });
+    expect(lookupCacheEntry(baseSha, { projectRoot })).toMatchObject({
+      sha: baseSha,
+    });
+
+    mkdirSync(join(modules, ".cache"), { recursive: true });
+    writeFileSync(join(modules, ".cache", "x.bin"), "x");
+    writeFileSync(join(modules, ".package-lock.json"), "{}\n");
+    expect(lookupCacheEntry(baseSha, { projectRoot })).toMatchObject({
+      sha: baseSha,
+    });
+  });
+
+  it("never deletes through links when an entry is wiped", async () => {
+    const sentinel = mkdtempSync(join(tmpdir(), "audit-sentinel-"));
+    writeFileSync(join(sentinel, "keep.txt"), "keep\n");
+    const modules = join(projectRoot, "node_modules");
+    mkdirSync(modules, { recursive: true });
+    const linkType = process.platform === "win32" ? "junction" : "dir";
+    symlinkSync(sentinel, join(modules, "outside-lib"), linkType);
+    const wsDir = join(projectRoot, "packages", "ws");
+    mkdirSync(wsDir, { recursive: true });
+    writeFileSync(join(wsDir, "package.json"), "{}\n");
+    symlinkSync(wsDir, join(modules, "ws-lib"), linkType);
+    try {
+      const populated = await populateWorktree({
+        projectRoot,
+        sha: baseSha,
+        reindex: fakeReindex,
+      });
+      expect(populated).toMatchObject({ sha: baseSha });
+      const worktreePath = (populated as { worktreePath: string }).worktreePath;
+      expect(
+        existsSync(join(worktreePath, "node_modules", "outside-lib")),
+      ).toBe(true);
+      _wipeCacheForTests(projectRoot);
+      expect(existsSync(join(sentinel, "keep.txt"))).toBe(true);
+      expect(existsSync(join(wsDir, "package.json"))).toBe(true);
+    } finally {
+      rmSync(sentinel, { recursive: true, force: true });
+    }
   });
 
   it("doesn't reuse a base that another index version cached", async () => {
@@ -1001,7 +1112,7 @@ describe("project in a subfolder of its repository", () => {
     const cacheRoot = join(pkgRoot, ".codemap", "audit-cache");
     expect(readdirSync(cacheRoot)).toHaveLength(1);
     expect(readdirSync(cacheRoot)[0]).toMatch(
-      /^v\d+-[0-9a-f]{40}-[0-9a-f]{16}$/,
+      /^v\d+\.2-[0-9a-f]{40}-[0-9a-f]{16}$/,
     );
 
     const renamed = join(repoRoot, "packages", "web");

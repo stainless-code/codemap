@@ -5,6 +5,8 @@ import type { ResolverFactory } from "oxc-resolver";
 
 import { NEAREST_TSCONFIG } from "./constants";
 import { oxcResolver } from "./lazy-packages";
+import { applyPathRemaps } from "./path-containment";
+import type { PathRemap } from "./path-containment";
 
 /** The effective `paths` and `baseUrl` of one tsconfig, as absolute paths. */
 interface PathMapping {
@@ -45,7 +47,10 @@ export type TsconfigReader = ReturnType<typeof createTsconfigReader>;
  *
  * @param setting an absolute path, {@link NEAREST_TSCONFIG}, or `null` for none
  */
-export function createTsconfigReader(setting: string | null) {
+export function createTsconfigReader(
+  setting: string | null,
+  remapPrefixes?: readonly PathRemap[],
+) {
   const parsed = new Map<string, TsconfigFile | undefined>();
   const mergedConfigs = new Map<string, MergedTsconfig>();
   const mappings = new Map<string, PathMapping>();
@@ -80,7 +85,13 @@ export function createTsconfigReader(setting: string | null) {
         mainFiles: ["tsconfig.json"],
         conditionNames: ["node", "require"],
       });
-      packageBases.set(key, packageResolver.sync(directory, specifier).path);
+      const resolved = packageResolver.sync(directory, specifier).path;
+      packageBases.set(
+        key,
+        resolved === undefined || remapPrefixes === undefined
+          ? resolved
+          : applyPathRemaps(resolved, remapPrefixes),
+      );
     }
     return packageBases.get(key);
   }

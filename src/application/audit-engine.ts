@@ -6,6 +6,7 @@ import { createModuleResolver } from "../resolver";
 import { openCodemapDatabase } from "../sqlite-db";
 import {
   isGitRepo,
+  mirrorRemaps,
   resolveSha,
   withWorktreeSnapshot,
   worktreeDatabasePath,
@@ -335,7 +336,11 @@ export type ReindexFn = (
 
 export function makeWorktreeReindex({
   pinDatabaseToCache = false,
-}: { pinDatabaseToCache?: boolean } = {}): ReindexFn {
+  headRoot,
+}: {
+  pinDatabaseToCache?: boolean;
+  headRoot?: string;
+} = {}): ReindexFn {
   return async (worktreePath, commit) => {
     const userConfig = await loadUserConfig(worktreePath, undefined);
     const config = resolveCodemapConfig(worktreePath, userConfig);
@@ -350,7 +355,15 @@ export function makeWorktreeReindex({
         { mode: "full", quiet: true, commit },
         {
           config,
-          resolver: createModuleResolver(config.root, config.tsconfigPath),
+          resolver: createModuleResolver(
+            config.root,
+            config.tsconfigPath,
+            headRoot === undefined
+              ? undefined
+              : {
+                  remapPrefixes: mirrorRemaps(headRoot, config.root),
+                },
+          ),
           fromArchive: true,
         },
       );
