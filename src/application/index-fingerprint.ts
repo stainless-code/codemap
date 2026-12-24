@@ -231,17 +231,13 @@ function discoverManifestPaths(config: ResolvedCodemapConfig): {
  */
 function discoverAncestorManifestPaths(root: string): string[] {
   const manifests: string[] = [];
-  const rootIsDependency = isDependencyPath(root);
-  for (let dir = dirname(root); ;) {
-    if (dir !== root && (rootIsDependency || !isDependencyPath(dir))) {
-      for (const name of ["package.json", "tsconfig.json"]) {
-        const manifest = join(dir, name);
-        if (existsSync(manifest)) manifests.push(manifest);
-      }
+  let dir = root;
+  while (dirname(dir) !== dir) {
+    dir = dirname(dir);
+    for (const name of ["package.json", "tsconfig.json"]) {
+      const manifest = join(dir, name);
+      if (existsSync(manifest)) manifests.push(manifest);
     }
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
   }
   return manifests;
 }

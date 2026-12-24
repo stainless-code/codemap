@@ -400,7 +400,7 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
-  it("coverage table round-trips, survives dropAll(), and orphan sweep removes deleted-file rows", () => {
+  it("coverage table round-trips and survives dropAll()", () => {
     const db = openCodemapDatabase(":memory:");
     try {
       createTables(db);
@@ -465,25 +465,6 @@ describe("SQLite layer (in-memory)", () => {
         (db.query("SELECT COUNT(*) AS n FROM coverage").get() as { n: number })
           .n,
       ).toBe(3);
-
-      insertFile(db, {
-        path: "a.ts",
-        content_hash: "h-a.ts",
-        size: 1,
-        line_count: 1,
-        language: "ts",
-        last_modified: 0,
-        indexed_at: 0,
-      });
-
-      db.run(
-        "DELETE FROM coverage WHERE file_path NOT IN (SELECT path FROM files)",
-      );
-
-      const remaining = db
-        .query("SELECT file_path FROM coverage ORDER BY file_path, line_start")
-        .all() as Array<{ file_path: string }>;
-      expect(remaining.map((r) => r.file_path)).toEqual(["a.ts", "a.ts"]);
     } finally {
       closeDb(db);
     }
@@ -831,6 +812,38 @@ describe("SQLite layer (in-memory)", () => {
 
       expect(listQueryBaselines(db).map((b) => b.name)).toEqual(["fan-out"]);
       expect(getQueryBaseline(db, "fan-out")?.recipe_id).toBe("fan-out");
+    } finally {
+      closeDb(db);
+    }
+  });
+});
+
+describe("tables that dropAll() keeps", () => {
+  it("have the shape of every released index, so another shape needs a migration", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createTables(db);
+      dropAll(db);
+      const columns = db
+        .query<{ tbl: string; columns: string }>(
+          `SELECT m.name AS tbl, group_concat(c.name || ' ' || c.type, ', ') AS columns
+           FROM sqlite_schema m, pragma_table_info(m.name) c
+           WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%'
+           GROUP BY m.name`,
+        )
+        .all();
+      expect(
+        Object.fromEntries(columns.map((row) => [row.tbl, row.columns])),
+      ).toEqual({
+        coverage:
+          "file_path TEXT, name TEXT, line_start INTEGER, coverage_pct REAL, hit_statements INTEGER, total_statements INTEGER",
+        file_churn_ingest:
+          "file_path TEXT, commit_count INTEGER, weighted_commits REAL, lines_added INTEGER, lines_removed INTEGER, last_commit_at TEXT, churn_trend TEXT, computed_at TEXT",
+        query_baselines:
+          "name TEXT, recipe_id TEXT, sql TEXT, rows_json TEXT, row_count INTEGER, git_ref TEXT, created_at INTEGER",
+        recipe_recency:
+          "recipe_id TEXT, last_run_at INTEGER, run_count INTEGER",
+      });
     } finally {
       closeDb(db);
     }

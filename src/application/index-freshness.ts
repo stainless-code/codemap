@@ -166,7 +166,7 @@ function buildFreshnessWarning(
   return null;
 }
 
-export const INDEX_FRESHNESS_MCP_PREFIX = "@codemap/index_freshness\n";
+const INDEX_FRESHNESS_MCP_PREFIX = "@codemap/index_freshness\n";
 
 export function readIndexFreshness(
   opts: ComputeIndexFreshnessOpts = {},

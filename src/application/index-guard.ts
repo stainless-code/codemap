@@ -1,6 +1,11 @@
 import { existsSync } from "node:fs";
 
-import { closeDb, openReadonlyDb, schemaNeedsRebuild } from "../db";
+import {
+  closeDb,
+  OLD_INDEX_MESSAGE,
+  openReadonlyDb,
+  schemaNeedsRebuild,
+} from "../db";
 import type { CodemapDatabase } from "../db";
 import { getCodemapConfig } from "../runtime";
 import {
@@ -9,6 +14,7 @@ import {
   UnreadableIndexError,
   readIndexCoverage,
   hasIndexTables,
+  scopedTo,
   readMeta,
 } from "./index-coverage";
 import type { IndexCoverage } from "./index-coverage";
@@ -16,8 +22,6 @@ import { runCodemapIndexIfNeeded } from "./run-index";
 import { withinIndexWait } from "./server-indexing";
 import type { IndexWait } from "./server-indexing";
 
-export const OLD_INDEX_MESSAGE =
-  "The index is from an older build. Run `codemap --full`.";
 const UNFINISHED_INDEX_MESSAGE =
   "The index is not complete, because its first run did not finish. Run `codemap --full`.";
 const ABSENT_INDEX_MESSAGE = "There is no index. Run `codemap --full`.";
@@ -87,17 +91,13 @@ function readIndexState(db: CodemapDatabase): IndexCoverage | string {
   return hasIndexTables(db) ? UNFINISHED_INDEX_MESSAGE : ABSENT_INDEX_MESSAGE;
 }
 
-export function partialIndexRefusal(
+function partialIndexRefusal(
   read: string,
   coverage: IndexCoverage,
 ): PartialIndexError {
-  const anchors =
-    coverage.anchors.length > 0
-      ? ` (scoped to ${coverage.anchors.join(", ")})`
-      : "";
   return new PartialIndexError(
     `${read} reads the whole index, but the index is partial — ` +
-      `${coverage.indexed_files} of ${coverage.include_set_files} files${anchors} — ` +
+      `${coverage.indexed_files} of ${coverage.include_set_files} files${scopedTo(coverage)} — ` +
       `so the answer would be incomplete. Run \`codemap --full\` for a complete index.`,
   );
 }
@@ -108,10 +108,6 @@ export function uncoveredPlanRefusal(
   remedy: "flag" | "config" = "config",
 ): PartialIndexError {
   const ratio = `${coverage.indexed_files} of ${coverage.include_set_files} files`;
-  const anchors =
-    coverage.anchors.length > 0
-      ? ` (scoped to ${coverage.anchors.join(", ")})`
-      : "";
   const missing =
     uncovered.length === 0
       ? ""
@@ -121,7 +117,7 @@ export function uncoveredPlanRefusal(
       ? "or drop `--no-auto-index`"
       : "or turn on `autoIndex` in your codemap config";
   return new PartialIndexError(
-    `The index is partial — ${ratio}${anchors}${missing} — and automatic indexing is off, so this run would answer from incomplete data. Run \`codemap --full\` for a complete index, ${wayOut}.`,
+    `The index is partial — ${ratio}${scopedTo(coverage)}${missing} — and automatic indexing is off, so this run would answer from incomplete data. Run \`codemap --full\` for a complete index, ${wayOut}.`,
   );
 }
 

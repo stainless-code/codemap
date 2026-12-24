@@ -1,23 +1,28 @@
 import { existsSync } from "node:fs";
 
-import { closeDb, openReadonlyDb, schemaNeedsRebuild } from "../db";
+import {
+  closeDb,
+  OLD_INDEX_MESSAGE,
+  openReadonlyDb,
+  schemaNeedsRebuild,
+} from "../db";
 import type { CodemapDatabase } from "../db";
 import { PackageLoadError } from "../lazy-packages";
 import { getCodemapConfig, getDatabasePath } from "../runtime";
 import { scannedGraph } from "./import-scan";
 import type { IndexCoverage } from "./index-coverage";
-import { readCoveredFiles, readIndexCoverage } from "./index-coverage";
+import {
+  readCoveredFiles,
+  readIndexCoverage,
+  scopedTo,
+} from "./index-coverage";
 import { runtimeIndexContext } from "./index-engine";
 import {
   computeIndexFreshness,
   readCheapIndexFreshness,
 } from "./index-freshness";
 import type { IndexFreshness } from "./index-freshness";
-import {
-  OLD_INDEX_MESSAGE,
-  uncoveredPlanRefusal,
-  withCompleteIndex,
-} from "./index-guard";
+import { uncoveredPlanRefusal, withCompleteIndex } from "./index-guard";
 import { inspectIndex } from "./index-inspection";
 import { buildQueryPlan } from "./query-planner";
 import { runCodemapIndexIfNeeded } from "./run-index";
@@ -326,9 +331,5 @@ export function reportQueryFreshness(freshness: IndexFreshness | null): void {
 
 export function formatCoverageLine(coverage: IndexCoverage): string {
   const ratio = `${coverage.indexed_files} of ${coverage.include_set_files} files`;
-  const anchors =
-    coverage.anchors.length > 0
-      ? ` (scoped to ${coverage.anchors.join(", ")})`
-      : "";
-  return `Index coverage: ${coverage.coverage} — ${ratio} indexed${anchors}.`;
+  return `Index coverage: ${coverage.coverage} — ${ratio} indexed${scopedTo(coverage)}.`;
 }

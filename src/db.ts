@@ -178,8 +178,6 @@ export function createTables(db: CodemapDatabase) {
       type_name TEXT
     ) STRICT;
 
-    -- One row per indexed file. Pure counters from the AST walk.
-    -- Joins to files(path).
     CREATE TABLE IF NOT EXISTS file_metrics (
       file_path TEXT PRIMARY KEY REFERENCES files(path) ON DELETE CASCADE,
       total_lines INTEGER NOT NULL,
@@ -196,7 +194,6 @@ export function createTables(db: CodemapDatabase) {
       export_count INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
-    -- Git churn metrics per indexed file (populated each index pass via churn-ingest, golden uses seed-file-churn). Every row records its writer in the source column: 'git' / 'config' from a derived refresh, 'manual' from a gap fill out of file_churn_ingest. Derived refreshes delete only rows WHERE source <> 'manual' and INSERT OR REPLACE their own rows, so derived wins over a manual row for the same path, while a path no derived writer covers keeps its hand-ingested row. See docs/architecture.md § file_churn.
     CREATE TABLE IF NOT EXISTS file_churn (
       file_path TEXT PRIMARY KEY REFERENCES files(path) ON DELETE CASCADE,
       commit_count INTEGER NOT NULL,
@@ -221,11 +218,7 @@ export function createTables(db: CodemapDatabase) {
       line_end INTEGER
     ) STRICT;
 
-    -- exports.statement_line_start: statement-start line of a re-export
-    -- (export { … } from "m"), NULL on local exports. Each name in an export
-    -- statement is its own row, so this is the shared anchor recipes group and
-    -- suppress on. Kept out of the column list: SQLite stores comments inside
-    -- CREATE TABLE, and some versions' DROP COLUMN rewrite then fails.
+    -- External: SQLite stores comments inside CREATE TABLE, and some versions' DROP COLUMN then fails.
     CREATE TABLE IF NOT EXISTS exports (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
@@ -330,15 +323,12 @@ export function createTables(db: CodemapDatabase) {
       this_is_static INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
-    -- Files that decide where calls of file_path lead and that it doesn't import
-    -- itself: the type of a field declared elsewhere, a class above a base class.
     CREATE TABLE IF NOT EXISTS call_sources (
       source_path TEXT NOT NULL,
       file_path TEXT NOT NULL,
       PRIMARY KEY (source_path, file_path)
     ) STRICT, WITHOUT ROWID;
 
-    -- Phase-1 staging queue for call sites pending cross-file callee resolution.
     CREATE TABLE IF NOT EXISTS unresolved_calls (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
@@ -362,7 +352,6 @@ export function createTables(db: CodemapDatabase) {
       line_start INTEGER NOT NULL
     ) STRICT;
 
-    -- Class/interface extends + implements edges (one row per base).
     CREATE TABLE IF NOT EXISTS type_heritage (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       child_file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
@@ -381,10 +370,6 @@ export function createTables(db: CodemapDatabase) {
       type_args TEXT
     ) STRICT;
 
-    -- Lexical scope graph per R.11. Block/for/catch deferred — body refs
-    -- resolve to the enclosing function/method scope (conservative escape
-    -- valve). local_id is parser-assigned so refs avoid SQLite rowid
-    -- round-trips.
     CREATE TABLE IF NOT EXISTS scopes (
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       local_id INTEGER NOT NULL,
@@ -396,9 +381,6 @@ export function createTables(db: CodemapDatabase) {
       PRIMARY KEY (file_path, local_id)
     ) STRICT, WITHOUT ROWID;
 
-    -- Identifier USEs per R.11 (kinds: value/type/jsx). is_write per R.13.
-    -- Compound assign emits two rows, declaration-with-init emits write
-    -- only. scope_local_id joins scopes(local_id), 0 = module.
     CREATE TABLE IF NOT EXISTS "references" (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
@@ -415,8 +397,6 @@ export function createTables(db: CodemapDatabase) {
       is_qualifier INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
-    -- Per R.12. resolved_symbol_id NULL when is_external/global/unresolved.
-    -- Re-export chain walk defers to Tier 6.
     CREATE TABLE IF NOT EXISTS bindings (
       reference_id INTEGER PRIMARY KEY REFERENCES "references"(id) ON DELETE CASCADE,
       resolved_symbol_id INTEGER REFERENCES symbols(id) ON DELETE SET NULL,
@@ -426,11 +406,6 @@ export function createTables(db: CodemapDatabase) {
       is_external INTEGER NOT NULL DEFAULT 0
     ) STRICT, WITHOUT ROWID;
 
-    -- Test suite metadata: describe / it / test / suite blocks with
-    -- their hierarchy + skip/only/todo flags. framework is detected
-    -- from imports (vitest / jest / bun-test / node-test / mocha) and
-    -- defaults to 'unknown' when no test framework import is found
-    -- in the file. parent_suite_id is NULL for top-level blocks.
     CREATE TABLE IF NOT EXISTS test_suites (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
@@ -446,10 +421,6 @@ export function createTables(db: CodemapDatabase) {
       framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','node-test','mocha','unknown'))
     ) STRICT;
 
-    -- Runtime markers — operational signals worth auditing: console
-    -- calls, debugger statements, raw throws, process.env reads. detail
-    -- is the qualifier (console.log → 'log', throw → expression text,
-    -- process.env.X → 'X').
     CREATE TABLE IF NOT EXISTS runtime_markers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
@@ -461,11 +432,6 @@ export function createTables(db: CodemapDatabase) {
       scope_local_id INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
-    -- First-class parameter rows: one row per leaf parameter binding,
-    -- ordered by position. Keyed by (file_path, owner_name, owner_kind)
-    -- to disambiguate same-name functions vs methods in the same file.
-    -- type_text is the annotation as written, on one line. default_text is the raw
-    -- default expression source (NULL when there is no default).
     CREATE TABLE IF NOT EXISTS function_params (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
@@ -482,10 +448,6 @@ export function createTables(db: CodemapDatabase) {
       column_end INTEGER NOT NULL
     ) STRICT;
 
-    -- Materialised re-export chains. One row per (from_file, from_name)
-    -- pointing at the terminal definition site after walking through
-    -- barrel files (bounded at 10 hops). Same engine as bindings-engine
-    -- exposes the walk to ad-hoc SQL.
     CREATE TABLE IF NOT EXISTS re_export_chains (
       from_file TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       from_name TEXT NOT NULL,
@@ -496,11 +458,6 @@ export function createTables(db: CodemapDatabase) {
       PRIMARY KEY (from_file, from_name)
     ) STRICT, WITHOUT ROWID;
 
-    -- Strongly-connected component (SCC) of the import dependency graph.
-    -- Only cyclic files appear here. Files sharing cycle_id import each
-    -- other directly or transitively. Computed via Tarjan's SCC on
-    -- dependencies after the full index pass. kind is the weakest link that
-    -- the strongest cycle of the file needs, path its shortest way back.
     CREATE TABLE IF NOT EXISTS module_cycles (
       file_path TEXT PRIMARY KEY REFERENCES files(path) ON DELETE CASCADE,
       cycle_id INTEGER NOT NULL,
@@ -575,8 +532,6 @@ export function createTables(db: CodemapDatabase) {
       has_finally INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
-    -- Statically resolvable EventEmitter registrations + emit sites.
-    -- Joined by synthesizeCallbackCalls when synthesis.heuristicCalls is on.
     CREATE TABLE IF NOT EXISTS evented_calls (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
@@ -615,10 +570,6 @@ export function createTables(db: CodemapDatabase) {
       description TEXT
     ) STRICT;
 
-    -- Per-specifier breakdown of imports.specifiers JSON blob. Recipes that
-    -- want specifier-precise rewrites (rename specifier, dedupe, type-only
-    -- migrate) JOIN this table. The original imports.specifiers JSON stays
-    -- in place as a v1 convenience surface.
     CREATE TABLE IF NOT EXISTS import_specifiers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
@@ -637,9 +588,6 @@ export function createTables(db: CodemapDatabase) {
       specifier_column_end INTEGER
     ) STRICT;
 
-    -- Opt-in suppressions — recipes LEFT JOIN to honor, ad-hoc SQL unaffected.
-    -- line_number > 0 = next-line scope (suppressed line). 0 = file scope.
-    -- Sourced from // codemap-ignore-{next-line,file} <recipe-id> directives (see markers.ts).
     CREATE TABLE IF NOT EXISTS suppressions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
@@ -652,12 +600,6 @@ export function createTables(db: CodemapDatabase) {
       value TEXT
     ) STRICT, WITHOUT ROWID;
 
-    -- User-data table: query result snapshots for --save-baseline / --baseline.
-    -- Lives next to the index tables so the entire codemap state is one SQLite file
-    -- (no parallel JSON files / new gitignore entries). Intentionally absent from
-    -- dropAll() so --full and SCHEMA_VERSION rebuilds preserve baselines (only
-    -- index tables get dropped). Future schema bumps that change THIS tables shape
-    -- need an in-place migration rather than relying on the schema-mismatch rebuild.
     CREATE TABLE IF NOT EXISTS query_baselines (
       name TEXT PRIMARY KEY,
       recipe_id TEXT,
@@ -668,16 +610,6 @@ export function createTables(db: CodemapDatabase) {
       created_at INTEGER NOT NULL
     ) STRICT;
 
-    -- User-data table: static coverage snapshots ingested via codemap ingest-coverage
-    -- (Istanbul coverage-final.json + LCOV lcov.info, written by every modern test
-    -- runner). Joins to symbols on the natural key (file_path, name, line_start) —
-    -- intentionally NOT a FK to symbols.id, because dropAll() drops symbols on every
-    -- --full reindex and the recreated rows get fresh AUTOINCREMENT ids. Natural-key
-    -- rows survive that churn. Like query_baselines, intentionally excluded from
-    -- dropAll() so a --full rebuild doesn't nuke the user's last ingest. Orphan
-    -- cleanup (file deleted from project) lives at the end of every ingest in
-    -- application/coverage-engine.ts, not here. See docs/plans/coverage-ingestion.md
-    -- (D6) for the unwind on why CASCADE was rejected.
     CREATE TABLE IF NOT EXISTS coverage (
       file_path        TEXT    NOT NULL,
       name             TEXT    NOT NULL,
@@ -688,18 +620,6 @@ export function createTables(db: CodemapDatabase) {
       PRIMARY KEY (file_path, name, line_start)
     ) STRICT, WITHOUT ROWID;
 
-    -- User-data table: per-file churn ingested by hand via codemap ingest-churn
-    -- (or MCP/HTTP ingest_churn). Derived git/config churn lives in file_churn,
-    -- which dropAll() drops on every --full / SCHEMA_VERSION rebuild. This copy
-    -- has no FK (so DROP TABLE files cannot CASCADE it away) and is excluded
-    -- from dropAll() like query_baselines / coverage. A derived refresh leaves
-    -- it untouched, fillIngestedChurnGaps copies its rows into file_churn as
-    -- source = 'manual' only for indexed paths that have no derived row
-    -- (INSERT OR IGNORE). It is never pruned against the files snapshot — the
-    -- fill filters to indexed paths instead, so a thin pass cannot destroy user
-    -- data. Config churn.file is re-read every pass, so it stays derived
-    -- and is deliberately NOT copied here. See docs/architecture.md
-    -- § file_churn.
     CREATE TABLE IF NOT EXISTS file_churn_ingest (
       file_path        TEXT PRIMARY KEY,
       commit_count     INTEGER NOT NULL,
@@ -711,24 +631,12 @@ export function createTables(db: CodemapDatabase) {
       computed_at      TEXT NOT NULL
     ) STRICT;
 
-    -- User-data table: per-recipe last_run_at + run_count for agent-host
-    -- ranking. Joined inline into recipes --json / codemap://recipes via
-    -- loadRecipeRecency. Like query_baselines / coverage, intentionally absent
-    -- from dropAll() so --full and SCHEMA_VERSION rebuilds preserve activity
-    -- history. 90-day window is eager-on-write (recordRecipeRun DELETEs stale
-    -- rows before its upsert) — reads stay pure. recipe_id is loose (no FK,
-    -- can match bundled or project recipe ids). See docs/architecture.md.
     CREATE TABLE IF NOT EXISTS recipe_recency (
       recipe_id   TEXT PRIMARY KEY,
       last_run_at INTEGER NOT NULL,
       run_count   INTEGER NOT NULL DEFAULT 1
     ) STRICT, WITHOUT ROWID;
 
-    -- Config-derived: reconcileBoundaryRules clears and re-fills from
-    -- .codemap/config boundaries on every index pass. Dropped on --full
-    -- like the other index tables (unlike query_baselines / coverage /
-    -- file_churn_ingest which are user data and persist). Joined by the
-    -- bundled rule-violations recipe.
     CREATE TABLE IF NOT EXISTS boundary_rules (
       name      TEXT PRIMARY KEY,
       from_glob TEXT NOT NULL,
@@ -736,9 +644,6 @@ export function createTables(db: CodemapDatabase) {
       action    TEXT NOT NULL CHECK (action IN ('deny', 'allow'))
     ) STRICT, WITHOUT ROWID;
 
-    -- Config-derived rule packs: reconcileRulePacks clears and re-fills these
-    -- from .codemap/config rules on every index pass. Dropped on --full like
-    -- the other index tables and joined by the bundled rule-violations recipe.
     CREATE TABLE IF NOT EXISTS banned_import_rules (
       name        TEXT PRIMARY KEY,
       from_glob   TEXT NOT NULL,
@@ -753,11 +658,6 @@ export function createTables(db: CodemapDatabase) {
       message     TEXT
     ) STRICT, WITHOUT ROWID;
 
-    -- Opt-in clone detection (config clones.enabled / --with-clones).
-    -- Per-file normalised token streams, keyed by content hash so an unchanged
-    -- file is never re-tokenised and identical files share one row. Empty
-    -- unless the toggle is on. Additive tables, so no SCHEMA_VERSION bump
-    -- (docs/architecture.md section Schema Versioning).
     CREATE TABLE IF NOT EXISTS clone_token_streams (
       content_hash TEXT NOT NULL,
       mode         TEXT NOT NULL CHECK (mode IN ('strict','renamed','loose')),
@@ -767,10 +667,6 @@ export function createTables(db: CodemapDatabase) {
       PRIMARY KEY (content_hash, mode)
     ) STRICT, WITHOUT ROWID;
 
-    -- Derived substrate: persistCloneDetection recomputes both tables from
-    -- clone_token_streams on every index pass while enabled, so a recipe can
-    -- never read a half-updated clone snapshot. Ids are assigned in the
-    -- detection pass's deterministic order — goldens depend on that.
     CREATE TABLE IF NOT EXISTS clone_groups (
       id             INTEGER PRIMARY KEY,
       mode           TEXT NOT NULL CHECK (mode IN ('strict','renamed','loose')),
@@ -790,8 +686,6 @@ export function createTables(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_clone_instances_file ON clone_instances(file_path);
     CREATE INDEX IF NOT EXISTS idx_clone_instances_group ON clone_instances(group_id);
 
-    -- What each package.json of the project names: its own name and the files
-    -- that exports, main, module and types lead to.
     CREATE TABLE IF NOT EXISTS package_entries (
       declared_in TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       package_name  TEXT,
@@ -800,7 +694,6 @@ export function createTables(db: CodemapDatabase) {
       file_path     TEXT REFERENCES files(path) ON DELETE CASCADE
     ) STRICT;
 
-    -- Files that a framework loads by their place, so no import names them.
     CREATE VIEW IF NOT EXISTS framework_entry_files AS
     WITH
 framework_folders(config, folder, stems) AS (
@@ -943,7 +836,7 @@ export function insertSourceFts(
   ]);
 }
 
-export function deleteSourceFts(db: CodemapDatabase, filePath: string) {
+function deleteSourceFts(db: CodemapDatabase, filePath: string) {
   db.run("DELETE FROM source_fts WHERE file_path = ?", [filePath]);
 }
 
@@ -978,12 +871,10 @@ export function createIndexes(db: CodemapDatabase) {
 
 export function createBaseIndexes(db: CodemapDatabase) {
   db.run(`
-    -- Covering indexes: include columns returned by common queries to avoid table lookups
     CREATE INDEX IF NOT EXISTS idx_symbols_name_covering ON symbols(name, kind, file_path, line_start, line_end, signature, is_exported, parent_name, visibility);
     CREATE INDEX IF NOT EXISTS idx_symbols_kind ON symbols(kind, is_exported, name, file_path);
     CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(file_path);
 
-    -- Partial indexes: subset indexes for common filtered AI agent queries
     CREATE INDEX IF NOT EXISTS idx_symbols_exported ON symbols(name, kind, file_path, signature)
       WHERE is_exported = 1;
     CREATE INDEX IF NOT EXISTS idx_symbols_visibility ON symbols(visibility, file_path, name, line_start)
@@ -1004,13 +895,11 @@ export function createBaseIndexes(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_components_name ON components(name, file_path, props_type, hooks_used);
     CREATE INDEX IF NOT EXISTS idx_components_file ON components(file_path, name);
 
-    -- WITHOUT ROWID tables already have a clustered PK — this covers reverse lookups
     CREATE INDEX IF NOT EXISTS idx_dependencies_to ON dependencies(to_path, from_path);
 
     CREATE INDEX IF NOT EXISTS idx_markers_kind ON markers(kind, file_path, line_number, content);
     CREATE INDEX IF NOT EXISTS idx_markers_file ON markers(file_path);
 
-    -- Suppressions: most recipe LEFT JOINs key on (recipe_id, file_path[, line_number]).
     CREATE INDEX IF NOT EXISTS idx_suppressions_lookup ON suppressions(recipe_id, file_path, line_number);
     CREATE INDEX IF NOT EXISTS idx_suppressions_file ON suppressions(file_path);
 
@@ -1085,9 +974,6 @@ export function createBaseIndexes(db: CodemapDatabase) {
 
     CREATE INDEX IF NOT EXISTS idx_unresolved_calls_file ON unresolved_calls(file_path, line_start);
 
-    -- Powers the lazy 90-day prune (DELETE WHERE last_run_at < cutoff) inside
-    -- loadRecipeRecency. Tiny table (one row per known recipe id) — index keeps
-    -- the prune predictable as project-recipe counts grow.
     CREATE INDEX IF NOT EXISTS idx_recipe_recency_last_run ON recipe_recency(last_run_at);
   `);
 }
@@ -1104,10 +990,11 @@ export function schemaNeedsRebuild(db: CodemapDatabase): boolean {
   return version !== String(SCHEMA_VERSION);
 }
 
+export const OLD_INDEX_MESSAGE =
+  "The index is from an older build. Run `codemap --full`.";
+
 export function createSchema(db: CodemapDatabase) {
-  if (schemaNeedsRebuild(db)) {
-    throw new Error("The index is from an older build. Run `codemap --full`.");
-  }
+  if (schemaNeedsRebuild(db)) throw new Error(OLD_INDEX_MESSAGE);
 
   createTables(db);
   createIndexes(db);
@@ -1428,12 +1315,8 @@ const batchSizeCache = new Map<string, number>();
 function batchSizeForTuple(one: string): number {
   let n = batchSizeCache.get(one);
   if (n !== undefined) return n;
-  let cols = 0;
-  for (let i = 0; i < one.length; i++) if (one.charCodeAt(i) === 63) cols++;
-  n = Math.min(
-    MAX_ROWS_PER_BATCH,
-    Math.floor(SQLITE_MAX_VARS / Math.max(cols, 1)),
-  );
+  const columns = one.split("?").length - 1;
+  n = Math.min(MAX_ROWS_PER_BATCH, Math.floor(SQLITE_MAX_VARS / columns));
   batchSizeCache.set(one, n);
   return n;
 }
@@ -2507,7 +2390,7 @@ export function replaceFileChurn(
   source: DerivedChurnSource,
 ) {
   const persist = db.transaction(() => {
-    db.run("DELETE FROM file_churn WHERE source <> 'manual'");
+    clearDerivedFileChurn(db);
     insertFileChurn(db, rows, source);
     fillIngestedChurnGaps(db);
   });

@@ -21,9 +21,9 @@ export interface IndexCoverage {
 }
 
 export const META_COVERAGE_STATE = "index_coverage";
-export const META_COVERAGE_ANCHORS = "index_coverage_anchors";
+const META_COVERAGE_ANCHORS = "index_coverage_anchors";
 export const META_COVERAGE_FILES = "index_coverage_files";
-export const META_COVERAGE_INCLUDE_SET = "index_coverage_include_set";
+const META_COVERAGE_INCLUDE_SET = "index_coverage_include_set";
 
 export class PartialIndexError extends Error {
   constructor(message: string) {
@@ -70,6 +70,10 @@ export function readIndexCoverage(db: CodemapDatabase): IndexCoverage {
   };
 }
 
+export function scopedTo({ anchors }: IndexCoverage): string {
+  return anchors.length > 0 ? ` (scoped to ${anchors.join(", ")})` : "";
+}
+
 export function readCoveredFiles(db: CodemapDatabase): string[] {
   if (readMeta(db, META_COVERAGE_STATE) !== "partial") return [];
   return readMetaArray(db, META_COVERAGE_FILES);
@@ -113,24 +117,18 @@ export function beginPartialCoverage(
   })();
 }
 
-export function filesWithRows(
+function filesWithRows(
   db: CodemapDatabase,
   candidates: readonly string[],
 ): string[] {
-  if (candidates.length === 0) return [];
-  const CHUNK = 500;
-  const present = new Set<string>();
-  for (let i = 0; i < candidates.length; i += CHUNK) {
-    const batch = candidates.slice(i, i + CHUNK);
-    const placeholders = batch.map(() => "?").join(",");
-    for (const row of db
+  const present = new Set(
+    db
       .query<{ path: string }>(
-        `SELECT path FROM files WHERE path IN (${placeholders})`,
+        "SELECT path FROM files WHERE path IN (SELECT value FROM json_each(?))",
       )
-      .all(...batch)) {
-      present.add(row.path);
-    }
-  }
+      .all(JSON.stringify(candidates))
+      .map((row) => row.path),
+  );
   return candidates.filter((path) => present.has(path));
 }
 
