@@ -127,6 +127,20 @@ describe("computeValidateRows", () => {
     expect(rows).toEqual([]);
   });
 
+  it("finds a stale file given its repository-relative path from a subfolder project", () => {
+    const project = join(tmpRoot, "apps", "web");
+    mkdirSync(join(tmpRoot, ".git"), { recursive: true });
+    mkdirSync(join(project, "src"), { recursive: true });
+    writeFileSync(join(project, "src", "a.ts"), "export const a = 2\n");
+    seedIndex([
+      { path: "src/a.ts", content_hash: hashContent("export const a = 1\n") },
+    ]);
+    const rows = withDb((db) =>
+      computeValidateRows(db, project, ["apps/web/src/a.ts"]),
+    );
+    expect(rows).toEqual([{ path: "src/a.ts", status: "stale" }]);
+  });
+
   it("rejects explicit paths that escape project root", () => {
     const rows = withDb((db) =>
       computeValidateRows(db, tmpRoot, ["../../../etc/passwd"]),

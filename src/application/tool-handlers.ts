@@ -16,6 +16,7 @@ import {
 import { getFilesChangedSince } from "../git-changed";
 import type { GroupByMode } from "../group-by";
 import { GROUP_BY_MODES } from "../group-by";
+import { toProjectPath } from "../repo-paths";
 import { getCodemapConfig, getProjectRoot, isEphemeralMode } from "../runtime";
 import {
   affectedMaxDepth,
@@ -56,6 +57,7 @@ import {
   findScopedGate,
   formatGateResult,
   GATE_FORMATS,
+  noGatesWarning,
   requireGateBase,
   requiresBaseSnapshot,
   runGates,
@@ -124,7 +126,7 @@ import {
   composeTraceResult,
   executeCallPath,
 } from "./trace-engine";
-import { computeValidateRows, toProjectRelative } from "./validate-engine";
+import { computeValidateRows } from "./validate-engine";
 import {
   collectInlineCitations,
   validateSurfaceForVerify,
@@ -482,6 +484,7 @@ function withNotices(
       recipeId: recipe ?? "",
       declared: recipe === undefined ? [] : getQueryRecipeParams(recipe),
       provided: params,
+      projectRoot: root,
     });
     const changedFiles = resolveChanged(changed_since);
     if (sql === undefined || !resolved.ok) continue;
@@ -513,6 +516,7 @@ function answerQueryRecipe(args: QueryRecipeArgs, root: string): ToolResult {
       recipeId: args.recipe,
       declared: getQueryRecipeParams(args.recipe),
       provided: args.params,
+      projectRoot: root,
     });
     if (!resolvedParams.ok) return err(resolvedParams.error);
     const recipeActions = getQueryRecipeActionsRendered(
@@ -725,6 +729,7 @@ function answerDecisionSurface(
         recipeId: args.recipe,
         declared: getQueryRecipeParams(args.recipe),
         provided: args.params,
+        projectRoot: root,
       });
       if (!resolved.ok) return err(resolved.error);
       sql = recipeSql;
@@ -951,7 +956,11 @@ export async function runPreparedGate(
   const config = getCodemapConfig();
   const { gates, root } = config;
   if (gates.length === 0) {
-    const envelope: GateEnvelope = { status: "pass", gates: [] };
+    const envelope: GateEnvelope = {
+      status: "pass",
+      generalWarning: noGatesWarning(config.stateDir),
+      gates: [],
+    };
     if (isEphemeralMode()) return { envelope, freshness: null };
     return await withCompleteIndex(
       "codemap gate",
@@ -1530,7 +1539,7 @@ export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
     try {
       const inPath =
         args.in !== undefined && args.in.length > 0
-          ? toProjectRelative(getProjectRoot(), args.in)
+          ? toProjectPath(getProjectRoot(), args.in)
           : undefined;
       const result = findImpact(db, {
         target: args.target,
@@ -1654,7 +1663,7 @@ export function handleNode(
   return withFreshLookup("codemap node", () => {
     const inPath =
       args.in !== undefined && args.in.length > 0
-        ? toProjectRelative(root, args.in)
+        ? toProjectPath(root, args.in)
         : undefined;
     return ok(
       composeNodeResult({

@@ -215,6 +215,31 @@ describe("codemap affected — fixtures/minimal e2e", () => {
     ]);
   });
 
+  it("reads repository-relative stdin paths when the project is a subfolder", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "codemap-affected-subfolder-"));
+    try {
+      const web = join(repo, "apps", "web");
+      mkdirSync(join(web, "src"), { recursive: true });
+      writeFileSync(
+        join(web, "src", "main.ts"),
+        "export function main() { return 1; }\n",
+      );
+      writeFileSync(
+        join(web, "src", "main.test.ts"),
+        "import { main } from './main';\nconsole.log(main());\n",
+      );
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+      const r = await runCli(["--root", web, "affected", "--stdin", "--json"], {
+        stdin: "apps/web/src/main.ts\napps/api/src/other.ts\n",
+      });
+      expect(r.exitCode).toBe(0);
+      const rows = JSON.parse(r.out) as Array<{ test_path: string }>;
+      expect(rows.map((row) => row.test_path)).toEqual(["src/main.test.ts"]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   it("returns empty array when stdin has no paths", async () => {
     const r = await runCli(["affected", "--stdin", "--json"], {
       env: { CODEMAP_ROOT: minimalRoot },

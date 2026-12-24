@@ -5,6 +5,7 @@ import { dirname, join, posix, resolve } from "node:path";
 import { isDefaultInclude } from "../config";
 import type { ResolvedCodemapConfig } from "../config";
 import { createDiskSpelling } from "../disk-spelling";
+import { gitSpawnEnv, resolveIntentionalGitPair } from "../git-env";
 import { globSync } from "../glob-sync";
 import { indexablePathStat } from "../path-containment";
 import { isPathExcluded } from "../runtime";
@@ -32,7 +33,7 @@ function gitOptions(root: string) {
   return {
     cwd: root,
     encoding: "utf8",
-    env: { ...process.env, LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0" },
+    env: { ...gitSpawnEnv(root), GIT_OPTIONAL_LOCKS: "0" },
     maxBuffer: GIT_PATH_BUFFER_BYTES,
   } as const;
 }
@@ -139,12 +140,14 @@ function repositoryState(root: string): string | undefined {
 function findRepository(
   root: string,
 ): { gitDir: string; index: string } | undefined {
-  const { GIT_DIR: givenDir, GIT_INDEX_FILE: givenIndex } = process.env;
-  const inWorkTree = (top: string, gitDir: string) => ({
+  const pair = resolveIntentionalGitPair(root);
+  const inWorkTree = (gitDir: string) => ({
     gitDir,
-    index: givenIndex ? resolve(top, givenIndex) : join(gitDir, "index"),
+    index: join(gitDir, "index"),
   });
-  if (givenDir) return inWorkTree(root, resolve(root, givenDir));
+  if (pair) {
+    return inWorkTree(pair.gitDir);
+  }
   for (let top = root; ; top = dirname(top)) {
     const path = join(top, ".git");
     const stat = statSync(path, { throwIfNoEntry: false });
@@ -152,9 +155,9 @@ function findRepository(
       const [, target] = /^gitdir: (.+)/.exec(readFileSync(path, "utf8")) ?? [];
       return target === undefined
         ? undefined
-        : inWorkTree(top, resolve(top, target.trimEnd()));
+        : inWorkTree(resolve(top, target.trimEnd()));
     }
-    if (stat && existsSync(join(path, "HEAD"))) return inWorkTree(top, path);
+    if (stat && existsSync(join(path, "HEAD"))) return inWorkTree(path);
     if (dirname(top) === top) return undefined;
   }
 }

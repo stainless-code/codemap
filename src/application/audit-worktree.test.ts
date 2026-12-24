@@ -21,13 +21,13 @@ import { join } from "node:path";
 import { resolveCodemapConfig } from "../config";
 import { SCHEMA_VERSION, closeEphemeralDatabase, createTables } from "../db";
 import type { CodemapDatabase } from "../db";
+import { gitSpawnEnv } from "../git-env";
 import { initCodemap, resetCodemapForTest } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import { tempDirs } from "../test-helpers/temp-dirs";
 import { runAuditFromRef } from "./audit-engine";
 import {
   _wipeCacheForTests,
-  gitSpawnEnv,
   isGitRepo,
   lookupCacheEntry,
   populateWorktree,
@@ -107,7 +107,166 @@ beforeEach(() => {
   });
 });
 
+import { getCurrentCommit } from "./index-engine";
+
 describe("gitSpawnEnv", () => {
+  it("keeps an intentional GIT_DIR + GIT_WORK_TREE pair, absolutized against the spawn folder", () => {
+    const saved = { ...process.env };
+    process.env.GIT_DIR = ".git";
+    process.env.GIT_WORK_TREE = ".";
+    process.env.GIT_INDEX_FILE = "/elsewhere/index";
+    try {
+      const env = gitSpawnEnv("/some/project");
+      expect(env.GIT_DIR).toBe(join("/some/project", ".git"));
+      expect(env.GIT_WORK_TREE).toBe("/some/project");
+      expect(env.GIT_INDEX_FILE).toBeUndefined();
+    } finally {
+      for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+  });
+
+  it("drops a lone GIT_WORK_TREE", () => {
+    const saved = { ...process.env };
+    delete process.env.GIT_DIR;
+    process.env.GIT_WORK_TREE = "/elsewhere";
+    try {
+      expect(gitSpawnEnv().GIT_WORK_TREE).toBeUndefined();
+    } finally {
+      for (const key of ["GIT_DIR", "GIT_WORK_TREE"]) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+  });
+
+  it("resolves HEAD through an intentional pair from outside the repository", () => {
+    const plain = mkdtempSync(join(tmpdir(), "audit-plain-"));
+    const saved = { ...process.env };
+    process.env.GIT_DIR = join(projectRoot, ".git");
+    process.env.GIT_WORK_TREE = projectRoot;
+    try {
+      expect(getCurrentCommit(plain)).toBe(headSha);
+    } finally {
+      for (const key of ["GIT_DIR", "GIT_WORK_TREE"]) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+      rmSync(plain, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps caller-set author identity variables", () => {
+    const saved = { ...process.env };
+    process.env.GIT_AUTHOR_NAME = "CI Author";
+    process.env.GIT_COMMITTER_DATE = "2026-01-01T00:00:00Z";
+    try {
+      const env = gitSpawnEnv(projectRoot);
+      expect(env.GIT_AUTHOR_NAME).toBe("CI Author");
+      expect(env.GIT_COMMITTER_DATE).toBe("2026-01-01T00:00:00Z");
+    } finally {
+      for (const key of ["GIT_AUTHOR_NAME", "GIT_COMMITTER_DATE"]) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+  });
+
+  it("keeps configuration and transport variables people pass on purpose", () => {
+    const saved = { ...process.env };
+    process.env.GIT_CONFIG_COUNT = "1";
+    process.env.GIT_CONFIG_KEY_0 = "core.excludesFile";
+    process.env.GIT_CONFIG_VALUE_0 = "/tmp/excludes";
+    process.env.GIT_CONFIG_PARAMETERS = "'core.excludesFile=/tmp/excludes'";
+    process.env.GIT_SSH_COMMAND = "ssh -i key";
+    process.env.GIT_TRACE = "1";
+    process.env.GIT_CEILING_DIRECTORIES = "/tmp";
+    try {
+      const env = gitSpawnEnv(projectRoot);
+      expect(env.GIT_CONFIG_COUNT).toBe("1");
+      expect(env.GIT_CONFIG_KEY_0).toBe("core.excludesFile");
+      expect(env.GIT_CONFIG_VALUE_0).toBe("/tmp/excludes");
+      expect(env.GIT_CONFIG_PARAMETERS).toBe(
+        "'core.excludesFile=/tmp/excludes'",
+      );
+      expect(env.GIT_SSH_COMMAND).toBe("ssh -i key");
+      expect(env.GIT_TRACE).toBe("1");
+      expect(env.GIT_CEILING_DIRECTORIES).toBe("/tmp");
+    } finally {
+      for (const key of [
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_KEY_0",
+        "GIT_CONFIG_VALUE_0",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_SSH_COMMAND",
+        "GIT_TRACE",
+        "GIT_CEILING_DIRECTORIES",
+      ]) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+  });
+
+  it("strips every variable that names a repository, work tree or index", () => {
+    const saved = { ...process.env };
+    const names = [
+      "GIT_PREFIX",
+      "GIT_COMMON_DIR",
+      "GIT_OBJECT_DIRECTORY",
+      "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+      "GIT_IMPLICIT_WORK_TREE",
+      "GIT_NAMESPACE",
+      "GIT_SHALLOW_FILE",
+      "GIT_GRAFT_FILE",
+    ];
+    for (const name of names) process.env[name] = "/elsewhere";
+    try {
+      const env = gitSpawnEnv(projectRoot);
+      for (const name of names) expect(env[name]).toBeUndefined();
+    } finally {
+      for (const name of names) {
+        if (saved[name] === undefined) delete process.env[name];
+        else process.env[name] = saved[name];
+      }
+    }
+  });
+
+  it("keeps the caller's language when forceLocale is off", () => {
+    const saved = { ...process.env };
+    process.env.LANG = "xx_TEST";
+    process.env.LC_ALL = "xx_TEST";
+    try {
+      const env = gitSpawnEnv(projectRoot, { forceLocale: false });
+      expect(env.LANG).toBe("xx_TEST");
+      expect(env.LC_ALL).toBe("xx_TEST");
+      expect(gitSpawnEnv(projectRoot).LANG).toBe("C");
+    } finally {
+      for (const key of ["LANG", "LC_ALL"]) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+  });
+
+  it("ignores an inherited pair when discovery from the folder finds a repository", () => {
+    const saved = { ...process.env };
+    process.env.GIT_DIR = "/elsewhere/.git";
+    process.env.GIT_WORK_TREE = "/elsewhere";
+    try {
+      const env = gitSpawnEnv(projectRoot);
+      expect(env.GIT_DIR).toBeUndefined();
+      expect(env.GIT_WORK_TREE).toBeUndefined();
+    } finally {
+      for (const key of ["GIT_DIR", "GIT_WORK_TREE"]) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+  });
+
   it("strips GIT_* variables inherited from an outer git operation", () => {
     const saved = { ...process.env };
     process.env.GIT_DIR = "/elsewhere/.git";

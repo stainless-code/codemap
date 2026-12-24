@@ -22,7 +22,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { gitSpawnEnv } from "../application/audit-worktree";
+import { gitSpawnEnv } from "../git-env";
 import { writeRenameMarkerRecipe } from "../test-helpers/project-recipe";
 
 const repoRoot = join(import.meta.dir, "..", "..");
@@ -2683,6 +2683,28 @@ ${"-- "}
         encoding: "utf8",
       });
       expect(author.trim()).toBe("CI Author");
+    });
+
+    it("runs the commit hook with the caller's config and language", async () => {
+      const seen = join(projectRoot, "hook-seen.txt");
+      const hookPath = join(projectRoot, ".git", "hooks", "pre-commit");
+      writeFileSync(
+        hookPath,
+        `#!/bin/sh\nprintf '%s|%s' "$LANG" "$(git config user.name)" > ${seen}\n`,
+        "utf8",
+      );
+      chmodSync(hookPath, 0o755);
+
+      const r = await runCli([...renameCommitArgs, "--commit", "rename"], {
+        CODEMAP_ROOT: projectRoot,
+        LANG: "xx_TEST",
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: "user.name",
+        GIT_CONFIG_VALUE_0: "Cfg Author",
+      });
+
+      expect(r.exitCode).toBe(0);
+      expect(readFile("hook-seen.txt").trim()).toBe("xx_TEST|Cfg Author");
     });
 
     it("reports state and exit code when the commit hook fails silently", async () => {

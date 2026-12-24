@@ -1,6 +1,5 @@
-import { isAbsolute } from "node:path";
-
 import type { CodemapDatabase } from "../db";
+import { toProjectPath } from "../repo-paths";
 import { getFts5Enabled } from "../runtime";
 import type { PreparedQueryScope } from "./scoped-index";
 import {
@@ -16,7 +15,6 @@ import type {
 } from "./search-query-parser";
 import { findSymbolsByName } from "./show-engine";
 import type { SymbolMatch } from "./show-engine";
-import { toProjectRelative } from "./validate-engine";
 
 export function resolveExactNameFromParsedQuery(
   parsed: ParsedSearchQuery,
@@ -191,7 +189,7 @@ export function parseAndNormalizeSearchQuery(
     freeText: [...result.parsed.freeText],
   };
   if (parsed.path !== undefined) {
-    parsed.path = toProjectRelative(projectRoot, parsed.path);
+    parsed.path = toProjectPath(projectRoot, parsed.path);
   }
   if (parsed.inGlob !== undefined) {
     parsed.inGlob = normalizeSearchInGlob(projectRoot, parsed.inGlob);
@@ -205,13 +203,13 @@ export function normalizeSearchInGlob(
 ): string {
   const metaIdx = glob.search(/[*?[]/);
   if (metaIdx === -1) {
-    return isAbsolute(glob) ? toProjectRelative(projectRoot, glob) : glob;
+    return toProjectPath(projectRoot, glob);
   }
   const prefix = glob.slice(0, metaIdx);
   const suffix = glob.slice(metaIdx);
   const prefixBody = prefix.replace(/\/+$/, "");
-  if (prefixBody.length === 0 || !isAbsolute(prefixBody)) return glob;
-  const rel = toProjectRelative(projectRoot, prefixBody);
+  if (prefixBody.length === 0) return glob;
+  const rel = toProjectPath(projectRoot, prefixBody);
   const sep = prefix.endsWith("/") ? "/" : "";
   return `${rel}${sep}${suffix}`;
 }
@@ -253,7 +251,7 @@ export function resolveShowLookupMode(
   }
   const inPath =
     args.in !== undefined && args.in.length > 0
-      ? toProjectRelative(root, args.in)
+      ? toProjectPath(root, args.in)
       : undefined;
   return { ok: true, kind: "exact", name: args.name!, inPath };
 }

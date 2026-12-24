@@ -14,6 +14,8 @@ codemap affected src/lib/cache.ts --json
 codemap affected --changed-since origin/main --json
 ```
 
+Paths handed in (positional, `--stdin`, or the MCP/HTTP `paths` list) may be project-relative, repository-relative as `git diff --name-only` prints them (also for deleted and renamed files), or absolute inside the project. When the project is a folder in its repository — a package of a monorepo — repository-relative paths have the folder stripped. Paths of other packages are ignored.
+
 ## Pick tests in CI
 
 An empty list can mean two things: nothing is affected, or `max_depth` stopped the walk before it reached a test. `--with-summary` tells them apart. Run every test unless `terminated_by` is `"exhausted"`:

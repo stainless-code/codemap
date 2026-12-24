@@ -77,6 +77,7 @@ import type {
 import { createDiskSpelling, foldPath } from "../disk-spelling";
 import type { DiskSpelling } from "../disk-spelling";
 import { filterRowsByChangedFiles } from "../git-changed";
+import { gitSpawnEnv } from "../git-env";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
 import { PackageLoadError } from "../lazy-packages";
@@ -733,6 +734,7 @@ export function getChangedFiles(
 export function getCurrentCommit(root = getProjectRoot()): string {
   const result = spawnSync("git", ["rev-parse", "HEAD"], {
     cwd: root,
+    env: gitSpawnEnv(root),
   });
   return result.status === 0 ? result.stdout.toString().trim() : "";
 }

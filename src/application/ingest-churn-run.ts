@@ -11,8 +11,8 @@ import {
   setMeta,
 } from "../db";
 import type { FileChurnRow } from "../db";
+import { gitSpawnEnv } from "../git-env";
 import type { CodemapDatabase } from "../sqlite-db";
-import { gitSpawnEnv } from "./audit-worktree";
 import { readIndexCoverage } from "./index-coverage";
 import { collectFiles, runtimeIndexContext } from "./index-engine";
 import { resolveConfinedPayloadPath } from "./ingest-payload-path";
@@ -251,7 +251,7 @@ export function ingestChurnFromJsonFile(
       .get()?.n ?? 0;
   const headResult = spawnSync("git", ["rev-parse", "HEAD"], {
     cwd: options.projectRoot,
-    env: gitSpawnEnv(),
+    env: gitSpawnEnv(options.projectRoot),
   });
   if (headResult.status === 0) {
     const head = headResult.stdout.toString().trim();

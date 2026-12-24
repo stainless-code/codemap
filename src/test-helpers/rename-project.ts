@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { gitSpawnEnv } from "../application/audit-worktree";
+import { gitSpawnEnv } from "../git-env";
 
 const indexTs = join(import.meta.dir, "..", "index.ts");
 

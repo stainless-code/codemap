@@ -5,7 +5,7 @@ import {
   affectedMaxDepth,
   executeAffectedTests,
   joinChangedPaths,
-  normalizeChangedPathList,
+  projectRelativeChangedPaths,
   resolveAffectedChangedPaths,
   summarizeAffected,
 } from "../application/affected-engine";
@@ -37,13 +37,16 @@ export interface AffectedOpts {
   noAutoIndex?: boolean | undefined;
 }
 
-export async function readChangedPathsFromStdin(): Promise<string[]> {
+export async function readChangedPathsFromStdin(
+  root: string,
+): Promise<string[]> {
   const chunks: Buffer[] = [];
   for await (const chunk of input) {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   }
   const text = Buffer.concat(chunks).toString("utf8");
-  return normalizeChangedPathList(
+  return projectRelativeChangedPaths(
+    root,
     text.split(/\r?\n/).map((line) => line.trim()),
   );
 }
@@ -62,6 +65,10 @@ Path sources (first match wins):
   2. --stdin            newline-delimited paths from a pipe
   3. --changed-since    git diff + working tree vs <ref>
   4. (default)          same as --changed-since HEAD
+
+Paths may be project-relative, repository-relative (as \`git diff
+--name-only\` prints them, also for deleted files), or absolute inside
+the project. Paths of other packages are ignored.
 
 Flags:
   --params key=value    Pass recipe params (repeatable). Supported: test_glob,
@@ -258,10 +265,13 @@ async function resolveChangedPaths(opts: {
   positionalPaths: string[];
 }): Promise<{ ok: true; paths: string[] } | { ok: false; error: string }> {
   if (opts.positionalPaths.length > 0) {
-    return { ok: true, paths: normalizeChangedPathList(opts.positionalPaths) };
+    return {
+      ok: true,
+      paths: projectRelativeChangedPaths(opts.root, opts.positionalPaths),
+    };
   }
   if (opts.stdin) {
-    return { ok: true, paths: await readChangedPathsFromStdin() };
+    return { ok: true, paths: await readChangedPathsFromStdin(opts.root) };
   }
   return resolveAffectedChangedPaths({
     root: opts.root,

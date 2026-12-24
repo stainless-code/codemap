@@ -8,8 +8,8 @@ import {
   readFreshLookup,
   reportQueryFreshness,
 } from "../application/query-freshness";
-import { toProjectRelative } from "../application/validate-engine";
 import { closeDb, openReadonlyDb } from "../db";
+import { toProjectPath } from "../repo-paths";
 import { getProjectRoot } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 
@@ -277,7 +277,7 @@ export async function runImpactCmd(opts: ImpactOpts): Promise<void> {
         try {
           const inPath =
             opts.inPath !== undefined && opts.inPath.length > 0
-              ? toProjectRelative(getProjectRoot(), opts.inPath)
+              ? toProjectPath(getProjectRoot(), opts.inPath)
               : undefined;
           return findImpact(db, {
             target: opts.target,

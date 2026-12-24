@@ -86,6 +86,9 @@ An error-level gate exits 1 when its row count exceeds its max.`);
     );
     reportQueryFreshness(outcome.freshness);
     const envelope = outcome.envelope;
+    if (envelope.generalWarning !== undefined && format === undefined) {
+      console.error(envelope.generalWarning);
+    }
     if (format !== undefined) {
       const payload = formatGateResult(envelope, format);
       if (payload !== "") console.log(payload);

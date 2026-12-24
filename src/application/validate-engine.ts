@@ -1,11 +1,10 @@
-import { isAbsolute, posix, relative, sep } from "node:path";
-
 import type { CodemapDatabase } from "../db";
 import { hashContent } from "../hash";
 import {
   readUtf8WithinProjectRoot,
   rejectUnsafeProjectRelativePath,
 } from "../path-containment";
+import { createProjectPathNormalizer, toProjectPath } from "../repo-paths";
 
 export interface ValidateRow {
   path: string;
@@ -28,11 +27,14 @@ export function computeValidateRows(
 
   const targets =
     explicitPaths.length === 0 ? indexed.map((r) => r.path) : explicitPaths;
+  const normalize = createProjectPathNormalizer(projectRoot, {
+    knownPaths: new Set(indexByPath.keys()),
+  });
 
   const seen = new Set<string>();
   const rows: ValidateRow[] = [];
   for (const raw of targets) {
-    const rel = toProjectRelative(projectRoot, raw);
+    const rel = normalize(raw);
     if (seen.has(rel)) continue;
     seen.add(rel);
 
@@ -77,7 +79,5 @@ export function computeValidateRows(
  * cross-platform.
  */
 export function toProjectRelative(projectRoot: string, p: string): string {
-  const rel = isAbsolute(p) ? relative(projectRoot, p) : p;
-  const slashed = sep === "/" ? rel : rel.split(sep).join("/");
-  return slashed === "" ? slashed : posix.normalize(slashed);
+  return toProjectPath(projectRoot, p);
 }

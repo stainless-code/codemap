@@ -88,7 +88,148 @@ function changesSince(
   }
 }
 
+function withHookEnv(
+  vars: Record<string, string | undefined>,
+  run: () => void,
+): void {
+  const saved = { ...process.env };
+  const keys = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    ...Object.keys(vars),
+  ];
+  for (const key of keys) {
+    if (vars[key] === undefined) delete process.env[key];
+    else process.env[key] = vars[key];
+  }
+  try {
+    run();
+  } finally {
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  }
+}
+
+function treeShape(tree: ReturnType<typeof readGitTree>) {
+  if (tree === undefined) return undefined;
+  return {
+    head: tree.head,
+    files: [...tree.files].sort(),
+    dirty: [...tree.dirty].sort(),
+  };
+}
+
 describe("readGitTree", () => {
+  test("answers the same in a linked worktree subfolder under a hook's GIT_DIR", () => {
+    write("apps/web/src/a.ts", "src/b.ts");
+    commit();
+    const wtParent = mkdtempSync(join(tmpdir(), "codemap-git-tree-wt-"));
+    const wt = join(wtParent, "wt");
+    try {
+      git(repo, "worktree", "add", "-q", wt, "HEAD");
+      writeFileSync(
+        join(wt, "apps", "web", "src", "a.ts"),
+        JSON.stringify({ name: "changed" }),
+      );
+      const root = join(wt, "apps", "web");
+      const config = resolveCodemapConfig(root, {});
+      const baseline = treeShape(readGitTree(config));
+      expect(baseline?.files).toContain("src/a.ts");
+
+      withHookEnv({ GIT_DIR: join(repo, ".git", "worktrees", "wt") }, () => {
+        expect(treeShape(readGitTree(config))).toEqual(baseline);
+      });
+      withHookEnv({ GIT_DIR: ".git" }, () => {
+        expect(treeShape(readGitTree(config))).toEqual(baseline);
+      });
+    } finally {
+      rmSync(wtParent, { recursive: true, force: true });
+    }
+  });
+
+  test("honors core.excludesFile passed through the environment config", () => {
+    write("src/a.ts");
+    commit();
+    const excludes = join(repo, "excludes.txt");
+    writeFileSync(excludes, "src/secret.ts\n");
+    write("src/secret.ts");
+    const config = resolveCodemapConfig(repo, {});
+    expect(treeShape(readGitTree(config))?.files).toContain("src/secret.ts");
+
+    withHookEnv(
+      {
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: "core.excludesFile",
+        GIT_CONFIG_VALUE_0: excludes,
+      },
+      () => {
+        const tree = treeShape(readGitTree(config));
+        expect(tree?.files).not.toContain("src/secret.ts");
+        expect(tree?.dirty).not.toContain("src/secret.ts");
+      },
+    );
+  });
+
+  test("reads the pair repository when no .git is above the folder", () => {
+    write("src/a.ts");
+    const head = commit();
+    const plain = mkdtempSync(join(tmpdir(), "codemap-git-tree-plain-"));
+    try {
+      const config = resolveCodemapConfig(plain, {});
+      withHookEnv(
+        {
+          GIT_DIR: join(repo, ".git"),
+          GIT_WORK_TREE: repo,
+        },
+        () => {
+          const tree = treeShape(readGitTree(config));
+          expect(tree?.head).toBe(head);
+          expect(tree?.files).toContain("src/a.ts");
+        },
+      );
+    } finally {
+      rmSync(plain, { recursive: true, force: true });
+    }
+  });
+
+  test("answers the same under a partial commit's GIT_INDEX_FILE", () => {
+    write("src/a.ts", "src/b.ts");
+    commit();
+    writeFileSync(join(repo, "src", "a.ts"), JSON.stringify({ n: 2 }));
+    writeFileSync(join(repo, "src", "b.ts"), JSON.stringify({ n: 3 }));
+    git(repo, "add", "src/a.ts");
+    const config = resolveCodemapConfig(repo, {});
+    const baseline = treeShape(readGitTree(config));
+
+    const partialIndex = join(repo, ".git", "index-partial");
+    writeFileSync(partialIndex, readFileSync(join(repo, ".git", "index")));
+    const savedIndex = process.env.GIT_INDEX_FILE;
+    process.env.GIT_INDEX_FILE = partialIndex;
+    try {
+      const r = Bun.spawnSync(
+        [
+          "git",
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@example.com",
+          "rm",
+          "--cached",
+          "-q",
+          "src/b.ts",
+        ],
+        { cwd: repo, env: { ...process.env } },
+      );
+      expect(r.exitCode).toBe(0);
+      expect(treeShape(readGitTree(config))).toEqual(baseline);
+    } finally {
+      if (savedIndex === undefined) delete process.env.GIT_INDEX_FILE;
+      else process.env.GIT_INDEX_FILE = savedIndex;
+    }
+  });
   test.each(["", "packages/app", "ignored/project"])(
     "finds the manifests a walk finds (project %p)",
     (project) => {

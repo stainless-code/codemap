@@ -120,6 +120,17 @@ export async function runIngestCoverageOnDb(
   db: CodemapDatabase,
   opts: IngestCoverageRunOpts,
 ): Promise<IngestCoverageRunOk | IngestCoverageRunError> {
+  const hasIndex = db
+    .query(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'symbols'",
+    )
+    .get();
+  if (hasIndex === undefined || hasIndex === null) {
+    return {
+      ok: false,
+      error: `codemap ingest-coverage: there is no index for ${opts.projectRoot} yet. Run \`codemap\` once to build the index, then re-run ingest-coverage.`,
+    };
+  }
   const confine = opts.confineToRoot === true;
   const refusal = (absPath: string): IngestCoverageRunError | undefined => {
     if (!confine) return undefined;

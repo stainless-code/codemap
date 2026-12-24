@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
+import { tempDirs } from "../test-helpers/temp-dirs";
 import {
   mergeParams,
   parseParamsCli,
@@ -12,6 +15,8 @@ const declared: RecipeParam[] = [
   { name: "min_coverage", type: "number", default: 80 },
   { name: "include_tests", type: "boolean", default: true },
 ];
+
+const tempDir = tempDirs();
 
 describe("parseParamsCli", () => {
   it("parses comma-separated key=value pairs", () => {
@@ -164,6 +169,77 @@ describe("resolveRecipeParams", () => {
     });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toMatch(/integer/);
+  });
+
+  it("normalizes repository-relative path params when a project root is given", () => {
+    const repo = tempDir("codemap-recipe-params-");
+    const project = join(repo, "apps", "web");
+    mkdirSync(join(repo, ".git"), { recursive: true });
+    mkdirSync(join(project, "src"), { recursive: true });
+    writeFileSync(join(project, "src", "main.ts"), "export const x = 1;\n");
+    try {
+      const resolved = resolveRecipeParams({
+        recipeId: "importers-of-file",
+        declared: [
+          { name: "target", type: "string", required: true },
+          { name: "in_file", type: "string" },
+          { name: "path_prefix", type: "string" },
+          { name: "name", type: "string" },
+        ],
+        provided: {
+          target: "apps/web/src/main.ts",
+          in_file: "apps/web/src",
+          path_prefix: "apps/web/src",
+          name: "apps/web/src/main.ts",
+        },
+        projectRoot: project,
+      });
+      expect(resolved).toEqual({
+        ok: true,
+        values: ["src/main.ts", "src", "src", "apps/web/src/main.ts"],
+      });
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves recipe values that are not project paths exactly as they were", () => {
+    const repo = tempDir("codemap-recipe-preserve-");
+    const project = join(repo, "apps", "web");
+    mkdirSync(join(repo, ".git"), { recursive: true });
+    mkdirSync(join(project, "src"), { recursive: true });
+    writeFileSync(join(project, "src", "main.ts"), "export const x = 1;\n");
+    try {
+      const resolved = resolveRecipeParams({
+        recipeId: "custom",
+        declared: [
+          { name: "target", type: "string", required: true },
+          { name: "file", type: "string" },
+          { name: "path", type: "string" },
+          { name: "in_file", type: "string" },
+        ],
+        provided: {
+          target: "https://a//b",
+          file: "./x",
+          path: "@scope/pkg/",
+          in_file: join(project, "src", "main.ts"),
+        },
+        projectRoot: project,
+      });
+      expect(resolved).toEqual({
+        ok: true,
+        values: ["https://a//b", "./x", "@scope/pkg/", "src/main.ts"],
+      });
+      const atRoot = resolveRecipeParams({
+        recipeId: "custom",
+        declared: [{ name: "target", type: "string", required: true }],
+        provided: { target: "https://a//b" },
+        projectRoot: repo,
+      });
+      expect(atRoot).toEqual({ ok: true, values: ["https://a//b"] });
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 
   it("rejects params passed to a recipe that declares none", () => {

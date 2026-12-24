@@ -6,6 +6,7 @@ import {
   isWithinProjectRoot,
   pathTraversesSymlinkOutsideRoot,
 } from "../path-containment";
+import { projectRepoPrefix, resolveProjectPath } from "../repo-paths";
 import type { ApplyInputRow } from "./apply-engine";
 
 /**
@@ -32,7 +33,18 @@ export function parseUnifiedDiffToRows(
   const resolvedRoot =
     projectRoot === undefined ? undefined : resolve(projectRoot);
   for (const section of sections) {
-    const filePath = sectionFilePath(section);
+    let filePath = sectionFilePath(section);
+    if (projectRoot !== undefined && !hasGitMetadataSegment(filePath)) {
+      const resolved = resolveProjectPath(projectRoot, filePath);
+      if (resolved.ambiguous) {
+        const prefix = projectRepoPrefix(projectRoot);
+        const stripped = filePath.slice(prefix.length + 1);
+        throw diffFailure(
+          `--diff-input path "${filePath}" matches both "${filePath}" and "${stripped}" inside the project at ${projectRoot}; refusing to guess.`,
+        );
+      }
+      filePath = resolved.path;
+    }
     if (section.unsupported !== undefined) {
       throw fileFailure(filePath, section.unsupported);
     }

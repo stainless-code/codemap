@@ -8,10 +8,10 @@ import type { ImportKind } from "../db";
 import { createDiskSpelling } from "../disk-spelling";
 import { discoverWorkspaceRoots } from "../group-by";
 import {
-  canonicalFsPath,
   pathEscapesProjectRoot,
   pathTraversesSymlinkOutsideRoot,
   projectRelativePathFromResolved,
+  projectRelativePathLexicalThenCanonical,
 } from "../path-containment";
 import { getRuntimeModuleResolver, importerKind } from "../resolver";
 import { getCodemapConfig, getTsconfigPath } from "../runtime";
@@ -365,19 +365,6 @@ function selectFileAnchors(
 }
 
 /** Lexical first; the canonicalized retry covers a symlinked prefix (`/tmp` on macOS). */
-export function projectRelativePathLexicalThenCanonical(
-  root: string,
-  absolutePath: string,
-): string | null {
-  return (
-    projectRelativePathFromResolved(root, absolutePath) ??
-    projectRelativePathFromResolved(
-      canonicalFsPath(root),
-      canonicalFsPath(absolutePath),
-    )
-  );
-}
-
 function classifyExactPath(
   root: string,
   path: string,

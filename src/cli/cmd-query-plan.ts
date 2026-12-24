@@ -20,7 +20,7 @@ import {
   resolveRecipeParams,
 } from "../application/recipe-params";
 import type { RecipeParamValues } from "../application/recipe-params";
-import { getDatabasePath } from "../runtime";
+import { getDatabasePath, getProjectRoot } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 import { emitJsonError } from "./emit-tool-result";
 
@@ -46,6 +46,7 @@ export async function runPrintPlanCmd(opts: PrintPlanOpts): Promise<void> {
       recipeId: opts.recipeId,
       declared,
       provided: opts.recipeParams,
+      projectRoot: getProjectRoot(),
     });
     if (!resolved.ok) {
       fail(resolved.error, opts.json);
