@@ -43,6 +43,7 @@ import * as queryPlanner from "./query-planner";
 import { buildQueryPlan } from "./query-planner";
 import { buildRecipeScope } from "./query-recipes";
 import { runCodemapIndex, runScopedIndexFiles } from "./run-index";
+import { hasIndexAt, readCoverageAt } from "./scoped-index";
 
 const FIXTURE = join(import.meta.dir, "../../fixtures/minimal");
 let root: string;
@@ -85,7 +86,6 @@ async function fullIndexSync(): Promise<unknown> {
   }
 }
 
-/** Run the affected query through the prepared-query path, as the CLI does. */
 async function affectedScoped(changed: string[]): Promise<unknown[]> {
   const scope = affectedTestsScope({
     max_depth: 50,
@@ -110,7 +110,6 @@ describe("scoped indexing — file-anchored recipes", () => {
     expect(existsSync(join(root, ".codemap", "index.db"))).toBe(true);
     expect(withDb((db) => readIndexCoverage(db)).coverage).toBe("partial");
 
-    // The same fixture, now fully indexed: the answer must not change.
     await fullIndexSync();
     const full = executeAffectedTests({ root, changedPaths: changed });
     expect(full.ok).toBe(true);
@@ -161,7 +160,6 @@ describe("scoped indexing — file-anchored recipes", () => {
     const freshness = readIndexFreshness();
     expect(freshness?.coverage).toEqual(coverage);
 
-    // A later full index clears the partial marker.
     await fullIndexSync();
     const full = withDb((db) => readIndexCoverage(db));
     expect(full.coverage).toBe("full");
@@ -216,7 +214,6 @@ describe("scoped indexing — file-anchored recipes", () => {
       },
     );
     expect(again).toEqual(first);
-    // An allowed run on a partial index still reports what it covers.
     expect(freshnesses[0]?.coverage).toEqual(
       withDb((db) => readIndexCoverage(db)),
     );
@@ -227,9 +224,6 @@ describe("scoped indexing — file-anchored recipes", () => {
     let readRan = false;
     await readPreparedQuery(
       () => {
-        // The ordinary path reads while holding the queue slot and the
-        // cross-process lock; the scoped path must not release either first,
-        // or a queued rebuild could interleave with this read.
         expect(() => acquireIndexLock(stateDir)).toThrow(IndexLockHeldError);
         readRan = true;
         return undefined;
@@ -246,8 +240,6 @@ describe("scoped indexing — file-anchored recipes", () => {
 
   it("keeps full coverage and the commit stamp when a scoped run is promoted", async () => {
     await fullIndexSync();
-    // A resolver input moves, so `runCodemapIndexBody` promotes the targeted
-    // run to a full rebuild after this scoped caller asked for `mode: "files"`.
     write("package.json", '{"imports":{"#lib/*":"./src/lib/*"}}\n');
     const result = await runScopedIndexFiles({
       files: ["src/lib/complexity-fixture.ts"],
@@ -266,7 +258,6 @@ describe("scoped indexing — file-anchored recipes", () => {
   it("labels a promoted scoped run `full`, matching the coverage it leaves", async () => {
     await affectedScoped(["src/lib/complexity-fixture.ts"]);
     expect(withDb((db) => readIndexCoverage(db)).coverage).toBe("partial");
-    // Flipping the fts5 toggle promotes the targeted run to a full rebuild.
     initCodemap(resolveCodemapConfig(root, { fts5: true }));
     const freshnesses: (IndexFreshness | null)[] = [];
     await readPreparedQuery(
@@ -294,7 +285,6 @@ describe("scoped indexing — file-anchored recipes", () => {
       await affectedScoped(["src/lib/complexity-fixture.ts"]);
       await affectedScoped(["src/api/client.ts"]);
       expect(churn).not.toHaveBeenCalled();
-      // The fts5 toggle promotes a scoped run to a full rebuild.
       initCodemap(resolveCodemapConfig(root, { fts5: true }));
       await affectedScoped(["src/lib/complexity-fixture.ts"]);
       expect(withDb((db) => readIndexCoverage(db)).coverage).toBe("full");
@@ -306,8 +296,6 @@ describe("scoped indexing — file-anchored recipes", () => {
 
   it("reports the covered-set size, not the row count, for a partial index", async () => {
     await fullIndexSync();
-    // The full index already holds every row; a scoped increment adds coverage
-    // bookkeeping only, so the row count says nothing about what is covered.
     await runScopedIndexFiles({
       files: ["src/lib/complexity-fixture.ts"],
       anchors: ["src/lib/complexity-fixture.ts"],
@@ -344,8 +332,6 @@ describe("scoped indexing — file-anchored recipes", () => {
       databasePath: getDatabasePath(),
       autoIndex: false,
     });
-    // The partial index covers chain A only; its `dependencies` rows cannot
-    // describe chain B, so the plan must come from the on-disk walk.
     expect(plan.mode).toBe("scoped");
     expect(plan.files).toEqual(
       expect.arrayContaining([
@@ -377,7 +363,6 @@ describe("scoped indexing — file-anchored recipes", () => {
     expect(plan.files).toEqual(
       expect.arrayContaining(["src/app/uses.ts", "src/__tests__/uses.test.ts"]),
     );
-    // A gone anchor is a read path, not a file a scoped index can write.
     expect(plan.files).not.toContain(CHAIN_A);
   });
 
@@ -402,7 +387,6 @@ describe("scoped indexing — file-anchored recipes", () => {
     writeTwoChains();
     const first = await affectedScoped([CHAIN_A]);
     expect(first.length).toBeGreaterThan(0);
-    // A second anchor, planned from the partial index that covers chain A.
     const second = await affectedScoped([CHAIN_B]);
     expect(second.length).toBeGreaterThan(0);
     expect(withDb((db) => readIndexCoverage(db)).coverage).toBe("partial");
@@ -440,10 +424,6 @@ describe("scoped indexing — file-anchored recipes", () => {
 
   it("decides before planning: a full index pays for no plan", async () => {
     await fullIndexSync();
-    // An added file leaves a full index behind the checkout, so a plan built
-    // here would fall back to a whole-tree disk walk for its neighbours — work
-    // the full-index path throws away. The walk lives inside the plan, so no
-    // plan is the whole cost.
     write("src/lib/extra.ts", "export const extra = 1;\n");
     expect(withDb((db) => readIndexCoverage(db)).coverage).toBe("full");
     const planSpy = spyOn(queryPlanner, "buildQueryPlan");
@@ -454,7 +434,6 @@ describe("scoped indexing — file-anchored recipes", () => {
     } finally {
       planSpy.mockRestore();
     }
-    // The run kept the full index (an incremental refresh), not a scoped write.
     expect(withDb((db) => readIndexCoverage(db)).coverage).toBe("full");
   }, 120_000);
 
@@ -480,8 +459,6 @@ describe("scoped indexing — file-anchored recipes", () => {
       } finally {
         chmodSync(hidden, 0o644);
       }
-      // No rows were written for it, so a run that needs it must refuse
-      // rather than answer from a partial index.
       const ran = await readPreparedQuery(() => "ran", {
         scope: affectedTestsScope({
           max_depth: 50,
@@ -496,12 +473,64 @@ describe("scoped indexing — file-anchored recipes", () => {
     },
   );
 
+  it("re-indexes a file that stopped importing the plan, dropping its stale edge", async () => {
+    writeTwoChains();
+    const first = await affectedScoped([CHAIN_A]);
+    expect(first.length).toBeGreaterThan(0);
+
+    write("src/app/uses.ts", "export const uses = 1;\n");
+    const second = await affectedScoped([CHAIN_A]);
+    expect(second).toEqual([]);
+  });
+
+  it("declines an empty scoped write so the full path drops a deleted file's rows", async () => {
+    writeTwoChains();
+    await affectedScoped([CHAIN_A]);
+    expect(
+      withDb((db) =>
+        db
+          .query<{ path: string }>("SELECT path FROM files WHERE path = ?")
+          .get(CHAIN_A),
+      ),
+    ).toMatchObject({ path: CHAIN_A });
+
+    rmSync(join(root, CHAIN_A));
+    const result = await readPreparedQuery(() => "ran", {
+      scope: {
+        anchor: "file",
+        params: { file_prefix: "src/lib/base" },
+        sql: "SELECT path FROM files",
+        plan: { scope: "neighbours", prefixParams: ["file_prefix"] },
+      },
+    });
+    expect(result).toBe("ran");
+    expect(
+      withDb((db) =>
+        db
+          .query<{ path: string }>("SELECT path FROM files WHERE path = ?")
+          .get(CHAIN_A),
+      ),
+    ).toBeNull();
+  });
+
+  it("does not create a database file when probing a missing index path", () => {
+    const missing = join(root, "state", "index.db");
+    expect(hasIndexAt(missing)).toBe(false);
+    expect(existsSync(missing)).toBe(false);
+  });
+
+  it("throws when the coverage of an unreadable index file is read", () => {
+    const corrupt = join(root, "state", "index.db");
+    mkdirSync(dirname(corrupt), { recursive: true });
+    writeFileSync(corrupt, "not a sqlite database");
+    expect(() => readCoverageAt(corrupt)).toThrow();
+  });
+
   it("holds the index lock until an async read resolves", async () => {
     const stateDir = getCodemapConfig().stateDir;
     let checked = false;
     const value = await readPreparedQuery(
       async () => {
-        // A queued rebuild must not start while the read is still in flight.
         await new Promise((resolve) => setTimeout(resolve, 20));
         expect(() => acquireIndexLock(stateDir)).toThrow(IndexLockHeldError);
         checked = true;
@@ -522,11 +551,6 @@ describe("scoped indexing — file-anchored recipes", () => {
 const CHAIN_A = "src/lib/base.ts";
 const CHAIN_B = "src/lib/other.ts";
 
-/**
- * Two independent import chains, so a scoped run for one anchor covers nothing
- * the other needs — the cross-anchor case a partial index must never answer
- * from unrelated coverage.
- */
 function writeTwoChains(): void {
   rmSync(join(root, "src"), { recursive: true, force: true });
   write("package.json", "{}\n");
