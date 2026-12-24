@@ -632,7 +632,7 @@ describe("extractFileData", () => {
       expect(sideEffects(`(() => { init(); })();\n`)).toBe(1);
       expect(sideEffects(`(function () { init(); })();\n`)).toBe(1);
       expect(sideEffects(`namespace N { init(); }\n`)).toBe(1);
-      // Anonymous, so `currentParent()` already read these as module level.
+      // Anonymous: module level.
       expect(sideEffects(`export default () => save();\n`)).toBe(1);
       expect(sideEffects(`const obj = { run() { init(); } };\n`)).toBe(1);
       // Deferred behind a name: not a module side effect.
@@ -1188,5 +1188,14 @@ export class C extends mixin(Base) {
     );
     const type = references.find((r) => r.name === "Out" && r.kind === "type");
     expect(type?.unindexed_scope_local_id).toBeNull();
+  });
+
+  it("takes a shadowed `require` for the CommonJS loader, a known limit", () => {
+    const { imports } = extractFileData(
+      "/proj/x.js",
+      'function load(require) { return require("./a"); }',
+      "x.js",
+    );
+    expect(imports.map(({ source }) => source)).toEqual(["./a"]);
   });
 });
