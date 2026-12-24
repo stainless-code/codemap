@@ -6,7 +6,7 @@ Companion to always-on [`.agents/rules/authoring-discipline.md`](../../rules/aut
 
 The [rule](../../rules/authoring-discipline.md) lists the comments that may exist. `bun run comments:check` ([`scripts/check-added-comments.mjs`](../../../scripts/check-added-comments.mjs)) compares the tracked `.ts`, `.mts`, `.mjs` and `.js` files under `src/` and `scripts/` with the merge base of `origin/main` (`--base <ref>` for another one). It runs on pull requests and in the pre-commit hook.
 
-`//` lines right below each other are one comment. Only sentences whose words are in no comment of the base count as new, so moving, re-wrapping and splitting a comment is free. A comment with a new sentence passes when it
+`//` lines right below each other are one comment. Only sentences whose words are in no comment of the base count as new, so moving, re-wrapping and splitting a comment is free. So is a sentence that only lost words compared with an old sentence of the same file; a changed or added word makes it new. A comment with a new sentence passes when it
 
 - has a URL or an issue number such as `#123`;
 - says `copyright`, `licensed under` or `SPDX-License-Identifier`;
@@ -16,6 +16,8 @@ The [rule](../../rules/authoring-discipline.md) lists the comments that may exis
 - is a `/** */` comment with a type tag in `.mjs` or `.js`.
 
 `TODO:` and `FIXME:` pass only with a link.
+
+The check only sees that a link, an issue number or a type tag is there. Whether it explains a constraint is for the reviewer.
 
 ## § Concise prose (public JSDoc, docs)
 

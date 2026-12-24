@@ -110,16 +110,23 @@ function readBlobs(commit) {
   });
 }
 
-function sentencesIn(commit) {
-  const known = new Set();
-  for (const { file, source } of readBlobs(commit)) {
-    for (const { text } of joinLineComments(
-      source,
-      parse(file, source).comments,
-    ))
-      for (const sentence of sentencesOf(text)) known.add(wordsOf(sentence));
-  }
-  return known;
+function sentencesByFile(commit) {
+  return new Map(
+    readBlobs(commit).map(({ file, source }) => [
+      file,
+      joinLineComments(source, parse(file, source).comments)
+        .flatMap(({ text }) => sentencesOf(text))
+        .map(wordsOf),
+    ]),
+  );
+}
+
+function onlyLostWords(sentence, oldSentence) {
+  const words = sentence.split(" ");
+  let found = 0;
+  for (const oldWord of oldSentence.split(" "))
+    if (oldWord === words[found]) found++;
+  return found === words.length;
 }
 
 function resolveSource(from, specifier) {
@@ -242,6 +249,7 @@ for (const file of changedFiles) {
     const advice = adviceFor(file, program, comment);
     if (advice)
       suspects.push({
+        file,
         place: `${file}:${lineAt(source, comment.start)}`,
         text: comment.text,
         advice,
@@ -249,11 +257,17 @@ for (const file of changedFiles) {
   }
 }
 
-const known = suspects.length > 0 ? sentencesIn(mergeBase) : new Set();
-for (const { place, text, advice } of suspects) {
-  const added = sentencesOf(text).filter(
-    (sentence) => !known.has(wordsOf(sentence)),
-  );
+const oldSentences =
+  suspects.length > 0 ? sentencesByFile(mergeBase) : new Map();
+const known = new Set([...oldSentences.values()].flat());
+for (const { file, place, text, advice } of suspects) {
+  const added = sentencesOf(text).filter((sentence) => {
+    const words = wordsOf(sentence);
+    return (
+      !known.has(words) &&
+      !oldSentences.get(file)?.some((old) => onlyLostWords(words, old))
+    );
+  });
   if (added.length > 0)
     problems.push(`${place}: ${added.join(" ")}\n  ${advice}`);
 }

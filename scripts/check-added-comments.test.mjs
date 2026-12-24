@@ -186,6 +186,36 @@ describe("comments that the base has already", () => {
     );
   });
 
+  describe("a sentence that got shorter", () => {
+    const shorten = (text, file = "src/a.ts") =>
+      checkChange(
+        { "src/a.ts": "// Reads the old rows, then the new ones.\n" },
+        { [file]: `// ${text}\n` },
+      );
+
+    it("passes when it only lost words", () => {
+      expectPass(shorten("Reads the rows, then the new ones."));
+    });
+
+    it("is flagged with one word replaced", () => {
+      expectFlags(
+        shorten("Reads the old rows, then the new lines."),
+        "src/a.ts:1",
+      );
+    });
+
+    it("is flagged with its words in another order", () => {
+      expectFlags(shorten("Reads the new rows."), "src/a.ts:1");
+    });
+
+    it("is flagged in another file", () => {
+      expectFlags(
+        shorten("Reads the rows, then the new ones.", "src/b.ts"),
+        "src/b.ts:1",
+      );
+    });
+  });
+
   it("flags only the sentence with other words", () => {
     const result = checkChange(
       { "src/a.ts": `${LONG}const a = 1;\n` },
