@@ -64,15 +64,11 @@ export interface ImpactResult<Node extends ImpactNode = ImpactNode> {
     reason: string;
   }>;
   skipped_scope?: { reason: string };
-  /**
-   * Members of a base class or interface that the target overrides or
-   * implements. A call to one of them may run the target; such callers have the
-   * edge `called_via_base`.
-   */
+  /** Members of a base class or interface that the target overrides or implements. */
   via_base?: { member: string; file_path: string; line_start: number }[];
   /**
    * For a class or interface member: calls with the same last name (`*.save`)
-   * whose class isn't known, so any of them may call the target.
+   * whose class isn't known.
    */
   possible_calls?: { name: string; count: number };
   warning?: string;
@@ -84,27 +80,13 @@ export interface FindImpactOpts {
   via?: ImpactBackend | undefined;
   depth?: number | undefined;
   limit?: number | undefined;
-  /**
-   * Optional defining-file scope for symbol targets (show-engine prefix/exact
-   * rules — directory-shaped paths are prefix filters; otherwise exact file).
-   */
   inPath?: string | undefined;
 }
 
 const DEFAULT_DEPTH = 3;
 const DEFAULT_LIMIT = 500;
-// Sentinel for "unbounded" walks — well past any real-world graph depth and
-// keeps the depth check uniform.
 const UNBOUNDED_DEPTH_SENTINEL = 1_000_000;
 
-/**
- * One breadth-first walk per (direction, backend); JS-side dedup + summary.
- * Backends per target kind: file → `dependencies` + `imports`;
- * symbol → `calls`. Incompatible explicit `--via` lands in `skipped_backends`.
- *
- * The answer takes many queries, so it reads one snapshot. Pass a read-only
- * handle: on a writable one the snapshot takes SQLite's write lock.
- */
 export function findImpact(
   db: CodemapDatabase,
   opts: FindImpactOpts,
@@ -192,8 +174,6 @@ function answerImpact(
         direction: dir,
         backend,
         depthLimit,
-        // Pull one extra row so we can detect "more available" for
-        // termination_by: "depth" classification.
         rowCap: limit + 1,
       });
       for (const r of rows) {
@@ -204,8 +184,6 @@ function answerImpact(
     }
   }
 
-  // A file that both file backends reach is one row, at its shallowest depth.
-  // Edge label kept from the first hit (deterministic per `walk()` ordering).
   const dedupedMap = new Map<string, WalkedNode>();
   for (const n of allNodes) {
     const key = `${n.direction}|${n.kind}|${n.name ?? ""}|${n.file_path}|${n.line_start ?? ""}`;
@@ -221,8 +199,6 @@ function answerImpact(
       (a.line_start ?? 0) - (b.line_start ?? 0),
   );
 
-  // "limit" wins over "depth" (truncation is the more actionable signal);
-  // "depth" is heuristic — we don't probe depth+1 to confirm more existed.
   const terminationBy: ImpactTermination =
     deduped.length > limit ? "limit" : depthCapped ? "depth" : "exhausted";
   const matches = deduped.slice(0, limit);
@@ -294,17 +270,6 @@ function describeMember(
   };
 }
 
-/**
- * Decide whether the user-supplied string is a file path or a symbol name.
- *
- * - Contains `/` OR matches an indexed `files.path` row → file target.
- * - Otherwise → symbol target. Symbols resolve to every file declaring a
- *   matching name (caller picks via `--in <path>` if multi-match).
- *
- * Mirrors the file-vs-symbol heuristic `cmd-show.ts` uses; the engine
- * doesn't need oxc-resolver here because targets are project-relative
- * paths or bare names — no module-id resolution.
- */
 function resolveTarget(db: CodemapDatabase, raw: string): ImpactTarget {
   const looksLikeFile = raw.includes("/") || raw.includes("\\");
   if (looksLikeFile) {
@@ -397,13 +362,6 @@ function walk(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
     : walkCallees(db, opts);
 }
 
-/**
- * Visit each node once, at its shortest depth, so the work grows with nodes
- * and edges and a cycle ends by itself. `neighbours` returns every node one
- * hop from the frontier, in result order. The walk stops at `rowCap` matches,
- * because deeper rows sort last. Nodes with one `matchOf` can end up as one
- * match, so they count once.
- */
 function breadthFirst<T extends { node: string }>(
   seeds: { nodes: T[]; visited: Iterable<string> },
   opts: Pick<WalkOpts, "depthLimit" | "rowCap">,
@@ -447,7 +405,6 @@ interface Definition {
   signature: string;
 }
 
-/** `constructor(private save: () => void)` declares a property. */
 const KIND_SQL = `CASE WHEN s.kind = 'param' AND s.class_scope_id IS NOT NULL
                 THEN 'property' ELSE s.kind END`;
 
@@ -527,10 +484,7 @@ function indexById(
   return new Map([...byName.values()].flat().map((d) => [d.id, d]));
 }
 
-/**
- * A function, class or class field with calls named like the symbol `s`, or an
- * export of that name. A method is not one: a bare call never reaches it.
- */
+/** A method is not one: a bare call never reaches it. */
 const offersName = (module: string): string =>
   `(EXISTS (SELECT 1 FROM symbols m
             WHERE m.file_path = ${module} AND m.name = s.name
@@ -545,12 +499,7 @@ const offersName = (module: string): string =>
 
 /**
  * A parameter or constant of the calling file whose value nothing points to, so
- * that going on by its name would be a guess: no function of that name here, no
- * `require` or `import()` on its line, and for a constant no import of that
- * name. A parameter stands for no import, except the one of an `import()`
- * callback, at most two lines below it. A destructured name is a member of
- * something, so any import from a module with that name counts for it, and it
- * also leads on when one function in the project has it.
+ * that going on by its name would be a guess.
  */
 const UNKNOWN_VALUE_SQL = `s.kind IN ('param', 'const', 'let', 'var')
   AND s.file_path = c.file_path
@@ -607,10 +556,6 @@ function findCallSites(
     .all(JSON.stringify([...values]));
 }
 
-/**
- * Parameters and local constants can stand in for an import, so only another
- * function or class proves that a call means something else.
- */
 function isAnotherCallable(kind: string | null): boolean {
   return kind === "function" || kind === "class";
 }
@@ -666,8 +611,6 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
       .filter(isLibraryCall)
       .map((call) => call.callee_symbol_id),
   );
-  // A parameter, or a constant that holds something from a library, is only
-  // meant when nothing else has the name.
   const isOwn = ({ id, kind }: Definition): boolean =>
     kind !== "param" && !required.has(id);
   const own = inTargetFiles.filter(isOwn);
@@ -916,8 +859,7 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
       ) {
         definition = byId.get(callee_symbol_id);
       } else if (call.callee_is_value || isLibraryCall(call)) {
-        // Listed under a node of its own, so the walk ends here without
-        // hiding the same name where another call can be followed.
+        // Listed under a node of its own, so the walk ends here without hiding the same name where another call can be followed.
         return {
           node: isLibraryCall(call)
             ? `library\0${name}`

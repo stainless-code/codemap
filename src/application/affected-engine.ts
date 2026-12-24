@@ -73,12 +73,7 @@ export function normalizeChangedPathList(paths: Iterable<string>): string[] {
   return out;
 }
 
-/**
- * Project-relative form of `path`, or `null` outside the project. The
- * lexical check runs first; the canonicalized retry covers a root reached
- * through a symlinked prefix (`/tmp` on macOS), where the same file spells
- * two ways.
- */
+/** The lexical check runs first; the canonicalized retry covers a symlinked prefix (`/tmp` on macOS). */
 function projectRelativeOf(root: string, path: string): string | null {
   const absolute = resolve(root, path);
   return (
@@ -124,12 +119,6 @@ function formatChangedSinceError(
   return error;
 }
 
-/**
- * Resolve changed paths for agent transports: explicit `paths` wins;
- * otherwise git diff + working tree vs `changedSince` (default `HEAD`).
- *
- * `paths: []` skips git (explicit empty). Omit `paths` to discover via git.
- */
 export function resolveAffectedChangedPaths(opts: {
   root: string;
   paths?: string[] | undefined;
@@ -186,14 +175,6 @@ function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (match) => `\\${match}`);
 }
 
-/**
- * Direct importers of each gone path, from the index's own import rows:
- * rows still resolved to the gone path (or under a gone folder), plus
- * unresolved rows (static, re-export, dynamic) whose specifier expands to
- * it through the project's mappings. The resolver cannot confirm the
- * second kind — the target is gone — so the expansion stands in. Any other
- * read failure propagates instead of reading as an empty scan.
- */
 function unresolvedImporters(
   db: ReturnType<typeof openReadonlyDb>,
   root: string,
@@ -256,9 +237,6 @@ function unresolvedImporters(
       if (!isMissingTableError(err)) throw err;
     }
   };
-  // Unresolved rows, plus resolved bare/`#` rows: the resolver picked one
-  // condition target at index time, but another condition target (or a
-  // later fallback in a `paths` array) may be the file now gone.
   const bare = (column: string): string =>
     `${column} NOT LIKE './%' AND ${column} NOT LIKE '../%' AND ${column} != '.' AND ${column} != '..'`;
   collect(
@@ -506,11 +484,6 @@ function testReadLinks(): TestReadLink[] {
   return links;
 }
 
-/**
- * `true` when some file on disk matches `glob` — any file, indexed or not
- * (SQL seeds, snapshots, ignored fixtures). Stops at the first match and
- * skips `.git`/`node_modules`, which no declared read points into.
- */
 function globMatchesAnyOnDisk(root: string, glob: string): boolean {
   const compiled = compileSqliteGlob(glob);
   if (compiled === null) return false;
@@ -542,14 +515,6 @@ interface TestReadAssessment {
   selected: TestReadLink[];
 }
 
-/**
- * Assess `testReads` links against a change set: which declared tests the
- * run returns, and which entries are broken. A declared test that does not
- * exist on disk warns and is never returned. A glob warns only when no file
- * on disk matches it, and the disk walk is skipped for an entry that
- * already matched a changed file. `testGlob`/`testGlobOnly` filter declared
- * tests exactly as they filter recipe rows.
- */
 function assessTestReads(
   root: string,
   links: readonly TestReadLink[],
@@ -719,10 +684,7 @@ export function affectedMaxDepth(maxDepth: number | undefined): number {
   return maxDepth ?? AFFECTED_DEFAULT_MAX_DEPTH;
 }
 
-/**
- * Summarize a run {@link executeAffectedTests} answered. The walk goes one hop
- * past the cap, so a scoped index has to cover that hop too.
- */
+/** The walk goes one hop past the cap, so a scoped index has to cover that hop too. */
 export function summarizeAffected(opts: {
   changedPaths: string[];
   maxDepth?: number | undefined;

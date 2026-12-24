@@ -8,10 +8,12 @@ import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 installCodemapTestTeardown();
 
 import { resolveCodemapConfig } from "../config";
+import { createTables } from "../db";
 import * as resolverModule from "../resolver";
 import { configureResolver } from "../resolver";
 import { initCodemap } from "../runtime";
-import { buildQueryPlan } from "./query-planner";
+import { openCodemapDatabase } from "../sqlite-db";
+import { buildQueryPlan, createGonePathMatcher } from "./query-planner";
 
 let root: string;
 
@@ -45,11 +47,7 @@ function write(relPath: string, text: string): void {
   writeFileSync(path, text, "utf8");
 }
 
-/**
- * Stand-in for `oxc-resolver` that records every specifier the planner asks
- * about. Nothing is resolved unless `resolve` says so, so a test can assert
- * which specifiers the prefilter let through.
- */
+/** Stand-in for `oxc-resolver` that records every specifier the planner asks about. */
 function stubResolver(
   seen: string[],
   resolve: (specifier: string) => string | null = () => null,
@@ -87,10 +85,6 @@ describe("query-planner — importer prefilter", () => {
         "",
       ].join("\n"),
     );
-    // Extensionless, and unrelated to the anchor: `./docs` used to pass the
-    // prefilter on its shape alone, so every relative import in the include set
-    // reached the resolver. `./schema.graphql` is the dotted case, which must
-    // cost no `statSync` either.
     write(
       "src/lib/nosy.ts",
       [
@@ -120,8 +114,6 @@ describe("query-planner — importer prefilter", () => {
 
 describe("query-planner — specifier scan", () => {
   it("scans a long run of comments in linear time", () => {
-    // A lazy comment branch under a star could partition 40 `/*a*/` runs an
-    // exponential number of ways before giving up on the non-string.
     write(
       "src/lib/bomb.ts",
       `const value = require${"/*a*/".repeat(40)} foo();\nexport const bomb = value;\n`,
@@ -137,8 +129,6 @@ describe("query-planner — specifier scan", () => {
       });
       const elapsed = performance.now() - start;
       expect(plan.mode).toBe("scoped");
-      // Exponential backtracking on 40 comments never finishes; a loose bound
-      // keeps the test immune to a loaded runner.
       expect(elapsed).toBeLessThan(2000);
     } finally {
       spy.mockRestore();
@@ -146,8 +136,6 @@ describe("query-planner — specifier scan", () => {
   });
 
   it("scans a run of line-comment slashes in linear time", () => {
-    // `//[^\r\n]*` could split a slash run into many line comments when the
-    // string check fails, so 40 `//` pairs would backtrack exponentially.
     write(
       "src/lib/slashes.ts",
       `const value = require ${"//".repeat(40)}\n.resolve("x");\nexport const slashes = value;\n`,
@@ -169,7 +157,6 @@ describe("query-planner — specifier scan", () => {
   });
 
   it("scans a long whitespace run in linear time", () => {
-    // `\s+` under a star could split 60 spaces 2^59 ways before failing.
     write(
       "src/lib/spaces.ts",
       `const value = require${" ".repeat(60)}foo();\nexport const spaces = value;\n`,
@@ -229,10 +216,6 @@ describe("query-planner — file anchor importers without an index", () => {
 
 describe("query-planner — deleted directory imports", () => {
   it('follows `import "."` to a deleted directory\'s index file', () => {
-    // `local.ts` imports its own directory, which resolved to `index.ts`
-    // before that file was deleted. The resolver reads the filesystem, so it
-    // cannot confirm the importer; the specifier is compared with the gone
-    // path instead.
     write("src/lib/local.ts", 'import ".";\nexport const local = 1;\n');
     write("src/lib/index.ts", "export const lib = 1;\n");
     rmSync(join(root, "src/lib/index.ts"));
@@ -241,10 +224,118 @@ describe("query-planner — deleted directory imports", () => {
     expect(plan.mode).toBe("scoped");
     expect(plan.files).toContain("src/lib/local.ts");
   });
+});
 
+describe("query-planner — full reasons", () => {
+  it("reports full for a name no file need spell out (`default`)", () => {
+    const plan = buildQueryPlan({
+      anchor: "symbol",
+      params: { name: "default" },
+      mentionsOnly: true,
+      root,
+      databasePath: join(root, "state", "index.db"),
+    });
+    expect(plan.mode).toBe("full");
+    expect(plan.fullReason).toBe("name-not-searchable");
+  });
+
+  it("reports full when a mentioned name is too common to scope", () => {
+    const includedFiles = Array.from({ length: 800 }, (_, i) =>
+      i === 0 ? "src/lib/permissions.ts" : `src/lib/fake-${i}.ts`,
+    );
+    const plan = buildQueryPlan({
+      anchor: "symbol",
+      params: { name: "usePermissions" },
+      mentionsOnly: true,
+      includedFiles,
+      root,
+      databasePath: join(root, "state", "index.db"),
+    });
+    expect(plan.mode).toBe("full");
+    expect(plan.fullReason).toBe("name-too-common");
+  });
+
+  it("reports full when every file anchor was rejected", () => {
+    const plan = planFileAnchor("src/lib/gone.ts");
+    expect(plan.mode).toBe("full");
+    expect(plan.fullReason).toBe("anchors-rejected");
+    expect(plan.files).toEqual([]);
+  });
+
+  it("reports full when a deleted anchor's importer uses an unmappable specifier", () => {
+    write(
+      "src/lib/uses-deleted.ts",
+      'import { x } from "totally-unmapped-pkg";\nimport "./gone";\nexport const usesDeleted = x;\n',
+    );
+    configureResolver(root, null);
+    const plan = planFileAnchor("src/lib/gone.ts");
+    expect(plan.mode).toBe("full");
+    expect(plan.fullReason).toBe("unresolved-imports");
+  });
+
+  it("re-admits a deleted anchor the index still holds rows for", () => {
+    const databasePath = join(root, "state", "index.db");
+    mkdirSync(join(root, "state"), { recursive: true });
+    const db = openCodemapDatabase(databasePath);
+    try {
+      createTables(db);
+      db.run(
+        "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at) VALUES (?, 'h', 1, 1, 'ts', 1, 1)",
+        ["src/lib/gone.ts"],
+      );
+      db.run("INSERT INTO dependencies (from_path, to_path) VALUES (?, ?)", [
+        "src/lib/gone.ts",
+        "src/lib/helpers.ts",
+      ]);
+    } finally {
+      db.close();
+    }
+    const plan = buildQueryPlan({
+      anchor: "file",
+      params: { file_path: "src/lib/gone.ts" },
+      root,
+      databasePath,
+      autoIndex: false,
+    });
+    expect(plan.mode).toBe("scoped");
+    expect(plan.files).toContain("src/lib/gone.ts");
+  });
+
+  it("does not fold a non-ASCII prefix letter the way SQLite LIKE does not", () => {
+    write("src/lib/école.ts", "export const ecole = 1;\n");
+    const plan = buildQueryPlan({
+      anchor: "file",
+      params: { file_prefix: "src/lib/Éc" },
+      plan: { scope: "neighbours", prefixParams: ["file_prefix"] },
+      root,
+      databasePath: join(root, "state", "index.db"),
+    });
+    expect(plan.files).not.toContain("src/lib/école.ts");
+    expect(plan.notes).toContainEqual({
+      kind: "prefix-empty",
+      value: "src/lib/Éc",
+    });
+  });
+
+  it("records unmappable specifiers as `specifier (importer)`, source files only", () => {
+    const matcher = createGonePathMatcher(root, new Set(["src/lib/gone.ts"]));
+    expect(
+      matcher.matchingAnchor("src/lib/uses.ts", "totally-unmapped-pkg"),
+    ).toBeNull();
+    expect(matcher.unmappable).toEqual([
+      "totally-unmapped-pkg (src/lib/uses.ts)",
+    ]);
+    expect(
+      matcher.matchingAnchor("data.json", "other-unmapped-pkg"),
+    ).toBeNull();
+    expect(matcher.unmappable).toEqual([
+      "totally-unmapped-pkg (src/lib/uses.ts)",
+    ]);
+  });
+});
+
+describe("query-planner — deleted directory imports", () => {
   it("ignores a `..` specifier that would escape the project root", () => {
-    // `local.ts` sits at the root, so `..` normalizes above it. The gone-path
-    // comparison must keep rejecting that, or any deleted anchor would match.
     write("local.ts", 'import "..";\nexport const local = 1;\n');
     write("src/lib/uses.ts", 'import "./index";\nexport const uses = 1;\n');
     write("src/lib/index.ts", "export const lib = 1;\n");

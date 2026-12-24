@@ -14,19 +14,6 @@ import { SCHEMA_VERSION } from "../db";
 import { isEphemeralMode } from "../runtime";
 import { isProcessAlive } from "./session-lifecycle";
 
-/**
- * Strip GIT_* env vars before spawning a git command.
- *
- * Inherited `GIT_INDEX_FILE` / `GIT_DIR` (set by an outer git operation, e.g.
- * when codemap runs from inside a husky pre-commit hook) would otherwise route
- * spawned git calls at the WRONG repo's index. Every caller resolves its repo
- * via `cwd`; honoring inherited git env would actively break that.
- *
- * `LC_ALL` / `LANG` are pinned to `C` because `probeGitWorkTree`
- * (`application/churn-ingest.ts`) classifies Git's "not a git repository"
- * diagnostic by matching English stderr text, so a localized Git must not be
- * able to change the answer (`listGitFiles` pins `LC_ALL` for the same reason).
- */
 export function gitSpawnEnv(): NodeJS.ProcessEnv {
   const e: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) {
@@ -38,18 +25,6 @@ export function gitSpawnEnv(): NodeJS.ProcessEnv {
   return e;
 }
 
-/**
- * Sha-keyed source cache for `audit --base <ref>`. Each entry is a plain
- * extracted tree at `<projectRoot>/.codemap/audit-cache/v<schema>-<sha>/` (no `.git`
- * artifact — `git archive | tar -x`, NOT `git worktree add`) with its own
- * `.codemap/index.db`. Cache-hit detection: that DB exists.
- *
- * **Concurrency.** Per-pid temp dir + POSIX `rename` to the final
- * slot — losers fall through to cache-hit; no lock files.
- *
- * **Eviction.** LRU after 5 entries OR 500 MiB (D2); plain `rm -rf`.
- */
-
 const CACHE_DIR_NAME = ".codemap/audit-cache";
 const MAX_CACHE_ENTRIES = 5;
 const MAX_CACHE_BYTES = 500 * 1024 * 1024;
@@ -58,10 +33,6 @@ export interface WorktreeCacheOpts {
   projectRoot: string;
 }
 
-/**
- * The name carries the schema version, so that a snapshot indexed by another
- * codemap version is a miss. The LRU sweep removes the old ones.
- */
 function cacheEntryPath(sha: string, opts: WorktreeCacheOpts): string {
   return join(opts.projectRoot, CACHE_DIR_NAME, `v${SCHEMA_VERSION}-${sha}`);
 }
@@ -171,12 +142,6 @@ export interface PopulateOpts extends WorktreeCacheOpts {
   reindex: (worktreePath: string, commit: string) => Promise<void>;
 }
 
-/**
- * The refusal every audit-cache path returns in ephemeral mode. Both the write
- * (`populateWorktreeAndUse`, also reached through `populateWorktree`) and the
- * read (`withWorktreeSnapshot`'s cache hit) would touch `<state-dir>`, which an
- * ephemeral run promises to leave alone.
- */
 function ephemeralCacheRefusal(): WorktreeError {
   return {
     code: "ephemeral-refused",
@@ -185,10 +150,6 @@ function ephemeralCacheRefusal(): WorktreeError {
   };
 }
 
-/**
- * Use a cache entry synchronously on a hit or immediately after publication,
- * before another population can evict it.
- */
 export async function withWorktreeSnapshot<T>(
   opts: PopulateOpts,
   use: (entry: PopulatedCacheEntry) => T,
@@ -205,11 +166,8 @@ export function populateWorktree(
 }
 
 /**
- * Populate a cache entry atomically (D11): per-pid temp dir → `git archive |
- * tar -x` → caller's `reindex` builds the DB → POSIX `rename` to the final
- * slot. Lost-race losers fall through to `lookupCacheEntry`. Temp
- * dirs are removed in `finally` so `.codemap/audit-cache/.tmp.*` never
- * accumulates.
+ * Populate a cache entry atomically: per-pid temp dir → `git archive | tar -x`
+ * → caller's `reindex` builds the DB → POSIX `rename` to the final slot.
  */
 async function populateWorktreeAndUse<T>(
   opts: PopulateOpts,
@@ -221,8 +179,7 @@ async function populateWorktreeAndUse<T>(
 
   // randomUUID() suffix on top of (sha, pid, ms) — defensive against
   // cross-process races where two `codemap audit --base` invocations share
-  // the same sha and start within the same millisecond. Mutex (audit-engine)
-  // already serialises in-process; this catches the multi-process case.
+  // the same sha and start within the same millisecond.
   const tmpName = `.tmp.${opts.sha}.${process.pid}.${Date.now()}.${randomUUID()}`;
   const tmpPath = join(cacheRoot, tmpName);
   const finalPath = cacheEntryPath(opts.sha, opts);
@@ -290,9 +247,6 @@ async function populateWorktreeAndUse<T>(
     }
   }
 
-  // Pass `protectPath` so the freshly-populated entry can't be its own victim
-  // (single huge entry > MAX_CACHE_BYTES would otherwise oscillate between
-  // re-populate and return-dead-path).
   evictIfOverLimits(opts.projectRoot, finalPath);
 
   return use({
@@ -318,14 +272,6 @@ interface CacheEntryInfo {
   sizeBytes: number;
 }
 
-/**
- * LRU sweep — runs after every successful populate. Removes oldest entries
- * until under both ENTRY and BYTE budgets. `.tmp.*` dirs older than a few
- * minutes are also swept (orphans from crashed populates). `protectPath`
- * is excluded from both counts and eviction — callers pass the freshly-
- * populated entry so it can't evict itself when a single entry exceeds
- * `MAX_CACHE_BYTES`.
- */
 function evictIfOverLimits(projectRoot: string, protectPath?: string): void {
   const cacheRoot = join(projectRoot, CACHE_DIR_NAME);
   if (!existsSync(cacheRoot)) return;
@@ -343,9 +289,6 @@ function evictIfOverLimits(projectRoot: string, protectPath?: string): void {
     }
     if (!stat.isDirectory()) continue;
     if (name.startsWith(".tmp.")) {
-      // Sweep orphan temp dirs older than 10 min — must be from crashed runs
-      // because successful populates rename the dir away within seconds.
-      // A stopped run (Ctrl-C) skips `finally`: its pid in the name is dead.
       const pid = Number(name.split(".")[3]);
       const isStopped = Number.isInteger(pid) && !isProcessAlive(pid);
       if (isStopped || now - stat.mtimeMs > 10 * 60 * 1000) {

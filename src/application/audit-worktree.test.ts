@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  truncateSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -20,11 +21,13 @@ import { tempDirs } from "../test-helpers/temp-dirs";
 import { runAuditFromRef } from "./audit-engine";
 import {
   _wipeCacheForTests,
+  gitSpawnEnv,
   isGitRepo,
   lookupCacheEntry,
   populateWorktree,
   resolveMergeBase,
   resolveSha,
+  withWorktreeSnapshot,
 } from "./audit-worktree";
 
 const tempDir = tempDirs();
@@ -98,6 +101,26 @@ beforeEach(() => {
   });
 });
 
+describe("gitSpawnEnv", () => {
+  it("strips GIT_* variables inherited from an outer git operation", () => {
+    const saved = { ...process.env };
+    process.env.GIT_DIR = "/elsewhere/.git";
+    process.env.GIT_INDEX_FILE = "/elsewhere/index";
+    try {
+      const env = gitSpawnEnv();
+      expect(env.GIT_DIR).toBeUndefined();
+      expect(env.GIT_INDEX_FILE).toBeUndefined();
+      expect(env.LC_ALL).toBe("C");
+      expect(env.LANG).toBe("C");
+    } finally {
+      for (const key of ["GIT_DIR", "GIT_INDEX_FILE"]) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+  });
+});
+
 describe("ephemeral mode", () => {
   it("populateWorktree refuses instead of creating an audit cache", async () => {
     initCodemap(resolveCodemapConfig(projectRoot, {}, { ephemeral: true }));
@@ -113,6 +136,35 @@ describe("ephemeral mode", () => {
       expect(existsSync(join(projectRoot, ".codemap", "audit-cache"))).toBe(
         false,
       );
+    } finally {
+      resetCodemapForTest();
+      closeEphemeralDatabase();
+    }
+  });
+
+  it("refuses a snapshot read on a cache hit instead of creating an audit cache", async () => {
+    await populateWorktree({
+      projectRoot,
+      sha: baseSha,
+      reindex: async (worktreePath) => {
+        const db = openCodemapDatabase(
+          join(worktreePath, ".codemap", "index.db"),
+        );
+        createTables(db);
+        db.close();
+      },
+    });
+    initCodemap(resolveCodemapConfig(projectRoot, {}, { ephemeral: true }));
+    try {
+      let used = false;
+      const result = await withWorktreeSnapshot(
+        { projectRoot, sha: baseSha, reindex: async () => {} },
+        () => {
+          used = true;
+        },
+      );
+      expect(result).toMatchObject({ code: "ephemeral-refused" });
+      expect(used).toBe(false);
     } finally {
       resetCodemapForTest();
       closeEphemeralDatabase();
@@ -244,7 +296,6 @@ describe("populateWorktree + lookupCacheEntry", () => {
   });
 
   it("doesn't reuse a base that another index version cached", async () => {
-    // What codemap 0.11.7 (schema 40) leaves behind: no version in the name.
     const old = join(projectRoot, ".codemap/audit-cache", baseSha, ".codemap");
     mkdirSync(old, { recursive: true });
     writeFileSync(join(old, "index.db"), "");
@@ -350,10 +401,6 @@ describe("populateWorktree + lookupCacheEntry", () => {
   });
 
   it("eviction does not delete the freshly-populated entry (protectPath)", async () => {
-    // Single-huge-entry case: even if the new entry alone would breach
-    // MAX_CACHE_BYTES, populateWorktree's protectPath guard keeps it.
-    // We don't actually need >500 MiB to exercise the path — a passing
-    // populate followed by a successful lookupCacheEntry is sufficient.
     const populated = await populateWorktree({
       projectRoot,
       sha: baseSha,
@@ -363,6 +410,9 @@ describe("populateWorktree + lookupCacheEntry", () => {
         );
         createTables(db);
         db.close();
+        const big = join(worktreePath, "big.bin");
+        writeFileSync(big, "");
+        truncateSync(big, 501 * 1024 * 1024);
       },
     });
     expect(populated).toMatchObject({ sha: baseSha });
@@ -382,11 +432,6 @@ describe("populateWorktree + lookupCacheEntry", () => {
 });
 
 describe("runAuditFromRef — end-to-end against a fixture repo", () => {
-  /**
-   * Reindex stub that actually runs the canonical SQL projection by creating
-   * a `<state-dir>/index.db` with the worktree's files seeded into the `files` table.
-   * Stand-in for the real `runCodemapIndex` — Tracer 2 wires the real one.
-   */
   async function fakeReindex(worktreePath: string): Promise<void> {
     const dbPath = join(worktreePath, ".codemap", "index.db");
     const db = openCodemapDatabase(dbPath);

@@ -14,14 +14,6 @@ import { getCurrentCommit } from "./index-engine";
 import { projectRow, rowKey } from "./row-identity";
 import { runCodemapIndex } from "./run-index";
 
-/**
- * Per-delta diff payload — the rows that drifted between baseline and current,
- * plus the snapshot metadata for that specific delta. Each delta carries its
- * own `base` because audits can mix baselines (one prefix auto-resolved across
- * three deltas, or three explicit per-delta overrides). Empty `added`/`removed`
- * arrays mean "no drift on this delta key" (not "delta wasn't computed" — that
- * key would be absent from the envelope's `deltas` map entirely).
- */
 export interface AuditDelta {
   base: AuditBase;
   added: unknown[];
@@ -58,18 +50,6 @@ export interface AuditError {
   error: string;
 }
 
-/**
- * One delta in the v1 audit registry. Each delta:
- *
- * - has a stable kebab-case `key` exposed in the envelope's `deltas` map
- * - pins a canonical `sql` projection that runs on BOTH sides of the diff
- *   (the baseline's stored `sql` is informational — never replayed —
- *   so audits stay schema-drift-resilient per plan §4)
- * - declares `requiredColumns` the baseline rows must carry; the executor
- *   projects baseline rows down to this column set before diffing
- * - cites a `recipeIdHint` used in the error message when the column
- *   contract isn't satisfied
- */
 export interface AuditDeltaSpec {
   key: string;
   sql: string;
@@ -81,7 +61,6 @@ const deprecatedTag = `doc_comment LIKE '%@deprecated%'
   AND (' ' || replace(replace(doc_comment, char(10), ' '), char(9), ' ') || ' ')
   GLOB '* @deprecated[^A-Za-z0-9_]*'`;
 
-// The things the `deprecated-symbols` recipe lists, so its rows work as a baseline.
 const deprecatedSql = `WITH tagged AS (
   SELECT
     s.name, s.kind, s.file_path, s.parent_name, s.scope_local_id, s.line_start,
@@ -113,11 +92,7 @@ SELECT symbol_name || '.' || name, 'member', file_path FROM type_members WHERE $
   )
 ORDER BY file_path, name`;
 
-/**
- * v1 delta registry — three deltas per plan §4. Adding a delta later is one
- * entry here + one entry in `requireColumns()`-tested fixtures. Removing one
- * is harder (consumer config breaks); defer-by-default.
- */
+/** Removing one is harder (consumer config breaks); defer-by-default. */
 export const V1_DELTAS: readonly AuditDeltaSpec[] = [
   {
     key: "files",
@@ -224,13 +199,6 @@ export function collapseAuditEnvelopeForSummary(envelope: AuditEnvelope): {
 
 export type AuditBaselineMap = Partial<Record<string, string>>;
 
-/**
- * Compose the `AuditBaselineMap` from CLI / MCP arg shapes. Per-delta
- * explicit names override auto-resolved slots. Auto-resolved slots that
- * don't exist in `query_baselines` are silently absent — the delta just
- * doesn't run. Same shape both `cmd-audit.ts` and the MCP `audit` tool
- * call before handing off to {@link runAudit}.
- */
 export function resolveAuditBaselines(opts: {
   db: CodemapDatabase;
   baselinePrefix: string | undefined;
@@ -251,21 +219,6 @@ export function resolveAuditBaselines(opts: {
   return map;
 }
 
-/**
- * Run an audit against the per-delta baseline mapping. Each requested delta
- * (key present in `baselines`) loads its baseline, validates column-set
- * membership, runs the canonical SQL, and emits a per-delta diff. Deltas
- * absent from the map are absent from the envelope's `deltas` map.
- *
- * Returns an `AuditError` when:
- * - The map is empty (caller should have already errored at parse time, but
- *   defensive).
- * - A delta's named baseline doesn't exist in `query_baselines`.
- * - A baseline's `rows_json` is corrupt or its column set doesn't satisfy the
- *   delta's contract.
- *
- * Caller owns the DB connection lifecycle and the index-prelude decision.
- */
 export function runAudit(opts: {
   db: CodemapDatabase;
   baselines: AuditBaselineMap;
@@ -334,8 +287,6 @@ export function computeDelta(
   baselineRows: unknown[],
   spec: AuditDeltaSpec,
 ): { added: unknown[]; removed: unknown[] } | AuditError {
-  // Empty baselines pass — every required column is "trivially present"
-  // because there are no rows to validate. Live rows are still real `added`s.
   if (baselineRows.length > 0) {
     const sample = baselineRows[0];
     if (typeof sample !== "object" || sample === null) {
@@ -355,8 +306,6 @@ export function computeDelta(
   const projectedBaseline = baselineRows.map((row) =>
     projectRow(row, spec.requiredColumns),
   );
-  // Reuse the caller's DB connection (vs `queryRows(sql)` which opens a fresh
-  // one — wasteful per delta and breaks the "caller owns the lifecycle" contract).
   const currentRows = db.query(spec.sql).all() as unknown[];
   const projectedCurrent = currentRows.map((row) =>
     projectRow(row, spec.requiredColumns),
@@ -365,7 +314,6 @@ export function computeDelta(
   return diffRows(projectedBaseline, projectedCurrent);
 }
 
-// Audit captures NULL in that case — same convention as B.6 baselines.
 function tryGetGitRef(): string | null {
   try {
     const sha = getCurrentCommit();
@@ -376,10 +324,8 @@ function tryGetGitRef(): string | null {
 }
 
 /**
- * Reindex callback contract — `runAuditFromRef` injects this. Production:
- * `makeWorktreeReindex` runs the index pipeline with the extracted project’s config.
- * `commit` is the resolved sha; production passes it through so the cache
- * DB's `meta.last_indexed_commit` is stamped without shelling out to
+ * `commit` is the resolved sha; production passes it through so the cache DB's
+ * `meta.last_indexed_commit` is stamped without shelling out to
  * `git rev-parse HEAD` in the (`.git`-less) cache dir.
  */
 export type ReindexFn = (
@@ -417,11 +363,6 @@ export function makeWorktreeReindex({
 export interface RunAuditFromRefOpts {
   db: CodemapDatabase;
   ref: string;
-  /**
-   * Per-delta override map. When a delta key is present here, the delta
-   * uses the saved baseline (`source: "baseline"`) instead of the worktree
-   * (`source: "ref"`). Composes orthogonally with `--base` per plan §D7.
-   */
   perDeltaOverrides?: AuditBaselineMap;
   projectRoot: string;
   reindex: ReindexFn;

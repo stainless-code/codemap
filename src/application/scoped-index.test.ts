@@ -43,6 +43,7 @@ import * as queryPlanner from "./query-planner";
 import { buildQueryPlan } from "./query-planner";
 import { buildRecipeScope } from "./query-recipes";
 import { runCodemapIndex, runScopedIndexFiles } from "./run-index";
+import { hasIndexAt, readCoverageAt } from "./scoped-index";
 
 const FIXTURE = join(import.meta.dir, "../../fixtures/minimal");
 let root: string;
@@ -223,9 +224,6 @@ describe("scoped indexing — file-anchored recipes", () => {
     let readRan = false;
     await readPreparedQuery(
       () => {
-        // The ordinary path reads while holding the queue slot and the
-        // cross-process lock; the scoped path must not release either first,
-        // or a queued rebuild could interleave with this read.
         expect(() => acquireIndexLock(stateDir)).toThrow(IndexLockHeldError);
         readRan = true;
         return undefined;
@@ -426,10 +424,6 @@ describe("scoped indexing — file-anchored recipes", () => {
 
   it("decides before planning: a full index pays for no plan", async () => {
     await fullIndexSync();
-    // An added file leaves a full index behind the checkout, so a plan built
-    // here would fall back to a whole-tree disk walk for its neighbours — work
-    // the full-index path throws away. The walk lives inside the plan, so no
-    // plan is the whole cost.
     write("src/lib/extra.ts", "export const extra = 1;\n");
     expect(withDb((db) => readIndexCoverage(db)).coverage).toBe("full");
     const planSpy = spyOn(queryPlanner, "buildQueryPlan");
@@ -479,6 +473,29 @@ describe("scoped indexing — file-anchored recipes", () => {
     },
   );
 
+  it("re-indexes a file that stopped importing the plan, dropping its stale edge", async () => {
+    writeTwoChains();
+    const first = await affectedScoped([CHAIN_A]);
+    expect(first.length).toBeGreaterThan(0);
+
+    write("src/app/uses.ts", "export const uses = 1;\n");
+    const second = await affectedScoped([CHAIN_A]);
+    expect(second).toEqual([]);
+  });
+
+  it("does not create a database file when probing a missing index path", () => {
+    const missing = join(root, "state", "index.db");
+    expect(hasIndexAt(missing)).toBe(false);
+    expect(existsSync(missing)).toBe(false);
+  });
+
+  it("throws when the coverage of an unreadable index file is read", () => {
+    const corrupt = join(root, "state", "index.db");
+    mkdirSync(dirname(corrupt), { recursive: true });
+    writeFileSync(corrupt, "not a sqlite database");
+    expect(() => readCoverageAt(corrupt)).toThrow();
+  });
+
   it("holds the index lock until an async read resolves", async () => {
     const stateDir = getCodemapConfig().stateDir;
     let checked = false;
@@ -504,11 +521,6 @@ describe("scoped indexing — file-anchored recipes", () => {
 const CHAIN_A = "src/lib/base.ts";
 const CHAIN_B = "src/lib/other.ts";
 
-/**
- * Two independent import chains, so a scoped run for one anchor covers nothing
- * the other needs — the cross-anchor case a partial index must never answer
- * from unrelated coverage.
- */
 function writeTwoChains(): void {
   rmSync(join(root, "src"), { recursive: true, force: true });
   write("package.json", "{}\n");

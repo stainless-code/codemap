@@ -165,8 +165,6 @@ describe("findImpact — cycle detection", () => {
     seedSymbol("a", "src/a.ts");
     seedCall("src/a.ts", "a", "a");
     const r = findImpact(db, { target: "a", direction: "down", depth: 5 });
-    // Self-loop: a calls a. Direct neighbour is `a` itself, but our seed
-    // path includes `,a,` so it's pre-visited and excluded.
     expect(r.matches).toEqual([]);
   });
 
@@ -367,6 +365,25 @@ describe("findImpact — limit termination", () => {
     expect(r.summary.terminated_by).toBe("limit");
   });
 
+  it("reports `limit`, not `depth`, when both apply", () => {
+    seedFile("src/a.ts");
+    seedFile("src/b.ts");
+    seedFile("src/c.ts");
+    seedSymbol("a", "src/a.ts");
+    seedSymbol("b", "src/b.ts");
+    seedSymbol("c", "src/c.ts");
+    seedCall("src/a.ts", "a", "b");
+    seedCall("src/b.ts", "b", "c");
+    const r = findImpact(db, {
+      target: "a",
+      direction: "down",
+      depth: 2,
+      limit: 1,
+    });
+    expect(r.matches).toHaveLength(1);
+    expect(r.summary.terminated_by).toBe("limit");
+  });
+
   it("does NOT report `limit` when exact-fit", () => {
     seedFile("src/root.ts");
     seedSymbol("root", "src/root.ts");
@@ -440,6 +457,36 @@ describe("findImpact — file target via imports graph", () => {
     const paths = r.matches.map((m) => m.file_path).sort();
     expect(paths).toEqual(["src/a.ts", "src/b.ts"]);
     for (const m of r.matches) expect(m.edge).toBe("imported_by");
+  });
+
+  it("walks down (imports) honours resolved_path only", () => {
+    seedFile("src/a.ts");
+    seedFile("src/b.ts");
+    seedImport("src/a.ts", "./b", "src/b.ts");
+    seedImport("src/a.ts", "react", null);
+
+    const r = findImpact(db, {
+      target: "src/a.ts",
+      direction: "down",
+      via: "imports",
+    });
+    expect(r.matches.map((m) => m.file_path)).toEqual(["src/b.ts"]);
+    for (const m of r.matches) expect(m.edge).toBe("imports");
+  });
+
+  it("keeps a file reached by both backends once, at its shallowest depth", () => {
+    seedFile("src/a.ts");
+    seedFile("src/b.ts");
+    seedFile("src/c.ts");
+    seedDep("src/a.ts", "src/b.ts");
+    seedDep("src/b.ts", "src/c.ts");
+    seedImport("src/a.ts", "./c", "src/c.ts");
+
+    const r = findImpact(db, { target: "src/a.ts", direction: "down" });
+    const c = r.matches.filter((m) => m.file_path === "src/c.ts");
+    expect(c).toHaveLength(1);
+    expect(c[0]?.depth).toBe(1);
+    expect(c[0]?.edge).toBe("imports");
   });
 });
 
