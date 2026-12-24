@@ -297,7 +297,11 @@ describe("lookups after files changed", () => {
 
   it("says a missing project folder does not exist, for query and bare codemap", () => {
     const missing = join(folder, "nope");
-    for (const args of [[], ["query", "--json", "SELECT 1"]]) {
+    const inJson = JSON.stringify(missing).slice(1, -1);
+    for (const [args, path] of [
+      [[], missing],
+      [["query", "--json", "SELECT 1"], inJson],
+    ] as const) {
       const run = spawnSync(
         process.execPath,
         [CLI, "--root", missing, ...args],
@@ -311,7 +315,7 @@ describe("lookups after files changed", () => {
         args,
         status: 1,
         output: expect.stringContaining(
-          `project folder ${missing} does not exist`,
+          `project folder ${path} does not exist`,
         ),
       });
       expect(run.stdout + run.stderr).not.toContain("can't write to");
