@@ -324,6 +324,8 @@ export function detectClones(
   const kept: Candidate[] = [];
   const keptKeys: Set<string>[] = [];
   const groupsByKey = new Map<string, number[]>();
+  // A group is dropped when a longer-or-equal group already covers every
+  // one of its occurrences (containment pruning).
   for (const candidate of candidates) {
     const keys = candidate.positions.map((position) =>
       instanceKey(owner[position]!, offset[position]!),

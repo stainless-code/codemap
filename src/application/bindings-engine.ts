@@ -1167,6 +1167,7 @@ export function createBindingResolveScope(db: CodemapDatabase) {
     return [...scope];
   };
 
+  // Preserve cached incoming edges from untouched files.
   const refresh = (changedSources: readonly string[]) => {
     const changed = new Set(changedSources);
     if (!changed.size) return;

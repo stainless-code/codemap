@@ -112,6 +112,7 @@ class CallScopeLookup {
       `${call.line_start}:${call.column_start}:${kind}`,
     );
     if (hit !== undefined) return hit;
+    // Fallback mirrors scopeLocalIdForLine: innermost containing scope.
     let best: ScopeSpanRow | undefined;
     for (const span of this.spans) {
       if (
@@ -236,6 +237,7 @@ function requireTarget(
   }
   const declaration = ctx.symbolsById(binding.resolved_symbol_id);
   if (declaration?.file_path !== filePath) return undefined;
+  // The formatter may put `require(…)` on the line below the name.
   return bound.find(
     ({ line }) =>
       line === declaration.line_start || line === declaration.line_start + 1,

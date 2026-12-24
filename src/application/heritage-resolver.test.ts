@@ -893,6 +893,138 @@ describe("resolveTypeHeritage", () => {
     }
   });
 
+  it("merges two exported Outer.API declarations across Outer blocks, and keeps a private one apart", () => {
+    const resolveWithSecondApiExported = (secondApiExported: number) => {
+      const db = freshDb();
+      try {
+        insertFile(db, {
+          path: "src/a.ts",
+          content_hash: "h",
+          size: 1,
+          line_count: 1,
+          language: "ts",
+          last_modified: 0,
+          indexed_at: 0,
+        });
+        insertScopes(db, [
+          {
+            file_path: "src/a.ts",
+            local_id: 0,
+            kind: "module",
+            parent_local_id: null,
+            line_start: 1,
+            line_end: 10,
+            owner_symbol_name: null,
+          },
+          {
+            file_path: "src/a.ts",
+            local_id: 1,
+            kind: "namespace",
+            parent_local_id: 0,
+            line_start: 1,
+            line_end: 5,
+            owner_symbol_name: "Outer",
+          },
+          {
+            file_path: "src/a.ts",
+            local_id: 2,
+            kind: "namespace",
+            parent_local_id: 1,
+            line_start: 2,
+            line_end: 4,
+            owner_symbol_name: "API",
+          },
+          {
+            file_path: "src/a.ts",
+            local_id: 4,
+            kind: "namespace",
+            parent_local_id: 0,
+            line_start: 6,
+            line_end: 10,
+            owner_symbol_name: "Outer",
+          },
+          {
+            file_path: "src/a.ts",
+            local_id: 5,
+            kind: "namespace",
+            parent_local_id: 4,
+            line_start: 7,
+            line_end: 8,
+            owner_symbol_name: "API",
+          },
+          {
+            file_path: "src/a.ts",
+            local_id: 6,
+            kind: "function",
+            parent_local_id: 4,
+            line_start: 9,
+            line_end: 10,
+            owner_symbol_name: "make",
+          },
+        ]);
+        insertSymbols(db, [
+          sym("src/a.ts", "Outer", "namespace", {
+            line_start: 1,
+            line_end: 5,
+            scope_local_id: 0,
+          }),
+          sym("src/a.ts", "API", "namespace", {
+            line_start: 2,
+            line_end: 4,
+            scope_local_id: 1,
+          }),
+          sym("src/a.ts", "Base", "class", {
+            line_start: 3,
+            scope_local_id: 2,
+          }),
+          sym("src/a.ts", "Outer", "namespace", {
+            line_start: 6,
+            line_end: 10,
+            scope_local_id: 0,
+          }),
+          sym("src/a.ts", "API", "namespace", {
+            line_start: 7,
+            line_end: 8,
+            scope_local_id: 4,
+            is_exported: secondApiExported,
+          }),
+          sym("src/a.ts", "make", "function", {
+            line_start: 9,
+            scope_local_id: 4,
+          }),
+          sym("src/a.ts", "C", "class", {
+            line_start: 9,
+            scope_local_id: 6,
+          }),
+        ]);
+        insertTypeHeritage(db, [
+          {
+            child_file_path: "src/a.ts",
+            child_name: "C",
+            child_kind: "class",
+            child_line_start: 9,
+            child_scope_local_id: 6,
+            relation: "extends",
+            base_simple_name: "Base",
+            base_qualified_name: "API.Base",
+            base_file_path: null,
+            base_symbol_id: null,
+            resolution_kind: "unresolved",
+            type_args: null,
+          },
+        ]);
+        return resolveTypeHeritage(db)[0];
+      } finally {
+        db.close();
+      }
+    };
+    const exportedRow = resolveWithSecondApiExported(1);
+    expect(exportedRow?.resolution_kind).toBe("same-file");
+    expect(exportedRow?.base_symbol_id).toBe(3);
+    const privateRow = resolveWithSecondApiExported(0);
+    expect(privateRow?.base_symbol_id).toBeNull();
+  });
+
   it("re-resolves consumer rows when scoped to changed base file only", () => {
     const db = freshDb();
     try {
