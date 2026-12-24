@@ -443,8 +443,6 @@ describe("refreshFileChurn", () => {
     }
   });
 
-  // 300 of these paths are too long for a command on Windows. More than 500
-  // read the whole history.
   it.each([300, 600])(
     "incremental scope of %i files with long names",
     (count) => {
@@ -668,7 +666,6 @@ describe("refreshFileChurn", () => {
       const other = openIndex();
       try {
         const options = refreshOptions();
-        // Shows whether the refresh takes it or asks Git again.
         const history = {
           ...ahead!,
           log: {
@@ -763,7 +760,6 @@ describe("refreshFileChurn", () => {
         expect(commitsOf("src/a.ts")).toBeLessThan(99);
         expect(commitsOf("src/b.ts")).toBe(99);
 
-        // The weights of all files are a week old.
         db.run("UPDATE file_churn SET computed_at = '2020-01-01T00:00:00Z'");
         refresh(db, []);
         expect(commitsOf("src/b.ts")).toBe(1);
@@ -838,10 +834,6 @@ describe("refreshFileChurn", () => {
     }
   });
 });
-// #380: `file_churn_ingest` is user data that survives every rebuild, and one
-// rule governs how it reaches `file_churn`: **manual rows fill gaps and never
-// override.** A derived row (Git, config `churn.file`) always wins; a
-// hand-ingested row appears only for indexed paths no derived writer covered.
 describe("ingested churn preservation", () => {
   const churnRows = (entries: Array<[string, number]>) =>
     JSON.stringify(
@@ -903,7 +895,6 @@ describe("ingested churn preservation", () => {
     mkdirSync(join(projectRoot, "src"), { recursive: true });
     writeFileSync(join(projectRoot, "src/a.ts"), "export const a = 1;\n");
     commitAll("seed");
-    // Untracked file: git has no churn rows for it — the ingest-churn use case.
     writeFileSync(join(projectRoot, "src/manual.ts"), "export const m = 1;\n");
 
     const db = openCodemapDatabase(":memory:");
@@ -920,14 +911,10 @@ describe("ingested churn preservation", () => {
           ["src/a.ts", 42],
         ]),
       );
-      // Manual never overrides: the git-tracked path keeps its derived row.
       expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 1 });
-      // Nothing derived for the untracked path, so the manual row fills the gap.
       expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 42 });
 
       writeFileSync(join(projectRoot, "src/a.ts"), "export const a = 2;\n");
-      // Stage a.ts only: src/manual.ts must stay untracked so git has no churn
-      // row for it (the case `codemap ingest-churn` exists for).
       git(["add", "src/a.ts"]);
       git(["commit", "-m", "edit a", "--no-gpg-sign"]);
       const refreshed = refreshFileChurn(db, {
@@ -940,7 +927,6 @@ describe("ingested churn preservation", () => {
       expect(refreshed.ok).toBe(true);
       expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 2 });
       expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 42 });
-      // Preserved, and untouched by the derived pass.
       expect(
         db
           .query(
@@ -964,8 +950,6 @@ describe("ingested churn preservation", () => {
     try {
       createSchema(db);
       indexFiles(db, ["src/a.ts", "src/manual.ts"]);
-      // Hand-ingested row: preserved, and the only thing that can survive a
-      // pass with no usable derived source.
       ingest(db, churnRows([["src/manual.ts", 42]]));
 
       const configPath = join(projectRoot, "config-churn.json");
@@ -990,9 +974,6 @@ describe("ingested churn preservation", () => {
         { file_path: "src/manual.ts", commit_count: 42, source: "manual" },
       ]);
 
-      // The configured file is gone (deleted, or unreadable): its rows can
-      // never be recomputed, so a full refresh must stop scoring them instead
-      // of keeping a stale config forever (docs/architecture.md § file_churn_ingest).
       rmSync(configPath);
       const failed = refreshFileChurn(db, {
         projectRoot,
@@ -1038,9 +1019,6 @@ describe("ingested churn preservation", () => {
       expect(loaded.reason).toBe("config churn.file");
       expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 5 });
 
-      // Unreadable from now on. Only a full refresh recomputed every config
-      // row, so only a full refresh may drop them: a scoped, incremental or
-      // idle pass never touched paths it did not visit.
       writeFileSync(configPath, "{ not json");
       for (const mode of ["incremental", "idle"] as const) {
         const failed = refreshFileChurn(db, {
@@ -1072,8 +1050,6 @@ describe("ingested churn preservation", () => {
   });
 
   it("a config churn.file that matches no indexed path keeps its rows", () => {
-    // The payload is valid — a narrowed `include` or a thin index simply
-    // shares no path with it — so its rows are not stale and must survive.
     projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-config-nomatch-"));
     initCodemap(resolveCodemapConfig(projectRoot, undefined));
 
@@ -1113,10 +1089,6 @@ describe("ingested churn preservation", () => {
   it.skipIf(process.platform === "win32")(
     "keeps derived rows when git cannot start or refuses",
     () => {
-      // A missing `git` binary and a `safe.directory` / dubious-ownership refusal
-      // both mean Git could not answer — not that this is a non-Git checkout. A
-      // later pass can still recompute the rows, so they stay, exactly like a
-      // failed `git log`.
       projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-git-down-"));
       initCodemap(resolveCodemapConfig(projectRoot, undefined));
 
@@ -1182,8 +1154,6 @@ describe("ingested churn preservation", () => {
         createSchema(db);
         indexFiles(db, ["src/a.ts", "src/b.ts"]);
 
-        // Present but refusing (dubious ownership, `safe.directory`, corrupt
-        // `.git`): the message is not "not a git repository".
         const refusing = mkdtempSync(
           join(tmpdir(), "codemap-churn-git-refuses-"),
         );
@@ -1199,7 +1169,6 @@ describe("ingested churn preservation", () => {
           rmSync(refusing, { recursive: true, force: true });
         }
 
-        // Absent entirely.
         const empty = mkdtempSync(join(tmpdir(), "codemap-churn-git-absent-"));
         try {
           seedRows();
@@ -1243,7 +1212,6 @@ describe("ingested churn preservation", () => {
       });
       expect(refreshed.ok).toBe(true);
       expect(refreshed.reason).toBe("config churn.file");
-      // Config wrote a.ts; the manual row only fills the path it left empty.
       expect(
         db
           .query(
@@ -1269,9 +1237,6 @@ describe("ingested churn preservation", () => {
     }
   });
 
-  // Finding (a): an unusable `--churn-since` ref makes `git log` exit non-zero.
-  // That pass writes no derived rows, so the rows already there are the only
-  // derived data left — the preserved copy must not replace them.
   it("a failed git log keeps derived rows and only fills gaps", () => {
     projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-bad-ref-"));
     git(["init", "-q", "-b", "main"]);
@@ -1311,7 +1276,6 @@ describe("ingested churn preservation", () => {
       });
       expect(refreshed.ok).toBe(false);
       expect(refreshed.reason).toContain("git log failed");
-      // Derived row kept, manual row not substituted for it.
       expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 2 });
       expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 42 });
     } finally {
@@ -1319,8 +1283,6 @@ describe("ingested churn preservation", () => {
     }
   });
 
-  // Finding (b): a file Git does not track can only ever have a hand-ingested
-  // row, so every refresh must leave it in place — full and scoped merge alike.
   it("manual churn for an untracked indexed file survives full and incremental passes", () => {
     projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-untracked-"));
     git(["init", "-q", "-b", "main"]);
@@ -1350,7 +1312,6 @@ describe("ingested churn preservation", () => {
       expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 42 });
       expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 1 });
 
-      // Scoped merge that touches the tracked file only.
       writeFileSync(join(projectRoot, "src/a.ts"), "export const a = 2;\n");
       git(["add", "src/a.ts"]);
       git(["commit", "-m", "edit a", "--no-gpg-sign"]);
@@ -1366,8 +1327,6 @@ describe("ingested churn preservation", () => {
       expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 2 });
       expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 42 });
 
-      // Scoped merge that touches the untracked file: its row is deleted and
-      // re-filled from the preserved copy, never dropped.
       writeFileSync(
         join(projectRoot, "src/manual.ts"),
         "export const m = 2;\n",
@@ -1387,9 +1346,6 @@ describe("ingested churn preservation", () => {
     }
   });
 
-  // Finding (c): `ingest-churn` for a Git-tracked path must not park a manual
-  // value in the derived table — the derived row wins now and on every later
-  // pass, including passes that never revisit the file.
   it("ingest-churn on a tracked file leaves no manual value behind", () => {
     projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-tracked-"));
     git(["init", "-q", "-b", "main"]);
@@ -1411,7 +1367,6 @@ describe("ingested churn preservation", () => {
       expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 2 });
 
       ingest(db, churnRows([["src/a.ts", 42]]));
-      // The manual row is preserved, but the derived row is what recipes see.
       expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 2 });
       expect(
         db
@@ -1421,8 +1376,6 @@ describe("ingested churn preservation", () => {
           .get("src/a.ts"),
       ).toEqual({ commit_count: 42 });
 
-      // A scoped merge on an unrelated file must not resurrect the manual value
-      // for the unchanged tracked path either.
       setMeta(db, META_CHURN_CONFIG_FINGERPRINT, "90|");
       writeFileSync(join(projectRoot, "src/b.ts"), "export const b = 1;\n");
       git(["add", "src/b.ts"]);
@@ -1451,8 +1404,6 @@ describe("ingested churn preservation", () => {
     }
   });
 
-  // Finding (1): dropping a path from the manual set must not delete a
-  // Git-derived row for it — the manual ingest never wrote that row.
   it("a smaller manual re-ingest keeps git-derived rows", () => {
     projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-smaller-"));
     git(["init", "-q", "-b", "main"]);
@@ -1479,10 +1430,8 @@ describe("ingested churn preservation", () => {
           ["src/manual.ts", 42],
         ]),
       );
-      // Smaller set: src/a.ts is no longer hand-ingested.
       ingest(db, churnRows([["src/manual.ts", 7]]));
 
-      // Git still owns src/a.ts.
       expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 1 });
       expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 7 });
       expect(
@@ -1497,8 +1446,6 @@ describe("ingested churn preservation", () => {
     }
   });
 
-  // Finding (2): re-ingesting updated metrics must reach `file_churn`
-  // immediately, not wait for the next index pass.
   it("re-ingesting updated values updates file_churn immediately", () => {
     projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-reingest-"));
     initCodemap(resolveCodemapConfig(projectRoot, undefined));
@@ -1524,9 +1471,6 @@ describe("ingested churn preservation", () => {
     }
   });
 
-  // Finding (3): provenance is per row, not a meta key naming the invoked
-  // writer. A manual ingest in a Git repo leaves the Git row `git` and the
-  // untracked row `manual`.
   it("records churn provenance per row instead of a writer marker", () => {
     projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-provenance-"));
     git(["init", "-q", "-b", "main"]);
@@ -1560,9 +1504,6 @@ describe("ingested churn preservation", () => {
     }
   });
 
-  // A project that loses Git history permanently (deleted `.git`, exported
-  // tarball) can never recompute the rows a Git pass wrote, so a full refresh
-  // clears them instead of feeding stale churn to `churn-complexity-hotspots`.
   it("a full refresh in a non-git checkout clears stale git rows", () => {
     projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-stale-git-"));
     initCodemap(resolveCodemapConfig(projectRoot, undefined));
@@ -1604,10 +1545,6 @@ describe("ingested churn preservation", () => {
     }
   });
 
-  // The same rule has to cover a config writer: removing `churn.file` leaves
-  // rows no later pass can recompute, so a full refresh drops them (git AND
-  // config) and lets the preserved manual value reach the path instead of
-  // shadowing it forever.
   it("a full refresh in a non-git checkout clears stale config rows", () => {
     projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-stale-config-"));
     initCodemap(resolveCodemapConfig(projectRoot, undefined));
@@ -1638,7 +1575,6 @@ describe("ingested churn preservation", () => {
           .get(),
       ).toEqual({ source: "config" });
 
-      // `churn.file` removed in a checkout that is not a Git repository.
       rmSync(join(projectRoot, "churn.json"));
       const refreshed = refreshFileChurn(db, {
         projectRoot,
@@ -1655,7 +1591,6 @@ describe("ingested churn preservation", () => {
     }
   });
 
-  /** One derived `file_churn` row, complete enough to insert directly. */
   const derivedRow = (file_path: string, commit_count: number) => ({
     file_path,
     commit_count,
@@ -1667,16 +1602,9 @@ describe("ingested churn preservation", () => {
     computed_at: "2026-06-10T00:00:00Z",
   });
 
-  // #398 item 2: a linked worktree whose git dir is momentarily unavailable
-  // reports `not a git repository: <gitdir>`, which is not proof that this
-  // checkout has no repository — a later pass with the gitdir back can still
-  // recompute its rows, so they must survive.
   it("keeps derived rows when a linked worktree's git dir is unavailable", () => {
     projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-gitdir-gone-"));
     initCodemap(resolveCodemapConfig(projectRoot, undefined));
-    // `.git` is a file pointing at a gitdir that is not there (pruned worktree,
-    // unmounted path). Git answers `not a git repository: <gitdir>`, not the
-    // `(or any of the parent directories)` form a plain non-repo gets.
     writeFileSync(
       join(projectRoot, ".git"),
       "gitdir: ../elsewhere/.git/worktrees/gone\n",
@@ -1703,10 +1631,6 @@ describe("ingested churn preservation", () => {
     }
   });
 
-  // #398 item 3: a configured but unreadable `churn.file` must not short-circuit
-  // the work-tree probe. A checkout that is genuinely not a Git work tree can
-  // never recompute its stale `git` rows either, so a full refresh has to reach
-  // the probe and clear them.
   it("an unreadable churn.file still clears stale git rows in a non-git checkout", () => {
     projectRoot = mkdtempSync(
       join(tmpdir(), "codemap-churn-config-broken-git-"),
@@ -1737,9 +1661,6 @@ describe("ingested churn preservation", () => {
     }
   });
 
-  // #398 item 4: clearing every derived row is a full-refresh decision. A pass
-  // that never recomputed each config row (idle, incremental) must not delete
-  // them just because the checkout has no Git repository.
   it("idle and incremental non-git passes keep config rows", () => {
     projectRoot = mkdtempSync(
       join(tmpdir(), "codemap-churn-config-modes-nogit-"),
@@ -1764,7 +1685,6 @@ describe("ingested churn preservation", () => {
         expect(churnOf(db, "src/b.ts")).toEqual({ commit_count: 6 });
       }
 
-      // A full refresh did recompute every derived row, so nothing can keep it.
       const full = refreshFileChurn(db, {
         projectRoot,
         mode: "full",
@@ -1779,9 +1699,6 @@ describe("ingested churn preservation", () => {
     }
   });
 
-  // #398 item 5: a config payload whose every path normalizes away is broken,
-  // not a thin index sharing no path with a valid payload — treating it as
-  // `no-indexed-rows` would keep scoring stale config churn forever.
   it("a config payload that normalizes to nothing is not no-indexed-rows", () => {
     projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-config-escapes-"));
     initCodemap(resolveCodemapConfig(projectRoot, undefined));
@@ -1803,7 +1720,6 @@ describe("ingested churn preservation", () => {
       expect(loaded.reason).toBe("config churn.file");
       expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 5 });
 
-      // Every row points outside the root, so the payload contributes no path.
       writeFileSync(configPath, churnRows([["../elsewhere.ts", 9]]));
       const failed = refreshFileChurn(db, {
         projectRoot,
@@ -1838,7 +1754,6 @@ describe("ingested churn preservation", () => {
         since: null,
         quiet: true,
       });
-      // No Git repo: the derived pass is a no-op, not a wipe of manual rows.
       expect(refreshed.ok).toBe(false);
       expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 42 });
       expect(

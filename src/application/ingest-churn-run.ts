@@ -18,7 +18,6 @@ import { collectFiles, runtimeIndexContext } from "./index-engine";
 import { resolveConfinedPayloadPath } from "./ingest-payload-path";
 import { toProjectRelative } from "./validate-engine";
 
-/** A partial index holds few files; what counts is what a full one would hold. */
 function namesIncludedFile(rows: readonly { file_path: string }[]): boolean {
   const included = new Set(collectFiles(runtimeIndexContext()));
   return rows.some((row) => included.has(row.file_path));
@@ -26,21 +25,9 @@ function namesIncludedFile(rows: readonly { file_path: string }[]): boolean {
 
 export interface IngestChurnRunOk {
   ok: true;
-  /** Rows written to the preserved set (manual) or to `file_churn` (config). */
   ingested: number;
-  /**
-   * Rows whose path is not in the current index snapshot. A manual ingest keeps
-   * them in `file_churn_ingest`, so they apply once the path is indexed again.
-   */
   preserved_unindexed: number;
-  /** Preserved rows a derived (git/config) row shadows for the same path. */
   shadowed: number;
-  /**
-   * Payload rows path normalization discarded: paths that resolve outside the
-   * project root, and later spellings of a path an earlier row already claimed.
-   * They are never stored, so the output says so instead of leaving the row
-   * count unexplained.
-   */
   dropped_paths: number;
   sourcePath: string;
 }
@@ -48,16 +35,6 @@ export interface IngestChurnRunOk {
 export interface IngestChurnRunError {
   ok: false;
   error: string;
-  /**
-   * Why the payload could not be applied.
-   *
-   * `no-indexed-rows`: the file loaded and parsed, but shares no path with the
-   * current index (narrowed `include`, thin or empty index). That is not a
-   * broken file, so a caller that clears stale derived rows on a broken config
-   * must keep them here — they still apply once the path is back in scope.
-   * Absent means the payload itself is unusable (missing, unreadable, invalid,
-   * or every path resolves outside the project root).
-   */
   cause?: "no-indexed-rows";
 }
 
@@ -80,18 +57,6 @@ function parseChurnTrendField(value: unknown): string | null {
   return value;
 }
 
-/**
- * Project-relative POSIX form of a payload `file_path`, or `null` when the value
- * cannot name an indexed path.
- *
- * `file_churn.file_path` and `files.path` are both project-relative and
- * forward-slashed, so a payload carrying absolute paths, a `./` prefix, Windows
- * separators, or another root would silently match nothing. Coverage ingestion
- * normalizes through the same projection (`toProjectRelative`); churn rows
- * needed it too, because a mis-pointed payload now replaces the preserved set.
- * Values that land outside the project root are dropped rather than stored —
- * `../elsewhere.ts` can never be an indexed path.
- */
 function normalizeChurnFilePath(
   projectRoot: string,
   filePath: string,
@@ -104,11 +69,6 @@ function normalizeChurnFilePath(
   return stripped;
 }
 
-/**
- * Normalize every payload row's path, dropping rows that escape the root and
- * keeping the first row per normalized path (two spellings of one file — `./a.ts`
- * and `a.ts` — are one `file_churn_ingest` primary key).
- */
 function normalizeChurnRows(
   projectRoot: string,
   rows: FileChurnRow[],
@@ -162,13 +122,6 @@ export function parseChurnJsonPayload(raw: unknown): FileChurnRow[] {
   return rows;
 }
 
-/**
- * Read, parse and normalize a churn JSON payload. Writes nothing, so a caller
- * can ask what the payload would contribute before replacing anything.
- *
- * `confineToRoot` (MCP / HTTP) refuses a payload path outside the project root
- * before any read; the CLI and config `churn.file` leave it unset.
- */
 function loadChurnPayload(
   projectRoot: string,
   path: string,
@@ -201,7 +154,6 @@ function loadChurnPayload(
   try {
     payload = JSON.parse(readFileSync(absPath, "utf-8")) as unknown;
   } catch {
-    // Parser messages quote the offending input — report the path only.
     return {
       ok: false,
       error: `codemap ingest-churn: ${absPath} is not valid JSON.`,
@@ -227,36 +179,6 @@ function loadChurnPayload(
   };
 }
 
-/**
- * Load churn rows from JSON and write them to `file_churn` (indexed paths only).
- *
- * `manual: true` (CLI `codemap ingest-churn`, MCP/HTTP `ingest_churn`) also
- * replaces the preserved set in `file_churn_ingest`, which survives schema
- * rebuilds and fills `file_churn` gaps on every refresh. Manual rows never
- * override: a Git/config row for the same path stays and only the preserved
- * copy changes. The ingest replaces the whole preserved set and deletes only
- * `source = 'manual'` rows from `file_churn`, then gap-fills, so updated values
- * reach recipes immediately and Git rows are never touched. Config
- * `churn.file` passes `false`: the file is re-read on every index pass, so it
- * rides the derived replace path (`source = 'config'`) and must never become
- * permanent user data.
- *
- * The preserved set keeps every row of the payload, including paths the current
- * index snapshot does not list (narrowed include globs, sparse checkout): only
- * the gap fill filters to indexed paths, so widening the scope brings the row
- * back instead of losing it. `shadowed` counts the preserved rows a derived row
- * currently covers, so a caller is told its values do not apply.
- *
- * Paths are normalized before anything is written (see
- * `normalizeChurnFilePath`), and a manual payload whose rows *all* miss the
- * non-empty index is refused with the preserved set untouched: a mis-pointed
- * payload must never wipe manual churn that currently applies. Rows that
- * normalize outside the project root are dropped, never stored.
- *
- * `confineToRoot` is set by the MCP / HTTP handlers: a caller-supplied payload
- * path must resolve inside the project root, and is refused before any read
- * otherwise. The CLI leaves it unset — the user can already read those files.
- */
 export function ingestChurnFromJsonFile(
   db: CodemapDatabase,
   options: {
@@ -283,14 +205,6 @@ export function ingestChurnFromJsonFile(
   let ingested: number;
 
   if (options.manual) {
-    // User data: store the whole payload. The gap fill filters to indexed
-    // paths, so a path that is only momentarily out of the index snapshot
-    // keeps its row and reappears when it is back in scope.
-    //
-    // But a payload that matches nothing at all is far more likely mis-pointed
-    // (absolute paths from another checkout, backslashes, `./` prefixes) than
-    // an index that genuinely shares no file with it, and it would replace the
-    // preserved set — wiping manual churn that works. Refuse, change nothing.
     if (normalized.length === 0) {
       return {
         ok: false,
@@ -313,10 +227,6 @@ export function ingestChurnFromJsonFile(
   } else {
     const kept = normalized.filter((r) => indexed.has(r.file_path));
     if (kept.length === 0) {
-      // A payload whose only paths normalized away is unusable, not merely out
-      // of scope: a narrowed `include` or a thin index hides a payload that
-      // loads, it does not empty one. Only the genuine no-match case keeps the
-      // stale `config` rows (#398).
       if (normalized.length === 0) {
         return {
           ok: false,
@@ -347,7 +257,6 @@ export function ingestChurnFromJsonFile(
     const head = headResult.stdout.toString().trim();
     if (head) {
       setMeta(db, META_CHURN_INDEXED_COMMIT, head);
-      // JSON ingest has no half-life/since knobs — fingerprint marks manual import.
       setMeta(db, META_CHURN_CONFIG_FINGERPRINT, "json|");
     }
   }
@@ -362,7 +271,6 @@ export function ingestChurnFromJsonFile(
   };
 }
 
-/** Config `churn.file` ingest when git churn is unavailable. */
 export function ingestChurnFromConfigPath(
   db: CodemapDatabase,
   options: { projectRoot: string; churnFile: string | null },
