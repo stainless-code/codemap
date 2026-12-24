@@ -55,6 +55,10 @@ export function resolveProjectRecipesDir(
     stateDir !== undefined
       ? resolveStateDir({ root: projectRoot, cliFlag: stateDir })
       : resolveStateDir({ root: projectRoot });
+  return existingRecipesDir(stateRoot);
+}
+
+function existingRecipesDir(stateRoot: string): string | undefined {
   const dir = join(stateRoot, "recipes");
   if (!existsSync(dir)) return undefined;
   if (!statSync(dir).isDirectory()) return undefined;
@@ -82,12 +86,7 @@ function resolveRecipesProjectDir(root: string): string | undefined {
     return resolveProjectRecipesDir(root, stateDirOverride);
   }
   try {
-    if (getProjectRoot() === root) {
-      const dir = join(getStateDir(), "recipes");
-      if (!existsSync(dir)) return undefined;
-      if (!statSync(dir).isDirectory()) return undefined;
-      return dir;
-    }
+    if (getProjectRoot() === root) return existingRecipesDir(getStateDir());
   } catch {}
   return resolveProjectRecipesDir(root);
 }
@@ -125,38 +124,36 @@ export function _resetRecipesCacheForTests(): void {
   stateDirOverride = undefined;
 }
 
-export const QUERY_RECIPES: Record<
-  string,
-  { sql: string; description: string; actions?: RecipeAction[] }
-> = new Proxy(
+interface QueryRecipe {
+  sql: string;
+  description: string;
+  actions?: RecipeAction[];
+}
+
+function findQueryRecipe(id: string): QueryRecipe | undefined {
+  const recipe = getRegistry().find((r) => r.id === id);
+  if (recipe === undefined) return undefined;
+  return {
+    sql: recipe.sql,
+    description: recipe.description ?? recipe.id,
+    ...(recipe.actions !== undefined ? { actions: recipe.actions } : {}),
+  };
+}
+
+export const QUERY_RECIPES: Record<string, QueryRecipe> = new Proxy(
   {},
   {
     get(_target, prop) {
-      if (typeof prop !== "string") return undefined;
-      const recipe = getRegistry().find((r) => r.id === prop);
-      if (recipe === undefined) return undefined;
-      return {
-        sql: recipe.sql,
-        description: recipe.description ?? recipe.id,
-        ...(recipe.actions !== undefined ? { actions: recipe.actions } : {}),
-      };
+      return typeof prop === "string" ? findQueryRecipe(prop) : undefined;
     },
     ownKeys() {
       return getRegistry().map((r) => r.id);
     },
     getOwnPropertyDescriptor(_target, prop) {
       if (typeof prop !== "string") return undefined;
-      const recipe = getRegistry().find((r) => r.id === prop);
-      if (recipe === undefined) return undefined;
-      return {
-        enumerable: true,
-        configurable: true,
-        value: {
-          sql: recipe.sql,
-          description: recipe.description ?? recipe.id,
-          ...(recipe.actions !== undefined ? { actions: recipe.actions } : {}),
-        },
-      };
+      const value = findQueryRecipe(prop);
+      if (value === undefined) return undefined;
+      return { enumerable: true, configurable: true, value };
     },
   },
 );

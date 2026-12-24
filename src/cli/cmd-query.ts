@@ -28,6 +28,7 @@ import {
   noLocatableFindingsWarning,
 } from "../application/output-formatters";
 import { compareQueryBaseline } from "../application/query-baseline";
+import { resolveBucketizer } from "../application/query-engine";
 import { assertSingleQueryStatement } from "../application/query-errors";
 import {
   formatCoverageLine,
@@ -70,16 +71,8 @@ import {
   upsertQueryBaseline,
 } from "../db";
 import { filterRowsByChangedFiles, getFilesChangedSince } from "../git-changed";
-import type { Bucketizer, GroupByMode } from "../group-by";
-import {
-  discoverWorkspaceRoots,
-  firstDirectory,
-  GROUP_BY_MODES,
-  groupRowsBy,
-  isGroupByMode,
-  loadCodeowners,
-  makePackageBucketizer,
-} from "../group-by";
+import type { GroupByMode } from "../group-by";
+import { GROUP_BY_MODES, groupRowsBy, isGroupByMode } from "../group-by";
 import { getProjectRoot, isEphemeralMode } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 
@@ -780,16 +773,7 @@ function formatIncompatibility(
     baseline: string | true | undefined;
   },
 ): string | undefined {
-  if (
-    fmt !== "sarif" &&
-    fmt !== "annotations" &&
-    fmt !== "mermaid" &&
-    fmt !== "diff" &&
-    fmt !== "diff-json" &&
-    fmt !== "codeclimate" &&
-    fmt !== "badge"
-  )
-    return undefined;
+  if (fmt === "text" || fmt === "json") return undefined;
   const offenders: string[] = [];
   if (opts.summary) offenders.push("--summary");
   if (opts.groupBy !== undefined) offenders.push("--group-by");
@@ -1159,7 +1143,7 @@ export async function runQueryCmd(opts: {
               ? undefined
               : getQueryRecipeIdentity(opts.recipeId),
           root: getProjectRoot(),
-          commit: tryGetGitRef() ?? "",
+          commit: getCurrentCommit(),
         });
         if (!written.ok) {
           emitErrorMaybeJson(written.error, errorsAsJson);
@@ -1478,22 +1462,10 @@ function runGroupedQuery(opts: {
   bindValues: ResolvedRecipeParamValue[] | undefined;
   root: string;
 }) {
-  let bucketize: Bucketizer;
-  if (opts.groupBy === "owner") {
-    const ownerBucketize = loadCodeowners(opts.root);
-    if (ownerBucketize === null) {
-      emitErrorMaybeJson(
-        "--group-by owner: no CODEOWNERS file found (looked in .github/CODEOWNERS, CODEOWNERS, docs/CODEOWNERS).",
-        opts.json,
-      );
-      return;
-    }
-    bucketize = ownerBucketize;
-  } else if (opts.groupBy === "package") {
-    const roots = discoverWorkspaceRoots(opts.root);
-    bucketize = makePackageBucketizer(roots);
-  } else {
-    bucketize = (path: string) => firstDirectory(path);
+  const bucketize = resolveBucketizer(opts.groupBy, opts.root);
+  if ("error" in bucketize) {
+    emitErrorMaybeJson(bucketize.error, opts.json);
+    return;
   }
 
   let rows: unknown[];
@@ -1511,8 +1483,7 @@ function runGroupedQuery(opts: {
     return;
   }
 
-  const noBucketLabel = opts.groupBy === "owner" ? "<no-owner>" : "<unknown>";
-  const grouped = groupRowsBy(rows, bucketize, noBucketLabel);
+  const grouped = groupRowsBy(rows, bucketize.fn, bucketize.noBucketLabel);
 
   if (opts.json) {
     if (opts.summary) {
@@ -1547,15 +1518,6 @@ function runGroupedQuery(opts: {
   console.table(grouped.map((g) => ({ key: g.key, count: g.count })));
 }
 
-function tryGetGitRef(): string | null {
-  try {
-    const sha = getCurrentCommit();
-    return sha || null;
-  } catch {
-    return null;
-  }
-}
-
 function runSaveBaseline(opts: {
   sql: string;
   json: boolean;
@@ -1586,7 +1548,7 @@ function runSaveBaseline(opts: {
   let gitRef: string | null;
   try {
     savedAt = Date.now();
-    gitRef = tryGetGitRef();
+    gitRef = getCurrentCommit() || null;
     upsertQueryBaseline(db, {
       name: opts.baselineName,
       recipe_id: opts.recipeId ?? null,

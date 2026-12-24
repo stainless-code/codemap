@@ -55,8 +55,16 @@ export function detectLocationColumn(
   return null;
 }
 
+function locationPath(row: Record<string, unknown>): string | undefined {
+  const column = detectLocationColumn(row);
+  return column === null ? undefined : readString(row, column);
+}
+
+function positiveNumber(value: unknown): number | undefined {
+  return typeof value === "number" && value > 0 ? value : undefined;
+}
+
 export function hasLocatableRows(rows: Record<string, unknown>[]): boolean {
-  if (rows.length === 0) return false;
   return rows.some((r) => detectLocationColumn(r) !== null);
 }
 
@@ -70,6 +78,8 @@ export function noLocatableFindingsWarning(
   if (rows.length === 0 || hasLocatableRows(rows)) return undefined;
   return `codemap: --format ${format}: recipe / SQL emitted ${rows.length} row(s) with no file_path / path / to_path / from_path column — these aren't findings, skipping. (Aggregate recipes like index-summary don't map to ${format} v1.)`;
 }
+
+const NO_MESSAGE = "(no message)";
 
 export function buildMessageText(
   row: Record<string, unknown>,
@@ -102,12 +112,49 @@ export function buildMessageText(
   if (extras.length > 0) {
     out.push(extras.join(", "));
   }
-  if (out.length === 0) return "(no message)";
+  if (out.length === 0) return NO_MESSAGE;
   return out.join(": ");
 }
 
 function sarifUri(path: string): string {
   return path.split("/").map(encodeURIComponent).join("/");
+}
+
+function sarifLocations(row: Record<string, unknown>, path: string) {
+  const region: Record<string, number> = {};
+  const startLine = positiveNumber(row["line_start"]);
+  const endLine = positiveNumber(row["line_end"]);
+  if (startLine !== undefined) region["startLine"] = startLine;
+  if (endLine !== undefined) region["endLine"] = endLine;
+  const physicalLocation: Record<string, unknown> = {
+    artifactLocation: { uri: sarifUri(path) },
+  };
+  if (startLine !== undefined || endLine !== undefined) {
+    physicalLocation["region"] = region;
+  }
+  return [{ physicalLocation }];
+}
+
+function sarifDocument(rules: unknown[], results: unknown[]): string {
+  const sarif = {
+    $schema:
+      "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json",
+    version: "2.1.0",
+    runs: [
+      {
+        tool: {
+          driver: {
+            name: "codemap",
+            informationUri: "https://github.com/stainless-code/codemap",
+            version: CODEMAP_VERSION,
+            rules,
+          },
+        },
+        results,
+      },
+    ],
+  };
+  return JSON.stringify(sarif, null, 2);
 }
 
 export function formatSarif(opts: FormatOpts): string {
@@ -125,53 +172,19 @@ export function formatSarif(opts: FormatOpts): string {
   }
 
   const results = opts.rows.flatMap((row) => {
-    const locCol = detectLocationColumn(row);
-    if (locCol === null) return [];
-    const uri = row[locCol] as string;
-    const lineStartRaw = row["line_start"];
-    const lineEndRaw = row["line_end"];
-    const region: Record<string, number> = {};
-    if (typeof lineStartRaw === "number" && lineStartRaw > 0) {
-      region["startLine"] = lineStartRaw;
-    }
-    if (typeof lineEndRaw === "number" && lineEndRaw > 0) {
-      region["endLine"] = lineEndRaw;
-    }
-    const physicalLocation: Record<string, unknown> = {
-      artifactLocation: { uri: sarifUri(uri) },
-    };
-    if (Object.keys(region).length > 0) {
-      physicalLocation["region"] = region;
-    }
+    const path = locationPath(row);
+    if (path === undefined) return [];
     return [
       {
         ruleId,
         level: "note",
         message: { text: buildMessageText(row) },
-        locations: [{ physicalLocation }],
+        locations: sarifLocations(row, path),
       },
     ];
   });
 
-  const sarif = {
-    $schema:
-      "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json",
-    version: "2.1.0",
-    runs: [
-      {
-        tool: {
-          driver: {
-            name: "codemap",
-            informationUri: "https://github.com/stainless-code/codemap",
-            version: CODEMAP_VERSION,
-            rules: [rule],
-          },
-        },
-        results,
-      },
-    ],
-  };
-  return JSON.stringify(sarif, null, 2);
+  return sarifDocument([rule], results);
 }
 
 export function countLocatableFindings(
@@ -195,14 +208,9 @@ export function buildCodeClimateFingerprint(
 export function formatCodeClimate(opts: FormatOpts): string {
   const checkName = opts.recipeId ?? "adhoc";
   const issues = opts.rows.flatMap((row) => {
-    const locCol = detectLocationColumn(row);
-    if (locCol === null) return [];
-    const path = row[locCol] as string;
-    const lineStartRaw = row["line_start"];
-    const lineStart =
-      typeof lineStartRaw === "number" && lineStartRaw > 0
-        ? lineStartRaw
-        : undefined;
+    const path = locationPath(row);
+    if (path === undefined) return [];
+    const lineStart = positiveNumber(row["line_start"]);
     // External: GitLab requires `location.lines.begin`.
     const begin = lineStart ?? 1;
     const location: { path: string; lines: { begin: number } } = {
@@ -317,14 +325,14 @@ function formatFindingSarif(groups: SarifFindingGroup[]): string {
   const results = groups.flatMap(
     ({ id, level, rows, fallback, messagePrefix }) =>
       rows.map((row) => {
-        const locCol = detectLocationColumn(row);
+        const path = locationPath(row);
         const isGate = messagePrefix !== undefined;
         const builtText = buildMessageText(row, { isGate });
         const messageText =
-          builtText === "(no message)" &&
-          locCol !== null &&
+          builtText === NO_MESSAGE &&
+          path !== undefined &&
           fallback !== undefined
-            ? `${fallback}: ${row[locCol] as string}`
+            ? `${fallback}: ${path}`
             : builtText;
         const result: Record<string, unknown> = {
           ruleId: id,
@@ -341,48 +349,14 @@ function formatFindingSarif(groups: SarifFindingGroup[]): string {
           : undefined;
         if (fingerprints !== undefined)
           result["partialFingerprints"] = fingerprints;
-        if (locCol !== null) {
-          const uri = row[locCol] as string;
-          const lineStartRaw = row["line_start"];
-          const lineEndRaw = row["line_end"];
-          const region: Record<string, number> = {};
-          if (typeof lineStartRaw === "number" && lineStartRaw > 0) {
-            region["startLine"] = lineStartRaw;
-          }
-          if (typeof lineEndRaw === "number" && lineEndRaw > 0) {
-            region["endLine"] = lineEndRaw;
-          }
-          const physicalLocation: Record<string, unknown> = {
-            artifactLocation: { uri: sarifUri(uri) },
-          };
-          if (Object.keys(region).length > 0) {
-            physicalLocation["region"] = region;
-          }
-          result["locations"] = [{ physicalLocation }];
+        if (path !== undefined) {
+          result["locations"] = sarifLocations(row, path);
         }
         return result;
       }),
   );
 
-  const sarif = {
-    $schema:
-      "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json",
-    version: "2.1.0",
-    runs: [
-      {
-        tool: {
-          driver: {
-            name: "codemap",
-            informationUri: "https://github.com/stainless-code/codemap",
-            version: CODEMAP_VERSION,
-            rules,
-          },
-        },
-        results,
-      },
-    ],
-  };
-  return JSON.stringify(sarif, null, 2);
+  return sarifDocument(rules, results);
 }
 
 interface GateFindingGroup {
@@ -491,8 +465,8 @@ export function formatMermaid(opts: MermaidOpts): string {
   const lines: string[] = ["flowchart LR"];
   const seen = new Set<string>();
   for (const row of opts.rows) {
-    const from = readMermaidEndpoint(row, "from");
-    const to = readMermaidEndpoint(row, "to");
+    const from = readString(row, "from");
+    const to = readString(row, "to");
     if (from === undefined || to === undefined) continue;
 
     const fromId = nodeId(from);
@@ -530,7 +504,7 @@ export function buildDiffJson(opts: DiffOpts): DiffJsonPayload {
     const filePath = readString(row, "file_path");
     const lineStart = readPositiveInt(row, "line_start");
     const before = readString(row, "before_pattern");
-    const after = readDiffAfterPattern(row, "after_pattern");
+    const after = readDiffAfterPattern(row);
     if (
       filePath === undefined ||
       lineStart === undefined ||
@@ -762,9 +736,8 @@ function readDiffColumnStart(row: Record<string, unknown>): number | undefined {
 
 function readDiffAfterPattern(
   row: Record<string, unknown>,
-  key: string,
 ): string | undefined {
-  const value = row[key];
+  const value = row["after_pattern"];
   return typeof value === "string" ? value : undefined;
 }
 
@@ -778,14 +751,6 @@ function readPositiveInt(
     : undefined;
 }
 
-function readMermaidEndpoint(
-  row: Record<string, unknown>,
-  key: "from" | "to",
-): string | undefined {
-  const v = row[key];
-  return typeof v === "string" && v.length > 0 ? v : undefined;
-}
-
 function quoteMermaidLabel(s: string): string {
   return `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
@@ -795,17 +760,13 @@ export function formatAnnotations(opts: AnnotationsOpts): string {
   const level = opts.level ?? "notice";
   const lines: string[] = [];
   for (const row of opts.rows) {
-    const locCol = detectLocationColumn(row);
-    if (locCol === null && opts.messagePrefix === undefined) continue;
-    const lineStartRaw = row["line_start"];
-    const lineN =
-      typeof lineStartRaw === "number" && lineStartRaw > 0
-        ? lineStartRaw
-        : undefined;
+    const path = locationPath(row);
+    if (path === undefined && opts.messagePrefix === undefined) continue;
+    const line = positiveNumber(row["line_start"]);
     const params: string[] = [];
-    if (locCol !== null) {
-      params.push(`file=${escapeAnnotationProperty(row[locCol] as string)}`);
-      if (lineN !== undefined) params.push(`line=${lineN}`);
+    if (path !== undefined) {
+      params.push(`file=${escapeAnnotationProperty(path)}`);
+      if (line !== undefined) params.push(`line=${line}`);
     }
     const isGate = opts.messagePrefix !== undefined;
     const rowMessage = buildMessageText(row, { isGate });

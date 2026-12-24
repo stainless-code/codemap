@@ -47,14 +47,20 @@ export interface ExecuteQueryError {
   error: string;
 }
 
-export function executeQuery(
-  opts: ExecuteQueryOpts,
-): QueryResultPayload | ExecuteQueryError {
+function rejectBeforeOpening(sql: string): ExecuteQueryError | undefined {
   try {
-    assertAdHocSqlAllowed(opts.sql);
+    assertAdHocSqlAllowed(sql);
+    return undefined;
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+export function executeQuery(
+  opts: ExecuteQueryOpts,
+): QueryResultPayload | ExecuteQueryError {
+  const rejected = rejectBeforeOpening(opts.sql);
+  if (rejected !== undefined) return rejected;
   const db = openReadonlyDb();
   try {
     // Keep query_only as an additional guard on the read-only connection.
@@ -70,7 +76,6 @@ function executeQueryOnDb(
   opts: ExecuteQueryOpts,
 ): QueryResultPayload | ExecuteQueryError {
   try {
-    assertAdHocSqlAllowed(opts.sql);
     assertSingleQueryStatement(opts.sql);
     let rows = db.query(opts.sql).all(...(opts.bindValues ?? [])) as unknown[];
 
@@ -86,9 +91,7 @@ function executeQueryOnDb(
       const bucketize = resolveBucketizer(opts.groupBy, opts.root);
       if ("error" in bucketize) return bucketize;
 
-      const noBucketLabel =
-        opts.groupBy === "owner" ? "<no-owner>" : "<unknown>";
-      const grouped = groupRowsBy(rows, bucketize.fn, noBucketLabel);
+      const grouped = groupRowsBy(rows, bucketize.fn, bucketize.noBucketLabel);
 
       if (opts.summary) {
         return {
@@ -126,14 +129,7 @@ export function executeQueryBatch(opts: {
   statements: BatchStatementResolved[];
   root: string;
 }): Array<QueryResultPayload | ExecuteQueryError> {
-  const rejected = opts.statements.map((s) => {
-    try {
-      assertAdHocSqlAllowed(s.sql);
-      return undefined;
-    } catch (err) {
-      return { error: err instanceof Error ? err.message : String(err) };
-    }
-  });
+  const rejected = opts.statements.map((s) => rejectBeforeOpening(s.sql));
   if (rejected.every((r) => r !== undefined)) return rejected;
   const db = openReadonlyDb();
   try {
@@ -146,10 +142,10 @@ export function executeQueryBatch(opts: {
   }
 }
 
-function resolveBucketizer(
+export function resolveBucketizer(
   groupBy: GroupByMode,
   root: string,
-): { fn: Bucketizer } | ExecuteQueryError {
+): { fn: Bucketizer; noBucketLabel: string } | ExecuteQueryError {
   if (groupBy === "owner") {
     const fn = loadCodeowners(root);
     if (fn === null) {
@@ -158,10 +154,11 @@ function resolveBucketizer(
           "--group-by owner: no CODEOWNERS file found (looked in .github/CODEOWNERS, CODEOWNERS, docs/CODEOWNERS).",
       };
     }
-    return { fn };
+    return { fn, noBucketLabel: "<no-owner>" };
   }
-  if (groupBy === "package") {
-    return { fn: makePackageBucketizer(discoverWorkspaceRoots(root)) };
-  }
-  return { fn: (path: string) => firstDirectory(path) };
+  const fn =
+    groupBy === "package"
+      ? makePackageBucketizer(discoverWorkspaceRoots(root))
+      : firstDirectory;
+  return { fn, noBucketLabel: "<unknown>" };
 }

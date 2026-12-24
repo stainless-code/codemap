@@ -23,9 +23,7 @@ export function recordRecipeRun(opts: RecordRunOpts): void {
   const { db, recipeId } = opts;
   const now = opts.now ?? Date.now();
   const tx = db.transaction(() => {
-    db.run("DELETE FROM recipe_recency WHERE last_run_at < ?", [
-      now - RECENCY_WINDOW_MS,
-    ]);
+    pruneRecipeRecency({ db, cutoffMs: now - RECENCY_WINDOW_MS });
     db.run(
       `INSERT INTO recipe_recency (recipe_id, last_run_at, run_count)
        VALUES (?, ?, 1)

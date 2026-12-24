@@ -124,7 +124,7 @@ export function mergeRecipes(
   const projectIds = new Set(project.map((r) => r.id));
   const flaggedProject = project.map((r) => ({
     ...r,
-    shadows: projectIds.has(r.id) && bundled.some((b) => b.id === r.id),
+    shadows: bundled.some((b) => b.id === r.id),
   }));
   const filteredBundled = bundled.filter((r) => !projectIds.has(r.id));
   return [...flaggedProject, ...filteredBundled].sort((a, b) =>
@@ -156,15 +156,7 @@ export function readRecipesFromDir(
     const { actions, params, category, identity, anchor, plan, body } =
       md !== undefined
         ? extractFrontmatterAndBody(md, { id, path: mdPath })
-        : {
-            actions: undefined,
-            params: undefined,
-            category: undefined,
-            identity: undefined,
-            anchor: undefined,
-            plan: undefined,
-            body: undefined,
-          };
+        : { ...NO_FRONTMATTER, body: undefined };
     const description =
       body !== undefined ? firstNonEmptyLine(body) : undefined;
 
@@ -282,42 +274,47 @@ function firstNonEmptyLine(text: string): string | undefined {
   return undefined;
 }
 
-export function extractFrontmatterAndBody(
-  md: string,
-  source?: { id: string; path: string } | undefined,
-): {
+interface RecipeFile {
+  id: string;
+  path: string;
+}
+
+function errorPrefix(source: RecipeFile | undefined): string {
+  return source === undefined
+    ? ""
+    : `Recipe "${source.id}" at ${source.path}: `;
+}
+
+interface RecipeFrontmatter {
   actions: RecipeAction[] | undefined;
   params: RecipeParam[] | undefined;
   category: string | undefined;
   identity: string[] | undefined;
   anchor: RecipeAnchor | undefined;
   plan: RecipePlanHints | undefined;
-  body: string;
-} {
+}
+
+const NO_FRONTMATTER: RecipeFrontmatter = {
+  actions: undefined,
+  params: undefined,
+  category: undefined,
+  identity: undefined,
+  anchor: undefined,
+  plan: undefined,
+};
+
+export function extractFrontmatterAndBody(
+  md: string,
+  source?: RecipeFile | undefined,
+): RecipeFrontmatter & { body: string } {
   const startMatch = md.match(/^---\r?\n/);
   if (startMatch === null) {
-    return {
-      actions: undefined,
-      params: undefined,
-      category: undefined,
-      identity: undefined,
-      anchor: undefined,
-      plan: undefined,
-      body: md,
-    };
+    return { ...NO_FRONTMATTER, body: md };
   }
   const afterStart = md.slice(startMatch[0].length);
   const endMatch = afterStart.match(/\n---\r?\n/);
   if (endMatch === null) {
-    return {
-      actions: undefined,
-      params: undefined,
-      category: undefined,
-      identity: undefined,
-      anchor: undefined,
-      plan: undefined,
-      body: md,
-    };
+    return { ...NO_FRONTMATTER, body: md };
   }
   const fmText = afterStart.slice(0, endMatch.index);
   const body = afterStart.slice(endMatch.index! + endMatch[0].length);
@@ -344,7 +341,7 @@ export function extractFrontmatterAndBody(
 
 function parseAnchorFromFrontmatter(
   fm: string,
-  source?: { id: string; path: string } | undefined,
+  source?: RecipeFile | undefined,
 ): RecipeAnchor | undefined {
   const raw = fm.match(/^anchor:[ \t]*([^\r\n]*)/m)?.[1];
   if (raw === undefined) return undefined;
@@ -353,8 +350,7 @@ function parseAnchorFromFrontmatter(
     const anchor = RECIPE_ANCHORS.find((candidate) => candidate === value);
     if (anchor !== undefined) return anchor;
   }
-  const where =
-    source === undefined ? "" : `Recipe "${source.id}" at ${source.path}: `;
+  const where = errorPrefix(source);
   throw new Error(
     `${where}anchor ${JSON.stringify(value)} is not valid; expected one of: ${RECIPE_ANCHORS.join(", ")}.`,
   );
@@ -364,7 +360,7 @@ function parsePlanHintsFromFrontmatter(
   fm: string,
   params: readonly RecipeParam[] | undefined,
   anchor: RecipeAnchor | undefined,
-  source?: { id: string; path: string } | undefined,
+  source?: RecipeFile | undefined,
 ): RecipePlanHints | undefined {
   const scope = parsePlanScope(fm, source);
   const depthParam = parsePlanParamRef(fm, "plan_depth_param", source);
@@ -376,8 +372,7 @@ function parsePlanHintsFromFrontmatter(
   ) {
     return undefined;
   }
-  const where =
-    source === undefined ? "" : `Recipe "${source.id}" at ${source.path}: `;
+  const where = errorPrefix(source);
   const declared = new Set((params ?? []).map((param) => param.name));
   for (const [key, name] of [
     ["plan_depth_param", depthParam],
@@ -411,7 +406,7 @@ function parsePlanHintsFromFrontmatter(
 
 function parsePlanScope(
   fm: string,
-  source?: { id: string; path: string } | undefined,
+  source?: RecipeFile | undefined,
 ): RecipePlanScope | undefined {
   const raw = fm.match(/^plan_scope:[ \t]*([^\r\n]*)/m)?.[1];
   if (raw === undefined) return undefined;
@@ -420,8 +415,7 @@ function parsePlanScope(
     const scope = RECIPE_PLAN_SCOPES.find((candidate) => candidate === value);
     if (scope !== undefined) return scope;
   }
-  const where =
-    source === undefined ? "" : `Recipe "${source.id}" at ${source.path}: `;
+  const where = errorPrefix(source);
   throw new Error(
     `${where}plan_scope ${JSON.stringify(value)} is not valid; expected one of: ${RECIPE_PLAN_SCOPES.join(", ")}.`,
   );
@@ -430,14 +424,13 @@ function parsePlanScope(
 function parsePlanParamRef(
   fm: string,
   key: "plan_depth_param" | "plan_prefix",
-  source?: { id: string; path: string } | undefined,
+  source?: RecipeFile | undefined,
 ): string | undefined {
   const raw = fm.match(new RegExp(`^${key}:[ \\t]*([^\\r\\n]*)`, "m"))?.[1];
   if (raw === undefined) return undefined;
   const value = parseScalar(stripYamlComment(raw));
   if (typeof value === "string" && value.length > 0) return value;
-  const where =
-    source === undefined ? "" : `Recipe "${source.id}" at ${source.path}: `;
+  const where = errorPrefix(source);
   throw new Error(`${where}${key} must name a declared param.`);
 }
 
@@ -509,71 +502,53 @@ function parseIdentityList(lines: string[], startIdx: number): string[] {
   return columns;
 }
 
-function parseActionList(lines: string[], startIdx: number): RecipeAction[] {
-  const out: RecipeAction[] = [];
-  let i = startIdx;
-  let current: RecipeAction | undefined;
-
-  while (i < lines.length) {
-    const line = lines[i]!;
-    if (/^[A-Za-z_]/.test(line)) break;
+function parseBlockList<T>(
+  lines: string[],
+  startIdx: number,
+  emptyItem: T,
+  setKey: (item: T, key: string, value: string | boolean | number) => T,
+): T[] {
+  const out: T[] = [];
+  let current: T | undefined;
+  for (const line of lines.slice(startIdx)) {
+    const isNextTopLevelKey = /^[A-Za-z_]/.test(line);
+    if (isNextTopLevelKey) break;
 
     const itemMatch = line.match(/^\s*-\s+(\w+)\s*:\s*(.*)$/);
     if (itemMatch !== null) {
       if (current !== undefined) out.push(current);
-      const [, key, raw] = itemMatch;
-      const value = parseScalar(raw!);
-      current = applyKey({ type: "" }, key!, value);
-      i++;
+      current = setKey(emptyItem, itemMatch[1]!, parseScalar(itemMatch[2]!));
       continue;
     }
 
-    const contMatch = line.match(/^\s+(\w+)\s*:\s*(.*)$/);
-    if (contMatch !== null && current !== undefined) {
-      const [, key, raw] = contMatch;
-      current = applyKey(current, key!, parseScalar(raw!));
-      i++;
-      continue;
-    }
-
-    break;
+    const keyMatch = line.match(/^\s+(\w+)\s*:\s*(.*)$/);
+    if (keyMatch === null || current === undefined) break;
+    current = setKey(current, keyMatch[1]!, parseScalar(keyMatch[2]!));
   }
-
   if (current !== undefined) out.push(current);
-  return out.filter((a) => a.type.length > 0);
+  return out;
+}
+
+function parseActionList(lines: string[], startIdx: number): RecipeAction[] {
+  return parseBlockList<RecipeAction>(
+    lines,
+    startIdx,
+    { type: "" },
+    applyKey,
+  ).filter((action) => action.type.length > 0);
 }
 
 function parseParamList(lines: string[], startIdx: number): RecipeParam[] {
   const out: RecipeParam[] = [];
-  let i = startIdx;
-  let current: Partial<RecipeParam> | undefined;
-
-  while (i < lines.length) {
-    const line = lines[i]!;
-    if (/^[A-Za-z_]/.test(line)) break;
-
-    const itemMatch = line.match(/^\s*-\s+(\w+)\s*:\s*(.*)$/);
-    if (itemMatch !== null) {
-      if (current !== undefined) pushParam(out, current);
-      const [, key, raw] = itemMatch;
-      current = applyParamKey({}, key!, parseScalar(raw!));
-      i++;
-      continue;
-    }
-
-    const contMatch = line.match(/^\s+(\w+)\s*:\s*(.*)$/);
-    if (contMatch !== null && current !== undefined) {
-      const [, key, raw] = contMatch;
-      current = applyParamKey(current, key!, parseScalar(raw!));
-      i++;
-      continue;
-    }
-
-    break;
+  for (const param of parseBlockList<Partial<RecipeParam>>(
+    lines,
+    startIdx,
+    {},
+    applyParamKey,
+  )) {
+    pushParam(out, param);
   }
-
-  if (current !== undefined) pushParam(out, current);
-  return out.length === 0 ? [] : out;
+  return out;
 }
 
 function pushParam(out: RecipeParam[], param: Partial<RecipeParam>): void {
