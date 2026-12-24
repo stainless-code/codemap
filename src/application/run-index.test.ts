@@ -80,7 +80,6 @@ function commitAll(message: string): string {
   return git(["rev-parse", "HEAD"]);
 }
 
-// Surrogate IDs differ across rebuilds. Compare reference and symbol locations.
 function resolutionSnapshot(db: CodemapDatabase) {
   const symbol =
     "s.file_path AS symbol_file, s.name AS symbol_name, s.kind AS symbol_kind, s.line_start AS symbol_line, s.scope_local_id AS symbol_scope";
@@ -114,7 +113,6 @@ describe("runCodemapIndex", () => {
   const inheritedGitEnv = new Map<string, string>();
 
   beforeEach(() => {
-    // Git hooks export an index path belonging to the outer checkout.
     for (const [key, value] of Object.entries(process.env)) {
       if (key.startsWith("GIT_") && value !== undefined) {
         inheritedGitEnv.set(key, value);
@@ -135,7 +133,6 @@ describe("runCodemapIndex", () => {
       to_glob: "b/**",
       action: "deny" as const,
     };
-    /** Two rules with one name are only refused when they are stored. */
     const start = (root: string, isFailing: boolean) => {
       initCodemap(
         resolveCodemapConfig(root, {
@@ -373,8 +370,6 @@ describe("runCodemapIndex", () => {
   });
 
   test("the CLI ingest-churn command writes the preserved set", async () => {
-    // MCP (`handleIngestChurn`) and HTTP share this contract; the CLI must pass
-    // `manual: true` too, or a rebuild would silently drop what it imported.
     const root = tempDir("codemap-cli-ingest-churn-");
     try {
       writeFileSync(join(root, "source.ts"), "export const value = 1;");
@@ -690,8 +685,6 @@ describe("runCodemapIndex", () => {
       try {
         await runCodemapIndex(db, { mode: "full", quiet: true });
         const liveConfig = getCodemapConfig();
-        // A second request during the reindex must see the live project:
-        // base.ts exists only in the extracted base snapshot.
         const liveValidate = await handleValidate({ paths: ["base.ts"] });
         expect(liveValidate).toEqual({
           ok: true,
@@ -1251,7 +1244,6 @@ describe("runCodemapIndex", () => {
             ),
           );
         }
-        // The minimal fixture adds its tsconfig after the git-suite setup.
         configureResolver(
           projectRoot,
           fixture === "minimal" ? join(projectRoot, "tsconfig.json") : null,
@@ -1338,10 +1330,6 @@ describe("runCodemapIndex", () => {
     });
   });
 
-  // #380: an index rebuild drops `file_churn` (derived) and recreates it empty.
-  // Manual `codemap ingest-churn` / `codemap ingest-coverage` data has no source
-  // to restore it from, so it must outlive dropAll() like query_baselines and
-  // coverage already do. Non-git root = the reported no-Git-history scenario.
   describe("ingested user data survives rebuilds (#380)", () => {
     const rebuildTriggers = [
       {
@@ -1469,8 +1457,6 @@ describe("runCodemapIndex", () => {
               .get(),
           ).toEqual({ commit_count: 77 });
 
-          // Config key removed: the pass now has no derived source, but these
-          // rows were never the user's — they must not become user data.
           initCodemap(resolveCodemapConfig(root, {}));
           setMeta(db, "schema_version", "41");
           await runCodemapIndex(db, {
@@ -1498,7 +1484,6 @@ describe("runCodemapIndex", () => {
         git(["config", "user.name", "T"]);
         git(["config", "commit.gpgsign", "false"]);
         writeFileSync(join(root, "a.ts"), "export const a = 1;");
-        // Untracked: git can never derive a churn row for it.
         writeFileSync(join(root, "manual.ts"), "export const m = 1;");
         initCodemap(resolveCodemapConfig(root, {}));
         configureResolver(root, null);
@@ -1648,7 +1633,6 @@ describe("runCodemapIndex", () => {
         try {
           await runCodemapIndex(db, { mode: "full", quiet: true });
 
-          // Narrowed include: manual.ts drops out of the index snapshot.
           initCodemap(resolveCodemapConfig(root, { include: ["a.ts"] }));
           await runCodemapIndex(db, { mode: "full", quiet: true });
           expect(
@@ -1658,8 +1642,6 @@ describe("runCodemapIndex", () => {
           writeFileSync(
             join(root, "churn.json"),
             JSON.stringify(
-              // `a.ts` keeps the payload applicable (a payload matching
-              // nothing is refused); `manual.ts` is the out-of-scope row.
               [
                 ["a.ts", 5],
                 ["manual.ts", 42],
@@ -1683,14 +1665,12 @@ describe("runCodemapIndex", () => {
           expect(ingest.ok).toBe(true);
           if (!ingest.ok) return;
           expect(ingest.ingested).toBe(2);
-          // Preserved, but not visible while the path is out of scope.
           expect(
             db
               .query("SELECT 1 FROM file_churn WHERE file_path = 'manual.ts'")
               .get(),
           ).toBeNull();
 
-          // Widened include: the preserved row fills the gap again.
           initCodemap(resolveCodemapConfig(root, {}));
           await runCodemapIndex(db, { mode: "full", quiet: true });
           expect(
@@ -1741,7 +1721,6 @@ describe("runCodemapIndex", () => {
             }).ok,
           ).toBe(true);
 
-          // Include globs that match nothing: the pass indexes zero files.
           initCodemap(resolveCodemapConfig(root, { include: ["src/**/*.ts"] }));
           await runCodemapIndex(db, { mode: "full", quiet: true });
           expect(
@@ -1755,7 +1734,6 @@ describe("runCodemapIndex", () => {
               .get(),
           ).toEqual({ n: 1 });
 
-          // The thin pass only hid the row; it comes back with the file scope.
           initCodemap(resolveCodemapConfig(root, {}));
           await runCodemapIndex(db, { mode: "full", quiet: true });
           expect(

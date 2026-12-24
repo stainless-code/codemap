@@ -149,7 +149,6 @@ import type { IndexRunStats, IndexTableStats } from "./types";
 export interface IndexContext {
   readonly config: ResolvedCodemapConfig;
   readonly resolver: ModuleResolver;
-  /** Skip Git file discovery for an extracted archive inside another checkout. */
   readonly fromArchive?: boolean;
 }
 
@@ -159,7 +158,6 @@ export function runtimeIndexContext(): IndexContext {
 
 export const VALID_EXTENSIONS = new Set(Object.keys(LANG_MAP));
 
-/** Normalize a targeted path to the stored POSIX project-relative form, or null when it escapes. */
 export function normalizeProjectPath(
   root: string,
   path: string,
@@ -178,7 +176,6 @@ export function normalizeProjectPath(
   return normalized;
 }
 
-/** Also when one of the two goes through a link, such as `/tmp` on macOS. */
 function pathBelow(root: string, path: string): string | null {
   return (
     projectRelativePathFromResolved(root, path) ??
@@ -191,8 +188,7 @@ function pathBelow(root: string, path: string): string | null {
 
 /**
  * Whether a normalized project-relative path can be read as index input: no
- * component is a symbolic link, matching full-index discovery. `safeDirs`
- * remembers link-free directories for the length of one run.
+ * component is a symbolic link, matching full-index discovery.
  */
 export function isIndexableProjectPath(
   root: string,
@@ -202,16 +198,6 @@ export function isIndexableProjectPath(
   return indexablePathStat(root, relPath, safeDirs) !== null;
 }
 
-/**
- * `imports` rows for a CSS {@link ParsedFile}.
- *
- * @remarks
- * Prefers `cssImports`, whose rows carry their real 1-based line. Parsers and
- * adapters written against the older `cssImportSources: string[]` shape carry
- * no line at all — the real line is not derivable at this point (no source
- * reaches the index engine), so those become rows at the documented default
- * line `1`, keeping `ParsedFile.cssImportSources`'s compatibility promise.
- */
 export function cssImportRowsFor(
   filePath: string,
   parsed: Pick<ParsedFile, "cssImports" | "cssImportSources">,
@@ -267,11 +253,6 @@ function persistTierSubstrate(
     insertJsdocTags(db, relPath, data.jsdocTags, stored);
 }
 
-/**
- * Every path Git considers part of the project: tracked plus untracked files,
- * minus everything `.gitignore` excludes. `undefined` when `root` is not a Git
- * work tree, so callers can fall back to globbing.
- */
 function listGitFiles(root: string): Set<string> | undefined {
   const result = spawnSync(
     "git",
@@ -323,21 +304,18 @@ function sharedFolderIsLinked(root: string, files: readonly string[]): boolean {
   return false;
 }
 
-/** A Git archive has no working tree of its own, even inside another checkout. */
 export function collectFiles({
   config,
   fromArchive,
   bundled,
 }: Pick<IndexContext, "config" | "fromArchive"> & {
-  /** Filled with the files left out as bundled or minified. */
   bundled?: string[];
 }): string[] {
   const { root, include, excludeDirNames } = config;
   const gitFiles = fromArchive ? undefined : listGitFiles(root);
   // Route excludeDirNames into the glob layer as `**/<name>/**` ignores —
   // tinyglobby prunes those subtrees up-front instead of walking + post-
-  // filtering. isPathExcluded stays as defense-in-depth for paths that
-  // somehow slip through (e.g. a future glob backend that ignores `ignore`).
+  // filtering.
   const ignore: string[] = [];
   for (const name of excludeDirNames) ignore.push(`**/${name}/**`);
   const patterns = isDefaultInclude(include) ? DEFAULT_INCLUDE_GLOBS : include;
@@ -354,7 +332,6 @@ export function collectFiles({
   return [...kept].sort();
 }
 
-/** The `paths` in {@link listGitFiles}; all of them outside a Git work tree. */
 function keepGitFiles(
   root: string,
   paths: readonly string[],
@@ -367,7 +344,6 @@ function keepGitFiles(
     if (gitFiles.has(path)) files.push(path);
     else unlisted.push(path);
   }
-  // Git keeps the old spelling after a rename that only changes case.
   if (unlisted.length > 0 && createDiskSpelling(root) !== undefined) {
     const listed = new Set([...gitFiles].map(foldPath));
     files.push(...unlisted.filter((path) => listed.has(foldPath(path))));
@@ -375,7 +351,6 @@ function keepGitFiles(
   return files;
 }
 
-/** The files among `paths` that {@link collectFiles} takes, mostly without a walk. */
 export function keepIncludedFiles(
   config: ResolvedCodemapConfig,
   paths: readonly string[],
@@ -393,7 +368,6 @@ export function keepIncludedFiles(
   return normalizeTargets(root, paths).filter((path) => all.has(path));
 }
 
-/** Targeted paths in their stored form: normalized, as the disk spells them. */
 export function normalizeTargets(
   root: string,
   paths: readonly string[],
@@ -409,28 +383,19 @@ export function normalizeTargets(
   ];
 }
 
-/** `meta` key: the bundled and minified files that were on disk, as JSON. */
 export const META_LEFT_OUT_FILES = "left_out_files";
-/** `meta` key: when the last whole run started to look at the files. */
 export const META_FILES_LISTED_AT = "files_listed_at";
-/** Some file systems store times in steps of two seconds. */
+/** External: some file systems store times in steps of two seconds. */
 const FOLDER_TIME_STEP_MS = 2_000;
 
-/** What the disk says about the indexed files. */
 export interface IndexedFilesLook {
-  /**
-   * `mtime` is `undefined` for a file that is gone or in an excluded folder.
-   * It says nothing about links on the way to the file.
-   */
   files: { path: string; last_modified: number; mtime: number | undefined }[];
-  /** When a folder changed, `""` for the root; `undefined` when a link leads there. */
   folderChangedAt(folder: string): number | undefined;
 }
 
 /**
- * The time of every indexed file on disk. Every check pays for this, so it does
- * not look at the folders: Git reports a file as deleted once a link leads to
- * it, and {@link getChangedFiles} looks at those that Git doesn't watch.
+ * Git reports a file as deleted once a link leads to it, and
+ * {@link getChangedFiles} looks at those that Git doesn't watch.
  */
 export function lookAtIndexedFiles(
   db: CodemapDatabase,
@@ -484,10 +449,6 @@ export function lookAtIndexedFiles(
   return { files, folderChangedAt };
 }
 
-/**
- * Git's files as the disk spells them. A folder is only read when its entries
- * changed since the last whole run, or for a path the index does not know.
- */
 function spellGitFiles(
   files: Iterable<string>,
   spell: DiskSpelling,
@@ -524,7 +485,6 @@ function folderOf(path: string): string {
   return path.slice(0, Math.max(0, path.lastIndexOf("/")));
 }
 
-/** The files {@link collectFiles} finds and `indexed` lacks, mostly without a walk. */
 function findNewFiles(
   config: ResolvedCodemapConfig,
   tree: GitTree,
@@ -551,7 +511,6 @@ function findNewFiles(
   });
 }
 
-/** Reused between {@link getChangedFiles} and {@link indexFiles} so the incremental path reads + hashes each file once, not twice. */
 export type ChangedSourceCache = Map<string, { source: string; hash: string }>;
 
 function persistDynamicImports(
@@ -577,20 +536,13 @@ export interface ChangedFiles {
   changed: string[];
   deleted: string[];
   existingPaths: Set<string>;
-  /** Source + hash for every entry in `changed[]`; reused by indexFiles to skip the second read+hash pass. */
   sourceCache: ChangedSourceCache;
-  /** Existing `files.content_hash` map (all indexed paths) — reused by indexFiles to skip its own getAllFileHashes call; read when first used, because a check that finds nothing needs none. */
+  /** Existing `files.content_hash` map (all indexed paths) — reused by indexFiles to skip its own getAllFileHashes call; read when first used. */
   readonly existingHashes: Map<string, string>;
-  /** Files on disk that are not indexed because they are bundled or minified. */
   leftOut?: string[];
   unreadable?: UnreadableFile[];
 }
 
-// Incremental indexing: `last_indexed_commit` must still be an ancestor of HEAD (otherwise
-// history was rewritten — caller does a full rebuild). Union `git diff` (committed deltas
-// since that commit) with `git status --porcelain` (staged + unstaged not in the diff alone).
-// Pass the `tree` and `look` a caller already has, so that one run asks once.
-// Filter to extensions we index and check for indexed paths that disappeared.
 export function getChangedFiles(
   db: CodemapDatabase,
   config?: ResolvedCodemapConfig,
@@ -642,7 +594,7 @@ export function getChangedFiles(
         );
         if (diffResult.status !== 0) return null;
 
-        // --name-status -z records are STATUS NUL path NUL pairs (paths unquoted).
+        // External: the --name-status -z records are STATUS NUL path NUL pairs (paths unquoted).
         const diffRecords = diffResult.stdout
           .toString()
           .split("\0")
@@ -694,8 +646,6 @@ export function getChangedFiles(
       indexablePathStat(root, path, safeDirs);
     const ignored = new Set<string>();
     if (tree !== undefined) {
-      // Discover paths selected by the include globs, including custom extensions.
-      // This also finds tracked files restored after their indexed deletion.
       for (const path of findNewFiles(resolved, tree, indexed, leftOut)) {
         candidates.add(path);
       }
@@ -708,7 +658,6 @@ export function getChangedFiles(
     const deleted = new Set(diffDeletedFromCommit);
     const checkCleanPaths =
       snapshotPaths === undefined && getMeta(db, "indexed_at") !== undefined;
-    // Without `unwatched`, Git was too old or could not read everything.
     const unwatched = tree?.unwatched && new Set(tree.unwatched);
     const isBehindLink = (path: string) =>
       snapshotPaths === undefined &&
@@ -726,7 +675,6 @@ export function getChangedFiles(
       }
 
       deleted.delete(path);
-      // Git status drops a restored file even if the index captured its dirty contents.
       if (checkCleanPaths && Math.floor(mtime) !== last_modified)
         candidates.add(path);
     }
@@ -761,8 +709,7 @@ export function getChangedFiles(
     }
 
     // Only indexed paths can be deleted. `git status` keeps listing an
-    // uncommitted deletion after an earlier run removed it (#369), and commits
-    // can delete paths that were never indexed.
+    // uncommitted deletion after an earlier run removed it (#369).
     const deletedIndexed = [...deleted].filter((path) => indexed.has(path));
     const existingPaths = indexed;
     for (const path of deletedIndexed) existingPaths.delete(path);
@@ -798,21 +745,17 @@ function reportParseError(
   console.error(`  Parse error in ${relPath}: ${reason}`);
   try {
     appendIndexError(stateDir, relPath, reason);
-  } catch {
-    // logging must not fail the index run
-  }
+  } catch {}
 }
 
 function isVanishedReadError(reason: string): boolean {
   return /^(ENOENT|ENOTDIR)\b/.test(reason);
 }
 
-/** Worth one warning line: not vanished mid-run, not a directory. */
 function isUnreadableReason(reason: string): boolean {
   return !isVanishedReadError(reason) && !/^EISDIR\b/.test(reason);
 }
 
-/** "EACCES: permission denied, open '/abs/path'" -> "permission denied". */
 function shortReadReason(reason: string): string {
   const noPath = reason.split(", open '")[0] ?? reason;
   return noPath.replace(/^[A-Z]+:\s*/, "");
@@ -823,7 +766,6 @@ export interface UnreadableFile {
   reason: string;
 }
 
-/** One warning line for every file the run could not read. */
 export function warnUnreadableFiles(failures: readonly UnreadableFile[]): void {
   if (failures.length === 0) return;
   const paths = failures.slice(0, 5).map((f) => f.file_path);
@@ -854,7 +796,6 @@ function refreshUnchangedModuleEdges(
   const { root } = config;
   const changed = new Set<string>();
   for (const path of removedPaths) {
-    // An import of a file that is only left out still resolves to it.
     const onDisk = existsSync(join(root, path)) && isBundledFile(config, path);
     for (const sql of [
       ...(onDisk
@@ -982,7 +923,6 @@ function refreshUnchangedModuleEdges(
   return [...changed];
 }
 
-/** Re-export graph targets must be indexed project files. */
 function resolveIndexedReExport(
   absoluteFilePath: string,
   source: string,
@@ -995,19 +935,11 @@ function resolveIndexedReExport(
 
 const PROGRESS_EVERY_FILES = 250;
 
-/** Files a full rebuild parses and inserts before it frees them. */
 const REBUILD_BATCH_FILES = 100;
 
-/**
- * Batches that wait for the workers or for their turn to be inserted. With one,
- * the workers stand still whenever an insert takes longer than the parsing.
- */
+/** With one, the workers stand still whenever an insert takes longer than the parsing. */
 const MAX_PARSING_BATCHES = 2;
 
-/**
- * Edges are written before every file has been read, so an importer can point at
- * a file that turns out to be unreadable and has no row.
- */
 function dropEdgesToMissingFiles(db: CodemapDatabase): void {
   db.run(
     "DELETE FROM dependencies WHERE to_path NOT IN (SELECT path FROM files)",
@@ -1018,9 +950,8 @@ function dropEdgesToMissingFiles(db: CodemapDatabase): void {
 }
 
 /**
- * The caller opens the transaction. A nested one would be a savepoint, and
- * while that is open SQLite takes milliseconds for each JSX element, because
- * their table references itself.
+ * A nested one would be a savepoint, and while that is open SQLite takes
+ * milliseconds for each JSX element, because their table references itself.
  */
 function insertParsedResults(
   db: CodemapDatabase,
@@ -1028,7 +959,6 @@ function insertParsedResults(
   indexedPaths: Set<string>,
   { config: { root, stateDir, clones }, resolver }: IndexContext,
   progress = { done: 0, total: results.length },
-  /** Files that keep their row and some symbols, see `clearFileData`. */
   replacements?: ReadonlyMap<string, FileReplacement>,
 ) {
   let indexed = 0;
@@ -1042,9 +972,6 @@ function insertParsedResults(
       });
     }
     if (parsed.error) {
-      // The file stays out of the index (its old rows were deleted by
-      // the caller) and is retried next run; say so once per run below.
-      // Vanished mid-run files and directories are not reported.
       const reason = parsed.readError;
       if (reason !== undefined && isUnreadableReason(reason)) {
         unreadable.push({ file_path: parsed.relPath, reason });
@@ -1087,14 +1014,10 @@ function insertParsedResults(
     }
 
     if (parsed.content !== undefined) {
-      // Plain insert: this path has no row yet. A full rebuild starts empty,
-      // and an incremental run called `deleteFileData` first. A delete here
-      // would read the text of every file inserted so far.
+      // A delete here would read the text of every file inserted so far.
       insertSourceFts(db, parsed.fileRow.path, parsed.content);
     }
 
-    // Opt-in clone detection: the worker only emits a stream when
-    // `clones.enabled`, so this write is unreachable on a default run.
     if (clones.enabled && parsed.cloneTokens !== undefined) {
       cacheCloneTokenStream(
         db,
@@ -1247,7 +1170,7 @@ function insertParsedResults(
 
 export function fetchTableStats(db: CodemapDatabase): IndexTableStats {
   const row = db
-    .query<Record<string, number>>(
+    .query<IndexTableStats>(
       `SELECT
         (SELECT COUNT(*) FROM files) as files,
         (SELECT COUNT(*) FROM symbols) as symbols,
@@ -1276,33 +1199,23 @@ export function fetchTableStats(db: CodemapDatabase): IndexTableStats {
         (SELECT COUNT(*) FROM file_churn) as file_churn`,
     )
     .get()!;
-  return row as IndexTableStats;
+  return row;
 }
 
-/** What has to be resolved again after a partial run. */
 interface UpdateScope {
-  /** Files with new rows. */
   parsed: string[];
-  /** Files whose references are bound again. */
   bindings: string[];
-  /** Files whose base classes are looked up again. */
   heritage: string[];
-  /** Calls that went through one of these may lead elsewhere. */
   calls: string[];
-  /** Files that import one of them, which `call_sources` leaves out. */
   callers: string[];
   packages: boolean;
   cycles: boolean;
   reExports: boolean;
-  /** Imports, or the files that they can lead to. */
   imports: boolean;
 }
 
-/** What {@link indexFiles} tells the run around it. */
 export interface IndexFilesResult extends Omit<IndexRunStats, "stats"> {
-  /** Counted for the report only, because that takes a second in a large index. */
   stats?: IndexTableStats | undefined;
-  /** `false` when all imports lead where they led before. */
   importsChanged: boolean;
 }
 
@@ -1314,17 +1227,11 @@ export async function indexFiles(
   options?: {
     quiet?: boolean;
     phases?: PhaseRecorder;
-    /** Skip `git rev-parse HEAD` and stamp this sha. See `RunIndexOptions.commit`. */
     commit?: string;
-    /** When set, incremental branch skips the second readFileSync + hashContent per entry. Absent / sparse → inline read+hash. */
     sourceCache?: ChangedSourceCache;
-    /** When set, incremental branch skips its own `getAllFileHashes(db)` call. */
     existingHashes?: Map<string, string>;
-    /** When set, incremental branch deletes these paths inside the same transaction as re-indexing. */
     deletedPaths?: string[];
-    /** Left-out files that appeared or went away: imports can lead to them. */
     leftOut?: { added: readonly string[]; gone: readonly string[] };
-    /** Test hook for the batch size of a full rebuild. */
     batchFiles?: number;
   },
   context = runtimeIndexContext(),
@@ -1339,8 +1246,7 @@ export async function indexFiles(
     // Resolver inputs (the tsconfig chain, every in-root and ancestor
     // package.json) are part of the extraction fingerprint, so a forced
     // rebuild must resolve imports from the contents the new fingerprint
-    // describes. Refreshing re-creates the resolver factories, which re-reads
-    // those files.
+    // describes.
     resolver.refreshModuleResolution();
     dropAll(db);
     createTables(db);
@@ -1372,19 +1278,18 @@ export async function indexFiles(
   let indexed = 0;
   let skipped = 0;
   let parseFailures = 0;
-  /** What a partial run has to resolve again; a rebuild resolves everything. */
   let update: UpdateScope | undefined;
 
   if (fullRebuild) {
     // Inserting in path order keeps B-tree pages local (architecture.md §
-    // Sorted inserts). Paths are POSIX-normalized, so byte order suffices.
+    // Sorted inserts).
     const paths = [...safeFilePaths].sort();
     const total = paths.length;
     const batchFiles = options?.batchFiles ?? REBUILD_BATCH_FILES;
     const workers = new ParseWorkers();
     const parseBatch = (start: number) => {
-      // A handful of files is parsed right here, not in a worker.
       phases?.enter("parse");
+      // A handful of files is parsed right here, not in a worker.
       const batch = parseFilesParallel(
         paths.slice(start, start + batchFiles),
         config,
@@ -1397,7 +1302,6 @@ export async function indexFiles(
     const unreadable: UnreadableFile[] = [];
     reportIndexProgress(config.stateDir, { done: 0, total });
     try {
-      // The workers parse the next batches while this one is inserted.
       const parsing: Promise<PackedFile[]>[] = [];
       let nextStart = 0;
       const parseAhead = () => {
@@ -1646,8 +1550,7 @@ export async function indexFiles(
     phases?.enter("other");
     // The caller keeps PRAGMAs OFF through the bindings / cycles / re-exports
     // phase below — those steps insert another N rows per ref (~243k on a
-    // 2k-file tree) and FK validation + fsync per row dominated bindings_ms by
-    // ~83% pre-2026-05. Restored after the rebuild commits.
+    // 2k-file tree) and FK validation + fsync per row dominated bindings_ms.
     stampSchemaVersion(db);
   }
 
@@ -1717,7 +1620,7 @@ export async function indexFiles(
 
   // Derived clone pass — recomputed from the token-stream cache on every run
   // while enabled (full or incremental), so recipes never read a half-updated
-  // snapshot. Skipped entirely when off: no tokenisation, no rows.
+  // snapshot.
   if (config.clones.enabled) {
     phases?.enter("clones");
     const cloneStats = persistCloneDetection(db, {
@@ -1782,13 +1685,11 @@ export async function indexFiles(
 }
 
 /**
- * These queries bind one parameter per file, and SQLite allows 32,766. The
- * heuristic edges add the files of connected emitters, so stay well below.
- * With more files than this, resolving all calls gives the same rows.
+ * External: SQLite allows 32,766 bound parameters; these queries bind one
+ * per file, so stay well below.
  */
 const MAX_CALL_SCOPE_FILES = 10_000;
 
-/** Purge stale heuristics, resolve AST `calls`, optionally re-synthesize. */
 export function runCallResolveAndSynthesis(
   db: CodemapDatabase,
   filePaths?: string[],
@@ -1818,7 +1719,7 @@ export function deleteFilesFromIndex(
     const batch = deleted.slice(i, i + CHUNK);
     const placeholders = batch.map(() => "?").join(",");
     db.run(`DELETE FROM files WHERE path IN (${placeholders})`, batch);
-    // FK CASCADE doesn't reach `source_fts` (virtual table); mirror manually.
+    // External: FK CASCADE doesn't reach `source_fts` (virtual table); mirror manually.
     deleteSourceFtsBatch(db, batch);
   }
   if (!quiet) {
@@ -1837,7 +1738,6 @@ export async function targetedReindex(
   createSchema(db);
 
   const existingPaths = new Set(getAllFileHashes(db).keys());
-  // The same file under another spelling, from before a rename.
   const targets = new Set(targetFiles);
   const folded = new Set(targetFiles.map(foldPath));
   const respelled =
@@ -1867,20 +1767,6 @@ export async function targetedReindex(
 }
 
 /**
- * Run read-only SQL and print results to stdout (`console.table`, or JSON when `opts.json`).
- * Does not throw on invalid SQL: prints an error and returns **1** (CLI-style). With **`json`**, errors are printed as **`{"error":"<message>"}`** on stdout.
- *
- * When `opts.summary` is true, only the row count is emitted — `{"count": N}` with `--json`,
- * `count: N` otherwise. The SQL still executes against the index; `--summary` filters output, not work.
- *
- * When `opts.changedFiles` is provided, rows are post-filtered to those whose path columns
- * (`path`, `file_path`, `from_path`, `to_path`, `resolved_path`) match at least one entry.
- * Rows with no recognised path column pass through (the filter cannot decide; pair with `--summary`
- * if the count of changed-touching rows is what's wanted).
- *
- * With `opts.json`, `opts.recipeActions` go to stderr once, so that stdout stays a plain list
- * (recipe-only feature; ad-hoc SQL never carries actions).
- *
  * When `opts.rows` is provided, the statement is **not** executed: the caller already read those
  * rows (from the same snapshot) and owns `--changed-since` filtering, so nothing can change
  * between the artifact it wrote and the rows printed here.
@@ -1897,9 +1783,7 @@ export function printQueryResult(
     bindValues?: QueryBindValue[] | undefined;
     recipeId?: string | null | undefined;
     root?: string | undefined;
-    /** User-supplied ad-hoc SQL: enables the read-only error translation. */
     adHoc?: boolean;
-    /** Pre-read rows; when given, `sql` / `bindValues` / `changedFiles` are not used. */
     rows?: readonly unknown[] | undefined;
   },
 ): number {
@@ -1963,10 +1847,8 @@ export function printQueryResult(
 }
 
 /**
- * Open the index, run SQL, return all rows, then close. Used by the public **`Codemap.query`** method.
  * Sets `PRAGMA query_only = 1` so DML/DDL slipping through programmatic `Codemap.query`,
  * `codemap apply` recipe SQL, the `cmd-query` paths, or `test:golden` errors at SQLite instead of mutating.
- * @throws On invalid SQL or database errors (same as `better-sqlite3`-style `.all()`).
  */
 export function queryRows(
   sql: string,
@@ -2001,8 +1883,7 @@ export function withQueryRows<T>(
         db.query<Record<string, unknown>>(sql).all(...(bindValues ?? [])),
         db,
       );
-    // The in-memory index is one handle used synchronously, so nothing can
-    // commit in between. Its transactions take a write lock, which a read can't.
+    // Its transactions take a write lock, which a read can't.
     return isEphemeralMode() ? read() : db.transaction(read)();
   });
 }
@@ -2017,7 +1898,6 @@ function withReadonlyQuery<T>(sql: string, run: (db: CodemapDatabase) => T): T {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const enriched = enrichQueryError(message, db, sql);
-    // `run` also throws errors of its own, whose class the callers check.
     if (err instanceof Error && enriched === message) throw err;
     throw new Error(enriched);
   } finally {
@@ -2033,10 +1913,9 @@ function countFts5Rows(db: CodemapDatabase): number {
 }
 
 /**
- * Best-effort FTS5 size telemetry. SQLite's `dbstat` virtual table requires
- * the SQLITE_ENABLE_DBSTAT_VTAB build flag (not always available); fall
- * back to file-bytes accounting via `sum(length(content))` so the line is
- * informational regardless of build flags. (`docs/plans/fts5-mermaid.md` Q7.)
+ * External: SQLite's `dbstat` virtual table requires the
+ * SQLITE_ENABLE_DBSTAT_VTAB build flag (not always available); fall back to
+ * file-bytes accounting via `sum(length(content))`.
  */
 function formatFts5SizeDelta(db: CodemapDatabase): string {
   try {

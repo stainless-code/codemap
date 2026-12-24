@@ -57,7 +57,6 @@ function commit(): string {
   return git(repo, "rev-parse", "HEAD");
 }
 
-/** Changes since `head` for an index that holds `paths` as they are now. */
 function changesSince(
   head: string,
   root: string,
@@ -249,7 +248,6 @@ describe("getChangedFiles", () => {
         if (mark) git(repo, "update-index", mark, ...files);
         writeFileSync(join(repo, "edited.ts"), "edited");
         rmSync(join(repo, "gone.ts"));
-        // The moved file keeps its time.
         renameSync(join(repo, "src"), join(repo, "dist"));
         symlinkSync("dist", join(repo, "src"));
       };
@@ -289,7 +287,6 @@ describe("getChangedFiles", () => {
 });
 
 describe.skipIf(process.platform === "win32")("codemap query", () => {
-  /** Paths `query` answers with, and the Git commands it ran for that. */
   const indexTs = join(import.meta.dir, "..", "index.ts");
 
   function query(root = repo, sql = "SELECT path FROM files") {
@@ -309,13 +306,11 @@ describe.skipIf(process.platform === "win32")("codemap query", () => {
     const rows = JSON.parse(result.stdout.toString()) as { path: string }[];
     return {
       paths: rows.map((row) => row.path).sort(),
-      // Sorted, because some of them run at the same time.
       commands: readFileSync(log, "utf8").trim().split("\n").sort(),
       indexed: /Auto-indexed \((\w+)\)/.exec(result.stderr.toString())?.[1],
     };
   }
 
-  /** Log every Git command, after `script` had a chance to interfere. */
   function wrapGit(script = ""): void {
     writeFileSync(
       join(repo, ".gitignore"),
@@ -380,7 +375,6 @@ describe.skipIf(process.platform === "win32")("codemap query", () => {
 
   test("asks Git for the status beside its other work", () => {
     write("a.ts");
-    // Listing the files can only end well once the status is on its way.
     wrapGit(`if [ "$1" = ls-files ]; then
       for i in $(seq 50); do grep -q status '${repo}/git.log' && break; sleep 0.1; done
       grep -q status '${repo}/git.log' || echo alone >> '${repo}/git.log'
@@ -437,7 +431,6 @@ describe.skipIf(process.platform === "win32")("codemap query", () => {
     wrapGit();
     commit();
     query();
-    // Now Git's index has an outdated time, which `git status` would correct.
     utimesSync(join(repo, "a.ts"), 1, 1);
     const index = () => readFileSync(join(repo, ".git/index"), "hex");
     const before = index();

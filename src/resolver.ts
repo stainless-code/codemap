@@ -26,12 +26,6 @@ let _projectRoot: string | null = null;
 type ImporterKind = "typescript" | "javascript" | "css";
 let runtimeResolver: ModuleResolver | null = null;
 
-/**
- * TypeScript sources import siblings by their emitted name (`./a.js` for
- * `a.ts`), so TS importers try the TS extensions first. A JavaScript importer
- * means the file it names: when `worker.js` and `worker.ts` both exist, Node
- * loads `worker.js`, so JS importers keep the literal extension first.
- */
 const EXTENSION_ALIAS: Record<ImporterKind, Record<string, string[]>> = {
   typescript: {
     ".js": [".ts", ".tsx", ".js"],
@@ -47,9 +41,9 @@ const EXTENSION_ALIAS: Record<ImporterKind, Record<string, string[]>> = {
 };
 
 /**
- * TypeScript reads `x.d.ts` before `x.js` and `x/index.ts`. Those files run, so
- * they stay the target, and a declaration only answers where nothing else does.
- * `node_modules` is left out: packages from npm stay external.
+ * Those files run, so they stay the target, and a declaration only answers
+ * where nothing else does. `node_modules` is left out: packages from npm stay
+ * external.
  */
 const DECLARATION_OPTIONS = {
   extensions: [".d.ts", ".d.mts", ".d.cts"],
@@ -65,25 +59,18 @@ const DECLARATION_OPTIONS = {
 
 const JS_IMPORTER_EXTENSIONS = new Set([".js", ".jsx", ".mjs", ".cjs"]);
 
-/** `true` when CSS rules, not module rules, apply to the file's imports. */
 export function isStylesheet(filePath: string): boolean {
   return extname(filePath).toLowerCase() === ".css";
 }
 
-/**
- * CSS reads `a.css` as `./a.css`. A name without a `.css` file, or with a
- * scope, belongs to a package, and a colon before the file name to a URL.
- */
 function isCssFileSpecifier(source: string): boolean {
   return /^(?:\.\.?\/|[^@/#~:][^:]*\.css(?:[?#]|$))/i.test(source);
 }
 
-/** `true` for `lib/a` and `@scope/lib`, not for paths, `#a`, `node:fs` or URLs. */
 function isPackageSpecifier(source: string): boolean {
   return /^(?:@[^/]+\/)?[^./#@:][^/:]*(?:\/|$)/.test(source);
 }
 
-/** Which rules a file's own imports are resolved with. */
 export function importerKind(absoluteFilePath: string): ImporterKind {
   if (isStylesheet(absoluteFilePath)) return "css";
   return JS_IMPORTER_EXTENSIONS.has(extname(absoluteFilePath).toLowerCase())
@@ -91,10 +78,6 @@ export function importerKind(absoluteFilePath: string): ImporterKind {
     : "typescript";
 }
 
-/**
- * Wire oxc-resolver to the project root and the `tsconfigPath` setting.
- * Call after `initCodemap()` (CLI and `createCodemap` do this for you).
- */
 export function configureResolver(
   projectRoot: string,
   tsconfigPath: string | null,
@@ -112,7 +95,6 @@ export function configureResolver(
   runtimeResolver = createModuleResolver(_projectRoot, tsconfigPath);
 }
 
-/** Maintainer test helper — clears resolver singleton between test cases. */
 export function resetResolverForTest(): void {
   _projectRoot = null;
   runtimeResolver = null;
@@ -188,18 +170,15 @@ function resolverOptions(
   return options;
 }
 
-/** What decides, besides the specifier, where an import leads. */
 interface Query {
   file: string;
   importKind: ImportKind;
-  /** `customConditions` of the tsconfig that the file belongs to. */
   conditions: readonly string[];
   onlyDeclarations: boolean;
 }
 
 export type ModuleResolver = ReturnType<typeof createModuleResolver>;
 
-/** A resolver and its filesystem caches for one project. */
 export function createModuleResolver(
   projectRoot: string,
   tsconfigPath: string | null,
@@ -216,7 +195,6 @@ export function createModuleResolver(
     tsconfigReader,
     answers,
   );
-  /** Goes up when an own package that was a link is a copy now, or not there. */
   let installChanges = 0;
 
   function ownPackageOf(file: string, source: string): OwnPackage | undefined {
@@ -227,16 +205,13 @@ export function createModuleResolver(
     return ownPackages.packageOfImport(path, source);
   }
 
-  /** An import can name a file in another case than the disk does. */
   function spell(path: string): string {
     if (/(?:^|\/)node_modules\//.test(path)) return path;
     diskSpelling ??= { spell: createDiskSpelling(root) };
     return diskSpelling.spell?.(path) ?? path;
   }
-  /** Fingerprint of the resolver inputs the cached factories were built from. */
   let inputsFingerprint: string | null = null;
 
-  /** A lookup with its own caches; `modules` replaces `node_modules`. */
   function createLookup(modules?: string[]) {
     const factories = new Map<string, ResolverFactory>();
     let knownInstallChanges = installChanges;
@@ -272,10 +247,9 @@ export function createModuleResolver(
     }
 
     /**
-     * oxc-resolver applies no `paths` to a file that no tsconfig includes, such
-     * as a test or a script, and resolves nothing at all below a tsconfig that
-     * extends or references a missing file. The nearest tsconfig still says
-     * what an alias means there.
+     * External: oxc-resolver applies no `paths` to a file that no tsconfig
+     * includes, such as a test or a script, and resolves nothing at all below
+     * a tsconfig that extends or references a missing file.
      */
     function findWithoutProject(
       query: Query,
@@ -302,10 +276,6 @@ export function createModuleResolver(
         : findWithoutProject(query, source, error);
     }
 
-    /**
-     * An import of an own package by name leads to its source: also without an
-     * install, and where the manifest only names the build.
-     */
     function findOwn(
       query: Query,
       source: string,
@@ -317,7 +287,6 @@ export function createModuleResolver(
       const { directory, exports } = ownPackage;
       const subpath = `.${source.slice(packageNameOfSpecifier(source).length)}`;
       const folder = join(root, directory);
-      // Inside the package its name leads through `exports`, without a link.
       const search = (options: Partial<Query>): string | null =>
         (exports
           ? find(
@@ -380,9 +349,7 @@ export function createModuleResolver(
       const found =
         (conditions.length > 0
           ? findInProject({ ...query, conditions }, source)
-          : null) ??
-        // A package can name a source for a condition and not contain it.
-        findInProject(query, source);
+          : null) ?? findInProject(query, source);
       return (
         (ownPackage === undefined
           ? found
@@ -394,10 +361,6 @@ export function createModuleResolver(
 
   let lookup = createLookup();
 
-  /**
-   * Resolve static imports, mutating each row's `resolved_path`, and collect `dependencies`
-   * edges only when the target path is in `indexedPaths` (project files).
-   */
   function resolveImports(
     absoluteFilePath: string,
     imports: ImportRow[],
@@ -410,7 +373,6 @@ export function createModuleResolver(
       if (target === null) continue;
       imp.resolved_path = target;
 
-      // Only track dependencies to files within our indexed set
       if (indexedPaths.has(target)) {
         deps.push({ from_path: imp.file_path, to_path: target });
       }
@@ -423,7 +385,6 @@ export function createModuleResolver(
     return tsconfigReader().conditionsFor(absoluteFilePath);
   }
 
-  /** Resolve a string module specifier from `absoluteFilePath`; null when external/unresolvable. */
   function resolveModuleSpecifier(
     absoluteFilePath: string,
     source: string,
@@ -433,15 +394,8 @@ export function createModuleResolver(
   }
 
   /**
-   * Drop cached resolvers so the next lookup re-reads the tsconfig (and every
-   * file it `extends`) plus the project `package.json` maps from disk.
-   *
-   * `clearCache()` empties the resolver's lookup caches only, and whether it
-   * reloads config contents is undocumented. A full rebuild runs because the
-   * extraction fingerprint — which covers resolver inputs — changed, so each
-   * factory is rebuilt from those contents: a persisted `resolved_path` must
-   * describe what the new fingerprint was computed from. Local resolvers from
-   * {@link createLocalModuleResolver} belong to a single run and are not kept.
+   * External: the `clearCache()` empties the resolver's lookup caches only, and
+   * whether it reloads config contents is undocumented.
    */
   function refreshModuleResolution(): void {
     diskSpelling = undefined;
@@ -452,16 +406,11 @@ export function createModuleResolver(
   }
 
   /**
-   * Rebuild the cached factories when `fingerprint` differs from the one they
-   * were built from. A long-running process (watch, MCP, HTTP) keeps its
-   * resolvers across runs: another process may have changed the tsconfig or a
-   * `package.json` and rebuilt the index, after which this process's own
-   * fingerprint check looks current. Its factories would then resolve with the
-   * old config and persist stale `resolved_path` values.
-   *
-   * Callers pass the snapshot {@link computeResolverInputFingerprint} returns
-   * for the run, so the factories and the fingerprint persisted by that run
-   * describe the same inputs.
+   * A long-running process (watch, MCP, HTTP) keeps its resolvers across runs:
+   * another process may have changed the tsconfig or a `package.json` and
+   * rebuilt the index, after which this process's own fingerprint check looks
+   * current. Its factories would then resolve with the old config and persist
+   * stale `resolved_path` values.
    */
   function syncResolverInputs(fingerprint: string): void {
     if (inputsFingerprint === fingerprint) return;
@@ -469,20 +418,15 @@ export function createModuleResolver(
     refreshModuleResolution();
   }
 
-  /**
-   * Keeps what an index run finds on disk about own packages, until the
-   * returned function is called. The queries of a server resolve between runs.
-   */
   function keepAnswers(): () => void {
     answers.keep();
     return () => answers.forget();
   }
 
   /**
-   * Resolve imports for an index update without searching `node_modules`. The
-   * project's own packages can be linked there, so what `isOwnImport` names
-   * uses it, and a declaration file that is found is checked there too, because
-   * a package goes first.
+   * The project's own packages can be linked there, so what `isOwnImport`
+   * names uses it, and a declaration file that is found is checked there too,
+   * because a package goes first.
    */
   function createLocalModuleResolver(isOwnImport: (source: string) => boolean) {
     const lookupLocally = createLookup([]);
