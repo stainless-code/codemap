@@ -52,7 +52,7 @@ describe("groupRowsBy", () => {
   it("uses PATH_COLUMNS in order — picks the first present", () => {
     const rows = [{ from_path: "src/a.ts", to_path: "docs/b.md" }];
     const grouped = groupRowsBy(rows, firstDirectory);
-    expect(grouped[0]?.key).toBe("src"); // from_path wins (path/file_path absent)
+    expect(grouped[0]?.key).toBe("src");
   });
 
   it("buckets path-less rows under <unknown>", () => {
@@ -72,6 +72,12 @@ describe("groupRowsBy", () => {
 });
 
 describe("codeownersGlobToRegex", () => {
+  it("matches a directory and everything beneath it for a trailing '/**'", () => {
+    const re = codeownersGlobToRegex("/docs/**");
+    expect(re.test("docs")).toBe(true);
+    expect(re.test("docs/plans/x.md")).toBe(true);
+    expect(re.test("docs.md")).toBe(false);
+  });
   it("matches anchored directory patterns", () => {
     const re = codeownersGlobToRegex("/src/cli/");
     expect(re.test("src/cli/foo.ts")).toBe(true);
@@ -80,7 +86,7 @@ describe("codeownersGlobToRegex", () => {
   it("matches '*' as a single-segment wildcard", () => {
     const re = codeownersGlobToRegex("*.md");
     expect(re.test("README.md")).toBe(true);
-    expect(re.test("docs/x.md")).toBe(true); // unanchored
+    expect(re.test("docs/x.md")).toBe(true);
     expect(re.test("docs.txt")).toBe(false);
   });
   it("matches '**' as multi-segment", () => {
@@ -96,6 +102,23 @@ describe("loadCodeowners", () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-co-"));
     try {
       expect(loadCodeowners(dir)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("prefers .github/CODEOWNERS, then the root file, then docs/CODEOWNERS", () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-co-"));
+    try {
+      for (const [folder, owner] of [
+        ["docs", "@docs"],
+        [".", "@root"],
+        [".github", "@github"],
+      ] as const) {
+        mkdirSync(join(dir, folder), { recursive: true });
+        writeFileSync(join(dir, folder, "CODEOWNERS"), `* ${owner}`);
+        expect(loadCodeowners(dir)!("a.ts")).toBe(owner);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -117,8 +140,8 @@ describe("loadCodeowners", () => {
       const match = loadCodeowners(dir);
       expect(match).not.toBeNull();
       expect(match!("src/cli/foo.ts")).toBe("@cli-team");
-      expect(match!("README.md")).toBe("@docs"); // last rule wins
-      expect(match!("src/db.ts")).toBe("@core"); // catch-all
+      expect(match!("README.md")).toBe("@docs");
+      expect(match!("src/db.ts")).toBe("@core");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -127,8 +150,15 @@ describe("loadCodeowners", () => {
 
 describe("makePackageBucketizer", () => {
   it("returns the longest matching workspace prefix", () => {
-    const b = makePackageBucketizer(["packages/api", "packages/api-core"]);
+    const b = makePackageBucketizer([
+      "packages/api",
+      "packages/api/plugins/auth",
+      "packages/api-core",
+    ]);
     expect(b("packages/api/src/x.ts")).toBe("packages/api");
+    expect(b("packages/api/plugins/auth/x.ts")).toBe(
+      "packages/api/plugins/auth",
+    );
     expect(b("packages/api-core/src/x.ts")).toBe("packages/api-core");
   });
   it("buckets out-of-workspace paths to <root>", () => {
@@ -186,7 +216,7 @@ describe("discoverWorkspaceRoots", () => {
     }
   });
 
-  it("follows `**` and leaves out what `!` excludes", () => {
+  it("follows `**` to folders with a manifest and leaves out what `!` excludes", () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-ws-"));
     try {
       for (const path of [
@@ -198,6 +228,8 @@ describe("discoverWorkspaceRoots", () => {
         mkdirSync(join(dir, path), { recursive: true });
         writeFileSync(join(dir, path, "package.json"), "{}");
       }
+      mkdirSync(join(dir, "libs/no-manifest"));
+      writeFileSync(join(dir, "libs/no-manifest/index.ts"), "");
       const workspaces = ["!**/fixtures/**", "./libs/**/", "!libs/none"];
       writeFileSync(join(dir, "package.json"), JSON.stringify({ workspaces }));
       expect(discoverWorkspaceRoots(dir)).toEqual(["libs/b/c", "libs/a"]);
