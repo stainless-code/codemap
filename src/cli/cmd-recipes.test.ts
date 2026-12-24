@@ -29,6 +29,88 @@ function runCli(...args: string[]) {
   return { out: stdout.toString(), err: stderr.toString(), exitCode };
 }
 
+describe("a project recipe that can't be loaded", () => {
+  function writeRecipes(files: Record<string, string>): string {
+    const dir = join(root, "state", "recipes");
+    mkdirSync(dir, { recursive: true });
+    for (const [name, text] of Object.entries(files)) {
+      writeFileSync(join(dir, name), text);
+    }
+    return dir;
+  }
+
+  it.each<[reason: string, files: Record<string, string>, error: string]>([
+    ["empty SQL", { "broken.sql": "-- later\n" }, "is empty"],
+    ["a write", { "broken.sql": "DELETE FROM files" }, "must be read-only"],
+    [
+      "bad frontmatter",
+      {
+        "broken.sql": "SELECT 1",
+        "broken.md": "---\nidentity:\n  - a\n  - a\n---\nText\n",
+      },
+      "distinct column names",
+    ],
+  ])("leaves the others working with %s", (_reason, files, error) => {
+    const dir = writeRecipes({ "own.sql": "SELECT 7 AS n", ...files });
+    const warning = new RegExp(
+      `^codemap: skipped a recipe\\. Recipe "broken" at ${join(dir, "broken.sql")}.*${error}.*\n$`,
+    );
+
+    const catalog = runCli("recipes", "--json");
+    const ids = JSON.parse(catalog.out).map((r: { id: string }) => r.id);
+    expect(ids).toContain("own");
+    expect(ids).toContain("fan-out");
+    expect(ids).not.toContain("broken");
+    expect(catalog.err).toMatch(warning);
+
+    const own = runCli("query", "--json", "--recipe", "own");
+    expect(own.out).toBe('[{"n":7}]\n');
+    expect(own.exitCode).toBe(0);
+    expect(own.err).toContain("codemap: skipped a recipe.");
+
+    const asJson = runCli("query", "--json", "--recipe", "broken");
+    expect(asJson.exitCode).toBe(1);
+    expect(asJson.err).toBe("");
+    expect(JSON.parse(asJson.out).error).toContain(error);
+
+    const asText = runCli("query", "--recipe", "broken");
+    expect(asText.exitCode).toBe(1);
+    expect(asText.out).toBe("");
+    expect(asText.err).toMatch(
+      new RegExp(`^codemap: Recipe "broken" at .*${error}.*\n$`),
+    );
+  });
+
+  it("skips a recipe file that can't be read", () => {
+    const dir = writeRecipes({});
+    mkdirSync(join(dir, "broken.sql"));
+    const result = runCli("query", "--json", "--recipe", "broken");
+    expect(result.exitCode).toBe(1);
+    expect(JSON.parse(result.out).error).toContain(join(dir, "broken.sql"));
+    expect(runCli("recipes").exitCode).toBe(0);
+  });
+
+  it("does not fall back to the bundled recipe with the same id", () => {
+    writeRecipes({ "fan-in.sql": "", "call-path.sql": "" });
+    for (const args of [
+      ["query", "--json", "--recipe", "fan-in"],
+      ["query", "--json", "--recipe", "fan-in", "--print-plan"],
+      ["apply", "fan-in", "--json", "--dry-run"],
+      ["trace", "--from", "a", "--to", "b"],
+    ]) {
+      const result = runCli(...args);
+      expect(result.exitCode).toBe(1);
+      expect(JSON.parse(result.out).error).toContain("is empty");
+    }
+    expect(runCli("query", "--print-sql", "fan-in").err).toContain("is empty");
+    const ids = JSON.parse(runCli("recipes", "--json").out).map(
+      (r: { id: string }) => r.id,
+    );
+    expect(ids).not.toContain("fan-in");
+    expect(runCli("context").exitCode).toBe(0);
+  });
+});
+
 describe("codemap recipes", () => {
   it("groups bundled and project recipes before indexing", () => {
     const dir = join(root, "state", "recipes");

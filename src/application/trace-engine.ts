@@ -14,7 +14,11 @@ import {
   takeWithinBudget,
 } from "./output-budget";
 import { executeQuery } from "./query-engine";
-import { getQueryRecipeParams, getQueryRecipeSql } from "./query-recipes";
+import {
+  brokenRecipeError,
+  getQueryRecipeParams,
+  getQueryRecipeSql,
+} from "./query-recipes";
 import { readSnapshot } from "./read-snapshot";
 import { resolveRecipeParams } from "./recipe-params";
 import {
@@ -65,6 +69,17 @@ function executeBundledRecipe(opts: {
 }):
   | { ok: true; rows: Record<string, unknown>[] }
   | { ok: false; error: string; kind: TraceFailureKind } {
+  const sql = getQueryRecipeSql(opts.recipeId);
+  if (sql === undefined) {
+    return {
+      ok: false,
+      error:
+        brokenRecipeError(opts.recipeId) ??
+        `codemap: bundled recipe "${opts.recipeId}" missing`,
+      kind: "internal",
+    };
+  }
+
   const declared = getQueryRecipeParams(opts.recipeId);
   const resolved = resolveRecipeParams({
     recipeId: opts.recipeId,
@@ -73,15 +88,6 @@ function executeBundledRecipe(opts: {
   });
   if (!resolved.ok) {
     return { ok: false, error: resolved.error, kind: "param" };
-  }
-
-  const sql = getQueryRecipeSql(opts.recipeId);
-  if (sql === undefined) {
-    return {
-      ok: false,
-      error: `codemap: bundled recipe "${opts.recipeId}" missing`,
-      kind: "internal",
-    };
   }
 
   const payload = executeQuery({

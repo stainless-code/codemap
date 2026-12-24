@@ -25,6 +25,7 @@ import { MODULE_ROW } from "./coverage-engine";
 import { withCompleteIndex } from "./index-guard";
 import { readFreshLookup, withQueryFreshness } from "./query-freshness";
 import {
+  brokenRecipeError,
   getQueryRecipeCatalogEntry,
   listQueryRecipeCatalog,
 } from "./query-recipes";
@@ -207,7 +208,11 @@ function readRecipesCatalog(): ResourcePayload {
 
 function readOneRecipe(id: string): ResourcePayload | undefined {
   const entry = getQueryRecipeCatalogEntry(id);
-  if (entry === undefined) return undefined;
+  if (entry === undefined) {
+    const broken = brokenRecipeError(id);
+    if (broken !== undefined) throw new Error(broken);
+    return undefined;
+  }
   const [enriched] = enrichWithRecency([entry]);
   return {
     mimeType: "application/json",

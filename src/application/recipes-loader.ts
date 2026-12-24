@@ -108,13 +108,26 @@ export interface LoadRecipesOpts {
   projectDir: string | undefined;
 }
 
-export function loadAllRecipes(opts: LoadRecipesOpts): LoadedRecipe[] {
+export interface LoadedRecipes {
+  recipes: LoadedRecipe[];
+  brokenProjectRecipes: ReadonlyMap<string, string>;
+}
+
+export function loadAllRecipes(opts: LoadRecipesOpts): LoadedRecipes {
   const bundled = readRecipesFromDir(opts.bundledDir, "bundled");
+  const errorsById = new Map<string, string>();
   const project =
     opts.projectDir !== undefined
-      ? readRecipesFromDir(opts.projectDir, "project")
+      ? readRecipesFromDir(opts.projectDir, "project", (id, error) =>
+          errorsById.set(id, error),
+        )
       : [];
-  return mergeRecipes(bundled, project);
+  return {
+    recipes: mergeRecipes(bundled, project).filter(
+      (recipe) => !errorsById.has(recipe.id),
+    ),
+    brokenProjectRecipes: errorsById,
+  };
 }
 
 export function mergeRecipes(
@@ -135,6 +148,7 @@ export function mergeRecipes(
 export function readRecipesFromDir(
   dir: string,
   source: "bundled" | "project",
+  onBroken?: (id: string, error: string) => void,
 ): LoadedRecipe[] {
   if (!existsSync(dir)) return [];
   const stat = statSync(dir);
@@ -147,36 +161,51 @@ export function readRecipesFromDir(
     if (!entry.endsWith(".sql")) continue;
     const id = entry.slice(0, -".sql".length);
     if (id.length === 0) continue;
-    const sqlPath = join(dir, entry);
-    const sql = readFileSync(sqlPath, "utf8");
-    validateRecipeSql(id, sqlPath, sql);
-
-    const mdPath = join(dir, `${id}.md`);
-    const md = existsSync(mdPath) ? readFileSync(mdPath, "utf8") : undefined;
-    const { actions, params, category, identity, anchor, plan, body } =
-      md !== undefined
-        ? extractFrontmatterAndBody(md, { id, path: mdPath })
-        : { ...NO_FRONTMATTER, body: undefined };
-    const description =
-      body !== undefined ? firstNonEmptyLine(body) : undefined;
-
-    recipes.push({
-      id,
-      sql,
-      description,
-      body,
-      actions,
-      params,
-      ...(category !== undefined && { category }),
-      ...(identity !== undefined && { identity }),
-      ...(anchor !== undefined && { anchor }),
-      ...(plan !== undefined && { plan }),
-      source,
-      shadows: false,
-    });
+    try {
+      recipes.push(readRecipe(dir, id, source));
+    } catch (error) {
+      if (onBroken === undefined) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      const namesRecipe = message.startsWith(`Recipe "${id}" at `);
+      const prefix = errorPrefix({ id, path: join(dir, entry) });
+      onBroken(id, namesRecipe ? message : `${prefix}${message}`);
+    }
   }
 
   return recipes.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+function readRecipe(
+  dir: string,
+  id: string,
+  source: "bundled" | "project",
+): LoadedRecipe {
+  const sqlPath = join(dir, `${id}.sql`);
+  const sql = readFileSync(sqlPath, "utf8");
+  validateRecipeSql(id, sqlPath, sql);
+
+  const mdPath = join(dir, `${id}.md`);
+  const md = existsSync(mdPath) ? readFileSync(mdPath, "utf8") : undefined;
+  const { actions, params, category, identity, anchor, plan, body } =
+    md !== undefined
+      ? extractFrontmatterAndBody(md, { id, path: mdPath })
+      : { ...NO_FRONTMATTER, body: undefined };
+  const description = body !== undefined ? firstNonEmptyLine(body) : undefined;
+
+  return {
+    id,
+    sql,
+    description,
+    body,
+    actions,
+    params,
+    ...(category !== undefined && { category }),
+    ...(identity !== undefined && { identity }),
+    ...(anchor !== undefined && { anchor }),
+    ...(plan !== undefined && { plan }),
+    source,
+    shadows: false,
+  };
 }
 
 export function validateRecipeSql(
