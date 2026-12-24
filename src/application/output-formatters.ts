@@ -80,6 +80,34 @@ export function noLocatableFindingsWarning(
   return `codemap: --format ${format}: recipe / SQL emitted ${rows.length} row(s) with no file_path / path / to_path / from_path column — these aren't findings, skipping. (Aggregate recipes like index-summary don't map to ${format} v1.)`;
 }
 
+export function unusableRowsWarning(
+  format: string,
+  rows: Record<string, unknown>[],
+): string | undefined {
+  if (rows.length === 0) return undefined;
+  if (format === "mermaid") {
+    const hasEdge = rows.some(
+      (row) =>
+        readString(row, "from") !== undefined &&
+        readString(row, "to") !== undefined,
+    );
+    if (hasEdge) return undefined;
+    return `codemap: --format mermaid: ${rows.length} row(s) have no from/to columns — these aren't edges, skipping. Mermaid needs rows shaped as {from, to, label?, kind?}.`;
+  }
+  if (format === "diff") {
+    const hasEdit = rows.some(
+      (row) =>
+        readString(row, "file_path") !== undefined &&
+        readPositiveInt(row, "line_start") !== undefined &&
+        readString(row, "before_pattern") !== undefined &&
+        readDiffAfterPattern(row) !== undefined,
+    );
+    if (hasEdit) return undefined;
+    return `codemap: --format diff: ${rows.length} row(s) have no file_path/line_start/before_pattern/after_pattern columns — these aren't edits, skipping.`;
+  }
+  return undefined;
+}
+
 export function formattedOutputIncompatibility(
   incompatibleWith: string,
   offenders: readonly string[],

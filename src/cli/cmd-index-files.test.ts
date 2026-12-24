@@ -136,6 +136,9 @@ describe("codemap --files", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toContain("nothing was indexed");
+    expect(result.stderr).toContain(
+      'no project file matches "apps/web/src/gone.ts"',
+    );
     expect(result.stdout).not.toContain("Targeted reindex");
   });
 

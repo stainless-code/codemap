@@ -63,6 +63,28 @@ describe("parseCodemapUserConfig / defineConfig", () => {
       parseCodemapUserConfig({ clones: { mode: "renamed" } }),
     ).toThrow(/strict/);
   });
+
+  it("rejects duplicate gate names", () => {
+    expect(() =>
+      parseCodemapUserConfig({
+        gates: [
+          { name: "same", recipe: "fan-in", level: "error" },
+          { name: "same", recipe: "fan-in", level: "error" },
+        ],
+      }),
+    ).toThrow(/Duplicate gate name "same" \(also at gates\.0\)/);
+  });
+
+  it("rejects duplicate boundary names", () => {
+    expect(() =>
+      parseCodemapUserConfig({
+        boundaries: [
+          { name: "same", from_glob: "a/**", to_glob: "b/**" },
+          { name: "same", from_glob: "c/**", to_glob: "d/**" },
+        ],
+      }),
+    ).toThrow(/Duplicate boundary rule name "same" \(also at boundaries\.0\)/);
+  });
 });
 
 describe("resolveCodemapConfig", () => {
@@ -108,6 +130,26 @@ describe("resolveCodemapConfig", () => {
     writeFileSync(join(dir, "tsconfig.json"), "{}");
     const r = resolveCodemapConfig(dir, { tsconfigPath: null });
     expect(r.tsconfigPath).toBeNull();
+  });
+
+  it("rejects a tsconfigPath that does not exist", () => {
+    expect(() =>
+      resolveCodemapConfig(dir, { tsconfigPath: "nope.json" }),
+    ).toThrow(/tsconfigPath "nope.json" does not exist/);
+  });
+
+  it("rejects a tsconfigPath that is a folder", () => {
+    mkdirSync(join(dir, "tsconfig-dir"), { recursive: true });
+    expect(() =>
+      resolveCodemapConfig(dir, { tsconfigPath: "tsconfig-dir" }),
+    ).toThrow(/tsconfigPath "tsconfig-dir" is a folder/);
+  });
+
+  it("rejects a tsconfigPath that is not a tsconfig", () => {
+    writeFileSync(join(dir, "tsconfig.json"), "not json");
+    expect(() =>
+      resolveCodemapConfig(dir, { tsconfigPath: "tsconfig.json" }),
+    ).toThrow(/tsconfigPath "tsconfig.json" is not readable as a tsconfig/);
   });
 
   it("resolves explicit tsconfigPath", () => {
@@ -420,5 +462,15 @@ describe("loadUserConfig", () => {
       "export default { extra: 1 };\n",
     );
     await expect(loadUserConfig(dir)).rejects.toThrow(/extra/);
+  });
+
+  it("config.ts without a default export throws at load", async () => {
+    const stateDir = join(dir, ".codemap");
+    mkdirSync(stateDir, { recursive: true });
+    writeFileSync(
+      join(stateDir, "config.ts"),
+      "export const cfg = { include: ['**/*.ts'] };\n",
+    );
+    await expect(loadUserConfig(dir)).rejects.toThrow(/no default export/);
   });
 });

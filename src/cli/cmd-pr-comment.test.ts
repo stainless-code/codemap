@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { parsePrCommentRest, runPrCommentCmd } from "./cmd-pr-comment";
 
@@ -47,6 +50,34 @@ describe("runPrCommentCmd stdin guard", () => {
       stderr.mockRestore();
       if (desc) Object.defineProperty(process.stdin, "isTTY", desc);
       else Reflect.deleteProperty(process.stdin, "isTTY");
+    }
+  });
+
+  it("names the expected shape when --shape audit gets SARIF input", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-pr-comment-"));
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      writeFileSync(
+        join(root, "findings.sarif"),
+        JSON.stringify({ version: "2.1.0", runs: [] }),
+      );
+      await runPrCommentCmd({
+        root,
+        configFile: undefined,
+        inputPath: join(root, "findings.sarif"),
+        shape: "audit",
+        json: false,
+      });
+      expect(process.exitCode).toBe(1);
+      const message = String(stderr.mock.calls[0]?.[0] ?? "");
+      expect(message).toContain(
+        'expected an audit envelope with a "deltas" object',
+      );
+      expect(message).not.toContain("Object.entries");
+      process.exitCode = 0;
+    } finally {
+      stderr.mockRestore();
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

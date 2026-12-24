@@ -53,13 +53,52 @@ const gateConfigSchema = z
 
 export type GateConfig = z.infer<typeof gateConfigSchema>;
 
+function duplicateNameIssues<T>(
+  items: readonly T[],
+  keyOf: (item: T) => string,
+  messageOf: (item: T, firstIndex: number) => string,
+  ctx: {
+    addIssue(issue: {
+      code: "custom";
+      path: (string | number)[];
+      message: string;
+    }): void;
+  },
+): void {
+  const firstIndexByKey = new Map<string, number>();
+  items.forEach((item, index) => {
+    const key = keyOf(item);
+    const firstIndex = firstIndexByKey.get(key);
+    if (firstIndex === undefined) {
+      firstIndexByKey.set(key, index);
+      return;
+    }
+    ctx.addIssue({
+      code: "custom",
+      path: [index, "name"],
+      message: messageOf(item, firstIndex),
+    });
+  });
+}
+
 /**
  * Zod schema for user config (`<state-dir>/config.{ts,js,json}`, `defineConfig`, API).
  * Unknown keys are rejected (`.strict()`).
  */
 export const codemapUserConfigSchema = z
   .object({
-    gates: z.array(gateConfigSchema).optional(),
+    gates: z
+      .array(gateConfigSchema)
+      .superRefine((gates, ctx) =>
+        duplicateNameIssues(
+          gates,
+          (gate) => gate.name,
+          (gate, firstIndex) =>
+            `Duplicate gate name "${gate.name}" (also at gates.${firstIndex}); names must be unique.`,
+          ctx,
+        ),
+      )
+      .optional(),
     root: z
       .string()
       .optional()
@@ -132,7 +171,9 @@ export const codemapUserConfigSchema = z
     autoIndex: z
       .boolean()
       .optional()
-      .describe("Build or refresh the index before queries. Defaults to true."),
+      .describe(
+        "Build or refresh the index before queries. Defaults to true. When false, queries warn only when the index is behind the last commit or pending sync; uncommitted edits are not mentioned.",
+      ),
     watchSyncTimeoutMs: z
       .number()
       .int()
@@ -271,6 +312,15 @@ export const codemapUserConfigSchema = z
           })
           .strict(),
       )
+      .superRefine((boundaries, ctx) =>
+        duplicateNameIssues(
+          boundaries,
+          (boundary) => boundary.name,
+          (boundary, firstIndex) =>
+            `Duplicate boundary rule name "${boundary.name}" (also at boundaries.${firstIndex}); names must be unique.`,
+          ctx,
+        ),
+      )
       .optional()
       .describe(
         "Architecture-boundary rules. Each row is reconciled into the `boundary_rules` table at index time and matched against every import by the bundled `rule-violations` recipe.",
@@ -336,25 +386,15 @@ export const codemapUserConfigSchema = z
             .describe("Calls whose callee name matches `callee`."),
         ]),
       )
-      .superRefine((rules, ctx) => {
-        // `name` is the PRIMARY KEY of both rule tables and is surfaced as
-        // `rule_name`, so a per-kind duplicate would fail the INSERT with a raw
-        // UNIQUE error from inside the index run instead of naming the entry.
-        const firstIndexByKey = new Map<string, number>();
-        rules.forEach((rule, index) => {
-          const key = `${rule.kind} ${rule.name}`;
-          const firstIndex = firstIndexByKey.get(key);
-          if (firstIndex === undefined) {
-            firstIndexByKey.set(key, index);
-            return;
-          }
-          ctx.addIssue({
-            code: "custom",
-            path: [index, "name"],
-            message: `Duplicate ${rule.kind} rule name "${rule.name}" (also at rules.${firstIndex}); names must be unique within a kind.`,
-          });
-        });
-      })
+      .superRefine((rules, ctx) =>
+        duplicateNameIssues(
+          rules,
+          (rule) => `${rule.kind} ${rule.name}`,
+          (rule, firstIndex) =>
+            `Duplicate ${rule.kind} rule name "${rule.name}" (also at rules.${firstIndex}); names must be unique within a kind.`,
+          ctx,
+        ),
+      )
       .optional()
       .describe(
         "Declarative rule packs. Each entry is reconciled into `banned_import_rules` / `banned_call_rules` at index time and matched against every import and call by the bundled `rule-violations` recipe. Rows are predicates, not verdicts.",

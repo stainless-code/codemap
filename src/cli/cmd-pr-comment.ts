@@ -167,6 +167,12 @@ export async function runPrCommentCmd(opts: PrCommentOpts): Promise<void> {
       return;
     }
 
+    const shapeError = shapeMismatchMessage(parsed, detected);
+    if (shapeError !== null) {
+      emitPrCommentError(shapeError, opts.json);
+      return;
+    }
+
     const rendered =
       detected === "audit"
         ? renderAuditComment(parsed as Parameters<typeof renderAuditComment>[0])
@@ -185,6 +191,31 @@ export async function runPrCommentCmd(opts: PrCommentOpts): Promise<void> {
       opts.json,
     );
   }
+}
+
+function shapeMismatchMessage(
+  parsed: unknown,
+  shape: "audit" | "sarif",
+): string | null {
+  const record =
+    typeof parsed === "object" && parsed !== null
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  if (shape === "audit") {
+    const deltas = record?.["deltas"];
+    if (
+      typeof deltas !== "object" ||
+      deltas === null ||
+      Array.isArray(deltas)
+    ) {
+      return 'expected an audit envelope with a "deltas" object (from `codemap audit --json`). Pass --shape sarif if the input is a SARIF document.';
+    }
+    return null;
+  }
+  if (!Array.isArray(record?.["runs"])) {
+    return 'expected a SARIF document with a "runs" array (from `codemap audit --format sarif` or `codemap query --format sarif`). Pass --shape audit if the input is an audit envelope.';
+  }
+  return null;
 }
 
 function emitPrCommentError(message: string, json: boolean) {

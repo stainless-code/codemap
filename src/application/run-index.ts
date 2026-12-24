@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { includeNoMatchMessage, isDefaultInclude } from "../config";
 import {
   createSchema,
   deleteMeta,
@@ -585,6 +586,14 @@ function collectForRebuild(
   bundled: string[],
 ): string[] {
   const files = collectFiles({ ...context, bundled });
+  if (
+    !quiet &&
+    files.length === 0 &&
+    bundled.length === 0 &&
+    !isDefaultInclude(context.config.include)
+  ) {
+    console.error(includeNoMatchMessage(context.config.include));
+  }
   if (!quiet && bundled.length > 0) {
     console.log(
       `  Left out ${bundled.length} bundled or minified files. To index them, set skipBundledFiles to false.`,

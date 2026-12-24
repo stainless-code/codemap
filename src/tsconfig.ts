@@ -474,17 +474,28 @@ function matchingPattern(
   return best;
 }
 
-function readTsconfig(path: string): TsconfigFile | undefined {
-  let config: Record<string, unknown>;
+function readTsconfigObject(path: string): Record<string, unknown> | undefined {
   try {
-    config = record(
-      JSON.parse(
-        stripJsonCommentsAndTrailingCommas(readFileSync(path, "utf8")),
-      ),
+    const parsed: unknown = JSON.parse(
+      stripJsonCommentsAndTrailingCommas(readFileSync(path, "utf8")),
     );
+    return typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
   } catch {
     return undefined;
   }
+}
+
+export function isReadableTsconfig(path: string): boolean {
+  return readTsconfigObject(path) !== undefined;
+}
+
+function readTsconfig(path: string): TsconfigFile | undefined {
+  const config = readTsconfigObject(path);
+  if (config === undefined) return undefined;
   const options = record(config.compilerOptions);
   const list = (value: unknown): string[] | undefined =>
     Array.isArray(value) ? strings(value) : undefined;

@@ -79,6 +79,7 @@ import {
   formatQueryRows,
   formattedOutputIncompatibility,
   noLocatableFindingsWarning,
+  unusableRowsWarning,
 } from "./output-formatters";
 import {
   baselineQueryIncompatibility,
@@ -2000,6 +2001,8 @@ function runFormattedQuery(args: {
   const rows = payload as Record<string, unknown>[];
   const locWarning = noLocatableFindingsWarning(args.format, rows);
   if (locWarning !== undefined) console.error(locWarning);
+  const unusableWarning = unusableRowsWarning(args.format, rows);
+  if (unusableWarning !== undefined) console.error(unusableWarning);
   const formatted = formatQueryRows({
     rows,
     format: args.format,

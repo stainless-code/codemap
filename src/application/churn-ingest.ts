@@ -282,6 +282,14 @@ function canIdleSkipChurn(
   return getMeta(db, META_CHURN_CONFIG_FINGERPRINT) === fp;
 }
 
+const warnedChurnMessages = new Set<string>();
+
+function warnOnce(message: string): void {
+  if (warnedChurnMessages.has(message)) return;
+  warnedChurnMessages.add(message);
+  console.error(message);
+}
+
 function tryConfigChurnFallback(
   db: CodemapDatabase,
   projectRoot: string,
@@ -294,7 +302,12 @@ function tryConfigChurnFallback(
     projectRoot,
     churnFile,
   });
-  if (!loaded || !loaded.ok) return null;
+  if (!loaded || !loaded.ok) {
+    warnOnce(
+      `[churn] ${(loaded?.error ?? "config churn.file ingest failed").replace(/\.$/, "")}; no churn rows were loaded from it.`,
+    );
+    return null;
+  }
   if (!quiet) {
     console.error(
       `[churn] file_churn loaded from config churn.file: ${loaded.ingested} files`,
@@ -582,6 +595,15 @@ export function ingestFileChurnFromGit(
         merge ? scopePaths : undefined,
         ignoresCase,
       );
+  if (
+    (!log.ok || log.stdout.trim() === "") &&
+    since !== null &&
+    resolveCommit(projectRoot, since) === null
+  ) {
+    warnOnce(
+      `[churn] churn.since "${since}" was not found, so no Git history is counted from it.`,
+    );
+  }
   if (!log.ok) {
     const reason = `skipped: git log failed (${log.stderr})`;
     if (!quiet) console.error(`[churn] ${reason}`);
@@ -649,7 +671,9 @@ export function refreshFileChurn(
     });
     if (!loaded?.ok) {
       const reason = loaded?.error ?? "config churn.file ingest failed";
-      if (!quiet) console.error(`[churn] ${reason}`);
+      warnOnce(
+        `[churn] ${reason.replace(/\.$/, "")}; ${mode === "full" ? "using Git history instead" : "keeping the churn already in the index"}.`,
+      );
       if (mode !== "full" || loaded?.cause === "no-indexed-rows") {
         fillIngestedChurnGaps(db);
         return {

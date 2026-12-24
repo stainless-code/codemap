@@ -82,7 +82,7 @@ Error-level violations fail the step by default. Set `fail-on: warning` to fail 
 | `package-manager`   | Override autodetect (`npm` / `pnpm` / `yarn` / `bun`, …)               |
 | `version`           | Pin CLI; wins over the project pin. Empty → project pin, installed copy, `package.json` version, or `@latest` |
 | `mode` / `recipe`   | See Modes                                                              |
-| `params`            | Multiline `key=value` for parametrised recipes (`mode: recipe`)        |
+| `params`            | Multiline `key=value` for parametrised recipes (`mode: recipe`); lines starting with `#` are skipped |
 | `baseline`          | Saved baseline name → `query --baseline` (`mode: recipe`)              |
 | `audit-base`        | Git ref for `audit --base`; empty → `github.base_ref` on PRs           |
 | `gate-base`         | Git ref for `gate --base`. Defaults to the PR base SHA.                 |
@@ -91,7 +91,7 @@ Error-level violations fail the step by default. Set `fail-on: warning` to fail 
 | `upload-sarif`      | Default `true` — needs Advanced Security on private repos              |
 | `pr-comment`        | Opt-in markdown summary via `codemap pr-comment`                       |
 | `fail-on`           | Gate mode accepts `any` (default, same as `error`), `error`, or `warning`. Other modes accept `any` or `never`. |
-| `changed-since`     | Filter rows to files changed since a ref                               |
+| `changed-since`     | Recipe mode only: filter rows to files changed since a ref. In other modes the Action warns that the input has no effect there |
 | `group-by`          | `owner` / `directory` / `package`                                      |
 | `state-dir`         | Override `.codemap/` (also where `.codemap/version` is read)           |
 | `token`             | SARIF upload + PR comment; empty → `github.token`                      |

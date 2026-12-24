@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -12,6 +12,7 @@ import {
 import type { CodemapUserConfig, GateConfig } from "./config-schema";
 import { DEFAULT_MIN_CLONE_TOKENS, NEAREST_TSCONFIG } from "./constants";
 import { canonicalFsPath } from "./path-containment";
+import { isReadableTsconfig } from "./tsconfig";
 
 export type { CodemapUserConfig, GateConfig } from "./config-schema";
 
@@ -241,7 +242,7 @@ export function resolveCodemapConfig(
       : join(stateDir, STATE_DB_NAME);
   const include =
     user?.include !== undefined
-      ? [...user.include]
+      ? expandFolderPatterns(user.include, absRoot)
       : [...DEFAULT_INCLUDE_PATTERNS];
   const excludeDirNames = new Set<string>(
     user?.excludeDirNames !== undefined
@@ -251,8 +252,9 @@ export function resolveCodemapConfig(
   let tsconfigPath: string | null;
   if (user?.tsconfigPath === null) {
     tsconfigPath = null;
-  } else if (user?.tsconfigPath) {
+  } else if (user?.tsconfigPath !== undefined) {
     tsconfigPath = resolve(absRoot, user.tsconfigPath);
+    assertUsableTsconfig(user.tsconfigPath, tsconfigPath);
   } else {
     tsconfigPath = NEAREST_TSCONFIG;
   }
@@ -367,6 +369,52 @@ export function resolveCodemapConfig(
   };
 }
 
+function assertUsableTsconfig(setting: string, resolved: string): void {
+  const stat = statSync(resolved, { throwIfNoEntry: false });
+  if (stat === undefined) {
+    throw new TypeError(
+      `Codemap config: tsconfigPath "${setting}" does not exist (looked for ${resolved}). Fix the path or remove the setting.`,
+    );
+  }
+  if (stat.isDirectory()) {
+    throw new TypeError(
+      `Codemap config: tsconfigPath "${setting}" is a folder, not a tsconfig file. Name the tsconfig file or remove the setting.`,
+    );
+  }
+  if (!stat.isFile() || !isReadableTsconfig(resolved)) {
+    throw new TypeError(
+      `Codemap config: tsconfigPath "${setting}" is not readable as a tsconfig. Fix the file or remove the setting.`,
+    );
+  }
+}
+
+export function includeNoMatchMessage(patterns: readonly string[]): string {
+  if (patterns.length === 0) {
+    return `The "include" setting is empty, so the index is empty and this answer says nothing about the code. Fix the patterns in the Codemap config.`;
+  }
+  return `The "include" patterns (${patterns.join(", ")}) match no files, so the index is empty and this answer says nothing about the code. Fix the patterns in the Codemap config.`;
+}
+
+function expandFolderPatterns(
+  patterns: readonly string[],
+  root: string,
+): string[] {
+  return patterns.map((pattern) => {
+    const negated = pattern.startsWith("!");
+    const body = negated ? pattern.slice(1) : pattern;
+    const prefix = negated ? "!" : "";
+    if (body.endsWith("/")) return `${prefix}${body}**`;
+    const literal = body.replace(/^\.\//, "");
+    if (/[*?[\]{}]/.test(literal)) return pattern;
+    if (
+      statSync(join(root, literal), { throwIfNoEntry: false })?.isDirectory()
+    ) {
+      return `${prefix}${body}/**`;
+    }
+    return pattern;
+  });
+}
+
 export async function loadUserConfig(
   root: string,
   explicitPath?: string,
@@ -382,10 +430,12 @@ export async function loadUserConfig(
       const out = await def();
       return validate(out);
     }
-    if (def && typeof def === "object") {
+    if (def && typeof def === "object" && !Array.isArray(def)) {
       return validate(def);
     }
-    return undefined;
+    throw new TypeError(
+      `Codemap config: ${file} has no default export. Add one, for example: export default { include: ["src/**/*.ts"] };`,
+    );
   };
 
   if (explicitPath) {
