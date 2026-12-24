@@ -89,11 +89,9 @@ beforeEach(() => {
   git(["config", "user.name", "Test"]);
   git(["config", "commit.gpgsign", "false"]);
 
-  // Base commit — only a.ts.
   baseSha = commitFiles("base", {
     "src/a.ts": "export const a = 1;\n",
   });
-  // Head commit — adds b.ts, removes a.ts.
   rmSync(join(projectRoot, "src", "a.ts"));
   headSha = commitFiles("head", {
     "src/b.ts": "export const b = 2;\n",
@@ -111,8 +109,6 @@ describe("ephemeral mode", () => {
           throw new Error("reindex must not run in ephemeral mode");
         },
       });
-      // The exported helper reaches the guard the snapshot wrapper relies on:
-      // a mode refusal, not a retryable reindex failure.
       expect(populated).toMatchObject({ code: "ephemeral-refused" });
       expect(existsSync(join(projectRoot, ".codemap", "audit-cache"))).toBe(
         false,
@@ -232,7 +228,6 @@ describe("populateWorktree + lookupCacheEntry", () => {
       projectRoot,
       sha: baseSha,
       reindex: async (worktreePath) => {
-        // Stand-in for the real reindex — just create an empty cached DB.
         const db = openCodemapDatabase(
           join(worktreePath, ".codemap", "index.db"),
         );
@@ -308,10 +303,8 @@ describe("populateWorktree + lookupCacheEntry", () => {
     await populateWorktree({ projectRoot, sha: baseSha, reindex });
     expect(reindexCalls).toBe(1);
 
-    // Caller checks cache before populating — the engine path does this.
     const hit = lookupCacheEntry(baseSha, { projectRoot });
     expect(hit).not.toBeUndefined();
-    // Confirm we never called reindex again because the caller skipped populate.
     expect(reindexCalls).toBe(1);
   });
 
@@ -382,9 +375,7 @@ describe("populateWorktree + lookupCacheEntry", () => {
     const r = await populateWorktree({
       projectRoot,
       sha: "0000000000000000000000000000000000000000",
-      reindex: async () => {
-        // never called
-      },
+      reindex: async () => {},
     });
     expect(r).toMatchObject({ code: "worktree-add-failed" });
   });
@@ -401,7 +392,6 @@ describe("runAuditFromRef — end-to-end against a fixture repo", () => {
     const db = openCodemapDatabase(dbPath);
     try {
       createTables(db);
-      // Walk worktree's src/ and insert each .ts file into `files`.
       const { readdirSync } = await import("node:fs");
       const srcDir = join(worktreePath, "src");
       if (existsSync(srcDir)) {
@@ -423,7 +413,6 @@ describe("runAuditFromRef — end-to-end against a fixture repo", () => {
   let liveDb: CodemapDatabase | undefined;
 
   beforeEach(() => {
-    // The "head" live DB has b.ts indexed.
     liveDb = openCodemapDatabase(":memory:");
     createTables(liveDb);
     db().run(
@@ -461,7 +450,6 @@ describe("runAuditFromRef — end-to-end against a fixture repo", () => {
       ref: "HEAD~1",
       sha: baseSha,
     });
-    // a.ts in base, b.ts in head → added: b.ts, removed: a.ts.
     expect(env.deltas.files!.added).toEqual([
       { path: "src/b.ts", attribution: "introduced" },
     ]);
@@ -533,7 +521,6 @@ describe("runAuditFromRef — end-to-end against a fixture repo", () => {
     });
     if ("error" in cached) throw new Error(cached.error);
 
-    // Fill the default cache budget and make the cached base the oldest entry.
     for (let i = 0; i < 5; i += 1) {
       mkdirSync(join(cached.worktreePath, "..", `filler-${i}`));
     }
@@ -551,7 +538,6 @@ describe("runAuditFromRef — end-to-end against a fixture repo", () => {
     });
     await ready.promise;
 
-    // Queue publication while the audit starts on the cached base.
     publish.resolve();
     const [result, populated] = await Promise.all([
       runAuditFromRef({
@@ -571,7 +557,6 @@ describe("runAuditFromRef — end-to-end against a fixture repo", () => {
   });
 
   it("per-delta override uses query_baselines for that delta only", async () => {
-    // Save a baseline that pretends the 'files' set was empty at audit time.
     db().run(
       `INSERT INTO query_baselines (name, recipe_id, sql, rows_json, row_count, git_ref, created_at)
        VALUES ('pr-files', NULL, 'SELECT path FROM files', '[]', 0, 'abc', 1700000000000)`,
@@ -593,7 +578,6 @@ describe("runAuditFromRef — end-to-end against a fixture repo", () => {
     for (const row of env.deltas.files!.added) {
       expect(row).not.toHaveProperty("attribution");
     }
-    // dependencies + deprecated still resolve via the worktree (source: ref).
     expect(env.deltas.dependencies?.base.source).toBe("ref");
     expect(env.deltas.deprecated?.base.source).toBe("ref");
   });

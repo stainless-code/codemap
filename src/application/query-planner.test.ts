@@ -109,8 +109,6 @@ describe("query-planner — importer prefilter", () => {
       expect(plan.mode).toBe("scoped");
       expect(plan.files).toContain("src/lib/other.ts");
       expect(plan.files).not.toContain("src/lib/nosy.ts");
-      // The hinted sibling import is resolved; the two unrelated ones never
-      // reach the resolver.
       expect(seen).toContain("./permissions");
       expect(seen).not.toContain("./docs");
       expect(seen).not.toContain("./schema.graphql");
@@ -199,8 +197,6 @@ describe("query-planner — file anchor importers without an index", () => {
       "src/lib/base.ts",
       'export function base(): string {\n  return "b";\n}\n',
     );
-    // A barrel re-exports the anchor: it imports the target, so it is one hop
-    // away and the next hop has to resolve the barrel's own specifier.
     write(
       "src/lib/index.ts",
       'export { base } from "./base";\nexport const lib = 1;\n',

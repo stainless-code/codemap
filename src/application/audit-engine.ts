@@ -28,12 +28,6 @@ export interface AuditDelta {
   removed: unknown[];
 }
 
-/**
- * Per-delta snapshot metadata — discriminated by `source`. `"baseline"` (B.6
- * reuse) loads rows from the `query_baselines` table; `"ref"` materialises the
- * snapshot via `git archive | tar -x` + reindex (`--base <ref>`). Per-delta because audits
- * can mix sources (e.g. `--base origin/main --files-baseline pr-files`).
- */
 export type AuditBase = AuditBaseFromBaseline | AuditBaseFromRef;
 
 export interface AuditBaseFromBaseline {
@@ -45,41 +39,21 @@ export interface AuditBaseFromBaseline {
 
 export interface AuditBaseFromRef {
   source: "ref";
-  /** User-supplied ref string (e.g. `origin/main`, `HEAD~5`, `v1.0.0`). */
   ref: string;
-  /** Resolved sha — what `git rev-parse --verify` returned. */
   sha: string;
-  /** When the worktree-side `.codemap/index.db` was last indexed (cache-mtime). */
   indexed_at: number;
 }
 
-/**
- * Current-state metadata at audit time. `indexed_at` reflects the live
- * `.codemap/index.db`'s last index run — `cmd-audit.ts` runs an incremental
- * index prelude (unless `--no-index`) so this is fresh by default.
- */
 export interface AuditHead {
   sha: string | null;
   indexed_at: number;
 }
 
-/**
- * The audit envelope shape — `{head, deltas}`. Each delta in the map carries
- * its own `base` (per-delta baseline; see {@link AuditDelta}). Deltas the user
- * didn't request (no baseline → no entry) are absent from the map.
- *
- * CI verdicts come from config-declared gates via `codemap gate`.
- */
 export interface AuditEnvelope {
   head: AuditHead;
   deltas: Record<string, AuditDelta>;
 }
 
-/**
- * The error returned when audit can't proceed (baseline not found, column-set
- * mismatch on a delta, etc.). The CLI surfaces it through the same
- * `{"error":"…"}` JSON shape as `cmd-query` errors.
- */
 export interface AuditError {
   error: string;
 }
@@ -168,22 +142,12 @@ export const V1_DELTAS: readonly AuditDeltaSpec[] = [
   },
 ] as const;
 
-/**
- * Deterministic finding key for audit delta attribution — projects `row` to
- * `spec.requiredColumns` (canonical order) then `JSON.stringify`, matching
- * {@link diffRows} multiset identity on projected rows.
- */
 export function findingKey(row: unknown, spec: AuditDeltaSpec): string {
   return rowKey(row, spec.requiredColumns);
 }
 
-/** Row metadata on `added[]` when `base.source` is `"ref"` (`audit --base`). */
 export type AuditAttribution = "introduced" | "inherited";
 
-/**
- * Key set from projected base rows — membership drives introduced vs inherited
- * on each `added` row after multiset diff.
- */
 export function buildFindingKeySet(
   rows: unknown[],
   spec: AuditDeltaSpec,
@@ -195,11 +159,6 @@ export function buildFindingKeySet(
   return set;
 }
 
-/**
- * Tag each `added` row with `attribution` by key membership in the base set.
- * `introduced` = key absent at merge base; `inherited` = key present (e.g.
- * multiset surplus on a pre-existing finding).
- */
 export function tagAddedWithAttribution(
   added: unknown[],
   baseKeySet: Set<string>,
@@ -218,7 +177,6 @@ export function tagAddedWithAttribution(
   });
 }
 
-/** Per-delta summary counts; attribution breakdown only for ref-sourced audits. */
 export function summarizeAttributedDelta(delta: AuditDelta): {
   base: AuditDelta["base"];
   added: number;
@@ -250,7 +208,6 @@ export function summarizeAttributedDelta(delta: AuditDelta): {
   };
 }
 
-/** Shared `--summary` collapse for CLI / MCP / HTTP audit transports. */
 export function collapseAuditEnvelopeForSummary(envelope: AuditEnvelope): {
   head: AuditHead;
   deltas: Record<string, ReturnType<typeof summarizeAttributedDelta>>;
@@ -265,12 +222,6 @@ export function collapseAuditEnvelopeForSummary(envelope: AuditEnvelope): {
   return { head: envelope.head, deltas };
 }
 
-/**
- * Map of delta key → baseline name. Caller assembles this from CLI flags:
- * explicit `--<delta>-baseline <name>` and/or auto-resolved `--baseline <prefix>`
- * (which probes `<prefix>-<delta-key>` for each known delta). Deltas absent
- * from the map don't run.
- */
 export type AuditBaselineMap = Partial<Record<string, string>>;
 
 /**
@@ -294,7 +245,6 @@ export function resolveAuditBaselines(opts: {
       }
     }
   }
-  // Per-delta flags override the auto-resolved slot for that key.
   for (const [key, name] of Object.entries(opts.perDelta)) {
     map[key] = name;
   }
@@ -378,12 +328,6 @@ export function runAudit(opts: {
   };
 }
 
-/**
- * Validate baseline column-set + project + run live SQL + diff.
- * Pure function over `(db, baselineName, baselineRows, spec)` — easy to test
- * in isolation against an in-memory DB. Returns just the `{added, removed}`
- * payload; `runAudit` wraps it with the per-delta `base` metadata.
- */
 export function computeDelta(
   db: CodemapDatabase,
   baselineName: string,
@@ -421,7 +365,6 @@ export function computeDelta(
   return diffRows(projectedBaseline, projectedCurrent);
 }
 
-// `git rev-parse HEAD` may legitimately fail (no git, detached worktree).
 // Audit captures NULL in that case — same convention as B.6 baselines.
 function tryGetGitRef(): string | null {
   try {
@@ -444,7 +387,6 @@ export type ReindexFn = (
   commit?: string,
 ) => Promise<void>;
 
-/** Build the cached snapshot with its own config and resolver. */
 export function makeWorktreeReindex({
   pinDatabaseToCache = false,
 }: { pinDatabaseToCache?: boolean } = {}): ReindexFn {
@@ -485,17 +427,6 @@ export interface RunAuditFromRefOpts {
   reindex: ReindexFn;
 }
 
-/**
- * Run an audit with the base snapshot materialised from a git ref.
- * Resolves `<ref>` to a sha, reuses (or populates) the worktree cache,
- * runs each delta's canonical SQL on the cached `.codemap/index.db`, and diffs
- * against the live DB. Per-delta overrides escape to the existing
- * `query_baselines`-backed path.
- *
- * Mirrors {@link runAudit} but the "base rows" come from a sibling SQLite
- * file instead of `query_baselines`. Errors map to `AuditError` for the
- * same `{error}` shape the CLI / MCP / HTTP transports already render.
- */
 export async function runAuditFromRef(
   opts: RunAuditFromRefOpts,
 ): Promise<AuditEnvelope | AuditError> {
@@ -565,11 +496,6 @@ export async function runAuditFromRef(
   return "error" in result ? { error: result.error } : result;
 }
 
-/**
- * Replays the existing baseline-side flow for one delta — used by
- * `runAuditFromRef` when the user passes `--base <ref> --<delta>-baseline X`
- * to override one delta with a saved baseline (per plan §D7).
- */
 function computeDeltaFromBaseline(
   db: CodemapDatabase,
   baselineName: string,

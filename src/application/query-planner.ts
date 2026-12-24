@@ -49,7 +49,6 @@ export type PlannerIndexStatus =
   | "stale-index"
   /** The index predates the `calls.provenance` column the walk filters on. */
   | "legacy-index"
-  /** The plan was resolved without looking (whole-repo, or no anchor value). */
   | "unprobed";
 
 /**
@@ -124,11 +123,8 @@ export interface QueryPlan {
    * exactly `{anchor, mode, files}`.
    */
   fullReason?: PlanFullReason | undefined;
-  /** The import specifiers per file, when an `importers` plan read them. */
   specifiers?: SpecifierIndex | undefined;
-  /** Anchor values that were supplied but could not be planned. */
   notes: PlanNote[];
-  /** What the planner found at the configured database path. */
   index: PlannerIndexStatus;
 }
 
@@ -149,9 +145,7 @@ export interface BuildQueryPlanOpts {
   plan?: RecipePlanHints | undefined;
   /** See `PreparedQueryScope.mentionsOnly`: the plan needs no import hop. */
   mentionsOnly?: boolean | undefined;
-  /** The include set, when the caller has already collected it. */
   includedFiles?: readonly string[] | undefined;
-  /** Test seam: defaults to the runtime config values. */
   root?: string | undefined;
   databasePath?: string | undefined;
   /**
@@ -168,10 +162,8 @@ export interface ScannedImport {
   kind: ImportKind;
 }
 
-/** What looks like an import, per file of the include set. */
 export type SpecifierIndex = ReadonlyMap<string, readonly ScannedImport[]>;
 
-/** ASCII RS joins `changed_files` (`codemap affected` shape). */
 const FILE_LIST_SEPARATOR = "\u001e";
 
 /**
@@ -182,7 +174,6 @@ const FILE_LIST_SEPARATOR = "\u001e";
 const NAME_KEYED_SOURCES: readonly {
   table: string;
   column: string;
-  /** Also match a dotted suffix (`this.foo`, `<Ui.foo>` when planning `foo`). */
   dotted?: boolean;
 }[] = [
   { table: "references", column: "name" },
@@ -237,14 +228,10 @@ export function buildQueryPlan(opts: BuildQueryPlanOpts): QueryPlan {
 
 /** Anchor values as supplied, split by how the recipe's SQL treats them. */
 interface FileAnchorSelection {
-  /** Exact paths, verified to be files in the project. */
   targets: string[];
-  /** `plan_prefix` values: SQL treats these as `LIKE <value> || '%'`. */
   prefixes: string[];
   notes: PlanNote[];
-  /** Anchor values the caller supplied (before any validation). */
   supplied: number;
-  /** Anchor values dropped with a note. */
   dropped: number;
   /**
    * Exact paths absent from disk, kept with the value as supplied: the
@@ -336,8 +323,6 @@ function buildFilePlan(
             }
           }
         } else if (scope === "importers") {
-          // The reverse walk the recipe performs is a prefilter-and-resolve
-          // step repeated per hop; without persisted edges it runs on disk.
           const depth = planDepth(plan, params);
           reverseResolverClosure(
             root,
@@ -445,7 +430,6 @@ function keepPersistedSeeds(
   }
 }
 
-/** Paths the index still holds rows for: in `files`, or at either edge end. */
 function persistedPaths(
   db: CodemapDatabase,
   paths: readonly string[],
@@ -553,7 +537,6 @@ function classifyExactPath(
     selection.dropped++;
     return;
   }
-  // `relPath === ""` is the project root itself: a directory, like any other.
   if (relPath === "" || !statSync(absolute).isFile()) {
     selection.notes.push({
       kind: "directory",
@@ -565,11 +548,6 @@ function classifyExactPath(
   if (!selection.targets.includes(relPath)) selection.targets.push(relPath);
 }
 
-/**
- * Expand each prefix to every included file it names. Mirrors the recipes'
- * `file_path LIKE <param> || '%'` — see {@link prefixMatcher} — so a prefix
- * with no match is reported instead of silently planning nothing.
- */
 function addPrefixMatches(
   files: Set<string>,
   prefixes: readonly string[],
@@ -609,7 +587,6 @@ function asciiLower(value: string): string {
   return value.replace(/[A-Z]/g, (char) => char.toLowerCase());
 }
 
-/** Every project file the index (or, without one, the include set) holds. */
 function includedFilePaths(db: CodemapDatabase | undefined): string[] {
   if (db === undefined) return collectFiles(runtimeIndexContext());
   return db
@@ -781,11 +758,6 @@ function isSearchable(name: string): boolean {
   return IDENTIFIER.test(name) && name !== "default";
 }
 
-/**
- * Hop budget for the recipe's declared graph walk: the bound value of its
- * `plan_depth_param`, else one hop — the planner's default before any recipe
- * declared a walk.
- */
 function planDepth(
   plan: RecipePlanHints | undefined,
   params: RecipeParamValues | undefined,
@@ -803,10 +775,6 @@ interface OpenedIndex {
   db?: CodemapDatabase;
 }
 
-/**
- * Tables a symbol plan reads: `symbols` for the declarations, the name-keyed
- * tables its SQL reads, and the graph table its declared walk traverses.
- */
 function symbolPlanTables(
   sql: string | undefined,
   scope: RecipePlanScope,
@@ -820,7 +788,6 @@ function symbolPlanTables(
   if (scope === "ancestors" || scope === "descendants") {
     tables.add("type_heritage");
   } else {
-    // `calls` walks the call graph, then one import hop from the declarations.
     if (scope === "calls") tables.add("calls");
     tables.add("dependencies");
   }
@@ -914,12 +881,9 @@ function discardPartialProbe(probe: OpenedIndex): OpenedIndex {
 function closeQuietly(db: CodemapDatabase | undefined): void {
   try {
     db?.close();
-  } catch {
-    // A handle that already failed is not the planner's problem.
-  }
+  } catch {}
 }
 
-/** Files that declare any of `names`, straight from the existing index. */
 function symbolFilesFromIndex(
   db: CodemapDatabase,
   names: readonly string[],
@@ -937,11 +901,6 @@ function symbolFilesFromIndex(
   return files;
 }
 
-/**
- * Files a by-name recipe reads for `names`, limited to the name-keyed tables
- * its SQL actually reads. Without that SQL the declarations are the only
- * known scope, so this contributes nothing.
- */
 function nameKeyedFilesFromIndex(
   db: CodemapDatabase,
   names: readonly string[],
@@ -975,7 +934,6 @@ function nameKeyedFilesFromIndex(
   return files;
 }
 
-/** `true` when `sql` reads `table` in a FROM or JOIN clause. */
 function readsTable(sql: string, table: string): boolean {
   const name = escapeRegExp(table);
   const tick = String.fromCharCode(0x60);
@@ -1018,10 +976,6 @@ function withoutDottedSuffix(sql: string, column: string): string {
   );
 }
 
-/**
- * Column references for `column`: bare, table-qualified, or quoted the way
- * SQLite allows (`"name"`, `[name]`, `` `name` ``).
- */
 function columnReferencePattern(column: string): RegExp {
   const name = escapeRegExp(column);
   const tick = String.fromCharCode(0x60);
@@ -1030,7 +984,6 @@ function columnReferencePattern(column: string): RegExp {
   return new RegExp(String.raw`(?<![\w$])${qualifier}${quoted}(?![\w$])`, "gi");
 }
 
-/** Comparison and clause boundaries the name scan stops at. */
 const NAME_COMPARISON =
   /^(?:<>|!=|<=|>=|=|<|>|(?:NOT\s+)?(?:LIKE|GLOB|MATCH|REGEXP|BETWEEN|IN|IS)(?![\w$]))/i;
 const NAME_CLAUSE_END =
@@ -1074,7 +1027,6 @@ function nameOccurrenceIsExact(
 ): boolean {
   const { insideParens, earlierArgument } = enclosingParens(sql, at);
   let depth = 0;
-  // Anything between the column and a comparison means the column is part of a
   // larger expression: `upper(name) = ?`, `name COLLATE NOCASE = ?`.
   let expression = false;
   for (let i = after; i < sql.length; i += 1) {
@@ -1087,7 +1039,6 @@ function nameOccurrenceIsExact(
       continue;
     }
     if (char === ")") {
-      // Either closes a group inside the operand, or leaves the group the
       // column sits in — `count(name)`, `coalesce(name, x)`.
       if (depth > 0) depth -= 1;
       expression = true;
@@ -1095,7 +1046,6 @@ function nameOccurrenceIsExact(
     }
     if (char === ";") return true;
     if (char === ",") {
-      // At the top level a comma ends the expression the column belongs to,
       // unless it separates arguments of the call the column sits in.
       if (depth === 0 && !insideParens) return true;
       expression = true;
@@ -1132,7 +1082,6 @@ function nameOccurrenceIsExact(
   return true;
 }
 
-/** `true` when a comparison's right operand is a bound value or a literal. */
 const COMPARES_TO_VALUE = /^\s*(?:\?|'')/;
 
 /**
@@ -1144,12 +1093,6 @@ function isValueOperand(rest: string): boolean {
   return !/^\s*\(|^\s*[A-Za-z_][\w$]*\s*\(/u.test(rest);
 }
 
-/**
- * The parenthesis the reference at `at` sits in, if any, and whether another
- * argument precedes the reference inside it: `instr(path, name)` rather than
- * `instr(name, …)`. Scanned backwards, so a `)` opens a nested group and the
- * enclosing `(` ends the search.
- */
 function enclosingParens(
   sql: string,
   at: number,
@@ -1167,12 +1110,10 @@ function enclosingParens(
   return { insideParens: false, earlierArgument: false };
 }
 
-/** `true` when an `IN` operand is nothing but bind placeholders. */
 function isPlaceholderList(rest: string): boolean {
   return /^\s*\(\s*\?(?:\s*,\s*\?)*\s*\)/u.test(rest);
 }
 
-/** One import hop out from `targets`, using persisted `dependencies` edges. */
 function addIndexNeighbours(
   db: CodemapDatabase,
   files: Set<string>,
@@ -1266,7 +1207,6 @@ function addMemberCallSources(
   }
 }
 
-/** Files declaring `names`, and the names first discovered by this call. */
 function collectSymbolFiles(
   db: CodemapDatabase,
   names: readonly string[],
@@ -1389,7 +1329,6 @@ function isTooCommon(mentions: number, included: number): boolean {
 const CHARACTER_ESCAPE =
   /\\(?:u\{([0-9a-f]{1,6})\}|u([0-9a-f]{4})|x([0-9a-f]{2}))/gi;
 
-/** Included files whose text, read as written or unescaped, has one of `names`. */
 function filesMentioning(
   root: string,
   includedFiles: readonly string[],
@@ -1428,9 +1367,7 @@ function wholeWordPattern(name: string): RegExp {
 }
 
 interface IncludeScan {
-  /** Files matching at least one whole-word identifier pattern. */
   matched: Set<string>;
-  /** Static import specifiers per include file, from the same single read. */
   specifierIndex: Map<string, ScannedImport[]>;
 }
 
@@ -1456,7 +1393,6 @@ function scanIncludeSet(
   return { matched, specifierIndex };
 }
 
-/** Import specifiers for every include file — the file-anchor fallback. */
 function scanImportSpecifiers(
   root: string,
   includeFiles: readonly string[],
@@ -1473,11 +1409,6 @@ function scanImportSpecifiers(
  */
 const SPECIFIER_TRIVIA = String.raw`(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\r\n]*(?![^\r\n]))*`;
 
-/**
- * Matches static/re-export `from "…"`, bare `import "…"`, `import("…")`,
- * `require("…")`, CSS `@import url("…")`, and the same with comments between the
- * keyword, the call parenthesis, and the string literal.
- */
 const SPECIFIER_PATTERN = new RegExp(
   String.raw`\b(from|import|require)\b` +
     SPECIFIER_TRIVIA +
@@ -1595,10 +1526,8 @@ function addResolverImporters(
   }
 }
 
-/** A path set no caller passes: the prefilter's "nothing is deleted" default. */
 const NO_PATHS: ReadonlySet<string> = new Set<string>();
 
-/** Source extensions a specifier may name a `.ts`/`.js` target with. */
 const SOURCE_EXTENSIONS: readonly string[] = [
   ".ts",
   ".tsx",
@@ -1611,7 +1540,6 @@ const SOURCE_EXTENSIONS: readonly string[] = [
   ".json",
 ];
 
-/** `path` without a source extension, so `.js`, `.ts`, and `.d.ts` forms compare equal. */
 function withoutSourceExtension(path: string): string {
   const lower = path.toLowerCase();
   for (const compound of [".d.ts", ".d.mts", ".d.cts"]) {
@@ -1634,7 +1562,6 @@ function withoutSourceExtension(path: string): string {
  * no expansion is recorded in {@link GonePathMatcher.unmappable} so the
  * caller can say the answer may be incomplete.
  */
-/** How a specifier was written, for `imports`/`exports` condition choice. */
 export type SpecifierKind = "import" | "require" | "both";
 
 export interface GonePathMatcher {
@@ -1648,7 +1575,6 @@ export interface GonePathMatcher {
   readonly unmappable: string[];
 }
 
-/** Node builtins, with and without the `node:` prefix. */
 const BUILTIN_SPECIFIERS: ReadonlySet<string> = new Set(builtinModules);
 
 function isBuiltinSpecifier(specifier: string): boolean {
@@ -1658,10 +1584,6 @@ function isBuiltinSpecifier(specifier: string): boolean {
   );
 }
 
-/**
- * `true` when some import form of `candidate` exists inside the project:
- * the candidate itself, with a source extension, or as a directory index.
- */
 function candidateExistsOnDisk(root: string, candidate: string): boolean {
   if (
     projectRelativePathFromResolved(root, resolve(root, candidate)) === null
@@ -1675,7 +1597,6 @@ function candidateExistsOnDisk(root: string, candidate: string): boolean {
   return forms.some((form) => existsSync(resolve(root, form)));
 }
 
-/** Parse tsconfig/package JSONC: strip comments and trailing commas. */
 function parseJsonc(text: string): unknown {
   let out = "";
   let inString = false;
@@ -1730,11 +1651,6 @@ function readJsonObject(absPath: string): Record<string, unknown> | undefined {
   }
 }
 
-/**
- * Create a matcher expanding specifiers to project-relative candidates
- * without touching the gone targets on disk. Mappings are read lazily per
- * importer directory and cached for the matcher's lifetime.
- */
 export function createGonePathMatcher(
   root: string,
   gone: ReadonlySet<string>,
@@ -1756,9 +1672,7 @@ export function createGonePathMatcher(
   let setting: string | null = NEAREST_TSCONFIG;
   try {
     setting = getTsconfigPath();
-  } catch {
-    // Not configured in this process.
-  }
+  } catch {}
   const tsconfigs = createTsconfigReader(setting);
 
   function nearestPackage(
@@ -1815,7 +1729,6 @@ export function createGonePathMatcher(
    */
   let installedCache: ReadonlySet<string> | undefined;
 
-  /** Top-level names present in the root `node_modules` (installed packages). */
   function installedPackageNames(): ReadonlySet<string> {
     if (installedCache !== undefined) return installedCache;
     const names = new Set<string>();
@@ -1857,7 +1770,6 @@ export function createGonePathMatcher(
     return names;
   }
 
-  /** Builtins, Bun specifiers, and declared/installed dependencies need no mapping. */
   function isExplainedNoise(specifier: string): boolean {
     const base = packageBaseName(specifier);
     return (
@@ -2109,7 +2021,6 @@ function conditionTargets(
   return [];
 }
 
-/** Package name of a bare specifier: `@scope/name` or the first segment. */
 function packageBaseName(specifier: string): string {
   const parts = specifier.split("/");
   return specifier.startsWith("@") && parts.length > 1
@@ -2117,10 +2028,6 @@ function packageBaseName(specifier: string): string {
     : (parts[0] ?? specifier);
 }
 
-/**
- * Targets of the pattern key matching `specifier` in an `imports` map
- * (exact key first, then the longest `*` prefix), capture substituted.
- */
 function matchPatternMap(
   map: Record<string, unknown>,
   specifier: string,
@@ -2155,7 +2062,6 @@ function matchPatternMap(
   );
 }
 
-/** The `exports` targets for a package subpath (`rest`), patterns included. */
 function workspaceExportTarget(
   pkg: WorkspacePackage,
   rest: string,
@@ -2170,7 +2076,6 @@ function workspaceExportTarget(
   const record = exp as Record<string, unknown>;
   const keys = Object.keys(record);
   if (!keys.some((key) => key.startsWith("."))) {
-    // Top-level condition map: it is the "." target.
     return rest === "" ? conditionTargets(record, conditions) : [];
   }
   const key = rest === "" ? "." : `./${rest}`;
@@ -2248,7 +2153,6 @@ function reverseResolverClosure(
   return seen;
 }
 
-/** Specifiers of `relPath`, read on demand when it is not in the scan. */
 function specifiersOf(
   root: string,
   relPath: string,
@@ -2260,11 +2164,6 @@ function specifiersOf(
   return source === undefined ? [] : importSpecifiers(source);
 }
 
-/**
- * Lowercased name fragments a resolving specifier could carry for one of
- * `targets`: the file's own stem, and the names of its directories (for `./auth`
- * → `auth/index.ts`, or `auth/src/main.ts` by its manifest). Both sets are built once per plan, for every importer.
- */
 interface CandidateHints {
   readonly stems: ReadonlySet<string>;
   readonly directories: ReadonlySet<string>;
@@ -2308,7 +2207,6 @@ function isImportCandidate(specifier: string, hints: CandidateHints): boolean {
   );
 }
 
-/** Resolution memo for the importers of one directory that resolve alike. */
 export class ResolutionCache {
   private readonly cache = new Map<string, string | null>();
 
@@ -2353,7 +2251,6 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Escape a `LIKE` operand so `%`, `_`, and `\` match themselves. */
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (match) => `\\${match}`);
 }

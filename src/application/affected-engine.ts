@@ -1,8 +1,3 @@
-/**
- * Shared preprocessor and query run — used by
- * `codemap affected` (CLI) and the MCP/HTTP `affected` tool.
- */
-
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { isAbsolute, posix, resolve } from "node:path";
 
@@ -51,20 +46,13 @@ import { readCoverageAt } from "./scoped-index";
 /** Delimiter for the changed paths the query binds (ASCII RS). */
 export const CHANGED_PATH_DELIM = "\u001e";
 
-/** Whether an `affected` answer is complete. */
 export interface AffectedSummary {
   tests: number;
-  /** Deepest hop the walk reached, counting every file, not only tests. */
   max_depth_reached: number;
-  /** `depth` only when a file past `max_depth` was left unvisited. */
   terminated_by:
     | Extract<ImpactTermination, "depth" | "exhausted">
     | "unresolved";
   coverage: Omit<IndexCoverage, "anchors"> & { anchor_count: number };
-  /**
-   * Present only when part of the answer could not be mapped, or a
-   * `testReads` entry is broken.
-   */
   warnings?: string[];
 }
 
@@ -73,7 +61,6 @@ function summaryCoverage(coverage: IndexCoverage): AffectedSummary["coverage"] {
   return { ...rest, anchor_count: anchors.length };
 }
 
-/** Trim, drop `./`, dedupe; preserve first-occurrence order. */
 export function normalizeChangedPathList(paths: Iterable<string>): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -86,12 +73,6 @@ export function normalizeChangedPathList(paths: Iterable<string>): string[] {
   return out;
 }
 
-/**
- * Caller paths in canonical form: an absolute path inside the project
- * becomes project-relative, a trailing slash on a folder anchor is dropped,
- * and anything outside the project is kept as supplied (it matches nothing
- * and is never probed as a deleted file).
- */
 /**
  * Project-relative form of `path`, or `null` outside the project. The
  * lexical check runs first; the canonicalized retry covers a root reached
@@ -124,13 +105,11 @@ export function projectRelativeChangedPaths(
       const rel = projectRelativeOf(root, path);
       if (rel !== null && rel.length > 0) path = rel;
     }
-    // An absolute path that is left lies outside the project.
     mapped.push(isAbsolute(path) ? path : spell(path));
   }
   return normalizeChangedPathList(mapped);
 }
 
-/** Join project-relative paths for the query. */
 export function joinChangedPaths(paths: Iterable<string>): string {
   return normalizeChangedPathList(paths).join(CHANGED_PATH_DELIM);
 }
@@ -155,7 +134,6 @@ export function resolveAffectedChangedPaths(opts: {
   root: string;
   paths?: string[] | undefined;
   changedSince?: string | undefined;
-  /** Git error prefix: CLI `--changed-since` vs MCP `changed_since`. */
   errorStyle?: "cli" | "agent";
 }): { ok: true; paths: string[] } | { ok: false; error: string } {
   if (opts.paths !== undefined) {
@@ -177,7 +155,6 @@ export function resolveAffectedChangedPaths(opts: {
   return { ok: true, paths: normalizeChangedPathList(result.files) };
 }
 
-/** Changed paths with no file on disk: deleted, or renamed away from. */
 function goneChangedPaths(
   root: string,
   changedPaths: readonly string[],
@@ -191,10 +168,8 @@ function goneChangedPaths(
   return gone;
 }
 
-/** What a scan of the index's import rows found for the gone paths. */
 interface UnresolvedScan {
   byAnchor: Map<string, string[]>;
-  /** Project-looking specifiers no mapping expands, `specifier (importer)`. */
   unmappable: string[];
 }
 
@@ -203,12 +178,10 @@ const EMPTY_SCAN: UnresolvedScan = {
   unmappable: [],
 };
 
-/** `true` for the one read failure an older index legitimately produces. */
 function isMissingTableError(err: unknown): boolean {
   return err instanceof Error && err.message.includes("no such table");
 }
 
-/** Escape a `LIKE` operand so `%`, `_`, and `\` match themselves. */
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (match) => `\\${match}`);
 }
@@ -308,7 +281,6 @@ function unresolvedImporters(
   return { byAnchor, unmappable: matcher.unmappable };
 }
 
-/** The last scan, reused by the summary walk of the same run. */
 let lastScan: { key: string; scan: UnresolvedScan } | null = null;
 
 function scanCacheKey(root: string, gone: readonly string[]): string {
@@ -317,13 +289,10 @@ function scanCacheKey(root: string, gone: readonly string[]): string {
   try {
     const stat = statSync(databasePath);
     stamp = `${stat.mtimeMs}:${stat.size}`;
-  } catch {
-    // No index file to stamp; the scan below answers empty.
-  }
+  } catch {}
   return `${root}\u0000${stamp}\u0000${gone.join("\u0000")}`;
 }
 
-/** {@link unresolvedImporters} over a fresh read-only handle, memoized. */
 function readUnresolvedImporters(
   root: string,
   changedPaths: readonly string[],
@@ -346,18 +315,14 @@ function readUnresolvedImporters(
   }
 }
 
-/** What a walk from the changed files reaches, up to a depth cap. */
 interface AffectedWalk {
-  /** Tests that no followed import leads to. */
   packageTests: {
     test_path: string;
     depth: number;
     unfollowedImport: string;
   }[];
   deepest: number;
-  /** A file past the cap was left unvisited. */
   isCut: boolean;
-  /** Manifests that can hide a package whose files the walk reached. */
   unreadableManifests: Set<string>;
 }
 
@@ -442,7 +407,6 @@ function walkAffected(
   }
 }
 
-/** The recipe's test detection, for a file that the index may not hold. */
 function isSelectedTest(
   file: string,
   { testGlob, testGlobOnly }: TestFilter,
@@ -462,7 +426,6 @@ function matchesTestGlob(file: string, testGlob: string | undefined): boolean {
     : globMatches(testGlob, file);
 }
 
-/** The "some imports could not be mapped" sentence for a scan. */
 function incompleteImportWarning(unmappable: readonly string[]): string {
   // Sorted and deduped so a scoped run (gaps carried from the disk scan)
   // and a full run (gaps read from index rows) produce the same text.
@@ -474,7 +437,6 @@ function incompleteImportWarning(unmappable: readonly string[]): string {
   return `codemap affected: some imports could not be mapped to files (${examples}${more}), so this result may be incomplete.`;
 }
 
-/** What keeps an answer open, as warnings. */
 function openEndWarnings(
   { unmappable }: UnresolvedScan,
   { unreadableManifests }: AffectedWalk,
@@ -576,9 +538,7 @@ function globMatchesAnyOnDisk(root: string, glob: string): boolean {
 }
 
 interface TestReadAssessment {
-  /** Broken-entry warnings, naming the entry. */
   warnings: string[];
-  /** Links whose test is returned for this change set. */
   selected: TestReadLink[];
 }
 
@@ -638,7 +598,6 @@ interface AffectedRunOpts extends TestFilter {
   root: string;
   changedPaths: string[];
   maxDepth?: number | undefined;
-  /** See `PreparedQueryScope.scannedGraph`. */
   scannedGraph?: ImportGraph | undefined;
 }
 
@@ -646,9 +605,7 @@ export function executeAffectedTests(opts: AffectedRunOpts):
   | {
       ok: true;
       rows: unknown[];
-      /** The imports-mostly-unresolved warning (graph channel). */
       warning?: string;
-      /** General warnings: unmappable imports and broken `testReads` entries. */
       generalWarning?: string;
       actions?: readonly RecipeAction[];
     }
@@ -758,7 +715,6 @@ export function executeAffectedTests(opts: AffectedRunOpts):
   };
 }
 
-/** `max_depth` of a run: the caller's value, else the default. */
 export function affectedMaxDepth(maxDepth: number | undefined): number {
   return maxDepth ?? AFFECTED_DEFAULT_MAX_DEPTH;
 }
@@ -771,7 +727,6 @@ export function summarizeAffected(opts: {
   changedPaths: string[];
   maxDepth?: number | undefined;
   tests: number;
-  /** See `PreparedQueryScope.scannedGraph`. */
   scannedGraph?: ImportGraph | undefined;
 }): AffectedSummary {
   const links = testReadLinks();

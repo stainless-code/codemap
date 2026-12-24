@@ -67,13 +67,9 @@ function cacheEntryPath(sha: string, opts: WorktreeCacheOpts): string {
 }
 
 export interface PopulatedCacheEntry {
-  /** Absolute path to the cached worktree dir. */
   worktreePath: string;
-  /** Absolute path to the cached `.codemap/index.db` inside that worktree. */
   dbPath: string;
-  /** Resolved sha this entry was created against. */
   sha: string;
-  /** Cache-mtime in epoch-ms — surfaces as `AuditBase.indexed_at`. */
   indexedAt: number;
 }
 
@@ -82,7 +78,6 @@ export type WorktreeError =
   | { error: string; code: "ref-unresolved" }
   | { error: string; code: "worktree-add-failed" }
   | { error: string; code: "reindex-failed" }
-  /** Mode refusal: this run cannot materialise a base snapshot at all. */
   | { error: string; code: "ephemeral-refused" };
 
 function shallowHistoryHint(projectRoot: string): string {
@@ -96,10 +91,6 @@ function shallowHistoryHint(projectRoot: string): string {
     : "";
 }
 
-/**
- * Resolve `<ref>` to a sha via `git rev-parse --verify "<ref>^{commit}"`.
- * Returns `{error, code}` on failure (no git, ref not found, etc.).
- */
 export function resolveSha(
   ref: string,
   projectRoot: string,
@@ -154,18 +145,12 @@ export function isGitRepo(projectRoot: string): boolean {
   return existsSync(join(projectRoot, ".git"));
 }
 
-/** Path of the cached DB inside a single cache entry. Mirrors the
- * post-consolidation layout (`<root>/.codemap/index.db`) recursively. */
 const CACHE_ENTRY_DB_REL = ".codemap/index.db";
 
 export function worktreeDatabasePath(worktreePath: string): string {
   return join(worktreePath, CACHE_ENTRY_DB_REL);
 }
 
-/**
- * Cache-hit fast path. Returns the entry when its `.codemap/index.db`
- * exists. Caller falls back to {@link populateWorktree} on a miss.
- */
 export function lookupCacheEntry(
   sha: string,
   opts: WorktreeCacheOpts,
@@ -183,8 +168,6 @@ export function lookupCacheEntry(
 
 export interface PopulateOpts extends WorktreeCacheOpts {
   sha: string;
-  /** Reindex callback — builds `.codemap/index.db` inside `worktreePath`.
-   *  `commit` is the resolved sha (so the caller can stamp it without a `git rev-parse HEAD` shell-out in the `.git`-less cache dir). */
   reindex: (worktreePath: string, commit: string) => Promise<void>;
 }
 
@@ -210,8 +193,6 @@ export async function withWorktreeSnapshot<T>(
   opts: PopulateOpts,
   use: (entry: PopulatedCacheEntry) => T,
 ): Promise<T | WorktreeError> {
-  // A cache hit reads `<state-dir>/audit-cache/<sha>/`, and a miss writes it:
-  // an ephemeral run has no path through either.
   if (isEphemeralMode()) return ephemeralCacheRefusal();
   const hit = lookupCacheEntry(opts.sha, opts);
   return hit === undefined ? populateWorktreeAndUse(opts, use) : use(hit);
@@ -234,9 +215,6 @@ async function populateWorktreeAndUse<T>(
   opts: PopulateOpts,
   use: (entry: PopulatedCacheEntry) => T,
 ): Promise<T | WorktreeError> {
-  // A cache entry is a `<state-dir>/audit-cache/<sha>/` write. Guarding here,
-  // around the only function that creates one, also covers the exported
-  // `populateWorktree` helper, which calls this directly.
   if (isEphemeralMode()) return ephemeralCacheRefusal();
   const cacheRoot = join(opts.projectRoot, CACHE_DIR_NAME);
   mkdirSync(cacheRoot, { recursive: true });
@@ -299,13 +277,8 @@ async function populateWorktreeAndUse<T>(
       renameSync(tmpPath, finalPath);
       cleanup = false;
     } catch {
-      // Lost the race — the final slot already exists. Trust the winner's
-      // entry and fall through to cache-hit. The temp dir is removed in
-      // the `finally` below.
       const winner = lookupCacheEntry(opts.sha, opts);
       if (winner !== undefined) return use(winner);
-      // Unexpected: rename failed AND no winner present. Surface a clean
-      // error rather than poisoning subsequent runs.
       return {
         code: "worktree-add-failed",
         error: `codemap audit: cache rename failed for sha ${opts.sha} and no existing entry found.`,
@@ -330,17 +303,11 @@ async function populateWorktreeAndUse<T>(
   });
 }
 
-/**
- * `rm -rf <path>` — used by rollback (failed populate) and eviction. Errors
- * are swallowed; the next eviction cycle sweeps stragglers.
- */
 function removeWorktree(worktreePath: string): void {
   if (existsSync(worktreePath)) {
     try {
       rmSync(worktreePath, { recursive: true, force: true });
-    } catch {
-      // Best-effort — leave for the next sweep.
-    }
+    } catch {}
   }
 }
 
@@ -394,10 +361,9 @@ function evictIfOverLimits(projectRoot: string, protectPath?: string): void {
     });
   }
 
-  entries.sort((a, b) => b.mtimeMs - a.mtimeMs); // newest first
+  entries.sort((a, b) => b.mtimeMs - a.mtimeMs);
   let totalBytes = entries.reduce((sum, e) => sum + e.sizeBytes, 0);
   let count = entries.length;
-  // Pop oldest until under both limits.
   while (
     (count > MAX_CACHE_ENTRIES || totalBytes > MAX_CACHE_BYTES) &&
     entries.length > 0
@@ -428,19 +394,13 @@ function dirSizeBytes(path: string): number {
       } else {
         try {
           total += statSync(full).size;
-        } catch {
-          // skipped
-        }
+        } catch {}
       }
     }
   }
   return total;
 }
 
-/**
- * Test-only — wipe the cache root. Tests use this between scenarios to
- * avoid cross-test pollution. Production callers go through the LRU.
- */
 export function _wipeCacheForTests(projectRoot: string): void {
   const cacheRoot = join(projectRoot, CACHE_DIR_NAME);
   if (!existsSync(cacheRoot)) return;

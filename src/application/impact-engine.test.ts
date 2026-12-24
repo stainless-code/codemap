@@ -58,7 +58,6 @@ afterEach(() => {
 
 describe("findImpact — symbol target via calls graph", () => {
   beforeEach(() => {
-    // Three files, chain of calls: a → b → c → d, plus a → c (shortcut).
     seedFile("src/a.ts");
     seedFile("src/b.ts");
     seedFile("src/c.ts");
@@ -95,7 +94,6 @@ describe("findImpact — symbol target via calls graph", () => {
     const r = findImpact(db, { target: "a", direction: "down" });
     const names = r.matches.map((m) => m.name).sort();
     expect(names).toEqual(["b", "c", "d"]);
-    // All hops should be `calls` edges, kind=symbol.
     for (const m of r.matches) {
       expect(m.kind).toBe("symbol");
       expect(m.edge).toBe("calls");
@@ -112,7 +110,6 @@ describe("findImpact — symbol target via calls graph", () => {
 
   it("direction=both unions up + down", () => {
     const r = findImpact(db, { target: "b", direction: "both" });
-    // up from b: a. down from b: c, d.
     const upNames = r.matches
       .filter((m) => m.direction === "up")
       .map((m) => m.name)
@@ -126,10 +123,8 @@ describe("findImpact — symbol target via calls graph", () => {
   });
 
   it("dedups same node across both directions (b ↔ c)", () => {
-    // Add a back-edge: c calls b. Now from b, both `up` and `down` reach c.
     seedCall("src/c.ts", "c", "b");
     const r = findImpact(db, { target: "b", direction: "both" });
-    // c shows up once per direction (different keys), not twice.
     const cMatches = r.matches.filter((m) => m.name === "c");
     expect(cMatches).toHaveLength(2);
     expect(cMatches.map((m) => m.direction).sort()).toEqual(["down", "up"]);
@@ -147,7 +142,6 @@ describe("findImpact — symbol target via calls graph", () => {
     const r = findImpact(db, { target: "a", direction: "down", depth: 2 });
     const names = r.matches.map((m) => m.name).sort();
     expect(names).toEqual(["b", "c", "d"]);
-    // d arrives at depth 2 (a→c→d shortest).
     expect(r.matches.find((m) => m.name === "d")?.depth).toBe(2);
   });
 
@@ -161,7 +155,7 @@ describe("findImpact — symbol target via calls graph", () => {
   it("captures call-site file_path for navigation", () => {
     const r = findImpact(db, { target: "a", direction: "down", depth: 1 });
     const b = r.matches.find((m) => m.name === "b");
-    expect(b?.file_path).toBe("src/a.ts"); // the call site lives in a.ts
+    expect(b?.file_path).toBe("src/a.ts");
   });
 });
 
@@ -187,7 +181,6 @@ describe("findImpact — cycle detection", () => {
     seedCall("src/b.ts", "b", "c");
     seedCall("src/c.ts", "c", "a");
     const r = findImpact(db, { target: "a", direction: "down", depth: 10 });
-    // Walk: a → b → c. Re-entering `a` is blocked by cycle detection.
     const names = r.matches.map((m) => m.name).sort();
     expect(names).toEqual(["b", "c"]);
   });
@@ -214,7 +207,6 @@ describe("findImpact — unbounded walk on a cyclic graph", () => {
     }
     seedSymbol("dup", "src/m.ts");
     seedSymbol("dup", "src/z.ts");
-    // From src/m.ts: dup → near → far, dup → side → far, and back to dup.
     seedCall("src/m.ts", "dup", "near");
     seedCall("src/m.ts", "dup", "side");
     seedCall("src/z.ts", "near", "far");
@@ -222,7 +214,6 @@ describe("findImpact — unbounded walk on a cyclic graph", () => {
     seedCall("src/a.ts", "far", "near");
     seedCall("src/a.ts", "far", "dup");
     seedCall("src/a.ts", "far", "last");
-    // Only the src/z.ts definition calls this one.
     seedCall("src/z.ts", "dup", "other");
   });
 
@@ -232,9 +223,9 @@ describe("findImpact — unbounded walk on a cyclic graph", () => {
   it("keeps each node at its shortest depth with the first call-site file there", () => {
     const { matches, summary } = walk(0, "src/m.ts");
     expect(matches.map((m) => [m.depth, m.name, m.file_path])).toEqual([
-      [1, "near", "src/m.ts"], // not src/a.ts, which calls it at depth 3
+      [1, "near", "src/m.ts"],
       [1, "side", "src/m.ts"],
-      [2, "far", "src/b.ts"], // src/z.ts calls it at the same depth
+      [2, "far", "src/b.ts"],
       [3, "last", "src/a.ts"],
     ]);
     expect(summary.max_depth_reached).toBe(3);
@@ -275,7 +266,6 @@ describe("findImpact — one index version per answer", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  /** Replace every edge at once, as another process's index run would. */
   function commitEdges(symbolFile: string, edges: [string, string][]) {
     db.transaction(() => {
       for (const table of ["symbols", "calls", "dependencies"]) {
@@ -440,7 +430,6 @@ describe("findImpact — file target via imports graph", () => {
     seedFile("src/c.ts");
     seedImport("src/a.ts", "./b", "src/b.ts");
     seedImport("src/b.ts", "./c", "src/c.ts");
-    // Unresolved import should be filtered out by the IS NOT NULL clause.
     seedImport("src/a.ts", "react", null);
 
     const r = findImpact(db, {
@@ -645,7 +634,6 @@ describe("findImpact — envelope shape + summary", () => {
   });
 
   it("depth=0 (sentinel) walks unbounded but still cycle-detects", () => {
-    // Build chain a→b→c→…→f10 (length 10).
     for (let i = 0; i < 10; i++) {
       seedFile(`src/node${i}.ts`);
       seedSymbol(`node${i}`, `src/node${i}.ts`);
@@ -659,6 +647,6 @@ describe("findImpact — envelope shape + summary", () => {
       depth: 0,
     });
     const names = r.matches.map((m) => m.name).sort();
-    expect(names).toContain("node9"); // walked all the way through
+    expect(names).toContain("node9");
   });
 });

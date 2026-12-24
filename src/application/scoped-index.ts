@@ -21,7 +21,6 @@ import {
   runScopedIndexFilesLocked,
 } from "./run-index";
 
-/** ASCII RS joins file lists in recipe params (`codemap affected` shape). */
 const FILE_LIST_SEPARATOR = "\u001e";
 
 /**
@@ -32,16 +31,13 @@ const FILE_LIST_SEPARATOR = "\u001e";
 export interface PreparedQueryScope {
   anchor: RecipeAnchor;
   params?: RecipeParamValues | undefined;
-  /** The recipe SQL, so the planner scopes by-name plans from its tables. */
   sql?: string | undefined;
-  /** The recipe's declared walk (`plan_scope`, depth param, prefix params). */
   plan?: RecipePlanHints | undefined;
   /**
    * Every row comes from one file whose text contains the anchored name, so the
    * files that mention the name are all the recipe needs.
    */
   mentionsOnly?: boolean | undefined;
-  /** The imports on disk, for a run that needs more than the scoped index. */
   scannedGraph?: ImportGraph | undefined;
 }
 
@@ -64,7 +60,6 @@ export function readsChurn({ sql }: { sql?: string | undefined }): boolean {
   return sql === undefined || /churn|\bmeta\b/i.test(sql);
 }
 
-/** One scoped run: the plan it applied, what it wrote, and the new coverage. */
 export interface ScopedIndexRun {
   plan: QueryPlan;
   /** Files the targeted run covered, or all indexed files after a promotion. */
@@ -154,8 +149,6 @@ export async function applyScopedIndex(
   ) {
     return undefined;
   }
-  // The pre-check opened the index; a probe that still cannot read it is not a
-  // writable target (a race with another process, or a broken file).
   if (plan.index === "unreadable-index") return undefined;
 
   const anchors = scopeAnchorValues(scope);
@@ -199,12 +192,6 @@ export async function applyScopedIndex(
   };
 }
 
-/**
- * Files the index still records as importing part of this plan, but which the
- * plan — built from the disk — left out: the ones that dropped the import since
- * they were indexed. Their rows are the stale edges a scoped write must
- * reconcile, because nothing else re-reads them.
- */
 function staleImporterFiles(
   databasePath: string,
   planned: readonly string[],
@@ -235,7 +222,6 @@ function staleImporterFiles(
       }
     }
   } catch {
-    // An index without the planner tables has no edges to reconcile.
     return [];
   } finally {
     db.close();
@@ -291,7 +277,6 @@ function scopedIndexApplies(databasePath: string): boolean {
   }
 }
 
-/** The tables a file-anchored plan reads, and the increment writes. */
 const FILE_PLAN_TABLES: readonly string[] = ["files", "dependencies"];
 
 function hasFilePlanTables(db: CodemapDatabase): boolean {
