@@ -1,6 +1,7 @@
 import { statSync } from "node:fs";
 
 const POLL_MS = 2_000;
+const CHANGED_SINCE_READ = "changed since read";
 
 function statOf(path: string) {
   try {
@@ -44,9 +45,13 @@ export function createOuterFiles(
     follow(paths: readonly string[], readAt: number): void {
       const next = new Map<string, string | undefined>();
       for (const path of [...always, ...paths]) {
-        const stat = states.has(path) ? undefined : statOf(path);
+        if (states.has(path)) {
+          next.set(path, states.get(path));
+          continue;
+        }
+        const stat = statOf(path);
         const isRead = stat !== undefined && stat.ctimeMs < BigInt(readAt);
-        next.set(path, isRead ? stateOf(stat) : states.get(path));
+        next.set(path, isRead ? stateOf(stat) : CHANGED_SINCE_READ);
       }
       states = next;
     },

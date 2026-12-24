@@ -68,6 +68,13 @@ it("reports a new file that changed while the index was made", () => {
   expect(changesSeenAfter(() => {})).toBe(0);
 });
 
+it("reports a new file that went while the index was made", () => {
+  outerFiles.follow([at("gone")], LATER);
+  expect(changesSeenAfter(() => {})).toBe(1);
+  outerFiles.follow([at("gone")], LATER);
+  expect(changesSeenAfter(() => {})).toBe(0);
+});
+
 it("follows only the files of the last list", () => {
   writeFileSync(at("new"), "1");
   outerFiles.follow([at("new")], LATER);
