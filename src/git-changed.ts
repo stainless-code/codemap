@@ -66,15 +66,7 @@ export function getFilesChangedSince(
 
   const status = spawnSync(
     "git",
-    [
-      "status",
-      "--porcelain",
-      "-z",
-      "--no-renames",
-      // List untracked files individually instead of collapsing a new
-      // directory to one `dir/` entry the caller cannot map to files.
-      ...(options?.renamesAsChanges === true ? ["-uall"] : []),
-    ],
+    ["status", "--porcelain", "-z", "--no-renames", "-uall"],
     {
       cwd: root,
       // Otherwise it may write refreshed file times to `.git/index`.
