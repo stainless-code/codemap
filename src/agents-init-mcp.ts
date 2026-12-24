@@ -35,17 +35,14 @@ import type {
 } from "./codemap-invocation";
 import { canonicalFsPath, isWithinProjectRoot } from "./path-containment";
 
-/** MCP server key in Cursor / Claude / Windsurf `mcpServers` maps and VS Code `servers`. */
 export const CODEMAP_MCP_SERVER_KEY = "codemap";
 
-/** Claude Code permission pattern for all codemap MCP tools. */
 export const CODEMAP_MCP_PERMISSION_ALLOW = "mcp__codemap__*";
 
 export interface McpServerEntry {
   command: string;
   args: string[];
   env?: Record<string, string>;
-  /** Amazon Q IDE `default.json` stdio transport. */
   transportType?: string;
   disabled?: boolean;
   timeout?: number;
@@ -69,7 +66,6 @@ export interface ClaudeSettingsFile {
   };
 }
 
-/** Host-specific codemap MCP entry (workspace-root arg, Amazon Q IDE transport fields, …). */
 export function buildMcpServerEntryForDef(
   def: Pick<AgentsInitMcpTargetDef, "format" | "workspaceRootArg">,
   invocation: ResolvedCodemapInvocation,
@@ -90,7 +86,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** Order-insensitive deep equality for comparing a stored entry with ours. */
 function canonicalValue(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map(canonicalValue).join(",")}]`;
@@ -135,15 +130,6 @@ function linkTarget(link: string): string {
   }
 }
 
-/**
- * Refuse when the real target of `path` lies outside `boundaryRoot` (the
- * project, or the home directory for user-global configs). Real paths are
- * compared on both sides (`canonicalFsPath` resolves linked parent folders
- * and, for a file that does not exist yet, its nearest existing parent), so
- * linked folders, link chains and a boundary reached through a link are all
- * judged by where the write would really land. Links that stay inside keep
- * working.
- */
 export function assertNoOutsideSymlink(
   path: string,
   boundaryRoot: string,
@@ -151,7 +137,7 @@ export function assertNoOutsideSymlink(
 ): void {
   let target = resolve(path);
   // Follow a link chain hop by hop first: canonicalFsPath alone stops at a
-  // broken final link, whose target may still be outside.
+  // broken final link.
   for (let hop = 0; isSymbolicLink(target); hop++) {
     if (hop === MAX_LINK_HOPS) {
       throw new Error(
@@ -178,11 +164,6 @@ const CODEMAP_WRITTEN_ENTRY_KEYS = new Set([
   "timeout",
 ]);
 
-/**
- * Spec suffixes codemap writes: `@latest`, or a full semver (a pinned or
- * declared version, optionally with `^`/`~`). Other tags (`@next`, `@1`)
- * are never written.
- */
 const CODEMAP_SPEC_VERSION_RE =
   /^(?:latest|[~^]?(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}(-[\dA-Za-z-]+(\.[\dA-Za-z-]+)*)?(\+[\dA-Za-z-]+(\.[\dA-Za-z-]+)*)?)$/;
 
@@ -192,14 +173,12 @@ function isCodemapPackageSpec(spec: string): boolean {
   return CODEMAP_SPEC_VERSION_RE.test(spec.slice(prefix.length));
 }
 
-/** Extra keys codemap writes only for Amazon Q IDE, with these values. */
 const CODEMAP_AMAZON_Q_EXTRAS: Record<string, unknown> = {
   transportType: "stdio",
   disabled: false,
   timeout: 60,
 };
 
-/** The only tail codemap writes after its runner form (`buildCodemapMcpSpawn`). */
 function hasCodemapWrittenTail(args: readonly string[]): boolean {
   if (args[0] !== "mcp" || args[1] !== "--watch") return false;
   if (args.length === 2) return true;
@@ -210,27 +189,19 @@ function hasCodemapWrittenTail(args: readonly string[]): boolean {
   );
 }
 
-/**
- * Length of the runner prefix codemap writes (today and in released
- * versions), or -1: bare `codemap` (global or the local
- * `node_modules/.bin` form), `npx`/`bunx`/`bun x` with `codemap` or a
- * codemap package spec, `pnpm`/`yarn` `exec codemap`, `pnpm`/`yarn` `dlx`
- * with a codemap package spec.
- */
 function codemapRunnerPrefix(command: string, args: readonly string[]): number {
   const bare = command.replace(/\.(cmd|exe|ps1|bat)$/i, "");
   const hasSeparator = command.includes("/") || command.includes("\\");
   if (bare === "codemap") {
     if (!hasSeparator) return 0;
-    // The local install form: `<project>/node_modules/.bin/codemap`.
     return /(^|[\\/])node_modules[\\/]\.bin[\\/]codemap(\.(cmd|exe|bat|ps1))?$/i.test(
       command,
     )
       ? 0
       : -1;
   }
-  // Runners are written bare only (`npx`, `pnpm`, …): a runner given by
-  // path (`/Users/me/.nvm/…/npx`, `./npx`) is the user's own pinning.
+  // Runners are written bare only: a runner given by path is the user's own
+  // pinning.
   if (hasSeparator || command !== bare) return -1;
   if (bare === "npx" || bare === "bunx") {
     const first = args[0] ?? "";
@@ -252,13 +223,6 @@ function codemapRunnerPrefix(command: string, args: readonly string[]): number {
   return -1;
 }
 
-/**
- * True only when a stored `codemap` entry is exactly a form codemap itself
- * writes: a runner form above followed by `mcp --watch` and optionally the
- * `--root ${workspaceFolder}` pair, with no `env` and no unknown keys.
- * Anything else — a `node` script, the user's own path, extra flags — is
- * the user's entry and must be kept without `--force`.
- */
 export function entryIsCodemapWritten(
   existing: unknown,
   opts?: { amazonQExtras?: boolean | undefined },
@@ -270,8 +234,7 @@ export function entryIsCodemapWritten(
     return false;
   }
   // `disabled`/`timeout`/`transportType` count as ours only with codemap's
-  // values and only for Amazon Q IDE, the one tool codemap writes them for.
-  // A user's `"disabled": true` must never be switched back on silently.
+  // values and only for Amazon Q IDE.
   for (const key of Object.keys(CODEMAP_AMAZON_Q_EXTRAS)) {
     if (!(key in existing)) continue;
     if (opts?.amazonQExtras !== true) return false;
@@ -292,50 +255,41 @@ export function entryIsCodemapWritten(
 
 export type UpsertMcpResult = "wrote" | "unchanged" | "kept-foreign";
 
-/** Validate top-level file + optional `mcpServers` map before merge. */
-export function normalizeExistingMcpServersFile(
+function normalizeExistingMapFile<T extends object>(
   parsed: unknown,
   opts: { label: string },
-): { existing: McpServersFile } {
+  key: "mcpServers" | "servers",
+): { existing: T } {
   if (!isPlainObject(parsed)) {
     throw new Error(
       `Codemap: ${opts.label} is not a JSON object — fix JSON manually, then re-run init --mcp --write.`,
     );
   }
-  const file = parsed as McpServersFile & Record<string, unknown>;
-  const ms = file.mcpServers;
+  const file = parsed as T & Record<string, unknown>;
+  const map = file[key];
   if (
-    ms !== undefined &&
-    (ms === null || typeof ms !== "object" || Array.isArray(ms))
+    map !== undefined &&
+    (map === null || typeof map !== "object" || Array.isArray(map))
   ) {
     throw new Error(
-      `Codemap: ${opts.label} mcpServers must be a JSON object — fix manually, then re-run init --mcp --write.`,
+      `Codemap: ${opts.label} ${key} must be a JSON object — fix manually, then re-run init --mcp --write.`,
     );
   }
   return { existing: file };
 }
 
-/** Validate top-level file + optional VS Code `servers` map before merge. */
+export function normalizeExistingMcpServersFile(
+  parsed: unknown,
+  opts: { label: string },
+): { existing: McpServersFile } {
+  return normalizeExistingMapFile<McpServersFile>(parsed, opts, "mcpServers");
+}
+
 export function normalizeExistingVsCodeMcpFile(
   parsed: unknown,
   opts: { label: string },
 ): { existing: VsCodeMcpFile } {
-  if (!isPlainObject(parsed)) {
-    throw new Error(
-      `Codemap: ${opts.label} is not a JSON object — fix JSON manually, then re-run init --mcp --write.`,
-    );
-  }
-  const file = parsed as VsCodeMcpFile & Record<string, unknown>;
-  const servers = file.servers;
-  if (
-    servers !== undefined &&
-    (servers === null || typeof servers !== "object" || Array.isArray(servers))
-  ) {
-    throw new Error(
-      `Codemap: ${opts.label} servers must be a JSON object — fix manually, then re-run init --mcp --write.`,
-    );
-  }
-  return { existing: file };
+  return normalizeExistingMapFile<VsCodeMcpFile>(parsed, opts, "servers");
 }
 
 export function mergeCodemapMcpServer(
@@ -370,15 +324,13 @@ function stableJson(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-/** Tolerant read for verification: comments/trailing commas/BOM are allowed. */
 function readJsonFile(path: string): unknown {
   return parseJsonc(readFileSync(path, "utf-8"));
 }
 
 /**
- * Strict UTF-8 read for editing: invalid bytes (a Latin-1 comment, say)
- * refuse the file instead of being silently replaced when written back.
- * A byte-order mark is kept as U+FEFF, like `readFileSync(…, "utf-8")`.
+ * Strict UTF-8 read for editing: invalid bytes (a Latin-1 comment, say) refuse
+ * the file instead of being silently replaced when written back.
  */
 function readUtf8Strict(path: string): string {
   const buf = readFileSync(path);
@@ -397,7 +349,6 @@ function writeJsonIfChanged(path: string, value: unknown, label: string): void {
   console.log(`  Wrote ${label}`);
 }
 
-/** Post-write check — mirrors TanStack Intent's verify-before-success pattern. */
 export function verifyCodemapMcpServersFile(opts: {
   path: string;
   label: string;
@@ -505,25 +456,16 @@ export function verifyClaudeCodemapPermissions(opts: {
 interface UpsertServersFileOpts {
   path: string;
   label: string;
-  /** Top-level map key: `mcpServers` or `servers`. */
   mapKey: "mcpServers" | "servers";
-  /** Entry value stored under the codemap key. */
   desired: unknown;
   force?: boolean | undefined;
-  /** Symlink boundary (project root, or home for user-global configs). */
   boundaryRoot?: string | undefined;
-  /** Amazon Q IDE target: `disabled`/`timeout`/`transportType` may be ours. */
   amazonQExtras?: boolean | undefined;
   validate: (parsed: unknown) => void;
   createFresh: () => unknown;
   verify: () => void;
 }
 
-/**
- * Shared body for the `mcpServers` and VS Code `servers` upserts: edit only
- * the codemap entry's value span in place; a foreign entry is kept unless
- * `force` is set.
- */
 function upsertServersFile(opts: UpsertServersFileOpts): UpsertMcpResult {
   if (opts.boundaryRoot !== undefined) {
     assertNoOutsideSymlink(opts.path, opts.boundaryRoot, opts.label);
@@ -551,8 +493,6 @@ function upsertServersFile(opts: UpsertServersFileOpts): UpsertMcpResult {
     ? map[CODEMAP_MCP_SERVER_KEY]
     : undefined;
   if (existingEntry !== undefined && valuesEqual(existingEntry, opts.desired)) {
-    // Already ours, byte for byte: leave the stored form (comments, key
-    // order, compactness) exactly as it is.
     console.log(`  ${opts.label} already up to date`);
     opts.verify();
     return "unchanged";
@@ -594,16 +534,10 @@ export interface UpsertMcpServersFileOpts {
   label: string;
   entry: McpServerEntry;
   force?: boolean | undefined;
-  /** Symlink boundary (project root, or home for user-global configs). */
   boundaryRoot?: string | undefined;
-  /** Amazon Q IDE target: `disabled`/`timeout`/`transportType` may be ours. */
   amazonQExtras?: boolean | undefined;
 }
 
-/**
- * Merge the codemap MCP server into a JSON file with top-level `mcpServers`.
- * Preserves unrelated servers; replaces only the `codemap` entry.
- */
 export function upsertMcpServersFile(
   opts: UpsertMcpServersFileOpts,
 ): UpsertMcpResult {
@@ -629,7 +563,6 @@ export function upsertMcpServersFile(
   });
 }
 
-/** Merge codemap into VS Code / Copilot `.vscode/mcp.json` (`servers` key). */
 export function upsertVsCodeMcpFile(
   opts: UpsertMcpServersFileOpts,
 ): UpsertMcpResult {
@@ -711,7 +644,6 @@ export function upsertClaudeSettingsPermissions(opts: {
     );
   let next: string;
   if (candidate.permissions === null) {
-    // `"permissions": null` gets a real permissions object, as before.
     try {
       next = setObjectMember(text, ["permissions"], {
         allow: [CODEMAP_MCP_PERMISSION_ALLOW],
@@ -764,9 +696,7 @@ export interface ApplyAgentsInitMcpOptions {
   projectRoot: string;
   force?: boolean | undefined;
   targets?: AgentsInitMcpTarget[] | undefined;
-  /** Test hook — defaults to `os.homedir()` for user-global MCP configs. */
   homeDir?: string | undefined;
-  /** When false, print the config instead of writing it. Defaults to true. */
   write?: boolean | undefined;
   invocation?: CodemapInvocationMode | undefined;
 }
@@ -828,10 +758,6 @@ export async function printAgentsInitMcp(opts: {
   }
 }
 
-/**
- * Write MCP config for selected integrations. Cursor and VS Code get
- * `${workspaceFolder}` root injection; other cwd-based clients omit `--root`.
- */
 export async function applyAgentsInitMcp(
   opts: ApplyAgentsInitMcpOptions,
 ): Promise<void> {

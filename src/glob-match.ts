@@ -1,14 +1,5 @@
-/**
- * SQLite `GLOB` dialect matching for project-relative POSIX paths:
- * `*` matches any run (including `/`), `?` one character, `[...]` a
- * character class, everything else literal. Compiled patterns are cached;
- * a pattern the dialect cannot express (an out-of-order range such as
- * `[z-a]`) compiles to `null` instead of throwing.
- */
-
 const cache = new Map<string, RegExp | null>();
 
-/** Compile `glob` to a RegExp, or `null` when it is not a valid pattern. */
 export function compileSqliteGlob(glob: string): RegExp | null {
   const cached = cache.get(glob);
   if (cached !== undefined) return cached;
@@ -22,7 +13,6 @@ export function compileSqliteGlob(glob: string): RegExp | null {
   return compiled;
 }
 
-/** `true` when `path` matches `glob`; invalid patterns match nothing. */
 export function globMatches(glob: string, path: string): boolean {
   const compiled = compileSqliteGlob(glob);
   return compiled !== null && compiled.test(path);
@@ -44,8 +34,8 @@ function globBody(glob: string): string {
       if (j >= glob.length) {
         out += "\\[";
       } else {
-        // A leading `]` is a literal in SQLite but an empty class in
-        // JavaScript (`[]a]`, `[^]a]`); escape it so the class reads the same.
+        // External: in SQLite a leading `]` is a literal; in JavaScript it
+        // closes an empty class (`[]a]`, `[^]a]`).
         let body = glob.slice(i + 1, j).replace(/\\/g, "\\\\");
         if (body.startsWith("]")) body = `\\${body}`;
         else if (body.startsWith("^]")) body = `^\\${body.slice(1)}`;
@@ -59,10 +49,7 @@ function globBody(glob: string): string {
   return out;
 }
 
-/**
- * Suffixes `codemap affected` matches by default when `test_glob`
- * is omitted. Mirrors the `GLOB` list in `AFFECTED_TESTS_SQL`.
- */
+/** Mirrors the `GLOB` list in `AFFECTED_TESTS_SQL`. */
 export const DEFAULT_TEST_SUFFIXES: readonly string[] = [
   ".test.ts",
   ".test.tsx",
@@ -82,7 +69,6 @@ export const DEFAULT_TEST_SUFFIXES: readonly string[] = [
   ".spec.cjs",
 ];
 
-/** `true` when `path` carries one of the default test suffixes. */
 export function matchesDefaultTestSuffix(path: string): boolean {
   return DEFAULT_TEST_SUFFIXES.some((suffix) => path.endsWith(suffix));
 }

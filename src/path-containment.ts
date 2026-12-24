@@ -12,8 +12,8 @@ import {
 
 /**
  * Absolute path with symlinks resolved, matching the real paths oxc-resolver
- * returns. A path that does not exist yet resolves through its nearest
- * existing ancestor, so the result stays the same once it is created.
+ * returns. A path that does not exist yet resolves through its nearest existing
+ * ancestor.
  */
 export function canonicalFsPath(path: string): string {
   const missing: string[] = [];
@@ -27,7 +27,6 @@ export function canonicalFsPath(path: string): string {
   return join(realpathSync(current), ...missing);
 }
 
-/** `true` iff `resolve(resolvedRoot, candidate)` lands inside `resolvedRoot`. */
 export function isWithinProjectRoot(
   resolvedRoot: string,
   candidate: string,
@@ -52,7 +51,6 @@ export function canonicalizeProjectFilePath(
   return absolute.slice(prefix.length).split(sep).join("/");
 }
 
-/** Reject absolute paths and `..` traversal relative to `projectRoot`. */
 export function pathEscapesProjectRoot(
   projectRoot: string,
   filePath: string,
@@ -80,11 +78,6 @@ export function applyPathRemaps(
   return path;
 }
 
-/**
- * Map an absolute resolved path to a project-relative path, or `null` when the
- * target is outside the root (rejects string-prefix siblings like
- * `/repo/app` vs `/repo/application`).
- */
 export function projectRelativePathFromResolved(
   projectRoot: string,
   resolvedAbsolute: string,
@@ -95,10 +88,6 @@ export function projectRelativePathFromResolved(
   return canonicalizeProjectFilePath(resolvedRoot, abs);
 }
 
-/**
- * `true` when any path component under `projectRoot` is a symlink whose target
- * resolves outside the project root (apply/diff/validate follow symlinks on read).
- */
 export function pathTraversesSymlinkOutsideRoot(
   projectRoot: string,
   absPath: string,
@@ -169,7 +158,6 @@ export type UnsafeProjectPathReason =
   | "path escapes via symlink"
   | "path resolves outside project root";
 
-/** Containment checks shared by validate reads and `resolvePathWithinRoot`. */
 export function rejectUnsafeProjectRelativePath(
   projectRoot: string,
   relativePath: string,
@@ -192,7 +180,6 @@ export type SafeProjectReadResult =
   | { ok: false; status: "missing" }
   | { ok: false; status: "rejected"; reason: UnsafeProjectPathReason };
 
-/** Read UTF-8 text after realpath containment (re-check immediately before read). */
 export function readUtf8WithinProjectRoot(
   projectRoot: string,
   relativePath: string,
@@ -220,6 +207,7 @@ export function readUtf8WithinProjectRoot(
     return { ok: false, status: "missing" };
   }
 
+  // re-check immediately before read.
   if (!isWithinProjectRoot(rootReal, targetReal)) {
     return {
       ok: false,
@@ -235,7 +223,6 @@ export function readUtf8WithinProjectRoot(
   }
 }
 
-/** Resolve `relativePath` under `root`; `null` when it escapes the root. */
 export function resolvePathWithinRoot(
   root: string,
   relativePath: string,

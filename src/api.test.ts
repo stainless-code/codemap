@@ -450,7 +450,6 @@ describe("createCodemap", () => {
         { source: "@local/target", resolved_path: "new/target.ts" },
       ]);
       expect(automatic.index_freshness?.auto_indexed?.mode).toBe("full");
-      // The fingerprint published by the rebuild must describe the new data.
       expect((await cm.queryAsync(sql)).index_freshness?.auto_indexed).toBe(
         undefined,
       );
@@ -484,8 +483,6 @@ describe("createCodemap", () => {
         { source: "@local/target", resolved_path: "old/target.ts" },
       ]);
 
-      // The resolver reads this file, so its paths map must be fingerprinted
-      // even though it lives above the project root.
       writeFixtureFiles(parent, {
         "base/tsconfig.base.json": JSON.stringify({
           compilerOptions: { paths: { "@local/*": ["../app/new/*"] } },
@@ -506,8 +503,6 @@ describe("createCodemap", () => {
     const root = join(parent, "app");
     try {
       writeFixtureFiles(parent, {
-        // The monorepo root owns the `#lib/*` map. The resolver reads it while
-        // walking up from the importer, above the indexed root.
         "package.json": JSON.stringify({
           name: "monorepo",
           imports: { "#lib/*": "./app/old/*" },
@@ -517,8 +512,6 @@ describe("createCodemap", () => {
         "app/old/target.ts": "export const target = 'old';",
         "app/new/target.ts": "export const target = 'new';",
       });
-      // Monorepo shape: the checkout root is above the indexed package, so the
-      // ancestor manifest is neither in-root nor the `.git` stop itself.
       fixtureGit(parent, "init", "-q");
       commitFixture(root, ".");
       const cm = await createCodemap({ root });
@@ -550,8 +543,6 @@ describe("createCodemap", () => {
       writeFixtureFiles(root, {
         "src/a.ts":
           'import { target } from "../tools";\nexport const use = target;',
-        // `include` keeps `tools/` out of the index, so no indexed file ever
-        // changes: only `tools/package.json` `main` decides the target.
         "tools/package.json": JSON.stringify({
           name: "tools",
           main: "./a.ts",
@@ -596,11 +587,8 @@ describe("createCodemap", () => {
           name: "monorepo",
           imports: { "#lib/*": "./app/old/*" },
         }),
-        // Both targets exist, so the ancestor map would resolve if it applied.
         "app/old/target.ts": "export const target = 'old';",
         "app/new/target.ts": "export const target = 'new';",
-        // `app/package.json` is the nearest scope of every indexed file and has
-        // no `#lib/*` map, so the ancestor map above can never apply here.
         "app/package.json": JSON.stringify({ name: "app" }),
         "app/src/a.ts":
           "import { target } from '#lib/target';\nexport const use = target;",
@@ -621,8 +609,6 @@ describe("createCodemap", () => {
         }),
       });
       const automatic = await cm.queryAsync(sql);
-      // The superset rule hashes the shadowed map anyway: an unnecessary
-      // rebuild is the accepted price of never certifying a stale index.
       expect(automatic.index_freshness?.auto_indexed?.mode).toBe("full");
       expect(automatic.rows).toEqual([
         { source: "#lib/target", resolved_path: null },
@@ -667,8 +653,6 @@ describe("createCodemap", () => {
       expect(automatic.rows).toEqual([
         { source: "#target", resolved_path: "a.ts" },
       ]);
-      // A version bump is not a resolver input: the edit is picked up as an
-      // ordinary incremental refresh, never as a full rebuild of resolution.
       expect(automatic.index_freshness?.auto_indexed?.mode).toBe("incremental");
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -728,8 +712,6 @@ describe("createCodemap", () => {
         { source: "#target", resolved_path: "a.ts" },
       ]);
 
-      // `.gitignore` keeps this manifest out of `git ls-files`, but the
-      // resolver still reads it: skipping it persists stale resolutions.
       writeFixtureFiles(root, {
         "package.json": JSON.stringify({
           name: "resolver-fixture",
@@ -779,7 +761,6 @@ describe("createCodemap", () => {
         }),
       });
       utimesSync(manifest, fixed, fixed);
-      // `(mtime, size)` cannot tell these apart; the content can.
       expect(statSync(manifest).size).toBe(size);
       const automatic = await cm.queryAsync(sql);
       expect(automatic.index_freshness?.auto_indexed?.mode).toBe("full");
@@ -804,9 +785,6 @@ describe("createCodemap", () => {
       });
       await cm.index({ mode: "full", quiet: true });
 
-      // The new manifest can supply `imports` / `exports` to
-      // `packages/nested/source.ts`, and `include` keeps it out of the indexed
-      // set: only a fresh scan sees it, and there is no Git listing either.
       writeFixtureFiles(root, {
         "packages/nested/package.json": JSON.stringify({
           name: "nested",
@@ -836,8 +814,6 @@ describe("createCodemap", () => {
       });
       await cm.index({ mode: "full", quiet: true });
 
-      // `include` does not select the manifest, so no indexed file changes: the
-      // very next freshness check must still scan the manifest set afresh.
       writeFixtureFiles(root, {
         "packages/nested/package.json": JSON.stringify({
           name: "nested",
@@ -872,8 +848,6 @@ describe("createCodemap", () => {
         { source: "@local/target", resolved_path: "old/target.ts" },
       ]);
 
-      // Another process owns its own resolver factories and rebuilds after the
-      // config change; `cm` keeps the factories it built for the old paths.
       writeFixtureFiles(root, {
         "tsconfig.json": JSON.stringify({
           compilerOptions: { paths: { "@local/*": ["./new/*"] } },
@@ -894,9 +868,6 @@ describe("createCodemap", () => {
         closeDb(db);
       }
 
-      // `cm` only sees an edited source file, so its own fingerprint matches
-      // and the refresh is incremental: its factories must still follow the
-      // config another process already rebuilt with.
       writeFileSync(
         join(root, "source.ts"),
         "import { target } from '@local/target';\nexport const use = target + 1;",
@@ -929,7 +900,6 @@ describe("createCodemap", () => {
       await cm.index({ mode: "full", quiet: true });
 
       const config = getCodemapConfig();
-      // The snapshot a rebuild with unchanged inputs should persist.
       const expected = computeIndexFingerprint(config, "").extraction;
       const workspace = createModuleResolver(config.root, config.tsconfigPath);
       let refreshes = 0;
@@ -938,8 +908,6 @@ describe("createCodemap", () => {
         syncResolverInputs: (fingerprint: string) => {
           workspace.syncResolverInputs(fingerprint);
           refreshes++;
-          // The config changes after the run took its snapshot, while the run
-          // has not parsed anything yet: it must not certify that edit.
           writeFileSync(
             join(root, "tsconfig.json"),
             JSON.stringify({
@@ -977,7 +945,6 @@ describe("createCodemap", () => {
       commitFixture(root, "source.ts");
       const cm = await createCodemap({ root });
       await cm.index({ mode: "full", quiet: true });
-      // Stale before the read, so the refresh runs before the callback.
       writeFileSync(file, "export const Second = 2;");
 
       let callbacks = 0;
@@ -990,7 +957,6 @@ describe("createCodemap", () => {
       try {
         await readPreparedQuery((freshness) => {
           callbacks++;
-          // Another freshness change inside the callback must not replay it.
           writeFileSync(file, "export const Third = 3;");
           console.log("query output");
           const db = openDb();
@@ -1017,8 +983,6 @@ describe("createCodemap", () => {
       expect(callbacks).toBe(1);
       expect(outputs).toBe(1);
       expect(baselineWrites).toBe(1);
-      // The edit made inside the callback is real: the next read refreshes it.
-      // This is the work a retry would have duplicated inside the callback.
       const next = await cm.queryAsync("SELECT 1");
       expect(next.index_freshness?.auto_indexed?.mode).toBe("incremental");
       const db = openDb();

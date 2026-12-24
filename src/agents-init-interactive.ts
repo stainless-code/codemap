@@ -75,7 +75,9 @@ const INTEGRATION_OPTIONS: {
   },
 ];
 
-/** @clack/prompts 1.6+ no longer dims `note()` body text by default. */
+/**
+ * External: clack/prompts 1.6+ no longer dims `note()` body text by default.
+ */
 const dimNote = { format: (text: string) => styleText("dim", text) };
 
 function summarizeTargets(targets: AgentsInitTarget[]): string[] {
@@ -87,9 +89,6 @@ function summarizeTargets(targets: AgentsInitTarget[]): string[] {
   return lines;
 }
 
-/**
- * Interactive `codemap agents init`: choose integrations and symlink vs copy for rule mirrors.
- */
 export async function runAgentsInitInteractive(
   opts: RunAgentsInitInteractiveOptions,
 ): Promise<boolean> {

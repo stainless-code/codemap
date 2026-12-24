@@ -3,17 +3,14 @@ import type { ParsedFile } from "./parsed-types";
 import type { BindValues } from "./sqlite-db";
 
 /**
- * The rows of one file as the values to store, one row after the other and
- * without the path. A worker hands its largest tables over like this: objects
- * with a name for every field take four times as long to pass on and to read.
+ * A worker hands its largest tables over like this: objects with a name for
+ * every field take four times as long to pass on and to read.
  */
 export interface PackedRows {
-  /** Values of one row. */
   width: number;
   values: BindValues;
 }
 
-/** What a worker sends: its largest tables take the place of the objects. */
 export interface PackedFile extends ParsedFile {
   packedReferences?: PackedRows;
   packedCalls?: PackedRows;
@@ -44,7 +41,6 @@ export function pushReference(r: ReferenceRow, v: BindValues): void {
   );
 }
 
-/** The last value is the place of the caller in the file's `symbols[]`. */
 export function pushCall(c: CallRow, v: BindValues): void {
   v.push(
     c.caller_name,
@@ -65,10 +61,8 @@ export function pushCall(c: CallRow, v: BindValues): void {
   );
 }
 
-/** Ids of the file's `symbols[]`; the first one, when they follow each other. */
 export type SymbolIds = number | readonly number[];
 
-/** Turns the last value, a place in `symbols[]`, into the id. */
 export function setCaller(
   values: BindValues,
   symbolIds: SymbolIds | undefined,
@@ -82,7 +76,6 @@ export function setCaller(
       : (symbolIds?.[index] ?? null);
 }
 
-/** Replaces the largest tables of the files, which a worker hands over. */
 export function packLargestTables(files: readonly PackedFile[]): void {
   for (const file of files) {
     if (file.references) {

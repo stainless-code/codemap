@@ -2,10 +2,8 @@ import { lstatSync, readdirSync } from "node:fs";
 import type { Stats } from "node:fs";
 import { join } from "node:path";
 
-/** Project-relative path as the disk spells it; the path itself when unknown. */
 export type DiskSpelling = (path: string) => string;
 
-/** Equal for names that a case-insensitive disk treats as one. */
 export function foldPath(path: string): string {
   return path.normalize("NFC").toLowerCase();
 }
@@ -18,7 +16,6 @@ function readNames(folder: string): string[] {
   }
 }
 
-/** The entry itself: a link can lead nowhere, or to itself. */
 function entryAt(path: string): Stats | undefined {
   try {
     return lstatSync(path);
@@ -43,10 +40,10 @@ function ignoresCase(root: string, names: readonly string[]): boolean {
 }
 
 /**
- * On a disk that ignores case, Git, an import, the watcher or a user can spell
- * a path differently than the disk, for example after a rename that only
- * changes case. `undefined` on a case-sensitive disk, where that is another
- * file. Folders are read once: create a new one for each run.
+ * External: on a disk that ignores case, Git, an import, the watcher or a user
+ * can spell a path differently than the disk; on a case-sensitive disk that
+ * spelling is another file. Folders are read once: create a new one for each
+ * run.
  */
 export function createDiskSpelling(root: string): DiskSpelling | undefined {
   const rootNames = readNames(root);

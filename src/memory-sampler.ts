@@ -16,10 +16,6 @@ const WORKER_URL = new URL(
 
 const PS_TIMEOUT_MS = 1000;
 
-/**
- * Resident memory of a process and everything it started, or `undefined` when
- * the system has no usable `ps` (Windows, BusyBox) or the process is gone.
- */
 export function processTreeBytes(rootPid: number): number | undefined {
   const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid=,rss="], {
     encoding: "utf8",
@@ -50,18 +46,14 @@ export function ownTreeBytes(): number {
 }
 
 export interface SamplerMemory {
-  /** The slot that new samples count for. */
   slot: Int32Array;
-  /** The last sample, in bytes. */
   latest: Float64Array;
-  /** Highest sample of each slot, in bytes. */
   peaks: Float64Array;
 }
 
 /**
  * Samples the memory of this process and its children from a thread of its own,
- * because SQLite blocks the main thread for most of a full index. A slot starts
- * with the last sample before it, so that a short one has a value too.
+ * because SQLite blocks the main thread for most of a full index.
  */
 export function startMemorySampler(slots: number, firstSlot: number) {
   const memory: SamplerMemory = {

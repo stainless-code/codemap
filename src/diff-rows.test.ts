@@ -25,7 +25,6 @@ describe("diffRows (multiset)", () => {
   });
 
   it("preserves duplicate-row cardinality (multiset, not set)", () => {
-    // Baseline [A, A] vs current [A]: one A is removed, NOT zero.
     expect(diffRows([{ a: 1 }, { a: 1 }], [{ a: 1 }])).toEqual({
       added: [],
       removed: [{ a: 1 }],

@@ -5,7 +5,6 @@ import { join } from "node:path";
 
 import { removeTree } from "./remove-tree";
 
-/** Returns a `mkdtemp` whose folders are removed after the calling file's tests. */
 export function tempDirs(): (prefix: string) => string {
   const made: string[] = [];
   afterAll(async () => {

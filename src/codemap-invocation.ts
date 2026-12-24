@@ -136,7 +136,6 @@ function inspectProjectCodemap(workingDir: string): {
       declaredVersion: undefined,
     };
   }
-  // The nearest lockfile marks the project that a package belongs to.
   const projectRoot = findUp(declaringDir, (dir) =>
     hasAny(dir, [...PNP_FILES, ...LOCKFILES]),
   );
@@ -197,8 +196,8 @@ function hasGlobalCodemapOnPath(): boolean {
     process.platform === "win32"
       ? ["codemap.exe", "codemap.cmd", "codemap.bat"]
       : ["codemap"];
-  // Yarn 2+ (`yarn dlx`, scripts) puts its binary folder on PATH — a wrapper
-  // there is not a global install. Relative PATH entries are local too.
+  // Yarn 2+ puts its binary folder on PATH — a wrapper there is not a global
+  // install.
   const berryRaw = (process.env.BERRY_BIN_FOLDER ?? "").replace(/^"|"$/g, "");
   const berryAbs = berryRaw === "" ? undefined : resolve(berryRaw);
   const samePath = (a: string, b: string): boolean =>
@@ -215,8 +214,8 @@ function hasGlobalCodemapOnPath(): boolean {
       const candidate = join(absDir, name);
       try {
         if (!statSync(candidate).isFile()) continue;
-        // "Found" means it can run: executable bit off Windows; on Windows
-        // only the .exe/.cmd/.bat names above count, never a bare file.
+        // "Found" means it can run: executable bit off Windows; on Windows only
+        // the .exe/.cmd/.bat names count.
         if (process.platform !== "win32") {
           accessSync(candidate, constants.X_OK);
         }

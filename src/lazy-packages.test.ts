@@ -13,7 +13,6 @@ import { tempDirs } from "./test-helpers/temp-dirs";
 
 const tempDir = tempDirs();
 const repository = join(import.meta.dir, "..");
-/** An installation of codemap whose packages can be taken away. */
 let installation = "";
 
 beforeAll(() => {
@@ -41,7 +40,6 @@ function link(name: string): void {
   );
 }
 
-// More scripts than are parsed without a worker thread.
 const SCRIPTS = 20;
 
 test.each([
@@ -92,7 +90,6 @@ test.each([
           1,
           expect.stringContaining(`Could not load the package "${name}"`),
         ]);
-        // One clear line instead of a stack.
         expect(output).not.toMatch(/^\s+at /m);
       }
       expect(names()).toBe(before);

@@ -3,7 +3,6 @@ import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** Give a suite its own fixture and index, including any generated inputs. */
 export function isolatedMinimalFixture(): string {
   const dir = mkdtempSync(join(realpathSync(tmpdir()), "codemap-minimal-"));
   const source = join(import.meta.dir, "../../fixtures/minimal");

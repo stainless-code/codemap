@@ -35,12 +35,10 @@ const PARSE_WORKER_COUNT_RE = /^\d+$/;
 const RECYCLE_EVERY_RE = /^\d+$/;
 
 const DEFAULT_WORKER_RECYCLE_EVERY = 250;
-/** Avoid worker spawn tax on tiny targeted/incremental batches. */
 const INLINE_PARSE_MAX = 12;
 /** Cap a single worker message budget so one hung file cannot block a huge chunk until sum(timeouts). */
 const CHUNK_TIMEOUT_CAP_MS = 120_000;
 
-/** Returns clamped override [1, 32], or `null` when unset/empty/invalid. */
 export function parseParseWorkerCountOverride(
   env: string | undefined,
 ): number | null {
@@ -86,6 +84,12 @@ function resolveWorkerCount(): number {
 const WORKER_COUNT = resolveWorkerCount();
 const IS_BUN = typeof Bun !== "undefined";
 const NODE_WORKER_PATH = fileURLToPath(WORKER_URL_NODE);
+
+function spawnNodeWorker(): NodeWorker {
+  return new NodeWorker(NODE_WORKER_PATH, {
+    type: "module",
+  } as import("node:worker_threads").WorkerOptions);
+}
 
 interface ParseWorkerSession {
   parse(input: WorkerInput, timeoutMs: number): Promise<WorkerOutput>;
@@ -190,9 +194,7 @@ function createParseWorkerSession(): ParseWorkerSession {
     };
   }
 
-  let worker = new NodeWorker(NODE_WORKER_PATH, {
-    type: "module",
-  } as import("node:worker_threads").WorkerOptions);
+  let worker = spawnNodeWorker();
 
   const attachNode = (): void => {
     worker.on("message", (data: WorkerOutput) => {
@@ -213,9 +215,7 @@ function createParseWorkerSession(): ParseWorkerSession {
         },
         () => {
           void worker.terminate();
-          worker = new NodeWorker(NODE_WORKER_PATH, {
-            type: "module",
-          } as import("node:worker_threads").WorkerOptions);
+          worker = spawnNodeWorker();
           attachNode();
         },
       );
@@ -385,11 +385,9 @@ const workersStopped = (): Error =>
 interface ParseLane {
   session?: ParseWorkerSession;
   processed: number;
-  /** Ends when the lane has nothing left to do. */
   queue: Promise<unknown>;
 }
 
-/** Workers that consecutive {@link parseFilesParallel} calls share. */
 export class ParseWorkers {
   readonly #lanes: ParseLane[] = [];
   isDisposed = false;
@@ -496,7 +494,6 @@ export function parseFilesParallel(
         }
         return results;
       });
-      // The one who waits for the files gets the error.
       lane.queue = parsed.catch(() => {});
       return parsed;
     }),

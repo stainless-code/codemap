@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -11,7 +12,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { appendToStringArray, setObjectMember } from "./agents-init-jsonc";
+import {
+  appendToStringArray,
+  detectJsonIndentUnit,
+  setObjectMember,
+} from "./agents-init-jsonc";
 import {
   entryIsCodemapWritten,
   upsertMcpServersFile,
@@ -151,7 +156,6 @@ describe("agents init MCP JSON preservation (S7/S8/S9, real CLI)", () => {
       expect(out).toContain("by hand");
       expect(out).toContain('"mcpServers"');
       expect(readProjectFile(dir, ".cursor/mcp.json")).toBe("{ not json");
-      // Later targets in the same run were still written.
       expect(readProjectFile(dir, ".mcp.json")).toContain('"codemap"');
     } finally {
       cleanup(dir, home);
@@ -279,6 +283,27 @@ describe("agents init MCP JSON preservation (S7/S8/S9, real CLI)", () => {
       rmSync(outside, { recursive: true, force: true });
     }
   });
+
+  it.skipIf(!canCreateSymlinks())(
+    "S9: a link chain whose last link is broken and points outside is not written through",
+    () => {
+      const { dir, home } = makeProject();
+      const outside = mkdtempSync(join(tmpdir(), "codemap-jsonc-broken-"));
+      try {
+        const missing = join(outside, "missing.json");
+        const inner = join(dir, "inner-mcp.json");
+        symlinkSync(missing, inner);
+        symlinkSync(inner, join(dir, ".mcp.json"));
+        const r = runCli(dir, home, ["--force", "--mcp", "--write"]);
+        expect(r.status).toBe(1);
+        expect(existsSync(missing)).toBe(false);
+        expect(readProjectFile(dir, ".cursor/mcp.json")).toContain('"codemap"');
+      } finally {
+        cleanup(dir, home);
+        rmSync(outside, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("S9: a project reached through a link still honours in-project links", () => {
     const { dir, home } = makeProject();
@@ -427,7 +452,6 @@ describe("agents init MCP JSON preservation (S7/S8/S9, real CLI)", () => {
   });
 });
 
-/** Test-local tolerant parse (independent strip, then JSON.parse is the arbiter). */
 function parseTolerant(text: string): unknown {
   let out = "";
   let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
@@ -570,8 +594,6 @@ describe("agents init MCP JSON prove-it (300 seeded files)", () => {
           const lines = foreignBlockLines(`srv${f}`, Math.floor(rng() * 3), u);
           if (rng() < 0.3) lines.unshift(`${u}${u}// note ${iter}-${f}`);
           if (rng() < 0.2) lines.unshift(`${u}${u}/* block ${f} */`);
-          // A comment on the same line as an interior member: the editor
-          // must keep it with its member, CRLF terminator included.
           if (rng() < 0.35 && lines.length > 2) {
             const at = 1 + Math.floor(rng() * (lines.length - 2));
             lines[at] = `${lines[at]} // tail ${iter}-${f}`;
@@ -596,7 +618,6 @@ describe("agents init MCP JSON prove-it (300 seeded files)", () => {
           original = ["{", `${u}"${mapKey}": ${emptyStyle}`, "}"].join(eol);
         } else {
           const memberLines: string[] = ["{", `${u}"${mapKey}": {`];
-          // commas: end of each block except last (blocks know their lengths)
           blocks.forEach((block, bi) => {
             block.forEach((line, li) => {
               const isBlockLast = li === block.length - 1;
@@ -656,8 +677,6 @@ describe("agents init MCP JSON prove-it (300 seeded files)", () => {
         delete foreignAfter.codemap;
         expect(foreignAfter).toEqual(foreignBefore);
 
-        // Byte preservation: every original foreign line survives verbatim
-        // (the last member line may have gained a trailing comma).
         const oursSet = new Set(oursLines);
         for (const l of oursLines) oursSet.add(`${l},`);
         for (const line of original.split(eol)) {
@@ -676,7 +695,6 @@ describe("agents init MCP JSON prove-it (300 seeded files)", () => {
         if (original.includes("// note")) expect(after).toContain("// note");
         if (original.includes("/* block")) expect(after).toContain("/* block");
 
-        // Second run: byte-identical.
         if (mapKey === "servers") {
           upsertVsCodeMcpFile({
             path,
@@ -724,7 +742,6 @@ describe("entryIsCodemapWritten (exact written forms only)", () => {
       ours: true,
     },
     {
-      // A path runner is a form codemap never writes, so it is the user's.
       name: "local .bin path",
       entry: { command: "node_modules/.bin/codemap", args: tail },
       ours: false,
@@ -751,7 +768,6 @@ describe("entryIsCodemapWritten (exact written forms only)", () => {
       ours: true,
     },
     {
-      // Codemap writes `latest` or a full version, never a moving tag.
       name: "npx spec @next",
       entry: {
         command: "npx",
@@ -760,8 +776,6 @@ describe("entryIsCodemapWritten (exact written forms only)", () => {
       ours: false,
     },
     {
-      // Codemap writes the bare `codemap` spec, never the scoped name
-      // without a version tag.
       name: "npx spec bare",
       entry: { command: "npx", args: ["@stainless-code/codemap", ...tail] },
       ours: false,
@@ -806,9 +820,6 @@ describe("entryIsCodemapWritten (exact written forms only)", () => {
       ours: true,
     },
     {
-      // Amazon Q's extra keys count as ours only for the Amazon Q IDE
-      // target (see the amazonQExtras test below); anywhere else the entry
-      // is the user's.
       name: "amazonq extra keys (non-Amazon host)",
       entry: {
         command: "npx",
@@ -931,7 +942,6 @@ describe("entryIsCodemapWritten (exact written forms only)", () => {
         { amazonQExtras: true },
       ),
     ).toBe(false);
-    // A user subset (only the keys they set) is still theirs.
     expect(
       entryIsCodemapWritten(
         {
@@ -1008,6 +1018,18 @@ describe("entryIsCodemapWritten (exact written forms only)", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("duplicate members and indent detection", () => {
+  it("the last duplicate member wins, as in JSON.parse", () => {
+    expect(setObjectMember('{\n  "a": 1,\n  "a": 2\n}', ["a"], 3)).toBe(
+      '{\n  "a": 1,\n  "a": 3\n}',
+    );
+  });
+
+  it("a block comment opening line does not set the indent unit", () => {
+    expect(detectJsonIndentUnit('{\n        /* c */\n  "a": 1\n}')).toBe("  ");
   });
 });
 

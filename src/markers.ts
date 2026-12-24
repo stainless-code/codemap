@@ -2,9 +2,8 @@ import type { MarkerRow, SuppressionRow } from "./db";
 
 const MARKER_RE = /\b(TODO|FIXME|HACK|NOTE)[\s:]+(.+)/g;
 
-// Leader must start the line (modulo whitespace) so the directive never
-// matches inside a string literal — both this clone's tests and recipe docs
-// embed the phrase legitimately.
+// Leader must start the line (modulo whitespace) so the directive never matches
+// inside a string literal.
 const SUPPRESS_RE =
   /(?:^|\n)\s*(?:\/\/|#|--|<!--|\/\*+)\s*codemap-ignore-(next-line|file)\s+([\w.\-/:@]+)/g;
 
@@ -45,7 +44,7 @@ export function extractSuppressions(
   SUPPRESS_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = SUPPRESS_RE.exec(source)) !== null) {
-    // Index of the directive keyword, not match.index — the pattern can
+    // Index of the directive keyword, not `match.index` — the pattern can
     // consume a leading `\n`, which would skew the line count.
     const keywordOffset = match.index + match[0].indexOf("codemap-ignore");
     let line = 1;
@@ -54,7 +53,6 @@ export function extractSuppressions(
     }
     const scope = match[1] as "next-line" | "file";
     const recipeId = match[2];
-    // file scope encoded as 0 so a single column carries both shapes.
     const lineNumber = scope === "file" ? 0 : line + 1;
     out.push({
       file_path: filePath,

@@ -215,57 +215,25 @@ export interface ResolvedCodemapConfig {
 }
 
 export interface ResolveCodemapConfigOpts {
-  /**
-   * Pre-resolved state-dir (from CLI `--state-dir` or `CODEMAP_STATE_DIR`).
-   * When omitted the default `<root>/.codemap` is used. Resolved at the
-   * bootstrap layer (NOT via the user config — the config file lives
-   * inside `<state-dir>/` so we'd hit a chicken-and-egg).
-   */
   stateDir?: string | undefined;
-  /**
-   * CLI override for `fts5` — when `true`, forces the toggle on
-   * regardless of `.codemap/config.ts`. When `undefined` (default), the
-   * config value (or false default) wins. Set by `--with-fts` argv
-   * parsing in the bootstrap layer.
-   */
   fts5Cli?: boolean | undefined;
-  /**
-   * CLI override for `clones.enabled` — when `true`, forces clone detection
-   * on regardless of `.codemap/config.ts`. Set by `--with-clones` argv
-   * parsing in the bootstrap layer.
-   */
   clonesCli?: boolean | undefined;
-  /** CLI `--churn-since <ref>` — overrides config `churn.since`. */
   churnSinceCli?: string | undefined;
-  /**
-   * Run entirely in memory (`codemap query --ephemeral`). Forces
-   * `databasePath` to `":memory:"` and marks the resolved config ephemeral so
-   * every state-dir writer can opt out.
-   */
   ephemeral?: boolean | undefined;
 }
 
-/**
- * Merge a validated user config with defaults (absolute paths, default DB location, tsconfig discovery).
- *
- * Three-arg form (`opts.stateDir`) lets the bootstrap pass the resolved
- * state directory through; legacy two-arg call sites keep working with the
- * default `<root>/.codemap`. User-supplied `databasePath` (escape hatch for
- * non-standard layouts) wins over the state-dir derivation.
- */
 export function resolveCodemapConfig(
   root: string,
   user: CodemapUserConfig | undefined,
   opts: ResolveCodemapConfigOpts = {},
 ): ResolvedCodemapConfig {
-  // Real paths, so root and state dir agree with oxc-resolver output.
+  // External: oxc-resolver returns real paths, so root and state dir must be
+  // real too.
   const absRoot = canonicalFsPath(root);
   const stateDir = opts.stateDir
     ? canonicalFsPath(opts.stateDir)
     : resolveStateDir({ root: absRoot });
   const ephemeral = opts.ephemeral === true;
-  // Ephemeral wins over the user-config `databasePath` escape hatch: the whole
-  // point is that this run touches neither the index file nor the state dir.
   const databasePath = ephemeral
     ? MEMORY_DATABASE_PATH
     : user?.databasePath
@@ -289,8 +257,6 @@ export function resolveCodemapConfig(
     tsconfigPath = NEAREST_TSCONFIG;
   }
 
-  // CLI > config (mirrors `--root` / `--state-dir`); explicit log on
-  // override so quiet-divergence from `.codemap/config.ts` is visible.
   let fts5: boolean;
   if (opts.fts5Cli === true) {
     fts5 = true;
@@ -344,7 +310,6 @@ export function resolveCodemapConfig(
           },
   );
 
-  // Default ON (opt-out, not opt-in). Only `false` disables.
   const recipeRecency = user?.recipeRecency !== false;
 
   const heuristicCalls = user?.synthesis?.heuristicCalls === true;
@@ -402,15 +367,6 @@ export function resolveCodemapConfig(
   };
 }
 
-/**
- * Load `<state-dir>/config.{ts,js,json}` (D8 order) — or `explicitPath`
- * when CLI `--config` is set. Pre-v1: legacy `<root>/codemap.config.{ts,json}`
- * paths are not searched; the changelog notes the one-line move.
- *
- * Three-arg form (`opts.stateDir`) lets the bootstrap pass the resolved
- * state directory through; legacy two-arg form (`loadUserConfig(root)`)
- * defaults to `<root>/.codemap/`.
- */
 export async function loadUserConfig(
   root: string,
   explicitPath?: string,

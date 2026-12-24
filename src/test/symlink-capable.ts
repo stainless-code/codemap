@@ -4,7 +4,6 @@ import { join } from "node:path";
 
 let cached: boolean | undefined;
 
-/** `false` when the environment cannot create symlinks (e.g. Windows without privilege). */
 export function canCreateSymlinks(): boolean {
   if (cached !== undefined) return cached;
   const dir = mkdtempSync(join(tmpdir(), "codemap-symlink-cap-"));

@@ -73,7 +73,6 @@ test("reads a WAL index read-only from a directory nobody can write", () => {
     writer.run("INSERT INTO t VALUES (7)");
     writer.run("PRAGMA wal_checkpoint(TRUNCATE)");
     writer.close();
-    // Linux SQLite deletes the sidecars on a clean close (as after `--full`);
     // Apple's build keeps them. Remove them so both see the same state.
     for (const sidecar of [`${path}-wal`, `${path}-shm`])
       rmSync(sidecar, { force: true });
@@ -114,6 +113,18 @@ test("a joined transaction whose commit fails can still be rolled back", () => {
     expect(db.query("SELECT id FROM parent").all()).toEqual([{ id: 2 }]);
   } finally {
     db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("creates the parent directory of a new index file", () => {
+  const dir = mkdtempSync(join(tmpdir(), "codemap-sqlite-parent-"));
+  const path = join(dir, "nested", "deeper", "index.db");
+  try {
+    const db = openCodemapDatabase(path);
+    db.close();
+    expect(existsSync(path)).toBe(true);
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

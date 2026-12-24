@@ -1,8 +1,3 @@
-/**
- * Answers that were looked up on disk. An index run asks the same questions
- * thousands of times and keeps them until it ends. Between two runs files come
- * and go without notice, so then every question goes to the disk.
- */
 export class DiskAnswers {
   #kept: Map<string, unknown> | undefined;
 
@@ -14,7 +9,6 @@ export class DiskAnswers {
     this.#kept = undefined;
   }
 
-  /** Looks everything up again, but keeps on keeping. */
   refresh(): void {
     if (this.#kept !== undefined) this.keep();
   }

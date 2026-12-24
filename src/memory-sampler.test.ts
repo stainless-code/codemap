@@ -72,7 +72,6 @@ it.skipIf(process.platform === "win32")(
   async () => {
     tools = mkdtempSync(join(tmpdir(), "codemap-ps-"));
     const calls = join(tools, "calls");
-    // A `ps` that claims 100 KB, so only a direct reading can be larger.
     writeFileSync(
       join(tools, "ps"),
       `#!/bin/sh\necho x >> '${calls}'\necho $PPID 1 100\n`,
@@ -96,3 +95,13 @@ it.skipIf(process.platform === "win32")(
   },
   10_000,
 );
+
+it("a slot starts with the last sample before it", () => {
+  const sampler = startMemorySampler(2, 0);
+  try {
+    sampler.use(1);
+    expect(sampler.peak(1)).toBeGreaterThan(0);
+  } finally {
+    sampler.stop();
+  }
+});

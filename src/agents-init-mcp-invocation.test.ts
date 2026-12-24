@@ -238,8 +238,7 @@ describe("agents init --mcp-invocation (real CLI)", () => {
         mkdirSync(localBin, { recursive: true });
         writeFileSync(join(localBin, "codemap"), "#!/bin/sh\nexit 0\n");
         // Runnable fixtures: mode 0755 off Windows, plus a .cmd shim on
-        // Windows — otherwise the cases below would pass for the wrong
-        // reason (skipped as not runnable, not excluded by path).
+        // Windows.
         if (!isWindows) chmodSync(join(localBin, "codemap"), 0o755);
         if (isWindows) {
           writeFileSync(join(localBin, "codemap.cmd"), "@echo off\r\n");
@@ -250,8 +249,6 @@ describe("agents init --mcp-invocation (real CLI)", () => {
         if (isWindows) {
           writeFileSync(join(dir, "bin", "codemap.cmd"), "@echo off\r\n");
         }
-        // The non-executable case's own fixture: stays 0644, so off Windows
-        // it fails X_OK and on Windows the bare name never counts.
         mkdirSync(join(empty, "nonexecbin"), { recursive: true });
         writeFileSync(
           join(empty, "nonexecbin", "codemap"),

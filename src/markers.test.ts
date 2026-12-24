@@ -48,9 +48,9 @@ describe("extractMarkers", () => {
 describe("extractSuppressions", () => {
   it("recognizes // codemap-ignore-next-line and points at the next line", () => {
     const src = [
-      "const a = 1;", // line 1
-      "// codemap-ignore-next-line untested-and-dead", // line 2
-      "export function legacy() {}", // line 3 — suppressed
+      "const a = 1;",
+      "// codemap-ignore-next-line untested-and-dead",
+      "export function legacy() {}",
     ].join("\n");
     const s = extractSuppressions(src, "f.ts");
     expect(s).toEqual([
@@ -122,7 +122,6 @@ describe("extractSuppressions", () => {
   });
 
   it("ignores prose mentions inside multi-line doc comments (no false positives)", () => {
-    // ` * ` continuation lines aren't leaders, so directive in prose is ignored.
     const src = [
       "/**",
       " * Document mentions codemap-ignore-file boundaries in prose;",
@@ -131,5 +130,11 @@ describe("extractSuppressions", () => {
       "export const x = 1;",
     ].join("\n");
     expect(extractSuppressions(src, "f.ts")).toEqual([]);
+  });
+
+  it("ignores a directive mentioned mid-line, as inside a string literal", () => {
+    expect(
+      extractSuppressions('const s = "// codemap-ignore-file fan-in";', "f.ts"),
+    ).toEqual([]);
   });
 });

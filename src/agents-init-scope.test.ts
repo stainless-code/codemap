@@ -356,6 +356,19 @@ describe("agents init scope part 1 (real CLI)", () => {
     }
   });
 
+  it("--detect does not count a host setup that only exists in HOME", () => {
+    const { dir, home } = makeProject();
+    try {
+      writeProjectFile(home, join(".windsurf", "rules", "mine.md"), "# Mine\n");
+      const r = runCli(dir, home, ["--detect"]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("No existing host setups detected");
+      expect(existsSync(join(dir, ".windsurf"))).toBe(false);
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
   it("--detect does not count files codemap itself wrote", () => {
     const { dir, home } = makeProject();
     try {

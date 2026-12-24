@@ -8,7 +8,6 @@ import { oxcResolver } from "./lazy-packages";
 import { applyPathRemaps } from "./path-containment";
 import type { PathRemap } from "./path-containment";
 
-/** The effective `paths` and `baseUrl` of one tsconfig, as absolute paths. */
 interface PathMapping {
   paths: Record<string, string[]>;
   baseUrl: string | undefined;
@@ -23,16 +22,13 @@ interface TsconfigFile {
   files: string[] | undefined;
   include: string[] | undefined;
   exclude: string[] | undefined;
-  /** Options where `null` removes what an extended config says. */
   options: Record<string, unknown>;
 }
 
-/** Paths and file patterns are absolute here. */
 interface MergedTsconfig extends Omit<TsconfigFile, "extends" | "references"> {
   pathsDirectory: string;
 }
 
-/** A tsconfig that can hold a file, with its `customConditions`. */
 interface Project {
   path: string;
   conditions: readonly string[];
@@ -40,13 +36,6 @@ interface Project {
 
 export type TsconfigReader = ReturnType<typeof createTsconfigReader>;
 
-/**
- * Reads tsconfig files with a cache for its own lifetime. A file that is
- * missing or malformed counts as empty, so one broken `extends` doesn't hide
- * the rest.
- *
- * @param setting an absolute path, {@link NEAREST_TSCONFIG}, or `null` for none
- */
 export function createTsconfigReader(
   setting: string | null,
   remapPrefixes?: readonly PathRemap[],
@@ -55,7 +44,6 @@ export function createTsconfigReader(
   const mergedConfigs = new Map<string, MergedTsconfig>();
   const mappings = new Map<string, PathMapping>();
   const projects = new Map<string, Project[]>();
-  /** Per nearest tsconfig, or per file where its projects differ. */
   const conditionsOf = new Map<string, readonly string[]>();
   const applicable = new Map<string, PathMapping[]>();
   const nearest = new Map<string, string | undefined>();
@@ -70,8 +58,8 @@ export function createTsconfigReader(
   function resolveBase(directory: string, base: string): string | undefined {
     const specifier = base.replaceAll("\\", "/");
     if (isAbsolute(specifier) || /^\.\.?(?:\/|$)/.test(specifier)) {
-      // Like TypeScript: a specifier without `.json` prefers `<path>.json`, so
-      // a same-named directory (`./base/`) never shadows `./base.json`.
+      // External: TypeScript prefers `<path>.json` over a same-named directory
+      // for a specifier without `.json`.
       const path = resolve(directory, specifier);
       if (path.endsWith(".json")) return path;
       const withJson = `${path}.json`;
@@ -149,7 +137,8 @@ export function createTsconfigReader(
       const output = file.options[key];
       if (typeof output === "string") merged.options[key] = absolute(output);
     }
-    // TypeScript replaces the entire paths map, including with an empty map.
+    // External: TypeScript replaces the entire `paths` map, including with an
+    // empty map.
     if (file.paths !== undefined) {
       merged.paths = file.paths;
       merged.pathsDirectory = directory;
@@ -205,7 +194,6 @@ export function createTsconfigReader(
     return nearest.get(directory);
   }
 
-  /** A config and the ones beside it that it references (`tsconfig.app.json`). */
   function withSiblings(path: string): string[] {
     return [
       path,
@@ -216,7 +204,6 @@ export function createTsconfigReader(
     ];
   }
 
-  /** The nearest configs of a file; also those further up with `all`. */
   function mappingsFor(file: string, all = false): PathMapping[] {
     if (setting === null) return [];
     if (setting !== NEAREST_TSCONFIG) return [mappingOf(setting)];
@@ -263,11 +250,6 @@ export function createTsconfigReader(
     return found;
   }
 
-  /**
-   * `customConditions` for the imports of a file, from the nearest tsconfig
-   * that includes it, itself or through `references`. A file that none
-   * includes, such as a test, gets the ones of the nearest tsconfig.
-   */
   function conditionsFor(file: string): readonly string[] {
     if (setting === null) return NO_CONDITIONS;
     if (setting !== NEAREST_TSCONFIG) {
@@ -324,7 +306,6 @@ export function createTsconfigReader(
     );
   }
 
-  /** `compilerOptions` of the tsconfig that compiles a file. */
   function optionsFor(file: string): Readonly<Record<string, unknown>> {
     if (setting === null) return {};
     if (setting !== NEAREST_TSCONFIG) return mergedOf(setting).options;
@@ -341,10 +322,6 @@ export function createTsconfigReader(
     );
   }
 
-  /**
-   * `true` when `specifier` matches a `paths` pattern of a tsconfig above
-   * `file`. A bare `*` matches every package name, so it says nothing.
-   */
   function isAlias(file: string, specifier: string): boolean {
     return mappingsFor(file, true).some(({ paths }) => {
       const pattern = matchingPattern(paths, specifier);
@@ -352,11 +329,6 @@ export function createTsconfigReader(
     });
   }
 
-  /**
-   * Every file that `configs` read: themselves, what they extend and, in
-   * {@link NEAREST_TSCONFIG} mode, what they reference. Real paths, also of
-   * files that don't exist.
-   */
   function inputsOf(configs: string[]): Set<string> {
     const inputs = new Set<string>();
     const pending = [...configs];
@@ -371,11 +343,6 @@ export function createTsconfigReader(
     return inputs;
   }
 
-  /**
-   * Paths without extension that the tsconfig files of a folder compile to
-   * `output`, also a path without extension. Only `outDir` with a `rootDir`
-   * says it for certain.
-   */
   function sourcesOf(folder: string, output: string): string[] {
     const path = setting === NEAREST_TSCONFIG ? nearestTo(folder) : setting;
     if (path === null || path === undefined) return [];
@@ -428,12 +395,11 @@ const NOT_A_PACKAGE_FOLDER =
   "(?!(?:node_modules|bower_components|jspm_packages)(?:/|$))";
 
 /**
- * An absolute `include` or `exclude` pattern by TypeScript's rules
- * (`getSubPatternFromSpec`): a folder stands for everything in it, and in
- * `include` a wildcard matches no leading dot, package folder or `.min.js`.
+ * External: TypeScript treats a folder `include` pattern as everything in it,
+ * and in `include` a wildcard matches no leading dot, package folder or
+ * `.min.js`.
  */
 function filePattern(pattern: string, isExclude: boolean): RegExp | undefined {
-  // Only the root of a disk still ends with a slash here.
   const segments = pattern.replaceAll("\\", "/").replace(/\/$/, "").split("/");
   const last = segments.at(-1)!;
   if (!isExclude && last === "**") return undefined;
@@ -463,7 +429,6 @@ function filePattern(pattern: string, isExclude: boolean): RegExp | undefined {
   return new RegExp(`^${source}${isExclude ? "(?:$|/)" : "$"}`);
 }
 
-/** Absolute paths that `paths`, then `baseUrl`, give for a module name. */
 export function mappedTargets(
   { paths, baseUrl }: PathMapping,
   specifier: string,
@@ -484,7 +449,10 @@ export function mappedTargets(
   };
 }
 
-/** TypeScript takes an exact pattern, else the one with the longest prefix. */
+/**
+ * External: TypeScript takes an exact pattern, else the one with the longest
+ * prefix.
+ */
 function matchingPattern(
   paths: PathMapping["paths"],
   specifier: string,
@@ -563,7 +531,7 @@ function readTsconfig(path: string): TsconfigFile | undefined {
   };
 }
 
-/** TypeScript skips an empty pattern and one with `..` after `**`. */
+/** External: TypeScript skips an empty pattern and one with `..` after `**`. */
 function isValidPattern(pattern: string): boolean {
   return pattern !== "" && !/(?:^|\/)\*\*\/(?:.*\/)?\.\.(?:\/|$)/.test(pattern);
 }
@@ -590,7 +558,6 @@ function realPath(path: string): string {
   }
 }
 
-/** Tolerant JSONC reader — tsconfig allows comments and trailing commas. */
 function stripJsonCommentsAndTrailingCommas(text: string): string {
   let out = "";
   let inString = false;

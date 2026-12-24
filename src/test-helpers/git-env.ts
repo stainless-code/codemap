@@ -1,9 +1,8 @@
 import { spawnSync } from "node:child_process";
 
 /**
- * Repository-local Git variables (`git rev-parse --local-env-vars`). Hooks and
- * `git rebase --exec` export these, and a fixture repo's `git add` / `git
- * commit` would then write the caller's index and object store.
+ * Hooks and `git rebase --exec` export these, and a fixture repo's `git add` /
+ * `git commit` would then write the caller's index and object store.
  */
 const FALLBACK_LOCAL_GIT_ENV = [
   "GIT_ALTERNATE_OBJECT_DIRECTORIES",
@@ -25,7 +24,6 @@ const FALLBACK_LOCAL_GIT_ENV = [
 
 let localGitEnv: readonly string[] | undefined;
 
-/** Names Git treats as repository-local, read once from the installed Git. */
 export function localGitEnvNames(): readonly string[] {
   if (localGitEnv) return localGitEnv;
   const listed = spawnSync("git", ["rev-parse", "--local-env-vars"], {
@@ -39,11 +37,6 @@ export function localGitEnvNames(): readonly string[] {
   return localGitEnv;
 }
 
-/**
- * Remove inherited repository-local Git variables from `process.env`, so the
- * test process and everything it spawns use the fixture repo they `cd` into.
- * Runs as the `bun test` preload (see `bunfig.toml`). Returns the removed names.
- */
 export function scrubInheritedGitEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): string[] {
@@ -56,7 +49,6 @@ export function scrubInheritedGitEnv(
   return removed;
 }
 
-/** A copy of `env` without repository-local Git variables, for spawned fixture Git. */
 export function fixtureGitEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {

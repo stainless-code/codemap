@@ -10,9 +10,9 @@ import { hasMultipleStatements } from "./sqlite-statements";
 const require = createRequire(import.meta.url);
 
 /**
- * Node before 22.14, and 23.0 to 23.5, segfault when better-sqlite3's native
- * module loads (verified through the latest 13.2.0).
- * Bun loads `bun:sqlite` instead and is unaffected.
+ * External: Node before 22.14, and 23.0 to 23.5, segfault when better-sqlite3's
+ * native module loads (verified through the latest 13.2.0). Bun loads
+ * `bun:sqlite` instead and is unaffected.
  */
 export function unsupportedNodeMessage(
   version: string,
@@ -28,7 +28,6 @@ export function unsupportedNodeMessage(
   return `codemap needs Node >=22.14.0, or >=23.6.0 on Node 23 (found ${version}): its SQLite module crashes on older versions. Upgrade Node or run with Bun.`;
 }
 
-/** Throw the one-line version error instead of segfaulting in the loader. */
 export function assertSupportedNode(
   version: string = process.versions.node ?? "",
   isBun: boolean = process.versions.bun !== undefined ||
@@ -38,20 +37,14 @@ export function assertSupportedNode(
   if (problem !== null) throw new Error(problem);
 }
 
-/** Values accepted by SQLite bindings for bound parameters. */
 export type BindValues = (string | number | null)[];
 
-/**
- * Minimal SQLite surface used by Codemap — implemented for `bun:sqlite` and
- * `better-sqlite3` (sync APIs, transactions, PRAGMAs).
- */
 export interface CodemapDatabase {
   run(sql: string, params?: BindValues): void;
   query<T>(sql: string): {
     get(...params: unknown[]): T | undefined;
     all(...params: unknown[]): T[];
   };
-  /** Returns a function that runs the transaction when invoked (Bun / better-sqlite3 semantics). */
   transaction<T>(fn: () => T): () => T;
   close(): void;
 }
@@ -100,12 +93,11 @@ function runSql(inner: SqliteInner, sql: string, params?: BindValues): void {
 }
 
 /**
- * A read-only open of a WAL-mode index needs its `-wal`/`-shm` sidecars, or a
- * directory it can create them in. On a read-only mount neither holds and
- * SQLite refuses with "attempt to write a readonly database" (Linux builds).
- * With no `-wal` file there are no unmerged writes, and no writer can create
- * one in a directory nobody may write to, so the file is safe to open
- * `immutable`.
+ * External: a read-only open of a WAL-mode index needs its `-wal`/`-shm`
+ * sidecars, or a directory it can create them in. On a read-only mount neither
+ * holds and SQLite refuses with "attempt to write a readonly database" (Linux
+ * builds). With no `-wal` file there are no unmerged writes, so the file is
+ * safe to open `immutable`.
  */
 function readonlyNeedsImmutable(path: string): boolean {
   if (path === ":memory:" || existsSync(`${path}-wal`)) return false;
@@ -118,8 +110,8 @@ function readonlyNeedsImmutable(path: string): boolean {
 }
 
 /**
- * The SQLite of macOS, which Bun uses there, can't open a WAL-mode index
- * read-only without its `-wal`/`-shm` sidecars, and Node removes them on
+ * External: the SQLite of macOS, which Bun uses there, can't open a WAL-mode
+ * index read-only without its `-wal`/`-shm` sidecars, and Node removes them on
  * close. A short writable connection creates them, and they stay while the
  * read-only one is open.
  */
@@ -233,8 +225,7 @@ const inJoinedTransaction = new WeakSet<CodemapDatabase>();
  * Start a transaction that every {@link CodemapDatabase.transaction} joins
  * until {@link endJoinedTransaction}. A savepoint for each would make SQLite
  * walk its whole in-memory savepoint journal after every statement, which
- * turned a 45 s rebuild over an existing index into several minutes. An inner
- * failure therefore undoes nothing by itself: the caller must roll back.
+ * turned a 45 s rebuild over an existing index into several minutes.
  */
 export function beginJoinedTransaction(db: CodemapDatabase): void {
   db.run("BEGIN IMMEDIATE");
@@ -246,8 +237,8 @@ export function endJoinedTransaction(
   outcome: "COMMIT" | "ROLLBACK",
 ): void {
   if (!inJoinedTransaction.has(db)) return;
-  // A COMMIT that fails, for example on a full disk, leaves the transaction
-  // open: keep the mark, so that the caller can still roll back.
+  // A COMMIT that fails leaves the transaction open: keep the mark, so that the
+  // caller can still roll back.
   if (outcome === "ROLLBACK") inJoinedTransaction.delete(db);
   db.run(outcome);
   inJoinedTransaction.delete(db);
@@ -304,14 +295,12 @@ export function openCodemapDatabase(
   readonly = false,
 ): CodemapDatabase {
   const p = path ?? getDatabasePath();
-  // Auto-create parent dir — <state-dir> may not exist on first run.
   if (!readonly && p !== ":memory:") mkdirSync(dirname(p), { recursive: true });
   const inner = openRaw(p, readonly);
   const db = wrap(inner, readonly);
 
   try {
-    // Absorbs WAL-checkpoint / parallel-recipe-recency-writer collisions
-    // without user-perceptible latency under no-contention.
+    // Absorbs WAL-checkpoint / parallel-recipe-recency-writer collisions.
     inner.run("PRAGMA busy_timeout = 100");
     if (!readonly) {
       db.run("PRAGMA journal_mode = WAL");

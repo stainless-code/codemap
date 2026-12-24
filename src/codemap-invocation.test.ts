@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -367,6 +367,46 @@ describe("resolveCodemapCliInvocation", () => {
     expect(resolved.command).toBe("npx");
     expect(resolved.args).toEqual(["@stainless-code/codemap@latest"]);
   });
+
+  it("finds the project root through the nearest lockfile above the declaring package", async () => {
+    const dir = makeFixture("pnp-parent", {
+      ".pnp.cjs": "",
+      "packages/a/package.json": JSON.stringify({
+        name: "a",
+        dependencies: { "@stainless-code/codemap": "1.2.3" },
+      }),
+    });
+    const resolved = await resolveCodemapCliInvocation({
+      projectRoot: join(dir, "packages", "a"),
+      packageManager: "pnpm",
+    });
+    expect(resolved.installMethod).toBe("project-installed");
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "a relative PATH entry is not a global install",
+    async () => {
+      const dir = makeFixture("relative-path", {
+        "bin/codemap": "#!/bin/sh\n",
+      });
+      chmodSync(join(dir, "bin", "codemap"), 0o755);
+      const originalCwd = process.cwd();
+      const originalPath = process.env.PATH;
+      process.chdir(dir);
+      process.env.PATH = "bin";
+      try {
+        const resolved = await resolveCodemapCliInvocation({
+          projectRoot: dir,
+          invocation: "global",
+        });
+        expect(resolved.globalFound).toBe(false);
+      } finally {
+        process.chdir(originalCwd);
+        if (originalPath === undefined) delete process.env.PATH;
+        else process.env.PATH = originalPath;
+      }
+    },
+  );
 
   it("autodetects package manager from lockfile", async () => {
     const dir = makeFixture("autodetect-pnpm", {

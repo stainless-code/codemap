@@ -12,19 +12,16 @@ import type { WorkerInput } from "./parse-worker-core";
 import type { ParsedFile } from "./parsed-types";
 
 /**
- * Lightning CSS aborts the whole process on a Rust panic or a native stack
- * overflow, also from a worker thread, and neither can be caught. Stylesheets
- * are therefore parsed in child processes. A child sends `CSS_PROCESS_READY`
- * once, then one {@link ParsedFile} per stylesheet before it starts the next,
- * so the first file without a result is the one that stopped it.
+ * External: Lightning CSS aborts the whole process on a Rust panic or a native
+ * stack overflow, also from a worker thread, and neither can be caught — so
+ * stylesheets are parsed in child processes.
  */
 export const CSS_PROCESS_READY = "ready";
 
 /**
  * `-c 0`: a crash makes Linux dump the memory of the process, which takes half
- * a minute for Bun. `-t`: seconds of CPU time, so that a child stuck in native
- * code ends even if codemap was killed and can't stop it. Node can't set
- * either limit, so a shell does and then becomes the child process.
+ * a minute for Bun. `-t`: seconds of CPU time, so a child stuck in native code
+ * ends even if codemap was killed.
  */
 const LIMITED_PROCESS: ForkOptions =
   process.platform === "win32"
@@ -78,19 +75,17 @@ function timeoutFor({ projectRoot }: WorkerInput, relPath: string): number {
   try {
     size = statSync(join(projectRoot, relPath)).size;
   } catch {
-    // Unreadable or gone: the child reports it, the shortest limit is enough.
+    // Unreadable or gone: the shortest limit is enough.
   }
   return computeParseTimeoutMs(size);
 }
 
 interface ProcessRun {
   parsed: ParsedFile[];
-  /** Why the file after the last parsed one has no result. */
   failure?: string;
   started: boolean;
 }
 
-/** One child process, until all files are parsed or one of them stops it. */
 function runCssProcess(
   workerPath: string,
   input: WorkerInput,
@@ -101,8 +96,8 @@ function runCssProcess(
     child = fork(workerPath, {
       ...LIMITED_PROCESS,
       stdio: ["ignore", "ignore", "ignore", "ipc"],
-      // An editor starts the MCP server without a console, so on Windows the
-      // child would open a window of its own.
+      // External: on Windows a child of a console-less MCP server would open
+      // its own window.
       windowsHide: true,
     });
   } catch {
@@ -139,7 +134,7 @@ function runCssProcess(
     child.on("error", crashed);
     // Comes after the last message, unlike "exit".
     child.on("disconnect", crashed);
-    child.on("message", (message) => {
+    child.on("message", (message: string | ParsedFile) => {
       if (message === CSS_PROCESS_READY) {
         started = true;
         child.send(input, (error) => error && crashed());
@@ -174,7 +169,6 @@ async function parseBatch(
   return results;
 }
 
-/** Parse stylesheets in up to `maxProcesses` children, `batchSize` files each. */
 export async function parseStylesheets(
   input: WorkerInput,
   options: { workerPath: string; maxProcesses: number; batchSize: number },

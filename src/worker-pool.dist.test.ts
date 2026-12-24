@@ -1,8 +1,3 @@
-/**
- * Node + dist regression for orphaned parse timers on `--full`.
- * Binary-level dist smoke also lives in `.github/workflows/ci.yml`.
- */
-
 import { describe, expect, test } from "bun:test";
 import {
   existsSync,
@@ -19,7 +14,6 @@ import { globSync } from "./glob-sync";
 const repoRoot = join(import.meta.dir, "..");
 const minimalRoot = join(repoRoot, "fixtures", "minimal");
 const distEntry = join(repoRoot, "dist", "index.mjs");
-/** Mirrors `INLINE_PARSE_MAX` in `worker-pool.ts`. */
 const WORKER_POOL_INLINE_PARSE_MAX = 12;
 
 async function expectSubprocessExits(
@@ -58,7 +52,6 @@ describe("node dist --full exit delay", () => {
               ...process.env,
               CODEMAP_ROOT: minimalRoot,
               CODEMAP_STATE_DIR: stateDir,
-              // Prevent git from walking above the fixture (parent monorepo history).
               GIT_CEILING_DIRECTORIES: minimalRoot,
             },
             stdout: "ignore",
@@ -84,7 +77,6 @@ describe("a write that fails while the workers parse ahead", () => {
     { runtime: "bun", command: [process.execPath, source], isThere: true },
   ];
   for (const { runtime, command, isThere } of commands) {
-    // Windows has no limit for the size of a file.
     test.skipIf(!isThere || process.platform === "win32")(
       `ends ${runtime} with the error of the write`,
       async () => {
