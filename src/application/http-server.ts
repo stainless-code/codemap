@@ -33,6 +33,7 @@ import {
 } from "./serve-bind-policy";
 import {
   INDEX_RETRY_AFTER_SECONDS,
+  beforeFirstIndexRun,
   setFirstIndexRun,
   startServerIndexing,
   stopServerIndexing,
@@ -315,7 +316,19 @@ export async function handleRequest(
   const session = opts.managedWatchSession;
   if (session !== undefined && session.clientCount() === 0) {
     setFirstIndexRun(session.acquireClient());
+    return beforeFirstIndexRun(() => dispatchRequest(req, res, opts, url));
   }
+  return dispatchRequest(req, res, opts, url);
+}
+
+async function dispatchRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  opts: HttpServerOpts,
+  url: URL,
+): Promise<void> {
+  const method = req.method ?? "GET";
+  const path = url.pathname;
 
   if (method === "GET" && path === "/tools") {
     return writeJson(

@@ -21,7 +21,11 @@ import {
   refreshStaleIndexHere,
   runCodemapIndex,
 } from "./run-index";
-import { isServerIndexing, serverStopSignal } from "./server-indexing";
+import {
+  isBeforeFirstIndexRun,
+  isServerIndexing,
+  serverStopSignal,
+} from "./server-indexing";
 import { STATE_DIR_DEFAULT } from "./state-dir";
 
 /**
@@ -222,6 +226,7 @@ let watchAwaitBatch: (() => Promise<void>) | undefined;
 let watchHoldsChange: (() => boolean) | undefined;
 let watchReindexInFlight = false;
 let watchPrimeInFlight = false;
+let firstLookSucceeded = false;
 /** Batches chained on `inFlight` but not yet running or still running. */
 let watchReindexPendingBatches = 0;
 
@@ -282,6 +287,17 @@ export function isWatchActive(): boolean {
   return watchActive && !watchMissedChanges;
 }
 
+/**
+ * Whether the index has every change from before this call: the watcher is
+ * active, or its first look started after the call arrived.
+ */
+export function isIndexFreshForCall(): boolean {
+  return (
+    isWatchActive() ||
+    (isBeforeFirstIndexRun() && firstLookSucceeded && !watchMissedChanges)
+  );
+}
+
 /** Test-only escape hatch — drops the flag so a test that booted a fake watcher leaves a clean slate for siblings. */
 export function _resetWatchStateForTests(): void {
   watchActive = false;
@@ -291,6 +307,7 @@ export function _resetWatchStateForTests(): void {
   watchHoldsChange = undefined;
   watchReindexInFlight = false;
   watchPrimeInFlight = false;
+  firstLookSucceeded = false;
   watchReindexPendingBatches = 0;
 }
 
@@ -543,6 +560,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
 
   // `onPrime` checks the whole project.
   watchMissedChanges = false;
+  firstLookSucceeded = false;
 
   // Track in-flight onChange so stop() can drain. Serialise rather than
   // overlap — concurrent reindexes against the same DB are pointless and
@@ -654,6 +672,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       watchPrimeInFlight = true;
       try {
         await opts.onPrime!();
+        firstLookSucceeded = !stopped && !failed;
         if (backendReady === undefined) activate();
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);

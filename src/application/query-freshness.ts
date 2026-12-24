@@ -34,7 +34,7 @@ import {
   awaitSeenChanges,
   drainWatchSync,
   getWatchSyncState,
-  isWatchActive,
+  isIndexFreshForCall,
 } from "./watcher";
 
 /**
@@ -104,14 +104,14 @@ export async function readFreshLookup<T>(
   const { autoIndex, databasePath } = getCodemapConfig();
   if (databasePath === ":memory:") return read(null);
   return withOneIndexWait(async () => {
-    if (isWatchActive()) {
+    if (isIndexFreshForCall()) {
       await withinIndexWait(async () => {
         await awaitSeenChanges();
         await settleWatcher();
       });
     }
     // Asked again, because the update it waited for can have failed.
-    if (isWatchActive()) {
+    if (isIndexFreshForCall()) {
       return withCompleteIndex(label, () => read(null));
     }
     if (autoIndex) {
