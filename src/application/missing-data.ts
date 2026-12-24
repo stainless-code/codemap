@@ -91,13 +91,14 @@ export function findMissingData(
   const tables = new Set(
     sources.filter(({ isOptional }) => !isOptional).map(({ table }) => table),
   );
-  const optional = new Set(
-    recipeId === undefined ? [] : sources.map(({ table }) => table),
-  );
+  const reported =
+    recipeId === undefined
+      ? tables
+      : new Set(sources.map(({ table }) => table));
   const missingChurnFile = missingChurnFilePath();
   const missing: MissingData[] = SOURCES.filter(
     (source) =>
-      source.tables.some((table) => tables.has(table) || optional.has(table)) &&
+      source.tables.some((table) => reported.has(table)) &&
       source.isMissing(db),
   ).map((source) => ({
     message:

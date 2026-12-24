@@ -96,3 +96,18 @@ it.each(["unimported-exports", "exported-functions-without-callers"])(
     });
   },
 );
+
+it("symbols-by-crap-score looks up the coverage of each function", () => {
+  withSchema((db) => {
+    db.run("ANALYZE");
+    db.run(
+      `INSERT INTO sqlite_stat1 VALUES
+         ('symbols', 'idx_symbols_name_covering', '187435 5 4 2 1 1 1 1 1 1'),
+         ('coverage', 'coverage', '12434 5 1 1')`,
+    );
+    db.run("ANALYZE sqlite_schema");
+    expect(tableAccess(db, "symbols-by-crap-score", 4, "c")).toEqual([
+      "SEARCH c USING PRIMARY KEY (file_path=? AND name=? AND line_start=?)",
+    ]);
+  });
+});

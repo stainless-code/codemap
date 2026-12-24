@@ -16,10 +16,11 @@ scored AS (
       2
     ) AS crap_score
   FROM symbols s
-  JOIN coverage c
+  CROSS JOIN coverage c
     ON c.file_path = s.file_path
    AND c.name = s.name
    AND c.line_start = s.line_start
+  WHERE s.complexity IS NOT NULL
 )
 SELECT s.*
 FROM scored s
