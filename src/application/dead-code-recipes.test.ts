@@ -309,6 +309,27 @@ describe("the cut under --changed-since", () => {
     rmSync(dirname(own), { recursive: true });
     git("checkout", "a.ts");
   });
+
+  it("never breaks the answer of a grouped recipe version without the group column", () => {
+    const own = join(project.root, ".codemap/recipes/clones");
+    mkdirSync(dirname(own), { recursive: true });
+    writeFileSync(
+      `${own}.md`,
+      "---\nparams:\n  - name: group_limit\n    type: number\n    default: 1\n---\nOwn version",
+    );
+    writeFileSync(
+      `${own}.sql`,
+      "SELECT path FROM files ORDER BY 1 DESC LIMIT ?",
+    );
+    const { rows, stderr } = project.recipe(
+      "clones",
+      "--params",
+      "group_limit=1",
+    );
+    expect(rows).toEqual([{ path: "z.ts" }]);
+    expect(stderr).not.toContain("shows");
+    rmSync(dirname(own), { recursive: true });
+  });
 });
 
 describe("type-only imports of own packages that lead nowhere", () => {

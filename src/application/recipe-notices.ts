@@ -16,13 +16,11 @@ import type { QueryBindValue } from "./query-engine";
 import { getQueryRecipeParams } from "./query-recipes";
 import { topSpecifiers } from "./resolution-coverage";
 
-/** Recipes that call code unused because the index knows no import of it. */
 const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
   "unimported-exports",
   "untested-and-dead",
 ]);
 
-/** Recipes that say so when `row_limit` cuts their list. */
 const CUT_RECIPES: ReadonlySet<string> = new Set([
   ...DEAD_CODE_RECIPES,
   "public-api",
@@ -31,31 +29,23 @@ const CUT_RECIPES: ReadonlySet<string> = new Set([
   "copies-of-file",
 ]);
 
-/** Recipes that limit groups of rows, with the column that names a group. */
 const GROUP_COLUMNS: ReadonlyMap<string, string> = new Map([
   ["clones", "group_id"],
   ["duplicates", "body_hash"],
 ]);
 
-/** A query that was answered. */
 export interface AnsweredQuery {
   sql: string;
   recipeId: string | undefined;
   bindValues: readonly QueryBindValue[];
-  /** The files that the answer was filtered by. */
   changedFiles: Set<string> | undefined;
 }
 
 export interface AnswerNotices {
   messages: string[];
-  /** The rows prove nothing, so CI must not pass on them. */
   isBlind: boolean;
 }
 
-/**
- * What a reader of an answer has to know and its rows can't say. The index of
- * the answer must be readable.
- */
 export function readAnswerNotices(
   { sql, recipeId, bindValues, changedFiles }: AnsweredQuery,
   root: string,
@@ -87,7 +77,6 @@ export function readAnswerNotices(
   }
 }
 
-/** Kinds of files that can import code and whose imports are not read. */
 const UNREAD_KINDS = ["astro", "mdx", "svelte", "vue"] as const;
 
 function unreadFilesNotice(): string | undefined {
@@ -95,9 +84,7 @@ function unreadFilesNotice(): string | undefined {
   const files = collectFiles({
     config: { ...config, include: [`**/*.{${UNREAD_KINDS.join(",")}}`] },
   }).filter(
-    (path) =>
-      // Most MDX pages are prose and import nothing.
-      !path.endsWith(".mdx") || hasImport(join(config.root, path)),
+    (path) => !path.endsWith(".mdx") || hasImport(join(config.root, path)),
   );
   const counts = UNREAD_KINDS.flatMap((kind) => {
     const n = files.filter((path) => path.endsWith(`.${kind}`)).length;
@@ -134,7 +121,6 @@ function cutNotice(
     ? " or pass a folder as path_prefix"
     : "";
   const limit = bindValues[position];
-  // A project can replace the recipe by one without this parameter.
   if (typeof limit !== "number" || limit < 0) {
     return undefined;
   }
@@ -162,10 +148,8 @@ function cutNotice(
   let shown: number;
   try {
     total = countRows(-1);
-    // The limit cuts the list before the filter sees it.
     shown = changedFiles === undefined ? limit : countRows(limit);
   } catch {
-    // Nor one with these columns. The answer matters more than this message.
     return undefined;
   }
   return total > shown
@@ -207,7 +191,6 @@ function unfollowedImportsNotice(
   return `This list is unsafe: ${specifiers.size} ${imports} of the project's own packages can't be followed to the source, so code that only they use is listed as unused. Top: ${top}. If the dependencies aren't installed, install them and run \`codemap --full\`.`;
 }
 
-/** An import of a style, of data or of a hand-written `.d.ts` hides no use. */
 function canUseCode(
   { specifier, resolvedPath }: NamedImport,
   { isProjectFile }: ImportGraph,

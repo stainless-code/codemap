@@ -1,10 +1,7 @@
-/** Default per-file parse timeout floor (ms). */
 export const DEFAULT_PARSE_TIMEOUT_MS = 10_000;
 
-/** Hard cap on per-file parse timeout (ms). */
 export const MAX_PARSE_TIMEOUT_MS = 30_000;
 
-/** +1 ms per this many bytes between floor and cap. */
 export const PARSE_TIMEOUT_BYTES_PER_MS = 50_000;
 
 const PARSE_TIMEOUT_ENV_RE = /^\d+$/;
@@ -19,10 +16,6 @@ export function parseParseTimeoutMsOverride(
   return parsed;
 }
 
-/**
- * Per-file parse budget: `CODEMAP_PARSE_TIMEOUT_MS` when set, else
- * 10s + size scaling capped at 30s.
- */
 export function computeParseTimeoutMs(
   fileSizeBytes: number,
   env: string | undefined = process.env.CODEMAP_PARSE_TIMEOUT_MS,

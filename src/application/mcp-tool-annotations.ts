@@ -1,8 +1,3 @@
-/**
- * MCP ToolAnnotations hints for `tools/list` and HTTP `GET /tools`.
- * Advisory only — handlers unchanged; see architecture.md § MCP wiring.
- */
-
 import { ToolAnnotationsSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 
@@ -10,14 +5,12 @@ import type { McpToolName } from "./mcp-tool-allowlist";
 
 let sdkSupportOverrideForTests: boolean | undefined;
 
-/** Test hook — restore with `undefined` in `afterEach`. */
 export function _setSdkSupportsMcpToolAnnotationsForTests(
   value: boolean | undefined,
 ): void {
   sdkSupportOverrideForTests = value;
 }
 
-/** M.6 — skip MCP annotations when an older SDK lacks ToolAnnotations on registerTool. */
 export function sdkSupportsMcpToolAnnotations(): boolean {
   if (sdkSupportOverrideForTests !== undefined) {
     return sdkSupportOverrideForTests;
@@ -118,7 +111,6 @@ export function getMcpToolAnnotations(
   return MCP_TOOL_ANNOTATIONS[name];
 }
 
-/** HTTP `GET /tools` catalog entry — same hint fields as MCP `tools/list`. */
 export function buildHttpToolCatalogEntry(name: McpToolName): {
   name: McpToolName;
 } & ToolAnnotations {

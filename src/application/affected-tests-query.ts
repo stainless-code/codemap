@@ -11,11 +11,6 @@ export const AFFECTED_TEST_ACTIONS = [
   },
 ];
 
-/**
- * Test files that reach the changed files through `dependencies`. Binds, in
- * order: the changed paths joined by ASCII RS, the test GLOB or null, the depth
- * cap, and 1 to select by file name only.
- */
 export const AFFECTED_TESTS_SQL = `
 WITH RECURSIVE
 params(changed_raw, test_glob, max_depth, test_glob_only) AS (
@@ -64,8 +59,7 @@ changed_files(path) AS (
   FROM split
   WHERE length(trim(value)) > 0
 ),
--- One row per depth, so an import cycle costs nothing extra. 'files' lists every
--- file found so far; those from index 'known' on were found at this depth.
+-- One row per depth, so an import cycle costs nothing extra.
 levels(depth, known, files) AS (
   SELECT 0, 0, (SELECT json_group_array(path) FROM changed_files)
   UNION ALL
@@ -116,8 +110,6 @@ test_files(path) AS (
       AND f.path GLOB p.test_glob
     )
     OR (
-      -- The newer suffixes count only under test_glob_only, so results with
-      -- the option off are exactly what they were before it existed.
       p.test_glob IS NULL
       AND (p.test_glob_only IS NULL OR p.test_glob_only = 0)
       AND (
@@ -162,7 +154,6 @@ JOIN test_files tf ON tf.path = iw.file_path
 ORDER BY impact_depth ASC, tf.path ASC
 `;
 
-/** What a scoped index must cover for {@link AFFECTED_TESTS_SQL}. */
 export function affectedTestsScope(
   params: RecipeParamValues & { changed_files: string; max_depth: number },
 ): PreparedQueryScope {

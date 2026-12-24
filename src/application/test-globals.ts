@@ -2,14 +2,8 @@ import type { CodemapDatabase } from "../db";
 import { getMeta, setMeta } from "../db";
 import { TEST_GLOBALS } from "../extractors/tests";
 
-/** The test globals that the project declares itself, for all its files. */
 const META_DECLARED_TEST_GLOBALS = "declared_test_globals";
 
-/**
- * A script file declares its top-level names for every file, and so do
- * `declare global` and a declaration file. A `var` of a module counts too:
- * its row doesn't say whether it stands in `declare global`.
- */
 function readDeclared(db: CodemapDatabase): string[] {
   return db
     .query<{ name: string }>(
@@ -32,20 +26,12 @@ function readDeclared(db: CodemapDatabase): string[] {
     .map(({ name }) => name);
 }
 
-/**
- * Whether another set of test globals is declared than when all calls were last
- * resolved, so that calls in files that didn't change have another target.
- */
 export function haveTestGlobalsChanged(db: CodemapDatabase): boolean {
   return (
     getMeta(db, META_DECLARED_TEST_GLOBALS) !== JSON.stringify(readDeclared(db))
   );
 }
 
-/**
- * Tells whether a name that a file neither imports nor declares is a function
- * of the test framework. Outside test files it can come from an auto-import.
- */
 export function createTestGlobalCheck(db: CodemapDatabase) {
   const declared = readDeclared(db);
   setMeta(db, META_DECLARED_TEST_GLOBALS, JSON.stringify(declared));

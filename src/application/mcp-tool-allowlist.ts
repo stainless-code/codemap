@@ -1,8 +1,3 @@
-/**
- * Subset registration for MCP tools via `CODEMAP_MCP_TOOLS` (comma-separated
- * snake_case names). Unset = all tools. Used by eval A/B arms and minimal installs.
- */
-
 export const MCP_TOOL_NAMES = [
   "query",
   "query_batch",
@@ -35,7 +30,6 @@ export type McpToolName = (typeof MCP_TOOL_NAMES)[number];
 const KNOWN = new Set<string>(MCP_TOOL_NAMES);
 
 export interface McpToolAllowlistResult {
-  /** `null` when env unset — register every tool. */
   allowlist: Set<McpToolName> | null;
   unknown: string[];
 }

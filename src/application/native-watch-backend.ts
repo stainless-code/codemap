@@ -5,23 +5,19 @@ import { join, relative, sep } from "node:path";
 import { createBusyPaths } from "./busy-paths";
 import type { WatchBackend } from "./watcher";
 
-/** A file counts as written once its size and time stay the same this long. */
 const SETTLE_MS = 200;
 const SETTLE_CHECK_MS = 50;
 
 /**
- * macOS drops events when it can't keep up, and Node hides that. The smallest
- * burst that lost any in our measurements had 60,000 files.
+ * External: macOS drops events when it can't keep up, and Node hides that. The
+ * smallest burst that lost any in our measurements had 60,000 files.
  */
 const LOSSY_BURST_EVENTS = 10_000;
-/** A burst ends with a second of fewer events. Queries cause some all the time. */
 const BURST_EVENTS_PER_SECOND = 1_000;
 
 /**
- * One recursive system watch for the whole tree (FSEvents on macOS,
- * ReadDirectoryChangesW on Windows), so the number of open files does not grow
- * with the project. The system names a moved folder but not its files, and does
- * not say whether a path that is gone was a file or a folder.
+ * The system names a moved folder but not its files, and does not say whether a
+ * path that is gone was a file or a folder.
  */
 export function createNativeBackend(
   isIgnored: (relPath: string) => boolean,

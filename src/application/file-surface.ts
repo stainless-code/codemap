@@ -1,9 +1,3 @@
-/**
- * What other files can see of a file. Their bindings, base classes and call
- * targets are resolved from it, so an edit that leaves it as it was leaves them
- * as they were.
- */
-
 import type {
   CodemapDatabase,
   ScopeRow,
@@ -49,35 +43,25 @@ export interface FileDeclarations {
   bases: readonly SurfaceBase[];
 }
 
-/** The declarations of one name in one scope, in source order. */
 interface Declarations {
-  /** One text for each, without its place in the file. */
   shape: string[];
-  /** Positions in `symbols`. */
   members: number[];
 }
 
-/** Everything declared under one name at the top level of the file. */
 interface Group {
   shape: string[];
-  /** Calls can lead through it to a member. */
   isType: boolean;
-  /** Its blocks share their members, so their order counts across scopes. */
   isNamespace: boolean;
 }
 
 interface Surface {
   groups: Map<string, Group>;
-  /** By scope and name. */
   declarations: Map<string, Declarations & { top: string }>;
-  /** Names that something visible leads to: exports, types, base classes. */
   mentioned: Set<string>;
 }
 
-/** Bodies whose declarations can be reached from outside. */
 const OPEN_SCOPES = new Set(["namespace", "class", "interface"]);
 
-/** `declare module "x"` and `declare global` put their content elsewhere. */
 const AMBIENT = "";
 
 const declarationKey = (path: string, name: string): string =>
@@ -198,19 +182,12 @@ function describe({ symbols, scopes, bases }: FileDeclarations): Surface {
   return { groups, declarations, mentioned };
 }
 
-/** The imports and exports of a file as they are stored. */
 interface Links {
-  /** For each published name, `*` included: where it comes from. */
   exports: Map<string, string>;
-  /** For each name that an own declaration publishes: that declaration. */
   published: Map<string, string>;
-  /** Names that come from another file; what they are isn't known here. */
   passedOn: Set<string>;
-  /** For each imported name: where it comes from. */
   imports: Map<string, string>;
-  /** Every edge to another file, with its kind. */
   edges: string;
-  /** Every import, also those that lead nowhere. */
   specifiers: string;
 }
 
@@ -288,31 +265,19 @@ function readLinks(db: CodemapDatabase, path: string): Links {
   };
 }
 
-/** What an edit changed for other files. */
 export interface FileChange {
-  /** Published names that lead to another declaration now, or `all` of them. */
   names: "all" | ReadonlySet<string>;
-  /** Published names that are new, gone, or come from elsewhere. */
   movedNames: ReadonlySet<string>;
-  /** Calls that go through a class or a typed value may lead elsewhere. */
   typesChanged: boolean;
-  /** The file depends on other files, or in another way. */
   edgesChanged: boolean;
-  /** Other imports, or they lead elsewhere. */
   specifiersChanged: boolean;
 }
 
 export interface FileReplacement {
-  /**
-   * For each new symbol the id of the same declaration in the old rows. Other
-   * files point at these ids, so they have to stay.
-   */
   keptIds: readonly (number | undefined)[];
-  /** Compares with the rows that are stored now. */
   compare(): FileChange;
 }
 
-/** Reads the old rows of a file; call it before they are replaced. */
 export function planReplacement(
   db: CodemapDatabase,
   path: string,
@@ -417,7 +382,6 @@ function isSame(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((text, index) => text === b[index]);
 }
 
-/** Keys that only one map has, or whose values differ. */
 function changedKeys<T>(
   before: ReadonlyMap<string, T>,
   after: ReadonlyMap<string, T>,

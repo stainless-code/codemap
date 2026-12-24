@@ -125,7 +125,6 @@ describe("ensureStateGitignore — self-healing reconciler (D11)", () => {
   });
 
   it("self-heals when an older codemap version's content is missing today's entries", () => {
-    // Older shape — pre-audit-cache: only the DB lines.
     const olderBody =
       "# old codemap-managed file\nindex.db\nindex.db-shm\nindex.db-wal\n";
     mkdirSync(stateDir, { recursive: true });

@@ -109,7 +109,6 @@ describe("resolution coverage — index result", () => {
     const cm = await createCodemap({ root });
     const result = await cm.index({ mode: "full", quiet: true });
     const coverage = result.resolution_coverage;
-    // 6 vendor imports (excluded dir), 1 installed package, 1 indexed sibling.
     expect(coverage).toMatchObject({
       total: 8,
       resolved: 1,
@@ -144,7 +143,6 @@ describe("resolution coverage — empty graph warnings", () => {
       '{ /* Local aliases */ "compilerOptions": { "paths": { "@app/*": ["./src/*"], }, }, }',
     );
     writeFileSync(join(root, "tsconfig.json"), '{"extends":"./tsconfig.base"}');
-    // A same-named directory must not shadow tsconfig.base.json.
     mkdirSync(join(root, "tsconfig.base"));
     rmSync(join(root, "src"), { recursive: true });
     mkdirSync(join(root, "src"));

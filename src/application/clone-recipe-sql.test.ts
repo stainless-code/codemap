@@ -16,10 +16,6 @@ function recipeDb(): { db: CodemapDatabase } {
   return { db };
 }
 
-/**
- * `clone_instances.file_path` references `files(path)`, so the fixtures need
- * one `files` row per path before instances can be inserted.
- */
 function seedFiles(db: CodemapDatabase, paths: readonly string[]): void {
   for (const path of paths) {
     insertFile(db, {
@@ -111,7 +107,6 @@ describe("clones recipe SQL", () => {
         },
       ]);
 
-      // `_` and `%` must not act as LIKE wildcards in the prefix.
       expect(runRecipe(db, 40, 1, "src/a_b/").map((r) => r.file_path)).toEqual([
         "src/a_b/c.ts",
       ]);
@@ -165,8 +160,6 @@ describe("clones recipe SQL", () => {
         ]),
       );
 
-      // 27 groups x 2 instances = 54 flattened rows > 50-row legacy cap. The
-      // cap must apply to groups (all 27 complete), not to flattened rows.
       const rows = runRecipe(db, 40, 2, "");
       expect(rows).toHaveLength(54);
       expect(new Set(rows.map((r) => r.group_id)).size).toBe(27);
@@ -233,8 +226,6 @@ describe("clones recipe SQL", () => {
         },
       ]);
 
-      // The default (2) returns both groups; min_count=3 returns only the
-      // 3-instance group.
       const both = runRecipe(db, 40, 2, "");
       expect(both).toHaveLength(5);
       expect(new Set(both.map((r) => r.group_id))).toEqual(new Set([1, 2]));
@@ -244,8 +235,6 @@ describe("clones recipe SQL", () => {
       expect(new Set(trioOnly.map((r) => r.group_id))).toEqual(new Set([2]));
       for (const row of trioOnly) expect(row.instance_count).toBe(3);
 
-      // instance_count is the in-scope (path_prefix) count: scoping the trio
-      // down to 2 of its 3 instances puts it below min_count=3.
       const scopedOut = runRecipe(db, 40, 3, "src/trio1-");
       expect(scopedOut).toEqual([]);
     } finally {
@@ -305,9 +294,6 @@ describe("clones recipe SQL", () => {
         ),
       ]);
 
-      // The 50 pair groups outrank the trio on token_length, so a filter
-      // applied after LIMIT 50 would return nothing. Filtered first,
-      // min_count=3 returns exactly the trio (3 rows, 1 group).
       const rows = runRecipe(db, 40, 3, "");
       expect(rows).toHaveLength(3);
       expect(new Set(rows.map((r) => r.group_id))).toEqual(new Set([51]));

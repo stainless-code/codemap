@@ -300,7 +300,6 @@ class B { m() {} }
 });
 
 describe("symbol lookups during a full rebuild", () => {
-  /** Records the lookup SQL so its query plan can be checked. */
   function recordLookups(db: CodemapDatabase): string[] {
     const seen: string[] = [];
     const query = db.query.bind(db);

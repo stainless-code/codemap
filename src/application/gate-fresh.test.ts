@@ -28,7 +28,6 @@ let root: string | undefined;
 let httpServer: Server | undefined;
 
 beforeAll(() => {
-  // Keeps the real Git fixture commits isolated from caller-local Git env.
   scrubInheritedGitEnv();
 });
 

@@ -1,12 +1,9 @@
 import type { CodemapDatabase } from "../db";
 
-/** Default char budget for trace/explore/node snippet payloads (plan L.3). */
 export const DEFAULT_OUTPUT_CHAR_BUDGET = 15_000;
 
-/** How much larger a whole explore/node answer may be than trace snippets. */
 const ANSWER_TO_SNIPPET_RATIO = 3;
 
-/** Default char budget for source snippets, tightened for large repos. */
 export function resolveSnippetBudget(fileCount: number): number {
   if (fileCount <= 500) return DEFAULT_OUTPUT_CHAR_BUDGET;
   return fileCount <= 5000 ? 10_000 : 6_000;
@@ -19,7 +16,6 @@ export function readIndexedFileCount(db: CodemapDatabase): number {
   return row.n;
 }
 
-/** Explicit `budget_chars` wins; otherwise adaptive cap from indexed file count. */
 export function resolveEffectiveSnippetBudget(
   db: CodemapDatabase,
   budgetChars?: number,
@@ -27,7 +23,6 @@ export function resolveEffectiveSnippetBudget(
   return budgetChars ?? resolveSnippetBudget(readIndexedFileCount(db));
 }
 
-/** Char budget for a whole `explore` / `node` answer: lists and source. */
 export function resolveEffectiveAnswerBudget(
   db: CodemapDatabase,
   budgetChars?: number,
@@ -45,7 +40,6 @@ export interface SourceCharBudgetResult<
   truncated: boolean;
 }
 
-/** Keep items in order until cumulative `source` length exceeds `budget`. */
 export function applySourceCharBudget<
   T extends { source?: string | undefined },
 >(items: T[], budget: number): SourceCharBudgetResult<T> {
@@ -80,7 +74,6 @@ export function applySourceCharBudget<
   return { items: out, truncated: false };
 }
 
-/** Items in order while their JSON fits, and always the first one. */
 export function takeWithinBudget<T>(
   items: readonly T[],
   budget: number,

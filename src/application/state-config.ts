@@ -5,27 +5,11 @@ import type { CodemapUserConfig } from "../config-schema";
 import { STATE_CONFIG_BASENAMES, writeToStateDir } from "./state-dir";
 
 export interface EnsureStateConfigResult {
-  /** Found basename (e.g. `config.json`) or undefined when no config file exists. */
   found: (typeof STATE_CONFIG_BASENAMES)[number] | undefined;
-  /** True only for JSON drift; TS/JS configs are validate-only and never rewritten. */
   written: boolean;
-  /** Validation errors collected during reconciliation (each logged via `console.warn`). */
   warnings: string[];
 }
 
-/**
- * Self-healing reconciler for `<state-dir>/config.{ts,js,json}` (D8 + D11).
- * No-op when no config file exists (codemap's defaults cover everything).
- *
- * **JSON path** — parse, validate against {@link codemapUserConfigSchema}
- * (passthrough so we can detect+prune unknown keys), key-sort the
- * validated subset alphabetically, write back only on drift. Bumping
- * the schema in v2 IS the migration: every consumer's `config.json` is
- * normalised on next codemap run.
- *
- * **TS/JS path** — validate-only at load time (handled by `loadUserConfig`);
- * never rewritten. User code is sacred.
- */
 export async function ensureStateConfig(
   stateDir: string,
 ): Promise<EnsureStateConfigResult> {
@@ -33,7 +17,6 @@ export async function ensureStateConfig(
     const path = join(stateDir, basename);
     if (!existsSync(path)) continue;
 
-    // TS/JS validation happens at load time (loadUserConfig); never rewrite.
     if (basename !== "config.json") {
       return { found: basename, written: false, warnings: [] };
     }
@@ -51,8 +34,6 @@ export async function ensureStateConfig(
       return { found: basename, written: false, warnings };
     }
 
-    // Passthrough so we can prune unknown keys; strict rejection lives
-    // in `parseCodemapUserConfig` (config.ts), authoritative for runtime.
     const { codemapUserConfigSchema } = await import("../config-schema");
     const result = codemapUserConfigSchema.passthrough().safeParse(parsed);
     if (!result.success) {

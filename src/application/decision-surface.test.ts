@@ -358,7 +358,6 @@ describe("surface file", () => {
     try {
       writeDecisionSurfaceFile(path, doc);
       expect(readDecisionSurface(path)).toEqual(doc);
-      // re-writing the same document is byte-identical
       writeDecisionSurfaceFile(path, doc);
       expect(readDecisionSurface(path)).toEqual(doc);
       expect(serialiseDecisionSurface(doc).endsWith("}\n")).toBe(true);
@@ -388,7 +387,6 @@ describe("withSignalIds (gate rows)", () => {
     });
     expect(out[0]!.signal_id).toBe(out[1]!.signal_id);
     expect(out[0]!.evidence_hash).not.toBe(out[1]!.evidence_hash);
-    // Both equal the surface builder's ids for the same rows.
     const doc = buildDecisionSurface({
       recipeId: "r",
       sql: "SELECT file_path, name, kind FROM symbols",

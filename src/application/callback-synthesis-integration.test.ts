@@ -16,7 +16,7 @@ const JSX_PATHS = [
 
 /**
  * Emitter fixtures are written into the isolated corpus at run time so the
- * shared `fixtures/minimal` corpus (golden counts, churn seeds) stays stable.
+ * shared `fixtures/minimal` corpus stays stable.
  */
 const EMITTER_DIR = "src/bench/eventemitter-synthesis";
 const EMITTER_FILES: Record<string, string> = {
@@ -195,10 +195,6 @@ describe("callback synthesis integration (fixtures/minimal)", () => {
   });
 });
 
-/**
- * Incremental parity corpus: one emitting file, two registering files. It gets
- * its own isolated root so a focused re-index can be compared with a full one.
- */
 const PARITY_FILES: Record<string, string> = {
   "events.ts": `export type Listener = () => void;
 
@@ -252,7 +248,6 @@ const PARITY_EDGE_SQL = `SELECT file_path, caller_name, callee_name
 
 const PARITY_ROOT = isolatedMinimalFixture();
 
-/** The handler in `producer-b.ts` is renamed after the first pass. */
 const PARITY_AFTER_EDIT: Record<string, string> = {
   "producer-b.ts": `import { bus } from "./events";
 
@@ -278,7 +273,6 @@ describe("callback synthesis integration — incremental parity", () => {
     }[];
     expect(before.map((row) => row.callee_name)).toEqual(["onB", "onC"]);
 
-    // Touch only the registering file; its handler is renamed.
     writeParityCorpus(PARITY_ROOT, PARITY_AFTER_EDIT);
     await cm.index({
       mode: "files",
@@ -292,7 +286,6 @@ describe("callback synthesis integration — incremental parity", () => {
       ),
     ).toEqual(["onB2", "onC"]);
 
-    // The incremental result must equal a fresh full build of the same tree.
     await cm.index({ mode: "full", quiet: true });
     const fullRows = await cm.query(PARITY_EDGE_SQL);
     expect(incrementalRows).toEqual(fullRows);
@@ -373,10 +366,6 @@ describe("callback synthesis integration — binding scope", () => {
   });
 });
 
-/**
- * Module-scope registrations with an identifier handler: the edge targets the
- * handler symbol, so only *inline* module-scope handlers are unattributable.
- */
 const MODULE_SCOPE_FILES: Record<string, string> = {
   "module-registration.ts": `import { bus } from "./local-emitter";
 
@@ -449,10 +438,6 @@ describe("callback synthesis integration — module-scope registrations", () => 
   });
 });
 
-/**
- * Constructor parameters are filed on the constructor's own method scope, so a
- * scope walk from a sibling method never treats them as visible bindings.
- */
 const CONSTRUCTOR_SCOPE_FILES: Record<string, string> = {
   "constructor-scope.ts": `import { bus } from "./local-emitter";
 

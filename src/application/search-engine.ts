@@ -5,7 +5,6 @@ import { escapeLikeLiteral, looksLikeDirectory } from "./show-engine";
 
 export interface BuildSymbolSearchSqlOpts {
   parsed: ParsedSearchQuery;
-  /** When true, unqualified free-text tokens use `source_fts MATCH` instead of `name LIKE`. */
   withFts?: boolean | undefined;
 }
 
@@ -18,10 +17,6 @@ const SYMBOL_COLUMNS = `name, kind, file_path, line_start, line_end, signature,
                       name_line, name_column_start, name_column_end, is_exported, parent_name,
                       visibility`;
 
-/**
- * Build parameterized SQL for a parsed field-qualified search. Moat-A clean:
- * every filter is a plain WHERE on `symbols` (+ optional `source_fts` join).
- */
 export function buildSymbolSearchSql(
   opts: BuildSymbolSearchSqlOpts,
 ): SymbolSearchSql {
@@ -85,23 +80,20 @@ export function buildSymbolSearchSql(
   return { sql, params };
 }
 
-/** `%` is the caller's wildcard. Without one, the pattern matches anywhere. */
 function namePatternToLike(pattern: string): string {
   return pattern.includes("%")
     ? pattern.split("%").map(escapeLikeLiteral).join("%")
     : `%${escapeLikeLiteral(pattern)}%`;
 }
 
-/** Run a field-qualified search and return symbol rows. */
 export function searchSymbols(
   db: CodemapDatabase,
   opts: BuildSymbolSearchSqlOpts,
 ): SymbolMatch[] {
   const built = buildSymbolSearchSql(opts);
-  return db.query(built.sql).all(...built.params) as SymbolMatch[];
+  return db.query<SymbolMatch>(built.sql).all(...built.params);
 }
 
-/** Inline bind values for `--print-sql` / agent transparency (Moat A). */
 export function formatSymbolSearchSqlForDisplay(
   built: SymbolSearchSql,
 ): string {
@@ -115,7 +107,6 @@ export function formatSymbolSearchSqlForDisplay(
   return rendered.trim();
 }
 
-/** True when `source_fts` has at least one row (FTS5 was indexed). */
 export function isSourceFtsPopulated(db: CodemapDatabase): boolean {
   const row = db.query("SELECT COUNT(*) AS n FROM source_fts").get() as {
     n: number;
@@ -139,7 +130,6 @@ function appendPathFilter(
   params.push(pathValue);
 }
 
-/** Quote each free-text token as an FTS5 phrase (literal match, not operators). */
 export function formatFtsMatchQuery(terms: string[]): string {
   return terms.map((term) => `"${term.replace(/"/g, '""')}"`).join(" ");
 }

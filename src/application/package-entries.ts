@@ -30,7 +30,6 @@ const EXTENSIONS = [
 ] as const;
 const BUILD_FOLDERS = /^(?:dist|build|lib|out|esm|cjs)\//;
 
-/** Truncates and rewrites `package_entries` from the indexed manifests. */
 export function persistPackageEntries(db: CodemapDatabase, root: string): void {
   const indexed = new Set(
     db
@@ -48,7 +47,6 @@ export function persistPackageEntries(db: CodemapDatabase, root: string): void {
     rows.push([manifestPath, name, "package", null, null]);
     for (const { subpath, target } of declaredEntries(manifest)) {
       for (const { file, star } of sourcesOf(folder, target, indexed)) {
-        // `./icons/*` is stored as the subpaths it stands for: `./icons/home`.
         const own =
           star === undefined ? subpath : subpath.replaceAll("*", () => star);
         rows.push([manifestPath, name, "export", own, file]);
@@ -75,7 +73,6 @@ function readManifest(file: string): Manifest | undefined {
       ? manifest
       : undefined;
   } catch {
-    // The index run reports a JSON file it cannot parse.
     return undefined;
   }
 }
@@ -105,11 +102,6 @@ function isSubpathMap(value: unknown): value is Record<string, unknown> {
   );
 }
 
-/**
- * The indexed files that `target` of the manifest in `folder` stands for. A
- * build output is not indexed, so its source is looked for under `src/`. `star`
- * is what a `*` in `target` stands for.
- */
 function sourcesOf(
   folder: string,
   target: string,
@@ -157,7 +149,6 @@ function wildcard(path: string): RegExp {
   const escaped = path
     .split("*")
     .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"));
-  // Every further `*` stands for the same text as the first.
   const [first, second, ...more] = escaped;
   return new RegExp(`^${[`${first}(.*)${second}`, ...more].join("\\1")}$`);
 }

@@ -1,8 +1,6 @@
 import type { WatchBackend } from "./watcher";
 import { runWatchLoop } from "./watcher";
 
-/** Session lifecycle for long-running `mcp` / `serve` — see docs/architecture.md § Session lifecycle wiring. */
-
 export const STDIO_PARENT_POLL_MS = 2000;
 
 export function isProcessAlive(pid: number): boolean {
@@ -19,7 +17,6 @@ export function isProcessAlive(pid: number): boolean {
     ) {
       return false;
     }
-    // EPERM — process exists but we cannot signal it.
     return true;
   }
 }
@@ -28,7 +25,7 @@ export interface StdioDisconnectMonitor {
   dispose(): void;
 }
 
-/** SDK stdio `transport.onclose` fires only after explicit `transport.close()`. */
+/** External: SDK stdio `transport.onclose` fires only after explicit `transport.close()`. */
 export function createStdioDisconnectMonitor(
   onDisconnect: (reason: string) => void,
   opts?: {

@@ -162,7 +162,6 @@ describe("boundary_rules — schema + reconciler", () => {
   it("rule-violations recipe matches the resolved target of an import via GLOB", () => {
     const db = openDb();
     try {
-      // Minimal fixture: two files + one violating import + one allowed import.
       db.run(
         "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at) VALUES ('src/ui/button.ts', 'h1', 1, 1, 'typescript', 1, 1), ('src/server/db.ts', 'h2', 1, 1, 'typescript', 1, 1), ('src/shared/util.ts', 'h3', 1, 1, 'typescript', 1, 1)",
       );

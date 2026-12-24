@@ -1,17 +1,14 @@
 import type { CodemapDatabase, SymbolRow } from "../db";
 import type { ParsedDecorator, ParsedJsdocTag } from "../extractors/behavioral";
 
-/** `symbols.kind` values a decorator's `target_kind` can land on. */
 const TARGET_SYMBOL_KINDS: Record<ParsedDecorator["target_kind"], string[]> = {
   class: ["class"],
   method: ["method"],
-  // A field that holds a function is a `method` row.
   property: ["property", "method"],
   accessor: ["getter", "setter"],
   parameter: ["param"],
 };
 
-/** The symbols of one file in source order, each with its id. */
 export interface StoredSymbols {
   symbols: readonly SymbolRow[];
   ids: readonly number[];
@@ -25,12 +22,6 @@ function firstOf(
   return index === -1 ? undefined : { id: ids[index]! };
 }
 
-/**
- * Where to look for the target: among the symbols of the file, or behind a
- * floor, which is the highest `symbols.id` before this file's symbols went
- * in. A full rebuild inserts before any index exists, so without the floor
- * every row here would scan the symbols of all files inserted so far.
- */
 export function insertDecorators(
   db: CodemapDatabase,
   filePath: string,
@@ -38,13 +29,6 @@ export function insertDecorators(
   stored: number | StoredSymbols = 0,
 ): void {
   for (const d of rows) {
-    // Match name and kind first: a one-line `namespace C { @dec class C {} }`
-    // puts both `C` rows on the decorator's target line.
-    // A null `target_name` means the extractor knows the target has no
-    // plain name (a computed key), so leave it unresolved rather than
-    // risk binding a sibling that happens to share the line and kind.
-    // Only legacy adapters that omit `target_name` (`undefined`) fall back
-    // to the kind-restricted line lookup.
     const kinds = TARGET_SYMBOL_KINDS[d.target_kind];
     const targetName = d.target_name;
     const isTarget = (symbol: SymbolRow): boolean =>
@@ -90,7 +74,6 @@ export function insertDecorators(
   }
 }
 
-/** See {@link insertDecorators} for `stored`. */
 export function insertJsdocTags(
   db: CodemapDatabase,
   filePath: string,

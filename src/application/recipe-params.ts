@@ -1,6 +1,5 @@
 import type { RecipeParam } from "./recipes-loader";
 
-/** Map positional bind values back to param names for action command templates. */
 export function recipeParamValuesFromResolved(
   declared: RecipeParam[] | undefined,
   values: ResolvedRecipeParamValue[],
@@ -14,42 +13,22 @@ export function recipeParamValuesFromResolved(
   return out;
 }
 
-/**
- * One parameter value from a caller. May include JS `boolean` for
- * `type: "boolean"` params; {@link resolveRecipeParams} coerces those to
- * SQLite-safe `1` / `0` in {@link ResolvedRecipeParamValue}. Callers must
- * not pass `null` — omit the key for optional params; the resolver assigns
- * `null` on the resolved list so positional `?` placeholders stay aligned.
- */
 export type RecipeParamValue = string | number | boolean;
 
-/**
- * Bind-ready value after {@link resolveRecipeParams} — never JS `boolean`
- * (better-sqlite3 rejects them). `null` is resolver-only for omitted optional
- * params. Assignable to `QueryBindValue`.
- */
 export type ResolvedRecipeParamValue = string | number | null;
 
-/** Loose `key: value` map of params provided to a recipe by the caller. */
 export type RecipeParamValues = Record<string, RecipeParamValue>;
 
-/** Successful resolution; `values` are positional in declaration order. */
 export interface ResolveRecipeParamsOk {
   ok: true;
   values: ResolvedRecipeParamValue[];
 }
 
-/** Resolution failure; `error` carries a single human-readable message. */
 export interface ResolveRecipeParamsError {
   ok: false;
   error: string;
 }
 
-/**
- * Parse the CLI `--params <k=v[,k=v]>` value into a {@link RecipeParamValues}
- * map. Splits on the first `=` so values may contain `=`; values may be
- * empty strings; comma-only fragments are skipped.
- */
 export function parseParamsCli(value: string): RecipeParamValues {
   const out: RecipeParamValues = {};
   for (const part of value.split(",")) {
@@ -62,10 +41,6 @@ export function parseParamsCli(value: string): RecipeParamValues {
   return out;
 }
 
-/**
- * Merge two parameter maps with last-write-wins semantics on duplicate keys.
- * Used by the CLI parser to honour repeated `--params` flags.
- */
 export function mergeParams(
   base: RecipeParamValues | undefined,
   next: RecipeParamValues,
@@ -73,13 +48,6 @@ export function mergeParams(
   return { ...base, ...next };
 }
 
-/**
- * Validate `provided` against `declared` and produce positional bind values
- * in declaration order. Strict on missing required, unknown keys, and type
- * mismatches; coerces `string | number` into the declared `number` type and
- * `boolean` / `true`/`false` / `1`/`0` into INTEGER `1` / `0` (better-sqlite3
- * rejects JS booleans at bind time; recipe SQL compares with `= 0` / `!= 0`).
- */
 export function resolveRecipeParams(opts: {
   recipeId: string;
   declared: RecipeParam[] | undefined;
@@ -143,8 +111,6 @@ function coerceParamValue(
 ):
   | { ok: true; value: Exclude<ResolvedRecipeParamValue, null> }
   | ResolveRecipeParamsError {
-  // Runtime guard — `RecipeParamValue` excludes null, but `provided` maps and
-  // JSON/MCP edges can still deliver it; Number(null)→0 / String(null)→"null".
   if (raw === null) {
     return {
       ok: false,
@@ -170,10 +136,6 @@ function coerceParamValue(
     }
     return { ok: true, value: n };
   }
-  // Bind as INTEGER 0/1 — better-sqlite3 rejects JS booleans; recipe SQL
-  // already uses `= 0` / `!= 0`. Accept numeric `1`/`0` and their string
-  // forms — MCP / HTTP callers hit this path because `query_recipe.params`
-  // accepts `z.number()` and the CLI / HTTP layers don't pre-coerce.
   if (typeof raw === "boolean") return { ok: true, value: raw ? 1 : 0 };
   if (raw === "true" || raw === "1" || raw === 1) {
     return { ok: true, value: 1 };

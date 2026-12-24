@@ -1,10 +1,3 @@
-/**
- * Module-graph edge coverage for #271 (re-exports), #272 (dynamic imports),
- * #273 (CommonJS require). Each suite indexes a throwaway project end-to-end
- * and asserts through the same recipe engines the CLI / MCP / HTTP transports
- * dispatch, so the assertions cover the shipped surfaces, not just helpers.
- */
-
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
@@ -103,8 +96,6 @@ describe("#272 resolved dynamic import() creates dependency edges", () => {
 
   it("affected follows a resolved dynamic import", async () => {
     await indexProject();
-    // No static edge from lazy-parent to lazy-child: only the dynamic edge
-    // connects them, so a static-only graph returns [].
     expect(affected(["src/lazy-child.ts"])).toEqual(["src/lazy.test.ts"]);
   });
 
@@ -599,10 +590,6 @@ describe("#271 barrel re-exports create dependency edges", () => {
       ].join("\n"),
     );
     await indexProject();
-    // An unqualified base must record no qualifier: a dotless
-    // `base_qualified_name` would route resolution to the qualified walker,
-    // which rejects the name for having no member and never falls back to
-    // lexical resolution.
     expect(
       query(
         `SELECT child_name, relation, base_simple_name, base_qualified_name,
@@ -751,7 +738,6 @@ describe("#366 barrel and import aliases", () => {
       "fixture",
     );
   };
-  // Edit one file, index it incrementally, and compare with a fresh full index.
   const matchesFreshFull = async (
     options: RunIndexOptions,
     edit: () => void,
@@ -1022,7 +1008,6 @@ describe("#366 barrel and import aliases", () => {
       }
 
       for (const [fromFile, { local }] of graph) {
-        // Star barrels expose names declared within ten hops.
         const reachable = new Set([fromFile]);
         let frontier = [fromFile];
         for (let hops = 0; hops < 10; hops++) {
@@ -1138,8 +1123,6 @@ describe("#366 barrel and import aliases", () => {
   });
 
   it("bounds the star-route cache for barrels with heavily overlapping exports", async () => {
-    // Every relay stars the same two leaves, and both leaves export the same
-    // 2,500 names, so every name has two branches and resolves as ambiguous.
     const names = Array.from({ length: 2_500 }, (_, i) => `n${i}`);
     const leafSource = names
       .map((name) => `export const ${name} = 1;`)
@@ -1167,8 +1150,6 @@ describe("#366 barrel and import aliases", () => {
       const chains = resolveReExportChains(db, undefined, (reported) => {
         stats = reported;
       });
-      // Overlapping branches make every name ambiguous, so the pass emits no
-      // chains at all: every retained or recomputed route was pure overhead.
       expect(chains).toHaveLength(0);
       if (!stats) throw new Error("re-export pass reported no cache stats");
       expect(stats.materializedBranchRefs).toBeLessThanOrEqual(
@@ -1184,8 +1165,6 @@ describe("#366 barrel and import aliases", () => {
   });
 
   it("routes on-demand star barrels to the same chains as the materialised tables", async () => {
-    // Resolvable, non-ambiguous chains: each name has one terminal binding, so
-    // dropping a name changes the rows instead of only the intermediate walk.
     write("leafA.ts", "export const alpha = 1;\nexport const beta = 2;");
     write("leafB.ts", "export const gamma = 3;\nexport const delta = 4;");
     write("mid.ts", 'export * from "./leafA";\nexport * from "./leafB";');
@@ -1195,12 +1174,8 @@ describe("#366 barrel and import aliases", () => {
       "top.ts",
       'export * from "./both";\nexport { alpha as renamed } from "./leafA";',
     );
-    // Two branches that reach *different* declarations of one name: dropping a
-    // branch turns an omitted ambiguous name into a row.
     write("leafC.ts", "export const alpha = 99;");
     write("conflict.ts", 'export * from "./leafA";\nexport * from "./leafC";');
-    // Two branches whose walks end at different unresolved files: the row keeps
-    // the first branch, so reordering the branches rewrites it.
     write("ext1.ts", 'export { tau } from "pkg-one";');
     write("ext2.ts", 'export { tau } from "pkg-two";');
     write("ordered.ts", 'export * from "./ext1";\nexport * from "./ext2";');
@@ -1209,7 +1184,6 @@ describe("#366 barrel and import aliases", () => {
     const db = openDb();
     try {
       const eager = resolveReExportChains(db);
-      // Two star branches, one binding: the eager pass materialises real tables.
       expect(eager).toContainEqual({
         from_file: "both.ts",
         from_name: "alpha",
@@ -1226,7 +1200,6 @@ describe("#366 barrel and import aliases", () => {
         hops: 3,
         truncated: 0,
       });
-      // The ambiguous name stays out, and the unresolved walk keeps branch one.
       expect(
         eager.filter(
           (chain) =>
@@ -1242,8 +1215,6 @@ describe("#366 barrel and import aliases", () => {
         truncated: 1,
       });
 
-      // Both on-demand flavours: file-indexed lookups, and the reach rescan the
-      // pass falls back to once the index budget is spent.
       for (const starRouteCache of [
         { totalBranchRefs: 0 },
         { totalBranchRefs: 0, totalReachEntries: 0 },
@@ -1258,12 +1229,9 @@ describe("#366 barrel and import aliases", () => {
           { starRouteCache },
         );
         if (!stats) throw new Error("re-export pass reported no cache stats");
-        // The seam put every star barrel on the on-demand path without touching
-        // the production budget.
         expect(stats.materializedBranchRefs).toBe(0);
         expect(stats.onDemandBarrels).toBeGreaterThan(0);
         if (starRouteCache.totalReachEntries === 0) {
-          // No index budget: every lookup rescans the reach lists instead.
           expect(stats.onDemandReachEntries).toBe(0);
         } else {
           expect(stats.onDemandReachEntries).toBeGreaterThan(0);

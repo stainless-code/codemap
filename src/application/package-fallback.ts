@@ -14,33 +14,25 @@ import {
 import type { NamedImport, OwnPackage, OwnPackages } from "../own-packages";
 import { resolveModuleSpecifier } from "../resolver";
 
-/** The imports between the project's files. */
 export interface ImportGraph {
-  /** Every file that imports one of `targets`, once per target. */
   importersOf(
     targets: readonly string[],
   ): Iterable<{ importer: string; target: string }>;
-  /** Every import of a package by its name, subpaths included. */
   importsOfPackage(name: string): Iterable<NamedImport>;
   isProjectFile(path: string): boolean;
   hasTestSuite(file: string): boolean;
 }
 
-/** Files with an import that can't be followed, and what it can depend on. */
 interface Dependents {
-  /** Folders and files. */
   sources: readonly string[];
-  /** The unfollowed import per file, as `specifier (file)`. */
   importers: Map<string, string>;
 }
 
-/** Lists the imports of an own package that can't be followed to its source. */
 export function createUnfollowedImports(
   root: string,
   { packagesMeantBy }: OwnPackages,
   { importsOfPackage, isProjectFile }: ImportGraph,
 ) {
-  /** Whether an import can mean this package without leading to its source. */
   function isOpen(
     ownPackage: OwnPackage,
     entry: NamedImport,
@@ -59,10 +51,6 @@ export function createUnfollowedImports(
     );
   }
 
-  /**
-   * Recognizes JavaScript that has a TypeScript file of the same name in the
-   * package: `lib/index.js` next to `src/index.ts`.
-   */
   function createBuildCheck({ directory }: OwnPackage) {
     let folders: string[] | undefined;
     const known = new Map<string, boolean>();
@@ -99,11 +87,6 @@ export function createUnfollowedImports(
   };
 }
 
-/**
- * Finds the files that depend on a whole own package, because their import of
- * it can't be followed to its source. Returns the same groups for every file of
- * a package, so that a walk can visit each group once.
- */
 export function createPackageDependents(
   root: string,
   ownPackages: OwnPackages,
@@ -115,19 +98,15 @@ export function createPackageDependents(
   const known = new Map<string, Dependents[]>();
   const innermost = (folder: string) => packagesAround(folder)[0]?.directory;
 
-  /**
-   * What an import can depend on, as far as the manifest says it for certain:
-   * the source files of an entry without a build, the folder of the source that
-   * a subpath names next to its build, and else the whole package. Packages
-   * inside that one count only if the entry leads there.
-   */
-  function sourcesOf(ownPackage: OwnPackage, specifier: string): string[] {
+  function certainSourcesOf(
+    ownPackage: OwnPackage,
+    specifier: string,
+  ): string[] {
     const { name, directory } = ownPackage;
     const subpath = `.${specifier.slice(name.length)}`;
     const targets = entryTargets(ownPackage, subpath)
       .map((target) => posix.join(directory, target))
       .filter((path) => !isDeclarationFile(path));
-    // A JavaScript file can be a wrapper around the build.
     const sources = targets.filter(
       (path) =>
         /\.[cm]?tsx?$/.test(path) &&
@@ -149,7 +128,7 @@ export function createPackageDependents(
     for (const { file, specifier } of unfollowedImports(ownPackage)) {
       let sources = sourcesBySpecifier.get(specifier);
       if (sources === undefined) {
-        sources = [...new Set(sourcesOf(ownPackage, specifier))].sort();
+        sources = [...new Set(certainSourcesOf(ownPackage, specifier))].sort();
         sourcesBySpecifier.set(specifier, sources);
       }
       const key = sources.join("\0");
@@ -166,7 +145,6 @@ export function createPackageDependents(
   }
 
   return (file: string): Dependents[] => {
-    // Nothing that a package offers to others comes from its tests.
     if (matchesDefaultTestSuffix(file)) return [];
     const packages = packagesAround(posix.dirname(file));
     return packages
@@ -193,20 +171,11 @@ function foldersIn(root: string, directory: string): string[] {
   }
 }
 
-/** How a walk got to a file. */
 export interface ReachedFile {
   depth: number;
-  /**
-   * The last import on the way that can't be followed, as `specifier (file)`.
-   * Absent when every import was followed.
-   */
   unfollowedImport: string | undefined;
 }
 
-/**
- * Every file within `maxDepth` hops that depends on a changed file: over
- * imports, and over whole packages where an import can't be followed.
- */
 export function walkWithPackages(
   { importersOf }: ImportGraph,
   packageDependents: ReturnType<typeof createPackageDependents>,
@@ -255,7 +224,6 @@ export function walkWithPackages(
   return seen;
 }
 
-/** Keeps one reason per file, whatever order the imports come in. */
 function addSmallest(
   reasons: Map<string, string>,
   file: string,
@@ -265,7 +233,6 @@ function addSmallest(
   if (known === undefined || reason < known) reasons.set(file, reason);
 }
 
-/** The files that a manifest names for a subpath (`"."`, `"./v4"`). */
 function entryTargets(ownPackage: OwnPackage, subpath: string): string[] {
   const { exports, main, module } = ownPackage;
   if (exports === undefined || exports === null) {
@@ -275,7 +242,6 @@ function entryTargets(ownPackage: OwnPackage, subpath: string): string[] {
   return exportedFiles(entry).map((target) => target.replaceAll("*", rest));
 }
 
-/** The graph of a full index. */
 export function indexedGraph(db: CodemapDatabase, root: string): ImportGraph {
   let byPackage: Map<string, IndexedImport[]> | undefined;
   const indexed = db.query("SELECT 1 FROM files WHERE path = ?");
@@ -304,7 +270,6 @@ export function indexedGraph(db: CodemapDatabase, root: string): ImportGraph {
 
 interface IndexedImport extends Omit<NamedImport, "isTypeOnly"> {
   isTypeOnly: number;
-  /** The index keeps the target of a re-export only if it holds that file. */
   isReExport: number;
 }
 
