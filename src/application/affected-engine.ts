@@ -11,10 +11,6 @@ import {
   matchesDefaultTestSuffix,
 } from "../glob-match";
 import { createOwnPackages } from "../own-packages";
-import {
-  canonicalFsPath,
-  projectRelativePathFromResolved,
-} from "../path-containment";
 import { getCodemapConfig, getDatabasePath, getProjectRoot } from "../runtime";
 import {
   AFFECTED_DEFAULT_MAX_DEPTH,
@@ -33,7 +29,10 @@ import {
 import type { ImportGraph, ReachedFile } from "./package-fallback";
 import { executeQuery } from "./query-engine";
 import {
+  FILE_LIST_SEPARATOR,
   createGonePathMatcher,
+  escapeLike,
+  projectRelativePathLexicalThenCanonical,
   reverseDependencyClosure,
 } from "./query-planner";
 import type { RecipeAction } from "./recipes-loader";
@@ -44,7 +43,7 @@ import {
 import { readCoverageAt } from "./scoped-index";
 
 /** Delimiter for the changed paths the query binds (ASCII RS). */
-export const CHANGED_PATH_DELIM = "\u001e";
+export const CHANGED_PATH_DELIM = FILE_LIST_SEPARATOR;
 
 export interface AffectedSummary {
   tests: number;
@@ -73,16 +72,8 @@ export function normalizeChangedPathList(paths: Iterable<string>): string[] {
   return out;
 }
 
-/** The lexical check runs first; the canonicalized retry covers a symlinked prefix (`/tmp` on macOS). */
 function projectRelativeOf(root: string, path: string): string | null {
-  const absolute = resolve(root, path);
-  return (
-    projectRelativePathFromResolved(root, absolute) ??
-    projectRelativePathFromResolved(
-      canonicalFsPath(root),
-      canonicalFsPath(absolute),
-    )
-  );
+  return projectRelativePathLexicalThenCanonical(root, resolve(root, path));
 }
 
 export function projectRelativeChangedPaths(
@@ -169,10 +160,6 @@ const EMPTY_SCAN: UnresolvedScan = {
 
 function isMissingTableError(err: unknown): boolean {
   return err instanceof Error && err.message.includes("no such table");
-}
-
-function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
 }
 
 function unresolvedImporters(

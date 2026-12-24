@@ -97,7 +97,7 @@ export interface ScannedImport {
 
 export type SpecifierIndex = ReadonlyMap<string, readonly ScannedImport[]>;
 
-const FILE_LIST_SEPARATOR = "\u001e";
+export const FILE_LIST_SEPARATOR = "\u001e";
 
 const NAME_KEYED_SOURCES: readonly {
   table: string;
@@ -364,19 +364,27 @@ function selectFileAnchors(
   return selection;
 }
 
+/** Lexical first; the canonicalized retry covers a symlinked prefix (`/tmp` on macOS). */
+export function projectRelativePathLexicalThenCanonical(
+  root: string,
+  absolutePath: string,
+): string | null {
+  return (
+    projectRelativePathFromResolved(root, absolutePath) ??
+    projectRelativePathFromResolved(
+      canonicalFsPath(root),
+      canonicalFsPath(absolutePath),
+    )
+  );
+}
+
 function classifyExactPath(
   root: string,
   path: string,
   selection: FileAnchorSelection,
 ): void {
   const absolute = resolve(root, path);
-  // Lexical first; the canonicalized retry covers a symlinked prefix (`/tmp` on macOS).
-  const requested =
-    projectRelativePathFromResolved(root, absolute) ??
-    projectRelativePathFromResolved(
-      canonicalFsPath(root),
-      canonicalFsPath(absolute),
-    );
+  const requested = projectRelativePathLexicalThenCanonical(root, absolute);
   const relPath =
     requested && (createDiskSpelling(root)?.(requested) ?? requested);
   if (relPath === null) {
@@ -1919,7 +1927,7 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function escapeLike(value: string): string {
+export function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (match) => `\\${match}`);
 }
 

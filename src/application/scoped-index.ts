@@ -11,7 +11,7 @@ import type { IndexCoverage } from "./index-coverage";
 import { collectFiles, runtimeIndexContext } from "./index-engine";
 import { withCompleteIndex } from "./index-guard";
 import type { ImportGraph } from "./package-fallback";
-import { buildQueryPlan } from "./query-planner";
+import { FILE_LIST_SEPARATOR, buildQueryPlan } from "./query-planner";
 import type { QueryPlan } from "./query-planner";
 import type { RecipeParamValues } from "./recipe-params";
 import { FILE_ANCHOR_PARAMS, SYMBOL_ANCHOR_PARAMS } from "./recipes-loader";
@@ -20,8 +20,6 @@ import {
   runExclusiveIndexOperation,
   runScopedIndexFilesLocked,
 } from "./run-index";
-
-const FILE_LIST_SEPARATOR = "\u001e";
 
 export interface PreparedQueryScope {
   anchor: RecipeAnchor;
