@@ -335,6 +335,22 @@ describe("query-planner — full reasons", () => {
 });
 
 describe("query-planner — deleted directory imports", () => {
+  it("follows a `#/*` tsconfig alias to a deleted file", () => {
+    write(
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: {
+          baseUrl: ".",
+          paths: { "#/*": ["src/*"] },
+        },
+      }),
+    );
+    const matcher = createGonePathMatcher(root, new Set(["src/lib/gone.ts"]));
+    expect(matcher.matchingAnchor("src/app/uses.ts", "#/lib/gone")).toBe(
+      "src/lib/gone.ts",
+    );
+  });
+
   it("ignores a `..` specifier that would escape the project root", () => {
     write("local.ts", 'import "..";\nexport const local = 1;\n');
     write("src/lib/uses.ts", 'import "./index";\nexport const uses = 1;\n');
