@@ -334,7 +334,10 @@ function registerSymbolHandlers(
     TSTypeAliasDeclaration(node: VisitorNode<"TSTypeAliasDeclaration">) {
       const name = node.id?.name;
       if (!name) return;
-      const isDefault = moduleContexts.length > 0 && isDefaultExport(name);
+      // `export default X` publishes the declaration under the name `default`
+      // whatever its kind: an interface, type alias or enum is a heritage base
+      // like a class is (#383).
+      const isDefault = isDefaultExport(name);
       const isExported = isNamedExport(node, name) || isDefault;
       const tp = stringifyTypeParams(node.typeParameters);
       const lineStart = offsetToLine(lineMap, node.start);
@@ -368,7 +371,10 @@ function registerSymbolHandlers(
     TSInterfaceDeclaration(node: VisitorNode<"TSInterfaceDeclaration">) {
       const name = node.id?.name;
       if (!name) return;
-      const isDefault = moduleContexts.length > 0 && isDefaultExport(name);
+      // `export default X` publishes the declaration under the name `default`
+      // whatever its kind: an interface, type alias or enum is a heritage base
+      // like a class is (#383).
+      const isDefault = isDefaultExport(name);
       const isExported = isNamedExport(node, name) || isDefault;
       const tp = stringifyTypeParams(node.typeParameters);
       let sig = `interface ${name}${tp}`;
@@ -538,7 +544,10 @@ function registerSymbolHandlers(
     TSEnumDeclaration(node: VisitorNode<"TSEnumDeclaration">) {
       const name = node.id?.name;
       if (!name) return;
-      const isDefault = moduleContexts.length > 0 && isDefaultExport(name);
+      // `export default X` publishes the declaration under the name `default`
+      // whatever its kind: an interface, type alias or enum is a heritage base
+      // like a class is (#383).
+      const isDefault = isDefaultExport(name);
       const isExported = isNamedExport(node, name) || isDefault;
       const enumMembers = node.body?.members;
       let members: string | null = null;

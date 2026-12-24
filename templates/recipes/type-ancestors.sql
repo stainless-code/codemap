@@ -3,7 +3,7 @@ params(symbol_name, kind_filter, max_depth, file_path) AS (
   SELECT ?, ?, COALESCE(?, 10), ?
 ),
 start_symbols AS (
-  SELECT s.id, s.name, s.kind, s.file_path, s.line_start
+  SELECT s.id, s.name, s.kind, s.file_path, s.line_start, s.scope_local_id
   FROM symbols s
   CROSS JOIN params p
   WHERE s.kind IN ('class', 'interface')
@@ -24,11 +24,13 @@ resolved_bases AS (
   SELECT
     th.child_name,
     th.child_file_path,
+    th.child_scope_local_id,
     th.relation,
     th.base_simple_name,
     parent.kind AS parent_kind,
     parent.file_path AS parent_file_path,
-    parent.line_start AS parent_line_start
+    parent.line_start AS parent_line_start,
+    parent.scope_local_id AS parent_scope_local_id
   FROM type_heritage th
   JOIN symbols parent ON (
     (th.base_symbol_id IS NOT NULL AND parent.id = th.base_symbol_id)
@@ -54,6 +56,7 @@ ancestors(
   ancestor_kind,
   ancestor_file_path,
   ancestor_line_start,
+  ancestor_scope_local_id,
   relation,
   visited
 ) AS (
@@ -63,12 +66,14 @@ ancestors(
     rb.parent_kind,
     rb.parent_file_path,
     rb.parent_line_start,
+    rb.parent_scope_local_id,
     'extends',
     char(30) || rb.base_simple_name || char(30) || rb.parent_file_path || char(30)
   FROM start_symbols ss
   JOIN resolved_bases rb
     ON rb.child_name = ss.name
     AND rb.child_file_path = ss.file_path
+    AND rb.child_scope_local_id = ss.scope_local_id
     AND rb.relation = 'extends'
   UNION ALL
   SELECT
@@ -77,12 +82,14 @@ ancestors(
     rb.parent_kind,
     rb.parent_file_path,
     rb.parent_line_start,
+    rb.parent_scope_local_id,
     'extends',
     a.visited || rb.base_simple_name || char(30) || rb.parent_file_path || char(30)
   FROM ancestors a
   JOIN resolved_bases rb
     ON rb.child_name = a.ancestor_name
     AND rb.child_file_path = a.ancestor_file_path
+    AND rb.child_scope_local_id = a.ancestor_scope_local_id
     AND rb.relation = 'extends'
   CROSS JOIN params p
   WHERE a.relation = 'extends'
@@ -104,6 +111,7 @@ direct_implements AS (
   JOIN resolved_bases rb
     ON rb.child_name = ss.name
     AND rb.child_file_path = ss.file_path
+    AND rb.child_scope_local_id = ss.scope_local_id
     AND rb.relation = 'implements'
 )
 SELECT

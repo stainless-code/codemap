@@ -7,6 +7,8 @@ import type {
   CatchClause,
   Decorator,
   Expression,
+  MethodDefinition,
+  PropertyDefinition,
   VisitorObject,
 } from "oxc-parser";
 
@@ -45,6 +47,13 @@ export interface ParsedDecorator {
   file_path: string;
   target_kind: "class" | "method" | "property" | "parameter" | "accessor";
   target_line_start: number;
+  /**
+   * Name of the decorated declaration. The line alone cannot identify the
+   * target: `namespace N { @dec export class C {} }` puts the namespace and the
+   * class on one line, so the decorator row names its target and the persist
+   * step matches on the name and kind.
+   */
+  target_name: string | null;
   name: string;
   line: number;
   column_start: number;
@@ -93,6 +102,18 @@ function decoratorName(node: Decorator, source: string): string {
     return source.slice(expr.callee.start, expr.callee.end);
   }
   return source.slice(node.start, node.end);
+}
+
+function keyName(
+  key: MethodDefinition["key"] | PropertyDefinition["key"] | undefined,
+): string | null {
+  if (key?.type === "Identifier" || key?.type === "PrivateIdentifier") {
+    return key.name;
+  }
+  if (key?.type === "Literal" && typeof key.value === "string") {
+    return key.value;
+  }
+  return null;
 }
 
 function catchParamName(
@@ -281,6 +302,7 @@ export const behavioralExtractor: TierExtractor = {
       dec: Decorator,
       targetKind: ParsedDecorator["target_kind"],
       targetLineStart: number,
+      targetName: string | null,
     ) {
       const line = offsetToLine(lineMap, dec.start);
       const lineStartOffset = lineMap[line - 1] ?? 0;
@@ -293,6 +315,7 @@ export const behavioralExtractor: TierExtractor = {
         file_path: relPath,
         target_kind: targetKind,
         target_line_start: targetLineStart,
+        target_name: targetName,
         name: decoratorName(dec, source),
         line,
         column_start: dec.start - lineStartOffset,
@@ -353,7 +376,7 @@ export const behavioralExtractor: TierExtractor = {
       ClassDeclaration(node: VisitorNode<"ClassDeclaration">) {
         const targetLine = offsetToLine(lineMap, node.id?.start ?? node.start);
         for (const dec of node.decorators ?? []) {
-          recordDecorator(dec, "class", targetLine);
+          recordDecorator(dec, "class", targetLine, node.id?.name ?? null);
         }
       },
 
@@ -362,14 +385,14 @@ export const behavioralExtractor: TierExtractor = {
         const kind =
           node.kind === "get" || node.kind === "set" ? "accessor" : "method";
         for (const dec of node.decorators ?? []) {
-          recordDecorator(dec, kind, targetLine);
+          recordDecorator(dec, kind, targetLine, keyName(node.key));
         }
       },
 
       PropertyDefinition(node: VisitorNode<"PropertyDefinition">) {
         const targetLine = offsetToLine(lineMap, node.key.start);
         for (const dec of node.decorators ?? []) {
-          recordDecorator(dec, "property", targetLine);
+          recordDecorator(dec, "property", targetLine, keyName(node.key));
         }
       },
     });

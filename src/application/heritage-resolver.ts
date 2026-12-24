@@ -974,16 +974,20 @@ export function resolveTypeHeritage(
   // the class is the heritage base, so it is ordered first and the first row
   // per file wins.
   const defaultSuffix = " ORDER BY (kind = 'class') DESC, id";
+  // The file's default export is the module-scope one. A `declare module "x"`
+  // body declares the *imported module's* default under its own scope, so its
+  // `is_default_export` row is not a heritage base for the file's importers.
+  const defaultFilter = " WHERE is_default_export = 1 AND scope_local_id = 0";
   const defaultRows = fileScope
     ? selectIn<HeritageSymbolRow>(
         db,
-        `${HERITAGE_SYMBOL_SELECT} WHERE is_default_export = 1 AND file_path IN`,
+        `${HERITAGE_SYMBOL_SELECT}${defaultFilter} AND file_path IN`,
         fileScope.symbolFiles,
         defaultSuffix,
       )
     : db
         .query<HeritageSymbolRow>(
-          `${HERITAGE_SYMBOL_SELECT} WHERE is_default_export = 1${defaultSuffix}`,
+          `${HERITAGE_SYMBOL_SELECT}${defaultFilter}${defaultSuffix}`,
         )
         .all();
   for (const s of defaultRows) {

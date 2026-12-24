@@ -25,6 +25,19 @@ type VisitorNode<K extends keyof VisitorObject> = Parameters<
   NonNullable<VisitorObject[K]>
 >[0];
 
+/**
+ * Structural view of a type name: the identifier, qualified-name and
+ * `import()`-type nodes all reach their root through `left` / `qualifier`.
+ */
+interface TypeNameLike {
+  type: string;
+  name?: string;
+  start: number;
+  end: number;
+  left?: TypeNameLike | null;
+  qualifier?: TypeNameLike | null;
+}
+
 export const referencesExtractor: TierExtractor = {
   tierId: "references",
   register(visitor, ctx) {
@@ -32,6 +45,31 @@ export const referencesExtractor: TierExtractor = {
     const writePositions = new Set<number>();
     const suppressedReads = new Set<number>();
     const lookupSpaces = new Map<number, "type" | "value">();
+
+    // Root identifier of a type name: `A.B` reaches `A`, `import("m").A`
+    // reaches `A`, and both nest.
+    function leftmostIdentifier(
+      name: TypeNameLike | null | undefined,
+    ): { name: string; start: number; end: number } | null {
+      let node = name;
+      while (node) {
+        if (node.type === "Identifier") {
+          return node.name === undefined
+            ? null
+            : { name: node.name, start: node.start, end: node.end };
+        }
+        if (node.type === "TSQualifiedName") {
+          node = node.left;
+          continue;
+        }
+        if (node.type === "TSImportType") {
+          node = node.qualifier;
+          continue;
+        }
+        return null;
+      }
+      return null;
+    }
 
     // Oxc represents the entity name of extends/implements as an expression.
     function markTypeHeritage(expression: Expression) {
@@ -276,26 +314,25 @@ export const referencesExtractor: TierExtractor = {
       },
       TSTypeQuery(node: VisitorNode<"TSTypeQuery">) {
         // `typeof X` / `typeof A.B` is a value operand whoever it names, and
-        // `typeof import("m").X` names a value too.
-        if (node.exprName.type === "TSImportType") {
-          const qualifier = node.exprName.qualifier;
-          if (qualifier?.type === "Identifier") {
-            lookupSpaces.set(qualifier.start, "value");
-          }
-          return;
-        }
-        let root = node.exprName;
-        while (root.type === "TSQualifiedName") root = root.left;
-        if (root.type === "Identifier") lookupSpaces.set(root.start, "value");
+        // `typeof import("m").X` names a value too — including the root of a
+        // qualified import type, `typeof import("m").X.Y` (#383).
+        const root = leftmostIdentifier(
+          node.exprName as unknown as TypeNameLike,
+        );
+        if (root) lookupSpaces.set(root.start, "value");
       },
       TSImportType(node: VisitorNode<"TSImportType">) {
-        // `import("m").X` names a type; inside `typeof` the enclosing handler
-        // has already claimed the qualifier as a value.
-        if (node.qualifier?.type === "Identifier") {
-          if (!lookupSpaces.has(node.qualifier.start)) {
-            lookupSpaces.set(node.qualifier.start, "type");
-          }
-        }
+        // `import("m").X` names a member of the imported module, not a local
+        // declaration, so it is a member row: a type-space row here would be a
+        // false reference and a false rename hit for a local `X` (#383). Inside
+        // `typeof` the enclosing handler has already claimed the root as a
+        // value operand.
+        const root = leftmostIdentifier(
+          node.qualifier as unknown as TypeNameLike,
+        );
+        if (!root || lookupSpaces.get(root.start) === "value") return;
+        suppressedReads.add(root.start);
+        pushRef(root.name, root.start, root.end, "member", 0);
       },
       TSTypeReference(node: VisitorNode<"TSTypeReference">) {
         const tn = node.typeName;

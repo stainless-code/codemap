@@ -76,9 +76,30 @@ describe("TypeScript reference lookup spaces", () => {
       ],
     ],
     [
+      // The root of a qualified `import()` type is the operand of `typeof`, so
+      // it is a value reference, not a type one (#383).
+      "qualified import qualifier in a type query",
+      'type X = typeof import("pkg").Root.Nested;',
+      [
+        ["Root", "value"],
+        ["Nested", "member"],
+      ],
+    ],
+    [
+      // `import("pkg").Root` names a member of the imported module, never a
+      // local declaration: a type-space row would be a false reference and a
+      // false rename hit (#383).
       "import qualifier in a type position",
       'type X = import("pkg").Root;',
-      [["Root", "type"]],
+      [["Root", "member"]],
+    ],
+    [
+      "qualified import qualifier in a type position",
+      'let x: import("pkg").Root.Nested;',
+      [
+        ["Root", "member"],
+        ["Nested", "member"],
+      ],
     ],
     [
       "expression positions",

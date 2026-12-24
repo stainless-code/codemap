@@ -853,6 +853,16 @@ export interface BindingIndexContext {
    * index on demand (same idea as `symbolsInFile` and `exportGraph`).
    */
   ensureNamespaceIndexForFile: (file: string) => void;
+  /**
+   * Whether a namespace declaration occupies the value space — it is
+   * instantiated when its body declares a value (#383).
+   */
+  namespaceOccupiesValueSpace: (
+    symbol: Pick<
+      IndexedSymbol,
+      "file_path" | "name" | "line_start" | "scope_local_id"
+    >,
+  ) => boolean;
   importsByFile: Map<string, Map<string, ImportSpec>>;
   depsByFile: Map<string, Map<string, string>>;
   /**
@@ -897,7 +907,17 @@ const BINDING_IN_CHUNK = 400;
 
 export function loadScopeIndex(
   db: CodemapDatabase,
-  { filePaths }: { filePaths?: readonly string[] } = {},
+  {
+    filePaths,
+    namespaceValueSpace: withNamespaceValueSpace = false,
+  }: {
+    filePaths?: readonly string[];
+    /**
+     * Read the value-space facts too. Only the bindings resolver needs them,
+     * and the extra symbol scan is not free on a large repository.
+     */
+    namespaceValueSpace?: boolean;
+  } = {},
 ) {
   const namespaceDeclarations = new Map<string, NamespaceDeclaration[]>();
   const declarations = bindingRows<
@@ -969,7 +989,103 @@ export function loadScopeIndex(
     namespaceGroupByDeclaration,
   );
 
-  return { scopeParents, namespaceGroups, namespaceGroupByDeclaration };
+  const namespaceValueSpace = withNamespaceValueSpace
+    ? namespaceValueSpaceByDeclaration(db, filePaths, namespaceScopes)
+    : new Map<string, Map<string, boolean>>();
+
+  return {
+    scopeParents,
+    namespaceGroups,
+    namespaceGroupByDeclaration,
+    namespaceValueSpace,
+  };
+}
+
+/**
+ * Namespace declarations that occupy the value space. TypeScript instantiates
+ * a namespace only when its body declares a value — `namespace Foo { export
+ * type A = string }` is a type-only name and a `const Foo` of the same name is
+ * the value the file has (#383). A nested namespace instantiates its parent.
+ *
+ * Keys are the merged-group declaration keys: a symbol row names its own
+ * declaration by (file, name, line, containing scope). A declaration without a
+ * body scope row (a partial index) is absent from the map and keeps occupying
+ * the value space, so only a namespace whose body is known to hold no value is
+ * demoted.
+ */
+function namespaceValueSpaceByDeclaration(
+  db: CodemapDatabase,
+  filePaths: readonly string[] | undefined,
+  namespaceScopes: readonly NamespaceScopeFacts[],
+): Map<string, Map<string, boolean>> {
+  const valueScopes = new Map<string, Set<number>>();
+  for (const row of bindingRows<{ file_path: string; scope_local_id: number }>(
+    db,
+    `SELECT file_path, scope_local_id FROM symbols
+     WHERE kind IN ('const','let','var','function','class','enum')`,
+    filePaths,
+    "file_path",
+  )) {
+    let scopes = valueScopes.get(row.file_path);
+    if (!scopes) {
+      scopes = new Set();
+      valueScopes.set(row.file_path, scopes);
+    }
+    scopes.add(row.scope_local_id);
+  }
+
+  // Namespace body scopes per file, so a nested namespace reaches its parent.
+  const bodiesByFile = new Map<
+    string,
+    { scope: number; parent: number; key: string }[]
+  >();
+  for (const fact of namespaceScopes) {
+    const file = fact.scope.file_path;
+    let bodies = bodiesByFile.get(file);
+    if (!bodies) {
+      bodies = [];
+      bodiesByFile.set(file, bodies);
+    }
+    bodies.push({
+      scope: fact.scope.local_id,
+      parent: fact.parent,
+      key: namespaceDeclarationKey(
+        file,
+        fact.scope.owner_symbol_name,
+        fact.scope.line_start,
+        fact.parent,
+      ),
+    });
+  }
+
+  const valueSpace = new Map<string, Map<string, boolean>>();
+  const memo = new Map<string, boolean>();
+  const occupies = (file: string, scope: number): boolean => {
+    const cacheKey = `${file}\u0000${scope}`;
+    const cached = memo.get(cacheKey);
+    if (cached !== undefined) return cached;
+    // Guard against a malformed cycle before recursing.
+    memo.set(cacheKey, false);
+    const hasValue = valueScopes.get(file)?.has(scope) ?? false;
+    const nested =
+      hasValue ||
+      (bodiesByFile.get(file) ?? []).some(
+        (body) => body.parent === scope && occupies(file, body.scope),
+      );
+    memo.set(cacheKey, nested);
+    return nested;
+  };
+  for (const [file, bodies] of bodiesByFile) {
+    let byDeclaration = valueSpace.get(file);
+    if (!byDeclaration) {
+      byDeclaration = new Map();
+      valueSpace.set(file, byDeclaration);
+    }
+    for (const body of bodies) {
+      byDeclaration.set(body.key, occupies(file, body.scope));
+    }
+  }
+  return valueSpace;
 }
 
 export function loadBindingIndexContext(
@@ -1043,8 +1159,28 @@ export function loadBindingIndexContext(
     return row ?? undefined;
   };
 
-  const { scopeParents, namespaceGroups, namespaceGroupByDeclaration } =
-    loadScopeIndex(db, { filePaths });
+  const {
+    scopeParents,
+    namespaceGroups,
+    namespaceGroupByDeclaration,
+    namespaceValueSpace,
+  } = loadScopeIndex(db, { filePaths, namespaceValueSpace: true });
+  const namespaceOccupiesValueSpace = (
+    symbol: Pick<
+      IndexedSymbol,
+      "file_path" | "name" | "line_start" | "scope_local_id"
+    >,
+  ): boolean =>
+    namespaceValueSpace
+      .get(symbol.file_path)
+      ?.get(
+        namespaceDeclarationKey(
+          symbol.file_path,
+          symbol.name,
+          symbol.line_start,
+          symbol.scope_local_id,
+        ),
+      ) ?? true;
   const namespaceIndexFiles = new Set<string>();
   const ensureNamespaceIndexForFile = (file: string) => {
     if (
@@ -1055,7 +1191,10 @@ export function loadBindingIndexContext(
       return;
     }
     namespaceIndexFiles.add(file);
-    const loaded = loadScopeIndex(db, { filePaths: [file] });
+    const loaded = loadScopeIndex(db, {
+      filePaths: [file],
+      namespaceValueSpace: true,
+    });
     for (const [path, parents] of loaded.scopeParents) {
       if (!scopeParents.has(path)) scopeParents.set(path, parents);
     }
@@ -1065,6 +1204,11 @@ export function loadBindingIndexContext(
     for (const [path, byDeclaration] of loaded.namespaceGroupByDeclaration) {
       if (!namespaceGroupByDeclaration.has(path)) {
         namespaceGroupByDeclaration.set(path, byDeclaration);
+      }
+    }
+    for (const [path, byDeclaration] of loaded.namespaceValueSpace) {
+      if (!namespaceValueSpace.has(path)) {
+        namespaceValueSpace.set(path, byDeclaration);
       }
     }
   };
@@ -1152,6 +1296,7 @@ export function loadBindingIndexContext(
     namespaceGroups,
     namespaceGroupByDeclaration,
     ensureNamespaceIndexForFile,
+    namespaceOccupiesValueSpace,
     importsByFile,
     depsByFile,
     isExportSite: (file, line, column) =>
@@ -1300,10 +1445,15 @@ const MAX_REEXPORT_DEPTH = 10;
  * TypeScript lookup space of a reference kind. Type positions never consult
  * value declarations and vice versa, so a merged-namespace homonym must match
  * the space exactly instead of falling back to the sibling declaration.
+ *
+ * A class or an enum occupies both spaces. A namespace occupies the value
+ * space only when it is instantiated, so a type-only namespace does not shadow
+ * a same-named `const` and is not itself a value (#383).
  */
 function matchesReferenceSpace(
   symbol: IndexedSymbol,
   kind: ReferenceRow["kind"],
+  occupiesValueSpace?: (symbol: IndexedSymbol) => boolean,
 ): boolean {
   switch (symbol.kind) {
     case "type":
@@ -1311,11 +1461,12 @@ function matchesReferenceSpace(
     case "type-param": {
       return kind === "type";
     }
-    // Class, enum, and namespace declarations occupy both spaces.
     case "class":
-    case "enum":
-    case "namespace": {
+    case "enum": {
       return true;
+    }
+    case "namespace": {
+      return kind === "type" || (occupiesValueSpace?.(symbol) ?? true);
     }
     default: {
       return kind !== "type";
@@ -1333,11 +1484,13 @@ function findScopeSpaceMember(
   candidates: readonly IndexedSymbol[],
   inScope: (candidate: IndexedSymbol) => boolean,
   kind: ReferenceRow["kind"],
+  occupiesValueSpace?: (symbol: IndexedSymbol) => boolean,
 ): IndexedSymbol | undefined {
   if (kind !== "type") {
     return candidates.find(
       (candidate) =>
-        inScope(candidate) && matchesReferenceSpace(candidate, kind),
+        inScope(candidate) &&
+        matchesReferenceSpace(candidate, kind, occupiesValueSpace),
     );
   }
   return candidates.find(
@@ -1414,8 +1567,18 @@ function resolveOne(
       const localAtScope = (c: IndexedSymbol) =>
         atScope(c) && !c.globalAugmentation;
       let candidate =
-        findScopeSpaceMember(candidates, localAtScope, ref.kind) ??
-        findScopeSpaceMember(candidates, atScope, ref.kind);
+        findScopeSpaceMember(
+          candidates,
+          localAtScope,
+          ref.kind,
+          ctx.namespaceOccupiesValueSpace,
+        ) ??
+        findScopeSpaceMember(
+          candidates,
+          atScope,
+          ref.kind,
+          ctx.namespaceOccupiesValueSpace,
+        );
       if (!candidate && exportSite) {
         candidate =
           findTypeSpaceMember(candidates, localAtScope) ??

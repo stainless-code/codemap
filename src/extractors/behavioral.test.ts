@@ -148,6 +148,36 @@ class C {
   });
 });
 
+describe("decorator target names", () => {
+  it("names the decorated declaration, not just its line", () => {
+    // A one-line namespace body puts the namespace and the class on the same
+    // line, so the persist step needs the name to pick the right symbol (#383).
+    const src = `function dec(_value: unknown) {}
+namespace N { @dec export class C {} }
+`;
+    const data = extractFileData("/proj/dec.ts", src, "dec.ts");
+    expect(
+      data.decorators.map((d) => [d.name, d.target_kind, d.target_name]),
+    ).toEqual([["dec", "class", "C"]]);
+  });
+
+  it("names a decorated class member", () => {
+    const src = `function dec(_value: unknown) {}
+class C {
+  @dec
+  m() {}
+  @dec
+  p = 1;
+}
+`;
+    const data = extractFileData("/proj/dec.ts", src, "dec.ts");
+    expect(data.decorators.map((d) => [d.target_kind, d.target_name])).toEqual([
+      ["method", "m"],
+      ["property", "p"],
+    ]);
+  });
+});
+
 describe("module side effects", () => {
   it("marks top-level new and update expressions", () => {
     const src = `

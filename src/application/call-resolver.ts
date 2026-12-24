@@ -142,16 +142,27 @@ function resolveOneCall(
       binding.resolved_symbol_id == null
         ? undefined
         : ctx.symbolsById(binding.resolved_symbol_id);
-    if (receiverSymbol?.kind !== "namespace")
-      return { resolved: false, queue: false };
+    if (!receiverSymbol) return { resolved: false, queue: false };
     // A scoped run indexes the importer only; the namespace's declaring file
     // (and its merge groups) is outside the scope, so load it on demand.
     ctx.ensureNamespaceIndexForFile(receiverSymbol.file_path);
-    const memberSymbol = resolveNamespaceValueMember(
-      ctx,
-      receiverSymbol,
-      member,
-    );
+    // A declaration merge (`class Foo {}` / `function Foo` / `enum Foo` plus
+    // `namespace Foo {}`) puts the members on the namespace declaration of the
+    // same name and scope, so the receiver need not be the namespace row itself
+    // and the outcome does not depend on declaration order (#383).
+    const namespace =
+      receiverSymbol.kind === "namespace"
+        ? receiverSymbol
+        : ctx
+            .symbolsInFile(receiverSymbol.file_path)
+            ?.get(receiverSymbol.name)
+            ?.find(
+              (candidate) =>
+                candidate.kind === "namespace" &&
+                candidate.scope_local_id === receiverSymbol.scope_local_id,
+            );
+    if (!namespace) return { resolved: false, queue: false };
+    const memberSymbol = resolveNamespaceValueMember(ctx, namespace, member);
     if (!memberSymbol) {
       updateCallResolution(db, call.id, null, "unresolved");
       return { resolved: false, queue: false };
