@@ -39,6 +39,17 @@ it("reports a file once when it appears, changes or goes", () => {
   expect(changesSeenAfter(() => {})).toBe(0);
 });
 
+it("looks by itself every few seconds until it stops", async () => {
+  writeFileSync(at("always"), "22");
+  const deadline = Date.now() + 20_000;
+  while (changes === 0 && Date.now() < deadline) await Bun.sleep(20);
+  expect(changes).toBe(1);
+  outerFiles.stop();
+  writeFileSync(at("always"), "333");
+  await Bun.sleep(2_500);
+  expect(changes).toBe(1);
+}, 30_000);
+
 it("reports a file that another one of the same size replaces", () => {
   writeFileSync(at("other"), "2");
   expect(changesSeenAfter(() => renameSync(at("other"), at("always")))).toBe(1);

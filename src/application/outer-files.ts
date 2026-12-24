@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 
-const POLL_MS = 500;
+const POLL_MS = 2_000;
 
 function statOf(path: string) {
   try {

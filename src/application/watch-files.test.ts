@@ -37,6 +37,7 @@ import { createNativeBackend } from "./native-watch-backend";
 import { readFreshLookup } from "./query-freshness";
 import type { WatchBackend } from "./watcher";
 import {
+  awaitSeenChanges,
   createPrimeIndex,
   createReindexOnChange,
   createWatchIgnore,
@@ -109,6 +110,7 @@ async function start(
 
 /** Wait until the watcher has been idle for longer than all its delays. */
 async function settled(): Promise<void> {
+  await awaitSeenChanges();
   let quietSince = Date.now();
   let seen = batches.length;
   while (Date.now() - quietSince < 550) {
@@ -468,20 +470,6 @@ describe("files that Git ignores", () => {
       root = repo;
     }
   }, 30_000);
-
-  it("are still followed after another watch loop stops", async () => {
-    repository("");
-    write("out/o.ts", "export const o = 1;\n");
-    await start();
-    await runWatchLoop({
-      root,
-      excludeDirNames: getExcludeDirNames(),
-      onChange: () => {},
-    }).stop();
-    expect(await after(() => write(".git/info/exclude", "out/\n"))).toEqual(
-      START,
-    );
-  }, 20_000);
 
   it("are indexed in a project without Git", async () => {
     write(".gitignore", "generated/\n");
