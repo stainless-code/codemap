@@ -40,8 +40,13 @@ function repository(files: Record<string, string>): string {
     ["init", "-q"],
     ["add", "-A"],
     [
-      ...["-c", "user.name=t", "-c", "user.email=t@example.com"],
-      ...["commit", "-qm", "init"],
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-qm",
+      "init",
     ],
   ]) {
     expect(run(root, ["git", ...args]).exitCode).toBe(0);
@@ -122,7 +127,10 @@ describe("codemap --files", () => {
 
     const result = codemap(
       root,
-      ...["--files", "src/a.ts", "src/a.ts", "./src/a.ts"],
+      "--files",
+      "src/a.ts",
+      "src/a.ts",
+      "./src/a.ts",
       join(root, "src/a.ts"),
     );
 

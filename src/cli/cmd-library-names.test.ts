@@ -118,7 +118,12 @@ describe.each([
 
   const walk = (target: string, direction: string, ...args: string[]) =>
     json<ImpactResult>(
-      ...["impact", target, "--json", "--direction", direction, ...args],
+      "impact",
+      target,
+      "--json",
+      "--direction",
+      direction,
+      ...args,
     )
       .matches.map((m) => `${m.depth} ${m.name}`)
       .toSorted();
@@ -226,7 +231,10 @@ describe.each([
     "don't hide an unused function from untested-and-dead",
     () => {
       const dead = json<{ name: string }[]>(
-        ...["query", "--json", "-r", "untested-and-dead"],
+        "query",
+        "--json",
+        "-r",
+        "untested-and-dead",
       );
       expect(dead.map((row) => row.name)).toContain("act");
     },

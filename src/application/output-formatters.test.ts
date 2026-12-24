@@ -720,10 +720,12 @@ describe("formatMermaid", () => {
       ],
       recipeId: "x",
     });
-    expect(out).toContain("a.ts" === "a.ts" ? "a" : "");
-    // Only one edge should be rendered.
-    const edgeLines = out.split("\n").filter((l) => l.includes("-->"));
-    expect(edgeLines).toHaveLength(1);
+    expect(out.split("\n")).toEqual([
+      "flowchart LR",
+      '  n0["a"]',
+      '  n1["b"]',
+      "  n0 -->  n1",
+    ]);
   });
 });
 

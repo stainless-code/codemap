@@ -29,7 +29,7 @@ const baseline = JSON.parse(
 const edgeSources: Record<string, string> = {
   "__edge__/literal-unions.ts": `export function mixedString(): "ok" | false { return "ok"; }
 export function mixedNumber(): 0 | -1 { return 0; }
-export function escaped(): "a\\\"b" { return "a\\\"b"; }
+export function escaped(): "a\\"b" { return "a\\"b"; }
 `,
   "__edge__/jsx-namespaced.tsx": `export const Svg = () => <svg xml:lang="en" />;
 `,

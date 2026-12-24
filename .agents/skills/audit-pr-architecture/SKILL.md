@@ -135,9 +135,9 @@ For each signal: did this PR trigger it? If yes, did the PR address it correctly
 
 ### 6. Write the audit doc
 
-Per [`docs-governance` § Closing an audit substrate variant](../docs-governance/SKILL.md#closing-an-audit):
+Per [`docs-governance` § Closing an audit substrate variant](../docs-governance/LIFECYCLE.md#closing-an-audit):
 
-- **Tier B (codemap's only active tier)** — `docs/audits/<YYYY-MM-DD>-<topic>.md` for dated targeted audits OR `docs/audits/<topic>.md` for ongoing topic audits. Topic is short kebab-case. See [`docs-governance` § 3 Naming conventions](../docs-governance/SKILL.md#3-naming-conventions).
+- **Tier B (codemap's only active tier)** — `docs/audits/<YYYY-MM-DD>-<topic>.md` for dated targeted audits OR `docs/audits/<topic>.md` for ongoing topic audits. Topic is short kebab-case. See [`docs-governance` § 3 Naming conventions](../docs-governance/LIFECYCLE.md#3-naming-conventions).
 
 If `docs/audits/` doesn't exist yet (codemap hasn't shipped its first audit at the time of writing), create it with a `.gitkeep` alongside the new audit file.
 

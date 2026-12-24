@@ -15,30 +15,6 @@ import {
 
 const TODAY = "2026-12-02";
 
-function makeLock() {
-  const lock = {
-    workspaces: {
-      "": {
-        dependencies: { zod: "4.6.7", "@modelcontextprotocol/sdk": "1.32.2" },
-      },
-      "apps/docs": { dependencies: { blume: "2.2.5" } },
-    },
-    packages: {
-      zod: ["zod@4.6.7", "", {}, "sha"],
-      "@modelcontextprotocol/sdk": [
-        "@modelcontextprotocol/sdk@1.32.2",
-        "",
-        { dependencies: { ajv: "^8" } },
-        "sha",
-      ],
-      ajv: ["ajv@8.17.1", "", {}, "sha"],
-      blume: ["blume@2.2.5", "", { dependencies: { zod: "^4.6.2" } }, "sha"],
-      "brace-expansion": ["brace-expansion@5.0.9", "", {}, "sha"],
-    },
-  };
-  return lock;
-}
-
 function allowlistEntry(id, pkg = "brace-expansion", extra = {}) {
   return {
     id,
@@ -62,7 +38,6 @@ describe("check-audit", () => {
       ],
     };
     const allowlist = [allowlistEntry("GHSA-mrhx-c7xc-m3w5", "zod")];
-    const lock = makeLock();
     // Runtime zod is 4.6.7 which does NOT satisfy <4.6.6, so we need a runtime version that DOES satisfy for this test
     // Force runtime version to vulnerable 4.1.11 to simulate runtime advisory
     const runtime = {

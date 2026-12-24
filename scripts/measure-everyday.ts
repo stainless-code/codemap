@@ -313,9 +313,19 @@ export function everydayJobs(options: {
     edit(known.file, 0);
     await updateJob("Update after 1 edited file", 1, isAt(known.file));
     git(
-      ...["-c", "user.name=codemap", "-c", "user.email=codemap@example.com"],
-      ...["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"],
-      ...["commit", "--quiet", "--all", "--message", "measure"],
+      "-c",
+      "user.name=codemap",
+      "-c",
+      "user.email=codemap@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "commit",
+      "--quiet",
+      "--all",
+      "--message",
+      "measure",
     );
     await cliJob(
       "First query after a commit",

@@ -1268,7 +1268,8 @@ export function createBindingResolveScope(db: CodemapDatabase) {
       }
       for (const barrel of sources) scope.add(barrel);
     }
-    for (const path of [...scope]) {
+    const changedAndBarrels = [...scope];
+    for (const path of changedAndBarrels) {
       let sources = importers.get(path);
       if (!sources) {
         sources = new Set(findImporters.all(path).map((row) => row.file_path));

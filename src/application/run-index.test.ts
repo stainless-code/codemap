@@ -247,9 +247,8 @@ describe("runCodemapIndex", () => {
         rules: [{ kind: "banned-call", name: "no-eval", callee: "eval" }],
       });
       const rule = config.rules[0]!;
-      // Bypass config validation so the `finally` reconcile fails too: its
-      // duplicate name collides with the PRIMARY KEY.
-      initCodemap({ ...config, rules: [rule, rule] });
+      const rulesThatBreakThePrimaryKey = [rule, rule];
+      initCodemap({ ...config, rules: rulesThatBreakThePrimaryKey });
       configureResolver(root, null);
       createSchema(db);
 
@@ -259,6 +258,59 @@ describe("runCodemapIndex", () => {
       expect(errors.join("\n")).toContain("[rules] reconcile failed");
     } finally {
       spy.mockRestore();
+      db.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("the rules of the config survive a full rebuild and a failed run", async () => {
+    const root = tempDir("codemap-run-index-rules-");
+    const db = openCodemapDatabase(join(root, "index.db"));
+    const useRulesNamed = (name: string) => {
+      initCodemap(
+        resolveCodemapConfig(root, {
+          include: ["**/*.ts"],
+          boundaries: [{ name, from_glob: "src/*", to_glob: "lib/*" }],
+          rules: [
+            { kind: "banned-import", name, source: "lodash" },
+            { kind: "banned-call", name, callee: "eval" },
+          ],
+        }),
+      );
+      configureResolver(root, null);
+    };
+    const storedRules = () =>
+      ["boundary_rules", "banned_import_rules", "banned_call_rules"].flatMap(
+        (table) =>
+          db
+            .query<{ name: string }>(`SELECT name FROM ${table}`)
+            .all()
+            .map((row) => row.name),
+      );
+    const rebuild = () => runCodemapIndex(db, { mode: "full", quiet: true });
+    try {
+      spawnSync("git", ["init", "--quiet"], { cwd: root });
+      writeFileSync(join(root, "a.ts"), "export const a = 1;\n");
+      useRulesNamed("first");
+      await rebuild();
+      await rebuild();
+      expect(storedRules()).toEqual(["first", "first", "first"]);
+
+      const parse = spyOn(workerPool, "parseFilesParallel").mockRejectedValue(
+        new Error("parsing failed"),
+      );
+      try {
+        await expect(rebuild()).rejects.toThrow("parsing failed");
+      } finally {
+        parse.mockRestore();
+      }
+      expect(storedRules()).toEqual(["first", "first", "first"]);
+
+      useRulesNamed("second");
+      writeFileSync(join(root, ".git", "index"), "");
+      await expect(rebuild()).rejects.toThrow("git ls-files failed");
+      expect(storedRules()).toEqual(["second", "second", "second"]);
+    } finally {
       db.close();
       rmSync(root, { recursive: true, force: true });
     }

@@ -133,7 +133,10 @@ it.skipIf(process.platform === "win32")(
 
     const result = measureWith(
       { PATH: pathWithFake("ps", "exit 1") },
-      ...["--build", build, "--runs", "1"],
+      "--build",
+      build,
+      "--runs",
+      "1",
     );
 
     expect(result.status).toBe(0);
