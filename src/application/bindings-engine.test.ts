@@ -86,7 +86,6 @@ function bindingFor(db: ReturnType<typeof freshDb>, name: string) {
   return row;
 }
 
-/** Database wrapper that records every statement a pass issues. */
 function recordingDb(inner: CodemapDatabase) {
   const statements: { sql: string; params: number }[] = [];
   const db: CodemapDatabase = {
@@ -114,9 +113,6 @@ describe("resolveBindings declaration spaces", () => {
       const db = freshDb();
       try {
         file(db, "src/a.ts");
-        // `declare global { namespace API {} }` and a file-local `namespace API`
-        // both sit at module scope: the parser resets an augmentation body to 0,
-        // so only the signature tells the two declaration spaces apart.
         insertSymbols(db, [
           localFirst
             ? sym("API", "namespace", { line_start: 1 })
@@ -156,8 +152,6 @@ describe("resolveBindings declaration spaces", () => {
     const db = freshDb();
     try {
       file(db, "src/a.ts");
-      // `namespace Model { export interface Item {} }` + `interface Model {}`:
-      // the annotation names the interface, not the namespace.
       insertSymbols(db, [
         sym("Model", "namespace", { line_start: 1 }),
         sym("Model", "interface", { line_start: 3 }),
@@ -185,8 +179,6 @@ describe("resolveBindings declaration spaces", () => {
     const db = freshDb();
     try {
       file(db, "src/a.ts");
-      // `Model` names no type: a namespace creates a namespace name, and a
-      // type reference looks in the type space only.
       const data = extractFileData(
         "/proj/src/a.ts",
         "namespace Model {\n  export interface Item {}\n}\ntype Alias = Model;\n",
@@ -208,9 +200,6 @@ describe("resolveBindings declaration spaces", () => {
     const db = freshDb();
     try {
       file(db, "src/a.ts");
-      // `interface Model {}` + `namespace Model { export interface Item {} }`:
-      // one lookup rule for both, so `Model.Item`'s root takes the interface
-      // like a bare `Model` does. Telling the two apart is #383.
       const data = extractFileData(
         "/proj/src/a.ts",
         "interface Model {}\nnamespace Model {\n  export interface Item {}\n}\ntype Declared = Model;\ntype Qualified = Model.Item;\n",
@@ -271,7 +260,6 @@ describe("resolveBindings declaration spaces", () => {
       ]);
       const { db, statements } = recordingDb(inner);
       resolveBindings(db);
-      // Member references are not bindings, so one statement reads the rows.
       expect(
         statements.filter((statement) =>
           statement.sql.includes('FROM "references"'),
@@ -300,8 +288,6 @@ describe("resolveBindings declaration spaces", () => {
           is_write: 0,
         },
       ]);
-      // Two chunks plus one of paths: a per-file statement would issue more
-      // than one query per path.
       const paths = ["src/a.ts"];
       for (let i = 0; paths.length <= 800; i++)
         paths.push(`src/generated/file-${i}.ts`);

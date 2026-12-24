@@ -1045,8 +1045,6 @@ describe("synthesizeCallbackCalls (EventEmitter) — incremental parity", () => 
         "onC",
       ]);
 
-      // Re-index of producer-b.ts: its handler is renamed, so the emitting
-      // file is still reached through the surviving registration.
       db.run("DELETE FROM evented_calls WHERE file_path = 'src/producer-b.ts'");
       insertSymbols(db, [symbolRow("src/producer-b.ts", "onB2")]);
       insertEventedCalls(db, [
@@ -1068,7 +1066,6 @@ describe("synthesizeCallbackCalls (EventEmitter) — incremental parity", () => 
         "onC",
       ]);
 
-      // The incremental result must equal a fresh full synthesis.
       synthesizeCallbackCalls(db);
       expect(heuristicEdges(db)).toEqual(incremental);
     } finally {
@@ -1146,8 +1143,6 @@ describe("synthesizeCallbackCalls (EventEmitter) — incremental parity", () => 
         "onOther",
       ]);
 
-      // Re-index of other.ts rewrites its `shared` registration. bus.ts is out
-      // of scope but reachable, so its same-file `local` edge must survive.
       db.run("DELETE FROM evented_calls WHERE file_path = 'src/other.ts'");
       insertSymbols(db, [symbolRow("src/other.ts", "onShared2")]);
       insertEventedCalls(db, [
@@ -1262,7 +1257,6 @@ describe("synthesizeCallbackCalls (EventEmitter) — receiver identity", () => {
         registrationRow({
           file_path: "src/producer.ts",
           receiver: "bus",
-          // `bus` here is a parameter shadowing the import.
           receiver_import: null,
           event_name: "ping",
           handler_name: "onPing",

@@ -1,23 +1,6 @@
 /**
- * Token-level clone detection — the derived pass behind `clones.enabled`.
- *
- * Pipeline: per-file normalised token streams (cached in
- * `clone_token_streams`, keyed by content hash) → one concatenated token
- * array with a unique separator per file → **suffix array** (prefix doubling)
- * + **LCP array** (Kasai) → maximal repeated runs of at least `minTokens`
- * code tokens → `clone_groups` / `clone_instances`. Detection compares the
- * full stream (markers included, so runs must match markers too);
- * `minTokens` and `token_length` count code tokens only, excluding `"/"`,
- * `f:*` and `hole`.
- *
- * The pass is derived, not incremental: it recomputes from the cached streams
- * on every index run while enabled, so recipes can never read a half-updated
- * clone snapshot (`docs/roadmap.md` § No split-brain incremental index).
- *
- * Determinism: streams are ordered by path, token ids by first appearance in
- * that order, groups by `(token_length desc, instance_count desc, first
- * instance)`, instances by `(file_path, token_start)`. Two runs over the same
- * tree produce byte-identical tables — goldens depend on it.
+ * Two runs over the same tree produce byte-identical tables — goldens depend
+ * on it.
  */
 
 import { DEFAULT_MIN_CLONE_TOKENS } from "../constants";
@@ -34,7 +17,6 @@ import type { CodemapDatabase, CloneGroupRow, CloneInstanceRow } from "../db";
 /** Matching mode. Only `strict` is implemented today (#333 adds the rest). */
 export type CloneMode = "strict" | "renamed" | "loose";
 
-/** Default minimum repeated run, in code tokens (~10–20 source lines). */
 export { DEFAULT_MIN_CLONE_TOKENS };
 
 /**
@@ -44,19 +26,16 @@ export { DEFAULT_MIN_CLONE_TOKENS };
  */
 export const MAX_CLONE_INSTANCES_PER_GROUP = 100;
 
-/** One file's token stream, as read back from the cache. */
 export interface CloneStream {
   filePath: string;
   tokens: readonly string[];
   lines: readonly number[];
 }
 
-/** Whether a stream token is a structure marker, not code. */
 export function isCloneMarkerToken(token: string): boolean {
   return token === "/" || token === "hole" || token.startsWith("f:");
 }
 
-/** One occurrence of a repeated run. `tokenStart` is 0-based in the file. */
 export interface CloneInstance {
   filePath: string;
   lineStart: number;
@@ -65,7 +44,6 @@ export interface CloneInstance {
   tokenLength: number;
 }
 
-/** All occurrences of one repeated run. */
 export interface CloneGroup {
   mode: CloneMode;
   tokenLength: number;
@@ -79,22 +57,12 @@ export interface DetectCloneOptions {
 }
 
 interface EncodedStreams {
-  /** Token ids + per-file separators + one terminal 0, all non-negative. */
   combined: Int32Array;
-  /** Stream index owning each position, or -1 for separators. */
   owner: Int32Array;
-  /** Token index within the owning stream, or -1 for separators. */
   offset: Int32Array;
-  /** 1 when the token at this position is a marker (`/`, `f:*`, `hole`). */
   isMarker: Uint8Array;
 }
 
-/**
- * Concatenate streams into one integer array. Each file's tokens are followed
- * by a separator unique to that file, so no LCP can cross a file boundary and
- * every repeated run is necessarily intra-file-bounded. The terminal 0 is the
- * smallest symbol, which keeps suffix sorting well-defined.
- */
 function encodeStreams(streams: readonly CloneStream[]): EncodedStreams {
   const ids = new Map<string, number>();
   let total = 0;
@@ -115,25 +83,18 @@ function encodeStreams(streams: readonly CloneStream[]): EncodedStreams {
         id = ids.size + 1;
         ids.set(token, id);
       }
-      // Token ids start above every separator value (1..streams.length).
       combined[position] = streams.length + id;
       owner[position] = s;
       offset[position] = t;
       isMarker[position] = isCloneMarkerToken(token) ? 1 : 0;
       position++;
     }
-    // Unique per file → cannot match any other position.
     combined[position] = streams.length - s;
     position++;
   }
-  // `combined[position]` stays 0: the terminal sentinel.
   return { combined, owner, offset, isMarker };
 }
 
-/**
- * Suffix array by prefix doubling with counting sort — O(n log n) time,
- * O(n) space, no recursion.
- */
 export function buildSuffixArray(symbols: Int32Array): Int32Array {
   const n = symbols.length;
   if (n === 0) return new Int32Array(0);
@@ -196,10 +157,6 @@ export function buildSuffixArray(symbols: Int32Array): Int32Array {
   return sa;
 }
 
-/**
- * LCP array aligned to the suffix array: `lcp[i] = LCP(sa[i-1], sa[i])`,
- * `lcp[0] = 0`. Kasai's algorithm, O(n).
- */
 export function buildLcpArray(
   symbols: Int32Array,
   suffixArray: Int32Array,
@@ -231,18 +188,12 @@ export function buildLcpArray(
   return lcp;
 }
 
-/** One internal node of the suffix tree: a leaf range sharing `depth` tokens. */
 interface LcpInterval {
   depth: number;
   from: number;
   to: number;
 }
 
-/**
- * Enumerate the LCP-intervals (suffix-tree internal nodes) with the classic
- * monotonic stack. Each interval is right-maximal by construction: the leaves
- * diverge immediately after `depth`.
- */
 function lcpIntervals(lcp: Int32Array): LcpInterval[] {
   const n = lcp.length;
   const intervals: LcpInterval[] = [];
@@ -268,16 +219,9 @@ function lcpIntervals(lcp: Int32Array): LcpInterval[] {
 }
 
 interface Candidate {
-  /** Code-token length (markers excluded). */
   tokenLength: number;
-  /**
-   * Trimmed positions in the combined array (first code token of each run),
-   * sorted by `(owner, offset)`.
-   */
   positions: number[];
-  /** Offset from the trimmed start to the last code token (inclusive). */
   lastCodeOffset: number;
-  /** Whether every occurrence shares the token after the last code token. */
   sharesNextToken: boolean;
 }
 
@@ -297,27 +241,12 @@ function compareCandidates(a: Candidate, b: Candidate): number {
   return 0;
 }
 
-/**
- * Find repeated token runs of at least `minTokens` code tokens across
- * `streams`. Detection compares the full stream (markers included);
- * `minTokens` and `tokenLength` count code tokens only. A run that begins
- * or ends on a marker is trimmed to its first and last code tokens, so
- * markers add no length and move no line numbers.
- *
- * Returns groups ordered by `(token_length desc, instance_count desc, first
- * instance)`; instances ordered by `(file_path, token_start)`. A group is
- * dropped when a longer-or-equal group already covers every one of its
- * occurrences (containment pruning), so nested sub-repeats do not flood the
- * output.
- */
 export function detectClones(
   streams: readonly CloneStream[],
   options: DetectCloneOptions = {},
 ): CloneGroup[] {
   const minTokens = options.minTokens ?? DEFAULT_MIN_CLONE_TOKENS;
   const mode = options.mode ?? "strict";
-  // Streams are always strict-normalised. Refuse to label strict results as
-  // another mode; `renamed` / `loose` arrive with #333.
   if (mode !== "strict") {
     throw new TypeError(
       `[clones] mode ${JSON.stringify(mode)} is not implemented (only "strict" exists today; renamed/loose arrive in #333)`,
@@ -334,7 +263,6 @@ export function detectClones(
   const suffixArray = buildSuffixArray(combined);
   const lcp = buildLcpArray(combined, suffixArray);
 
-  // Prefix counts of code tokens so each interval's code length is O(1).
   const codePrefix = new Int32Array(combined.length + 1);
   for (let i = 0; i < combined.length; i++) {
     codePrefix[i + 1] = codePrefix[i]! + (isMarker[i] === 1 ? 0 : 1);
@@ -355,8 +283,6 @@ export function detectClones(
         rawPositions.length = 0;
         break;
       }
-      // Left-maximality: a repeat whose every occurrence is preceded by the
-      // same token extends left and is represented by that longer run.
       const previous = position === 0 ? -1 : combined[position - 1]!;
       if (boundary === -2) boundary = previous;
       else if (previous !== boundary) leftDiverse = true;
@@ -364,8 +290,6 @@ export function detectClones(
     }
     if (rawPositions.length === 0 || !leftDiverse) continue;
 
-    // Code length of the full run; every leaf shares the same first
-    // `depth` tokens, so one representative position suffices.
     const rep = rawPositions[0]!;
     const codeLength = codePrefix[rep + interval.depth]! - codePrefix[rep]!;
     if (codeLength < minTokens) continue;
@@ -400,6 +324,8 @@ export function detectClones(
   const kept: Candidate[] = [];
   const keptKeys: Set<string>[] = [];
   const groupsByKey = new Map<string, number[]>();
+  // A group is dropped when a longer-or-equal group already covers every
+  // one of its occurrences (containment pruning).
   for (const candidate of candidates) {
     const keys = candidate.positions.map((position) =>
       instanceKey(owner[position]!, offset[position]!),
@@ -433,7 +359,6 @@ export function detectClones(
         tokenStart + candidate.lastCodeOffset,
         stream.lines.length - 1,
       );
-      // A close directly after a token carries the line where that token ends.
       const endsWithClose =
         candidate.sharesNextToken && stream.tokens[lastToken + 1] === "/";
       return {
@@ -452,10 +377,6 @@ export interface CloneDetectionStats {
   instances: number;
 }
 
-/**
- * Cache one file's token stream. Keyed by content hash, so an unchanged file
- * is never re-tokenised and a rename reuses the same row.
- */
 export function cacheCloneTokenStream(
   db: CodemapDatabase,
   contentHash: string,
@@ -465,11 +386,6 @@ export function cacheCloneTokenStream(
   upsertCloneTokenStream(db, contentHash, mode, stream.tokens, stream.lines);
 }
 
-/**
- * Recompute `clone_groups` / `clone_instances` from the token-stream cache.
- * Caller gates on `clones.enabled`; when disabled this never runs, so nothing
- * is tokenised and no clone row exists.
- */
 export function persistCloneDetection(
   db: CodemapDatabase,
   options: DetectCloneOptions = {},
