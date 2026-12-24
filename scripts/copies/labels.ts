@@ -3,38 +3,53 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { hasOtherContent } from "../../src/copies/compare";
 import type { CopySide } from "../../src/copies/compare";
 import { findCopies } from "../../src/copies/find-copies";
 import type { FileCopy } from "../../src/copies/find-copies";
-import { FIXTURES, isTest, LISTED_FROM_TOKENS } from "./corpus";
+import { FIXTURES, isTest, LONG_FROM_TOKENS, REPOSITORIES } from "./corpus";
 import type { Corpus } from "./corpus";
 import { seededRandom, shuffled } from "./syntax";
 
 export const LABELS = join(FIXTURES, "labels.tsv");
-const COLUMNS = "repository\tsize\tkind\ta\tb\tcopy\twhy";
-const PER_STRATUM = { listed: 15, stored: 5 };
+const COLUMNS = "repository\ttokens\tkind\ta\tb\tcopy\twhy\tjudge";
+const FRESH_LISTED = 40;
+const FRESH_LEFT_OUT = 15;
+const PER_KIND = { "from 75": 15, "50 to 75": 5 };
+
+type Answer = "yes" | "no" | "?";
 
 export interface Label {
   repository: string;
-  size: "listed" | "stored";
+  tokens: "from 75" | "50 to 75";
   kind: "code" | "test";
   a: string;
   b: string;
-  copy: "yes" | "no" | "?";
+  copy: Answer;
   why: string;
+  judge: Answer;
 }
 
 export function readLabels(): Label[] {
   const [, ...rows] = readFileSync(LABELS, "utf8").trim().split("\n");
   return rows.map((row) => {
-    const [repository, size, kind, a, b, copy, why] = row.split("\t");
-    return { repository, size, kind, a, b, copy, why } as Label;
+    const [repository, tokens, kind, a, b, copy, why, judge] = row.split("\t");
+    return { repository, tokens, kind, a, b, copy, why, judge } as Label;
   });
 }
 
 export function writeLabels(labels: readonly Label[]): void {
-  const rows = labels.map(({ repository, size, kind, a, b, copy, why }) =>
-    [repository, size, kind, a, b, copy, why].join("\t"),
+  const rows = labels.map((label) =>
+    [
+      label.repository,
+      label.tokens,
+      label.kind,
+      label.a,
+      label.b,
+      label.copy,
+      label.why,
+      label.judge,
+    ].join("\t"),
   );
   writeFileSync(LABELS, `${[COLUMNS, ...rows].join("\n")}\n`);
 }
@@ -47,30 +62,71 @@ function readPlace(place: string) {
   return { file: file!, startLine: Number(start), endLine: Number(end) };
 }
 
-export function sampleWithEachFileOnce(corpus: Corpus): Label[] {
-  const usedFiles = new Set<string>();
-  const counts = new Map<string, number>();
-  const sample: Label[] = [];
-  for (const copy of shuffled(findCopies(corpus.lines), seededRandom(7))) {
-    const size = copy.tokens >= LISTED_FROM_TOKENS ? "listed" : "stored";
-    const kind = isTest(copy.fileA) || isTest(copy.fileB) ? "test" : "code";
-    const count = counts.get(size + kind) ?? 0;
-    const isKnown = usedFiles.has(copy.fileA) || usedFiles.has(copy.fileB);
-    if (count === PER_STRATUM[size] || isKnown) continue;
-    counts.set(size + kind, count + 1);
-    usedFiles.add(copy.fileA).add(copy.fileB);
-    sample.push({
-      repository: corpus.name,
-      size,
-      kind,
-      a: placeOf(copy.fileA, copy.a),
-      b: placeOf(copy.fileB, copy.b),
-      copy: "?",
-      why: "",
-    });
-  }
-  return sample;
+function labelFor(repository: string, copy: FileCopy): Label {
+  return {
+    repository,
+    tokens: copy.tokens >= LONG_FROM_TOKENS ? "from 75" : "50 to 75",
+    kind: isTest(copy.fileA) || isTest(copy.fileB) ? "test" : "code",
+    a: placeOf(copy.fileA, copy.a),
+    b: placeOf(copy.fileB, copy.b),
+    copy: "?",
+    why: "",
+    judge: "?",
+  };
 }
+
+function takeEachFileOnce(
+  copies: readonly FileCopy[],
+  count: number,
+  usedFiles: Set<string>,
+): FileCopy[] {
+  const taken: FileCopy[] = [];
+  for (const copy of copies) {
+    if (taken.length === count) break;
+    if (usedFiles.has(copy.fileA) || usedFiles.has(copy.fileB)) continue;
+    usedFiles.add(copy.fileA).add(copy.fileB);
+    taken.push(copy);
+  }
+  const others = copies.filter((copy) => !taken.includes(copy));
+  return [...taken, ...others.slice(0, count - taken.length)];
+}
+
+function sampleOfFresh({ name, lines }: Corpus): Label[] {
+  const random = seededRandom(7);
+  const copies = shuffled(findCopies(lines), random).filter(
+    (copy) => labelFor(name, copy).kind === "code",
+  );
+  const [leftOut, listed] = [
+    copies.filter(hasOtherContent),
+    copies.filter((copy) => !hasOtherContent(copy)),
+  ];
+  const sample = [
+    ...takeEachFileOnce(listed, FRESH_LISTED, new Set()),
+    ...takeEachFileOnce(leftOut, FRESH_LEFT_OUT, new Set()),
+  ];
+  return shuffled(sample, random).map((copy) => labelFor(name, copy));
+}
+
+function sampleOfEachKind({ name, lines }: Corpus): Label[] {
+  const usedFiles = new Set<string>();
+  const copies = shuffled(findCopies(lines), seededRandom(7));
+  return Object.entries(PER_KIND).flatMap(([tokens, count]) =>
+    ["code", "test"].flatMap((kind) => {
+      const ofKind = copies.filter((copy) => {
+        const label = labelFor(name, copy);
+        return label.tokens === tokens && label.kind === kind;
+      });
+      return takeEachFileOnce(ofKind, count, usedFiles).map((copy) =>
+        labelFor(name, copy),
+      );
+    }),
+  );
+}
+
+export const sampleOf = (corpus: Corpus): Label[] =>
+  REPOSITORIES[corpus.name]!.set === "fresh"
+    ? sampleOfFresh(corpus)
+    : sampleOfEachKind(corpus);
 
 function overlaps(file: string, side: CopySide, place: string): boolean {
   const wanted = readPlace(place);
@@ -81,11 +137,11 @@ function overlaps(file: string, side: CopySide, place: string): boolean {
   );
 }
 
-export function stillFound(
+export function findingsAt(
   copies: readonly FileCopy[],
   { a, b }: Label,
-): boolean {
-  return copies.some(
+): FileCopy[] {
+  return copies.filter(
     (copy) =>
       (overlaps(copy.fileA, copy.a, a) && overlaps(copy.fileB, copy.b, b)) ||
       (overlaps(copy.fileA, copy.a, b) && overlaps(copy.fileB, copy.b, a)),

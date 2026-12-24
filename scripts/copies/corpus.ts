@@ -14,7 +14,7 @@ export const FIXTURES = resolve(
 );
 const WORK_DIR = join(tmpdir(), "codemap-copies");
 
-export const LISTED_FROM_TOKENS = 75;
+export const LONG_FROM_TOKENS = 75;
 
 const SOURCE = /\.[mc]?[jt]sx?$/;
 const FOREIGN =
@@ -26,7 +26,7 @@ const TEST =
   /(?:^|[./_-])(?:tests?|specs?|__tests__|e2e|cy|fixtures?|mocks?|testing)(?:[./_-]|$)/i;
 
 interface PinnedRepository {
-  set: "tuning" | "held-out";
+  set: "tuning" | "held-out" | "fresh";
   url: string;
   commit: string;
 }

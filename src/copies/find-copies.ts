@@ -1,5 +1,5 @@
 import { copiesBetween } from "./compare";
-import type { Copy, LinePair } from "./compare";
+import type { Copy, Pair } from "./compare";
 import type { CopyLines } from "./copy-lines";
 import { Hasher } from "./hasher";
 
@@ -48,7 +48,7 @@ export function copiesOf(
     possibleStarts(index.lines(file)),
     ({ key }) => key,
   );
-  const pairsByFile = new Map<string, LinePair[]>();
+  const pairsByFile = new Map<string, Pair[]>();
   for (const other of index.findUncommon([...linesByKey.keys()])) {
     if (!isWanted(other.file)) continue;
     const pairs = pairsByFile.get(other.file) ?? [];

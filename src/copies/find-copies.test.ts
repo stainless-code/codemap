@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { copiesIn, placesOf } from "../test-helpers/copies";
+import { hasOtherContent } from "./compare";
 
 const TOTAL = `export function totalOf(orders, rate) {
   let total = 0;
@@ -24,6 +25,14 @@ const edited = (...edits: [from: string, to: string][]): string =>
     if (!source.includes(from)) throw new Error(`"${from}" is not in the code`);
     return source.replaceAll(from, to);
   }, TOTAL);
+
+const save = (kind: string): string => `function save(input) {
+  if (input.title) store.title("${kind}", input.title, input.id);
+  if (input.owner) store.owner("${kind}", input.owner, input.id);
+  if (input.state) store.state("${kind}", input.state, input.id);
+  if (input.price) store.price("${kind}", input.price, input.id);
+  if (input.size) store.size("${kind}", input.size, input.id);
+}`;
 
 describe("findCopies", () => {
   it("finds the same function in two files and says where it is", () => {
@@ -59,6 +68,16 @@ describe("findCopies", () => {
       changedLines: 1,
     });
     expect(placesOf(copy!)).toEqual(["a.ts:1-15", "b.ts:1-16"]);
+  });
+
+  it("counts the same change of a text once", () => {
+    const [copy] = copiesIn({ "a.ts": save("order"), "b.ts": save("invoice") });
+    expect(copy).toMatchObject({
+      tokens: 58,
+      similarity: 53 / 58,
+      changedValues: 1,
+      changedContent: 1 / 58,
+    });
   });
 
   it("wants one name to stand for one name", () => {
@@ -287,5 +306,30 @@ describe("findCopies", () => {
     expect(reversed.map(placesOf).toSorted(byPlace)).toEqual(
       inOrder.map(placesOf).toSorted(byPlace),
     );
+  });
+});
+
+describe("hasOtherContent", () => {
+  it("tells translated messages from a function with another text", () => {
+    const codes = ["type", "size", "format", "key", "value", "union", "date"];
+    const messages = (language: string) => `function message(issue) {
+      switch (issue.code) {
+        ${codes.map((code) => `case "${code}": return format(\`${language} ${code}\`, issue.${code});`).join("\n")}
+      }
+    }`;
+    const [translated] = copiesIn({
+      "de.ts": messages("German"),
+      "fr.ts": messages("French"),
+    });
+    const [adapted] = copiesIn({ "a.ts": save("order"), "b.ts": save("bill") });
+    expect(translated).toMatchObject({ changedValues: 7, similarity: 55 / 62 });
+    expect(hasOtherContent(translated!)).toBe(true);
+    expect(hasOtherContent(adapted!)).toBe(false);
+  });
+
+  it("starts at one other text or number in ten tokens", () => {
+    const [copy] = copiesIn({ "a.ts": TOTAL, "b.ts": TOTAL });
+    expect(hasOtherContent({ ...copy!, changedContent: 0.1 })).toBe(true);
+    expect(hasOtherContent({ ...copy!, changedContent: 0.099 })).toBe(false);
   });
 });

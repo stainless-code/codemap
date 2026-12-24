@@ -9,16 +9,19 @@ import { applyEdits, renameLocals } from "./copies/syntax";
 
 const FIXTURES = join(import.meta.dirname, "../fixtures/benchmark/copies");
 
-it("has a yes or no and a reason for each labelled finding of a pinned repository", () => {
+it("has a yes or no and a reason for each finding that is not left to the judge", () => {
   const repositories = JSON.parse(
     readFileSync(join(FIXTURES, "repositories.json"), "utf8"),
   );
   const labels = readLabels();
   expect(labels.length).toBeGreaterThanOrEqual(300);
-  for (const { repository, a, b, copy, why } of labels) {
+  for (const { repository, a, b, copy, why, judge } of labels) {
+    const { set } = repositories[repository];
     expect(repositories[repository].commit).toMatch(/^[0-9a-f]{40}$/);
     expect(a).toMatch(/^\S.*:\d+-\d+$/);
     expect(b).toMatch(/^\S.*:\d+-\d+$/);
+    expect(judge).toMatch(/^(?:yes|no|\?)$/);
+    if (set === "fresh") continue;
     expect(copy).toMatch(/^(?:yes|no)$/);
     expect(why).not.toBe("");
   }

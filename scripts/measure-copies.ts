@@ -1,36 +1,36 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
 
-import { MIN_COPY_TOKENS } from "../src/copies/compare";
+import { hasOtherContent } from "../src/copies/compare";
 import { findCopies } from "../src/copies/find-copies";
-import { LISTED_FROM_TOKENS, readCorpus, REPOSITORIES } from "./copies/corpus";
+import { LONG_FROM_TOKENS, readCorpus, REPOSITORIES } from "./copies/corpus";
 import type { Corpus } from "./copies/corpus";
 import {
+  findingsAt,
   LABELS,
   printCode,
   readLabels,
-  sampleWithEachFileOnce,
-  stillFound,
+  sampleOf,
   writeLabels,
 } from "./copies/labels";
 import type { Label } from "./copies/labels";
-import { KINDS, plantCopies } from "./copies/planted";
+import { CHANGED_TEXTS, KINDS, plantCopies } from "./copies/planted";
 import type { PlantedCopy } from "./copies/planted";
 import { measureSpeed } from "./copies/speed";
 import { checkUnchanged } from "./copies/unchanged";
 
 const MAX_UPDATE_MS = 50;
-const SETS = ["tuning", "held-out"] as const;
+const SETS = ["tuning", "held-out", "fresh"] as const;
 
 const USAGE = `usage: bun scripts/measure-copies.ts <command> [<repository or set>...]
 
 Repositories: ${Object.keys(REPOSITORIES).join(", ")}
 Sets: ${SETS.join(", ")}. Without one, all repositories.
 
-  labels      how many labelled findings are copies, and which of them are still found
+  labels      how many labelled findings are copies, and how many of them are listed
   sample      add a random sample of findings to ${LABELS}
   sheet       print the code of the labelled findings, without label and reason
-  planted     hide changed copies in the code and count which are found
+  planted     hide changed copies in the code and count which are found and listed
   unchanged   rename, move and reformat code and count places before and after
   speed       time, memory and index size, and the time after one changed file
 
@@ -55,44 +55,72 @@ function repositoriesFrom(names: readonly string[]): string[] {
   );
 }
 
+interface CheckedLabel extends Label {
+  isListed: boolean;
+}
+
+function checkLabels(repositories: readonly string[]): CheckedLabel[] {
+  const labels = readLabels();
+  return repositories.flatMap((name) => {
+    const copies = findCopies(readCorpus(name).lines);
+    return labels
+      .filter(({ repository }) => repository === name)
+      .map((label) => {
+        const found = findingsAt(copies, label);
+        if (found.length === 0) {
+          console.log(`no longer found: ${name} ${label.a} and ${label.b}`);
+        }
+        return {
+          ...label,
+          isListed: found.some((copy) => !hasOtherContent(copy)),
+        };
+      });
+  });
+}
+
 function showLabels(repositories: readonly string[]): void {
-  const labels = readLabels().filter(({ repository }) =>
-    repositories.includes(repository),
-  );
+  const labels = checkLabels(repositories);
+  const share = (
+    some: readonly CheckedLabel[],
+    reader: "copy" | "judge",
+  ): string => {
+    const read = some.filter((label) => label[reader] !== "?");
+    const copies = read.filter((label) => label[reader] === "yes");
+    return `${copies.length} of ${read.length} (${percent(copies.length, read.length)})`;
+  };
   const rows = SETS.flatMap((set) =>
-    (["listed", "stored"] as const).flatMap((size) =>
-      (["code", "test"] as const).map((kind) => {
-        const known = labels.filter(
-          (label) =>
-            REPOSITORIES[label.repository]!.set === set &&
-            label.size === size &&
-            label.kind === kind,
-        );
-        const copies = known.filter(({ copy }) => copy === "yes").length;
-        return [
-          set,
-          size === "listed"
-            ? `from ${LISTED_FROM_TOKENS} tokens`
-            : `${MIN_COPY_TOKENS} to ${LISTED_FROM_TOKENS}`,
-          kind,
-          String(known.length),
-          String(copies),
-          percent(copies, known.length),
-        ];
-      }),
+    (["from 75", "50 to 75"] as const).flatMap((tokens) =>
+      (["code", "test"] as const).flatMap((kind) =>
+        [true, false].map((isListed) => {
+          const some = labels.filter(
+            (label) =>
+              REPOSITORIES[label.repository]!.set === set &&
+              label.tokens === tokens &&
+              label.kind === kind &&
+              label.isListed === isListed,
+          );
+          return [
+            set,
+            tokens,
+            kind,
+            isListed ? "yes" : "no",
+            String(some.length),
+            share(some, "copy"),
+            share(some, "judge"),
+          ];
+        }),
+      ),
     ),
   );
-  printTable(["Set", "Size", "Kind", "Labelled", "Copies", "Share"], rows);
-  for (const name of repositories) {
-    const copies = findCopies(readCorpus(name).lines);
-    for (const label of labels.filter(
-      ({ repository }) => repository === name,
-    )) {
-      if (stillFound(copies, label) === (label.copy === "yes")) continue;
-      const change =
-        label.copy === "yes" ? "no longer found" : "found, no copy";
-      console.log(`${change}: ${name} ${label.a} and ${label.b}`);
-    }
+  printTable(
+    ["Set", "Tokens", "Kind", "Listed", "Findings", "Author", "Judge"],
+    rows.filter((row) => row[4] !== "0"),
+  );
+  for (const { repository, a, b, copy, judge, isListed } of labels) {
+    const answer = judge === "?" ? copy : judge;
+    if (answer === "?" || (answer === "yes") === isListed) continue;
+    const change = isListed ? "listed, no copy" : "left out, but a copy";
+    console.log(`${change}: ${repository} ${a} and ${b}`);
   }
 }
 
@@ -101,9 +129,7 @@ function addSample(corpora: Iterable<Corpus>): void {
   const isKnown = (label: Label): boolean =>
     known.some(({ a, b }) => a === label.a && b === label.b);
   for (const corpus of corpora) {
-    known.push(
-      ...sampleWithEachFileOnce(corpus).filter((label) => !isKnown(label)),
-    );
+    known.push(...sampleOf(corpus).filter((label) => !isKnown(label)));
   }
   writeLabels(known);
 }
@@ -111,9 +137,11 @@ function addSample(corpora: Iterable<Corpus>): void {
 function printSheet(corpora: Iterable<Corpus>): void {
   const labels = readLabels();
   for (const corpus of corpora) {
-    for (const label of labels) {
+    for (const [at, label] of labels.entries()) {
       if (label.repository !== corpus.name) continue;
-      console.log(`\n## ${corpus.name}\na: ${label.a}\nb: ${label.b}\n`);
+      console.log(
+        `\n## ${at + 1} ${corpus.name}\na: ${label.a}\nb: ${label.b}\n`,
+      );
       printCode(corpus, label);
     }
   }
@@ -121,18 +149,29 @@ function printSheet(corpora: Iterable<Corpus>): void {
 
 function showPlanted(corpora: Iterable<Corpus>): void {
   const planted = [...corpora].flatMap(plantCopies);
+  const columns = [
+    ...[0, 1, 2, 3].map((changes) => ({ changed: "lines", changes })),
+    ...CHANGED_TEXTS.map((changes) => ({ changed: "texts", changes })),
+  ];
   const row = (name: string, copies: readonly PlantedCopy[]): string[] => [
     name,
-    ...[0, 1, 2, 3].flatMap((changes) => {
-      const some = copies.filter((copy) => copy.changes === changes);
-      const found = some.filter(({ foundTokens }) => foundTokens > 0).length;
-      return `${percent(found, some.length)} of ${some.length}`;
+    ...columns.map(({ changed, changes }) => {
+      const some = copies.filter(
+        (copy) => copy.changed === changed && copy.changes === changes,
+      );
+      const found = some.filter(({ foundTokens }) => foundTokens > 0);
+      const listed = some.filter(({ isListed }) => isListed);
+      return `${percent(found.length, some.length)}, listed ${percent(listed.length, some.length)}, of ${some.length}`;
     }),
   ];
-  const sizes = [75, 100, 150, 200, Infinity];
+  const sizes = [LONG_FROM_TOKENS, 100, 150, 200, Infinity];
   printTable(
-    ["Found", "No change", "1 line", "2 lines", "3 lines"],
     [
+      "Found",
+      ...columns.map(({ changed, changes }) => `${changes} ${changed}`),
+    ],
+    [
+      row("all", planted),
       ...KINDS.map((kind) =>
         row(
           kind,
@@ -150,14 +189,13 @@ function showPlanted(corpora: Iterable<Corpus>): void {
       ),
     ],
   );
-  const changed = planted.filter(({ changes }) => changes > 0);
-  const share = (from: number): string =>
-    percent(
-      changed.filter(({ foundTokens }) => foundTokens >= from).length,
-      changed.length,
-    );
+  const changed = planted.filter(
+    (copy) => copy.changed === "lines" && copy.changes > 0,
+  );
+  const share = (isCounted: (copy: PlantedCopy) => boolean): string =>
+    percent(changed.filter(isCounted).length, changed.length);
   console.log(
-    `\n${changed.length} copies with one to three changed lines: ${share(1)} found, ${share(LISTED_FROM_TOKENS)} with ${LISTED_FROM_TOKENS} tokens or more.`,
+    `\n${changed.length} copies with one to three changed lines: ${share(({ foundTokens }) => foundTokens > 0)} found, ${share(({ isListed }) => isListed)} listed.`,
   );
 }
 
@@ -193,7 +231,7 @@ function showSpeed(corpora: Iterable<Corpus>): void {
     const at = (share: number): string =>
       milliseconds(times[Math.floor(share * (times.length - 1))]!);
     console.log(
-      `\n${corpus.name}: ${corpus.lines.size} files, ${copies.length} copies, ${copies.filter(({ tokens }) => tokens >= LISTED_FROM_TOKENS).length} from ${LISTED_FROM_TOKENS} tokens
+      `\n${corpus.name}: ${corpus.lines.size} files, ${copies.length} copies, ${copies.filter(hasOtherContent).length} of them with other content
 parse ${milliseconds(corpus.parseMs)}, write the lines ${milliseconds(corpus.walkMs)}, compare all ${milliseconds(findMs)}
 memory before ${megabytes(corpus.memoryBytes)}, after ${megabytes(memoryAfterBytes)}; index ${megabytes(indexBytes)}
 one changed file, for each file: median ${at(0.5)}, 99 % ${at(0.99)}, slowest ${at(1)}`,

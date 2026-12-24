@@ -2,9 +2,10 @@ import { extname } from "node:path";
 
 import type { Node } from "oxc-parser";
 
+import { hasOtherContent } from "../../src/copies/compare";
 import type { CopyLines } from "../../src/copies/copy-lines";
 import { copiesOf, indexCopyLines } from "../../src/copies/find-copies";
-import type { CopyIndex } from "../../src/copies/find-copies";
+import type { CopyIndex, FileCopy } from "../../src/copies/find-copies";
 import { walkPattern } from "../../src/extractors/params";
 import { copyLinesOf, isTest, parse } from "./corpus";
 import type { Corpus } from "./corpus";
@@ -21,6 +22,7 @@ import {
 import type { Edit } from "./syntax";
 
 const PER_REPOSITORY = 100;
+export const CHANGED_TEXTS = [1, 3, 10];
 const PASTED_FILE = "~pasted";
 const ENDS_BLOCK = /^(?:Return|Throw|Break|Continue)/;
 const SURROUNDING_STATEMENTS = 8;
@@ -40,9 +42,11 @@ interface Material {
 export interface PlantedCopy {
   repository: string;
   kind: Kind;
+  changed: "lines" | "texts";
   changes: number;
   originalTokens: number;
   foundTokens: number;
+  isListed: boolean;
 }
 
 const isOneLine = (source: string, { start, end }: Node): boolean =>
@@ -169,24 +173,41 @@ function paste(
   return `async function surrounding() {\n${around()}\n${declared}${body}\n${around()}\n}`;
 }
 
-function tokensFound(
+function largestCopy(
   { file, firstLine, lastLine }: Original,
   pasted: CopyLines,
   index: CopyIndex,
-): number {
+): FileCopy | undefined {
   const copies = copiesOf(PASTED_FILE, {
     lines: (name) => (name === PASTED_FILE ? pasted : index.lines(name)),
     findUncommon: (keys) => index.findUncommon(keys),
   });
-  return Math.max(
-    0,
-    ...copies
-      .filter(({ fileA, a }) => {
-        const isOriginal = a.firstLine <= lastLine && a.lastLine >= firstLine;
-        return fileA === file && isOriginal;
-      })
-      .map(({ tokens }) => tokens),
+  return copies
+    .filter(({ fileA, a }) => {
+      const isOriginal = a.firstLine <= lastLine && a.lastLine >= firstLine;
+      return fileA === file && isOriginal;
+    })
+    .toSorted((x, y) => y.tokens - x.tokens)[0];
+}
+
+function changesOfTexts({ source, node }: Original): Edit[] {
+  const inner = [...nodesIn(node)];
+  const keysAndTypes = new Set<Node>(
+    inner.flatMap((parent) => {
+      if (parent.type === "Property") return [parent.key];
+      return parent.type === "TSLiteralType" ? [parent.literal] : [];
+    }),
   );
+  const edits = new Map<string, Edit>();
+  for (const text of inner) {
+    if (text.type !== "Literal" || keysAndTypes.has(text)) continue;
+    const isNumber = typeof text.value === "number";
+    if (!isNumber && typeof text.value !== "string") continue;
+    const { start, end } = text;
+    const changed = isNumber ? `${start}${end}` : `"changed at ${start}"`;
+    edits.set(source.slice(start, end), { start, end, text: changed });
+  }
+  return [...edits.values()];
 }
 
 export function plantCopies(corpus: Corpus): PlantedCopy[] {
@@ -196,29 +217,47 @@ export function plantCopies(corpus: Corpus): PlantedCopy[] {
       isTest(file) ? [] : functionsOf(file, source, corpus.lines.get(file)!),
     ),
     random,
-  ).slice(0, PER_REPOSITORY);
+  );
   const material = materialOf(corpus, random);
   const index = indexCopyLines(corpus.lines);
   const results: PlantedCopy[] = [];
-  for (const original of originals) {
+  const plant = (
+    original: Original,
+    kind: Kind,
+    changed: PlantedCopy["changed"],
+    edits: readonly Edit[],
+  ): void => {
+    const code = paste(original, kind, edits, material, random);
+    const pasted = copyLinesOf(`${PASTED_FILE}${extname(original.file)}`, code);
+    if (pasted === undefined) return;
+    const copy = largestCopy(original, pasted, index);
+    results.push({
+      repository: corpus.name,
+      kind,
+      changed,
+      changes: edits.length,
+      originalTokens: original.tokens,
+      foundTokens: copy?.tokens ?? 0,
+      isListed: copy !== undefined && !hasOtherContent(copy),
+    });
+  };
+  for (const original of originals.slice(0, PER_REPOSITORY)) {
     for (const kind of KINDS) {
       for (const changes of [0, 1, 2, 3]) {
         const edits = chooseChanges(original, changes, material, random);
-        if (edits === undefined) continue;
-        const code = paste(original, kind, edits, material, random);
-        const pasted = copyLinesOf(
-          `${PASTED_FILE}${extname(original.file)}`,
-          code,
-        );
-        if (pasted === undefined) continue;
-        results.push({
-          repository: corpus.name,
-          kind,
-          changes,
-          originalTokens: original.tokens,
-          foundTokens: tokensFound(original, pasted, index),
-        });
+        if (edits) plant(original, kind, "lines", edits);
       }
+    }
+  }
+  for (const changes of CHANGED_TEXTS) {
+    const withEnoughTexts = originals
+      .values()
+      .map((original) => ({ original, edits: changesOfTexts(original) }))
+      .filter(({ edits }) => edits.length >= changes)
+      .take(PER_REPOSITORY);
+    for (const { original, edits } of withEnoughTexts) {
+      const chosen = shuffled(edits, random).slice(0, changes);
+      for (const kind of KINDS) plant(original, kind, "texts", chosen);
     }
   }
   return results;

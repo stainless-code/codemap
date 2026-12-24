@@ -48,5 +48,20 @@
     "set": "held-out",
     "url": "https://github.com/colinhacks/zod.git",
     "commit": "43ef1883df72bf73116cd49c5f9e5be057a6ced1"
+  },
+  "date-fns": {
+    "set": "fresh",
+    "url": "https://github.com/date-fns/date-fns.git",
+    "commit": "a9739fb3e5384a810e90d7376446f6d84ecc5029"
+  },
+  "highlight.js": {
+    "set": "fresh",
+    "url": "https://github.com/highlightjs/highlight.js.git",
+    "commit": "23ca096184f5a77efecd1a5777debf94c5a2f39d"
+  },
+  "outline": {
+    "set": "fresh",
+    "url": "https://github.com/outline/outline.git",
+    "commit": "617e03809b65e7ec7af2d424881f1cd387116ff1"
   }
 }

@@ -3,7 +3,7 @@ import type { Function as FunctionNode, Node } from "oxc-parser";
 import { sumTokens } from "../../src/copies/copy-lines";
 import type { CopyLines } from "../../src/copies/copy-lines";
 import { walkPattern } from "../../src/extractors/params";
-import { LISTED_FROM_TOKENS, parse } from "./corpus";
+import { LONG_FROM_TOKENS, parse } from "./corpus";
 import { nodesIn } from "./syntax";
 
 export interface Original {
@@ -47,7 +47,7 @@ export function functionsOf(
     if (node.body === null) return;
     const [firstLine, lastLine] = lineRange(lines, source, owner);
     const tokens = sumTokens(lines, firstLine, lastLine + 1);
-    if (tokens < LISTED_FROM_TOKENS) return;
+    if (tokens < LONG_FROM_TOKENS) return;
     const { start, end } = owner;
     found.push({
       file,

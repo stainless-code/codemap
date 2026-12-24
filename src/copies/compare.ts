@@ -17,21 +17,23 @@ export interface Copy {
   similarity: number;
   changedNames: number;
   changedValues: number;
+  changedContent: number;
   changedLines: number;
 }
 
-export type LinePair = readonly [a: number, b: number];
+export type Pair = readonly [a: number, b: number];
 
 export const MIN_COPY_TOKENS = 50;
 export const MIN_SIMILARITY = 0.7;
+export const OTHER_CONTENT_FROM = 0.1;
 const MIN_LOGIC = 4;
 const MAX_LOSS = 50;
 const MAX_SKIPPED_LINES = 8;
 const MIN_TOKENS_AFTER_SKIP = 4;
 
-const FEWEST_SKIPS_FIRST: LinePair[] = Array.from(
+const FEWEST_SKIPS_FIRST: Pair[] = Array.from(
   { length: (MAX_SKIPPED_LINES + 1) ** 2 },
-  (_, at): LinePair => [
+  (_, at): Pair => [
     at % (MAX_SKIPPED_LINES + 1),
     Math.floor(at / (MAX_SKIPPED_LINES + 1)),
   ],
@@ -107,11 +109,11 @@ class Comparison {
     this.#b = b;
   }
 
-  key([a, b]: LinePair): number {
+  key([a, b]: Pair): number {
     return a * this.#b.hashes.length + b;
   }
 
-  traceBackOnce(start: LinePair): LinePair | undefined {
+  traceBackOnce(start: Pair): Pair | undefined {
     let earliest = start;
     for (;;) {
       if (this.#traced.has(this.key(earliest))) return undefined;
@@ -122,9 +124,9 @@ class Comparison {
     }
   }
 
-  followToBestEnd(start: LinePair): LinePair[] {
+  followToBestEnd(start: Pair): Pair[] {
     const names = new OneToOneNames();
-    const pairs: LinePair[] = [];
+    const pairs: Pair[] = [];
     const ends = this.#endsWithoutOverlap(start);
     let [score, bestScore, bestLength] = [0, 0, 0];
     let [a, b] = start;
@@ -135,7 +137,7 @@ class Comparison {
       pairs.push(next);
       score +=
         this.#a.tokens[next[0]]! -
-        this.#changedValues(next) -
+        this.#changedValues(next).length -
         Math.max(
           sumTokens(this.#a, a, next[0]),
           sumTokens(this.#b, b, next[1]),
@@ -146,7 +148,7 @@ class Comparison {
     }
   }
 
-  hasEnoughCodeAfter(start: LinePair): boolean {
+  hasEnoughCodeAfter(start: Pair): boolean {
     const [endA, endB] = this.#endsWithoutOverlap(start);
     return (
       reachesTokens(this.#a, start[0], endA) &&
@@ -154,24 +156,27 @@ class Comparison {
     );
   }
 
-  isLongEnough(pairs: readonly LinePair[]): boolean {
+  isLongEnough(pairs: readonly Pair[]): boolean {
     let tokens = 0;
     for (const [a] of pairs) tokens += this.#a.tokens[a]!;
     return tokens >= MIN_COPY_TOKENS;
   }
 
-  describe(pairs: readonly LinePair[]): Copy {
+  describe(pairs: readonly Pair[]): Copy {
     const [firstA, firstB] = pairs[0]!;
     const [lastA, lastB] = pairs.at(-1)!;
     const different = new Set<number>();
     const changedNames = new Set<string>();
-    let [matched, tokens, logic, changedValues, changedLines] = [0, 0, 0, 0, 0];
+    const changedValues = new Set<string>();
+    let [matched, tokens, logic, changed, changedLines] = [0, 0, 0, 0, 0];
     let [nextA, nextB] = [firstA, firstB];
     for (const pair of pairs) {
       const [a, b] = pair;
-      const changed = this.#changedValues(pair);
+      const changedHere = this.#changedValues(pair);
       const countedOnce =
-        changed === 0 ? this.#hashWithNamesAndValues(a) : this.#a.hashes[a]!;
+        changedHere.length === 0
+          ? this.#hashWithNamesAndValues(a)
+          : this.#a.hashes[a]!;
       matched += this.#a.tokens[a]!;
       if (!different.has(countedOnce)) {
         different.add(countedOnce);
@@ -181,7 +186,10 @@ class Comparison {
       for (const [nameA, nameB] of this.#names(pair, 0, this.#nameCount(a))) {
         if (nameA !== nameB) changedNames.add(`${nameA} ${nameB}`);
       }
-      changedValues += changed;
+      for (const [valueA, valueB] of changedHere) {
+        changedValues.add(`${valueA} ${valueB}`);
+      }
+      changed += changedHere.length;
       changedLines += Math.max(
         countLinesWithTokens(this.#a, nextA, a),
         countLinesWithTokens(this.#b, nextB, b),
@@ -197,14 +205,15 @@ class Comparison {
       b: sideOf(this.#b, firstB, lastB),
       tokens,
       logic,
-      similarity: (matched - changedValues) / longerSide,
+      similarity: (matched - changed) / longerSide,
       changedNames: changedNames.size,
-      changedValues,
+      changedValues: changedValues.size,
+      changedContent: changedValues.size / matched,
       changedLines,
     };
   }
 
-  #endsWithoutOverlap([a, b]: LinePair): LinePair {
+  #endsWithoutOverlap([a, b]: Pair): Pair {
     const endA = endOfSurroundingBlock(this.#a, a);
     const isSameFile = this.#a === this.#b;
     return [
@@ -214,10 +223,10 @@ class Comparison {
   }
 
   #nextPair(
-    [fromA, fromB]: LinePair,
-    [endA, endB]: LinePair,
+    [fromA, fromB]: Pair,
+    [endA, endB]: Pair,
     names: OneToOneNames,
-  ): LinePair | undefined {
+  ): Pair | undefined {
     for (const [skippedA, skippedB] of FEWEST_SKIPS_FIRST) {
       const a = fromA + skippedA;
       const b = fromB + skippedB;
@@ -228,7 +237,7 @@ class Comparison {
     return undefined;
   }
 
-  #previousPair([fromA, fromB]: LinePair): LinePair | undefined {
+  #previousPair([fromA, fromB]: Pair): Pair | undefined {
     for (const [skippedA, skippedB] of FEWEST_SKIPS_FIRST) {
       const a = fromA - 1 - skippedA;
       const b = fromB - 1 - skippedB;
@@ -249,7 +258,7 @@ class Comparison {
     );
   }
 
-  *#names([a, b]: LinePair, from: number, to: number): Generator<LinePair> {
+  *#names([a, b]: Pair, from: number, to: number): Generator<Pair> {
     const startA = this.#a.nameOffsets[a]!;
     const startB = this.#b.nameOffsets[b]!;
     for (let at = from; at < to; at++) {
@@ -261,7 +270,7 @@ class Comparison {
     return this.#a.nameOffsets[a + 1]! - this.#a.nameOffsets[a]!;
   }
 
-  #usedNamesFit(pair: LinePair, names: OneToOneNames): boolean {
+  #usedNamesFit(pair: Pair, names: OneToOneNames): boolean {
     const declared = this.#a.declaredCounts[pair[0]]!;
     const count = this.#nameCount(pair[0]);
     for (const [a, b] of this.#names(pair, declared, count)) {
@@ -270,7 +279,7 @@ class Comparison {
     return true;
   }
 
-  #bindUsedThenDeclared(pair: LinePair, names: OneToOneNames): void {
+  #bindUsedThenDeclared(pair: Pair, names: OneToOneNames): void {
     const declared = this.#a.declaredCounts[pair[0]]!;
     const count = this.#nameCount(pair[0]);
     for (const [a, b] of this.#names(pair, declared, count)) names.bind(a, b);
@@ -289,14 +298,15 @@ class Comparison {
     return hasher.bits53();
   }
 
-  #changedValues([a, b]: LinePair): number {
+  #changedValues([a, b]: Pair): Pair[] {
     const startA = this.#a.valueOffsets[a]!;
     const startB = this.#b.valueOffsets[b]!;
     const count = this.#a.valueOffsets[a + 1]! - startA;
-    let changed = 0;
+    const changed: Pair[] = [];
     for (let at = 0; at < count; at++) {
-      if (this.#a.values[startA + at] !== this.#b.values[startB + at])
-        changed++;
+      const valueA = this.#a.values[startA + at]!;
+      const valueB = this.#b.values[startB + at]!;
+      if (valueA !== valueB) changed.push([valueA, valueB]);
     }
     return changed;
   }
@@ -310,18 +320,21 @@ function isCopy({ tokens, similarity, logic, changedValues }: Copy): boolean {
   );
 }
 
+export const hasOtherContent = ({ changedContent }: Copy): boolean =>
+  changedContent >= OTHER_CONTENT_FROM;
+
 const isInside = (line: number, side: CopySide): boolean =>
   line >= side.firstLine && line <= side.lastLine;
 
 export function copiesBetween(
   a: CopyLines,
   b: CopyLines,
-  starts: readonly LinePair[],
+  starts: readonly Pair[],
 ): Copy[] {
   const comparison = new Comparison(a, b);
   const copies: Copy[] = [];
   const followed = new Set<number>();
-  const follow = (from: LinePair): void => {
+  const follow = (from: Pair): void => {
     if (!comparison.hasEnoughCodeAfter(from)) return;
     const pairs = comparison.followToBestEnd(from);
     for (const pair of pairs) followed.add(comparison.key(pair));
@@ -329,7 +342,7 @@ export function copiesBetween(
     const copy = comparison.describe(pairs);
     if (isCopy(copy)) copies.push(copy);
   };
-  const isDone = (start: LinePair): boolean =>
+  const isDone = (start: Pair): boolean =>
     followed.has(comparison.key(start)) ||
     copies.some(
       (copy) => isInside(start[0], copy.a) && isInside(start[1], copy.b),
