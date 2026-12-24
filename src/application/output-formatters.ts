@@ -15,6 +15,7 @@ import {
   pathEscapesProjectRoot,
 } from "../path-containment";
 import { CODEMAP_VERSION } from "../version";
+import { getQueryRecipeCatalogEntry } from "./query-recipes";
 
 const LOCATION_COLUMNS = ["file_path", "path", "to_path", "from_path"] as const;
 
@@ -77,6 +78,85 @@ export function noLocatableFindingsWarning(
   if (format === "mermaid") return undefined;
   if (rows.length === 0 || hasLocatableRows(rows)) return undefined;
   return `codemap: --format ${format}: recipe / SQL emitted ${rows.length} row(s) with no file_path / path / to_path / from_path column — these aren't findings, skipping. (Aggregate recipes like index-summary don't map to ${format} v1.)`;
+}
+
+export function formattedOutputIncompatibility(
+  incompatibleWith: string,
+  offenders: readonly string[],
+): string | undefined {
+  if (offenders.length === 0) return undefined;
+  return `${incompatibleWith} cannot be combined with ${offenders.join(", ")} (different output shapes — formatted outputs only support flat row lists).`;
+}
+
+export type FormattedRowsFormat =
+  | "sarif"
+  | "annotations"
+  | "mermaid"
+  | "diff"
+  | "diff-json"
+  | "codeclimate"
+  | "badge";
+
+export function formatQueryRows(opts: {
+  rows: Record<string, unknown>[];
+  format: FormattedRowsFormat;
+  recipeId: string | undefined;
+  badgeStyle?: BadgeStyle | undefined;
+  projectRoot: string;
+}):
+  | { ok: true; text: string; badgeStyle?: BadgeStyle }
+  | { ok: false; error: string } {
+  const { rows, format, recipeId } = opts;
+  if (format === "sarif") {
+    const catalog =
+      recipeId !== undefined ? getQueryRecipeCatalogEntry(recipeId) : undefined;
+    return {
+      ok: true,
+      text: formatSarif({
+        rows,
+        recipeId,
+        recipeDescription: catalog?.description,
+        recipeBody: catalog?.body,
+      }),
+    };
+  }
+  if (format === "mermaid") {
+    try {
+      return { ok: true, text: formatMermaid({ rows, recipeId }) };
+    } catch (e) {
+      return {
+        ok: false,
+        error: e instanceof Error ? e.message : String(e),
+      };
+    }
+  }
+  if (format === "diff") {
+    return {
+      ok: true,
+      text: formatDiff({ rows, projectRoot: opts.projectRoot }),
+    };
+  }
+  if (format === "diff-json") {
+    return {
+      ok: true,
+      text: formatDiffJson({ rows, projectRoot: opts.projectRoot }),
+    };
+  }
+  if (format === "codeclimate") {
+    return { ok: true, text: formatCodeClimate({ rows, recipeId }) };
+  }
+  if (format === "badge") {
+    const badgeStyle = opts.badgeStyle ?? "markdown";
+    return {
+      ok: true,
+      badgeStyle,
+      text:
+        badgeStyle === "json"
+          ? formatBadgeJson({ rows, recipeId })
+          : formatBadge({ rows, recipeId }),
+    };
+  }
+  return { ok: true, text: formatAnnotations({ rows }) };
 }
 
 const NO_MESSAGE = "(no message)";
@@ -370,7 +450,6 @@ export function formatGateAnnotations(gates: GateFindingGroup[]): string {
     .map(({ name, level, rows }) =>
       formatAnnotations({
         rows,
-        recipeId: undefined,
         level: level === "note" ? "notice" : level,
         messagePrefix: name,
       }),
@@ -382,8 +461,6 @@ export function formatGateAnnotations(gates: GateFindingGroup[]): string {
 export interface AnnotationsOpts {
   messagePrefix?: string;
   rows: Record<string, unknown>[];
-  /** `recipeId` not currently rendered (annotation lines don't carry rule id). */
-  recipeId: string | undefined;
   level?: "notice" | "warning" | "error";
 }
 

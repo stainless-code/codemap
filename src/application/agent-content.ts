@@ -1,21 +1,3 @@
-/**
- * Server-side source of the skill / rule markdown that `codemap skill`
- * (topic index, one topic, or full), `codemap skill --full`,
- * `codemap rule`, and `codemap://skill` / `codemap://skill/<topic>` /
- * `codemap://skill/full` / `codemap://rule` return. Lives at
- * `templates/agent-content/<kind>/*.md`
- * — separate from `templates/agents/{rules,skills}/` because the latter
- * is written to consumer disk by `agents init`, while these stay inside
- * the published package and feed the live fetch surface.
- *
- * Section files are concatenated in lexical name order (joined with a
- * blank line), so a numeric prefix (`00-`, `10-`, `20-`) controls
- * section order. For `skill`, each section file is one topic and
- * declares `topic:` + `when:` frontmatter that drives the index and
- * per-topic resources. `*.gen.md` sections are generated from the
- * live recipe catalog / schema DDL.
- */
-
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -32,21 +14,16 @@ export type AgentContentKind = "skill" | "rule";
  * `templates/agents/{rules/codemap,skills/codemap/SKILL}.md` changes
  * (frontmatter schema, fetch instructions, etc.) — not when the
  * content served by `codemap skill` / `codemap rule` changes.
- * Should fire roughly once a year, not per release.
  */
 export const EXPECTED_POINTER_VERSION = 2;
 
-/** Root directory containing per-kind subdirs (`skill/`, `rule/`). */
 export function resolveAgentContentDir(): string {
-  // `resolveAgentsTemplateDir()` already handles dev/dist path resolution
-  // (single `..` after `dirname(import.meta.url)`); siblinged to it.
   return join(resolveAgentsTemplateDir(), "..", "agent-content");
 }
 
 const MCP_INSTRUCTIONS_FILE = "mcp-instructions.md";
 const MCP_RECIPE_REFS_RE = /<!--\s*codemap-mcp-recipe-refs:\s*([^>]+?)-->/;
 
-/** MCP initialize playbook — `templates/agent-content/mcp-instructions.md`. */
 export function assembleMcpInstructions(appendix?: string): string {
   const path = join(resolveAgentContentDir(), MCP_INSTRUCTIONS_FILE);
   const base = readFileSync(path, "utf8").trimEnd() + "\n";
@@ -54,7 +31,6 @@ export function assembleMcpInstructions(appendix?: string): string {
   return base + appendix;
 }
 
-/** Recipe ids declared in the MCP instructions machine-ref comment. */
 export function extractMcpInstructionRecipeIds(content: string): string[] {
   const match = content.match(MCP_RECIPE_REFS_RE);
   if (match === null) return [];
@@ -64,14 +40,6 @@ export function extractMcpInstructionRecipeIds(content: string): string[] {
     .filter(Boolean);
 }
 
-/**
- * Renderer registry — keyed by `<kind>/<filename>`. Files ending in
- * `.gen.md` are treated as generated content: if a renderer is
- * registered for the path, its output replaces the on-disk file body.
- * The on-disk file still controls section ordering (lexical) and can
- * carry a hand-written fallback for environments where the renderer's
- * data source is unavailable.
- */
 const RENDERERS: Record<string, () => string> = {
   "skill/20-recipes.gen.md": renderRecipesSection,
   "skill/30-schema.gen.md": renderSchemaSection,
@@ -181,7 +149,6 @@ function renderSection(
   return readFileSync(path, "utf8").trimEnd();
 }
 
-/** Section names for `kind`, sorted lexically. */
 function listSectionNames(kind: AgentContentKind): string[] {
   const dir = join(resolveAgentContentDir(), kind);
   return readdirSync(dir)
@@ -189,13 +156,6 @@ function listSectionNames(kind: AgentContentKind): string[] {
     .sort();
 }
 
-/**
- * Assemble the full markdown for `kind` by concatenating every section
- * in lexical order (joined with a blank line). Cheap enough to call
- * per request — caches live one level up (`resource-handlers.ts`).
- * `*.gen.md` sections route to a registered renderer; plain `.md`
- * sections are read verbatim from disk.
- */
 export function assembleAgentContent(kind: AgentContentKind): string {
   if (kind === "skill") {
     const sections = loadSkillSections().map(renderSkillSectionBody);
@@ -241,12 +201,6 @@ export function assembleSkillIndex(): string {
   return lines.join("\n") + "\n";
 }
 
-/**
- * Markdown table of every bundled (and, when the runtime is up, project-local)
- * recipe — id, description, params. Reflects the live catalog so adding a
- * recipe automatically surfaces it in `codemap skill` without any template
- * edit. Pure formatter; no DB needed (catalog is loaded from disk).
- */
 function renderRecipesSection(): string {
   const entries = listQueryRecipeCatalog();
   const lines: string[] = [];
@@ -275,20 +229,12 @@ function renderRecipesSection(): string {
   return lines.join("\n");
 }
 
-/**
- * Result of scanning one consumer-disk pointer file (a no-such-file
- * outcome is not represented — the caller's loop simply skips it).
- */
 export interface PointerStatus {
   path: string;
   presentVersion: number | null;
-  /** True when stamp is missing AND file is fat enough to look like the legacy thick template (pre-pointer protocol). */
   looksLegacy: boolean;
 }
 
-// Pre-pointer SKILL.md was 660 lines and rule.md was 248. Anything
-// substantially smaller is either the new pointer or a user-managed
-// file we shouldn't nag about.
 const LEGACY_FAT_LINE_THRESHOLD = 50;
 const POINTER_VERSION_RE = /<!--\s*codemap-pointer-version:\s*(\d+)\s*-->/;
 
@@ -303,7 +249,6 @@ function scanPointer(path: string): PointerStatus | undefined {
   return { path, presentVersion, looksLegacy };
 }
 
-/** Inspect every consumer-disk pointer file rooted at `root`. */
 export function checkConsumerPointers(root: string): PointerStatus[] {
   const candidates = [
     join(root, ".agents", "skills", "codemap", "SKILL.md"),
@@ -314,16 +259,6 @@ export function checkConsumerPointers(root: string): PointerStatus[] {
     .filter((s): s is PointerStatus => s !== undefined);
 }
 
-/**
- * Print a one-line stderr nag for each stale pointer found under
- * `root`. Stamp present and < expected → nag. Stamp absent but file
- * looks like the legacy thick template → nag. Stamp absent and short
- * → silent (user-managed override).
- *
- * Caller invokes once per process at startup; verbs that pipe stdout
- * (`codemap skill > file.md`) are unaffected because the warning goes
- * to stderr.
- */
 export function maybeWarnStalePointers(root: string): void {
   for (const s of checkConsumerPointers(root)) {
     const stamped = s.presentVersion !== null;
@@ -336,16 +271,8 @@ export function maybeWarnStalePointers(root: string): void {
   }
 }
 
-// DDL is static at compile time — render once per process, reuse forever.
 let schemaSectionCache: string | undefined;
 
-/**
- * Markdown enumeration of every table created by `createTables()`,
- * sourced from the live DDL: opens an in-memory SQLite, runs the same
- * `createTables` codemap uses for real indexes, then reads
- * `sqlite_schema`. Adding a table / column in `db.ts` propagates here
- * automatically — no separate schema doc to keep in sync.
- */
 function renderSchemaSection(): string {
   if (schemaSectionCache !== undefined) return schemaSectionCache;
   const db = openCodemapDatabase(":memory:");

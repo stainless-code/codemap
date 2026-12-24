@@ -16,6 +16,7 @@ import {
   getFilesChangedSince,
   PATH_COLUMNS,
 } from "./git-changed";
+import { groupRowsBy } from "./group-by";
 
 let projectRoot: string;
 
@@ -108,6 +109,13 @@ describe("filterRowsByChangedFiles", () => {
     expect(PATH_COLUMNS).toContain("to_path");
     expect(PATH_COLUMNS).toContain("resolved_path");
   });
+
+  it("groupRowsBy prefers path over file_path, in PATH_COLUMNS order", () => {
+    const row = { path: "src/a.ts", file_path: "other/b.ts" };
+    expect(groupRowsBy([row], (p) => p)).toEqual([
+      { key: "src/a.ts", count: 1, rows: [row] },
+    ]);
+  });
 });
 
 describe("getFilesChangedSince", () => {
@@ -159,6 +167,23 @@ describe("getFilesChangedSince", () => {
       const r = getFilesChangedSince(base, projectRoot);
       expect(r.ok).toBe(true);
       if (r.ok) expect(r.files.has("src/my module.ts")).toBe(true);
+    });
+
+    it("reads a committed rename as delete old path plus add new path for the affected caller", () => {
+      mkdirSync(join(projectRoot, "src"), { recursive: true });
+      writeFileSync(join(projectRoot, "src/old.ts"), "export const x = 1;\n");
+      const base = commitAll("add old");
+      git(["mv", "src/old.ts", "src/new.ts"]);
+      commitAll("rename old to new");
+
+      const r = getFilesChangedSince(base, projectRoot, fixtureEnv(), {
+        renamesAsChanges: true,
+      });
+      expect(r.ok).toBe(true);
+      if (r.ok) {
+        expect(r.files.has("src/old.ts")).toBe(true);
+        expect(r.files.has("src/new.ts")).toBe(true);
+      }
     });
 
     it("lists each file of a new folder that is not in git yet", () => {
@@ -225,7 +250,6 @@ describe("getFilesChangedSince", () => {
       commitAll("add a");
       const readIndex = () =>
         readFileSync(join(projectRoot, ".git/index")).toString("hex");
-      // Touched but unchanged: `git status` would store the new time.
       utimesSync(join(projectRoot, "a.ts"), 1_000_000_000, 1_000_000_000);
       const before = readIndex();
       expect(getFilesChangedSince("HEAD", projectRoot, fixtureEnv())).toEqual({
@@ -233,7 +257,6 @@ describe("getFilesChangedSince", () => {
         files: new Set(),
       });
       expect(readIndex()).toBe(before);
-      // The same call without the setting does write it.
       git(["status", "--porcelain"]);
       expect(readIndex()).not.toBe(before);
     });

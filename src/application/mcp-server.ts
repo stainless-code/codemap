@@ -112,41 +112,17 @@ import {
   resolveRecipesWatchPrefix,
 } from "./watcher";
 
-/**
- * MCP server engine — owns the tool / resource registry. CLI shell
- * (`src/cli/cmd-mcp.ts`) handles argv + lifecycle only; this module is
- * the thin wrapper around `@modelcontextprotocol/sdk` that registers
- * 24 JSON-RPC tools (CLI mirrors plus MCP/HTTP resource URIs) and MCP resources
- * (static + templates). Tool bodies are pure handlers in
- * `application/tool-handlers.ts` — same handlers `codemap serve` (HTTP)
- * dispatches. See [`docs/architecture.md` § MCP wiring].
- */
-
 interface ServerOpts {
   version: string;
   root: string;
   configFile?: string | undefined;
   stateDir?: string | undefined;
-  /** Test hook — defaults to `process.env`. */
   env?: NodeJS.ProcessEnv | undefined;
-  /**
-   * If true, boot an in-process file watcher (chokidar via
-   * `runWatchLoop`) so the server's tools always read live data without
-   * a per-request reindex prelude. Drains pending events on shutdown.
-   * See [`docs/architecture.md` § Watch wiring](../../docs/architecture.md#cli-usage).
-   */
   watch?: boolean;
-  /** Coalesce burst events into one reindex after `debounceMs` of quiet. Only meaningful when `watch: true`. */
   debounceMs?: number;
-  /** Override MCP initialize `instructions` (tests + post-bootstrap appendix). */
   instructions?: string;
 }
 
-/**
- * Translate the transport-agnostic `ToolResult` into MCP's `content` /
- * `isError` envelope. JSON payloads stringify; formatted text payloads pass
- * through verbatim (already strings).
- */
 function wrapToolResult(r: PreparedToolResult, preserveEnvelope = false) {
   if (!r.ok) {
     return {
@@ -194,12 +170,6 @@ function wrapToolResult(r: PreparedToolResult, preserveEnvelope = false) {
   return { content };
 }
 
-/**
- * Build a fully-configured `McpServer` instance with every codemap tool
- * and resource registered. Doesn't connect to a transport — caller owns
- * lifecycle (production: `runMcpServer` attaches stdio; tests:
- * `InMemoryTransport.createLinkedPair()` for in-process driving).
- */
 export function createMcpServer(opts: ServerOpts): McpServer {
   const allowlistResolved = resolveMcpToolAllowlist(opts.env ?? process.env);
   const server = new McpServer(
@@ -586,14 +556,6 @@ function registerApplyRowsTool(server: McpServer, opts: ServerOpts): void {
   );
 }
 
-/**
- * Register codemap MCP resources (static URIs + file/symbol/recipe
- * templates). Same payloads as HTTP `GET /resources/{encoded-uri}`. Payloads come from the shared
- * `application/resource-handlers.ts` module — same lazy-cache used by the
- * HTTP transport (`GET /resources/{uri}` in `http-server.ts`). Schema / skill /
- * rule / mcp-instructions memoize per process; recipes / files / symbols read
- * live so recency fields and index mutations under `--watch` stay fresh.
- */
 function registerResources(server: McpServer): void {
   registerStaticResource(
     server,
@@ -640,10 +602,6 @@ function registerResources(server: McpServer): void {
     "MCP initialize tool-selection playbook (operational guidance only; skill topic index in codemap://skill).",
   );
 
-  // codemap://recipes/{id} — one recipe (template form). Payload includes
-  // `body` / `source` / `shadows` from the catalog entry — session-start
-  // agents check `shadows` to know when a project recipe overrides the
-  // documented bundled version.
   server.registerResource(
     "recipe",
     new ResourceTemplate("codemap://recipes/{id}", {
@@ -707,7 +665,6 @@ function registerResources(server: McpServer): void {
     uri: URL,
     variables: { [key: string]: string | string[] },
   ) => {
-    // The plain template also matches a query it can't split, such as `?in=`.
     if (String(variables.name).includes("?")) {
       return readTemplateResource(
         uri.toString(),
@@ -715,7 +672,6 @@ function registerResources(server: McpServer): void {
         "symbol",
       );
     }
-    // The SDK passes captures undecoded, and a client may send either form.
     const name = decodeEscapes(String(variables.name));
     const inPath =
       variables.in === undefined
@@ -786,11 +742,6 @@ function registerStaticResource(
   });
 }
 
-/**
- * Bootstrap codemap once at server boot — config + resolver + DB access
- * all become module-level state. Tool handlers then call into the
- * pre-initialized stack on every request without re-bootstrapping.
- */
 async function bootstrapForMcp(opts: ServerOpts): Promise<void> {
   const user = await loadUserConfig(opts.root, opts.configFile, {
     stateDir: opts.stateDir,
@@ -803,7 +754,6 @@ async function bootstrapForMcp(opts: ServerOpts): Promise<void> {
 
 const FIRST_RUN_DELAY_MS = 100;
 
-/** Initialize `instructions` for `runMcpServer` — honors `opts.instructions` when set. */
 export async function resolveMcpInitializeInstructions(
   opts: Pick<ServerOpts, "instructions">,
 ): Promise<string> {
@@ -824,10 +774,6 @@ export async function resolveMcpInitializeInstructions(
   }
 }
 
-/**
- * Starts the MCP server over stdio. Resolves on client disconnect
- * (`session-lifecycle.ts`). Logs to stderr per MCP convention.
- */
 export async function runMcpServer(opts: ServerOpts): Promise<void> {
   await bootstrapForMcp(opts);
 

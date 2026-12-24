@@ -1,21 +1,3 @@
-/**
- * Pure transport-agnostic tool handlers — every codemap MCP tool's body
- * extracted so HTTP (`codemap serve`) can dispatch to the
- * exact same logic without depending on the MCP SDK.
- *
- * Contract: each handler takes the args object the MCP `inputSchema`
- * validates and returns a {@link ToolResult}. The MCP wrapper translates
- * `ToolResult` into `{content: [{type, text}]} / isError` envelopes; the
- * HTTP wrapper translates the same `ToolResult` into `(status, body)` with
- * a `Content-Type` derived from `format`.
- *
- * Handlers never throw — caught errors map to `{ok: false, error}`.
- *
- * Schemas (`*Schema`) are exported for both transports to reuse:
- *   - MCP wrapper passes them to `server.registerTool(...)`'s `inputSchema`.
- *   - HTTP wrapper uses them to validate request bodies before dispatch.
- */
-
 import { existsSync } from "node:fs";
 
 import { z } from "zod";
@@ -92,14 +74,8 @@ import { runIngestCoverageOnDb } from "./ingest-coverage-run";
 import type { McpToolName } from "./mcp-tool-allowlist";
 import type { BadgeStyle } from "./output-formatters";
 import {
-  formatAnnotations,
-  formatBadge,
-  formatBadgeJson,
-  formatCodeClimate,
-  formatDiff,
-  formatDiffJson,
-  formatMermaid,
-  formatSarif,
+  formatQueryRows,
+  formattedOutputIncompatibility,
   noLocatableFindingsWarning,
 } from "./output-formatters";
 import {
@@ -118,7 +94,6 @@ import {
   getQueryRecipeIdentity,
   getQueryRecipeParams,
   brokenRecipeError,
-  getQueryRecipeCatalogEntry,
   getQueryRecipeSql,
   unknownQueryRecipeMessage,
 } from "./query-recipes";
@@ -158,19 +133,6 @@ import {
 } from "./verify-engine";
 import { isWatchActive } from "./watcher";
 
-/**
- * Discriminated union every handler returns. `format` distinguishes JSON
- * envelopes (the default — `codemap query --json` shape) from already-
- * formatted text payloads (SARIF doc / GH-annotation lines) so the HTTP
- * wrapper can pick the right `Content-Type` (`application/sarif+json` /
- * `text/plain`) without parsing the payload.
- *
- * Error arm carries an optional `status` so the HTTP transport can map
- * to distinct codes (404 for not-found, 500 for engine-throws); MCP
- * ignores it (everything is `isError: true` on the wire). Default 400
- * — matches the existing CLI `{"error": ...}` semantics where
- * unparseable / invalid input was always the assumption.
- */
 export type ToolResult =
   | ((
       | { format: "json"; payload: unknown }
@@ -193,7 +155,6 @@ type ErrorStatus = 400 | 404 | 500 | 503;
 
 export type PreparedToolResult = ToolResult & {
   queryFreshness?: IndexFreshness;
-  /** Gate sets this even when there is no freshness to report. */
   freshnessSettled?: boolean;
 };
 
@@ -212,7 +173,6 @@ export async function withPreparedQuery(
   }
 }
 
-/** {@link readFreshLookup} for a tool. */
 async function withFreshLookup(
   tool: string,
   answer: () => ToolResult,
@@ -238,7 +198,6 @@ const withFreshness =
     ...(freshness === null ? {} : { queryFreshness: freshness }),
   });
 
-/** Gate handler: prepares the index, evaluates under the read lock, and wraps errors. */
 export async function withPreparedGate(
   args: GateArgs,
 ): Promise<PreparedToolResult> {
@@ -275,11 +234,9 @@ const err = (error: string, status: ErrorStatus = 400) => ({
   status,
 });
 
-/** HTTP status for a read the index could not answer. */
 export function indexErrorStatus(error: unknown): ErrorStatus {
   if (error instanceof IndexBuildingError) return 503;
   if (error instanceof IndexLockHeldError) return 503;
-  // A partial-index refusal is the caller's to fix with `codemap --full`.
   return error instanceof PartialIndexError ? 400 : 500;
 }
 
@@ -290,10 +247,6 @@ function indexReadErr(error: unknown) {
   );
 }
 
-/**
- * For tools that need no complete index (ingest, baselines). Without any index
- * they give their own answer.
- */
 export async function withAnyIndex(
   tool: McpToolName,
   run: () => ToolResult | Promise<ToolResult>,
@@ -308,7 +261,6 @@ export async function withAnyIndex(
   }
 }
 
-/** For calls that wait for the index more than once. */
 async function withOneWait(
   call: () => Promise<ToolResult>,
 ): Promise<ToolResult> {
@@ -323,11 +275,7 @@ function baselineCompareErr(error: string): ToolResult {
   return err(error, error.includes("no baseline named") ? 404 : 400);
 }
 
-/**
- * Resolve `changed_since: <ref>` to a Set of project-relative paths.
- * Memoised per (root, ref) pair so a batch with N items sharing the same
- * ref does one git invocation instead of N.
- */
+/** Memoised per (root, ref) pair so a batch with N items sharing the same ref does one git invocation instead of N. */
 function makeChangedFilesResolver(
   root: string,
 ): (ref: string | undefined) => Set<string> | undefined | { error: string } {
@@ -343,12 +291,6 @@ function makeChangedFilesResolver(
   };
 }
 
-/**
- * Engine helpers (`executeQuery` / `runAudit`) return either a result
- * payload OR `{error}` for in-band failures. Narrows that union cheaply
- * for the tool handlers; centralised so the type-guard logic stays in
- * one place.
- */
 function isEnginePayloadError(payload: unknown): payload is { error: string } {
   return (
     payload !== null &&
@@ -359,8 +301,6 @@ function isEnginePayloadError(payload: unknown): payload is { error: string } {
   );
 }
 
-// `git rev-parse HEAD` may legitimately fail (no git, detached worktree,
-// etc.); baselines record git_ref = NULL in that case.
 function tryGetGitRefSafe(): string | null {
   try {
     const sha = getCurrentCommit();
@@ -370,8 +310,6 @@ function tryGetGitRefSafe(): string | null {
   }
 }
 
-// Shared schema fragments — exported so MCP `inputSchema` references the
-// same Zod objects HTTP body validation will use.
 export const groupByEnum = z.enum(
   GROUP_BY_MODES as unknown as readonly [GroupByMode, ...GroupByMode[]],
 );
@@ -398,8 +336,6 @@ export const batchItemSchema = z.union([
     group_by: groupByEnum.optional(),
   }),
 ]);
-
-// === query ==================================================================
 
 export const queryArgsSchema = {
   sql: z.string().min(1, "sql must be a non-empty string"),
@@ -486,8 +422,6 @@ function answerQuery(args: QueryArgs, root: string): ToolResult {
   }
 }
 
-// === query_recipe ===========================================================
-
 export const queryRecipeArgsSchema = {
   recipe: z.string().min(1, "recipe must be a non-empty string"),
   summary: z.boolean().optional(),
@@ -534,7 +468,6 @@ interface NoticeArgs {
   changed_since?: string | undefined;
 }
 
-/** Adds what the rows can't say to a successful answer. */
 function withNotices(
   queries: readonly NoticeArgs[],
   root: string,
@@ -618,7 +551,6 @@ function answerQueryRecipe(args: QueryRecipeArgs, root: string): ToolResult {
         badgeStyle: args.badge_style,
         root,
       });
-      // Successful runs only; failure-isolated inside the helper.
       if (result.ok) tryRecordRecipeRun(args.recipe);
       return result;
     }
@@ -627,25 +559,26 @@ function answerQueryRecipe(args: QueryRecipeArgs, root: string): ToolResult {
       summary: args.summary,
       changedFiles: changed as Set<string> | undefined,
       groupBy: args.group_by,
-      recipeActions,
       recipeId: args.recipe,
       bindValues: resolvedParams.values,
       root,
     });
     if (isEnginePayloadError(payload)) return err(payload.error);
     tryRecordRecipeRun(args.recipe);
-    return ok(
-      payload,
-      Array.isArray(payload)
-        ? answerActions(payload, recipeActions)
-        : undefined,
-    );
+    if (Array.isArray(payload)) {
+      return ok(payload, answerActions(payload, recipeActions));
+    }
+    if ("group_by" in payload) {
+      const groupedRows = (
+        payload.groups as Array<{ rows?: unknown[] }>
+      ).flatMap((group) => group.rows ?? []);
+      return ok({ ...payload, ...answerActions(groupedRows, recipeActions) });
+    }
+    return ok(payload);
   } catch (e) {
     return err(e instanceof Error ? e.message : String(e), 500);
   }
 }
-
-// === query_batch ============================================================
 
 export const queryBatchArgsSchema = {
   statements: z.array(batchItemSchema).min(1),
@@ -732,8 +665,6 @@ function mergeBatchItem(
   };
 }
 
-// === decision_surface =======================================================
-
 export const decisionSurfaceArgsSchema = {
   recipe: z
     .string()
@@ -760,14 +691,6 @@ export interface DecisionSurfaceArgs {
   changed_since?: string;
 }
 
-/**
- * Build the decision surface for a recipe + params, or ad-hoc SQL, and
- * return it inline — deep-equal to what `codemap query --surface` writes for
- * the same run (issue #339, parent spec #324). Writes no file: no `path`
- * input exists, so a caller cannot read from or write to one. The statement
- * the surface records replays under the same read-only guards the CLI uses
- * (`withQueryRows` — an untrusted `sql` is rejected before any file opens).
- */
 export function handleDecisionSurface(
   args: DecisionSurfaceArgs,
   root: string,
@@ -836,8 +759,6 @@ function answerDecisionSurface(
   }
 }
 
-// === verify =================================================================
-
 export const verifyArgsSchema = {
   surface: z
     .record(z.string(), z.unknown())
@@ -852,24 +773,11 @@ export const verifyArgsSchema = {
 };
 
 export interface VerifyArgs {
-  /** Inline surface document; validated via {@link validateSurfaceForVerify}. */
   surface: Record<string, unknown> | DecisionSurfaceDocument;
   cite?: string[];
   text?: string;
 }
 
-/**
- * Check citations against an inline decision surface and return the same
- * report `codemap verify --json` prints (issue #339). `stale` / `unknown`
- * citations are a normal result, not an error — including a broken `sig_`
- * token in `text`, reported `unknown` with reason `malformed`; only bad
- * input (no citations, malformed `cite`, invalid surface, params that no
- * longer bind, a re-run failure) is a client error, with a message naming
- * the tool's inputs (`cite` / `text`). Takes no path: the surface arrives
- * inline and `text` is scanned, never read from disk. The recorded SQL replays
- * under the same read-only guards the CLI uses (`rerunSurfaceRows` →
- * `withQueryRows`), so hostile surfaces cannot write.
- */
 export function handleVerify(args: VerifyArgs): ToolResult {
   try {
     const collected = collectInlineCitations({
@@ -885,8 +793,6 @@ export function handleVerify(args: VerifyArgs): ToolResult {
       return err("codemap verify: invalid decision surface.");
     }
     const surface = args.surface as unknown as DecisionSurfaceDocument;
-    // Same version gate `readDecisionSurface` applies on the CLI (there the
-    // path is interpolated; inline there is no path to name).
     if (surface.version !== DECISION_SURFACE_VERSION) {
       return err(
         `codemap: decision surface has version ${describeVersion(surface.version)}; this build writes and reads version ${DECISION_SURFACE_VERSION}. Regenerate it with \`codemap query --surface\`.`,
@@ -994,7 +900,6 @@ function combineGateFreshness(
   return current;
 }
 
-/** Read freshness from the index while the caller holds the queue slot and lock. */
 async function readGateFreshnessLocked(
   realCheck: boolean,
 ): Promise<IndexFreshness | null> {
@@ -1035,13 +940,16 @@ async function withGateOptOut<T>(
   });
 }
 
+async function refuseUnusableGateIndex(why: GateOptOutWhy): Promise<void> {
+  await withGateOptOut(why, async () => undefined);
+}
+
 export async function runPreparedGate(
   args: GateArgs,
   opts: GatePreparedOptions = {},
 ): Promise<GatePreparedOutcome> {
   const config = getCodemapConfig();
   const { gates, root } = config;
-  // Checks that need no index run before any build/refresh.
   if (gates.length === 0) {
     const envelope: GateEnvelope = { status: "pass", gates: [] };
     if (isEphemeralMode()) return { envelope, freshness: null };
@@ -1106,8 +1014,7 @@ export async function runPreparedGate(
     return { envelope: value, freshness };
   }
 
-  // Refuse a missing/partial/stale-schema index before building the base snapshot.
-  await withGateOptOut(why, async () => undefined);
+  await refuseUnusableGateIndex(why);
   let finalFreshness: IndexFreshness | null = null;
   const envelope = await runGates(gates, root, args.base, (read) =>
     runExclusiveIndexOperation(async () => {
@@ -1165,8 +1072,6 @@ export async function handleGate(args: GateArgs): Promise<GateToolResult> {
   }
 }
 
-// === audit ==================================================================
-
 export const auditArgsSchema = {
   baseline_prefix: z.string().optional(),
   base: z.string().optional(),
@@ -1200,24 +1105,12 @@ async function answerAudit(args: AuditArgs): Promise<ToolResult> {
       "codemap audit: `base` and `baseline_prefix` are mutually exclusive. Use `base` for ad-hoc git-ref comparison; `baseline_prefix` for saved snapshots. Per-delta `baselines.<key>` overrides compose with either.",
     );
   }
-  // Skip the incremental-index prelude when the watcher already keeps
-  // the index fresh (mcp --watch / serve --watch). Explicit
-  // `no_index: false` is honored even when watch is on (escape hatch
-  // for the rare "force a re-index right now" case). Computed up-front
-  // so the inner `finally` can also use it for the readonly close hint.
   const watchKeepsIndexFresh = isWatchActive() && args.no_index !== false;
   const shouldRunPrelude = !args.no_index && !watchKeepsIndexFresh;
   try {
-    // The prelude is an index-run entry point, so it keeps its own queue slot
-    // and lock: the guard cannot wrap it without nesting both. It also settles
-    // the partial case by itself — a scoped index has no commit stamp, so the
-    // incremental diff falls back to a full rebuild and clears the marker.
     if (shouldRunPrelude) {
       await withinIndexWait(refreshStaleIndex);
     }
-    // With no prelude — `--no-index`, or a watcher that owns the refresh —
-    // nothing may be written, so a partial index is refused rather than
-    // upgraded: the audit compares the whole tree against the baselines.
     return await withCompleteIndex(
       "codemap audit",
       async () => {
@@ -1254,8 +1147,6 @@ async function answerAudit(args: AuditArgs): Promise<ToolResult> {
           }
           return ok(result);
         } finally {
-          // The connection only reads now; the prelude wrote on its own
-          // handle, and a checkpoint pass on a watcher-fresh DB is wasted.
           closeDb(db, { readonly: true });
         }
       },
@@ -1265,8 +1156,6 @@ async function answerAudit(args: AuditArgs): Promise<ToolResult> {
     return indexReadErr(e);
   }
 }
-
-// === context ================================================================
 
 export const contextArgsSchema = {
   compact: z.boolean().optional(),
@@ -1283,8 +1172,6 @@ export interface ContextArgs {
 }
 
 export function handleContext(args: ContextArgs): Promise<PreparedToolResult> {
-  // Hubs, markers and the codebase map are whole-tree answers: a scoped index
-  // would summarize a subset, so the guard owns this read too.
   const answer = () => {
     const db = openDb();
     try {
@@ -1304,8 +1191,6 @@ export function handleContext(args: ContextArgs): Promise<PreparedToolResult> {
   return withFreshLookup("codemap context", answer, undefined, true);
 }
 
-// === validate ===============================================================
-
 export const validateArgsSchema = {
   paths: z.array(z.string()).optional(),
 };
@@ -1316,8 +1201,6 @@ export interface ValidateArgs {
 
 export async function handleValidate(args: ValidateArgs): Promise<ToolResult> {
   try {
-    // "In sync" is a claim about every file; a partial index would speak for a
-    // subset, so the guard answers or refuses.
     const rows = await withCompleteIndex("codemap validate", () => {
       const db = openDb();
       try {
@@ -1331,8 +1214,6 @@ export async function handleValidate(args: ValidateArgs): Promise<ToolResult> {
     return indexReadErr(e);
   }
 }
-
-// === save_baseline ==========================================================
 
 export const saveBaselineArgsSchema = {
   name: z.string().min(1, "name must be a non-empty string"),
@@ -1406,8 +1287,6 @@ export function handleSaveBaseline(
   }
 }
 
-// === list_baselines =========================================================
-
 export const listBaselinesArgsSchema = {};
 
 export function handleListBaselines(): ToolResult {
@@ -1422,8 +1301,6 @@ export function handleListBaselines(): ToolResult {
     return err(e instanceof Error ? e.message : String(e), 500);
   }
 }
-
-// === drop_baseline ==========================================================
 
 export const dropBaselineArgsSchema = {
   name: z.string().min(1, "name must be a non-empty string"),
@@ -1453,8 +1330,6 @@ export function handleDropBaseline(args: DropBaselineArgs): ToolResult {
   }
 }
 
-// === show ===================================================================
-
 export const showArgsSchema = {
   name: z.string().min(1, "name must be a non-empty string").optional(),
   kind: z.string().optional(),
@@ -1481,8 +1356,6 @@ export function handleShow(
     return result;
   });
 }
-
-// === snippet ================================================================
 
 export const snippetArgsSchema = {
   name: z.string().min(1, "name must be a non-empty string").optional(),
@@ -1541,8 +1414,6 @@ async function handleShowLike<T>(
   };
   return withFreshLookup(read, answer, exactLookupScope(mode));
 }
-
-// === affected ===============================================================
 
 export const affectedArgsSchema = {
   paths: z.array(z.string()).optional(),
@@ -1631,8 +1502,6 @@ async function answerAffected(
   }
 }
 
-// === impact =================================================================
-
 export const impactArgsSchema = {
   target: z.string().min(1, "target must be a non-empty string"),
   direction: z.enum(["up", "down", "both"]).optional(),
@@ -1654,8 +1523,6 @@ export interface ImpactArgs {
 }
 
 export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
-  // The walk reads edges the scoped plans may never have written for the rest
-  // of the tree, so a blast radius over a partial index is not an answer.
   return withFreshLookup("codemap impact", () => {
     const db = openReadonlyDb();
     try {
@@ -1671,7 +1538,6 @@ export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
         limit: args.limit,
         inPath,
       });
-      // mirrors cmd-impact.ts: trim `matches`, keep `summary.nodes`.
       return ok(
         args.summary === true
           ? { ...result, matches: [] as typeof result.matches }
@@ -1682,8 +1548,6 @@ export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
     }
   });
 }
-
-// === trace / explore / node =================================================
 
 export const traceArgsSchema = {
   from: z.string().min(1, "from must be a non-empty string"),
@@ -1803,8 +1667,6 @@ export function handleNode(
   });
 }
 
-// === apply ==================================================================
-
 export { applyRowSchema };
 
 export const applyArgsSchema = {
@@ -1813,7 +1675,6 @@ export const applyArgsSchema = {
     .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
     .optional(),
   dry_run: z.boolean().optional(),
-  /** Q6 (a) — required for the write path; non-TTY transports have no prompt to fall back on. */
   yes: z.boolean().optional(),
   force: z.boolean().optional(),
   until_empty: z.boolean().optional(),
@@ -1892,10 +1753,6 @@ function maybeGitCommitAfterApply(
   });
 }
 
-/**
- * Substrate-shaped fix executor — recipe SQL → row contract →
- * {@link runApplyFromRecipe} (Q5 envelope). Non-`dry_run` requires `yes: true`.
- */
 export async function handleApply(
   args: ApplyArgs,
   root: string,
@@ -1944,7 +1801,6 @@ export async function handleApply(
   }
 }
 
-/** Unified diff → row contract → {@link runApplyFromDiffText} (CLI `--diff-input` twin). */
 export async function handleApplyDiffInput(
   args: ApplyDiffInputArgs,
   root: string,
@@ -1969,7 +1825,6 @@ export async function handleApplyDiffInput(
   }
 }
 
-/** Agent-in-the-loop apply — explicit row contract (Step 8). */
 export async function handleApplyRows(
   args: ApplyRowsArgs,
   root: string,
@@ -1990,8 +1845,6 @@ export async function handleApplyRows(
     return indexReadErr(e);
   }
 }
-
-// === ingest_coverage ========================================================
 
 export const ingestCoverageArgsSchema = {
   path: z.string().min(1, "path must be a non-empty string"),
@@ -2015,8 +1868,6 @@ export async function handleIngestCoverage(
         projectRoot: root,
         path: args.path,
         runtime: args.runtime,
-        // MCP + HTTP callers are untrusted: refuse payload paths that escape
-        // the project root instead of reading arbitrary files (#397).
         confineToRoot: true,
       });
     } finally {
@@ -2028,8 +1879,6 @@ export async function handleIngestCoverage(
     return err(e instanceof Error ? e.message : String(e), 500);
   }
 }
-
-// === ingest_churn ===========================================================
 
 export const ingestChurnArgsSchema = {
   path: z.string().min(1, "path must be a non-empty string"),
@@ -2059,8 +1908,6 @@ export function handleIngestChurn(
         projectRoot: root,
         path: args.path,
         manual: true,
-        // MCP + HTTP callers are untrusted: refuse payload paths that escape
-        // the project root instead of reading arbitrary files (#397).
         confineToRoot: true,
       });
       if (!outcome.ok) return err(outcome.error);
@@ -2079,13 +1926,6 @@ export function handleIngestChurn(
   }
 }
 
-// === shared format helpers ===================================================
-
-/**
- * Reject formatted-output combinations that
- * change the output shape away from a flat row list. Mirrors the CLI
- * parser's `formatIncompatibility` for the tool wrapper layer.
- */
 function badgeStyleIncompatibility(
   fmt: QueryArgs["format"] | undefined,
   args: { badge_style?: BadgeStyle },
@@ -2113,8 +1953,7 @@ function formatToolIncompatibility(
   const offenders: string[] = [];
   if (args.summary === true) offenders.push("summary");
   if (args.group_by !== undefined) offenders.push("group_by");
-  if (offenders.length === 0) return undefined;
-  return `codemap: format=${fmt} cannot be combined with ${offenders.join(", ")} (different output shapes — formatted outputs only support flat row lists).`;
+  return formattedOutputIncompatibility(`codemap: format=${fmt}`, offenders);
 }
 
 function runFormattedQuery(args: {
@@ -2149,49 +1988,21 @@ function runFormattedQuery(args: {
   const rows = payload as Record<string, unknown>[];
   const locWarning = noLocatableFindingsWarning(args.format, rows);
   if (locWarning !== undefined) console.error(locWarning);
-  if (args.format === "sarif") {
-    const catalog =
-      args.recipeId !== undefined
-        ? getQueryRecipeCatalogEntry(args.recipeId)
-        : undefined;
-    const text = formatSarif({
-      rows,
-      recipeId: args.recipeId,
-      recipeDescription: catalog?.description,
-      recipeBody: catalog?.body,
-    });
-    return { ok: true, format: "sarif", payload: text };
-  }
-  if (args.format === "mermaid") {
-    try {
-      const text = formatMermaid({ rows, recipeId: args.recipeId });
-      return { ok: true, format: "mermaid", payload: text };
-    } catch (e) {
-      return err(e instanceof Error ? e.message : String(e));
-    }
-  }
-  if (args.format === "diff") {
-    const text = formatDiff({ rows, projectRoot: args.root });
-    return { ok: true, format: "diff", payload: text };
-  }
-  if (args.format === "diff-json") {
-    const text = formatDiffJson({ rows, projectRoot: args.root });
-    return { ok: true, format: "diff-json", payload: text };
-  }
-  if (args.format === "codeclimate") {
-    const text = formatCodeClimate({ rows, recipeId: args.recipeId });
-    return { ok: true, format: "codeclimate", payload: text };
-  }
-  if (args.format === "badge") {
-    const formatOpts = { rows, recipeId: args.recipeId };
-    const style = args.badgeStyle ?? "markdown";
-    const text =
-      style === "json" ? formatBadgeJson(formatOpts) : formatBadge(formatOpts);
-    return { ok: true, format: "badge", payload: text, badgeStyle: style };
-  }
-  const text = formatAnnotations({
+  const formatted = formatQueryRows({
     rows,
+    format: args.format,
     recipeId: args.recipeId,
+    badgeStyle: args.badgeStyle,
+    projectRoot: args.root,
   });
-  return { ok: true, format: "annotations", payload: text };
+  if (!formatted.ok) return err(formatted.error);
+  if (args.format === "badge") {
+    return {
+      ok: true,
+      format: "badge",
+      payload: formatted.text,
+      badgeStyle: formatted.badgeStyle ?? "markdown",
+    };
+  }
+  return { ok: true, format: args.format, payload: formatted.text };
 }

@@ -530,7 +530,6 @@ describe("formatAnnotations", () => {
         { file_path: "a.ts", line_start: 5, name: "foo" },
         { file_path: "b.ts", line_start: 10, name: "bar" },
       ],
-      recipeId: "deprecated-symbols",
     });
     expect(out.split("\n")).toEqual([
       "::notice file=a.ts,line=5::foo",
@@ -541,13 +540,12 @@ describe("formatAnnotations", () => {
   it("omits line= when no line_start", () => {
     const out = formatAnnotations({
       rows: [{ file_path: "a.ts", fan_in: 17 }],
-      recipeId: "fan-in",
     });
     expect(out).toBe("::notice file=a.ts::fan_in=17");
   });
 
   it("returns empty string for empty rows", () => {
-    expect(formatAnnotations({ rows: [], recipeId: "x" })).toBe("");
+    expect(formatAnnotations({ rows: [] })).toBe("");
   });
 
   it("skips rows with no location", () => {
@@ -557,7 +555,6 @@ describe("formatAnnotations", () => {
         { kind: "TODO", count: 5 },
         { file_path: "b.ts", name: "bar" },
       ],
-      recipeId: "mixed",
     });
     expect(out.split("\n")).toHaveLength(2);
   });
@@ -572,7 +569,6 @@ describe("formatAnnotations", () => {
           doc_comment: "line1\nline2\nline3",
         },
       ],
-      recipeId: "x",
     });
     expect(out.includes("\n")).toBe(false);
     expect(out).toContain("line1 line2 line3");
@@ -581,7 +577,6 @@ describe("formatAnnotations", () => {
   it("respects level override", () => {
     const out = formatAnnotations({
       rows: [{ file_path: "a.ts", line_start: 1, name: "x" }],
-      recipeId: "x",
       level: "error",
     });
     expect(out).toBe("::error file=a.ts,line=1::x");
@@ -590,7 +585,6 @@ describe("formatAnnotations", () => {
   it("escapes file path with comma + colon (Windows drive / SQL JSON)", () => {
     const out = formatAnnotations({
       rows: [{ file_path: "C:\\a,b.ts", line_start: 1, name: "x" }],
-      recipeId: "x",
     });
     expect(out).toBe("::notice file=C%3A\\a%2Cb.ts,line=1::x");
   });
@@ -604,7 +598,6 @@ describe("formatAnnotations", () => {
           name: "loadAt50%",
         },
       ],
-      recipeId: "x",
     });
     expect(out).toBe("::notice file=a.ts,line=1::loadAt50%25");
   });
@@ -619,7 +612,6 @@ describe("formatAnnotations", () => {
           extra: "line1\rline2\nline3",
         },
       ],
-      recipeId: "x",
     });
     expect(out).not.toContain("%0A");
     expect(out).not.toContain("%0D");
@@ -1300,7 +1292,7 @@ describe("gate signal ids in output formatters", () => {
       .runs[0].results[0];
     expect(result.message.text).toBe(message);
     expect(result.partialFingerprints).toBeUndefined();
-    expect(formatAnnotations({ rows: [row], recipeId: "x" })).toBe(
+    expect(formatAnnotations({ rows: [row] })).toBe(
       `::notice file=a.ts,line=5::${message}`,
     );
     const audit = JSON.parse(formatAuditSarif([{ key: "files", added: [row] }]))
@@ -1352,14 +1344,13 @@ describe("gate signal ids in output formatters", () => {
     expect(
       formatGateAnnotations([{ name: "block", level: "error", rows }]),
     ).toBe("::error::block: foo");
-    expect(formatAnnotations({ rows, recipeId: undefined })).toBe("");
+    expect(formatAnnotations({ rows })).toBe("");
   });
 
   it("appends the whole id in annotations and keeps percent escaping", () => {
     expect(
       formatAnnotations({
         rows: [{ file_path: "a.ts", line_start: 1, name: "x", signal_id: ID }],
-        recipeId: "x",
         messagePrefix: "gate",
       }),
     ).toBe(`::notice file=a.ts,line=1::gate: x ${ID}`);
@@ -1368,14 +1359,12 @@ describe("gate signal ids in output formatters", () => {
         rows: [
           { file_path: "a.ts", line_start: 1, name: "50%", signal_id: ID },
         ],
-        recipeId: "x",
         messagePrefix: "gate",
       }),
     ).toBe(`::notice file=a.ts,line=1::gate: 50%25 ${ID}`);
     expect(
       formatAnnotations({
         rows: [{ file_path: "a.ts", name: "x" }],
-        recipeId: "x",
       }),
     ).toBe("::notice file=a.ts::x");
   });

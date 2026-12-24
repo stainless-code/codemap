@@ -3,18 +3,6 @@ import { spawnSync } from "node:child_process";
 import { GIT_PATH_BUFFER_BYTES } from "./application/git-tree";
 import { createDiskSpelling } from "./disk-spelling";
 
-/**
- * Files changed between `ref` and the working tree — union of:
- * - `git diff --name-only -z <ref>...HEAD` (committed deltas since the merge base)
- * - `git status --porcelain -z --no-renames` (staged + unstaged changes not in the diff)
- *
- * Paths are returned **project-relative, POSIX-style** (matching how `files.path`
- * is stored in the index). The `ref` can be any committish (`origin/main`,
- * `HEAD~5`, `<sha>`, a tag, …).
- *
- * Returns an `{ error }` object — never throws — so the caller can surface a
- * clean CLI message instead of a stack trace.
- */
 export function getFilesChangedSince(
   ref: string,
   root: string,
@@ -41,8 +29,6 @@ export function getFilesChangedSince(
     };
   }
 
-  // `renamesAsChanges` (the `affected` caller): a rename reads as a delete
-  // plus an add, so the old path's importers stay reachable.
   const diff = spawnSync(
     "git",
     [
@@ -73,7 +59,6 @@ export function getFilesChangedSince(
     {
       cwd: root,
       maxBuffer: GIT_PATH_BUFFER_BYTES,
-      // Otherwise it may write refreshed file times to `.git/index`.
       env: { ...(env ?? process.env), GIT_OPTIONAL_LOCKS: "0" },
     },
   );
@@ -87,7 +72,6 @@ export function getFilesChangedSince(
 
   const [prefix = ""] = verify.stdout.toString().split("\n");
   const diffFiles = diff.stdout.toString().split("\0").filter(Boolean);
-  // Porcelain -z records are NUL-terminated; paths are unquoted (no C-style quoting).
   const statusFiles = status.stdout
     .toString()
     .split("\0")
@@ -101,11 +85,6 @@ export function getFilesChangedSince(
   };
 }
 
-/**
- * Column names on indexed rows that hold a project-relative POSIX file path.
- * Order doesn't matter — a row is kept if any one of these columns matches a
- * member of the changed-file set.
- */
 export const PATH_COLUMNS = [
   "path",
   "file_path",
@@ -114,12 +93,6 @@ export const PATH_COLUMNS = [
   "resolved_path",
 ] as const;
 
-/**
- * Filter `rows` to those touching at least one file in `changed`. Rows that
- * carry none of the recognised path columns are passed through unchanged
- * (the filter cannot decide, so it does not hide them — `--summary` on top
- * gives a row count when that ambiguity matters).
- */
 export function filterRowsByChangedFiles(
   rows: unknown[],
   changed: Set<string>,

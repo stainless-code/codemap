@@ -17,11 +17,9 @@ import { resolveRecipeParams } from "./recipe-params";
 import type { ResolutionCoverage } from "./resolution-coverage";
 import { getIndexedContentHash, readSymbolSource } from "./show-engine";
 
-/** Max recipe cards in `start_here.recipes`. */
 const START_HERE_RECIPE_LIMIT = 4;
 const DEFAULT_MARKER_LIMIT = 20;
 
-/** Session-start MCP tools cited in `cli_entry_hints` (matches mcp-instructions.md). */
 export const SESSION_START_MCP_TOOLS = [
   "context",
   "show",
@@ -59,10 +57,6 @@ export interface ContextBudget {
   marker_limit: number;
 }
 
-/**
- * Scale hub/signature payload from indexed file count — pairs with roadmap
- * adaptive output budgets for large trees.
- */
 export function resolveContextBudget(fileCount: number): ContextBudget {
   if (fileCount <= 500) {
     return {
@@ -88,10 +82,6 @@ export function resolveContextBudget(fileCount: number): ContextBudget {
   };
 }
 
-/**
- * Snapshot envelope emitted by `codemap context`. Stable JSON shape any agent
- * or CLI can pipe into a prompt without parsing prose.
- */
 export interface ContextEnvelope {
   codemap: {
     cli_version: string;
@@ -103,33 +93,16 @@ export interface ContextEnvelope {
     last_indexed_commit: string | null;
     languages: { language: string; files: number }[];
   };
-  /**
-   * Marker sample capped by `resolveContextBudget(file_count).marker_limit`.
-   * Default ordering is alphabetical by `(file_path, line_number)`; debug intent
-   * biases toward FIXME/TODO kinds. Not a recency signal — for time-ordered
-   * output query `markers` directly, joining `files.last_modified`.
-   */
   sample_markers?: {
     file_path: string;
     line_number: number;
     kind: string;
     content: string;
   }[];
-  /**
-   * Session-start shortcuts: intent-ranked recipe cards + hub files with export
-   * signatures. Replaces a common show → explore chain after bootstrap.
-   */
   start_here?: ContextStartHere;
-  /** Hash-stable fingerprint of hub paths + index summary + schema (omit when compact / opt-out). */
   map_id?: string;
-  /** Routing card: top hub paths + codemap CLI/MCP entry hints (omit when compact / opt-out). */
   codebase_map?: ContextCodebaseMap;
   recipes: { id: string; description: string }[];
-  /**
-   * Import resolution coverage at the last index run (also mirrored in
-   * `index_freshness.resolution_coverage`). Graph queries degrade when
-   * unresolved imports dominate — see `top_unresolved`.
-   */
   resolution_coverage: ResolutionCoverage | null;
   index_freshness: IndexFreshness;
   intent?: {
@@ -150,7 +123,6 @@ export interface ContextHubSignature {
   name: string;
   kind: string;
   signature: string;
-  /** First source line at `line_start` when `include_snippets` is requested. */
   snippet?: string;
   stale?: boolean;
   missing?: boolean;
@@ -172,26 +144,21 @@ export interface ContextIndexSummary {
 }
 
 export interface ContextStartHere {
-  /** User intent category, or `"default"` when no `--for` / MCP `intent` was supplied. */
   classified_as: string;
   hint: string;
   index_summary: ContextIndexSummary;
   recipes: ContextRecipeStarter[];
   hub_leaders: ContextHubLeader[];
-  /** Set when `file_churn` is empty — nudges git index or `ingest-churn` / `churn.file`. */
   churn_hint?: string;
 }
 
 export interface BuildContextEnvelopeOpts {
   compact: boolean;
   intent: string | null;
-  /** One-line export previews on hub leader signatures (CLI `--include-snippets`, MCP/HTTP `include_snippets`). */
   include_snippets?: boolean;
-  /** When false, omit `map_id` and `codebase_map` (default true when not `compact`). */
   include_codebase_map?: boolean;
 }
 
-/** Static codemap CLI/MCP routing rows for `codebase_map.cli_entry_hints`. */
 export function buildCliEntryHints(): ContextCliEntryHint[] {
   const hints: ContextCliEntryHint[] = [];
   for (const [alias, recipeArgs] of Object.entries(OUTCOME_ALIASES)) {
@@ -224,7 +191,6 @@ export function buildCliEntryHints(): ContextCliEntryHint[] {
   return hints;
 }
 
-/** First 16 hex chars of SHA-256 over canonical JSON (sorted hub_paths). */
 export function computeMapId(canonical: MapIdCanonical): string {
   const payload = {
     hub_paths: [...canonical.hub_paths].sort(),
@@ -248,7 +214,6 @@ export function buildCodebaseMap(opts: {
   };
 }
 
-/** MCP initialize appendix — map_id + top hubs; full map via `context` tool. */
 export function formatCodebaseMapMcpAppendix(
   map_id: string,
   hub_paths: string[],
@@ -269,11 +234,9 @@ export function formatCodebaseMapMcpAppendix(
   ].join("\n");
 }
 
-/** Build MCP instructions appendix from an open index (after MCP bootstrap). */
 export function buildMcpInstructionsCodebaseMapAppendix(
   db: CodemapDatabase,
 ): string {
-  // Not the whole envelope: the server makes its client wait for this.
   const fileCount = countFiles(db);
   const { hub_limit } = resolveContextBudget(fileCount);
   const hub_paths = readFanInHubs(db, hub_limit).map((hub) => hub.to_path);
@@ -287,10 +250,6 @@ export function buildMcpInstructionsCodebaseMapAppendix(
   return formatCodebaseMapMcpAppendix(map_id, hub_paths);
 }
 
-/**
- * Map a free-text intent into a coarse category and a list of recipe ids
- * worth running first. Pure regex matching — agents can override or ignore it.
- */
 export function classifyIntent(intent: string): {
   classified_as: string;
   matched_recipes: string[];
@@ -371,7 +330,6 @@ export function classifyIntent(intent: string): {
   };
 }
 
-/** Default session starters when no `--for` / MCP `intent` is supplied. */
 export function defaultStartHereClassification(): ReturnType<
   typeof classifyIntent
 > {
@@ -379,7 +337,6 @@ export function defaultStartHereClassification(): ReturnType<
   return { ...explore, classified_as: "default" };
 }
 
-/** Trim MCP/CLI intent; whitespace-only matches no-intent (`null`). */
 export function normalizeContextIntent(
   intent: string | null | undefined,
 ): string | null {
@@ -388,11 +345,6 @@ export function normalizeContextIntent(
   return trimmed === "" ? null : trimmed;
 }
 
-/**
- * Build the envelope from an open DB. Reads SQLite + optional git for
- * `index_freshness`; `include_snippets: true` adds bounded disk reads for hub
- * leader one-liners (CLI `--include-snippets` / MCP `include_snippets` — ignored when `compact: true`).
- */
 export function buildContextEnvelope(
   db: CodemapDatabase,
   projectRoot: string,
@@ -479,10 +431,6 @@ export function buildContextEnvelope(
   return envelope;
 }
 
-/**
- * Compose session-start shortcuts from a classification result. Exported for
- * unit tests.
- */
 export function composeStartHere(
   db: CodemapDatabase,
   classification: ReturnType<typeof classifyIntent>,
@@ -520,7 +468,6 @@ export interface FanInHubRow {
   fan_in: number;
 }
 
-/** Run the registered `fan-in` recipe with an adaptive row cap. */
 export function readFanInHubs(
   db: CodemapDatabase,
   limit: number,

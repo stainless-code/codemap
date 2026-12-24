@@ -1,17 +1,3 @@
-/**
- * Pure transport-agnostic resource fetchers — every MCP resource the
- * codemap server exposes (`codemap://recipes`, `codemap://recipes/{id}`,
- * `codemap://schema`, `codemap://skill`, `codemap://rule`,
- * `codemap://mcp-instructions`, `codemap://files/{path}`,
- * `codemap://symbols/{name}`) is also reachable
- * over HTTP via `GET /resources/{encoded-uri}`. Lazy-cached:
- * `schema` / `skill` / `rule` / `mcp-instructions` (constant for the process lifetime).
- * Live read-per-call: `recipes` / `recipes/{id}` (recipes carry inline
- * recency fields that must reflect mutations during the server lifetime),
- * `files/{path}` / `symbols/{name}` (the index can change between calls
- * under `--watch`).
- */
-
 import { closeDb, openDb } from "../db";
 import type { CodemapDatabase } from "../db";
 import {
@@ -37,11 +23,6 @@ export interface ResourcePayload {
   text: string;
 }
 
-// Recipes / one-recipe deliberately NOT cached — inline recency fields
-// (last_run_at / run_count) need to reflect mutations during the
-// `codemap mcp` / `codemap serve` lifetime; a cached snapshot would
-// freeze them at first-read. Schema / skill / rule stay cached — none
-// change mid-session.
 let schemaCache: ResourcePayload | undefined;
 let schemaCatalogCache: SchemaCatalogRow[] | undefined;
 let skillCache: ResourcePayload | undefined;
@@ -50,10 +31,6 @@ const skillTopicCache = new Map<string, ResourcePayload>();
 let ruleCache: ResourcePayload | undefined;
 let mcpInstructionsCache: ResourcePayload | undefined;
 
-/**
- * Test-only escape hatch — drops every cached payload so a temp-DB test
- * can re-read with fresh state. Production code never calls this.
- */
 export function _resetResourceCachesForTests(): void {
   schemaCache = undefined;
   schemaCatalogCache = undefined;
@@ -64,16 +41,6 @@ export function _resetResourceCachesForTests(): void {
   mcpInstructionsCache = undefined;
 }
 
-/**
- * Read a `codemap://...` resource. Returns the payload or `undefined`
- * for unknown URIs (caller decides whether to 404 / throw).
- *
- * Data-shaped URIs (`files/{path}`, `symbols/{name}`) read live from
- * `.codemap/index.db` every call — no caching, since the index can
- * change between requests under `--watch`. Schema / skill / rule /
- * mcp-instructions cache lazily per process; recipes / recipes/{id} /
- * files / symbols read live every call.
- */
 export function readResource(uri: string): ResourcePayload | undefined {
   if (uri === "codemap://recipes") return readRecipesCatalog();
   if (uri.startsWith("codemap://recipes/")) {
@@ -98,19 +65,6 @@ export function readResource(uri: string): ResourcePayload | undefined {
   return undefined;
 }
 
-/**
- * List every available resource (URIs only — caller fetches payloads
- * separately). Used by the MCP `resources/list` request and HTTP
- * `GET /resources`. Mirrors what `ResourceTemplate.list` returns
- * for the recipes URI plus schema / skill / rule / mcp-instructions / files / symbols URIs.
- */
-/**
- * {@link readResource} for the transports. `codemap://files/{path}` and
- * `codemap://symbols/{name}` answer from index rows, so they go through the
- * partial-index guard like every other whole-index reader. `codemap://schema`
- * needs an index of this version, but not a complete one. The other resources
- * (recipes, skill, rule, instructions) answer without one.
- */
 export async function readResourceGuarded(
   uri: string,
 ): Promise<ResourcePayload | undefined> {
@@ -128,7 +82,6 @@ export async function readResourceGuarded(
   return readResource(uri);
 }
 
-/** A resource that answers from index rows, with a hint when they are outdated. */
 function readFreshResource(
   label: string,
   uri: string,
@@ -292,16 +245,10 @@ function readMcpInstructions(): ResourcePayload {
   return mcpInstructionsCache;
 }
 
-/**
- * Per-file roll-up JSON (symbols, imports, exports, coverage). Returns
- * `undefined` when the path is not indexed. Shared by MCP/HTTP resources
- * and `codemap file`.
- */
 export function fileResourceUri(path: string): string {
   return `codemap://files/${encodeURIComponent(path)}`;
 }
 
-/** Error text aligned with MCP `readTemplateResource` for missing file URIs. */
 export function unknownFileResourceError(path: string): string {
   return `codemap: unknown file resource "${fileResourceUri(path)}".`;
 }
@@ -314,7 +261,6 @@ export function symbolResourceUri(name: string, inPath?: string): string {
   return base;
 }
 
-/** Error text aligned with MCP `readTemplateResource` for invalid symbol URIs. */
 export function unknownSymbolResourceError(
   name: string,
   inPath?: string,
@@ -333,10 +279,6 @@ export function buildFileRollup(
   }
 }
 
-/**
- * DDL catalog for every user table in the index DB. Shared by MCP/HTTP
- * resources and `codemap schema`.
- */
 export function buildSchemaCatalog(): SchemaCatalogRow[] {
   if (schemaCatalogCache !== undefined) return schemaCatalogCache;
   const db = openDb();
@@ -352,8 +294,6 @@ function buildFileRollupPayload(
   db: CodemapDatabase,
   path: string,
 ): Record<string, unknown> | undefined {
-  // Confirm the file exists in the index — fail-closed if not, so callers
-  // can distinguish "unknown URI" from "valid URI, empty roll-up".
   const file = db
     .query("SELECT path, language, line_count FROM files WHERE path = ?")
     .get(path) as
@@ -411,7 +351,6 @@ function buildFileRollupPayload(
     total_statements: number;
   }[];
 
-  // Parse imports.specifiers JSON inline so consumers don't have to.
   const importsParsed = imports.map((i) => ({
     source: i.source,
     resolved_path: i.resolved_path,
@@ -420,7 +359,6 @@ function buildFileRollupPayload(
     line_number: i.line_number,
   }));
 
-  // Coverage roll-up summary (avg + count) plus per-symbol detail.
   const measured = coverage.length;
   const measuredSymbols = coverage.filter((c) => c.name !== MODULE_ROW).length;
   const avg =
@@ -465,11 +403,6 @@ function readFileResource(path: string): ResourcePayload | undefined {
   }
 }
 
-/**
- * Exact-name symbol lookup envelope (`{matches, disambiguation?}`). Returns
- * `undefined` when `name` is empty. Shared by MCP/HTTP resources and
- * `codemap symbols`.
- */
 export function buildSymbolLookup(
   name: string,
   inPath?: string,
@@ -484,7 +417,6 @@ export function buildSymbolLookup(
   }
 }
 
-/** Decodes each valid `%XX` run; any other `%` stays as it is. */
 export function decodeEscapes(value: string): string {
   return value.replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
     try {
@@ -495,28 +427,16 @@ export function decodeEscapes(value: string): string {
   });
 }
 
-/**
- * Symbol lookup by exact name. Returns the same `{matches,
- * disambiguation?}` envelope as the `show` verb (per PR #39). Supports
- * `?in=<path-prefix>` query parameter mirroring `show --in <path>`.
- * Reads live every call (no caching).
- */
 function readSymbolsResource(uri: string): ResourcePayload | undefined {
-  // Use the URL parser to split path + search. Codemap URIs work because
-  // the protocol is `codemap:` and host is `symbols`.
   let parsed: URL;
   try {
     parsed = new URL(uri);
   } catch {
     return undefined;
   }
-  // pathname is `/<name>` — strip the leading slash. URI-decode the name
-  // since callers may have encoded reserved characters.
   const name = decodeEscapes(parsed.pathname.replace(/^\//, ""));
   if (name.length === 0) return undefined;
 
-  // Parse the query by hand: `URLSearchParams` would turn a raw `+` in a
-  // path (SvelteKit `+page.ts`) into a space.
   let inPath: string | undefined;
   const query = parsed.search.startsWith("?")
     ? parsed.search.slice(1)
@@ -538,13 +458,6 @@ function readSymbolsResource(uri: string): ResourcePayload | undefined {
   };
 }
 
-/**
- * Defensive JSON.parse for `imports.specifiers` — falls back to an
- * empty array if the column ever holds malformed JSON. Production data
- * should always be valid (the indexer writes via JSON.stringify), but a
- * resource handler that throws on a bad row is worse than one that
- * returns an empty list and lets the caller see what's there.
- */
 function safeParseSpecifiers(raw: string): string[] {
   try {
     const parsed = JSON.parse(raw);

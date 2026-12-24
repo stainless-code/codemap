@@ -38,6 +38,7 @@ import {
   SESSION_START_MCP_TOOLS,
 } from "./context-engine";
 import * as indexEngine from "./index-engine";
+import { MCP_TOOL_NAMES } from "./mcp-tool-allowlist";
 
 installCodemapTestTeardown();
 
@@ -467,6 +468,12 @@ describe("buildCliEntryHints", () => {
       "query --recipe fan-in",
     );
     expect(mcp.find((h) => h.id === "context")?.note).toContain("map_id");
+  });
+
+  it("cites only registered MCP tools as session-start tools", () => {
+    for (const tool of SESSION_START_MCP_TOOLS) {
+      expect(MCP_TOOL_NAMES).toContain(tool);
+    }
   });
 });
 

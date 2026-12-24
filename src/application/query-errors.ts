@@ -5,15 +5,6 @@ import { sqlSources, sqlTokens } from "./sql-sources";
 const batchHint =
   "Use `codemap query batch --stdin` or the `query_batch` tool to run multiple statements.";
 
-/**
- * Tables `createTables` adds without a `SCHEMA_VERSION` bump, so an index built
- * before they existed still passes `schemaNeedsRebuild` and every freshness
- * guard — including the read paths that skip indexing (`autoIndex: false`,
- * `--no-auto-index`). A missing one is the stale-index case, not a typo in the
- * caller's SQL: `codemap` recreates and reconciles them (see
- * `reconcileConfigDerivedRules`). Absent-tolerating readers (`countParseErrorFiles`)
- * stay as they are; the `rule-violations` recipe joins these unconditionally.
- */
 const ADDITIVE_RULE_TABLES = new Set([
   "banned_import_rules",
   "banned_call_rules",
@@ -57,7 +48,6 @@ function suggestions(input: string, names: string[]): string {
     : "";
 }
 
-/** Counts only nonempty statements. */
 export function assertSingleQueryStatement(sql: string): void {
   let ended = false;
   let content = false;
@@ -80,9 +70,6 @@ export function enrichQueryError(
   sql = "",
   opts?: { adHoc?: boolean },
 ): string {
-  // A WITH-prefixed write reaches the driver (the allow-list only sees
-  // WITH) and fails there; translate that refusal for ad-hoc SQL only.
-  // Every other statement keeps the driver's words.
   if (
     opts?.adHoc === true &&
     firstSqlKeyword(sql) === "WITH" &&
