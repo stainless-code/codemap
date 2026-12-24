@@ -176,6 +176,7 @@ let watchAwaitBatch: (() => Promise<void>) | undefined;
 let watchHoldsChange: (() => boolean) | undefined;
 let watchOuterFiles: OuterFiles | undefined;
 let watchTsconfigFiles: ((files: string[], readAt: number) => void) | undefined;
+let tsconfigFiles: readonly string[] = [];
 let watchReindexInFlight = false;
 let watchPrimeInFlight = false;
 let firstLookSucceeded = false;
@@ -248,6 +249,7 @@ export function _resetWatchStateForTests(): void {
   watchHoldsChange = undefined;
   watchOuterFiles = undefined;
   watchTsconfigFiles = undefined;
+  tsconfigFiles = [];
   watchReindexInFlight = false;
   watchPrimeInFlight = false;
   firstLookSucceeded = false;
@@ -266,9 +268,18 @@ function serverMayNotBuild(coverage: "full" | "any"): boolean {
   );
 }
 
-async function checkWholeProject(check: () => Promise<unknown>): Promise<void> {
+function decidesWhereImportsLead(relPath: string): boolean {
+  return (
+    RESOLVER_FILE_NAMES.has(posix.basename(relPath)) ||
+    tsconfigFiles.some((file) => isInFolder(relPath, file))
+  );
+}
+
+async function updateAndFollow(
+  updateIndex: () => Promise<unknown>,
+): Promise<void> {
   const readAt = Date.now();
-  await check();
+  await updateIndex();
   const db = openDb();
   try {
     watchTsconfigFiles?.(readTsconfigFiles(db), readAt);
@@ -285,7 +296,7 @@ export function createPrimeIndex(opts: {
   return async (isSecondLook = false) => {
     if (serverMayNotBuild("full")) return;
     const t0 = performance.now();
-    await checkWholeProject(
+    await updateAndFollow(
       isSecondLook ? refreshStaleIndexHere : refreshStaleIndex,
     );
     if (!opts.quiet && !isSecondLook) {
@@ -352,6 +363,18 @@ function indexedFilesAt(db: CodemapDatabase, path: string): string[] {
   return rows.map((row) => row.path);
 }
 
+async function reindexFiles(files: string[]): Promise<void> {
+  // Only a server has to: its targeted run would turn into a full rebuild
+  // and block every request.
+  if (isServerIndexing() && (await rebuildOutdatedIndex())) return;
+  const db = openDb();
+  try {
+    await runCodemapIndex(db, { mode: "files", files, quiet: true });
+  } finally {
+    closeDb(db);
+  }
+}
+
 export function createReindexOnChange(opts: {
   quiet: boolean;
   label?: string;
@@ -365,22 +388,15 @@ export function createReindexOnChange(opts: {
       const checkAll =
         watchMissedChanges || paths.has("") || paths.size > WHOLE_PROJECT_FILES;
       if (checkAll && !serverMayNotBuild("full")) {
-        await checkWholeProject(refreshStaleIndex);
+        await updateAndFollow(refreshStaleIndex);
         watchMissedChanges = false;
       } else {
         const files = resolveChangedFiles(paths);
-        if (files.length === 0) return;
-        what = `reindex ${files.length} file(s)`;
-        // Only a server has to: its targeted run would turn into a full rebuild
-        // and block every request.
-        if (!(isServerIndexing() && (await rebuildOutdatedIndex()))) {
-          const db = openDb();
-          try {
-            await runCodemapIndex(db, { mode: "files", files, quiet: true });
-          } finally {
-            closeDb(db);
-          }
+        if (files.length === 0 && ![...paths].some(decidesWhereImportsLead)) {
+          return;
         }
+        what = `reindex ${files.length} file(s)`;
+        await updateAndFollow(() => reindexFiles(files));
       }
       if (!opts.quiet) {
         const ms = Math.round(performance.now() - t0);
@@ -468,7 +484,6 @@ export function runWatchLoop(opts: WatchLoopOpts): {
     () => debouncer.trigger(""),
   );
   watchOuterFiles = outerFiles;
-  let tsconfigFiles: readonly string[] = [];
   watchTsconfigFiles = (files, readAt) => {
     tsconfigFiles = files;
     outerFiles.follow(
@@ -476,14 +491,6 @@ export function runWatchLoop(opts: WatchLoopOpts): {
         .filter((file) => isAbsolute(file) || isIgnored(file))
         .map((file) => resolve(opts.root, file)),
       readAt,
-    );
-  };
-  const decidesForWholeProject = (rel: string): boolean => {
-    const name = posix.basename(rel);
-    return (
-      name === ".gitignore" ||
-      RESOLVER_FILE_NAMES.has(name) ||
-      tsconfigFiles.some((file) => isInFolder(rel, file))
     );
   };
 
@@ -510,7 +517,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
           "codemap watch: the system may not have reported every change, so codemap checks the whole project.",
         );
       }
-      if (decidesForWholeProject(rel) && !isIgnored(rel)) {
+      if (posix.basename(rel) === ".gitignore" && !isIgnored(rel)) {
         debouncer.trigger("");
         return;
       }
@@ -522,7 +529,8 @@ export function runWatchLoop(opts: WatchLoopOpts): {
               opts.excludeDirNames,
               recipesPrefix,
               mayBeIncluded,
-            );
+            ) ||
+            (decidesWhereImportsLead(rel) && !isIgnored(rel));
       if (isRelevant) debouncer.trigger(rel);
     },
     onError: fail,
@@ -577,7 +585,10 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       if (isIgnored(rel)) return false;
       // Without an extension it may be a folder that was moved or deleted.
       return (
-        extname(rel) === "" || decidesForWholeProject(rel) || mayBeIncluded(rel)
+        extname(rel) === "" ||
+        posix.basename(rel) === ".gitignore" ||
+        decidesWhereImportsLead(rel) ||
+        mayBeIncluded(rel)
       );
     }) === true;
 
