@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 
+import { GIT_PATH_BUFFER_BYTES } from "./application/git-tree";
 import { createDiskSpelling } from "./disk-spelling";
 
 /**
@@ -26,7 +27,7 @@ export function getFilesChangedSince(
 
   const verify = spawnSync(
     "git",
-    ["rev-parse", "--verify", `${ref}^{commit}`],
+    ["rev-parse", "--show-prefix", "--verify", `${ref}^{commit}`],
     {
       cwd: root,
       env,
@@ -48,12 +49,14 @@ export function getFilesChangedSince(
       "diff",
       "--name-only",
       "-z",
+      "--relative",
       ...(options?.renamesAsChanges === true ? ["--no-renames"] : []),
       `${ref}...HEAD`,
     ],
     {
       cwd: root,
       env,
+      maxBuffer: GIT_PATH_BUFFER_BYTES,
     },
   );
   if (diff.status !== 0) {
@@ -66,9 +69,10 @@ export function getFilesChangedSince(
 
   const status = spawnSync(
     "git",
-    ["status", "--porcelain", "-z", "--no-renames", "-uall"],
+    ["status", "--porcelain", "-z", "--no-renames", "-uall", "--", "."],
     {
       cwd: root,
+      maxBuffer: GIT_PATH_BUFFER_BYTES,
       // Otherwise it may write refreshed file times to `.git/index`.
       env: { ...(env ?? process.env), GIT_OPTIONAL_LOCKS: "0" },
     },
@@ -81,13 +85,14 @@ export function getFilesChangedSince(
     };
   }
 
+  const [prefix = ""] = verify.stdout.toString().split("\n");
   const diffFiles = diff.stdout.toString().split("\0").filter(Boolean);
   // Porcelain -z records are NUL-terminated; paths are unquoted (no C-style quoting).
   const statusFiles = status.stdout
     .toString()
     .split("\0")
     .filter(Boolean)
-    .map((line) => line.slice(3));
+    .map((line) => line.slice("XY ".length + prefix.length));
 
   const spell = createDiskSpelling(root) ?? ((path: string) => path);
   return {
