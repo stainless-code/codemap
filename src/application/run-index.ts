@@ -19,7 +19,7 @@ import type { CodemapDatabase } from "../db";
 import { PackageLoadError } from "../lazy-packages";
 import { beginJoinedTransaction, endJoinedTransaction } from "../sqlite-db";
 import { isBundledFile } from "./bundled-files";
-import { refreshFileChurn } from "./churn-ingest";
+import { readChurnHistoryAhead, refreshFileChurn } from "./churn-ingest";
 import type { ChurnRefreshMode } from "./churn-ingest";
 import { readGitTree } from "./git-tree";
 import {
@@ -628,8 +628,10 @@ async function runCodemapIndexBody(
   context: IndexContext,
 ): Promise<IndexRun> {
   const phases = options.performance ? new PhaseRecorder() : undefined;
+  const reading: { history?: ReturnType<typeof readChurnHistoryAhead> } = {};
+  const forgetAnswers = context.resolver.keepAnswers();
   try {
-    return await refreshIndexTables(db, options, context, phases);
+    return await refreshIndexTables(db, options, context, reading, phases);
   } catch (error) {
     try {
       endIndexRebuild(db, "ROLLBACK");
@@ -644,6 +646,9 @@ async function runCodemapIndexBody(
     }
     throw error;
   } finally {
+    forgetAnswers();
+    // Nobody waits for it after an error.
+    reading.history?.cancel();
     phases?.stop();
   }
 }
@@ -666,6 +671,8 @@ async function refreshIndexTables(
   db: CodemapDatabase,
   options: IndexBodyOptions,
   given: IndexContext,
+  /** What the caller has to stop when this fails. */
+  reading: { history?: ReturnType<typeof readChurnHistoryAhead> },
   phases?: PhaseRecorder,
 ): Promise<IndexRun> {
   const quiet = options.quiet ?? false;
@@ -742,6 +749,16 @@ async function refreshIndexTables(
   /** The left-out files of a run that looked at the whole tree. */
   let leftOut: string[] = [];
   let isWholeTree = false;
+  const startRebuild = () => {
+    if (head !== "" && config.churn.file === null) {
+      reading.history = readChurnHistoryAhead({
+        projectRoot: config.root,
+        head,
+        since: config.churn.since,
+      });
+    }
+    beginIndexRebuild(db, config.ephemeral);
+  };
   try {
     if (mode === "full") {
       churnMode = "full";
@@ -764,7 +781,7 @@ async function refreshIndexTables(
         }
       }
       phases?.enter("other");
-      beginIndexRebuild(db, config.ephemeral);
+      startRebuild();
       const run = await indexFiles(
         db,
         files,
@@ -901,7 +918,7 @@ async function refreshIndexTables(
         phases?.enter("collect");
         const files = collectForRebuild(context, quiet, leftOut);
         phases?.enter("other");
-        beginIndexRebuild(db, config.ephemeral);
+        startRebuild();
         const run = await indexFiles(
           db,
           files,
@@ -957,6 +974,7 @@ async function refreshIndexTables(
       halfLifeDays: config.churn.halfLifeDays,
       since: config.churn.since,
       churnFile: config.churn.file,
+      history: await reading.history?.result,
     });
     const isCurrent = refresh.ok || (head === "" && config.churn.file === null);
     if (!isCurrent) churn = "";

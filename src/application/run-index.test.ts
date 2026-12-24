@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
@@ -20,9 +28,10 @@ import {
   setMeta,
 } from "../db";
 import { hashContent } from "../hash";
-import { configureResolver } from "../resolver";
+import { configureResolver, resolveModuleSpecifier } from "../resolver";
 import { getCodemapConfig, getProjectRoot, initCodemap } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
+import { replaceGitLog } from "../test-helpers/git-shim";
 import { tempDirs } from "../test-helpers/temp-dirs";
 import * as workerPool from "../worker-pool";
 import { makeWorktreeReindex, runAuditFromRef } from "./audit-engine";
@@ -117,6 +126,89 @@ describe("runCodemapIndex", () => {
   afterEach(() => {
     for (const [key, value] of inheritedGitEnv) process.env[key] = value;
     inheritedGitEnv.clear();
+  });
+
+  describe("after a run", () => {
+    const rule = {
+      name: "same",
+      from_glob: "a/**",
+      to_glob: "b/**",
+      action: "deny" as const,
+    };
+    /** Two rules with one name are only refused when they are stored. */
+    const start = (root: string, isFailing: boolean) => {
+      initCodemap(
+        resolveCodemapConfig(root, {
+          boundaries: isFailing ? [rule, rule] : [],
+        }),
+      );
+      configureResolver(root, null);
+      const db = openCodemapDatabase(":memory:");
+      return {
+        db,
+        run: () =>
+          runCodemapIndex(db, { mode: "full", quiet: true }).then(
+            () => "done",
+            (error: Error) => error.message,
+          ),
+      };
+    };
+
+    test.each([false, true])(
+      "keeps no answer about own packages (failed: %p)",
+      async (isFailing) => {
+        const root = realpathSync(tempDir("codemap-run-index-"));
+        const write = (path: string, content: string) => {
+          mkdirSync(join(root, path, ".."), { recursive: true });
+          writeFileSync(join(root, path), content);
+        };
+        write("package.json", '{ "workspaces": ["packages/*"] }');
+        write(
+          "packages/foo/package.json",
+          '{ "name": "@local/foo", "main": "./dist/index.js" }',
+        );
+        write("a.ts", 'import "@local/foo";\n');
+        const { db, run } = start(root, isFailing);
+        try {
+          expect(await run()).toEqual(
+            isFailing ? expect.stringContaining("UNIQUE") : "done",
+          );
+          write("packages/foo/src/index.ts", "");
+          expect(resolveModuleSpecifier(join(root, "a.ts"), "@local/foo")).toBe(
+            "packages/foo/src/index.ts",
+          );
+        } finally {
+          closeDb(db);
+        }
+      },
+    );
+
+    test.skipIf(process.platform === "win32")(
+      "that failed, Git no longer reads the history",
+      async () => {
+        projectRoot = tempDir("codemap-run-index-");
+        git(["init", "-q"]);
+        git(["config", "user.email", "t@example.com"]);
+        git(["config", "user.name", "T"]);
+        writeFileSync(join(projectRoot, "a.ts"), "export const a = 1;\n");
+        commitAll("seed");
+        const pidFile = join(tempDir("codemap-git-log-"), "pid");
+        const restore = replaceGitLog(`echo $$ > '${pidFile}'; exec sleep 30`);
+        const { db, run } = start(projectRoot, true);
+        try {
+          expect(await run()).toContain("UNIQUE");
+          await Bun.sleep(200);
+          const isRunning = () =>
+            existsSync(pidFile) &&
+            spawnSync("ps", ["-p", readFileSync(pidFile, "utf8").trim()])
+              .status === 0;
+          expect(isRunning()).toBe(false);
+        } finally {
+          restore();
+          closeDb(db);
+        }
+      },
+    );
   });
 
   test("a first full index preserves Git discovery errors", async () => {

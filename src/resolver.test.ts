@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
   cpSync,
   mkdirSync,
@@ -141,6 +141,91 @@ test("refreshing module resolution re-reads tsconfig and package manifests", () 
     "new/target.ts",
   );
   expect(resolver.resolveModuleSpecifier(source, "#target")).toBe("b.ts");
+});
+
+describe("an own package that changes while the process runs", () => {
+  const source = "packages/foo/src/index.ts";
+  const copied = "node_modules/@local/foo/dist/index.js";
+
+  function writePackages() {
+    const root = temporaryDirectory();
+    const write = (path: string, content: unknown = "") => {
+      mkdirSync(join(root, path, ".."), { recursive: true });
+      writeFileSync(
+        join(root, path),
+        typeof content === "string" ? content : JSON.stringify(content),
+      );
+    };
+    const manifest = {
+      name: "@local/foo",
+      version: "1.0.0",
+      main: "./dist/index.js",
+    };
+    write("package.json", { private: true, workspaces: ["packages/*"] });
+    write("packages/foo/package.json", manifest);
+    write("packages/app/package.json", {
+      name: "app",
+      dependencies: { "@local/foo": "^1.0.0" },
+    });
+    const place = join(root, "node_modules/@local/foo");
+    const uninstall = () => rmSync(place, { recursive: true, force: true });
+    const resolver = createModuleResolver(root, null);
+    return {
+      write,
+      remove: (path: string) => rmSync(join(root, path)),
+      link() {
+        uninstall();
+        mkdirSync(join(place, ".."), { recursive: true });
+        symlinkSync(join(root, "packages/foo"), place, "junction");
+      },
+      copy() {
+        uninstall();
+        write("node_modules/@local/foo/package.json", manifest);
+        write(copied);
+      },
+      resolver,
+      resolved: (from = "packages/app/a.ts") =>
+        resolver.resolveModuleSpecifier(join(root, from), "@local/foo"),
+    };
+  }
+
+  test("finds a source that comes and goes", () => {
+    const { write, remove, resolved } = writePackages();
+    expect(resolved()).toBeNull();
+    write(source);
+    expect(resolved()).toBe(source);
+    remove(source);
+    expect(resolved()).toBeNull();
+    write(source);
+    expect(resolved()).toBe(source);
+  });
+
+  test.skipIf(!canCreateSymlinks())(
+    "follows an install that links or copies it",
+    () => {
+      const { write, link, copy, resolved } = writePackages();
+      write(source);
+      link();
+      expect(resolved()).toBe(source);
+      copy();
+      expect(resolved("packages/app/other/b.ts")).toBe(copied);
+      expect(resolved()).toBe(copied);
+      link();
+      expect(resolved()).toBe(source);
+    },
+  );
+
+  test("keeps its answers only as long as an index run", () => {
+    const { write, resolver, resolved } = writePackages();
+    const forget = resolver.keepAnswers();
+    expect(resolved()).toBeNull();
+    write(source);
+    expect(resolved()).toBeNull();
+    resolver.refreshModuleResolution();
+    expect(resolved()).toBe(source);
+    forget();
+    expect(resolved()).toBe(source);
+  });
 });
 
 test("does not follow the project references of a configured tsconfig", () => {

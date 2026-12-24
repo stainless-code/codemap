@@ -1,6 +1,7 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 
+import { DiskAnswers } from "./disk-answers";
 import { discoverWorkspaceRoots } from "./group-by";
 import { rejectUnsafeProjectRelativePath } from "./path-containment";
 import { satisfiesRange } from "./version-range";
@@ -95,13 +96,18 @@ export type OwnPackages = ReturnType<typeof createOwnPackages>;
 /**
  * Finds the project's own packages in the manifests above a folder. It reads
  * them from disk, so neither `include` nor an install decides what counts as a
- * package.
+ * package. What it read stays valid for one operation, unless the caller passes
+ * `answers` to say how long an install does.
  */
-export function createOwnPackages(root: string) {
+export function createOwnPackages(
+  root: string,
+  answers = keptAnswers(),
+  onInstallChange = () => {},
+) {
   const known = new Map<string, Surroundings>();
   const manifests = new Map<string, Manifest>();
   const workspaces = new Map<string, ReadonlyMap<string, OwnPackage[]>>();
-  const namedImports = new Map<string, OwnPackage | undefined>();
+  const namedImports = new Map<string, NamedPackage | undefined>();
 
   function manifestIn(folder: string): Manifest {
     if (!manifests.has(folder)) {
@@ -205,17 +211,22 @@ export function createOwnPackages(root: string) {
         isOutsideOwnCode(folder) ? undefined : findPackage(folder, name),
       );
     }
-    return namedImports.get(key);
+    const found = namedImports.get(key);
+    if (found === undefined) return undefined;
+    const { ownPackage, isInstalled } = found;
+    return isInstalled && isCopyInstalled(folder, ownPackage)
+      ? undefined
+      : ownPackage;
   }
 
-  function findPackage(folder: string, name: string): OwnPackage | undefined {
+  function findPackage(folder: string, name: string): NamedPackage | undefined {
     let isNearest = true;
     let declaredBy: ManifestFile | undefined;
     for (const directory of foldersUpFrom(folder)) {
       const manifest = manifestIn(directory);
       if (typeof manifest === "object") {
         if (isNearest && manifest.name === name && manifest.exports) {
-          return manifest as OwnPackage;
+          return { ownPackage: manifest as OwnPackage, isInstalled: false };
         }
         isNearest = false;
         if (Object.hasOwn(manifest.dependencies, name)) declaredBy ??= manifest;
@@ -224,9 +235,8 @@ export function createOwnPackages(root: string) {
       const [member, ...others] = membersOf(directory).get(name) ?? [];
       if (member === undefined) continue;
       return others.length === 0 &&
-        takesFromWorkspace(declaredBy, member, directory) &&
-        !isCopyInstalled(folder, member)
-        ? member
+        takesFromWorkspace(declaredBy, member, directory)
+        ? { ownPackage: member, isInstalled: true }
         : undefined;
     }
     return undefined;
@@ -253,20 +263,42 @@ export function createOwnPackages(root: string) {
     );
   }
 
-  /** Whether the nearest installed package with the name is not a link here. */
-  function isCopyInstalled(folder: string, { name, directory }: OwnPackage) {
-    for (const parent of foldersUpFrom(folder)) {
+  const lastInstalls = new Map<string, string | undefined>();
+
+  /** `undefined` when nothing is there. */
+  const realPathOf = (path: string): string | undefined =>
+    answers.get(`real path\0${path}`, () => {
       try {
-        return (
-          realpathSync(join(root, parent, "node_modules", name)) !==
-          realpathSync(join(root, directory))
-        );
+        return realpathSync(join(root, path));
       } catch {
-        continue;
+        // A folder without an install, or a broken link.
+        return undefined;
       }
+    });
+
+  function installedPathOf(folder: string, name: string): string | undefined {
+    for (const parent of foldersUpFrom(folder)) {
+      const place = posix.join(parent, "node_modules", name);
+      const installed = realPathOf(place);
+      if (lastInstalls.has(place) && lastInstalls.get(place) !== installed) {
+        onInstallChange();
+      }
+      lastInstalls.set(place, installed);
+      if (installed !== undefined) return installed;
     }
-    return false;
+    return undefined;
   }
+
+  /** Whether the nearest installed package with the name is not a link here. */
+  const isCopyInstalled = (
+    folder: string,
+    { name, directory }: OwnPackage,
+  ): boolean =>
+    answers.get(`copy\0${folder}\0${name}`, () => {
+      const own = realPathOf(directory);
+      const installed = installedPathOf(folder, name);
+      return own !== undefined && installed !== undefined && installed !== own;
+    });
 
   return {
     packagesAround,
@@ -275,6 +307,18 @@ export function createOwnPackages(root: string) {
     /** Manifests above a folder that can hide a package, innermost first. */
     unreadableAround: (folder: string) => surroundingsOf(folder).unreadable,
   };
+}
+
+interface NamedPackage {
+  ownPackage: OwnPackage;
+  /** Whether Node finds it through `node_modules`, where a copy can be. */
+  isInstalled: boolean;
+}
+
+function keptAnswers(): DiskAnswers {
+  const answers = new DiskAnswers();
+  answers.keep();
+  return answers;
 }
 
 interface Surroundings {

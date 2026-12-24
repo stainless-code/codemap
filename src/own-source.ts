@@ -1,6 +1,7 @@
 import { statSync } from "node:fs";
 import { join, posix, relative } from "node:path";
 
+import type { DiskAnswers } from "./disk-answers";
 import {
   entryOf,
   isDeclarationFile,
@@ -33,6 +34,7 @@ const FORMAT_FOLDERS: ReadonlySet<string> = new Set([
 export function createSourceFinder(
   root: string,
   tsconfigs: () => TsconfigReader,
+  answers: DiskAnswers,
 ) {
   const isFile = (path: string): boolean =>
     statSync(join(root, path), { throwIfNoEntry: false })?.isFile() ?? false;
@@ -49,12 +51,17 @@ export function createSourceFinder(
   }
 
   /** What the tsconfig files of the package compile to `path`. */
-  function compiledFrom({ directory }: OwnPackage, path: string): string[] {
-    return filesNamed(
-      tsconfigs()
-        .sourcesOf(join(root, directory), join(root, withoutExtension(path)))
-        .map((source) => relative(root, source).replaceAll("\\", "/"))
-        .filter((source) => !source.startsWith("..")),
+  function compiledFrom(
+    { directory }: OwnPackage,
+    path: string,
+  ): readonly string[] {
+    return answers.get(`compiled\0${directory}\0${path}`, () =>
+      filesNamed(
+        tsconfigs()
+          .sourcesOf(join(root, directory), join(root, withoutExtension(path)))
+          .map((source) => relative(root, source).replaceAll("\\", "/"))
+          .filter((source) => !source.startsWith("..")),
+      ),
     );
   }
 
@@ -98,6 +105,17 @@ export function createSourceFinder(
     subpath: string,
     conditions: readonly string[],
   ): string | undefined {
+    return answers.get(
+      ["source", ownPackage.directory, subpath, ...conditions].join("\0"),
+      () => findSource(ownPackage, subpath, conditions),
+    );
+  }
+
+  function findSource(
+    ownPackage: OwnPackage,
+    subpath: string,
+    conditions: readonly string[],
+  ): string | undefined {
     const { types, code, isShared } = targetsOf(
       ownPackage,
       subpath,
@@ -109,7 +127,7 @@ export function createSourceFinder(
     const found =
       code === undefined || isShared ? [] : sameNamed(ownPackage, code);
     if (types !== undefined && !isHandWritten(ownPackage, types)) {
-      const typed = compiledFrom(ownPackage, types);
+      const typed = [...compiledFrom(ownPackage, types)];
       if (typed.length === 0) typed.push(...sameNamed(ownPackage, types));
       if (typed.length === 0 && isDeclarationFile(types)) return undefined;
       found.push(...typed);
