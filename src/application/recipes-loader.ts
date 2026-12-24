@@ -342,7 +342,9 @@ export function extractFrontmatterAndBody(
   const body = afterStart.slice(endMatch.index! + endMatch[0].length);
   const actions = parseActionsFromFrontmatter(fmText);
   const params = parseParamsFromFrontmatter(fmText);
-  const identity = scanFrontmatterBlock(fmText, "identity", parseIdentityList);
+  const identity = scanFrontmatterBlock(fmText, "identity", (lines, start) =>
+    parseIdentityList(lines, start, source),
+  );
   const rawCategory = fmText.match(/^category:[ \t]*([^\r\n]*)/m)?.[1];
   const category =
     rawCategory === undefined ? undefined : parseScalar(rawCategory);
@@ -500,7 +502,11 @@ function scanFrontmatterBlock<T>(
   return undefined;
 }
 
-function parseIdentityList(lines: string[], startIdx: number): string[] {
+function parseIdentityList(
+  lines: string[],
+  startIdx: number,
+  source: RecipeFile | undefined,
+): string[] {
   const columns: string[] = [];
   for (const line of lines.slice(startIdx)) {
     if (/^[A-Za-z_]/.test(line)) break;
@@ -513,13 +519,15 @@ function parseIdentityList(lines: string[], startIdx: number): string[] {
       columns.includes(column)
     ) {
       throw new Error(
-        "Recipe identity must be a block list of distinct column names.",
+        `${errorPrefix(source)}identity must be a block list of distinct column names.`,
       );
     }
     columns.push(column);
   }
   if (columns.length === 0) {
-    throw new Error("Recipe identity must declare at least one column.");
+    throw new Error(
+      `${errorPrefix(source)}identity must declare at least one column.`,
+    );
   }
   return columns;
 }
