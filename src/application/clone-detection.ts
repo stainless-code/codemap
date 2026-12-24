@@ -1,9 +1,6 @@
 /**
- *
- * Determinism: streams are ordered by path, token ids by first appearance in
- * that order, groups by `(token_length desc, instance_count desc, first
- * instance)`, instances by `(file_path, token_start)`. Two runs over the same
- * tree produce byte-identical tables — goldens depend on it.
+ * Two runs over the same tree produce byte-identical tables — goldens depend
+ * on it.
  */
 
 import { DEFAULT_MIN_CLONE_TOKENS } from "../constants";
@@ -360,7 +357,6 @@ export function detectClones(
         tokenStart + candidate.lastCodeOffset,
         stream.lines.length - 1,
       );
-      // A close directly after a token carries the line where that token ends.
       const endsWithClose =
         candidate.sharesNextToken && stream.tokens[lastToken + 1] === "/";
       return {

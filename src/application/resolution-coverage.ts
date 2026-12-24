@@ -45,8 +45,7 @@ export const TOP_UNRESOLVED_LIMIT = 5;
  * Empty graph results warn once this share of local specifiers failed to
  * resolve. 20% is where a graph walk stops being representative: below it the
  * usual causes are one-off generated/conditional files, above it whole
- * directories are missing from `dependencies` / `calls`. A single miss on a
- * tiny repo should not warn, hence the denominator floor.
+ * directories are missing from `dependencies` / `calls`.
  */
 export const GRAPH_UNRESOLVED_RATIO_WARNING_THRESHOLD = 0.2;
 
@@ -278,7 +277,7 @@ export function isExternalImportSpecifier(
   if (source.length === 0) return false;
   if (source.startsWith(".") || source.startsWith("/")) return false;
   if (/^[A-Za-z]:[\\/]/.test(source)) return false;
-  // Node package-imports subpaths must resolve inside the package.
+  // External: Node package-imports subpaths must resolve inside the package.
   if (source.startsWith("#")) return false;
   if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(source)) return true;
   if (context.isAlias(source)) return false;

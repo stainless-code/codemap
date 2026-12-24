@@ -386,7 +386,7 @@ function namespaceDeclarationKey(
 ): string {
   // Two same-named namespaces can share a source line (`namespace A {} namespace
   // A {}` nested in different scopes), so the declaring scope is part of the
-  // identity. Redeclarations in the SAME scope still merge into one group.
+  // identity.
   return JSON.stringify([filePath, name, line, scopeLocalId]);
 }
 
@@ -462,7 +462,6 @@ interface NamespaceScopeFacts {
   external: boolean;
   globalAugmentation: boolean;
   exported: boolean;
-  /** Nesting depth, so parents are grouped before their children. */
   depth: number;
 }
 
@@ -529,7 +528,7 @@ function assignNamespaceGroups(
     // Which parent declarations a published group reaches: a declaration joins
     // the merged group when it is exported itself, or when it shares its parent
     // declaration with an exported one (the same declaration space, so the two
-    // always merge). The whole level is in hand, so one pass answers it.
+    // always merge).
     const publishedParents = new Map<string, Set<number>>();
     level.forEach((entry, position) => {
       if (!entry.exported) return;
@@ -825,7 +824,7 @@ function bindingRows<T>(
   return rows;
 }
 
-/** SQLite caps one statement's parameters; chunk `IN` lists well under it. */
+/** External: SQLite caps one statement's parameters; chunk `IN` lists well under it. */
 const BINDING_IN_CHUNK = 400;
 
 export function loadScopeIndex(
@@ -1338,11 +1337,7 @@ const MAX_REEXPORT_DEPTH = 10;
  * reference per (exported name, star target) pair, so heavily overlapping
  * barrels would retain the full cross-product. A barrel whose table does not
  * fit the remaining budget keeps no table and answers each lookup from a file →
- * targets index instead, so retained memory stays bounded. The index has its own
- * budget (`totalReachEntries`); once a pass has spent both, the remaining
- * barrels answer lookups by scanning their targets' reaches. That trades CPU for
- * a hard memory ceiling, and only happens after both budgets are spent. Exported
- * so the regression test can assert the ceilings.
+ * targets index instead, so retained memory stays bounded.
  */
 export interface StarRouteCacheLimits {
   readonly totalBranchRefs: number;
@@ -1354,7 +1349,6 @@ export const STAR_ROUTE_CACHE_LIMITS: StarRouteCacheLimits = {
   totalReachEntries: 65_536,
 };
 
-/** Extra pass options: the cache budget, and nothing else, is settable. */
 export interface ReExportChainOptions {
   /**
    * Retention budget override. Tests set it to zero so every star barrel takes
@@ -1662,8 +1656,7 @@ export function loadExportGraph(
   /**
    * Which files export a name: the inverse of `localNames` + `named`, which the
    * pass already holds, so a lookup costs one entry per exporting file instead
-   * of a scan over a barrel's whole reach. Built on the first on-demand lookup
-   * and kept current for files loaded afterwards (#381).
+   * of a scan over a barrel's whole reach (#381).
    */
   const filesExporting = new Map<string, string[]>();
   let exportersReady = false;
@@ -1805,10 +1798,9 @@ export function loadExportGraph(
   }
 
   /**
-   * Build one barrel's name → branches table, or null when it cannot fit the
-   * pass-wide budget. Runs in its own frame: a rejected table must not sit in
-   * the frame that owns the returned route closures, or the closures keep it
-   * alive for the rest of the pass (#381).
+   * Runs in its own frame: a rejected table must not sit in the frame that
+   * owns the returned route closures, or the closures keep it alive for the
+   * rest of the pass (#381).
    */
   function materializeRoutes(
     targetList: readonly string[],
@@ -1842,8 +1834,7 @@ export function loadExportGraph(
    * File → star-target indices for one on-demand barrel: which of its branches
    * reach each file. One entry per (target, reached file), so it cannot
    * approach the names × targets product a table would hold, and a lookup then
-   * reads only the files that export the name. Null when the pass-wide entry
-   * budget is spent; the barrel rescans its reaches per lookup instead.
+   * reads only the files that export the name.
    */
   function indexReaches(
     targetReaches: readonly { files: readonly string[] }[],

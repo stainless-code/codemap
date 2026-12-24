@@ -188,10 +188,7 @@ function loadModuleNames(
   return names;
 }
 
-/**
- * The function that a bare call of a whole module reaches: what its `export =`
- * hands out. Only the call follows it, so the binding keeps the local name.
- */
+/** Only the call follows it, so the binding keeps the local name. */
 function calledModuleExport(
   ctx: BindingIndexContext,
   moduleNames: ModuleNames,

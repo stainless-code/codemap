@@ -78,11 +78,9 @@ function resolveAffectedEmitters(
   return [...affected];
 }
 
-/**
- * Registration side of the join, pre-narrowed to statically usable rows and
- * capped per (event, file, receiver) group. The cap bounds the join *input*:
- * a common event name with thousands of same-receiver registrations would
- * otherwise produce an N×M pair set that the per-file budget discards anyway.
+(""); /** The cap bounds the join *input*: a common event name with thousands of
+ * same-receiver registrations would otherwise produce an N×M pair set that
+ * the per-file budget discards anyway.
  */
 function registrationCte(): string {
   return `WITH regs AS (
@@ -180,10 +178,6 @@ function loadJsxComponentEdges(
 }
 
 /**
- * The emit ↔ registration relationship, shared by the affected-set query and
- * the edge query. `regs` is the capped registration CTE from
- * `registrationCte()`.
- *
  * Same-file: both rows carry the same `receiver_key`, which is qualified by
  * the receiver's declaring scope (or enclosing class for `this.x`). Across
  * files: both receivers must be bare imports of the same `imported_name` from

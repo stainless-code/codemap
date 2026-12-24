@@ -40,8 +40,7 @@ function heritageSpace(row: TypeHeritageRow): LookupSpace {
  * How well a declaration answers a heritage clause in `space`: `0` when the
  * declaration is exclusive to that space, `1` when it occupies both (a class
  * merges with a type, an enum with a value), `2` when it lives in the other
- * space only. Namespaces are never a base: they hold members, they are not a
- * type or a constructor themselves.
+ * space only.
  */
 function spaceRank(kind: string, space: LookupSpace): number {
   if (space === "type") {
@@ -76,10 +75,8 @@ function findExport(
 }
 
 /**
- * File an unresolved base still depends on: the end of an explicit re-export
- * chain, or `startFile` when that chain is broken. Null once `export *` is
- * involved, because the type recipes match a recorded file by name and could
- * link a private declaration.
+ * Null once `export *` is involved, because the type recipes match a recorded
+ * file by name and could link a private declaration.
  */
 function explicitProvider(
   exportGraph: ExportGraph,
@@ -134,7 +131,6 @@ function selectBaseSymbol(
   // same-file base keeps it — there is nothing to choose between. A type
   // clause never names a value-only declaration: `interface I extends Foo`
   // with only a `function Foo` has no type to bind, and a wrong base is worse
-  // than none. A namespace is never a base, in either space.
   if (space === "type") return null;
   return pool.find((candidate) => candidate.kind !== "namespace") ?? null;
 }
@@ -586,7 +582,7 @@ export function expandHeritageResolveScope(
   return [...scope];
 }
 
-/** SQLite caps one statement's parameters; chunk `IN` lists well under it. */
+/** External: SQLite caps one statement's parameters; chunk `IN` lists well under it. */
 const IN_CHUNK = 400;
 
 function selectIn<T>(
@@ -610,8 +606,7 @@ function selectIn<T>(
 
 const HERITAGE_SYMBOL_SELECT =
   "SELECT id, file_path, name, line_start, kind, scope_local_id, is_exported, signature FROM symbols";
-// Value declaration kinds are here because a base can be one:
-// `export const Base = class {}` is imported and extended by name.
+// Value declaration kinds are here because a base can be one.
 // These kinds are most of the table: `+kind` keeps SQLite from looking up each
 // of those rows through an index on `kind`.
 const HERITAGE_SYMBOL_KINDS =
@@ -643,9 +638,7 @@ function toSymbolEntry(row: HeritageSymbolRow): SymbolEntry {
 }
 
 /**
- * Files one scoped pass has to read. A row resolves against its own file, the
- * file it imports from, and the files a re-export chain reaches from there;
- * nothing else can answer a base. Loading the whole index instead makes time
+ * Files one scoped pass has to read. Loading the whole index instead makes time
  * and memory scale with the repository rather than with the pass.
  */
 function heritageFileScope(
@@ -765,10 +758,6 @@ export function resolveTypeHeritage(
     defaultExportByFile.set(s.file_path, toSymbolEntry(s));
   }
 
-  // Namespace groups only span namespace scopes, but the lexical walk in
-  // `findLexicalBase` needs every scope's parent: a base written inside a
-  // function or class nested in a namespace resolves against that namespace's
-  // scope before module scope, which a namespace-only parent map truncates.
   const { scopeParents, namespaceGroups, namespaceGroupByDeclaration } =
     fileScope
       ? loadScopeIndex(db, { filePaths: fileScope.symbolFiles })

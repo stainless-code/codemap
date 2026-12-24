@@ -1777,11 +1777,10 @@ describe("resolveTypeHeritage", () => {
     }
   });
 
-  // Recovery, not language behavior: TypeScript reports TS2395 for a mixed
-  // merge ("Individual declarations in merged declaration 'API' must be all
-  // exported or all local") and keeps only the exported declaration. Codemap
-  // indexes one group anyway, so a half-exported merge still answers both
-  // members. The valid all-exported merge is the next test.
+  // External: TypeScript reports TS2395 for a mixed merge ("Individual
+  // declarations in merged declaration 'API' must be all exported or all
+  // local") and keeps only the exported declaration. Codemap indexes one
+  // group anyway, so a half-exported merge still answers both members.
   it("keeps a mixed-export namespace merge that TypeScript rejects (TS2395)", () => {
     const db = freshDb();
     try {
@@ -3642,9 +3641,8 @@ describe("#276 review: heritage lookup spaces", () => {
   });
 
   /**
-   * Database wrapper that records how many parameters each statement binds.
-   * `bun:sqlite`, which runs the tests, accepts far more than the
-   * `better-sqlite3` build the CLI ships on, so a parameter-cap failure cannot
+   * External: bun:sqlite, which runs the tests, accepts far more than the
+   * better-sqlite3 build the CLI ships on, so a parameter-cap failure cannot
    * be provoked here; the bound each statement stays inside is what the test
    * can assert.
    */
