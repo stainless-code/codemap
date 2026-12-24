@@ -347,7 +347,7 @@ A file with high **fan-in** — many other files import it. Surfaced by the `fan
 
 ### incremental index
 
-Index mode that diffs against `last_indexed_commit` (git) and only re-indexes changed files. Default mode (no flag); falls back to full rebuild if commit history is incompatible.
+Index mode that diffs against `last_indexed_commit` (git) and only re-indexes changed files. Default mode (no flag); falls back to full rebuild only when Git cannot diff the indexed commit against HEAD.
 
 ### `codemap impact` / impact tool
 

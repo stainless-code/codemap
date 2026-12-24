@@ -31,7 +31,7 @@
       "symbol": "parseRecurringEvent",
       "file": "packages/lib/isRecurringEvent.ts",
       "line": 10,
-      "imported": { "file": "packages/trpc/server/types.ts", "by": 83 },
+      "imported": { "file": "packages/trpc/server/types.ts", "by": 145 },
       "edits": "packages/features"
     }
   },
@@ -53,7 +53,7 @@
       "symbol": "createErrorResponse",
       "file": "packages/@n8n/ai-workflow-builder.ee/src/tools/helpers/response.ts",
       "line": 39,
-      "imported": { "file": "packages/@n8n/typeorm/src/index.ts", "by": 959 },
+      "imported": { "file": "packages/@n8n/typeorm/src/index.ts", "by": 2143 },
       "edits": "packages/cli/src",
       "full_history": true
     }

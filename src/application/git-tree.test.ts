@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   mkdirSync,
@@ -451,6 +452,9 @@ test("includeMatcher agrees with the glob library", () => {
     ["/src/**"],
     ["**/*.{ts,m*}"],
     ["src/[ab].ts"],
+    ["src/*.{ts}"],
+    ["a|b/**"],
+    ["**/a|b.ts"],
   ]) {
     expect(includeMatcher(include)).toBeUndefined();
   }
@@ -583,15 +587,150 @@ describe("getChangedFiles", () => {
     ).toEqual({ changed: ["c.ts", "docs/b.custom"], deleted: [] });
   });
 
-  test("answers null when the indexed commit is not an ancestor", () => {
-    write("a.ts");
-    const first = commit();
-    write("b.ts");
+  test("going back to an earlier commit gives the exact changed and deleted files", () => {
+    writeFileSync(join(repo, "a.ts"), "one");
+    writeFileSync(join(repo, "b.ts"), "b");
+    commit();
+    writeFileSync(join(repo, "a.ts"), "two");
+    writeFileSync(join(repo, "c.ts"), "c");
     const second = commit();
-    git(repo, "reset", "-q", "--hard", first);
+    git(repo, "reset", "-q", "--hard", "HEAD~1");
     const db = openCodemapDatabase(":memory:");
     createTables(db);
     setMeta(db, "last_indexed_commit", second);
+    setMeta(db, "indexed_at", "0");
+    for (const [path, content] of [
+      ["a.ts", "two"],
+      ["b.ts", "b"],
+      ["c.ts", "c"],
+    ] as const) {
+      insertFile(db, {
+        path,
+        content_hash: hashContent(content),
+        size: 1,
+        line_count: 1,
+        language: "ts",
+        last_modified: 0,
+        indexed_at: 0,
+      });
+    }
+    const diff = getChangedFiles(db, resolveCodemapConfig(repo, {}))!;
+    expect({
+      changed: diff.changed.sort(),
+      deleted: diff.deleted.sort(),
+    }).toEqual({
+      changed: ["a.ts"],
+      deleted: ["c.ts"],
+    });
+    closeDb(db);
+  });
+
+  test("a sibling branch gives the exact changed and deleted files", () => {
+    writeFileSync(join(repo, "a.ts"), "base");
+    writeFileSync(join(repo, "shared.ts"), "shared");
+    const base = commit();
+    writeFileSync(join(repo, "a.ts"), "side one");
+    writeFileSync(join(repo, "s1.ts"), "s1");
+    const sideOne = commit();
+    git(repo, "checkout", "-q", "-b", "side-two", base);
+    writeFileSync(join(repo, "a.ts"), "side two");
+    writeFileSync(join(repo, "s2.ts"), "s2");
+    commit();
+    const db = openCodemapDatabase(":memory:");
+    createTables(db);
+    setMeta(db, "last_indexed_commit", sideOne);
+    setMeta(db, "indexed_at", "0");
+    for (const [path, content] of [
+      ["a.ts", "side one"],
+      ["s1.ts", "s1"],
+      ["shared.ts", "shared"],
+    ] as const) {
+      insertFile(db, {
+        path,
+        content_hash: hashContent(content),
+        size: 1,
+        line_count: 1,
+        language: "ts",
+        last_modified: 0,
+        indexed_at: 0,
+      });
+    }
+    const diff = getChangedFiles(db, resolveCodemapConfig(repo, {}))!;
+    expect({
+      changed: diff.changed.sort(),
+      deleted: diff.deleted.sort(),
+    }).toEqual({
+      changed: ["a.ts", "s2.ts"],
+      deleted: ["s1.ts"],
+    });
+    closeDb(db);
+  });
+
+  test.each(["", "packages/app"])(
+    "a merge conflict names every conflicted file dirty (project %p)",
+    (project) => {
+      const at = (path: string) =>
+        project === "" ? path : join(project, path);
+      const put = (path: string, content: string) => {
+        const file = join(repo, at(path));
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, content);
+      };
+      const commitAll = () => {
+        git(
+          repo,
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@example.com",
+          "add",
+          "-A",
+        );
+        return commit();
+      };
+      put("edited.ts", "base\n");
+      put("del.ts", "base\n");
+      put("keep.ts", "base\n");
+      commitAll();
+      git(repo, "checkout", "-q", "-b", "theirs");
+      put("edited.ts", "theirs\n");
+      put("both.ts", "theirs\n");
+      put("del.ts", "theirs\n");
+      commitAll();
+      git(repo, "checkout", "-q", "-");
+      put("edited.ts", "ours\n");
+      put("both.ts", "ours\n");
+      rmSync(join(repo, at("del.ts")));
+      commitAll();
+      spawnSync(
+        "git",
+        [
+          "-C",
+          repo,
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@example.com",
+          "merge",
+          "--no-ff",
+          "theirs",
+        ],
+        { encoding: "utf8" },
+      );
+      const root = project === "" ? repo : join(repo, project);
+      const tree = readGitTree(resolveCodemapConfig(root, {}))!;
+      expect([...tree.dirty].sort()).toEqual(
+        ["both.ts", "del.ts", "edited.ts"].sort(),
+      );
+    },
+  );
+
+  test("answers null when the indexed commit is gone", () => {
+    write("a.ts");
+    commit();
+    const db = openCodemapDatabase(":memory:");
+    createTables(db);
+    setMeta(db, "last_indexed_commit", "1".repeat(40));
     expect(getChangedFiles(db, resolveCodemapConfig(repo, {}))).toBeNull();
     closeDb(db);
   });
@@ -766,7 +905,7 @@ describe.skipIf(process.platform === "win32")("codemap query", () => {
 
     commit();
     const afterCommit = query().commands;
-    for (const name of ["ls-files", "status", "merge-base", "diff"]) {
+    for (const name of ["ls-files", "status", "diff"]) {
       expect([name, timesRun(afterCommit, name)]).toEqual([name, 1]);
     }
   }, 60_000);

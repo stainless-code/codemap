@@ -37,6 +37,7 @@ import {
   collectFiles,
   fetchTableStats,
   getChangedFiles,
+  isRebuildFaster,
   getCurrentCommit,
   indexFiles,
   isIndexableProjectPath,
@@ -775,7 +776,7 @@ async function refreshIndexTables(
       }
     } else {
       const diff = snapshot?.changes ?? getChangedFiles(db, config, tree);
-      if (diff) {
+      if (diff && !isRebuildFaster(diff)) {
         beginIndexUpdate(db, config.ephemeral);
         warnUnreadableFiles(diff.unreadable ?? []);
         if (!quiet) {
@@ -853,7 +854,9 @@ async function refreshIndexTables(
         churnMode = "full";
         if (!quiet) {
           console.log(
-            "  No previous index or incompatible history, doing full rebuild...",
+            diff
+              ? `  ${diff.changed.length} files changed, a full rebuild is faster...`
+              : "  No previous index or unknown last commit, doing full rebuild...",
           );
         }
         phases?.enter("collect");

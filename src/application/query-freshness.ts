@@ -83,14 +83,14 @@ export async function readFreshLookup<T>(
   const { autoIndex, databasePath } = getCodemapConfig();
   if (databasePath === ":memory:") return read(null);
   return withOneIndexWait(async () => {
-    if (isIndexFreshForCall()) {
+    if (!needsChurn && isIndexFreshForCall()) {
       await withinIndexWait(async () => {
         await awaitSeenChanges();
         await settleWatcher();
       });
-    }
-    if (isIndexFreshForCall()) {
-      return withCompleteIndex(label, () => read(null));
+      if (isIndexFreshForCall()) {
+        return withCompleteIndex(label, () => read(null));
+      }
     }
     if (autoIndex) {
       return readPreparedQuery(read, { label, scope, readsChurn: needsChurn });

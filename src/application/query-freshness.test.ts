@@ -6,6 +6,10 @@ import { resolveCodemapConfig } from "../config";
 import { closeDb, openDb } from "../db";
 import { configureResolver } from "../resolver";
 import { getProjectRoot, getTsconfigPath, initCodemap } from "../runtime";
+import {
+  commitProjectFiles,
+  initGitRepository,
+} from "../test-helpers/git-repo";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { tempDirs } from "../test-helpers/temp-dirs";
 import { queryRows } from "./index-engine";
@@ -30,6 +34,31 @@ beforeEach(async () => {
   const db = openDb();
   await runCodemapIndex(db, { mode: "full", quiet: true });
   closeDb(db);
+});
+
+it("a lookup of the change history counts a commit that the watcher can't see", async () => {
+  initGitRepository(root);
+  commitProjectFiles(root, "one");
+  const db = openDb();
+  try {
+    await runCodemapIndex(db, { mode: "full", quiet: true });
+  } finally {
+    closeDb(db);
+  }
+  commitProjectFiles(root, "two", { "a.ts": "export const second = 2;\n" });
+  const isFresh = spyOn(watcher, "isIndexFreshForCall").mockReturnValue(true);
+  try {
+    expect(
+      await readFreshLookup(
+        "history",
+        () => queryRows("SELECT commit_count FROM file_churn"),
+        undefined,
+        true,
+      ),
+    ).toEqual([{ commit_count: 2 }]);
+  } finally {
+    isFresh.mockRestore();
+  }
 });
 
 it("a lookup looks for itself when the update it waited for failed", async () => {

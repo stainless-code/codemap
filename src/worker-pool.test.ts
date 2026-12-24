@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 
 import { isolatedMinimalFixture } from "./test-helpers/minimal-fixture";
@@ -18,7 +18,7 @@ import {
 
 const repoRoot = join(import.meta.dir, "..");
 const minimalRoot = isolatedMinimalFixture();
-const WORKER_POOL_INLINE_PARSE_MAX = 12;
+const WORKER_POOL_FILES_PER_WORKER = 25;
 
 describe("parseParseWorkerCountOverride", () => {
   test("accepts valid decimal integers", () => {
@@ -59,16 +59,33 @@ describe("parseFilesParallel", () => {
   test("returns parsed results via the worker pool path", async () => {
     initCodemap(resolveCodemapConfig(minimalRoot, undefined));
     const files = globSync(["**/*.ts", "**/*.tsx", "**/*.css"], minimalRoot);
-    expect(files.length).toBeGreaterThan(WORKER_POOL_INLINE_PARSE_MAX);
+    expect(files.length).toBeGreaterThan(WORKER_POOL_FILES_PER_WORKER);
 
     const results = await parseFilesParallel(files);
     expect(results.length).toBe(files.length);
   });
 
+  test("a handful of files parses in-process to the same results as in workers", async () => {
+    initCodemap(resolveCodemapConfig(minimalRoot, undefined));
+    const files = globSync(["**/*.ts", "**/*.tsx"], minimalRoot)
+      .sort()
+      .slice(0, 3);
+    const workers = new ParseWorkers();
+    try {
+      const inWorkers = await parseFilesParallel(files, undefined, workers);
+      const inProcess = await parseFilesParallel(files);
+      expect(inProcess.map(({ relPath }) => relPath)).toEqual(
+        inWorkers.map(({ relPath }) => relPath),
+      );
+    } finally {
+      workers.dispose();
+    }
+  });
+
   test("calls that share workers wait for each other", async () => {
     initCodemap(resolveCodemapConfig(minimalRoot, undefined));
     const files = globSync(["**/*.ts", "**/*.tsx"], minimalRoot).sort();
-    expect(files.length).toBeGreaterThan(WORKER_POOL_INLINE_PARSE_MAX);
+    expect(files.length).toBeGreaterThan(WORKER_POOL_FILES_PER_WORKER);
     const reversed = [...files].reverse();
     const workers = new ParseWorkers();
     try {
@@ -88,7 +105,7 @@ describe("parseFilesParallel", () => {
   test("disposing the workers fails every call that waits for them", async () => {
     initCodemap(resolveCodemapConfig(minimalRoot, undefined));
     const files = globSync(["**/*.ts", "**/*.tsx"], minimalRoot);
-    expect(files.length).toBeGreaterThan(WORKER_POOL_INLINE_PARSE_MAX);
+    expect(files.length).toBeGreaterThan(WORKER_POOL_FILES_PER_WORKER);
     const workers = new ParseWorkers();
     const parse = (paths = files) =>
       parseFilesParallel(paths, undefined, workers).then(
@@ -106,9 +123,46 @@ describe("parseFilesParallel", () => {
     expect(await parse(files.slice(0, 1))).toEqual(stopped);
   });
 
+  test("a longer call in the process itself pauses, so that disposing stops it", async () => {
+    initCodemap(resolveCodemapConfig(minimalRoot, undefined));
+    const files = globSync(["**/*.ts"], minimalRoot).slice(0, 5);
+    let now = 0;
+    const clock = spyOn(performance, "now").mockImplementation(
+      () => (now += 1_000),
+    );
+    try {
+      const workers = new ParseWorkers(1);
+      const parsing = parseFilesParallel(files, undefined, workers);
+      workers.dispose();
+      await expect(parsing).rejects.toThrow("workers were stopped");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test("short calls that share workers pause together", async () => {
+    initCodemap(resolveCodemapConfig(minimalRoot, undefined));
+    const files = globSync(["**/*.ts"], minimalRoot).slice(0, 5);
+    let now = 0;
+    const clock = spyOn(performance, "now").mockImplementation(
+      () => (now += 30),
+    );
+    try {
+      const workers = new ParseWorkers(1);
+      let hadTurn = false;
+      setImmediate(() => (hadTurn = true));
+      for (const file of files) {
+        await parseFilesParallel([file], undefined, workers);
+      }
+      expect(hadTurn).toBe(true);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   test("subprocess exits promptly after worker-pool parse (no orphaned timers)", async () => {
     const files = globSync(["**/*.ts", "**/*.tsx", "**/*.css"], minimalRoot);
-    expect(files.length).toBeGreaterThan(WORKER_POOL_INLINE_PARSE_MAX);
+    expect(files.length).toBeGreaterThan(WORKER_POOL_FILES_PER_WORKER);
 
     const script = `
 import { resolveCodemapConfig } from "./src/config.ts";
@@ -116,11 +170,11 @@ import { globSync } from "./src/glob-sync.ts";
 import { initCodemap } from "./src/runtime.ts";
 import { parseFilesParallel } from "./src/worker-pool.ts";
 
-const inlineParseMax = ${WORKER_POOL_INLINE_PARSE_MAX};
+const filesPerWorker = ${WORKER_POOL_FILES_PER_WORKER};
 const root = ${JSON.stringify(minimalRoot)};
 initCodemap(resolveCodemapConfig(root, undefined));
 const files = globSync(["**/*.ts", "**/*.tsx", "**/*.css"], root);
-if (files.length <= inlineParseMax) {
+if (files.length <= filesPerWorker) {
   throw new Error("fixture too small for worker-pool path");
 }
 await parseFilesParallel(files);

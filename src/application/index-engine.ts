@@ -98,7 +98,11 @@ import {
   isEphemeralMode,
   isPathExcluded,
 } from "../runtime";
-import { ParseWorkers, parseFilesParallel } from "../worker-pool";
+import {
+  ParseWorkers,
+  parseFilesParallel,
+  parseLaneCount,
+} from "../worker-pool";
 import { answerActions, stderrNotes } from "./answer-notes";
 import { insertDecorators, insertJsdocTags } from "./behavioral-persist";
 import type { StoredSymbols } from "./behavioral-persist";
@@ -569,15 +573,6 @@ export function getChangedFiles(
       tree ??= readGitTree(resolved);
       if (tree === undefined) return null;
       if (tree.head !== lastCommit) {
-        const isAncestor = spawnSync(
-          "git",
-          ["merge-base", "--is-ancestor", lastCommit, tree.head],
-          {
-            cwd: root,
-          },
-        );
-        if (isAncestor.status !== 0) return null;
-
         const diffResult = spawnSync(
           "git",
           [
@@ -725,6 +720,19 @@ export function getChangedFiles(
   } catch {
     return null;
   }
+}
+
+const REBUILD_FROM_FILES = 50;
+const REBUILD_FROM_SHARE = 1 / 3;
+
+export function isRebuildFaster({
+  changed,
+  existingPaths,
+}: Pick<ChangedFiles, "changed" | "existingPaths">): boolean {
+  return (
+    changed.length >= REBUILD_FROM_FILES &&
+    changed.length > existingPaths.size * REBUILD_FROM_SHARE
+  );
 }
 
 export function getCurrentCommit(root = getProjectRoot()): string {
@@ -1292,10 +1300,9 @@ export async function indexFiles(
     const paths = [...safeFilePaths].sort();
     const total = paths.length;
     const batchFiles = options?.batchFiles ?? REBUILD_BATCH_FILES;
-    const workers = new ParseWorkers();
+    const workers = new ParseWorkers(parseLaneCount(total));
     const parseBatch = (start: number) => {
       phases?.enter("parse");
-      // A handful of files is parsed right here, not in a worker.
       const batch = parseFilesParallel(
         paths.slice(start, start + batchFiles),
         config,

@@ -701,14 +701,14 @@ describe("limits and edge cases of a server", () => {
 
   it("knows the number of files while they are parsed", async () => {
     init();
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 40; i++) {
       writeFileSync(join(root, `src/p${i}.ts`), "export const p = 1;\n");
     }
     const run = fullIndex();
     await Bun.sleep(1);
     const progress = readIndexLock(indexLockPath(stateDir))?.files;
     await run;
-    expect(progress).toEqual({ done: 0, total: 22 });
+    expect(progress).toEqual({ done: 0, total: 42 });
   });
 
   it("the rebuild ends when the server is killed with kill -9", async () => {
