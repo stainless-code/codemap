@@ -38,8 +38,6 @@ export function getEphemeralDatabase(): CodemapDatabase {
     );
   }
   if (ephemeralHandle?.config === config) return ephemeralHandle.db;
-  // A re-init on the same root produced a new config: drop the previous
-  // in-memory database so rows never leak across runs.
   closeEphemeralDatabase();
   ephemeralHandle = {
     config,
@@ -57,7 +55,6 @@ export function isEphemeralDatabase(db: CodemapDatabase): boolean {
   return ephemeralHandle?.db === db;
 }
 
-/** A re-init installs a new config and with it a fresh, unbuilt handle. */
 export function isEphemeralIndexBuilt(): boolean {
   if (!isEphemeralMode()) return false;
   const held = ephemeralHandle;
@@ -71,10 +68,6 @@ export const EPHEMERAL_NOT_BUILT_MESSAGE =
 export const EPHEMERAL_NO_AUTO_INDEX_MESSAGE =
   "codemap: --ephemeral always builds its index in memory, so --no-auto-index contradicts it — drop one of the two.";
 
-/**
- * A no-op for any other database, so a run that finishes after its handle was
- * discarded cannot mark the next handle built.
- */
 export function markEphemeralIndexBuilt(db: CodemapDatabase): void {
   if (ephemeralHandle?.db !== db) return;
   ephemeralHandle.built = true;
@@ -85,7 +78,6 @@ export function clearEphemeralIndexBuilt(db: CodemapDatabase): void {
   ephemeralHandle.built = false;
 }
 
-/** Never throws. */
 export function closeEphemeralDatabase(): Error | null {
   const held = ephemeralHandle;
   ephemeralHandle = null;
@@ -99,22 +91,14 @@ export function closeEphemeralDatabase(): Error | null {
 }
 
 export function openDb(): CodemapDatabase {
-  // Ephemeral runs index into the process in-memory database; every caller
-  // that opens "the database" must land on that same handle, or it would read
-  // a second, empty `:memory:` database.
   if (isEphemeralMode()) return getEphemeralDatabase();
   return openCodemapDatabase();
 }
 
-/** A missing index file is created empty. */
 export function openReadonlyDb(): CodemapDatabase {
   if (isEphemeralMode()) {
     const db = getEphemeralDatabase();
-    // A read cannot wait for a build, and an unbuilt (or mid-rebuild) handle
-    // has no complete index to read.
     if (!isEphemeralIndexBuilt()) throw new Error(EPHEMERAL_NOT_BUILT_MESSAGE);
-    // Enforce the seam here instead, so a reader that sets no pragma of its own
-    // still cannot write: `closeDb()` restores `query_only` for the next run.
     db.run("PRAGMA query_only = 1");
     return db;
   }
@@ -127,8 +111,6 @@ export function openReadonlyDb(): CodemapDatabase {
 
 export function closeDb(db: CodemapDatabase, opts?: { readonly?: boolean }) {
   if (isEphemeralDatabase(db)) {
-    // The in-memory handle outlives each call. Undo the `query_only` guard the
-    // read paths set, so the next open on this handle can still write.
     db.run("PRAGMA query_only = 0");
     return;
   }
@@ -940,7 +922,7 @@ entry_files AS MATERIALIZED (
   );
 }
 
-/** DELETE + INSERT because FTS5 virtual tables don't support `INSERT OR REPLACE`. */
+/** External: FTS5 virtual tables don't support `INSERT OR REPLACE`. */
 export function upsertSourceFts(
   db: CodemapDatabase,
   filePath: string,
@@ -961,7 +943,6 @@ export function insertSourceFts(
   ]);
 }
 
-/** FTS5 virtual tables can't be FK targets, so CASCADE doesn't reach it. */
 export function deleteSourceFts(db: CodemapDatabase, filePath: string) {
   db.run("DELETE FROM source_fts WHERE file_path = ?", [filePath]);
 }
@@ -1214,10 +1195,6 @@ export interface BoundaryRuleRow {
   action: "deny" | "allow";
 }
 
-/**
- * Atomic via SAVEPOINT: a duplicate `name` would otherwise wipe the previous
- * good state. SAVEPOINT works inside or outside an open transaction.
- */
 export function reconcileBoundaryRules(
   db: CodemapDatabase,
   rules: ReadonlyArray<BoundaryRuleRow>,
@@ -1239,10 +1216,6 @@ export function reconcileBoundaryRules(
   }
 }
 
-/**
- * Atomic via SAVEPOINT across both tables: a duplicate `name` would otherwise
- * wipe the previous good state. SAVEPOINT works inside or outside an open transaction.
- */
 export function reconcileRulePacks(
   db: CodemapDatabase,
   rules: ReadonlyArray<ResolvedRulePack>,
@@ -1277,7 +1250,6 @@ export function deleteFileData(db: CodemapDatabase, filePath: string) {
   db.run("DELETE FROM files WHERE path = ?", [filePath]);
 }
 
-/** Computed for all files together, so replacing one file leaves them alone. */
 const WHOLE_PROJECT_TABLES = [
   "re_export_chains",
   "module_cycles",
@@ -1304,10 +1276,6 @@ function clearStatements(db: CodemapDatabase): string[] {
   return statements;
 }
 
-/**
- * Removes the rows of a file, but not `keptSymbols`: the rows of other files
- * point at those, and deleting one would clear them.
- */
 export function clearFileData(
   db: CodemapDatabase,
   filePath: string,
@@ -1316,7 +1284,6 @@ export function clearFileData(
   deleteSourceFts(db, filePath);
   for (const sql of clearStatements(db)) db.run(sql, [filePath]);
   const kept = JSON.stringify(keptSymbols);
-  // These have no column for the file.
   db.run(
     "DELETE FROM jsdoc_tags WHERE symbol_id IN (SELECT value FROM json_each(?))",
     [kept],
@@ -1356,7 +1323,6 @@ export function insertParseErrors(db: CodemapDatabase, rows: ParseErrorRow[]) {
   }
 }
 
-/** 0 when the table is absent. */
 export function countParseErrorFiles(db: CodemapDatabase): number {
   const present = db
     .query<{ name: string }>(
@@ -1380,7 +1346,6 @@ const overwrite = (columns: string): string =>
     .map((column) => `${column} = excluded.${column}`)
     .join(", ");
 
-/** With `isReplaced` the row exists: other rows point at it, so it stays. */
 export function insertFile(
   db: CodemapDatabase,
   file: FileRow,
@@ -1473,10 +1438,6 @@ function batchSizeForTuple(one: string): number {
   return n;
 }
 
-/**
- * Prepared statements stay cached for the whole run, and one per row count took
- * gigabytes on a large repository.
- */
 function statementRows(rows: number): number {
   return rows <= 64 ? rows : 2 ** Math.floor(Math.log2(rows));
 }
@@ -1527,15 +1488,14 @@ function insertPackedRows(
   { width, values }: PackedRows,
   sqlPrefix: string,
   one: string,
-  /** Changes the last row of the values, before it is stored. */
-  adapt: (out: BindValues) => void = () => {},
+  completeRow: (out: BindValues) => void = () => {},
 ): void {
   if (values.length === 0) return;
   batchInsertRows(db, values.length / width, sqlPrefix, one, (index, out) => {
     out.push(filePath);
     const start = index * width;
     for (let at = start; at < start + width; at++) out.push(values[at]!);
-    adapt(out);
+    completeRow(out);
   });
 }
 
@@ -1608,13 +1568,11 @@ export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
   );
 }
 
-/** One with an id in `keptIds` overwrites that row, the others get new ids. */
 export function replaceSymbols(
   db: CodemapDatabase,
   symbols: SymbolRow[],
   keptIds: readonly (number | undefined)[],
 ): number[] {
-  // Not MAX(id): the id of a deleted row must never come back.
   let lastId =
     db
       .query<{ seq: number }>(
@@ -2646,8 +2604,6 @@ export interface TestSuiteRow {
 
 export function insertTestSuites(db: CodemapDatabase, rows: TestSuiteRow[]) {
   if (!rows.length) return;
-  // Insert in a single transaction; rowids are sequential so the
-  // parent_index → real id mapping is `firstId + parent_index`.
   const firstIdRow = db
     .query<{ seq: number | null }>(
       "SELECT seq FROM sqlite_sequence WHERE name = 'test_suites'",

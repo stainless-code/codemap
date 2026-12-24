@@ -138,8 +138,6 @@ function buildFreshnessWarning(
     return "Index reindex in progress; query results may not reflect the latest edits yet.";
   }
   if (f.coverage.coverage === "partial") {
-    // A scoped index never claims the tree, so "no indexed commit" would be the
-    // wrong explanation. Say what is covered instead.
     const shown = f.coverage.anchors.slice(0, 3).join(", ");
     const more =
       f.coverage.anchors.length > 3
@@ -174,9 +172,6 @@ export function readIndexFreshness(
   opts: ComputeIndexFreshnessOpts = {},
 ): IndexFreshness | null {
   try {
-    // Ephemeral runs have one in-memory handle. Read it through the same guard
-    // the other read paths use instead of opening the configured `:memory:` path a
-    // second time, which would describe a fresh empty database.
     const db = isEphemeralMode()
       ? openReadonlyDb()
       : openCodemapDatabase(undefined, true);

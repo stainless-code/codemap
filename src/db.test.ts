@@ -2,8 +2,10 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { resolveCodemapConfig } from "./config";
 import {
   closeDb,
+  clearFileData,
   countParseErrorFiles,
   createIndexes,
   createSchema,
@@ -14,12 +16,20 @@ import {
   fillIngestedChurnGaps,
   getMeta,
   getAllFileHashes,
+  getEphemeralDatabase,
   getQueryBaseline,
+  insertCssKeyframes,
   insertFile,
+  insertSourceFts,
   insertSymbols,
+  insertTestSuites,
+  isEphemeralIndexBuilt,
   listQueryBaselines,
+  markEphemeralIndexBuilt,
+  openReadonlyDb,
   replaceFileChurn,
   replaceIngestedFileChurn,
+  replaceSymbols,
   pruneFileChurnOrphans,
   SCHEMA_VERSION,
   schemaNeedsRebuild,
@@ -27,7 +37,12 @@ import {
   upsertQueryBaseline,
   upsertSourceFts,
 } from "./db";
+import type { CodemapDatabase, SymbolRow, TestSuiteRow } from "./db";
+import { initCodemap } from "./runtime";
 import { openCodemapDatabase } from "./sqlite-db";
+import { installCodemapTestTeardown } from "./test-helpers/runtime-reset";
+
+installCodemapTestTeardown();
 
 describe("createTables() DDL — Node split-on-`;` invariant", () => {
   it("contains no comment-only fragments after split-on-`;`", () => {
@@ -832,5 +847,139 @@ describe("countParseErrorFiles", () => {
     } finally {
       closeDb(db);
     }
+  });
+});
+
+describe("indexing one file again", () => {
+  function withFile(run: (db: CodemapDatabase) => void): void {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      insertFile(db, {
+        path: "a.ts",
+        content_hash: "h",
+        size: 1,
+        line_count: 1,
+        language: "ts",
+        last_modified: 0,
+        indexed_at: 0,
+      });
+      run(db);
+    } finally {
+      closeDb(db);
+    }
+  }
+
+  const symbol = (name: string): SymbolRow => ({
+    file_path: "a.ts",
+    name,
+    kind: "function",
+    line_start: 1,
+    line_end: 1,
+    signature: `${name}()`,
+    is_exported: 0,
+    is_default_export: 0,
+    members: null,
+    doc_comment: null,
+    value: null,
+    parent_name: null,
+    visibility: null,
+  });
+
+  const count = (db: CodemapDatabase, table: string) =>
+    db.query<{ n: number }>(`SELECT count(*) AS n FROM ${table}`).get()?.n;
+
+  it("clears the text and the tags of a file whose symbol stays", () => {
+    withFile((db) => {
+      insertSymbols(db, [symbol("kept"), symbol("gone")]);
+      insertSourceFts(db, "a.ts", "text");
+      db.run("INSERT INTO jsdoc_tags (symbol_id, tag) VALUES (1, 'param')");
+      clearFileData(db, "a.ts", [1]);
+      expect(count(db, "symbols")).toBe(1);
+      expect(count(db, "source_fts")).toBe(0);
+      expect(count(db, "jsdoc_tags")).toBe(0);
+    });
+  });
+
+  it("never gives a symbol the id of a deleted one", () => {
+    withFile((db) => {
+      insertSymbols(db, [symbol("kept"), symbol("gone")]);
+      clearFileData(db, "a.ts", [1]);
+      expect(
+        replaceSymbols(db, [symbol("kept"), symbol("added")], [1, undefined]),
+      ).toEqual([1, 3]);
+    });
+  });
+
+  it("links a test to its suite after rows were deleted", () => {
+    const suite = (
+      name: string,
+      parent_index: number | null,
+    ): TestSuiteRow => ({
+      file_path: "a.ts",
+      name,
+      kind: "describe",
+      line_start: 1,
+      line_end: 1,
+      parent_index,
+      is_skipped: 0,
+      is_only: 0,
+      is_todo: 0,
+      is_conditional: 0,
+      framework: "bun-test",
+    });
+    withFile((db) => {
+      insertTestSuites(db, [suite("old", null)]);
+      db.run("DELETE FROM test_suites");
+      insertTestSuites(db, [suite("outer", null), suite("inner", 0)]);
+      expect(
+        db
+          .query(
+            `SELECT p.name FROM test_suites c
+             JOIN test_suites p ON p.id = c.parent_suite_id`,
+          )
+          .all(),
+      ).toEqual([{ name: "outer" }]);
+    });
+  });
+});
+
+describe("bulk inserts", () => {
+  it("prepare few statements, because each stays in memory for the whole run", () => {
+    const statements = new Set<string>();
+    const db: CodemapDatabase = {
+      ...openCodemapDatabase(":memory:"),
+      run: (sql) => void statements.add(sql),
+    };
+    for (let rows = 1; rows <= 2000; rows++) {
+      insertCssKeyframes(
+        db,
+        Array(rows).fill({ file_path: "a.css", name: "a", line_number: 1 }),
+      );
+    }
+    expect(statements.size).toBeLessThan(80);
+  });
+});
+
+describe("the ephemeral database", () => {
+  const start = () =>
+    initCodemap(
+      resolveCodemapConfig(import.meta.dir, undefined, { ephemeral: true }),
+    );
+
+  it("refuses a read before the index is built", () => {
+    start();
+    expect(() => openReadonlyDb()).toThrow("is not built yet");
+  });
+
+  it("is a new one after a new start, whatever happens to the old one", () => {
+    start();
+    const old = getEphemeralDatabase();
+    start();
+    const current = getEphemeralDatabase();
+    markEphemeralIndexBuilt(old);
+    expect(isEphemeralIndexBuilt()).toBe(false);
+    expect(() => old.query("SELECT 1").get()).toThrow();
+    expect(current.query("SELECT 1 AS n").get()).toEqual({ n: 1 });
   });
 });

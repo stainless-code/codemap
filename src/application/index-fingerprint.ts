@@ -45,7 +45,6 @@ function fileFingerprint(path: string | null): string | null {
 
 function projectRelativePath(root: string, path: string): string | null {
   const rel = relative(root, path);
-  // `..shared/base.json` is a valid in-root name, unlike `..` / `../x`.
   if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
     return null;
   }
@@ -62,11 +61,7 @@ function inputKey(root: string, absolutePath: string): string {
   );
 }
 
-/**
- * `package.json` fields the resolver actually reads, given the options in
- * `src/resolver.ts`. A resolver option change that starts reading a new field
- * must add it here.
- */
+/** A resolver option change that starts reading a new field must add it here. */
 const MANIFEST_FIELDS = [
   "name",
   "main",
@@ -98,7 +93,6 @@ function manifestFingerprint(
       JSON.stringify(MANIFEST_FIELDS.map((field) => manifest[field] ?? null)),
     );
   } catch {
-    // Malformed JSON can become valid later: hash the bytes so any edit shows.
     return hashContent(source);
   }
 }
@@ -127,10 +121,6 @@ function npmCopiesOfOwnPackages(
   );
 }
 
-/**
- * When only links to the workspace member are installed, they change nothing,
- * because imports lead there without an install too.
- */
 function installedOwnPackages(
   root: string,
   manifests: readonly ProjectManifest[],
@@ -229,8 +219,6 @@ function discoverManifestPaths(config: ResolvedCodemapConfig): {
     };
   } catch (error) {
     if (error instanceof PackageLoadError) throw error;
-    // A partially unreadable tree must not look like a project with no
-    // manifests: the flag flips the fingerprint.
     return { paths: [], readable: false };
   }
 }
@@ -268,7 +256,6 @@ export function computeResolverInputFingerprint(
   const manifests = tree?.manifests
     ? { paths: tree.manifests, readable: true }
     : discoverManifestPaths(config);
-  // A walk leaves out links, but the resolver follows a linked root config.
   const tsconfigs = [join(root, "tsconfig.json")];
   const parsed: ProjectManifest[] = [];
   for (const manifest of manifests.paths) {
@@ -281,7 +268,6 @@ export function computeResolverInputFingerprint(
       dirname(manifest).split(sep).join("/"),
       parsed,
     );
-    // A walk can name a file that nobody can read; Git's snapshot can't.
     if (fingerprint !== null) {
       files.set(manifest.split(sep).join("/"), fingerprint);
     }
@@ -369,9 +355,6 @@ export function computeIndexFingerprint(
       ]),
     ),
     boundaries: hashContent(JSON.stringify(config.boundaries)),
-    // Rule packs are reconciled into `banned_import_rules` / `banned_call_rules`
-    // on every pass. Keeping it is what makes an auto-indexing query reconcile
-    // the tables before it reads them.
     rules: hashContent(JSON.stringify(config.rules)),
     churn: hashContent(
       JSON.stringify([

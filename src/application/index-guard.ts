@@ -30,7 +30,6 @@ export interface CompleteIndexOptions {
   mayBeAbsent?: boolean | undefined;
 }
 
-/** `answer` runs outside that limit, because it may write. */
 export async function withCompleteIndex<T>(
   read: string,
   answer: () => T | Promise<T>,
@@ -59,9 +58,6 @@ async function ensureCompleteIndex(
       ? new PartialIndexError(index)
       : partialIndexRefusal(read, index);
   }
-  // The rebuild holds the queue slot and the lock; the answer does not. Not
-  // holding them is also what lets a reader that indexes internally
-  // (`gate --base`'s worktree snapshot) enqueue without deadlocking.
   await runCodemapIndexIfNeeded(
     (db) => {
       wait.assertWaiting();
@@ -87,7 +83,6 @@ export function hasUsableIndex(coverage: "full" | "any"): boolean {
 function readIndexState(db: CodemapDatabase): IndexCoverage | string {
   if (schemaNeedsRebuild(db)) return OLD_INDEX_MESSAGE;
   const coverage = readIndexCoverage(db);
-  // A full run records its coverage last, a scoped run before any row.
   if (readMeta(db, META_COVERAGE_STATE) !== undefined) return coverage;
   return hasIndexTables(db) ? UNFINISHED_INDEX_MESSAGE : ABSENT_INDEX_MESSAGE;
 }
@@ -137,7 +132,6 @@ export function assertReadableIndex(read: string): void {
 function probeIndex(read: string): IndexCoverage | string | undefined {
   const databasePath = getCodemapConfig().databasePath;
   if (databasePath === ":memory:") return undefined;
-  // `openReadonlyDb` creates a missing database file; a read must not.
   if (!existsSync(databasePath)) return ABSENT_INDEX_MESSAGE;
   let db: CodemapDatabase;
   try {

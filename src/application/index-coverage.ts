@@ -32,7 +32,6 @@ export class PartialIndexError extends Error {
   }
 }
 
-/** Subclasses {@link PartialIndexError} so every transport answers the same client-fixable refusal. */
 export class UnreadableIndexError extends PartialIndexError {
   constructor(message: string, cause?: unknown) {
     super(message);
@@ -76,10 +75,6 @@ export function readCoveredFiles(db: CodemapDatabase): string[] {
   return readMetaArray(db, META_COVERAGE_FILES);
 }
 
-/**
- * The union is intersected with the files the index still holds a row for: a
- * file this one could not read lost its rows in the write.
- */
 export function markPartialCoverage(
   db: CodemapDatabase,
   input: {
@@ -104,11 +99,6 @@ export function markPartialCoverage(
   })();
 }
 
-/**
- * An absent marker reads as `full`, so a scoped run interrupted after it
- * committed some rows would leave a database that every whole-index reader
- * trusts. The marker goes down first.
- */
 export function beginPartialCoverage(
   db: CodemapDatabase,
   input: { anchors: readonly string[]; includeSetFiles: number },
@@ -119,8 +109,6 @@ export function beginPartialCoverage(
     setMeta(db, META_COVERAGE_ANCHORS, JSON.stringify(input.anchors));
     setMeta(db, META_COVERAGE_FILES, JSON.stringify([]));
     setMeta(db, META_COVERAGE_INCLUDE_SET, String(input.includeSetFiles));
-    // A targeted write stamps the commit; a failed scoped run must not leave
-    // the index looking complete at HEAD either.
     deleteMeta(db, "last_indexed_commit");
   })();
 }
@@ -154,9 +142,6 @@ export function markFullCoverage(db: CodemapDatabase): void {
 }
 
 export function readMeta(db: CodemapDatabase, key: string): string | undefined {
-  // A database with no `meta` table is not a scoped index — but every other
-  // failed read (a lock, a damaged file) must propagate: callers may never
-  // degrade an unreadable index to `full`.
   if (!hasMetaTable(db)) return undefined;
   return getMeta(db, key);
 }

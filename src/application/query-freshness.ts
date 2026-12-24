@@ -50,8 +50,7 @@ function watcherHasWork(): boolean {
 }
 
 /**
- * Run `read` against a fresh index, at most once. Retries happen only before the callback: it may print rows or
- * write a baseline.
+ * Retries happen only before the callback: it may print rows or write a baseline.
  */
 export function readPreparedQuery<T>(
   read: (freshness: IndexFreshness | null) => T | Promise<T>,
@@ -85,7 +84,6 @@ export async function readFreshLookup<T>(
         await settleWatcher();
       });
     }
-    // Asked again, because the update it waited for can have failed.
     if (isIndexFreshForCall()) {
       return withCompleteIndex(label, () => read(null));
     }
@@ -118,8 +116,6 @@ export async function checkIndexFreshness(
   const wouldRefresh = mode !== undefined;
   const cheap = computeIndexFreshness(db);
   if (!wouldRefresh && !cheap.pending_sync) {
-    // The refresh decision says the index is current; a commit-only drift
-    // stamp is not evidence that an answer is old.
     return { ...cheap, warning: null };
   }
   if (cheap.warning !== null) return cheap;
@@ -151,8 +147,6 @@ async function refreshAndRead<T>(
   const config = getCodemapConfig();
   if (config.databasePath === ":memory:") return await read(null);
   if (opts.noAutoIndex === true || !config.autoIndex) {
-    // `allowUpgrade: false` closes the race where the index turned partial
-    // between this probe and the guard: the flag promises no writes.
     const allowPartial = planIsCovered(
       opts.scope,
       opts.noAutoIndex === true ? "flag" : "config",
@@ -204,7 +198,6 @@ async function refreshAndRead<T>(
         wait.assertWaiting();
         watcherPending = watcherHasWork();
         if (watcherPending) return {};
-        // A partial index must never answer a run the scoped path declined.
         if (readIndexCoverage(db).coverage === "partial")
           return { mode: "full" };
         const check = await inspectIndex(db, context, needsChurn);

@@ -30,7 +30,7 @@ import { readResourceGuarded } from "./resource-handlers";
 installCodemapTestTeardown();
 
 import { resolveCodemapConfig } from "../config";
-import { closeDb, openDb } from "../db";
+import { closeDb, createSchema, getMeta, openDb, setMeta } from "../db";
 import type { CodemapDatabase } from "../db";
 import { configureResolver } from "../resolver";
 import {
@@ -41,6 +41,7 @@ import {
 } from "../runtime";
 import { executeAffectedTests } from "./affected-engine";
 import {
+  beginPartialCoverage,
   markPartialCoverage,
   readCoveredFiles,
   readIndexCoverage,
@@ -52,6 +53,10 @@ import { createMcpServer } from "./mcp-server";
 import { readPreparedQuery } from "./query-freshness";
 import * as resolutionCoverage from "./resolution-coverage";
 import { runCodemapIndex, runScopedIndexFiles } from "./run-index";
+import {
+  _resetServerIndexingForTests,
+  startServerIndexing,
+} from "./server-indexing";
 import {
   handleAffected,
   handleAudit,
@@ -306,6 +311,18 @@ describe("index guard — the bypass", () => {
     expect(coverageState()).toBe("full");
   }, 120_000);
 
+  it("lets an answer take longer than the wait for the index", async () => {
+    init({ autoIndex: true });
+    await fullIndexSync();
+    startServerIndexing(50);
+    try {
+      const answer = () => Bun.sleep(150).then(() => "late");
+      expect(await withCompleteIndex("codemap audit", answer)).toBe("late");
+    } finally {
+      _resetServerIndexingForTests();
+    }
+  });
+
   it("still answers a scoped recipe run from a covering partial index", async () => {
     init({ autoIndex: true });
     const scope = affectedTestsScope({
@@ -355,6 +372,13 @@ describe("index guard — unreadable index", () => {
       }),
     ).rejects.toThrow(/could not read the index/i);
     expect(ran).toBe(false);
+  });
+
+  it("maps an unreadable index to a client error", async () => {
+    init({ autoIndex: true });
+    await writeScopedIndex();
+    writeFileSync(getCodemapConfig().databasePath, "not a sqlite database");
+    expect(await handleValidate({})).toMatchObject({ ok: false, status: 400 });
   });
 
   it("refuses when the index path cannot be opened at all", async () => {
@@ -421,6 +445,26 @@ describe("interrupted scoped run", () => {
     if (read.ok) return;
     expect(read.error).toMatch(/partial/i);
   }, 120_000);
+});
+
+describe("commit stamp of a partial index", () => {
+  it("is removed before a scoped run writes its first row", () => {
+    init({ autoIndex: false });
+    withDb((db) => {
+      createSchema(db);
+      setMeta(db, "last_indexed_commit", "abc");
+      beginPartialCoverage(db, { anchors: [ANCHOR], includeSetFiles: 47 });
+      expect(getMeta(db, "last_indexed_commit")).toBeUndefined();
+    });
+  });
+
+  it("does not make a whole-index query trust it", async () => {
+    init({ autoIndex: true });
+    await writeScopedIndex();
+    withDb((db) => setMeta(db, "last_indexed_commit", ""));
+    await readPreparedQuery(() => undefined);
+    expect(coverageState()).toBe("full");
+  }, 60_000);
 });
 
 describe("extraction fingerprint", () => {

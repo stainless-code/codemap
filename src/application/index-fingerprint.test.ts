@@ -182,6 +182,11 @@ const resolverInputChanges: {
     config: { include: ["src/**/*.ts"] },
   },
   {
+    input: "a manifest with broken JSON",
+    files: { "package.json": '{ "name": ' },
+    change: { "package.json": '{ "main": ' },
+  },
+  {
     input: "a nested package.json imports map",
     files: {
       "package.json": JSON.stringify({}),
@@ -424,6 +429,25 @@ describe("computeIndexFingerprint", () => {
       rmSync(parent, { recursive: true, force: true });
     }
   });
+
+  test.skipIf(!canCreateSymlinks())(
+    "changes the extraction fingerprint when the target of a linked root tsconfig changes",
+    () => {
+      const parent = mkdtempSync(join(tmpdir(), "codemap-fingerprint-"));
+      const root = join(parent, "app");
+      try {
+        writeFixture(parent, { "shared.json": "{}", "app/a.ts": "" });
+        symlinkSync(join(parent, "shared.json"), join(root, "tsconfig.json"));
+        const before = extractionFingerprint(root);
+        writeFixture(parent, {
+          "shared.json": JSON.stringify({ compilerOptions: { baseUrl: "." } }),
+        });
+        expect(extractionFingerprint(root)).not.toBe(before);
+      } finally {
+        rmSync(parent, { recursive: true, force: true });
+      }
+    },
+  );
 
   test.skipIf(!canCreateSymlinks())(
     "changes the extraction fingerprint when a linked workspace package config changes",
