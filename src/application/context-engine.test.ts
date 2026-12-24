@@ -27,7 +27,6 @@ import {
   buildCliEntryHints,
   buildContextEnvelope,
   buildMcpInstructionsCodebaseMapAppendix,
-  capRecipeSqlLimit,
   classifyIntent,
   composeStartHere,
   computeMapId,
@@ -201,29 +200,6 @@ describe("resolveContextBudget", () => {
     expect(resolveContextBudget(6000).hub_limit).toBe(2);
     expect(resolveContextBudget(6000).signature_max_chars).toBe(60);
     expect(resolveContextBudget(6000).marker_limit).toBe(10);
-  });
-});
-
-describe("capRecipeSqlLimit", () => {
-  it("rewrites a trailing LIMIT clause", () => {
-    const capped = capRecipeSqlLimit("SELECT 1 LIMIT 15", 5);
-    expect(capped.sql).toBe("SELECT 1 LIMIT ?");
-    expect(capped.params).toEqual([5]);
-  });
-
-  it("appends LIMIT when the recipe SQL has none", () => {
-    const capped = capRecipeSqlLimit("SELECT 1", 3);
-    expect(capped.sql).toBe("SELECT 1 LIMIT ?");
-    expect(capped.params).toEqual([3]);
-  });
-
-  it("ignores trailing line comments before LIMIT", () => {
-    const capped = capRecipeSqlLimit(
-      "SELECT to_path FROM dependencies\nLIMIT 15 -- top hubs",
-      2,
-    );
-    expect(capped.sql).toContain("LIMIT ?");
-    expect(capped.params).toEqual([2]);
   });
 });
 

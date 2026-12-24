@@ -12,9 +12,9 @@ params:
     default: 200
     description: Maximum rows to return (default 200; -1 for all)
 actions:
-  - type: inspect-importers
+  - type: review-importers
     auto_fixable: false
-    description: "Files that import the target, with the import kind, line and the names they take from it."
+    description: "This file imports the target: how (`kind`), where (`line_start`), and which names it takes."
 ---
 
 Which files import a file, and which names they take.

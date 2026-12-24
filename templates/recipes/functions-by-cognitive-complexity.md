@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: Duplication, size & code shape
+category: Code shape
 params:
   - name: min_score
     type: number
@@ -18,12 +18,12 @@ params:
     default: 50
     description: Maximum rows to return (default 50; -1 for all)
 actions:
-  - type: inspect-cognitive-complexity
+  - type: review-cognitive-complexity
     auto_fixable: false
-    description: "Function-shaped symbols restricted by `min_score` and `min_nesting`, ranked by cognitive complexity, then complexity."
+    description: "`cognitive_complexity` counts branches, and nested ones more. `complexity` counts the branches alone, `nesting_depth` the deepest level. Read the function with `codemap snippet`."
 ---
 
-Function-shaped symbols ordered by cognitive score, highest first, restricted by `min_score` and `min_nesting`, up to `row_limit` (default 50).
+Functions that branch and nest a lot, by cognitive complexity, highest first; from 15 up, top 50 by default.
 
 Functions with **cognitive complexity** ≥ `min_score` (default **15**, Sonar rule threshold) and `nesting_depth` ≥ `min_nesting` (default **0**). Covers functions, named arrow/const functions, and class and object methods. Class fields such as `onClick = () => {}` have no score.
 
@@ -33,7 +33,7 @@ codemap query --recipe functions-by-cognitive-complexity --params min_score=20
 codemap query --recipe functions-by-cognitive-complexity --params min_score=0,min_nesting=4
 ```
 
-The last one lists functions nested 4 levels or deeper, whatever their score, up to `row_limit` (default 50).
+The last one lists functions nested 4 levels or deeper, whatever their score.
 
 ## Cognitive complexity
 

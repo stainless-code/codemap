@@ -22,11 +22,11 @@ codemap recipes --json               # canonical list of every bundled + project
 
 **Evidence columns:** Some recipe rows (e.g. `rule-violations`, `unimported-exports`) add **`reason`** and **`evidence_json`** — factual detection path for agents, not pass/fail verdicts (`unimported-exports` includes `unresolved_import_blind_spot` when unresolved imports name the export).
 
-**Coverage columns:** `symbols-by-crap-score` rows add **`coverage_pct`** (measured only) and **`crap_score`** — both from ingested coverage; without a coverage row the symbol is not listed, never shown as 0%.
+**Coverage columns:** `coverage_pct` is measured coverage from `ingest-coverage`; `null` means not measured, never 0%. `symbols-by-crap-score` rows add **`crap_score`** and leave out functions without measured coverage.
 
 **Churn columns:** `churn-complexity` rows add **`churn_complexity_score`** (`weighted_commits × complexity`), **`churn_complexity_score_normalized`**, **`churn_trend`** — distinct from outcome alias **`most-imported`** → `fan-in`. Non-git: `ingest_churn` / `ingest-churn` / `churn.file`.
 
-**No-caller columns:** `exported-functions-without-callers` rows carry **`coverage_pct`** (measured, or null when not measured) and **`is_entry_file`**. Both no-caller/no-importer recipes add a message when the list is cut or unsafe (stderr, MCP `@codemap/warning`, HTTP `X-Codemap-Warning`).
+**Dead-code evidence:** `exported-functions-without-callers` rows carry **`coverage_pct`** (0 = the measured tests never ran it, null = not measured) and **`is_entry_file`** (a framework loads the file). This recipe and `unimported-exports` add a message when the list is cut, or unsafe because it can name code that is in use (stderr, MCP `@codemap/warning`, HTTP `X-Codemap-Warning`).
 
 **Audit attribution:** `codemap audit --base <ref>` (and MCP/HTTP `audit` with `base`) tags each `added` row with **`attribution: introduced | inherited`** — branch-new vs pre-existing at merge base. Filter actionable PR deltas with `jq '.deltas.deprecated.added[] | select(.attribution == "introduced")'`.
 
@@ -53,7 +53,7 @@ If the question matches any of these, use the index instead of grepping:
 | "What fields does interface/type X have?"                    | `type_members`                                                                                                                                                           |
 | "What does X extend / implement?" / type hierarchy           | `type_heritage` / `--recipe type-ancestors` / `--recipe type-descendants`                                                                                                |
 | "Is X deprecated?" / "What's `@beta` / `@internal`?"         | `symbols.doc_comment` / `symbols.visibility`                                                                                                                             |
-| "Leftover `console.log` calls"                               | `--recipe find-console-calls` (or `runtime_markers`)                                                                                                                     |
+| "Where is `console.log` called?"                             | `--recipe find-console-calls` (or `runtime_markers`)                                                                                                                     |
 | "What `process.env.X` vars does this app read?"              | `--recipe env-var-audit`                                                                                                                                                 |
 | "Find `.skip` / `.only` / `.todo` tests"                     | `--recipe find-skipped-tests`                                                                                                                                            |
 | "Tests per file (counts + framework)"                        | `--recipe tests-by-file`                                                                                                                                                 |
@@ -63,17 +63,16 @@ If the question matches any of these, use the index instead of grepping:
 | "What's the cyclomatic / cognitive complexity of X?"         | `symbols.complexity` / `symbols.cognitive_complexity` (per function; class methods included)                                                                             |
 | "What's the nesting depth of X?"                             | `symbols.nesting_depth`                                                                                                                                                  |
 | "Is symbol X tested?" / "What's the coverage of file Y?"     | `coverage` (after `codemap ingest-coverage`)                                                                                                                             |
-| "Which exported functions have no found callers?"            | `--recipe exported-functions-without-callers` (`coverage_pct` null when not measured)                                                                                    |
-| "Exported functions by measured coverage"                    | `--recipe exports-by-coverage` (lowest measured first; null when not measured)                                                                                           |
+| "Is there dead code?" / "Which exports does nobody call?"    | `--recipe exported-functions-without-callers` (`coverage_pct` null = not measured)                                                                                       |
+| "Which exported functions are tested least?"                 | `--recipe exports-by-coverage` (needs `ingest-coverage`)                                                                                                                 |
 | "What does this package or file export?"                     | `--recipe public-api --params entry=<file or package>`                                                                                                                   |
 | "Which libraries are used, and which names of one?"          | `--recipe package-usage` (`--params package=zod`)                                                                                                                        |
 | "Who imports this file, and which names?"                    | `--recipe importers-of-file --params target=<file>`                                                                                                                      |
 | "Where else is the code of this file?"                       | `--recipe copies-of-file --params target=<file>` (needs `codemap --with-clones` once)                                                                                    |
 | "Which exports has nobody imported?"                         | `--recipe unimported-exports`                                                                                                                                            |
 | "Which deprecated things are still used, and where?"         | `--recipe deprecated-symbols` (`--params places=true` for every use)                                                                                                     |
-| "Which files have the most importers?"                       | `--recipe fan-in --params without_barrels=true` (with measured `coverage_pct`, null when not measured)                                                                   |
-| "Symbols by CRAP score (complexity × measured coverage)"     | `--recipe symbols-by-crap-score --params min_crap=0,min_complexity=10,max_coverage=50` (needs `ingest-coverage`; unmeasured symbols are not listed)                      |
-| "Symbols by CRAP score"                                      | `--recipe symbols-by-crap-score` (measured coverage only; empty with a warning when no coverage is loaded)                                                               |
+| "Which files does a change reach most from?"                 | `--recipe fan-in --params without_barrels=true` (importers per file, with measured `coverage_pct`)                                                                       |
+| "What's complex and barely tested?"                          | `--recipe symbols-by-crap-score --params min_crap=0,min_complexity=10,max_coverage=50` (needs `ingest-coverage`)                                                         |
 | "What's cognitively complex (nesting-heavy)?"                | `--recipe functions-by-cognitive-complexity` (default `min_score=15`; `--params min_score=20` to tighten)                                                                |
 | "Structurally duplicate function bodies?"                    | `--recipe duplicates` (rename-insensitive `body_hash`; open a body with `snippet`)                                                                                       |
 | "What files churn often AND are complex?"                    | `--recipe churn-complexity` (or `--params by_symbol=true`; non-git: `ingest_churn` / `ingest-churn` / `churn.file`; alias `most-imported` → `fan-in`)                    |
@@ -95,7 +94,7 @@ If the question matches any of these, use the index instead of grepping:
 | TODOs in a file                    | `SELECT line_number, content FROM markers WHERE file_path LIKE '%...' AND kind = 'TODO'`                                                                                           |
 | Deprecated symbols                 | `SELECT name, kind, file_path FROM symbols WHERE doc_comment LIKE '%@deprecated%'`                                                                                                 |
 | Symbol coverage                    | `SELECT name, hit_statements, total_statements, coverage_pct FROM coverage WHERE file_path = '...'`                                                                                |
-| Untested + dead exports            | `codemap query --json --recipe exported-functions-without-callers`                                                                                                                 |
+| Exports nobody calls               | `codemap query --json --recipe exported-functions-without-callers`                                                                                                                 |
 
 ## When Grep / Read IS appropriate
 

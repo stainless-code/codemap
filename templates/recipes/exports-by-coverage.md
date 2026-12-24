@@ -8,15 +8,15 @@ params:
     default: 20
     description: Maximum rows to return (default 20; -1 for all)
 actions:
-  - type: inspect-export-coverage
+  - type: review-export-coverage
     auto_fixable: false
-    description: "Exported function by measured coverage: `coverage_pct` is the ingested value, or null when the coverage report has no row for the function."
+    description: "`coverage_pct` is the share of the function's statements that the measured tests ran, null when the report has no entry for the function. The recipe `find-call-sites` lists its calls."
 ---
 
-Exported functions ordered by measured coverage, lowest first, up to `row_limit` (default 20).
+Exported functions by measured statement coverage, lowest first; 20 by default.
 
-Only files that the coverage report contains are listed. Test files are left out: files with `describe` / `it` / `test` calls, `*.test.*`, `*.spec.*` and `__tests__/` folders. In a listed file, a function without its own coverage row has `coverage_pct` null — not measured for that function, so it sorts after the measured values rather than as 0%.
+Only files that the coverage report contains are listed. Test files are left out: files with `describe` / `it` / `test` calls, `*.test.*`, `*.spec.*` and `__tests__/` folders. A function without an entry in the report has `coverage_pct` null and comes after the measured ones.
 
 Functions without a body, such as `declare function`, are left out: there is nothing to cover.
 
-Empty until you run `codemap ingest-coverage <path>`; without loaded coverage the answer carries a warning and lists nothing. An empty answer without coverage says nothing about your tests.
+Without loaded coverage the list is empty and a message says so. Load it with `codemap ingest-coverage <path>`.

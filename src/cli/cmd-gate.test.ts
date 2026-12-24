@@ -563,7 +563,7 @@ it("uses the same local recipe, bindings and declared identity on both snapshots
   );
   writeFileSync(
     join(recipeDir, "by-name.md"),
-    "---\nidentity:\n  - file_path\n  - name\nactions:\n  - type: inspect-fan-out\nparams:\n  - name: name\n    type: string\n    required: true\n---\nFind a symbol by name.\n",
+    "---\nidentity:\n  - file_path\n  - name\nactions:\n  - type: review-coupling\nparams:\n  - name: name\n    type: string\n    required: true\n---\nFind a symbol by name.\n",
   );
   setGates({
     ...recipeGate,
@@ -991,7 +991,7 @@ it("keeps actions out of the ids, so a recipe with actions still matches the sur
   );
   writeFileSync(
     join(recipes, "with-actions.md"),
-    "---\nactions:\n  - type: inspect-fan-out\n---\nWith actions.\n",
+    "---\nactions:\n  - type: review-coupling\n---\nWith actions.\n",
   );
   setGates({ name: "actions", recipe: "with-actions", level: "error", max: 0 });
   expect(run("--full").code).toBe(0);
@@ -1009,7 +1009,7 @@ it("keeps actions out of the ids, so a recipe with actions still matches the sur
   const gate = run("gate", "--json");
   const g = JSON.parse(gate.out).gates[0];
   expect(g.count).toBe(1);
-  expect(g.actions).toEqual([{ type: "inspect-fan-out" }]);
+  expect(g.actions).toEqual([{ type: "review-coupling" }]);
   expect(g.rows[0]).not.toHaveProperty("actions");
   expect(g.rows[0].signal_id).toBe(doc.rows[0]!.signal_id);
   expect(g.rows[0].evidence_hash).toBe(doc.rows[0]!.evidence_hash);

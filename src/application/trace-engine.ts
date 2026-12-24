@@ -38,7 +38,7 @@ export interface CallPathHop {
   file_path: string;
   caller_name: string;
   callee_name: string;
-  line_start: number;
+  line_start: number | null;
   hop: number;
   via: string;
 }
@@ -154,7 +154,7 @@ function symbolKey(name: string, filePath: string): string {
 }
 
 function isCallHopSnippetEligible(hop: CallPathHop): boolean {
-  return hop.via !== "dependencies" && hop.line_start > 0;
+  return hop.via !== "dependencies";
 }
 
 function snippetsForSymbolMatches(opts: {

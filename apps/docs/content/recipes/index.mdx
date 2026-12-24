@@ -150,19 +150,19 @@ The next name adds its files to the same index. The first recipe that needs the 
 | `package-usage`             | Which libraries are used, or which names of one                                                  |
 | `importers-of-file`         | Who imports a file, and which names                                                              |
 
-## CI & boundaries
+## Usage & boundaries
 
 | Id                              | Outcome                                                                              |
 | ------------------------------- | ------------------------------------------------------------------------------------ |
 | `deprecated-symbols`            | What is `@deprecated`, how much it is still used and where (`places=true`)          |
 | `unimported-exports`            | Exports that nothing imports, also not lazily; `used_in_file` tells if only `export` is extra |
 | `rule-violations`               | Imports and calls that break a `boundaries` or `rules` entry of the config, with line and message |
-| `exported-functions-without-callers`             | Exported functions without found callers (measured coverage or null)                  |
+| `exported-functions-without-callers` | Exported functions that nobody calls, with their measured coverage (null = not measured) |
 | `unused-imports`                 | One edit row per import line with unused specifiers removed (structural; not a formatter) |
 
 ## Coverage & churn
 
-Needs coverage and/or churn data in the index — see [Coverage & churn](/guides/coverage-churn). Without ingest, coverage values are null (or the list is empty) and the answer warns.
+Needs coverage and/or churn data in the index — see [Coverage & churn](/guides/coverage-churn). Without it, `coverage_pct` is null or the list is empty, and a message says so.
 
 | Id                           | Outcome                                                                                         |
 | ---------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -182,7 +182,7 @@ Diff-shape rows (`file_path`, `line_start`, `before_pattern`, `after_pattern`) f
 | `migrate-import-source` | Exact-match import `source` path migration                                   |
 | `migrate-jsx-prop`     | JSX attribute name renames                                                   |
 
-## Duplication, size & code shape
+## Code shape
 
 | Id                         | Outcome                                                              |
 | -------------------------- | -------------------------------------------------------------------- |

@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: CI & boundaries
+category: Usage & boundaries
 params:
   - name: path_prefix
     type: string
@@ -13,9 +13,9 @@ params:
     default: 50
     description: Maximum rows to return (default 50; -1 for all)
 actions:
-  - type: inspect-use-evidence
+  - type: review-uses
     auto_fixable: false
-    description: "Export with no detectable importer. `used_in_file` = 1 when the same file uses the name outside its declaration; `is_entry_file` = 1 when a framework loads the file by its place. `evidence_json` lists the importer evidence the recipe found."
+    description: "No import of this export was found. `used_in_file` = 1: its own file uses the name. `is_entry_file` = 1: a framework loads the file by its place and may read the name. `reason` and `evidence_json` say what was looked at."
 ---
 
 Exports without a detectable importer, with evidence for reviewing candidates.

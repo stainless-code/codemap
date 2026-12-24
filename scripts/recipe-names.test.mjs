@@ -156,11 +156,9 @@ describe("recipe names", () => {
       const lines = `${path}\n${text}`.split("\n");
       lines.forEach((line, at) => {
         const where = at === 0 ? path : `${path}:${at}`;
-        const old =
-          path === "src/application/query-recipes.ts"
-            ? undefined
-            : line.match(retired)?.[1];
-        if (old) found.push(`${where} ${old} → ${RETIRED[old]}`);
+        const old = line.match(retired)?.[1];
+        if (old && !line.includes(`"${RETIRED[old]}"`))
+          found.push(`${where} ${old} → ${RETIRED[old]}`);
         for (const reference of REFERENCES) {
           for (const [, id] of line.matchAll(reference)) {
             if (

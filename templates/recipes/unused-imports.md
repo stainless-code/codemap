@@ -1,7 +1,7 @@
 ---
 anchor: file
 plan_prefix: in_file
-category: CI & boundaries
+category: Usage & boundaries
 identity:
   - file_path
   - source
@@ -23,9 +23,9 @@ actions:
     command: codemap apply unused-imports --params in_file={{in_file}},include_type_only={{include_type_only}} --dry-run --force
 ---
 
-Unused import specifier edit rows: import statements with names the file does not use outside the import.
+Imported names that their file never uses, as edit rows that remove them.
 
-Diff-shape rows for **unused import specifiers** — specifiers with no reference outside their import statement, from `import_specifiers` × `"references"`, not a formatter.
+Diff-shape rows for **unused import specifiers**: names with no reference outside their import statement, from `import_specifiers` × `"references"`, not a formatter.
 
 ```bash
 codemap query --recipe unused-imports --format diff-json

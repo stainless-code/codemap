@@ -107,7 +107,7 @@ Synchronous Node.js SQLite binding. The Node-side counterpart to `bun:sqlite`. A
 
 Call expressions and constructor calls, one row per call. `caller_name` is the nearest enclosing function, method or class declaration with a name; a call inside an unnamed callback belongs to it, and a call in the body of a class declaration belongs to the class. A function that an object, a class field or an assignment stores under a fixed name (`{ a() {} }`, `a = () => {}`, `exports.a = function () {}`) has that name ([#592](https://github.com/stainless-code/codemap/issues/592)). A variable or class field that holds a function in a call of `memo`, `forwardRef`, `observer`, `useCallback`, `useEvent`, `useStableCallback`, `debounce` or `throttle` (also as `React.memo`, also nested) gives the function its name; a function passed to any other call has none ([#520](https://github.com/stainless-code/codemap/issues/520)). Without a name the caller is `<module>`, also inside unnamed functions at module scope. `caller_scope` is a dot-joined path such as `UserService.run`, with `$anon_<localId>` segments for unnamed scopes, `$member_<localId>.name` for functions stored under a member name, and `<module>` only for calls directly at module top level.
 
-`provenance` is `ast` for extracted calls, `NULL` for legacy AST rows, or `heuristic` for opt-in callback synthesis. `creates` marks a row that is no call: `caller_name` creates the object that holds the function `callee_name`. `impact`, `trace`, `explore` and `node` follow it, so whoever uses `makeStore()` is found for a change in what its `save()` calls. Named import aliases, direct namespace member calls and calls on an object whose class or interface is known can bind to a symbol while preserving `callee_name` as written. Function values and JSX tags provide reference evidence for the no-caller recipes. See [the calls schema and resolver](./architecture.md#calls--function-scoped-call-edges-one-row-per-call-strict).
+`provenance` is `ast` for extracted calls, `NULL` for legacy AST rows, or `heuristic` for opt-in callback synthesis. `creates` marks a row that is no call: `caller_name` creates the object that holds the function `callee_name`. `impact`, `trace`, `explore` and `node` follow it, so whoever uses `makeStore()` is found for a change in what its `save()` calls. Named import aliases, direct namespace member calls and calls on an object whose class or interface is known can bind to a symbol while preserving `callee_name` as written. Function values and JSX tags provide reference evidence for dead-code recipes. See [the calls schema and resolver](./architecture.md#calls--function-scoped-call-edges-one-row-per-call-strict).
 
 ### `CallRow`
 
@@ -179,7 +179,7 @@ Output mode rendering `{from, to, label?, kind?}` rows as a Mermaid `flowchart L
 
 ### CRAP score / `symbols-by-crap-score` / `coverage_pct`
 
-Change Risk Anti-Patterns score per published formula: `CC² × (1 - coverage_pct/100)³ + CC` where `CC = symbols.complexity` and `coverage_pct` is the symbol's ingested coverage. Bundled recipe **`symbols-by-crap-score`** ranks symbols at or above `min_crap` (default 30). Without a coverage row the score is not measured — **`coverage_pct`** and **`crap_score`** are null and the symbol is not listed — load it with **`codemap ingest-coverage`**. Params `min_complexity` and `max_coverage` (measured percent) narrow the list.
+Change Risk Anti-Patterns score per published formula: `CC² × (1 - coverage_pct/100)³ + CC` where `CC = symbols.complexity` and `coverage_pct` is the symbol's ingested coverage. Bundled recipe **`symbols-by-crap-score`** ranks symbols at or above `min_crap` (default 30). A symbol without measured coverage has no score and is not listed; load coverage with **`codemap ingest-coverage`**. Params `min_complexity` and `max_coverage` (measured percent) narrow the list.
 
 ### `coverage` (table)
 
@@ -279,7 +279,7 @@ TS shape for one row of the `exports` table.
 
 ### fan-in
 
-Number of edges _into_ a file in the `dependencies` table — `COUNT(*) FROM dependencies WHERE to_path = ?`. Surfaces as the `fan-in` recipe (top files by inbound edges, i.e. **hubs**). **Importer-count ranking only** — not a detector for files nothing imports; N-file packs with sibling imports can all have non-zero fan-in yet be unreachable from a real entry point ([`plans/c9-plugin-layer.md`](./plans/c9-plugin-layer.md) closed-dead-subgraph caveat).
+Number of edges _into_ a file in the `dependencies` table — `COUNT(*) FROM dependencies WHERE to_path = ?`. Surfaces as the `fan-in` recipe (top files by inbound edges, i.e. **hubs**). **Not a dead-code detector:** N-file packs with sibling imports can all have non-zero fan-in yet be unreachable from a real entry point ([`plans/c9-plugin-layer.md`](./plans/c9-plugin-layer.md) closed-dead-subgraph caveat).
 
 ### fan-out
 
@@ -441,9 +441,9 @@ Key-value metadata table. Holds `schema_version`, `last_indexed_commit`, `indexe
 
 ## O
 
-### outcome aliases (`exported-functions-without-callers` / `deprecated` / `boundaries` / `most-imported` / `exports-by-coverage`)
+### outcome aliases (`no-callers` / `deprecated` / `boundaries` / `most-imported` / `least-covered`)
 
-Top-level CLI verbs that thin-wrap `query --recipe <id>`: `exported-functions-without-callers` → the recipe of the same name, `deprecated` → `deprecated-symbols`, `boundaries` → `rule-violations` with `kind=boundary`, `most-imported` → `fan-in`, `exports-by-coverage` → the recipe of the same name. For **git churn × complexity** use recipe **`churn-complexity`** (not the `most-imported` alias). Every `query` flag passes through (`--json`, `--format`, `--ci`, `--summary`, `--changed-since`, `--group-by`, `--params`, `--save-baseline`, `--baseline`). Mapping lives in `src/cli/aliases.ts` (`OUTCOME_ALIASES`). Capped at 5 to avoid alias-sprawl — promote a sixth only when the recipe becomes a headline outcome. Moat-A clean: the alias is a one-line rewrite, not a new primitive; the recipe IS the SQL. **Write alias (distinct):** `codemap rename` thin-wraps `apply rename-preview` (not `query --recipe`) — mapping in `src/cli/rename-alias.ts`; same Moat-A rule (no new write semantics).
+Top-level CLI verbs that thin-wrap `query --recipe <id>`: `no-callers` → `exported-functions-without-callers`, `deprecated` → `deprecated-symbols`, `boundaries` → `rule-violations` with `kind=boundary`, `most-imported` → `fan-in`, `least-covered` → `exports-by-coverage`. For **git churn × complexity** use recipe **`churn-complexity`** (not the `most-imported` alias). Every `query` flag passes through (`--json`, `--format`, `--ci`, `--summary`, `--changed-since`, `--group-by`, `--params`, `--save-baseline`, `--baseline`). Mapping lives in `src/cli/aliases.ts` (`OUTCOME_ALIASES`). Capped at 5 to avoid alias-sprawl — promote a sixth only when the recipe becomes a headline outcome. Moat-A clean: the alias is a one-line rewrite, not a new primitive; the recipe IS the SQL. **Write alias (distinct):** `codemap rename` thin-wraps `apply rename-preview` (not `query --recipe`) — mapping in `src/cli/rename-alias.ts`; same Moat-A rule (no new write semantics).
 
 ### oxc-parser
 

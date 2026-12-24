@@ -2,8 +2,8 @@
 anchor: global
 category: Symbol & reference lookup
 actions:
-  - type: inspect-env-vars
-    description: "Every distinct `process.env.X` access with its use count and the number of files it appears in."
+  - type: review-env-var
+    description: "The code reads this variable through `process.env` in `uses` places over `files` files."
 ---
 
 Environment variable accesses with use and file counts when auditing deployment configuration.
@@ -13,7 +13,5 @@ Every distinct `process.env.X` access in the codebase, with use count and file f
 ```bash
 codemap query --recipe env-var-audit
 ```
-
-Each row is one distinct variable name with `uses` (accesses) and `files` (files containing an access); filter the rows to compare against a schema or `.env.example` yourself.
 
 Only direct `process.env.X` patterns are detected; `Bun.env`, `Deno.env.get('X')`, `import.meta.env.X` (Vite) are not yet covered.

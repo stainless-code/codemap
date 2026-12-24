@@ -120,7 +120,7 @@ describe("codemap recipes", () => {
     const result = runCli("recipes");
     expect(result.exitCode).toBe(0);
     expect(result.out).toContain("Graphs & types\n");
-    expect(result.out).toMatch(/fan-in +Files ordered by importer count/);
+    expect(result.out).toMatch(/fan-in +Files by how many files import them/);
     expect(result.out).toMatch(
       /Project recipes\n +team-audit +Audit team naming rules\./,
     );

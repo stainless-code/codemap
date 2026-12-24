@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: Duplication, size & code shape
+category: Code shape
 params:
   - name: target
     type: string
@@ -12,9 +12,9 @@ params:
     default: 30
     description: Maximum rows to return (default 30; -1 for all)
 actions:
-  - type: inspect-copies
+  - type: review-copies
     auto_fixable: false
-    description: "Each row pairs a span of the target file with a span holding the same tokens; open both with `snippet`."
+    description: "The same code is in `copy_file`. Open both spans with `codemap snippet`."
 ---
 
 Where else the code of a file is, such as before a fix.

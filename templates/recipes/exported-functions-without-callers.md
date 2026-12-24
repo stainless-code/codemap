@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: CI & boundaries
+category: Usage & boundaries
 params:
   - name: path_prefix
     type: string
@@ -13,21 +13,26 @@ params:
     default: 100
     description: Maximum rows to return (default 100; -1 for all)
 actions:
-  - type: inspect-use-evidence
+  - type: review-uses
     auto_fixable: false
-    description: "Exported function with no found callers or bound reads, and no measured coverage above zero. `coverage_pct` is the measured value, or null when coverage was not measured for the function; `is_entry_file` = 1 when a framework loads the file by its place."
+    description: "No call or read of this exported function was found. `coverage_pct` 0 means that the measured tests never ran it, null that coverage was not measured for it. `is_entry_file` = 1: a framework loads the file by its place."
 ---
 
-Exported functions with no found callers or bound reads, and no measured coverage above zero, highest coverage evidence first.
+Exported functions with no caller or read in the index and no measured coverage above 0%, such as when looking for dead code.
 
 Combines two evidence axes:
 
 1. **Structural**: The exported function has no matching AST call or bound value or JSX read. Calls match by resolved symbol ID or by callee spelling; a call of a library's function or a test framework's global (`calls.callee_resolution_kind = 'library'`) doesn't count by its spelling. Functions without a body, such as `declare function`, are left out.
-2. **Runtime**: no `coverage` row OR `coverage_pct = 0`. The row's `coverage_pct` is null when no coverage was measured for the function, and `0` only when measured coverage is 0 — the two are not shown as the same value.
+2. **Runtime**: measured coverage of 0%, or none measured. A function that the tests ran is left out.
 
 Functions that a lazy import (`import("./module")`) can load are left out, also through a barrel.
 
-Rows are ordered by their coverage evidence: measured `coverage_pct = 0` first, then no measured coverage (`coverage_pct` null), then entry files (`is_entry_file` = 1). Without coverage data nothing is measured 0: run `codemap ingest-coverage <coverage-final.json|lcov.info>` (Istanbul or LCOV from any test runner) to load it, and the answer's warning says when no coverage is loaded at all.
+| `coverage_pct` | Meaning                                                                          |
+| -------------- | -------------------------------------------------------------------------------- |
+| `0`            | Coverage was measured, and the function never ran                                |
+| `null`         | Not measured: no coverage is loaded, or the report has no entry for the function |
+
+Entry files come last. Before them, functions with a measured 0% come first, then those without a measurement. Without any coverage a message says how to load it (`codemap ingest-coverage <coverage-final.json|lcov.info>`, Istanbul or LCOV from any test runner).
 
 If the list is cut at `row_limit`, a message names the total. Another message says that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install (type-only imports aside): code that only these imports use can then be listed too. It also says so when the project has `.vue`, `.svelte`, `.astro` or `.mdx` files whose imports are not read. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`.
 

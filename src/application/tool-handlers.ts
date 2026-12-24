@@ -97,9 +97,9 @@ import {
   getQueryRecipeIdentity,
   getQueryRecipeParams,
   brokenRecipeError,
+  RecipeError,
   getQueryRecipeSql,
   unknownQueryRecipeMessage,
-  unknownRecipeRenameHint,
 } from "./query-recipes";
 import { readAnswerNotices } from "./recipe-notices";
 import { resolveRecipeParams } from "./recipe-params";
@@ -242,7 +242,8 @@ const err = (error: string, status: ErrorStatus = 400) => ({
 export function indexErrorStatus(error: unknown): ErrorStatus {
   if (error instanceof IndexBuildingError) return 503;
   if (error instanceof IndexLockHeldError) return 503;
-  return error instanceof PartialIndexError ? 400 : 500;
+  if (error instanceof PartialIndexError) return 400;
+  return error instanceof RecipeError ? 404 : 500;
 }
 
 function indexReadErr(error: unknown) {
@@ -1256,7 +1257,7 @@ export function handleSaveBaseline(
       if (recipeSql === undefined) {
         return err(
           brokenRecipeError(args.recipe) ??
-            `save_baseline: unknown recipe "${args.recipe}".${unknownRecipeRenameHint(args.recipe)} List available recipes via the codemap://recipes resource.`,
+            `save_baseline: unknown recipe "${args.recipe}". List available recipes via the codemap://recipes resource.`,
           404,
         );
       }

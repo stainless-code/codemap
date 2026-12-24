@@ -1,15 +1,15 @@
 ---
 anchor: global
-category: Duplication, size & code shape
+category: Code shape
 actions:
-  - type: inspect-console-calls
+  - type: review-console-call
     auto_fixable: false
-    description: "Every direct `console.<method>(…)` call site with its position; `method` is the column the marker stored. Scope the list with your own SQL on `file_path` or `method`."
+    description: "A direct `console.<method>(…)` call. The list has every indexed file, also tests and scripts; `file_path` and `method` tell them apart."
 ---
 
-Direct `console.*` call sites with positions, by file and line.
+Every direct call of `console.*`, by file and line.
 
-Every direct `console.*` call in the indexed codebase:
+Tests and scripts are listed too. Filter by path for the rest:
 
 ```bash
 codemap query --recipe find-console-calls

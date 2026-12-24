@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: Duplication, size & code shape
+category: Code shape
 identity:
   - file_path
 params:
@@ -25,9 +25,9 @@ params:
     default: false
     description: Include copies in test files (test suites, *.test.* / *.test-d.* / *.spec.* / *.e2e.*, and test, tests, __tests__ or __mocks__ folders)
 actions:
-  - type: inspect-clone-span
+  - type: review-clone-span
     auto_fixable: false
-    description: "Files by duplicated code tokens, highest first. The `clones` recipe lists the instances behind each file."
+    description: "The file holds `duplicated_tokens` of code that also stands elsewhere. The recipe `clones` lists the places."
 ---
 
 Files ranked by duplicated code tokens: where copied code is concentrated.

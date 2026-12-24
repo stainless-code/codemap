@@ -62,7 +62,7 @@ function parityPayload(): {
       id: "adhoc-imports",
       sql: "SELECT file_path, source FROM imports ORDER BY file_path, source",
     },
-    { id: "recipe-fan-out", recipe: "fan-out" },
+    { id: "recipe-fan-out", recipe: "fan-out", params: "row_limit=10" },
     { id: "recipe-index-summary", recipe: "index-summary" },
     { id: "recipe-deprecated-symbols", recipe: "deprecated-symbols" },
     {

@@ -8,12 +8,7 @@ import { pathEscapesProjectRoot } from "../path-containment";
 import { CODEMAP_VERSION } from "../version";
 import { computeIndexFreshness } from "./index-freshness";
 import type { IndexFreshness } from "./index-freshness";
-import {
-  QUERY_RECIPES,
-  getQueryRecipeSql,
-  getQueryRecipeParams,
-} from "./query-recipes";
-import { resolveRecipeParams } from "./recipe-params";
+import { QUERY_RECIPES } from "./query-recipes";
 import type { ResolutionCoverage } from "./resolution-coverage";
 import { getIndexedContentHash, readSymbolSource } from "./show-engine";
 
@@ -264,7 +259,7 @@ export function classifyIntent(intent: string): {
     return {
       classified_as: "refactor-priority",
       matched_recipes: ["churn-complexity", "symbols-by-crap-score", "fan-in"],
-      hint: "churn-complexity ranks files by git churn × complexity (distinct from the `most-imported` alias → fan-in).",
+      hint: "churn-complexity ranks files by Git churn × complexity; the alias `most-imported` is fan-in, files by importer count.",
     };
   }
   if (/refactor|rename|restructur|extract|move\b/.test(t)) {
@@ -277,14 +272,14 @@ export function classifyIntent(intent: string): {
         "find-barrel-files",
         "deprecated-symbols",
       ],
-      hint: "churn-complexity lists files by git churn × complexity; fan-in and fan-out list importer / import counts.",
+      hint: "churn-complexity ranks files by Git churn × complexity; fan-in counts who imports a file, fan-out what it imports.",
     };
   }
   if (/bug|fix|debug|error|crash|broken|regress/.test(t)) {
     return {
       classified_as: "debug",
       matched_recipes: ["fan-in", "deprecated-symbols"],
-      hint: "`sample_markers` (TODO/FIXME) and deprecated-symbols; fan-in lists files by importer count.",
+      hint: "`sample_markers` has the TODO/FIXME notes and deprecated-symbols the deprecated code still in use; fan-in counts how many files a change can reach directly.",
     };
   }
   if (
@@ -298,14 +293,14 @@ export function classifyIntent(intent: string): {
         "exported-functions-without-callers",
         "unimported-exports",
       ],
-      hint: "exported-functions-without-callers lists exported functions with no found callers; coverage_pct is the measured value, or null when coverage was not measured for the function.",
+      hint: "exported-functions-without-callers: coverage_pct 0 means the measured tests never ran the function, null that it was not measured (load with ingest-coverage). unimported-exports: `reason` and `evidence_json` say what was looked at.",
     };
   }
   if (/test|coverage|spec|mock/.test(t)) {
     return {
       classified_as: "test",
       matched_recipes: ["files-largest", "fan-in", "symbols-by-crap-score"],
-      hint: "fan-in lists files by importer count; symbols-by-crap-score lists symbols by complexity and measured coverage.",
+      hint: "fan-in counts importers per file; symbols-by-crap-score combines complexity with measured coverage (load it with ingest-coverage).",
     };
   }
   if (/add|implement|create|new feature|introduce|build/.test(t)) {
@@ -471,47 +466,15 @@ export function readFanInHubs(
   db: CodemapDatabase,
   limit: number,
 ): FanInHubRow[] {
-  const base = getQueryRecipeSql("fan-in");
-  if (base === undefined) return [];
-  const declared = getQueryRecipeParams("fan-in");
-  if (declared?.some((param) => param.name === "row_limit")) {
-    const resolved = resolveRecipeParams({
-      recipeId: "fan-in",
-      declared,
-      provided: { row_limit: limit },
-    });
-    if (!resolved.ok) return [];
-    return db.query(base).all(...resolved.values) as FanInHubRow[];
-  }
-  const defaults = resolveRecipeParams({
-    recipeId: "fan-in",
-    declared,
-    provided: undefined,
-  });
-  if (!defaults.ok) return [];
-  const { sql, params } = capRecipeSqlLimit(base, limit);
-  return db.query(sql).all(...defaults.values, ...params) as FanInHubRow[];
-}
-
-export function capRecipeSqlLimit(
-  sql: string,
-  limit: number,
-): { sql: string; params: number[] } {
-  const trimmed = stripTrailingSqlLineComments(sql.trim()).replace(/;\s*$/, "");
-  if (/\bLIMIT\s+\d+\s*$/im.test(trimmed)) {
-    return {
-      sql: trimmed.replace(/\bLIMIT\s+\d+\s*$/im, "LIMIT ?"),
-      params: [limit],
-    };
-  }
-  return { sql: `${trimmed} LIMIT ?`, params: [limit] };
-}
-
-function stripTrailingSqlLineComments(sql: string): string {
-  return sql
-    .split("\n")
-    .map((line) => line.replace(/--[^\n]*$/, "").trimEnd())
-    .join("\n");
+  return db
+    .query<FanInHubRow>(
+      `SELECT to_path, COUNT(*) AS fan_in
+       FROM dependencies
+       GROUP BY to_path
+       ORDER BY fan_in DESC, to_path
+       LIMIT ?`,
+    )
+    .all(limit);
 }
 
 /** Only these counts: the `index-summary` recipe also walks every call. */

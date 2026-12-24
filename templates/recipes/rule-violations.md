@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: CI & boundaries
+category: Usage & boundaries
 params:
   - name: kind
     type: string
@@ -8,8 +8,8 @@ params:
     default: ""
     description: 'Only one kind of rule: boundary, banned-import or banned-call (default "", all of them)'
 actions:
-  - type: inspect-rule-violation
-    description: "Imports and calls that break a rule from your config; the row names the rule, its kind and the matched import or call. The rule itself is in your config."
+  - type: review-rule-violation
+    description: "This import or call matches a rule of your config: `rule_name` says which rule, `matched_value` what matched."
 ---
 
 Imports and calls that break a boundary or a rule of your config.

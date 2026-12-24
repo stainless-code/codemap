@@ -153,7 +153,7 @@ describe("recipe actions on the command line", () => {
 
   it("has them once per gate", () => {
     const [old, none] = run("gate", "--json").json().gates;
-    expect(old.actions[0].type).toBe("inspect-deprecated-uses");
+    expect(old.actions[0].type).toBe("review-deprecated-uses");
     expect(old.rows).toHaveLength(2);
     expect(old.rows[0]).not.toHaveProperty("actions");
     expect(none).not.toHaveProperty("actions");

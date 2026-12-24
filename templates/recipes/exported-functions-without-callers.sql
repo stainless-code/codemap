@@ -85,11 +85,8 @@ WHERE s.kind = 'function'
   AND (c.coverage_pct IS NULL OR c.coverage_pct = 0)
   AND sup.id IS NULL
 ORDER BY
-  CASE
-    WHEN s.file_path IN (SELECT path FROM entry_files) THEN 2
-    WHEN c.coverage_pct = 0 THEN 0
-    ELSE 1
-  END,
+  is_entry_file ASC,
+  c.coverage_pct ASC NULLS LAST,
   s.file_path ASC,
   s.line_start ASC,
   s.name ASC

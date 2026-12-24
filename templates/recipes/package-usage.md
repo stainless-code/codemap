@@ -13,9 +13,9 @@ params:
     default: 200
     description: Maximum rows to return (default 200; -1 for all)
 actions:
-  - type: inspect-package-usage
+  - type: review-package-usage
     auto_fixable: false
-    description: "Imports of a library (or of every library): the imported name and the files that import it, by file count."
+    description: "`files` files take this name from the library, or import the library when no `package` is given."
 ---
 
 Which libraries the project uses, or which names of one library, and in how many files.

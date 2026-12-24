@@ -70,6 +70,9 @@ describe("a query that needs a feature which is off", () => {
     [[FTS_SQL], SEARCH_OFF],
     [["--recipe", "files-by-coverage"], NO_COVERAGE],
     [["--recipe", "exports-by-coverage"], NO_COVERAGE],
+    [["--recipe", "symbols-by-crap-score"], NO_COVERAGE],
+    [["--recipe", "exported-functions-without-callers"], NO_COVERAGE],
+    [["--recipe", "fan-in"], NO_COVERAGE],
     [["--recipe", "churn-complexity"], NO_HISTORY],
   ])("%p says so on stderr and keeps the JSON", (args, message) => {
     const result = project.run("query", "--json", ...args);
@@ -78,15 +81,8 @@ describe("a query that needs a feature which is off", () => {
     expect(result.stderr).toContain(message);
   });
 
-  it.each([
-    [
-      "an answer that marks unmeasured code itself",
-      "exported-functions-without-callers",
-    ],
-    ["an answer that estimates coverage", "symbols-by-crap-score"],
-    ["an unrelated recipe", "fan-in"],
-  ])("says nothing about coverage for %s", (_case, recipe) => {
-    const result = project.run("query", "--json", "--recipe", recipe);
+  it("says nothing about coverage for an unrelated recipe", () => {
+    const result = project.run("query", "--json", "--recipe", "fan-out");
     expect(result.status).toBe(0);
     expect(result.stderr).not.toContain(NO_COVERAGE);
   });
@@ -179,6 +175,7 @@ describe("a gate on data that is missing", () => {
     [{ recipe: "clones" }, CLONES_OFF],
     [{ sql: FTS_SQL }, SEARCH_OFF],
     [{ recipe: "files-by-coverage" }, NO_COVERAGE],
+    [{ recipe: "symbols-by-crap-score" }, NO_COVERAGE],
     [{ recipe: "churn-complexity" }, NO_HISTORY],
   ])("%p fails and names the reason", (query, message) => {
     for (const level of ["error", "warning"]) {
@@ -191,6 +188,24 @@ describe("a gate on data that is missing", () => {
       expect(json.status).toBe(1);
       expect(JSON.parse(json.stdout).error).toContain(message);
     }
+  });
+
+  it("counts the rows of a recipe that only adds coverage to them", () => {
+    project.configure(
+      gate({ recipe: "exported-functions-without-callers" }, { max: 1 }),
+    );
+    const result = project.run("gate", "--json");
+    expect(result.status, result.stdout).toBe(0);
+    expect(JSON.parse(result.stdout).gates[0].count).toBe(1);
+  });
+
+  it("names the new name of a renamed recipe", () => {
+    project.configure(gate({ recipe: "untested-and-dead" }));
+    const result = project.run("gate", "--json");
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout).error).toContain(
+      'Gate "Check" recipe: "untested-and-dead" is now called "exported-functions-without-callers".',
+    );
   });
 });
 

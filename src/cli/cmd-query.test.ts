@@ -980,11 +980,11 @@ describe("listQueryRecipeCatalog", () => {
     const cat = listQueryRecipeCatalog();
     const fanOut = cat.find((r) => r.id === "fan-out");
     expect(fanOut?.actions).toBeDefined();
-    expect(fanOut?.actions?.[0]).toMatchObject({ type: "inspect-fan-out" });
+    expect(fanOut?.actions?.[0]).toMatchObject({ type: "review-fan-out" });
 
     const deprecated = cat.find((r) => r.id === "deprecated-symbols");
     expect(deprecated?.actions?.[0]).toMatchObject({
-      type: "inspect-deprecated-uses",
+      type: "review-deprecated-uses",
     });
   });
 
@@ -1000,8 +1000,8 @@ describe("getQueryRecipeActions", () => {
   it("returns the action template for a recipe with actions", () => {
     const actions = getQueryRecipeActions("fan-in");
     expect(actions).toBeDefined();
-    expect(actions?.[0]?.type).toBe("inspect-fan-in");
-    expect(actions?.[0]?.description).toMatch(/importer count/i);
+    expect(actions?.[0]?.type).toBe("review-fan-in");
+    expect(actions?.[0]?.description).toMatch(/files import this file/);
   });
 
   it("returns undefined for recipes without actions", () => {

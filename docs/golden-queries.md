@@ -72,23 +72,23 @@ Some bundled recipes add optional **`reason`** (TEXT) and **`evidence_json`** (T
 
 ### Coverage columns (CRAP / enrichment recipes)
 
-`symbols-by-crap-score` adds **`coverage_pct`** and **`crap_score`** on each row, both from ingested coverage: a symbol without a coverage row has no measured coverage, so it is not listed at all. Goldens assert the measured values; measured-only behaviour is also covered by `scripts/symbols-by-crap-score-measured.test.mjs`.
+`symbols-by-crap-score` adds **`coverage_pct`** and **`crap_score`** on each row, both from ingested coverage: a symbol without measured coverage is not listed.
 
-### Coverage evidence (no-caller recipes)
+### Coverage columns (`exported-functions-without-callers`)
 
-`exported-functions-without-callers` rows carry **`coverage_pct`** — the measured value, or null when no coverage was measured for the function — and **`is_entry_file`** for files a framework loads by place. Rows order by coverage evidence: measured 0, then null, then entry files. Goldens: `exported-functions-without-callers` (post-ingest mix) and `exported-functions-without-callers-no-ingest` (`preSetup: clear-coverage`, `everyRowFieldEquals` on `coverage_pct: null`). The entry-file rules stand in the SQL of both `exported-functions-without-callers` and `unimported-exports`; `src/application/exported-functions-recipes.test.ts` checks that they agree.
+`exported-functions-without-callers` rows carry **`coverage_pct`** — the measured value, or null when no coverage was measured for the function — and **`is_entry_file`** for files a framework loads by place. Rows order by coverage evidence: measured 0, then null, then entry files. Goldens: `exported-functions-without-callers` (post-ingest mix) and `exported-functions-without-callers-no-ingest` (`preSetup: clear-coverage`, `everyRowFieldEquals` on `coverage_pct: null`). The entry-file rules stand in the SQL of both `exported-functions-without-callers` and `unimported-exports`; `src/application/dead-code-recipes.test.ts` checks that they agree.
 
 ### Notices
 
 [`recipe-notices.ts`](../src/application/recipe-notices.ts) adds what rows can't say. The CLI prints it to stderr, MCP adds an `@codemap/warning` block, HTTP sets `X-Codemap-Warning`.
 
-- **Missing data** ([`missing-data.ts`](../src/application/missing-data.ts)), for recipes and ad-hoc SQL: `clones` or `fts5` is off, no coverage, no churn, no rules of the asked kind in the config. The tables after `FROM` / `JOIN` decide what a query needs; a table that an outer join (`LEFT`, `RIGHT`, `FULL`) can leave out is optional. A recipe about exports belongs in `EXPORT_RECIPES`, so that it names files with `module.exports`.
+- **Missing data** ([`missing-data.ts`](../src/application/missing-data.ts)), for recipes and ad-hoc SQL: `clones` or `fts5` is off, no coverage, no churn, no rules of the asked kind in the config. The tables after `FROM` / `JOIN` decide what a query needs; a table that an outer join (`LEFT`, `RIGHT`, `FULL`) can leave out is optional: ad-hoc SQL gets no message then, a recipe gets one but doesn't count as blind. A recipe about exports belongs in `EXPORT_RECIPES`, so that it names files with `module.exports`.
 - **Dead-code recipes**: `row_limit` cut the list, or imports of own packages can't be followed.
 - **Copied code** (`clones`, `duplicates`): `group_limit` cut the list. The column that names a group is in `GROUP_COLUMNS`.
 
 A gate throws, and `query --ci` exits 1, when the answer is blind (`isBlind`).
 
-### Churn / hotspot columns (`churn-complexity` recipe)
+### Churn columns (`churn-complexity` recipe)
 
 `churn-complexity` ranks indexed files or symbols by git churn × cyclomatic complexity. File grain (default): **`file_path`**, null **`symbol_name`** / **`symbol_kind`** / **`line_start`**, **`max_complexity`**, **`avg_complexity`**, churn fields, scores. Symbol grain (`by_symbol=true`): **`symbol_name`**, **`symbol_kind`**, **`line_start`**, **`max_complexity`**. Optional **`path_prefix`** scopes to a subtree. Goldens: `churn-complexity`, `churn-complexity-by-symbol`, `churn-complexity-path-prefix` (fixture churn seeded via **`seed-file-churn`**).
 

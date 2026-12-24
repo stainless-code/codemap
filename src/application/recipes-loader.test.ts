@@ -378,13 +378,13 @@ describe("extractFrontmatterAndBody — YAML actions parser", () => {
   it("parses a single action with type only", () => {
     const md = `---
 actions:
-  - type: inspect-fan-out
+  - type: review-coupling
 ---
 Body line one
 Body line two
 `;
     const r = extractFrontmatterAndBody(md);
-    expect(r.actions).toEqual([{ type: "inspect-fan-out" }]);
+    expect(r.actions).toEqual([{ type: "review-coupling" }]);
     expect(r.body.startsWith("Body line one")).toBe(true);
   });
 
@@ -542,7 +542,7 @@ describe("readRecipesFromDir — frontmatter integration", () => {
       join(dir, "fan-out.md"),
       `---
 actions:
-  - type: inspect-fan-out
+  - type: review-coupling
     description: "High fan-out usually means orchestrator role."
 ---
 
@@ -553,7 +553,7 @@ Top 10 files by dependency fan-out (edge count)
     expect(r).toHaveLength(1);
     expect(r[0]!.actions).toEqual([
       {
-        type: "inspect-fan-out",
+        type: "review-coupling",
         description: "High fan-out usually means orchestrator role.",
       },
     ]);

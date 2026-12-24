@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: Duplication, size & code shape
+category: Code shape
 params:
   - name: min_lines
     type: number
@@ -18,14 +18,12 @@ params:
     default: 50
     description: Maximum rows to return (default 50; -1 for all)
 actions:
-  - type: inspect-large-functions
+  - type: review-large-function
     auto_fixable: false
-    description: "Function-shaped symbols by body size in lines, highest first; `complexity` and `nesting_depth` are columns of the same row."
+    description: "The function has `body_line_count` lines. `complexity` and `nesting_depth` say how much it branches and nests."
 ---
 
-Function-shaped symbols by body size in lines, highest first, restricted by `min_lines` (default 50) and `path_prefix`, up to `row_limit` (default 50).
-
-Functions, arrows, and methods whose `body_line_count` is at least `min_lines` (default 50), ranked by size. `complexity` and `nesting_depth` are columns of the same row.
+Functions and methods by length, longest first, with their complexity; from 50 lines up, top 50 by default.
 
 ```bash
 codemap query --recipe large-functions

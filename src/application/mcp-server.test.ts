@@ -558,7 +558,7 @@ describe("MCP server — query_recipe tool", () => {
       ) as Array<{ type: string }>;
       expect(actions.map((a) => a.type)).toEqual(
         expect.arrayContaining([
-          "inspect-deprecated-uses",
+          "review-deprecated-uses",
           "apply-migrate-deprecated",
         ]),
       );
@@ -1393,7 +1393,7 @@ describe("MCP server — query baseline compare", () => {
       expect(json.added[0]).not.toHaveProperty("actions");
       expect(json.actions?.map((a) => a.type)).toEqual(
         expect.arrayContaining([
-          "inspect-deprecated-uses",
+          "review-deprecated-uses",
           "apply-migrate-deprecated",
         ]),
       );

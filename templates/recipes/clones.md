@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: Duplication, size & code shape
+category: Code shape
 params:
   - name: min_tokens
     type: number
@@ -28,9 +28,9 @@ params:
     default: 50
     description: Maximum groups to return (default 50; -1 for all)
 actions:
-  - type: inspect-clone-span
+  - type: review-clone-span
     auto_fixable: false
-    description: "Token runs repeated across files, grouped by run length; open an instance with `snippet` at its `file_path` and `line_start`."
+    description: "The same run of tokens stands in every place of the group. Compare them with `codemap snippet`."
 ---
 
 Copy-pasted token spans grouped across files, so duplicated blocks surface even when they sit inside different larger functions.

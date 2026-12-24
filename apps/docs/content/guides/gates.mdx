@@ -42,18 +42,18 @@ Fetch `origin/main` and enough history to resolve its merge base with `HEAD`. Bo
 
 This counts files that are in no cycle at the base, not cycles. Type-only imports do not count. A file that was already in a cycle does not count again when it gets another one, or when one of its imports becomes lazy or stops being lazy. Inherited rows do not count toward the limit.
 
-## Allow a budget for exported functions without callers
+## Limit exported functions without callers
 
 ```json
 {
   "gates": [
     {
-      "name": "Exported functions without callers budget",
+      "name": "Exported functions without callers",
       "recipe": "exported-functions-without-callers",
       "scope": "all",
       "max": 20,
       "level": "warning",
-      "message": "Exported functions without found callers are over the budget."
+      "message": "More exported functions without callers than agreed."
     }
   ]
 }
@@ -88,7 +88,7 @@ A gate fails with an error and exit code 1, whatever its `level`, when Codemap d
 - a recipe asks about exports, and more files use `module.exports` or `exports.name` than ES exports
 - the recipe `rule-violations` is asked, and the config has no `boundaries` or `rules` of the asked kind
 
-`codemap query … --ci` exits with 1 in the same cases. For your own SQL, Codemap looks at the tables after `FROM` and `JOIN`. A table that an outer join can leave out, as in `LEFT JOIN coverage`, counts as optional. The recipes `exported-functions-without-callers` and `symbols-by-crap-score` also work without coverage data.
+`codemap query … --ci` exits with 1 in the same cases. For your own SQL, Codemap looks at the tables after `FROM` and `JOIN`. A table that an outer join can leave out, as in `LEFT JOIN coverage`, counts as optional. The recipe `exported-functions-without-callers` also works without coverage data.
 
 ## Build a gate from a query
 

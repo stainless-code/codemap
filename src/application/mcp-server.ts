@@ -33,11 +33,7 @@ import {
 } from "./mcp-tool-allowlist";
 import type { McpToolName } from "./mcp-tool-allowlist";
 import { withToolAnnotations } from "./mcp-tool-annotations";
-import {
-  buildRecipeScope,
-  listQueryRecipeCatalog,
-  unknownRecipeRenameHint,
-} from "./query-recipes";
+import { buildRecipeScope, listQueryRecipeCatalog } from "./query-recipes";
 import {
   decodeEscapes,
   readResource,
@@ -629,7 +625,7 @@ function registerResources(server: McpServer): void {
       const payload = readResource(`codemap://recipes/${id}`);
       if (payload === undefined) {
         throw new Error(
-          `codemap: unknown recipe "${id}".${unknownRecipeRenameHint(id)} Read codemap://recipes for the catalog.`,
+          `codemap: unknown recipe "${id}". Read codemap://recipes for the catalog.`,
         );
       }
       return {

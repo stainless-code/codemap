@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: Duplication, size & code shape
+category: Code shape
 params: []
 actions:
   - type: navigate-to-await-in-loop

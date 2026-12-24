@@ -1,9 +1,5 @@
--- CRAP score over ingested coverage only:
--- CC^2 * (1 - coverage_pct/100)^3 + CC  (CC = symbols.complexity).
--- Without a coverage row for a symbol, coverage_pct and crap_score are NULL:
--- the score is not measured, and no static substitute stands in for it.
 WITH params(min_crap, min_complexity, max_coverage, row_limit) AS (
-  SELECT COALESCE(?, 30), COALESCE(?, 1), COALESCE(?, 100), COALESCE(?, 50)
+  SELECT ?, ?, ?, ?
 ),
 scored AS (
   SELECT
@@ -20,21 +16,12 @@ scored AS (
       2
     ) AS crap_score
   FROM symbols s
-  LEFT JOIN coverage c
+  JOIN coverage c
     ON c.file_path = s.file_path
    AND c.name = s.name
    AND c.line_start = s.line_start
-  WHERE s.complexity IS NOT NULL
 )
-SELECT
-  s.name,
-  s.kind,
-  s.file_path,
-  s.line_start,
-  s.line_end,
-  s.complexity,
-  s.coverage_pct,
-  s.crap_score
+SELECT s.*
 FROM scored s
 CROSS JOIN params p
 WHERE s.crap_score >= p.min_crap

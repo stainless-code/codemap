@@ -72,7 +72,7 @@ echo '{"statements":["SELECT 1","SELECT COUNT(*) AS n FROM symbols"]}' \
 codemap query batch --file queries.json --summary --compact
 ```
 
-Outcome aliases (pass query flags through): `exported-functions-without-callers`, `deprecated`, `boundaries`, `most-imported` (→ `fan-in`), `exports-by-coverage`.
+Outcome aliases (pass query flags through): `no-callers` (→ `exported-functions-without-callers`), `deprecated`, `boundaries`, `most-imported` (→ `fan-in`), `least-covered` (→ `exports-by-coverage`).
 
 ## verify
 

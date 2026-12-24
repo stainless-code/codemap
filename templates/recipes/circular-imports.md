@@ -10,9 +10,9 @@ params:
     default: false
     description: When true, also list cycles that exist only through type-only imports.
 actions:
-  - type: inspect-import-cycle
+  - type: review-import-cycle
     auto_fixable: false
-    description: "Files in an import cycle; `path` is the shortest way the file imports itself through other files. Open a file on the path with `snippet` to read its imports."
+    description: "The file imports itself through other files; `path` is the shortest way back. Open a file on it with `codemap snippet` to see what the import is for."
 ---
 
 Files grouped by import cycle when investigating circular dependencies.

@@ -2,15 +2,15 @@
 anchor: global
 category: Coverage & churn
 actions:
-  - type: inspect-churn-complexity
+  - type: review-churn-complexity
     auto_fixable: false
-    description: "File or symbol rows by `weighted_commits × complexity`, highest first. Distinct from the `most-imported` alias, which lists the `fan-in` recipe (import counts only)."
+    description: "A file (or function, with `by_symbol=true`) that changes and branches: `churn_complexity_score` = `weighted_commits` × complexity. Read it with `codemap snippet`; `fan-in` says how many files import it."
 params:
   - name: row_limit
     type: number
     required: false
     default: 20
-    description: Maximum rows to return (default 20)
+    description: Maximum rows to return (default 20; -1 for all)
   - name: min_complexity
     type: number
     required: false
@@ -28,9 +28,9 @@ params:
     description: Limit to files under this path prefix (e.g. src/lib/)
 ---
 
-Files or symbols ranked by git churn times cyclomatic complexity, highest first, up to `row_limit` (default 20).
+Files or functions by Git churn times cyclomatic complexity, highest first; top 20 by default.
 
-Files or symbols ranked by **git churn × cyclomatic complexity**. Distinct from the outcome alias `codemap most-imported` (import **fan-in** via the `fan-in` recipe). Without `file_churn` rows the answer is empty and carries a warning.
+Not the alias `codemap most-imported`, which counts importers (`fan-in`). Without Git history or ingested churn the list is empty and a message says so.
 
 Default: git refresh every index (`churn.halfLifeDays`, `churn.since` / `--churn-since`). When config `churn.file` is set, that JSON loads on every index and **skips** git log (including in git repos). Manual twin: `codemap ingest-churn <file.json>` for non-git repos and CI fixtures.
 

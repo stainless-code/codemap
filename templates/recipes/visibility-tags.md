@@ -18,16 +18,14 @@ params:
     default: 100
     description: Maximum rows to return (default 100; -1 for all)
 actions:
-  - type: inspect-visibility-tag
-    description: "Symbols with a JSDoc visibility tag; `visibility` is the tag's value (`public`, `internal`, `private` or as written)."
+  - type: review-visibility
+    description: "The JSDoc comment of this symbol has the tag in `visibility`, such as `internal` for `@internal`."
 ---
 
-Symbols with a JSDoc `visibility` tag, by file and line, up to `row_limit` (default 100).
+Symbols with a JSDoc tag that says who may use them, such as `@internal`, by file and line; 100 by default.
 
 The `visibility` column is structured (parsed at index time, not regex on `doc_comment`).
 
 ```bash
 codemap query --recipe visibility-tags --params visibility=internal,path_prefix=src/api/
 ```
-
-Rows come by file and line, up to `row_limit` (default 100). Narrow with `visibility` and `path_prefix` when there are more.

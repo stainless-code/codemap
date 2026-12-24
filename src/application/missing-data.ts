@@ -42,7 +42,7 @@ const SOURCES: readonly {
     tables: ["coverage"],
     isMissing: (db) => isEmpty(db, "coverage"),
     message:
-      "No coverage data is loaded, so this answer can't tell tested code from untested code. Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.",
+      "No coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.",
   },
   {
     tables: ["file_churn"],
@@ -87,21 +87,24 @@ export function findMissingData(
     bindValues: readonly QueryBindValue[];
   },
 ): MissingData[] {
+  const sources = sqlSources(sql);
   const tables = new Set(
-    sqlSources(sql)
-      .filter(({ isOptional }) => !isOptional)
-      .map(({ table }) => table),
+    sources.filter(({ isOptional }) => !isOptional).map(({ table }) => table),
+  );
+  const optional = new Set(
+    recipeId === undefined ? [] : sources.map(({ table }) => table),
   );
   const missingChurnFile = missingChurnFilePath();
   const missing: MissingData[] = SOURCES.filter(
     (source) =>
-      source.tables.some((table) => tables.has(table)) && source.isMissing(db),
+      source.tables.some((table) => tables.has(table) || optional.has(table)) &&
+      source.isMissing(db),
   ).map((source) => ({
     message:
       source.tables.includes("file_churn") && missingChurnFile !== null
         ? `The configured churn file ${missingChurnFile} does not exist, and the index has no churn rows, so this answer says nothing about changes. Run Codemap in a Git repository, or load the history with \`codemap ingest-churn <file>\`.`
         : source.message,
-    isBlind: true,
+    isBlind: source.tables.some((table) => tables.has(table)),
   }));
   const rules = missingRules(
     db,

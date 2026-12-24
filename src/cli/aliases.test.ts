@@ -37,10 +37,12 @@ describe("isOutcomeAlias", () => {
 
 describe("resolveOutcomeAlias", () => {
   it("rewrites a bare alias to query --recipe <id>", () => {
-    expect(resolveOutcomeAlias(["exported-functions-without-callers"])).toEqual(
-      ["query", "--recipe", "exported-functions-without-callers"],
-    );
-    expect(resolveOutcomeAlias(["exports-by-coverage"])).toEqual([
+    expect(resolveOutcomeAlias(["no-callers"])).toEqual([
+      "query",
+      "--recipe",
+      "exported-functions-without-callers",
+    ]);
+    expect(resolveOutcomeAlias(["least-covered"])).toEqual([
       "query",
       "--recipe",
       "exports-by-coverage",

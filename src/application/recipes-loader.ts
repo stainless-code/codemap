@@ -7,7 +7,7 @@ import { join } from "node:path";
  * fills in. Ad-hoc SQL never carries actions.
  */
 export interface RecipeAction {
-  /** Stable kebab-case verb the agent can key off (`delete-file`, `inspect-deprecated-uses`, …). */
+  /** Stable kebab-case verb the agent can key off (`delete-file`, `review-copies`, …). */
   type: string;
   /** Defaults to `false` when omitted. */
   auto_fixable?: boolean;

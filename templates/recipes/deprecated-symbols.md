@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: CI & boundaries
+category: Usage & boundaries
 params:
   - name: places
     type: boolean
@@ -8,8 +8,8 @@ params:
     default: false
     description: "List every use, with the function and component around it, instead of one row per deprecated thing."
 actions:
-  - type: inspect-deprecated-uses
-    description: "One row per `@deprecated` declaration with its use count, or per use with `places=true`. `reason` says whether `uses` was fully counted or is empty because the uses were not followed."
+  - type: review-deprecated-uses
+    description: "A declaration marked `@deprecated`; `uses` counts how often it is still used, and `reason` says how to read an empty count. `places=true` lists every use."
   - type: apply-migrate-deprecated
     description: "Rewrite call/import sites — fill `{{row.name}}` with the row's `name`, REPLACEMENT with the new identifier."
     command: codemap apply migrate-deprecated --params symbol={{row.name}},replacement=REPLACEMENT --dry-run

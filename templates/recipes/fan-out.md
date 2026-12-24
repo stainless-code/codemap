@@ -8,15 +8,10 @@ params:
     default: 10
     description: Maximum rows to return (default 10; -1 for all)
 actions:
-  - type: inspect-fan-out
-    description: "Files by dependency count, highest first; `sample_targets` names the first five imported files, by path."
+  - type: review-fan-out
+    description: "This file imports `deps` files. `sample_targets` has the first five; the table `dependencies` has all of them."
 ---
 
-Files ranked by dependency count (`deps`), highest first, up to `row_limit` (default 10).
+Files by how many files they import, highest first; top 10 by default.
 
-`sample_targets` names the first five files, by path. The `dependencies` table aggregates static imports, `export … from` barrel re-exports, and resolved dynamic `import()` edges, with provenance in `dependencies.kind`.
-
-```bash
-codemap query --recipe fan-out
-codemap query --recipe fan-out --params row_limit=50
-```
+`deps` counts static imports, `export … from` re-exports, and dynamic `import()` with a known target (`dependencies.kind` tells them apart). `sample_targets` names the first five, by path. The recipe `fan-in` counts the other direction.
