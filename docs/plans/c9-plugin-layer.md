@@ -2,6 +2,8 @@
 
 > **Status:** open. The built-in part shipped another way, see [What exists](#what-exists). Open: rules that a project or a package can add, and reachability.
 >
+> **Trigger:** an open idea without a date, until a real framework turns up that the built-in rules can't cover.
+>
 > **Motivator:** the **closed dead subgraph** — a group of files that import each other, so every file has a non-zero fan-in, but that no real entry point reaches. `fan-in` / `fan-out` rank hotspots, they do not find unreachable files. That needs to know the entry points.
 >
 > **Roadmap:** [§ Core substrate & platform](../roadmap.md#core-substrate--platform)

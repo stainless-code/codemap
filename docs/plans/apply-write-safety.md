@@ -22,13 +22,8 @@ In [`apply-engine.ts`](../../src/application/apply-engine.ts), used by every tra
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | W.1 | **Check again before the write.** Phase 2 reads the files again and compares their hash with the one in `sourceCache`. A mismatch is a conflict, and the whole run stops before the first write. |
 | W.2 | **Flush before the rename.** Open, write, `fsync` and close the temporary file, then rename it.                                                                                                  |
-| W.3 | **Mixed line endings.** Skip a file that has both `\r\n` and bare `\n`, with the conflict reason `mixed line endings`. See Q1.                                                                   |
 
-Start with W.1. A rollback across files stays out of scope ([rejected alternatives](../architecture.md#apply--input-modes-transport-and-policy)), and so do lock files.
-
-## Open questions
-
-- **Q1 — Is W.3 still wanted?** The engine splits on `\n` only and joins with `\n`, so it already keeps mixed line endings as they are. The rule would refuse files that work today.
+Start with W.1. A rollback across files stays out of scope ([rejected alternatives](../architecture.md#apply--input-modes-transport-and-policy)), and so do lock files. Files with mixed line endings are not refused: the engine keeps them as they are.
 
 ## Acceptance
 

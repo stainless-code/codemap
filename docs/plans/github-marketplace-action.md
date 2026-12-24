@@ -45,5 +45,5 @@ They hold for every change to the Action. Inputs and defaults live in [`action.y
 5. In a public test repository, open a pull request with `- uses: stainless-code/codemap@v1` and check that the findings show up in Code Scanning.
 6. Follow-up pull request:
    - Change `@main` to `@v1` in the guide, and name the Action in the root README.
-   - Decide who moves `v1` afterwards. [`release.yml`](../../.github/workflows/release.yml) doesn't do it.
+   - Moving `v1` after each release is a step of [`release.yml`](../../.github/workflows/release.yml), not done by hand. The step doesn't exist yet and is part of [#321](https://github.com/stainless-code/codemap/issues/321).
    - Delete this plan and its roadmap entry. Move Q4 and Q6 to the roadmap.

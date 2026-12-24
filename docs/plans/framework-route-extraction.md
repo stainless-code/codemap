@@ -4,7 +4,7 @@
 >
 > **Motivator:** Agents ask "what handles `/api/users`?", and the index has no answer. The view `framework_entry_files` knows files that hold a route by their place, but not the path, the method or the handler.
 >
-> **Roadmap:** [§ Backlog](../roadmap.md#backlog) · extends [c9-plugin-layer](./c9-plugin-layer.md) · ships after C.9 contract exists
+> **Roadmap:** [§ Backlog](../roadmap.md#backlog) · doesn't wait for [C.9](./c9-plugin-layer.md): [#624](https://github.com/stainless-code/codemap/issues/624) shows that it works without plugins
 
 ---
 
@@ -12,7 +12,7 @@
 
 | #   | Decision                                                                                                                                                  | Source                                                           |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| L.1 | **Extends C.9 plugin contract** — plugins may emit route rows, not just entry-point hints.                                                                | [c9-plugin-layer](./c9-plugin-layer.md)                          |
+| L.1 | **Built in, without plugins.** If C.9 ever ships, its plugins may add route rows to the same table.                                                       | [#624](https://github.com/stainless-code/codemap/issues/624)     |
 | L.2 | **Moat-B substrate** — new table `routes` (or `http_routes`): `method`, `path_pattern`, `handler_symbol`, `file_path`, `line_start`, `framework`.         | [Moat B](../roadmap.md#moats-load-bearing)                       |
 | L.3 | **Moat-A exposure** — bundled recipe `http-routes` + parametrised `find-route-by-path`.                                                                   | Moat A                                                           |
 | L.4 | **Static extraction only** — regex/AST patterns on oxc-parsed files; no runtime route registration.                                                       | [Floor — No JS execution](../roadmap.md#floors-v1-product-shape) |
@@ -37,9 +37,9 @@ CREATE TABLE http_routes (
 
 ---
 
-## Bundled plugins (v1)
+## Built-in extractors (v1)
 
-| Plugin id      | Detect                                | Extract patterns                      |
+| Framework      | Detect                                | Extract patterns                      |
 | -------------- | ------------------------------------- | ------------------------------------- |
 | `express`      | `express` import / `app.get/post/...` | CallExpression on `app`/`router`      |
 | `react-router` | `createBrowserRouter`, `<Route path=` | JSX `Route` elements + config objects |
@@ -49,13 +49,10 @@ CREATE TABLE http_routes (
 
 ## Implementation steps
 
-1. Resolve C.9 Q1–Q3 (plugin contract + discovery + schema)
-2. Add `http_routes` table + SCHEMA_VERSION bump
-3. Implement three bundled plugins as static config or TS modules (no runtime eval)
-4. Index hook: run plugins after file parse, insert rows
-5. Recipes: `http-routes`, `find-route-by-path` (param `path_pattern`)
-6. Update `untested-and-dead` / reachability docs when combined with C.9
-7. Golden fixtures: minimal Express + React Router apps
+1. Add `http_routes` table + SCHEMA_VERSION bump
+2. Start with NestJS, from the `decorators` table; then Express and React Router as modules in `src/extractors/`
+3. Recipes: `http-routes`, `find-route-by-path` (param `path_pattern`)
+4. Golden fixtures: minimal Express + React Router apps
 
 ---
 
@@ -69,7 +66,6 @@ CREATE TABLE http_routes (
 
 ## Dependencies
 
-- **Blocked on** [c9-plugin-layer](./c9-plugin-layer.md) plugin loader (Q1–Q2 minimum)
 - [#624](https://github.com/stainless-code/codemap/issues/624) — NestJS routes. A draft query already found nearly all of them from the shipped tables; decide it together with this plan.
 - Synergy with JSX callback-synthesis heuristic `calls` (shipped [#164](https://github.com/stainless-code/codemap/pull/164); [architecture § `calls`](../architecture.md#calls--function-scoped-call-edges-one-row-per-call-strict)) for handler resolution
 
@@ -77,4 +73,4 @@ CREATE TABLE http_routes (
 
 ## Revisit trigger
 
-Ship when C.9 contract lands OR ≥2 consumers request concrete framework targets (per roadmap).
+Ship when ≥2 consumers request concrete framework targets.

@@ -61,7 +61,7 @@ Prioritized agent & indexing ops queue (2026-05). Reference: [agents.md](./agent
 
 **P2 — strategic (trigger-gated where noted)**
 
-- [ ] **Framework route extraction** — Express / React Router / NestJS `http_routes` substrate. Plan: [`plans/framework-route-extraction.md`](./plans/framework-route-extraction.md). Blocked on C.9 contract. Effort: L.
+- [ ] **Framework route extraction** — Express / React Router / NestJS `http_routes` substrate. Plan: [`plans/framework-route-extraction.md`](./plans/framework-route-extraction.md). Effort: L.
 - [ ] **Cross-project MCP root** — optional `root` on tools + DB cache. Plan: [`plans/cross-project-mcp-root.md`](./plans/cross-project-mcp-root.md). Effort: M.
 - [ ] **FTS default-on evaluation** — measure DB size tax; maybe flip default. Plan: [`plans/fts-default-on-evaluation.md`](./plans/fts-default-on-evaluation.md). Effort: S–M.
 
@@ -82,7 +82,7 @@ Long-running MCP / HTTP sessions dominate agent workflows; one-shot CLI keeps th
 ### Core substrate & platform
 
 - [ ] **Substrate extraction (tiers 7–8, 13)** — CSS rule depth, project settings, ORM/SQL tracking, and other AST surfaces discarded at parse time. Plan: [`plans/substrate-extraction.md`](./plans/substrate-extraction.md). Effort: XL (sequential tracer bullets).
-- [ ] **C.9 framework plugin layer** — rules for entry files that a project or a package can add, as globs in static config — **no JS eval at index time** — and a recipe for files that no entry point reaches. The built-in rules (`framework_entry_files`, `package_entries`) shipped. Plan: [`plans/c9-plugin-layer.md`](./plans/c9-plugin-layer.md). Effort: XL.
+- [ ] **C.9 framework plugin layer** — rules for entry files that a project or a package can add, as globs in static config — **no JS eval at index time** — and a recipe for files that no entry point reaches. The built-in rules (`framework_entry_files`, `package_entries`) shipped. No date: waits for a real framework that the built-in rules can't cover. Plan: [`plans/c9-plugin-layer.md`](./plans/c9-plugin-layer.md). Effort: XL.
 - [ ] **LSP diagnostic-push + VSCode extension** — recipes-as-`Diagnostic[]` server + paired extension; explicitly **not** a go-to-def / references shim (`tsserver` covers those). Plan: [`plans/lsp-diagnostic-push.md`](./plans/lsp-diagnostic-push.md). Effort: XL; soft ordering after C.9 for cleaner squigglies on framework files.
 - [ ] **`organize-imports` diff-shape recipe** — deterministic single-file import sort/group; `imports.line_number` + `source` substrate sufficient. Review-first (`auto_fixable: false`). Effort: S.
 - [ ] **`codemap-to-tsmorph` Path B adapter** — separate package experiment: `query_recipe` discovery → `ts-morph` / `jscodeshift` transforms for AST-shape edits codemap's substring executor defers (see [architecture § Rejected apply-path alternatives](./architecture.md#apply--input-modes-transport-and-policy)). Not an in-tree AST writer (Path A rejected). Effort: M.
