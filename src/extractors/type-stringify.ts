@@ -1,10 +1,3 @@
-/**
- * Type stringification — oxc AST type nodes → source-text-ish strings
- * for `symbols.signature`. Returns `null` on unsupported shapes so
- * callers can omit the annotation. Tier 4 will reuse `stringifyTypeNode`
- * for `function_params.type_text` / `generic_params.constraint_text`.
- */
-
 import type {
   ArrowFunctionExpression,
   Expression,
@@ -18,10 +11,6 @@ import type {
   TSTypeQueryExprName,
 } from "oxc-parser";
 
-/**
- * Resolve a TSQualifiedName chain to its full dot-joined identifier.
- * `tn.left` is itself a TSQualifiedName for ≥3-segment chains (`A.B.C`).
- */
 function qualifiedNameOf(
   tn: TSTypeName | TSQualifiedName | TSTypeQueryExprName,
 ): string | null {
@@ -165,7 +154,6 @@ export function buildFunctionSignature(
   return sig;
 }
 
-/** `Store` for `Store`, `Store<T>` and `Store | null`; nothing for other types. */
 export function typeNameOf(
   type: TSType | null | undefined,
 ): string | undefined {
@@ -191,7 +179,6 @@ export function typeNameOf(
   }
 }
 
-/** The type a variable or field is declared with, or the class it starts with. */
 export function valueTypeName(
   annotation: TSType | null | undefined,
   init: Expression | null | undefined,
@@ -207,7 +194,6 @@ export function valueTypeName(
     : undefined;
 }
 
-/** Structured function-shape columns for Tier 4 (`symbols.return_type`, etc.). */
 export function functionShapeColumns(
   node: Function | ArrowFunctionExpression,
 ): {
@@ -224,11 +210,6 @@ export function functionShapeColumns(
   };
 }
 
-/**
- * Literal initialiser → string for `symbols.value`. Unwraps
- * `TSAsExpression` / `TSSatisfiesExpression`; handles unary `-N` and
- * interpolation-free template literals; returns `null` otherwise.
- */
 export function extractLiteralValue(
   init: Expression | null | undefined,
 ): string | null {
@@ -259,7 +240,7 @@ export function extractLiteralValue(
   return null;
 }
 
-function parameterName(param: ParamPattern): string {
+export function parameterName(param: ParamPattern): string {
   if (param.type === "Identifier") return param.name;
   if (param.type === "AssignmentPattern") {
     return param.left.type === "Identifier" ? param.left.name : "...";

@@ -1,12 +1,3 @@
-/**
- * Function/method parameter + variable-destructuring symbol emission.
- * Helpers called from the function-shape handlers in `symbolsExtractor`
- * / `scopesExtractor` so the caller's already-pushed scope is the
- * binding's scope_local_id. `walkPattern` handles Identifier /
- * AssignmentPattern / RestElement / TSParameterProperty / ObjectPattern
- * / ArrayPattern recursively.
- */
-
 import type {
   BindingPattern,
   BindingIdentifier,
@@ -33,11 +24,6 @@ interface PatternBinding {
   isOptional: boolean;
 }
 
-/**
- * Recursively yield every leaf Identifier binding in a binding-position
- * pattern. Handles `function f(a, { b, c: x } = {}, ...rest)`-style
- * destructuring + TS parameter properties.
- */
 type Pattern =
   | BindingPattern
   | BindingRestElement
@@ -78,9 +64,6 @@ export function* walkPattern(
           yield { ...inner, isRest: true };
         }
       } else {
-        // Property — shorthand `{ a }` has value === key; renamed
-        // `{ a: b }` binds the local name `b`. Either way the binding
-        // is the `value` slot.
         yield* walkPattern(prop.value);
       }
     }
@@ -97,13 +80,6 @@ export function* walkPattern(
   }
 }
 
-/**
- * Push type-parameter symbols (kind='type-param') for a generic
- * function/class. Caller's already-pushed scope is the type-param's
- * scope_local_id. Interfaces/type aliases skipped — they don't push
- * their own scope, so same-letter type params (`interface A<T>`,
- * `interface B<T>`) can't be disambiguated. Tracked as follow-up.
- */
 export function pushTypeParams(
   typeParameters: TSTypeParameterDeclaration | null | undefined,
   scopeLocalId: number,
@@ -150,11 +126,6 @@ export function pushTypeParams(
   }
 }
 
-/**
- * The annotation as written, on one line and without comments. The stringified
- * form of the signature leaves out function types, object types and literals,
- * which a search by type has to see.
- */
 function writtenType(
   type: TSType,
   ctx: ExtractContext,
@@ -173,7 +144,6 @@ function writtenType(
     .trim();
 }
 
-/** The default of `a = …`, also behind `private`; none for a pattern. */
 function defaultOf(param: ParamPattern | undefined): Expression | undefined {
   const pattern =
     param?.type === "TSParameterProperty" ? param.parameter : param;
@@ -196,15 +166,11 @@ export function pushParams(
   const { symbols, functionParams, relPath, lineMap } = ctx;
   for (let i = 0; i < params.length; i++) {
     const p = params[i];
-    // Capture default-text from the AssignmentPattern wrapper before
-    // walking into its left side; nested patterns inherit the same
-    // default for now (rare case).
     const defaultText =
       p?.type === "AssignmentPattern" && p.right
         ? source.slice(p.right.start, p.right.end)
         : null;
     const named = p?.type === "AssignmentPattern" ? p.left : p;
-    // `/** … */ @Inject(…) a`: a parameter's comment stands before its decorator.
     const decorator =
       p && "decorators" in p && !named?.type.endsWith("Pattern")
         ? p.decorators?.[0]
@@ -270,12 +236,6 @@ export function pushParams(
   }
 }
 
-/**
- * Emit each leaf binding of a `const`/`let`/`var` destructuring as a
- * `kind=varKind` symbol in the declarator's scope. Same walker as
- * function params; the scope is the parent (declarator scope), not a
- * pushed function scope.
- */
 export function pushDestructuredVars(
   pattern: Pattern | null | undefined,
   scopeLocalId: number,

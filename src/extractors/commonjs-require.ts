@@ -1,18 +1,3 @@
-/**
- * CommonJS `require()` sites. Static string-literal calls become `imports`
- * rows so `.cjs` / CommonJS files get the same `dependencies` edges as ESM.
- *
- * `const name = require("…")` and `import name = require("…")` take the whole
- * module: their row lists `* as name`, like a namespace import. Of
- * `const { a, b: c } = require("…")` it lists the local names, `a` and `c`.
- *
- * Only `require("<string>")` with exactly one literal argument is extracted.
- * `require(expr)`, `require(\`./${name}\`)`, and multi-argument calls are
- * skipped — the target is not statically knowable. A locally shadowed
- * `require` is treated as the CJS loader (no shadow tracking); this matches
- * the `calls` extractor and is a documented limitation.
- */
-
 import type { VisitorObject } from "oxc-parser";
 
 import type { ImportRow } from "../db";
@@ -32,8 +17,7 @@ export const commonjsRequireExtractor: TierExtractor = {
   tierId: "commonjs-require",
   register(visitor, ctx) {
     const { imports, relPath, lineMap } = ctx;
-    /** Specifiers per `require` call. */
-    const boundNames = new WeakMap<object, string[]>();
+    const namesByRequireCall = new WeakMap<object, string[]>();
     const add = (
       source: string,
       specifiers: string[],
@@ -55,13 +39,13 @@ export const commonjsRequireExtractor: TierExtractor = {
       VariableDeclarator(node: DeclaratorNode) {
         if (!node.init) return;
         if (node.id.type === "Identifier") {
-          boundNames.set(node.init, [`* as ${node.id.name}`]);
+          namesByRequireCall.set(node.init, [`* as ${node.id.name}`]);
           return;
         }
         let from = node.init;
         while (from.type === "MemberExpression") from = from.object;
         const names = [...walkPattern(node.id)].map(({ id }) => id.name);
-        boundNames.set(from, names);
+        namesByRequireCall.set(from, names);
       },
       TSImportEqualsDeclaration(node: ImportEqualsNode) {
         const reference = node.moduleReference;
@@ -84,7 +68,7 @@ export const commonjsRequireExtractor: TierExtractor = {
         if (!Array.isArray(args) || args.length !== 1) return;
         const arg = args[0];
         if (arg?.type !== "Literal" || typeof arg.value !== "string") return;
-        add(arg.value, boundNames.get(node) ?? [], node.start);
+        add(arg.value, namesByRequireCall.get(node) ?? [], node.start);
       },
     });
   },

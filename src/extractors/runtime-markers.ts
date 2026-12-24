@@ -1,12 +1,3 @@
-/**
- * Operational signal extractor: every console.* / debugger / throw /
- * process.env access becomes a queryable row. Powers leftover-console,
- * debugger-shipped, env-var audits, and panic-point inventories.
- *
- * Throw expression text is the raw source slice — keeps strings and
- * `new Error(...)` distinguishable without re-stringifying the AST.
- */
-
 import type { Expression, VisitorObject } from "oxc-parser";
 
 import { offsetToLine } from "./offsets";
@@ -15,6 +6,8 @@ import type { ExtractContext, TierExtractor } from "./types";
 type VisitorNode<K extends keyof VisitorObject> = Parameters<
   NonNullable<VisitorObject[K]>
 >[0];
+
+const MAX_THROWN_TEXT = 200;
 
 function isProcessEnv(node: Expression | null | undefined): boolean {
   return (
@@ -48,12 +41,11 @@ export const runtimeMarkersExtractor: TierExtractor = {
         column_start: start - lineStartOffset,
         column_end: end - lineStartOffset,
         detail,
-        scope_local_id: scopes.currentLocalId(),
+        scope_local_id: scopes.declarationScopeId(),
       });
     }
 
     Object.assign(visitor, {
-      // console.<method>(...)
       CallExpression(node: VisitorNode<"CallExpression">) {
         const callee = node.callee;
         if (
@@ -72,14 +64,12 @@ export const runtimeMarkersExtractor: TierExtractor = {
       ThrowStatement(node: VisitorNode<"ThrowStatement">) {
         const arg = node.argument;
         const text = arg ? source.slice(arg.start, arg.end) : null;
-        // Truncate long throw expressions — keep audit rows readable.
         const detail =
-          text && text.length > 200 ? text.slice(0, 197) + "..." : text;
+          text && text.length > MAX_THROWN_TEXT
+            ? `${text.slice(0, MAX_THROWN_TEXT - 3)}...`
+            : text;
         emit("throw", node.start, node.end, detail);
       },
-      // process.env.X — emit the MemberExpression's outer (process.env.X),
-      // detail is X. `process.env` bare without `.X` is a less common
-      // pattern (object iteration) — caught by the inner check.
       VariableDeclarator(node: VisitorNode<"VariableDeclarator">) {
         const init = node.init;
         if (init && isProcessEnv(init)) {

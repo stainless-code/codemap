@@ -1,7 +1,3 @@
-/**
- * Behavioral substrate — async/await sites, try/catch, decorators (Tier 5).
- */
-
 import type {
   BlockStatement,
   CatchClause,
@@ -89,7 +85,6 @@ function memberName(key: PropertyKey): string | null {
   return null;
 }
 
-/** `null` for a destructured parameter, which has no name of its own. */
 function parameterBinding(param: ParamPattern) {
   let pattern = param.type === "TSParameterProperty" ? param.parameter : param;
   if (pattern.type === "AssignmentPattern") pattern = pattern.left;
@@ -268,10 +263,8 @@ export const behavioralExtractor: TierExtractor = {
     const asyncCalls = ctx.asyncCalls;
     const tryCatchRows = ctx.tryCatchRows;
     const decorators = ctx.decorators;
-    // The loops of the current function around the current node, each with the
-    // part that it evaluates only once.
-    let loops: ({ start: number; end: number } | null)[] = [];
-    const outerLoops: (typeof loops)[] = [];
+    let partsRunOncePerLoop: ({ start: number; end: number } | null)[] = [];
+    const outerLoops: (typeof partsRunOncePerLoop)[] = [];
     let tryDepth = 0;
 
     const enterLoop = (
@@ -282,19 +275,19 @@ export const behavioralExtractor: TierExtractor = {
         | VisitorNode<"WhileStatement">
         | VisitorNode<"DoWhileStatement">,
     ) => {
-      if (node.type === "ForStatement") loops.push(node.init);
-      else if ("right" in node) loops.push(node.right);
-      else loops.push(null);
+      if (node.type === "ForStatement") partsRunOncePerLoop.push(node.init);
+      else if ("right" in node) partsRunOncePerLoop.push(node.right);
+      else partsRunOncePerLoop.push(null);
     };
     const exitLoop = () => {
-      loops.pop();
+      partsRunOncePerLoop.pop();
     };
     const enterFunction = () => {
-      outerLoops.push(loops);
-      loops = [];
+      outerLoops.push(partsRunOncePerLoop);
+      partsRunOncePerLoop = [];
     };
     const exitFunction = () => {
-      loops = outerLoops.pop() ?? [];
+      partsRunOncePerLoop = outerLoops.pop() ?? [];
     };
 
     function recordDecorator(
@@ -347,7 +340,7 @@ export const behavioralExtractor: TierExtractor = {
         const catchBody = handler?.body;
         tryCatchRows.push({
           file_path: relPath,
-          containing_scope_local_id: scopes.currentLocalId(),
+          containing_scope_local_id: scopes.declarationScopeId(),
           try_line_start: offsetToLine(lineMap, node.block.start),
           try_line_end: offsetToLine(lineMap, node.block.end),
           has_catch: handler ? 1 : 0,
@@ -368,24 +361,22 @@ export const behavioralExtractor: TierExtractor = {
         const lineStartOffset = lineMap[lineStart - 1] ?? 0;
         asyncCalls.push({
           file_path: relPath,
-          caller_scope: scopes.currentScope(),
+          caller_scope: scopes.scopePath(),
           awaited_expression: source.slice(node.start, node.end),
           awaited_callee_name: calleeNameFromExpression(node.argument),
           line_start: lineStart,
           column_start: node.start - lineStartOffset,
-          in_loop: loops.some(
+          in_loop: partsRunOncePerLoop.some(
             (once) => !once || node.start < once.start || node.end > once.end,
           )
             ? 1
             : 0,
           in_try: tryDepth > 0 ? 1 : 0,
-          scope_local_id: scopes.currentLocalId(),
+          scope_local_id: scopes.declarationScopeId(),
         });
       },
 
       ClassDeclaration(node: VisitorNode<"ClassDeclaration">) {
-        // `node.start` is the same offset symbolsExtractor uses for
-        // `line_start`, so decorated multi-line targets share a line.
         const targetLine = offsetToLine(lineMap, node.start);
         for (const dec of node.decorators ?? []) {
           recordDecorator(dec, "class", targetLine, node.id?.name ?? null);

@@ -1,14 +1,3 @@
-/**
- * Cyclomatic complexity (McCabe) + SonarSource cognitive complexity tracker
- * and extractor. Shared-state pattern: tracker on `ctx.complexity`, mutated by
- * `symbolsExtractor`'s function-shape handlers (push/pop alongside symbol-row
- * emission) AND by `complexityExtractor`'s branching handlers + fn-expr /
- * method push-pop.
- *
- * Factory closes over `symbols` so `popTop()` writes counts back onto the row
- * at the tracked index.
- */
-
 import type {
   Expression,
   LogicalExpression,
@@ -29,9 +18,10 @@ interface StackFrame {
   currentDepth: number;
   maxDepth: number;
   cognitive: number;
-  /** The nested parts of each open construct. A part's condition is outside. */
-  cognitiveNest: Span[][];
+  openNestedParts: Span[][];
 }
+
+const ANONYMOUS_FUNCTION = -1;
 
 export function createComplexityTracker(
   symbols: SymbolRow[],
@@ -46,13 +36,13 @@ export function createComplexityTracker(
         currentDepth: 0,
         maxDepth: 0,
         cognitive: 0,
-        cognitiveNest: [],
+        openNestedParts: [],
       });
     },
     popTop() {
       const top = stack.pop();
       if (!top) return;
-      if (top.symbolIndex >= 0) {
+      if (top.symbolIndex !== ANONYMOUS_FUNCTION) {
         symbols[top.symbolIndex].complexity = top.count;
         symbols[top.symbolIndex].nesting_depth = top.maxDepth;
         symbols[top.symbolIndex].cognitive_complexity = top.cognitive;
@@ -81,7 +71,7 @@ export function createComplexityTracker(
     cognitiveStructural(position) {
       const top = stack[stack.length - 1];
       if (!top) return;
-      const level = top.cognitiveNest.filter((parts) =>
+      const level = top.openNestedParts.filter((parts) =>
         parts.some((p) => p.start <= position && position < p.end),
       ).length;
       top.cognitive += 1 + level;
@@ -92,15 +82,14 @@ export function createComplexityTracker(
       top.cognitive += 1;
     },
     enterCognitiveNest(parts) {
-      stack[stack.length - 1]?.cognitiveNest.push(parts);
+      stack[stack.length - 1]?.openNestedParts.push(parts);
     },
     exitCognitiveNest() {
-      stack[stack.length - 1]?.cognitiveNest.pop();
+      stack[stack.length - 1]?.openNestedParts.pop();
     },
   };
 }
 
-/** The operators of one chain from left to right, type assertions set aside. */
 function logicalChain(
   expression: Expression,
   seen: WeakSet<object>,
@@ -145,7 +134,6 @@ export const complexityExtractor: TierExtractor = {
       complexity.exitNest();
     };
     const nestBody = (node: Span & { body: Span }) => nest(node, node.body);
-    // An `else if` continues its `if`: one point and no further level.
     const nestIf = (node: VisitorNode<"IfStatement">) => {
       const { consequent, alternate } = node;
       const isElseIf = elseIfNodes.has(node);
@@ -173,25 +161,22 @@ export const complexityExtractor: TierExtractor = {
     };
 
     Object.assign(visitor, {
-      // `symbolsExtractor`'s VariableDeclaration populates the arrow
-      // WeakMap; anonymous nodes (callbacks, IIFEs) get `-1` → counted
-      // but never written back to a symbol row.
       ArrowFunctionExpression(node: VisitorNode<"ArrowFunctionExpression">) {
-        complexity.pushFor(complexity.getArrowSymbol(node) ?? -1);
+        complexity.pushFor(
+          complexity.getArrowSymbol(node) ?? ANONYMOUS_FUNCTION,
+        );
       },
       "ArrowFunctionExpression:exit"() {
         complexity.popTop();
       },
       FunctionExpression(node: VisitorNode<"FunctionExpression">) {
-        complexity.pushFor(complexity.getArrowSymbol(node) ?? -1);
+        complexity.pushFor(
+          complexity.getArrowSymbol(node) ?? ANONYMOUS_FUNCTION,
+        );
       },
       "FunctionExpression:exit"() {
         complexity.popTop();
       },
-      // Cyclomatic-complexity branching nodes — each adds 1. Block-bearing
-      // forms (if/for/while/try/ternary) ALSO increment nesting_depth
-      // on enter and decrement on exit. Cognitive uses Sonar structural
-      // increments (+1 + nesting) on the same shapes.
       IfStatement: nestIf,
       "IfStatement:exit": unnestIf,
       WhileStatement: nestBody,
@@ -205,7 +190,7 @@ export const complexityExtractor: TierExtractor = {
       ForOfStatement: nestBody,
       "ForOfStatement:exit": unnest,
       ConditionalExpression(node: VisitorNode<"ConditionalExpression">) {
-        nest(node, node.consequent, node.alternate); // `a ? b : c`
+        nest(node, node.consequent, node.alternate);
       },
       "ConditionalExpression:exit": unnest,
       CatchClause: nestBody,
@@ -218,10 +203,6 @@ export const complexityExtractor: TierExtractor = {
         complexity.exitCognitiveNest();
       },
       SwitchCase(node: VisitorNode<"SwitchCase">) {
-        // `default:` is the fall-through arm, not a decision point — only
-        // count `case X:` arms. SwitchCase is a child of SwitchStatement;
-        // we count the cases, not the switch wrapper, for cyclomatic. No
-        // nesting bump (switch arms are sibling, not depth).
         if (node.test !== null && node.test !== undefined) {
           complexity.increment();
         }
@@ -229,8 +210,6 @@ export const complexityExtractor: TierExtractor = {
       BreakStatement: labelledJump,
       ContinueStatement: labelledJump,
       LogicalExpression(node: VisitorNode<"LogicalExpression">) {
-        // `&&`, `||`, `??` introduce branching paths; `&` / `|` are bitwise
-        // (not decision points; AST shapes them as BinaryExpression).
         complexity.increment();
         if (chainedLogicals.has(node)) return;
         let previous: string | undefined;

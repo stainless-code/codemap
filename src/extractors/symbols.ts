@@ -1,21 +1,9 @@
-/**
- * Symbols extractor — emits rows into `symbols` (and `type_members` for
- * interface / type-alias members). Coordinates with the shared trackers
- * on `ExtractContext`: `scopes` for `parent_name`, `complexity` for
- * cyclomatic counts, `componentDetector` for component-row enter signals.
- *
- * Registered first in `EXTRACTORS` so its handlers push symbol rows + set
- * up scope / complexity / component state BEFORE downstream extractors
- * that depend on them (`callsExtractor`, `componentsExtractor`).
- */
-
 import type {
   ArrowFunctionExpression,
   ClassElement,
   Expression,
   Function,
   MethodDefinition,
-  ParamPattern,
   PropertyDefinition,
   PropertyKey,
   Span,
@@ -38,6 +26,7 @@ import { pushDestructuredVars, pushParams, pushTypeParams } from "./params";
 import {
   buildFunctionSignature,
   functionShapeColumns,
+  parameterName,
   extractLiteralValue,
   stringifyTypeNode,
   stringifyTypeParams,
@@ -69,27 +58,14 @@ function propertyKeyName(key: PropertyKey): string | number | null {
   return null;
 }
 
-/** The name a member always has: `a`, `#a`, `"a"` and `["a"]`, but not `[a]`. */
 export function memberName(key: PropertyKey, computed: boolean): string | null {
   if (computed && key.type !== "Literal") return null;
   return propertyKeyName(key)?.toString() || null;
 }
 
-/** Where the name itself stands: a quoted key without its quotes. */
-function keyToken(key: PropertyKey): Span {
+function keyWithoutQuotes(key: PropertyKey): Span {
   const quote = key.type === "Literal" && typeof key.value === "string" ? 1 : 0;
   return { start: key.start + quote, end: key.end - quote };
-}
-
-function parameterName(param: ParamPattern): string {
-  if (param.type === "Identifier") return param.name;
-  if (param.type === "AssignmentPattern") {
-    return param.left.type === "Identifier" ? param.left.name : "...";
-  }
-  if (param.type === "RestElement") {
-    return param.argument.type === "Identifier" ? param.argument.name : "...";
-  }
-  return "...";
 }
 
 function isFunctionInit(
@@ -101,8 +77,7 @@ function isFunctionInit(
   );
 }
 
-/** Calls that hand back the function they get, as a function. */
-const WRAPPERS = new Set([
+const RETURN_THE_FUNCTION_THEY_GET = new Set([
   "debounce",
   "forwardRef",
   "memo",
@@ -114,17 +89,17 @@ const WRAPPERS = new Set([
 ]);
 
 function isWrapper(callee: Expression): boolean {
-  if (callee.type === "Identifier") return WRAPPERS.has(callee.name);
+  if (callee.type === "Identifier")
+    return RETURN_THE_FUNCTION_THEY_GET.has(callee.name);
   return (
     callee.type === "MemberExpression" &&
     !callee.computed &&
     callee.object.type === "Identifier" &&
     callee.object.name === "React" &&
-    WRAPPERS.has(callee.property.name)
+    RETURN_THE_FUNCTION_THEY_GET.has(callee.property.name)
   );
 }
 
-/** Past parentheses and type assertions, which change no value. */
 function unwrapTypes(node: Expression): Expression {
   while (
     node.type === "ParenthesizedExpression" ||
@@ -138,10 +113,6 @@ function unwrapTypes(node: Expression): Expression {
   return node;
 }
 
-/**
- * The function that a variable or class field holds: the value itself, or the
- * first argument of a wrapper call, as in `memo(forwardRef(() => …))`.
- */
 function heldFunction(
   value: Expression | null | undefined,
 ): Function | ArrowFunctionExpression | null {
@@ -166,12 +137,6 @@ export const symbolsExtractor: TierExtractor = {
   },
 };
 
-/**
- * Compute `name_column_start` / `name_column_end` (per [R.6]) for the
- * identifier token `idNode`, on the line of the token. `name_line` is set when
- * that is not `lineStart`. Returns zeros when the node lacks position data so
- * the column-precise contract degrades gracefully.
- */
 function nameTokenColumns(
   idNode: Span | null | undefined,
   lineStart: number,
@@ -214,9 +179,9 @@ function registerSymbolHandlers(
   };
   const directlyExported = new WeakSet<object>();
   const moduleSignatures = new WeakSet<object>();
-  // Overload signatures have no row, so their comment is the function's.
   const overloadDocs = new Map<string, string | null>();
-  const overloadKey = (name: string) => `${scopes.currentLocalId()} ${name}`;
+  const overloadKey = (name: string) =>
+    `${scopes.declarationScopeId()} ${name}`;
   const interfaces = new WeakMap<object, SymbolRow>();
   const moduleContexts: {
     scopeCount: number;
@@ -224,7 +189,6 @@ function registerSymbolHandlers(
     scopeId: number;
     ambient: boolean;
     implicitExports: boolean;
-    /** `declare global { … }`: declares global names, never file exports. */
     globalAugmentation: boolean;
     namedExports: Set<string>;
     defaultExports: Set<string>;
@@ -236,7 +200,7 @@ function registerSymbolHandlers(
     if (!moduleContext) return exportedNames.has(name);
     return (
       directlyExported.has(node) ||
-      (moduleContext.scopeId === scopes.currentLocalId() &&
+      (moduleContext.scopeId === scopes.declarationScopeId() &&
         (moduleContext.implicitExports || moduleContext.namedExports.has(name)))
     );
   }
@@ -245,7 +209,7 @@ function registerSymbolHandlers(
     const moduleContext = moduleContexts.at(-1);
     if (!moduleContext) return defaultExportedNames.has(name);
     return (
-      moduleContext.scopeId === scopes.currentLocalId() &&
+      moduleContext.scopeId === scopes.declarationScopeId() &&
       moduleContext.defaultExports.has(name)
     );
   }
@@ -283,15 +247,15 @@ function registerSymbolHandlers(
         findJsDoc(jsDocComments, node.start, source) ??
         (node.body ? (overloadDocs.get(overloadKey(name)) ?? null) : null),
       value: null,
-      parent_name: scopes.currentParent(),
+      parent_name: scopes.innermostScopeName(),
       visibility: null,
       ...nameTokenColumns(node.id, lineStart, lineMap),
-      scope_local_id: scopes.currentLocalId(),
+      scope_local_id: scopes.declarationScopeId(),
       body_line_count: node.body ? lineEnd - lineStart + 1 : null,
       param_count: node.params?.length ?? 0,
       ...functionShapeColumns(node),
     });
-    ctx.claimedScopeNodes.add(node);
+    ctx.nodesWithPushedScope.add(node);
     if (node.body) {
       overloadDocs.delete(overloadKey(name));
       complexity.pushFor(symbolIndex);
@@ -300,10 +264,10 @@ function registerSymbolHandlers(
 
     scopes.push(name, "function", lineStart, lineEnd);
     scopes.setSymbol(symbolIndex);
-    pushTypeParams(node.typeParameters, scopes.currentLocalId(), name, ctx);
+    pushTypeParams(node.typeParameters, scopes.declarationScopeId(), name, ctx);
     pushParams(
       node.params,
-      scopes.currentLocalId(),
+      scopes.declarationScopeId(),
       name,
       ctx,
       jsDocComments,
@@ -314,7 +278,6 @@ function registerSymbolHandlers(
     }
   }
 
-  /** Adds the row of a function that is stored under a fixed member name. */
   function addMember(
     value: Function | ArrowFunctionExpression,
     memberKind: "method" | "getter" | "setter",
@@ -323,7 +286,7 @@ function registerSymbolHandlers(
     const symbolIndex = symbols.length;
     symbols.push(symbol);
     complexity.markArrowSymbol(value, symbolIndex);
-    ctx.claimedScopeNodes.add(value);
+    ctx.nodesWithPushedScope.add(value);
     ctx.namedFunctions.set(value, {
       name: symbol.name,
       lineStart: symbol.line_start,
@@ -343,7 +306,6 @@ function registerSymbolHandlers(
   ) {
     const name = memberName(key, computed);
     if (!name || !isFunctionInit(value)) return;
-    // The name can stand below the start: `registry\n  .save = () => {}`.
     const lineStart = offsetToLine(lineMap, key.start);
     const lineEnd = offsetToLine(lineMap, node.end);
     addMember(value, memberKind, {
@@ -358,9 +320,9 @@ function registerSymbolHandlers(
       members: null,
       doc_comment: findJsDoc(jsDocComments, node.start, source),
       value: null,
-      parent_name: scopes.currentParent(),
+      parent_name: scopes.innermostScopeName(),
       visibility: null,
-      ...nameTokenColumns(keyToken(key), lineStart, lineMap),
+      ...nameTokenColumns(keyWithoutQuotes(key), lineStart, lineMap),
       body_line_count: lineEnd - lineStart + 1,
       param_count: value.params?.length ?? 0,
       ...functionShapeColumns(value),
@@ -393,8 +355,6 @@ function registerSymbolHandlers(
   Object.assign(visitor, {
     Program: collectModuleSignatures,
     ExportNamedDeclaration(node: ExportNamedDeclaration) {
-      // `export` inside `declare global` publishes into the global scope, not
-      // the file: the declaration is no more a file export than a bare one.
       if (moduleContexts.at(-1)?.globalAugmentation) return;
       if (moduleContexts.length > 0 && node.declaration) {
         directlyExported.add(node.declaration);
@@ -408,13 +368,13 @@ function registerSymbolHandlers(
       }
       if (
         moduleSignatures.has(node) ||
-        moduleContexts.at(-1)?.scopeId === scopes.currentLocalId()
+        moduleContexts.at(-1)?.scopeId === scopes.declarationScopeId()
       ) {
         emitFunction(node);
       }
     },
     "TSDeclareFunction:exit"(node: Function) {
-      if (ctx.claimedScopeNodes.has(node)) scopes.pop();
+      if (ctx.nodesWithPushedScope.has(node)) scopes.pop();
     },
     "FunctionDeclaration:exit"(node: VisitorNode<"FunctionDeclaration:exit">) {
       const name = node.id?.name;
@@ -422,7 +382,6 @@ function registerSymbolHandlers(
         scopes.pop();
       }
       complexity.popTop();
-      // ComponentRow push happens in `componentsExtractor` exit (chained).
     },
 
     VariableDeclaration(node: VisitorNode<"VariableDeclaration">) {
@@ -430,19 +389,14 @@ function registerSymbolHandlers(
       for (const decl of node.declarations) {
         const name = decl.id.type === "Identifier" ? decl.id.name : null;
         if (!name) {
-          // Destructuring pattern: `const { a, b } = ...` or `let [x] = ...`.
-          // Emit each leaf as a kind=varKind symbol at the current scope.
           if (
             decl.id?.type === "ObjectPattern" ||
             decl.id?.type === "ArrayPattern"
           ) {
-            // Each leaf is its own binding, so `export const { a, b } = obj`
-            // publishes `a` and `b`: the export flags are per name, not per
-            // declaration, and the file-level export list answers them too.
             pushDestructuredVars(
               decl.id,
-              scopes.currentLocalId(),
-              scopes.currentParent(),
+              scopes.declarationScopeId(),
+              scopes.innermostScopeName(),
               varKind,
               ctx,
               (binding) => exportFlags(node, binding),
@@ -451,8 +405,6 @@ function registerSymbolHandlers(
           continue;
         }
         const init = decl.init;
-        // Per-declarator span — `const a = (…) => long, b = (…) => longer`
-        // must NOT use the whole-statement range or every row inflates.
         const lineStart = offsetToLine(lineMap, decl.start);
         const lineEnd = offsetToLine(lineMap, decl.end);
 
@@ -473,10 +425,10 @@ function registerSymbolHandlers(
           members: null,
           doc_comment: findJsDoc(jsDocComments, node.start, source),
           value: fn ? null : extractLiteralValue(init),
-          parent_name: scopes.currentParent(),
+          parent_name: scopes.innermostScopeName(),
           visibility: null,
           ...nameTokenColumns(decl.id, lineStart, lineMap),
-          scope_local_id: scopes.currentLocalId(),
+          scope_local_id: scopes.declarationScopeId(),
           body_line_count: fn ? lineEnd - lineStart + 1 : null,
           param_count: fn ? (fn.params?.length ?? 0) : null,
           ...(fn
@@ -496,12 +448,10 @@ function registerSymbolHandlers(
             lineStart,
             lineEnd,
             symbolIndex,
-            wrapped,
+            insideWrapperCall: wrapped,
           });
-          ctx.claimedScopeNodes.add(fn);
+          ctx.nodesWithPushedScope.add(fn);
           complexity.markArrowSymbol(fn, symbolIndex);
-          // A wrapped component starts at the function, so that a hook which
-          // wraps it stays with the function around it.
           if (!wrapped && isComponentCandidate(name, isTsx)) {
             componentDetector.enter(name);
           }
@@ -517,7 +467,7 @@ function registerSymbolHandlers(
       if (name && node.value) noteClassHolder(node.value, name);
       const value = heldFunction(node.value);
       if (!name || !value || ctx.namedFunctions.has(value)) return;
-      const parent = scopes.currentParent();
+      const parent = scopes.innermostScopeName();
       addMember(
         value,
         "method",
@@ -533,10 +483,6 @@ function registerSymbolHandlers(
         memberName(left.property, left.computed) === "exports";
       if (isModuleExports) return;
       addMethod(node, left.property, left.computed, right);
-    },
-
-    "VariableDeclaration:exit"() {
-      // ComponentRow push happens in `componentsExtractor` exit (chained).
     },
 
     TSTypeAliasDeclaration(node: VisitorNode<"TSTypeAliasDeclaration">) {
@@ -558,10 +504,10 @@ function registerSymbolHandlers(
         members: null,
         doc_comment: findJsDoc(jsDocComments, node.start, source),
         value: null,
-        parent_name: scopes.currentParent(),
+        parent_name: scopes.innermostScopeName(),
         visibility: null,
         ...nameTokenColumns(node.id, lineStart, lineMap),
-        scope_local_id: scopes.currentLocalId(),
+        scope_local_id: scopes.declarationScopeId(),
       });
       const body = node.typeAnnotation;
       const parts = body?.type === "TSIntersectionType" ? body.types : [body];
@@ -608,10 +554,10 @@ function registerSymbolHandlers(
         members: null,
         doc_comment: findJsDoc(jsDocComments, node.start, source),
         value: null,
-        parent_name: scopes.currentParent(),
+        parent_name: scopes.innermostScopeName(),
         visibility: null,
         ...nameTokenColumns(node.id, interfaceLineStart, lineMap),
-        scope_local_id: scopes.currentLocalId(),
+        scope_local_id: scopes.declarationScopeId(),
       };
       symbols.push(child);
       interfaces.set(node.body, child);
@@ -622,7 +568,7 @@ function registerSymbolHandlers(
     TSInterfaceBody(node: VisitorNode<"TSInterfaceBody">) {
       const owner = interfaces.get(node);
       if (owner === undefined) return;
-      owner.class_scope_id = scopes.currentLocalId();
+      owner.class_scope_id = scopes.declarationScopeId();
       for (const member of node.body) {
         const row = interfaceMemberRow(ctx, jsDocComments, member, owner);
         if (row) symbols.push(row);
@@ -634,7 +580,7 @@ function registerSymbolHandlers(
         node.kind === "global" ? scopes.enterModuleRoot() : undefined;
       const segments = [];
       let id: TSModuleDeclaration["id"] | TSTypeName = node.id;
-      // Oxc represents dotted namespaces as one declaration with a qualified id.
+      // External: oxc represents dotted namespaces as one declaration with a qualified id.
       while (id.type === "TSQualifiedName") {
         segments.push(id.right);
         id = id.left;
@@ -652,9 +598,6 @@ function registerSymbolHandlers(
         const isFirst = segment === id;
         const isDefault =
           isFirst && segment.type === "Identifier" && isDefaultExport(name);
-        // A namespace declared directly in a `declare global` body sits at
-        // module scope like a file-local one; the signature keeps the two
-        // declaration spaces apart (they never merge in TypeScript).
         const inGlobalAugmentation =
           isFirst && (moduleContexts.at(-1)?.globalAugmentation ?? false);
         symbols.push({
@@ -672,10 +615,10 @@ function registerSymbolHandlers(
             ? findJsDoc(jsDocComments, node.start, source)
             : null,
           value: null,
-          parent_name: scopes.currentParent(),
+          parent_name: scopes.innermostScopeName(),
           visibility: null,
           ...nameTokenColumns(segment, lineStart, lineMap),
-          scope_local_id: scopes.currentLocalId(),
+          scope_local_id: scopes.declarationScopeId(),
         });
         scopes.push(name, "namespace", lineStart, lineEnd);
       }
@@ -684,11 +627,9 @@ function registerSymbolHandlers(
         node.declare ||
         isDeclarationFile ||
         (moduleContexts.at(-1)?.ambient ?? false);
-      // A global augmentation declares global names, never file exports.
       const globalAugmentation = node.kind === "global";
       const namedExports = new Set<string>();
       const defaultExports = new Set<string>();
-      // Standalone export declarations and assignments opt out of implicit exports.
       let implicitExports = ambient && !globalAugmentation;
       for (const statement of node.body?.body ?? []) {
         switch (statement.type) {
@@ -713,9 +654,6 @@ function registerSymbolHandlers(
               case "FunctionDeclaration":
               case "TSDeclareFunction":
               case "TSInterfaceDeclaration": {
-                // A named default declaration is a standalone export
-                // declaration like `export { … }`: the body's other
-                // declarations are no longer implicitly exported.
                 implicitExports = false;
                 if (declaration.id) defaultExports.add(declaration.id.name);
                 break;
@@ -738,7 +676,7 @@ function registerSymbolHandlers(
       moduleContexts.push({
         scopeCount: segments.length,
         restoreScope,
-        scopeId: scopes.currentLocalId(),
+        scopeId: scopes.declarationScopeId(),
         ambient,
         globalAugmentation,
         implicitExports,
@@ -795,18 +733,16 @@ function registerSymbolHandlers(
         members,
         doc_comment: findJsDoc(jsDocComments, node.start, source),
         value: null,
-        parent_name: scopes.currentParent(),
+        parent_name: scopes.innermostScopeName(),
         visibility: null,
         ...nameTokenColumns(node.id, enumLineStart, lineMap),
-        scope_local_id: scopes.currentLocalId(),
+        scope_local_id: scopes.declarationScopeId(),
       });
     },
 
-    // A class expression has no row of its own, but its methods do. Its scope
-    // has no name, and keeps them apart from the functions around it.
     ClassExpression(node: VisitorNode<"ClassExpression">) {
       const owner =
-        classHolders.get(node) ?? node.id?.name ?? scopes.currentParent();
+        classHolders.get(node) ?? node.id?.name ?? scopes.innermostScopeName();
       scopes.push(
         "",
         "class",
@@ -821,7 +757,7 @@ function registerSymbolHandlers(
         ),
         relPath,
         owner,
-        scopes.currentLocalId(),
+        scopes.declarationScopeId(),
         lineMap,
         symbols,
         jsDocComments,
@@ -874,15 +810,14 @@ function registerSymbolHandlers(
         members: null,
         doc_comment:
           findJsDoc(jsDocComments, node.start, source) ??
-          // `@Dec({ … }) export class X`: the decorator stands before the class.
           (node.decorators?.[0]
             ? findJsDoc(jsDocComments, node.decorators[0].start, source)
             : null),
         value: null,
-        parent_name: scopes.currentParent(),
+        parent_name: scopes.innermostScopeName(),
         visibility: null,
         ...nameTokenColumns(node.id, classLineStart, lineMap),
-        scope_local_id: scopes.currentLocalId(),
+        scope_local_id: scopes.declarationScopeId(),
       };
       const symbolIndex = symbols.length;
       symbols.push(child);
@@ -894,8 +829,8 @@ function registerSymbolHandlers(
         offsetToLine(lineMap, node.end),
       );
       scopes.setSymbol(symbolIndex);
-      ctx.claimedScopeNodes.add(node);
-      const classScopeLocalId = scopes.currentLocalId();
+      ctx.nodesWithPushedScope.add(node);
+      const classScopeLocalId = scopes.declarationScopeId();
       child.class_scope_id = classScopeLocalId;
       pushTypeParams(node.typeParameters, classScopeLocalId, name, ctx);
       extractClassMembers(
@@ -933,10 +868,6 @@ function isField(member: ClassElement): member is PropertyDefinition {
   );
 }
 
-// `parent_name` is set to `className` directly rather than via
-// `scopes.currentParent()` — members emit synchronously inside
-// ClassDeclaration before children visit, so the scope stack hasn't
-// pushed yet.
 function extractClassMembers(
   members: ClassElement[] | undefined,
   filePath: string,
@@ -950,7 +881,6 @@ function extractClassMembers(
 ) {
   if (!members?.length) return;
   const { complexity, namedFunctions } = ctx;
-  // The first overload signature's comment is the implementation's too.
   const overloadDocs = new Map<string, string | null>();
   for (const m of members) {
     if (!isMethod(m) && !isField(m)) continue;
@@ -994,7 +924,7 @@ function extractClassMembers(
         value: null,
         parent_name: className,
         visibility: null,
-        ...nameTokenColumns(keyToken(m.key), methodLineStart, lineMap),
+        ...nameTokenColumns(keyWithoutQuotes(m.key), methodLineStart, lineMap),
         scope_local_id: classScopeLocalId,
         class_scope_id: classScopeLocalId,
         body_line_count: isAbstract
@@ -1007,8 +937,6 @@ function extractClassMembers(
             ? typeNameOf(fn?.returnType?.typeAnnotation)
             : undefined,
       });
-      // Method bodies are FunctionExpression nodes — mark for the same
-      // push/pop bridge as named arrow inits (see complexityExtractor).
       if (fn?.type === "FunctionExpression") {
         complexity.markArrowSymbol(fn, symbolIndex);
       }
@@ -1070,7 +998,7 @@ function interfaceMemberRow(
     value: null,
     parent_name: owner.name,
     visibility: null,
-    ...nameTokenColumns(keyToken(member.key), lineStart, lineMap),
+    ...nameTokenColumns(keyWithoutQuotes(member.key), lineStart, lineMap),
     scope_local_id: owner.class_scope_id ?? 0,
     class_scope_id: owner.class_scope_id,
     type_name:
@@ -1116,7 +1044,7 @@ function classFieldRow(
     type_name: valueTypeName(annotation, field.value),
     parent_name: parentName,
     visibility: null,
-    ...nameTokenColumns(keyToken(field.key), lineStart, lineMap),
+    ...nameTokenColumns(keyWithoutQuotes(field.key), lineStart, lineMap),
   };
   const fn = heldFunction(field.value);
   if (!fn || !memberName(field.key, field.computed)) return row;
@@ -1131,9 +1059,6 @@ function classFieldRow(
   };
 }
 
-// Reusable substrate for Tier 4 (`function_params` will lift the
-// method-signature path here). Method signatures stringify their
-// full callable shape into `type`.
 function extractObjectMembers(
   members: TSSignature[] | undefined,
   symbolName: string,
@@ -1154,8 +1079,6 @@ function extractObjectMembers(
       const params = m.params;
       let paramStr = "";
       if (params?.length) {
-        // Preserve the base extractor's formatting: it cannot name a rest
-        // parameter and records it as "...".
         paramStr = params
           .map((param) =>
             param.type === "RestElement" ? "..." : parameterName(param),

@@ -1,7 +1,3 @@
-/**
- * Dynamic `import()` sites — module specifier kind, text, and async-fn context.
- */
-
 import type { VisitorObject } from "oxc-parser";
 
 import { offsetToLine } from "./offsets";
@@ -85,7 +81,7 @@ export const dynamicImportsExtractor: TierExtractor = {
           source_text,
           resolved_path: null,
           in_async_fn: asyncDepth > 0 ? 1 : 0,
-          scope_local_id: scopes.currentLocalId(),
+          scope_local_id: scopes.declarationScopeId(),
         });
       },
     });

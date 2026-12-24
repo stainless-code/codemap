@@ -1,10 +1,3 @@
-/**
- * Scope tracker (shared state on `ctx.scopes` per [R.17]) + scopes
- * extractor (pure-scope handlers; symbol-emitting handlers push/pop
- * inline in `symbolsExtractor`). Module scope = `local_id 0`, eagerly
- * inserted; nested pushes increment. See [R.11].
- */
-
 import type { Span, VisitorObject } from "oxc-parser";
 
 import type { ScopeRow } from "../db";
@@ -18,13 +11,10 @@ type VisitorNode<K extends keyof VisitorObject> = Parameters<
   NonNullable<VisitorObject[K]>
 >[0];
 
-/** Name of the class around a constructor, NULL for a class expression. */
 function enclosingClassName(
   scopes: ScopeTracker,
   fromLocalId: number,
 ): string | null {
-  // A constructor's method scope sits directly in its class scope. Walking
-  // further would attribute its parameters to an unrelated outer class.
   const recorded = scopes.getRecorded();
   const parentId = recorded[fromLocalId]?.parent_local_id ?? null;
   const parent = parentId === null ? undefined : recorded[parentId];
@@ -46,13 +36,12 @@ export function createScopeTracker(filePath: string): ScopeTracker {
       kind: "module",
       parent_local_id: null,
       line_start: 1,
-      line_end: 1, // finalised by `finaliseModule` once the walk completes.
+      line_end: 1,
       owner_symbol_name: null,
     },
   ];
   let nextLocalId = 1;
 
-  /** Nearest enclosing scope that can be a caller; 0 for the module. */
   function callerId(): number {
     let localId = stack.at(-1)?.localId ?? 0;
     while (localId !== 0) {
@@ -67,10 +56,6 @@ export function createScopeTracker(filePath: string): ScopeTracker {
     push(name, kind, lineStart, lineEnd, isMember = false) {
       const parent = stack.at(-1)?.localId ?? lexicalParent;
       const localId = nextLocalId++;
-      // Anonymous scopes (callbacks, catch, for body) need a stable token
-      // so two sibling anons don't share `caller_scope` and count as one
-      // edge in `calls`. Members need one next to their name, because two
-      // objects can each hold a `run`.
       let segment = name || `$anon_${localId}`;
       if (isMember) {
         members.add(localId);
@@ -105,18 +90,14 @@ export function createScopeTracker(filePath: string): ScopeTracker {
         lexicalParent = previousLexicalParent;
       };
     },
-    currentParent() {
-      // Skip anonymous scopes (empty-name, e.g. callback arrows) so
-      // nested symbols' parent_name still points at the nearest named
-      // owner — preserves pre-arrow-scoping semantics for
-      // `const foo = () => { const bar = … }` style code.
+    innermostScopeName() {
       for (let i = stack.length - 1; i >= 0; i--) {
         const { name } = stack[i]!;
         if (name) return name;
       }
       return null;
     },
-    currentScope() {
+    scopePath() {
       return scopeStr;
     },
     currentCallerName() {
@@ -134,13 +115,13 @@ export function createScopeTracker(filePath: string): ScopeTracker {
     top() {
       return stack[stack.length - 1]?.name;
     },
-    isMember(localId) {
+    isMemberFunction(localId) {
       return members.has(localId);
     },
-    currentLocalId() {
+    declarationScopeId() {
       return stack.length ? stack[stack.length - 1]!.localId : 0;
     },
-    currentLexicalId() {
+    lookupScopeId() {
       return stack.at(-1)?.localId ?? lexicalParent;
     },
     finaliseModule(lineEnd) {
@@ -168,25 +149,9 @@ export const scopesExtractor: TierExtractor = {
         const { start: lineStart, end: lineEnd } = linesOf(node);
         scopes.push(name, "method", lineStart, lineEnd);
         scopes.setSymbol(ctx.complexity.getArrowSymbol(node.value));
-        ctx.claimedScopeNodes.add(node);
-        // Method bodies are FunctionExpression — mark them too so the
-        // arrow handler doesn't re-push.
-        if (node.value) ctx.claimedScopeNodes.add(node.value);
+        ctx.nodesWithPushedScope.add(node);
+        if (node.value) ctx.nodesWithPushedScope.add(node.value);
         if (node.value?.params?.length) {
-          // #384: constructor parameters bind inside the constructor body
-          // only — parameter properties are reached as `this.x` — so they are
-          // filed on the constructor's own method scope, like any other
-          // method's parameters. One scope walk then answers bindings and the
-          // evented-call resolver alike: a sibling method never sees them and
-          // falls through to the module binding of the same name.
-          //
-          // #395: an overload signature is its own `MethodDefinition` and so
-          // pushes its own method scope, which makes an overload set emit one
-          // `param` row per signature — for constructors exactly as for
-          // ordinary methods. Kept aligned on purpose rather than skipped when
-          // `node.value.body == null`: bodyless `declare class` members in
-          // `.d.ts` files share that shape and must keep their declared
-          // parameters, so the split needs its own decision.
           const isConstructor = node.kind === "constructor";
           const ownerKind = isConstructor
             ? "constructor"
@@ -195,21 +160,18 @@ export const scopesExtractor: TierExtractor = {
               : node.kind === "set"
                 ? "setter"
                 : "method";
-          // `function_params` keys a constructor's parameters by its class, so
-          // keep that owner name when there is one (the scope of a class
-          // expression has none, so it reports the method name).
           const ownerName = isConstructor
-            ? (enclosingClassName(scopes, scopes.currentLocalId()) ?? name)
+            ? (enclosingClassName(scopes, scopes.declarationScopeId()) ?? name)
             : name;
           pushTypeParams(
             node.value.typeParameters,
-            scopes.currentLocalId(),
+            scopes.declarationScopeId(),
             name,
             ctx,
           );
           pushParams(
             node.value.params,
-            scopes.currentLocalId(),
+            scopes.declarationScopeId(),
             ownerName,
             ctx,
             jsDocComments,
@@ -224,23 +186,19 @@ export const scopesExtractor: TierExtractor = {
           scopes.pop();
         }
       },
-      // Orphan callback arrows (`arr.map((x) => …)`): push an anonymous
-      // scope so params don't collide with the enclosing function's.
-      // VariableDeclaration / MethodDefinition / FunctionDeclaration
-      // claim their arrows in `claimedScopeNodes` so we don't double-push.
       ArrowFunctionExpression(node: VisitorNode<"ArrowFunctionExpression">) {
         const named = ctx.namedFunctions.get(node);
         if (named !== undefined) {
           enterNamedFunction(node, named, "arrow");
           return;
         }
-        if (ctx.claimedScopeNodes.has(node)) return;
+        if (ctx.nodesWithPushedScope.has(node)) return;
         const { start: lineStart, end: lineEnd } = linesOf(node);
         scopes.push("", "arrow", lineStart, lineEnd);
         if (node.params?.length) {
           pushParams(
             node.params,
-            scopes.currentLocalId(),
+            scopes.declarationScopeId(),
             null,
             ctx,
             jsDocComments,
@@ -256,7 +214,7 @@ export const scopesExtractor: TierExtractor = {
           if (scopes.top() === named.name) scopes.pop();
           return;
         }
-        if (ctx.claimedScopeNodes.has(node)) return;
+        if (ctx.nodesWithPushedScope.has(node)) return;
         if (scopes.top() === "") scopes.pop();
       },
       FunctionExpression(node: VisitorNode<"FunctionExpression">) {
@@ -267,15 +225,12 @@ export const scopesExtractor: TierExtractor = {
         const named = ctx.namedFunctions.get(node);
         if (named !== undefined && scopes.top() === named.name) scopes.pop();
       },
-      // `try { … } catch (err) { … }` — `err` is bound in the catch
-      // body's own scope. Bindingless `catch { … }` (TS 4.4+) has no
-      // param, no symbol needed.
       CatchClause(node: VisitorNode<"CatchClause">) {
         scopes.push("", "catch", linesOf(node).start, linesOf(node).end);
         if (node.param) {
           pushParams(
             [node.param],
-            scopes.currentLocalId(),
+            scopes.declarationScopeId(),
             null,
             ctx,
             jsDocComments,
@@ -286,15 +241,16 @@ export const scopesExtractor: TierExtractor = {
       "CatchClause:exit"() {
         if (scopes.top() === "") scopes.pop();
       },
-      // Generic / type-param-bearing types: push a scope so type-params
-      // resolve via the standard walk inside the body. Symbol row for
-      // the interface itself was emitted by symbolsExtractor at the
-      // parent scope (ran first per the EXTRACTORS array order).
       TSInterfaceDeclaration(node: VisitorNode<"TSInterfaceDeclaration">) {
         const name = node.id?.name ?? "";
         scopes.push(name, "interface", linesOf(node).start, linesOf(node).end);
-        ctx.claimedScopeNodes.add(node);
-        pushTypeParams(node.typeParameters, scopes.currentLocalId(), name, ctx);
+        ctx.nodesWithPushedScope.add(node);
+        pushTypeParams(
+          node.typeParameters,
+          scopes.declarationScopeId(),
+          name,
+          ctx,
+        );
       },
       "TSInterfaceDeclaration:exit"(
         node: VisitorNode<"TSInterfaceDeclaration:exit">,
@@ -306,8 +262,13 @@ export const scopesExtractor: TierExtractor = {
       TSTypeAliasDeclaration(node: VisitorNode<"TSTypeAliasDeclaration">) {
         const name = node.id?.name ?? "";
         scopes.push(name, "type-alias", linesOf(node).start, linesOf(node).end);
-        ctx.claimedScopeNodes.add(node);
-        pushTypeParams(node.typeParameters, scopes.currentLocalId(), name, ctx);
+        ctx.nodesWithPushedScope.add(node);
+        pushTypeParams(
+          node.typeParameters,
+          scopes.declarationScopeId(),
+          name,
+          ctx,
+        );
       },
       "TSTypeAliasDeclaration:exit"(
         node: VisitorNode<"TSTypeAliasDeclaration:exit">,
@@ -316,9 +277,6 @@ export const scopesExtractor: TierExtractor = {
         if (name && scopes.top() === name) scopes.pop();
         else if (!name && scopes.top() === "") scopes.pop();
       },
-      // `for (const x of …)` / `for (const x in …)` — `x` is bound in
-      // the for body's own scope. ForStatement (C-style) deferred — its
-      // init is a regular VariableDeclaration already handled.
       ForOfStatement(node: VisitorNode<"ForOfStatement">) {
         pushForScope(node);
       },
@@ -342,7 +300,7 @@ export const scopesExtractor: TierExtractor = {
     ) {
       const creator = scopes.currentCallerName();
       const creatorSymbol = scopes.currentCallerSymbol();
-      const creatorScope = scopes.currentScope();
+      const creatorScope = scopes.scopePath();
       scopes.push(
         name,
         memberKind ? "method" : kind,
@@ -351,7 +309,7 @@ export const scopesExtractor: TierExtractor = {
         memberKind !== undefined,
       );
       scopes.setSymbol(symbolIndex);
-      const localId = scopes.currentLocalId();
+      const localId = scopes.declarationScopeId();
       if (memberKind) {
         const symbol = ctx.symbols[symbolIndex]!;
         symbol.scope_local_id = localId;
@@ -386,15 +344,9 @@ export const scopesExtractor: TierExtractor = {
     ) {
       scopes.push("", "for", linesOf(node).start, linesOf(node).end);
       const left = node.left;
-      // VariableDeclaration form: `for (const x of …)` — emit each leaf
-      // as a binding at the for-scope. Identifier form: `for (x of …)`
-      // is reassignment, not a new binding — skip.
       if (left?.type === "VariableDeclaration") {
         const varKind = left.kind;
         for (const decl of left.declarations ?? []) {
-          // walkPattern in pushDestructuredVars handles Identifier,
-          // ObjectPattern, ArrayPattern uniformly — and crucially
-          // emits `kind = varKind` rather than `"param"`.
           if (
             decl.id?.type === "Identifier" ||
             decl.id?.type === "ObjectPattern" ||
@@ -402,7 +354,7 @@ export const scopesExtractor: TierExtractor = {
           ) {
             pushDestructuredVars(
               decl.id,
-              scopes.currentLocalId(),
+              scopes.declarationScopeId(),
               null,
               varKind,
               ctx,

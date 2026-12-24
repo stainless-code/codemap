@@ -227,3 +227,29 @@ const key = process.env["NODE_ENV"];
     expect(kinds).toContain("NODE_ENV");
   });
 });
+
+describe("behavioralExtractor await in a loop", () => {
+  it("does not count the part of a loop that runs once", () => {
+    const src = `async function f() {
+  for (const x of await list()) await use(x);
+  for (let i = await first(); i < 3; i++) {}
+}`;
+    const { asyncCalls } = extractFileData("/proj/x.ts", src, "x.ts");
+    expect(
+      asyncCalls.map((row) => [row.awaited_callee_name, row.in_loop]),
+    ).toEqual([
+      ["list", 0],
+      ["use", 1],
+      ["first", 0],
+    ]);
+  });
+});
+
+describe("runtimeMarkersExtractor", () => {
+  it("shortens a long thrown expression to 200 characters", () => {
+    const src = `throw new Error("${"x".repeat(300)}");`;
+    const { runtimeMarkers } = extractFileData("/proj/x.ts", src, "x.ts");
+    expect(runtimeMarkers[0]?.detail).toHaveLength(200);
+    expect(runtimeMarkers[0]?.detail).toEndWith("xxx...");
+  });
+});

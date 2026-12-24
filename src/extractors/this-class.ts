@@ -7,7 +7,6 @@ import type {
 
 import type { ScopeTracker, TierExtractor } from "./types";
 
-/** The class whose instance, or static side, `this` stands for. */
 export interface ThisClass {
   scopeId: number;
   isStatic: boolean;
@@ -18,8 +17,7 @@ export interface ThisClassTracker {
   enterClass(scopeId: number | undefined): void;
   exitClass(): void;
   enterMember(isStatic: boolean): void;
-  /** A function with its own `this`, which can be anything. */
-  enterFunction(): void;
+  enterFunctionWithOwnThis(): void;
   exit(): void;
 }
 
@@ -40,7 +38,7 @@ export function createThisClassTracker(): ThisClassTracker {
       const scopeId = classes.at(-1);
       owners.push(scopeId === undefined ? undefined : { scopeId, isStatic });
     },
-    enterFunction() {
+    enterFunctionWithOwnThis() {
       owners.push(undefined);
     },
     exit() {
@@ -55,7 +53,7 @@ function declaresThis(params: readonly ParamPattern[]): boolean {
 }
 
 function classScope(node: Class, scopes: ScopeTracker): number | undefined {
-  return node.id === null ? undefined : scopes.currentLocalId();
+  return node.id === null ? undefined : scopes.declarationScopeId();
 }
 
 export const thisClassExtractor: TierExtractor = {
@@ -81,7 +79,7 @@ export const thisClassExtractor: TierExtractor = {
         thisClass.enterClass(classScope(node, scopes));
       },
       "ClassDeclaration:exit": () => thisClass.exitClass(),
-      ClassExpression: () => thisClass.enterClass(scopes.currentLocalId()),
+      ClassExpression: () => thisClass.enterClass(scopes.declarationScopeId()),
       "ClassExpression:exit": () => thisClass.exitClass(),
       MethodDefinition: enterMember,
       "MethodDefinition:exit": exit,
@@ -91,10 +89,10 @@ export const thisClassExtractor: TierExtractor = {
       "AccessorProperty:exit": exit,
       StaticBlock: () => thisClass.enterMember(true),
       "StaticBlock:exit": exit,
-      FunctionDeclaration: () => thisClass.enterFunction(),
+      FunctionDeclaration: () => thisClass.enterFunctionWithOwnThis(),
       "FunctionDeclaration:exit": exit,
       FunctionExpression(node) {
-        if (!memberFunctions.has(node)) thisClass.enterFunction();
+        if (!memberFunctions.has(node)) thisClass.enterFunctionWithOwnThis();
       },
       "FunctionExpression:exit"(node) {
         if (!memberFunctions.has(node)) exit();

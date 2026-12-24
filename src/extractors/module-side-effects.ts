@@ -1,11 +1,3 @@
-/**
- * Module-level side effects — top-level calls and assignments.
- *
- * A call counts when every scope around it runs with the module: a
- * `namespace` initializer does, and an anonymous scope (IIFE body, callback
- * arrow) or an object-literal method counts as module level too.
- */
-
 import type { TierExtractor } from "./types";
 
 export const moduleSideEffectsExtractor: TierExtractor = {
@@ -16,13 +8,13 @@ export const moduleSideEffectsExtractor: TierExtractor = {
     function markModuleSideEffect() {
       if (ctx.moduleHasSideEffects) return;
       const recorded = scopes.getRecorded();
-      let scopeId = scopes.currentLexicalId();
+      let scopeId = scopes.lookupScopeId();
       while (scopeId !== 0) {
         const scope = recorded[scopeId]!;
         if (
           scope.kind !== "namespace" &&
           scope.owner_symbol_name &&
-          !scopes.isMember(scopeId)
+          !scopes.isMemberFunction(scopeId)
         ) {
           return;
         }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import { extractFileData, extractVisibility } from "./parser";
+import { extractVisibility } from "./extractors/jsdoc";
+import { extractFileData } from "./parser";
 
 describe("extractFileData", () => {
   describe("TS / JS extension variants (oxc lang + symbols)", () => {
@@ -286,8 +287,6 @@ describe("extractFileData", () => {
     });
 
     it("extractVisibility ignores in-prose mentions of tags", () => {
-      // Tags inside a paragraph (e.g. backticked references) describe tags,
-      // they don't declare one. Anchor-on-line-start avoids the false positive.
       expect(
         extractVisibility("Reads `@public` / `@private` from doc."),
       ).toBeNull();
@@ -633,7 +632,7 @@ describe("extractFileData", () => {
       expect(sideEffects(`(() => { init(); })();\n`)).toBe(1);
       expect(sideEffects(`(function () { init(); })();\n`)).toBe(1);
       expect(sideEffects(`namespace N { init(); }\n`)).toBe(1);
-      // Anonymous, so `currentParent()` already read these as module level.
+      // Anonymous: module level.
       expect(sideEffects(`export default () => save();\n`)).toBe(1);
       expect(sideEffects(`const obj = { run() { init(); } };\n`)).toBe(1);
       // Deferred behind a name: not a module side effect.
@@ -1032,8 +1031,6 @@ export class C extends mixin(Base) {
     });
 
     it("drops implicit exports when an ambient body has a named default", () => {
-      // A standalone export declaration opts the whole body out of implicit
-      // exports; a named default declaration is one.
       expect(
         flags(
           'declare module "m" {\n  export default class Foo {}\n  const other: number;\n}\n',
@@ -1119,5 +1116,86 @@ export class C extends mixin(Base) {
       expect(byOwner("add", "arrow")?.name).toBe("a");
       expect(byOwner("bind", "function")?.name).toBe("x");
     });
+  });
+
+  describe("positions of names", () => {
+    it("point into a quoted key", () => {
+      const src = "class A { 'quoted'() {} }";
+      const { symbols } = extractFileData("/proj/x.ts", src, "x.ts");
+      const { name_column_start, name_column_end } = symbols.find(
+        ({ name }) => name === "quoted",
+      )!;
+      expect(src.slice(name_column_start, name_column_end)).toBe("quoted");
+    });
+
+    it("end each declarator with itself, not with the statement", () => {
+      const { symbols } = extractFileData(
+        "/proj/x.ts",
+        "const a = 1,\n  b = {\n  };",
+        "x.ts",
+      );
+      expect(symbols.map((s) => [s.name, s.line_start, s.line_end])).toEqual([
+        ["a", 1, 1],
+        ["b", 2, 3],
+      ]);
+    });
+  });
+
+  describe("default exports in other forms", () => {
+    it("treats `export = name` as a default export", () => {
+      const { symbols } = extractFileData(
+        "/proj/x.ts",
+        "function run() {}\nexport = run;",
+        "x.ts",
+      );
+      expect(symbols[0]?.is_default_export).toBe(1);
+    });
+
+    it("knows that a name passed on is the default of the other file", () => {
+      const { exports } = extractFileData(
+        "/proj/x.ts",
+        'import run from "./run";\nexport { run };',
+        "x.ts",
+      );
+      expect(exports[0]?.re_export_imported_name).toBe("default");
+    });
+  });
+
+  it("gives `this` in a plain function inside a method no class", () => {
+    const { calls } = extractFileData(
+      "/proj/x.ts",
+      "class A { m() { this.a(); (function () { this.b(); })(); } }",
+      "x.ts",
+    );
+    expect(
+      calls
+        .filter(({ callee_name }) => callee_name.startsWith("this."))
+        .map(({ callee_name, this_class }) => [
+          callee_name,
+          this_class !== undefined,
+        ]),
+    ).toEqual([
+      ["this.a", true],
+      ["this.b", false],
+    ]);
+  });
+
+  it("keeps a parameter of a method signature apart from a type of its name", () => {
+    const { references } = extractFileData(
+      "/proj/x.ts",
+      "interface A { m(Out: number): Out }",
+      "x.ts",
+    );
+    const type = references.find((r) => r.name === "Out" && r.kind === "type");
+    expect(type?.unindexed_scope_local_id).toBeNull();
+  });
+
+  it("takes a shadowed `require` for the CommonJS loader, a known limit", () => {
+    const { imports } = extractFileData(
+      "/proj/x.js",
+      'function load(require) { return require("./a"); }',
+      "x.js",
+    );
+    expect(imports.map(({ source }) => source)).toEqual(["./a"]);
   });
 });

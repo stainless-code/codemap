@@ -60,9 +60,6 @@ import {
 import type { ExtractContext, TierExtractor } from "./extractors/types";
 import { oxcParser } from "./lazy-packages";
 
-// Re-export for parser.test.ts compatibility — implementation in extractors/jsdoc.ts.
-export { extractVisibility };
-
 interface ExtractedData {
   parseErrors: import("./db").ParseErrorRow[];
   symbols: SymbolRow[];
@@ -89,26 +86,14 @@ interface ExtractedData {
   decorators: import("./extractors/behavioral").ParsedDecorator[];
   jsdocTags: import("./extractors/behavioral").ParsedJsdocTag[];
   hasSideEffects: number;
-  /** Normalised token stream — present only when clone detection is enabled. */
   cloneTokens?: CloneTokenStream;
 }
 
 export interface ExtractFileOptions {
-  /**
-   * Emit the normalised token stream for clone detection. Off by default: the
-   * tokenisation pass is the whole cost of `clones.enabled`, so a default run
-   * never pays it.
-   */
   collectCloneTokens?: boolean;
-  /** Capture import span + specifier columns for edit recipes. */
   captureEditPositions?: boolean;
 }
 
-/**
- * Merge N extractors' visitor handlers into one VisitorObject.
- * Multiple extractors on the same node type chain in registration order.
- * Per [R.17](../docs/plans/substrate-extraction.md).
- */
 export function buildMultiplexedVisitor(
   extractors: readonly TierExtractor[],
   ctx: ExtractContext,
@@ -147,9 +132,7 @@ export function buildMultiplexedVisitor(
   return out;
 }
 
-// Order = registration order = chained-handler order on shared nodes.
-// `symbolsExtractor` first so its pushes + tracker setup precede everything else.
-const EXTRACTORS: readonly TierExtractor[] = [
+const EXTRACTORS_IN_CALL_ORDER: readonly TierExtractor[] = [
   symbolsExtractor,
   thisClassExtractor,
   scopesExtractor,
@@ -185,10 +168,6 @@ export function extractFileData(
           ? "ts"
           : "js";
 
-  // Plain-JS extensions often carry JSX (React/React Native codebases):
-  // the "js" grammar rejects it, so retry as JSX. When both parses fail,
-  // keep the one that gets further (later first error, then fewer errors),
-  // so the diagnostic points at the real error, not the JSX tag.
   let result = oxcParser().parseSync(filePath, source, {
     lang,
     preserveParens: false,
@@ -261,9 +240,6 @@ export function extractFileData(
     );
   }
 
-  // Pre-passes: `exportedNames` / `defaultExportedNames` feed `is_exported`
-  // on every downstream symbol push. Imports surface on `mod.staticImports`
-  // so the visitor never walks them.
   for (const exp of mod.staticExports) {
     for (const entry of exp.entries) {
       const exportName = entry.exportName;
@@ -279,7 +255,7 @@ export function extractFileData(
       }
 
       const row = exportEntryToRow(relPath, entry, lineMap, exp.start);
-      // Oxc points relayed default exports at the original import binding.
+      // External: oxc points relayed default exports at the original import binding.
       if (
         row.is_re_export &&
         entry.importName.start !== null &&
@@ -290,7 +266,6 @@ export function extractFileData(
       exports.push(row);
     }
   }
-  // `export = name` hands out `name` as `export default name` does.
   for (const node of result.program.body) {
     if (
       node.type === "TSExportAssignment" &&
@@ -304,10 +279,8 @@ export function extractFileData(
   }
 
   const ctx: ExtractContext = {
-    filePath,
     relPath,
     source,
-    lang,
     isTsx,
     lineMap,
     comments: result.comments,
@@ -338,17 +311,17 @@ export function extractFileData(
     thisClass: createThisClassTracker(),
     complexity: createComplexityTracker(symbols),
     componentDetector: createComponentDetector(),
-    claimedScopeNodes: new WeakSet(),
+    nodesWithPushedScope: new WeakSet(),
     namedFunctions: new WeakMap(),
     moduleHasSideEffects: false,
   };
 
   const multiplexedVisitor = new (oxcParser().Visitor)(
-    buildMultiplexedVisitor(EXTRACTORS, ctx),
+    buildMultiplexedVisitor(EXTRACTORS_IN_CALL_ORDER, ctx),
   );
   multiplexedVisitor.visit(result.program);
 
-  for (const extractor of EXTRACTORS) {
+  for (const extractor of EXTRACTORS_IN_CALL_ORDER) {
     extractor.finalize?.(ctx);
   }
 
@@ -370,7 +343,6 @@ export function extractFileData(
     }
   }
 
-  // Clone tokens ride the same AST (`result.program`), not a second parse.
   let cloneTokens: CloneTokenStream | undefined;
   if (options.collectCloneTokens === true) {
     cloneTokens = { tokens: [], lines: [] };
@@ -379,8 +351,6 @@ export function extractFileData(
     );
   }
 
-  // `visibility` is a pure function of `doc_comment` — derived in one pass
-  // rather than at every push site.
   for (const s of symbols) s.visibility = extractVisibility(s.doc_comment);
 
   return {
@@ -422,12 +392,6 @@ export function extractFileData(
   };
 }
 
-/**
- * Per-file metric aggregation. Pure post-processing — no extra walks.
- * Line classification is regex-light: blank if /^\s*$/, comment if /^\s*(?:\/\/|\/\*|\*|\*\/)/.
- * Imperfect on multi-line strings but cheap and good enough for top-level
- * size signals.
- */
 function computeFileMetrics(
   filePath: string,
   source: string,
@@ -510,13 +474,13 @@ function staticImportToRow(
   }
 
   if (imp.entries.length === 0) {
-    isTypeOnly = false; // side-effect import `import "mod"`
+    isTypeOnly = false;
   }
 
   return {
     file_path: filePath,
     source: imp.moduleRequest.value,
-    resolved_path: null, // filled later by resolver
+    resolved_path: null,
     specifiers: JSON.stringify(specifiers),
     is_type_only: isTypeOnly ? 1 : 0,
     line_number: offsetToLine(lineMap, imp.start),
@@ -561,15 +525,10 @@ function staticImportSpecifierRows(
       kind = "namespace";
       importedName = "*";
     } else {
-      // `Name` kind — `import { foo as bar }` puts `foo` on importName.name,
-      // `bar` on localName.value.
       kind = "named";
       importedName = entry.importName.name ?? entry.localName.value;
     }
     const localName = entry.localName.value;
-    // Position records the local-binding token (`bar` in `foo as bar`) —
-    // the rewrite-relevant token per R.6. Record the original `foo` token
-    // separately so recipes can distinguish it from reads.
     const tokenStart = entry.localName.start;
     const tokenEnd = entry.localName.end;
     const line = offsetToLine(lineMap, tokenStart);
@@ -633,8 +592,6 @@ function exportEntryToRow(
 ): ExportRow {
   const exportName = entry.exportName;
   const isDefault = exportName.kind === ("Default" as ExportExportNameKind);
-  // `export * from "./mod"` has no name token; `*` keeps the star barrel
-  // distinguishable from anonymous/default rows (was `unknown`).
   const isStar = exportName.kind === ("None" as ExportExportNameKind);
   const name = isDefault
     ? "default"
@@ -646,9 +603,6 @@ function exportEntryToRow(
   if (entry.isType) kind = "type";
   if (entry.moduleRequest) kind = "re-export";
 
-  // Position records the exported name token where available (per R.6);
-  // falls back to the entry start for default exports of anonymous values
-  // (`export default function() {}`) where `exportName.start` is null.
   const nameStart = exportName.start ?? entry.start;
   const nameEnd = exportName.end ?? entry.start + name.length;
   const lineStart = offsetToLine(lineMap, nameStart);
@@ -665,7 +619,6 @@ function exportEntryToRow(
     kind,
     is_default: isDefault ? 1 : 0,
     re_export_source: entry.moduleRequest?.value ?? null,
-    // The source-side name also identifies the declaration behind a local export alias.
     re_export_imported_name: entry.moduleRequest
       ? entry.importName.name
       : localName.name !== name
@@ -680,8 +633,6 @@ function exportEntryToRow(
       localStart === null || localLine === null
         ? null
         : localStart - lineMap[localLine - 1]!,
-    // `export {\n a,\n b,\n} from "mod"` produces one row per name; the
-    // statement start is the shared anchor that recipes group and suppress on.
     statement_line_start: entry.moduleRequest
       ? offsetToLine(lineMap, statementStart)
       : null,

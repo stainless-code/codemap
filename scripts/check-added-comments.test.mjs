@@ -316,7 +316,7 @@ describe("comments that may be added", () => {
   it("suppressions with a reason", () => {
     passes(
       "src/a.ts",
-      "// eslint-disable-next-line no-console -- status goes to stderr\nf();\n// oxlint-disable-next-line no-console -- same\nf();\n// @ts-expect-error: the types lack it\nf();\n",
+      "// eslint-disable-next-line no-console -- status goes to stderr\nf();\n// oxlint-disable-next-line no-console -- same\nf();\n// oxlint-disable-next-line no-console -- `log` is the output\nf();\n// @ts-expect-error: the types lack it\nf();\n",
     );
   });
 
