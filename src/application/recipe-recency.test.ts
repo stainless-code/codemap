@@ -11,6 +11,7 @@ import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, openDb } from "../db";
 import { initCodemap, resetCodemapForTest } from "../runtime";
 import {
+  enrichWithRecency,
   loadRecipeRecency,
   pruneRecipeRecency,
   RECENCY_WINDOW_MS,
@@ -235,6 +236,21 @@ describe("loadRecipeRecency", () => {
     } finally {
       closeDb(db);
     }
+  });
+});
+
+describe("enrichWithRecency", () => {
+  it("sees a run that a long-lived server recorded after the last call", () => {
+    const readFanOut = () => enrichWithRecency([{ id: "fan-out" }])[0];
+    expect(readFanOut()).toEqual({
+      id: "fan-out",
+      last_run_at: null,
+      run_count: 0,
+    });
+
+    tryRecordRecipeRun("fan-out");
+
+    expect(readFanOut()?.run_count).toBe(1);
   });
 });
 
