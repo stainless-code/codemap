@@ -995,7 +995,13 @@ function resolveIndexedReExport(
 const PROGRESS_EVERY_FILES = 250;
 
 /** Files a full rebuild parses and inserts before it frees them. */
-const REBUILD_BATCH_FILES = 1000;
+const REBUILD_BATCH_FILES = 100;
+
+/**
+ * Batches that wait for the workers or for their turn to be inserted. With one,
+ * the workers stand still whenever an insert takes longer than the parsing.
+ */
+const MAX_PARSING_BATCHES = 2;
 
 /**
  * Edges are written before every file has been read, so an importer can point at
@@ -1390,15 +1396,20 @@ export async function indexFiles(
     const unreadable: UnreadableFile[] = [];
     reportIndexProgress(config.stateDir, { done: 0, total });
     try {
-      // The workers parse the next batch while this one is inserted, so at most
-      // two batches are in memory.
-      let parsing = parseBatch(0);
+      // The workers parse the next batches while this one is inserted.
+      const parsing: Promise<ParsedFile[]>[] = [];
+      let nextStart = 0;
+      const parseAhead = () => {
+        while (parsing.length < MAX_PARSING_BATCHES && nextStart < total) {
+          parsing.push(parseBatch(nextStart));
+          nextStart += batchFiles;
+        }
+      };
+      parseAhead();
       for (let start = 0; start < total; start += batchFiles) {
         phases?.enter("parse");
-        const results = await parsing;
-        if (start + batchFiles < total) {
-          parsing = parseBatch(start + batchFiles);
-        }
+        const results = await parsing.shift()!;
+        parseAhead();
         phases?.enter("other");
         results.sort((a, b) =>
           a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0,

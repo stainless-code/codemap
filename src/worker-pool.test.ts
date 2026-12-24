@@ -10,6 +10,7 @@ import { resolveCodemapConfig } from "./config";
 import { globSync } from "./glob-sync";
 import { initCodemap } from "./runtime";
 import {
+  ParseWorkers,
   parseFilesParallel,
   parseParseWorkerCountOverride,
   parseWorkerRecycleEvery,
@@ -63,6 +64,26 @@ describe("parseFilesParallel", () => {
 
     const results = await parseFilesParallel(files);
     expect(results.length).toBe(files.length);
+  });
+
+  test("calls that share workers wait for each other", async () => {
+    initCodemap(resolveCodemapConfig(minimalRoot, undefined));
+    const files = globSync(["**/*.ts", "**/*.tsx"], minimalRoot).sort();
+    expect(files.length).toBeGreaterThan(WORKER_POOL_INLINE_PARSE_MAX);
+    const reversed = [...files].reverse();
+    const workers = new ParseWorkers();
+    try {
+      const results = await Promise.all(
+        [files, reversed, files].map((paths) =>
+          parseFilesParallel(paths, undefined, workers),
+        ),
+      );
+      expect(
+        results.map((parsed) => parsed.map(({ relPath }) => relPath)),
+      ).toEqual([files, reversed, files]);
+    } finally {
+      workers.dispose();
+    }
   });
 
   test("subprocess exits promptly after worker-pool parse (no orphaned timers)", async () => {

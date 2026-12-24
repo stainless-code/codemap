@@ -387,23 +387,27 @@ function splitWorkerChunks(filePaths: readonly string[]): string[][] {
 interface ParseLane {
   session?: ParseWorkerSession;
   processed: number;
+  /** Ends when the lane has nothing left to do. */
+  queue: Promise<unknown>;
 }
 
 /** Workers that consecutive {@link parseFilesParallel} calls share. */
 export class ParseWorkers {
   readonly #lanes: ParseLane[] = [];
+  isDisposed = false;
 
   lane(index: number): ParseLane {
-    return (this.#lanes[index] ??= { processed: 0 });
+    return (this.#lanes[index] ??= { processed: 0, queue: Promise.resolve() });
   }
 
   dispose(): void {
+    this.isDisposed = true;
     for (const lane of this.#lanes) lane.session?.dispose();
     this.#lanes.length = 0;
   }
 }
 
-/** Calls that share `workers` must not overlap; the caller disposes them. */
+/** Calls that share `workers` queue up for them; the caller disposes them. */
 export function parseFilesParallel(
   filePaths: string[],
   config?: Pick<ResolvedCodemapConfig, "root" | "fts5" | "clones">,
@@ -463,30 +467,36 @@ export function parseFilesParallel(
   const pool = workers ?? new ParseWorkers();
 
   return Promise.all(
-    chunks.map(async (chunk, index) => {
+    chunks.map((chunk, index) => {
       const lane = pool.lane(index);
-      const results: ParsedFile[] = [];
-      for (let i = 0; i < chunk.length; i += recycleEvery) {
-        if (lane.processed >= recycleEvery) {
-          lane.session?.dispose();
-          lane.session = undefined;
-          lane.processed = 0;
+      const parsed = lane.queue.then(async () => {
+        if (pool.isDisposed) return [];
+        const results: ParsedFile[] = [];
+        for (let i = 0; i < chunk.length; i += recycleEvery) {
+          if (lane.processed >= recycleEvery) {
+            lane.session?.dispose();
+            lane.session = undefined;
+            lane.processed = 0;
+          }
+          lane.session ??= createParseWorkerSession();
+          const slice = chunk.slice(i, i + recycleEvery);
+          results.push(
+            ...(await parseChunkFiles(
+              lane.session,
+              slice,
+              projectRoot,
+              fts5Enabled,
+              clonesEnabled,
+              timeoutEnv,
+            )),
+          );
+          lane.processed += slice.length;
         }
-        lane.session ??= createParseWorkerSession();
-        const slice = chunk.slice(i, i + recycleEvery);
-        results.push(
-          ...(await parseChunkFiles(
-            lane.session,
-            slice,
-            projectRoot,
-            fts5Enabled,
-            clonesEnabled,
-            timeoutEnv,
-          )),
-        );
-        lane.processed += slice.length;
-      }
-      return results;
+        return results;
+      });
+      // The one who waits for the files gets the error.
+      lane.queue = parsed.catch(() => {});
+      return parsed;
     }),
   )
     .then((parts) => parts.flat())

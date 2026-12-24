@@ -177,8 +177,8 @@ describe("a full rebuild in batches", () => {
     }
   });
 
-  it("never holds more than two batches", async () => {
-    for (let i = 0; i < 30; i++)
+  it("never holds more than three batches", async () => {
+    for (let i = 0; i < 50; i++)
       write(`src/f${i}.ts`, `export const n = ${i};\n`);
     init();
     const stderr = spyOn(console, "error").mockImplementation(() => {});
@@ -196,7 +196,7 @@ describe("a full rebuild in batches", () => {
     );
     try {
       await rebuild(db, 10);
-      expect(inserted).toEqual([0, 0, 10]);
+      expect(inserted).toEqual([0, 0, 0, 10, 20]);
     } finally {
       parse.mockRestore();
       closeDb(db);
