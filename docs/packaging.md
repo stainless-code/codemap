@@ -4,7 +4,7 @@ How **@stainless-code/codemap** is built and published. **Doc index:** [README.m
 
 ## Build & publish surface
 
-- **`bun run build`** → **tsdown** (`tsdown.config.ts`) → **`dist/`** (main **`index.mjs`**, lazy CLI chunks from **`src/cli/main.ts`**, workers, shared chunks) + types. **`prepublishOnly`** runs **`check`** (build, format, lint, tests, typecheck, golden queries, agent-eval harness smoke).
+- **`bun run build`** → **tsdown** (`tsdown.config.ts`) → **`dist/`** (main **`index.mjs`**, lazy CLI chunks from **`src/cli/main.ts`**, workers, shared chunks) + types. **`prepublishOnly`** runs **`check`** (build, format, lint, tests, typecheck, golden queries, agent-eval harness smoke); the release workflow runs it as its own step before, because `changeset publish` hides the output.
 - **`package.json`**: **`bin`** → **`./dist/index.mjs`**, the command; **`exports`** → **`./dist/library.mjs`**, the API; **`files`**: **`CHANGELOG.md`**, **`dist/`**, **`templates/`** — no `src/` on npm.
 
 The `templates/` directory ships three subtrees — two parallel agent trees plus bundled recipes:

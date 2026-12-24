@@ -57,6 +57,8 @@
 
 ### Patch Changes
 
+- On Linux, a server or `codemap watch` no longer misses a file that changes while the watcher starts. In a large project that takes seconds, and a change in that time stayed out of the index until the next one. The watcher now counts as active only after it has looked at the whole project once more.
+
 - [#634](https://github.com/stainless-code/codemap/pull/634) [`9398542`](https://github.com/stainless-code/codemap/commit/9398542964ff86a119f16e9124ad6083dad1191b) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - The `actions` of a recipe now come once per answer instead of in every row. On five recipes in a large repository this made `query --recipe … --json` 42 to 68 % smaller.
 
   Before:

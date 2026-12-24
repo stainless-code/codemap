@@ -381,6 +381,57 @@ describe("runWatchLoop — backend dispatch + path filter", () => {
     expect(isWatchActive()).toBe(false);
   });
 
+  describe("with a backend that needs time to get ready", () => {
+    function start() {
+      _resetWatchStateForTests();
+      const looks: string[] = [];
+      let onDisk = "before";
+      let getReady: (() => void) | undefined;
+      const whenReady = new Promise<void>((resolve) => {
+        getReady = resolve;
+      });
+      const handle = runWatchLoop({
+        root: "/tmp/proj",
+        excludeDirNames: exclude,
+        onChange: () => undefined,
+        debounceMs: 20,
+        backend: Object.assign(fakeBackend(), { whenReady: () => whenReady }),
+        onPrime: async () => {
+          looks.push(onDisk);
+        },
+      });
+      return {
+        handle,
+        looks,
+        edit: () => (onDisk = "after"),
+        getReady: getReady!,
+      };
+    }
+
+    it("looks again for a change that was never reported, and is active only then", async () => {
+      const { handle, looks, edit, getReady } = start();
+      await handle.ready;
+      expect(isWatchActive()).toBe(false);
+
+      edit();
+      getReady();
+      while (!isWatchActive()) await Bun.sleep(1);
+
+      expect(looks).toEqual(["before", "after"]);
+      await handle.stop();
+    });
+
+    it("stops before it is ready", async () => {
+      const { handle, looks, getReady } = start();
+      await handle.stop();
+      getReady();
+      await Bun.sleep(5);
+
+      expect(looks).toEqual(["before"]);
+      expect(isWatchActive()).toBe(false);
+    });
+  });
+
   it("onError clears isWatchActive (backend dies → handleAudit re-enables prelude)", async () => {
     _resetWatchStateForTests();
     const backend = fakeBackend();

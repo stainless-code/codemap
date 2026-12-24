@@ -323,11 +323,13 @@ export function createPrimeIndex(opts: {
   label?: string;
 }): () => Promise<void> {
   const prefix = opts.label ?? "codemap watch";
+  let isLogged = opts.quiet;
   return async () => {
     if (serverMayNotBuild("full")) return;
     const t0 = performance.now();
     await refreshStaleIndex();
-    if (!opts.quiet) {
+    if (!isLogged) {
+      isLogged = true;
       const ms = Math.round(performance.now() - t0);
       // eslint-disable-next-line no-console -- intentional prime-status log
       console.error(`${prefix}: prime catch-up indexed in ${ms}ms`);
@@ -474,7 +476,8 @@ export interface WatchLoopOpts {
    * `handleAudit` to skip its incremental-index prelude MUST supply
    * this (typically `() => runCodemapIndex({mode: 'incremental'})`),
    * otherwise the watcher is "running but not yet caught up" — see the
-   * `watchActive` JSDoc above. If undefined, the flag flips immediately
+   * `watchActive` JSDoc above. Runs again when the backend needed time to
+   * get ready. If undefined, the flag flips immediately
    * (suitable for tests that don't care about audit prelude behavior).
    */
   onPrime?: () => Promise<void>;
@@ -503,6 +506,11 @@ export interface WatchBackend {
     onError: (err: Error) => void;
   }): void;
   /**
+   * Resolves when every change from now on is emitted. A backend without it
+   * is ready after `start`.
+   */
+  whenReady?(): Promise<void>;
+  /**
    * Whether a change to such a path was seen, but not emitted yet. Leaves out
    * a file that is written all the time: waiting for it would never end.
    */
@@ -521,7 +529,10 @@ export interface WatchBackend {
  */
 export function runWatchLoop(opts: WatchLoopOpts): {
   stop: () => Promise<void>;
-  /** Resolves when optional `onPrime` finishes (immediate when absent). */
+  /**
+   * Resolves when the first `onPrime` finishes (immediate when absent). The
+   * watcher can become active later, see {@link WatchBackend.whenReady}.
+   */
   ready: Promise<void>;
 } {
   const debounceMs = opts.debounceMs ?? DEFAULT_DEBOUNCE_MS;
@@ -631,6 +642,11 @@ export function runWatchLoop(opts: WatchLoopOpts): {
   // commits). CodeRabbit raised the freshness race on PR #47.
   let stopped = false;
   let primingDone: Promise<void>;
+  let secondLook: Promise<void> | undefined;
+  const activate = (): void => {
+    if (!stopped && !failed) watchActive = true;
+  };
+  const backendReady = backend.whenReady?.();
   if (opts.onPrime === undefined) {
     watchActive = !failed;
     primingDone = Promise.resolve();
@@ -639,7 +655,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       watchPrimeInFlight = true;
       try {
         await opts.onPrime!();
-        if (!stopped && !failed) watchActive = true;
+        if (backendReady === undefined) activate();
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         // eslint-disable-next-line no-console -- intentional: prime errors must surface
@@ -653,6 +669,15 @@ export function runWatchLoop(opts: WatchLoopOpts): {
         watchPrimeInFlight = false;
       }
     })();
+    // A change between the first look and `whenReady` was never emitted.
+    void Promise.all([primingDone, backendReady]).then(() => {
+      if (backendReady === undefined || stopped || failed) return;
+      secondLook = opts.onPrime!().then(activate, (err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        // eslint-disable-next-line no-console -- intentional: prime errors must surface
+        console.error(`codemap watch: prime failed — ${msg}`);
+      });
+    });
   }
 
   watchHoldsChange = () =>
@@ -684,6 +709,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       // Wait for the priming pass to finish (if still running) so we
       // don't tear down its DB connection out from under it.
       await primingDone;
+      await secondLook;
       // Force any pending debounced batch to fire one last time.
       debouncer.flushNow();
       // Drain in-flight onChange (the just-fired batch + any prior
@@ -725,6 +751,7 @@ function createChokidarBackend(
   isIgnored: (relPath: string) => boolean,
 ): WatchBackend {
   let watcher: FSWatcher | undefined;
+  let ready: Promise<void> | undefined;
   const heldSince = new Map<string, number>();
   const busyPaths = createBusyPaths();
   return {
@@ -742,6 +769,8 @@ function createChokidarBackend(
         },
         ignored: (path) => isIgnored(toRelativePosix(root, path)),
       });
+      const started = watcher;
+      ready = new Promise((resolve) => started.once("ready", resolve));
       watcher.on("add", (p) => onEvent("add", p));
       watcher.on("change", (p) => onEvent("change", p));
       watcher.on("unlink", (p) => onEvent("unlink", p));
@@ -757,6 +786,7 @@ function createChokidarBackend(
         heldSince.set(path, performance.now());
       });
     },
+    whenReady: () => ready ?? Promise.resolve(),
     holdsChange(isRelevant) {
       const emittedBefore =
         performance.now() - CHOKIDAR_STABLE_MS - 2 * CHOKIDAR_POLL_MS;

@@ -50,6 +50,19 @@ jobs:
       - name: Setup Bun and install
         uses: ./.github/actions/setup
 
+      # `changeset publish` hides the output of npm, so a failed check has to be seen here.
+      - name: Check what will be published
+        id: check
+        run: |
+          pending=$(find .changeset -name '*.md' ! -name README.md)
+          package=$(node -p "const p = require('./package.json'); p.name + '@' + p.version")
+          if [ -n "$pending" ] || npm view "$package" version 2>/dev/null | grep -q .; then
+            echo "Nothing to publish."
+            exit 0
+          fi
+          bun run check
+          echo "checked=true" >> "$GITHUB_OUTPUT"
+
       # Opens/updates the Version PR when `.changeset/*.md` exist. When there are none, the action
       # can still run `publish` (see changesets/action) so a just-merged Version PR can ship.
       # `changeset publish` should exit 0 when there is nothing new to publish. If this job fails,
@@ -68,6 +81,7 @@ jobs:
           create-github-releases: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CODEMAP_PUBLISH_CHECKED: ${{ steps.check.outputs.checked }}
 
   # The build runs third-party code, so it gets no write access. Only the upload job may change the release.
   standalone-build:
