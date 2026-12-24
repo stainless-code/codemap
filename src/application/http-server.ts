@@ -75,7 +75,7 @@ import {
   withPreparedGate,
   withPreparedQuery,
   handleQueryBatch,
-  handleQueryRecipe,
+  answerPreparedRecipe,
   handleSaveBaseline,
   handleShow,
   handleSnippet,
@@ -497,10 +497,7 @@ async function dispatchTool(
     case "query_recipe": {
       const r = validate(queryRecipeArgsSchema, args, "query_recipe");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = await withPreparedQuery(
-        () => handleQueryRecipe(r.value, opts.root),
-        buildRecipeScope(r.value.recipe, r.value.params, opts.root),
-      );
+      result = await answerPreparedRecipe(r.value, opts.root);
       break;
     }
     case "query_batch": {

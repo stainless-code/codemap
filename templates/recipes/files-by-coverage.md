@@ -1,11 +1,16 @@
 ---
 anchor: global
 category: Coverage & churn
+measure:
+  column: coverage_pct
+  things: files with measured coverage
+  path: file_path
 params:
   - name: row_limit
     type: number
     required: false
     default: 100
+    no_limit: -1
     description: Maximum rows to return (default 100; -1 for all)
 actions:
   - type: review-file-coverage

@@ -1,11 +1,17 @@
 ---
 anchor: global
 category: Coverage & churn
+measure:
+  column: coverage_pct
+  things: exported functions with measured coverage
+  path: file_path
+  name: name
 params:
   - name: row_limit
     type: number
     required: false
     default: 20
+    no_limit: -1
     description: Maximum rows to return (default 20; -1 for all)
 actions:
   - type: review-export-coverage

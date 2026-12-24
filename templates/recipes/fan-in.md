@@ -1,16 +1,22 @@
 ---
 anchor: global
 category: Graphs & types
+measure:
+  column: fan_in
+  things: imported files
+  path: to_path
 params:
   - name: without_barrels
     type: boolean
     required: false
     default: false
+    no_limit: false
     description: When true, leave out files that only re-export.
   - name: row_limit
     type: number
     required: false
     default: 15
+    no_limit: -1
     description: Maximum rows to return (default 15; -1 for all)
 actions:
   - type: review-fan-in

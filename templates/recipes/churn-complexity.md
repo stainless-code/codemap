@@ -1,6 +1,11 @@
 ---
 anchor: global
 category: Coverage & churn
+measure:
+  column: churn_complexity_score
+  things: files (functions with by_symbol=true)
+  path: file_path
+  name: symbol_name
 actions:
   - type: review-churn-complexity
     auto_fixable: false
@@ -10,11 +15,13 @@ params:
     type: number
     required: false
     default: 20
+    no_limit: -1
     description: Maximum rows to return (default 20; -1 for all)
   - name: min_complexity
     type: number
     required: false
     default: 1
+    no_limit: 0
     description: Minimum cyclomatic complexity (default 1)
   - name: by_symbol
     type: boolean
@@ -25,6 +32,7 @@ params:
     type: string
     required: false
     default: ""
+    no_limit: ""
     description: Limit to files under this path prefix (e.g. src/lib/)
 ---
 

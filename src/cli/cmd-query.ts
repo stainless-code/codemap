@@ -70,6 +70,10 @@ import { GROUP_BY_MODES, groupRowsBy, isGroupByMode } from "../group-by";
 import { getProjectRoot, isEphemeralMode } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 
+function measureRefusalMessage(offenders: readonly string[]): string {
+  return `codemap: --position and --base add columns to the rows of a recipe; they do not compose with ${offenders.join(", ")}.`;
+}
+
 const EPHEMERAL_BASELINE_MESSAGE =
   "codemap: --ephemeral writes nothing to <state-dir>, so it cannot save, diff, list, or drop query baselines (--save-baseline / --baseline / --baselines / --drop-baseline).";
 
@@ -121,8 +125,15 @@ export function parseQueryRest(rest: string[]):
       recipeParams?: RecipeParamValues | undefined;
       withRowKeys?: boolean;
       surface?: string | undefined;
+      position?: true;
+      base?: string;
     }
-  | { kind: "printRecipeSql"; id: string }
+  | {
+      kind: "printRecipeSql";
+      id: string;
+      position?: true;
+      recipeParams?: RecipeParamValues;
+    }
   | {
       kind: "printPlan";
       recipeId: string;
@@ -162,6 +173,8 @@ export function parseQueryRest(rest: string[]):
   let recipeParams: RecipeParamValues | undefined;
   let badgeStyle: BadgeStyle = "markdown";
   let surface: string | undefined;
+  let position: true | undefined;
+  let base: string | undefined;
 
   while (i < rest.length) {
     const a = rest[i];
@@ -247,6 +260,25 @@ export function parseQueryRest(rest: string[]):
       }
       changedSince = ref;
       i += 2;
+      continue;
+    }
+    if (a === "--position") {
+      position = true;
+      i++;
+      continue;
+    }
+    if (a === "--base" || a.startsWith("--base=")) {
+      const eq = a.indexOf("=");
+      const ref = eq !== -1 ? a.slice(eq + 1) : rest[i + 1];
+      if (ref === undefined || ref === "" || ref.startsWith("-")) {
+        return {
+          kind: "error",
+          message:
+            'codemap: "--base" requires a git ref. Example: codemap query --recipe large-functions --base origin/main',
+        };
+      }
+      base = ref;
+      i += eq !== -1 ? 1 : 2;
       continue;
     }
     if (a === "--group-by") {
@@ -452,6 +484,31 @@ export function parseQueryRest(rest: string[]):
     }
   }
 
+  if (position !== undefined || base !== undefined) {
+    const offenders: string[] = [];
+    if (recipeId === undefined && printSqlId === undefined) {
+      offenders.push("ad-hoc SQL");
+    }
+    if (summary) offenders.push("--summary");
+    if (withRowKeys) offenders.push("--with-row-keys");
+    if (surface !== undefined) offenders.push("--surface");
+    if (saveBaseline !== undefined) offenders.push("--save-baseline");
+    if (baseline !== undefined) offenders.push("--baseline");
+    if (listBaselines) offenders.push("--baselines");
+    if (dropBaselineName !== undefined) offenders.push("--drop-baseline");
+    if (printPlan) offenders.push("--print-plan");
+    if (offenders.length > 0) {
+      return { kind: "error", message: measureRefusalMessage(offenders) };
+    }
+    if (printSqlId !== undefined && base !== undefined) {
+      return {
+        kind: "error",
+        message:
+          "codemap: --print-sql prints no SQL for --base: base_value comes from the same recipe, run on the index of the base commit.",
+      };
+    }
+  }
+
   if (printPlan) {
     if (recipeId === undefined) {
       return {
@@ -594,10 +651,11 @@ export function parseQueryRest(rest: string[]):
         message: "codemap: use either --recipe or --print-sql, not both.",
       };
     }
-    if (recipeParams !== undefined) {
+    if (recipeParams !== undefined && position === undefined) {
       return {
         kind: "error",
-        message: "codemap: --params can only be used with --recipe.",
+        message:
+          "codemap: --params can only be used with --recipe, or with --print-sql and --position.",
       };
     }
     if (i < rest.length) {
@@ -614,7 +672,12 @@ export function parseQueryRest(rest: string[]):
         message: unknownQueryRecipeMessage(printSqlId),
       };
     }
-    return { kind: "printRecipeSql", id: printSqlId };
+    return {
+      kind: "printRecipeSql",
+      id: printSqlId,
+      ...(position && { position }),
+      ...(recipeParams && { recipeParams }),
+    };
   }
 
   if (recipeId !== undefined) {
@@ -667,6 +730,8 @@ export function parseQueryRest(rest: string[]):
       recipeParams,
       ...(withRowKeys && { withRowKeys }),
       ...(surface === undefined ? {} : { surface }),
+      ...(position && { position }),
+      ...(base !== undefined && { base }),
     };
   }
 
@@ -776,11 +841,32 @@ function formatIncompatibility(
   return formattedOutputIncompatibility(`codemap: --format ${fmt}`, offenders);
 }
 
-export function printRecipeSqlToStdout(id: string): boolean {
-  const sql = getQueryRecipeSql(id);
-  if (sql === undefined) {
-    return false;
+export async function printRecipeSqlToStdout(opts: {
+  root: string;
+  id: string;
+  position?: true;
+  recipeParams?: RecipeParamValues;
+}): Promise<boolean> {
+  if (opts.position === true) {
+    try {
+      const { buildMeasureQuery } =
+        await import("../application/recipe-measure");
+      const { sql } = await buildMeasureQuery({
+        recipeId: opts.id,
+        params: opts.recipeParams,
+        position: true,
+        base: undefined,
+        root: opts.root,
+      });
+      console.log(sql);
+      return true;
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      return false;
+    }
   }
+  const sql = getQueryRecipeSql(opts.id);
+  if (sql === undefined) return false;
   console.log(sql);
   return true;
 }
@@ -975,6 +1061,8 @@ export async function runQueryCmd(opts: {
   recipeParams?: RecipeParamValues | undefined;
   withRowKeys?: boolean | undefined;
   surface?: string | undefined;
+  position?: boolean | undefined;
+  base?: string | undefined;
 }): Promise<void> {
   const effectiveFormat: OutputFormat =
     opts.format ?? (opts.json === true ? "json" : "text");
@@ -1034,6 +1122,22 @@ export async function runQueryCmd(opts: {
       json: errorsAsJson,
     });
     if ("error" in bindValues) return;
+    const measuredRecipe =
+      opts.position === true || opts.base !== undefined
+        ? opts.recipeId
+        : undefined;
+    const query =
+      measuredRecipe === undefined
+        ? { sql: opts.sql, bindValues: bindValues.values }
+        : await (
+            await import("../application/recipe-measure")
+          ).buildMeasureQuery({
+            recipeId: measuredRecipe,
+            params: opts.recipeParams,
+            position: opts.position === true,
+            base: opts.base,
+            root: getProjectRoot(),
+          });
 
     const printRows = (rows: readonly unknown[] | undefined): void => {
       if (opts.withRowKeys) {
@@ -1043,7 +1147,7 @@ export async function runQueryCmd(opts: {
             : getQueryRecipeIdentity(opts.recipeId);
         let keyedRows: readonly unknown[];
         if (rows === undefined) {
-          keyedRows = queryRows(opts.sql, bindValues.values, {
+          keyedRows = queryRows(query.sql, query.bindValues, {
             recipeId: opts.recipeId,
             root: getProjectRoot(),
             changedFiles,
@@ -1064,11 +1168,11 @@ export async function runQueryCmd(opts: {
       }
 
       if (effectiveFormat !== "text" && effectiveFormat !== "json") {
-        const result = printFormattedQuery(opts.sql, {
+        const result = printFormattedQuery(query.sql, {
           format: effectiveFormat,
           recipeId: opts.recipeId,
           changedFiles,
-          bindValues: bindValues.values,
+          bindValues: query.bindValues,
           ci: opts.ci === true,
           badgeStyle: opts.badgeStyle ?? "markdown",
           rows,
@@ -1084,12 +1188,12 @@ export async function runQueryCmd(opts: {
         return;
       }
 
-      const code = printQueryResult(opts.sql, {
+      const code = printQueryResult(query.sql, {
         json: isJson,
         summary: opts.summary,
         changedFiles,
         recipeActions,
-        bindValues: bindValues.values,
+        bindValues: query.bindValues,
         recipeId: opts.recipeId,
         root: getProjectRoot(),
         adHoc: opts.recipeId === undefined,
@@ -1193,14 +1297,14 @@ export async function runQueryCmd(opts: {
       if (opts.groupBy !== undefined) {
         const before = process.exitCode;
         runGroupedQuery({
-          sql: opts.sql,
+          sql: query.sql,
           json: isJson,
           summary: opts.summary === true,
           groupBy: opts.groupBy,
           changedFiles,
           recipeActions,
           recipeId: opts.recipeId,
-          bindValues: bindValues.values,
+          bindValues: query.bindValues,
           root: getProjectRoot(),
         });
         if (process.exitCode !== 1 || before === 1) querySucceeded = true;
@@ -1213,7 +1317,7 @@ export async function runQueryCmd(opts: {
     const preparedQuery: PreparedQueryOptions = {
       noAutoIndex: opts.noAutoIndex,
       scope:
-        opts.recipeId === undefined
+        opts.recipeId === undefined || measuredRecipe !== undefined
           ? undefined
           : buildRecipeScope(
               opts.recipeId,

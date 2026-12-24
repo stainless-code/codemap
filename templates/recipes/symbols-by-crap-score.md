@@ -1,26 +1,35 @@
 ---
 anchor: global
 category: Coverage & churn
+measure:
+  column: crap_score
+  things: functions with measured coverage
+  path: file_path
+  name: name
 params:
   - name: min_crap
     type: number
     required: false
     default: 30
+    no_limit: 0
     description: Minimum CRAP score (default 30)
   - name: min_complexity
     type: number
     required: false
     default: 1
+    no_limit: 0
     description: Minimum cyclomatic complexity (default 1)
   - name: max_coverage
     type: number
     required: false
     default: 100
+    no_limit: 100
     description: Maximum measured coverage in percent (default 100)
   - name: row_limit
     type: number
     required: false
     default: 50
+    no_limit: -1
     description: Maximum rows to return (default 50; -1 for all)
 actions:
   - type: review-crap-score

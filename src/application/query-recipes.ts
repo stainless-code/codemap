@@ -15,6 +15,7 @@ import type {
   LoadedRecipe,
   LoadedRecipes,
   RecipeAnchor,
+  RecipeMeasure,
   RecipePlanHints,
 } from "./recipes-loader";
 import type { PreparedQueryScope } from "./scoped-index";
@@ -40,6 +41,7 @@ export interface QueryRecipeCatalogEntry {
   params?: RecipeParam[];
   anchor: RecipeAnchor;
   plan?: RecipePlanHints;
+  measure?: RecipeMeasure;
   source: "bundled" | "project";
   shadows?: boolean;
 }
@@ -235,6 +237,7 @@ function buildCatalogEntry(r: LoadedRecipe): QueryRecipeCatalogEntry {
   if (r.actions !== undefined) entry.actions = r.actions;
   if (r.params !== undefined) entry.params = r.params;
   if (r.plan !== undefined) entry.plan = r.plan;
+  if (r.measure !== undefined) entry.measure = r.measure;
   if (r.shadows) entry.shadows = true;
   return entry;
 }

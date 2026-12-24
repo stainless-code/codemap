@@ -1,11 +1,16 @@
 ---
 anchor: global
 category: Graphs & types
+measure:
+  column: deps
+  things: importing files
+  path: from_path
 params:
   - name: row_limit
     type: number
     required: false
     default: 10
+    no_limit: -1
     description: Maximum rows to return (default 10; -1 for all)
 actions:
   - type: review-fan-out

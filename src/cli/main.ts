@@ -702,7 +702,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       process.exit(1);
     }
     if (parsed.kind === "printRecipeSql") {
-      if (!printRecipeSqlToStdout(parsed.id)) {
+      if (!(await printRecipeSqlToStdout({ root, ...parsed }))) {
         process.exit(1);
       }
       return;
@@ -758,6 +758,8 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       recipeParams: parsed.recipeParams,
       withRowKeys: parsed.withRowKeys,
       surface: parsed.surface,
+      position: parsed.position,
+      base: parsed.base,
     });
     return;
   }

@@ -615,6 +615,41 @@ describe("parseQueryRest (continued — these were mis-nested in a prior PR)", (
     });
   });
 
+  it("parses --position and --base with a recipe", () => {
+    for (const base of [["--base", "main"], ["--base=main"]]) {
+      expect(
+        parseQueryRest(["query", "-r", "fan-in", "--position", ...base]),
+      ).toMatchObject({ kind: "run", position: true, base: "main" });
+    }
+    expect(
+      parseQueryRest(["query", "--print-sql", "fan-in", "--position"]),
+    ).toEqual({ kind: "printRecipeSql", id: "fan-in", position: true });
+  });
+
+  it("refuses --position and --base where there are no recipe rows to add to", () => {
+    const refused: [string[], string][] = [
+      [["--position", "SELECT 1"], "ad-hoc SQL"],
+      [["--base", "main", "SELECT 1"], "ad-hoc SQL"],
+      [["-r", "fan-in", "--position", "--summary"], "--summary"],
+      [
+        ["-r", "fan-in", "--position", "--json", "--with-row-keys"],
+        "--with-row-keys",
+      ],
+      [["-r", "fan-in", "--position", "--surface", "f.json"], "--surface"],
+      [["-r", "fan-in", "--position", "--save-baseline"], "--save-baseline"],
+      [["-r", "fan-in", "--base", "main", "--baseline"], "--baseline"],
+      [["-r", "fan-in", "--position", "--print-plan"], "--print-plan"],
+      [["--print-sql", "fan-in", "--base", "main"], "prints no SQL for --base"],
+      [["-r", "fan-in", "--base"], '"--base" requires a git ref'],
+    ];
+    for (const [args, message] of refused) {
+      expect(parseQueryRest(["query", ...args])).toEqual({
+        kind: "error",
+        message: expect.stringContaining(message),
+      });
+    }
+  });
+
   it("errors when --print-sql has unknown id", () => {
     const r = parseQueryRest(["query", "--print-sql", "nope"]);
     expect(r.kind).toBe("error");

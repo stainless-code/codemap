@@ -1,6 +1,10 @@
 ---
 anchor: global
 category: Code shape
+measure:
+  column: duplicated_tokens
+  things: files with copied code
+  path: file_path
 identity:
   - file_path
 params:
@@ -13,11 +17,13 @@ params:
     type: string
     required: false
     default: ""
+    no_limit: ""
     description: Optional file_path prefix filter (default ""; a literal prefix, not a LIKE pattern; every column except total_tokens is counted within it)
   - name: row_limit
     type: number
     required: false
     default: 20
+    no_limit: -1
     description: Maximum files to return (default 20)
   - name: include_tests
     type: boolean

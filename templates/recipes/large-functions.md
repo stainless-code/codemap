@@ -1,21 +1,29 @@
 ---
 anchor: global
 category: Code shape
+measure:
+  column: body_line_count
+  things: functions
+  path: file_path
+  name: name
 params:
   - name: min_lines
     type: number
     required: false
     default: 50
+    no_limit: 0
     description: Smallest body to list, in source lines (default 50)
   - name: path_prefix
     type: string
     required: false
     default: ""
+    no_limit: ""
     description: Only files whose path starts with this text, such as src/lib/ (default all)
   - name: row_limit
     type: number
     required: false
     default: 50
+    no_limit: -1
     description: Maximum rows to return (default 50; -1 for all)
 actions:
   - type: review-large-function

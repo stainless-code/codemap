@@ -1,11 +1,16 @@
 ---
 anchor: global
 category: Code shape
+measure:
+  column: line_count
+  things: code files
+  path: path
 params:
   - name: row_limit
     type: number
     required: false
     default: 20
+    no_limit: -1
     description: Maximum rows to return (default 20; -1 for all)
 actions:
   - type: review-file-size

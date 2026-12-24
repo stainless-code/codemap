@@ -24,7 +24,15 @@ export interface RecipeParam {
   type: RecipeParamType;
   required?: boolean;
   default?: string | number | boolean;
+  no_limit?: string | number | boolean;
   description?: string;
+}
+
+export interface RecipeMeasure {
+  column: string;
+  things: string;
+  path: string;
+  name?: string;
 }
 
 export type RecipeAnchor = "symbol" | "file" | "global";
@@ -99,6 +107,7 @@ export interface LoadedRecipe {
   identity?: string[];
   anchor?: RecipeAnchor;
   plan?: RecipePlanHints;
+  measure?: RecipeMeasure;
   source: "bundled" | "project";
   shadows: boolean;
 }
@@ -186,7 +195,7 @@ function readRecipe(
 
   const mdPath = join(dir, `${id}.md`);
   const md = existsSync(mdPath) ? readFileSync(mdPath, "utf8") : undefined;
-  const { actions, params, category, identity, anchor, plan, body } =
+  const { actions, params, category, identity, anchor, plan, measure, body } =
     md !== undefined
       ? extractFrontmatterAndBody(md, { id, path: mdPath })
       : { ...NO_FRONTMATTER, body: undefined };
@@ -203,6 +212,7 @@ function readRecipe(
     ...(identity !== undefined && { identity }),
     ...(anchor !== undefined && { anchor }),
     ...(plan !== undefined && { plan }),
+    ...(measure !== undefined && { measure }),
     source,
     shadows: false,
   };
@@ -314,6 +324,7 @@ interface RecipeFrontmatter {
   identity: string[] | undefined;
   anchor: RecipeAnchor | undefined;
   plan: RecipePlanHints | undefined;
+  measure: RecipeMeasure | undefined;
 }
 
 const NO_FRONTMATTER: RecipeFrontmatter = {
@@ -323,6 +334,7 @@ const NO_FRONTMATTER: RecipeFrontmatter = {
   identity: undefined,
   anchor: undefined,
   plan: undefined,
+  measure: undefined,
 };
 
 export function extractFrontmatterAndBody(
@@ -359,6 +371,9 @@ export function extractFrontmatterAndBody(
     identity,
     anchor,
     plan: parsePlanHintsFromFrontmatter(fmText, params, anchor, source),
+    measure: scanFrontmatterBlock(fmText, "measure", (lines, start) => [
+      parseMeasure(lines, start, source),
+    ])?.[0],
     body,
   };
 }
@@ -532,6 +547,26 @@ function parseIdentityList(
   return columns;
 }
 
+function parseMeasure(
+  lines: string[],
+  startIdx: number,
+  source: RecipeFile | undefined,
+): RecipeMeasure {
+  const found = new Map<string, string>();
+  for (const line of lines.slice(startIdx)) {
+    if (/^[A-Za-z_]/.test(line)) break;
+    const [, key, value] = line.match(/^\s+(\w+)\s*:\s*(.+)$/) ?? [];
+    if (key !== undefined) found.set(key, String(parseScalar(value!)));
+  }
+  const { column, things, path, name, ...unknown } = Object.fromEntries(found);
+  if (!column || !things || !path || Object.keys(unknown).length > 0) {
+    throw new Error(
+      `${errorPrefix(source)}measure needs the keys column, things and path, and may have name.`,
+    );
+  }
+  return { column, things, path, ...(name !== undefined && { name }) };
+}
+
 function parseBlockList<T>(
   lines: string[],
   startIdx: number,
@@ -588,6 +623,7 @@ function pushParam(out: RecipeParam[], param: Partial<RecipeParam>): void {
     type: param.type,
     ...(param.required !== undefined ? { required: param.required } : {}),
     ...(param.default !== undefined ? { default: param.default } : {}),
+    ...(param.no_limit !== undefined ? { no_limit: param.no_limit } : {}),
     ...(param.description !== undefined
       ? { description: param.description }
       : {}),
@@ -666,6 +702,7 @@ function applyParamKey(
   else if (key === "required" && typeof value === "boolean")
     next.required = value;
   else if (key === "default") next.default = value;
+  else if (key === "no_limit") next.no_limit = value;
   else if (key === "description" && typeof value === "string")
     next.description = value;
   return next;
