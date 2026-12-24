@@ -42,13 +42,6 @@ function signatureNames({ params, typeParameters }: Signature): Names {
   });
 }
 
-/**
- * Names declared by nodes that get no `symbols` row: parameters of function
- * types, names of function and class expressions, enum members, `infer` and
- * mapped-type parameters. Without them a use of such a name would bind to an
- * outer symbol that happens to share it. Values and types are kept apart:
- * `m(Out: number): Out` returns the outer type `Out`.
- */
 export function trackUnindexedNames(ctx: ExtractContext): {
   handlers: VisitorObject;
   scopeOf: (name: string, space: "value" | "type") => number | null;
@@ -56,7 +49,7 @@ export function trackUnindexedNames(ctx: ExtractContext): {
   const { scopes } = ctx;
   const frames: Frame[] = [];
 
-  const enter = (names: Names, scopeLocalId = scopes.currentLexicalId()) => {
+  const enter = (names: Names, scopeLocalId = scopes.lookupScopeId()) => {
     frames.push({ ...names, scopeLocalId });
   };
   const exit = () => {
@@ -64,10 +57,9 @@ export function trackUnindexedNames(ctx: ExtractContext): {
   };
   const enterSignature = (node: Signature) => enter(signatureNames(node));
 
-  /** Lists type parameters only where the scope extractors do not. */
-  const typeParameterNames = (node: Function) =>
+  const typeParametersTheScopesMiss = (node: Function) =>
     ctx.namedFunctions.has(node) ||
-    (ctx.claimedScopeNodes.has(node) && node.params.length > 0)
+    (ctx.nodesWithPushedScope.has(node) && node.params.length > 0)
       ? declaredNames()
       : signatureNames({ typeParameters: node.typeParameters });
 
@@ -80,16 +72,16 @@ export function trackUnindexedNames(ctx: ExtractContext): {
       )?.scopeLocalId ?? null,
     handlers: {
       FunctionExpression(node) {
-        const names = typeParameterNames(node);
+        const names = typeParametersTheScopesMiss(node);
         if (node.id) names.values.add(node.id.name);
-        const own = scopes.getRecorded()[scopes.currentLexicalId()];
+        const own = scopes.getRecorded()[scopes.lookupScopeId()];
         enter(names, own?.parent_local_id ?? 0);
       },
       "FunctionExpression:exit": exit,
       TSEmptyBodyFunctionExpression(node: Function) {
         enter(
-          ctx.claimedScopeNodes.has(node)
-            ? typeParameterNames(node)
+          ctx.nodesWithPushedScope.has(node)
+            ? typeParametersTheScopesMiss(node)
             : signatureNames(node),
         );
       },
@@ -113,7 +105,7 @@ export function trackUnindexedNames(ctx: ExtractContext): {
       "ClassExpression:exit": exit,
       TSDeclareFunction(node: Function) {
         enter(
-          ctx.claimedScopeNodes.has(node)
+          ctx.nodesWithPushedScope.has(node)
             ? declaredNames()
             : signatureNames(node),
         );

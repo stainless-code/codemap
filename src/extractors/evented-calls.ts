@@ -10,12 +10,7 @@ const REGISTRATION_METHODS = new Set([
 
 const CALLABLE_KINDS = new Set(["function", "const", "let", "var"]);
 
-/**
- * Type-space declarations do not shadow a runtime binding of the same name
- * (`type EVENT = "x"` next to `const EVENT = "y"`), and class members are not
- * bare identifiers — both are ignored by the lexical resolution below.
- */
-const NON_VALUE_KINDS = new Set([
+const KINDS_THAT_SHADOW_NO_VALUE = new Set([
   "type",
   "interface",
   "type-param",
@@ -35,21 +30,18 @@ export type EventedCallMethod =
 
 export type EventedHandlerKind = "identifier" | "inline";
 
+export type ReceiverKey =
+  | `local:${number}:${string}`
+  | `import:${string}`
+  | `global:${string}`
+  | `this@class:${number}${string}`
+  | `this@scope:${number}${string}`;
+
 export interface ParsedEventedCall {
   file_path: string;
   method: EventedCallMethod;
   receiver: string;
-  /**
-   * Scope-qualified receiver identity for same-file joins:
-   * `local:<declScopeId>:<root><path>`, `import:<root><path>`,
-   * `global:<root><path>`, or `this@class:<classScopeId><path>`.
-   */
-  receiver_key: string;
-  /**
-   * Local name of the module import the receiver root binds to, when the
-   * receiver is a bare imported binding. `null` for locals, globals,
-   * member-path receivers and shadowing bindings.
-   */
+  receiver_key: ReceiverKey | "";
   receiver_import: string | null;
   event_name: string;
   handler_name: string | null;
@@ -144,11 +136,9 @@ function createResolver(ctx: ExtractContext) {
   const parentOf = (scopeId: number): number | null =>
     recorded[scopeId]?.parent_local_id ?? null;
 
-  // name -> (declaring scope local id -> symbol kind). First declaration in a
-  // scope wins: a `var` re-declaration after a parameter keeps the parameter.
   const declarations = new Map<string, Map<number, string>>();
   for (const symbol of ctx.symbols) {
-    if (NON_VALUE_KINDS.has(symbol.kind)) continue;
+    if (KINDS_THAT_SHADOW_NO_VALUE.has(symbol.kind)) continue;
     const scopeId = symbol.scope_local_id ?? 0;
     let perScope = declarations.get(symbol.name);
     if (!perScope) {
@@ -190,16 +180,16 @@ function createResolver(ctx: ExtractContext) {
 
   const receiverIdentity = (
     row: ParsedEventedCall,
-  ): { key: string; importName: string | null } => {
+  ): { key: ReceiverKey; importName: string | null } => {
     const receiver = row.receiver;
     if (receiver === "this" || receiver.startsWith("this.")) {
       const suffix = receiver.slice("this".length);
       const classId = enclosingClass(row.scope_local_id);
-      const base =
+      const key: ReceiverKey =
         classId === null
-          ? `this@scope:${row.scope_local_id}`
-          : `this@class:${classId}`;
-      return { key: `${base}${suffix}`, importName: null };
+          ? `this@scope:${row.scope_local_id}${suffix}`
+          : `this@class:${classId}${suffix}`;
+      return { key, importName: null };
     }
     const dot = receiver.indexOf(".");
     const root = dot === -1 ? receiver : receiver.slice(0, dot);
@@ -212,8 +202,6 @@ function createResolver(ctx: ExtractContext) {
       };
     }
     if (imports.has(root)) {
-      // Member paths over an import stay same-file only: the suffix would be
-      // ambiguous across modules without resolving the imported type.
       return {
         key: `import:${root}${suffix}`,
         importName: suffix === "" ? root : null,
@@ -239,11 +227,9 @@ export const eventedCallsExtractor: TierExtractor = {
     FILE_STATE.set(ctx, state);
 
     Object.assign(visitor, {
-      // Only `const` bindings resolve: a reassignable `let` / `var` could hold
-      // a different value at the call site.
       VariableDeclaration(node: any) {
         if (node.kind !== "const") return;
-        const scopeId = scopes.currentLocalId();
+        const scopeId = scopes.declarationScopeId();
         for (const declarator of node.declarations ?? []) {
           const id = declarator.id;
           if (id?.type !== "Identifier") continue;
@@ -272,8 +258,6 @@ export const eventedCallsExtractor: TierExtractor = {
           literal == null && first?.type === "Identifier"
             ? (first.name as string)
             : null;
-        // Identifiers resolve in `finalize` — the binding may be declared
-        // later in the file, and shadowing depends on the final scope table.
         if (literal == null && identifier == null) return;
 
         const lineStart = offsetToLine(lineMap, property.start);
@@ -289,11 +273,11 @@ export const eventedCallsExtractor: TierExtractor = {
           handler_name: handler?.name ?? null,
           handler_kind: handler?.kind ?? null,
           caller_name: callerName,
-          caller_scope: scopes.currentScope() || "<module>",
+          caller_scope: scopes.scopePath() || "<module>",
           line_start: lineStart,
           column_start: property.start - lineStartOffset,
           column_end: property.end - lineStartOffset,
-          scope_local_id: scopes.currentLocalId(),
+          scope_local_id: scopes.declarationScopeId(),
         };
         ctx.eventedCalls.push(row);
         if (literal == null && identifier != null) {

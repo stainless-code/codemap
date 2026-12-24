@@ -39,10 +39,6 @@ export interface ComponentDetector {
   hooksFor(name: string): readonly string[];
 }
 
-/**
- * `symbolIndex = -1` = anonymous (callbacks, IIFEs) — counted but
- * never persisted so branches don't bleed into the outer scope.
- */
 export interface ComplexityTracker {
   pushFor(symbolIndex: number): void;
   popTop(): void;
@@ -53,7 +49,6 @@ export interface ComplexityTracker {
   getArrowSymbol(node: object): number | undefined;
   cognitiveStructural(position: number): void;
   cognitiveFlat(): void;
-  /** Code in `parts` is one level deeper until the paired exit. */
   enterCognitiveNest(parts: Span[]): void;
   exitCognitiveNest(): void;
 }
@@ -67,22 +62,16 @@ export interface ScopeTracker {
     isMember?: boolean,
   ): void;
   pop(): void;
-  /** Place declarations at module scope while preserving lexical ancestry. */
   enterModuleRoot(): () => void;
-  /** Innermost named scope, or `null` at module top level. */
-  currentParent(): string | null;
-  /** Dot-joined path outermost→innermost, e.g. `"OuterClass.method.foo"`. */
-  currentScope(): string;
+  innermostScopeName(): string | null;
+  scopePath(): string;
   currentCallerName(): string;
   currentCallerSymbol(): number | undefined;
   setSymbol(symbolIndex: number | undefined): void;
   top(): string | undefined;
-  /** Whether the scope is a function that only a member name leads to. */
-  isMember(localId: number): boolean;
-  /** Per-file scope id for declaration ownership. `0` = module scope. */
-  currentLocalId(): number;
-  /** Per-file scope id at which identifier lookup begins. */
-  currentLexicalId(): number;
+  isMemberFunction(localId: number): boolean;
+  declarationScopeId(): number;
+  lookupScopeId(): number;
   finaliseModule(lineEnd: number): void;
   getRecorded(): readonly import("../db").ScopeRow[];
 }
@@ -127,13 +116,7 @@ export interface ExtractContext {
   readonly thisClass: ThisClassTracker;
   readonly complexity: ComplexityTracker;
   readonly componentDetector: ComponentDetector;
-  /**
-   * AST nodes whose scope has been pushed by their owning extractor.
-   * Function-shape extractors (Function/Class/Method/named arrow) mark
-   * their node here; arrowScopesExtractor uses it to detect orphan
-   * callback arrows that still need a scope.
-   */
-  readonly claimedScopeNodes: WeakSet<object>;
+  readonly nodesWithPushedScope: WeakSet<object>;
   readonly namedFunctions: WeakMap<object, NamedFunction>;
 }
 
@@ -143,8 +126,7 @@ export interface NamedFunction {
   lineEnd: number;
   symbolIndex: number;
   memberKind?: "method" | "getter" | "setter";
-  /** A call such as `memo(…)` stands between the name and the function. */
-  wrapped?: boolean;
+  insideWrapperCall?: boolean;
 }
 
 export interface TierExtractor {

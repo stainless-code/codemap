@@ -1,8 +1,3 @@
-/**
- * Framework detected from the file's static imports — if multiple test
- * frameworks are imported (rare), priority is vitest > jest > bun-test > node-test > mocha.
- */
-
 import type { Argument, Expression, VisitorObject } from "oxc-parser";
 
 import { offsetToLine } from "./offsets";
@@ -61,8 +56,7 @@ const MODIFIERS = new Map<string, Flag | null>([
   ["shuffle", null],
 ]);
 
-/** These return the function that declares the test. */
-const FACTORIES = new Set(["each", "for", "skipIf", "runIf"]);
+const RETURN_THE_TEST_FUNCTION = new Set(["each", "for", "skipIf", "runIf"]);
 
 const SKIPPING_ALIASES = new Map<string, TestKind>([
   ["xit", "it"],
@@ -107,7 +101,7 @@ function parseTestCallee(callee: Expression): TestCallee | null {
   }
   if (callee.type === "CallExpression") {
     const factory = parseTestCallee(callee.callee);
-    return factory?.last && FACTORIES.has(factory.last)
+    return factory?.last && RETURN_THE_TEST_FUNCTION.has(factory.last)
       ? { ...factory, last: null }
       : null;
   }
@@ -147,11 +141,6 @@ function isFunction(arg: Argument): boolean {
   );
 }
 
-/**
- * A title that is not a string counts only in a test file, next to an inline
- * function or a modifier such as `.skip`. Playwright's
- * `test.skip(condition, reason)` inside a test body declares nothing.
- */
 function extractName(
   node: CallNode,
   source: string,
@@ -193,13 +182,13 @@ export const testsExtractor: TierExtractor = {
     const framework = detectFramework(ctx);
     const inTestFile = isTestFile(ctx, framework);
     const rows = ctx.testSuites;
-    // The describe calls around the current node, outermost first.
-    const open: { start: number; end: number; index: number }[] = [];
+    const openSuites: { start: number; end: number; index: number }[] = [];
 
     Object.assign(visitor, {
       CallExpression(node: CallNode) {
         const test = parseTestCallee(node.callee);
-        if (!test || (test.last && FACTORIES.has(test.last))) return;
+        if (!test || (test.last && RETURN_THE_TEST_FUNCTION.has(test.last)))
+          return;
         const name = extractName(node, ctx.source, test, inTestFile);
         if (name === null) return;
         const index = rows.length;
@@ -209,7 +198,7 @@ export const testsExtractor: TierExtractor = {
           kind: test.kind,
           line_start: offsetToLine(ctx.lineMap, node.start),
           line_end: offsetToLine(ctx.lineMap, node.end),
-          parent_index: open[open.length - 1]?.index ?? null,
+          parent_index: openSuites[openSuites.length - 1]?.index ?? null,
           is_skipped: test.flags.has("skip") ? 1 : 0,
           is_only: test.flags.has("only") ? 1 : 0,
           is_todo: test.flags.has("todo") ? 1 : 0,
@@ -221,12 +210,12 @@ export const testsExtractor: TierExtractor = {
           test.kind === "suite" ||
           test.kind === "context"
         ) {
-          open.push({ start: node.start, end: node.end, index });
+          openSuites.push({ start: node.start, end: node.end, index });
         }
       },
       "CallExpression:exit"(node: CallExitNode) {
-        const top = open[open.length - 1];
-        if (top?.start === node.start && top.end === node.end) open.pop();
+        const top = openSuites[openSuites.length - 1];
+        if (top?.start === node.start && top.end === node.end) openSuites.pop();
       },
     });
   },

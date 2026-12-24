@@ -126,7 +126,7 @@ export const callsExtractor: TierExtractor = {
         calleeFromNode(callee);
       if (calleeName && tokenStart !== undefined && tokenEnd !== undefined) {
         const caller = scopes.currentCallerName();
-        const callerScope = scopes.currentScope() || "<module>";
+        const callerScope = scopes.scopePath() || "<module>";
         const lineStart = offsetToLine(lineMap, tokenStart);
         const lineStartOffset = lineMap[lineStart - 1]!;
         calls.push({
@@ -153,7 +153,7 @@ export const callsExtractor: TierExtractor = {
 
     Object.assign(visitor, {
       FunctionExpression(node: VisitorNode<"FunctionExpression">) {
-        if (ctx.namedFunctions.has(node) || ctx.claimedScopeNodes.has(node))
+        if (ctx.namedFunctions.has(node) || ctx.nodesWithPushedScope.has(node))
           return;
         anonymousExpressions.add(node);
         scopes.push(
@@ -164,7 +164,7 @@ export const callsExtractor: TierExtractor = {
         );
         pushParams(
           node.params,
-          scopes.currentLocalId(),
+          scopes.declarationScopeId(),
           null,
           ctx,
           jsDocComments,

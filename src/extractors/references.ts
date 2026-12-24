@@ -42,7 +42,6 @@ export const referencesExtractor: TierExtractor = {
       lookupSpaces.set(root.start, "type");
       if (root !== expression) qualifiers.add(root.start);
     }
-    // `suppressRead` only on simple `=` — compound `+=` etc. read first.
     function markPatternWrites(
       node:
         | AssignmentTarget
@@ -67,7 +66,6 @@ export const referencesExtractor: TierExtractor = {
         markPatternWrites(node.expression, suppressRead);
         return;
       }
-      // Only the last name of `a.b.c` is written; the object is read.
       if (node.type === "MemberExpression") {
         if (!node.computed && node.property.type === "Identifier") {
           markPatternWrites(node.property, suppressRead);
@@ -112,13 +110,7 @@ export const referencesExtractor: TierExtractor = {
       }
       for (const { id } of left.declarations) markPatternWrites(id, true);
     }
-    // JSX identifiers that are NOT bindings: lowercase native HTML tag
-    // names (`div`, `span`) + attribute names (`className`, `onClick`) +
-    // JSXMemberExpression .property (`<Foo.Bar />` Bar is a member).
     const suppressedJsx = new Set<number>();
-    // Dedup: shorthand `import {foo}` / `export {foo}` / `{foo}` property
-    // share the same Identifier between imported/local, exported/local,
-    // or key/value edges — oxc visits both, hitting the node twice.
     const emittedRead = new Set<number>();
     const emittedWrite = new Set<number>();
 
@@ -142,12 +134,12 @@ export const referencesExtractor: TierExtractor = {
         column_start: start - lineStartOffset,
         column_end: end - lineStartOffset,
         kind,
-        scope_local_id: scopes.currentLexicalId(),
+        scope_local_id: scopes.lookupScopeId(),
         is_write: isWrite,
         is_optional_member: isOptionalMember,
         is_shorthand: shorthandStarts.has(start) ? 1 : 0,
         unindexed_scope_local_id: otherModuleNames.has(start)
-          ? scopes.currentLexicalId()
+          ? scopes.lookupScopeId()
           : unindexed.scopeOf(name, kind === "type" ? "type" : "value"),
         is_qualifier: qualifiers.has(start) ? 1 : 0,
       });
@@ -163,8 +155,6 @@ export const referencesExtractor: TierExtractor = {
     }
 
     Object.assign(visitor, unindexed.handlers, {
-      // oxc walks parents before children — pre-marks land before the
-      // Identifier handler fires on the same node.
       AssignmentExpression(node: VisitorNode<"AssignmentExpression">) {
         const isSimple = node.operator === "=";
         markPatternWrites(node.left, isSimple);
@@ -196,8 +186,6 @@ export const referencesExtractor: TierExtractor = {
           writePositions.add(node.left.start);
         }
       },
-      // Declaration `.id` lives in `symbols.name_column_start/end` — fully
-      // suppress so it isn't duplicated in `references`.
       FunctionDeclaration(node: VisitorNode<"FunctionDeclaration">) {
         if (node.id?.type === "Identifier") suppressedReads.add(node.id.start);
       },
@@ -224,7 +212,7 @@ export const referencesExtractor: TierExtractor = {
       },
       TSDeclareFunction(node: VisitorNode<"TSDeclareFunction">) {
         unindexed.handlers.TSDeclareFunction?.(node);
-        if (ctx.claimedScopeNodes.has(node) && node.id) {
+        if (ctx.nodesWithPushedScope.has(node) && node.id) {
           suppressedReads.add(node.id.start);
         }
       },
@@ -292,8 +280,6 @@ export const referencesExtractor: TierExtractor = {
         markTypeHeritage(node.expression);
       },
       TSTypeQuery(node: VisitorNode<"TSTypeQuery">) {
-        // `typeof X` / `typeof A.B` is a value operand whoever it names, and
-        // `typeof import("m").X` names a value too.
         if (node.exprName.type === "TSImportType") {
           const qualifier = node.exprName.qualifier;
           if (qualifier?.type === "Identifier") {
@@ -306,8 +292,6 @@ export const referencesExtractor: TierExtractor = {
         if (root.type === "Identifier") lookupSpaces.set(root.start, "value");
       },
       TSImportType(node: VisitorNode<"TSImportType">) {
-        // `import("m").X` names a type; inside `typeof` the enclosing handler
-        // has already claimed the qualifier as a value.
         if (node.qualifier?.type === "Identifier") {
           if (!lookupSpaces.has(node.qualifier.start)) {
             lookupSpaces.set(node.qualifier.start, "type");
@@ -320,14 +304,10 @@ export const referencesExtractor: TierExtractor = {
       TSTypeReference(node: VisitorNode<"TSTypeReference">) {
         const tn = node.typeName;
         if (tn?.type === "Identifier" && typeof tn.name === "string") {
-          // `as const` / `<const T>` — TS keyword in type position, not
-          // a real type name.
           if (tn.name === "const") return;
           pushRef(tn.name, tn.start, tn.end, "type", 0);
         }
       },
-      // Only the root of a qualified name is a binding reference.
-      // A qualified typeof operand looks up its root in value space.
       TSQualifiedName(node: VisitorNode<"TSQualifiedName">) {
         if (suppressedReads.has(node.right.start)) return;
         if (node.left?.type === "Identifier") {
@@ -352,9 +332,6 @@ export const referencesExtractor: TierExtractor = {
           );
         }
       },
-      // Non-computed property access (`obj.foo`) — the property identifier
-      // is a member name, not a binding. Suppress the default value-row
-      // and emit as kind='member' so consumers can opt in.
       MemberExpression(node: VisitorNode<"MemberExpression">) {
         if (node.computed || node.property?.type !== "Identifier") return;
         const p = node.property;
@@ -367,9 +344,6 @@ export const referencesExtractor: TierExtractor = {
           pushRef(p.name, p.start, p.end, "member", 1, isOptional);
         }
       },
-      // Object-literal property keys (`{ foo: 1 }`). Skip shorthand
-      // (`{ foo }`) — there the key IS the binding ref. Also skip
-      // computed (`{ [expr]: 1 }`) — `expr` is a real value ref.
       Property(node: VisitorNode<"Property">) {
         if (node.shorthand) shorthandStarts.add(node.key.start);
         if (node.shorthand || node.computed) return;
@@ -408,8 +382,6 @@ export const referencesExtractor: TierExtractor = {
       ImportAttribute(node: VisitorNode<"ImportAttribute">) {
         suppressedReads.add(node.key.start);
       },
-      // Names of another module: `x` in `export { a as x }`, both names in
-      // `export { a as x } from "m"` and `a` in `import { a as x } from "m"`.
       ExportNamedDeclaration(node: VisitorNode<"ExportNamedDeclaration">) {
         for (const { local, exported } of node.specifiers) {
           if (node.source) otherModuleNames.add(local.start);

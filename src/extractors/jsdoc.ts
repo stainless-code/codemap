@@ -23,8 +23,6 @@ export function cleanJsDoc(raw: string): string {
     .trim();
 }
 
-// What may stand between a doc comment and the name it documents: blanks,
-// comments, `export` and parameter modifiers. One token, matched in place.
 const BEFORE_DECLARATION_RE =
   /\s+|\/\/[^\r\n\u2028\u2029]*|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/|(?:export|default|public|private|protected|readonly|override)\b|\.\.\./y;
 
@@ -57,9 +55,6 @@ export function findJsDoc(
   return doc.text || null;
 }
 
-// Anchored on line-start (after cleanJsDoc strips the `*` prefix) so
-// backticked references inside prose (`Extract @public from …`) don't
-// match. Trailing word-boundary keeps `@betaTwo` from matching `@beta`.
 const VISIBILITY_TAG_RE =
   /(?:^|\n)\s*@(public|private|internal|alpha|beta)(?![A-Za-z0-9_])/;
 

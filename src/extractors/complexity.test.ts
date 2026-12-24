@@ -111,4 +111,10 @@ export const bind = function (n: number): number {
       expect(sym.cognitive_complexity ?? null).toBeNull();
     }
   });
+
+  it("does not nest what stands in the condition of a loop", () => {
+    const src = "function f() { while (a ? b : c) {} }";
+    const { symbols } = extractFileData("/proj/x.ts", src, "x.ts");
+    expect(symbols[0]?.cognitive_complexity).toBe(2);
+  });
 });

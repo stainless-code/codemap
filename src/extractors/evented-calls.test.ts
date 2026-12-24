@@ -312,4 +312,38 @@ describe("eventedCallsExtractor", () => {
       ["on", "wireLate"],
     ]);
   });
+
+  it("lets a type or a type import of the same name shadow nothing", () => {
+    const rows = extract(`
+      import type { bus } from "./types";
+      function onPing() {}
+      const EVENT = "ping";
+      function wire() {
+        type EVENT = "other";
+        bus.on(EVENT, onPing);
+      }
+    `);
+    expect(rows.map((row) => [row.event_name, row.receiver_key])).toEqual([
+      ["ping", "global:bus"],
+    ]);
+  });
+
+  it("keeps a parameter that a var declares again", () => {
+    const rows = extract(`
+      function wire(handler: () => void) {
+        var handler = handler ?? fallback;
+        bus.on("ping", handler);
+      }
+    `);
+    expect(rows).toEqual([]);
+  });
+
+  it("names no import for a member of an imported object", () => {
+    const [row] = extract(`
+      import { app } from "./app";
+      app.bus.emit("ping");
+    `);
+    expect(row?.receiver_key).toBe("import:app.bus");
+    expect(row?.receiver_import).toBeNull();
+  });
 });

@@ -8,7 +8,6 @@ export function buildLineMap(source: string): number[] {
   return offsets;
 }
 
-/** `buildLineMap(source).length` without the array — empty source still returns 1. */
 export function countLines(source: string): number {
   let lineCount = 1;
   for (let i = 0; i < source.length; i++) {

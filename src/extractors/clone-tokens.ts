@@ -8,7 +8,6 @@ export interface CloneTokenStream {
   lines: number[];
 }
 
-/** Bump when the token stream changes so an existing index rebuilds instead of mixing old and new streams. */
 export const CLONE_TOKEN_VERSION = 3;
 
 type VisitorNode<K extends keyof VisitorObject> = Parameters<
@@ -132,7 +131,6 @@ function literalToken(node: VisitorNode<"Literal">): string {
       return `lit:big:${raw ?? String(value)}`;
     }
     case "number": {
-      // `raw` keeps `0x10` and `16` distinct — strict mode is exact tokens.
       return `lit:n:${raw ?? String(value)}`;
     }
     default: {
@@ -152,7 +150,7 @@ function fnToken(
   return token;
 }
 
-/** JSX text as React would keep it (`cleanJSXElementLiteralChild` from `@babel/types`). */
+/** JSX text as React keeps it: https://github.com/babel/babel/blob/main/packages/babel-types/src/utils/react/cleanJSXElementLiteralChild.ts */
 function jsxTextToken(value: string): string | null {
   const lines = value.split(/\r\n|\n|\r/);
   let lastNonEmptyLine = 0;
@@ -650,9 +648,6 @@ function tokenForNode(node: Node): string | null {
         ? "ts:named-tuple-member:optional"
         : "ts:named-tuple-member";
     }
-    // A comment-only container (`{/* … */}`) parses as a container whose
-    // expression is `JSXEmptyExpression` and carries no meaning, so it emits
-    // no token: `<div>{/* c */}</div>` and `<div></div>` share a stream.
     case "JSXExpressionContainer": {
       const n = node as unknown as { expression?: { type?: string } };
       return n.expression?.type === "JSXEmptyExpression" ? null : "jsx:expr";
@@ -727,14 +722,9 @@ export function cloneTokenVisitor(
             typeof el === "object" &&
             "type" in (el as Record<string, unknown>)
           ) {
-            // Single-slot array parents (e.g. ArrayExpression.elements) still
-            // need hole positions; multi-slot parents already emitted f:<key>.
             walk(el as Node, node.type, key, true);
           }
         }
-        // Suppress the separator when the whole array emitted nothing
-        // (e.g. a lone JSXText that trims to empty) so formatting-only
-        // children do not create a difference.
         if (markerIndex !== -1 && out.tokens.length === markerIndex + 1) {
           out.tokens.pop();
           out.lines.pop();
@@ -759,23 +749,27 @@ export function cloneTokenVisitor(
     }
   }
 
-  const noop = () => {};
+  const listedForTheCoverageTest = () => {};
   const visitor: VisitorObject = {
     Program(node: Node) {
       walk(node);
     },
   } as unknown as VisitorObject;
-  // No-op entries for every tokenised type so the coverage test can see them;
-  // they never emit (the Program walk does).
   for (const t of Object.keys(KEYWORD_TOKENS)) {
-    (visitor as unknown as Record<string, unknown>)[t] = noop;
-    (visitor as unknown as Record<string, unknown>)[`${t}:exit`] = noop;
+    (visitor as unknown as Record<string, unknown>)[t] =
+      listedForTheCoverageTest;
+    (visitor as unknown as Record<string, unknown>)[`${t}:exit`] =
+      listedForTheCoverageTest;
   }
   for (const t of SPECIALISED_TOKEN_TYPES) {
-    (visitor as unknown as Record<string, unknown>)[t] = noop;
-    (visitor as unknown as Record<string, unknown>)[`${t}:exit`] = noop;
+    (visitor as unknown as Record<string, unknown>)[t] =
+      listedForTheCoverageTest;
+    (visitor as unknown as Record<string, unknown>)[`${t}:exit`] =
+      listedForTheCoverageTest;
   }
-  (visitor as unknown as Record<string, unknown>)["BlockStatement"] = noop;
-  (visitor as unknown as Record<string, unknown>)["BlockStatement:exit"] = noop;
+  (visitor as unknown as Record<string, unknown>)["BlockStatement"] =
+    listedForTheCoverageTest;
+  (visitor as unknown as Record<string, unknown>)["BlockStatement:exit"] =
+    listedForTheCoverageTest;
   return visitor;
 }

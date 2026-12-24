@@ -35,21 +35,8 @@ export function extractCssData(
   const markers: MarkerRow[] = [];
   const importSources: CssImportRow[] = [];
   const starts = lineStarts(source);
-  // Statements the AST already reported. The raw-source scan is a fallback for
-  // rules Lightning CSS dropped, so it must not re-report a statement the AST
-  // saw — even when the two disagree on the URL text, because the AST
-  // unescapes it (`@import "./a\\.css"` arrives as `./a.css`).
-  //
-  // Identity is by statement, not by line: several `@import`s can share one
-  // line (and a later one can be nested in a rule Lightning exposes as
-  // unknown), so dedup keys on the statement offset first and on
-  // (line, unescaped source) second. This also covers the AST's column
-  // semantics if they ever diverge from this table.
   const astImportOffsets = new Set<number>();
   const astImportLineSources = new Map<string, number>();
-  // AST imports with no usable location: deferred, not emitted at a
-  // fabricated line — the raw-source scan emits each exactly once at its
-  // real line (or they are dropped when it also cannot find them).
   const pendingImportSources: string[] = [];
   const addImport = (source: string, lineNumber: number) => {
     const trimmed = source.trim();
@@ -60,18 +47,11 @@ export function extractCssData(
   const isModule = relPath.endsWith(".module.css");
   const seenClasses = new Set<string>();
 
-  // Custom-property declarations carry no `loc` in Lightning CSS, so their
-  // line comes from the raw source: the declared `--name`s (comments and
-  // strings blanked, so `--x: 1` inside either is not an occurrence). Each
-  // visit claims the next occurrence at or after the rule it belongs to.
-  // `ruleLine` is the 1-based line of the rule most recently visited —
-  // Lightning fires a rule's declarations after the rule itself.
+  // External: Lightning CSS gives a custom property no `loc`, and visits it after its rule.
   const varLines = customPropertyLines(source, starts);
   let ruleLine = 1;
   const nextVarLine = new Map<string, number>();
-  // A `@theme` declaration is reported twice: by the `theme` rule visitor
-  // and again by the declaration visitor. The rule visitor queues the line
-  // it claimed so the second row reuses the same declaration.
+  // External: Lightning CSS reports a `@theme` declaration twice, in its rule and on its own.
   const sharedThemeLines = new Map<string, number[]>();
   const lineForCustomProperty = (name: string): number => {
     const lines = varLines.get(name);
@@ -86,7 +66,6 @@ export function extractCssData(
     return next >= 0 ? lines[next] : ruleLine;
   };
 
-  // Not in the `try`, which is for broken CSS.
   const { transform } = lightningcss();
   try {
     transform({
@@ -197,7 +176,7 @@ export function extractCssData(
       },
     });
   } catch {
-    const lines = splitLines(source);
+    const lines = splitAtCssLineBreaks(source);
     extractCssVariablesRegex(lines, relPath, variables);
     extractCssClassesRegex(lines, relPath, isModule, classes, seenClasses);
     extractCssKeyframesRegex(lines, relPath, keyframes);
@@ -310,7 +289,6 @@ function hasLocation(value: unknown): boolean {
   );
 }
 
-/** External: every Lightning CSS node has a 0-based `loc.line`. */
 function locationLine(value: unknown): number {
   if (!hasLocation(value)) return 1;
   const { loc } = value as { loc: { line: number } };
@@ -332,12 +310,7 @@ function importStatementLocation(
   return result;
 }
 
-/**
- * Unescape a CSS URL the way Lightning CSS's AST does: `\.` becomes `.`, and
- * a hex escape (`\61`, up to 6 hex digits plus an optional whitespace
- * terminator) becomes its code point, so `@import "./\61.css"` and
- * `@import "./a.css"` agree when the raw scan meets the AST.
- */
+/** External: Lightning CSS gives the URL of an `@import` unescaped, the raw source does not. */
 function unescapeCssUrl(value: string): string {
   return value.replace(
     /\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\n\r\f])|([\s\S]))/g,
@@ -353,7 +326,6 @@ function unescapeCssUrl(value: string): string {
           ? "\uFFFD"
           : String.fromCodePoint(cp);
       }
-      // `\<newline>` is a line continuation, not a literal newline.
       return continuation !== undefined ? "" : (ch ?? "");
     },
   );
@@ -363,14 +335,7 @@ const UNQUOTED_URL_RE = /(?<![\w\\-])url\((?!\s*["'])/iy;
 
 const ESCAPABLE_RE = /^[^\r\n\f]/;
 
-/**
- * `source` with comments, string contents and unquoted `url()` contents
- * blanked to spaces, preserving every line break and the overall length. A
- * custom-property occurrence is only real outside all three
- * (`/* --x: 1 *\/` declares nothing). Outside them, an escaped character is
- * masked too: it is part of a name, never a quote, bracket or comment opener.
- */
-function blankCssNoise(source: string): string {
+function blankCommentsStringsAndUrls(source: string): string {
   const chars = source.split("");
   let mode: "code" | "string" | "comment" | "url" = "code";
   let quote = "";
@@ -394,8 +359,6 @@ function blankCssNoise(source: string): string {
       continue;
     }
     if (ch === "\r" || ch === "\n" || ch === "\f") {
-      // An unescaped line break ends a string (CSS "bad string"); an
-      // escaped one never reaches here — it is consumed in string mode.
       if (mode === "string") mode = "code";
       continue;
     }
@@ -426,9 +389,6 @@ function blankCssNoise(source: string): string {
       const next = chars[i + 1];
       if (next === undefined) continue;
       if (next === "\r" || next === "\n" || next === "\f") {
-        // Escaped line break: the string continues on the next line, so
-        // stay in string mode and consume the break (and its CRLF pair)
-        // without blanking the break itself, keeping offsets aligned.
         if (next === "\r" && chars[i + 2] === "\n") i++;
         i++;
         continue;
@@ -474,23 +434,12 @@ function enclosureDepths(source: string): {
   return { braces, parens };
 }
 
-/**
- * 1-based declaration lines of every custom property in `source`, by name, in
- * source order. Comments and strings are blanked first so a `--name:` inside
- * either is not mistaken for a declaration, and a match counts only at a
- * declaration position: inside a rule block (`{` … `}`), outside parentheses
- * (so an at-rule condition like `@media (--x: 1)` is not a declaration), and
- * not directly after an identifier character (so the pseudo-class colon in
- * `.btn--primary:hover` is not one either). There is no rule-span lookup to
- * consult: Lightning's `loc` pairs every rule with `source_index: 0`, so the
- * enclosing block's own braces are the proven window.
- */
 function customPropertyLines(
   source: string,
   starts: readonly number[],
 ): Map<string, number[]> {
   const lines = new Map<string, number[]>();
-  const clean = blankCssNoise(source);
+  const clean = blankCommentsStringsAndUrls(source);
   const depths = enclosureDepths(clean);
   CUSTOM_PROPERTY_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -604,14 +553,6 @@ const IMPORT_QUOTED_RE = /@import\s+(?:url\()?['"]([^'"]+)['"]\)?/g;
 const IMPORT_URL_UNQUOTED_START_RE = /@import\s+url\(\s*(?=[^\s'")])/g;
 const UNQUOTED_URL_BODY_RE = /[^)\\]*(?:\\.[^)\\]*)*/y;
 
-/**
- * Offsets at which each 1-based line starts, counted once per line break.
- *
- * @remarks
- * CR, LF, CRLF and form feed all end a line — the same set the CSS tokenizer
- * behind Lightning CSS uses — so a raw-scan row lands on the line the AST
- * reports for the same statement.
- */
 function lineStarts(source: string): number[] {
   const starts = [0];
   for (let i = 0; i < source.length; i++) {
@@ -637,8 +578,7 @@ function lineAtOffset(starts: readonly number[], index: number): number {
   return low + 1;
 }
 
-/** `source` split on every line break the CSS tokenizer counts. */
-function splitLines(source: string): string[] {
+function splitAtCssLineBreaks(source: string): string[] {
   return source.split(/\r\n|[\r\n\f]/);
 }
 
@@ -654,15 +594,7 @@ function extractImportSources(
   addImport: (source: string, lineNumber: number) => void,
   ast: AstImportIndex,
 ) {
-  // Noise-blanked twin of the source: a raw match whose `@import` no longer
-  // reads as text there sits inside a comment or a string, which declares
-  // nothing. String contents and comments are blanked, so a commented-out
-  // import can never surface as a phantom import row.
-  const clean = blankCssNoise(source);
-  // One consumption per AST statement: matching a raw statement against an
-  // already-reported one removes it from the set/count, so a second,
-  // genuinely distinct import that happens to share a line or a source is
-  // still emitted.
+  const clean = blankCommentsStringsAndUrls(source);
   const consumeLineSource = (key: string) => {
     const count = ast.lineSources.get(key);
     if (count === undefined || count <= 0) return false;
@@ -698,7 +630,6 @@ function extractImportSources(
   while ((match = IMPORT_URL_UNQUOTED_START_RE.exec(source)) !== null) {
     UNQUOTED_URL_BODY_RE.lastIndex = IMPORT_URL_UNQUOTED_START_RE.lastIndex;
     const body = UNQUOTED_URL_BODY_RE.exec(source)![0];
-    // Go on after this URL, closed or not, so that no text is read twice.
     IMPORT_URL_UNQUOTED_START_RE.lastIndex += body.length;
     if (source[IMPORT_URL_UNQUOTED_START_RE.lastIndex] !== ")") continue;
     if (!clean.startsWith("@import", match.index)) continue;

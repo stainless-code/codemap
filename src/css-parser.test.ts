@@ -521,3 +521,52 @@ describe("theme declaration validation", () => {
     expect(inserted).toBe(0);
   });
 });
+
+it("joins an import source that goes on after an escaped line break", () => {
+  const { importSources } = extractCssData(
+    "/proj/a.css",
+    '@layer base {\n  @import "./a\\\nb.css";\n}\n',
+    "a.css",
+  );
+  expect(importSources).toEqual([{ source: "./ab.css", line_number: 2 }]);
+});
+
+describe("extractCssData custom property lines", () => {
+  const linesOf = (source: string) =>
+    extractCssData("/proj/a.css", source, "a.css").variables.map(
+      ({ name, line_number }) => [name, line_number],
+    );
+
+  it("skips a nested condition and the pseudo-class after a similar name", () => {
+    expect(
+      linesOf(
+        ".a {\n  @media (--x: 1) {\n    .btn--x:hover {\n      --x: 2;\n    }\n  }\n}\n",
+      ),
+    ).toEqual([["--x", 4]]);
+  });
+
+  it("skips the condition of a group inside the rule", () => {
+    expect(
+      linesOf(".a {\n  @container style(--x: 1) {\n    --x: 2;\n  }\n}\n"),
+    ).toEqual([["--x", 3]]);
+  });
+
+  it("gives two declarations in one rule their own lines", () => {
+    expect(linesOf(".a {\n  --x: 1;\n  --x: 2;\n}\n")).toEqual([
+      ["--x", 2],
+      ["--x", 3],
+    ]);
+  });
+
+  it("skips a declaration in a rule that Lightning CSS does not visit", () => {
+    expect(linesOf("@unknown {\n  --x: 1;\n}\n.a {\n  --x: 2;\n}\n")).toEqual([
+      ["--x", 5],
+    ]);
+  });
+
+  it("ends a string at an unescaped line break", () => {
+    expect(linesOf('.a {\n  color: "open\n}\n.b {\n  --x: 1;\n}\n')).toEqual([
+      ["--x", 5],
+    ]);
+  });
+});

@@ -18,9 +18,10 @@ interface StackFrame {
   currentDepth: number;
   maxDepth: number;
   cognitive: number;
-  /** The nested parts of each open construct. A part's condition is outside. */
-  cognitiveNest: Span[][];
+  openNestedParts: Span[][];
 }
+
+const ANONYMOUS_FUNCTION = -1;
 
 export function createComplexityTracker(
   symbols: SymbolRow[],
@@ -35,13 +36,13 @@ export function createComplexityTracker(
         currentDepth: 0,
         maxDepth: 0,
         cognitive: 0,
-        cognitiveNest: [],
+        openNestedParts: [],
       });
     },
     popTop() {
       const top = stack.pop();
       if (!top) return;
-      if (top.symbolIndex >= 0) {
+      if (top.symbolIndex !== ANONYMOUS_FUNCTION) {
         symbols[top.symbolIndex].complexity = top.count;
         symbols[top.symbolIndex].nesting_depth = top.maxDepth;
         symbols[top.symbolIndex].cognitive_complexity = top.cognitive;
@@ -70,7 +71,7 @@ export function createComplexityTracker(
     cognitiveStructural(position) {
       const top = stack[stack.length - 1];
       if (!top) return;
-      const level = top.cognitiveNest.filter((parts) =>
+      const level = top.openNestedParts.filter((parts) =>
         parts.some((p) => p.start <= position && position < p.end),
       ).length;
       top.cognitive += 1 + level;
@@ -81,10 +82,10 @@ export function createComplexityTracker(
       top.cognitive += 1;
     },
     enterCognitiveNest(parts) {
-      stack[stack.length - 1]?.cognitiveNest.push(parts);
+      stack[stack.length - 1]?.openNestedParts.push(parts);
     },
     exitCognitiveNest() {
-      stack[stack.length - 1]?.cognitiveNest.pop();
+      stack[stack.length - 1]?.openNestedParts.pop();
     },
   };
 }
@@ -160,17 +161,18 @@ export const complexityExtractor: TierExtractor = {
     };
 
     Object.assign(visitor, {
-      // `symbolsExtractor`'s VariableDeclaration populates the arrow
-      // WeakMap; anonymous nodes (callbacks, IIFEs) get `-1` → counted
-      // but never written back to a symbol row.
       ArrowFunctionExpression(node: VisitorNode<"ArrowFunctionExpression">) {
-        complexity.pushFor(complexity.getArrowSymbol(node) ?? -1);
+        complexity.pushFor(
+          complexity.getArrowSymbol(node) ?? ANONYMOUS_FUNCTION,
+        );
       },
       "ArrowFunctionExpression:exit"() {
         complexity.popTop();
       },
       FunctionExpression(node: VisitorNode<"FunctionExpression">) {
-        complexity.pushFor(complexity.getArrowSymbol(node) ?? -1);
+        complexity.pushFor(
+          complexity.getArrowSymbol(node) ?? ANONYMOUS_FUNCTION,
+        );
       },
       "FunctionExpression:exit"() {
         complexity.popTop();
@@ -201,10 +203,6 @@ export const complexityExtractor: TierExtractor = {
         complexity.exitCognitiveNest();
       },
       SwitchCase(node: VisitorNode<"SwitchCase">) {
-        // `default:` is the fall-through arm, not a decision point — only
-        // count `case X:` arms. SwitchCase is a child of SwitchStatement;
-        // we count the cases, not the switch wrapper, for cyclomatic. No
-        // nesting bump (switch arms are sibling, not depth).
         if (node.test !== null && node.test !== undefined) {
           complexity.increment();
         }

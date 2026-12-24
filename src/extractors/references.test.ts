@@ -106,3 +106,12 @@ describe("TypeScript reference lookup spaces", () => {
     },
   );
 });
+
+it("reads the name in a computed key, but not in a plain one", () => {
+  const { references } = extractFileData(
+    "/proj/x.ts",
+    "f({ [computed]: 1, plain: 2 });",
+    "x.ts",
+  );
+  expect(references.map(({ name }) => name)).toEqual(["f", "computed"]);
+});

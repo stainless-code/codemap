@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { parseSync, visitorKeys } from "oxc-parser";
 
 import { extractFileData } from "../parser";
-import { cloneTokenVisitor } from "./clone-tokens";
+import { CLONE_TOKEN_VERSION, cloneTokenVisitor } from "./clone-tokens";
 
 function streamOf(source: string, relPath = "a.ts") {
   const data = extractFileData(relPath, source, relPath, {
@@ -886,5 +886,29 @@ describe("clone token stream", () => {
     }
     expect(byStream.size).toBeGreaterThan(500);
     expect(bad).toEqual([]);
+  });
+
+  it("keeps the space before JSX text on its first line", () => {
+    expect(streamOf("<p> a</p>", "a.tsx").tokens).toContain("lit:jsx: a");
+  });
+
+  it("needs a new CLONE_TOKEN_VERSION when the stream changes", () => {
+    const { tokens } = streamOf(
+      `import type { A } from "a";
+export abstract class C<T> extends B implements I {
+  private static override readonly x?: number = 0x10;
+  constructor(protected y: string) { super(); }
+  async *m([a, , b] = [1], { c = 2, ...d }) { yield* (await a)?.[b]!; }
+}
+label: for (const k of list) { if (k) continue label; else { let z; } }
+const el = <p a="b" {...c}> text {d}</p>, f = () => { f; }, g = (h) => h;
+type U = { readonly [K in keyof T]?: T[K] } | (typeof el)[] | "s";
+`,
+      "a.tsx",
+    );
+    expect({
+      version: CLONE_TOKEN_VERSION,
+      stream: Bun.hash(tokens.join("\n")).toString(16),
+    }).toEqual({ version: 3, stream: "57496be7f12f4650" });
   });
 });

@@ -11,10 +11,6 @@ import type {
   TSTypeQueryExprName,
 } from "oxc-parser";
 
-/**
- * Resolve a TSQualifiedName chain to its full dot-joined identifier.
- * `tn.left` is itself a TSQualifiedName for ≥3-segment chains (`A.B.C`).
- */
 function qualifiedNameOf(
   tn: TSTypeName | TSQualifiedName | TSTypeQueryExprName,
 ): string | null {
@@ -158,7 +154,6 @@ export function buildFunctionSignature(
   return sig;
 }
 
-/** `Store` for `Store`, `Store<T>` and `Store | null`; nothing for other types. */
 export function typeNameOf(
   type: TSType | null | undefined,
 ): string | undefined {

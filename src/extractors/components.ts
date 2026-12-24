@@ -12,8 +12,6 @@ const RE_HOOK = /^use[A-Z]/;
 export function createComponentDetector() {
   const hookCalls = new Map<string, string[]>();
   const jsxScopes = new Set<string>();
-  // Stack so `function Outer() { function Inner() {…} }` keeps Outer's
-  // attribution after Inner exits.
   const stack: string[] = [];
 
   return {
@@ -94,13 +92,16 @@ export const componentsExtractor: TierExtractor = {
 
     const enterWrapped = (node: object) => {
       const named = ctx.namedFunctions.get(node);
-      if (named?.wrapped && isComponentCandidate(named.name, isTsx)) {
+      if (named?.insideWrapperCall && isComponentCandidate(named.name, isTsx)) {
         componentDetector.enter(named.name);
       }
     };
     const exitWrapped = (node: Expression) => {
       const named = ctx.namedFunctions.get(node);
-      if (named?.wrapped && componentDetector.current() === named.name) {
+      if (
+        named?.insideWrapperCall &&
+        componentDetector.current() === named.name
+      ) {
         maybeAddComponent(named.name, node);
         componentDetector.exit();
       }
@@ -138,8 +139,6 @@ export const componentsExtractor: TierExtractor = {
       "VariableDeclaration:exit"(
         node: VisitorNode<"VariableDeclaration:exit">,
       ) {
-        // Reverse iteration matches `symbolsExtractor`'s scope-pop order
-        // for multi-declarator `const A = () => …, B = () => …`.
         const decls = node.declarations;
         for (let i = decls.length - 1; i >= 0; i--) {
           const decl = decls[i];

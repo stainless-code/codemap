@@ -134,9 +134,7 @@ export function buildMultiplexedVisitor(
   return out;
 }
 
-// Order = registration order = chained-handler order on shared nodes.
-// `symbolsExtractor` first so its pushes + tracker setup precede everything else.
-const EXTRACTORS: readonly TierExtractor[] = [
+const EXTRACTORS_IN_CALL_ORDER: readonly TierExtractor[] = [
   symbolsExtractor,
   thisClassExtractor,
   scopesExtractor,
@@ -172,10 +170,6 @@ export function extractFileData(
           ? "ts"
           : "js";
 
-  // Plain-JS extensions often carry JSX (React/React Native codebases):
-  // the "js" grammar rejects it, so retry as JSX. When both parses fail,
-  // keep the one that gets further (later first error, then fewer errors),
-  // so the diagnostic points at the real error, not the JSX tag.
   let result = oxcParser().parseSync(filePath, source, {
     lang,
     preserveParens: false,
@@ -274,7 +268,6 @@ export function extractFileData(
       exports.push(row);
     }
   }
-  // `export = name` hands out `name` as `export default name` does.
   for (const node of result.program.body) {
     if (
       node.type === "TSExportAssignment" &&
@@ -322,17 +315,17 @@ export function extractFileData(
     thisClass: createThisClassTracker(),
     complexity: createComplexityTracker(symbols),
     componentDetector: createComponentDetector(),
-    claimedScopeNodes: new WeakSet(),
+    nodesWithPushedScope: new WeakSet(),
     namedFunctions: new WeakMap(),
     moduleHasSideEffects: false,
   };
 
   const multiplexedVisitor = new (oxcParser().Visitor)(
-    buildMultiplexedVisitor(EXTRACTORS, ctx),
+    buildMultiplexedVisitor(EXTRACTORS_IN_CALL_ORDER, ctx),
   );
   multiplexedVisitor.visit(result.program);
 
-  for (const extractor of EXTRACTORS) {
+  for (const extractor of EXTRACTORS_IN_CALL_ORDER) {
     extractor.finalize?.(ctx);
   }
 
@@ -540,9 +533,6 @@ function staticImportSpecifierRows(
       importedName = entry.importName.name ?? entry.localName.value;
     }
     const localName = entry.localName.value;
-    // Position records the local-binding token (`bar` in `foo as bar`) —
-    // the rewrite-relevant token per R.6. Record the original `foo` token
-    // separately so recipes can distinguish it from reads.
     const tokenStart = entry.localName.start;
     const tokenEnd = entry.localName.end;
     const line = offsetToLine(lineMap, tokenStart);
@@ -606,8 +596,6 @@ function exportEntryToRow(
 ): ExportRow {
   const exportName = entry.exportName;
   const isDefault = exportName.kind === ("Default" as ExportExportNameKind);
-  // `export * from "./mod"` has no name token; `*` keeps the star barrel
-  // distinguishable from anonymous/default rows (was `unknown`).
   const isStar = exportName.kind === ("None" as ExportExportNameKind);
   const name = isDefault
     ? "default"
@@ -619,9 +607,6 @@ function exportEntryToRow(
   if (entry.isType) kind = "type";
   if (entry.moduleRequest) kind = "re-export";
 
-  // Position records the exported name token where available (per R.6);
-  // falls back to the entry start for default exports of anonymous values
-  // (`export default function() {}`) where `exportName.start` is null.
   const nameStart = exportName.start ?? entry.start;
   const nameEnd = exportName.end ?? entry.start + name.length;
   const lineStart = offsetToLine(lineMap, nameStart);
@@ -638,7 +623,6 @@ function exportEntryToRow(
     kind,
     is_default: isDefault ? 1 : 0,
     re_export_source: entry.moduleRequest?.value ?? null,
-    // The source-side name also identifies the declaration behind a local export alias.
     re_export_imported_name: entry.moduleRequest
       ? entry.importName.name
       : localName.name !== name
@@ -653,8 +637,6 @@ function exportEntryToRow(
       localStart === null || localLine === null
         ? null
         : localStart - lineMap[localLine - 1]!,
-    // `export {\n a,\n b,\n} from "mod"` produces one row per name; the
-    // statement start is the shared anchor that recipes group and suppress on.
     statement_line_start: entry.moduleRequest
       ? offsetToLine(lineMap, statementStart)
       : null,
