@@ -139,7 +139,7 @@ export function parseAuditRest(rest: string[]):
     return {
       kind: "error",
       message:
-        "codemap audit: missing snapshot source. Pass --base <ref> (git archive + reindex against any committish), --baseline <prefix> (auto-resolves <prefix>-files / <prefix>-dependencies / <prefix>-deprecated) or --<delta>-baseline <name> per delta.",
+        "codemap audit: missing snapshot source. Pass --base <ref> (materialises the ref and reindexes it, for any committish), --baseline <prefix> (auto-resolves <prefix>-files / <prefix>-dependencies / <prefix>-deprecated) or --<delta>-baseline <name> per delta.",
     };
   }
 
@@ -232,14 +232,14 @@ export function printAuditCmdHelp(): void {
     `Usage: codemap audit [--base <ref> | --baseline <prefix>] [--<delta>-baseline <name>]... [--json] [--summary] [--no-index]
 
 Diff the current codemap index (default \`.codemap/index.db\`) against per-delta baselines (saved by \`codemap query --save-baseline\`)
-or against a git ref (\`--base <ref>\` materialises via \`git archive | tar -x\` + reindex), and emit structural deltas
+or against a git ref (\`--base <ref>\` materialises via \`git read-tree\` + \`git checkout-index\` + reindex), and emit structural deltas
 as a {head, deltas} envelope. Each delta carries its own \`base\` metadata. v1 ships three deltas:
 files, dependencies, deprecated. No built-in verdict / threshold config — compose --json + jq
 for CI exit codes, or use --ci (aliases --format sarif + non-zero exit on additions).
 
 Snapshot sources (one of these must resolve; --base and --baseline are mutually exclusive):
 
-  --base <ref>                 Materialise <ref> via git archive | tar -x to a sha-keyed
+  --base <ref>                 Materialise <ref> via git checkout-index to a sha-keyed
                                cache under .codemap/audit-cache/ (plain tree, no .git
                                artifact), reindex into a cached \`.codemap/index.db\` at that sha, then diff. <ref> = any
                                committish (origin/main, HEAD~5, sha, tag, …). Cache hit

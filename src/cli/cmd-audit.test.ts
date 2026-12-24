@@ -802,6 +802,23 @@ describe("clean work tree, node_modules not committed", () => {
     }
   });
 
+  it("export-ignore and export-subst files match the work tree (#656)", () => {
+    const { repo } = buildRepo([
+      {
+        ".gitignore": "node_modules/\n",
+        ".gitattributes": "ignored.ts export-ignore\nid.ts export-subst\n",
+        "ignored.ts": "export const ignored = 1;\n",
+        "id.ts": 'export const id = "$Id$";\n',
+        "src/a.ts": "export const a = 1;\n",
+      },
+    ]);
+    try {
+      auditClean(repo);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   it("workspace tsconfig extends through a symlink at the root", () => {
     const { repo } = buildRepo([
       {
