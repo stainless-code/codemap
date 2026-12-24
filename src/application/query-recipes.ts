@@ -82,14 +82,22 @@ export function setQueryRecipesProjectRoot(
   cachedRegistryProjectDir = undefined;
 }
 
+function configuredStateDir(root: string): string | undefined {
+  try {
+    return getProjectRoot() === root ? getStateDir() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function resolveRecipesProjectDir(root: string): string | undefined {
   if (stateDirOverride !== undefined) {
     return resolveProjectRecipesDir(root, stateDirOverride);
   }
-  try {
-    if (getProjectRoot() === root) return existingRecipesDir(getStateDir());
-  } catch {}
-  return resolveProjectRecipesDir(root);
+  const stateDir = configuredStateDir(root);
+  return stateDir === undefined
+    ? resolveProjectRecipesDir(root)
+    : existingRecipesDir(stateDir);
 }
 
 function resolveCurrentProjectRoot(): string | undefined {

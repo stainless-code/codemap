@@ -12,11 +12,11 @@ import {
 } from "../db";
 import type { FileChurnRow } from "../db";
 import { gitSpawnEnv } from "../git-env";
+import { toProjectPath } from "../repo-paths";
 import type { CodemapDatabase } from "../sqlite-db";
 import { readIndexCoverage } from "./index-coverage";
 import { collectFiles, runtimeIndexContext } from "./index-engine";
 import { resolveConfinedPayloadPath } from "./ingest-payload-path";
-import { toProjectRelative } from "./validate-engine";
 
 function namesIncludedFile(rows: readonly { file_path: string }[]): boolean {
   const included = new Set(collectFiles(runtimeIndexContext()));
@@ -62,7 +62,7 @@ function normalizeChurnFilePath(
   filePath: string,
 ): string | null {
   const posix = filePath.split("\\").join("/");
-  const rel = toProjectRelative(projectRoot, posix);
+  const rel = toProjectPath(projectRoot, posix);
   const stripped = rel.replace(/^(?:\.\/)+/, "").replace(/\/{2,}/g, "/");
   if (stripped === "" || stripped === ".") return null;
   if (stripped === ".." || stripped.startsWith("../")) return null;

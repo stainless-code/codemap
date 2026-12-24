@@ -1,4 +1,5 @@
 import { spawn, execFileSync } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -35,13 +36,9 @@ function fail(message: string): never {
 function runsFromProjectNodeModules(root: string): boolean {
   const entry = process.argv[1];
   if (!entry) return false;
-  const spellings = (path: string): string[] => {
-    let real = resolve(path);
-    try {
-      real = realpathSync.native(path);
-    } catch {}
-    return [...new Set([resolve(path), real])];
-  };
+  const spellings = (path: string): string[] => [
+    ...new Set([resolve(path), nativeRealPathOrResolved(path)]),
+  ];
   const fold = (p: string): string =>
     process.platform === "win32" ? p.toLowerCase() : p;
   for (const spelling of spellings(entry)) {
@@ -352,10 +349,7 @@ function cleanStaleDownloads(versions: string): void {
     const path = join(versions, name);
     const stagePid = /^\.stage-(\d+)$/.exec(name)?.[1];
     const stopped = stagePid !== undefined && !isProcessAlive(Number(stagePid));
-    try {
-      if (stopped || lstatSync(path).mtimeMs < cutoff)
-        rmSync(path, { recursive: true, force: true });
-    } catch {}
+    removeStageIfStale(path, stopped, cutoff);
   }
 }
 
@@ -560,10 +554,7 @@ function delegateToPinned(
       const handler = () => {
         const forward =
           signal === "SIGTERM" || (process.platform !== "win32" && !isTty);
-        if (forward)
-          try {
-            child.kill(signal);
-          } catch {}
+        if (forward) signalChildBestEffort(child, signal);
       };
       process.on(signal, handler);
       forwarders.push([signal, handler]);
@@ -614,4 +605,32 @@ export async function runVersionPin(opts: {
   const launch =
     launchIn(versionCachePath(pin)) ?? (await fetchPinnedVersion(pin, pinPath));
   await delegateToPinned(launch, pin, pinPath, opts.isMcp);
+}
+
+function nativeRealPathOrResolved(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+function removeStageIfStale(
+  path: string,
+  stopped: boolean,
+  cutoff: number,
+): void {
+  try {
+    if (stopped || lstatSync(path).mtimeMs < cutoff)
+      rmSync(path, { recursive: true, force: true });
+  } catch {}
+}
+
+function signalChildBestEffort(
+  child: ChildProcess,
+  signal: NodeJS.Signals,
+): void {
+  try {
+    child.kill(signal);
+  } catch {}
 }

@@ -745,6 +745,14 @@ function reportParseError(
   reason: string,
 ): void {
   console.error(`  Parse error in ${relPath}: ${reason}`);
+  appendToErrorLogBestEffort(stateDir, relPath, reason);
+}
+
+function appendToErrorLogBestEffort(
+  stateDir: string,
+  relPath: string,
+  reason: string,
+): void {
   try {
     appendIndexError(stateDir, relPath, reason);
   } catch {}

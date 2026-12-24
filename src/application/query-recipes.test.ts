@@ -98,6 +98,19 @@ describe("query-recipes shim — project recipes via runtime root", () => {
     expect(getQueryRecipeSql("custom-state-recipe")).toContain("'cm'");
   });
 
+  it("doesn't fall back to .codemap/recipes when a custom state-dir has no recipes", () => {
+    const defaultDir = join(projectRoot, ".codemap", "recipes");
+    mkdirSync(defaultDir, { recursive: true });
+    writeFileSync(join(defaultDir, "other-state-recipe.sql"), "SELECT 1\n");
+    const stateRoot = resolveStateDir({ root: projectRoot, cliFlag: ".cm" });
+    initCodemap(
+      resolveCodemapConfig(projectRoot, undefined, { stateDir: stateRoot }),
+    );
+    _resetRecipesCacheForTests();
+
+    expect(listQueryRecipeIds()).not.toContain("other-state-recipe");
+  });
+
   it("picks up a recipes folder that appears while the process runs", () => {
     expect(listQueryRecipeIds()).not.toContain("late-recipe");
     const recipesDir = join(projectRoot, ".codemap", "recipes");

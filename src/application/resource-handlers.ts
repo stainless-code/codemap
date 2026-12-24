@@ -1,6 +1,6 @@
-import { closeDb, openDb } from "../db";
+import { closeDb, indexedFileLookup, openDb } from "../db";
 import type { CodemapDatabase } from "../db";
-import { lazyKnownPaths, toProjectPath } from "../repo-paths";
+import { toProjectPath } from "../repo-paths";
 import { getProjectRoot } from "../runtime";
 import {
   assembleAgentContent,
@@ -272,10 +272,7 @@ export function unknownSymbolResourceError(
 
 function normalizeIndexedPath(db: CodemapDatabase, path: string): string {
   return toProjectPath(getProjectRoot(), path, {
-    knownPaths: lazyKnownPaths((candidate) => {
-      const row = db.query("SELECT 1 FROM files WHERE path = ?").get(candidate);
-      return row !== undefined && row !== null;
-    }),
+    knownPaths: indexedFileLookup(db),
   });
 }
 

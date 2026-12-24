@@ -321,11 +321,15 @@ export function writeDecisionSurfaceFile(
     writeFileSync(temp, serialiseDecisionSurface(doc), { flag: "wx" });
     renameSync(temp, target);
   } catch (err) {
-    try {
-      rmSync(temp, { force: true });
-    } catch {}
+    removeFileQuietly(temp);
     throw err;
   }
+}
+
+function removeFileQuietly(path: string): void {
+  try {
+    rmSync(path, { force: true });
+  } catch {}
 }
 
 export function readIndexRevision(

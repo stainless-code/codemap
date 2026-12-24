@@ -1,4 +1,5 @@
 import type { CodemapDatabase } from "../db";
+import { hasIndexedFile } from "../db";
 import { loadRenameExports } from "./rename-exports";
 import type { RenameExports } from "./rename-exports";
 import type { ModuleLookup } from "./rename-modules";
@@ -151,10 +152,7 @@ function missingTargetProblem(
   brokenFiles: readonly string[],
 ): string {
   const { oldName, defineIn, defineLine, kind } = request;
-  if (
-    defineIn !== null &&
-    !db.query("SELECT 1 FROM files WHERE path = ?").get(defineIn)
-  ) {
+  if (defineIn !== null && !hasIndexedFile(db, defineIn)) {
     return `"${defineIn}" is not an indexed file.`;
   }
   const broken = brokenFileProblem(

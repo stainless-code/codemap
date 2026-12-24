@@ -252,13 +252,18 @@ function unresolvedImporters(
 
 let lastScan: { key: string; scan: UnresolvedScan } | null = null;
 
-function scanCacheKey(root: string, gone: readonly string[]): string {
-  const databasePath = getDatabasePath();
-  let stamp = "missing";
+function indexFileStamp(databasePath: string): string {
+  let stat: ReturnType<typeof statSync> | undefined;
   try {
-    const stat = statSync(databasePath);
-    stamp = `${stat.mtimeMs}:${stat.size}`;
-  } catch {}
+    stat = statSync(databasePath);
+  } catch {
+    return "missing";
+  }
+  return `${stat.mtimeMs}:${stat.size}`;
+}
+
+function scanCacheKey(root: string, gone: readonly string[]): string {
+  const stamp = indexFileStamp(getDatabasePath());
   return `${root}\u0000${stamp}\u0000${gone.join("\u0000")}`;
 }
 

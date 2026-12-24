@@ -1,6 +1,7 @@
 import { join, posix } from "node:path";
 
 import type { CodemapDatabase } from "../db";
+import { indexedFileLookup } from "../db";
 import {
   createOwnPackages,
   exportedFiles,
@@ -33,7 +34,7 @@ function ownPackagesByName(
 }
 
 export function createModuleLookup(db: CodemapDatabase, projectRoot: string) {
-  const indexed = db.query("SELECT 1 FROM files WHERE path = ?");
+  const indexed = indexedFileLookup(db);
   const ownPackages = createOwnPackages(projectRoot);
   let packages: Map<string, OwnPackage> | undefined;
   const ownPackageOf = (
@@ -44,7 +45,7 @@ export function createModuleLookup(db: CodemapDatabase, projectRoot: string) {
     packages ??= ownPackagesByName(db, ownPackages);
     const meant = ownPackages.packagesMeantBy(
       { file, specifier, resolvedPath },
-      (path) => Boolean(indexed.get(path)),
+      (path) => indexed.has(path),
     );
     return meant?.at(-1) ?? packages.get(packageNameOfSpecifier(specifier));
   };
@@ -61,7 +62,7 @@ export function createModuleLookup(db: CodemapDatabase, projectRoot: string) {
         .map((path) => posix.join(directory, path))
         .filter(
           (path) =>
-            indexed.get(path) && !ownImportLacksSourceEdge(ownPackage, path),
+            indexed.has(path) && !ownImportLacksSourceEdge(ownPackage, path),
         ),
     );
     const [target] = targets;
@@ -82,7 +83,7 @@ export function createModuleLookup(db: CodemapDatabase, projectRoot: string) {
     const ownPackage = isRelative
       ? undefined
       : ownPackageOf(from, source, path);
-    if (path !== null && indexed.get(path)) {
+    if (path !== null && indexed.has(path)) {
       const directory = ownPackage?.directory;
       const isBuild =
         ownPackage !== undefined &&

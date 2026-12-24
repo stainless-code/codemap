@@ -11,8 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { lookupCacheEntry, resolveSha } from "../application/audit-cache";
 import { resolveAuditBaselines } from "../application/audit-engine";
-import { lookupCacheEntry, resolveSha } from "../application/audit-worktree";
 import { createTables, upsertQueryBaseline } from "../db";
 import type { CodemapDatabase } from "../db";
 import { openCodemapDatabase } from "../sqlite-db";

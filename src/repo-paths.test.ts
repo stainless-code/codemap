@@ -139,7 +139,7 @@ describe("toProjectPath", () => {
     expect(toProjectPath(web, "src\\main.ts")).toBe("src/main.ts");
   });
 
-  it("the normalizer closure computes the prefix once", () => {
+  it("normalizes many paths through one normalizer", () => {
     const normalize = createProjectPathNormalizer(web);
     expect(normalize("apps/web/src/main.ts")).toBe("src/main.ts");
     expect(normalize("apps/web/src/gone.ts")).toBe("src/gone.ts");
