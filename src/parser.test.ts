@@ -286,8 +286,6 @@ describe("extractFileData", () => {
     });
 
     it("extractVisibility ignores in-prose mentions of tags", () => {
-      // Tags inside a paragraph (e.g. backticked references) describe tags,
-      // they don't declare one. Anchor-on-line-start avoids the false positive.
       expect(
         extractVisibility("Reads `@public` / `@private` from doc."),
       ).toBeNull();
@@ -1032,8 +1030,6 @@ export class C extends mixin(Base) {
     });
 
     it("drops implicit exports when an ambient body has a named default", () => {
-      // A standalone export declaration opts the whole body out of implicit
-      // exports; a named default declaration is one.
       expect(
         flags(
           'declare module "m" {\n  export default class Foo {}\n  const other: number;\n}\n',

@@ -1,10 +1,3 @@
-/**
- * Scope tracker (shared state on `ctx.scopes` per [R.17]) + scopes
- * extractor (pure-scope handlers; symbol-emitting handlers push/pop
- * inline in `symbolsExtractor`). Module scope = `local_id 0`, eagerly
- * inserted; nested pushes increment. See [R.11].
- */
-
 import type { Span, VisitorObject } from "oxc-parser";
 
 import type { ScopeRow } from "../db";
@@ -18,7 +11,6 @@ type VisitorNode<K extends keyof VisitorObject> = Parameters<
   NonNullable<VisitorObject[K]>
 >[0];
 
-/** Name of the class around a constructor, NULL for a class expression. */
 function enclosingClassName(
   scopes: ScopeTracker,
   fromLocalId: number,
@@ -46,13 +38,12 @@ export function createScopeTracker(filePath: string): ScopeTracker {
       kind: "module",
       parent_local_id: null,
       line_start: 1,
-      line_end: 1, // finalised by `finaliseModule` once the walk completes.
+      line_end: 1,
       owner_symbol_name: null,
     },
   ];
   let nextLocalId = 1;
 
-  /** Nearest enclosing scope that can be a caller; 0 for the module. */
   function callerId(): number {
     let localId = stack.at(-1)?.localId ?? 0;
     while (localId !== 0) {
@@ -224,10 +215,6 @@ export const scopesExtractor: TierExtractor = {
           scopes.pop();
         }
       },
-      // Orphan callback arrows (`arr.map((x) => …)`): push an anonymous
-      // scope so params don't collide with the enclosing function's.
-      // VariableDeclaration / MethodDefinition / FunctionDeclaration
-      // claim their arrows in `claimedScopeNodes` so we don't double-push.
       ArrowFunctionExpression(node: VisitorNode<"ArrowFunctionExpression">) {
         const named = ctx.namedFunctions.get(node);
         if (named !== undefined) {
@@ -267,9 +254,6 @@ export const scopesExtractor: TierExtractor = {
         const named = ctx.namedFunctions.get(node);
         if (named !== undefined && scopes.top() === named.name) scopes.pop();
       },
-      // `try { … } catch (err) { … }` — `err` is bound in the catch
-      // body's own scope. Bindingless `catch { … }` (TS 4.4+) has no
-      // param, no symbol needed.
       CatchClause(node: VisitorNode<"CatchClause">) {
         scopes.push("", "catch", linesOf(node).start, linesOf(node).end);
         if (node.param) {
@@ -286,10 +270,6 @@ export const scopesExtractor: TierExtractor = {
       "CatchClause:exit"() {
         if (scopes.top() === "") scopes.pop();
       },
-      // Generic / type-param-bearing types: push a scope so type-params
-      // resolve via the standard walk inside the body. Symbol row for
-      // the interface itself was emitted by symbolsExtractor at the
-      // parent scope (ran first per the EXTRACTORS array order).
       TSInterfaceDeclaration(node: VisitorNode<"TSInterfaceDeclaration">) {
         const name = node.id?.name ?? "";
         scopes.push(name, "interface", linesOf(node).start, linesOf(node).end);
@@ -316,9 +296,6 @@ export const scopesExtractor: TierExtractor = {
         if (name && scopes.top() === name) scopes.pop();
         else if (!name && scopes.top() === "") scopes.pop();
       },
-      // `for (const x of …)` / `for (const x in …)` — `x` is bound in
-      // the for body's own scope. ForStatement (C-style) deferred — its
-      // init is a regular VariableDeclaration already handled.
       ForOfStatement(node: VisitorNode<"ForOfStatement">) {
         pushForScope(node);
       },
@@ -386,9 +363,6 @@ export const scopesExtractor: TierExtractor = {
     ) {
       scopes.push("", "for", linesOf(node).start, linesOf(node).end);
       const left = node.left;
-      // VariableDeclaration form: `for (const x of …)` — emit each leaf
-      // as a binding at the for-scope. Identifier form: `for (x of …)`
-      // is reassignment, not a new binding — skip.
       if (left?.type === "VariableDeclaration") {
         const varKind = left.kind;
         for (const decl of left.declarations ?? []) {

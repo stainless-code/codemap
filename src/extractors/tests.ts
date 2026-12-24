@@ -1,12 +1,6 @@
 /**
- * Test-suite metadata extractor: every describe/it/test/suite block with
- * its skip/only/todo flags + hierarchy.
- *
  * Framework detected from the file's static imports — if multiple test
- * frameworks are imported (rare), priority is vitest > jest > bun-test >
- * node-test > mocha. Files with no test-framework import default to
- * 'unknown' and still emit rows when patterns match (mocha-style global
- * describe with no imports is common in older codebases).
+ * frameworks are imported (rare), priority is vitest > jest > bun-test > node-test > mocha.
  */
 
 import type { Argument, Expression, VisitorObject } from "oxc-parser";
@@ -76,7 +70,6 @@ const SKIPPING_ALIASES = new Map<string, TestKind>([
   ["xdescribe", "describe"],
 ]);
 
-/** Names that a test framework offers without an import. */
 export const TEST_GLOBALS: ReadonlySet<string> = new Set([
   "describe",
   "it",
@@ -140,7 +133,6 @@ function parseTestCallee(callee: Expression): TestCallee | null {
 const TEST_PATH =
   /(?:^|\/)(?:__tests__|tests?|specs?|e2e)\/|(?:^|[/._-])(?:test|spec|e2e|cy)\.[cm]?[jt]sx?$/;
 
-/** A test by the file's name or folder, or by the framework it imports. */
 function isTestFile(ctx: ExtractContext, framework: Framework): boolean {
   return (
     TEST_PATH.test(ctx.relPath) ||
@@ -172,8 +164,6 @@ function extractName(
     return title.value;
   }
   if (title.type === "TemplateLiteral") {
-    // Use the cooked text of all quasis joined; expressions become `${…}`
-    // markers so the audit row is human-readable.
     const parts: string[] = [];
     const quasis = title.quasis ?? [];
     const exprs = title.expressions ?? [];
@@ -226,7 +216,6 @@ export const testsExtractor: TierExtractor = {
           is_conditional: test.flags.has("conditional") ? 1 : 0,
           framework,
         });
-        // Only `describe` / `suite` / `context` can host children.
         if (
           test.kind === "describe" ||
           test.kind === "suite" ||

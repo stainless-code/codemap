@@ -1,25 +1,3 @@
-/**
- * EventEmitter dispatch substrate: `.on` / `.addListener` / `.once` /
- * `.prependListener` registrations plus `.emit` sites whose receiver and
- * event name are statically known.
- *
- * `synthesizeCallbackCalls` joins these rows into heuristic call edges when
- * `synthesis.heuristicCalls` is on. Recording is deliberately narrow: a row
- * needs a flattened receiver path (`bus`, `this.events`, `app.bus`), an event
- * name that is a string literal (including substitution-free template
- * literals) or a `const` with a string-literal initializer *visible from the
- * call site's scope*, and — for registrations — a handler that is an
- * identifier bound to a function-shaped declaration / import, or an inline
- * function. Everything dynamic is dropped so the synthesis join cannot
- * invent edges.
- *
- * Every row also carries a scope-qualified `receiver_key`: same-file joins use
- * it so `this.events` in two classes, or a local `emitter` in two functions,
- * are distinct emitters. `receiver_import` names the imported binding when
- * the receiver root is a module-scope import, which is the only cross-file
- * identity (a shadowing local never matches).
- */
-
 import { offsetToLine } from "./offsets";
 import type { ExtractContext, TierExtractor } from "./types";
 
@@ -30,7 +8,6 @@ const REGISTRATION_METHODS = new Set([
   "prependListener",
 ]);
 
-/** Declaration kinds that can hold a callable value (handler identifiers). */
 const CALLABLE_KINDS = new Set(["function", "const", "let", "var"]);
 
 /**
@@ -61,7 +38,6 @@ export type EventedHandlerKind = "identifier" | "inline";
 export interface ParsedEventedCall {
   file_path: string;
   method: EventedCallMethod;
-  /** Flattened callee receiver path: `bus`, `this.events`, `app.bus`. */
   receiver: string;
   /**
    * Scope-qualified receiver identity for same-file joins:
@@ -76,7 +52,6 @@ export interface ParsedEventedCall {
    */
   receiver_import: string | null;
   event_name: string;
-  /** Handler identifier for `identifier`; NULL for inline functions. */
   handler_name: string | null;
   handler_kind: EventedHandlerKind | null;
   caller_name: string;
@@ -93,14 +68,10 @@ interface PendingEventName {
 }
 
 interface EventedCallsFileState {
-  /** `const NAME = "literal"` initializers keyed `<scopeLocalId>\0<name>`. */
   constants: Map<string, string>;
-  /** Rows whose event name is an identifier resolved at `finalize`. */
   pending: PendingEventName[];
 }
 
-// Per-file closure state for `finalize` — `register` and `finalize` are
-// separate calls on the same extractor object, so the map lives here.
 const FILE_STATE = new WeakMap<ExtractContext, EventedCallsFileState>();
 
 function unwrapExpression(node: any): any {
@@ -117,7 +88,6 @@ function unwrapExpression(node: any): any {
   return current;
 }
 
-/** String literal or substitution-free template literal, else NULL. */
 function staticString(node: any): string | null {
   const current = unwrapExpression(node);
   if (!current) return null;
@@ -134,7 +104,6 @@ function staticString(node: any): string | null {
   return null;
 }
 
-/** Identifier / `this` / non-computed member chain, else NULL. */
 function receiverPath(node: any): string | null {
   const current = unwrapExpression(node);
   if (!current) return null;
@@ -170,12 +139,6 @@ function isEventedMethod(name: string): name is EventedCallMethod {
   return name === "emit" || REGISTRATION_METHODS.has(name);
 }
 
-/**
- * Lexical resolution over the rows this walk already produced. Symbols carry
- * the scope they are *declared* in (`scope_local_id`) and scopes carry their
- * parent, so a name resolves to the nearest declaration on the enclosing
- * scope chain — exactly the shadowing JavaScript applies.
- */
 function createResolver(ctx: ExtractContext) {
   const recorded = ctx.scopes.getRecorded();
   const parentOf = (scopeId: number): number | null =>
@@ -195,8 +158,6 @@ function createResolver(ctx: ExtractContext) {
     if (!perScope.has(scopeId)) perScope.set(scopeId, symbol.kind);
   }
 
-  // Imports bind at module scope only, so they are the fallback once the
-  // scope chain finds no local declaration of the name.
   const imports = new Map<string, string>();
   for (const specifier of ctx.importSpecifiers) {
     if (specifier.is_type_only) continue;
@@ -343,8 +304,6 @@ export const eventedCallsExtractor: TierExtractor = {
   },
   finalize(ctx) {
     const state = FILE_STATE.get(ctx);
-    // Files without a single emitter call site (the overwhelming majority)
-    // must not pay for the scope/binding index.
     if (!state || ctx.eventedCalls.length === 0) return;
     const { declaration, receiverIdentity, handlerResolves } =
       createResolver(ctx);

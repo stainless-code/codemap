@@ -1,7 +1,3 @@
-/**
- * Behavioral substrate — async/await sites, try/catch, decorators (Tier 5).
- */
-
 import type {
   BlockStatement,
   CatchClause,
@@ -89,7 +85,6 @@ function memberName(key: PropertyKey): string | null {
   return null;
 }
 
-/** `null` for a destructured parameter, which has no name of its own. */
 function parameterBinding(param: ParamPattern) {
   let pattern = param.type === "TSParameterProperty" ? param.parameter : param;
   if (pattern.type === "AssignmentPattern") pattern = pattern.left;

@@ -17,14 +17,10 @@ interface CssExtractedData {
   importSources: CssImportRow[];
 }
 
-/**
- * One `@import` of a stylesheet. `line_number` is 1-based: Lightning CSS's rule
- * location when the rule reached the AST, else the position of the raw-source
- * match — never 0, because SARIF / annotations / codeclimate need placeable
- * locations.
- */
+/** One `@import` of a stylesheet. */
 export interface CssImportRow {
   source: string;
+  /** 1-based, and never 0: SARIF, annotations and Code Climate need a line that exists. */
   line_number: number;
 }
 
@@ -38,9 +34,6 @@ export function extractCssData(
   const keyframes: CssKeyframeRow[] = [];
   const markers: MarkerRow[] = [];
   const importSources: CssImportRow[] = [];
-  // One offset table for the whole extraction: the raw-source scans below
-  // place every fallback row on the line Lightning CSS would report for it,
-  // and the `@import` visitor maps its (line, column) location to an offset.
   const starts = lineStarts(source);
   // Statements the AST already reported. The raw-source scan is a fallback for
   // rules Lightning CSS dropped, so it must not re-report a statement the AST
@@ -101,14 +94,11 @@ export function extractCssData(
       code: Buffer.from(source),
       errorRecovery: true,
       customAtRules: {
-        // Tailwind v4 @theme blocks
         theme: { body: "declaration-list" },
       },
       visitor: {
         Declaration: {
           custom(property) {
-            // A `@theme` row already claimed this same declaration's line —
-            // reuse it instead of consuming the next occurrence.
             const shared = sharedThemeLines.get(property.name);
             const line =
               shared !== undefined && shared.length > 0 && shared[0] >= ruleLine
@@ -126,10 +116,6 @@ export function extractCssData(
         },
         Rule: {
           import(rule) {
-            // The AST carries the real `@import` line; the raw-source scan
-            // below only fills in rules Lightning CSS dropped. Without a
-            // usable location the statement is deferred to that scan — it
-            // is never recorded at a fabricated line 1.
             const located = importStatementLocation(starts, rule.value);
             if (located === undefined) {
               if (rule.value.url.trim() !== "") {
@@ -189,8 +175,6 @@ export function extractCssData(
                 for (const decl of declarations) {
                   if (!isThemeDeclaration(decl)) continue;
                   const line = lineForCustomProperty(decl.value.name);
-                  // The declaration visitor will report this same
-                  // declaration again — hand it the line just claimed.
                   const queued = sharedThemeLines.get(decl.value.name);
                   if (queued === undefined) {
                     sharedThemeLines.set(decl.value.name, [line]);
@@ -213,14 +197,12 @@ export function extractCssData(
       },
     });
   } catch {
-    // If Lightning CSS can't parse the file at all, fall back to regex
     const lines = splitLines(source);
     extractCssVariablesRegex(lines, relPath, variables);
     extractCssClassesRegex(lines, relPath, isModule, classes, seenClasses);
     extractCssKeyframesRegex(lines, relPath, keyframes);
   }
 
-  // Extract @import sources from raw source (more reliable with Tailwind syntax)
   extractImportSources(source, starts, addImport, {
     offsets: astImportOffsets,
     lineSources: astImportLineSources,
@@ -317,7 +299,6 @@ function isLegacyRgbaColor(value: unknown): value is LegacyRgbaColor {
   );
 }
 
-/** `true` when Lightning CSS attached a source location to `value`. */
 function hasLocation(value: unknown): boolean {
   if (!value || typeof value !== "object" || !("loc" in value)) return false;
   const { loc } = value;
@@ -329,33 +310,14 @@ function hasLocation(value: unknown): boolean {
   );
 }
 
-/**
- * 1-based line of a Lightning CSS node, or `1` when it carries no location.
- *
- * @remarks
- * Every node's `loc.line` is 0-based, so this is the single place that shifts
- * it. Only rule nodes (style / keyframes / custom at-rules) come through here,
- * and the binding always locates them. Custom-property declarations
- * (`UnparsedProperty`) have no `loc` in the binding at all — they are placed
- * by `customPropertyLines` in `extractCssData`, never by this fallback.
- */
+/** External: every Lightning CSS node has a 0-based `loc.line`. */
 function locationLine(value: unknown): number {
   if (!hasLocation(value)) return 1;
   const { loc } = value as { loc: { line: number } };
   return loc.line + 1;
 }
 
-/**
- * Usable location of one `@import` rule value: its 1-based line and the
- * 0-based character offset of the statement, or `undefined` when the binding
- * supplied none.
- *
- * @remarks
- * `loc.line` is 0-based and `loc.column` is the 1-based character column, so
- * the offset is `starts[line] + column - 1` and matches the `index` the
- * raw-source scan reports for the same statement. When either is missing the
- * caller defers to that scan instead of recording a fabricated line.
- */
+/** External: in Lightning CSS, `loc.line` is 0-based and `loc.column` is the 1-based character column. */
 function importStatementLocation(
   starts: readonly number[],
   value: unknown,
@@ -397,7 +359,6 @@ function unescapeCssUrl(value: string): string {
   );
 }
 
-/** `url(` without a quoted argument: CSS reads it as one token, up to `)`. */
 const UNQUOTED_URL_RE = /(?<![\w\\-])url\((?!\s*["'])/iy;
 
 const ESCAPABLE_RE = /^[^\r\n\f]/;
@@ -460,7 +421,6 @@ function blankCssNoise(source: string): string {
       }
       continue;
     }
-    // string mode
     if (ch === "\\") {
       chars[i] = " ";
       const next = chars[i + 1];
@@ -488,14 +448,8 @@ function blankCssNoise(source: string): string {
 
 const CUSTOM_PROPERTY_RE = /(--[\w-]+)\s*:/g;
 
-/** Identifier character that may not directly precede a `--name` occurrence. */
 const IDENT_CHAR_RE = /[A-Za-z0-9_-]/;
 
-/**
- * Brace and parenthesis depth before every offset of the noise-blanked
- * source. Braces and parens inside comments and strings are already blanked,
- * so the counts describe real code structure only.
- */
 function enclosureDepths(source: string): {
   braces: number[];
   parens: number[];
@@ -672,7 +626,6 @@ function lineStarts(source: string): number[] {
   return starts;
 }
 
-/** 1-based line of an offset in `source`, from the table `lineStarts` built. */
 function lineAtOffset(starts: readonly number[], index: number): number {
   let low = 0;
   let high = starts.length - 1;
@@ -690,11 +643,8 @@ function splitLines(source: string): string[] {
 }
 
 interface AstImportIndex {
-  /** Exact statement offsets the AST reported. */
   offsets: Set<number>;
-  /** AST-reported statements by `line:source`, counted per statement. */
   lineSources: Map<string, number>;
-  /** AST-reported statements without a usable location, to resolve here. */
   pending: string[];
 }
 
@@ -730,17 +680,12 @@ function extractImportSources(
       return;
     }
     if (consumeLineSource(key)) return;
-    // A location-less AST statement the raw scan just found: emit it once at
-    // its real line, in the AST's unescaped spelling.
     const pendingIndex = ast.pending.indexOf(unescaped);
     if (pendingIndex >= 0) {
       ast.pending.splice(pendingIndex, 1);
       addImport(unescaped, line);
       return;
     }
-    // Not reported by the AST at all (nested in an unknown rule, after
-    // another statement, or otherwise dropped): emit at its real line, in
-    // the same unescaped spelling the AST would have used.
     addImport(unescaped, line);
   };
   let match: RegExpExecArray | null;

@@ -1,8 +1,3 @@
-/**
- * Byte offset → 1-based line number. `buildLineMap` runs once per file;
- * `offsetToLine` is called many times per row push.
- */
-
 export function buildLineMap(source: string): number[] {
   const offsets = [0];
   for (let i = 0; i < source.length; i++) {
@@ -30,13 +25,10 @@ export function offsetToLine(lineMap: number[], offset: number): number {
     if (lineMap[mid] <= offset) lo = mid;
     else hi = mid - 1;
   }
-  return lo + 1; // 1-based
+  return lo + 1;
 }
 
-/**
- * End offset of an identifier's name. A binding's node also covers its `?`,
- * `!` and type annotation.
- */
+/** External: the node of an oxc binding also covers its `?`, `!` and type annotation. */
 export function identifierEnd(node: {
   start: number;
   end: number;

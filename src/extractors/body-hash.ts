@@ -1,13 +1,7 @@
-/**
- * Structural body fingerprint for function-shaped symbols. Canonical AST walk
- * on function bodies; symbol index via `complexity.markArrowSymbol` / `getArrowSymbol`.
- */
-
 import type { SymbolRow } from "../db";
 import { hashContent } from "../hash";
 import type { TierExtractor } from "./types";
 
-/** Return-position absent values (`null` / `undefined` / `void 0` / bare `return`) → this token. */
 const NULLISH_LITERAL = "Literal:nullish";
 
 const SKIP_KEYS = new Set([
@@ -29,14 +23,12 @@ const SKIP_KEYS = new Set([
   "typeParameters",
 ]);
 
-/** Depth-first canonical serialization of a function `body` subtree. */
 export function canonicalizeBody(body: unknown): string {
   const parts: string[] = [];
   walk(body, parts);
   return parts.join("");
 }
 
-/** SHA-256 hex of canonical body; NULL when body missing or `body_line_count < 2`. */
 export function hashFunctionBody(
   body: unknown,
   bodyLineCount: number | null | undefined,

@@ -1,10 +1,3 @@
-/**
- * References extractor per [R.11] + [R.13]. Parent-aware handlers pre-mark
- * write targets in `writePositions` (dual-emit) / `suppressedReads`
- * (read-skip); the Identifier handler emits accordingly. Worked examples
- * in `templates/recipes/find-references.md`.
- */
-
 import type {
   AssignmentTarget,
   AssignmentTargetMaybeDefault,
@@ -39,7 +32,7 @@ export const referencesExtractor: TierExtractor = {
     const qualifiers = new Set<number>();
     const unindexed = trackUnindexedNames(ctx);
 
-    // Oxc represents the entity name of extends/implements as an expression.
+    // External: oxc represents the entity name of extends/implements as an expression.
     function markTypeHeritage(expression: Expression) {
       let root = expression;
       while (root.type === "MemberExpression" && !root.computed) {
@@ -256,10 +249,8 @@ export const referencesExtractor: TierExtractor = {
         if (typeof name !== "string" || name.length === 0) return;
         pushRef(name, node.start, node.end, "jsx", 0);
       },
-      // Pre-mark JSX positions that AREN'T bindings.
       JSXOpeningElement(node: VisitorNode<"JSXOpeningElement">) {
         const nameNode = node.name;
-        // Lowercase tag = native HTML element, not a binding.
         if (
           nameNode?.type === "JSXIdentifier" &&
           typeof nameNode.name === "string" &&
@@ -267,7 +258,6 @@ export const referencesExtractor: TierExtractor = {
         ) {
           suppressedJsx.add(nameNode.start);
         }
-        // Attribute names are prop names (like object-literal keys).
         for (const attr of node.attributes ?? []) {
           if (attr.type !== "JSXAttribute") continue;
           const n = attr.name;
@@ -289,7 +279,6 @@ export const referencesExtractor: TierExtractor = {
         }
       },
       JSXMemberExpression(node: VisitorNode<"JSXMemberExpression">) {
-        // `<Foo.Bar />` — Bar is a member access, not a binding.
         if (node.property?.type === "JSXIdentifier") {
           const { name, start, end } = node.property;
           suppressedJsx.add(start);
@@ -336,8 +325,6 @@ export const referencesExtractor: TierExtractor = {
           if (tn.name === "const") return;
           pushRef(tn.name, tn.start, tn.end, "type", 0);
         }
-        // TSQualifiedName (`React.ReactNode`) is handled by its own
-        // pre-marker; nothing to do here for the qualified case.
       },
       // Only the root of a qualified name is a binding reference.
       // A qualified typeof operand looks up its root in value space.
@@ -389,7 +376,6 @@ export const referencesExtractor: TierExtractor = {
         if (node.key?.type !== "Identifier") return;
         suppressedReads.add(node.key.start);
       },
-      // Class method / property name (`class { foo() {} }` / `foo = 1;`).
       MethodDefinition(node: VisitorNode<"MethodDefinition">) {
         if (node.computed || node.key?.type !== "Identifier") return;
         suppressedReads.add(node.key.start);
@@ -398,7 +384,6 @@ export const referencesExtractor: TierExtractor = {
         if (node.computed || node.key?.type !== "Identifier") return;
         suppressedReads.add(node.key.start);
       },
-      // TS interface / type-literal member signatures (`{ foo: T }`).
       TSPropertySignature(node: VisitorNode<"TSPropertySignature">) {
         if (node.computed || node.key?.type !== "Identifier") return;
         suppressedReads.add(node.key.start);

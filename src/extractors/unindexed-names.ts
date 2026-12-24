@@ -51,7 +51,6 @@ function signatureNames({ params, typeParameters }: Signature): Names {
  */
 export function trackUnindexedNames(ctx: ExtractContext): {
   handlers: VisitorObject;
-  /** Scope whose declaration of `name` the index does not list, if any. */
   scopeOf: (name: string, space: "value" | "type") => number | null;
 } {
   const { scopes } = ctx;

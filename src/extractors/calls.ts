@@ -1,14 +1,3 @@
-/**
- * Every call site gets a row. A receiver that is a result is named by its last
- * call (`get().then`, `new Foo().run`), any other expression is `*`.
- * The CallExpression handler is chained with hook detection in
- * `componentsExtractor`.
- *
- * Per [R.6]: `line_start` / `column_*` record the callee **identifier
- * token** position (`foo` in `foo()`; `.property` in `obj.property()`),
- * NOT the surrounding `CallExpression`.
- */
-
 import type {
   CallExpression,
   Expression,
@@ -33,7 +22,6 @@ function argsCount(
   return args.length;
 }
 
-/** `x!`, `(x)` and `(a?.b)` name what they wrap. */
 function unwrap(node: Expression): Expression {
   let cursor = node;
   while (

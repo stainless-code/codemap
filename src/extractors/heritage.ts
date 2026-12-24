@@ -1,8 +1,3 @@
-/**
- * Type heritage extractor — one `type_heritage` row per extends/implements
- * edge from class / interface AST nodes. Resolution runs in heritage-resolver.
- */
-
 import type {
   Class,
   Expression,
@@ -61,7 +56,7 @@ function unwrapExpression(node: Expression): Expression {
   return cur;
 }
 
-/** oxc 0.146+ recovers invalid interface `extends` as a zero-span `ThisExpression`. */
+/** External: oxc recovers invalid interface `extends` as a zero-span `ThisExpression`. */
 function isRecoveredDummyExpression(
   expr: Expression | null,
   heritageNode: HeritageNode,

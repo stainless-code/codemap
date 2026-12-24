@@ -1,14 +1,3 @@
-/**
- * Cyclomatic complexity (McCabe) + SonarSource cognitive complexity tracker
- * and extractor. Shared-state pattern: tracker on `ctx.complexity`, mutated by
- * `symbolsExtractor`'s function-shape handlers (push/pop alongside symbol-row
- * emission) AND by `complexityExtractor`'s branching handlers + fn-expr /
- * method push-pop.
- *
- * Factory closes over `symbols` so `popTop()` writes counts back onto the row
- * at the tracked index.
- */
-
 import type {
   Expression,
   LogicalExpression,
@@ -100,7 +89,6 @@ export function createComplexityTracker(
   };
 }
 
-/** The operators of one chain from left to right, type assertions set aside. */
 function logicalChain(
   expression: Expression,
   seen: WeakSet<object>,
@@ -145,7 +133,6 @@ export const complexityExtractor: TierExtractor = {
       complexity.exitNest();
     };
     const nestBody = (node: Span & { body: Span }) => nest(node, node.body);
-    // An `else if` continues its `if`: one point and no further level.
     const nestIf = (node: VisitorNode<"IfStatement">) => {
       const { consequent, alternate } = node;
       const isElseIf = elseIfNodes.has(node);
@@ -188,10 +175,6 @@ export const complexityExtractor: TierExtractor = {
       "FunctionExpression:exit"() {
         complexity.popTop();
       },
-      // Cyclomatic-complexity branching nodes — each adds 1. Block-bearing
-      // forms (if/for/while/try/ternary) ALSO increment nesting_depth
-      // on enter and decrement on exit. Cognitive uses Sonar structural
-      // increments (+1 + nesting) on the same shapes.
       IfStatement: nestIf,
       "IfStatement:exit": unnestIf,
       WhileStatement: nestBody,
@@ -205,7 +188,7 @@ export const complexityExtractor: TierExtractor = {
       ForOfStatement: nestBody,
       "ForOfStatement:exit": unnest,
       ConditionalExpression(node: VisitorNode<"ConditionalExpression">) {
-        nest(node, node.consequent, node.alternate); // `a ? b : c`
+        nest(node, node.consequent, node.alternate);
       },
       "ConditionalExpression:exit": unnest,
       CatchClause: nestBody,
@@ -229,8 +212,6 @@ export const complexityExtractor: TierExtractor = {
       BreakStatement: labelledJump,
       ContinueStatement: labelledJump,
       LogicalExpression(node: VisitorNode<"LogicalExpression">) {
-        // `&&`, `||`, `??` introduce branching paths; `&` / `|` are bitwise
-        // (not decision points; AST shapes them as BinaryExpression).
         complexity.increment();
         if (chainedLogicals.has(node)) return;
         let previous: string | undefined;

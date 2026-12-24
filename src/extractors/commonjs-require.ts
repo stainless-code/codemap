@@ -1,17 +1,4 @@
-/**
- * CommonJS `require()` sites. Static string-literal calls become `imports`
- * rows so `.cjs` / CommonJS files get the same `dependencies` edges as ESM.
- *
- * `const name = require("…")` and `import name = require("…")` take the whole
- * module: their row lists `* as name`, like a namespace import. Of
- * `const { a, b: c } = require("…")` it lists the local names, `a` and `c`.
- *
- * Only `require("<string>")` with exactly one literal argument is extracted.
- * `require(expr)`, `require(\`./${name}\`)`, and multi-argument calls are
- * skipped — the target is not statically knowable. A locally shadowed
- * `require` is treated as the CJS loader (no shadow tracking); this matches
- * the `calls` extractor and is a documented limitation.
- */
+/** A locally shadowed `require` is treated as the CJS loader; this is a documented limitation. */
 
 import type { VisitorObject } from "oxc-parser";
 

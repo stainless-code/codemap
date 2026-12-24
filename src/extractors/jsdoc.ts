@@ -1,9 +1,3 @@
-/**
- * JSDoc machinery — block-comment doc index + visibility-tag extraction.
- * Tier 5 (`jsdoc_tags` table) will extend this surface with structured
- * tag extraction.
- */
-
 export interface JsDocEntry {
   end: number;
   text: string;
@@ -34,7 +28,6 @@ export function cleanJsDoc(raw: string): string {
 const BEFORE_DECLARATION_RE =
   /\s+|\/\/[^\r\n\u2028\u2029]*|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/|(?:export|default|public|private|protected|readonly|override)\b|\.\.\./y;
 
-/** The doc comment right before `nodeStart`, with or without semicolons. */
 export function findJsDoc(
   docs: JsDocEntry[],
   nodeStart: number,

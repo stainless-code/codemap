@@ -1,7 +1,3 @@
-/**
- * Dynamic `import()` sites — module specifier kind, text, and async-fn context.
- */
-
 import type { VisitorObject } from "oxc-parser";
 
 import { offsetToLine } from "./offsets";

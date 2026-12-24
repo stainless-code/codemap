@@ -1,12 +1,3 @@
-/**
- * Operational signal extractor: every console.* / debugger / throw /
- * process.env access becomes a queryable row. Powers leftover-console,
- * debugger-shipped, env-var audits, and panic-point inventories.
- *
- * Throw expression text is the raw source slice — keeps strings and
- * `new Error(...)` distinguishable without re-stringifying the AST.
- */
-
 import type { Expression, VisitorObject } from "oxc-parser";
 
 import { offsetToLine } from "./offsets";
@@ -53,7 +44,6 @@ export const runtimeMarkersExtractor: TierExtractor = {
     }
 
     Object.assign(visitor, {
-      // console.<method>(...)
       CallExpression(node: VisitorNode<"CallExpression">) {
         const callee = node.callee;
         if (

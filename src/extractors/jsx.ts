@@ -1,7 +1,3 @@
-/**
- * JSX elements + attributes substrate (Tier 3).
- */
-
 import type {
   JSXAttributeValue,
   JSXChild,

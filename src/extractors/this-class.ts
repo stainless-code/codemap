@@ -7,7 +7,6 @@ import type {
 
 import type { ScopeTracker, TierExtractor } from "./types";
 
-/** The class whose instance, or static side, `this` stands for. */
 export interface ThisClass {
   scopeId: number;
   isStatic: boolean;

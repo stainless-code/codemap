@@ -1,14 +1,3 @@
-/**
- * Component detector + extractor. Detects React-shaped functions
- * (PascalCase name in `.tsx`/`.jsx`); decides at function-exit whether
- * to push a `ComponentRow`. `symbolsExtractor`'s enter handlers signal
- * candidate scopes via `detector.enter(name)`; this extractor owns the
- * JSX handlers + hook-detection CallExpression + exit handlers.
- *
- * Registered AFTER `symbolsExtractor` so its symbol-row push runs first.
- * Chained with `callsExtractor` on CallExpression.
- */
-
 import type { Expression, VisitorObject } from "oxc-parser";
 
 import type { TierExtractor } from "./types";
@@ -21,7 +10,7 @@ const RE_COMPONENT = /^[A-Z]/;
 const RE_HOOK = /^use[A-Z]/;
 
 export function createComponentDetector() {
-  const hookCalls = new Map<string, string[]>(); // scope name → hooks (insertion-ordered)
+  const hookCalls = new Map<string, string[]>();
   const jsxScopes = new Set<string>();
   // Stack so `function Outer() { function Inner() {…} }` keeps Outer's
   // attribution after Inner exits.
@@ -59,8 +48,6 @@ export function createComponentDetector() {
   };
 }
 
-// Exposed for `symbolsExtractor`'s enter handlers — they call
-// `detector.enter(name)` when this returns true.
 export function isComponentCandidate(name: string, isTsx: boolean): boolean {
   return isTsx && RE_COMPONENT.test(name);
 }
@@ -131,7 +118,6 @@ export const componentsExtractor: TierExtractor = {
         componentDetector.markJsx();
       },
 
-      // Hook detection: chained with `callsExtractor`'s CallExpression.
       CallExpression(node: VisitorNode<"CallExpression">) {
         if (!componentDetector.current()) return;
         const callee = node.callee;

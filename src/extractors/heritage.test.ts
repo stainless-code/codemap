@@ -5,12 +5,6 @@ import { parseSync } from "oxc-parser";
 import type { TypeHeritageRow } from "../db";
 import { extractFileData } from "../parser";
 
-/**
- * Heritage rows the real extraction pipeline emits. The unit tests used to run
- * their own visitor over a bare `Program` with a hard-coded `scope_local_id:
- * 0`, which could disagree with the symbol row the resolver looks the child up
- * by — a namespace-nested `Child` is written at its namespace scope, not 0.
- */
 function heritageOf(source: string, relPath = "x.ts"): TypeHeritageRow[] {
   return extractFileData(`/proj/${relPath}`, source, relPath).typeHeritage;
 }

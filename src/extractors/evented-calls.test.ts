@@ -216,7 +216,6 @@ describe("eventedCallsExtractor", () => {
     expect(row("registerShared")?.receiver_key).toBe("import:bus");
     expect(row("registerShared")?.receiver_import).toBe("bus");
     expect(row("publishShared")?.receiver_key).toBe("import:bus");
-    // The shadowing parameter is a local binding, never the import.
     expect(row("publishShadow")?.receiver_key).toMatch(/^local:\d+:bus$/);
     expect(row("publishShadow")?.receiver_import).toBeNull();
   });
@@ -278,10 +277,8 @@ describe("eventedCallsExtractor", () => {
     const row = (caller: string) =>
       rows.find((entry) => entry.caller_name === caller);
 
-    // Sibling methods never see the constructor parameter: `bus` is the import.
     expect(row("wire")?.receiver_key).toBe("import:bus");
     expect(row("wire")?.receiver_import).toBe("bus");
-    // Inside the constructor body the parameter still shadows the import.
     expect(row("constructor")?.receiver_key).toMatch(/^local:\d+:bus$/);
     expect(row("constructor")?.receiver_import).toBeNull();
   });

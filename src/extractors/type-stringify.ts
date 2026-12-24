@@ -1,10 +1,3 @@
-/**
- * Type stringification — oxc AST type nodes → source-text-ish strings
- * for `symbols.signature`. Returns `null` on unsupported shapes so
- * callers can omit the annotation. Tier 4 will reuse `stringifyTypeNode`
- * for `function_params.type_text` / `generic_params.constraint_text`.
- */
-
 import type {
   ArrowFunctionExpression,
   Expression,
@@ -191,7 +184,6 @@ export function typeNameOf(
   }
 }
 
-/** The type a variable or field is declared with, or the class it starts with. */
 export function valueTypeName(
   annotation: TSType | null | undefined,
   init: Expression | null | undefined,
@@ -207,7 +199,6 @@ export function valueTypeName(
     : undefined;
 }
 
-/** Structured function-shape columns for Tier 4 (`symbols.return_type`, etc.). */
 export function functionShapeColumns(
   node: Function | ArrowFunctionExpression,
 ): {
@@ -224,11 +215,6 @@ export function functionShapeColumns(
   };
 }
 
-/**
- * Literal initialiser → string for `symbols.value`. Unwraps
- * `TSAsExpression` / `TSSatisfiesExpression`; handles unary `-N` and
- * interpolation-free template literals; returns `null` otherwise.
- */
 export function extractLiteralValue(
   init: Expression | null | undefined,
 ): string | null {

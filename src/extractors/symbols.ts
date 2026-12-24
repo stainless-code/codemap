@@ -1,14 +1,3 @@
-/**
- * Symbols extractor — emits rows into `symbols` (and `type_members` for
- * interface / type-alias members). Coordinates with the shared trackers
- * on `ExtractContext`: `scopes` for `parent_name`, `complexity` for
- * cyclomatic counts, `componentDetector` for component-row enter signals.
- *
- * Registered first in `EXTRACTORS` so its handlers push symbol rows + set
- * up scope / complexity / component state BEFORE downstream extractors
- * that depend on them (`callsExtractor`, `componentsExtractor`).
- */
-
 import type {
   ArrowFunctionExpression,
   ClassElement,
@@ -124,7 +113,6 @@ function isWrapper(callee: Expression): boolean {
   );
 }
 
-/** Past parentheses and type assertions, which change no value. */
 function unwrapTypes(node: Expression): Expression {
   while (
     node.type === "ParenthesizedExpression" ||
@@ -138,10 +126,6 @@ function unwrapTypes(node: Expression): Expression {
   return node;
 }
 
-/**
- * The function that a variable or class field holds: the value itself, or the
- * first argument of a wrapper call, as in `memo(forwardRef(() => …))`.
- */
 function heldFunction(
   value: Expression | null | undefined,
 ): Function | ArrowFunctionExpression | null {
@@ -166,12 +150,6 @@ export const symbolsExtractor: TierExtractor = {
   },
 };
 
-/**
- * Compute `name_column_start` / `name_column_end` (per [R.6]) for the
- * identifier token `idNode`, on the line of the token. `name_line` is set when
- * that is not `lineStart`. Returns zeros when the node lacks position data so
- * the column-precise contract degrades gracefully.
- */
 function nameTokenColumns(
   idNode: Span | null | undefined,
   lineStart: number,
@@ -314,7 +292,6 @@ function registerSymbolHandlers(
     }
   }
 
-  /** Adds the row of a function that is stored under a fixed member name. */
   function addMember(
     value: Function | ArrowFunctionExpression,
     memberKind: "method" | "getter" | "setter",
@@ -422,7 +399,6 @@ function registerSymbolHandlers(
         scopes.pop();
       }
       complexity.popTop();
-      // ComponentRow push happens in `componentsExtractor` exit (chained).
     },
 
     VariableDeclaration(node: VisitorNode<"VariableDeclaration">) {
@@ -430,8 +406,6 @@ function registerSymbolHandlers(
       for (const decl of node.declarations) {
         const name = decl.id.type === "Identifier" ? decl.id.name : null;
         if (!name) {
-          // Destructuring pattern: `const { a, b } = ...` or `let [x] = ...`.
-          // Emit each leaf as a kind=varKind symbol at the current scope.
           if (
             decl.id?.type === "ObjectPattern" ||
             decl.id?.type === "ArrayPattern"
@@ -535,9 +509,7 @@ function registerSymbolHandlers(
       addMethod(node, left.property, left.computed, right);
     },
 
-    "VariableDeclaration:exit"() {
-      // ComponentRow push happens in `componentsExtractor` exit (chained).
-    },
+    "VariableDeclaration:exit"() {},
 
     TSTypeAliasDeclaration(node: VisitorNode<"TSTypeAliasDeclaration">) {
       const name = node.id?.name;
@@ -634,7 +606,7 @@ function registerSymbolHandlers(
         node.kind === "global" ? scopes.enterModuleRoot() : undefined;
       const segments = [];
       let id: TSModuleDeclaration["id"] | TSTypeName = node.id;
-      // Oxc represents dotted namespaces as one declaration with a qualified id.
+      // External: oxc represents dotted namespaces as one declaration with a qualified id.
       while (id.type === "TSQualifiedName") {
         segments.push(id.right);
         id = id.left;
@@ -688,7 +660,6 @@ function registerSymbolHandlers(
       const globalAugmentation = node.kind === "global";
       const namedExports = new Set<string>();
       const defaultExports = new Set<string>();
-      // Standalone export declarations and assignments opt out of implicit exports.
       let implicitExports = ambient && !globalAugmentation;
       for (const statement of node.body?.body ?? []) {
         switch (statement.type) {
@@ -933,10 +904,6 @@ function isField(member: ClassElement): member is PropertyDefinition {
   );
 }
 
-// `parent_name` is set to `className` directly rather than via
-// `scopes.currentParent()` — members emit synchronously inside
-// ClassDeclaration before children visit, so the scope stack hasn't
-// pushed yet.
 function extractClassMembers(
   members: ClassElement[] | undefined,
   filePath: string,
@@ -1131,9 +1098,6 @@ function classFieldRow(
   };
 }
 
-// Reusable substrate for Tier 4 (`function_params` will lift the
-// method-signature path here). Method signatures stringify their
-// full callable shape into `type`.
 function extractObjectMembers(
   members: TSSignature[] | undefined,
   symbolName: string,

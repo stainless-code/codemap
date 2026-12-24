@@ -1,108 +1,21 @@
-/**
- * Normalised token stream for clone detection (opt-in, `clones.enabled`).
- *
- * Emitted from the **same** `parseSync` AST the tier extractors walk — a
- * second traversal, never a second parse — so enabling clones adds a
- * traversal, not a lexer. Tokens are structural: identifiers keep their name,
- * literals keep their value, operators and statement kinds become keywords,
- * and punctuation/whitespace/comments are dropped (noise for duplication).
- *
- * Structure is encoded with a matching close token: every emitted token is
- * followed, after its children, by a `"/"` close. The stream is then a
- * well-formed parenthesisation of the emitted-node forest, so two fragments
- * with different tree shapes (e.g. `f(g(x), y)` vs `f(g(x, y))`) differ, while
- * identical code still yields identical streams. A close token carries the
- * line where its node ends; an open token carries the line where it starts.
- *
- * Field identity (issue #420, round 1): the previous stream held a node and
- * its children but not which field each child filled. Silent wrappers
- * (e.g. `BlockStatement`) then hid the boundary between fields, so
- * `if(a){b();}else{c();}` and `if(a){b();c();}` collided, and similarly for
- * optional slots (`ForStatement` init/test/update, `VariableDeclarator` init),
- * list slots (`ArrowFunctionExpression` params vs body, `ArrayExpression`
- * holes) and neighbouring same-kind slots. The fix is one general rule
- * driven by `visitorKeys`: during a `visitorKeys`-ordered recursive walk,
- * every node with two or more visitor keys emits a separator `f:<field>`
- * immediately before each field that contributes tokens. Array fields
- * also emit `hole` for each null element so sparse holes keep their
- * position. Nodes with zero or one visitor key have no competing slot to
- * confuse values with, so they need no separator; their array elements still
- * emit `hole` when sparse (e.g. `ArrayExpression`). Silent wrappers with
- * two or more keys (e.g. `VariableDeclarator` with `id`/`init`) emit
- * separators for their slots even though they emit no node token, which is
- * what separates `let a, b;` from `let a = b;`. Silent wrappers with a
- * single key (e.g. `BlockStatement` with only `body`) emit no separator, so
- * `if (a) b();` and `if (a) { b(); }` produce the same stream — braces around
- * a single statement are treated as formatting, not structure. Cost is one
- * extra token per field of multi-slot parents that contributes tokens; the
- * alternative "one marker per field including empty" doubles
- * the stream with no extra information, and "one token per node type"
- * would add wrapper tokens that never distinguish code.
- *
- * Block scope (issue #420, round 2): a standalone `BlockStatement` (an array
- * element such as `Program.body`, `BlockStatement.body` or
- * `SwitchCase.consequent`) emits a `block` token so `{ let a; }` differs
- * from `let a;`, and an arrow body block emits `block` so `a => a` differs
- * from `a => { a; }` (expression body returns a value, block body does
- * not). Blocks that are the single body of `if` / `for` / `while` / `else`
- * (and other single-statement bodies, function bodies, `try` / `catch` /
- * `finally` blocks) stay silent, so braces there still count as formatting
- * and an empty `else {}` or `finally {}` still matches having none.
- *
- * Node coverage is deny-listed, not allow-listed (issue #420): every node
- * type oxc can visit must either emit a token — directly, or via the children
- * that carry all of its meaning — or appear in the test `silent` set in
- * `clone-tokens.test.ts`. Pure wrappers whose children carry every meaning
- * (`Program`, `BlockStatement`, `ExpressionStatement`, `ClassBody`, the `TS*`
- * body wrappers, `TSTypeAnnotation`, `TemplateLiteral`) and parentheses (a
- * formatting detail, see the #420 requirements) stay silent. An explicit
- * table was chosen over a blanket "one token per node type" default: a default
- * would grow every stream with wrapper tokens that never distinguish code
- * (breaking pinned streams for the common case), while the table keeps the
- * stream definition declarative and the coverage test still fails loudly on a
- * future unlisted node type.
- *
- * Only emitted when `ParseContext.collectCloneTokens` is set, so a default
- * (clones-off) run pays nothing.
- */
-
 import type { Node, VisitorObject } from "oxc-parser";
 
 import { oxcParser } from "../lazy-packages";
 import { offsetToLine } from "./offsets";
 
-/**
- * One file's normalised token stream. `tokens[i]` is the normalised text at
- * `lines[i]` (1-based), so a span maps back to a line range without the
- * source. Stored verbatim in `clone_token_streams` (opt-in only).
- */
 export interface CloneTokenStream {
   tokens: string[];
   lines: number[];
 }
 
-/**
- * Stream-format version recorded in `clones_settings` next to the clone
- * settings. Bump when the token stream changes so an existing index rebuilds
- * instead of mixing old and new streams: 1 is the pre-#420 stream, 2 adds
- * JSX text and TypeScript type tokens, 3 adds the `block` token for
- * standalone blocks and arrow block bodies (#420 round 2).
- */
+/** Bump when the token stream changes so an existing index rebuilds instead of mixing old and new streams. */
 export const CLONE_TOKEN_VERSION = 3;
 
 type VisitorNode<K extends keyof VisitorObject> = Parameters<
   NonNullable<VisitorObject[K]>
 >[0];
 
-/**
- * Node types whose identity is fully described by the keyword alone. Keeping
- * this table declarative (instead of one handler per statement) keeps the
- * stream definition readable — every entry is a token the stream emits.
- * Nodes carrying a meaning field (`importKind`, `optional`, `declare`, …)
- * get a handler below instead of a plain entry.
- */
 const KEYWORD_TOKENS: Readonly<Record<string, string>> = {
-  // Control flow / statements
   IfStatement: "if",
   ForStatement: "for",
   ForInStatement: "for-in",
@@ -120,10 +33,7 @@ const KEYWORD_TOKENS: Readonly<Record<string, string>> = {
   DebuggerStatement: "debugger",
   WithStatement: "with",
   EmptyStatement: "empty",
-  // Functions / classes / declarations (function tokens are emitted by
-  // dedicated handlers so `async` / `generator` reach the stream).
   StaticBlock: "class:static",
-  // Expressions
   ConditionalExpression: "cond",
   SequenceExpression: "seq",
   NewExpression: "new",
@@ -142,12 +52,10 @@ const KEYWORD_TOKENS: Readonly<Record<string, string>> = {
   ObjectPattern: "pattern:object",
   AssignmentPattern: "pattern:default",
   V8IntrinsicExpression: "v8",
-  // Modules
   ExportDefaultDeclaration: "export:default",
   ImportAttribute: "import:attribute",
   ImportDefaultSpecifier: "import:default",
   ImportNamespaceSpecifier: "import:ns",
-  // TypeScript types
   TSArrayType: "ts:array",
   TSUnionType: "ts:union",
   TSIntersectionType: "ts:intersection",
@@ -179,7 +87,6 @@ const KEYWORD_TOKENS: Readonly<Record<string, string>> = {
   TSAsExpression: "ts:as",
   TSSatisfiesExpression: "ts:satisfies",
   TSNonNullExpression: "ts:non-null",
-  // TypeScript keyword types
   TSAnyKeyword: "ts:any",
   TSStringKeyword: "ts:string",
   TSBooleanKeyword: "ts:boolean",
@@ -194,7 +101,6 @@ const KEYWORD_TOKENS: Readonly<Record<string, string>> = {
   TSObjectKeyword: "ts:object",
   TSBigIntKeyword: "ts:bigint",
   TSThisType: "ts:this",
-  // JSX
   JSXElement: "jsx",
   JSXFragment: "jsx:fragment",
   JSXAttribute: "jsx:attr",
@@ -212,7 +118,6 @@ function literalToken(node: VisitorNode<"Literal">): string {
   if ("regex" in node) {
     return `lit:re:${node.regex.pattern}/${node.regex.flags}`;
   }
-  // `raw` is absent on Boolean/Null literals and null when the parser elided it.
   const raw = (node as { raw?: string | null }).raw ?? null;
   const value: unknown = node.value;
   if (value === null) return "lit:null";
@@ -236,11 +141,6 @@ function literalToken(node: VisitorNode<"Literal">): string {
   }
 }
 
-/**
- * Function token with modifiers. A sync function keeps the bare token (`fn`),
- * `async` / `generator` append in source order, so `async function f(){}` and
- * `function f(){}` never share a stream.
- */
 function fnToken(
   base: "fn" | "fn:expr" | "fn:arrow" | "fn:empty",
   isAsync: boolean,
@@ -252,14 +152,7 @@ function fnToken(
   return token;
 }
 
-/**
- * JSX text as React would keep it (`cleanJSXElementLiteralChild` from
- * `@babel/types`): split on line breaks, tabs become spaces, leading spaces
- * are stripped except on the first line and trailing spaces except on the
- * last, and lines are joined with a single space. Text that is only whitespace
- * with a line break yields `null` (it disappears from the stream); single-line
- * spaces are kept — they render the same.
- */
+/** JSX text as React would keep it (`cleanJSXElementLiteralChild` from `@babel/types`). */
 function jsxTextToken(value: string): string | null {
   const lines = value.split(/\r\n|\n|\r/);
   let lastNonEmptyLine = 0;
@@ -282,12 +175,6 @@ function jsxTextToken(value: string): string | null {
   return str === "" ? null : `lit:jsx:${str}`;
 }
 
-/**
- * Modifier suffixes for class elements, in a fixed order so the stream is
- * stable: `static`, accessibility (`private` / `protected` / `public`),
- * `override`, `optional`. `abstract` and `definite` / `readonly` come from
- * the caller (order differs per field shape).
- */
 function classModifierSuffixes(node: {
   static?: boolean | undefined;
   accessibility?: string | null | undefined;
@@ -348,7 +235,6 @@ function classToken(
   return token;
 }
 
-/** Specialised (non-keyword) node types that emit a token. */
 const SPECIALISED_TOKEN_TYPES = [
   "Identifier",
   "PrivateIdentifier",
@@ -792,16 +678,6 @@ function tokenForNode(node: Node): string | null {
   }
 }
 
-/**
- * Build the clone-token visitor for one file. `lineMap` is the same
- * `buildLineMap(source)` the tier extractors use, so token lines match every
- * other row's line numbers. The walk is driven by `visitorKeys` rather than
- * the generated `Visitor` child order: `cloneTokenVisitor` returns a visitor
- * whose `Program` entry drives a recursive `visitorKeys` walk that interleaves
- * `f:<field>` separators. Other entries are no-ops kept only so the coverage
- * test can see that a node type is handled. Every emitted token gets a
- * matching `"/"` close so the stream encodes tree shape.
- */
 export function cloneTokenVisitor(
   lineMap: number[],
   out: CloneTokenStream,
@@ -899,11 +775,7 @@ export function cloneTokenVisitor(
     (visitor as unknown as Record<string, unknown>)[t] = noop;
     (visitor as unknown as Record<string, unknown>)[`${t}:exit`] = noop;
   }
-  // BlockStatement emits conditionally (see walk), so it needs coverage
-  // entries even though most positions stay silent.
   (visitor as unknown as Record<string, unknown>)["BlockStatement"] = noop;
   (visitor as unknown as Record<string, unknown>)["BlockStatement:exit"] = noop;
-  // Deterministic close for JSXText/VariableDeclarator null tokens is already
-  // handled (token null means no open/close); no extra bookkeeping.
   return visitor;
 }
