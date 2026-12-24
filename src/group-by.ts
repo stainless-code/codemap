@@ -64,7 +64,6 @@ export function firstDirectory(path: string): string {
 }
 
 interface OwnerRule {
-  pattern: string;
   regex: RegExp;
   owners: string[];
 }
@@ -94,12 +93,8 @@ function parseCodeowners(body: string): OwnerRule[] {
   for (const raw of body.split("\n")) {
     const line = raw.replace(/#.*$/, "").trim();
     if (line === "") continue;
-    const parts = line.split(/\s+/);
-    if (parts.length < 2) continue;
-    const pattern = parts[0]!;
-    const owners = parts.slice(1).filter(Boolean);
-    if (owners.length === 0) continue;
-    out.push({ pattern, regex: codeownersGlobToRegex(pattern), owners });
+    const [pattern, ...owners] = line.split(/\s+/);
+    out.push({ regex: codeownersGlobToRegex(pattern!), owners });
   }
   return out;
 }

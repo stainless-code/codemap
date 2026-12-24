@@ -172,6 +172,23 @@ describe("loadCodeowners", () => {
   });
 });
 
+describe("loadCodeowners with a pattern without owners", () => {
+  it.each(["/apps/github", "/apps/github # nobody"])(
+    "takes the owner away from what %s matches",
+    (rule) => {
+      const dir = mkdtempSync(join(tmpdir(), "codemap-co-"));
+      try {
+        writeFileSync(join(dir, "CODEOWNERS"), `/apps/ @octocat\n${rule}\n`);
+        const ownerOf = loadCodeowners(dir)!;
+        expect(ownerOf("apps/github/a.ts")).toBeUndefined();
+        expect(ownerOf("apps/web/a.ts")).toBe("@octocat");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+});
+
 describe("makePackageBucketizer", () => {
   it("returns the longest matching workspace prefix", () => {
     const b = makePackageBucketizer([
