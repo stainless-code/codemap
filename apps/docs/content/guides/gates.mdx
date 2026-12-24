@@ -22,7 +22,35 @@ codemap gate --base origin/main --json
 
 `gate` builds or refreshes the index itself, like `query`. `--list` only reads config, and a scoped gate set without `--base` is refused before any index work.
 
+Without `--base`, the config and recipes of your working tree count. With `--base`, those of the [merge base](#limits-come-from-the-base-branch) count.
+
 Fetch `origin/main` and enough history to resolve its merge base with `HEAD`. Both `introduced` and `changed` require `--base`; an `all` gate can run without it. Scope defaults to `all`, and `max` defaults to zero.
+
+## Limits come from the base branch
+
+`codemap gate --base origin/main` takes the gates, the project recipes they use, and all other settings from the merge base. A pull request can't pass by raising its own limit, removing a gate, or changing the SQL behind it.
+
+What the pull request does to the gates is part of the answer:
+
+```text
+Gates: fail
+fail  Dead-code review budget (error)  23 found, your limit is 20
+Gate "Dead-code review budget": limit 20 → 50 in this change. It counts after the merge: 23 found, limit 50.
+```
+
+- **Raise a limit** in its own pull request, before the code that needs it. While the count is above the old limit, the pull request fails, also when it raises the limit.
+- **Add a gate** in any pull request, also the first one. It doesn't count yet. Codemap tries it anyway, like a changed gate, and says what it will find after the merge, or why it can't run. Fix that before you merge, because from then on it counts for every pull request.
+- **Change other settings**, such as `include`, `rules`, or `boundaries`, and the answer names them. The gates still count with the old ones, and new gates are tried with them. When a pull request moves code to a folder that the old `include` leaves out, change `include` first.
+
+With `--base`, Codemap never runs a `config.ts` or `config.js` of the pull request. It reads the new limits from the text of the file. It must hold plain values in `export default { … }`, with or without `defineConfig`. When a value comes from a variable, an import, or a function, the answer says that Codemap can't tell what changed, and new gates are not tried. The version at the merge base may do that: Codemap then runs it on a copy of that commit. There it can import files of your repository, the modules built into Node, and `@stainless-code/codemap`. It can't import an installed package, because these belong to the pull request.
+
+With `--base`, the config file and the state directory must be inside the repository, and Git must not track what Codemap writes itself, such as `.codemap/index.db`. Otherwise the run fails.
+
+In a workflow for pull requests you don't trust, run Codemap with Node (`npx`), because `bunx` reads the `bunfig.toml` of the checkout, which can start code. The Codemap version comes from the checkout too, from `.codemap/version` or `package.json`, so look for a change of it in the diff, or [set the version in the workflow](/guides/github-action#run-gates-on-pull-requests).
+
+A `// codemap-ignore-next-line <recipe>` or `// codemap-ignore-file <recipe>` comment is code, not config. It counts right away for recipes that read these comments, such as `exported-functions-without-callers`, so look for new ones in the diff. For a gate that ignores them, write your own SQL.
+
+`codemap serve`, `codemap mcp`, and the library use the index of your working tree. When settings that decide what a gate counts differ from the merge base, they refuse `base` and name the settings. Run the command line then.
 
 ## Block introduced circular imports
 
@@ -96,7 +124,7 @@ Start with `codemap recipes --json` to find a recipe, then inspect its rows with
 
 For a project-specific predicate, run `codemap query '<SQL>' --json` first, then copy that SQL into `sql`. Each gate needs a unique descriptive `name`, exactly one of `recipe` or `sql`, and a `level`. `params` requires a recipe. Inline SQL must be read-only. Project stable identifiers such as file path and symbol name for `introduced` comparisons; line numbers are excluded from default row identity so line shifts alone do not introduce findings. The bundled `unused-imports` recipe declares its own identity columns (`file_path` + `source` + `unused_names`), so used-name edits and line moves do not introduce findings there; gate rows carry the same filled fields and ids as `query --surface` and can be passed to `apply --rows`.
 
-Choose `all` for a repository budget, `introduced` for rows absent at the merge base, or `changed` for findings in touched files. Set `max` to the largest acceptable row count. An exceeded `error` gate makes the completed run exit `1`; exceeded `warning` and `note` gates report `warn` and exit `0`. Invalid config and query errors also exit `1`.
+Choose `all` for a repository budget, `introduced` for rows absent at the merge base, or `changed` for findings in touched files. Set `max` to the largest acceptable row count. A failed gate shows both, as in "23 found, your limit is 20". An exceeded `error` gate makes the completed run exit `1`; exceeded `warning` and `note` gates report `warn` and exit `0`. Invalid config and query errors also exit `1`.
 
 Use `codemap gate --base origin/main --format sarif` for SARIF findings, `--format annotations` for GitHub Actions annotations, or `--format markdown` for a PR summary. These are output modes over your queries. See the [gate CLI reference](/reference/cli#gate) for the result envelope and scope details.
 

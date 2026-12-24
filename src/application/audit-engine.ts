@@ -1,4 +1,5 @@
 import { loadUserConfig, resolveCodemapConfig } from "../config";
+import type { CodemapUserConfig } from "../config";
 import { getQueryBaseline } from "../db";
 import type { CodemapDatabase } from "../db";
 import { diffRows } from "../diff-rows";
@@ -337,13 +338,17 @@ export type ReindexFn = (
 export function makeWorktreeReindex({
   pinDatabaseToCache = false,
   headRoot,
+  userConfig,
 }: {
   pinDatabaseToCache?: boolean;
   headRoot?: string;
+  userConfig?: CodemapUserConfig;
 } = {}): ReindexFn {
   return async (worktreePath, commit) => {
-    const userConfig = await loadUserConfig(worktreePath, undefined);
-    const config = resolveCodemapConfig(worktreePath, userConfig);
+    const config = resolveCodemapConfig(
+      worktreePath,
+      userConfig ?? (await loadUserConfig(worktreePath)),
+    );
     const db = openCodemapDatabase(
       pinDatabaseToCache
         ? worktreeDatabasePath(worktreePath)

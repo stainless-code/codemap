@@ -17,7 +17,7 @@ Answers state facts: names say what is measured, and a value that was not measur
 | `find-leftover-console`     | `find-console-calls`                 |
 | `stale-imports`             | `unused-imports`                     |
 
-Use the new names in gates, in `codemap-ignore` comments (a message names the first file with an old one), in project recipes that replace a bundled one, and save baselines of these recipes again.
+Use the new names in gates, in `codemap-ignore` comments (a message names the first file with an old one), in project recipes that replace a bundled one, and save baselines of these recipes again. `codemap gate --base` reads an old name at the merge base as the new one, so the pull request that upgrades can pass.
 
 **Renamed and removed columns**
 

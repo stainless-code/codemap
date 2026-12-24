@@ -3,12 +3,16 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
 export function replaceGitLog(script: string): () => void {
+  return replaceGit("*--numstat*", script);
+}
+
+export function replaceGit(args: string, script: string): () => void {
   const dir = mkdtempSync(join(tmpdir(), "codemap-git-shim-"));
   const shim = join(dir, "git");
   writeFileSync(
     shim,
     `#!/bin/sh
-case "$*" in *--numstat*) ${script} ;; esac
+case "$*" in ${args}) ${script} ;; esac
 exec '${Bun.which("git")}' "$@"
 `,
   );
