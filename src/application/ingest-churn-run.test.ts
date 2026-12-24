@@ -95,8 +95,6 @@ describe("ingestChurnFromJsonFile", () => {
             indexed_at: 1,
           });
         }
-        // Git already owns src/a.ts; the hand-ingested value for it can never
-        // apply, and the caller must be told.
         insertFileChurn(
           db,
           [
@@ -200,14 +198,9 @@ describe("ingestChurnFromJsonFile", () => {
         });
         expect(result.ok).toBe(true);
         if (!result.ok) return;
-        // At least one row has to match an indexed file: a payload that matches
-        // nothing is refused (see the mis-pointed test), so the preserved-set
-        // behaviour is exercised with a usable payload.
         expect(result.ingested).toBe(2);
         expect(result.preserved_unindexed).toBe(1);
-        // Nothing was lost to normalization here.
         expect(result.dropped_paths).toBe(0);
-        // Preserved but hidden: the gap fill filters to indexed paths.
         expect(
           db
             .query("SELECT 1 FROM file_churn WHERE file_path = 'src/manual.ts'")
@@ -258,15 +251,10 @@ describe("ingestChurnFromJsonFile", () => {
         writeFileSync(
           join(root, "churn.json"),
           JSON.stringify([
-            // Absolute path under the root, a `./` prefix and a Windows-style
-            // path: all three name indexed files, so all three must apply.
             row(join(root, "src/a.ts"), 1),
             row("./src/b.ts", 2),
             row("src\\c.ts", 3),
-            // Escapes the project root: it can never be an indexed path and
-            // must be dropped, never stored.
             row("../outside.ts", 4),
-            // Same file as the first row after normalization: one PK, kept once.
             row("src/a.ts", 5),
           ]),
         );
@@ -280,8 +268,6 @@ describe("ingestChurnFromJsonFile", () => {
         if (!result.ok) return;
         expect(result.ingested).toBe(3);
         expect(result.preserved_unindexed).toBe(0);
-        // Reported, not silent: `../outside.ts` escapes the root and
-        // `src/a.ts` collapsed onto an earlier row.
         expect(result.dropped_paths).toBe(2);
         expect(
           db
@@ -337,7 +323,6 @@ describe("ingestChurnFromJsonFile", () => {
           computed_at: "2026-06-10T00:00:00Z",
         });
 
-        // A working manual ingest first.
         writeFileSync(
           join(root, "good.json"),
           JSON.stringify([row("src/a.ts", 42)]),
@@ -350,9 +335,6 @@ describe("ingestChurnFromJsonFile", () => {
           }).ok,
         ).toBe(true);
 
-        // A payload pointed at another checkout's paths: every row misses the
-        // non-empty index, so replacing the preserved set would only destroy
-        // the values that work today.
         writeFileSync(
           join(root, "mispointed.json"),
           JSON.stringify([row("/elsewhere/src/b.ts", 1), row("other/c.ts", 2)]),
@@ -381,8 +363,6 @@ describe("ingestChurnFromJsonFile", () => {
             .get(),
         ).toEqual({ commit_count: 42 });
 
-        // A payload whose rows all escape the root is refused for the same
-        // reason, with the set still intact.
         writeFileSync(
           join(root, "escaping.json"),
           JSON.stringify([row("../outside.ts", 1)]),

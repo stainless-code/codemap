@@ -135,7 +135,6 @@ function printResolutionCoverage(coverage: ResolutionCoverage): void {
   console.log();
 }
 
-/** Bytes in the main database file (pages × page size; excludes the WAL). */
 function databaseBytes(db: CodemapDatabase): number {
   const row = db
     .query<{ bytes: number }>(
@@ -161,10 +160,6 @@ export function formatDuration(ms: number): string {
   return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`;
 }
 
-/**
- * One-line outcome printed last by every non-idle index run (#296):
- * `Indexed 50 files in 412ms · 1.4 MB database · 96.3% of local imports resolved`.
- */
 export function formatIndexSummary(input: {
   mode: IndexMode;
   indexed: number;
@@ -242,7 +237,6 @@ export interface RunIndexOptions {
 
 let indexRunChain: Promise<unknown> = Promise.resolve();
 
-/** @internal Run against an explicit project context, such as a Git archive. */
 export function runCodemapIndex(
   db: CodemapDatabase,
   options: RunIndexOptions,
@@ -377,7 +371,6 @@ async function withIndexLock<T>(
   // another process to corrupt, and taking the lock would create
   // `<state-dir>/index.lock` — exactly what an ephemeral run must not do.
   if (context.config.ephemeral === true) return operation();
-  // A server that skipped a batch here would miss those edits for good.
   const release = isServerIndexing()
     ? await waitForIndexLock(
         context.config.stateDir,
@@ -392,12 +385,6 @@ async function withIndexLock<T>(
   }
 }
 
-/**
- * Reconcile the config-derived rule tables (`boundary_rules`,
- * `banned_import_rules` / `banned_call_rules`). Skipped when a table is absent
- * so a mid-rebuild failure keeps the caller's original error rather than a
- * "no such table".
- */
 function reconcileConfigDerivedRules(
   db: CodemapDatabase,
   config: IndexContext["config"],
@@ -416,15 +403,6 @@ function reconcileConfigDerivedRules(
   if (rulePackTables?.n === 2) reconcileRulePacks(db, config.rules);
 }
 
-/**
- * Index exactly `files` as one increment of the persistent index, then record
- * that the index is now partial (scoped) coverage.
- *
- * Shares the in-process queue and the cross-process index lock with every other
- * run. A scoped run never stamps `last_indexed_commit`: the index is known to
- * be behind the tree, and leaving the stamp absent is what makes a whole-repo
- * recipe rebuild before answering.
- */
 export function runScopedIndexFiles(options: {
   files: readonly string[];
   anchors: readonly string[];
@@ -434,11 +412,6 @@ export function runScopedIndexFiles(options: {
   return runExclusiveIndexOperation(() => runScopedIndexFilesLocked(options));
 }
 
-/**
- * {@link runScopedIndexFiles} for a caller that already holds the queue slot
- * and the index lock — the scoped path reads its result under the same
- * serialization, so it cannot release and re-acquire in between.
- */
 export async function runScopedIndexFilesLocked(options: {
   files: readonly string[];
   anchors: readonly string[];
@@ -480,14 +453,11 @@ export async function runScopedIndexFilesLocked(options: {
   }
 }
 
-/** Bring the index up to date, or do nothing when it already is. */
 export function refreshStaleIndex(): Promise<IndexRefresh | null> {
-  // The check and an incremental run are synchronous and would block requests.
   if (isServerIndexing()) return enqueueIndexRun(refreshIndexInChild);
   return refreshStaleIndexHere();
 }
 
-/** For when no change is expected: a child process costs more than the check. */
 export function refreshStaleIndexHere(): Promise<IndexRefresh | null> {
   return runCodemapIndexIfNeeded(
     inspectIndex,
@@ -496,7 +466,6 @@ export function refreshStaleIndexHere(): Promise<IndexRefresh | null> {
   );
 }
 
-/** Rebuild an index that a targeted run could only promote to a full one. */
 export async function rebuildOutdatedIndex(): Promise<boolean> {
   return runCodemapIndexIfNeeded(
     async (db, context) =>
@@ -506,11 +475,6 @@ export async function rebuildOutdatedIndex(): Promise<boolean> {
   );
 }
 
-/**
- * Inspect, refresh and read while holding the same queue slot and process lock.
- * A server hands a full rebuild to a child process, which takes the lock itself,
- * and then inspects again.
- */
 export function runCodemapIndexIfNeeded<T>(
   check: (
     db: CodemapDatabase,
@@ -522,11 +486,6 @@ export function runCodemapIndexIfNeeded<T>(
   return enqueueIndexRun(async () => {
     const context = runtimeIndexContext();
     if (context.config.ephemeral === true) {
-      // No caller reaches this: `readPreparedQuery` returns before this seam for
-      // `:memory:` (there is no persistent index to inspect or refresh), and the
-      // in-memory build belongs to the ephemeral queue
-      // (`src/application/ephemeral.ts`), which owns the handle. Fail loudly
-      // instead of reading or indexing a database this seam does not own.
       throw new Error(EPHEMERAL_NOT_BUILT_MESSAGE);
     }
     let result: IndexRefresh | null = null;
@@ -561,7 +520,6 @@ export function runCodemapIndexIfNeeded<T>(
         } finally {
           closeDb(db, { readonly: !hasWritten });
         }
-        // Awaited so an async reader keeps the queue slot and lock until it finishes.
         if (mode === undefined) return await read(result);
       } finally {
         release();
@@ -597,7 +555,6 @@ function beginIndexUpdate(db: CodemapDatabase, ephemeral?: boolean): void {
   if (ephemeral !== true) beginJoinedTransaction(db);
 }
 
-/** Publish the rebuilt index to every reader, or go back to the previous one. */
 function endIndexRebuild(
   db: CodemapDatabase,
   outcome: "COMMIT" | "ROLLBACK",
@@ -615,15 +572,10 @@ function countFileChurn(db: CodemapDatabase): number {
 type IndexRun = IndexRefresh & { stats?: IndexTableStats };
 
 interface IndexBodyOptions extends RunIndexOptions {
-  /** Count the rows of every table, which takes a second in a large index. */
   countRows?: boolean | undefined;
-  /** Do not walk the Git history, unless the run becomes a full one. */
   skipChurn?: boolean | undefined;
-  /** The same, but only for a run that changes no file. */
   keepChurn?: boolean | undefined;
-  /** What the check before this run read, under the same lock. */
   snapshot?: IndexSnapshot | undefined;
-  /** What a partial index covers after this run, unless it becomes a full one. */
   partialCoverage?: Parameters<typeof markPartialCoverage>[1] | undefined;
 }
 
@@ -640,9 +592,7 @@ async function runCodemapIndexBody(
   } catch (error) {
     try {
       endIndexRebuild(db, "ROLLBACK");
-    } catch {
-      // SQLite already rolled back, for example because the disk is full.
-    }
+    } catch {}
     if (error instanceof PackageLoadError) {
       throw new PackageLoadError(
         `The index was not updated. ${error.message}`,
@@ -652,7 +602,6 @@ async function runCodemapIndexBody(
     throw error;
   } finally {
     forgetAnswers();
-    // Nobody waits for it after an error.
     reading.history?.cancel();
     phases?.stop();
   }
@@ -676,7 +625,6 @@ async function refreshIndexTables(
   db: CodemapDatabase,
   options: IndexBodyOptions,
   given: IndexContext,
-  /** What the caller has to stop when this fails. */
   reading: { history?: ReturnType<typeof readChurnHistoryAhead> },
   phases?: PhaseRecorder,
 ): Promise<IndexRun> {
@@ -716,7 +664,6 @@ async function refreshIndexTables(
     mode = "full";
     if (!quiet) console.error("  Index schema changed, rebuilding...");
   } else if (mode !== "full") {
-    // These metadata keys may not exist on a fresh database.
     createSchema(db);
     previous = readIndexFingerprint(db);
     if (detectFts5ToggleChange(db, config.fts5)) mode = "full";
@@ -744,9 +691,7 @@ async function refreshIndexTables(
   let churnChangedPaths: string[] | undefined;
   let deletedCount = 0;
   let importsChanged = true;
-  /** Rows of every table, when the run already counted them for its report. */
   let counted: IndexTableStats | undefined;
-  /** The left-out files of a run that looked at the whole tree. */
   let leftOut: string[] = [];
   let isWholeTree = false;
   const startRebuild = () => {
@@ -832,7 +777,6 @@ async function refreshIndexTables(
         };
       }
     } else {
-      // getChangedFiles reads `meta`; the up-front createSchema above covers it.
       const diff = snapshot?.changes ?? getChangedFiles(db, config, tree);
       if (diff) {
         beginIndexUpdate(db, config.ephemeral);
@@ -845,7 +789,6 @@ async function refreshIndexTables(
         const before = new Set<string>(
           JSON.parse(getMeta(db, META_LEFT_OUT_FILES) ?? "[]") as string[],
         );
-        // A file that this run stops indexing is left out from now on.
         leftOut = [
           ...(diff.leftOut ?? []),
           ...diff.deleted.filter(
@@ -943,8 +886,6 @@ async function refreshIndexTables(
     try {
       reconcileConfigDerivedRules(db, config);
     } catch (reconcileError) {
-      // A failed reconcile must not replace the error that actually ended the
-      // run; the index is the caller's problem, the rule tables are ours.
       console.error(
         `[rules] reconcile failed after the run errored: ${reconcileError instanceof Error ? reconcileError.message : String(reconcileError)}`,
       );
@@ -988,14 +929,12 @@ async function refreshIndexTables(
     : computeResolutionCoverage(db, config);
   persistResolutionCoverage(db, resolutionCoverage);
   const stats = options.countRows
-    ? // Only the churn has new rows since then.
-      counted
+    ? counted
       ? { ...counted, file_churn: countFileChurn(db) }
       : fetchTableStats(db)
     : undefined;
   phases?.enter("other");
   db.transaction(() => {
-    // A targeted run cannot certify discovery or extraction of legacy rows.
     if (result.mode === "incremental")
       setMeta(db, "last_indexed_commit", commit);
     if (result.mode !== "files")
@@ -1014,7 +953,6 @@ async function refreshIndexTables(
     }
     persistIndexSettings(db, config);
     persistClonesSettings(db, config, result.mode === "full");
-    // A rebuild covers the tree, so any earlier scoped bookkeeping is stale.
     if (result.mode === "full") {
       markFullCoverage(db);
     } else if (options.partialCoverage !== undefined) {
@@ -1031,7 +969,6 @@ async function refreshIndexTables(
   if (!quiet && result.idle !== true) {
     printResolutionCoverage(resolutionCoverage);
   }
-  // Deletion-only runs are idle for churn but still changed the index.
   if (!quiet && stats && (result.idle !== true || deletedCount > 0)) {
     if (performanceReport) printPerformanceReport(performanceReport);
     console.log(

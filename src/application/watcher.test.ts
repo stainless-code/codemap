@@ -51,8 +51,6 @@ describe("shouldIndexPath", () => {
   });
 
   it("rejects .codemap.db and other dot-prefixed files", () => {
-    // The DB itself + WAL / SHM live under .codemap/ (or the root
-    // depending on config) — never reindex on those.
     expect(shouldIndexPath(".codemap/codemap.db", exclude)).toBe(false);
     expect(shouldIndexPath(".codemap/codemap.db-wal", exclude)).toBe(false);
   });
@@ -61,7 +59,6 @@ describe("shouldIndexPath", () => {
     expect(shouldIndexPath("node_modules/foo/bar.ts", exclude)).toBe(false);
     expect(shouldIndexPath("dist/bundle.js", exclude)).toBe(false);
     expect(shouldIndexPath(".git/HEAD", exclude)).toBe(false);
-    // Nested deep:
     expect(shouldIndexPath("packages/a/node_modules/b/c.ts", exclude)).toBe(
       false,
     );
@@ -73,7 +70,6 @@ describe("shouldIndexPath", () => {
   });
 
   it("excludeDirNames is exact-match (substring not enough)", () => {
-    // 'distill' should NOT be excluded just because 'dist' is.
     expect(shouldIndexPath("distill/foo.ts", exclude)).toBe(true);
   });
 });
@@ -84,7 +80,7 @@ describe("createDebouncer", () => {
     const d = createDebouncer((paths) => flushes.push(paths), 30);
     d.trigger("a.ts");
     d.trigger("b.ts");
-    d.trigger("a.ts"); // dedup
+    d.trigger("a.ts");
     expect(d.pendingSize()).toBe(2);
     await new Promise((r) => setTimeout(r, 80));
     expect(flushes).toHaveLength(1);
@@ -97,9 +93,9 @@ describe("createDebouncer", () => {
     const d = createDebouncer((paths) => flushes.push(paths), 50);
     d.trigger("a.ts");
     await new Promise((r) => setTimeout(r, 30));
-    d.trigger("b.ts"); // resets — should flush ~50ms after THIS trigger
+    d.trigger("b.ts");
     await new Promise((r) => setTimeout(r, 30));
-    expect(flushes).toHaveLength(0); // not yet
+    expect(flushes).toHaveLength(0);
     await new Promise((r) => setTimeout(r, 40));
     expect(flushes).toHaveLength(1);
     expect([...flushes[0]!].sort()).toEqual(["a.ts", "b.ts"]);
@@ -132,8 +128,6 @@ describe("createDebouncer", () => {
 });
 
 describe("runWatchLoop — backend dispatch + path filter", () => {
-  // Fake backend so we can drive events deterministically without real
-  // chokidar / fs-watch flakiness in CI containers.
   function fakeBackend(): WatchBackend & {
     fire: (kind: "add" | "change" | "unlink", abs: string) => void;
     fireError: (err: Error) => void;
@@ -209,7 +203,7 @@ describe("runWatchLoop — backend dispatch + path filter", () => {
     backend.fire("add", "/tmp/proj/.codemap/codemap.db");
 
     await new Promise((r) => setTimeout(r, 60));
-    expect(calls).toHaveLength(0); // no indexable paths → no flush
+    expect(calls).toHaveLength(0);
 
     await handle.stop();
   });
@@ -229,7 +223,7 @@ describe("runWatchLoop — backend dispatch + path filter", () => {
 
     backend.fire("change", "/tmp/proj/node_modules/lib/foo.ts");
     backend.fire("change", "/tmp/proj/dist/bundle.js");
-    backend.fire("change", "/tmp/proj/src/real.ts"); // this one should land
+    backend.fire("change", "/tmp/proj/src/real.ts");
 
     await new Promise((r) => setTimeout(r, 60));
     expect(calls).toHaveLength(1);
@@ -247,12 +241,12 @@ describe("runWatchLoop — backend dispatch + path filter", () => {
       onChange: (paths) => {
         calls.push(paths);
       },
-      debounceMs: 999_999, // never auto-flush
+      debounceMs: 999_999,
       backend,
     });
 
     backend.fire("change", "/tmp/proj/src/a.ts");
-    expect(calls).toHaveLength(0); // debounce hasn't fired
+    expect(calls).toHaveLength(0);
 
     await handle.stop();
     expect(calls).toHaveLength(1);
@@ -320,7 +314,6 @@ describe("runWatchLoop — backend dispatch + path filter", () => {
       onChange: () => undefined,
       debounceMs: 20,
       backend,
-      // No onPrime → flag flips immediately (test-friendly default).
     });
     expect(isWatchActive()).toBe(true);
     await handle.stop();
@@ -368,11 +361,9 @@ describe("runWatchLoop — backend dispatch + path filter", () => {
         await primeStarted;
       },
     });
-    // Backend started, but flag still false because prime hasn't run.
     expect(backend.started).toBe(true);
     expect(isWatchActive()).toBe(false);
     expect(getWatchSyncState().reindex_in_flight).toBe(true);
-    // Release the prime → flag flips.
     releasePrime!();
     await handle.ready;
     expect(isWatchActive()).toBe(true);
@@ -466,10 +457,8 @@ describe("runWatchLoop — backend dispatch + path filter", () => {
       backend,
     });
     backend.fire("change", "/tmp/proj/src/a.ts");
-    // Wait for debounce to fire onChange but NOT for onChange to finish.
     await new Promise((r) => setTimeout(r, 25));
     expect(onChangeFinished).toBe(false);
-    // stop() must wait for onChange to complete.
     await handle.stop();
     expect(onChangeFinished).toBe(true);
   });
@@ -485,11 +474,10 @@ describe("runWatchLoop — backend dispatch + path filter", () => {
         await new Promise((r) => setTimeout(r, 30));
         onChangeFinished = true;
       },
-      debounceMs: 999_999, // never auto-fire
+      debounceMs: 999_999,
       backend,
     });
     backend.fire("change", "/tmp/proj/src/a.ts");
-    // stop() flushes the pending batch + awaits its async onChange.
     await handle.stop();
     expect(onChangeFinished).toBe(true);
   });

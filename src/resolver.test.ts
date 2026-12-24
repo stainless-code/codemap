@@ -249,19 +249,12 @@ test("does not follow the project references of a configured tsconfig", () => {
     'import { x } from "@ref/x";\nexport const use = x;\n',
   );
 
-  // `resolverOptions` sets no `tsconfig.references`, so oxc-resolver reads only
-  // the configured file and its `extends` chain. Pinned so a default change in
-  // oxc-resolver cannot silently break the documented promise in
-  // `apps/docs/content/guides/config.mdx` or the fingerprint, which hashes that
-  // chain and nothing else.
   expect(
     createModuleResolver(
       root,
       join(root, "tsconfig.json"),
     ).resolveModuleSpecifier(join(root, "app/src/a.ts"), "@ref/x"),
   ).toBeNull();
-  // The referenced project's config does supply the alias, so `null` above is
-  // about the reference not being followed, not about a broken fixture.
   expect(
     createModuleResolver(
       root,

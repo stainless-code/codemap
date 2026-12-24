@@ -9,32 +9,18 @@ import { globSync } from "../glob-sync";
 import { indexablePathStat } from "../path-containment";
 import { isPathExcluded } from "../runtime";
 
-/** Cap for Git plumbing output (a 100k-file tree is ~5 MB of NUL-separated paths). */
 export const GIT_PATH_BUFFER_BYTES = 64 * 1024 * 1024;
 
-/**
- * One look at the work tree through Git, shared by every freshness check of a
- * run. All paths are relative to the project root, also when the project is a
- * folder inside the repository.
- */
 export interface GitTree {
   head: string;
-  /** Files present for Git: tracked or untracked, never ignored ones. */
   files: Set<string>;
-  /** Paths `git status` reports: changed, deleted or untracked. */
   dirty: string[];
-  /**
-   * Tracked files that `git status` was told not to look at: `assume-unchanged`
-   * and `skip-worktree`. Absent when Git was not asked.
-   */
   unwatched?: string[];
-  /** Every `package.json` and `tsconfig.json` a walk would find; absent when only a walk can tell. */
   manifests?: string[];
 }
 
 interface GitOutput {
   stdout: string;
-  /** Git answered, but could not read everything it needed. */
   isIncomplete: boolean;
 }
 
@@ -46,8 +32,6 @@ function gitOptions(root: string) {
   return {
     cwd: root,
     encoding: "utf8",
-    // Without optional locks, `git status` leaves the index file as it is: it
-    // can't get in the way of a commit, and `repositoryState` only sees others.
     env: { ...process.env, LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0" },
     maxBuffer: GIT_PATH_BUFFER_BYTES,
   } as const;
@@ -62,7 +46,6 @@ function git(root: string, args: string[]): GitOutput | undefined {
   return status === 0 ? toOutput(stdout, stderr) : undefined;
 }
 
-/** {@link git} beside other work, also while that blocks the event loop. */
 function startGit(
   root: string,
   args: string[],
@@ -94,10 +77,8 @@ const STATUS_WITH_IGNORED = [
   ".",
 ];
 
-/** How often to look at most when the repository changes during each look. */
 const MAX_LOOKS = 3;
 
-/** `undefined` without a Git work tree or a first commit. */
 export function readGitTree(
   config: ResolvedCodemapConfig,
   looks = MAX_LOOKS,
@@ -107,8 +88,6 @@ export function readGitTree(
     const before = repositoryState(root);
     const position = git(root, POSITION);
     if (position === undefined) return undefined;
-    // In this order a file that is added or committed in between is in one of
-    // the two answers at least, should this be the last look.
     const status = git(root, STATUS_WITH_IGNORED);
     const staged = status && git(root, TRACKED);
     const tree = toGitTree(config, position, staged, status);
@@ -116,13 +95,6 @@ export function readGitTree(
   }
 }
 
-/**
- * {@link readGitTree} beside `look`: `git status` takes about as long as
- * everything else in a check. The three answers belong together only while
- * nobody commits or checks out, and `look` has to fit them; otherwise all of it
- * is done again. A file that `git add` moves between two answers would be in
- * neither, and count as deleted.
- */
 export async function startGitTree<T>(
   config: ResolvedCodemapConfig,
   look: () => T,
@@ -130,7 +102,6 @@ export async function startGitTree<T>(
   const { root } = config;
   for (let attempt = 1; attempt < MAX_LOOKS; attempt++) {
     const before = repositoryState(root);
-    // No repository, or one that only Git finds.
     if (before === undefined) break;
     const answers = Promise.all([
       startGit(root, POSITION),
@@ -147,10 +118,6 @@ export async function startGitTree<T>(
   return { tree, seen: look() };
 }
 
-/**
- * Changes with every `git add`, commit and checkout. `undefined` when there is
- * no repository to be found.
- */
 function repositoryState(root: string): string | undefined {
   try {
     const repository = findRepository(root);
@@ -167,10 +134,6 @@ function repositoryState(root: string): string | undefined {
   }
 }
 
-/**
- * The files of Git for the work tree that holds `root`, without a process. A
- * linked work tree and a submodule have a `.git` file that names the folder.
- */
 function findRepository(
   root: string,
 ): { gitDir: string; index: string } | undefined {
@@ -189,7 +152,6 @@ function findRepository(
         ? undefined
         : inWorkTree(top, resolve(top, target.trimEnd()));
     }
-    // Git also passes a `.git` folder that is no repository.
     if (stat && existsSync(join(path, "HEAD"))) return inWorkTree(top, path);
     if (dirname(top) === top) return undefined;
   }
@@ -201,7 +163,6 @@ function toGitTree(
   staged: GitOutput | undefined,
   status: GitOutput | undefined,
 ): GitTree | undefined {
-  // The folder name before the last line break may hold one itself.
   const lines = position.stdout.trimEnd();
   const headStart = lines.lastIndexOf("\n") + 1;
   const head = lines.slice(headStart);
@@ -211,7 +172,6 @@ function toGitTree(
   }
 
   const files = new Set<string>();
-  /** Folders Git names but does not look into: ignored, or another repository. */
   const closedFolders: string[] = [];
   const unwatched: string[] = [];
   // "H 100644 <hash> <stage>\t<path>", with another letter for a marked file.
@@ -230,7 +190,6 @@ function toGitTree(
     else {
       dirty.push(path);
       if (code === "??") files.add(path);
-      // In a merge conflict (`UD`, `DD`) the file can still be there.
       else if (/^[^DU]D$/.test(code)) files.delete(path);
     }
   }
@@ -242,11 +201,6 @@ function toGitTree(
   return { head, files, dirty, unwatched, manifests };
 }
 
-/**
- * The files with ignore rules that a watch of `root` does not report:
- * `info/exclude`, and the `.gitignore` of every folder above a project that is
- * a subfolder of its repository. None of them have to exist.
- */
 export function findOuterIgnoreFiles(root: string): string[] {
   const result = git(root, ["rev-parse", "--show-cdup", "--git-dir"]);
   if (result === undefined) return [];
@@ -267,10 +221,6 @@ export function findOuterIgnoreFiles(root: string): string[] {
   return files;
 }
 
-/**
- * The same answer with options every Git version knows, and without the ignored
- * files: for an older Git, and for one that could not read everything.
- */
 function readGitTreeSlowly(
   root: string,
   head: string,
@@ -344,9 +294,6 @@ function findManifests(
   return manifests;
 }
 
-/**
- * False only for a path that no include pattern can match, by its extension.
- */
 export function includeExtensionMatcher(
   include: readonly string[],
 ): (path: string) => boolean {
@@ -356,10 +303,6 @@ export function includeExtensionMatcher(
   return extensionMatcher(anyFolder) ?? (() => true);
 }
 
-/**
- * A test for include patterns that only name file extensions, like the default
- * ones. `undefined` when a pattern needs the glob library.
- */
 export function extensionMatcher(
   include: readonly string[],
 ): ((path: string) => boolean) | undefined {

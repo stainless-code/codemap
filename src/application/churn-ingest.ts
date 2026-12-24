@@ -32,20 +32,9 @@ const TREND_COOLING_RATIO = 0.4;
 
 type GitWorkTreeProbe =
   | { kind: "worktree"; root: string }
-  /** Git ran and said this is not a work tree: no later pass can recompute. */
   | { kind: "not-a-repository" }
-  /** Git could not answer (missing binary, dubious ownership, corrupt `.git`). */
   | { kind: "unavailable"; detail: string };
 
-/**
- * Ask Git whether `projectRoot` belongs to a work tree.
- *
- * The three answers are not interchangeable. Only `not-a-repository` proves no
- * later pass can reproduce a derived row. `unavailable` may be transient (a
- * missing `git` binary, a `safe.directory` / dubious-ownership refusal, an
- * unreadable `.git`), so callers keep derived rows for it — the same rule the
- * `git log` failure branch follows.
- */
 function probeGitWorkTree(projectRoot: string): GitWorkTreeProbe {
   const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
     cwd: projectRoot,
@@ -55,12 +44,6 @@ function probeGitWorkTree(projectRoot: string): GitWorkTreeProbe {
   const top = r.stdout?.trim() ?? "";
   if (r.status === 0 && top.length > 0) return { kind: "worktree", root: top };
   const stderr = r.stderr?.trim() ?? "";
-  // A linked worktree whose git dir is momentarily unavailable — a pruned
-  // `worktrees/<name>`, an unmounted path — reports `not a git repository:
-  // <gitdir>` (with a colon and a path). A plain non-repository reports `not a
-  // git repository (or any of the parent directories): .git`. Only the second
-  // proves no later pass can recompute the rows, so the first stays
-  // `unavailable` and the derived rows survive.
   if (/not a git repository:\s*\S/.test(stderr)) {
     return { kind: "unavailable", detail: stderr };
   }
@@ -86,7 +69,6 @@ function resolveRealPath(path: string): string {
   }
 }
 
-/** Map a git path (repo-relative) to an indexed `files.path` under `projectRoot`. */
 function indexedPathFromGit(
   gitPath: string,
   projectPrefix: string,
@@ -114,12 +96,7 @@ export interface ChurnRefreshOptions {
   since?: string | null;
   churnFile?: string | null;
   mode?: ChurnRefreshMode;
-  /**
-   * Files written since the last refresh; `undefined` when that isn't known.
-   * Only with it can a refresh leave out what no new commit touched.
-   */
   changedPaths?: string[];
-  /** What {@link readChurnHistoryAhead} read for this refresh. */
   history?: ChurnHistory | undefined;
 }
 
@@ -127,7 +104,6 @@ export interface ChurnIngestResult {
   ok: boolean;
   rowCount: number;
   elapsedMs: number;
-  /** User/agent-readable skip reason (non-git, git error, idle cache hit). */
   reason?: string;
 }
 
@@ -142,10 +118,6 @@ interface ChurnAcc {
   last_commit_ts: number;
 }
 
-/**
- * Classify churn trend from recency-split weighted commit mass.
- * Recent window = commits within `halfLifeDays / 2`; older = the rest.
- */
 export function computeChurnTrend(
   acc: Pick<ChurnAcc, "commit_count" | "recent_weighted" | "older_weighted">,
 ): ChurnTrend | null {
@@ -181,7 +153,6 @@ function parseGitNumstatLog(
     projectPrefix: string;
     halfLife: number;
     scopeFilter?: Set<string>;
-    /** Folded to indexed path, where the disk ignores case. */
     respelled?: ReadonlyMap<string, string>;
   },
 ): Map<string, ChurnAcc> {
@@ -280,7 +251,6 @@ export function churnConfigFingerprint(
   return `${halfLifeDays}|${since ?? ""}`;
 }
 
-/** `head` is from before the log: a commit in the meantime counts as new. */
 function stampChurnMeta(
   db: CodemapDatabase,
   head: string | null,
@@ -345,10 +315,6 @@ const MAX_SCOPED_LOG_PATHS = 500;
 
 const MAX_CHURN_AGE_MS = 7 * 86_400_000;
 
-/**
- * `git log --numstat` over the project pathspec (or `scopePaths`). With many `scopePaths` it also returns
- * other files.
- */
 function runGitNumstatLog(
   gitRootRaw: string,
   projectPrefix: string,
@@ -423,20 +389,13 @@ function runGitLog(cwd: string, pathspecs: string[], args: string[]): GitLog {
   return { ok: true, stdout: log.stdout };
 }
 
-/** The whole history of the project's files, up to one commit. */
 export interface ChurnHistory {
   gitRoot: string;
   head: string;
-  /** The commit that `churn.since` named: a branch or a tag can move. */
   since: string | null;
   log: GitLog;
 }
 
-/**
- * Reads the history that a full refresh needs, while the caller indexes the
- * files. `undefined` when Git can't: the refresh then asks again and reports it.
- * Only a history that is too long is not read twice.
- */
 export function readChurnHistoryAhead(options: {
   projectRoot: string;
   head: string;
@@ -485,11 +444,6 @@ function projectPrefixIn(gitRoot: string, projectRoot: string): string {
   return toPosix(relative(resolveRealPath(gitRoot), projectRoot));
 }
 
-/**
- * The indexed files that a commit since the last refresh touched, also a commit
- * that is gone (branch switch, amend, rebase). `undefined` when only the whole
- * history can tell.
- */
 function pathsOfNewCommits(
   db: CodemapDatabase,
   projectRoot: string,
@@ -504,7 +458,6 @@ function pathsOfNewCommits(
     )
     .get()!;
   if (others > 0 || oldest === null) return undefined;
-  // The weight of a commit goes down with its age, also in untouched files.
   if (Date.now() - Date.parse(oldest) > MAX_CHURN_AGE_MS) return undefined;
   if (prevHead === head) return [];
 
@@ -536,9 +489,6 @@ function pathsOfNewCommits(
   return [...touched];
 }
 
-/**
- * Populate `file_churn` from `git log --numstat` scoped to indexed paths.
- */
 export function ingestFileChurnFromGit(
   db: CodemapDatabase,
   options: {
@@ -547,15 +497,8 @@ export function ingestFileChurnFromGit(
     since?: string | null;
     churnFile?: string | null;
     quiet?: boolean;
-    /** When set, only these indexed paths are recomputed (merge, not full replace). */
     scopePaths?: string[];
-    /** The commit that `scopePaths` was made for. */
     head?: string | null;
-    /**
-     * The refresh this call belongs to. Only `full` recomputed every derived
-     * row, so only `full` may clear them (see the not-a-repository branch).
-     * Defaults to `full` for direct callers.
-     */
     mode?: ChurnRefreshMode;
     history?: ChurnHistory | undefined;
   },
@@ -598,16 +541,6 @@ export function ingestFileChurnFromGit(
       churnFile,
     );
     if (fallback) return fallback;
-    // Genuinely not a Git work tree: no later pass can reproduce the rows a
-    // Git-backed pass wrote, and a removed `churn.file` leaves its config rows
-    // unreachable the same way. A full refresh therefore clears every derived
-    // row (git AND config) instead of feeding stale churn forever; preserved
-    // manual rows then fill the gaps below. Two limits: a Git that merely could
-    // not answer (missing binary, dubious ownership, unreadable `.git`) keeps
-    // the derived rows, because that loss may be transient, exactly like a
-    // failed `git log`; and only a full refresh clears anything at all — an
-    // idle, deletion-only or scoped pass never recomputed every config row, so
-    // deleting them would drop rows it cannot restore (#398).
     if (probe.kind === "not-a-repository" && !merge && mode === "full") {
       clearDerivedFileChurn(db);
     }
@@ -624,8 +557,6 @@ export function ingestFileChurnFromGit(
       .map((r) => r.path),
   );
   if (indexedPaths.size === 0) {
-    // Nothing to derive for an empty index: keep whatever rows survived and
-    // let the gap fill (which filters to indexed paths) decide visibility.
     fillIngestedChurnGaps(db);
     return finish({ ok: true, rowCount: countFileChurn(db) });
   }
@@ -659,9 +590,6 @@ export function ingestFileChurnFromGit(
       churnFile,
     );
     if (fallback) return fallback;
-    // Unusable history this pass: keep existing derived rows (a transient git
-    // error must not wipe them) and let the preserved manual rows fill only the
-    // gaps — they never replace a derived row that survived.
     fillIngestedChurnGaps(db);
     return finish({ ok: false, rowCount: countFileChurn(db), reason });
   }
@@ -695,7 +623,6 @@ export function ingestFileChurnFromGit(
   return finish({ ok: true, rowCount });
 }
 
-/** Index-time churn refresh — git-native with config JSON fallback. */
 export function refreshFileChurn(
   db: CodemapDatabase,
   options?: ChurnRefreshOptions,
@@ -720,10 +647,6 @@ export function refreshFileChurn(
     if (!loaded?.ok) {
       const reason = loaded?.error ?? "config churn.file ingest failed";
       if (!quiet) console.error(`[churn] ${reason}`);
-      // A file that loads but matches no indexed path (narrowed `include`, thin
-      // index) is not broken: it still applies once the paths are back in scope.
-      // Only a full refresh may act on a broken one — a scoped, incremental or
-      // idle pass never recomputed every config row.
       if (mode !== "full" || loaded?.cause === "no-indexed-rows") {
         fillIngestedChurnGaps(db);
         return {
@@ -733,12 +656,6 @@ export function refreshFileChurn(
           reason,
         };
       }
-      // A file that cannot be read or parsed can never supply its rows again, so
-      // a full refresh drops the stale `config` rows and lets preserved manual
-      // rows fill the gaps. It then still reaches the work-tree probe below —
-      // a checkout that is genuinely not a Git work tree cannot reproduce its
-      // stale `git` rows either (#398) — with the broken file excluded from the
-      // git fallback, which would only fail again.
       db.run("DELETE FROM file_churn WHERE source = 'config'");
       configFailure = reason;
       configChurnFile = null;
@@ -757,7 +674,6 @@ export function refreshFileChurn(
     }
   }
 
-  /** Report a broken `churn.file` alongside whatever the git pass managed. */
   const finish = (result: ChurnIngestResult): ChurnIngestResult => {
     if (!configFailure) return result;
     // Still `ok: false`: the configured source is unusable, so the next pass
@@ -826,7 +742,6 @@ export function refreshFileChurn(
     );
   }
 
-  // `since` can move with HEAD (`HEAD~200`), and then every count changes.
   if (options?.changedPaths !== undefined && storedFp === fp && !since) {
     const touched = pathsOfNewCommits(db, projectRoot, prevHead, head);
     if (touched !== undefined) {

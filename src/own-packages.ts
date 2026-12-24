@@ -6,7 +6,6 @@ import { discoverWorkspaceRoots } from "./group-by";
 import { rejectUnsafeProjectRelativePath } from "./path-containment";
 import { satisfiesRange } from "./version-range";
 
-/** An import by package name and the project path it resolves to, if any. */
 export interface NamedImport {
   file: string;
   specifier: string;
@@ -14,7 +13,6 @@ export interface NamedImport {
   isTypeOnly?: boolean;
 }
 
-/** A named package of the project and its root-relative folder (`"."` at the root). */
 export interface OwnPackage {
   name: string;
   directory: string;
@@ -25,10 +23,8 @@ export interface OwnPackage {
   version: unknown;
 }
 
-/** A `package.json` of the project; without a `name` it is no package. */
 interface ManifestFile extends Omit<OwnPackage, "name"> {
   name: string | undefined;
-  /** Declared dependencies of every kind, with their version or range. */
   dependencies: Record<string, unknown>;
 }
 
@@ -42,7 +38,6 @@ const DEPENDENCY_FIELDS = [
   "dependencies",
 ] as const;
 
-/** Declared dependencies of a parsed `package.json`, with their ranges. */
 export function declaredDependencies(
   manifest: Record<string, unknown>,
 ): Record<string, unknown> {
@@ -52,7 +47,6 @@ export function declaredDependencies(
   );
 }
 
-/** Whether an install takes the member for a declared range, not one from npm. */
 export function linksOwnPackage(range: unknown, version: unknown): boolean {
   if (typeof range !== "string") return false;
   return (
@@ -93,12 +87,6 @@ function readManifest(root: string, directory: string): Manifest {
 
 export type OwnPackages = ReturnType<typeof createOwnPackages>;
 
-/**
- * Finds the project's own packages in the manifests above a folder. It reads
- * them from disk, so neither `include` nor an install decides what counts as a
- * package. What it read stays valid for one operation, unless the caller passes
- * `answers` to say how long an install does.
- */
 export function createOwnPackages(
   root: string,
   answers = keptAnswers(),
@@ -139,14 +127,8 @@ export function createOwnPackages(
       : { ...outer, packages: [manifest, ...outer.packages] };
   }
 
-  /** The packages that hold a folder, innermost first. */
   const packagesAround = (folder: string) => surroundingsOf(folder).packages;
 
-  /**
-   * The packages that an import by name means, as far as the path it resolves
-   * to or the importing file tells it; `undefined` when every package with the
-   * name is possible.
-   */
   function packagesMeantBy(
     { file, specifier, resolvedPath }: NamedImport,
     isProjectFile: (path: string) => boolean,
@@ -177,7 +159,6 @@ export function createOwnPackages(
     ];
   }
 
-  /** The members of the workspace that a folder is the root of, by name. */
   function membersOf(folder: string): ReadonlyMap<string, OwnPackage[]> {
     let members = workspaces.get(folder);
     if (members === undefined) {
@@ -193,11 +174,6 @@ export function createOwnPackages(
     return members;
   }
 
-  /**
-   * The own package that an import by name leads to, installed or not: the
-   * package of the file itself if it has `exports`, else the one that an
-   * install links for the file. `undefined` for a package from npm.
-   */
   function packageOfImport(
     file: string,
     specifier: string,
@@ -242,11 +218,6 @@ export function createOwnPackages(
     return undefined;
   }
 
-  /**
-   * Whether an install of the workspace links the member for an importer that
-   * declares it, and not a copy from npm. It installs nothing for a folder that
-   * is no member, so Node finds the link there too.
-   */
   function takesFromWorkspace(
     importer: ManifestFile | undefined,
     { name, version }: OwnPackage,
@@ -265,13 +236,11 @@ export function createOwnPackages(
 
   const lastInstalls = new Map<string, string | undefined>();
 
-  /** `undefined` when nothing is there. */
   const realPathOf = (path: string): string | undefined =>
     answers.get(`real path\0${path}`, () => {
       try {
         return realpathSync(join(root, path));
       } catch {
-        // A folder without an install, or a broken link.
         return undefined;
       }
     });
@@ -289,7 +258,6 @@ export function createOwnPackages(
     return undefined;
   }
 
-  /** Whether the nearest installed package with the name is not a link here. */
   const isCopyInstalled = (
     folder: string,
     { name, directory }: OwnPackage,
@@ -304,14 +272,12 @@ export function createOwnPackages(
     packagesAround,
     packageOfImport,
     packagesMeantBy,
-    /** Manifests above a folder that can hide a package, innermost first. */
     unreadableAround: (folder: string) => surroundingsOf(folder).unreadable,
   };
 }
 
 interface NamedPackage {
   ownPackage: OwnPackage;
-  /** Whether Node finds it through `node_modules`, where a copy can be. */
   isInstalled: boolean;
 }
 
@@ -343,7 +309,6 @@ function isNamed(
   return manifest.name !== undefined;
 }
 
-/** A project folder and those above it, up to the root (`"."`). */
 function* foldersUpFrom(folder: string): Generator<string> {
   for (let current = folder; ; current = posix.dirname(current)) {
     yield current;
@@ -355,19 +320,16 @@ export function isInFolder(folder: string, path: string): boolean {
   return folder === "." || path === folder || path.startsWith(`${folder}/`);
 }
 
-/** First path segments that mark build output rather than source. */
 const BUILD_OUTPUT_SEGMENTS: ReadonlySet<string> = new Set([
   "dist",
   "build",
   "out",
 ]);
 
-/** `true` for `x.d.ts`, `x.d.mts` and `x.d.cts`. */
 export function isDeclarationFile(path: string): boolean {
   return /\.d\.[cm]?ts$/.test(path);
 }
 
-/** Whether a file lies in a folder of its package for build output. */
 export function isInBuildFolder(
   { directory }: OwnPackage,
   path: string,
@@ -376,11 +338,6 @@ export function isInBuildFolder(
   return BUILD_OUTPUT_SEGMENTS.has(first);
 }
 
-/**
- * `true` when a path that an import of an own package resolves to is not its
- * source: it lies outside the package (a `node_modules` copy or link), in
- * build output (`dist/…`), or only declares what another file holds.
- */
 export function ownImportLacksSourceEdge(
   ownPackage: OwnPackage,
   resolvedPath: string,
@@ -394,12 +351,10 @@ export function ownImportLacksSourceEdge(
   );
 }
 
-/** Package name a bare specifier belongs to: `@scope/name` or one segment. */
 export function packageNameOfSpecifier(specifier: string): string {
   return specifier.split("/", specifier.startsWith("@") ? 2 : 1).join("/");
 }
 
-/** Every file an entry of a package's `exports` names, for any condition. */
 export function exportedFiles(entry: unknown): string[] {
   if (typeof entry === "string") return [entry];
   return typeof entry === "object" && entry !== null
@@ -407,10 +362,6 @@ export function exportedFiles(entry: unknown): string[] {
     : [];
 }
 
-/**
- * What `exports` says for a subpath (`"."`, `"./v4"`), and what `*` stands for
- * in it: the exact entry, else the pattern with the longest prefix.
- */
 export function entryOf(
   exports: unknown,
   subpath: string,

@@ -14,38 +14,8 @@ import { applyScopedIndex } from "./scoped-index";
 import type { PreparedQueryScope, ScopedIndexRun } from "./scoped-index";
 import type { IndexResult } from "./types";
 
-/**
- * Ephemeral mode (`codemap query --ephemeral`, `createCodemap({ ephemeral: true })`):
- * the same schema, recipes and index pipeline, run against SQLite's anonymous
- * in-memory database. Nothing under `<state-dir>` is opened, created, or written —
- * no `index.db`, no WAL/SHM sidecars, no `index.lock`, no `errors.log`, no
- * `.gitignore` / `config.json` reconciliation, no baselines, no recipe recency,
- * no audit cache (`introduced`-scoped gates and `audit --base` are refused).
- * See [`docs/architecture.md` § Ephemeral runs](../../docs/architecture.md#ephemeral-runs).
- *
- * There is one in-memory database per process, and **one operation at a time**
- * against it. Every entry point — `Codemap#queryAsync`, `#index`, `#gate`,
- * `#close`, the first-use build, and the CLI's `query --ephemeral` run — goes
- * through {@link runExclusive}, so no read can observe a half-written index and
- * no two runs can `dropAll` under each other. That serialization is the whole
- * concurrency model: no in-flight bookkeeping, no per-caller re-checks.
- *
- * The "index is built" flag lives on the handle (`src/db.ts`), never apart from
- * it: `closeEphemeralDatabase()` discards both. A run clears the flag before
- * its first statement and sets it only after the run succeeds, so the flag is
- * also the mid-rebuild guard the synchronous read paths use.
- */
-
-/**
- * Tail of the process-wide ephemeral operation chain.
- *
- * Every task starts in call order and runs alone: the chain never resolves a
- * later task before an earlier one settles, and a rejected task does not break
- * the chain for the ones behind it.
- */
 let tail: Promise<unknown> = Promise.resolve();
 
-/** Tasks queued or running; a synchronous read cannot join the chain. */
 let pending = 0;
 
 /**
@@ -64,8 +34,6 @@ export function runExclusive<T>(fn: () => Promise<T> | T): Promise<T> {
       pending -= 1;
     }
   });
-  // The chain continues past a rejection: the next task belongs to its own
-  // caller, which must not inherit this one's failure.
   tail = run.then(
     () => undefined,
     () => undefined,
@@ -73,15 +41,10 @@ export function runExclusive<T>(fn: () => Promise<T> | T): Promise<T> {
   return run;
 }
 
-/** True when an ephemeral operation is queued or running. */
 export function isEphemeralOperationPending(): boolean {
   return pending > 0;
 }
 
-/**
- * Refusal for a synchronous read that cannot wait for the queue: the handle
- * must already hold a complete index and have no operation queued behind it.
- */
 export function assertEphemeralReadable(): void {
   if (isEphemeralIndexBuilt() && !isEphemeralOperationPending()) return;
   throw new Error(EPHEMERAL_NOT_BUILT_MESSAGE);
@@ -115,16 +78,6 @@ export async function ensureEphemeralIndexInOperation(): Promise<IndexResult | n
   return result;
 }
 
-/**
- * Answer one recipe run from an in-memory index of only the files it needs.
- * Call inside {@link runExclusive}.
- *
- * `read` is synchronous and the handle is closed before this resolves, so no
- * other operation can take the partial index for a complete one.
- *
- * @returns `false`, without calling `read`, when the run needs the full index
- * or a handle is already open.
- */
 export async function runScopedEphemeralInOperation(
   scope: PreparedQueryScope,
   read: (run: ScopedIndexRun) => void,
@@ -142,30 +95,10 @@ export async function runScopedEphemeralInOperation(
   }
 }
 
-/**
- * Index the project into the process in-memory database (once per handle),
- * queued behind any ephemeral operation already running.
- *
- * @returns The index result for the caller that ran the build, `null` when the
- * index was already built.
- */
 export function ensureEphemeralIndex(): Promise<IndexResult | null> {
   return runExclusive(ensureEphemeralIndexInOperation);
 }
 
-/**
- * Run an explicit `index()` against the process in-memory database. Call inside
- * {@link runExclusive}.
- *
- * An incremental or targeted (`files`) run diffs against rows already in the
- * handle. A handle with no complete index has none to diff against, so such a
- * run is upgraded to a full build — otherwise it would produce a partial index
- * and the handle would then certify it. The mode is chosen here, once any
- * preceding run has settled, so the upgrade reflects the handle as this run
- * finds it.
- *
- * @param options - See `RunIndexOptions`; `ephemeral` is ignored here.
- */
 export async function runEphemeralIndexInOperation(
   options: RunIndexOptions,
 ): Promise<IndexResult> {
@@ -176,23 +109,12 @@ export async function runEphemeralIndexInOperation(
     wasBuilt || options.mode === "full"
       ? (options.mode ?? "incremental")
       : "full";
-  // This run mutates the handle: it stops certifying the rows it is rewriting
-  // until it completes, and a failed run leaves the marker cleared so the next
-  // reader rebuilds instead of trusting partial rows.
   clearEphemeralIndexBuilt(db);
   const result = await runCodemapIndex(db, { ...options, mode });
-  // A targeted run never certifies a whole index on a handle that had none;
-  // on a built handle it refreshes part of an index that is still complete.
   if (mode !== "files" || wasBuilt) markEphemeralIndexBuilt(db);
   return result;
 }
 
-/**
- * Explicit `index()` against the in-memory database, queued behind any
- * ephemeral operation already running.
- *
- * @param options - See `RunIndexOptions`; `ephemeral` is ignored here.
- */
 export async function runEphemeralIndex(
   options: RunIndexOptions,
 ): Promise<IndexResult> {
@@ -200,26 +122,11 @@ export async function runEphemeralIndex(
   return runExclusive(() => runEphemeralIndexInOperation(options));
 }
 
-/**
- * Close the handle once, turning a failed close into a rejection: the handle is
- * forgotten either way, and this is where a caller that can report it does.
- */
 function closeOnce(): Promise<void> {
   const failure = closeEphemeralDatabase();
   return failure === null ? Promise.resolve() : Promise.reject(failure);
 }
 
-/**
- * Discard the process in-memory database: the next operation rebuilds.
- *
- * Queued behind any operation in flight — a `close()` issued after `index()`
- * lands once that run has finished, instead of pulling the connection out from
- * under it — and immediate when nothing is running, so a synchronous query
- * after `close()` reports the missing build.
- *
- * @returns The queued close, so a caller can report its failure
- * (`Codemap#closeAsync()`) instead of dropping it.
- */
 export function closeEphemeral(): Promise<void> {
   if (!isEphemeralMode()) return Promise.resolve();
   return isEphemeralOperationPending() ? runExclusive(closeOnce) : closeOnce();

@@ -28,30 +28,10 @@ import {
 } from "./server-indexing";
 import { STATE_DIR_DEFAULT } from "./state-dir";
 
-/**
- * `codemap watch` engine — keeps `.codemap/index.db` fresh on file edits so
- * every CLI / MCP / HTTP query reads live data without a per-request
- * reindex prelude. See [`docs/architecture.md` § Watch wiring](../../docs/architecture.md#cli-usage).
- *
- * **Layering:** two file-watcher backends. macOS and Windows watch the whole
- * tree with one system handle (`native-watch-backend.ts`); chokidar serves the
- * other systems. On macOS chokidar keeps one file open per watched file, and a
- * process with more than 10,240 open files can't start `git`. All other
- * pieces (debouncer, path filter, lifecycle) are pure transport-
- * agnostic helpers that the CLI shell + `serve --watch` / `mcp --watch`
- * embeds wrap.
- */
-
 const matchesDefaultInclude = includeExtensionMatcher(DEFAULT_INCLUDE_PATTERNS);
 
-/** Default project-recipes prefix when runtime is not initialised. */
 export const DEFAULT_RECIPES_WATCH_PREFIX = `${STATE_DIR_DEFAULT}/recipes/`;
 
-/**
- * Project-root-relative POSIX prefix for `<state-dir>/recipes/` edits
- * the watcher should react to. Uses `getStateDir()` when the runtime
- * root matches `projectRoot`; otherwise falls back to `.codemap/recipes/`.
- */
 export function resolveRecipesWatchPrefix(projectRoot: string): string {
   try {
     if (resolve(getProjectRoot()) !== resolve(projectRoot)) {
@@ -66,17 +46,6 @@ export function resolveRecipesWatchPrefix(projectRoot: string): string {
   }
 }
 
-/**
- * True if `relPath` (project-root-relative, POSIX-separated) may be something
- * the indexer cares about: has an extension that `include` can match AND no
- * path segment is in the exclude set (`node_modules`, `.git`, `dist`, etc.).
- *
- * Pure — same predicate the watcher applies to every chokidar event
- * before queueing a reindex. Recipe paths under
- * `<state-dir>/recipes/<id>.{sql,md}` (default `.codemap/recipes/`) are
- * also returned (caller uses `runCodemapIndex` which handles them
- * out-of-band).
- */
 export function shouldIndexPath(
   relPath: string,
   excludeDirNames: ReadonlySet<string>,
@@ -85,10 +54,8 @@ export function shouldIndexPath(
 ): boolean {
   if (relPath === "" || relPath === ".") return false;
   if (hasExcludedSegment(relPath, excludeDirNames)) return false;
-  // Check extension last (cheaper bail above).
   if (mayBeIncluded(relPath)) return true;
   const ext = extname(relPath);
-  // Project-local recipes under `<state-dir>/recipes/`.
   if ((ext === ".sql" || ext === ".md") && relPath.startsWith(recipesPrefix)) {
     return true;
   }
@@ -104,7 +71,7 @@ function hasExcludedSegment(
   let start = 0;
   for (let i = 0; i <= relPath.length; i++) {
     const ch = i < relPath.length ? relPath.charCodeAt(i) : 0;
-    if (ch === 47 /* / */ || ch === 92 /* \\ */ || i === relPath.length) {
+    if (ch === 47 || ch === 92 || i === relPath.length) {
       if (i > start && excludeDirNames.has(relPath.slice(start, i))) {
         return true;
       }
@@ -116,7 +83,6 @@ function hasExcludedSegment(
 
 const ALWAYS_IGNORED = new Set(["node_modules", ".git"]);
 
-/** Files and folders no backend has to look into. */
 export function createWatchIgnore(
   excludeDirNames: ReadonlySet<string>,
   recipesPrefix: string,
@@ -129,23 +95,10 @@ export function createWatchIgnore(
       !`${relPath}/`.startsWith(recipesPrefix));
 }
 
-/**
- * Coalesce add / change / unlink events into a single batch fired after
- * `delayMs` of quiet. Resets the timer on every `trigger()` so a burst
- * of edits (e.g. `git checkout`, `npm install`) collapses to one
- * reindex call instead of one per file.
- *
- * Pure — caller wires the actual flush handler. Test-driven: a fake
- * timer can drive `flushNow` deterministically.
- */
 export interface Debouncer {
-  /** Add a path to the pending set; resets the quiet timer. */
   trigger(path: string): void;
-  /** Force-flush the pending set immediately (called on shutdown). */
   flushNow(): void;
-  /** Clear the timer + pending set without flushing (test cleanup). */
   reset(): void;
-  /** Current pending set size (for tests / status logs). */
   pendingSize(): number;
 }
 
@@ -187,47 +140,18 @@ export function createDebouncer(
   };
 }
 
-/** Default debounce — long enough to coalesce a single editor save burst, short enough that agents don't perceive lag. */
 export const DEFAULT_DEBOUNCE_MS = 250;
 
-/**
- * Module-level "watcher is keeping the index live" flag. Read by
- * `handleAudit` to skip its incremental-index prelude — turning the
- * audit's expensive boot-time prelude into a no-op in `mcp --watch`
- * / `serve --watch` deployments. See [`docs/architecture.md` § Watch wiring](../../docs/architecture.md#cli-usage).
- *
- * **Set true ONLY after** the optional `onPrime` callback resolves
- * (typically a `runCodemapIndex({mode: 'incremental'})` catch-up). A
- * watcher that just booted hasn't seen the historical drift between
- * `last_indexed_commit` and HEAD — handleAudit must NOT trust the
- * index until that catch-up runs. Caught by CodeRabbit on PR #47.
- *
- * **Set false when:** stop() is called (graceful shutdown), or the
- * backend emits an error (chokidar dying mid-flight). The "active"
- * status reflects "the watcher is healthy AND has caught up", not raw
- * "we tried to start a watcher".
- *
- * Single-flag design: the watcher is process-scoped — at most one live
- * watcher per server process, so a singleton matches the actual
- * topology.
- */
 let watchActive = false;
 
-/**
- * An update failed, so the index lacks changes that no later event reports.
- * Until the whole project was checked, readers have to look for themselves,
- * which also tells them why it doesn't work.
- */
 let watchMissedChanges = false;
 
-/** Debouncer + in-flight reindex state for index freshness metadata. */
 let watchDebouncer: Debouncer | undefined;
 let watchAwaitBatch: (() => Promise<void>) | undefined;
 let watchHoldsChange: (() => boolean) | undefined;
 let watchReindexInFlight = false;
 let watchPrimeInFlight = false;
 let firstLookSucceeded = false;
-/** Batches chained on `inFlight` but not yet running or still running. */
 let watchReindexPendingBatches = 0;
 
 export function getWatchSyncState(): Readonly<{
@@ -243,7 +167,6 @@ export function getWatchSyncState(): Readonly<{
   };
 }
 
-/** Give queued watcher work a bounded head start over query execution. */
 export async function drainWatchSync(timeoutMs = 1_000): Promise<void> {
   const deadline = performance.now() + timeoutMs;
   while (watchAwaitBatch !== undefined) {
@@ -268,14 +191,9 @@ export async function drainWatchSync(timeoutMs = 1_000): Promise<void> {
   }
 }
 
-/** A file that is written all the time must not hold an answer back for longer. */
 const SEEN_CHANGES_WAIT_MS = 1_000;
 const SEEN_CHANGES_POLL_MS = 20;
 
-/**
- * Wait until changes that the system has reported are queued. A backend holds
- * them back for a moment, until a file is written completely.
- */
 export async function awaitSeenChanges(): Promise<void> {
   const deadline = performance.now() + SEEN_CHANGES_WAIT_MS;
   while (watchHoldsChange?.() === true && performance.now() < deadline) {
@@ -287,10 +205,6 @@ export function isWatchActive(): boolean {
   return watchActive && !watchMissedChanges;
 }
 
-/**
- * Whether the index has every change from before this call: the watcher is
- * active, or its first look started after the call arrived.
- */
 export function isIndexFreshForCall(): boolean {
   return (
     isWatchActive() ||
@@ -298,7 +212,6 @@ export function isIndexFreshForCall(): boolean {
   );
 }
 
-/** Test-only escape hatch — drops the flag so a test that booted a fake watcher leaves a clean slate for siblings. */
 export function _resetWatchStateForTests(): void {
   watchActive = false;
   watchMissedChanges = false;
@@ -311,15 +224,10 @@ export function _resetWatchStateForTests(): void {
   watchReindexPendingBatches = 0;
 }
 
-/** Test-only escape hatch — flips the flag without booting a real watcher (for handleAudit prelude-skip tests). */
 export function _markWatchActiveForTests(): void {
   watchActive = true;
 }
 
-/**
- * With automatic indexing off, a server keeps a usable index up to date but
- * never builds one: its readers refuse and name `codemap --full`.
- */
 function serverMayNotBuild(coverage: "full" | "any"): boolean {
   return (
     isServerIndexing() &&
@@ -328,14 +236,6 @@ function serverMayNotBuild(coverage: "full" | "any"): boolean {
   );
 }
 
-/**
- * Standard `onPrime` callback for embedders that want `handleAudit` to
- * skip its incremental-index prelude. Runs an incremental reindex
- * against the current HEAD before the watcher is marked active, so
- * the "watcher is keeping the index live" claim is true on first
- * tool call (not just for events that arrive after boot). See the
- * `watchActive` JSDoc above + CodeRabbit on PR #47.
- */
 export function createPrimeIndex(opts: {
   quiet: boolean;
   label?: string;
@@ -355,13 +255,8 @@ export function createPrimeIndex(opts: {
 
 const IGNORE_FILE_POLL_MS = 500;
 
-/** For more files, check the whole project: a server does that in its child process. */
 const WHOLE_PROJECT_FILES = 500;
 
-/**
- * The indexed files at or below `paths`, and the new files among them that a
- * full index would take.
- */
 function resolveChangedFiles(paths: ReadonlySet<string>): string[] {
   const root = getProjectRoot();
   const files = new Set<string>();
@@ -411,21 +306,12 @@ function indexedFilesAt(db: CodemapDatabase, path: string): string[] {
           .query<{ path: string }>(
             "SELECT path FROM files WHERE path = ? OR (path > ? AND path < ?)",
           )
-          // "0" is the character after "/".
           .all(path, `${path}/`, `${path}0`);
   return rows.map((row) => row.path);
 }
 
-/**
- * Standard onChange callback every embedder uses (cmd-watch, serve
- * --watch, mcp --watch): open DB, run targeted reindex on the changed
- * paths or check the whole project, log a one-line status to stderr unless
- * `quiet`. Errors are caught + logged so a transient parse failure doesn't
- * kill the watch loop.
- */
 export function createReindexOnChange(opts: {
   quiet: boolean;
-  /** Optional label so serve/mcp embedders distinguish their stderr lines from a standalone watch session. */
   label?: string;
 }): (paths: ReadonlySet<string>) => Promise<void> {
   const prefix = opts.label ?? "codemap watch";
@@ -469,86 +355,31 @@ export function createReindexOnChange(opts: {
 }
 
 export interface WatchLoopOpts {
-  /** Project root the indexer is configured for. */
   root: string;
-  /** `getExcludeDirNames()` — passed in so the engine doesn't reach into runtime state. */
   excludeDirNames: ReadonlySet<string>;
-  /** `include` of the config; the default patterns when omitted. */
   include?: readonly string[];
-  /**
-   * Coalesced reindex callback. Path set is project-relative POSIX. For a path
-   * that is a folder, or is gone, anything at or below it may have changed;
-   * `""` is the whole project.
-   */
   onChange: (paths: ReadonlySet<string>) => void | Promise<void>;
-  /**
-   * Project-root-relative POSIX prefix for `<state-dir>/recipes/` file
-   * events. Defaults to `.codemap/recipes/` when omitted.
-   */
   recipesWatchPrefix?: string;
-  /**
-   * Optional priming callback — runs after `backend.start()` but BEFORE
-   * `isWatchActive()` flips to `true`. Embedders that want
-   * `handleAudit` to skip its incremental-index prelude MUST supply
-   * this (typically `() => runCodemapIndex({mode: 'incremental'})`),
-   * otherwise the watcher is "running but not yet caught up" — see the
-   * `watchActive` JSDoc above. A backend that needs time to get ready gets a
-   * second look. If undefined, the flag flips immediately
-   * (suitable for tests that don't care about audit prelude behavior).
-   */
   onPrime?: (isSecondLook?: boolean) => Promise<void>;
-  /** Override the default debounce; use 0 for testing. */
   debounceMs?: number;
-  /**
-   * Optional injected backend so tests don't need a real chokidar.
-   * Production leaves this undefined and we boot a real `FSWatcher`.
-   */
   backend?: WatchBackend;
 }
 
-/** `tree`: anything at or below the path may have changed or be gone. */
 export type WatchEventKind = "add" | "change" | "unlink" | "tree";
 
-/**
- * Backend abstraction so tests can drive the engine without spinning up
- * real filesystem watches (which are flaky in CI containers and would
- * pull chokidar into every test boot).
- */
 export interface WatchBackend {
-  /** Start watching `root`; emit `path` (absolute) on every {@link WatchEventKind}. */
   start(opts: {
     root: string;
     onEvent: (kind: WatchEventKind, absPath: string) => void;
     onError: (err: Error) => void;
   }): void;
-  /**
-   * Resolves when every change from now on is emitted. A backend without it
-   * is ready after `start`.
-   */
   whenReady?(): Promise<void>;
-  /**
-   * Whether a change to such a path was seen, but not emitted yet. Leaves out
-   * a file that is written all the time: waiting for it would never end.
-   */
   holdsChange?(isRelevant: (absPath: string) => boolean): boolean;
-  /** Async to mirror chokidar's `.close()`. */
   stop(): Promise<void>;
 }
 
-/**
- * Boot the watcher. Returns a handle the caller uses to stop the loop
- * (drains the debounce timer + closes the underlying watcher).
- *
- * `onChange` is invoked with project-relative POSIX paths; the absolute
- * → relative + slash-normalize translation happens here so handlers
- * never see backslashes on Windows.
- */
 export function runWatchLoop(opts: WatchLoopOpts): {
   stop: () => Promise<void>;
-  /**
-   * Resolves when the first `onPrime` finishes (immediate when absent). The
-   * watcher can become active later, see {@link WatchBackend.whenReady}.
-   */
   ready: Promise<void>;
 } {
   const debounceMs = opts.debounceMs ?? DEFAULT_DEBOUNCE_MS;
@@ -558,15 +389,9 @@ export function runWatchLoop(opts: WatchLoopOpts): {
     opts.include ?? DEFAULT_INCLUDE_PATTERNS,
   );
 
-  // `onPrime` checks the whole project.
   watchMissedChanges = false;
   firstLookSucceeded = false;
 
-  // Track in-flight onChange so stop() can drain. Serialise rather than
-  // overlap — concurrent reindexes against the same DB are pointless and
-  // can clash on writes. CodeRabbit caught the original fire-and-forget
-  // on PR #47 (a stop() that returned while an onChange was still
-  // re-indexing left the DB in a half-state).
   let inFlight: Promise<void> = Promise.resolve();
   const debouncer = createDebouncer((paths) => {
     watchReindexPendingBatches++;
@@ -609,10 +434,6 @@ export function runWatchLoop(opts: WatchLoopOpts): {
 
   let failed = false;
   const fail = (err: Error): void => {
-    // Backend dying mid-flight = we're no longer keeping the index
-    // live. Clear the flag so handleAudit re-enables its prelude
-    // until the embedder restarts the watcher (or process exits).
-    // CodeRabbit caught this on PR #47.
     watchActive = false;
     stopPolling();
     if (failed) return;
@@ -652,11 +473,6 @@ export function runWatchLoop(opts: WatchLoopOpts): {
     onError: fail,
   });
 
-  // Priming: only flip the active flag AFTER the optional catch-up
-  // resolves. Without this, a `mcp --watch audit` immediately after
-  // boot would skip the incremental-index prelude and read whatever
-  // was in `.codemap/index.db` from the prior run (potentially stale by N
-  // commits). CodeRabbit raised the freshness race on PR #47.
   let stopped = false;
   let primingDone: Promise<void>;
   let secondLook: Promise<void> | undefined;
@@ -680,14 +496,10 @@ export function runWatchLoop(opts: WatchLoopOpts): {
         console.error(
           `codemap watch: prime failed — ${msg} (handleAudit will continue running its prelude)`,
         );
-        // Leave watchActive = false; embedder may decide to stop or
-        // tolerate. We don't tear down here — the watcher is still
-        // catching new edits, just can't promise historical freshness.
       } finally {
         watchPrimeInFlight = false;
       }
     })();
-    // A change between the first look and `whenReady` was never emitted.
     const lookAgain = async (): Promise<void> => {
       try {
         await opts.onPrime!(true);
@@ -724,23 +536,13 @@ export function runWatchLoop(opts: WatchLoopOpts): {
   return {
     ready: primingDone,
     async stop() {
-      // Stop early so handleAudit doesn't keep skipping prelude while
-      // we're shutting down (any in-flight audit reads a "stale"
-      // signal which is the correct conservative behavior).
       stopped = true;
       watchActive = false;
       stopPolling();
-      // Wait for the priming pass to finish (if still running) so we
-      // don't tear down its DB connection out from under it.
       await primingDone;
       await secondLook;
-      // Force any pending debounced batch to fire one last time.
       debouncer.flushNow();
-      // Drain in-flight onChange (the just-fired batch + any prior
-      // ones still re-indexing).
       await inFlight;
-      // chokidar closes its watchers one by one. A server that is about to
-      // exit leaves that to the operating system.
       if (serverStopSignal()?.aborted !== true) await backend.stop();
       watchDebouncer = undefined;
       watchAwaitBatch = undefined;
@@ -752,12 +554,6 @@ export function runWatchLoop(opts: WatchLoopOpts): {
   };
 }
 
-/**
- * Convert an absolute path emitted by chokidar to a project-relative
- * POSIX path matching `files.path` storage format. Mirrors
- * `toProjectRelative` in `validate-engine.ts` (Windows backslashes →
- * forward slashes) but works on absolute inputs.
- */
 function toRelativePosix(root: string, absPath: string): string {
   const rel = relative(root, absPath);
   return sep === "/" ? rel : rel.split(sep).join("/");
