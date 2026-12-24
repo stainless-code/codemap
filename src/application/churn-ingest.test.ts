@@ -225,6 +225,52 @@ describe("ingestFileChurnFromGit", () => {
     }
   });
 
+  it("warns when the since ref is not found and loads no rows", () => {
+    mkdirSync(join(projectRoot, "src"), { recursive: true });
+    writeFileSync(join(projectRoot, "src/a.ts"), "v1\n");
+    commitAll("one");
+    writeFileSync(join(projectRoot, "src/a.ts"), "v2\n");
+    commitAll("two");
+
+    const db = openCodemapDatabase(":memory:");
+    const errors: string[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => {
+      errors.push(args.map(String).join(" "));
+    };
+    try {
+      createSchema(db);
+      insertFile(db, {
+        path: "src/a.ts",
+        content_hash: "a",
+        size: 10,
+        line_count: 1,
+        language: "typescript",
+        last_modified: 1,
+        indexed_at: 1,
+      });
+      const result = ingestFileChurnFromGit(db, {
+        projectRoot,
+        since: "nope-ref-xyz",
+        quiet: true,
+      });
+      expect(result.ok).toBe(false);
+      expect(result.reason).toContain("git log failed");
+      const row = db
+        .query<{ commit_count: number }>(
+          "SELECT commit_count FROM file_churn WHERE file_path = 'src/a.ts'",
+        )
+        .get();
+      expect(row).toBeNull();
+    } finally {
+      console.error = original;
+      closeDb(db);
+    }
+    expect(errors).toEqual([
+      '[churn] churn.since "nope-ref-xyz" was not found, so no Git history is counted from it.',
+    ]);
+  });
+
   it("skips gracefully when not a git repository", () => {
     const noGit = mkdtempSync(join(tmpdir(), "codemap-no-git-"));
     try {

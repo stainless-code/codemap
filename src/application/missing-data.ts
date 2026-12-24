@@ -1,5 +1,9 @@
+import { existsSync } from "node:fs";
+
+import { includeNoMatchMessage, isDefaultInclude } from "../config";
 import { getMeta, META_CLONES_ENABLED_KEY, META_FTS5_ENABLED_KEY } from "../db";
 import type { CodemapDatabase } from "../db";
+import { getChurnFilePath, getCodemapConfig } from "../runtime";
 import type { QueryBindValue } from "./query-engine";
 import { getQueryRecipeParams } from "./query-recipes";
 import { sqlSources } from "./sql-sources";
@@ -88,21 +92,45 @@ export function findMissingData(
       .filter(({ isOptional }) => !isOptional)
       .map(({ table }) => table),
   );
+  const missingChurnFile = missingChurnFilePath();
   const missing: MissingData[] = SOURCES.filter(
     (source) =>
       source.tables.some((table) => tables.has(table)) && source.isMissing(db),
-  ).map(({ message }) => ({ message, isBlind: true }));
+  ).map((source) => ({
+    message:
+      source.tables.includes("file_churn") && missingChurnFile !== null
+        ? `The configured churn file ${missingChurnFile} does not exist, and the index has no churn rows, so this answer says nothing about changes. Run Codemap in a Git repository, or load the history with \`codemap ingest-churn <file>\`.`
+        : source.message,
+    isBlind: true,
+  }));
   const rules = missingRules(
     db,
     tables,
     recipeId === RULE_RECIPE ? askedRuleKind(bindValues) : undefined,
   );
   if (rules !== undefined) missing.push({ message: rules, isBlind: true });
+  const include = missingInclude(db);
+  if (include !== undefined) missing.push(include);
   if (recipeId !== undefined && EXPORT_RECIPES.has(recipeId)) {
     const unreadable = findUnreadableExports(db);
     if (unreadable !== undefined) missing.push(unreadable);
   }
   return missing;
+}
+
+function missingInclude(db: CodemapDatabase): MissingData | undefined {
+  const config = getCodemapConfig();
+  if (isDefaultInclude(config.include)) return undefined;
+  if (db.query("SELECT 1 FROM files LIMIT 1").get() != null) return undefined;
+  return {
+    message: includeNoMatchMessage(config.include),
+    isBlind: true,
+  };
+}
+
+function missingChurnFilePath(): string | null {
+  const churnFile = getChurnFilePath();
+  return churnFile !== null && !existsSync(churnFile) ? churnFile : null;
 }
 
 function isEmpty(db: CodemapDatabase, table: "coverage" | "file_churn") {

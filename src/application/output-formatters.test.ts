@@ -32,6 +32,7 @@ import {
   hasLocatableRows,
   MERMAID_MAX_EDGES,
   noLocatableFindingsWarning,
+  unusableRowsWarning,
 } from "./output-formatters";
 
 let workDir: string;
@@ -616,6 +617,38 @@ describe("formatAnnotations", () => {
     expect(out).not.toContain("%0A");
     expect(out).not.toContain("%0D");
     expect(out).toContain("line1 line2 line3");
+  });
+});
+
+describe("unusableRowsWarning", () => {
+  it("names the missing edge columns for mermaid", () => {
+    expect(
+      unusableRowsWarning("mermaid", [{ name: "oldThing", file_path: "a.ts" }]),
+    ).toBe(
+      "codemap: --format mermaid: 1 row(s) have no from/to columns — these aren't edges, skipping. Mermaid needs rows shaped as {from, to, label?, kind?}.",
+    );
+    expect(
+      unusableRowsWarning("mermaid", [{ from: "a", to: "b" }]),
+    ).toBeUndefined();
+    expect(unusableRowsWarning("mermaid", [])).toBeUndefined();
+  });
+
+  it("names the missing edit columns for diff", () => {
+    expect(
+      unusableRowsWarning("diff", [{ name: "oldThing", file_path: "a.ts" }]),
+    ).toBe(
+      "codemap: --format diff: 1 row(s) have no file_path/line_start/before_pattern/after_pattern columns — these aren't edits, skipping.",
+    );
+    expect(
+      unusableRowsWarning("diff", [
+        {
+          file_path: "a.ts",
+          line_start: 1,
+          before_pattern: "x",
+          after_pattern: "y",
+        },
+      ]),
+    ).toBeUndefined();
   });
 });
 

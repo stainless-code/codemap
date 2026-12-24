@@ -28,8 +28,11 @@ WHERE kind = 'function'
   AND file_path LIKE 'src/%' ESCAPE '\'
 ORDER BY file_path ASC, line_start ASC;
 
--- Same query with FTS free text (--with-fts / fts5: true when source_fts populated):
--- `codemap show --query 'Auth' --with-fts --print-sql`
+-- Same query with FTS free text, when source_fts is populated
+-- (`--with-fts` / fts5: true and re-indexed). `codemap show --query 'Auth'
+-- --with-fts --print-sql` prints exactly this only then; while source_fts is
+-- empty it prints the name-LIKE query above and warns on stderr that FTS was
+-- requested but source_fts is empty:
 SELECT s.name, s.kind, s.file_path, s.line_start, s.line_end, s.signature,
        s.is_exported, s.parent_name, s.visibility
 FROM symbols s JOIN source_fts fts ON fts.file_path = s.file_path

@@ -200,6 +200,60 @@ describe("action.yml `Run codemap` step", () => {
     expect(result.sideEffects).toEqual(["glob-target"]);
   });
 
+  it("skips comment lines in params", () => {
+    const result = runCodemapStep({
+      MODE: "recipe",
+      RECIPE: "find-references",
+      PARAMS: "# optional key=value lines\nname=foo",
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.argv).toEqual([
+      "query",
+      "--recipe",
+      "find-references",
+      "--format",
+      "json",
+      "--params",
+      "name=foo",
+    ]);
+  });
+
+  it("warns instead of passing changed-since in audit mode", () => {
+    const result = runCodemapStep({
+      MODE: "audit",
+      FORMAT: "sarif",
+      BASE_REF: "main",
+      CHANGED_SINCE: "origin/main",
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.argv).toEqual([
+      "audit",
+      "--base",
+      "main",
+      "--format",
+      "sarif",
+    ]);
+    expect(result.stdout).toContain(
+      "::warning::codemap action: 'changed-since' input has no effect in mode 'audit'; it is only passed in recipe mode.",
+    );
+  });
+
+  it("warns instead of passing changed-since with a raw command", () => {
+    const result = runCodemapStep({
+      MODE: "command",
+      COMMAND: "query --recipe churn",
+      CHANGED_SINCE: "origin/main",
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.argv).toEqual(["query", "--recipe", "churn"]);
+    expect(result.stdout).toContain(
+      "::warning::codemap action: 'changed-since' input is ignored because 'command' is set; it is only passed in recipe mode without a raw command.",
+    );
+  });
+
   it("splits the raw command escape hatch without shell evaluation", () => {
     const result = runCodemapStep({
       MODE: "command",

@@ -6,7 +6,6 @@ import { createProjectPathNormalizer, projectRepoPrefix } from "../repo-paths";
 
 export type IndexFilesSelection =
   | { kind: "refuse"; reasons: string[] }
-  | { kind: "none-belongs" }
   | {
       kind: "index";
       targetFiles: string[];
@@ -82,10 +81,6 @@ export function selectIndexFiles(opts: {
     else skippedOutside++;
   }
 
-  const matchedOnDisk = entries.some((entry) => entry.onDisk);
-  if (!matchedOnDisk && indexedDeleted.size === 0) {
-    return { kind: "none-belongs" };
-  }
   return {
     kind: "index",
     targetFiles: entries

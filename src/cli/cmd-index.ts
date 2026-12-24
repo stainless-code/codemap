@@ -20,7 +20,12 @@ export async function runIndexCmd(opts: {
   churnSinceCli?: string | undefined;
   rest: string[];
 }): Promise<void> {
-  await bootstrapCodemap(opts);
+  try {
+    await bootstrapCodemap(opts);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
 
   const args = opts.rest;
   const rawPaths = parseIndexFilesArgs(args);
@@ -72,12 +77,6 @@ function chooseTargetFiles(rawPaths: string[]): string[] | undefined {
     for (const reason of selection.reasons) console.error(`codemap: ${reason}`);
     process.exit(1);
   }
-  if (selection.kind === "none-belongs") {
-    console.error(
-      `codemap: --files: none of the paths belongs to the project at ${root}; nothing was indexed.`,
-    );
-    return undefined;
-  }
   if (selection.skippedOutside > 0) {
     console.warn(
       `  --files: skipped ${selection.skippedOutside} path(s) outside this project`,
@@ -86,7 +85,13 @@ function chooseTargetFiles(rawPaths: string[]): string[] | undefined {
   for (const raw of selection.unmatched) {
     console.warn(`  --files: no project file matches "${raw}" (skipped)`);
   }
-  return selection.targetFiles;
+  if (selection.targetFiles.length > 0) return selection.targetFiles;
+  console.error(
+    selection.unmatched.length > 0
+      ? "codemap: --files: nothing was indexed."
+      : `codemap: --files: none of the paths belongs to the project at ${root}; nothing was indexed.`,
+  );
+  return undefined;
 }
 
 function openIndexedLookup():

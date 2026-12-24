@@ -160,7 +160,7 @@ async function refreshAndRead<T>(
       opts.label ?? "This query",
       () => {
         assertSchemaIsCurrent(config.databasePath);
-        return allowPartial ? read(readCheapIndexFreshness()) : read(null);
+        return read(readCheapIndexFreshness());
       },
       { allowPartial, allowUpgrade: false },
     );

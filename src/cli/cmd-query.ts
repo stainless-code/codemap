@@ -20,6 +20,7 @@ import {
   formatQueryRows,
   formattedOutputIncompatibility,
   noLocatableFindingsWarning,
+  unusableRowsWarning,
 } from "../application/output-formatters";
 import { compareQueryBaseline } from "../application/query-baseline";
 import { resolveBucketizer } from "../application/query-engine";
@@ -798,7 +799,9 @@ The CLI does not cap row count — use SQL LIMIT (and ORDER BY) when you need a 
 Flags:
   --no-auto-index         Query the existing index without building or refreshing it. A
                           partial (scoped) index still answers a scoped recipe; a
-                          whole-repo run on one refuses instead of reading it.
+                          whole-repo run on one refuses instead of reading it. The
+                          stale warning covers commits after the index and pending
+                          sync only; uncommitted edits are not mentioned.
   --ephemeral             Answer from an in-memory index and write nothing: no
                           <state-dir>/index.db, no WAL/SHM, no index.lock, no audit
                           cache, no .gitignore / config reconciliation, no baselines,
@@ -1372,6 +1375,8 @@ function printFormattedQuery(
       ci: opts.ci === true,
     });
     if (locWarning !== undefined) console.error(locWarning);
+    const unusableWarning = unusableRowsWarning(opts.format, rows);
+    if (unusableWarning !== undefined) console.error(unusableWarning);
 
     const formatted = formatQueryRows({
       rows,

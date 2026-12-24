@@ -1,3 +1,5 @@
+import { statSync } from "node:fs";
+
 import { ensureStateConfig } from "../application/state-config";
 import {
   ensureStateGitignore,
@@ -38,6 +40,7 @@ export async function bootstrapCodemap(
   // Canonical spellings up front so the sanity check below compares like with
   // like on symlinked roots.
   const root = canonicalFsPath(opts.root);
+  assertProjectFolderExists(root);
   const stateDir = canonicalFsPath(
     resolveStateDir({ root, cliFlag: opts.stateDir }),
   );
@@ -62,5 +65,15 @@ export async function bootstrapCodemap(
     throw new Error(
       `bootstrap: state-dir mismatch (resolved ${stateDir}, runtime got ${getStateDir()})`,
     );
+  }
+}
+
+function assertProjectFolderExists(root: string): void {
+  const stat = statSync(root, { throwIfNoEntry: false });
+  if (stat === undefined) {
+    throw new Error(`Codemap: project folder ${root} does not exist.`);
+  }
+  if (!stat.isDirectory()) {
+    throw new Error(`Codemap: project folder ${root} is not a folder.`);
   }
 }

@@ -40,7 +40,7 @@ export default defineConfig({
 });
 ```
 
-JSON works the same (no `defineConfig`). Setting **`include` replaces** the default glob list entirely — it does not merge.
+JSON works the same (no `defineConfig`). Setting **`include` replaces** the default glob list entirely — it does not merge. A pattern that ends with `/` or names an existing folder means everything in that folder. When the configured patterns match no file, Codemap says so on stderr and treats query and gate answers as blind — a gate fails instead of passing on an empty index.
 
 ## Common knobs
 

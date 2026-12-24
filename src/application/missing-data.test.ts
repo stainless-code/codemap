@@ -191,6 +191,86 @@ describe("a gate on data that is missing", () => {
   });
 });
 
+describe("include patterns that match nothing", () => {
+  const project = createProject({ "src/a.ts": "export function a() {}" });
+  const MESSAGE =
+    'The "include" patterns (/src/**) match no files, so the index is empty and this answer says nothing about the code. Fix the patterns in the Codemap config.';
+
+  it("a folder pattern indexes everything in the folder", () => {
+    for (const include of [["src/"], ["src"]]) {
+      project.configure({ include });
+      const result = project.run("query", "--json", "SELECT name FROM symbols");
+      expect(result.status, result.stderr).toBe(0);
+      expect(JSON.parse(result.stdout)).toEqual([{ name: "a" }]);
+      expect(result.stderr).not.toContain("match no files");
+    }
+  });
+
+  it("query says so on stderr and keeps the JSON", () => {
+    project.configure({ include: ["/src/**"] });
+    const result = project.run("query", "--json", "SELECT name FROM symbols");
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual([]);
+    expect(result.stderr).toContain(MESSAGE);
+  });
+
+  it("makes --ci fail", () => {
+    project.configure({ include: ["/src/**"] });
+    const result = project.run(
+      "query",
+      "--recipe",
+      "deprecated-symbols",
+      "--ci",
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(MESSAGE);
+  });
+
+  it("fails a gate instead of passing on an empty index", () => {
+    project.configure({
+      include: ["/src/**"],
+      gates: [
+        {
+          name: "Check",
+          recipe: "deprecated-symbols",
+          level: "error",
+          max: 0,
+        },
+      ],
+    });
+    const result = project.run("gate", "--json");
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout).error).toContain(MESSAGE);
+  });
+});
+
+describe("a churn file that does not exist", () => {
+  const project = createProject({ "a.ts": "export function a() {}" });
+
+  it("warns on stderr when the churn file cannot be loaded", () => {
+    project.configure({ churn: { file: "nope.json" } });
+    const result = project.run();
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stderr).toContain("churn file not found:");
+    expect(result.stderr).toContain("nope.json");
+    expect(result.stderr).toContain("using Git history instead");
+  });
+
+  it("names the file in the churn notice", () => {
+    project.configure({ churn: { file: "nope.json" } });
+    const result = project.run(
+      "query",
+      "--json",
+      "--recipe",
+      "churn-complexity-hotspots",
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stderr).toContain("churn file");
+    expect(result.stderr).toContain("nope.json");
+    expect(result.stderr).toContain("does not exist");
+  });
+});
+
 describe("features that are on", () => {
   const project = createProject(
     {

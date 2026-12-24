@@ -157,6 +157,91 @@ describe("lookups after files changed", () => {
     expect(old.stdout).toBe(before.stdout);
   }, 120_000);
 
+  it("query without auto-index names the commit the index is behind", () => {
+    const stateDir = join(folder, "state-head");
+    const head = () =>
+      spawnSync("git", ["rev-parse", "HEAD"], {
+        cwd: root,
+        encoding: "utf8",
+      }).stdout.trim();
+    const builtAt = head();
+    expect(codemap(stateDir, "--full").status).toBe(0);
+
+    write("src/edited.ts", caller("editedAgain"));
+    git("add", ".");
+    git("commit", "-q", "-m", "second");
+    const nowHead = head();
+
+    const { stdout, stderr, status } = codemap(
+      stateDir,
+      "query",
+      "--json",
+      "--no-auto-index",
+      "SELECT name FROM symbols WHERE name = 'editedAgain'",
+    );
+    expect(status).toBe(0);
+    expect(JSON.parse(stdout)).toEqual([]);
+    expect(stderr).toBe(
+      `Index was built at ${builtAt.slice(0, 7)} but HEAD is ${nowHead.slice(0, 7)}; run \`codemap\` to catch up.\n`,
+    );
+  }, 120_000);
+
+  it("a folder include finds new files by index, --files and watcher", async () => {
+    mkdirSync(join(root, ".codemap"), { recursive: true });
+    writeFileSync(
+      join(root, ".codemap", "config.json"),
+      JSON.stringify({ include: ["src"] }),
+    );
+    const stateDir = join(folder, "state-include");
+    const names = () =>
+      (
+        JSON.parse(
+          codemap(
+            stateDir,
+            "query",
+            "--json",
+            "--no-auto-index",
+            "SELECT name FROM symbols ORDER BY name",
+          ).stdout,
+        ) as { name: string }[]
+      ).map((row) => row.name);
+    expect(codemap(stateDir, "--full").status).toBe(0);
+    expect(names()).toContain("target");
+
+    write("src/new.ts", "export function brandNew() {}\n");
+    expect(codemap(stateDir).status).toBe(0);
+    expect(names()).toContain("brandNew");
+
+    write("src/viaFiles.ts", "export function viaFiles() {}\n");
+    expect(codemap(stateDir, "--files", "src/viaFiles.ts").status).toBe(0);
+    expect(names()).toContain("viaFiles");
+
+    const watch = spawn(
+      process.execPath,
+      [
+        CLI,
+        "--root",
+        root,
+        "--state-dir",
+        stateDir,
+        "watch",
+        "--debounce",
+        "100",
+      ],
+      { cwd: root, stdio: "ignore" },
+    );
+    try {
+      write("src/watched.ts", "export function watchedNew() {}\n");
+      const deadline = Date.now() + 15_000;
+      while (Date.now() < deadline && !names().includes("watchedNew")) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      expect(names()).toContain("watchedNew");
+    } finally {
+      watch.kill();
+    }
+  }, 120_000);
+
   it("name `codemap --full` without an index when automatic indexing is off", () => {
     const state = join(folder, "state");
     mkdirSync(state);
@@ -205,6 +290,47 @@ describe("lookups after files changed", () => {
         }
       } finally {
         for (const dir of [state, empty]) chmodSync(dir, 0o700);
+      }
+    },
+    120_000,
+  );
+
+  it("says a missing project folder does not exist, for query and bare codemap", () => {
+    const missing = join(folder, "nope");
+    for (const args of [[], ["query", "--json", "SELECT 1"]]) {
+      const run = spawnSync(
+        process.execPath,
+        [CLI, "--root", missing, ...args],
+        { cwd: folder, encoding: "utf8" },
+      );
+      expect({
+        args,
+        status: run.status,
+        output: run.stdout + run.stderr,
+      }).toEqual({
+        args,
+        status: 1,
+        output: expect.stringContaining(
+          `project folder ${missing} does not exist`,
+        ),
+      });
+      expect(run.stdout + run.stderr).not.toContain("can't write to");
+    }
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "bare codemap prints the read-only sentence without a stack trace",
+    () => {
+      const state = join(root, "state");
+      chmodSync(root, 0o500);
+      try {
+        const { stdout, stderr, status } = codemap(state);
+        expect(status).toBe(1);
+        expect(stderr).toContain("can't write to");
+        expect(stderr).not.toContain("writeToStateDir");
+        expect(stdout).not.toContain("codeframe");
+      } finally {
+        chmodSync(root, 0o700);
       }
     },
     120_000,

@@ -270,13 +270,23 @@ runs:
         elif [ "$MODE" = "recipe" ]; then
           ARGS+=(query --recipe "$RECIPE" --format "$FORMAT")
           while IFS= read -r line; do
-            [ -n "$line" ] && ARGS+=(--params "$line")
+            [ -n "$line" ] || continue
+            case "$line" in \#*) continue ;; esac
+            ARGS+=(--params "$line")
           done <<< "$PARAMS"
           [ -n "$BASELINE" ] && ARGS+=(--baseline "$BASELINE")
         fi
 
+        if [ -n "$CHANGED_SINCE" ]; then
+          if [ -z "$COMMAND" ] && [ "$MODE" = "recipe" ]; then
+            ARGS+=(--changed-since "$CHANGED_SINCE")
+          elif [ -n "$COMMAND" ]; then
+            echo "::warning::codemap action: 'changed-since' input is ignored because 'command' is set; it is only passed in recipe mode without a raw command."
+          else
+            echo "::warning::codemap action: 'changed-since' input has no effect in mode '$MODE'; it is only passed in recipe mode."
+          fi
+        fi
         if [ "$MODE" != "gate" ] || [ -n "$COMMAND" ]; then
-          [ -n "$CHANGED_SINCE" ] && ARGS+=(--changed-since "$CHANGED_SINCE")
           [ -n "$GROUP_BY" ] && ARGS+=(--group-by "$GROUP_BY")
         fi
 
