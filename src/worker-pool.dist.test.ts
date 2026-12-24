@@ -4,7 +4,13 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -65,4 +71,56 @@ describe("node dist --full exit delay", () => {
     },
     8_000,
   );
+});
+
+describe("a write that fails while the workers parse ahead", () => {
+  const source = join(import.meta.dir, "index.ts");
+  const commands = [
+    {
+      runtime: "node",
+      command: ["node", distEntry],
+      isThere: existsSync(distEntry),
+    },
+    { runtime: "bun", command: [process.execPath, source], isThere: true },
+  ];
+  for (const { runtime, command, isThere } of commands) {
+    // Windows has no limit for the size of a file.
+    test.skipIf(!isThere || process.platform === "win32")(
+      `ends ${runtime} with the error of the write`,
+      async () => {
+        const root = mkdtempSync(join(tmpdir(), "codemap-write-fails-"));
+        try {
+          mkdirSync(join(root, "src"));
+          for (let file = 0; file < 600; file++) {
+            const lines = Array.from(
+              { length: 120 },
+              (_, i) =>
+                `export function f${file}_${i}(a: number) { return g${i}(a) + a; }`,
+            );
+            writeFileSync(join(root, `src/f${file}.ts`), lines.join("\n"));
+          }
+          const proc = Bun.spawn(
+            [
+              "/bin/sh",
+              "-c",
+              'ulimit -f 8000; exec "$0" "$@"',
+              ...command,
+              "--root",
+              root,
+              "--full",
+            ],
+            { stdout: "ignore", stderr: "pipe", timeout: 20_000 },
+          );
+          const stderr = await new Response(proc.stderr).text();
+          expect(await proc.exited).toBe(1);
+          expect(stderr).toContain("disk I/O error");
+          expect(stderr).not.toContain("workers were stopped");
+          expect(stderr).not.toMatch(/unhandled/i);
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      },
+      30_000,
+    );
+  }
 });

@@ -103,12 +103,6 @@ function createParseWorkerSession(): ParseWorkerSession {
   let generation = 0;
   let pending: PendingParse | undefined;
 
-  const clearPending = (): void => {
-    if (pending === undefined) return;
-    pending.clearTimer();
-    pending = undefined;
-  };
-
   const settleSuccess = (data: WorkerOutput): void => {
     if (!pending || pending.gen !== generation) return;
     const { resolve, clearTimer } = pending;
@@ -157,7 +151,7 @@ function createParseWorkerSession(): ParseWorkerSession {
   };
 
   const disposeSession = (terminateWorker: () => void): void => {
-    clearPending();
+    settleError(workersStopped());
     generation++;
     terminateWorker();
   };
@@ -385,6 +379,9 @@ function splitWorkerChunks(filePaths: readonly string[]): string[][] {
   return chunks;
 }
 
+const workersStopped = (): Error =>
+  new Error("The parse workers were stopped before they parsed the files.");
+
 interface ParseLane {
   session?: ParseWorkerSession;
   processed: number;
@@ -408,12 +405,16 @@ export class ParseWorkers {
   }
 }
 
-/** Calls that share `workers` queue up for them; the caller disposes them. */
+/**
+ * Calls that share `workers` queue up for them; the caller disposes them. Calls
+ * that wait then, and later ones, fail.
+ */
 export function parseFilesParallel(
   filePaths: string[],
   config?: Pick<ResolvedCodemapConfig, "root" | "fts5" | "clones">,
   workers?: ParseWorkers,
 ): Promise<PackedFile[]> {
+  if (workers?.isDisposed) return Promise.reject(workersStopped());
   if (filePaths.length === 0) return Promise.resolve([]);
 
   const {
@@ -471,7 +472,7 @@ export function parseFilesParallel(
     chunks.map((chunk, index) => {
       const lane = pool.lane(index);
       const parsed = lane.queue.then(async () => {
-        if (pool.isDisposed) return [];
+        if (pool.isDisposed) throw workersStopped();
         const results: PackedFile[] = [];
         for (let i = 0; i < chunk.length; i += recycleEvery) {
           if (lane.processed >= recycleEvery) {
