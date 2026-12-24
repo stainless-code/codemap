@@ -1,9 +1,3 @@
-/**
- * Binding resolver per [R.12]. Two-phase: one SELECT per table into
- * memory, then per-reference resolution in scope-walk → imports →
- * globals → unresolved order. Re-export chains defer to Tier 6.
- */
-
 import { appendRows } from "../append-rows";
 import type {
   BindingRow,
@@ -15,9 +9,6 @@ import type {
 } from "../db";
 import { insertBindings, insertReExportChains } from "../db";
 
-// TypeScript built-in type names — `Record`, `Partial`, etc. plus the
-// stdlib types DOM exposes (`RegExp`, `Map`, `Set`, …). Used only for
-// kind='type' refs.
 const TYPE_GLOBALS = new Set([
   "Record",
   "Partial",
@@ -104,7 +95,6 @@ const TYPE_GLOBALS = new Set([
   "Headers",
   "Request",
   "Response",
-  // DOM HTML element types — TS DOM lib.
   "Element",
   "Node",
   "HTMLDivElement",
@@ -136,7 +126,6 @@ const TYPE_GLOBALS = new Set([
   "HTMLScriptElement",
   "HTMLLinkElement",
   "HTMLStyleElement",
-  // SVG types.
   "SVGElement",
   "SVGSVGElement",
   "SVGGElement",
@@ -148,7 +137,6 @@ const TYPE_GLOBALS = new Set([
   "SVGPolylineElement",
   "SVGLineElement",
   "SVGTextElement",
-  // DOM event types (TS DOM, distinct from React Synthetic events).
   "EventListener",
   "EventListenerOrEventListenerObject",
   "MouseEvent",
@@ -169,7 +157,6 @@ const TYPE_GLOBALS = new Set([
   "PopStateEvent",
   "HashChangeEvent",
   "BeforeUnloadEvent",
-  // Web APIs.
   "IntersectionObserver",
   "IntersectionObserverEntry",
   "IntersectionObserverInit",
@@ -200,8 +187,6 @@ const TYPE_GLOBALS = new Set([
   "NamedNodeMap",
   "CSSStyleDeclaration",
   "CSSStyleSheet",
-  // React ambient types (commonly used without explicit import via
-  // `React.X` namespace or implicit `JSX.IntrinsicElements`).
   "ReactNode",
   "ReactElement",
   "ReactChild",
@@ -258,8 +243,7 @@ const TYPE_GLOBALS = new Set([
   "LabelHTMLAttributes",
 ]);
 
-// Conservative set — DOM + Node + ES2022 mainline only. Extending bumps
-// the false-positive rate on `unresolved` recipes (typo detection).
+// Conservative set — DOM + Node + ES2022 mainline only.
 const GLOBALS = new Set([
   "console",
   "window",
@@ -353,8 +337,6 @@ const GLOBALS = new Set([
   // `React.useState(...)` / `React.createElement(...)` in transpiled
   // output and component code without an explicit import.
   "React",
-  // Constructor-callable Web APIs (`new IntersectionObserver(…)`, etc.) not
-  // already listed above.
   "IntersectionObserver",
   "ResizeObserver",
   "MutationObserver",
@@ -378,11 +360,6 @@ type IndexedSymbol = SymbolEntry &
     | "kind"
     | "body_line_count"
   > & {
-    /**
-     * `declare global { namespace X }`. The parser resets an augmentation body
-     * to module scope, so only the signature tells the two declaration spaces
-     * apart — a file-local `namespace X` must win over it.
-     */
     globalAugmentation?: boolean;
     moduleSignature?: boolean;
   };
@@ -413,11 +390,6 @@ function namespaceDeclarationKey(
   return JSON.stringify([filePath, name, line, scopeLocalId]);
 }
 
-/**
- * Namespace declaration for a scope row, keyed by the declaration's enclosing
- * scope. The scope row's parent is that same scope, except in a global
- * augmentation where the parser resets the declaration to module scope (0).
- */
 function takeNamespaceDeclaration(
   declarations: Map<string, NamespaceDeclaration[]>,
   file: string,
@@ -441,41 +413,12 @@ export function isQuotedModule(
   return /^(?:declare )?module ["']/.test(signature ?? "");
 }
 
-/**
- * `declare global { namespace X }`. The parser resets an augmentation body to
- * module scope, so the scope row cannot tell the declaration apart from a
- * file-local `namespace X` and the signature carries the marker instead. The
- * two declare different spaces: a global augmentation never merges with a
- * file-local declaration of the same name.
- */
 export function isGlobalAugmentation(
   signature: SymbolRow["signature"] | null | undefined,
 ): boolean {
   return /^(?:declare )?global /.test(signature ?? "");
 }
 
-/**
- * Group keys of one namespace scope. Membership never looks at `export`:
- * TypeScript merges same-named declarations in one scope either way, and the
- * modifier only decides whether the group is published (see
- * `isNamespaceGroupExported`) and how far it reaches (see
- * `assignNamespaceGroups`):
- *
- * - a published group merges across the declarations of its parent, so two
- *   exported `Outer.API` declarations in two `namespace Outer` blocks are one
- *   namespace (`merged`) — only for the declarations that carry `export`
- *   themselves, see `assignNamespaceGroups`;
- * - a group nothing exports stays inside the declaration that holds it, so the
- *   `namespace P` of two `Outer` declarations are two private namespaces and a
- *   member of one is not visible in the other (`local`);
- * - at module level both anchors are the same scope, so the declarations merge
- *   whatever the modifier says.
- *
- * `external` and `globalAugmentation` separate the declaration spaces that
- * reset to module scope: an ambient external module and a `declare global`
- * body each hold their own declarations, which a module-level `namespace` of
- * the same name does not join.
- */
 function namespaceGroupKeys(
   file: string,
   parent: number,
@@ -513,10 +456,8 @@ function namespaceGroupKeys(
   };
 }
 
-/** Namespace scope row plus the facts grouping needs, resolved once. */
 interface NamespaceScopeFacts {
   scope: NamespaceScope;
-  /** Scope that contains the namespace: the key of its declaration row. */
   parent: number;
   external: boolean;
   globalAugmentation: boolean;
@@ -540,18 +481,6 @@ function scopeDepth(
   return depth;
 }
 
-/**
- * Assign every namespace scope to its merged group. A group spans the
- * declarations of one name in one scope, which may sit in different parent
- * declarations; a group is published when any of its declarations is exported,
- * and only then does it merge across those parent declarations.
- *
- * Merging across parent declarations is per declaration, not per name: a
- * declaration with no `export` does not join a published declaration that sits
- * in another block. TypeScript keeps `namespace Outer { namespace API {} }`
- * separate from `namespace Outer { export namespace API {} }` — the private one
- * stays local to its block, while two exported declarations do merge.
- */
 function assignNamespaceGroups(
   facts: readonly NamespaceScopeFacts[],
   groups: Map<string, Map<number, number>>,
@@ -629,7 +558,6 @@ function assignNamespaceGroups(
           : keys[position].local;
       let group = groupIds.get(key);
       if (group === undefined) {
-        // Group IDs are distinct from lexical scope IDs.
         group = -(groupIds.size + 1);
         groupIds.set(key, group);
       }
@@ -652,18 +580,12 @@ function compareStrings(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** The declaration facts that key a namespace's merged group. */
 interface NamespaceDeclarationKeyInput {
   name: string;
   line_start: number;
   scope_local_id: number;
 }
 
-/**
- * Merged group a namespace declaration's body belongs to. A declaration row
- * records the scope that *contains* the namespace, so the declaration's own
- * (name, line, containing scope) is what the loaded index keys groups by.
- */
 function namespaceGroupOfDeclaration(
   file: string,
   declaration: NamespaceDeclarationKeyInput,
@@ -681,15 +603,6 @@ function namespaceGroupOfDeclaration(
     );
 }
 
-/**
- * Whether a namespace declaration's merged group is exported. TypeScript merges
- * same-named declarations, so one `export` publishes every declaration of the
- * group: `namespace API {}` followed by `export namespace API {}` exports both.
- * The single row a name lookup happens to return may not be the exported one,
- * so the group answers instead of that row. Group membership never looks at the
- * modifier (see `namespaceGroupKeys`): this is the one place exportedness is
- * read for a namespace.
- */
 export function isNamespaceGroupExported<
   T extends Pick<
     IndexedSymbol,
@@ -726,11 +639,6 @@ export function isNamespaceGroupExported<
   );
 }
 
-/**
- * Member of a merged namespace group at `scope` that satisfies `matches`.
- * A matcher is a hard filter: a sibling declaration in the other TypeScript
- * lookup space is not a fallback candidate.
- */
 export function findMergedNamespaceMember<
   T extends Pick<IndexedSymbol, "is_exported" | "scope_local_id">,
 >(
@@ -753,7 +661,6 @@ export function findMergedNamespaceMember<
   return undefined;
 }
 
-/** Member of a namespace declaration that is exported through its group. */
 export function resolveNamespaceMemberSymbol<
   T extends Pick<IndexedSymbol, "scope_local_id" | "is_exported">,
 >(
@@ -791,10 +698,6 @@ export function resolveNamespaceMemberSymbol<
   );
 }
 
-/**
- * Member of a namespace a value reference can reach: exported members that
- * occupy the value space (functions, consts, merged classes, enums).
- */
 export function resolveNamespaceValueMember(
   ctx: BindingIndexContext,
   namespace: {
@@ -816,9 +719,6 @@ export function resolveNamespaceValueMember(
   if (member?.kind !== "function" || member.body_line_count != null) {
     return member;
   }
-  // An overload set emits signatures before the implementation; a call lands
-  // on the implementation when the same declaration scope provides one, and
-  // keeps the signature when the body lives elsewhere (e.g. a .d.ts).
   return (
     resolveNamespaceMemberSymbol(
       ctx.symbolsInFile,
@@ -875,10 +775,8 @@ interface ImportSpec {
   resolved_path?: string | null;
 }
 
-/** In-memory indexes shared by reference binding and call-site resolution. */
 export interface BindingIndexContext {
   symbolsInFile: (file: string) => Map<string, IndexedSymbol[]> | undefined;
-  /** Full symbol row for a resolved id (call-site member receivers). */
   symbolsById: (id: number) => IndexedSymbol | undefined;
   scopeParents: Map<string, Map<number, number | null>>;
   namespaceGroups: Map<string, Map<number, number>>;
@@ -912,8 +810,6 @@ function bindingRows<T>(
       .query<T>(sql + ` AND ${fileColumn} = ?` + order)
       .all(filePaths[0]!);
   }
-  // One statement per chunk: a scoped pass can name thousands of files, and
-  // SQLite caps the parameters of a single statement.
   const rows: T[] = [];
   for (let i = 0; i < filePaths.length; i += BINDING_IN_CHUNK) {
     const chunk = filePaths.slice(i, i + BINDING_IN_CHUNK);
@@ -1071,8 +967,6 @@ export function loadBindingIndexContext(
     }
     return symbolsByFile.get(file);
   };
-  // Scoped contexts load files lazily; a receiver symbol can live outside the
-  // scope, so fall back to a primary-key read and cache the row.
   const findSymbolById = (id: number): IndexedSymbol | undefined => {
     const cached = symbolsById.get(id);
     if (cached) return cached;
@@ -1142,8 +1036,6 @@ export function loadBindingIndexContext(
     });
   }
 
-  // Read resolved_path from `imports`, not `dependencies` — the latter
-  // is (from_path, to_path)-only, no module specifier.
   const depsByFile = new Map<string, Map<string, string>>();
   const depRows = bindingRows<{
     file_path: string;
@@ -1203,7 +1095,6 @@ export function loadBindingIndexContext(
   };
 }
 
-/** Resolve a value reference at a scope — shared by bindings and call resolver. */
 export function resolveNameAtSite(
   ctx: BindingIndexContext,
   site: {
@@ -1236,7 +1127,6 @@ export function resolveNameAtSite(
   };
 }
 
-/** Track reverse edges across source row replacement within a single index pass. */
 export function createBindingResolveScope(db: CodemapDatabase) {
   const barrels = new Map<string, Set<string>>();
   const importers = new Map<string, Set<string>>();
@@ -1246,8 +1136,6 @@ export function createBindingResolveScope(db: CodemapDatabase) {
     target: string;
   }
 
-  // Re-export targets are indexed static dependencies. Exports distinguish
-  // barrels from ordinary importers sharing the same dependency index.
   const findBarrels = db.query<{ file_path: string }>(
     `SELECT d.from_path AS file_path FROM dependencies d
      WHERE d.to_path = ? AND d.kind = 'static' AND EXISTS (
@@ -1280,8 +1168,6 @@ export function createBindingResolveScope(db: CodemapDatabase) {
     return [...scope];
   };
 
-  // Preserve cached incoming edges from untouched files. A cache miss after
-  // replacement reads the current graph directly.
   const refresh = (changedSources: readonly string[]) => {
     const changed = new Set(changedSources);
     if (!changed.size) return;
@@ -1316,11 +1202,9 @@ export function createBindingResolveScope(db: CodemapDatabase) {
 
 interface NamesAt {
   names: Set<string>;
-  /** Names that arrived through `export *`. */
   starred: Set<string>;
 }
 
-/** Follows names from the files that publish them through every re-export. */
 function followReExports(
   db: CodemapDatabase,
   published: ReadonlyMap<string, ReadonlySet<string>>,
@@ -1370,15 +1254,10 @@ function followReExports(
   return reached;
 }
 
-/**
- * Files that import one of the names from the file that publishes it, directly
- * or through re-exports.
- */
 export function filesImportingNames(
   db: CodemapDatabase,
   published: ReadonlyMap<string, ReadonlySet<string>>,
 ): string[] {
-  // A whole module may be used for any name.
   const importersOf = db.query<{ file_path: string }>(
     `SELECT DISTINCT i.file_path
      FROM imports i LEFT JOIN import_specifiers s ON s.import_id = i.id
@@ -1398,11 +1277,6 @@ export function filesImportingNames(
   return [...files];
 }
 
-/**
- * Whether `export *` publishes one of the names next to the same name from
- * another file, there or in the file itself. They hide each other, so a type
- * can appear or vanish.
- */
 export function canHideNames(
   db: CodemapDatabase,
   path: string,
@@ -1444,8 +1318,6 @@ interface ReferenceSite {
   is_qualifier: number;
 }
 
-// Skip kind='member' refs — property access RHS isn't a binding.
-// Consumers querying for member usage filter `kind='member'` directly.
 const REFERENCE_SITES_SQL = `SELECT id, file_path, name, scope_local_id, kind, line_start, column_start, is_write, unindexed_scope_local_id, is_qualifier FROM "references" WHERE kind != 'member'`;
 
 export function resolveBindings(
@@ -1453,8 +1325,6 @@ export function resolveBindings(
   filePaths?: string[],
 ): BindingRow[] {
   if (filePaths?.length === 0) return [];
-  // Chunking keeps a scoped pass to one statement per chunk instead of one
-  // per path.
   const refs = bindingRows<ReferenceSite>(db, REFERENCE_SITES_SQL, filePaths);
 
   const ctx = loadBindingIndexContext(db, filePaths);
@@ -1475,13 +1345,7 @@ const MAX_REEXPORT_DEPTH = 10;
  * so the regression test can assert the ceilings.
  */
 export interface StarRouteCacheLimits {
-  /** Branch references retained across every materialised table in one pass. */
   readonly totalBranchRefs: number;
-  /**
-   * Reach-file entries retained across every on-demand file → targets index in
-   * one pass. An index costs one entry per (target, reached file), so this
-   * bounds what the table budget cannot: the reach lists themselves.
-   */
   readonly totalReachEntries: number;
 }
 
@@ -1500,23 +1364,13 @@ export interface ReExportChainOptions {
   starRouteCache?: Partial<StarRouteCacheLimits>;
 }
 
-/** Retained star-route memory accounting, reported by `resolveReExportChains`. */
 export interface StarRouteCacheStats {
-  /** Name → branches entries retained in memory. */
   materializedEntries: number;
-  /** Branch references those entries hold. */
   materializedBranchRefs: number;
-  /** Star barrels whose routes are resolved per lookup instead. */
   onDemandBarrels: number;
-  /** Reach-file entries those barrels' file → targets indexes retain. */
   onDemandReachEntries: number;
 }
 
-/**
- * TypeScript lookup space of a reference kind. Type positions never consult
- * value declarations and vice versa, so a merged-namespace homonym must match
- * the space exactly instead of falling back to the sibling declaration.
- */
 function matchesReferenceSpace(
   symbol: IndexedSymbol,
   kind: ReferenceRow["kind"],
@@ -1527,14 +1381,12 @@ function matchesReferenceSpace(
     case "type-param": {
       return kind === "type";
     }
-    // A class member is reached through its object, never by its bare name.
     case "method":
     case "property":
     case "getter":
     case "setter": {
       return false;
     }
-    // Class, enum, and namespace declarations occupy both spaces.
     case "class":
     case "enum":
     case "namespace": {
@@ -1546,12 +1398,6 @@ function matchesReferenceSpace(
   }
 }
 
-/**
- * Declaration in the reference's own space at one scope. A namespace creates a
- * namespace name, not a type, so `let record: Model` takes `interface Model`
- * over `namespace Model`. One rule for every type reference: the left side of
- * `Model.Item` is not told apart from a bare `Model` (#383).
- */
 function findScopeSpaceMember(
   candidates: readonly IndexedSymbol[],
   inScope: (candidate: IndexedSymbol) => boolean,
@@ -1571,7 +1417,6 @@ function findScopeSpaceMember(
   );
 }
 
-/** Merged-namespace sibling in the reference's own space, same rule. */
 function findMergedSpaceMember(
   candidates: readonly IndexedSymbol[],
   scope: number,
@@ -1587,11 +1432,6 @@ function findMergedSpaceMember(
   );
 }
 
-/**
- * Declaration that occupies only the type space at `scope`. Used after the
- * reference's own space misses at an export identifier, which publishes
- * whatever the name denotes.
- */
 function findTypeSpaceMember(
   candidates: readonly IndexedSymbol[],
   inScope: (candidate: IndexedSymbol) => boolean,
@@ -1644,7 +1484,6 @@ function resolveOne(
     ref.kind !== "type" &&
     ref.is_write === 0 &&
     ctx.isExportSite(ref.file_path, ref.line_start, ref.column_start);
-  // Same-file scope walk — innermost match wins (shadow-correct).
   const fileSymbols = symbolsInFile(ref.file_path);
   const candidates = fileSymbols?.get(ref.name);
   if (candidates?.length) {
@@ -1653,9 +1492,6 @@ function resolveOne(
     let scope: number | null = ref.scope_local_id;
     while (scope !== null && scope !== undefined) {
       if (scope === ref.unindexed_scope_local_id) break;
-      // A `declare global` body resets to module scope, so its declarations
-      // share the scope row with the file's own: the file-local declaration
-      // wins whatever order the two appear in.
       const atScope = (c: IndexedSymbol) => c.scope_local_id === scope;
       const localAtScope = (c: IndexedSymbol) =>
         atScope(c) && !c.globalAugmentation;
@@ -1739,7 +1575,6 @@ function resolveOne(
         };
       }
     }
-    // Module resolved outside the indexed set (node_modules, etc.).
     return {
       reference_id: ref.id,
       resolved_symbol_id: null,
@@ -1773,11 +1608,6 @@ function resolveOne(
   };
 }
 
-/**
- * Resolve `exportName` as seen by an importer of `targetFile`: a local export,
- * or a fully resolved named / star re-export chain. Null when the file does
- * not export the name (or the chain truncates without an explicit export).
- */
 export function resolveExportedSymbol(
   ctx: BindingIndexContext,
   targetFile: string,
@@ -1921,7 +1751,6 @@ export function loadExportGraph(
     const seen = new Set([target]);
     const queue = [{ file: target, depth: 0 }];
     let lastStarDepth = -1;
-    // Breadth-first discovery visits each file once at its shortest star distance.
     for (const { file, depth } of queue) {
       loadFile(file);
       files.push(file);
@@ -1940,7 +1769,6 @@ export function loadExportGraph(
     return reach;
   }
 
-  /** Names a reach exposes, in the order the materialised table used. */
   function* reachNames(reach: { files: readonly string[] }) {
     for (const file of reach.files) {
       loadFile(file);
@@ -1953,7 +1781,6 @@ export function loadExportGraph(
     }
   }
 
-  /** Whether a reach star-exports `name`; `default` never routes through stars. */
   function reachExports(reach: { files: readonly string[] }, name: string) {
     if (name === "default") return false;
     for (const file of reach.files) {
@@ -1971,7 +1798,6 @@ export function loadExportGraph(
     onDemandReachEntries: 0,
   };
 
-  /** One barrel's routes: retained name → branches, or recomputed per lookup. */
   interface StarRoutes {
     lastStarDepth: number;
     names(): Iterable<string>;
@@ -1991,7 +1817,6 @@ export function loadExportGraph(
     const byName = new Map<string, string[]>();
     let branchRefs = 0;
     for (const [index, target] of targetList.entries()) {
-      // One target visits a name once even when several reachable files export it.
       const seen = new Set<string>();
       for (const name of reachNames(targetReaches[index])) {
         if (seen.has(name)) continue;
@@ -2000,8 +1825,6 @@ export function loadExportGraph(
         if (branches) branches.push(target);
         else byName.set(name, [target]);
         branchRefs++;
-        // A table past the whole budget can never be retained: stop building
-        // instead of growing one the pass would have to throw away (#381).
         if (
           routeStats.materializedBranchRefs + branchRefs >
           limits.totalBranchRefs
@@ -2068,7 +1891,6 @@ export function loadExportGraph(
       const byFile = indexReaches(targetReaches);
       routes = {
         lastStarDepth,
-        // First-seen order across targets, the order the table was built in.
         *names() {
           const seen = new Set<string>();
           for (const reach of targetReaches) {
@@ -2079,8 +1901,6 @@ export function loadExportGraph(
             }
           }
         },
-        // The branches that reach a file exporting the name, in target order:
-        // the table's answer, without rescanning every target's reach.
         branchesFor(name) {
           if (!byFile) {
             const branches: string[] = [];
@@ -2204,7 +2024,6 @@ export function loadExportGraph(
   };
 }
 
-/** Materialise named re-exports and unambiguous names exposed by star barrels. */
 export function resolveReExportChains(
   db: CodemapDatabase,
   onWalk?: (queuedSteps: number) => void,
@@ -2252,20 +2071,13 @@ export function resolveReExportChains(
   return out;
 }
 
-/** Truncates + rewrites `re_export_chains` from current exports/imports. */
 export function persistReExportChains(db: CodemapDatabase) {
   db.run("DELETE FROM re_export_chains");
   insertReExportChains(db, resolveReExportChains(db));
 }
 
-/** References held in memory at once by {@link rebuildBindings}. */
 const BINDING_PAGE_ROWS = 50_000;
 
-/**
- * Resolve and store the bindings of the whole project. A large repository has
- * millions of references, so they are read, resolved and stored page by page
- * instead of all being held in memory.
- */
 export function rebuildBindings(
   db: CodemapDatabase,
   pageRows = BINDING_PAGE_ROWS,
@@ -2289,7 +2101,6 @@ export function rebuildBindings(
   })();
 }
 
-/** Replace bindings for the resolved scope, including references now unresolved. */
 export function persistBindings(
   db: CodemapDatabase,
   rows: BindingRow[],

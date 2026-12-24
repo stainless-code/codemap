@@ -326,10 +326,6 @@ describe("resolveTypeHeritage", () => {
         last_modified: 0,
         indexed_at: 0,
       });
-      // `namespace N { export class Base {}; export function f() { class C
-      // extends Base {} } }` next to a module-level `class Base`. The child's
-      // own scope is the function, not a namespace one, and the base it can see
-      // is the one declared in N.
       insertScopes(db, [
         {
           file_path: "src/a.ts",
@@ -409,8 +405,6 @@ describe("resolveTypeHeritage", () => {
         },
       ]);
       const [row] = resolveTypeHeritage(db);
-      // N's `Base`, not the module-level homonym the lexical fallback used to
-      // prefer.
       expect(row?.base_symbol_id).toBe(2);
       expect(row?.resolution_kind).toBe("same-file");
     } finally {
@@ -523,8 +517,6 @@ describe("resolveTypeHeritage", () => {
         },
       ]);
       const [row] = resolveTypeHeritage(db);
-      // Module scope holds no `Base`; `Internal.Base` is not in module scope,
-      // so the import is what the base names.
       expect(row?.resolution_kind).toBe("imported");
       expect(row?.base_file_path).toBe("src/provider.ts");
       expect(row?.base_symbol_id).toBe(1);
@@ -545,8 +537,6 @@ describe("resolveTypeHeritage", () => {
         last_modified: 0,
         indexed_at: 0,
       });
-      // `const Base = class {}; class C extends Base {}` — the base is a value
-      // declaration, not a class/interface/type row.
       insertSymbols(db, [
         sym("src/a.ts", "Base", "const", { line_start: 1 }),
         sym("src/a.ts", "C", "class", { line_start: 3 }),
@@ -588,9 +578,6 @@ describe("resolveTypeHeritage", () => {
         last_modified: 0,
         indexed_at: 0,
       });
-      // `interface Base {}` + `class Base {}`: one name, two declaration
-      // spaces. A class's `extends` is an expression and names the value, an
-      // interface's `extends` names the type.
       insertSymbols(db, [
         sym("src/a.ts", "Base", "interface", { line_start: 1 }),
         sym("src/a.ts", "Base", "class", { line_start: 2 }),
@@ -678,8 +665,6 @@ describe("resolveTypeHeritage", () => {
           owner_symbol_name: "f",
         },
       ]);
-      // `namespace API { export class Base {} }` at module scope, and a
-      // function-local `const API = { Base: class {} }` that shadows it.
       insertSymbols(db, [
         sym("src/a.ts", "API", "namespace", { scope_local_id: 0 }),
         sym("src/a.ts", "Base", "class", { scope_local_id: 1 }),
@@ -706,8 +691,6 @@ describe("resolveTypeHeritage", () => {
         },
       ]);
       const [row] = resolveTypeHeritage(db);
-      // The shadowing value has no members the resolver can walk, so the edge
-      // stays unresolved instead of linking the outer namespace's `Base`.
       expect(row?.resolution_kind).toBe("qualified-unresolved");
       expect(row?.base_symbol_id).toBeNull();
     } finally {
@@ -729,7 +712,6 @@ describe("resolveTypeHeritage", () => {
           indexed_at: 0,
         });
       }
-      // `export const Base = class {}` in the provider, imported by name.
       insertSymbols(db, [
         sym("src/base.ts", "Base", "const"),
         sym("src/child.ts", "Child", "class"),
@@ -812,9 +794,6 @@ describe("resolveTypeHeritage", () => {
         last_modified: 0,
         indexed_at: 0,
       });
-      // `namespace Outer { export namespace API { export class Base {} }
-      // export function make() { class C extends API.Base {} } }` — the
-      // qualifier root sits on the child's lexical chain, not at module scope.
       insertScopes(db, [
         {
           file_path: "src/a.ts",
@@ -1112,9 +1091,6 @@ describe("resolveTypeHeritage", () => {
         last_modified: 0,
         indexed_at: 0,
       });
-      // `const Base = class {}; export default Base` plus `class Child
-      // extends Base`: the default export is a value declaration, so a
-      // value-space clause reaches it while a type-space clause would not.
       insertSymbols(db, [
         sym("src/base.ts", "Base", "const", { is_default_export: 1 }),
         sym("src/child.ts", "Child", "class"),
@@ -1342,7 +1318,6 @@ describe("resolveTypeHeritage", () => {
       insertSymbols(db, [
         sym("src/ns.ts", "API", "namespace", { scope_local_id: 0 }),
         sym("src/ns.ts", "Base", "class", { scope_local_id: 1 }),
-        // Module-level homonym that a simple-name lookup would pick.
         sym("src/ns.ts", "Base", "class", { scope_local_id: 0 }),
         sym("src/consumer.ts", "Child", "class", { scope_local_id: 0 }),
       ]);
@@ -1397,8 +1372,6 @@ describe("resolveTypeHeritage", () => {
           base_simple_name: "Base",
           base_qualified_name: "API.Base",
           base_file_path: "src/ns.ts",
-          // Already resolved by a previous full pass: the scoped pass still
-          // has to take the qualified path.
           base_symbol_id: 2,
           resolution_kind: "imported",
           type_args: null,
@@ -1470,8 +1443,6 @@ describe("resolveTypeHeritage", () => {
       ]);
       insertSymbols(db, [
         sym("src/ns.ts", "API", "namespace", { scope_local_id: 0 }),
-        // A removed type member leaves the row behind as a non-type symbol,
-        // so the previously resolved symbol id still satisfies the FK.
         sym("src/ns.ts", "Base", baseKind, {
           scope_local_id: 1,
         }),
@@ -1529,7 +1500,6 @@ describe("resolveTypeHeritage", () => {
           relation: "extends",
           base_simple_name: "Base",
           base_qualified_name: "API.Base",
-          // Resolved by an earlier full pass; the provider then changed.
           base_file_path: "src/ns.ts",
           base_symbol_id: 2,
           resolution_kind: "imported",
@@ -1539,9 +1509,6 @@ describe("resolveTypeHeritage", () => {
 
       const [row] = resolveTypeHeritage(db, ["src/ns.ts"]);
       expect(row?.resolution_kind).toBe("qualified-unresolved");
-      // The symbol is gone, so no target may survive; the provider file stays
-      // recorded because the consumer's import still points at it and that is
-      // what re-selects the row once the provider resolves again.
       expect(row?.base_file_path).toBe("src/ns.ts");
       expect(row?.base_symbol_id).toBeNull();
     } finally {
@@ -1593,9 +1560,6 @@ describe("resolveTypeHeritage", () => {
       insertSymbols(db, [
         sym("src/ns.ts", "API", "namespace", { scope_local_id: 0 }),
         sym("src/ns.ts", "Base", "interface", { scope_local_id: 1 }),
-        // `namespace API { export const Base = class {} }` — a constructor
-        // value, which a class `extends` names and an interface `extends`
-        // cannot use.
         sym("src/ns.ts", "Base", "const", {
           scope_local_id: 1,
           line_start: 3,
@@ -1676,7 +1640,6 @@ describe("resolveTypeHeritage", () => {
         },
       ]);
       const rows = resolveTypeHeritage(db);
-      // The class takes the constructor value; the interface keeps the type.
       expect(rows.map((row) => [row.child_name, row.base_symbol_id])).toEqual([
         ["Child", 3],
         ["IChild", 2],
@@ -1725,9 +1688,6 @@ describe("resolveTypeHeritage", () => {
           owner_symbol_name: "API",
         },
       ]);
-      // The provider dropped the `export` modifier on `namespace API` but kept
-      // the declaration and its members. Both barrels still re-export the
-      // name, so the consumer's import target and the whole chain look fine.
       insertSymbols(db, [
         sym("src/provider.ts", "API", "namespace", {
           scope_local_id: 0,
@@ -1802,8 +1762,6 @@ describe("resolveTypeHeritage", () => {
           relation: "extends",
           base_simple_name: "Base",
           base_qualified_name: "API.Base",
-          // Resolved by an earlier pass, when the provider still exported the
-          // namespace.
           base_file_path: "src/provider.ts",
           base_symbol_id: 2,
           resolution_kind: "imported",
@@ -1811,12 +1769,8 @@ describe("resolveTypeHeritage", () => {
         },
       ]);
       const [row] = resolveTypeHeritage(db, ["src/provider.ts"]);
-      // The chain's terminal file no longer exports the qualifier root, so the
-      // previously resolved target may not survive.
       expect(row?.resolution_kind).toBe("qualified-unresolved");
       expect(row?.base_symbol_id).toBeNull();
-      // The provider file stays recorded: it is the edge that re-selects the
-      // row once the export returns.
       expect(row?.base_file_path).toBe("src/provider.ts");
     } finally {
       db.close();
@@ -1871,11 +1825,6 @@ describe("resolveTypeHeritage", () => {
           owner_symbol_name: "API",
         },
       ]);
-      // The provider declares the namespace twice and only the second
-      // declaration carries the `export` modifier — TS2395 in TypeScript. The
-      // recovery still merges the pair, so the file exports the whole group:
-      // `API.A` is as reachable as `API.B`. The first declaration is the one a
-      // bare name lookup returns.
       insertSymbols(db, [
         sym("src/provider.ts", "API", "namespace", {
           line_start: 1,
@@ -1972,8 +1921,6 @@ describe("resolveTypeHeritage", () => {
       ]);
       const rows = resolveTypeHeritage(db);
       const byChild = new Map(rows.map((row) => [row.child_name, row]));
-      // `API.B` lives in the exported declaration, `API.A` in the unexported
-      // one: the recovery group answers for both.
       expect(byChild.get("ChildB")?.resolution_kind).toBe("imported");
       expect(byChild.get("ChildB")?.base_file_path).toBe("src/provider.ts");
       expect(byChild.get("ChildB")?.base_symbol_id).toBe(4);
@@ -2028,8 +1975,6 @@ describe("resolveTypeHeritage", () => {
           owner_symbol_name: "API",
         },
       ]);
-      // Valid TypeScript: both declarations carry `export`, so the compiler
-      // merges them into one namespace that exports `A` and `B`.
       insertSymbols(db, [
         sym("src/provider.ts", "API", "namespace", {
           line_start: 1,
@@ -2178,8 +2123,6 @@ describe("resolveTypeHeritage", () => {
           owner_symbol_name: "API",
         },
       ]);
-      // Every declaration of the merged group is unexported: the group is not
-      // published, however many declarations it holds.
       insertSymbols(db, [
         sym("src/provider.ts", "API", "namespace", {
           line_start: 1,
@@ -2302,10 +2245,6 @@ describe("resolveTypeHeritage", () => {
           owner_symbol_name: "API",
         },
       ]);
-      // The export list still names `API`, but no declaration of the group is
-      // exported: an export row is not a publication of its own, so the local
-      // declaration is what decides. Compare the alias case below, where the
-      // export publishes the declaration under a different name.
       insertSymbols(db, [
         sym("src/provider.ts", "API", "namespace", {
           line_start: 1,
@@ -2370,8 +2309,6 @@ describe("resolveTypeHeritage", () => {
           relation: "extends",
           base_simple_name: "Base",
           base_qualified_name: "API.Base",
-          // Resolved by an earlier pass; the provider then stopped exporting
-          // the declaration while keeping it, and the export list entry.
           base_file_path: "src/provider.ts",
           base_symbol_id: 2,
           resolution_kind: "imported",
@@ -2719,8 +2656,6 @@ describe("resolveTypeHeritage", () => {
         last_modified: 0,
         indexed_at: 0,
       });
-      // `export { InternalBase as API }`: the module exports the alias, the
-      // declaration keeps its own name.
       insertSymbols(db, [
         sym("src/internal.ts", "InternalBase", "class"),
         sym("src/child.ts", "Child", "class"),
@@ -2866,7 +2801,6 @@ describe("#276 review: heritage lookup spaces", () => {
     try {
       addFile(db, "src/provider.ts");
       addFile(db, "src/consumer.ts");
-      // The constructor-plus-type merge: `interface Base` + `const Base`.
       insertSymbols(db, [
         sym("src/provider.ts", "Base", "interface", { line_start: 1 }),
         sym("src/provider.ts", "Base", "const", { line_start: 2 }),
@@ -2899,8 +2833,6 @@ describe("#276 review: heritage lookup spaces", () => {
         heritageRow("src/consumer.ts", "IChild", "interface", "Base", null),
       ]);
       const rows = resolveTypeHeritage(db);
-      // `class Child extends Base` names the value; `interface IChild extends
-      // Base` names the type. One name, two declarations, two targets.
       expect(rows.map((row) => [row.child_name, row.base_symbol_id])).toEqual([
         ["Child", 2],
         ["IChild", 1],
@@ -2934,9 +2866,6 @@ describe("#276 review: heritage lookup spaces", () => {
           owner_symbol_name: "f",
         },
       ]);
-      // `class Base {}; function f() { interface Base {}; class Child extends
-      // Base {} }`: the function-local interface has no value meaning, so it
-      // does not answer — or stop — the value lookup.
       insertSymbols(db, [
         sym("src/a.ts", "Base", "class", { line_start: 1 }),
         sym("src/a.ts", "Base", "interface", {
@@ -2996,8 +2925,6 @@ describe("#276 review: heritage lookup spaces", () => {
         heritageRow("src/a.ts", "Child", "class", "N", null),
       ]);
       const [row] = resolveTypeHeritage(db);
-      // `class Child extends N` where `N` is a namespace is not a clause
-      // TypeScript accepts, and the qualified path refuses the same candidate.
       expect([row?.base_symbol_id, row?.resolution_kind]).toEqual([
         null,
         "unresolved",
@@ -3013,8 +2940,6 @@ describe("#276 review: heritage lookup spaces", () => {
       addFile(db, "src/base.ts");
       addFile(db, "src/barrel.ts");
       addFile(db, "src/consumer.ts");
-      // The barrel still re-exports `Base`, but its provider stopped exporting
-      // it: the terminal file is the one that has to publish the name.
       insertSymbols(db, [
         sym("src/base.ts", "Base", "const", { is_exported: 0 }),
         sym("src/consumer.ts", "Child", "class", { line_start: 5 }),
@@ -3094,9 +3019,6 @@ describe("#276 review: heritage lookup spaces", () => {
         for (const path of ["src/provider.ts", "src/consumer.ts"])
           addFile(db, path);
         insertScopes(db, [
-          // The provider's own module and namespace scopes make the import a
-          // reachable target: without them the resolver answers
-          // `qualified-unresolved` whatever it does with the local shadow.
           {
             file_path: "src/provider.ts",
             local_id: 0,
@@ -3142,8 +3064,6 @@ describe("#276 review: heritage lookup spaces", () => {
           }),
           ...(shadow
             ? [
-                // `const API = { Base: class {} }` in the function shadows
-                // the import.
                 sym("src/consumer.ts", "API", "const", {
                   line_start: 5,
                   scope_local_id: 1,
@@ -3254,8 +3174,6 @@ describe("#276 review: heritage lookup spaces", () => {
           line_start: 2,
           scope_local_id: 1,
         }),
-        // `interface API {}` in the function has no value meaning, so it does
-        // not hide the namespace a class's `extends` reaches.
         sym("src/a.ts", "API", "interface", {
           line_start: 6,
           scope_local_id: 2,
@@ -3319,13 +3237,6 @@ describe("#276 review: heritage lookup spaces", () => {
             owner_symbol_name: "API",
           },
         ]);
-        // Both namespaces sit at module scope; only the signature tells the
-        // `declare global` declaration space from the file's own. The pair
-        // declared first in the file is also the pair inserted first, so a
-        // resolver that always takes the first (or the last) candidate cannot
-        // pass both variants: the file-local `Base` is the second pair's row
-        // when the augmentation comes first and the first pair's row when the
-        // local namespace does.
         const declaration = (
           augmentation: boolean,
           lineStart: number,
@@ -3352,8 +3263,6 @@ describe("#276 review: heritage lookup spaces", () => {
           }),
         ]);
         const [row] = resolveTypeHeritage(db);
-        // The file-local `API` shadows the global one whatever order the two
-        // declarations appear in.
         expect(row?.base_symbol_id).toBe(localFirst ? 2 : 4);
         expect(row?.resolution_kind).toBe("same-file");
       } finally {
@@ -3437,8 +3346,6 @@ describe("#276 review: heritage lookup spaces", () => {
         ),
       ]);
       const rows = resolveTypeHeritage(db);
-      // `api.Base` names the module's export `Base`, not a member of a
-      // namespace declaration in the provider.
       expect(rows.map((row) => [row.child_name, row.base_symbol_id])).toEqual([
         ["Child", 1],
         ["IChild", 2],
@@ -3520,8 +3427,6 @@ describe("#276 review: heritage lookup spaces", () => {
     const db = freshDb();
     try {
       addFile(db, "src/a.ts");
-      // A function declaration holds no type: `interface IChild extends Foo`
-      // has no base to bind, while a class's `extends` still names the value.
       insertSymbols(db, [
         sym("src/a.ts", "Foo", "function", { line_start: 1 }),
         sym("src/a.ts", "IChild", "interface", { line_start: 3 }),
@@ -3593,8 +3498,6 @@ describe("#276 review: heritage lookup spaces", () => {
           line_start: 2,
           scope_local_id: 1,
         }),
-        // A qualified type looks its root up in namespace space, so an inner
-        // `interface API {}` is not what `API.Base` names.
         sym("src/a.ts", "API", "interface", {
           line_start: 6,
           scope_local_id: 2,
@@ -3625,9 +3528,6 @@ describe("#276 review: heritage lookup spaces", () => {
     try {
       addFile(db, "src/barrel.ts");
       addFile(db, "src/consumer.ts");
-      // `export { Base } from "./provider"` whose provider no longer resolves:
-      // the name is unpublished, so the barrel's private `class Base` is not
-      // what the consumer imported.
       insertSymbols(db, [
         sym("src/barrel.ts", "Base", "class", {
           line_start: 1,
@@ -3776,8 +3676,6 @@ describe("#276 review: heritage lookup spaces", () => {
       insertTypeHeritage(inner, [
         heritageRow("src/a.ts", "Derived", "interface", "Base", null),
       ]);
-      // Two and a half chunks of paths: one statement would bind 2002
-      // parameters for the heritage rows and 1001 for each scope query.
       const paths = ["src/a.ts"];
       for (let i = 0; paths.length <= 1000; i++)
         paths.push(`src/generated/file-${i}.ts`);
@@ -3785,7 +3683,6 @@ describe("#276 review: heritage lookup spaces", () => {
       const rows = resolveTypeHeritage(db, paths);
       expect(rows.map((row) => row.resolution_kind)).toEqual(["same-file"]);
       expect(expandHeritageResolveScope(db, paths)).toContain("src/a.ts");
-      // 400-path chunks: the heritage query is the widest at two lists of 400.
       expect(Math.max(...bound)).toBeLessThanOrEqual(800);
     } finally {
       inner.close();
@@ -3993,8 +3890,6 @@ describe("expandHeritageResolveScope", () => {
         ],
       );
       const scope = expandHeritageResolveScope(db, ["src/types/hierarchy.ts"]);
-      // The barrel itself is in scope too: its own heritage rows re-resolve
-      // against the file it re-exports from.
       expect(scope.sort()).toEqual([
         "src/child.ts",
         "src/types/barrel.ts",
@@ -4008,9 +3903,6 @@ describe("expandHeritageResolveScope", () => {
   it("walks the whole re-export chain when an intermediate barrel changes", () => {
     const db = freshDb();
     try {
-      // provider <- near <- mid <- far <- consumer. Only `near` is edited, so
-      // the consumer's recorded provider (`provider`) is untouched and the only
-      // way to select it is to follow the chain to `far`.
       for (const path of [
         "provider.ts",
         "near.ts",
@@ -4102,8 +3994,6 @@ describe("expandHeritageResolveScope", () => {
         },
       ]);
       const scope = expandHeritageResolveScope(db, ["near.ts"]);
-      // `consumer.ts` imports `far.ts` and recorded `provider.ts` as its base
-      // file: only the barrel chain explains why the edit reaches it.
       expect(scope.sort()).toEqual([
         "consumer.ts",
         "far.ts",

@@ -8,7 +8,6 @@ import {
 } from "./clone-detection";
 import type { CloneStream } from "./clone-detection";
 
-/** Reference implementation: sort suffixes by direct comparison. */
 function bruteSuffixArray(symbols: readonly number[]): number[] {
   return symbols
     .map((_, index) => index)
@@ -25,7 +24,6 @@ function bruteSuffixArray(symbols: readonly number[]): number[] {
     });
 }
 
-/** Deterministic pseudo-random integers — no fixture drift, no flaky seeds. */
 function pseudoRandom(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -98,9 +96,6 @@ describe("detectClones", () => {
   const block = Array.from({ length: 6 }, (_, index) => `t${index}`);
 
   it("counts code tokens only for minTokens, tokenLength and line numbers (#420 r2)", () => {
-    // Shared full run is ["f:a","t0","t1","/"] (4 tokens); code run is
-    // ["t0","t1"] (2 tokens). Full-length counting would keep it at
-    // minTokens 3 and report length 4 starting at the f: marker.
     const shared = ["f:a", "t0", "t1", "/"];
     const a = stream("a.ts", ["prefix", ...shared, "suffix"]);
     const b = stream("b.ts", ["other", ...shared, "end"]);
@@ -200,8 +195,6 @@ describe("detectClones", () => {
   });
 
   it("stops a run at the file boundary instead of reading into the next file", () => {
-    // `a.ts` ends after two tokens, so the shared run is 2 tokens even though
-    // `b.ts` continues with the same third token as the file that follows.
     const groups = detectClones(
       [stream("a.ts", ["x", "y"]), stream("b.ts", ["x", "y", "z"])],
       { minTokens: 2 },
@@ -248,8 +241,6 @@ describe("detectClones", () => {
   });
 
   it("rejects unimplemented modes instead of mislabelling strict results", () => {
-    // Streams are always strict-normalised; a caller asking for renamed or
-    // loose must get an error, not strict groups wearing another label.
     expect(() =>
       detectClones([stream("a.ts", block), stream("b.ts", [...block])], {
         mode: "renamed",
@@ -299,7 +290,6 @@ describe("detectClones", () => {
         }
       }
 
-      // Every matching pair of positions is covered by some instance pair.
       for (let a = 0; a < streams.length; a++) {
         for (let b = a; b < streams.length; b++) {
           const left = streams[a]!;

@@ -8,28 +8,6 @@ import { isStylesheet } from "../resolver";
 import { getProjectRoot, getTsconfigPath } from "../runtime";
 import { createTsconfigReader } from "../tsconfig";
 
-/**
- * Import resolution coverage — how much of the dependency graph the index
- * could actually resolve. Graph features (`impact`, `trace`, `affected`,
- * `fan-in`) silently degrade to empty results when imports fail to resolve,
- * so the counts and the top unresolved specifiers are surfaced after indexing,
- * in `context` / index freshness, and as a warning on empty graph results.
- *
- * The resolver records the target path before checking whether it is indexed.
- * Join that path to `files` to count graph-resolvable imports. Targets in
- * `node_modules` are external. Other in-root targets missing from the index
- * count as `not_indexed`.
- *
- * When a path is absent, relative and absolute paths, `#` subpaths, tsconfig
- * aliases, and the project's own packages count as unresolved. Other bare
- * specifiers count as external. Aliases are the `paths` of the configured
- * tsconfig, or of every tsconfig above the importing file.
- *
- * In a stylesheet, only relative and root paths count as unresolved, and a
- * missing `a.css` unless a package with that name is installed. CSS knows no
- * aliases and no self-references.
- */
-
 export interface UnresolvedSpecifier {
   specifier: string;
   count: number;
@@ -55,16 +33,12 @@ export interface ResolutionCoverage {
 }
 
 export interface ResolutionCoverageContext {
-  /** Project root used to read `package.json` (defaults to runtime config). */
   root?: string | null;
-  /** tsconfig used for path-alias classification (defaults to runtime config). */
   tsconfigPath?: string | null;
 }
 
-/** `meta` key holding the JSON snapshot written at the end of every index run. */
 export const RESOLUTION_COVERAGE_META_KEY = "resolution_coverage";
 
-/** How many unresolved specifiers the summary retains. */
 export const TOP_UNRESOLVED_LIMIT = 5;
 
 /**
@@ -76,7 +50,6 @@ export const TOP_UNRESOLVED_LIMIT = 5;
  */
 export const GRAPH_UNRESOLVED_RATIO_WARNING_THRESHOLD = 0.2;
 
-/** Minimum local specifiers before the ratio is considered meaningful. */
 export const GRAPH_UNRESOLVED_MIN_LOCAL_SPECIFIERS = 5;
 
 interface SpecifierClassifierContext {
@@ -85,11 +58,6 @@ interface SpecifierClassifierContext {
   isOwnPackage: (source: string) => boolean;
 }
 
-/**
- * Compute coverage from the existing `imports` rows joined to `files` — no
- * new table, no resolver changes. `resolved_path` alone over-counts: the
- * resolver records it before checking whether the target is indexed.
- */
 export function computeResolutionCoverage(
   db: CodemapDatabase,
   opts: ResolutionCoverageContext = {},
@@ -145,7 +113,6 @@ export function computeResolutionCoverage(
 
 type ImportTarget = Pick<ImportRow, "file_path" | "source" | "resolved_path">;
 
-/** Tells whether an import counts as external, by the rules above. */
 export function createExternalImportCheck(
   opts: ResolutionCoverageContext = {},
 ): (row: ImportTarget) => boolean {
@@ -172,7 +139,6 @@ export function createExternalImportCheck(
   };
 }
 
-/** The most frequent specifiers, `count` desc then `specifier` asc. */
 export function topSpecifiers(
   specifiers: Iterable<string>,
 ): UnresolvedSpecifier[] {
@@ -192,15 +158,10 @@ function topCounts(counts: Map<string, number>): UnresolvedSpecifier[] {
     .map(([specifier, count]) => ({ specifier, count }));
 }
 
-/** Installed-package targets live outside the local graph even under the root. */
 function isDependencyInstallPath(relativePath: string): boolean {
   return /(^|\/)node_modules\//.test(relativePath);
 }
 
-/**
- * Read the snapshot persisted by the last index run; fall back to computing
- * from the live rows (pre-upgrade index, or a schema that predates the key).
- */
 export function readResolutionCoverage(
   db: CodemapDatabase,
   opts: ResolutionCoverageContext = {},
@@ -213,7 +174,6 @@ export function readResolutionCoverage(
   return computeResolutionCoverage(db, opts);
 }
 
-/** Persist the snapshot into `meta` so freshness reads stay cheap. */
 export function persistResolutionCoverage(
   db: CodemapDatabase,
   coverage: ResolutionCoverage,
@@ -221,11 +181,6 @@ export function persistResolutionCoverage(
   setMeta(db, RESOLUTION_COVERAGE_META_KEY, JSON.stringify(coverage));
 }
 
-/**
- * Warning to attach to an empty `impact` / `affected` / `trace` result when
- * the index's unresolved ratio is high enough to explain it. `null` keeps the
- * payload unchanged on healthy graphs.
- */
 export function graphEmptyWarning(
   coverage: ResolutionCoverage | null,
 ): string | null {
@@ -316,21 +271,15 @@ function readPackageName(root: string): string | null {
   }
 }
 
-/**
- * Classify one specifier as external. Pure — exported for tests and reuse by
- * callers that already have the classifier context.
- */
 export function isExternalImportSpecifier(
   source: string,
   context: SpecifierClassifierContext,
 ): boolean {
   if (source.length === 0) return false;
   if (source.startsWith(".") || source.startsWith("/")) return false;
-  // Windows drive-letter paths.
   if (/^[A-Za-z]:[\\/]/.test(source)) return false;
   // Node package-imports subpaths must resolve inside the package.
   if (source.startsWith("#")) return false;
-  // URL schemes: node:, bun:, data:, https:, ...
   if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(source)) return true;
   if (context.isAlias(source)) return false;
   const name = context.packageName;

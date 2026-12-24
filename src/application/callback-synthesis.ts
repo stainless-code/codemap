@@ -1,40 +1,6 @@
-/**
- * Post-index heuristic call edges.
- *
- * Two passes over the substrate, both tagged `provenance = 'heuristic'` so
- * Moat-A surfaces exclude them by default:
- *
- * 1. JSX parent→child composition (`components` + `jsx_elements`).
- * 2. EventEmitter dispatch (`evented_calls`): a matching `.emit` site calls
- *    every handler registered for the same event name on the same receiver.
- *
- * Matching for pass 2 stays conservative — see
- * `docs/architecture.md` § `calls` for the documented limits:
- *
- * - same-file receivers bind to the same declaration (`receiver_key`: the
- *   declaring scope for locals, the enclosing class for `this.x`), so
- *   `this.events` in two classes or a local `emitter` in two functions are
- *   different emitters;
- * - across files both call sites must import the same `imported_name` from the
- *   same resolved module, and the receiver root must *be* that import (a
- *   shadowing local never matches), with the module exporting the binding —
- *   including `export default bus` and `export { local as bus }`;
- * - the event name is equal after resolving string literals and `const`
- *   initializers visible from the call site's scope at parse time;
- * - the handler is an identifier bound to a function-shaped declaration or
- *   import (in the registration's scope) or an inline function attributed to
- *   its enclosing caller — an inline handler registered at module scope has
- *   no named caller and no edge target, and a registrar self-loop is
- *   dropped. Identifier handlers registered at module scope still target
- *   their handler symbol.
- *
- * Edges are filed under the emitting file (the call site), like JSX edges are
- * filed under the file that renders the child.
- */
 import { CALLS_AST_ONLY_SQL, deleteHeuristicCalls, insertCalls } from "../db";
 import type { CallRow, CodemapDatabase } from "../db";
 
-/** Cap synthetic edges per file to limit false-positive fan-out. */
 const MAX_HEURISTIC_EDGES_PER_FILE = 32;
 
 interface HeuristicEdgeRow {
@@ -62,19 +28,12 @@ export function synthesizeCallbackCalls(
       ? options.filePaths
       : undefined;
 
-  // Scoped re-runs must recompute every edge *filed under* a file whose
-  // heuristic rows they delete. Registration changes reach emitting files
-  // through a surviving pair, so those emit files join the affected set and
-  // are then rebuilt in full — otherwise the untouched handlers of an
-  // emitting file would lose their edges.
   const affected = requested
     ? resolveAffectedEmitters(db, requested)
     : undefined;
   deleteHeuristicCalls(db, affected);
 
   const perFile = new Map<string, number>();
-  // One shared `seen` set: JSX and emitter passes can produce the same
-  // (file, scope, callee) key, and the second row would duplicate the first.
   const seen = new Set<string>();
   const jsx = dedupeEdges(
     loadJsxComponentEdges(db, affected),
@@ -98,11 +57,6 @@ export function synthesizeCallbackCalls(
   };
 }
 
-/**
- * Emitting files whose heuristic rows a scoped run must rebuild: the requested
- * files themselves, plus every file that emits an event a requested file
- * registers a handler for.
- */
 function resolveAffectedEmitters(
   db: CodemapDatabase,
   requested: readonly string[],
@@ -186,7 +140,6 @@ function loadJsxComponentEdges(
     filePaths && filePaths.length > 0
       ? `AND comp.file_path IN (${filePaths.map(() => "?").join(",")})`
       : "";
-  // `<Sidebar.Tab>` renders the component `Tab`.
   const rendered = `CASE WHEN je.namespace_prefix IS NULL THEN je.component_name
     ELSE substr(je.component_name, length(je.namespace_prefix) + 2) END`;
   const sql = `
@@ -295,11 +248,6 @@ const EMITTER_PAIR_SQL = `
    )
 `;
 
-/**
- * Emit sites joined to matching registrations on `event_name`, capped per emit
- * site so one emit matching many registrations across files cannot fan out
- * unboundedly before the per-file budget applies.
- */
 function loadEmitterHandlerEdges(
   db: CodemapDatabase,
   filePaths?: readonly string[],

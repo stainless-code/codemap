@@ -1,8 +1,3 @@
-/**
- * Phase-2 call resolution: bind callee names on `calls` rows using the same
- * import / scope / re-export logic as {@link resolveBindings}.
- */
-
 import type { BindingRow, CodemapDatabase, UnresolvedCallRow } from "../db";
 import { CALLS_AST_ONLY_SQL } from "../db";
 import {
@@ -43,7 +38,6 @@ interface CallRowDb {
   callee_resolution_kind: string | null;
 }
 
-/** Where a call leads; both `null` when nothing is known about it. */
 interface CallTarget {
   symbolId: number | null;
   kind: string | null;
@@ -52,7 +46,6 @@ interface CallTarget {
 const UNKNOWN: CallTarget = { symbolId: null, kind: null };
 const UNRESOLVED: CallTarget = { symbolId: null, kind: "unresolved" };
 
-/** Member / `this` chains: resolve the terminal identifier name. */
 export function calleeBindingName(calleeName: string): string {
   if (!calleeName.includes(".")) return calleeName;
   const parts = calleeName.split(".");
@@ -112,7 +105,6 @@ class CallScopeLookup {
 
   constructor(private readonly db: CodemapDatabase) {}
 
-  /** The token's reference disambiguates scopes sharing a source line. */
   localIdFor(call: CallRowDb): number {
     if (call.file_path !== this.filePath) this.load(call.file_path);
     const kind = call.is_method_call ? "member" : "value";
@@ -120,7 +112,6 @@ class CallScopeLookup {
       `${call.line_start}:${call.column_start}:${kind}`,
     );
     if (hit !== undefined) return hit;
-    // Fallback mirrors scopeLocalIdForLine: innermost containing scope.
     let best: ScopeSpanRow | undefined;
     for (const span of this.spans) {
       if (
@@ -170,7 +161,6 @@ class CallScopeLookup {
   }
 }
 
-/** `file\0name` of the names that `require` binds to a whole module. */
 type ModuleNames = Map<string, { line: number; target: string }[]>;
 
 function loadModuleNames(
@@ -217,7 +207,6 @@ function calledModuleExport(
   return symbol?.id === undefined ? undefined : { id: symbol.id };
 }
 
-/** `import * as name from "…"` */
 function namespaceTarget(
   ctx: BindingIndexContext,
   filePath: string,
@@ -230,7 +219,6 @@ function namespaceTarget(
   return imported?.imported_name === "*" ? imported.resolved_path : undefined;
 }
 
-/** `const name = require("…")`, or `import name = require("…")`. */
 function requireTarget(
   ctx: BindingIndexContext,
   moduleNames: ModuleNames,
@@ -251,7 +239,6 @@ function requireTarget(
   }
   const declaration = ctx.symbolsById(binding.resolved_symbol_id);
   if (declaration?.file_path !== filePath) return undefined;
-  // The formatter may put `require(…)` on the line below the name.
   return bound.find(
     ({ line }) =>
       line === declaration.line_start || line === declaration.line_start + 1,
@@ -260,7 +247,6 @@ function requireTarget(
 
 type LibraryNames = ReturnType<typeof createLibraryNames>;
 
-/** Tells whether a name in a file was imported or required from a library. */
 function createLibraryNames(
   db: CodemapDatabase,
   { importsByFile, symbolsById }: BindingIndexContext,
@@ -385,8 +371,6 @@ function resolveOneCall(
       return symbol ? { symbolId: symbol.id, kind: "imported" } : UNRESOLVED;
     }
 
-    // `Outer.helper()` where `Outer` is a namespace declaration (same file or
-    // an imported namespace export) resolves to the exported member symbol.
     const binding = resolveNameAtSite(ctx, {
       file_path: call.file_path,
       name: receiver,
@@ -400,8 +384,6 @@ function resolveOneCall(
       boundSymbol &&
       (mergedNamespaceOfSignature(ctx, boundSymbol) ?? boundSymbol);
     if (receiverSymbol?.kind !== "namespace") return resolveMember();
-    // A scoped run indexes the importer only; the namespace's declaring file
-    // (and its merge groups) is outside the scope, so load it on demand.
     ctx.ensureNamespaceIndexForFile(receiverSymbol.file_path);
     const memberSymbol = resolveNamespaceValueMember(
       ctx,
@@ -450,20 +432,14 @@ export interface ResolveCallsResult {
   unresolved: number;
 }
 
-/**
- * Batch-resolve `calls` for all indexed rows or a scoped file set.
- * Writes the rows whose target changed, and repopulates `unresolved_calls`
- * for sites that stay unresolved.
- */
 export function resolveCalls(
   db: CodemapDatabase,
   options?: { filePaths?: readonly string[] },
 ): ResolveCallsResult {
-  // One commit for the whole pass; a commit per call took a third of a full index.
+  // One commit for the whole pass.
   return db.transaction(() => resolveCallsInTransaction(db, options))();
 }
 
-/** A `creates` row stands at the name of the member that it leads to. */
 function resolveCreatedMembers(
   db: CodemapDatabase,
   filePaths: readonly string[] | undefined,
@@ -493,8 +469,6 @@ function resolveCallsInTransaction(
   const filePaths = options?.filePaths;
   deleteUnresolvedCalls(db, filePaths?.length ? filePaths : undefined);
 
-  // Following a type leads through files outside the scope; one load is faster
-  // than one for each.
   const contextFiles = filePaths?.length
     ? [...new Set([...filePaths, ...readCallSources(db, filePaths)])]
     : undefined;
