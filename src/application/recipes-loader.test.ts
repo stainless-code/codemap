@@ -633,6 +633,34 @@ body
   });
 });
 
+describe("measure", () => {
+  it("reads what a recipe measures, and the value that lifts a limit", () => {
+    const r = extractFrontmatterAndBody(
+      `---\nmeasure:\n  column: size # the value\n  things: "big things"\n  path: file_path\n  name: name\nparams:\n  - name: row_limit\n    type: number\n    default: 5\n    no_limit: -1\n---\nbody\n`,
+    );
+    expect(r.measure).toEqual({
+      column: "size",
+      things: "big things",
+      path: "file_path",
+      name: "name",
+    });
+    expect(r.params).toEqual([
+      { name: "row_limit", type: "number", default: 5, no_limit: -1 },
+    ]);
+  });
+
+  it("rejects a measure with a missing or an unknown key", () => {
+    for (const block of [
+      "  column: size\n  things: things",
+      "  column: size\n  things: things\n  path: p\n  nmae: name",
+    ]) {
+      expect(() =>
+        extractFrontmatterAndBody(`---\nmeasure:\n${block}\n---\nbody\n`),
+      ).toThrow("measure needs the keys column, things and path");
+    }
+  });
+});
+
 describe("extractFrontmatterAndBody — planner hints", () => {
   const params = [
     "params:",

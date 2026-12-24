@@ -72,7 +72,7 @@ function valuesRecipe(id: string, rows: string[], end: string): void {
     id,
     `-- Is this a parameter? No.
 WITH things(name, file_path, size) AS (VALUES ${rows.join(", ")})
-SELECT name, file_path, size, '?;' AS mark FROM things WHERE size IS NULL OR size >= ?1 ${end}`,
+SELECT name, file_path, size, '?;' AS mark FROM things WHERE size IS NULL OR size-?1 >= 0 ${end}`,
     `---
 measure:
   column: size
@@ -83,7 +83,7 @@ params:
   - name: min_size
     type: number
     default: 0
-    no_limit: 0
+    no_limit: -1
 ---
 Things of a test.
 `,
@@ -96,6 +96,9 @@ const things = (count: number): string[] =>
 beforeAll(async () => {
   root = tempDir("codemap-measure-");
   initGitRepository(root);
+  commitProjectFiles(root, "start", { "src/start.ts": fn("start", 1) });
+  gitRun(root, "tag", "start");
+  gitRun(root, "rm", "-q", "src/start.ts");
   commitProjectFiles(root, "base", {
     ".gitignore": ".codemap/index.db*\n.codemap/audit-cache/\n",
     ".codemap/config.json": '{"clones": {"enabled": true}}\n',
@@ -306,6 +309,11 @@ describe("refusals", () => {
       "a base for commits",
       { recipe: "churn-complexity", base: "main" },
       "it reads file_churn",
+    ],
+    [
+      "a base whose config has copied-code detection off",
+      { recipe: "files-by-duplicated-tokens", base: "start" },
+      "the index of start follows the config of that commit. Copied-code detection is off",
     ],
     [
       "an unknown ref",

@@ -50,3 +50,9 @@ codemap query --recipe symbols-by-crap-score --params min_crap=0,min_complexity=
 ```
 
 The last one lists complex functions whose tests run at most half of them, whatever their score.
+
+`--position` adds where `crap_score` stands among all functions with measured coverage in the project. `codemap skill recipes` defines the columns.
+
+```bash
+codemap query --recipe symbols-by-crap-score --position
+```

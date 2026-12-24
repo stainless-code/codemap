@@ -477,6 +477,10 @@ A syntax diagnostic returned by a parser, or a failure thrown during parsing. St
 
 Code that turns source bytes into structured rows. Three implementations: `parser.ts` (oxc), `css-parser.ts` (lightningcss), `markers.ts` (regex). Distinct from **adapter** — an adapter wires a parser to a set of file extensions.
 
+### position / base value (`position_pct`, `base_value`)
+
+The two columns that `query --position` and `query --base <ref>` add to a recipe with a `measure:` block (its **measured column**, plus the columns that name the thing). Position: things with a smaller value ÷ all things compared × 100, rounded down to one decimal; tests and other code apart; null below 20 things. Base value: the same recipe's value at the merge base. MCP/HTTP: `position`, `base` on `query_recipe`. Definition for users: [Numbers with context](../apps/docs/content/recipes/index.mdx).
+
 ### plan
 
 A `docs/plans/<feature-name>.md` file tracking in-flight work. Created on commit; deleted when the feature ships per [README § Rule 3](./README.md#rules-for-agents).

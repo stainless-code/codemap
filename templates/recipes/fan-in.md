@@ -35,3 +35,9 @@ codemap query --recipe fan-in --params without_barrels=true
 ```
 
 Provenance is on `dependencies.kind` (`static` / `dynamic`). A static edge wins when a file both imports and dynamically imports the same target. Scope the ranking to sync-only consumers with `WHERE kind = 'static'`.
+
+`--position` adds where `fan_in` stands among all files that are imported at least once in the project, and `--base <ref>` what it was before your change. `codemap skill recipes` defines the columns.
+
+```bash
+codemap query --recipe fan-in --position --base main
+```

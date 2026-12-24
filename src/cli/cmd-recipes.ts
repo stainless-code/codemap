@@ -38,6 +38,10 @@ function formatRecipeGroups(
           `  ${entry.id}  ${entry.description}  (anchor: ${entry.anchor})`,
         );
         if (!details) continue;
+        if (entry.measure !== undefined) {
+          const { column, things } = entry.measure;
+          lines.push(`    Measures ${column} of ${things} (--position)`);
+        }
         if (!entry.params?.length) lines.push("    No parameters");
         for (const param of entry.params ?? []) {
           const requirement = param.required ? "required" : "optional";

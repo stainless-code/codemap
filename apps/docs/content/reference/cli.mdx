@@ -36,7 +36,9 @@ codemap query --ephemeral --recipe <id>      # same recipes; ingested rows absen
 codemap query --json --with-row-keys "<SQL>"
 codemap query --json --recipe <id> --surface <file>
 codemap recipes --json
-codemap query --print-sql <id>
+codemap query --print-sql <id> [--position [--params k=v,…]]
+codemap query --recipe <id> --position      # where each number stands in the project
+codemap query --recipe <id> --base <ref>    # and what it was at the merge base
 codemap query --recipe <id> [--params k=v,…] --print-plan
 codemap query --summary
 codemap query --changed-since <ref>
@@ -48,6 +50,8 @@ codemap query --drop-baseline <name>
 codemap query --format <fmt>
 codemap query --ci              # SARIF + non-zero on findings + quiet
 ```
+
+`--position` and `--base <ref>` add columns to the rows of a recipe that measures something: `measured`, `position_pct` and `compared_with`, or `measured` and `base_value`. [Numbers with context](/recipes#numbers-with-context) defines them. They work with every `--format`, `--changed-since`, `--group-by` and `--params`, not with ad-hoc SQL, `--summary`, `--with-row-keys`, `--surface`, the baseline flags or `--print-plan`. `--base` keeps an index of the base commit in the state folder, so it can't run with `--ephemeral`.
 
 `--with-row-keys` adds a `row_key` string to every row in a flat JSON result. By default, keys omit line and column positions and integer values in columns named `id` or ending in `_id` (case-insensitive). A recipe can use an `identity:` block list in its Markdown frontmatter to choose specific result columns. Multiple rows can share a key by design. If your recipe needs to identify individual occurrences, declare an `identity` with stable result columns that distinguish each occurrence.
 

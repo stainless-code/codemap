@@ -26,3 +26,9 @@ Only files that the coverage report contains are listed. Test files are left out
 Functions without a body, such as `declare function`, are left out: there is nothing to cover.
 
 Without loaded coverage the list is empty and a message says so. Load it with `codemap ingest-coverage <path>`.
+
+`--position` adds where `coverage_pct` stands among all exported functions with measured coverage in the project. `codemap skill recipes` defines the columns.
+
+```bash
+codemap query --recipe exports-by-coverage --position
+```

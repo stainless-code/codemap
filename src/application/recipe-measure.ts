@@ -97,7 +97,7 @@ function boundSql(
       if (token === ";") return "";
       if (number === undefined) return token;
       last = number === "" ? last + 1 : Number(number);
-      return literal(resolved.values[last - 1] ?? null);
+      return `(${literal(resolved.values[last - 1] ?? null)})`;
     },
   );
 }
@@ -205,7 +205,9 @@ async function readBaseValues(
           bindValues: [],
         }).find(({ isBlind }) => isBlind);
         if (blind !== undefined) {
-          throw new Error(`codemap: no base value at ${ref}: ${blind.message}`);
+          throw new Error(
+            `codemap: no base value: the index of ${ref} follows the config of that commit. ${blind.message}`,
+          );
         }
         const { path, name, value } = thingSql("everything", recipe.measure);
         return db

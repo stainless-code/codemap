@@ -556,7 +556,9 @@ function parseMeasure(
   for (const line of lines.slice(startIdx)) {
     if (/^[A-Za-z_]/.test(line)) break;
     const [, key, value] = line.match(/^\s+(\w+)\s*:\s*(.+)$/) ?? [];
-    if (key !== undefined) found.set(key, String(parseScalar(value!)));
+    if (key !== undefined) {
+      found.set(key, String(parseScalar(stripYamlComment(value!))));
+    }
   }
   const { column, things, path, name, ...unknown } = Object.fromEntries(found);
   if (!column || !things || !path || Object.keys(unknown).length > 0) {

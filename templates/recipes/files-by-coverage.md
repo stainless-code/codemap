@@ -25,3 +25,9 @@ Aggregates the `coverage` table (one row per function, plus `<module>` for the c
 A file that the report doesn't contain, or that has no statements (only types, for example), is not listed.
 
 Without loaded coverage the list is empty and a message says so. Load it with `codemap ingest-coverage <path>`.
+
+`--position` adds where `coverage_pct` stands among all files with measured coverage in the project. `codemap skill recipes` defines the columns.
+
+```bash
+codemap query --recipe files-by-coverage --position
+```

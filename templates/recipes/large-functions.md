@@ -39,3 +39,9 @@ codemap query --recipe large-functions --params min_lines=100,path_prefix=src/li
 ```
 
 Body line count = `line_end - line_start + 1` for function-shaped symbols. `param_count` is the function's parameter count. NULL for non-function symbols (consts, types, interfaces).
+
+`--position` adds where `body_line_count` stands among all functions in the project, and `--base <ref>` what it was before your change. `codemap skill recipes` defines the columns.
+
+```bash
+codemap query --recipe large-functions --position --base main
+```

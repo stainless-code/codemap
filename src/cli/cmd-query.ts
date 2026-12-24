@@ -70,10 +70,6 @@ import { GROUP_BY_MODES, groupRowsBy, isGroupByMode } from "../group-by";
 import { getProjectRoot, isEphemeralMode } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 
-function measureRefusalMessage(offenders: readonly string[]): string {
-  return `codemap: --position and --base add columns to the rows of a recipe; they do not compose with ${offenders.join(", ")}.`;
-}
-
 const EPHEMERAL_BASELINE_MESSAGE =
   "codemap: --ephemeral writes nothing to <state-dir>, so it cannot save, diff, list, or drop query baselines (--save-baseline / --baseline / --baselines / --drop-baseline).";
 
@@ -498,7 +494,10 @@ export function parseQueryRest(rest: string[]):
     if (dropBaselineName !== undefined) offenders.push("--drop-baseline");
     if (printPlan) offenders.push("--print-plan");
     if (offenders.length > 0) {
-      return { kind: "error", message: measureRefusalMessage(offenders) };
+      return {
+        kind: "error",
+        message: `codemap: --position and --base add columns to the rows of a recipe; they do not compose with ${offenders.join(", ")}.`,
+      };
     }
     if (printSqlId !== undefined && base !== undefined) {
       return {
@@ -873,8 +872,8 @@ export async function printRecipeSqlToStdout(opts: {
 
 export function printQueryCmdHelp(): void {
   console.log(`Usage: codemap query [--json] [--format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--ephemeral] [--surface <file>] [--save-baseline[=<name>] | --baseline[=<name>]] "<SQL>"
-       codemap query [...] --recipe <id>   (alias: -r)
-       codemap query --print-sql <id>
+       codemap query [...] --recipe <id> [--position] [--base <ref>]   (alias: -r)
+       codemap query --print-sql <id> [--position [--params <k=v,…>]]
        codemap query --recipe <id> [--params <k=v,…>] --print-plan
        codemap query --baselines
        codemap query --drop-baseline <name>
@@ -953,6 +952,19 @@ Flags:
                           any committish (origin/main, HEAD~5, a sha, a tag). Rows are kept if any of
                           path / file_path / from_path / to_path / resolved_path matches the changed set.
                           Rows with no path column pass through (pair with --summary if a count matters).
+  --position              For a recipe that measures something (size, complexity, imports, coverage, …):
+                          add to each row where its number stands in this project.
+                            measured       The column that is meant.
+                            position_pct   Things with a smaller value / all compared x 100, rounded
+                                           down. Equal values share a position. null with fewer than
+                                           20 things, and for a value that wasn't measured.
+                            compared_with  What was compared, e.g. "2431 functions outside tests".
+                          Tests and other code are compared apart. --params that shorten the list
+                          don't change what is compared.
+  --base <ref>            For the same recipes: add base_value, the number at the merge base of <ref>
+                          and HEAD. null when the thing wasn't there under that path and name, or the
+                          file has two of that name. Indexes the base commit once. Not for recipes
+                          that read coverage or Git history.
   --group-by <mode>       Partition result rows by mode = owner | directory | package and print as
                           {"group_by": "<mode>", "groups": [{key, count, rows}]} (with --json) or a
                           two-column table (without). Mode definitions:
@@ -982,6 +994,7 @@ Flags:
                           last value wins on duplicate keys. Example:
                           --params min_crap=15,min_complexity=5
   --print-sql <id>        Print one recipe's SQL text to stdout (does not run the query). No DB.
+                          With --position, the SQL of the whole calculation, ready to run.
   --print-plan            With --recipe and --params: print the project files a scoped index would
                           need for this run (symbol/file anchors) or "full" (global recipes).
                           Reads the existing index when present, otherwise text-scans the include
@@ -1014,6 +1027,9 @@ Examples:
   # PR-scoped: rows touching files changed since main
   codemap query --json --changed-since origin/main -r fan-out
   codemap query --json --summary --changed-since HEAD~5 "SELECT file_path FROM symbols"
+
+  # Functions in files changed since main: position in the project, and length on main
+  codemap query --json -r large-functions --params min_lines=0,row_limit=-1 --changed-since main --position --base main
 
   # Group by directory / owner / workspace package
   codemap query --json --group-by directory -r fan-in

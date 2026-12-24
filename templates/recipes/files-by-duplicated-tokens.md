@@ -54,3 +54,9 @@ codemap query --recipe files-by-duplicated-tokens --params min_tokens=80,row_lim
 **`files-by-duplicated-tokens` vs `clones` vs `duplicates`:** `files-by-duplicated-tokens` ranks files, `clones` lists each copied span, and `duplicates` compares whole function bodies without the opt-in.
 
 Tests are left out unless `include_tests=true`. The index drops runs repeated more than 100 times as boilerplate, so a very repetitive project can hold more duplication than this shows.
+
+`--position` adds where `duplicated_tokens` stands among all files with copied code in the project, and `--base <ref>` what it was before your change. `codemap skill recipes` defines the columns.
+
+```bash
+codemap query --recipe files-by-duplicated-tokens --position --base main
+```
