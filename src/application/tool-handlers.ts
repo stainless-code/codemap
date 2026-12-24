@@ -1372,7 +1372,7 @@ export function handleSaveBaseline(
       sql,
       root,
       recipeId: recipeId ?? undefined,
-      adHoc: recipeId === undefined,
+      adHoc: recipeId === null,
     });
     if (isEnginePayloadError(payload)) return err(payload.error);
     const rows = payload as unknown[];

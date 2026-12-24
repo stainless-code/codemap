@@ -1167,6 +1167,15 @@ describe("http-server — POST /tool/{other tools}", () => {
     expect(r.json.error).toContain("does-not-exist");
   });
 
+  it("save_baseline explains why own SQL that writes is refused", async () => {
+    serverHandle = await startServer();
+    const r = await postTool(serverHandle.port, "save_baseline", {
+      name: "x",
+      sql: "WITH x AS (SELECT 1) DELETE FROM files",
+    });
+    expect(r.json.error).toStartWith("Ad-hoc SQL is read-only");
+  });
+
   it("save_baseline returns 404 for unknown recipe", async () => {
     serverHandle = await startServer();
     const r = await postTool(serverHandle.port, "save_baseline", {
