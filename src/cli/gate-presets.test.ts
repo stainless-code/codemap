@@ -41,6 +41,9 @@ it.each(presets)(
     }
     try {
       cpSync(join(repo, "fixtures/minimal"), root, { recursive: true });
+      const stateDir = join(root, ".codemap");
+      mkdirSync(stateDir, { recursive: true });
+      writeFileSync(join(stateDir, "config.json"), JSON.stringify(preset));
       command(["git", "init"]);
       command(["git", "add", "."]);
       command([
@@ -54,9 +57,6 @@ it.each(presets)(
         "base",
       ]);
       const base = command(["git", "rev-parse", "HEAD"]).trim();
-      const stateDir = join(root, ".codemap");
-      mkdirSync(stateDir, { recursive: true });
-      writeFileSync(join(stateDir, "config.json"), JSON.stringify(preset));
       writeFileSync(
         join(root, "src/gate-review.ts"),
         "export function complex(value: number) {\n" +

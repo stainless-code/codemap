@@ -6,6 +6,7 @@ import type { CodemapDatabase } from "../db";
 import { getChurnFilePath, getCodemapConfig } from "../runtime";
 import type { QueryBindValue } from "./query-engine";
 import { getQueryRecipeParams } from "./query-recipes";
+import type { RecipeParam } from "./query-recipes";
 import { sqlSources } from "./sql-sources";
 
 export interface MissingData {
@@ -81,10 +82,12 @@ export function findMissingData(
     sql,
     recipeId,
     bindValues,
+    params = getQueryRecipeParams(RULE_RECIPE),
   }: {
     sql: string;
     recipeId: string | undefined;
     bindValues: readonly QueryBindValue[];
+    params?: readonly RecipeParam[] | undefined;
   },
 ): MissingData[] {
   const sources = sqlSources(sql);
@@ -110,7 +113,7 @@ export function findMissingData(
   const rules = missingRules(
     db,
     tables,
-    recipeId === RULE_RECIPE ? askedRuleKind(bindValues) : undefined,
+    recipeId === RULE_RECIPE ? askedRuleKind(bindValues, params) : undefined,
   );
   if (rules !== undefined) missing.push({ message: rules, isBlind: true });
   const include = missingInclude(db);
@@ -143,10 +146,9 @@ function isEmpty(db: CodemapDatabase, table: "coverage" | "file_churn") {
 
 function askedRuleKind(
   bindValues: readonly QueryBindValue[],
+  params: readonly RecipeParam[] = [],
 ): string | undefined {
-  const position = (getQueryRecipeParams(RULE_RECIPE) ?? []).findIndex(
-    ({ name }) => name === "kind",
-  );
+  const position = params.findIndex(({ name }) => name === "kind");
   const kind = bindValues[position];
   return typeof kind === "string" && kind !== "" ? kind : undefined;
 }

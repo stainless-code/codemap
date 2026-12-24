@@ -157,8 +157,10 @@ const RENAMED_RECIPES: ReadonlyMap<string, string> = new Map([
 ]);
 
 export function brokenRecipeError(id: string): string | undefined {
-  const broken = loadRegistry().brokenProjectRecipes.get(id);
-  if (broken !== undefined) return broken;
+  return loadRegistry().brokenProjectRecipes.get(id) ?? renamedRecipeError(id);
+}
+
+export function renamedRecipeError(id: string): string | undefined {
   const renamed = RENAMED_RECIPES.get(id);
   return renamed && `"${id}" is now called "${renamed}".`;
 }
@@ -274,17 +276,24 @@ export function getQueryRecipeActionsRendered(
   id: string,
   params: RecipeParamValues | undefined,
 ): RecipeAction[] | undefined {
-  const actions = getQueryRecipeActions(id);
+  const recipe = findRecipe(id);
+  return recipe === undefined ? undefined : renderRecipeActions(recipe, params);
+}
+
+export function renderRecipeActions(
+  { id, actions, params: declared }: LoadedRecipe,
+  params: RecipeParamValues | undefined,
+): RecipeAction[] | undefined {
   if (actions === undefined) return undefined;
   const resolved = resolveRecipeParams({
     recipeId: id,
-    declared: getQueryRecipeParams(id),
+    declared,
     provided: params,
   });
   if (!resolved.ok) return actions;
   return renderRecipeActionCommands(
     actions,
-    recipeParamValuesFromResolved(getQueryRecipeParams(id), resolved.values),
+    recipeParamValuesFromResolved(declared, resolved.values),
   );
 }
 

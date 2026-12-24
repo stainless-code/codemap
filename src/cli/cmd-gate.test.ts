@@ -187,6 +187,8 @@ it("rejects write SQL and leaves indexed rows intact", () => {
 const findingsSql =
   "SELECT file_path AS path, name, line_start FROM symbols WHERE name LIKE 'finding%' ORDER BY name";
 
+type Scope = "introduced" | "changed";
+
 function git(...args: string[]) {
   return gitAt(root, ...args);
 }
@@ -207,20 +209,21 @@ function commit(message: string) {
   return git("rev-parse", "HEAD");
 }
 
+function scopedConfig(scope: Scope, sql = findingsSql) {
+  return { gates: [{ name: "findings", sql, level: "error", scope }] };
+}
+
 function history(
   headSource: string,
   {
     addFile = false,
-    baseDatabasePath,
     baseSource = "export function findingA() {}\n",
-  }: { addFile?: boolean; baseDatabasePath?: string; baseSource?: string } = {},
+    config,
+  }: { addFile?: boolean; baseSource?: string; config: object },
 ) {
   git("init");
-  if (baseDatabasePath !== undefined) {
-    const config = join(stateDir, "config.json");
-    writeFileSync(config, JSON.stringify({ databasePath: baseDatabasePath }));
-    git("add", "-f", "--", ".codemap/config.json");
-  }
+  writeFileSync(join(stateDir, "config.json"), JSON.stringify(config));
+  git("add", "-f", "--", ".codemap/config.json", ".codemap/recipes");
   writeFileSync(join(root, "entry.ts"), baseSource);
   writeFileSync(join(root, "other.ts"), "export function findingB() {}\n");
   const base = commit("base");
@@ -232,8 +235,7 @@ function history(
   return base;
 }
 
-function scopedGate(scope: string, base: string, sql = findingsSql) {
-  setGates({ name: "findings", sql, level: "error", scope });
+function scopedGate(base: string) {
   const result = run("gate", "--json", "--base", base);
   const payload = JSON.parse(result.out);
   expect(payload.error).toBeUndefined();
@@ -241,8 +243,10 @@ function scopedGate(scope: string, base: string, sql = findingsSql) {
 }
 
 it("passes introduced scope for findings already at the base", () => {
-  const base = history("export function findingA() { return 1; }\n");
-  expect(scopedGate("introduced", base)).toMatchObject({
+  const base = history("export function findingA() { return 1; }\n", {
+    config: scopedConfig("introduced"),
+  });
+  expect(scopedGate(base)).toMatchObject({
     code: 0,
     status: "pass",
     count: 0,
@@ -253,8 +257,9 @@ it("passes introduced scope for findings already at the base", () => {
 it("fails introduced scope only for the finding added at head", () => {
   const base = history(
     "export function findingA() {}\nexport function findingC() {}\n",
+    { config: scopedConfig("introduced") },
   );
-  expect(scopedGate("introduced", base)).toMatchObject({
+  expect(scopedGate(base)).toMatchObject({
     code: 1,
     status: "fail",
     count: 1,
@@ -269,8 +274,10 @@ const duplicateFindings =
   "export function outerB() { function findingA() {} }\n";
 
 it("counts one introduced occurrence when two head rows share one base key", () => {
-  const base = history(duplicateFindings);
-  expect(scopedGate("introduced", base, duplicateFindingsSql)).toMatchObject({
+  const base = history(duplicateFindings, {
+    config: scopedConfig("introduced", duplicateFindingsSql),
+  });
+  expect(scopedGate(base)).toMatchObject({
     code: 1,
     status: "fail",
     count: 1,
@@ -281,8 +288,9 @@ it("counts one introduced occurrence when two head rows share one base key", () 
 it("passes introduced scope when both snapshots have two rows with the same key", () => {
   const base = history(`\n${duplicateFindings}`, {
     baseSource: duplicateFindings,
+    config: scopedConfig("introduced", duplicateFindingsSql),
   });
-  expect(scopedGate("introduced", base, duplicateFindingsSql)).toMatchObject({
+  expect(scopedGate(base)).toMatchObject({
     code: 0,
     status: "pass",
     count: 0,
@@ -291,13 +299,17 @@ it("passes introduced scope when both snapshots have two rows with the same key"
 });
 
 it("ignores a line shift in introduced scope", () => {
-  const base = history("\n\nexport function findingA() {}\n");
-  expect(scopedGate("introduced", base)).toMatchObject({ code: 0, count: 0 });
+  const base = history("\n\nexport function findingA() {}\n", {
+    config: scopedConfig("introduced"),
+  });
+  expect(scopedGate(base)).toMatchObject({ code: 0, count: 0 });
 });
 
 it("counts only rows in changed files", () => {
-  const base = history("\nexport function findingA() {}\n");
-  expect(scopedGate("changed", base)).toMatchObject({
+  const base = history("\nexport function findingA() {}\n", {
+    config: scopedConfig("changed"),
+  });
+  expect(scopedGate(base)).toMatchObject({
     code: 1,
     count: 1,
     rows: [{ path: "entry.ts", name: "findingA", line_start: 2 }],
@@ -305,13 +317,16 @@ it("counts only rows in changed files", () => {
 });
 
 it("fails changed scope for a file in a new folder that is not in git yet", () => {
-  const base = history("export function findingA() {}\n", { addFile: true });
+  const base = history("export function findingA() {}\n", {
+    addFile: true,
+    config: scopedConfig("changed"),
+  });
   mkdirSync(join(root, "fresh"));
   writeFileSync(
     join(root, "fresh/new.ts"),
     "export function findingFresh() {}\n",
   );
-  expect(scopedGate("changed", base)).toMatchObject({
+  expect(scopedGate(base)).toMatchObject({
     code: 1,
     status: "fail",
     rows: [{ path: "fresh/new.ts", name: "findingFresh" }],
@@ -319,10 +334,13 @@ it("fails changed scope for a file in a new folder that is not in git yet", () =
 });
 
 it("ignores reassigned integer row IDs in introduced scope", () => {
-  const base = history("export function findingA() {}\n", { addFile: true });
   // Derive different surrogate IDs from each indexed snapshot deterministically.
   const sql = `SELECT path, name, (SELECT count(*) FROM files) AS file_id FROM (${findingsSql})`;
-  expect(scopedGate("introduced", base, sql)).toMatchObject({
+  const base = history("export function findingA() {}\n", {
+    addFile: true,
+    config: scopedConfig("introduced", sql),
+  });
+  expect(scopedGate(base)).toMatchObject({
     code: 0,
     count: 0,
   });
@@ -376,6 +394,7 @@ function commitAt(dir: string, message: string, paths: string[]) {
 }
 
 function subfolderHistory(
+  scope: Scope,
   headEntry: string | undefined,
   outsideChanged = false,
 ) {
@@ -385,6 +404,10 @@ function subfolderHistory(
   gitAt(root, "config", "user.email", "gate@example.com");
   gitAt(root, "config", "user.name", "Gate Test");
   gitAt(root, "config", "commit.gpgsign", "false");
+  writeFileSync(
+    join(project, ".codemap", "config.json"),
+    JSON.stringify(scopedConfig(scope)),
+  );
   writeFileSync(join(project, "entry.ts"), "export function findingA() {}\n");
   writeFileSync(join(root, "outside.ts"), "export const outside = 1;\n");
   const tracked = ["packages", "outside.ts"];
@@ -398,18 +421,7 @@ function subfolderHistory(
   return { project, base };
 }
 
-function scopedGateInProject(
-  project: string,
-  scope: string,
-  base: string,
-  sql: string = findingsSql,
-) {
-  writeFileSync(
-    join(project, ".codemap", "config.json"),
-    JSON.stringify({
-      gates: [{ name: "findings", sql, level: "error", scope }],
-    }),
-  );
+function scopedGateInProject(project: string, base: string) {
   const result = runAt(project, "gate", "--json", "--base", base);
   const payload = JSON.parse(result.out);
   expect(payload.error).toBeUndefined();
@@ -418,9 +430,10 @@ function scopedGateInProject(
 
 it("passes introduced scope in a subfolder project for findings already at the base", () => {
   const { project, base } = subfolderHistory(
+    "introduced",
     "export function findingA() { return 1; }\n",
   );
-  expect(scopedGateInProject(project, "introduced", base)).toMatchObject({
+  expect(scopedGateInProject(project, base)).toMatchObject({
     code: 0,
     status: "pass",
     count: 0,
@@ -430,9 +443,10 @@ it("passes introduced scope in a subfolder project for findings already at the b
 
 it("fails introduced scope in a subfolder project for a finding added at head", () => {
   const { project, base } = subfolderHistory(
+    "introduced",
     "export function findingA() {}\nexport function findingC() {}\n",
   );
-  expect(scopedGateInProject(project, "introduced", base)).toMatchObject({
+  expect(scopedGateInProject(project, base)).toMatchObject({
     code: 1,
     status: "fail",
     count: 1,
@@ -442,9 +456,10 @@ it("fails introduced scope in a subfolder project for a finding added at head", 
 
 it("fails changed scope in a subfolder project for a finding in a changed file", () => {
   const { project, base } = subfolderHistory(
+    "changed",
     "\nexport function findingA() {}\n",
   );
-  expect(scopedGateInProject(project, "changed", base)).toMatchObject({
+  expect(scopedGateInProject(project, base)).toMatchObject({
     code: 1,
     count: 1,
     rows: [{ path: "entry.ts", name: "findingA", line_start: 2 }],
@@ -477,6 +492,10 @@ function aliasHistory(extraImport: boolean) {
     join(project, "src", "a.ts"),
     'import { b } from "@app/b";\nexport const a = b;\n',
   );
+  writeFileSync(
+    join(project, ".codemap", "config.json"),
+    JSON.stringify(scopedConfig("introduced", depsSql)),
+  );
   const base = commitAt(root, "base", ["packages", "tsconfig.base.json"]);
   if (extraImport) {
     writeFileSync(join(project, "src", "c.ts"), "export const c = 1;\n");
@@ -495,9 +514,7 @@ const depsSql =
 
 it("passes introduced scope when an alias import already existed at the base", () => {
   const { project, base } = aliasHistory(false);
-  expect(
-    scopedGateInProject(project, "introduced", base, depsSql),
-  ).toMatchObject({
+  expect(scopedGateInProject(project, base)).toMatchObject({
     code: 0,
     status: "pass",
     count: 0,
@@ -507,9 +524,7 @@ it("passes introduced scope when an alias import already existed at the base", (
 
 it("fails introduced scope for an alias import added at head", () => {
   const { project, base } = aliasHistory(true);
-  expect(
-    scopedGateInProject(project, "introduced", base, depsSql),
-  ).toMatchObject({
+  expect(scopedGateInProject(project, base)).toMatchObject({
     code: 1,
     status: "fail",
     count: 1,
@@ -518,8 +533,8 @@ it("fails introduced scope for an alias import added at head", () => {
 });
 
 it("passes changed scope in a subfolder project when only a file outside it changed", () => {
-  const { project, base } = subfolderHistory(undefined, true);
-  expect(scopedGateInProject(project, "changed", base)).toMatchObject({
+  const { project, base } = subfolderHistory("changed", undefined, true);
+  expect(scopedGateInProject(project, base)).toMatchObject({
     code: 0,
     status: "pass",
     count: 0,
@@ -528,18 +543,20 @@ it("passes changed scope in a subfolder project when only a file outside it chan
 });
 
 it("excludes rows without a recognized path in changed scope", () => {
-  const base = history("\nexport function findingA() {}\n");
-  expect(scopedGate("changed", base, "SELECT name FROM symbols")).toMatchObject(
-    {
-      code: 0,
-      count: 0,
-      rows: [],
-    },
-  );
+  const base = history("\nexport function findingA() {}\n", {
+    config: scopedConfig("changed", "SELECT name FROM symbols"),
+  });
+  expect(scopedGate(base)).toMatchObject({
+    code: 0,
+    count: 0,
+    rows: [],
+  });
 });
 
 it("uses the common ancestor when the base branch has advanced", () => {
-  const base = history("\nexport function findingA() {}\n");
+  const base = history("\nexport function findingA() {}\n", {
+    config: scopedConfig("introduced"),
+  });
   const head = git("branch", "--show-current");
   git("checkout", "-b", "target", base);
   writeFileSync(
@@ -548,14 +565,13 @@ it("uses the common ancestor when the base branch has advanced", () => {
   );
   commit("target");
   git("checkout", head);
-  expect(scopedGate("introduced", "target")).toMatchObject({
+  expect(scopedGate("target")).toMatchObject({
     code: 0,
     count: 0,
   });
 });
 
 it("uses the same local recipe, bindings and declared identity on both snapshots", () => {
-  const base = history("export function findingA() { return 1; }\n");
   const recipeDir = join(stateDir, "recipes");
   writeFileSync(
     join(recipeDir, "by-name.sql"),
@@ -565,11 +581,17 @@ it("uses the same local recipe, bindings and declared identity on both snapshots
     join(recipeDir, "by-name.md"),
     "---\nidentity:\n  - file_path\n  - name\nactions:\n  - type: review-coupling\nparams:\n  - name: name\n    type: string\n    required: true\n---\nFind a symbol by name.\n",
   );
-  setGates({
-    ...recipeGate,
-    params: { name: "findingA" },
-    scope: "introduced",
-    max: 0,
+  const base = history("export function findingA() { return 1; }\n", {
+    config: {
+      gates: [
+        {
+          ...recipeGate,
+          params: { name: "findingA" },
+          scope: "introduced",
+          max: 0,
+        },
+      ],
+    },
   });
   const result = run("gate", "--json", "--base", base);
   expect(result.code).toBe(0);
@@ -579,9 +601,14 @@ it("uses the same local recipe, bindings and declared identity on both snapshots
 it("keeps the base reindex separate from the live database configured at the base", () => {
   const base = history(
     "export function findingA() {}\nexport function findingC() {}\n",
-    { baseDatabasePath: join(stateDir, "index.db") },
+    {
+      config: {
+        ...scopedConfig("introduced"),
+        databasePath: join(stateDir, "index.db"),
+      },
+    },
   );
-  expect(scopedGate("introduced", base)).toMatchObject({
+  expect(scopedGate(base)).toMatchObject({
     code: 1,
     count: 1,
     rows: [{ name: "findingC" }],
@@ -647,18 +674,18 @@ it("annotates failed gates in config order and lists them first in markdown", ()
   setOutputGates();
   const annotations = run("gate", "--format", "annotations");
   expect(annotations.code).toBe(1);
-  // Config order, same prefix as before plus the whole signal id.
-  const lines = annotations.out.trim().split("\n");
-  expect(lines).toHaveLength(3);
-  expect(lines[0]).toMatch(
-    /^::warning file=entry\.ts,line=1::review entry: entry sig_[0-9a-f]{32}$/,
-  );
-  expect(lines[1]).toMatch(
-    /^::error file=entry\.ts,line=1::block entry: entry sig_[0-9a-f]{32}$/,
-  );
-  expect(lines[2]).toMatch(
-    /^::notice::mention entry: total=1 sig_[0-9a-f]{32}$/,
-  );
+  const lines = annotations.out
+    .trim()
+    .replaceAll(/sig_[0-9a-f]{32}/g, "<id>")
+    .split("\n");
+  expect(lines).toEqual([
+    "::warning::review entry: 1 found, your limit is 0",
+    "::warning file=entry.ts,line=1::review entry: entry <id>",
+    "::error::block entry: 1 found, your limit is 0",
+    "::error file=entry.ts,line=1::block entry: entry <id>",
+    "::notice::mention entry: 1 found, your limit is 0",
+    "::notice::mention entry: total=1 <id>",
+  ]);
   const markdown = run("gate", "--format", "markdown");
   expect(markdown.code).toBe(1);
   expect(markdown.out.match(/^### .+$/gm)).toEqual([
@@ -808,6 +835,7 @@ it("carries signal ids equal to query --surface in JSON (recipe, sql, defaults)"
 it("keeps signal ids describing the current index for introduced and changed scopes", () => {
   const base = history(
     "export function findingA() {}\nexport function findingC() {}\n",
+    { config: scopedConfig("introduced") },
   );
   // Introduced: only findingC is added. Its id must equal the surface id for
   // the same unfiltered SQL on the current index (not the base snapshot).
@@ -820,12 +848,6 @@ it("keeps signal ids describing the current index for introduced and changed sco
   )!;
   expect(findingC).toBeDefined();
 
-  setGates({
-    name: "findings",
-    sql: findingsSql,
-    level: "error",
-    scope: "introduced",
-  });
   // Re-run gate with base; rows are filtered to introduced subset.
   const gateRes = (() => {
     const r = run("gate", "--json", "--base", base);
@@ -838,12 +860,8 @@ it("keeps signal ids describing the current index for introduced and changed sco
   expect(g.rows[0].evidence_hash).toBe(findingC.evidence_hash);
 
   // Changed scope: same check on a fresh history where entry.ts changed.
-  const base2 = history("\nexport function findingA() {}\n");
-  setGates({
-    name: "findings",
-    sql: findingsSql,
-    level: "error",
-    scope: "changed",
+  const base2 = history("\nexport function findingA() {}\n", {
+    config: scopedConfig("changed"),
   });
   const g2Res = run("gate", "--json", "--base", base2);
   expect(g2Res.code).toBe(1);

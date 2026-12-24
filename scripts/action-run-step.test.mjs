@@ -381,7 +381,8 @@ describe("action.yml gate mode", () => {
     };
 
     const configPath = join(dir, ".codemap", "config.json");
-    const setLevel = (level) =>
+    let base;
+    const commitBase = (level) => {
       writeFileSync(
         configPath,
         JSON.stringify({
@@ -395,12 +396,24 @@ describe("action.yml gate mode", () => {
           ],
         }),
       );
+      writeFileSync(
+        join(dir, "entry.ts"),
+        "export function findingBase() {}\n",
+      );
+      git("add", "-f", "--", "entry.ts", ".codemap/config.json");
+      git("commit", "-m", "base");
+      base = git("rev-parse", "HEAD");
+    };
+    const commitFinding = () => {
+      writeFileSync(
+        join(dir, "entry.ts"),
+        "export function findingBase() {}\nexport function findingNew() {}\n",
+      );
+      git("add", "--", "entry.ts");
+      git("commit", "-m", "PR head");
+    };
     git("init");
-    setLevel("error");
-    writeFileSync(join(dir, "entry.ts"), "export function findingBase() {}\n");
-    git("add", "-f", "--", "entry.ts", ".codemap/config.json");
-    git("commit", "-m", "base");
-    const base = git("rev-parse", "HEAD");
+    commitBase("error");
     const entry = join(import.meta.dirname, "..", "src", "index.ts");
     const githubOutput = join(dir, "github-output");
     const run = (
@@ -436,12 +449,7 @@ describe("action.yml gate mode", () => {
     };
 
     expect(run()).toEqual({ status: 0, results: [] });
-    writeFileSync(
-      join(dir, "entry.ts"),
-      "export function findingBase() {}\nexport function findingNew() {}\n",
-    );
-    git("add", "--", "entry.ts");
-    git("commit", "-m", "PR head");
+    commitFinding();
 
     const failed = run();
     expect(failed.status).toBe(1);
@@ -458,7 +466,8 @@ describe("action.yml gate mode", () => {
       ],
     });
 
-    setLevel("warning");
+    commitBase("warning");
+    commitFinding();
     const warned = run();
     expect(warned.status).toBe(0);
     expect(warned.results).toHaveLength(1);
@@ -467,7 +476,8 @@ describe("action.yml gate mode", () => {
       run("warning", { GATE_BASE: base, PR_BASE_SHA: "bad-ref" }).status,
     ).toBe(1);
 
-    setLevel("note");
+    commitBase("note");
+    commitFinding();
     expect(run("warning").status).toBe(0);
   });
 });
