@@ -739,10 +739,6 @@ async function refreshIndexTables(
     }
   }
 
-  // Boundary rules and rule packs track the resolved config exactly. The
-  // reconciler runs last, also after a failed run, because a full rebuild calls
-  // `dropAll` inside `indexFiles`, which wipes both (config-derived); reconciling
-  // AFTER the index pipeline returns survives that drop on every code path.
   let result: Omit<IndexRefresh, "resolution_coverage">;
   let churnMode: ChurnRefreshMode = "full";
   let churnChangedPaths: string[] | undefined;

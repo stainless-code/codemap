@@ -500,9 +500,9 @@ function enclosureDepths(source: string): {
   braces: number[];
   parens: number[];
 } {
-  // oxlint-disable-next-line no-new-array -- `Array.from` is up to ten times slower on Node
+  // oxlint-disable-next-line no-new-array -- up to ten times faster on Node than `Array.from`
   const braces = new Array<number>(source.length + 1).fill(0);
-  // oxlint-disable-next-line no-new-array -- `Array.from` is up to ten times slower on Node
+  // oxlint-disable-next-line no-new-array -- up to ten times faster on Node than `Array.from`
   const parens = new Array<number>(source.length + 1).fill(0);
   let brace = 0;
   let paren = 0;
