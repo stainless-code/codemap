@@ -33,7 +33,6 @@ installCodemapTestTeardown();
 
 const REPO_ROOT = join(import.meta.dir, "../..");
 
-/** Copy `fixtures/minimal` into a temp dir (no index db, no lock). */
 function fixtureCopy(): string {
   const dir = realpathSync(tempDir("codemap-ephemeral-"));
   cpSync(join(REPO_ROOT, "fixtures/minimal"), dir, {
@@ -43,7 +42,6 @@ function fixtureCopy(): string {
   return dir;
 }
 
-/** Rows for param-free recipes plus ad-hoc SQL, as one comparable payload. */
 function parityPayload(): {
   id: string;
   sql: string;
@@ -172,7 +170,6 @@ describe("--ephemeral bootstrap", () => {
   test("leaves a drifted state dir untouched (gitignore + config reconciliation)", async () => {
     const root = fixtureCopy();
     const stateDir = join(root, ".codemap");
-    // Drift both self-healing reconcilers: any write is a failure.
     writeFileSync(join(stateDir, ".gitignore"), "# hand written\n", "utf-8");
     const configPath = join(stateDir, "config.json");
     const drifted = `${JSON.stringify({ fts5: true, boundaries: [] }, null, 4)}\n`;
@@ -216,9 +213,7 @@ describe("--ephemeral parity and no writes", () => {
     const afterPersistent = snapshotTree(stateDir);
     expect(Object.keys(afterPersistent)).toContain("index.db");
 
-    // The CLI runs the two halves in separate processes (`query` then
-    // `query --ephemeral`), and the mode cannot change inside one: reset the
-    // runtime between them for the same effect here.
+    // The mode cannot change inside one: reset the runtime between them.
     resetCodemapForTest();
     const ephemeral = await createCodemap({ root, ephemeral: true });
     expect(ephemeral.databasePath).toBe(":memory:");
@@ -226,8 +221,6 @@ describe("--ephemeral parity and no writes", () => {
     for (const c of parityPayload()) {
       actual.push({
         id: c.id,
-        // `queryAsync` is the public API and takes no binds; parametrised
-        // recipes go through the shared readonly query seam the CLI uses.
         rows:
           c.bindValues.length === 0
             ? (await ephemeral.queryAsync(c.sql)).rows
@@ -262,7 +255,6 @@ describe("--ephemeral parity and no writes", () => {
     const stale = queryRows(sql) as unknown[];
     expect(stale).toEqual([]);
 
-    // Separate processes for the CLI halves; see the parity test above.
     resetCodemapForTest();
     const ephemeral = await createCodemap({ root, ephemeral: true });
     const fresh = (await ephemeral.queryAsync(sql)).rows;
@@ -472,9 +464,6 @@ describe("--ephemeral argument validation order", () => {
       stderr.push(args.map((arg) => String(arg)).join(" "));
     };
     try {
-      // The runtime is ephemeral (a library caller bootstrapped it that way)
-      // while `opts.ephemeral` is absent: the run must key off the mode, not
-      // the flag, or it never builds the in-memory index it is about to read.
       await bootstrapCodemap({ root, configFile: undefined, ephemeral: true });
       const before = snapshotTree(stateDir);
       process.exitCode = 0;
@@ -489,8 +478,8 @@ describe("--ephemeral argument validation order", () => {
     } finally {
       console.log = originalLog;
       console.error = originalError;
-      // Bun ignores `process.exitCode = undefined`, so restore an absent
-      // value as 0 or this run's failure leaks into the test process.
+      // Bun ignores `process.exitCode = undefined`, so restore an absent value as 0
+      // or this run's failure leaks into the test process.
       process.exitCode = originalExitCode ?? 0;
     }
     const rows = JSON.parse(stdout.join("\n")) as { n: number }[];
@@ -522,13 +511,11 @@ describe("--ephemeral argument validation order", () => {
       exitCode = process.exitCode;
     } finally {
       console.error = originalError;
-      // Bun ignores `process.exitCode = undefined`, so restore an absent
-      // value as 0 or this run's failure leaks into the test process.
+      // Bun ignores `process.exitCode = undefined`, so restore an absent value as 0
+      // or this run's failure leaks into the test process.
       process.exitCode = originalExitCode ?? 0;
     }
     const err = stderr.join("\n");
-    // The argument checks run first: the ref is rejected, and the build line an
-    // index would have printed ("… in memory; nothing written …") never appears.
     expect(exitCode).toBe(1);
     expect(err).toContain("no-such-ref");
     expect(err).not.toContain("in memory; nothing written");
@@ -539,8 +526,6 @@ describe("--ephemeral argument validation order", () => {
   test("refuses non-read SQL before the in-memory index is built", async () => {
     const root = fixtureCopy();
     try {
-      // End to end, the exact shape the issue reports: a write statement must
-      // be refused without paying for a full in-memory index first.
       const run = await runCli([
         "--root",
         root,
@@ -575,14 +560,13 @@ describe("--ephemeral argument validation order", () => {
       exitCode = process.exitCode;
     } finally {
       console.error = originalError;
-      // Bun ignores `process.exitCode = undefined`, so restore an absent
-      // code as 0.
+      // Bun ignores `process.exitCode = undefined`, so restore an absent value as 0
+      // or this run's failure leaks into the test process.
       process.exitCode = originalExitCode ?? 0;
     }
     expect(exitCode).toBe(1);
     expect(stderr.join("\n")).toContain("not allowed in queries");
     expect(stderr.join("\n")).not.toContain("in memory; nothing written");
-    // Refused before the build: no in-memory handle was opened at all.
     expect(peekEphemeralDatabase()).toBeNull();
     closeEphemeralDatabase();
     rmSync(root, { recursive: true, force: true });
@@ -611,16 +595,14 @@ describe("--ephemeral argument validation order", () => {
           ephemeral: true,
           ...extra,
         });
-        // A programmatic caller skips `parseQueryRest`, so the refusals live in
-        // the helper too: no index is paid for, and nothing claims to persist.
         expect(process.exitCode).toBe(1);
         expect(stderr.join("\n")).toContain("--ephemeral");
         expect(stderr.join("\n")).not.toContain("in memory; nothing written");
       }
     } finally {
       console.error = originalError;
-      // Bun ignores `process.exitCode = undefined`, so restore an absent
-      // value as 0 or this run's failure leaks into the test process.
+      // Bun ignores `process.exitCode = undefined`, so restore an absent value as 0
+      // or this run's failure leaks into the test process.
       process.exitCode = originalExitCode ?? 0;
       closeEphemeralDatabase();
       rmSync(root, { recursive: true, force: true });

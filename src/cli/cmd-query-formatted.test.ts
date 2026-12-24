@@ -1,8 +1,3 @@
-/**
- * End-to-end DML guard for formatted query output (`--format sarif|badge|…`).
- * Asserts `queryRows` / PRAGMA query_only on every non-json/text format path.
- */
-
 import {
   afterEach,
   beforeAll,

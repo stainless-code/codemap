@@ -226,7 +226,6 @@ describe("loadRecipeRecency", () => {
       const map = loadRecipeRecency({ db, now });
       expect(map.has("ancient")).toBe(false);
       expect(map.has("still-fresh")).toBe(true);
-      // Read MUST NOT delete — ancient row still on disk.
       const rows = db
         .query<{ recipe_id: string }>(
           "SELECT recipe_id FROM recipe_recency ORDER BY recipe_id",
@@ -326,7 +325,6 @@ describe("tryRecordRecipeRun — opt-out (recipeRecency: false)", () => {
   it("short-circuits the upsert when recipeRecency: false", () => {
     initCodemap(resolveCodemapConfig(projectRoot, { recipeRecency: false }));
 
-    // Thrower factory — fires only if the short-circuit fails.
     let openDbCalled = false;
     tryRecordRecipeRun("opt-out-recipe", {
       _openDb: () => {

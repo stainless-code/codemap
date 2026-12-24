@@ -252,7 +252,7 @@ describe("formatSarif", () => {
     const out = formatSarif({
       rows: [
         { file_path: "a.ts", name: "foo" },
-        { kind: "TODO", count: 5 }, // no location → skipped
+        { kind: "TODO", count: 5 },
         { file_path: "b.ts", name: "bar" },
       ],
       recipeId: "mixed",
@@ -591,15 +591,10 @@ describe("formatAnnotations", () => {
       rows: [{ file_path: "C:\\a,b.ts", line_start: 1, name: "x" }],
       recipeId: "x",
     });
-    // Without escaping, the comma would split this into two malformed
-    // key=value pairs and the colon would terminate the property prematurely.
     expect(out).toBe("::notice file=C%3A\\a%2Cb.ts,line=1::x");
   });
 
   it("escapes percent in the message payload", () => {
-    // Real-world trigger: doc_comment / signature / value columns containing
-    // %. Without escaping, the GH runner reads `%` as a malformed escape
-    // sequence and the annotation either errors or drops fields.
     const out = formatAnnotations({
       rows: [
         {
@@ -614,10 +609,6 @@ describe("formatAnnotations", () => {
   });
 
   it("collapses CR/LF in the message before escaping (no %0A leaks)", () => {
-    // The whitespace collapse runs first by design — annotations are
-    // single-line by GH spec, so we normalize THEN escape. Confirms %0A /
-    // %0D never appear in message output (escapeAnnotationData's CR/LF
-    // path is exercised only by property values like file paths).
     const out = formatAnnotations({
       rows: [
         {
@@ -670,7 +661,7 @@ describe("formatMermaid", () => {
     const nodeDeclarations = out
       .split("\n")
       .filter((l) => l.match(/^\s+n\d+\["/));
-    expect(nodeDeclarations).toHaveLength(3); // a, b, c
+    expect(nodeDeclarations).toHaveLength(3);
   });
 
   it("rejects unbounded inputs (> MERMAID_MAX_EDGES)", () => {
@@ -713,11 +704,7 @@ describe("formatMermaid", () => {
 
   it("skips rows missing from / to", () => {
     const out = formatMermaid({
-      rows: [
-        { from: "a", to: "b" },
-        { from: "c" }, // missing to
-        { to: "e" }, // missing from
-      ],
+      rows: [{ from: "a", to: "b" }, { from: "c" }, { to: "e" }],
       recipeId: "x",
     });
     expect(out.split("\n")).toEqual([
@@ -963,7 +950,6 @@ describe("formatDiff / formatDiffJson", () => {
       { type: "remove", text: 'import { foo } from "./m"; foo();' },
       { type: "add", text: 'import { barbar } from "./m"; barbar();' },
     ]);
-    // Both occurrences are edited — nothing left over to warn about.
     expect(payload.files[0].hunks[0].ambiguity_count).toBe(0);
     expect(payload.warnings).toEqual([]);
     expect(payload.summary.hunks).toBe(1);
@@ -991,8 +977,6 @@ describe("formatDiff / formatDiffJson", () => {
   });
 
   it("marks a stale column stale instead of previewing another occurrence", () => {
-    // R1 lockstep: preview uses the same claimLineEdit as apply, so a stale
-    // column is stale (no fallback hunk), never a preview of the wrong site.
     writeFileSync(join(workDir, "src/stale.ts"), "baz(); bar();\n");
     const payload = JSON.parse(
       formatDiffJson({
@@ -1068,7 +1052,6 @@ describe("formatDiff / formatDiffJson", () => {
         w.includes("duplicate edit on same line"),
       ),
     ).toBe(true);
-    // Apply aborts the whole run on this conflict — the file is not clean.
     expect(payload.files[0].stale).toBe(true);
     expect(payload.summary.skipped).toBe(1);
   });
@@ -1185,17 +1168,15 @@ describe("formatAuditSarif", () => {
       "codemap.audit.deprecated-added",
     ]);
     expect(run.results).toHaveLength(3);
-    // Severity = warning (audit deltas are more actionable than per-recipe `note`)
     expect(
       run.results.every((r: { level: string }) => r.level === "warning"),
     ).toBe(true);
-    // Locations auto-detected per row
     expect(
       run.results[0].locations[0].physicalLocation.artifactLocation.uri,
     ).toBe("src/new.ts");
     expect(
       run.results[1].locations[0].physicalLocation.artifactLocation.uri,
-    ).toBe("src/b.ts"); // to_path wins per LOCATION_COLUMNS priority
+    ).toBe("src/b.ts");
     expect(
       run.results[2].locations[0].physicalLocation.artifactLocation.uri,
     ).toBe("src/x.ts");
@@ -1209,8 +1190,7 @@ describe("formatAuditSarif", () => {
       ]),
     );
     expect(sarif.runs[0].results).toEqual([]);
-    // Rules are still declared even when no findings hit them — Code Scanning
-    // expects rule registration to be stable across runs.
+    // Code Scanning expects rule registration to be stable across runs.
     expect(sarif.runs[0].tool.driver.rules).toHaveLength(2);
   });
 
@@ -1223,14 +1203,10 @@ describe("formatAuditSarif", () => {
     const result = sarif.runs[0].results[0];
     expect(result.ruleId).toBe("codemap.audit.files-added");
     expect(result.locations).toBeUndefined();
-    // Message still has the row data via buildMessageText
     expect(result.message.text).toContain("count=5");
   });
 
   it("falls back to 'new <key>: <uri>' message for location-only rows (e.g. files-added)", () => {
-    // Files-added rows have only `path` — buildMessageText returns "(no
-    // message)" because `path` sits in the location-skip set. Audit-SARIF
-    // catches this and produces a meaningful message.
     const sarif = JSON.parse(
       formatAuditSarif([{ key: "files", added: [{ path: "src/new.ts" }] }]),
     );
@@ -1274,8 +1250,6 @@ describe("escapeAnnotationData / escapeAnnotationProperty", () => {
   });
 
   it("property: percent escaping happens first (no double-encoding of %3A)", () => {
-    // If : were escaped before %, the % in %3A would itself become %25,
-    // producing %253A — wrong. Order matters.
     expect(escapeAnnotationProperty(":")).toBe("%3A");
     expect(escapeAnnotationProperty("%")).toBe("%25");
   });

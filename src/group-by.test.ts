@@ -52,7 +52,7 @@ describe("groupRowsBy", () => {
   it("uses PATH_COLUMNS in order — picks the first present", () => {
     const rows = [{ from_path: "src/a.ts", to_path: "docs/b.md" }];
     const grouped = groupRowsBy(rows, firstDirectory);
-    expect(grouped[0]?.key).toBe("src"); // from_path wins (path/file_path absent)
+    expect(grouped[0]?.key).toBe("src");
   });
 
   it("buckets path-less rows under <unknown>", () => {
@@ -80,7 +80,7 @@ describe("codeownersGlobToRegex", () => {
   it("matches '*' as a single-segment wildcard", () => {
     const re = codeownersGlobToRegex("*.md");
     expect(re.test("README.md")).toBe(true);
-    expect(re.test("docs/x.md")).toBe(true); // unanchored
+    expect(re.test("docs/x.md")).toBe(true);
     expect(re.test("docs.txt")).toBe(false);
   });
   it("matches '**' as multi-segment", () => {
@@ -117,8 +117,8 @@ describe("loadCodeowners", () => {
       const match = loadCodeowners(dir);
       expect(match).not.toBeNull();
       expect(match!("src/cli/foo.ts")).toBe("@cli-team");
-      expect(match!("README.md")).toBe("@docs"); // last rule wins
-      expect(match!("src/db.ts")).toBe("@core"); // catch-all
+      expect(match!("README.md")).toBe("@docs");
+      expect(match!("src/db.ts")).toBe("@core");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

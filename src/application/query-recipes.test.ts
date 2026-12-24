@@ -63,9 +63,6 @@ describe("query-recipes shim — project recipes via runtime root", () => {
     const ids = listQueryRecipeIds();
     expect(ids).toContain("fan-out");
     expect(ids).toContain("deprecated-symbols");
-    // No project recipes; every entry in the catalog has source: "bundled".
-    // (catalog shape is the legacy QueryRecipeCatalogEntry through Tracer 4
-    // — Tracer 4 adds source/body/shadows fields. For now confirm presence.)
     expect(ids.length).toBeGreaterThan(0);
   });
 
@@ -110,8 +107,6 @@ describe("query-recipes shim — project recipes via runtime root", () => {
 
     const sql = getQueryRecipeSql("fan-out");
     expect(sql).toContain("project override");
-    // The bundled fan-out had `actions` (review-coupling) — project version
-    // doesn't carry actions until Tracer 5 wires YAML frontmatter.
     expect(getQueryRecipeActions("fan-out")).toBeUndefined();
   });
 

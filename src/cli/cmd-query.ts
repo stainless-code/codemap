@@ -83,34 +83,13 @@ import {
 import { getProjectRoot, isEphemeralMode } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 
-/**
- * Refusal for baseline flags in ephemeral mode. Shared by the parser and
- * `runQueryCmd` so both entry points answer the same way.
- */
 const EPHEMERAL_BASELINE_MESSAGE =
   "codemap: --ephemeral writes nothing to <state-dir>, so it cannot save, diff, list, or drop query baselines (--save-baseline / --baseline / --baselines / --drop-baseline).";
 
-/**
- * Refusal for `--surface` combined with flags whose run would not match the
- * artifact it writes. Shared by the parser and `runQueryCmd` so both entry
- * points answer the same way.
- */
 function surfaceRefusalMessage(offenders: readonly string[]): string {
   return `codemap: --surface writes the decision surface for a row-producing query (--recipe / --params, ad-hoc SQL, --changed-since, --json, --format); it does not compose with ${offenders.join(", ")}.`;
 }
 
-/**
- * Parse `argv` after the global bootstrap: `rest[0]` must be `"query"`.
- * Supports `--json`, `--recipe <id>`, `--print-sql <id>`, and raw SQL (see {@link printQueryCmdHelp}).
- */
-/**
- * Output formats `codemap query` can emit. `text` (default) → console.table;
- * `json` → existing JSON envelope; `sarif` → SARIF 2.1.0 doc; `annotations`
- * → GitHub Actions `::notice file=…,line=…::msg` lines (one per row).
- *
- * `--format` overrides `--json` when both are passed; `--json` stays as the
- * alias for `--format json`. See [`docs/architecture.md` § Output formatters](../../docs/architecture.md#cli-usage).
- */
 export const OUTPUT_FORMATS = [
   "text",
   "json",
@@ -142,12 +121,9 @@ export function parseQueryRest(rest: string[]):
       sql: string;
       json: boolean;
       noAutoIndex?: true;
-      /** `--ephemeral`: index and query in an in-memory database, writing nothing. */
       ephemeral?: true;
       format: OutputFormat;
-      /** `--badge-style` when `--format badge` (default `markdown`). */
       badgeStyle: BadgeStyle;
-      /** `--ci` aliases `--format sarif` + non-zero exit + quiet. */
       ci: boolean;
       summary: boolean;
       changedSince: string | undefined;
@@ -157,7 +133,6 @@ export function parseQueryRest(rest: string[]):
       baseline: string | true | undefined;
       recipeParams?: RecipeParamValues | undefined;
       withRowKeys?: boolean;
-      /** `--surface <file>`: write the decision surface for this run. */
       surface?: string | undefined;
     }
   | { kind: "printRecipeSql"; id: string }
@@ -186,7 +161,6 @@ export function parseQueryRest(rest: string[]):
   let ephemeral = false;
   let withRowKeys = false;
   let format: OutputFormat | undefined;
-  // Aliases `--format sarif` + non-zero exit + quiet (audit `--ci` omits quiet).
   let ci = false;
   let summary = false;
   let changedSince: string | undefined;
@@ -449,9 +423,6 @@ export function parseQueryRest(rest: string[]):
     break;
   }
 
-  // Ephemeral runs write nothing, so flags that persist or that need no
-  // database at all would either lie or be silently ignored. Refuse them the
-  // way the other run-only flags are refused above.
   if (
     ephemeral &&
     (saveBaseline !== undefined ||
@@ -475,11 +446,7 @@ export function parseQueryRest(rest: string[]):
     return { kind: "error", message: EPHEMERAL_NO_AUTO_INDEX_MESSAGE };
   }
 
-  // `--surface` writes its own artifact next to whatever the run prints, so it
-  // only composes with flags that leave the row set alone. Everything below
-  // would either reshape the rows (--summary / --group-by / baselines) or skip
-  // running a query at all (--print-*), and --ephemeral
-  // promises to write nothing.
+  // `--surface` only composes with flags that leave the row set alone.
   if (surface !== undefined) {
     const offenders: string[] = [];
     if (ephemeral) offenders.push("--ephemeral");
@@ -518,9 +485,8 @@ export function parseQueryRest(rest: string[]):
       groupBy !== undefined ||
       ci ||
       format !== undefined ||
-      // Both are accepted by the parser for a run; a plan writes no index and
-      // renders no output format, so honouring them here would be a silent
-      // no-op instead of the refusal every other run-only flag gets.
+      // Both are accepted by the parser for a run; a plan writes no index and renders
+      // no output format, so honouring them here would be a silent no-op.
       noAutoIndex !== undefined ||
       badgeStyle !== "markdown" ||
       withRowKeys
@@ -734,7 +700,6 @@ export function parseQueryRest(rest: string[]):
       message: "codemap: --params can only be used with --recipe.",
     };
   }
-  // Ad-hoc SQL needs an explicit baseline name (no recipe id default).
   if (saveBaseline === true) {
     return {
       kind: "error",
@@ -787,10 +752,7 @@ export function parseQueryRest(rest: string[]):
   };
 }
 
-/**
- * Per plan § D9: `--format` > `--json` > default `text`.
- * `--ci` aliases `--format sarif`; rejects `--json` and `--format <non-sarif>`.
- */
+// `--format` > `--json` > default `text`.
 function resolveFormat(
   explicit: OutputFormat | undefined,
   json: boolean,
@@ -813,14 +775,6 @@ function resolveFormat(
   return json ? "json" : "text";
 }
 
-/**
- * Reject combinations of non-`text`/`json` `--format` values with flags that
- * change the output shape away from "flat row list" (group-by buckets,
- * summary counts, baseline diffs). Returns an error message or `undefined`.
- *
- * Trade-off: keeps SARIF / annotations on the cleanest row → finding mapping
- * for v1; aggregate/diff shapes can be re-introduced if a real consumer asks.
- */
 function formatIncompatibility(
   fmt: OutputFormat,
   opts: {
@@ -849,7 +803,6 @@ function formatIncompatibility(
   return `codemap: --format ${fmt} cannot be combined with ${offenders.join(", ")} (different output shapes — formatted outputs only support flat row lists).`;
 }
 
-/** Print one recipe's SQL to stdout, or false if the id is unknown (caller should exit 1). */
 export function printRecipeSqlToStdout(id: string): boolean {
   const sql = getQueryRecipeSql(id);
   if (sql === undefined) {
@@ -859,7 +812,6 @@ export function printRecipeSqlToStdout(id: string): boolean {
   return true;
 }
 
-/** Print query usage and flags to stdout. */
 export function printQueryCmdHelp(): void {
   console.log(`Usage: codemap query [--json] [--format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--ephemeral] [--surface <file>] [--save-baseline[=<name>] | --baseline[=<name>]] "<SQL>"
        codemap query [...] --recipe <id>   (alias: -r)
@@ -1028,10 +980,6 @@ Examples:
 `);
 }
 
-/**
- * Initialize Codemap for `opts.root`, then run **`printQueryResult`**.
- * Sets **`process.exitCode`** on failure (no **`process.exit`**). With **`--json`**, bootstrap errors print **`{"error":"…"}`** on stdout like query failures.
- */
 export async function runQueryCmd(opts: {
   root: string;
   configFile: string | undefined;
@@ -1039,22 +987,9 @@ export async function runQueryCmd(opts: {
   sql: string;
   json?: boolean;
   noAutoIndex?: boolean | undefined;
-  /**
-   * `--ephemeral`: index into an in-memory database and answer from it,
-   * writing nothing to `<state-dir>`. Requires the bootstrap to be ephemeral too
-   * (same flag), which is what makes the resolved config point at `:memory:`.
-   */
   ephemeral?: boolean | undefined;
-  /**
-   * Output format. Defaults to `"text"` for back-compat (callers that
-   * pre-date the `--format` flag still work). When `"sarif"` or
-   * `"annotations"`, group-by / summary / baseline are not allowed —
-   * caller must reject those combos at parse time.
-   */
   format?: OutputFormat;
-  /** `--badge-style` when `format=badge` (default `markdown`). */
   badgeStyle?: BadgeStyle;
-  /** `--ci`: exit 1 on ≥1 row + suppress no-locatable-rows warning. Parser enforces format=sarif. */
   ci?: boolean;
   summary?: boolean;
   changedSince?: string | undefined;
@@ -1064,42 +999,25 @@ export async function runQueryCmd(opts: {
   baseline?: string | true | undefined;
   recipeParams?: RecipeParamValues | undefined;
   withRowKeys?: boolean | undefined;
-  /**
-   * `--surface <file>`: additionally write the decision surface (rows with
-   * `signal_id` / `evidence_hash`, recipe, normalised params, index revision)
-   * to this path. Stdout is unchanged.
-   */
   surface?: string | undefined;
 }): Promise<void> {
-  // Resolve --format / --json once so every render path keys off the same
-  // value. Pre-PR #43 callers pass only `json`; post-PR #43 the parser
-  // pre-resolves into `format` (so `--format text --json` correctly emits
-  // text per design § D9). Keep `isJson` as the boolean every downstream
-  // helper expects until they're refactored to take an OutputFormat.
   const effectiveFormat: OutputFormat =
     opts.format ?? (opts.json === true ? "json" : "text");
   const isJson = effectiveFormat === "json";
-  // Every non-text format expects a structured `{"error":"..."}` envelope
-  // (formatter-side errors already emit one in `printFormattedQuery`).
-  // Without this, bootstrap / param / `--changed-since` failures would
-  // emit plain stderr for `--format diff-json` / `sarif` / etc., breaking
-  // pipelines that key off the JSON envelope.
+  // Every non-text format expects a structured `{"error":"..."}` envelope.
   const structuredErrors = effectiveFormat !== "text";
-  // Recency tracker reads this in finally. Don't use process.exitCode:
-  // --ci sets it to 1 on findings (success, not failure); exitCode also
-  // poisons across calls when this helper runs multiple times per process.
+  // Don't use process.exitCode: --ci sets it to 1 on findings (success, not
+  // failure); exitCode also poisons across calls when this helper runs multiple
+  // times per process.
   let querySucceeded = false;
   // The mode is known before the bootstrap when the caller passes the flag, and
-  // after it when the process was already booted ephemeral — so both feed the
-  // refusals below and the handle-ownership test in finally.
+  // after it when the process was already booted ephemeral.
   const ephemeralRun = opts.ephemeral === true || isEphemeralMode();
-  // Only a handle that did not exist when this call started is this call's to
-  // discard; an already-open one belongs to the caller that opened it.
+  // Only a handle that did not exist when this call started is this call's to discard.
   const ownsEphemeralHandle = ephemeralRun && peekEphemeralDatabase() === null;
   try {
-    // The parser refuses these for `--ephemeral`; a programmatic caller reaches
-    // this helper without passing through the parser, so the same refusals live
-    // here rather than depending on which entry point was used.
+    // The parser refuses these for `--ephemeral`; a programmatic caller reaches this helper without passing through the parser,
+    // so the same refusals live here.
     if (ephemeralRun && opts.noAutoIndex === true) {
       emitErrorMaybeJson(EPHEMERAL_NO_AUTO_INDEX_MESSAGE, structuredErrors);
       return;
@@ -1111,8 +1029,6 @@ export async function runQueryCmd(opts: {
       emitErrorMaybeJson(EPHEMERAL_BASELINE_MESSAGE, structuredErrors);
       return;
     }
-    // Same for `--surface`: the parser refuses these, and a programmatic caller
-    // must not get an artifact whose row set the run then reshaped.
     if (opts.surface !== undefined) {
       const offenders: string[] = [];
       if (ephemeralRun) offenders.push("--ephemeral");
@@ -1126,18 +1042,15 @@ export async function runQueryCmd(opts: {
       }
     }
     if (ephemeralRun) {
-      // Refuse a non-read statement before paying for a full in-memory build:
-      // the same checks `printQueryResult` / `queryRows` apply, moved ahead of
-      // the build so bad SQL costs one scan, not an index. Throws into the
-      // handler below, like any other invalid argument.
+      // Refuse a non-read statement before paying for a full in-memory build.
       assertAdHocSqlAllowed(opts.sql);
       assertSingleQueryStatement(opts.sql);
     }
 
     await bootstrapCodemap(opts);
 
-    // Validate every argument before indexing: an invalid `--changed-since` ref
-    // or bad `--params` must not pay a full in-memory index first.
+    // Validate every argument before indexing: an invalid `--changed-since` ref or
+    // bad `--params` must not pay a full in-memory index first.
     let changedFiles: Set<string> | undefined;
     if (opts.changedSince !== undefined) {
       const result = getFilesChangedSince(opts.changedSince, getProjectRoot());
@@ -1159,9 +1072,6 @@ export async function runQueryCmd(opts: {
     });
     if ("error" in bindValues) return;
 
-    // Render one row set to stdout. `rows === undefined` lets each renderer run
-    // the statement itself; `--surface` passes the rows it already read, so the
-    // artifact and stdout cannot disagree.
     const printRows = (rows: readonly unknown[] | undefined): void => {
       if (opts.withRowKeys) {
         const identity =
@@ -1201,7 +1111,6 @@ export async function runQueryCmd(opts: {
           rows,
         });
         if (result.ok) {
-          // exitCode=1 here is the --ci gating signal, not a failure.
           querySucceeded = true;
           if (result.exitCode !== 0) process.exitCode = result.exitCode;
         } else {
@@ -1248,9 +1157,8 @@ export async function runQueryCmd(opts: {
 
     const printAnswer = (): void => {
       // `--surface` reads the query exactly once and feeds both the artifact and
-      // stdout from those rows. A second execution could see a refreshed index,
-      // or return different rows for a non-deterministic statement, and leave
-      // the surface disagreeing with what the run printed.
+      // stdout from those rows. A second execution could see a refreshed index, or
+      // return different rows for a non-deterministic statement.
       if (opts.surface !== undefined) {
         const written = writeDecisionSurfaceForQuery({
           path: opts.surface,
@@ -1277,21 +1185,15 @@ export async function runQueryCmd(opts: {
         console.error(
           `Wrote decision surface ${written.path} (${written.row_count} row(s), surface version ${written.version}).`,
         );
-        // The artifact is on disk and stdout is its rows: no second read.
         printRows(written.rows);
         return;
       }
 
-      // `--with-row-keys` renders before the baseline verbs do (the parser
-      // refuses that combination; a direct caller keeps the precedence).
       if (opts.withRowKeys) {
         printRows(undefined);
         return;
       }
 
-      // Baseline ops branch off here — they don't compose with --group-by because
-      // the diff semantics are about row identity, not bucketing. (--summary still
-      // composes: collapses the diff to {added: N, removed: N}.)
       if (opts.saveBaseline !== undefined) {
         const before = process.exitCode;
         runSaveBaseline({
@@ -1346,9 +1248,8 @@ export async function runQueryCmd(opts: {
       printRows(undefined);
     };
 
-    // Ephemeral: the build and the read are one queued operation, so no other
-    // ephemeral caller in this process can mutate the in-memory index between
-    // them. A persistent run needs no queue — it has its own connection.
+    // Ephemeral: the build and the read are one queued operation, so no other ephemeral caller
+    // in this process can mutate the in-memory index between them.
     const preparedQuery: PreparedQueryOptions = {
       noAutoIndex: opts.noAutoIndex,
       scope:
@@ -1359,11 +1260,8 @@ export async function runQueryCmd(opts: {
     };
     const runRead = async (): Promise<void> => {
       if (isEphemeralMode()) {
-        // Index in memory first — there is nothing on disk to refresh, and
-        // `readPreparedQuery` short-circuits for `:memory:`. Reports go to
-        // stderr, because index progress must never reach stdout. Keyed on
-        // the mode, not on `opts.ephemeral`: a caller can boot the process
-        // ephemeral without passing the flag through to this helper.
+        // Reports go to stderr, because index progress must never reach stdout. Keyed on
+        // the mode, not on `opts.ephemeral`.
         const { scope } = preparedQuery;
         if (
           scope !== undefined &&
@@ -1396,9 +1294,7 @@ export async function runQueryCmd(opts: {
     if (opts.recipeId !== undefined && querySucceeded && !isEphemeralMode()) {
       tryRecordRecipeRun(opts.recipeId);
     }
-    // Discard the in-memory database this run created: an ephemeral run leaves
-    // nothing behind, including memory held past the answer. A handle that was
-    // already open belongs to another caller and stays theirs.
+    // Discard the in-memory database this run created: an ephemeral run leaves nothing behind, including memory held past the answer.
     if (ownsEphemeralHandle) await closeEphemeral();
   }
 }
@@ -1427,7 +1323,6 @@ function resolveRecipeBindValues(opts: {
   return { values: resolved.values };
 }
 
-/** Bootstrap a DB connection and run the list-baselines command. */
 export async function runListBaselinesCmd(opts: {
   root: string;
   configFile: string | undefined;
@@ -1455,7 +1350,6 @@ export async function runListBaselinesCmd(opts: {
   }
 }
 
-/** Bootstrap a DB connection and drop the named baseline; exits 1 on miss. */
 export async function runDropBaselineCmd(opts: {
   root: string;
   configFile: string | undefined;
@@ -1489,23 +1383,8 @@ export async function runDropBaselineCmd(opts: {
   }
 }
 
-/**
- * Run `sql` and emit results in `--format sarif` or `--format annotations`.
- * Open / read / close pattern matches `printQueryResult`. Errors emit a
- * single-line `{"error": "..."}` JSON envelope on stdout (stable across
- * formatters so callers can branch on format). Returns 0 on success, 1 on
- * any error.
- *
- * Empty / no-location row sets emit a valid SARIF doc with `results: []`
- * + a stderr warning so the operator knows the recipe doesn't have a
- * findings shape; annotations emit nothing + the same warning. See
- * [`docs/architecture.md` § Output formatters](../../docs/architecture.md#cli-usage).
- */
-/**
- * Disambiguates a CI-gating exit (recipe SUCCEEDED, `--ci` wants exit 1
- * to flag findings) from a real failure (SQL error, formatter rejection).
- * Callers (recency tracker, etc.) need this distinction.
- */
+// Disambiguates a CI-gating exit (recipe SUCCEEDED, `--ci` wants exit 1 to flag
+// findings) from a real failure.
 type FormattedQueryResult = { ok: true; exitCode: 0 | 1 } | { ok: false };
 
 function printFormattedQuery(
@@ -1515,10 +1394,8 @@ function printFormattedQuery(
     recipeId: string | undefined;
     changedFiles: Set<string> | undefined;
     bindValues: ResolvedRecipeParamValue[] | undefined;
-    /** `--ci`: suppress no-locatable-rows warning + exit 1 on `rows.length > 0`. */
     ci?: boolean;
     badgeStyle: BadgeStyle;
-    /** Pre-read rows; when given, `sql` / `bindValues` / `changedFiles` are not used. */
     rows?: readonly unknown[] | undefined;
   },
 ): FormattedQueryResult {
@@ -1552,7 +1429,6 @@ function printFormattedQuery(
         recipeBody: catalog?.body,
       });
       console.log(out);
-      // `--ci` gates the runner step on findings (non-zero exit).
       return {
         ok: true,
         exitCode: opts.ci === true && rows.length > 0 ? 1 : 0,
@@ -1696,7 +1572,6 @@ function runGroupedQuery(opts: {
 }
 
 // `git rev-parse HEAD` may legitimately fail (no git, detached worktree, etc.).
-// Baselines just record git_ref = NULL in that case — no fatal error.
 function tryGetGitRef(): string | null {
   try {
     const sha = getCurrentCommit();

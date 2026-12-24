@@ -4,10 +4,6 @@ import { join, posix } from "node:path";
 import { PATH_COLUMNS } from "./git-changed";
 import { globSync } from "./glob-sync";
 
-/**
- * Modes accepted by `codemap query --group-by <mode>`. Order matters for the
- * CLI help text: most-specific first.
- */
 export const GROUP_BY_MODES = ["owner", "directory", "package"] as const;
 export type GroupByMode = (typeof GROUP_BY_MODES)[number];
 
@@ -15,11 +11,6 @@ export function isGroupByMode(value: string): value is GroupByMode {
   return (GROUP_BY_MODES as readonly string[]).includes(value);
 }
 
-/**
- * Resolves a project-relative POSIX path to a single owner / directory /
- * workspace bucket. Returning `undefined` lands the row in `<no-owner>` /
- * `<unknown>` per the caller's convention.
- */
 export type Bucketizer = (path: string) => string | undefined;
 
 export interface GroupedRow {
@@ -30,13 +21,6 @@ export interface GroupedRow {
 
 const NO_PATH_KEY = "<unknown>";
 
-/**
- * Group `rows` by the first matching path column (per `PATH_COLUMNS` order).
- * Rows with no string path column land in `<unknown>` so totals stay honest.
- *
- * Output is sorted by descending count, then key ascending — stable across
- * runs, friendly for humans scanning the top of the list first.
- */
 export function groupRowsBy(
   rows: unknown[],
   bucketize: Bucketizer,
@@ -74,30 +58,18 @@ function pickPath(row: unknown): string | undefined {
   return undefined;
 }
 
-/** Bucketizer for `--group-by directory` — first path segment. */
 export function firstDirectory(path: string): string {
   const idx = path.indexOf("/");
   return idx === -1 ? path : path.slice(0, idx);
 }
 
-// ---------- CODEOWNERS ----------
-
 interface OwnerRule {
   pattern: string;
-  /** Compiled glob → regex. */
   regex: RegExp;
   owners: string[];
 }
 
-/**
- * Parse a CODEOWNERS file and return a closure that maps a project-relative
- * POSIX path to the first listed owner of the **last** matching rule (GitHub
- * semantics: later rules override earlier ones). Rows without a matching rule
- * resolve to `undefined` so the caller can apply its own no-owner label.
- *
- * Searches `.github/CODEOWNERS`, `CODEOWNERS`, then `docs/CODEOWNERS`. Returns
- * `null` if no file is present (caller should surface a clean CLI error).
- */
+// Searches `.github/CODEOWNERS`, `CODEOWNERS`, then `docs/CODEOWNERS`.
 export function loadCodeowners(root: string): Bucketizer | null {
   const candidates = [
     join(root, ".github", "CODEOWNERS"),
@@ -139,15 +111,7 @@ function parseCodeowners(body: string): OwnerRule[] {
   return out;
 }
 
-/**
- * GitHub CODEOWNERS glob → RegExp. Supports:
- * - `*` — zero or more characters except `/`
- * - `**\/` (double-star + slash) — zero or more directories
- * - `/**` (slash + double-star) trailing — current dir and everything beneath
- * - Leading `/` anchors the pattern at repo root; otherwise it matches anywhere
- *   in the tree (GitHub behaviour).
- * - Trailing `/` matches the directory and all descendants.
- */
+/** External: [CODEOWNERS syntax](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners#codeowners-syntax). */
 export function codeownersGlobToRegex(pattern: string): RegExp {
   let p = pattern;
   const anchored = p.startsWith("/");
@@ -172,16 +136,6 @@ export function codeownersGlobToRegex(pattern: string): RegExp {
   return new RegExp(prefix + re + suffix);
 }
 
-// ---------- Workspace packages ----------
-
-/**
- * Discover workspace package roots from the repo's `package.json` `workspaces`
- * field (npm/yarn/bun) or `pnpm-workspace.yaml` `packages:` field. Each
- * entry is a project-relative POSIX directory like `packages/api`.
- *
- * Returns `[]` if there are no workspaces — the caller should treat that as
- * a single-package repo and bucket every path under `<root>`.
- */
 export function discoverWorkspaceRoots(root: string): string[] {
   const out = new Set<string>();
   const excluded = new Set<string>();
@@ -211,12 +165,10 @@ function readManifestPatterns(root: string): string[] {
       ? patterns.filter((pattern) => typeof pattern === "string")
       : [];
   } catch {
-    // Missing or malformed.
     return [];
   }
 }
 
-/** The `packages:` of the `pnpm-workspace.yaml` in a folder, if there is one. */
 export function readPnpmPatterns(root: string): string[] {
   try {
     return parsePnpmPackages(
@@ -227,9 +179,7 @@ export function readPnpmPatterns(root: string): string[] {
   }
 }
 
-// Tiny YAML extractor — reads the `packages:` list from pnpm-workspace.yaml without
-// a YAML dep. Handles `- "pkg/*"` and `- pkg/*` shapes only; that's the documented
-// pnpm format. If a project uses fancier YAML, they can fall back to --group-by directory.
+// Handles `- "pkg/*"` and `- pkg/*` shapes only; that's the documented pnpm format.
 function stripInlineYamlComment(line: string): string {
   let quote: '"' | "'" | null = null;
   for (let i = 0; i < line.length; i++) {
@@ -268,7 +218,6 @@ function parsePnpmPackages(body: string): string[] {
   return out;
 }
 
-// Resolve a workspace pattern (`packages/*`, `apps/web`, …) to concrete dirs.
 // Wildcards elsewhere than in a trailing `/*` only find folders with a manifest.
 function expandWorkspaceGlob(root: string, text: string): string[] {
   const pattern = text.replace(/^\.\//, "").replace(/\/+$/, "");
@@ -299,11 +248,7 @@ function expandWorkspaceGlob(root: string, text: string): string[] {
   return existsSync(join(root, pattern)) ? [pattern] : [];
 }
 
-/**
- * Bucketize a path to its workspace dir (longest matching prefix). Paths
- * outside every workspace bucket to `<root>` so monorepo + repo-root files
- * stay distinguishable.
- */
+// Bucketize a path to its workspace dir (longest matching prefix).
 export function makePackageBucketizer(workspaceRoots: string[]): Bucketizer {
   const roots = [...workspaceRoots].sort((a, b) => b.length - a.length);
   return (path: string) => {

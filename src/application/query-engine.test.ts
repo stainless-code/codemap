@@ -177,7 +177,6 @@ describe("executeQuery", () => {
       root: benchDir,
     });
     expect(r).toMatchObject({ error: expect.any(String) });
-    // Confirm the row wasn't actually deleted.
     const after = executeQuery({
       sql: "SELECT COUNT(*) AS n FROM files WHERE language='markdown'",
       root: benchDir,
@@ -191,7 +190,6 @@ describe("executeQuery", () => {
       root: benchDir,
     });
     expect(r).toMatchObject({ error: expect.any(String) });
-    // Confirm the table still exists.
     const after = executeQuery({
       sql: "SELECT COUNT(*) AS n FROM files",
       root: benchDir,

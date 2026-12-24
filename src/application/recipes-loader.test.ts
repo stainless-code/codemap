@@ -160,9 +160,7 @@ describe("mergeRecipes", () => {
     const fanOut = r.find((x) => x.id === "fan-out")!;
     expect(fanOut.source).toBe("project");
     expect(fanOut.shadows).toBe(true);
-    // bundled fan-out is filtered out — only one entry per id.
     expect(r.filter((x) => x.id === "fan-out")).toHaveLength(1);
-    // unrelated bundled recipe still present.
     const fanIn = r.find((x) => x.id === "fan-in")!;
     expect(fanIn.source).toBe("bundled");
     expect(fanIn.shadows).toBe(false);
@@ -294,8 +292,6 @@ describe("validateRecipeSql — load-time DML/DDL deny-list", () => {
   });
 
   it("strips block /* */ comments before deciding the first keyword", () => {
-    // Without block-comment stripping, this would mis-detect 'INSERT' from the
-    // comment text and reject a legitimate SELECT recipe.
     expect(() =>
       validateRecipeSql(
         "ok",
@@ -306,9 +302,6 @@ describe("validateRecipeSql — load-time DML/DDL deny-list", () => {
   });
 
   it("rejects DELETE smuggled after a leading block comment (defence in depth)", () => {
-    // A bare `/* SELECT */ DELETE FROM x` would have slipped past a
-    // comment-blind first-keyword scan; block-comment stripping makes the
-    // deny-list see the real first keyword.
     expect(() =>
       validateRecipeSql(
         "bad",
@@ -542,7 +535,6 @@ body
   });
 
   it("ignores a trailing YAML comment on the anchor value", () => {
-    // Exactly the shape the recipes page documents.
     const r = extractFrontmatterAndBody(`---
 anchor: symbol # symbol | file | global
 ---
@@ -648,15 +640,11 @@ describe("extractFrontmatterAndBody — planner hints", () => {
   });
 
   it("rejects plan_prefix when the effective anchor is not file", () => {
-    // The planner expands a prefix only for a file anchor; accepted here it
-    // would silently plan one path where the SQL reads a whole directory.
     expect(() =>
       extractFrontmatterAndBody(
         `---\nanchor: symbol\nplan_prefix: in_file\nparams:\n  - name: name\n    type: string\n  - name: in_file\n    type: string\n---\nbody\n`,
       ),
     ).toThrow(/plan_prefix "in_file" is only planned for a file anchor/);
-    // The check reads the effective anchor, so a declared non-file anchor over
-    // a file-style param is the same mistake.
     expect(() =>
       extractFrontmatterAndBody(
         `---\nanchor: global\nplan_prefix: in_file\nparams:\n  - name: in_file\n    type: string\n---\nbody\n`,
@@ -665,8 +653,6 @@ describe("extractFrontmatterAndBody — planner hints", () => {
   });
 
   it("rejects plan_depth_param without a multi-hop scope", () => {
-    // A depth cap on the default one-hop scope is silently ignored by the
-    // planner, planning narrower than the SQL reads.
     expect(() =>
       extractFrontmatterAndBody(
         `---\nanchor: file\nplan_depth_param: max_depth\n${params}\n---\nbody\n`,
@@ -691,8 +677,6 @@ describe("extractFrontmatterAndBody — planner hints", () => {
 
 describe("extractFrontmatterAndBody — prose keeps its `#`", () => {
   it("does not truncate a param description at `#`", () => {
-    // `stripYamlComment` is for the `anchor:` scalar only; a description is
-    // prose, and `Fix #123` must render whole in `codemap recipes`.
     const r = extractFrontmatterAndBody(
       [
         "---",
@@ -838,9 +822,6 @@ describe("bundled recipes — every recipe declares an anchor", () => {
   });
 
   it("declares the planner walk on every recipe whose SQL recurses", () => {
-    // A `WITH RECURSIVE` recipe whose plan stopped at one hop under-covered the
-    // run, so each one either declares its walk or is whole-repo (where the
-    // plan is already `full`).
     const recursive = bundled.filter((recipe) =>
       /\bWITH\s+RECURSIVE\b/i.test(recipe.sql),
     );
@@ -857,7 +838,6 @@ describe("bundled recipes — every recipe declares an anchor", () => {
       bundled.find((recipe) => recipe.id === id)?.plan;
     expect(plan("type-ancestors")?.scope).toBe("ancestors");
     expect(plan("type-descendants")?.scope).toBe("descendants");
-    // `in_file` is `LIKE in_file || '%'`, a prefix, not one path.
     expect(plan("stale-imports")).toEqual({
       scope: "neighbours",
       prefixParams: ["in_file"],
