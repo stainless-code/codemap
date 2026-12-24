@@ -13,19 +13,10 @@ const POSITION_COLUMN =
 
 const ID_COLUMN = /^(?:id|.+_id)$/i;
 
-/**
- * Line / column position column — moves when code moves, so it never
- * participates in a stable identity ({@link queryRowKey}) and never counts as
- * evidence for a decision surface (`application/decision-surface.ts`).
- */
 export function isPositionColumn(column: string): boolean {
   return POSITION_COLUMN.test(column);
 }
 
-/**
- * Integer `id` / `<x>_id` column — an index-local surrogate that a rebuild may
- * renumber. Same rule {@link queryRowKey} uses to drop it from the projection.
- */
 export function isIntegerIdColumn(column: string, value: unknown): boolean {
   return (
     ID_COLUMN.test(column) &&
@@ -33,8 +24,7 @@ export function isIntegerIdColumn(column: string, value: unknown): boolean {
   );
 }
 
-/** Columns {@link queryRowKey} projects when the recipe declares no identity. */
-export function defaultIdentityColumns(row: unknown): string[] {
+function defaultIdentityColumns(row: unknown): string[] {
   if (typeof row !== "object" || row === null) return [];
   return Object.entries(row)
     .filter(

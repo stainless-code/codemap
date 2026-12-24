@@ -3,24 +3,16 @@ import { join } from "node:path";
 
 import { resolveStateDir } from "./state-dir";
 
-/**
- * Shared version-pin rules for the CLI launcher and the Action's resolver.
- * `scripts/codemap-invocation.mjs` mirrors these; keep them in sync.
- */
-
 export const VERSION_PIN_FILENAME = "version";
 
 export const VERSION_PIN_RE =
   /^\d+\.\d+\.\d+(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?(?:\+[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?$/;
 
 export interface VersionPinPathOptions {
-  /** Action `state-dir` / CLI `--state-dir`. */
   stateDir?: string | undefined;
-  /** `CODEMAP_STATE_DIR` value; defaults to `process.env.CODEMAP_STATE_DIR`. */
   env?: string | undefined;
 }
 
-/** Resolve `<state-dir>/version` with the same rule everywhere. */
 export function resolveVersionPinPath(
   projectRoot: string,
   opts: VersionPinPathOptions = {},
@@ -35,7 +27,6 @@ export function resolveVersionPinPath(
   );
 }
 
-/** Validate and normalise one pin file's contents. */
 export function parseVersionPin(raw: string, pinPath: string): string {
   const pin = raw.trim().replace(/^v/, "");
   if (/[\s]/.test(pin) || !VERSION_PIN_RE.test(pin)) {
@@ -46,7 +37,6 @@ export function parseVersionPin(raw: string, pinPath: string): string {
   return pin;
 }
 
-/** Read a project pin; `undefined` when the file does not exist. */
 export function readVersionPin(pinPath: string): string | undefined {
   if (!existsSync(pinPath)) return undefined;
   let raw: string;

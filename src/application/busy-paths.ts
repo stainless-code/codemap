@@ -1,11 +1,7 @@
-/** Shorter pauses do not end a run of writes. */
 const PAUSE_MS = 1_000;
-/** Long enough that someone who saves a file several times is not meant. */
 const BUSY_AFTER_MS = 10_000;
 
-/** Knows the paths that are written all the time, such as a state file. */
 export interface BusyPaths {
-  /** Call for every change that the system reports. */
   sawChange(path: string): void;
   isBusy(path: string): boolean;
 }

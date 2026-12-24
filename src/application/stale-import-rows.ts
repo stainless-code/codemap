@@ -21,7 +21,6 @@ export interface LineEdit {
   after: string;
 }
 
-/** Why an import with no use in the code may still be needed. */
 export function createImportUses(db: CodemapDatabase, root: string) {
   const hasJsx = db.query("SELECT 1 FROM jsx_elements WHERE file_path = ?");
   const sources = new Map<string, RenameSource | undefined>();
@@ -39,11 +38,6 @@ export function createImportUses(db: CodemapDatabase, root: string) {
       .filter((comment) => comment.type === "Block")
       .map((comment) => comment.value);
 
-  /**
-   * Names that the classic JSX runtime needs in scope, unless a pragma or the
-   * tsconfig says the file is compiled another way. `preserve` counts as
-   * automatic: TypeScript does not need the names then.
-   */
   const jsxNames = (filePath: string, text: string): ReadonlySet<string> => {
     if (!hasJsx.get(filePath)) return new Set();
     const comments = blockComments(filePath, text).join("\n");
@@ -84,11 +78,6 @@ export function createImportUses(db: CodemapDatabase, root: string) {
   return { jsxNames, linkedNames, parsedOf };
 }
 
-/**
- * The line edits that remove names from an import written over several lines,
- * or `null` when that can't be done safely: a comment in it, other code beside
- * it, or a result that does not parse.
- */
 export function removeFromStatement(
   filePath: string,
   parsed: RenameSource,

@@ -15,7 +15,6 @@ interface MemberSymbol {
   type_name: string | null;
 }
 
-/** A declaration with a type that can be followed. */
 export type TypedSymbol = Pick<
   MemberSymbol,
   "id" | "file_path" | "scope_local_id" | "type_name"
@@ -27,7 +26,6 @@ export interface Member extends TypedSymbol {
   line_start: number;
 }
 
-/** A class or interface, found by the scope of its body. */
 export interface Owner {
   file_path: string;
   class_scope_id: number;
@@ -35,7 +33,6 @@ export interface Owner {
 
 export interface MemberName {
   name: string;
-  /** `#save` and `save` are two members. */
   isPrivate: boolean;
   isStatic: boolean;
 }
@@ -64,19 +61,15 @@ interface FileMembers {
 }
 
 export interface ClassMembers {
-  /** The class or interface that this symbol declares. */
   ownerOf(filePath: string, symbolId: number): OwnerSymbol | undefined;
-  /** A class or interface declared next to a value with the same name. */
   ownerNamed(
     filePath: string,
     name: string,
     scopeLocalId: number,
   ): OwnerSymbol | undefined;
   typedSymbol(filePath: string, symbolId: number): TypedSymbol | undefined;
-  /** The member of the class, or of the nearest one above that has it. */
   find(owner: Owner, member: MemberName): Member | undefined;
   findAbove(owner: Owner, member: MemberName): Member | undefined;
-  /** Members of base classes and interfaces that this member stands in for. */
   replacedBy(filePath: string, symbolId: number): Member[];
 }
 
@@ -88,7 +81,6 @@ export const isPrivateName = (
   end: number,
 ): boolean => end - start === name.length + 1;
 
-/** Overloads, and a getter with its setter, are one member and share this. */
 export const memberNameOf = (
   symbol: Pick<
     MemberSymbol,
@@ -112,7 +104,6 @@ const ownerKey = (owner: Owner): string =>
 
 export function createClassMembers(
   db: CodemapDatabase,
-  /** Called with a file whose content, or whose imports of `name`, decide. */
   onRead: (filePath: string, importedName?: string) => void = () => {},
 ): ClassMembers {
   const symbolsOfFile = db.query<MemberSymbol>(

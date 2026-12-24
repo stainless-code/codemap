@@ -21,7 +21,6 @@ export interface QueryBaselineMeta {
 export interface QueryBaselineDiffPayload {
   baseline: QueryBaselineMeta;
   current_row_count: number;
-  /** What to do with an added row. */
   actions?: readonly RecipeAction[];
   added: unknown[];
   removed: unknown[];
@@ -38,10 +37,6 @@ export interface QueryBaselineError {
   error: string;
 }
 
-/**
- * Diff current query rows against a saved `query_baselines` snapshot.
- * Mirrors CLI `codemap query --baseline=<name>`.
- */
 export function compareQueryBaseline(opts: {
   baselineName: string;
   sql: string;
@@ -51,7 +46,6 @@ export function compareQueryBaseline(opts: {
   recipeActions?: readonly RecipeAction[];
   recipeId?: string | null;
   root?: string;
-  /** User-supplied ad-hoc SQL: enables the read-only error translation. */
   adHoc?: boolean;
 }):
   | QueryBaselineDiffPayload
@@ -112,7 +106,6 @@ export function compareQueryBaseline(opts: {
       root: opts.root,
     });
 
-    // Other recipes compare whole rows, so that a changed value shows up.
     const identity =
       opts.recipeId && isEditRecipe(opts.recipeId)
         ? getQueryRecipeIdentity(opts.recipeId)
@@ -163,7 +156,6 @@ export function compareQueryBaseline(opts: {
   }
 }
 
-/** Reject baseline + formatted output or group_by (CLI parser parity). */
 export function baselineQueryIncompatibility(args: {
   baseline?: string;
   format?: string;

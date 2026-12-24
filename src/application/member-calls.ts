@@ -18,9 +18,7 @@ interface MemberCall {
 }
 
 export interface MemberCalls {
-  /** The class or interface member that the call leads to, when it is certain. */
   resolve(call: MemberCall, scopeOf: () => number): Member | undefined;
-  /** For each file: the others that decide where its calls lead. */
   usedFiles(): ReadonlyMap<string, ReadonlySet<string>>;
 }
 
@@ -40,11 +38,6 @@ const VALUE_KINDS = new Set([
 
 const CREATED = /^new ([\w$]+)\(\)$/;
 
-/**
- * Follows the declared types of a receiver: `this.users.find()` over the field
- * `users`, its type, and that type's member `find`. Every class or interface on
- * the way has to be written in the code, so nothing is guessed.
- */
 export function createMemberCalls(
   db: CodemapDatabase,
   ctx: BindingIndexContext,
@@ -100,7 +93,6 @@ export function createMemberCalls(
       : context.symbolsById(resolved_symbol_id);
   };
 
-  /** `lib.Store` behind `import * as lib`. */
   const namespaceExport = (file: string, written: string, scope: number) => {
     const [root = "", name = ""] = written.split(".");
     const context = contextOf(file);
@@ -230,11 +222,11 @@ export function createMemberCalls(
       const wanted = nameOf(next, isStatic);
       const member: Member | undefined = lookup(owner, wanted);
       if (isLast) return member;
-      // Only the last name keeps its `#` in the index.
       const hidden: Member | undefined = lookup(owner, {
         ...wanted,
         isPrivate: true,
       });
+      // Only the last name keeps its `#` in the index.
       const link = member ?? hidden;
       if (link === undefined || link.type_name === null) return undefined;
       if (member && hidden && member.type_name !== hidden.type_name) {

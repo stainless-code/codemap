@@ -9,12 +9,12 @@ import {
 import type { ApplyInputRow } from "./apply-engine";
 
 /**
- * Unified diff → apply row contract. Rows express only existing-line
- * replacements with no line-count or line-ending change: every contiguous
- * `-`/`+` block must have equal counts, the hunk's old/new positions must
- * match, and context/removed lines must match the file. Anything else
- * (insertions, deletions, new/deleted/renamed files, mode or binary changes)
- * is refused before any write with the file, hunk and a `git apply` hint.
+ * Rows express only existing-line replacements with no line-count or
+ * line-ending change: every contiguous `-`/`+` block must have equal
+ * counts, the hunk's old/new positions must match, and context/removed
+ * lines must match the file. Anything else (insertions, deletions,
+ * new/deleted/renamed files, mode or binary changes) is refused before
+ * any write with the file, hunk and a `git apply` hint.
  */
 export function parseUnifiedDiffToRows(
   diffText: string,

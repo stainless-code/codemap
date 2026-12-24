@@ -10,16 +10,13 @@ import {
 import type { OwnPackage, OwnPackages } from "../own-packages";
 import { resolveModuleSpecifier } from "../resolver";
 
-/** A module object: its indexed file, or null when it is ours but unknown. */
 export interface ModuleValue {
   file: string | null;
-  /** Folder of its own package, when the import does not lead to the source. */
   packageDirectory?: string;
 }
 
 export type ModuleLookup = ReturnType<typeof createModuleLookup>;
 
-/** The project's own packages by name: imports of them may need a build. */
 function ownPackagesByName(
   db: CodemapDatabase,
   { packagesAround }: OwnPackages,
@@ -52,7 +49,6 @@ export function createModuleLookup(db: CodemapDatabase, projectRoot: string) {
     return meant?.at(-1) ?? packages.get(packageNameOfSpecifier(specifier));
   };
 
-  /** The source behind an own package, when its `exports` names just one. */
   const sourceOf = (ownPackage: OwnPackage, source: string): ModuleValue => {
     const { directory, exports } = ownPackage;
     const subpath = `.${source.slice(packageNameOfSpecifier(source).length)}`;
@@ -74,14 +70,9 @@ export function createModuleLookup(db: CodemapDatabase, projectRoot: string) {
       : { file: null, packageDirectory: directory };
   };
 
-  /** Folder of the named package a file belongs to. */
   const packageOf = (file: string): string | undefined =>
     ownPackages.packagesAround(posix.dirname(file))[0]?.directory;
 
-  /**
-   * The module behind a specifier, given the path it resolves to. A build or a
-   * copy in `node_modules` stands for the source of our own package.
-   */
   const follow = (
     from: string,
     source: string,
@@ -125,7 +116,6 @@ export function createModuleLookup(db: CodemapDatabase, projectRoot: string) {
   return { resolve, follow, packageOf };
 }
 
-/** Names under which some file exports a whole module, like `export * as core`. */
 export function namespaceExportNames(db: CodemapDatabase): Set<string> {
   return new Set(
     db
@@ -145,11 +135,9 @@ export function namespaceExportNames(db: CodemapDatabase): Set<string> {
 
 interface Exposure {
   files: Set<string>;
-  /** Whether a load of this module can lead to the definition. */
   leadsTo: (value: ModuleValue) => boolean;
 }
 
-/** Files that hand on something of the definition files, through any barrel. */
 function filesThatExpose(
   db: CodemapDatabase,
   definitionFiles: ReadonlySet<string>,
@@ -210,10 +198,6 @@ interface Load {
   resolved_path: string | null;
 }
 
-/**
- * Files that can hold a module object with the old name in it, and whether they
- * load a module that is known to lead to the definition.
- */
 export function moduleObjectFiles(
   db: CodemapDatabase,
   oldName: string,
@@ -261,8 +245,7 @@ export function moduleObjectFiles(
      FROM import_specifiers s JOIN imports i ON i.id = s.import_id
      WHERE s.imported_name = ?`,
   );
-  // `import("./lib").core.fn` in a type: its first name is a reference that
-  // belongs to another module.
+  // `import("./lib").core.fn` in a type: its first name belongs to another module.
   const importTypes = db.query<{ file_path: string }>(
     `SELECT DISTINCT file_path FROM "references"
      WHERE name = ? AND unindexed_scope_local_id IS NOT NULL`,
@@ -272,7 +255,6 @@ export function moduleObjectFiles(
     addFiles(importTypes.all(name));
   }
   addFiles(importTypes.all(oldName));
-  // The recipe follows an import only over links that the index resolved.
   const linked = filesThatExpose(
     db,
     definitionFiles,

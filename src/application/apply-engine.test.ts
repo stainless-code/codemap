@@ -253,14 +253,12 @@ describe("applyDiffPayload", () => {
 
       expect(result.conflicts).toHaveLength(3);
       expect(result.summary.files_with_conflicts).toBe(3);
-      // Q2 (c) — any conflict aborts the run; nothing reported as applicable.
       expect(result.files).toEqual([]);
     });
 
     it("clears files[] entirely when ANY row conflicts (Q2 (c) all-or-nothing)", () => {
       const root = tmpProject();
       writeSource(root, "good.ts", "const foo = 1;\n");
-      // bad.ts intentionally missing.
 
       const result = applyDiffPayload({
         rows: [
@@ -299,14 +297,14 @@ describe("applyDiffPayload", () => {
             before_pattern: "foo",
             after_pattern: "bar",
           },
-          { file_path: "a.ts", line_start: 1, before_pattern: "foo" }, // missing after
+          { file_path: "a.ts", line_start: 1, before_pattern: "foo" },
           {
             file_path: "a.ts",
             line_start: 0,
             before_pattern: "foo",
             after_pattern: "bar",
-          }, // line_start not positive
-          { line_start: 1, before_pattern: "foo", after_pattern: "bar" }, // missing file_path
+          },
+          { line_start: 1, before_pattern: "foo", after_pattern: "bar" },
         ] as Record<string, unknown>[],
         projectRoot: root,
         dryRun: true,
@@ -488,7 +486,6 @@ describe("applyDiffPayload", () => {
     it("does NOT write any file when conflicts abort phase 2 (Q2 (c))", () => {
       const root = tmpProject();
       writeSource(root, "good.ts", "const foo = 1;\n");
-      // bad.ts intentionally missing.
       const goodBefore = readSource(root, "good.ts");
 
       const result = applyDiffPayload({
@@ -513,7 +510,6 @@ describe("applyDiffPayload", () => {
       expect(result.mode).toBe("apply");
       expect(result.applied).toBe(false);
       expect(result.conflicts).toHaveLength(1);
-      // good.ts must be untouched even though its row would have validated.
       expect(readSource(root, "good.ts")).toBe(goodBefore);
     });
 
@@ -558,7 +554,6 @@ describe("applyDiffPayload", () => {
     it("rejects `..`-traversal and never writes outside the project root", () => {
       const root = join(tmpProject(), "project");
       writeSource(root, "in.ts", "const foo = 1;\n");
-      // Sibling-of-root file the malicious row would otherwise hit.
       const outsidePath = join(root, "..", "outside.ts");
       writeFileSync(outsidePath, "const foo = 1;\n", "utf8");
       const before = readFileSync(outsidePath, "utf8");
@@ -685,7 +680,6 @@ describe("applyDiffPayload", () => {
             before_pattern: "foo",
             after_pattern: "BBB",
           },
-          // Duplicate on b.ts:1 — pre-fix triggered a phase-2 throw after a.ts had already renamed.
           {
             file_path: "b.ts",
             line_start: 1,
@@ -704,7 +698,6 @@ describe("applyDiffPayload", () => {
         line_start: 1,
         reason: "duplicate edit on same line",
       });
-      // CRITICAL — neither file may have been touched; Q2 (c) holds.
       expect(readSource(root, "a.ts")).toBe(aBefore);
       expect(readSource(root, "b.ts")).toBe(bBefore);
     });
@@ -721,8 +714,6 @@ describe("applyDiffPayload", () => {
             before_pattern: "foo",
             after_pattern: "X",
           },
-          // Same disk file via a different spelling — pre-fix this evaded
-          // the overlap guard and racing writes clobbered each other.
           {
             file_path: "./a.ts",
             line_start: 1,
@@ -764,8 +755,6 @@ describe("applyDiffPayload", () => {
     });
 
     it("still rejects a row with empty `before_pattern`", () => {
-      // Empty `before_pattern` would match anywhere on the line — a row
-      // with `before: ""` is malformed, not a deletion intent.
       const root = tmpProject();
       writeSource(root, "a.ts", "const foo = 1;\n");
 
@@ -782,7 +771,7 @@ describe("applyDiffPayload", () => {
         dryRun: true,
       });
 
-      expect(result.summary.rows).toBe(0); // row silently dropped
+      expect(result.summary.rows).toBe(0);
       expect(result.summary.files).toBe(0);
       expect(result.files).toEqual([]);
     });
@@ -790,9 +779,6 @@ describe("applyDiffPayload", () => {
 
   describe("same-line edits (column-addressed, applied right-to-left)", () => {
     it("renames two occurrences on one line when two rows target it", () => {
-      // Pre-fix this aborted the whole run with `duplicate edit on same line`:
-      // `import { foo } from "./m"; foo();` is a legitimate rename shape
-      // (import specifier row + call-site row on the same line).
       const root = tmpProject();
       writeSource(root, "x.ts", 'import { foo } from "./m"; foo();\n');
 
@@ -850,7 +836,6 @@ describe("applyDiffPayload", () => {
     });
 
     it("uses an explicit column_start to pick the addressed occurrence", () => {
-      // Two homonyms on one line: only the second is the target symbol.
       const root = tmpProject();
       writeSource(root, "b.ts", "other.fn() + mine.fn();\n");
 
@@ -873,9 +858,6 @@ describe("applyDiffPayload", () => {
     });
 
     it("conflicts on a stale column instead of falling back to the pattern", () => {
-      // R1: a row with column_start claims only at that exact column. When the
-      // line no longer holds the pattern there it is `line content drifted` —
-      // never a scan to another occurrence (wrong edit > no edit).
       const root = tmpProject();
       writeSource(root, "c.ts", "mine.fn();\n");
 
@@ -899,13 +881,8 @@ describe("applyDiffPayload", () => {
     });
 
     it("conflicts on a stale column rather than editing a string literal elsewhere on the line", () => {
-      // R1 string-literal case: the `L?.fn` row's column points at `L!.fn`
-      // (no match at that column) while the same text appears inside a string.
-      // The scan fallback used to rewrite the string; now it conflicts and
-      // the string is unchanged.
       const root = tmpProject();
       writeSource(root, "a.ts", 'const r = L!.fn; const label = "L?.fn";\n');
-      // Column of `L` in `L!.fn` (0-based): "const r = " is 10 chars.
       const result = applyDiffPayload({
         rows: [
           {
@@ -1008,8 +985,6 @@ describe("applyDiffPayload", () => {
     });
 
     it("resolves a column-hinted row before an unhinted row on the same line", () => {
-      // Reviewer finding 2: the unhinted row must not steal the span the
-      // later hinted row addresses; the unhinted row takes a free occurrence.
       const root = tmpProject();
       writeSource(root, "a.ts", "foo(); foo();\n");
 
@@ -1039,8 +1014,6 @@ describe("applyDiffPayload", () => {
     });
 
     it("conflicts when an explicit column is stale rather than renaming the second call", () => {
-      // R1 stale-column case: `bar(); bar()` became `baz(); bar()`. A row for
-      // column 0 must conflict, never silently rename the second call.
       const root = tmpProject();
       writeSource(root, "f.ts", "baz(); bar();\n");
 
@@ -1066,8 +1039,6 @@ describe("applyDiffPayload", () => {
 
   describe("same-line ambiguity (F3 — documented limitation)", () => {
     it("rewrites only the first occurrence on a line — matches buildDiffJson", () => {
-      // Pins current behaviour so a future engine change lands as a deliberate
-      // breaking change. See module docstring § Same-line ambiguity.
       const root = tmpProject();
       writeSource(root, "x.ts", "const foo = foo();\n");
 
@@ -1086,20 +1057,16 @@ describe("applyDiffPayload", () => {
 
       expect(result.applied).toBe(true);
       expect(result.summary.rows_applied).toBe(1);
-      // Declaration renamed; recursive call site untouched.
       expect(readSource(root, "x.ts")).toBe("const bar = foo();\n");
     });
   });
 
   describe("failure modes", () => {
     it.skipIf(process.platform === "win32")(
-      "propagates the writeFileSync error when the file is read-only (chmod 0o444)",
+      "propagates the temp-file write error when the directory is read-only (chmod 0o555)",
       () => {
         const root = tmpProject();
         writeSource(root, "a.ts", "const foo = 1;\n");
-        // Chmod the directory to read-only so the temp-file write fails.
-        // (The file itself can still be `rename`d to, but writeFileSync of
-        // the temp sibling needs write permission on the parent dir.)
         chmodSync(root, 0o555);
 
         try {
@@ -1120,6 +1087,42 @@ describe("applyDiffPayload", () => {
         } finally {
           chmodSync(root, 0o755);
         }
+      },
+    );
+
+    it.skipIf(process.platform === "win32")(
+      "leaves earlier files written when a later file's temp write fails",
+      () => {
+        const root = tmpProject();
+        writeSource(root, "a.ts", "const foo = 1;\n");
+        writeSource(root, "sub/b.ts", "const foo = 2;\n");
+        chmodSync(join(root, "sub"), 0o555);
+        try {
+          expect(() =>
+            applyDiffPayload({
+              rows: [
+                {
+                  file_path: "a.ts",
+                  line_start: 1,
+                  before_pattern: "foo",
+                  after_pattern: "bar",
+                },
+                {
+                  file_path: "sub/b.ts",
+                  line_start: 1,
+                  before_pattern: "foo",
+                  after_pattern: "bar",
+                },
+              ],
+              projectRoot: root,
+              dryRun: false,
+            }),
+          ).toThrow();
+        } finally {
+          chmodSync(join(root, "sub"), 0o755);
+        }
+        expect(readSource(root, "a.ts")).toBe("const bar = 1;\n");
+        expect(readSource(root, "sub/b.ts")).toBe("const foo = 2;\n");
       },
     );
 
@@ -1148,17 +1151,10 @@ describe("applyDiffPayload", () => {
   });
 });
 
-/**
- * Evidence anchors ([#341](https://github.com/stainless-code/codemap/issues/341)):
- * a row that carries `evidence_hash` from a decision surface is recomputed
- * against the current index before phase 2 runs. Rows without the column are
- * untouched — the same row shape applies today.
- */
 describe("applyDiffPayload evidence anchors", () => {
   const content = "const foo = 1;\nconst bar = 2;\n";
   const signalId = "sig_0123456789abcdef0123456789abcdef";
 
-  /** What `files.content_hash` holds for `a.ts` at some index revision. */
   function indexOf(hash: string): Map<string, string> {
     return new Map([["a.ts", hash]]);
   }
@@ -1169,7 +1165,6 @@ describe("applyDiffPayload evidence anchors", () => {
     return (filePath) => hashes.get(filePath);
   }
 
-  /** A row as it comes out of a surface: the diff columns plus the anchor. */
   function anchored(
     hashes: ReadonlyMap<string, string>,
     overrides: Record<string, unknown> = {},
@@ -1210,8 +1205,6 @@ describe("applyDiffPayload evidence anchors", () => {
     const root = tmpProject();
     writeSource(root, "a.ts", content);
     const hashes = indexOf(hashContent(content));
-    // A surface row hashed without if_hash (recipe columns only); the
-    // flattened apply row adds the control column on top.
     const row = {
       file_path: "a.ts",
       line_start: 1,
@@ -1241,9 +1234,6 @@ describe("applyDiffPayload evidence anchors", () => {
     const root = tmpProject();
     writeSource(root, "a.ts", content);
     const hashes = indexOf(hashContent(content));
-    // The surface hashed the row WITH its if_hash column (the recipe emits
-    // it); apply must exclude it from the recomputation the same way, or
-    // every unchanged row is falsely refused `evidence stale`.
     const row = {
       file_path: "a.ts",
       line_start: 1,
@@ -1275,7 +1265,6 @@ describe("applyDiffPayload evidence anchors", () => {
     const atSurface = indexOf(hashContent(content));
     const edited = `${content}// local edit\n`;
     writeSource(root, "a.ts", edited);
-    // Reindexed after the edit: disk and index agree, the surface's hash does not.
     const now = indexOf(hashContent(edited));
 
     const result = applyDiffPayload({
@@ -1385,10 +1374,6 @@ describe("applyDiffPayload evidence anchors", () => {
     const root = tmpProject();
     writeSource(root, "a.ts", content);
     const hashes = indexOf(hashContent(content));
-    // A flattened row's recipe columns stay at the top level — a metadata
-    // column that happens to be named `row` must not be taken for the nested
-    // surface envelope. The evidence was computed over the top level
-    // (including that column), so the row applies from there.
     const row = {
       file_path: "a.ts",
       line_start: 1,
@@ -1430,7 +1415,6 @@ describe("applyDiffPayload evidence anchors", () => {
       ],
       projectRoot: root,
       dryRun: false,
-      // No index at all: an unanchored row never asks for one.
     });
 
     expect(result.conflicts).toEqual([]);
@@ -1443,7 +1427,6 @@ describe("applyDiffPayload evidence anchors", () => {
     const shifted = "const bar = 2;\nconst foo = 1;\n";
     writeSource(root, "a.ts", shifted);
     const hashes = indexOf(hashContent(shifted));
-    // Hashed at line 1; applied at line 2.
     const row = anchored(hashes, { line_start: 2 });
 
     const result = applyDiffPayload({
@@ -1461,10 +1444,6 @@ describe("applyDiffPayload evidence anchors", () => {
     const root = tmpProject();
     writeSource(root, "a.ts", content);
     const hashes = indexOf(hashContent(content));
-    // `query --surface` looks the raw row path up in the index, so `./a.ts`
-    // never resolves to the indexed `a.ts` and hashes with a null file hash.
-    // A null on both ends would match vacuously — fail closed instead:
-    // apply cannot prove the cited file is unchanged, so it refuses.
     const row = {
       file_path: "./a.ts",
       line_start: 1,
@@ -1515,9 +1494,6 @@ describe("applyDiffPayload evidence anchors", () => {
       signal_id: signalId,
       evidence_hash: computeEvidenceHash({ row, fileHashes: atSurface }),
     };
-    // Edit a different line and reindex: the index moved for `a.ts`, but the
-    // saved `./a.ts` lookup still resolves to nothing, so a vacuous match
-    // would let the stale row through.
     const edited = content.replace("bar", "qux");
     writeSource(root, "a.ts", edited);
     const now = indexOf(hashContent(edited));
@@ -1547,7 +1523,6 @@ describe("applyDiffPayload evidence anchors", () => {
 
     const result = applyDiffPayload({
       rows: [
-        // Clean row, first — it must not be written either.
         {
           file_path: "a.ts",
           line_start: 2,
@@ -1566,5 +1541,85 @@ describe("applyDiffPayload evidence anchors", () => {
     expect(result.conflicts).toHaveLength(1);
     expect(result.conflicts[0]?.reason).toBe("evidence stale");
     expect(readSource(root, "a.ts")).toBe(edited);
+  });
+
+  it("does not let a stale anchored row claim the span a clean row on the same line needs", () => {
+    const root = tmpProject();
+    writeSource(root, "a.ts", content);
+    const atSurface = indexOf(hashContent(`${content}// changed elsewhere\n`));
+    const now = indexOf(hashContent(content));
+
+    const result = applyDiffPayload({
+      rows: [
+        anchored(atSurface),
+        {
+          file_path: "a.ts",
+          line_start: 1,
+          before_pattern: "foo",
+          after_pattern: "baz",
+        },
+      ],
+      projectRoot: root,
+      dryRun: false,
+      indexedContentHash: indexedContentHash(now),
+    });
+
+    expect(result.conflicts).toEqual([
+      {
+        file_path: "a.ts",
+        line_start: 1,
+        before_pattern: "foo",
+        actual_at_line: "",
+        reason: "evidence stale",
+        signal_id: signalId,
+      },
+    ]);
+    expect(readSource(root, "a.ts")).toBe(content);
+  });
+
+  it("reports line drift before evidence when both are wrong", () => {
+    const root = tmpProject();
+    const atSurface = indexOf(hashContent(content));
+    const edited = "const zed = 1;\nconst bar = 2;\n";
+    writeSource(root, "a.ts", edited);
+    const now = indexOf(hashContent(edited));
+
+    const result = applyDiffPayload({
+      rows: [anchored(atSurface)],
+      projectRoot: root,
+      dryRun: false,
+      indexedContentHash: indexedContentHash(now),
+    });
+
+    expect(result.conflicts.map((c) => c.reason)).toEqual([
+      "line content drifted",
+    ]);
+    expect(readSource(root, "a.ts")).toBe(edited);
+  });
+
+  it("refuses a non-string evidence_hash as malformed instead of ignoring the anchor", () => {
+    const root = tmpProject();
+    writeSource(root, "a.ts", content);
+    const hashes = indexOf(hashContent(content));
+
+    const result = applyDiffPayload({
+      rows: [
+        {
+          file_path: "a.ts",
+          line_start: 1,
+          before_pattern: "foo",
+          after_pattern: "baz",
+          evidence_hash: 12345,
+        },
+      ],
+      projectRoot: root,
+      dryRun: false,
+      indexedContentHash: indexedContentHash(hashes),
+    });
+
+    expect(result.conflicts.map((c) => c.reason)).toEqual([
+      "invalid evidence_hash",
+    ]);
+    expect(readSource(root, "a.ts")).toBe(content);
   });
 });

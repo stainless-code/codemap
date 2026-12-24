@@ -65,13 +65,10 @@ export interface ApplyFromRecipeOpts {
   force: boolean;
   yes: boolean;
   ttyConfirmed?: boolean;
-  /** A later pass of the same run: the old name is gone when it worked. */
   isRepeat?: boolean;
-  /** When set, refuse before writing if a file to be edited has uncommitted changes. */
   commitMessage?: string;
   /** Files this run already wrote (until-empty passes); excluded from the clean-tree check. */
   commitExcludeFiles?: ReadonlySet<string>;
-  /** Wording mode for the clean-tree refusal; defaults to `dryRun`. */
   commitDryRun?: boolean;
 }
 
@@ -164,7 +161,6 @@ export async function runApplyFromRecipe(
   return outcome;
 }
 
-/** Paths as the index writes them: relative to the project, without `./`. */
 function withProjectPaths(
   params: RecipeParamValues | undefined,
   projectRoot: string,
@@ -199,7 +195,6 @@ function projectPath(projectRoot: string, path: string): string | undefined {
   return undefined;
 }
 
-/** Refuses a rename that can't be right, or returns the uses it leaves alone. */
 function checkRenameRun(
   db: CodemapDatabase,
   sql: string,
@@ -279,7 +274,6 @@ export interface ApplyFromRowsOpts {
   projectRoot: string;
   rows: Record<string, unknown>[];
   dryRun: boolean;
-  /** When set, refuse before writing if a file to be edited has uncommitted changes. */
   commitMessage?: string;
   commitExcludeFiles?: ReadonlySet<string>;
   commitDryRun?: boolean;
@@ -402,7 +396,6 @@ function withMergedApplyFiles(
   };
 }
 
-/** Terminal fixpoint probe is dry-run; reflect prior apply passes in `applied` / `files`. */
 function finalizeFixpointPayload(
   probe: ApplyJsonPayload,
   accumulated: Map<string, ApplyFile>,
@@ -460,8 +453,6 @@ export async function runApplyUntilEmpty(opts: {
     },
   };
 
-  // A skipped use is anchored on the pre-rename target symbol, so a pass
-  // after the reindex can no longer see it — collect reports across passes.
   const skippedAcrossPasses = new Map<string, SkippedUseRow>();
   const collectSkippedUses = (payload: ApplyJsonPayload): void => {
     for (const use of payload.skipped_uses ?? []) {
@@ -613,8 +604,7 @@ interface GitResult {
   error?: Error;
 }
 
-/** A commit keeps the author, config and language of the caller, and only looks up the repository anew. */
-function gitCommitEnv(): NodeJS.ProcessEnv {
+function envWithoutGitRepoOverrides(): NodeJS.ProcessEnv {
   const env = { ...process.env };
   for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) {
     delete env[name];
@@ -676,9 +666,9 @@ function pathspecInput(paths: readonly string[]): string {
  * Porcelain output is repository-root-relative, so paths map through
  * `git rev-parse --show-prefix`. Untracked files do not count: committing a
  * touched new file is the requested operation, and `git add` stages it whole
- * anyway. Empty outside a git repo: the commit step reports that itself.
+ * anyway.
  */
-export function uncommittedFiles(
+function uncommittedFiles(
   projectRoot: string,
   filePaths: readonly string[],
 ): string[] {
@@ -743,7 +733,6 @@ function commitBeforeWrite(
   };
 }
 
-/** Git commit after apply when payload is commit-safe (no partial fixpoint). */
 export function gitCommitAfterApplyIfEligible(opts: {
   projectRoot: string;
   message: string;
@@ -777,7 +766,7 @@ function failedCommitText(
   return `git ${verb} failed: ${gitDetail(out)} ${state} Files: ${filePaths.join(", ")}. Fix the cause and commit them, or undo them with Git.`;
 }
 
-export function gitCommitAppliedFiles(opts: {
+function gitCommitAppliedFiles(opts: {
   projectRoot: string;
   message: string;
   filePaths: string[];
@@ -793,7 +782,7 @@ export function gitCommitAppliedFiles(opts: {
       "--pathspec-file-nul",
     ],
     input,
-    gitCommitEnv(),
+    envWithoutGitRepoOverrides(),
   );
   if (add.status !== 0) {
     return failedCommitText("add", add, opts.filePaths);
@@ -810,7 +799,7 @@ export function gitCommitAppliedFiles(opts: {
       "--pathspec-file-nul",
     ],
     input,
-    gitCommitEnv(),
+    envWithoutGitRepoOverrides(),
   );
   if (commit.status !== 0) {
     return failedCommitText("commit", commit, opts.filePaths);

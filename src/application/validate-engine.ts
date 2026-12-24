@@ -7,22 +7,12 @@ import {
   rejectUnsafeProjectRelativePath,
 } from "../path-containment";
 
-/**
- * One row in the staleness report. `status` distinguishes the cases an
- * agent might want to act on differently.
- */
 export interface ValidateRow {
   path: string;
   status: "stale" | "missing" | "unindexed" | "rejected";
-  /** Present when `status` is `rejected` (path could not be checked safely). */
   reason?: string;
 }
 
-/**
- * Walk the indexed files (or the explicit `paths` set), comparing on-disk
- * SHA-256 to `files.content_hash`. Returns rows that are out of sync. Pure
- * function over an open DB and the project root — covered by unit tests.
- */
 export function computeValidateRows(
   db: CodemapDatabase,
   projectRoot: string,
@@ -81,11 +71,10 @@ export function computeValidateRows(
 }
 
 /**
- * Convert a CLI-supplied path to a project-relative POSIX-style key matching
- * the `files.path` format stored in the index. `path.relative()` returns
- * backslash-separated paths on Windows; the index always stores forward
- * slashes (tinyglobby / Bun.Glob / git diff all emit POSIX), so we normalize
- * here to make `indexByPath.get(rel)` succeed cross-platform.
+ * `path.relative()` returns backslash-separated paths on Windows; the index
+ * always stores forward slashes (tinyglobby / Bun.Glob / git diff all emit
+ * POSIX), so we normalize here to make `indexByPath.get(rel)` succeed
+ * cross-platform.
  */
 export function toProjectRelative(projectRoot: string, p: string): string {
   const rel = isAbsolute(p) ? relative(projectRoot, p) : p;

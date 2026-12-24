@@ -1,10 +1,6 @@
 import type { RecipeParamValues } from "./recipe-params";
 import type { RecipeAction } from "./recipes-loader";
 
-/**
- * Renders `{{param}}` placeholders in recipe action `command` templates using
- * bound param values (same names as recipe frontmatter `params:`).
- */
 export function renderRecipeActionCommands(
   actions: RecipeAction[] | undefined,
   paramValues: RecipeParamValues,
@@ -38,7 +34,6 @@ function renderCommandTemplate(
   return scrubEmptyApplyParamPairs(substituted);
 }
 
-/** Drop `key=` pairs with empty values after optional `{{param}}` substitution. */
 function scrubEmptyApplyParamPairs(command: string): string {
   const match = command.match(/(--params\s+)(.+?)(?=\s+--|$)/);
   if (match === null) return command;

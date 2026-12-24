@@ -4,14 +4,11 @@ import type { QueryBindValue } from "./query-engine";
 import { getQueryRecipeParams } from "./query-recipes";
 import { sqlSources } from "./sql-sources";
 
-/** Why the rows of a query can't be trusted to be all there is. */
 export interface MissingData {
   message: string;
-  /** Nothing can be concluded from the rows, so no gate may pass on them. */
   isBlind: boolean;
 }
 
-/** Recipes that answer from the exports of a file. */
 export const EXPORT_RECIPES: ReadonlySet<string> = new Set([
   "find-export-sites",
   "public-api",
@@ -53,7 +50,6 @@ const SOURCES: readonly {
 
 const RULE_RECIPE = "rule-violations";
 
-/** The rules of the config, by the `kind` that `rule-violations` gives them. */
 const RULE_KINDS = {
   boundary: {
     table: "boundary_rules",
@@ -75,7 +71,6 @@ const RULE_KINDS = {
   },
 } as const;
 
-/** Names the data that a query needs and the index doesn't have. */
 export function findMissingData(
   db: CodemapDatabase,
   {
@@ -188,7 +183,6 @@ function findUnreadableExports(db: CodemapDatabase): MissingData | undefined {
   };
 }
 
-/** `jest.config.js`, `.eslintrc.cjs`: a tool loads these, not the project. */
 function isToolConfig(file: string): boolean {
   return /(?:^|\/)(?:\.[^/]+|[^/]+\.config)\.[cm]?[jt]s$/.test(file);
 }

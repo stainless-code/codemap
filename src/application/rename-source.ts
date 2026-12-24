@@ -39,15 +39,10 @@ export interface RenameSource {
   hasErrors: boolean;
   lineOf: (offset: number) => number;
   offsetOf: (line: number, column: number) => number;
-  /** Special context of the declaration whose name starts at this place. */
   declarationContext: (
     line: number,
     column: number,
   ) => "parameter-property" | "global" | undefined;
-  /**
-   * The block that alone sees the `let`, `const`, class or function declared at
-   * this place. The index has no scope for a block.
-   */
   blockOf: (line: number, column: number) => TextRange | undefined;
 }
 
@@ -89,7 +84,6 @@ const MODULE_STATEMENTS = new Set([
   "TSImportEqualsDeclaration",
 ]);
 
-/** Whether a file has its own scope. `export {}` is enough, and has no row. */
 export function isModuleSource({ program }: RenameSource): boolean {
   return program.body.some((node) => MODULE_STATEMENTS.has(node.type));
 }
@@ -103,7 +97,6 @@ export function parseSource(
   const lineMap = buildLineMap(text);
   const offsetOf = (line: number, column: number) =>
     (lineMap[line - 1] ?? 0) + column;
-  /** From the program down to the innermost node at `offset`. */
   const pathTo = (offset: number) => {
     const path: AstNode[] = [];
     let node: AstNode | undefined = isAstNode(program) ? program : undefined;
@@ -149,7 +142,6 @@ export function parseSource(
   };
 }
 
-/** Reads and parses project files on demand, each one once. */
 export function createSourceReader(projectRoot: string) {
   const texts = new Map<string, string | undefined>();
   const sources = new Map<string, RenameSource | undefined>();

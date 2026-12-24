@@ -13,58 +13,33 @@ import { getQueryRecipeParams } from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
 
 /**
- * `codemap verify` engine — checks citations against a decision surface and the
- * current index.
- *
  * Contract: [`.agents`/architecture → decision surface](../../docs/architecture.md#decision-surface-signal-ids-and-evidence-hashes).
  * Spec: [#324](https://github.com/stainless-code/codemap/issues/324) (parent),
  * [#338](https://github.com/stainless-code/codemap/issues/338) (this slice).
  *
- * The surface (#337) already carries everything a re-run needs: the recipe, its
- * verbatim SQL, the normalised params, the declared identity and each row's
- * `signal_id` / `evidence_hash`. Verify therefore hashes nothing of its own —
- * it re-runs the recorded statement through {@link buildDecisionSurface} and
- * compares `evidence_hash` values, so surface and verification can never drift
+ * Verify therefore hashes nothing of its own — it re-runs the recorded
+ * statement through {@link buildDecisionSurface} and compares
+ * `evidence_hash` values, so surface and verification can never drift
  * apart.
- *
- * Three states, as the spec defines them:
- *
- * - `valid` — the row is present and its evidence hash is unchanged.
- * - `stale` — the row is present but its evidence changed (an edit, a move).
- * - `unknown` — the id is not in the surface, or the re-run no longer returns
- *   it. {@link VerifiedCitation.reason} separates the three: `not-in-surface`
- *   catches invented ids, `missing` catches rows that disappeared, and
- *   `malformed` catches a broken `sig_` token in scanned text that looks
- *   like an id but is not one.
  */
 
-/** Citation verdicts. Anything other than `valid` fails the run. */
 export const CITATION_STATUSES = ["valid", "stale", "unknown"] as const;
 export type CitationStatus = (typeof CITATION_STATUSES)[number];
 
-/** Why an `unknown` citation could not be anchored. */
 export type CitationUnknownReason = "not-in-surface" | "missing" | "malformed";
 
-/** One citation and where it was written. */
 export interface CitedSignal {
   signal_id: string;
-  /** `true` when the cited token looks like a `signal_id` but is not one (scanned text only). */
   malformed?: boolean;
-  /** Where the id was cited from: `--cite` (CLI) or `cite` (tool), `text`, or the `--doc` path; deduped, order preserved. */
   sources: string[];
 }
 
-/** One citation after verification. */
 export interface VerifiedCitation {
   signal_id: string;
   status: CitationStatus;
-  /** Present only for `unknown`. */
   reason?: CitationUnknownReason;
-  /** The surface row's recipe id (`null` for ad-hoc SQL), when it was in the surface. */
   recipe_id?: string | null;
-  /** The surface row's `row_key`, when it was in the surface. */
   row_key?: string;
-  /** Where the id was cited from. */
   sources: string[];
 }
 
@@ -75,84 +50,51 @@ export interface VerifyCounts {
   unknown: number;
 }
 
-/** The `--json` payload — stable, greppable, CI-checkable. */
 export interface VerifyReport {
   surface: string;
   surface_version: number;
-  /** `true` when every citation is `valid`. */
   ok: boolean;
   counts: VerifyCounts;
   citations: VerifiedCitation[];
 }
 
-/**
- * A citation token is a `signal_id` as it appears in prose or a review:
- * `sig_` plus exactly 32 lowercase hex chars. Markdown needs no special format —
- * `` `sig_…` ``, `[codemap:sig_…]` and a bare id all scan the same.
- *
- * A broken id in scanned text — a truncated, lengthened or uppercased id, or
- * one with a character changed — is reported `unknown` with reason
- * `malformed` instead of being skipped, as far as it can be told from a word.
- * "Looks like an id" is `sig_` (any case) at a word boundary, then 8
- * or more hex characters, or 16 or more characters that are almost all hex.
- * Ordinary words (`sig_handler`, `sig_verify256`) are not reported. `--cite` /
- * `cite` keep their error for a malformed id instead — only scanned text
- * reports one as a verdict.
- */
 const CITATION_TOKEN = /(?<![0-9A-Za-z]|[0-9A-Za-z]_)sig_\w{8,}/gi;
 
-/** A valid `signal_id`: `sig_` plus exactly 32 lowercase hex. */
-const VALID_SIGNAL_ID = /^sig_[0-9a-f]{32}$/;
-
-/** `true` when `fragment` (after `sig_`) reads like a broken id, not a word. */
 function isIdLikeFragment(fragment: string): boolean {
   const hex = fragment.replace(/[^0-9a-f]/gi, "").length;
   if (hex === fragment.length) return hex >= 8;
   return fragment.length >= 16 && hex / fragment.length >= 0.9;
 }
 
-/** One `sig_` token scanned out of text, marked when it is not a valid id. */
 export interface ScannedCitation {
   signal_id: string;
-  /** `true` when the token looks like an id but is not one. */
   malformed: boolean;
 }
 
-/**
- * Every id-like `sig_` token in `text`, deduped, in first-appearance order.
- * Valid ids carry `malformed: false`; broken ones carry `malformed: true`
- * for {@link classifyCitations} to report.
- */
 export function parseCitationTokens(text: string): ScannedCitation[] {
   const seen = new Set<string>();
   const tokens: ScannedCitation[] = [];
   for (const match of text.matchAll(CITATION_TOKEN)) {
     let end = match[0].length;
-    // Trailing underscores close Markdown emphasis, except in inline code.
     if (text[match.index + end] !== "`") {
       while (match[0][end - 1] === "_") end--;
     }
     const token = match[0].slice(0, end);
     if (seen.has(token)) continue;
     seen.add(token);
-    const malformed = !VALID_SIGNAL_ID.test(token);
+    const malformed = !VERIFY_SIGNAL_ID.test(token);
     if (malformed && !isIdLikeFragment(token.slice(4))) continue;
     tokens.push({ signal_id: token, malformed });
   }
   return tokens;
 }
 
-/** Every valid `signal_id` in `text`, deduped, in first-appearance order. */
 export function parseCitationIds(text: string): string[] {
   return parseCitationTokens(text)
     .filter((token) => !token.malformed)
     .map((token) => token.signal_id);
 }
 
-/**
- * Merge citations from every input into one entry per id, keeping the order
- * they were first cited and every source that mentioned them.
- */
 export function collectCitations(
   entries: readonly {
     signal_id: string;
@@ -178,12 +120,10 @@ export function collectCitations(
   return [...byId.values()];
 }
 
-/** Sorted evidence hashes for one `signal_id`, copied so inputs stay unmutated. */
 function sortedHashes(hashes: Iterable<string>): string[] {
   return [...hashes].sort();
 }
 
-/** Group surface rows by `signal_id`, keeping every row's evidence hash. */
 function surfaceEvidenceById(
   surface: DecisionSurfaceDocument,
 ): Map<string, { row_key: string; hashes: string[] }> {
@@ -203,25 +143,13 @@ function surfaceEvidenceById(
   return byId;
 }
 
-/**
- * Classify every citation against the surface and the re-run's evidence map.
- * Pure: no I/O, no DB — the re-run happens in {@link rerunSurfaceRows}.
- *
- * Several rows may share one `signal_id` (rows that differ only outside the
- * identity columns), so both sides compare the sorted collection of evidence
- * hashes under each id — a reordered but unchanged replay stays `valid`,
- * while a changed member of the collection is `stale`.
- */
 export function classifyCitations(opts: {
   surface: DecisionSurfaceDocument;
-  /** `signal_id` → current `evidence_hash` values, from the re-run. */
   current: ReadonlyMap<string, readonly string[]>;
   cited: readonly CitedSignal[];
 }): VerifiedCitation[] {
   const surfaceRows = surfaceEvidenceById(opts.surface);
   return opts.cited.map((citation) => {
-    // A broken token in scanned text is unknown before any surface lookup:
-    // it can never anchor, and must fail the run rather than be skipped.
     if (citation.malformed === true) {
       return {
         signal_id: citation.signal_id,
@@ -263,12 +191,10 @@ export function classifyCitations(opts: {
   });
 }
 
-/** Element-wise equality of two already-sorted hash collections. */
 function sameHashes(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((hash, i) => hash === b[i]);
 }
 
-/** Counts + the `ok` flag — the report without its citations. */
 export function buildVerifyReport(opts: {
   surface: string;
   surface_version: number;
@@ -290,28 +216,16 @@ export function buildVerifyReport(opts: {
   };
 }
 
-/**
- * `0` when every citation is `valid`, `1` when any is `stale` or `unknown`.
- * Usage and config errors are `2` — see `cmd-verify.ts`.
- */
 export function citationExitCode(report: VerifyReport): 0 | 1 {
   return report.ok ? 0 : 1;
 }
 
-/**
- * Load a surface for verification: JSON read (version-checked by
- * {@link readDecisionSurface}) plus the checks only a consumer needs. Returns
- * the parsed document, or throws with the reason a caller should report as a
- * usage/config error.
- */
 export function loadSurfaceForVerify(path: string): DecisionSurfaceDocument {
   let surface: DecisionSurfaceDocument;
   try {
     surface = readDecisionSurface(path);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    // `readDecisionSurface` already speaks in `codemap:` terms for version
-    // problems; only a filesystem / JSON failure needs the verb added.
     if (message.startsWith("codemap")) throw err;
     throw new Error(
       `codemap verify: cannot read decision surface "${path}": ${message}`,
@@ -322,19 +236,12 @@ export function loadSurfaceForVerify(path: string): DecisionSurfaceDocument {
   return surface;
 }
 
-/** Text for a version that came from JSON; `String()` can throw on objects. */
 export function describeVersion(version: unknown): string {
   return typeof version === "object" && version !== null
     ? "(not a number)"
     : String(version);
 }
 
-/**
- * Shape + index-schema checks. A surface written by a build with a different
- * `SCHEMA_VERSION` cannot be re-run meaningfully: column sets and identity
- * columns may have moved, so the comparison would report false stales. That is
- * a config error, never a citation verdict — regenerate the surface.
- */
 export function validateSurfaceForVerify(
   surface: DecisionSurfaceDocument,
 ): string | null {
@@ -400,7 +307,6 @@ export function validateSurfaceForVerify(
   return null;
 }
 
-/** One surface row with the shape verify reads (`signal_id` + evidence). */
 function isValidSurfaceRow(row: unknown): boolean {
   if (typeof row !== "object" || row === null || Array.isArray(row)) {
     return false;
@@ -432,51 +338,28 @@ export type ResolvedSurfaceBinds =
   | { ok: true; values: QueryBindValue[] }
   | { ok: false; error: string };
 
-/**
- * The parameter order a surface records for its replay, if it carries one.
- *
- * Every surface written by `codemap query --surface` records a `param_order`
- * array naming every declared param in the order `?` placeholders were bound
- * when the surface was written. It is still read defensively — a surface
- * written by a build before the field existed (or hand-cut) may lack it —
- * and any shape other than an exact permutation of the declared names is a
- * config error, never a guess.
- */
 function readRecordedParamOrder(surface: DecisionSurfaceDocument): unknown {
   return (surface as { param_order?: unknown }).param_order;
 }
 
-/** `true` when `value` is an array of strings naming each declared param once. */
-function isPermutationOf(value: unknown, names: readonly string[]): boolean {
-  if (!Array.isArray(value)) return false;
-  if (value.length !== names.length) return false;
+function permutationOf(
+  value: unknown,
+  names: readonly string[],
+): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  if (value.length !== names.length) return undefined;
   if (!value.every((item): item is string => typeof item === "string")) {
-    return false;
+    return undefined;
   }
   const declared = new Set(names);
   const seen = new Set<string>();
   for (const name of value) {
-    if (!declared.has(name) || seen.has(name)) return false;
+    if (!declared.has(name) || seen.has(name)) return undefined;
     seen.add(name);
   }
-  return true;
+  return value;
 }
 
-/**
- * Bind values for the surface's recorded params, in the order the recorded
- * SQL's `?` placeholders were bound when the surface was written.
- *
- * The surface stores params by name, not position. A surface that records
- * its `param_order` replays in that order even if the recipe's declaration
- * has since been reordered. A surface without `param_order` can still be
- * replayed when the order cannot matter (zero or one declared param); for
- * two or more it must be refused — binding in the current declaration order
- * could silently swap values, turning an unchanged citation `unknown`. A
- * param the recipe no longer declares, a required param that vanished, or
- * params recorded for ad-hoc SQL (no declaration at all) equally means the
- * surface cannot be re-run as written — a config error (`exit 2`), never a
- * citation verdict.
- */
 export function resolveSurfaceBinds(
   surface: DecisionSurfaceDocument,
 ): ResolvedSurfaceBinds {
@@ -507,13 +390,13 @@ export function resolveSurfaceBinds(
   const recordedOrder = readRecordedParamOrder(surface);
   if (recordedOrder !== undefined) {
     const names = declared.map((param) => param.name);
-    if (!isPermutationOf(recordedOrder, names)) {
+    const order = permutationOf(recordedOrder, names);
+    if (order === undefined) {
       return {
         ok: false,
         error: `codemap verify: the surface's recorded parameter order (${JSON.stringify(recordedOrder)}) does not match recipe "${recipeId}"'s declared params (${names.join(", ")}), so the recorded statement cannot be bound safely. Regenerate it with \`codemap query --surface\`.`,
       };
     }
-    const order = recordedOrder as string[];
     const byName = new Map(declared.map((param) => [param.name, param]));
     ordered = order.map((name) => byName.get(name)!);
   } else if (declared.length > 1) {
@@ -537,30 +420,20 @@ export function resolveSurfaceBinds(
   return { ok: true, values: resolved.values };
 }
 
-/** A `--cite` value must be exactly one `signal_id` — no prose, no partial. */
 export const VERIFY_SIGNAL_ID = /^sig_[0-9a-f]{32}$/;
 
-/** The CLI error when verify runs with nothing to check. */
 export const VERIFY_NO_INPUT_ERROR =
   "codemap verify: nothing to check. Pass --cite <signal_id> and/or --doc <path>.";
 
-/** The CLI error when scanned text holds no citation token. */
 export const VERIFY_NO_TOKENS_ERROR =
   "codemap verify: no citation tokens found. Pass --cite <signal_id>, or cite findings in the --doc with their `sig_` id.";
 
-/** The `verify` tool error when called with nothing to check. */
 export const VERIFY_TOOL_NO_INPUT_ERROR =
   "codemap verify: nothing to check. Pass `cite` and/or `text` to check.";
 
-/** The `verify` tool error when scanned text holds no citation token. */
 export const VERIFY_TOOL_NO_TOKENS_ERROR =
   "codemap verify: no citation tokens found. Pass `cite`, or cite findings in `text` with their `sig_` id.";
 
-/**
- * The error for one malformed citation value, or `null` when it is a
- * `signal_id`. The CLI keeps its `--cite` spelling; the `verify` tool
- * names its `cite` input instead (issue #339).
- */
 export function signalIdError(
   cite: string,
   opts?: { tool?: boolean },
@@ -576,16 +449,6 @@ export type CollectCitationsResult =
   | { ok: true; cited: CitedSignal[] }
   | { ok: false; error: string };
 
-/**
- * Collect cited ids from inline inputs: `cite` values verbatim (each
- * `signal_id`-validated) plus every id-like `sig_` token scanned out of
- * `text` the way the CLI scans a `--doc` (source `text`) — a broken token
- * is carried as `malformed` for {@link classifyCitations} to report, never
- * skipped. The MCP/HTTP `verify` tool
- * only; the CLI's `--doc` file reading stays in `cmd-verify.ts` and feeds
- * {@link collectCitations} directly. Errors name the tool's inputs (`cite` /
- * `text`), never the CLI's flags (issue #339).
- */
 export function collectInlineCitations(opts: {
   cite?: readonly string[] | undefined;
   text?: string | undefined;
@@ -625,20 +488,10 @@ export type VerifySurfaceResult =
   | { ok: true; report: VerifyReport }
   | { ok: false; error: string };
 
-/**
- * Verify citations against a surface: re-run the surface's statement on the
- * current index, classify each citation, and build the report. One
- * implementation for `codemap verify` and the MCP/HTTP `verify` tool
- * (issue #339) — `label` becomes the report's `surface` field (the CLI
- * passes the artifact path; the tools leave it `""` — no file exists over
- * MCP/HTTP, parent spec #324).
- */
 export function verifySurface(opts: {
   surface: DecisionSurfaceDocument;
   cited: readonly CitedSignal[];
-  /** `git rev-parse HEAD`; callers pass it so the engine stays git-agnostic. */
   commit: string;
-  /** What the report records in `surface`. */
   label: string;
 }): VerifySurfaceResult {
   const rerun = rerunSurfaceRows({
@@ -668,15 +521,8 @@ export type RerunSurfaceRowsResult =
     }
   | { ok: false; error: string };
 
-/**
- * Re-run the surface's statement with its recorded params against the current
- * index, read-only, and return `signal_id` → sorted `evidence_hash` values
- * for the rows it returns today (several rows can share one id). Hashes come
- * from {@link buildDecisionSurface}, the same builder `--surface` writes with.
- */
 export function rerunSurfaceRows(opts: {
   surface: DecisionSurfaceDocument;
-  /** `git rev-parse HEAD`; callers pass it so the engine stays git-agnostic. */
   commit: string;
 }): RerunSurfaceRowsResult {
   const binds = resolveSurfaceBinds(opts.surface);
