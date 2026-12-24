@@ -674,45 +674,51 @@ describe("ephemeral base snapshots", () => {
     }
   }, 120_000);
 
-  test("a new gate that can't be tried doesn't stop the counted ones", async () => {
-    const root = gitFixture();
-    const configFile = join(root, ".codemap/config.json");
-    const gate = (name: string, scope: string) => ({
-      name,
-      scope,
-      level: "error",
-      sql: "SELECT path FROM files WHERE 0",
-    });
-    const counted = gate("counted", "all");
-    writeFileSync(configFile, JSON.stringify({ gates: [counted] }));
-    commitAll(root, "gate");
-    const added = [gate("new", "introduced"), gate("touched", "changed")];
-    writeFileSync(configFile, JSON.stringify({ gates: [counted, ...added] }));
-    const restoreGit = replaceGit("*...HEAD*", "echo broken >&2; exit 1");
-    try {
-      const cm = await createCodemap({ root, ephemeral: true });
-      expect(await cm.gate({ base: "HEAD" })).toMatchObject({
-        status: "pass",
-        gates: [{ name: "counted", count: 0 }],
-        changes: {
-          gates: [
-            {
-              name: "new",
-              after_merge: { error: expect.stringContaining("ephemeral mode") },
-            },
-            {
-              name: "touched",
-              after_merge: { error: expect.stringContaining("broken") },
-            },
-          ],
-        },
+  test.skipIf(process.platform === "win32")(
+    "a new gate that can't be tried doesn't stop the counted ones",
+    async () => {
+      const root = gitFixture();
+      const configFile = join(root, ".codemap/config.json");
+      const gate = (name: string, scope: string) => ({
+        name,
+        scope,
+        level: "error",
+        sql: "SELECT path FROM files WHERE 0",
       });
-    } finally {
-      restoreGit();
-      closeEphemeralDatabase();
-      rmSync(root, { recursive: true, force: true });
-    }
-  }, 120_000);
+      const counted = gate("counted", "all");
+      writeFileSync(configFile, JSON.stringify({ gates: [counted] }));
+      commitAll(root, "gate");
+      const added = [gate("new", "introduced"), gate("touched", "changed")];
+      writeFileSync(configFile, JSON.stringify({ gates: [counted, ...added] }));
+      const restoreGit = replaceGit("*...HEAD*", "echo broken >&2; exit 1");
+      try {
+        const cm = await createCodemap({ root, ephemeral: true });
+        expect(await cm.gate({ base: "HEAD" })).toMatchObject({
+          status: "pass",
+          gates: [{ name: "counted", count: 0 }],
+          changes: {
+            gates: [
+              {
+                name: "new",
+                after_merge: {
+                  error: expect.stringContaining("ephemeral mode"),
+                },
+              },
+              {
+                name: "touched",
+                after_merge: { error: expect.stringContaining("broken") },
+              },
+            ],
+          },
+        });
+      } finally {
+        restoreGit();
+        closeEphemeralDatabase();
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+    120_000,
+  );
 
   test("an introduced gate refuses before building the in-memory index", async () => {
     const root = gitFixture();
