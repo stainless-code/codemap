@@ -113,6 +113,9 @@ describe("codeownersGlobToRegex", () => {
     ["/packages/*/src", ["packages/a/src/i.ts"], ["packages/a/b/src/i.ts"]],
     ["/packages/a*", ["packages/ab.ts", "packages/ab/i.ts"], ["packages/b.ts"]],
     ["**/logs", ["logs/a.md", "deeply/nested/logs/x/a.md"], ["mylogs/a.md"]],
+    ["docs/**.md", ["docs/a.md"], ["docs/build/a.md"]],
+    ["src/**", ["src/a.ts", "src/x/y/a.ts"], ["pkg/src/a.ts"]],
+    ["a/**/**/b.ts", ["a/b.ts", "a/x/y/b.ts"], ["b.ts"]],
     ["file?.ts", ["file1.ts"], ["file12.ts", "file.ts"]],
   ])("matches %s like GitHub", (pattern, matching, others) => {
     const paths = [...matching, ...others];
