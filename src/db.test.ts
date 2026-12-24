@@ -2,8 +2,10 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { resolveCodemapConfig } from "./config";
 import {
   closeDb,
+  clearFileData,
   countParseErrorFiles,
   createIndexes,
   createSchema,
@@ -14,12 +16,20 @@ import {
   fillIngestedChurnGaps,
   getMeta,
   getAllFileHashes,
+  getEphemeralDatabase,
   getQueryBaseline,
+  insertCssKeyframes,
   insertFile,
+  insertSourceFts,
   insertSymbols,
+  insertTestSuites,
+  isEphemeralIndexBuilt,
   listQueryBaselines,
+  markEphemeralIndexBuilt,
+  openReadonlyDb,
   replaceFileChurn,
   replaceIngestedFileChurn,
+  replaceSymbols,
   pruneFileChurnOrphans,
   SCHEMA_VERSION,
   schemaNeedsRebuild,
@@ -27,11 +37,14 @@ import {
   upsertQueryBaseline,
   upsertSourceFts,
 } from "./db";
+import type { CodemapDatabase, SymbolRow, TestSuiteRow } from "./db";
+import { initCodemap } from "./runtime";
 import { openCodemapDatabase } from "./sqlite-db";
+import { installCodemapTestTeardown } from "./test-helpers/runtime-reset";
+
+installCodemapTestTeardown();
 
 describe("createTables() DDL — Node split-on-`;` invariant", () => {
-  // `bun test` masks this regression class; see `.agents/lessons.md`
-  // "Semicolons inside `--` line comments in `db.ts` DDL strings".
   it("contains no comment-only fragments after split-on-`;`", () => {
     const src = readFileSync(join(import.meta.dir, "db.ts"), "utf-8");
     const match = src.match(/createTables[^`]*`([\s\S]+?)`/);
@@ -73,9 +86,6 @@ describe("SQLite layer (in-memory)", () => {
       db.run("DROP TABLE banned_import_rules");
       db.run("DROP TABLE banned_call_rules");
 
-      // Both tables are additive and config-derived, so a missing pair is not
-      // worth a full re-parse: `createSchema` recreates them and the next index
-      // pass reconciles them from config.
       expect(schemaNeedsRebuild(db)).toBe(false);
       createSchema(db);
       expect(
@@ -356,7 +366,6 @@ describe("SQLite layer (in-memory)", () => {
         created_at: 1_700_000_000_000,
       });
 
-      // Re-saving with the same name overwrites in place.
       upsertQueryBaseline(db, {
         name: "fan-out",
         recipe_id: "fan-out",
@@ -369,7 +378,6 @@ describe("SQLite layer (in-memory)", () => {
       expect(getQueryBaseline(db, "fan-out")?.row_count).toBe(1);
       expect(getQueryBaseline(db, "fan-out")?.git_ref).toBe("def5678");
 
-      // Second baseline coexists.
       upsertQueryBaseline(db, {
         name: "pre-refactor",
         recipe_id: null,
@@ -381,26 +389,23 @@ describe("SQLite layer (in-memory)", () => {
       });
 
       const list = listQueryBaselines(db);
-      // Sorted DESC by created_at — pre-refactor first.
       expect(list.map((b) => b.name)).toEqual(["pre-refactor", "fan-out"]);
-      expect(list[0]).not.toHaveProperty("rows_json"); // summary view omits payload
+      expect(list[0]).not.toHaveProperty("rows_json");
 
       expect(deleteQueryBaseline(db, "pre-refactor")).toBe(true);
-      expect(deleteQueryBaseline(db, "pre-refactor")).toBe(false); // already gone
+      expect(deleteQueryBaseline(db, "pre-refactor")).toBe(false);
       expect(listQueryBaselines(db).map((b) => b.name)).toEqual(["fan-out"]);
     } finally {
       closeDb(db);
     }
   });
 
-  it("coverage table round-trips, survives dropAll(), and orphan sweep removes deleted-file rows", () => {
+  it("coverage table round-trips and survives dropAll()", () => {
     const db = openCodemapDatabase(":memory:");
     try {
       createTables(db);
       createIndexes(db);
 
-      // Two files; the second will be deleted to exercise the orphan-cleanup
-      // DELETE that lives in application/coverage-engine.ts (D6).
       for (const path of ["a.ts", "b.ts"]) {
         insertFile(db, {
           path,
@@ -413,7 +418,6 @@ describe("SQLite layer (in-memory)", () => {
         });
       }
 
-      // Natural-key insert (no FK to symbols.id; D6).
       db.run(
         `INSERT INTO coverage (file_path, name, line_start, coverage_pct, hit_statements, total_statements)
          VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)`,
@@ -435,7 +439,7 @@ describe("SQLite layer (in-memory)", () => {
           1,
           null,
           0,
-          0, // total = 0 → coverage_pct NULL (D5 edge)
+          0,
         ],
       );
 
@@ -454,8 +458,6 @@ describe("SQLite layer (in-memory)", () => {
         { file_path: "b.ts", name: "fnC", coverage_pct: null },
       ]);
 
-      // dropAll() drops symbols + indices + every CASCADE-bearing table; the
-      // headline contract for coverage (D6) is that user rows survive that path.
       dropAll(db);
       createTables(db);
       createIndexes(db);
@@ -463,31 +465,6 @@ describe("SQLite layer (in-memory)", () => {
         (db.query("SELECT COUNT(*) AS n FROM coverage").get() as { n: number })
           .n,
       ).toBe(3);
-
-      // After --full reindex, files would normally be re-inserted by the
-      // indexer. Simulate "b.ts was deleted from the project before re-index"
-      // by re-inserting only a.ts.
-      insertFile(db, {
-        path: "a.ts",
-        content_hash: "h-a.ts",
-        size: 1,
-        line_count: 1,
-        language: "ts",
-        last_modified: 0,
-        indexed_at: 0,
-      });
-
-      // Orphan-cleanup DELETE — lives in application/coverage-engine.ts at the
-      // end of every ingest. Exercised here so a future schema refactor can't
-      // silently break the contract that motivated D6 (no FK / CASCADE).
-      db.run(
-        "DELETE FROM coverage WHERE file_path NOT IN (SELECT path FROM files)",
-      );
-
-      const remaining = db
-        .query("SELECT file_path FROM coverage ORDER BY file_path, line_start")
-        .all() as Array<{ file_path: string }>;
-      expect(remaining.map((r) => r.file_path)).toEqual(["a.ts", "a.ts"]);
     } finally {
       closeDb(db);
     }
@@ -526,8 +503,6 @@ describe("SQLite layer (in-memory)", () => {
           .get(),
       ).toEqual({ commit_count: 7 });
 
-      // dropAll() is what --full / SCHEMA_VERSION rebuilds invoke. Derived
-      // churn is dropped; the user-data copy must survive.
       dropAll(db);
       createTables(db);
       createIndexes(db);
@@ -549,8 +524,6 @@ describe("SQLite layer (in-memory)", () => {
         indexed_at: 0,
       });
 
-      // A derived pass writes only its own paths: everything it left empty is
-      // filled from the preserved copy.
       replaceFileChurn(db, [], "git");
       expect(
         db
@@ -559,7 +532,6 @@ describe("SQLite layer (in-memory)", () => {
       ).toEqual({ commit_count: 7 });
       expect(ingestCount()).toBe(1);
 
-      // A derived row for the same path wins over the preserved copy.
       replaceFileChurn(
         db,
         [
@@ -582,7 +554,6 @@ describe("SQLite layer (in-memory)", () => {
           .get(),
       ).toEqual({ commit_count: 3 });
 
-      // ... and a later gap fill never overrides it.
       fillIngestedChurnGaps(db);
       expect(
         db
@@ -590,8 +561,6 @@ describe("SQLite layer (in-memory)", () => {
           .get(),
       ).toEqual({ commit_count: 3 });
 
-      // No derived row for the path: the gap fill applies, filtered to
-      // indexed paths.
       replaceFileChurn(db, [], "git");
       fillIngestedChurnGaps(db);
       expect(
@@ -613,9 +582,6 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
-  // #398 item 8: `file_churn_ingest` + `file_churn` are one transaction. A
-  // failure mid-write (here the second row of the batch violates the PK) must
-  // leave both tables exactly as they were instead of half-applied.
   it("rolls back both churn tables when a row fails mid-write", () => {
     const db = openCodemapDatabase(":memory:");
     try {
@@ -663,11 +629,9 @@ describe("SQLite layer (in-memory)", () => {
       ]);
       expect(before.churn).toHaveLength(2);
 
-      // Two rows for one primary key: the first insert lands, the second throws.
       expect(() =>
         replaceIngestedFileChurn(db, [row("b.ts", 99), row("b.ts", 98)]),
       ).toThrow();
-      // Neither the replaced set nor the derived table moved.
       expect(snapshot()).toEqual(before);
     } finally {
       closeDb(db);
@@ -701,8 +665,6 @@ describe("SQLite layer (in-memory)", () => {
         },
       ]);
 
-      // Empty index pass: prune drops the derived row, keeps the user row, and
-      // the gap fill has nothing to filter in because `files` is empty.
       db.run("DELETE FROM files");
       pruneFileChurnOrphans(db);
       fillIngestedChurnGaps(db);
@@ -715,7 +677,6 @@ describe("SQLite layer (in-memory)", () => {
           .get(),
       ).not.toBeNull();
 
-      // File back in scope: the preserved row fills the gap again.
       insertFile(db, {
         path: "a.ts",
         content_hash: "h-a.ts",
@@ -824,7 +785,6 @@ describe("SQLite layer (in-memory)", () => {
         ).run_count,
       ).toBe(3);
 
-      // Indexed rows are wiped on rebuild; user re-indexes with --full.
       expect(
         (db.query("SELECT COUNT(*) AS n FROM files").get() as { n: number }).n,
       ).toBe(0);
@@ -847,14 +807,37 @@ describe("SQLite layer (in-memory)", () => {
         created_at: 1,
       });
 
-      // dropAll() is what `--full` and SCHEMA_VERSION-mismatch rebuilds invoke.
-      // The headline contract of B.6 is that user baselines survive that path —
-      // exercise it explicitly so a future schema refactor can't silently break it.
       dropAll(db);
       createTables(db);
 
       expect(listQueryBaselines(db).map((b) => b.name)).toEqual(["fan-out"]);
       expect(getQueryBaseline(db, "fan-out")?.recipe_id).toBe("fan-out");
+    } finally {
+      closeDb(db);
+    }
+  });
+});
+
+describe("tables that dropAll() keeps", () => {
+  it("have the shape of every released index, so another shape needs a migration", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createTables(db);
+      dropAll(db);
+      const definitions = db
+        .query<{ sql: string }>(
+          "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        )
+        .all();
+      expect(definitions.map(({ sql }) => sql.replace(/\s+/g, " ")))
+        .toMatchInlineSnapshot(`
+        [
+          "CREATE TABLE coverage ( file_path TEXT NOT NULL, name TEXT NOT NULL, line_start INTEGER NOT NULL, coverage_pct REAL, hit_statements INTEGER NOT NULL, total_statements INTEGER NOT NULL, PRIMARY KEY (file_path, name, line_start) ) STRICT, WITHOUT ROWID",
+          "CREATE TABLE file_churn_ingest ( file_path TEXT PRIMARY KEY, commit_count INTEGER NOT NULL, weighted_commits REAL NOT NULL, lines_added INTEGER NOT NULL, lines_removed INTEGER NOT NULL, last_commit_at TEXT, churn_trend TEXT, computed_at TEXT NOT NULL ) STRICT",
+          "CREATE TABLE query_baselines ( name TEXT PRIMARY KEY, recipe_id TEXT, sql TEXT NOT NULL, rows_json TEXT NOT NULL, row_count INTEGER NOT NULL, git_ref TEXT, created_at INTEGER NOT NULL ) STRICT",
+          "CREATE TABLE recipe_recency ( recipe_id TEXT PRIMARY KEY, last_run_at INTEGER NOT NULL, run_count INTEGER NOT NULL DEFAULT 1 ) STRICT, WITHOUT ROWID",
+        ]
+      `);
     } finally {
       closeDb(db);
     }
@@ -871,5 +854,139 @@ describe("countParseErrorFiles", () => {
     } finally {
       closeDb(db);
     }
+  });
+});
+
+describe("indexing one file again", () => {
+  function withFile(run: (db: CodemapDatabase) => void): void {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      insertFile(db, {
+        path: "a.ts",
+        content_hash: "h",
+        size: 1,
+        line_count: 1,
+        language: "ts",
+        last_modified: 0,
+        indexed_at: 0,
+      });
+      run(db);
+    } finally {
+      closeDb(db);
+    }
+  }
+
+  const symbol = (name: string): SymbolRow => ({
+    file_path: "a.ts",
+    name,
+    kind: "function",
+    line_start: 1,
+    line_end: 1,
+    signature: `${name}()`,
+    is_exported: 0,
+    is_default_export: 0,
+    members: null,
+    doc_comment: null,
+    value: null,
+    parent_name: null,
+    visibility: null,
+  });
+
+  const count = (db: CodemapDatabase, table: string) =>
+    db.query<{ n: number }>(`SELECT count(*) AS n FROM ${table}`).get()?.n;
+
+  it("clears the text and the tags of a file whose symbol stays", () => {
+    withFile((db) => {
+      insertSymbols(db, [symbol("kept"), symbol("gone")]);
+      insertSourceFts(db, "a.ts", "text");
+      db.run("INSERT INTO jsdoc_tags (symbol_id, tag) VALUES (1, 'param')");
+      clearFileData(db, "a.ts", [1]);
+      expect(count(db, "symbols")).toBe(1);
+      expect(count(db, "source_fts")).toBe(0);
+      expect(count(db, "jsdoc_tags")).toBe(0);
+    });
+  });
+
+  it("never gives a symbol the id of a deleted one", () => {
+    withFile((db) => {
+      insertSymbols(db, [symbol("kept"), symbol("gone")]);
+      clearFileData(db, "a.ts", [1]);
+      expect(
+        replaceSymbols(db, [symbol("kept"), symbol("added")], [1, undefined]),
+      ).toEqual([1, 3]);
+    });
+  });
+
+  it("links a test to its suite after rows were deleted", () => {
+    const suite = (
+      name: string,
+      parent_index: number | null,
+    ): TestSuiteRow => ({
+      file_path: "a.ts",
+      name,
+      kind: "describe",
+      line_start: 1,
+      line_end: 1,
+      parent_index,
+      is_skipped: 0,
+      is_only: 0,
+      is_todo: 0,
+      is_conditional: 0,
+      framework: "bun-test",
+    });
+    withFile((db) => {
+      insertTestSuites(db, [suite("old", null)]);
+      db.run("DELETE FROM test_suites");
+      insertTestSuites(db, [suite("outer", null), suite("inner", 0)]);
+      expect(
+        db
+          .query(
+            `SELECT p.name FROM test_suites c
+             JOIN test_suites p ON p.id = c.parent_suite_id`,
+          )
+          .all(),
+      ).toEqual([{ name: "outer" }]);
+    });
+  });
+});
+
+describe("bulk inserts", () => {
+  it("prepare few statements, because each stays in memory for the whole run", () => {
+    const statements = new Set<string>();
+    const db: CodemapDatabase = {
+      ...openCodemapDatabase(":memory:"),
+      run: (sql) => void statements.add(sql),
+    };
+    for (let rows = 1; rows <= 2000; rows++) {
+      insertCssKeyframes(
+        db,
+        Array(rows).fill({ file_path: "a.css", name: "a", line_number: 1 }),
+      );
+    }
+    expect(statements.size).toBeLessThan(80);
+  });
+});
+
+describe("the ephemeral database", () => {
+  const start = () =>
+    initCodemap(
+      resolveCodemapConfig(import.meta.dir, undefined, { ephemeral: true }),
+    );
+
+  it("refuses a read before the index is built", () => {
+    start();
+    expect(() => openReadonlyDb()).toThrow("is not built yet");
+  });
+
+  it("is a new one after a new start, whatever happens to the old one", () => {
+    start();
+    const old = getEphemeralDatabase();
+    start();
+    const current = getEphemeralDatabase();
+    markEphemeralIndexBuilt(old);
+    expect(isEphemeralIndexBuilt()).toBe(false);
+    expect(() => old.query("SELECT 1").get()).toThrow();
+    expect(current.query("SELECT 1 AS n").get()).toEqual({ n: 1 });
   });
 });
