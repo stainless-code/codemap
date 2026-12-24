@@ -1336,20 +1336,25 @@ describe("gate signal ids in output formatters", () => {
 
   it("puts both ids in partialFingerprints for formatGateSarif only when present", () => {
     const gateDoc = JSON.parse(
-      formatGateSarif([
-        {
-          name: "block",
-          level: "error",
-          rows: [
-            {
-              file_path: "a.ts",
-              name: "foo",
-              signal_id: ID,
-              evidence_hash: HASH,
-            },
-          ],
-        },
-      ]),
+      formatGateSarif(
+        [
+          {
+            name: "block",
+            level: "error",
+            count: 1,
+            max: 0,
+            rows: [
+              {
+                file_path: "a.ts",
+                name: "foo",
+                signal_id: ID,
+                evidence_hash: HASH,
+              },
+            ],
+          },
+        ],
+        [],
+      ),
     );
     const gateResult = gateDoc.runs[0].results[0];
     expect(gateResult.ruleId).toBe("codemap.gate.block");
@@ -1361,13 +1366,18 @@ describe("gate signal ids in output formatters", () => {
     });
 
     const plainDoc = JSON.parse(
-      formatGateSarif([
-        {
-          name: "plain",
-          level: "warning",
-          rows: [{ file_path: "a.ts", name: "foo" }],
-        },
-      ]),
+      formatGateSarif(
+        [
+          {
+            name: "plain",
+            level: "warning",
+            count: 1,
+            max: 0,
+            rows: [{ file_path: "a.ts", name: "foo" }],
+          },
+        ],
+        [],
+      ),
     );
     expect(plainDoc.runs[0].results[0].partialFingerprints).toBeUndefined();
   });
@@ -1375,8 +1385,11 @@ describe("gate signal ids in output formatters", () => {
   it("annotates a gate finding that has no file", () => {
     const rows = [{ name: "foo" }];
     expect(
-      formatGateAnnotations([{ name: "block", level: "error", rows }]),
-    ).toBe("::error::block: foo");
+      formatGateAnnotations(
+        [{ name: "block", level: "error", count: 1, max: 0, rows }],
+        [],
+      ),
+    ).toBe("::error::block: 1 found, your limit is 0\n::error::block: foo");
     expect(formatAnnotations({ rows })).toBe("");
   });
 

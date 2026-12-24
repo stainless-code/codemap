@@ -7,6 +7,7 @@ import {
   writeToStateDir,
 } from "../application/state-dir";
 import { loadUserConfig, resolveCodemapConfig } from "../config";
+import type { CodemapUserConfig } from "../config";
 import { canonicalFsPath } from "../path-containment";
 import { configureResolver } from "../resolver";
 import {
@@ -29,6 +30,7 @@ export interface BootstrapCodemapOpts {
   churnSinceCli?: string | undefined;
   ephemeral?: boolean | undefined;
   readOnly?: boolean | undefined;
+  userConfig?: CodemapUserConfig | undefined;
 }
 
 export async function bootstrapCodemap(
@@ -50,10 +52,13 @@ export async function bootstrapCodemap(
     writeToStateDir(stateDir, () => ensureStateGitignore(stateDir));
     await ensureStateConfig(stateDir);
   }
-  const user = await loadUserConfig(root, opts.configFile, { stateDir });
+  const user =
+    opts.userConfig ??
+    (await loadUserConfig(root, opts.configFile, { stateDir }));
   initCodemap(
     resolveCodemapConfig(root, user, {
       stateDir,
+      configFile: opts.configFile,
       fts5Cli: opts.fts5Cli,
       clonesCli: opts.clonesCli,
       churnSinceCli: opts.churnSinceCli,

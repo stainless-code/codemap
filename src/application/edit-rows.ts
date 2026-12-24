@@ -3,12 +3,14 @@ import { hashContent } from "../hash";
 import { readUtf8WithinProjectRoot } from "../path-containment";
 import { getProjectRoot } from "../runtime";
 import { getQueryRecipeCatalogEntry } from "./query-recipes";
+import type { LoadedRecipe } from "./recipes-loader";
 import { childNodes, isAstNode, parseSource } from "./rename-source";
 import type { AstNode } from "./rename-source";
 import { createImportUses, removeFromStatement } from "./stale-import-rows";
 
 export interface HydrateEditRowsOpts {
   recipeId?: string | null | undefined;
+  recipeSource?: LoadedRecipe["source"] | undefined;
   mode?: "output" | "apply";
   root?: string;
 }
@@ -46,12 +48,13 @@ export function isEditRecipe(recipeId: string | null | undefined): boolean {
 
 function editRecipe(
   recipeId: string | null | undefined,
+  source?: LoadedRecipe["source"],
 ): EditRecipe | undefined {
   if (
     recipeId === null ||
     recipeId === undefined ||
     !EDIT_RECIPES.has(recipeId) ||
-    getQueryRecipeCatalogEntry(recipeId)?.source !== "bundled"
+    (source ?? getQueryRecipeCatalogEntry(recipeId)?.source) !== "bundled"
   ) {
     return undefined;
   }
@@ -490,7 +493,7 @@ export function hydrateEditRows<T>(
   db: CodemapDatabase,
   opts: HydrateEditRowsOpts = {},
 ): T[] {
-  const recipe = editRecipe(opts.recipeId);
+  const recipe = editRecipe(opts.recipeId, opts.recipeSource);
   if (recipe === undefined || !hasInternalColumns(rows, recipe)) return rows;
   const mode = opts.mode ?? "output";
   const root = opts.root ?? getProjectRoot();

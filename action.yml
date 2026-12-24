@@ -44,7 +44,7 @@ inputs:
     required: false
     default: ""
   gate-base:
-    description: "Git ref for mode=gate. Defaults to the pull request base SHA. Required when the event has no pull request base SHA."
+    description: "Git ref for mode=gate: the gates and their limits come from its merge base with HEAD. Defaults to the pull request base SHA. Required when the event has no pull request base SHA."
     required: false
     default: ""
   changed-since:
@@ -264,8 +264,6 @@ runs:
             echo "::error::codemap action: cannot resolve the gate base commit. Check 'gate-base' and use checkout with fetch-depth: 0."
             exit 1
           fi
-
-          "${EXEC_CMD[@]}" "${ARGS[@]}" || exit "$?"
           ARGS+=(gate --base "$BASE_SHA" --format sarif)
         elif [ "$MODE" = "recipe" ]; then
           ARGS+=(query --recipe "$RECIPE" --format "$FORMAT")

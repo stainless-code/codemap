@@ -828,13 +828,6 @@ describe("recipe edit rows match source text", () => {
       "src/base.ts",
       'import { used, oldUnused } from "./lib";\nexport const base = used;\n',
     );
-    const base = commitAll(root, "base");
-    write(
-      root,
-      "src/new.ts",
-      'import { used, newUnused } from "./lib";\nexport const added = used;\n',
-    );
-    commitAll(root, "head");
     writeStateConfig(root, {
       gates: [
         {
@@ -846,6 +839,13 @@ describe("recipe edit rows match source text", () => {
         },
       ],
     });
+    const base = commitAll(root, "base");
+    write(
+      root,
+      "src/new.ts",
+      'import { used, newUnused } from "./lib";\nexport const added = used;\n',
+    );
+    commitAll(root, "head");
     expect((await runCli(root, ["--full"])).exitCode).toBe(0);
     const gate = await runCli(root, ["gate", "--base", base, "--json"]);
     expect(gate.exitCode).toBe(1);
@@ -880,6 +880,18 @@ describe("recipe edit rows match source text", () => {
       "src/mod.ts",
       'import { used, oldUnused } from "./lib";\nexport const v = used;\n',
     );
+    writeStateConfig(root, {
+      gates: [
+        {
+          name: "stale imports",
+          recipe: "stale-imports",
+          params: { in_file: "src/mod.ts" },
+          scope: "introduced",
+          level: "error",
+          max: 0,
+        },
+      ],
+    });
     const base = commitAll(root, "base");
     expect((await runCli(root, ["--full"])).exitCode).toBe(0);
 
@@ -935,18 +947,6 @@ describe("recipe edit rows match source text", () => {
     expect(movedRow.line_start).toBe(2);
     expect(movedRow.row_key).toBe(baseRow.row_key);
 
-    writeStateConfig(root, {
-      gates: [
-        {
-          name: "stale imports",
-          recipe: "stale-imports",
-          params: { in_file: "src/mod.ts" },
-          scope: "introduced",
-          level: "error",
-          max: 0,
-        },
-      ],
-    });
     const sameGate = await runCli(root, ["gate", "--base", base, "--json"]);
     expect(sameGate.exitCode).toBe(0);
     expect(
@@ -1072,13 +1072,6 @@ describe("recipe edit rows match source text", () => {
       "src/base.ts",
       'import { used, oldUnused } from "./lib";\nexport const base = used;\n',
     );
-    const base = commitAll(root, "base");
-    write(
-      root,
-      "src/new.ts",
-      '\uFEFFimport { used, newUnused } from "./lib";\nexport const added = used;\n',
-    );
-    commitAll(root, "head");
     writeStateConfig(root, {
       gates: [
         {
@@ -1090,6 +1083,13 @@ describe("recipe edit rows match source text", () => {
         },
       ],
     });
+    const base = commitAll(root, "base");
+    write(
+      root,
+      "src/new.ts",
+      '\uFEFFimport { used, newUnused } from "./lib";\nexport const added = used;\n',
+    );
+    commitAll(root, "head");
     expect((await runCli(root, ["--full"])).exitCode).toBe(0);
 
     const surfacePath = join(root, "surface.json");
