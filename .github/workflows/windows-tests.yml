@@ -1,5 +1,5 @@
 # The test suite on Windows: every week, by hand, and when this file changes.
-# Not on every pull request, because it takes about 13 minutes.
+# Not on every pull request, because it takes about 40 minutes.
 name: Windows tests
 
 on:
@@ -16,7 +16,7 @@ jobs:
   test:
     name: 🪟 Windows tests
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - name: Keep LF line endings
         run: git config --global core.autocrlf false

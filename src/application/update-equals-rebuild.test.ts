@@ -185,10 +185,17 @@ afterEach(() => {
   rebuilt.close();
 });
 
-/** Tables whose rows differ, with the first differing rows of each. */
-async function differences(): Promise<Record<string, unknown>> {
+type Rows = ReturnType<typeof indexRows>;
+
+async function rebuild(): Promise<Rows> {
   await runCodemapIndex(rebuilt, { mode: "full", quiet: true });
-  const [ours, wanted] = [indexRows(updated), indexRows(rebuilt)];
+  return indexRows(rebuilt);
+}
+
+/** Tables whose rows differ, with the first differing rows of each. */
+async function differences(known?: Rows): Promise<Record<string, unknown>> {
+  const wanted = known ?? (await rebuild());
+  const ours = indexRows(updated);
   return Object.fromEntries(
     Object.keys(wanted).flatMap((table) => {
       const extra = ours[table]!.filter((row) => !wanted[table]!.includes(row));
@@ -217,19 +224,26 @@ describe("an updated index", () => {
   it.each(Object.entries(VARIANTS))(
     "equals a rebuilt one after every single edit of %s",
     async (path, variants) => {
-      for (const [from, before] of variants.entries()) {
-        for (const [to, after] of variants.entries()) {
-          if (from === to) continue;
-          write(path, before);
-          await update([path]);
-          write(path, after);
-          await update([path]);
-          expect({ from, to, different: await differences() }).toEqual({
-            from,
-            to,
-            different: {},
-          });
-        }
+      const wanted: Rows[] = [];
+      for (const text of variants) {
+        write(path, text);
+        wanted.push(await rebuild());
+      }
+      // 0 1 0 2 1 2 and back to 0: every pair in both directions, each once.
+      const walk = variants.flatMap((_, one) =>
+        variants.slice(one + 1).flatMap((_text, more) => [one, one + 1 + more]),
+      );
+      let from = 0;
+      write(path, variants[from]!);
+      for (const to of [...walk.slice(1), 0]) {
+        write(path, variants[to]!);
+        await update([path]);
+        expect({
+          from,
+          to,
+          different: await differences(wanted[to]),
+        }).toEqual({ from, to, different: {} });
+        from = to;
       }
     },
     120_000,
