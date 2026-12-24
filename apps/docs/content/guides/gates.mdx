@@ -48,7 +48,7 @@ With `--base`, the config file and the state directory must be inside the reposi
 
 In a workflow for pull requests you don't trust, run Codemap with Node (`npx`), because `bunx` reads the `bunfig.toml` of the checkout, which can start code. The Codemap version comes from the checkout too, from `.codemap/version` or `package.json`, so look for a change of it in the diff, or [set the version in the workflow](/guides/github-action#run-gates-on-pull-requests).
 
-A `// codemap-ignore-next-line <recipe>` or `// codemap-ignore-file <recipe>` comment is code, not config. It counts right away for recipes that read these comments, such as `untested-and-dead`, so look for new ones in the diff. For a gate that ignores them, write your own SQL.
+A `// codemap-ignore-next-line <recipe>` or `// codemap-ignore-file <recipe>` comment is code, not config. It counts right away for recipes that read these comments, such as `exported-functions-without-callers`, so look for new ones in the diff. For a gate that ignores them, write your own SQL.
 
 `codemap serve`, `codemap mcp`, and the library use the index of your working tree. When settings that decide what a gate counts differ from the merge base, they refuse `base` and name the settings. Run the command line then.
 
