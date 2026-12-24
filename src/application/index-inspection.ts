@@ -112,7 +112,11 @@ function inspectInputs(
   const previous = readIndexFingerprint(db);
   const resolverInputs = readResolverInputs(config, tree);
   const head = tree?.head ?? getCurrentCommit(config.root);
-  const current = computeIndexFingerprint(config, head, resolverInputs);
+  const current = computeIndexFingerprint(
+    config,
+    head,
+    resolverInputs.fingerprint,
+  );
   if (previous?.extraction !== current.extraction) return undefined;
   return { previous, current, resolverInputs, head };
 }

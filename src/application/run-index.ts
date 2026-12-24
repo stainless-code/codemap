@@ -638,7 +638,7 @@ async function refreshIndexTables(
     snapshot?.resolverInputs ?? readResolverInputs(config, tree);
   const fingerprint =
     snapshot?.fingerprint ??
-    computeIndexFingerprint(config, head, resolverInputs);
+    computeIndexFingerprint(config, head, resolverInputs.fingerprint);
   context.resolver.syncResolverInputs(resolverInputs.fingerprint);
   let previous: ReturnType<typeof readIndexFingerprint>;
   if (needsSchemaRebuild) {

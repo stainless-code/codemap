@@ -338,7 +338,7 @@ export function readResolverInputs(
 export function computeIndexFingerprint(
   config: ResolvedCodemapConfig,
   head: string,
-  resolverInputs = readResolverInputs(config),
+  resolverFingerprint = readResolverInputs(config).fingerprint,
 ): IndexFingerprint {
   const {
     root,
@@ -358,7 +358,7 @@ export function computeIndexFingerprint(
         [...excludeDirNames].sort(),
         skipBundledFiles,
         tsconfigPath,
-        resolverInputs.fingerprint,
+        resolverFingerprint,
         fts5,
         synthesis.heuristicCalls,
       ]),
