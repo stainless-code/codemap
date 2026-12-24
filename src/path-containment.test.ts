@@ -7,18 +7,19 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 
 import { indexablePathStat, isWithinProjectRoot } from "./path-containment";
 import { canCreateSymlinks } from "./test/symlink-capable";
 
 describe("isWithinProjectRoot", () => {
   it("rejects a sibling that only shares a string prefix with the root", () => {
-    expect(isWithinProjectRoot("/repo/app", "/repo/application/file.ts")).toBe(
-      false,
-    );
-    expect(isWithinProjectRoot("/repo/app", "/repo/app/file.ts")).toBe(true);
-    expect(isWithinProjectRoot("/repo/app", "/repo/app")).toBe(true);
+    const root = resolve(sep, "repo", "app");
+    expect(
+      isWithinProjectRoot(root, resolve(sep, "repo", "application", "file.ts")),
+    ).toBe(false);
+    expect(isWithinProjectRoot(root, join(root, "file.ts"))).toBe(true);
+    expect(isWithinProjectRoot(root, root)).toBe(true);
   });
 });
 
