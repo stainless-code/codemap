@@ -190,7 +190,7 @@ function formatErrorDetail(err: unknown): string {
   return `${base}: ${causeText}${suffix}`;
 }
 
-/** Node's built-in env proxy reads HTTP_PROXY / HTTPS_PROXY / NO_PROXY, not ALL_PROXY. */
+/** External: Node's built-in env proxy reads HTTP_PROXY / HTTPS_PROXY / NO_PROXY, not ALL_PROXY. */
 function proxyEnvName(): string | undefined {
   for (const name of [
     "HTTPS_PROXY",
@@ -464,14 +464,13 @@ async function moveIntoCache(
   version: string,
 ): Promise<Launch> {
   const targetDir = join(versions, version);
-  // Windows can hold the files of a program for a moment after it ended.
+  // External: Windows can hold the files of a program for a moment after it ended.
   const deadline = Date.now() + (process.platform === "win32" ? 5000 : 0);
   for (;;) {
     try {
       renameSync(stage, targetDir);
       break;
     } catch {
-      // Another start was faster.
       if (launchIn(targetDir)) break;
     }
     try {
@@ -520,7 +519,7 @@ async function fetchPinnedVersion(version: string, pinPath: string) {
   try {
     rmSync(tmpRoot, { recursive: true, force: true });
   } catch {
-    // Still in use, as Windows can report. A later download removes it.
+    // External: Still in use, as Windows can report. A later download removes it.
   }
   if (failure) {
     const proxyVar = proxyEnvName();

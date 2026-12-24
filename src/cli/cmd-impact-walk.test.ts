@@ -1,9 +1,3 @@
-/**
- * `impact --depth 0` on graphs with far more paths than nodes (#438). Each run
- * is a child process, so a walk that follows every path is killed at the limit
- * and fails the test instead of hanging the suite.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
   mkdirSync,
@@ -27,7 +21,6 @@ installCodemapTestTeardown();
 
 const indexTs = join(import.meta.dir, "..", "index.ts");
 
-/** Following every path needs minutes for 12 layers and years for the ring. */
 const WALK_LIMIT_MS = 30_000;
 const LAYERS = 12;
 const WIDTH = 6;
@@ -57,7 +50,6 @@ function impact(target: string, ...args: string[]): ImpactResult {
   ) as ImpactResult;
 }
 
-/** A module that imports and calls the function of every module in `deps`. */
 function writeModule(name: string, deps: string[]): void {
   writeFileSync(
     join(root, "src", `${name}.ts`),
@@ -111,7 +103,6 @@ describe("impact --depth 0 on a layered graph", () => {
             by_kind: { [kind]: (LAYERS - 1) * WIDTH },
             terminated_by: "exhausted",
           });
-          // Each layer is one hop further away than the last.
           for (let depth = 1; depth < LAYERS; depth++) {
             const l = direction === "up" ? depth : LAYERS - 1 - depth;
             expect(

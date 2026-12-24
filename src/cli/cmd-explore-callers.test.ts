@@ -70,7 +70,6 @@ import { sibling } from "./other";
 sibling();
 export function next(value: string) { return isEmpty(value); }
 isEmpty("at the top level");`,
-      // Has a parameter with the name of a caller, but calls nothing.
       "homonym.ts": `export function unrelated(next: string) { return next; }`,
       "second.ts": `export function isEmpty(list: string[]) { return list.length === 0; }
 export function local() { return isEmpty([]); }`,

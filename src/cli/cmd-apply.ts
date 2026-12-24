@@ -42,7 +42,6 @@ interface ApplyOpts {
   commitMessage?: string;
 }
 
-/** Print `codemap apply` usage. */
 export function printApplyCmdHelp(): void {
   console.log(`Usage:
   codemap apply <recipe-id> [--params k=v[,k=v]] [--dry-run] [--yes] [--force] [--json]
@@ -71,7 +70,6 @@ Exit codes: 0 clean; 1 conflicts or error.
 `);
 }
 
-/** Parse argv after bootstrap split. `rest[0]` must be `"apply"`. */
 export function parseApplyRest(rest: string[]):
   | { kind: "help" }
   | { kind: "error"; message: string }
@@ -265,9 +263,6 @@ export function parseApplyRest(rest: string[]):
   };
 }
 
-/**
- * Run `codemap apply`. Sets `process.exitCode = 1` on failure (no `process.exit`).
- */
 export async function runApplyCmd(opts: ApplyOpts): Promise<void> {
   try {
     const parsed = opts;

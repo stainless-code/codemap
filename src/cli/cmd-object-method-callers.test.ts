@@ -38,7 +38,6 @@ const query = <T>(sql: string): T[] =>
 const impact = (target: string, ...args: string[]) =>
   JSON.parse(codemap("impact", target, "--json", ...args)) as ImpactResult;
 
-/** `line_start` is left out downwards when the file is the caller's. */
 const matches = (target: string, direction: "up" | "down", ...args: string[]) =>
   impact(target, "--direction", direction, ...args).matches.map(
     (m) =>

@@ -1,12 +1,9 @@
 import { reportQueryFreshness } from "../application/query-freshness";
 import type { PreparedToolResult } from "../application/tool-handlers";
 
-/** Tool-shaped MCP/HTTP handlers use {@link emitToolResult}; resource URIs use {@link emitJsonPayload}. */
-
 export interface EmitToolResultOpts {
   /** When true, errors go to stdout as `{"error":"…"}` (CLI --json convention). */
   json: boolean;
-  /** Pretty-print JSON payloads (default true when json). */
   pretty?: boolean;
 }
 
@@ -14,7 +11,6 @@ export interface EmitJsonPayloadOpts {
   pretty?: boolean;
 }
 
-/** Print a JSON object/array to stdout (composer + resource CLI verbs). */
 export function emitJsonPayload(
   payload: unknown,
   opts: EmitJsonPayloadOpts = {},
@@ -25,16 +21,11 @@ export function emitJsonPayload(
   );
 }
 
-/** Print `{"error":"…"}` to stdout and set exit code (JSON-only CLI verbs). */
 export function emitJsonError(message: string): void {
   emitJsonPayload({ error: message }, { pretty: false });
   process.exitCode = 1;
 }
 
-/**
- * Print a transport-agnostic {@link PreparedToolResult} the way MCP/HTTP JSON tools
- * would — same payload shape, CLI error envelope on failure.
- */
 export function emitToolResult(
   result: PreparedToolResult,
   opts: EmitToolResultOpts,

@@ -115,7 +115,6 @@ function writeProjectRecipe(
   write(`state/recipes/${id}.md`, `---\n${frontmatter}\n---\n\nTeam recipe.\n`);
 }
 
-/** The `affected` query as a project recipe, for the importer walk. */
 function writeImportersRecipe(): void {
   writeProjectRecipe(
     "walk-importers",
@@ -140,7 +139,6 @@ function writeImportersRecipe(): void {
   );
 }
 
-/** Exact-path file anchor, for the cases `in_file` prefix semantics cannot show. */
 function writeExactFileRecipe(id = "team-exact-file"): void {
   writeProjectRecipe(
     id,
@@ -168,7 +166,6 @@ const FILE_ARGS = [
   "in_file=src/lib/permissions.ts",
 ];
 
-/** A project recipe that walks `calls` in both directions. */
 function writeCallWalkRecipe(defaultDepth: number): void {
   writeProjectRecipe(
     "team-call-walk",
@@ -209,9 +206,7 @@ describe("query --print-plan — symbol anchor", () => {
       "src/lib/other.ts",
       "src/lib/permissions.ts",
     ]);
-    // Whole-word match only — the decoy shares a prefix, not the identifier.
     expect(plan.files).not.toContain("src/lib/decoy.ts");
-    // Planning is a read: it never makes the index.
     expect(existsSync(join(root, "state", "index.db"))).toBe(false);
   });
 
@@ -252,9 +247,6 @@ describe("query --print-plan — symbol anchor", () => {
   });
 
   it("plans the files a by-name recipe reads behind a barrel chain", () => {
-    // `find-references` answers from the `references` table, which holds the
-    // exact file list — the two-hop consumer has no import edge to the
-    // declaration, so a symbols-only plan used to drop it.
     write("src/lib/reexport.ts", 'export * from "./permissions";\n');
     write(
       "src/lib/consumer.ts",
@@ -272,8 +264,6 @@ describe("query --print-plan — symbol anchor", () => {
       "name=usePermissions",
     );
     expect(plan.files).toContain("src/lib/consumer.ts");
-    // The recipe names the identifier everywhere it appears, not just its
-    // declaring file plus one hop.
     expect(plan.files).toContain("src/lib/permissions.ts");
   });
 
@@ -298,16 +288,11 @@ describe("query --print-plan — symbol anchor", () => {
       "--params",
       "callee=this.firstRun",
     );
-    // `callee=this.firstRun` scopes on the identifier, and `calls` holds the
-    // dotted callee `thing.firstRun`. `caller.ts` imports nothing, so no
-    // import hop reaches it.
     expect(plan.files).toContain("src/lib/widget.ts");
     expect(plan.files).toContain("src/lib/caller.ts");
   });
 
   it("escapes LIKE wildcards in a dotted callee", () => {
-    // The dotted-callee lookup is `LIKE '%.' || <value>`: an unescaped `_`
-    // would make `foo_bar` also match `thing.fooXbar` and drag in its file.
     write(
       "src/lib/wildcaller.ts",
       [
@@ -348,7 +333,6 @@ describe("query --print-plan — symbol anchor", () => {
       "--params",
       "name=publicName",
     );
-    // No symbol is called `publicName`; only the `exports` row knows it.
     expect(plan.files).toContain("src/lib/alias.ts");
   });
 
@@ -367,8 +351,6 @@ describe("query --print-plan — symbol anchor", () => {
   });
 
   it("reports a whole-repo plan when no anchor value is supplied", () => {
-    // `stale-imports` reads `import_specifiers` repo-wide unless `in_file`
-    // narrows it, so an empty scoped set would pretend the run needs nothing.
     const plan = printPlanJson("--recipe", "stale-imports");
     expect(plan).toEqual({ anchor: "file", mode: "full", files: [] });
     const text = runCli("query", "--recipe", "stale-imports", "--print-plan");
@@ -414,8 +396,6 @@ describe("query --print-plan — symbol anchor", () => {
       "file_path=src/lib/missing.ts",
     );
     expect(text).toContain("is not a file in this project");
-    // Every supplied value was dropped, so the reason names the drop — not
-    // "no anchor value was supplied", which the caller did.
     expect(text).toContain(
       "every anchor value supplied for this run was dropped",
     );
@@ -423,8 +403,6 @@ describe("query --print-plan — symbol anchor", () => {
   });
 
   it("reports a prefix that matches no included file", () => {
-    // `in_file` is a path PREFIX (`LIKE in_file || '%'`), so a value that names
-    // no file is a dead filter, not a missing anchor path.
     const text = printPlanText(
       "--recipe",
       "stale-imports",
@@ -437,8 +415,6 @@ describe("query --print-plan — symbol anchor", () => {
   });
 
   it("plans the call closure a recipe walks at its depth", () => {
-    // alpha → beta → gamma, each in its own file: `depth` (default 1) decides
-    // whether gamma's file is in the plan.
     write(
       "src/calls/alpha.ts",
       [
@@ -507,8 +483,6 @@ describe("query --print-plan — symbol anchor", () => {
       "--params",
       "symbol_name=Leaf",
     );
-    // Two hops up: `Mid` then `Base`, neither of which is a neighbour of the
-    // declaring file alone.
     expect(ancestors.files).toContain("src/types/base.ts");
     const descendants = printPlanJson(
       "--recipe",
@@ -586,8 +560,6 @@ describe("query --print-plan — file anchor", () => {
       JSON.stringify({
         compilerOptions: {
           baseUrl: ".",
-          // The alias key shares no stem with the file it points at, so a
-          // basename prefilter cannot see this importer.
           paths: { "@auth/session": ["src/lib/permissions.ts"] },
         },
       }),
@@ -605,8 +577,6 @@ describe("query --print-plan — file anchor", () => {
   });
 
   it("expands a prefix param to every included file under it", () => {
-    // `stale-imports` filters `file_path LIKE in_file || '%'`, so `in_file` is a
-    // PREFIX: a one-path plan drops every file the run would read.
     const plan = printPlanJson(
       "--recipe",
       "stale-imports",
@@ -638,10 +608,6 @@ describe("query --print-plan — file anchor", () => {
   });
 
   it("keys the resolution memo on the importer's own extension", () => {
-    // `../lib/x.js` names `x.ts` to a TypeScript importer and `x.js` to a
-    // JavaScript one (`extensionAlias` is per importer kind), so a memo keyed
-    // by directory alone resolves the second importer through the first's
-    // extension map and silently drops it from the plan.
     write("src/lib/x.ts", "export const x = 1;\n");
     write("src/lib/x.js", "export const x = 2;\n");
     write(
@@ -668,8 +634,6 @@ describe("query --print-plan — file anchor", () => {
   });
 
   it("matches a prefix with the recipe's LIKE semantics", () => {
-    // `file_path LIKE <value> || '%'` folds ASCII case and treats `_` / `%` in
-    // the value as wildcards, so a byte-exact `startsWith` under-plans both.
     write("src/lib/service.ts", "export const service = 1;\n");
     write("src/library.ts", "export const library = 2;\n");
     expect(
@@ -684,9 +648,6 @@ describe("query --print-plan — file anchor", () => {
 
   it("plans a deleted changed file from the index's persisted edges", () => {
     writeImportersRecipe();
-    // The walk answers from the persisted `dependencies` rows, so a
-    // source deleted since the last index is still a valid seed — dropping it
-    // would plan nothing for a run that still returns the test.
     write(
       "src/lib/base.ts",
       'export function base(): string {\n  return "b";\n}\n',
@@ -707,9 +668,6 @@ describe("query --print-plan — file anchor", () => {
         "",
       ].join("\n"),
     );
-    // With auto-index off the run reads that same index, so the plan trusts
-    // it. With auto-index on, the deletion makes the index stale and the plan
-    // falls back to a superset (covered by the stale-index tests).
     write("state/config.json", JSON.stringify({ autoIndex: false }));
     index();
     rmSync(join(root, "src/lib/base.ts"));
@@ -731,7 +689,6 @@ describe("query --print-plan — file anchor", () => {
       "--params",
       "file_path=src/lib",
     );
-    // `src/lib` exists, but a directory is not a file the run reads.
     expect(plan).toEqual({ anchor: "file", mode: "full", files: [] });
     const text = printPlanText(
       "--recipe",
@@ -744,8 +701,6 @@ describe("query --print-plan — file anchor", () => {
   });
 
   it("does not call `in_file=.` outside the project root", () => {
-    // `LIKE '.' || '%'` matches no project path (they never start with a dot),
-    // but `.` is inside the root: the note must not claim a containment error.
     const text = printPlanText(
       "--recipe",
       "stale-imports",
@@ -802,8 +757,6 @@ describe("query --print-plan — file anchor", () => {
 
   it("plans the transitive importer closure", () => {
     writeImportersRecipe();
-    // changed file ← middle ← test: the test file is two `dependencies` hops
-    // away, and the recipe's reverse BFS (max_depth default 50) returns it.
     write(
       "src/lib/base.ts",
       'export function base(): string {\n  return "b";\n}\n',
@@ -867,7 +820,6 @@ describe("query --print-plan — file anchor", () => {
     );
     expect(plan.files).toContain("src/mid/middle.ts");
     expect(plan.files).not.toContain("tests/deep.test.ts");
-    // The same run at two hops: the depth param reaches the planner.
     const deeper = printPlanJson(
       "--recipe",
       "walk-importers",
@@ -879,8 +831,6 @@ describe("query --print-plan — file anchor", () => {
 
   it("walks the importer closure on disk when no index exists", () => {
     writeImportersRecipe();
-    // The reverse walk repeats the importer prefilter and resolver per hop, so
-    // a scoped index can cover it before any persisted edge exists.
     expect(existsSync(join(root, "state", "index.db"))).toBe(false);
     const params = "changed_files=src/lib/permissions.ts";
     const plan = printPlanJson(
@@ -904,15 +854,12 @@ describe("query --print-plan — file anchor", () => {
     );
     expect(text).toContain("mode: scoped (3 files)");
     expect(text).toContain("no index at the configured database path");
-    // Planning is still a read: it never makes the index.
     expect(existsSync(join(root, "state", "index.db"))).toBe(false);
   });
 });
 
 describe("query --print-plan — index state", () => {
   it("reports an index that lacks the planner tables", () => {
-    // Present but unusable: neither "no index" nor "used" — the note has to
-    // say which, and the text scan still answers the same file set.
     mkdirSync(join(root, "state"), { recursive: true });
     const db = new Database(join(root, "state", "index.db"));
     db.run("CREATE TABLE files (path TEXT PRIMARY KEY)");
@@ -924,9 +871,6 @@ describe("query --print-plan — index state", () => {
   });
 
   it("probes the tables the selected plan reads, not just two of them", () => {
-    // Additive tables do not bump the schema version, so a current index can
-    // still lack `files`: the prefix plan reports the incomplete index and
-    // falls back to the disk scan instead of dying with `no such table: files`.
     mkdirSync(join(root, "state"), { recursive: true });
     const db = new Database(join(root, "state", "index.db"));
     db.run("CREATE TABLE symbols (file_path TEXT, name TEXT)");
@@ -939,15 +883,10 @@ describe("query --print-plan — index state", () => {
       "in_file=src/lib/",
     );
     expect(text).toContain("has no planner tables");
-    // Four prefix matches plus `src/app/panel.ts`, their one-hop importer.
     expect(text).toContain("mode: scoped (5 files)");
   });
 
   it("reports a walk the index cannot answer, without dropping the rest", () => {
-    // `team-call-walk` walks `calls`; an index without it cannot plan the
-    // walk at all, so the plan is full rather than a one-hop under-coverage.
-    // A one-hop symbol plan reads only `symbols` / `dependencies` and still
-    // uses the same index.
     writeCallWalkRecipe(1);
     index();
     const db = new Database(join(root, "state", "index.db"));
@@ -967,8 +906,6 @@ describe("query --print-plan — index state", () => {
   });
 
   it("reports an index it cannot open read-only", () => {
-    // A directory at the database path is present but unusable — the third
-    // state, distinct from no index and from missing planner tables.
     mkdirSync(join(root, "state", "index.db"), { recursive: true });
     const text = printPlanText(...SYMBOL_ARGS);
     expect(text).toContain("could not be opened read-only");
@@ -1082,8 +1019,6 @@ describe("query --print-plan — flag composition", () => {
       ["--ci"],
       ["--with-row-keys"],
       ["--save-baseline"],
-      // Parser-accepted run-only flags: a plan writes no index and renders no
-      // badge, so they must be refused rather than silently ignored.
       ["--no-auto-index"],
       ["--badge-style", "json"],
     ];
@@ -1092,7 +1027,6 @@ describe("query --print-plan — flag composition", () => {
       expect(result.exitCode).toBe(1);
       expect(result.err).toContain("--print-plan composes only");
     }
-    // `--format json` routes parse errors through the JSON envelope.
     const formatted = runCli(
       "query",
       ...SYMBOL_ARGS,
@@ -1117,13 +1051,23 @@ describe("query --print-plan — flag composition", () => {
     expect(result.exitCode).toBe(1);
     expect(JSON.parse(result.out)).toMatchObject({ error: expect.any(String) });
   });
+
+  it("lets an explicit --format text win over --json for parse errors", () => {
+    const result = runCli(
+      "query",
+      ...SYMBOL_ARGS,
+      "--summary",
+      "--json",
+      "--format",
+      "text",
+      "--print-plan",
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.err).toContain("--print-plan composes only");
+    expect(result.out).not.toContain('"error"');
+  });
 });
 
-/**
- * Every project-relative path a recipe run returns. Rows carry paths under
- * different column names (`file_path`, `test_path`, `from_path`, …), so the
- * check is value-based: any result string that names an existing project file.
- */
 function collectRowFiles(value: unknown, files: Set<string>): void {
   if (typeof value === "string") {
     if (value.startsWith("state/") || files.has(value)) return;
@@ -1147,7 +1091,6 @@ function recipeRunFiles(...args: string[]): string[] {
   return [...files].sort();
 }
 
-/** The plan must cover every file the same recipe run reads (full covers all). */
 function expectPlanCoversRun(
   plan: { mode: string; files: string[] },
   ...args: string[]
@@ -1197,7 +1140,6 @@ describe("query --print-plan — stale index", () => {
     write("src/lib/newcomer.ts", "export function newcomerFn(): void {}\n");
     const args = ["--recipe", "find-references", "--params", "name=newcomerFn"];
     const plan = printPlanJson(...args);
-    // The index has no `newcomerFn` row; the disk scan does.
     expect(plan.files).toContain("src/lib/newcomer.ts");
     const text = printPlanText(...args);
     expect(text).toContain("older than the checkout");
@@ -1227,8 +1169,6 @@ describe("query --print-plan — stale index", () => {
 
   it("treats an index that predates a deletion as stale", () => {
     index();
-    // A refresh re-resolves importers of a deleted file, so their edges can
-    // move to files the stale index never links.
     rmSync(join(root, "src/lib/decoy.ts"));
     const args = [
       "--recipe",
@@ -1245,8 +1185,6 @@ describe("query --print-plan — stale index", () => {
     index();
     write("src/lib/newcomer.ts", "export function newcomerFn(): void {}\n");
     const args = ["--recipe", "find-references", "--params", "name=newcomerFn"];
-    // The run with `autoIndex: false` reads the same stale index, so the plan
-    // must match it rather than scan files the run would never see.
     const plan = printPlanJson(...args);
     expect(plan.mode).toBe("scoped");
     expect(plan.files).toEqual([]);
@@ -1278,7 +1216,6 @@ describe("query --print-plan — directory imports", () => {
       "--params",
       "file_path=src/feature/index.ts",
     ];
-    // No index: the importer prefilter must not drop directory specifiers.
     const plan = printPlanJson(...args);
     expect(plan.files).toContain("src/feature/self.ts");
     expect(plan.files).toContain("src/feature/nested/up.ts");
@@ -1317,8 +1254,6 @@ describe("query --print-plan — comment-separated specifiers", () => {
   });
 
   it("scans specifiers that follow a comment inside the call parenthesis", () => {
-    // `require(/* … */ "…")` and `import(/* … */ "…")` put the comment after
-    // the parenthesis the keyword may carry; dropping them loses importers.
     write(
       "src/lib/lazy.ts",
       [
@@ -1366,14 +1301,10 @@ describe("query --print-plan — name predicates", () => {
     expect(plan).toEqual({ anchor: "symbol", mode: "full", files: [] });
     const text = printPlanText(...args);
     expect(text).toContain("matches the name with a pattern");
-    // `full` covers the whole repo; the run does read files the exact lookup
-    // would have missed.
     expect(expectPlanCoversRun(plan, ...args).length).toBeGreaterThan(0);
   });
 
   it("reports full when the name column sits inside an expression", () => {
-    // `upper(name) = ?` folds the case of every name, so the anchor's exact
-    // lookup misses the rows the run returns.
     writeSymbolRecipe(
       "team-upper-name",
       'SELECT DISTINCT file_path FROM "references" WHERE upper(name) = ?',
@@ -1448,8 +1379,6 @@ describe("query --print-plan — name predicates", () => {
 
 describe("query --print-plan — quoted table names", () => {
   it("recognises a bracketed table name", () => {
-    // An ambient global reference has no import edge to the declaration, so
-    // only the `references` table knows this file.
     write(
       "src/lib/globalUse.ts",
       [
@@ -1495,8 +1424,6 @@ describe("query --print-plan — quoted table names", () => {
 
 describe("query --print-plan — call walk files", () => {
   it("keeps the file that records an edge without declaring either endpoint", () => {
-    // alpha → beta is recorded in a.ts; a top-level `<module>` calls beta in
-    // m.ts, which declares neither name. The walk needs m.ts's `calls` row.
     write(
       "src/calls/a.ts",
       [

@@ -23,33 +23,11 @@ import type { BootstrapCodemapOpts } from "./bootstrap-codemap";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 import { emitJsonPayload } from "./emit-tool-result";
 
-/**
- * `codemap verify` — CLI wiring for [#338](https://github.com/stainless-code/codemap/issues/338).
- *
- * Parses argv, loads the decision surface `codemap query --surface` wrote, then
- * re-runs that surface's recipe on the current index and reports every citation
- * as `valid`, `stale` or `unknown`. Engine: `application/verify-engine.ts`.
- *
- * Exit codes:
- *
- * - `0` — every citation is `valid`.
- * - `1` — at least one citation is `stale` or `unknown` (the CI gate).
- * - `2` — usage / config error: bad flags, no citations, an unreadable or
- *   version-mismatched surface, params that no longer bind, or a recipe that
- *   cannot be re-run. These are never reported as citation verdicts — a
- *   broken surface must not look like an unverified review.
- */
-
 export interface VerifyRunOptions {
-  /** `--surface <file>`: the artifact `codemap query --surface` wrote. */
   surface: string;
-  /** `--cite <signal_id>` values, in argv order. */
   cites: string[];
-  /** `--doc <path>` values: documents scanned for citation tokens. */
   docs: string[];
-  /** `--json`: report as one JSON object instead of a table. */
   json: boolean;
-  /** `--no-auto-index`: verify against the existing index without refreshing. */
   noAutoIndex: boolean;
 }
 
@@ -58,10 +36,6 @@ export type ParsedVerifyRest =
   | { kind: "error"; message: string }
   | ({ kind: "run" } & VerifyRunOptions);
 
-/**
- * Parse `argv` after the global bootstrap: `rest[0]` must be `"verify"`.
- * Repeatable `--cite` / `--doc`; unknown flags and stray tokens are errors.
- */
 export function parseVerifyRest(rest: string[]): ParsedVerifyRest {
   if (rest[0] !== "verify") {
     throw new Error("parseVerifyRest: expected verify");
@@ -146,18 +120,12 @@ Exit codes:
   2  usage or config error (bad flags, unreadable surface, params or schema mismatch)`);
 }
 
-/** `{error}` on stdout under `--json`, stderr otherwise; always exit 2. */
 function emitVerifyError(message: string, json: boolean): void {
   if (json) emitJsonPayload({ error: message }, { pretty: false });
   else console.error(message);
   process.exitCode = 2;
 }
 
-/**
- * Collect every cited id from `--cite` values and `--doc` documents. An
- * unreadable document is a usage error — silently verifying a subset would
- * report `ok` for citations that were never checked.
- */
 export function collectCitedSignals(opts: {
   cites: readonly string[];
   docs: readonly string[];
@@ -195,7 +163,6 @@ export function collectCitedSignals(opts: {
   return { ok: true, cited };
 }
 
-/** One-line description of a citation for the text table. */
 function describeCitation(citation: VerifiedCitation): string {
   if (citation.reason === "malformed") return "malformed citation id";
   if (citation.reason === "not-in-surface") return "not in this surface";
@@ -207,7 +174,6 @@ function describeCitation(citation: VerifiedCitation): string {
   return anchor;
 }
 
-/** Human table + counts line. Statuses are the left column, so `grep` works. */
 export function renderVerifyText(report: VerifyReport): void {
   const lines = [
     `Decision surface: ${report.surface} (version ${report.surface_version})`,
@@ -226,10 +192,6 @@ export function renderVerifyText(report: VerifyReport): void {
   console.log(lines.join("\n"));
 }
 
-/**
- * Load the surface, collect citations, refresh the index the way `query` does,
- * re-run the surface's statement read-only, classify, render, set the exit code.
- */
 export async function runVerifyCmd(
   opts: BootstrapCodemapOpts & VerifyRunOptions,
 ): Promise<void> {
@@ -251,10 +213,9 @@ export async function runVerifyCmd(
 
   try {
     await bootstrapCodemap(opts);
-    // `readPreparedQuery` runs its callback at most once — retries happen only
-    // before the callback, and every deferred path returns before calling it —
-    // so the statement runs once and the report is printed once. The cache
-    // keeps that true even if the freshness contract ever widens.
+    // `readPreparedQuery` runs its callback at most once, so the statement
+    // runs once and the report is printed once. The cache keeps that true
+    // even if the freshness contract ever widens.
     let verified: VerifyRunOutcome | undefined;
     const verify = (): VerifyRunOutcome => {
       verified ??= runVerification(surface, collected.cited, opts.surface);
@@ -291,7 +252,6 @@ type VerifyRunOutcome =
   | { ok: true; report: VerifyReport }
   | { ok: false; error: string };
 
-/** Re-run the surface once on the current index and classify every citation. */
 function runVerification(
   surface: DecisionSurfaceDocument,
   cited: readonly CitedSignal[],

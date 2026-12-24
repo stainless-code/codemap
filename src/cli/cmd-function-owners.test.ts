@@ -341,7 +341,6 @@ export class C {
         ["load", "leaf", "B", 8],
         ["run", "other", "make", 11],
         ["c.d", "leaf", "C", 14],
-        // A computed name is no name: the class owns the call.
         ["C", "leaf", null, 13],
       ].map(([caller_name, callee_name, parent_name, line_start]) => ({
         caller_name,

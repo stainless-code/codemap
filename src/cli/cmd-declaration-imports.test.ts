@@ -1,4 +1,3 @@
-/** Imports that only a `.d.ts` file answers (#581). */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

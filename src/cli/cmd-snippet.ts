@@ -31,9 +31,6 @@ interface SnippetOpts {
   json: boolean;
 }
 
-/**
- * Print `codemap snippet` usage.
- */
 export function printSnippetCmdHelp(): void {
   console.log(`Usage: codemap snippet <name> [--kind <kind>] [--in <path>] [--json]
        codemap snippet --query '<field:value …>' [--with-fts] [--json]
@@ -72,7 +69,6 @@ Examples:
 `);
 }
 
-/** Parse `argv` after the bootstrap split: `rest[0]` must be `"snippet"`. */
 export function parseSnippetRest(rest: string[]) {
   const parsed = parseShowSnippetRest(rest, {
     verb: "snippet",
@@ -83,12 +79,6 @@ export function parseSnippetRest(rest: string[]) {
   return run;
 }
 
-/**
- * Run `codemap snippet <name>`. Mirrors `runShowCmd`'s shape — bootstrap,
- * lookup, render. JSON mode prints the envelope verbatim; terminal mode
- * prints `path:line-line` + signature + source per row, with a stderr
- * staleness hint when any row is stale.
- */
 export async function runSnippetCmd(opts: SnippetOpts): Promise<void> {
   try {
     await bootstrapCodemap(opts);

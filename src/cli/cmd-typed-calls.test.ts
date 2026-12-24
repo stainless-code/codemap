@@ -52,7 +52,6 @@ const callers = (target: string, file: string, depth = 1) =>
     )
     .toSorted();
 
-/** Each member call in a file, and the line of the member it leads to. */
 const targets = (file: string) =>
   json<{ line: number; call: string; target: string | null }[]>(
     "query",

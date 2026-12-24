@@ -201,7 +201,6 @@ describe("package-usage", () => {
 
 describe("a recipe without a file column", () => {
   it("answers with --changed-since too", () => {
-    // CI machines have no Git identity.
     const identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
     const git = (...args: string[]) => {
       const { exitCode, stderr } = Bun.spawnSync(

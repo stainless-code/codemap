@@ -41,7 +41,7 @@ describe("runPrCommentCmd stdin guard", () => {
       });
       expect(stderr.mock.calls[0]?.[0]).toContain("stdin is a TTY");
       expect(process.exitCode).toBe(1);
-      // Bun ignores `process.exitCode = undefined`; reset to 0 explicitly.
+      // External: Bun ignores `process.exitCode = undefined`; reset to 0 explicitly.
       process.exitCode = 0;
     } finally {
       stderr.mockRestore();

@@ -1,6 +1,5 @@
 import { stdin as input } from "node:process";
 
-/** Read one JSON value from stdin (used by `codemap query batch --stdin`). */
 export async function readJsonFromStdin(): Promise<unknown> {
   const chunks: Buffer[] = [];
   for await (const chunk of input) {

@@ -13,10 +13,19 @@ import {
 import { emitJsonError } from "./emit-tool-result.js";
 
 /**
- * CLI entry — only `./bootstrap` is loaded eagerly. Command bodies are
- * dynamically imported so `codemap --help` / `version` / `agents init` avoid
- * pulling in the indexer, parser, and workers.
+ * Command bodies are dynamically imported so `codemap --help` / `version` /
+ * `agents init` avoid pulling in the indexer, parser, and workers.
  */
+function exitOnParseError(
+  message: string | undefined,
+  hint?: string,
+  exitCode = 1,
+): never {
+  console.error(message);
+  if (hint !== undefined) console.error(hint);
+  process.exit(exitCode);
+}
+
 export async function main(): Promise<void> {
   const nodeProblem = unsupportedNodeMessage(
     process.versions.node ?? "",
@@ -51,24 +60,17 @@ export async function main(): Promise<void> {
     return;
   }
 
-  // Project recipes live at `<state-dir>/recipes/<id>.sql`. Argv-parse-time
-  // validation (`parseQueryRest` calls `getQueryRecipeSql` on `--recipe <id>` /
-  // `--print-sql`) runs BEFORE `bootstrapCodemap` and would
-  // otherwise see `getProjectRoot()` throw → silent fallback to bundled-only.
-  // Plumb the already-resolved root in so parser-side discovery works too.
   const { setQueryRecipesProjectRoot } =
     await import("../application/query-recipes.js");
   setQueryRecipesProjectRoot(root, stateDir);
 
   // Once-per-process stderr nag if the consumer's pointer files are out
-  // of date relative to `EXPECTED_POINTER_VERSION`. Cure: `agents init
-  // --force`. Polite to stdout (warning is stderr only).
+  // of date relative to `EXPECTED_POINTER_VERSION`. Polite to stdout
+  // (warning is stderr only).
   const { maybeWarnStalePointers } =
     await import("../application/agent-content.js");
   maybeWarnStalePointers(root);
 
-  // Outcome aliases — rewrite `<alias>` to `query --recipe <id>` so the
-  // existing query dispatch handles every flag pass-through. See ./aliases.ts.
   if (rest[0] && isOutcomeAlias(rest[0])) {
     if (rest.includes("--help") || rest.includes("-h")) {
       printOutcomeAliasHelp(rest[0]);
@@ -119,11 +121,11 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
     const { parseAgentsInitRest, runAgentsInitCmd } =
       await import("./cmd-agents.js");
     const parsed = parseAgentsInitRest(initRest);
-    if (parsed.kind === "error") {
-      console.error(parsed.message);
-      console.error("Run codemap agents init --help for usage.");
-      process.exit(1);
-    }
+    if (parsed.kind === "error")
+      exitOnParseError(
+        parsed.message,
+        "Run codemap agents init --help for usage.",
+      );
     const ok = await runAgentsInitCmd({
       projectRoot: root,
       force: parsed.force,
@@ -153,10 +155,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       printAgentContentCmdHelp(parsed.verb);
       return;
     }
-    if (parsed.kind === "error") {
-      console.error(parsed.message);
-      process.exit(1);
-    }
+    if (parsed.kind === "error") exitOnParseError(parsed.message);
     runAgentContentCmd(parsed.verb, {
       topic: parsed.topic,
       full: parsed.full,
@@ -204,10 +203,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       printValidateCmdHelp();
       return;
     }
-    if (parsed.kind === "error") {
-      console.error(parsed.message);
-      process.exit(1);
-    }
+    if (parsed.kind === "error") exitOnParseError(parsed.message);
     await runValidateCmd({
       root,
       configFile,
@@ -226,10 +222,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       printShowCmdHelp();
       return;
     }
-    if (parsed.kind === "error") {
-      console.error(parsed.message);
-      process.exit(1);
-    }
+    if (parsed.kind === "error") exitOnParseError(parsed.message);
     await runShowCmd({
       root,
       configFile,
@@ -253,10 +246,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       printSnippetCmdHelp();
       return;
     }
-    if (parsed.kind === "error") {
-      console.error(parsed.message);
-      process.exit(1);
-    }
+    if (parsed.kind === "error") exitOnParseError(parsed.message);
     await runSnippetCmd({
       root,
       configFile,
@@ -279,10 +269,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       printMcpCmdHelp();
       return;
     }
-    if (parsed.kind === "error") {
-      console.error(parsed.message);
-      process.exit(1);
-    }
+    if (parsed.kind === "error") exitOnParseError(parsed.message);
     await runMcpCmd({
       root,
       configFile,
@@ -301,10 +288,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       printWatchCmdHelp();
       return;
     }
-    if (parsed.kind === "error") {
-      console.error(parsed.message);
-      process.exit(1);
-    }
+    if (parsed.kind === "error") exitOnParseError(parsed.message);
     await runWatchCmd({
       root,
       configFile,
@@ -323,10 +307,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       printServeCmdHelp();
       return;
     }
-    if (parsed.kind === "error") {
-      console.error(parsed.message);
-      process.exit(1);
-    }
+    if (parsed.kind === "error") exitOnParseError(parsed.message);
     await runServeCmd({
       root,
       configFile,
@@ -348,10 +329,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       printImpactCmdHelp();
       return;
     }
-    if (parsed.kind === "error") {
-      console.error(parsed.message);
-      process.exit(1);
-    }
+    if (parsed.kind === "error") exitOnParseError(parsed.message);
     await runImpactCmd({
       root,
       configFile,
@@ -376,10 +354,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       printAffectedCmdHelp();
       return;
     }
-    if (parsed.kind === "error") {
-      console.error(parsed.message);
-      process.exit(1);
-    }
+    if (parsed.kind === "error") exitOnParseError(parsed.message);
     await runAffectedFromParsed({
       root,
       configFile,
@@ -397,10 +372,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       printApplyCmdHelp();
       return;
     }
-    if (parsed.kind === "error") {
-      console.error(parsed.message);
-      process.exit(1);
-    }
+    if (parsed.kind === "error") exitOnParseError(parsed.message);
     await runApplyCmd({
       root,
       configFile,
@@ -434,11 +406,12 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       printVerifyCmdHelp();
       return;
     }
-    if (parsed.kind === "error") {
-      console.error(parsed.message);
-      console.error("Run codemap verify --help for usage.");
-      process.exit(2);
-    }
+    if (parsed.kind === "error")
+      exitOnParseError(
+        parsed.message,
+        "Run codemap verify --help for usage.",
+        2,
+      );
     await runVerifyCmd({
       root,
       configFile,
@@ -460,10 +433,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       printAuditCmdHelp();
       return;
     }
-    if (parsed.kind === "error") {
-      console.error(parsed.message);
-      process.exit(1);
-    }
+    if (parsed.kind === "error") exitOnParseError(parsed.message);
     await runAuditCmd({
       root,
       configFile,
@@ -487,10 +457,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       printPrCommentCmdHelp();
       return;
     }
-    if (parsed.kind === "error") {
-      console.error(parsed.message);
-      process.exit(1);
-    }
+    if (parsed.kind === "error") exitOnParseError(parsed.message);
     await runPrCommentCmd({
       root,
       configFile,
@@ -510,10 +477,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       printIngestChurnCmdHelp();
       return;
     }
-    if (parsed.kind === "error") {
-      console.error(parsed.message);
-      process.exit(1);
-    }
+    if (parsed.kind === "error") exitOnParseError(parsed.message);
     await runIngestChurnCmd({
       root,
       configFile,
@@ -535,10 +499,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       printIngestCoverageCmdHelp();
       return;
     }
-    if (parsed.kind === "error") {
-      console.error(parsed.message);
-      process.exit(1);
-    }
+    if (parsed.kind === "error") exitOnParseError(parsed.message);
     await runIngestCoverageCmd({
       root,
       configFile,
@@ -809,10 +770,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       printUnlockCmdHelp();
       return;
     }
-    if (parsed.kind === "error") {
-      console.error(parsed.message);
-      process.exit(1);
-    }
+    if (parsed.kind === "error") exitOnParseError(parsed.message);
     await runUnlockCmd({ root, stateDir, force: parsed.force });
     return;
   }
@@ -829,10 +787,6 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
   });
 }
 
-/**
- * JSON error envelope for a query that failed to parse, with the same
- * precedence as successful output: an explicit `--format` wins over `--json`.
- */
 function wantsJsonOutput(args: readonly string[]): boolean {
   let format: string | undefined;
   for (const [i, arg] of args.entries()) {

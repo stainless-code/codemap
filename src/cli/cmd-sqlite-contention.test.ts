@@ -50,7 +50,6 @@ test("incremental indexing and JSON queries share a WAL database", async () => {
     writeFileSync(source, "export const initial = 0;\n");
     await runCli(["--full"]);
 
-    // Keep a competing writer active until the indexer reports its first retry.
     using lock = new Database(join(root, ".codemap/index.db"));
     lock.run("BEGIN IMMEDIATE");
     let observedRetry = false;

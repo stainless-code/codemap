@@ -4,8 +4,7 @@ import { DEFAULT_DEBOUNCE_MS } from "../application/watcher";
 import { DEFAULT_HOST, DEFAULT_PORT, parseServeRest } from "./cmd-serve";
 
 describe("parseServeRest", () => {
-  // CODEMAP_WATCH may be set in dev shells; clear it so default-ON
-  // assertions below are deterministic.
+  // CODEMAP_WATCH may be set in dev shells; clear it so default-ON assertions are deterministic.
   let savedWatchEnv: string | undefined;
   beforeEach(() => {
     savedWatchEnv = process.env["CODEMAP_WATCH"];

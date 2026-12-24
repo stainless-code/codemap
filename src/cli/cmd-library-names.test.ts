@@ -271,7 +271,6 @@ it(
         [process.execPath, indexTs, "query", "--json", "-r", "index-summary"],
         { env: { ...process.env, CODEMAP_ROOT: root }, stdout: "pipe" },
       );
-      // require (once), render and leaf; only leaf has a target.
       expect(JSON.parse(proc.stdout.toString())).toMatchObject([
         { calls: 3, calls_with_target: 1, calls_unresolved: 0 },
       ]);

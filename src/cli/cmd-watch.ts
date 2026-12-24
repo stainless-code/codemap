@@ -21,12 +21,34 @@ interface WatchOpts {
   quiet: boolean;
 }
 
-/**
- * Parse `argv` after the bootstrap split: `rest[0]` must be `"watch"`.
- * `--debounce <ms>` overrides the default; `--quiet` silences per-batch
- * stderr logs. `--root` / `--config` are absorbed by bootstrap. See
- * [`docs/architecture.md` § Watch wiring](../../docs/architecture.md#cli-usage).
- */
+export function consumeDebounceFlag(
+  rest: string[],
+  i: number,
+  command: string,
+):
+  | { kind: "value"; debounceMs: number; nextIndex: number }
+  | { kind: "error"; message: string }
+  | null {
+  const a = rest[i]!;
+  if (a !== "--debounce" && !a.startsWith("--debounce=")) return null;
+  const eq = a.indexOf("=");
+  const v = eq !== -1 ? a.slice(eq + 1) : rest[i + 1];
+  if (v === undefined || v === "" || v.startsWith("-")) {
+    return {
+      kind: "error",
+      message: `${command}: "--debounce" requires a non-negative integer (milliseconds).`,
+    };
+  }
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 0) {
+    return {
+      kind: "error",
+      message: `${command}: "--debounce ${v}" is not a non-negative integer.`,
+    };
+  }
+  return { kind: "value", debounceMs: n, nextIndex: eq === -1 ? i + 2 : i + 1 };
+}
+
 export function parseWatchRest(rest: string[]):
   | { kind: "help" }
   | { kind: "error"; message: string }
@@ -49,25 +71,11 @@ export function parseWatchRest(rest: string[]):
       quiet = true;
       continue;
     }
-    if (a === "--debounce" || a.startsWith("--debounce=")) {
-      const eq = a.indexOf("=");
-      const v = eq !== -1 ? a.slice(eq + 1) : rest[i + 1];
-      if (v === undefined || v === "" || v.startsWith("-")) {
-        return {
-          kind: "error",
-          message:
-            'codemap watch: "--debounce" requires a non-negative integer (milliseconds).',
-        };
-      }
-      const n = Number(v);
-      if (!Number.isInteger(n) || n < 0) {
-        return {
-          kind: "error",
-          message: `codemap watch: "--debounce ${v}" is not a non-negative integer.`,
-        };
-      }
-      debounceMs = n;
-      if (eq === -1) i++;
+    const debounce = consumeDebounceFlag(rest, i, "codemap watch");
+    if (debounce?.kind === "error") return debounce;
+    if (debounce?.kind === "value") {
+      debounceMs = debounce.debounceMs;
+      i = debounce.nextIndex - 1;
       continue;
     }
     return {
@@ -79,12 +87,6 @@ export function parseWatchRest(rest: string[]):
   return { kind: "run", debounceMs, quiet };
 }
 
-/**
- * Print **`codemap watch`** usage to stdout. Mirrors the `--help` /
- * `-h` path returned by {@link parseWatchRest}; called from `main.ts`
- * when the parser returns `{kind: "help"}`. No side effects beyond
- * stdout. Safe to call before bootstrap.
- */
 export function printWatchCmdHelp(): void {
   console.log(
     `Usage: codemap watch [--debounce <ms>] [--quiet]
@@ -121,10 +123,6 @@ file watcher). When a watcher is active on \`codemap mcp\` / \`codemap serve\`,
   );
 }
 
-/**
- * Initialize Codemap for `opts.root`, then start the watch loop. Resolves
- * on SIGINT / SIGTERM (drains pending + closes watcher).
- */
 export async function runWatchCmd(opts: WatchOpts): Promise<void> {
   try {
     await bootstrapCodemap(opts);
@@ -166,9 +164,7 @@ export async function runWatchCmd(opts: WatchOpts): Promise<void> {
           );
         }
         // .finally(resolve) so a stop() rejection still unblocks the
-        // outer Promise — caught by CodeRabbit on PR #47 (without the
-        // .catch + .finally a watcher tear-down failure would deadlock
-        // the process on SIGINT/SIGTERM).
+        // outer Promise.
         handle
           .stop()
           .catch((err: unknown) => {

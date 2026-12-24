@@ -1,10 +1,3 @@
-/**
- * `call-path`, `trace` and `explore` on graphs with far
- * more paths than nodes (#439). Each run is a child process, so a walk that
- * follows every path is killed at the limit and fails the test instead of
- * hanging the suite.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
   mkdirSync,
@@ -24,10 +17,6 @@ import type {
 
 const indexTs = join(import.meta.dir, "..", "index.ts");
 
-/**
- * The old walks need minutes here. They also take about 1 GB per second, so
- * the limit is no longer than a slow CI runner needs.
- */
 const WALK_LIMIT_MS = 15_000;
 const TEST_LIMIT_MS = WALK_LIMIT_MS + 5_000;
 const LAYERS = 11;
@@ -61,7 +50,6 @@ function recipe<T>(id: string, params: string): T[] {
 
 const callPath = (params: string) => recipe<CallPathHop>("call-path", params);
 
-/** `a → b → c`, after checking that each hop starts where the last one ended. */
 function route(rows: CallPathHop[]): string {
   rows.forEach((row, i) => {
     expect(row.hop).toBe(i + 1);
@@ -76,7 +64,6 @@ function write(name: string, lines: string[]): void {
   writeFileSync(join(root, "src", `${name}.ts`), lines.join("\n"));
 }
 
-/** A module that imports and calls the function of every module in `deps`. */
 function writeModule(name: string, deps: string[]): void {
   write(name, [
     ...deps.map((dep) => `import { ${dep} } from "./${dep}";`),
@@ -103,14 +90,12 @@ beforeAll(() => {
   }
   writeModule("missing", []);
 
-  // Two shortest routes from start to finish, and a longer one that sorts first.
   writeModule("finish", []);
   writeModule("midB", ["finish"]);
   writeModule("midA", ["finish"]);
   writeModule("aaa", ["midB"]);
   writeModule("start", ["midB", "aaa", "midA"]);
 
-  // `twin` has two definitions, and the file of `origin` holds one of them.
   write("p", [
     'import { q } from "./q";',
     "export function origin() { q(); }",

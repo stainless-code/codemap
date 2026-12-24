@@ -64,10 +64,6 @@ function consumeInitFlagValue(
   return next;
 }
 
-/**
- * Parse `codemap agents init` argv after `agents` and `init`.
- * Does not handle `--help` (caller should short-circuit first).
- */
 export function parseAgentsInitRest(
   initRest: string[],
 ): ParseAgentsInitRestResult {

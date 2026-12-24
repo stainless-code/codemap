@@ -39,9 +39,6 @@ const BACKENDS: ReadonlySet<ImpactBackend> = new Set([
   "all",
 ]);
 
-/**
- * Print `codemap impact` usage.
- */
 export function printImpactCmdHelp(): void {
   console.log(`Usage: codemap impact <target> [--in <path>] [--direction <d>] [--depth <N>] [--via <b>] [--limit <N>] [--summary] [--json]
 
@@ -102,9 +99,6 @@ Examples:
 `);
 }
 
-/**
- * Parse `argv` after the bootstrap split: `rest[0]` must be `"impact"`.
- */
 export function parseImpactRest(rest: string[]):
   | { kind: "help" }
   | { kind: "error"; message: string }
@@ -265,7 +259,6 @@ export function parseImpactRest(rest: string[]):
 }
 
 /**
- * Run `codemap impact <target>`. Bootstraps, opens db, walks, renders.
  * Sets `process.exitCode` (no `process.exit`) so piped stdout isn't
  * truncated. Errors emit `{"error":"…"}` on stdout under `--json`,
  * plain message on stderr otherwise.
@@ -300,8 +293,6 @@ export async function runImpactCmd(opts: ImpactOpts): Promise<void> {
       },
     );
 
-    // --summary trims `matches` but keeps `summary.nodes` so
-    // `jq '.summary.nodes'` still works in CI gates.
     const payload = opts.summary
       ? { ...result, matches: [] as typeof result.matches }
       : result;

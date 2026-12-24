@@ -6,16 +6,6 @@ import {
 } from "../application/agent-content";
 import type { AgentContentKind } from "../application/agent-content";
 
-/**
- * `codemap skill` / `codemap rule` — print the bundled agent content
- * shipped with this installed codemap version. Pointer files written by
- * `agents init` direct agents here so package upgrades carry today's
- * content without re-running init.
- *
- * Both kinds assemble from `templates/agent-content/<kind>/*.md` so
- * future bullets can add auto-generated sections (recipes, schema) by
- * dropping new section files alongside the hand-written ones.
- */
 export type { AgentContentKind };
 
 export type AgentContentRest =
@@ -37,7 +27,6 @@ function isHelpFlag(arg: string | undefined): boolean {
   return arg === "--help" || arg === "-h";
 }
 
-/** Parse `codemap skill` / `codemap rule` argv after bootstrap strips global flags. */
 export function parseAgentContentRest(rest: string[]): AgentContentRest {
   const verb = rest[0];
   if (verb !== "skill" && verb !== "rule") {

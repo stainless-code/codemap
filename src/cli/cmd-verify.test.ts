@@ -12,11 +12,6 @@ import { join } from "node:path";
 
 import { parseVerifyRest, renderVerifyText } from "./cmd-verify";
 
-/**
- * End-to-end contract for `codemap verify` (#338). Runs the real CLI against a
- * throwaway project: `query --surface` writes the artifact, then verify re-runs
- * its recipe on the current index and reports each citation.
- */
 const ENTRY = join(import.meta.dir, "..", "index.ts");
 
 const FABRICATED = `sig_${"0".repeat(32)}`;
@@ -61,7 +56,6 @@ function readJson<T = Record<string, unknown>>(path: string): T {
   return JSON.parse(readFileSync(path, "utf8")) as T;
 }
 
-/** Write a surface for the `entry` recipe and return its path + first signal id. */
 function surfaceEntry(root: string): { path: string; signalId: string } {
   const path = join(root, ".codemap", "surfaces", "entry.json");
   const written = run(
@@ -101,7 +95,6 @@ describe("codemap verify", () => {
         signalId,
         "--json",
       );
-      // stderr carries the auto-index line (same contract as `query`).
       expect(verified.stderr).not.toContain("codemap:");
       expect(verified.exitCode, verified.stdout).toBe(0);
 
@@ -194,8 +187,6 @@ describe("codemap verify", () => {
     const root = makeProject();
     try {
       const { path, signalId } = surfaceEntry(root);
-      // Same function, moved two lines down: `row_key` drops positions so the
-      // id is stable, but the file's content hash changed, so evidence did too.
       writeFileSync(
         join(root, "src", "entry.ts"),
         `\n\nexport function entry() { return 1; }\n`,
@@ -304,7 +295,6 @@ describe("codemap verify", () => {
         unknown: 1,
       });
       const citations = verified.json?.citations as Record<string, unknown>[];
-      // The id cited twice is one citation carrying both sources.
       expect(citations[0]).toMatchObject({
         signal_id: signalId,
         status: "valid",
@@ -430,7 +420,6 @@ describe("codemap verify", () => {
     try {
       const first = join(root, ".codemap", "surfaces", "adhoc-1.json");
       const second = join(root, ".codemap", "surfaces", "adhoc-2.json");
-      // Ad-hoc SQL takes the rest of argv, so flags precede the statement.
       const sql = "SELECT file_path, name FROM symbols WHERE name = 'entry'";
       expect(
         run(root, "query", "--json", "--surface", first, sql).exitCode,
@@ -451,7 +440,6 @@ describe("codemap verify", () => {
         .rows[0]!.signal_id;
       expect(secondId).not.toBe(firstId);
 
-      // Against the surface it came from, the citation is valid.
       const againstFirst = verify(
         root,
         "--surface",
@@ -462,7 +450,6 @@ describe("codemap verify", () => {
       );
       expect(againstFirst.exitCode).toBe(0);
 
-      // Against the surface built from the edited statement, it is unknown.
       const againstSecond = verify(
         root,
         "--surface",
@@ -568,15 +555,11 @@ describe("codemap verify", () => {
     const root = makeProject();
     try {
       const { path } = surfaceEntry(root);
-      // The replay runs the recorded statement read-only. A user-supplied
-      // surface that records a writing statement must be refused before
-      // anything is written: exit 2, and the target never appears.
       const probe = join(root, ".codemap", "probe.db");
       const doc = readJson<{ recipe: { sql: string } }>(path);
       const writing = [
         [`VACUUM INTO '${probe}'`, "not allowed in queries"],
         [`ATTACH DATABASE '${probe}' AS probe`, "not allowed in queries"],
-        // A CTE-prefixed write reaches the driver and is refused there.
         ["WITH x AS (SELECT 1) DELETE FROM symbols", "readonly"],
       ] as const;
       for (const [sql, expectedError] of writing) {
@@ -631,14 +614,9 @@ describe("codemap verify", () => {
         param_order?: string[];
         rows: { signal_id: string }[];
       }>(path);
-      // The writer records the binding order of the `?` placeholders — the
-      // replay below uses it as written, with no hand-edit.
       expect(doc.param_order).toEqual(["name", "file_path"]);
       const signalId = doc.rows[0]!.signal_id;
 
-      // The declaration order swaps after the surface was written. Binding in
-      // the new order would swap the values and lose the row; the recorded
-      // order keeps the replay correct.
       writeFileSync(
         join(recipes, "by-two.md"),
         frontmatter("file_path", "name"),
@@ -692,7 +670,6 @@ describe("codemap verify", () => {
         param_order?: string[];
         rows: { signal_id: string }[];
       }>(path);
-      // The writer records the binding order of the `?` placeholders.
       expect(doc.param_order).toEqual(["name", "file_path"]);
       const signalId = doc.rows[0]!.signal_id;
 
@@ -741,8 +718,6 @@ describe("codemap verify", () => {
         path,
       );
       expect(written.exitCode, written.stderr).toBe(0);
-      // Simulate a surface written before the field existed (or hand-cut):
-      // strip the recorded order the writer now always writes.
       const doc = readJson<{
         param_order?: string[];
         rows: { signal_id: string }[];
@@ -842,7 +817,6 @@ describe("codemap verify", () => {
     try {
       const { path } = surfaceEntry(root);
 
-      // Parse-level usage errors follow the repo convention: stderr, exit 2.
       const noCitations = verify(root, "--surface", path, "--json");
       expect(noCitations.exitCode).toBe(2);
       expect(noCitations.stderr).toContain("nothing to check");

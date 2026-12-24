@@ -13,9 +13,6 @@ interface ValidateOpts {
   json?: boolean;
 }
 
-/**
- * Print **`codemap validate`** usage.
- */
 export function printValidateCmdHelp(): void {
   console.log(`Usage: codemap validate [--json] [paths...]
 
@@ -52,9 +49,6 @@ Examples:
 `);
 }
 
-/**
- * Parse `argv` after the bootstrap split: `rest[0]` must be `"validate"`.
- */
 export function parseValidateRest(
   rest: string[],
 ):
@@ -84,11 +78,6 @@ export function parseValidateRest(
   return { kind: "run", paths, json };
 }
 
-/**
- * Initialize Codemap for `opts.root`, then print the staleness report.
- * Sets **`process.exitCode`** to **1** if any rows are returned (mirrors
- * `git status` semantics so agents can branch on `$?`).
- */
 export async function runValidateCmd(opts: ValidateOpts): Promise<void> {
   const json = opts.json === true;
   try {

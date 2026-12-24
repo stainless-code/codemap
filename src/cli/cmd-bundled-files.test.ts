@@ -194,7 +194,6 @@ const EDGES = [
   "SELECT from_path, to_path, kind FROM dependencies ORDER BY 1, 2",
 ];
 
-/** Everything after `--full` is compared with a second index built from scratch. */
 const edges = (...state: string[]) =>
   EDGES.map((sql) => JSON.parse(codemap(...state, "query", "--json", sql)));
 

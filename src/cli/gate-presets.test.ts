@@ -18,7 +18,6 @@ const page = readFileSync(
   join(repo, "apps/docs/content/guides/gates.mdx"),
   "utf8",
 );
-// The copyable configs are the source of truth: execute every JSON block.
 const presets = Array.from(
   page.matchAll(/```json\n([\s\S]*?)\n```/g),
   (match) => codemapUserConfigSchema.parse(JSON.parse(match[1] ?? "")),

@@ -33,18 +33,10 @@ export interface AffectedOpts {
   maxDepth: number | undefined;
   testGlobOnly?: boolean | undefined;
   json: boolean;
-  /** Print `{matches, summary}` instead of the row array. Needs `json`. */
   withSummary?: boolean | undefined;
-  /**
-   * Read the existing index and never write it: no scoped index, no refresh,
-   * and no recipe-recency bump. Mirrors `codemap query --no-auto-index`.
-   */
   noAutoIndex?: boolean | undefined;
 }
 
-/**
- * Read newline-delimited paths from stdin (ignores empty lines).
- */
 export async function readChangedPathsFromStdin(): Promise<string[]> {
   const chunks: Buffer[] = [];
   for await (const chunk of input) {
@@ -277,14 +269,6 @@ async function resolveChangedPaths(opts: {
   });
 }
 
-/**
- * Run `codemap affected`. Bootstraps, then runs the affected query
- * against a prepared index: with no usable index the run is answered from a
- * scoped index of the changed files' importer closure, so the first call in an
- * unindexed repo succeeds instead of erroring. `--no-auto-index` keeps the run
- * read-only: bootstrap skips the state-dir reconcilers, and the existing index
- * answers, or the run refuses and says why.
- */
 export async function runAffectedCmd(opts: AffectedOpts): Promise<void> {
   try {
     await bootstrapCodemap({ ...opts, readOnly: opts.noAutoIndex === true });
@@ -293,8 +277,7 @@ export async function runAffectedCmd(opts: AffectedOpts): Promise<void> {
       return;
     }
     assertIndexExistsForReadOnlyRun(opts);
-    // The summary looks one hop past the cap, so a scoped index covers it too.
-    const planDepth =
+    const planDepthIncludingSummaryHop =
       affectedMaxDepth(opts.maxDepth) + (opts.withSummary === true ? 1 : 0);
     const scope = affectedTestsScope({
       changed_files: joinChangedPaths(opts.changedPaths),
@@ -302,7 +285,7 @@ export async function runAffectedCmd(opts: AffectedOpts): Promise<void> {
       ...(opts.testGlobOnly !== undefined
         ? { test_glob_only: opts.testGlobOnly }
         : {}),
-      max_depth: planDepth,
+      max_depth: planDepthIncludingSummaryHop,
     });
     await readPreparedQuery(
       (freshness) => {
@@ -339,7 +322,6 @@ function assertIndexExistsForReadOnlyRun(opts: AffectedOpts): void {
   );
 }
 
-/** Run the affected query and render its rows (the body of `runAffectedCmd`). */
 function runRecipeAndPrintRows(
   opts: AffectedOpts,
   scannedGraph?: ImportGraph,

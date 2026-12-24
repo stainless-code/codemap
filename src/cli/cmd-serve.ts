@@ -9,19 +9,11 @@ import {
 } from "../application/watch-policy";
 import { DEFAULT_DEBOUNCE_MS } from "../application/watcher";
 import { CODEMAP_VERSION } from "../version";
+import { consumeDebounceFlag } from "./cmd-watch";
 
-/**
- * Default loopback bind: `127.0.0.1` (refuse `0.0.0.0` unless the user
- * explicitly passes `--host 0.0.0.0`). See [`docs/architecture.md` § HTTP wiring](../../docs/architecture.md#cli-usage).
- */
 export const DEFAULT_HOST = "127.0.0.1";
 export const DEFAULT_PORT = 7878;
 
-/**
- * Parse `argv` after the global bootstrap: `rest[0]` must be `"serve"`.
- * Flags: `--port <n>`, `--host <ip>`, `--token <secret>`. `--root` /
- * `--config` are absorbed by bootstrap.
- */
 export function parseServeRest(rest: string[]):
   | { kind: "help" }
   | { kind: "error"; message: string }
@@ -40,12 +32,6 @@ export function parseServeRest(rest: string[]):
   let host: string = DEFAULT_HOST;
   let port: number = DEFAULT_PORT;
   let token: string | undefined;
-  // Default-ON watcher (PR adds default-ON; pre-flip default was OFF).
-  // `serve` is inherently long-running — stale-index friction is the
-  // most-frequent UX issue, so the watcher pays for itself immediately.
-  // CODEMAP_WATCH=0 / "false" is the env shortcut to opt out (mirrors
-  // --no-watch). CODEMAP_WATCH=1 / "true"
-  // also overrides the WSL `/mnt/*` auto-disable.
   let watch = envWatchDefaultOn(process.env);
   let debounceMs = DEFAULT_DEBOUNCE_MS;
 
@@ -105,8 +91,6 @@ export function parseServeRest(rest: string[]):
     }
 
     if (a === "--watch") {
-      // No-op after default-ON flip; kept so existing scripts/launch
-      // commands that pass --watch explicitly still parse cleanly.
       watch = true;
       continue;
     }
@@ -116,25 +100,11 @@ export function parseServeRest(rest: string[]):
       continue;
     }
 
-    if (a === "--debounce" || a.startsWith("--debounce=")) {
-      const eq = a.indexOf("=");
-      const v = eq !== -1 ? a.slice(eq + 1) : rest[i + 1];
-      if (v === undefined || v === "" || v.startsWith("-")) {
-        return {
-          kind: "error",
-          message:
-            'codemap serve: "--debounce" requires a non-negative integer (milliseconds).',
-        };
-      }
-      const n = Number(v);
-      if (!Number.isInteger(n) || n < 0) {
-        return {
-          kind: "error",
-          message: `codemap serve: "--debounce ${v}" is not a non-negative integer.`,
-        };
-      }
-      debounceMs = n;
-      if (eq === -1) i++;
+    const debounce = consumeDebounceFlag(rest, i, "codemap serve");
+    if (debounce?.kind === "error") return debounce;
+    if (debounce?.kind === "value") {
+      debounceMs = debounce.debounceMs;
+      i = debounce.nextIndex - 1;
       continue;
     }
 
@@ -250,11 +220,6 @@ The server runs until SIGINT/SIGTERM (drains in-flight + closes listener).
 `);
 }
 
-/**
- * Entry-point for `codemap serve`. Bootstraps codemap once, starts the
- * HTTP listener, awaits SIGINT/SIGTERM. Errors propagate as exit code 1
- * via main.
- */
 export async function runServeCmd(opts: {
   root: string;
   configFile: string | undefined;

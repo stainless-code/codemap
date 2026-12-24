@@ -34,10 +34,6 @@ const recipeNames = (id: string, params: string): string[] =>
     ) as Array<{ name: string }>
   ).map((row) => row.name);
 
-/**
- * One function per rule. `cognitive` is the score by Sonar's rules and
- * `nesting` the deepest level, both counted by hand.
- */
 const CASES: Array<{
   name: string;
   body: string;
@@ -157,13 +153,10 @@ const CASES: Array<{
   },
 ];
 
-/** Depth 4 with a cognitive score of 10, below the default `min_score`. */
 const DEEP =
   "export function deep(a: number) { if (a) { if (a) { if (a) { if (a) {} } } } }\n";
-/** Depth 1 with a cognitive score of 16. */
 const WIDE = `export function wide(a: number) { ${"if (a) {} ".repeat(16)}}\n`;
 
-/** Cyclomatic complexity 11. */
 const branchy = (name: string) =>
   `export function ${name}(n: number) { ${"if (n) {} ".repeat(10)}}\n`;
 

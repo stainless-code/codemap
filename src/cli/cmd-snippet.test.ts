@@ -286,7 +286,6 @@ describe("buildSnippetResult — source enrichment + envelope", () => {
 
   it("flags stale: true when on-disk content drifts from indexed hash", () => {
     seed("src/b.ts", "old\nold line 2\n", "bar", [1, 2]);
-    // Mutate the file after indexing.
     writeFileSync(join(projectRoot, "src/b.ts"), "new\ntotally different\n");
     const matches = db
       .query("SELECT * FROM symbols WHERE name = ?")

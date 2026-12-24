@@ -15,22 +15,13 @@ import { closeDb, openDb } from "../db";
 import { getProjectRoot } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 
-/** `--json` is the back-compat shortcut for `--format json`; mixing with `--format <other>` is a parse error. */
 export const AUDIT_OUTPUT_FORMATS = ["text", "json", "sarif"] as const;
 export type AuditOutputFormat = (typeof AUDIT_OUTPUT_FORMATS)[number];
 
-// Per-delta CLI flag → delta key. Generated from V1_DELTAS so adding a delta
-// in the engine surfaces a `--<key>-baseline` flag automatically.
 const PER_DELTA_FLAGS: Record<string, string> = Object.fromEntries(
   V1_DELTAS.map((d) => [`--${d.key}-baseline`, d.key]),
 );
 
-/**
- * Parse `argv` after the global bootstrap: `rest[0]` must be `"audit"`.
- * v1 supports `--baseline <prefix>` (auto-resolve sugar), per-delta
- * `--<key>-baseline <name>` flags (explicit), `--json`, `--summary`,
- * `--format <text|json|sarif>`, `--no-index`.
- */
 export function parseAuditRest(rest: string[]):
   | { kind: "help" }
   | { kind: "error"; message: string }
@@ -40,7 +31,6 @@ export function parseAuditRest(rest: string[]):
       base: string | undefined;
       perDelta: Record<string, string>;
       format: AuditOutputFormat;
-      /** `--ci`: SARIF + non-zero exit on additions. */
       ci: boolean;
       summary: boolean;
       noIndex: boolean;
@@ -50,10 +40,8 @@ export function parseAuditRest(rest: string[]):
   }
 
   let i = 1;
-  // Tracked separately so `--json --format sarif` can be rejected.
   let jsonShortcut = false;
   let format: AuditOutputFormat | undefined;
-  // Aliases `--format sarif` + non-zero exit on delta additions (no quiet mode).
   let ci = false;
   let summary = false;
   let noIndex = false;
@@ -99,8 +87,7 @@ export function parseAuditRest(rest: string[]):
     }
 
     // `--baseline <prefix>` (auto-resolve sugar) — must be checked BEFORE the
-    // per-delta loop because `--baseline` is a prefix of `--baseline-…` flags
-    // (which don't exist today, but the explicit-match guard keeps it safe).
+    // per-delta loop because `--baseline` is a prefix of `--baseline-…` flags.
     if (a === "--baseline" || a.startsWith("--baseline=")) {
       const value = consumeFlagValue(rest, i, "--baseline");
       if (value.kind === "error") return value;
@@ -117,7 +104,6 @@ export function parseAuditRest(rest: string[]):
       continue;
     }
 
-    // Per-delta `--<key>-baseline <name>` (explicit).
     let matchedPerDelta = false;
     for (const [flag, key] of Object.entries(PER_DELTA_FLAGS)) {
       if (a === flag || a.startsWith(`${flag}=`)) {
@@ -157,7 +143,6 @@ export function parseAuditRest(rest: string[]):
     };
   }
 
-  // Precedence: --ci → sarif (rejects --json + --format <non-sarif>); else --json → json.
   let resolvedFormat: AuditOutputFormat;
   if (ci) {
     if (jsonShortcut) {
@@ -200,9 +185,6 @@ export function parseAuditRest(rest: string[]):
   };
 }
 
-// Eat either `--flag value` (two tokens) or `--flag=value` (one). Returns the
-// value + the next index to advance to, or an error if value is empty / starts
-// with a dash (would be the next flag).
 function consumeFlagValue(
   rest: string[],
   i: number,
@@ -223,10 +205,6 @@ function consumeFlagValue(
     return { kind: "value", value: v, next: i + 1 };
   }
   const next = rest[i + 1];
-  // `next === ""` catches the two-token empty-string case (`--flag ""`); the
-  // `--flag=` case is already caught above. Trim-zero check covers whitespace-
-  // only values (`--flag " "`) — those would silently sneak through to a
-  // baseline lookup that fails further downstream with a less clear error.
   if (
     next === undefined ||
     next === "" ||
@@ -244,9 +222,6 @@ function consumeFlagValue(
   return { kind: "value", value: next, next: i + 2 };
 }
 
-/**
- * Print **`codemap audit`** usage + flags to stdout.
- */
 export function printAuditCmdHelp(): void {
   const perDeltaLines = V1_DELTAS.map(
     (d) =>
@@ -332,10 +307,6 @@ Examples:
   );
 }
 
-/**
- * Initialize Codemap, run the auto-incremental-index prelude (unless `--no-index`),
- * then call `runAudit` and render. Sets `process.exitCode` on failure.
- */
 export async function runAuditCmd(opts: {
   root: string;
   configFile: string | undefined;
@@ -344,7 +315,6 @@ export async function runAuditCmd(opts: {
   base: string | undefined;
   perDelta: Record<string, string>;
   format: AuditOutputFormat;
-  /** `--ci`: exit non-zero on additions. */
   ci?: boolean;
   summary: boolean;
   noIndex: boolean;
@@ -352,10 +322,6 @@ export async function runAuditCmd(opts: {
   try {
     await bootstrapCodemap(opts);
 
-    // Auto-incremental-index prelude — same code path as a bare `codemap`
-    // invocation. Sub-second when no source changed since last index.
-    // Default behaviour per the codemap rule's "re-index after editing source"
-    // discipline; --no-index is the escape hatch for frozen-DB CI scenarios.
     // It keeps its own queue slot and lock, so it runs before the guard: a
     // scoped index has no commit stamp, so this prelude already rebuilds fully
     // and clears the partial marker.
@@ -398,7 +364,6 @@ export async function runAuditCmd(opts: {
           }
           renderAudit(result, { format: opts.format, summary: opts.summary });
 
-          // `--ci` gates the runner step on additions (non-zero exit).
           if (opts.ci === true) {
             const hasAdditions = Object.values(result.deltas).some(
               (d) => d.added.length > 0,
@@ -434,7 +399,6 @@ function renderAudit(
   opts: { format: AuditOutputFormat; summary: boolean },
 ): void {
   if (opts.format === "sarif") {
-    // SARIF results are per-row; `--summary` is meaningless here.
     if (opts.summary) {
       console.error(
         "codemap audit: --summary has no effect with --format sarif (SARIF emits one result per added row, not counts).",
@@ -459,15 +423,9 @@ function renderAudit(
     return;
   }
 
-  // format === "text"
   renderAuditTerminal(envelope, opts.summary);
 }
 
-// Terminal-mode renderer per plan §7.1, adapted for per-delta `base`:
-// - Header line summarises how many deltas ran and how many drifted
-// - One line per delta with its baseline name + sha + counts
-// - --summary stops there
-// - Without --summary, drifting deltas get added / removed `console.table` blocks
 function renderAuditTerminal(envelope: AuditEnvelope, summary: boolean): void {
   const entries = Object.entries(envelope.deltas);
   if (entries.length === 0) {
@@ -494,7 +452,6 @@ function renderAuditTerminal(envelope: AuditEnvelope, summary: boolean): void {
   const keyWidth = entries.reduce((n, [k]) => Math.max(n, k.length), 0);
   for (const [key, delta] of entries) {
     const sha = delta.base.sha ? ` @ ${delta.base.sha.slice(0, 8)}` : "";
-    // base.source narrows the union: "baseline" carries `name`; "ref" carries `ref`.
     const provenanceLabel =
       delta.base.source === "baseline" ? delta.base.name : delta.base.ref;
     const provenance = `← ${provenanceLabel}${sha}`;

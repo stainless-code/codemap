@@ -11,11 +11,8 @@ interface PrCommentOpts {
   root: string;
   configFile: string | undefined;
   stateDir?: string | undefined;
-  /** Path to a JSON file. `-` reads stdin. */
   inputPath: string;
-  /** `undefined` triggers `runs[]` vs `deltas` sniffing. */
   shape: "audit" | "sarif" | undefined;
-  /** Emit `{ markdown, findings_count, kind }` envelope; default = bare markdown. */
   json: boolean;
 }
 
@@ -199,11 +196,11 @@ function emitPrCommentError(message: string, json: boolean) {
   process.exitCode = 1;
 }
 
-/** Bun + Node fd-0 reads can EAGAIN on a TTY; loop until EOF. */
+/** External: Bun + Node fd-0 reads can EAGAIN on a TTY; loop until EOF. */
 function readStdinSync(): string {
   const chunks: Buffer[] = [];
   const buffer = Buffer.alloc(4096);
-  // eslint-disable-next-line no-constant-condition
+  // eslint-disable-next-line no-constant-condition -- loop until EOF
   while (true) {
     let n: number;
     try {

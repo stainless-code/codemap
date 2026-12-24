@@ -1,8 +1,3 @@
-/**
- * `affected --with-summary` says whether the answer is complete (#440). The CLI
- * runs as a child process. MCP and HTTP run in-process, on the same repos.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
   existsSync,
@@ -57,7 +52,6 @@ function codemap(root: string, ...args: string[]) {
   };
 }
 
-/** Run `affected --json --with-summary` and return the parsed envelope. */
 function withSummary(root: string, ...args: string[]) {
   const r = codemap(root, "affected", ...args, "--json", "--with-summary");
   if (r.exitCode !== 0) throw new Error(r.out + r.err);
@@ -95,7 +89,6 @@ function importing(...specifiers: string[]): string {
   return `${imports.join("\n")}\nexport const v = [${uses.join(", ")}];\n`;
 }
 
-/** a <- b <- c <- the test, 3 hops from `a`. */
 const CHAIN = {
   "src/a.ts": importing(),
   "src/b.ts": importing("./a"),
@@ -104,7 +97,6 @@ const CHAIN = {
   "test/c.test.ts": importing("../src/c"),
 };
 
-/** a and b import each other, and the test imports b: 2 hops from `a`. */
 const CYCLE = {
   "src/a.ts": importing("./b"),
   "src/b.ts": importing("./a"),
@@ -199,7 +191,6 @@ describe("affected --with-summary at the edge of the cap", () => {
   });
 
   it("a file already visited doesn't count as left unvisited", () => {
-    // At the cap, b's importers are the test and a, and a was the start.
     expect(
       withSummary(cycle, "src/a.ts", "--params", "max_depth=2").summary,
     ).toMatchObject({

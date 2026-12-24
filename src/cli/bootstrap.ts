@@ -114,10 +114,7 @@ export function printVersion(): void {
   console.log(CODEMAP_VERSION);
 }
 
-/**
- * Paths for `codemap --files <paths...>` when `rest[0] === "--files"`; otherwise `null`.
- * Exits 1 on missing paths or flags where operands are required.
- */
+/** Exits 1 on missing paths or flags where operands are required. */
 export function parseIndexFilesArgs(rest: string[]): string[] | null {
   if (rest[0] !== "--files") return null;
   const files: string[] = [];
@@ -138,10 +135,7 @@ export function parseIndexFilesArgs(rest: string[]): string[] | null {
   return files;
 }
 
-/**
- * Reject unknown flags/args for index mode before config or DB access.
- * Enforces `--files` as the first index option with at least one path.
- */
+/** Reject unknown flags/args for index mode before config or DB access. */
 export function validateIndexModeArgs(rest: string[]): void {
   if (rest.length === 0) return;
   if (rest.includes("--files") && rest[0] !== "--files") {
@@ -247,8 +241,6 @@ export function parseBootstrapArgs(argv: string[]) {
       stateDir = argv[++i];
       continue;
     }
-    // Bootstrap-level (config-resolve needs it); also pushed to `rest` so
-    // `validateIndexModeArgs` accepts it as a known flag.
     if (a === "--with-fts") {
       fts5Cli = true;
       rest.push(a);
@@ -267,7 +259,6 @@ export function parseBootstrapArgs(argv: string[]) {
     rest.push(a);
   }
   if (!root) root = process.cwd();
-  // --state-dir wins over CODEMAP_STATE_DIR (precedence per plan §D7).
   if (!stateDir) stateDir = process.env.CODEMAP_STATE_DIR;
   return {
     root,

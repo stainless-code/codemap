@@ -60,7 +60,6 @@ const callees = (target: string, file: string, depth: number) =>
     String(depth),
   ).matches.map((m) => `${m.depth} ${m.edge} ${m.name}`);
 
-/** Each call through `this` or `super` in a file, and the member it leads to. */
 const targets = (file: string) =>
   json<{ line: number; call: string; target: string | null }[]>(
     "query",

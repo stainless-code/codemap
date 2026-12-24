@@ -33,9 +33,6 @@ interface ShowOpts {
   json: boolean;
 }
 
-/**
- * Print `codemap show` usage.
- */
 export function printShowCmdHelp(): void {
   console.log(`Usage: codemap show <name> [--kind <kind>] [--in <path>] [--json]
        codemap show --query '<field:value …>' [--with-fts] [--print-sql] [--json]
@@ -93,17 +90,10 @@ Examples:
 `);
 }
 
-/** Parse `argv` after the bootstrap split: `rest[0]` must be `"show"`. */
 export function parseShowRest(rest: string[]) {
   return parseShowSnippetRest(rest, { verb: "show", allowPrintSql: true });
 }
 
-/**
- * Run `codemap show <name>`. Bootstraps codemap, opens db, looks up,
- * renders. Sets `process.exitCode` (no `process.exit`) so piped stdout
- * isn't truncated. Errors emit the `{"error":"…"}` envelope on stdout
- * under `--json`, plain message on stderr otherwise.
- */
 export async function runShowCmd(opts: ShowOpts): Promise<void> {
   try {
     await bootstrapCodemap(opts);

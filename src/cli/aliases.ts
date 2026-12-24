@@ -8,7 +8,6 @@ export function isOutcomeAlias(token: string): token is OutcomeAlias {
   return Object.hasOwn(OUTCOME_ALIASES, token);
 }
 
-/** Returns `null` (not `undefined`) so callers `if (rewritten)` falls through cleanly to the existing dispatch. */
 export function resolveOutcomeAlias(rest: string[]): string[] | null {
   const head = rest[0];
   if (!head || !isOutcomeAlias(head)) return null;

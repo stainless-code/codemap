@@ -13,7 +13,6 @@ import { getProjectRoot } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 import { parseIndexFilesArgs } from "./bootstrap.js";
 
-/** Incremental/full index, or targeted `--files` via `parseIndexFilesArgs`. */
 export async function runIndexCmd(opts: {
   root: string;
   configFile: string | undefined;
@@ -40,7 +39,6 @@ export async function runIndexCmd(opts: {
         ? `"${path}" is a folder, not a file. Name the files to index.`
         : [];
     } catch (error) {
-      // Such as `src/a.ts/`, which names a file as if it were a folder.
       return `"${path}" can't be read (${(error as NodeJS.ErrnoException).code}). Name the files to index.`;
     }
   });
