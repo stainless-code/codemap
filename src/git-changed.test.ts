@@ -157,6 +157,19 @@ describe("getFilesChangedSince", () => {
       if (r.ok) expect(r.files.has("src/my module.ts")).toBe(true);
     });
 
+    it("lists each file of a new folder that is not in git yet", () => {
+      writeFileSync(join(projectRoot, "a.ts"), "export const a = 1;\n");
+      commitAll("add a");
+      mkdirSync(join(projectRoot, "src/fresh/deep"), { recursive: true });
+      writeFileSync(join(projectRoot, "src/fresh/new.ts"), "");
+      writeFileSync(join(projectRoot, "src/fresh/deep/inner.ts"), "");
+
+      expect(getFilesChangedSince("HEAD", projectRoot, fixtureEnv())).toEqual({
+        ok: true,
+        files: new Set(["src/fresh/deep/inner.ts", "src/fresh/new.ts"]),
+      });
+    });
+
     it("does not write the index of Git, also when its file times are old", () => {
       writeFileSync(join(projectRoot, "a.ts"), "export const a = 1;\n");
       commitAll("add a");
