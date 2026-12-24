@@ -953,8 +953,6 @@ async function refreshIndexTables(
       previous !== undefined
     ) {
       persistIndexFingerprint(db, { ...fingerprint, churn });
-    }
-    if (previous?.extraction !== fingerprint.extraction) {
       persistTsconfigFiles(db, resolverInputs);
     }
     persistIndexSettings(db, config);

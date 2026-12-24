@@ -247,6 +247,7 @@ export function _resetWatchStateForTests(): void {
   watchDebouncer = undefined;
   watchAwaitBatch = undefined;
   watchHoldsChange = undefined;
+  watchOuterFiles?.stop();
   watchOuterFiles = undefined;
   watchTsconfigFiles = undefined;
   tsconfigFiles = [];
@@ -268,10 +269,10 @@ function serverMayNotBuild(coverage: "full" | "any"): boolean {
   );
 }
 
-function decidesWhereImportsLead(relPath: string): boolean {
+function decidesWhereImportsLead(fileOrFolder: string): boolean {
   return (
-    RESOLVER_FILE_NAMES.has(posix.basename(relPath)) ||
-    tsconfigFiles.some((file) => isInFolder(relPath, file))
+    RESOLVER_FILE_NAMES.has(posix.basename(fileOrFolder)) ||
+    tsconfigFiles.some((tsconfig) => isInFolder(fileOrFolder, tsconfig))
   );
 }
 
