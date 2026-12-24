@@ -20,7 +20,7 @@ const BARE_DIRECTIVE =
 const SUPPRESSION =
   /^(?:@ts-(?:expect-error|ignore|nocheck)|(?:eslint|oxlint)-disable)/;
 const SUPPRESSION_WITH_REASON =
-  /^@ts-(?:expect-error|ignore|nocheck)\W+\w|^(?:eslint|oxlint)-disable.*\s--\s+\w/s;
+  /^@ts-(?:expect-error|ignore|nocheck)\W+\w|^(?:eslint|oxlint)-disable.*\s--\s+\S/s;
 
 const ADVICE = {
   comment:
