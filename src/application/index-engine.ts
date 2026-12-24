@@ -81,6 +81,7 @@ import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
 import { PackageLoadError } from "../lazy-packages";
 import { createOwnPackages, packageNameOfSpecifier } from "../own-packages";
+import type { PackedFile } from "../packed-rows";
 import type { ParsedFile } from "../parse-worker";
 import {
   canonicalFsPath,
@@ -1023,7 +1024,7 @@ function dropEdgesToMissingFiles(db: CodemapDatabase): void {
  */
 function insertParsedResults(
   db: CodemapDatabase,
-  results: ParsedFile[],
+  results: PackedFile[],
   indexedPaths: Set<string>,
   { config: { root, stateDir, clones }, resolver }: IndexContext,
   progress = { done: 0, total: results.length },
@@ -1397,7 +1398,7 @@ export async function indexFiles(
     reportIndexProgress(config.stateDir, { done: 0, total });
     try {
       // The workers parse the next batches while this one is inserted.
-      const parsing: Promise<ParsedFile[]>[] = [];
+      const parsing: Promise<PackedFile[]>[] = [];
       let nextStart = 0;
       const parseAhead = () => {
         while (parsing.length < MAX_PARSING_BATCHES && nextStart < total) {

@@ -13,6 +13,12 @@ export interface PackedRows {
   values: BindValues;
 }
 
+/** What a worker sends: its largest tables take the place of the objects. */
+export interface PackedFile extends ParsedFile {
+  packedReferences?: PackedRows;
+  packedCalls?: PackedRows;
+}
+
 function packRows<T>(
   rows: readonly T[],
   extract: (row: T, out: BindValues) => void,
@@ -77,7 +83,7 @@ export function setCaller(
 }
 
 /** Replaces the largest tables of the files, which a worker hands over. */
-export function packLargestTables(files: readonly ParsedFile[]): void {
+export function packLargestTables(files: readonly PackedFile[]): void {
   for (const file of files) {
     if (file.references) {
       file.packedReferences = packRows(file.references, pushReference);

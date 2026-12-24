@@ -13,6 +13,7 @@ import { CODEMAP_BUILD_OUTPUT_DIR } from "./build-output";
 import type { ResolvedCodemapConfig } from "./config";
 import { isStylesheet, parseStylesheets } from "./css-process";
 import { oxcParser } from "./lazy-packages";
+import type { PackedFile } from "./packed-rows";
 import type { ParsedFile, WorkerInput, WorkerOutput } from "./parse-worker";
 import { parseWorkerInput } from "./parse-worker-core";
 import { getCodemapConfig } from "./runtime";
@@ -296,7 +297,7 @@ async function parseOneFile(
   fts5Enabled: boolean,
   clonesEnabled: boolean,
   timeoutEnv: string | undefined,
-): Promise<ParsedFile> {
+): Promise<PackedFile> {
   const timeoutMs = computeParseTimeoutMs(
     fileSizeBytes(projectRoot, relPath),
     timeoutEnv,
@@ -327,7 +328,7 @@ async function parseChunkFiles(
   fts5Enabled: boolean,
   clonesEnabled: boolean,
   timeoutEnv: string | undefined,
-): Promise<ParsedFile[]> {
+): Promise<PackedFile[]> {
   if (files.length === 0) return [];
   if (files.length === 1) {
     return [
@@ -412,7 +413,7 @@ export function parseFilesParallel(
   filePaths: string[],
   config?: Pick<ResolvedCodemapConfig, "root" | "fts5" | "clones">,
   workers?: ParseWorkers,
-): Promise<ParsedFile[]> {
+): Promise<PackedFile[]> {
   if (filePaths.length === 0) return Promise.resolve([]);
 
   const {
@@ -471,7 +472,7 @@ export function parseFilesParallel(
       const lane = pool.lane(index);
       const parsed = lane.queue.then(async () => {
         if (pool.isDisposed) return [];
-        const results: ParsedFile[] = [];
+        const results: PackedFile[] = [];
         for (let i = 0; i < chunk.length; i += recycleEvery) {
           if (lane.processed >= recycleEvery) {
             lane.session?.dispose();

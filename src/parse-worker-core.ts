@@ -9,6 +9,7 @@ import { countLines } from "./extractors/offsets";
 import { hashContent } from "./hash";
 import { PackageLoadError } from "./lazy-packages";
 import { extractMarkers, extractSuppressions } from "./markers";
+import type { PackedFile } from "./packed-rows";
 import type { ParsedFile } from "./parsed-types";
 
 export type { ParsedFile } from "./parsed-types";
@@ -25,7 +26,7 @@ export interface WorkerInput {
 }
 
 export interface WorkerOutput {
-  results: ParsedFile[];
+  results: PackedFile[];
 }
 
 function parseAsTextFallback(
