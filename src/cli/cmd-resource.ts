@@ -90,8 +90,6 @@ export async function runFileCmd(
 ): Promise<void> {
   try {
     await bootstrapCodemap(opts);
-    // Same guard as the `codemap://files/{path}` resource: a partial index
-    // would answer "unknown file" for a file it simply did not index.
     const payload = await readFreshLookup("codemap file", (freshness) => {
       reportQueryFreshness(freshness);
       return buildFileRollup(opts.path);
@@ -252,7 +250,6 @@ export async function runSymbolsCmd(
 ): Promise<void> {
   try {
     await bootstrapCodemap(opts);
-    // Same guard as the `codemap://symbols/{name}` resource (see `codemap file`).
     const payload = await readFreshLookup("codemap symbols", (freshness) => {
       reportQueryFreshness(freshness);
       return buildSymbolLookup(opts.name, opts.inPath);

@@ -20,7 +20,6 @@ function isApplyPassthroughFlag(token: string): boolean {
   return false;
 }
 
-/** Serialize a param map for `codemap apply --params` (stable key order). */
 export function formatParamsCli(params: RecipeParamValues): string {
   return Object.keys(params)
     .sort()
@@ -36,7 +35,6 @@ function renameError(message: string): RenameAliasResult {
   return { kind: "error", message };
 }
 
-/** Split passthrough tail into bare positionals vs apply flags (value-taking flags kept paired). */
 function splitPassthrough(tokens: string[]): {
   positionals: string[];
   applyTail: string[];
@@ -104,7 +102,6 @@ function readFlagOperand(
   return null;
 }
 
-/** Drop bare `--params` tokens when recipe params are already serialized. */
 function stripRedundantBareParams(applyTail: string[]): string[] {
   const out: string[] = [];
   let i = 0;
@@ -142,10 +139,6 @@ function buildApplyArgv(
   return ["apply", RENAME_RECIPE_ID, ...applyTail];
 }
 
-/**
- * Thin alias: `codemap rename` → `codemap apply rename-preview`.
- * Moat A — no new write verb semantics; same recipe + policy gates as `apply`.
- */
 export function resolveRenameAlias(rest: string[]): RenameAliasResult | null {
   if (rest[0] !== "rename") return null;
 

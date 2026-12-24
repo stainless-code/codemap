@@ -1,10 +1,3 @@
-/**
- * Calls made inside unnamed callbacks belong to the nearest enclosing named
- * function, so every call-graph walker (`impact`, `trace`, `node`, the
- * `call-path` / `find-call-sites` recipes) sees them.
- * Module-level callbacks belong to `<module>`.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
   mkdirSync,

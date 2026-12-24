@@ -5,14 +5,8 @@ import {
 } from "../application/watch-policy";
 import { DEFAULT_DEBOUNCE_MS } from "../application/watcher";
 import { CODEMAP_VERSION } from "../version";
+import { consumeDebounceFlag } from "./cmd-watch";
 
-/**
- * Parse `argv` after the global bootstrap: `rest[0]` must be `"mcp"`.
- * `--root` / `--config` are absorbed by bootstrap. `--watch` /
- * `--debounce <ms>` boot an in-process watcher (per
- * [`docs/architecture.md` § Watch wiring](../../docs/architecture.md#cli-usage)) so the
- * MCP server's tools always read live data without per-request reindex.
- */
 export function parseMcpRest(rest: string[]):
   | { kind: "help" }
   | { kind: "error"; message: string }
@@ -25,13 +19,6 @@ export function parseMcpRest(rest: string[]):
     throw new Error("parseMcpRest: expected mcp");
   }
 
-  // Default-ON watcher (PR adds default-ON; pre-flip default was OFF).
-  // `mcp` is inherently long-running — stale-index friction is the
-  // most-frequent agent UX issue, so the watcher pays for itself
-  // immediately. CODEMAP_WATCH=0 / "false" is the env shortcut to opt
-  // out (mirrors --no-watch) for IDE / CI launches that can't easily
-  // edit the agent host's tool spawn command. CODEMAP_WATCH=1 / "true"
-  // also overrides the WSL `/mnt/*` auto-disable.
   let watch = envWatchDefaultOn(process.env);
   let debounceMs = DEFAULT_DEBOUNCE_MS;
 
@@ -39,8 +26,6 @@ export function parseMcpRest(rest: string[]):
     const a = rest[i]!;
     if (a === "--help" || a === "-h") return { kind: "help" };
     if (a === "--watch") {
-      // No-op after default-ON flip; kept so existing scripts/launch
-      // commands that pass --watch explicitly still parse cleanly.
       watch = true;
       continue;
     }
@@ -48,25 +33,11 @@ export function parseMcpRest(rest: string[]):
       watch = false;
       continue;
     }
-    if (a === "--debounce" || a.startsWith("--debounce=")) {
-      const eq = a.indexOf("=");
-      const v = eq !== -1 ? a.slice(eq + 1) : rest[i + 1];
-      if (v === undefined || v === "" || v.startsWith("-")) {
-        return {
-          kind: "error",
-          message:
-            'codemap mcp: "--debounce" requires a non-negative integer (milliseconds).',
-        };
-      }
-      const n = Number(v);
-      if (!Number.isInteger(n) || n < 0) {
-        return {
-          kind: "error",
-          message: `codemap mcp: "--debounce ${v}" is not a non-negative integer.`,
-        };
-      }
-      debounceMs = n;
-      if (eq === -1) i++;
+    const debounce = consumeDebounceFlag(rest, i, "codemap mcp");
+    if (debounce?.kind === "error") return debounce;
+    if (debounce?.kind === "value") {
+      debounceMs = debounce.debounceMs;
+      i = debounce.nextIndex - 1;
       continue;
     }
     return {
@@ -174,13 +145,6 @@ the index waits up to 20 seconds for it, then says that it is being built.
 `);
 }
 
-/**
- * Entry-point for `codemap mcp`. Boots the MCP server over stdio and
- * resolves when the client disconnects (see session-lifecycle.ts).
- * With `watch: true`, also boots an in-process file watcher so the
- * server's tools always read live data. Bootstrap / DB / SDK errors
- * propagate as exit code 1 via main.
- */
 export async function runMcpCmd(opts: {
   root: string;
   configFile: string | undefined;

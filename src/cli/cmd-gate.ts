@@ -27,7 +27,6 @@ An error-level gate exits 1 when its row count exceeds its max.`);
     return;
   }
 
-  // `--format json` is the same envelope as `--json`.
   const formatJson = args.some(
     (arg, i) =>
       arg === "--format=json" || (arg === "--format" && args[i + 1] === "json"),

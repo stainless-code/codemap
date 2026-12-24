@@ -30,7 +30,6 @@ const crashRows = Object.keys(crashes).map((file_path) => ({
   file_path,
   message: "parser threw: the CSS parser crashed on this file",
 }));
-/** The parser compares each block with all earlier ones: 30,000 take minutes. */
 const mediaBlocks = (count: number) =>
   "@media (width>1px){a{b:c}}\n".repeat(count);
 const errorsSql = "SELECT file_path, message FROM parse_errors ORDER BY 1";

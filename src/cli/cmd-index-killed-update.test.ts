@@ -38,13 +38,12 @@ const codemap = (state: string, ...args: string[]) =>
   ]);
 
 const KILLED = "killed at the statement";
-/** Windows reports no signal for a killed process. */
+/** External: Windows reports no signal for a killed process. */
 const expectKilled = (update: ReturnType<typeof run>) => {
   expect(update.stdout).toContain(KILLED);
   expect(update.exitCode).not.toBe(0);
 };
 
-/** An update that dies at its first statement with this text or parameter. */
 const killedUpdate = (state: string, statement: string, options: object) =>
   run([
     process.execPath,

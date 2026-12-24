@@ -1,5 +1,3 @@
-/** Shared terminal / JSON error helpers for `codemap show` and `codemap snippet`. */
-
 export function describeShowSnippetFilter(
   kind: string | undefined,
   inPath: string | undefined,

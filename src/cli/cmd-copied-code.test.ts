@@ -44,14 +44,12 @@ const write = (path: string, text: string, cwd = root) => {
   writeFileSync(join(cwd, path), text);
 };
 
-/** A statement no other `id` shares a long token run with. */
 const statements = (id: string, count: number) =>
   Array.from(
     { length: count },
     (_, i) => `send_${id}_${i}(load_${id}_${i}, ${i});\n`,
   ).join("");
 
-/** `count` separate copies, each between lines of the file's own. */
 const copies = (side: string, count: number) =>
   Array.from(
     { length: count },
@@ -93,7 +91,6 @@ beforeAll(() => {
 
   many = realpathSync(mkdtempSync(join(tmpdir(), "codemap-many-")));
   write("package.json", "{}", many);
-  // A different number of statements gives every group a body of its own shape.
   const shaped = (name: string, statements: number, loops: number) =>
     `export function ${name}(v: number) {\n${"  v++;\n".repeat(statements)}${"  while (v) v--;\n".repeat(loops)}}\n`;
   write(

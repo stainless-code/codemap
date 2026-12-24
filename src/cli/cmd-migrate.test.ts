@@ -14,7 +14,6 @@ afterEach(() => {
 
 type Files = Record<string, string>;
 
-/** Runs a recipe for real; returns the changed files and the listed places. */
 async function apply(recipe: string, params: string, files: Files) {
   await project.index(files);
   const run = await project.run([

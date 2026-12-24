@@ -11,7 +11,6 @@ const env = Object.fromEntries(
 );
 const cliEntry = join(import.meta.dir, "..", "cli-entry.ts");
 
-/** The packages that `codemap <args>` loads. */
 function packagesOf(root: string, ...args: string[]): string[] {
   const probe = join(root, "probe.cjs");
   writeFileSync(

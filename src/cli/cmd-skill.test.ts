@@ -71,22 +71,17 @@ describe("agent content fetch surfaces", () => {
   it("inlines auto-generated recipe catalog into the skill", () => {
     const text = assembleAgentContent("skill");
     expect(text).toContain("Recipe catalog (auto-generated)");
-    // A few bundled ids that should always be present.
     expect(text).toContain("| `fan-out` |");
     expect(text).toContain("| `unimported-exports` |");
-    // The "see live catalog" fallback line from the placeholder file
-    // should NOT appear (renderer takes precedence).
     expect(text).not.toContain("See the live catalog:");
   });
 
   it("inlines auto-generated schema DDL into the skill", () => {
     const text = assembleAgentContent("skill");
     expect(text).toContain("Schema reference (auto-generated)");
-    // A few stable tables — present since v1 of the schema.
     expect(text).toContain("### `symbols`");
     expect(text).toContain("### `imports`");
     expect(text).toContain("### `exports`");
-    // Schema renderer fallback prose should not leak through.
     expect(text).not.toContain("See the live DDL:");
   });
 });

@@ -1,10 +1,3 @@
-/**
- * `affected` and `high-crap-score` walk files, not import paths (#437).
- * On the dense graphs below the paths number in the millions, so a walk that
- * follows each one can't finish inside the limit. Every command runs in a child
- * process: SQLite blocks its thread, and only a kill can stop a runaway query.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
   mkdirSync,
@@ -17,10 +10,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 const INDEX_TS = join(import.meta.dir, "..", "index.ts");
-/** A command takes about 0.1 s here; the path walk took 12 s and 2.5 GB. */
 const QUERY_LIMIT_MS = 5_000;
 const INDEX_LIMIT_MS = 60_000;
-/** Room for the few commands one test runs, so the kill reports first. */
 const TEST_LIMIT_MS = 30_000;
 
 const COMPLEX_FUNCTION = `export function tangled(n: number): number {
@@ -45,7 +36,6 @@ function runCodemap(root: string, args: string[], timeout: number): string {
   return r.stdout.toString();
 }
 
-/** Write `files` to a temp directory and index it. */
 function indexedRepo(files: Record<string, string>): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "file-walks-")));
   roots.push(root);
@@ -60,7 +50,6 @@ function indexedRepo(files: Record<string, string>): string {
   return root;
 }
 
-/** Source of a file that imports each of `specifiers` and exports `v`. */
 function importing(...specifiers: string[]): string {
   const imports = specifiers.map(
     (s, i) => `import { v as v${i} } from "${s}";`,
@@ -69,7 +58,6 @@ function importing(...specifiers: string[]): string {
   return `${imports.join("\n")}\nexport const v = [${uses.join(", ")}];\n`;
 }
 
-/** `affected` rows as `[test_path, impact_depth]`, in the order returned. */
 function affected(
   root: string,
   changed: string,
@@ -87,7 +75,6 @@ function affected(
   return rows.map((r) => [r.test_path, r.impact_depth]);
 }
 
-/** Estimated coverage per file that holds a complex function. */
 function crapCoverage(root: string): Record<string, number> {
   const rows = JSON.parse(
     runCodemap(
@@ -202,7 +189,6 @@ describe("a chain with a shortcut", () => {
       "src/mid.ts": importing("./base"),
       "src/top.ts": importing("./mid"),
       "test/chain.test.ts": importing("../src/top"),
-      // Reaches base at 1, 2 and 3 hops.
       "test/shortcut.test.ts": importing(
         "../src/top",
         "../src/mid",
@@ -289,7 +275,6 @@ describe("a chain longer than 50 imports", () => {
   let root: string;
 
   beforeAll(() => {
-    // The test imports c1, so c50 is 50 hops down and c51 is 51.
     const files: Record<string, string> = {
       "test/chain.test.ts": importing("../src/c1"),
       "src/c51.ts": importing() + COMPLEX_FUNCTION,

@@ -26,6 +26,23 @@ describe("parseBootstrapArgs", () => {
     expect(root).toBe(resolve("/tmp/foo"));
     expect(rest).toEqual(["--help"]);
   });
+
+  test("the --state-dir flag wins over CODEMAP_STATE_DIR", () => {
+    const saved = process.env["CODEMAP_STATE_DIR"];
+    process.env["CODEMAP_STATE_DIR"] = "env-state";
+    try {
+      const { stateDir } = parseBootstrapArgs(["--state-dir", "flag-state"]);
+      expect(stateDir).toBe("flag-state");
+    } finally {
+      if (saved === undefined) delete process.env["CODEMAP_STATE_DIR"];
+      else process.env["CODEMAP_STATE_DIR"] = saved;
+    }
+  });
+
+  test("keeps --with-fts in rest for the index-mode check", () => {
+    const { rest } = parseBootstrapArgs(["--with-fts"]);
+    expect(rest).toContain("--with-fts");
+  });
 });
 
 function initGitRepo(dir: string): void {
@@ -705,7 +722,9 @@ describe("CLI unknown / invalid args", () => {
   test("--files without paths exits 1 before DB", async () => {
     const { exitCode, err } = await runCli(["--files"]);
     expect(exitCode).toBe(1);
-    expect(err).toContain("--files requires at least one path");
+    expect(err).toBe(
+      "codemap: --files requires at least one path\nRun codemap --help for usage.\n",
+    );
   });
 
   test("--files with only a following flag exits 1", async () => {
@@ -845,8 +864,6 @@ describe("JSX in .js files and unreadable files (real CLI)", () => {
           ),
         ).toBeGreaterThan(0);
 
-        // Locked: one warning line (relative path, short reason), no rows,
-        // importer's edge to it gone.
         chmodSync(locked, 0o000);
         const incr = runCliInProject(dir, home, []);
         expect(incr.status, incr.stderr).toBe(0);
@@ -864,18 +881,15 @@ describe("JSX in .js files and unreadable files (real CLI)", () => {
           ),
         ).toBe(0);
 
-        // Second run while still locked: nothing to do.
         const again = runCliInProject(dir, home, []);
         expect(again.status, again.stderr).toBe(0);
         expect(again.stdout + again.stderr).toContain("Index is up to date");
 
-        // Heal on an incremental run: edges exactly as the fresh full index.
         chmodSync(locked, 0o644);
         const heal = runCliInProject(dir, home, []);
         expect(heal.status, heal.stderr).toBe(0);
         expect(deps()).toEqual(baselineDeps);
 
-        // Heal via --files after locking again.
         chmodSync(locked, 0o000);
         runCliInProject(dir, home, []);
         chmodSync(locked, 0o644);
@@ -883,7 +897,6 @@ describe("JSX in .js files and unreadable files (real CLI)", () => {
         expect(filesHeal.status, filesHeal.stderr).toBe(0);
         expect(deps()).toEqual(baselineDeps);
 
-        // And a full run under lock keeps it out with the same warning.
         chmodSync(locked, 0o000);
         const fullLocked = runCliInProject(dir, home, ["--full"]);
         expect(fullLocked.status, fullLocked.stderr).toBe(0);

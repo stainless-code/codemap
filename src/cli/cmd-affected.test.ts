@@ -225,7 +225,6 @@ describe("codemap affected — fixtures/minimal e2e", () => {
   });
 });
 
-/** `meta` value straight from an index file — no runtime init, no root switch. */
 function metaOf(rootDir: string, key: string): string | undefined {
   const path = join(rootDir, ".codemap", "index.db");
   if (!existsSync(path)) return undefined;
@@ -259,7 +258,6 @@ describe("codemap affected — unindexed repo (scoped indexing)", () => {
     expect(rows.map((row) => row.test_path)).toEqual([
       "src/__tests__/smoke.test.ts",
     ]);
-    // Coverage is reported, not implied.
     expect(r.err).toContain("Auto-indexed (scoped)");
     expect(r.err).toContain("Index coverage: partial");
     expect(metaOf(scopedRoot, "index_coverage")).toBe("partial");
@@ -268,10 +266,8 @@ describe("codemap affected — unindexed repo (scoped indexing)", () => {
     ) as string[];
     expect(covered).toContain(changed);
     expect(covered).toContain("src/__tests__/smoke.test.ts");
-    // Scoped: the fixture's tree is larger than what the plan needed.
     const includeSet = Number(metaOf(scopedRoot, "index_coverage_include_set"));
     expect(includeSet).toBeGreaterThan(covered.length);
-    // A scoped index never claims the tree.
     expect(metaOf(scopedRoot, "last_indexed_commit")).toBeUndefined();
   }, 120_000);
 
@@ -314,7 +310,6 @@ describe("codemap affected — --no-auto-index", () => {
       expect(rows.map((row) => row.test_path)).toEqual([
         "src/__tests__/smoke.test.ts",
       ]);
-      // The read-only run neither rebuilt nor refreshed the index.
       expect(r.err).not.toContain("Auto-indexed");
     } finally {
       chmodSync(stateDir, 0o755);
@@ -409,11 +404,6 @@ describe("codemap affected — unindexed repo (scoped indexing)", () => {
   }, 120_000);
 });
 
-/**
- * A tree with two independent import chains, so a scoped run for one anchor
- * covers nothing the other needs — the cross-anchor case a partial index must
- * answer only by extending itself.
- */
 function twoChainRoot(): string {
   const dir = mkdtempSync(join(tmpdir(), "codemap-affected-chains-"));
   writeChain(dir, "base", "src/lib", "src/app", "src/__tests__");
@@ -705,8 +695,6 @@ describe("codemap affected — deleted file still imported", () => {
       "test/use-lib.test.ts",
     ]);
 
-    // The stem of a deleted utils/path.ts must not claim the "path"
-    // builtin importer.
     const trapped = await runCli(["affected", "src/utils/path.ts", "--json"], {
       env: { CODEMAP_ROOT: root },
     });
@@ -1279,8 +1267,6 @@ describe("codemap affected — test_glob_only", () => {
       "test/price.test.mjs",
       "test/price.test.ts",
     ]);
-    // With the option off the same files arrive through test_suites, and
-    // the contract helper stays.
     expect(await affectedPaths(root, [])).toEqual([
       "test/price-contract.ts",
       "test/price.spec.cts",
@@ -1296,7 +1282,6 @@ describe("codemap affected — test_glob_only", () => {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, text, "utf8");
     };
-    // No test() call: not an indexed suite, so only a suffix glob can match.
     write(
       "test/plain.test.mjs",
       'import { price } from "../src/price";\nexport const plain = price;\n',
@@ -1308,10 +1293,8 @@ describe("codemap affected — test_glob_only", () => {
     const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
     expect(idx.exitCode).toBe(0);
 
-    // Option off: the .ts suffix matches as before, the .mjs one does not.
     expect(await affectedPaths(root, [])).toContain("test/plain.test.ts");
     expect(await affectedPaths(root, [])).not.toContain("test/plain.test.mjs");
-    // Option on: both suffixes count.
     const globOnly = await affectedPaths(root, ["--test-glob-only"]);
     expect(globOnly).toContain("test/plain.test.mjs");
     expect(globOnly).toContain("test/plain.test.ts");
@@ -1683,7 +1666,6 @@ describe("codemap affected — testReads", () => {
     expect(JSON.parse(bySql.out)).toEqual([SCAN_ROW]);
     expect(bySql.err).not.toContain("matches no file");
 
-    // The glob matches on disk, so an unrelated change warns about nothing.
     const unrelated = await runCli(["affected", "src/price.ts", "--json"], {
       env: { CODEMAP_ROOT: root },
     });
@@ -1734,7 +1716,6 @@ describe("codemap affected — testReads", () => {
     expect(globOnly.exitCode).toBe(0);
     expect(JSON.parse(globOnly.out)).toEqual([SCAN_ROW]);
 
-    // A declared test without a test suffix drops out under test_glob_only.
     writeFileSync(
       join(root, "test", "helper-scan.ts"),
       'import { readFileSync } from "node:fs";\nvoid readFileSync;\n',
@@ -1875,8 +1856,6 @@ describe("codemap affected — partial index coverage", () => {
     expect(JSON.parse(first.out)).not.toEqual([]);
     expect(metaOf(root, "index_coverage")).toBe("partial");
 
-    // Chain B is not covered by chain A's scoped run: the run extends the
-    // index with B's plan instead of answering from unrelated coverage.
     const extended = await queryAffected(root, chainB);
     expect(extended.exitCode).toBe(0);
     expect(JSON.parse(extended.out)).not.toEqual([]);

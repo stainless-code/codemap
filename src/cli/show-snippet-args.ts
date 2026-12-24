@@ -15,10 +15,6 @@ export type ParseShowSnippetRestResult =
   | { kind: "error"; message: string }
   | ({ kind: "run" } & ShowSnippetRunArgs);
 
-/**
- * Shared argv parser for `codemap show` and `codemap snippet` (same flags except
- * show-only `--print-sql`).
- */
 export function parseShowSnippetRest(
   rest: string[],
   opts: { verb: "show" | "snippet"; allowPrintSql: boolean },

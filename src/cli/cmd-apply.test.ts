@@ -1,15 +1,3 @@
-/**
- * End-to-end CLI coverage for `codemap apply <recipe-id>`. Exercises the
- * full pipeline (bootstrap → recipe execution → apply-engine → disk-state
- * assertions). Uses the same per-test temp project + full-index pattern as
- * cmd-query-recency.test.ts.
- *
- * The TTY-prompt path (Q6 (a) interactive) is NOT tested here — Q9 locked
- * "TTY-prompt path tested via --yes flag (skipping prompt); non-TTY-no-yes
- * rejection tested explicitly." Bun.spawn's stdout is non-TTY by default,
- * so subprocess invocations exercise exactly the non-TTY policy.
- */
-
 import {
   afterEach,
   beforeAll,
@@ -91,7 +79,7 @@ beforeAll(() => {
 });
 
 beforeEach(async () => {
-  // realpath: oxc-resolver returns the canonical (symlink-dereferenced)
+  // External: oxc-resolver returns the canonical (symlink-dereferenced)
   // path for resolved imports. On macOS `tmpdir()` (`/var/folders/...`)
   // and `/tmp` are both symlinks, so without realpath the project root
   // and `imports.resolved_path` disagree on prefix and the import-rename
@@ -287,7 +275,6 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
       );
       expect(first.exitCode).toBe(0);
 
-      // Re-index so the recipe sees post-rename state.
       const reindex = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
       expect(reindex.exitCode).toBe(0);
 
@@ -455,8 +442,6 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
     });
 
     it("refuses a surface-anchored row after the cited file changes (#341)", async () => {
-      // Write a surface, then apply its rows verbatim: columns under `row`, the
-      // anchor beside it. Surface rows need no reshaping to become apply rows.
       const surfacePath = join(projectRoot, "surface.json");
       const query = await runCli(
         [
@@ -489,8 +474,6 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
       expect(clean.exitCode).toBe(0);
       expect(JSON.parse(clean.out).conflicts).toEqual([]);
 
-      // Edit the cited file and refresh the index: the line still matches, but
-      // the facts the rows were computed from are gone.
       const edited = `${helperSource}// local edit\n`;
       writeFileSync(join(projectRoot, "src", "helper.ts"), edited, "utf8");
       const reindex = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
@@ -806,10 +789,6 @@ export function staleOne(): number { return 2; }
   });
 
   describe("rename-preview complete rename (namespace, star barrel, same line)", () => {
-    // `compute` is defined once and reached four ways: a namespace import of
-    // the defining module, a namespace import of an `export *` barrel, an
-    // import specifier + call sharing one line, and an aliased import. A
-    // same-named homonym lives in another module and must stay untouched.
     beforeEach(async () => {
       mkdirSync(join(projectRoot, "src", "rename"), { recursive: true });
       writeFileSync(
@@ -877,24 +856,17 @@ export function staleOne(): number { return 2; }
       expect(lib).toContain("export function calculate");
 
       const consumer = readFile("src/rename/consumer.ts");
-      // Namespace member of the defining module.
       expect(consumer).toContain("Calc.calculate(2)");
       expect(consumer).toContain('import * as Calc from "./lib";');
-      // Namespace member reached through the `export *` barrel.
       expect(consumer).toContain("Shop.calculate(3)");
-      // Aliased import: the specifier's original name is renamed, the local
-      // alias `calc` (and its uses) stay byte-identical.
       expect(consumer).toContain("import { calculate as calc }");
       expect(consumer).toContain("viaAlias = calc(5)");
 
-      // Homonym module + its namespace member are untouched.
       expect(readFile("src/rename/homonym.ts")).toContain(
         "export function compute",
       );
       expect(consumer).toContain("Other.compute(4)");
       expect(consumer).not.toContain("Other.calculate");
-      // A local that shadows the namespace import is a same-file binding, so
-      // its member access is not a namespace-member use.
       expect(consumer).toContain("return Calc.compute(seed);");
     });
 
@@ -913,8 +885,6 @@ export function staleOne(): number { return 2; }
       );
       expect(r.exitCode).toBe(0);
       const consumer = readFile("src/rename/consumer.ts");
-      // The import specifier and the call on line 5 were both edited — no
-      // `duplicate edit on same line` abort.
       expect(consumer).toContain(
         'import { calculate } from "./lib"; const sameLinePlain = calculate(6);',
       );
@@ -1092,10 +1062,6 @@ export function staleOne(): number { return 2; }
     });
 
     it("renames every optional-chain occurrence in one scope, call or not", async () => {
-      // Each member reference carries its own `?.` proof, so a repeated
-      // `L?.fn()` in the same scope and a non-call `L?.fn` rename too —
-      // `calls` alone keeps one row per scope and callee and cannot prove
-      // the later occurrences.
       await renameIn({
         "lib.ts": lib,
         "use.ts": [
@@ -1144,9 +1110,6 @@ export function staleOne(): number { return 2; }
     });
 
     it("emits no row for wrap(L).fn when an unrelated L.fn() is on the same line", async () => {
-      // R2: the `?.` proof must correlate by column. An unrelated `L.fn()`
-      // call on the line must not lend `wrap(L).fn` an `L?.fn` row — with no
-      // row the valid rename still applies and the site stays byte-identical.
       await renameIn({
         "lib.ts": lib,
         "use.ts": [
@@ -1164,8 +1127,6 @@ export function staleOne(): number { return 2; }
     });
 
     it("emits no row for L!.fn and never edits a string literal holding L?.fn", async () => {
-      // R2 + R1: `L!.fn` has no optional-chain proof, so it gets no row. The
-      // string on the same line holding `L?.fn` must stay byte-identical.
       await renameIn({
         "lib.ts": lib,
         "use.ts": [
@@ -1183,8 +1144,6 @@ export function staleOne(): number { return 2; }
     });
 
     it("renames a non-call L?.fn property access", async () => {
-      // The member reference itself proves `?.` at its column, so property
-      // access needs no `calls` row to rename.
       await renameIn({
         "lib.ts": lib,
         "use.ts": [
@@ -1425,8 +1384,6 @@ export function staleOne(): number { return 2; }
     });
 
     it("qualifies namespace rows with the receiver, at the receiver's column", async () => {
-      // Each row is addressed at its receiver token; the `?.` row comes from
-      // that member reference's own optional fact, whatever `calls` recorded.
       await indexFiles({
         "lib.ts": lib,
         "use.ts": [
@@ -1466,9 +1423,6 @@ export function staleOne(): number { return 2; }
       ]);
     });
 
-    // Other two-column spellings are not renamed by design. With the
-    // column-correlated `?.` proof (R2) they get no row — the site stays
-    // byte-identical and the definition rename still applies.
     it.each(["L .fn()", "L. fn()", "L!.fn()", "wrap(a, L).fn", "[L].fn"])(
       "leaves `%s` without a row and still renames the definition",
       async (site) => {
@@ -1489,9 +1443,6 @@ export function staleOne(): number { return 2; }
       },
     );
 
-    // The member reference's own `?.` fact tells `String(L?.fn)` apart from
-    // `wrap(L).fn` (whose member reference is not optional), so a two-column
-    // gap right after an opening token renames when the source really is `?.`.
     it("renames a two-column gap right after an opening token when it is `?.`", async () => {
       await renameIn({
         "lib.ts": lib,
@@ -1538,9 +1489,6 @@ export function staleOne(): number { return 2; }
     });
 
     it("renames both specifier tokens for a self-aliased import so uses stay bound", async () => {
-      // R3: `import { fn as fn }` carries two `fn` tokens. Renaming only the
-      // imported token (`renamed as fn`) while uses rename to `renamed`
-      // would leave an unbound name. Both tokens rename together.
       await renameIn({
         "lib.ts": lib,
         "use.ts": [
@@ -1557,8 +1505,6 @@ export function staleOne(): number { return 2; }
           "",
         ].join("\n"),
       );
-      // Every use stays bound: the import binds `renamed` and no bare `fn`
-      // remains as an identifier.
       expect(body).not.toMatch(/\bfn\b/);
     });
 

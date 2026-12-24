@@ -336,7 +336,6 @@ describe("resolveAuditBaselines", () => {
     try {
       emptyBaseline(db, "base-files");
       emptyBaseline(db, "base-deprecated");
-      // No "base-dependencies" — slot stays absent.
       const map = resolveAuditBaselines({
         db,
         baselinePrefix: "base",

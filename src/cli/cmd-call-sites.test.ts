@@ -196,7 +196,6 @@ describe("every call has its own row", () => {
         { name: "old", uses: 4, files: 1, first_use: "app.ts:6" },
       ]);
 
-      // main: save, old; run: this.insertImages, console.log; chain: 12.
       expect(recipe<{ calls: number }>("index-summary")[0]!.calls).toBe(16);
     },
     LIMIT_MS,

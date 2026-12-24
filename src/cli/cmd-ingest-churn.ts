@@ -96,7 +96,6 @@ export function parseIngestChurnRest(
   return { kind: "run", path, json };
 }
 
-/** Fields of a successful ingest the output surfaces read. */
 export type IngestChurnOutput = Pick<
   IngestChurnRunOk,
   | "ingested"
@@ -106,12 +105,6 @@ export type IngestChurnOutput = Pick<
   | "sourcePath"
 >;
 
-/**
- * Result envelope for `--json`, and the shape the MCP `ingest_churn` tool and
- * the HTTP `ingest_churn` route publish.
- *
- * Rows outside the current index snapshot are **preserved**, not dropped.
- */
 export function ingestChurnEnvelope(result: IngestChurnOutput) {
   return {
     ingested: result.ingested,
@@ -122,10 +115,6 @@ export function ingestChurnEnvelope(result: IngestChurnOutput) {
   };
 }
 
-/**
- * Human-readable line. Never calls a preserved row "skipped": the row is
- * stored in `file_churn_ingest` and applies as soon as the path is indexed.
- */
 export function ingestChurnSummary(result: IngestChurnOutput): string {
   const notes: string[] = [];
   if (result.preserved_unindexed > 0) {

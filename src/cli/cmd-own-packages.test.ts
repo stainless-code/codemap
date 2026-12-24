@@ -1,4 +1,3 @@
-/** Imports of own packages by name, with and without an install (#625). */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -48,7 +47,6 @@ async function json(command: string, ...args: string[]) {
   return JSON.parse(run.out);
 }
 
-/** Where the import in a file leads; the index is updated first. */
 async function targetOf(file = "app/use.ts"): Promise<string | null> {
   const [row] = await json(
     "query",
@@ -69,7 +67,6 @@ const lib = (manifest: object) => ({
 const SOURCE = "packages/lib/src/index.ts";
 const BUILD = { main: "./dist/index.js", types: "./dist/index.d.ts" };
 
-/** Name, specifier, target, manifest, source files, built files. */
 const CASES: [
   string,
   string,

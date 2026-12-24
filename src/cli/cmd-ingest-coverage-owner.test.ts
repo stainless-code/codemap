@@ -189,7 +189,7 @@ describe("ingest-coverage gives each line to the function that contains it", () 
       };
     };
     const ranges = [
-      // Node's type stripping appends a sourceURL comment to what it runs.
+      // External: Node's type stripping appends a sourceURL comment to what it runs.
       { startOffset: 0, endOffset: source.length + 80, count: 1 },
       range("function indexOf", "\n}", 3),
       range("(item)", "val", 3),

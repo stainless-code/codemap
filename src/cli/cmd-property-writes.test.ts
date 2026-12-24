@@ -6,7 +6,6 @@ import { dirname, join } from "node:path";
 const indexTs = join(import.meta.dir, "..", "index.ts");
 const LIMIT_MS = 60_000;
 
-/** `r` / `w` per row of the name: `w` alone is a write that reads nothing. */
 const FORMS: [source: string, expected: Record<string, string>][] = [
   ["this.ready = true;", { ready: "w" }],
   ["o.x = 1;", { o: "r", x: "w" }],
@@ -115,7 +114,6 @@ describe("find-references with writes_only", () => {
     "store.ts:7:11 value",
   ];
 
-  // Runs before the first full index.
   it(
     "lists only the writes, also without an index",
     () => {

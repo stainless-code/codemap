@@ -63,7 +63,6 @@ function project(files: Record<string, string>): string {
   return root;
 }
 
-/** Rename in two steps, like a user or an editor has to. */
 function rename(root: string, from: string, to: string): void {
   renameSync(join(root, from), join(root, `${from}-tmp`));
   renameSync(join(root, `${from}-tmp`), join(root, to));
@@ -200,7 +199,6 @@ describe.skipIf(!ignoresCase)("a rename that only changes case", () => {
   }, 60_000);
 });
 
-// Only macOS opens a file under both forms; elsewhere they are two names.
 it.skipIf(process.platform !== "darwin").each(["NFC", "NFD"])(
   "indexes a file whose accent the disk stores as %s",
   (form) => {

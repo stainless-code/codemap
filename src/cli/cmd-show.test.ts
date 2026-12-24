@@ -455,8 +455,6 @@ namespace N { export const OnlyValue = 1; export interface OnlyType {} }
           .values(),
       ).toEqual([[0]]);
     }
-    // An anonymous scope is not told apart from an IIFE, which does run at
-    // load, so these keep the module-level answer.
     for (const body of [
       "export const method = { run() { sideEffect(); } };",
       "export const obj = { run: () => { sideEffect(); } };",
@@ -548,9 +546,6 @@ declare global {
 const token = 1;
 export namespace Registry { export const local = token; }
 `);
-    // The augmentation declares a global `Registry`; the file-local one is a
-    // different declaration space, so its body reaches the module-level
-    // `token` instead of the global member of the same name.
     expect(
       db
         .query(`
@@ -585,8 +580,6 @@ export namespace Registry { export const local = token; }
     using db = new Database(join(projectRoot, ".codemap/index.db"), {
       readonly: true,
     });
-    // `export { API }` publishes the declaration under its own name: the export
-    // row is what carries the publication, so the group flag is set.
     expect(
       db
         .query(
@@ -727,10 +720,6 @@ export class Base {}
   });
 
   it("keeps a private nested namespace out of a sibling block's exported one", async () => {
-    // TypeScript merges the two `Outer` blocks but not their `API`
-    // declarations: a private `API` stays local to its block, so the exported
-    // `API` neither sees its `run` nor publishes it, and the module-level `run`
-    // is what the body reaches.
     using db = await indexNamespace(`
 namespace Outer {
   namespace API {
@@ -1110,8 +1099,6 @@ declare namespace N {
       db.run("UPDATE meta SET value = '41' WHERE key = 'schema_version'");
     }
 
-    // Snapshot before the command from its own connection: keeping this
-    // handle open would keep reading the replaced inode after a rebuild.
     const before = (() => {
       using db = new Database(dbPath, { readonly: true });
       return {
@@ -1140,8 +1127,6 @@ declare namespace N {
       );
     }
 
-    // One `codemap --full` is the whole migration: the retry needs no further
-    // step. The fixture's churn payload is empty, so give it an indexed row.
     writeFileSync(
       join(projectRoot, "src", "namespace.ts"),
       "namespace Outer {}\n",

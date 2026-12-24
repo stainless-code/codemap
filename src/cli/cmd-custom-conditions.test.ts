@@ -1,4 +1,3 @@
-/** Imports of own packages through `customConditions` in tsconfig (#565). */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -39,7 +38,6 @@ async function json(command: string, ...args: string[]) {
 const full = async () =>
   expect((await project.run(["--full"])).exitCode).toBe(0);
 
-/** Where each file's import leads, after an update and after a rebuild. */
 async function targets(): Promise<Record<string, string | null>> {
   const read = async () =>
     Object.fromEntries(

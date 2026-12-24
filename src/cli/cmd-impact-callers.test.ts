@@ -167,7 +167,6 @@ const path = (from: string, to: string) =>
 beforeAll(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "impact-callers-")));
   mkdirSync(join(root, "src"));
-  // `consumer.ts` imports it by name; without the name it would be a library.
   writeFileSync(join(root, "package.json"), '{"name":"@acme/core"}');
   for (const [name, source] of Object.entries(FILES)) {
     writeFileSync(join(root, "src", name), `${source}\n`);

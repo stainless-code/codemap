@@ -1,7 +1,3 @@
-/**
- * Phase 3 in-repo test bench: spawn CLI against fixtures/minimal after one index.
- * Complements cmd-cli-parity-e2e (resources, batch, trace) with show/snippet/impact/validate/SARIF.
- */
 import { beforeAll, describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";

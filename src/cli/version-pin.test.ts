@@ -46,9 +46,7 @@ afterEach(async () => {
   for (const p of procs.splice(0)) {
     try {
       p.kill("SIGKILL");
-    } catch {
-      // already exited
-    }
+    } catch {}
   }
   for (const dir of tmpDirs.splice(0)) await removeTree(dir);
 });
@@ -1271,9 +1269,7 @@ describe("codemap version pin", () => {
       } finally {
         try {
           process.kill(-pid, "SIGKILL");
-        } catch {
-          // group already gone
-        }
+        } catch {}
       }
     },
     60000,

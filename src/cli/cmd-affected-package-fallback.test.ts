@@ -1,4 +1,3 @@
-/** `affected` where an import of an own package can't be followed (#566). */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
   cpSync,
@@ -56,7 +55,6 @@ async function ask(args: string[]) {
   };
 }
 
-/** The answer of the first question and of a full index, which must agree. */
 async function affected(...args: string[]) {
   const { coverage: first, ...scoped } = await ask(args);
   expect(first).toBe("partial");

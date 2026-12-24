@@ -33,14 +33,6 @@ export interface PrintPlanOpts {
   json: boolean;
 }
 
-/**
- * `codemap query --recipe <id> --params … --print-plan` — show what a scoped
- * index would cover for this run, without indexing or executing the recipe.
- *
- * The JSON shape is fixed at `{anchor, mode, files}`; the human text also
- * names the recipe, the bound params, every anchor value it could not use, and
- * what the planner found at the configured database path.
- */
 export async function runPrintPlanCmd(opts: PrintPlanOpts): Promise<void> {
   try {
     await bootstrapCodemap({ ...opts, readOnly: true });
@@ -191,7 +183,6 @@ function formatFullReason(reason: PlanFullReason | undefined): string {
   }
 }
 
-/** How the plan was worked out when no index could be read. */
 function scanNote(
   entry: QueryRecipeCatalogEntry,
   values: RecipeParamValues,
@@ -204,13 +195,6 @@ function scanNote(
     : "imports and importers were resolved from the files on disk.";
 }
 
-/**
- * The scoped-mode index note distinguishes the ways the fallback can happen: no
- * index, an index without the planner tables, a stale index, and a read-only
- * open failure. Only the first is fixed by indexing the repo; the second needs
- * a full re-index; the stale index needs the re-index the run would perform; the
- * last needs the file itself looked at.
- */
 function formatIndexNote(
   status: PlannerIndexStatus,
   scan: string,

@@ -72,7 +72,6 @@ afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-/** One edited, one new, one deleted and one renamed file. */
 function changeFiles(): void {
   write(
     "src/edited.ts",
@@ -221,7 +220,6 @@ const TOOLS: [string, (name: string) => object][] = [
   ["node", () => ({ name: "target" })],
 ];
 
-/** Adds a function before every question, so that each one meets an old index. */
 async function askAfterEdits(
   ask: (tool: string, args: object) => Promise<string>,
   read: (uri: string) => Promise<string>,

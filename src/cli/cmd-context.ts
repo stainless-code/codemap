@@ -12,9 +12,6 @@ interface ContextOpts {
   includeCodebaseMap: boolean;
 }
 
-/**
- * Print **`codemap context`** usage.
- */
 export function printContextCmdHelp(): void {
   console.log(`Usage: codemap context [--compact] [--for "<intent>"] [--include-snippets] [--no-codebase-map]
 
@@ -43,9 +40,6 @@ Examples:
 `);
 }
 
-/**
- * Parse `argv` after the bootstrap split: `rest[0]` must be `"context"`.
- */
 export function parseContextRest(rest: string[]):
   | { kind: "help" }
   | { kind: "error"; message: string }
@@ -98,9 +92,6 @@ export function parseContextRest(rest: string[]):
   return { kind: "run", compact, intent, includeSnippets, includeCodebaseMap };
 }
 
-/**
- * Initialize Codemap for `opts.root`, then print the context envelope as JSON.
- */
 export async function runContextCmd(opts: ContextOpts): Promise<void> {
   try {
     await bootstrapCodemap(opts);
