@@ -14,6 +14,7 @@ import { findMissingData } from "./missing-data";
 import { createUnfollowedImports, indexedGraph } from "./package-fallback";
 import type { ImportGraph } from "./package-fallback";
 import type { QueryBindValue } from "./query-engine";
+import { enrichQueryError } from "./query-errors";
 import { getQueryRecipeParams } from "./query-recipes";
 import { topSpecifiers } from "./resolution-coverage";
 
@@ -44,7 +45,7 @@ export interface AnsweredQuery {
 
 export interface AnswerNotices {
   messages: string[];
-  isBlind: boolean;
+  notMeasured: string | undefined;
 }
 
 export function readAnswerNotices(
@@ -72,8 +73,17 @@ export function readAnswerNotices(
     }
     return {
       messages: notices,
-      isBlind: missing.some(({ isBlind }) => isBlind),
+      notMeasured: missing.find(({ isBlind }) => isBlind)?.message,
     };
+  } catch (error) {
+    throw new Error(
+      enrichQueryError(
+        error instanceof Error ? error.message : String(error),
+        db,
+        sql,
+        { adHoc: recipeId === undefined },
+      ),
+    );
   } finally {
     closeDb(db, { readonly: true });
   }

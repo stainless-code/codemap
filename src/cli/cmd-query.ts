@@ -22,7 +22,10 @@ import {
   noLocatableFindingsWarning,
   unusableRowsWarning,
 } from "../application/output-formatters";
-import { compareQueryBaseline } from "../application/query-baseline";
+import {
+  compareQueryBaseline,
+  unmeasuredBaselineMessage,
+} from "../application/query-baseline";
 import { resolveBucketizer } from "../application/query-engine";
 import { assertSingleQueryStatement } from "../application/query-errors";
 import {
@@ -924,11 +927,12 @@ Flags:
                                          before_pattern, after_pattern}.
                             diff-json    Structured diff envelope for agents.
                             codeclimate  GitLab Code Quality JSON array (severity minor; stable fingerprints).
-                            badge        Single-line issue count from locatable rows only
-                                         (codemap: N issues / codemap: clean — same contract as SARIF).
+                            badge        One line with the number of rows: codemap: N found,
+                                         or codemap: not measured (say, no coverage is loaded).
                           Formatted outputs require a flat row list — incompatible with --summary,
                           --group-by, --save-baseline, --baseline (parser rejects at parse time).
-  --badge-style <style>   With --format badge only: markdown (default) or json (codemap-badge/v1 schema).
+  --badge-style <style>   With --format badge only: markdown (default) or json (for a shields.io endpoint
+                          badge, plus count: N, or null when not measured).
                           Agents triage via query JSON rows — badge is presentation for README / CI paste.
   --with-row-keys         Add row_key to each flat JSON row.
   --surface <file>        Write a decision surface (JSON, schema version ${DECISION_SURFACE_VERSION}) for this
@@ -945,6 +949,8 @@ Flags:
                           --summary, --group-by, the baseline verbs and the --print-* inspection
                           flags. Re-running on an unchanged index rewrites the same bytes.
   --summary               Print only the row count (no rows). With --json: {"count": N}. Without: count: N.
+                          When Codemap doesn't have what the query needs (say, no coverage is
+                          loaded), every count is null, in text "not measured".
                           With --group-by, output collapses to {"group_by": "<mode>", "groups": [{key, count}]}.
                           With --baseline, collapses to {baseline, current_row_count, added: N, removed: N}.
                           Useful for dashboards and agent context windows where the rows are noise.
@@ -982,6 +988,8 @@ Flags:
                           must pass an explicit =<name>. Stores SQL, filled rows, row count, current git
                           HEAD (when available), and a timestamp. Re-saving with the same name
                           overwrites in place. Survives --full and SCHEMA_VERSION rebuilds.
+                          Refused when Codemap doesn't have what the query needs (say, no
+                          coverage is loaded).
   --baseline[=<name>]     Diff the current result against the saved baseline of the same name.
                           Output: {baseline:{...}, current_row_count, added: [...], removed: [...]}
                           (with --json) or a two-section terminal dump. Set membership uses
@@ -989,6 +997,7 @@ Flags:
                           unused-imports compares what the finding is, so moved
                           lines don't count; a baseline of it from 0.11 must be saved
                           again. The key actions, when the recipe has them, is for the added rows.
+                          current_row_count, added and removed are null when not measured.
   --baselines             List saved baselines (name, recipe_id, row_count, git_ref, created_at).
   --drop-baseline <name>  Delete a saved baseline. Exits 1 if the name doesn't exist.
   --recipe, -r <id>       Run recipe SQL by id (bundled or project-local; no SQL string on the command line).
@@ -1157,7 +1166,10 @@ export async function runQueryCmd(opts: {
             root: getProjectRoot(),
           });
 
-    const printRows = (rows: readonly unknown[] | undefined): void => {
+    const printRows = (
+      rows: readonly unknown[] | undefined,
+      isMeasured: boolean,
+    ): void => {
       if (opts.withRowKeys) {
         const identity =
           opts.recipeId === undefined
@@ -1193,6 +1205,7 @@ export async function runQueryCmd(opts: {
           bindValues: query.bindValues,
           ci: opts.ci === true,
           badgeStyle: opts.badgeStyle ?? "markdown",
+          isMeasured,
           rows,
         });
         if (result.ok) {
@@ -1209,6 +1222,7 @@ export async function runQueryCmd(opts: {
       const code = printQueryResult(query.sql, {
         json: isJson,
         summary: opts.summary,
+        isMeasured,
         changedFiles,
         recipeActions,
         bindValues: query.bindValues,
@@ -1223,9 +1237,7 @@ export async function runQueryCmd(opts: {
 
     const readAndPrint = (freshness: IndexFreshness | null): void => {
       reportQueryFreshness(freshness);
-      printAnswer();
-      if (!querySucceeded) return;
-      const { messages, isBlind } = readAnswerNotices(
+      const { messages, notMeasured } = readAnswerNotices(
         {
           sql: opts.sql,
           recipeId: opts.recipeId,
@@ -1234,15 +1246,18 @@ export async function runQueryCmd(opts: {
         },
         getProjectRoot(),
       );
+      printAnswer(notMeasured);
+      if (!querySucceeded) return;
       for (const line of messages.flatMap((generalWarning) =>
         stderrNotes({ generalWarning }),
       )) {
         console.error(line);
       }
-      if (opts.ci === true && isBlind) process.exitCode = 1;
+      if (opts.ci === true && notMeasured !== undefined) process.exitCode = 1;
     };
 
-    const printAnswer = (): void => {
+    const printAnswer = (notMeasured: string | undefined): void => {
+      const isMeasured = notMeasured === undefined;
       if (opts.surface !== undefined) {
         const written = writeDecisionSurfaceForQuery({
           path: opts.surface,
@@ -1269,12 +1284,12 @@ export async function runQueryCmd(opts: {
         console.error(
           `Wrote decision surface ${written.path} (${written.row_count} row(s), surface version ${written.version}).`,
         );
-        printRows(written.rows);
+        printRows(written.rows, isMeasured);
         return;
       }
 
       if (opts.withRowKeys) {
-        printRows(undefined);
+        printRows(undefined, isMeasured);
         return;
       }
 
@@ -1290,6 +1305,7 @@ export async function runQueryCmd(opts: {
               : opts.saveBaseline,
           changedFiles,
           bindValues: bindValues.values,
+          notMeasured,
         });
         if (process.exitCode !== 1 || before === 1) querySucceeded = true;
         return;
@@ -1300,6 +1316,7 @@ export async function runQueryCmd(opts: {
           sql: opts.sql,
           json: isJson,
           summary: opts.summary === true,
+          isMeasured,
           baselineName:
             opts.baseline === true ? (opts.recipeId as string) : opts.baseline,
           changedFiles,
@@ -1318,6 +1335,7 @@ export async function runQueryCmd(opts: {
           sql: query.sql,
           json: isJson,
           summary: opts.summary === true,
+          isMeasured,
           groupBy: opts.groupBy,
           changedFiles,
           recipeActions,
@@ -1329,7 +1347,7 @@ export async function runQueryCmd(opts: {
         return;
       }
 
-      printRows(undefined);
+      printRows(undefined, isMeasured);
     };
 
     const preparedQuery: PreparedQueryOptions = {
@@ -1478,6 +1496,7 @@ function printFormattedQuery(
     bindValues: ResolvedRecipeParamValue[] | undefined;
     ci?: boolean;
     badgeStyle: BadgeStyle;
+    isMeasured: boolean;
     rows?: readonly unknown[] | undefined;
   },
 ): FormattedQueryResult {
@@ -1505,6 +1524,7 @@ function printFormattedQuery(
       format: opts.format,
       recipeId: opts.recipeId,
       badgeStyle: opts.badgeStyle,
+      isMeasured: opts.isMeasured,
       projectRoot: getProjectRoot(),
     });
     if (!formatted.ok) {
@@ -1541,6 +1561,7 @@ function runGroupedQuery(opts: {
   sql: string;
   json: boolean;
   summary: boolean;
+  isMeasured: boolean;
   groupBy: GroupByMode;
   changedFiles: Set<string> | undefined;
   recipeActions: readonly RecipeAction[] | undefined;
@@ -1570,15 +1591,14 @@ function runGroupedQuery(opts: {
   }
 
   const grouped = groupRowsBy(rows, bucketize.fn, bucketize.noBucketLabel);
+  const counts = grouped.map(({ key, count }) => ({
+    key,
+    count: opts.summary && !opts.isMeasured ? null : count,
+  }));
 
   if (opts.json) {
     if (opts.summary) {
-      console.log(
-        JSON.stringify({
-          group_by: opts.groupBy,
-          groups: grouped.map((g) => ({ key: g.key, count: g.count })),
-        }),
-      );
+      console.log(JSON.stringify({ group_by: opts.groupBy, groups: counts }));
     } else {
       console.log(
         JSON.stringify({
@@ -1597,11 +1617,13 @@ function runGroupedQuery(opts: {
   }
   if (opts.summary) {
     console.log(`group_by: ${opts.groupBy}`);
-    for (const g of grouped) console.log(`  ${g.key}: ${g.count}`);
+    for (const { key, count } of counts) {
+      console.log(`  ${key}: ${count ?? "not measured"}`);
+    }
     return;
   }
   console.log(`group_by: ${opts.groupBy}`);
-  console.table(grouped.map((g) => ({ key: g.key, count: g.count })));
+  console.table(counts);
 }
 
 function runSaveBaseline(opts: {
@@ -1611,6 +1633,7 @@ function runSaveBaseline(opts: {
   baselineName: string;
   changedFiles: Set<string> | undefined;
   bindValues: ResolvedRecipeParamValue[] | undefined;
+  notMeasured: string | undefined;
 }) {
   let rows: unknown[];
   try {
@@ -1621,6 +1644,13 @@ function runSaveBaseline(opts: {
   } catch (err) {
     emitErrorMaybeJson(
       err instanceof Error ? err.message : String(err),
+      opts.json,
+    );
+    return;
+  }
+  if (opts.notMeasured !== undefined) {
+    emitErrorMaybeJson(
+      unmeasuredBaselineMessage(opts.baselineName, opts.notMeasured),
       opts.json,
     );
     return;
@@ -1670,6 +1700,7 @@ function runBaselineDiff(opts: {
   sql: string;
   json: boolean;
   summary: boolean;
+  isMeasured: boolean;
   baselineName: string;
   changedFiles: Set<string> | undefined;
   recipeActions: readonly RecipeAction[] | undefined;
@@ -1683,6 +1714,7 @@ function runBaselineDiff(opts: {
     bindValues: opts.bindValues,
     changedFiles: opts.changedFiles,
     summary: opts.summary,
+    isMeasured: opts.isMeasured,
     recipeActions: opts.recipeActions,
     recipeId: opts.recipeId,
     root: getProjectRoot(),
@@ -1694,30 +1726,23 @@ function runBaselineDiff(opts: {
     return;
   }
 
-  if (opts.summary) {
-    const added = result.added as number;
-    const removed = result.removed as number;
-    if (opts.json) {
-      console.log(JSON.stringify(result));
-    } else {
-      console.log(
-        `baseline "${result.baseline.name}": ${result.baseline.row_count} rows → ${result.current_row_count} rows  (+${added} / -${removed})`,
-      );
-    }
-    return;
-  }
-
-  const added = result.added as unknown[];
-  const removed = result.removed as unknown[];
-
   if (opts.json) {
     console.log(JSON.stringify(result));
     return;
   }
 
-  console.log(
-    `baseline "${result.baseline.name}": ${result.baseline.row_count} rows → ${result.current_row_count} rows  (+${added.length} / -${removed.length})`,
-  );
+  const { baseline, current_row_count, added, removed } = result;
+  const saved = `baseline "${baseline.name}": ${baseline.row_count} rows`;
+  if (added === null || removed === null) {
+    console.log(`${saved} → not measured`);
+    return;
+  }
+  const current = `${saved} → ${current_row_count} rows`;
+  if (typeof added === "number" || typeof removed === "number") {
+    console.log(`${current}  (+${added} / -${removed})`);
+    return;
+  }
+  console.log(`${current}  (+${added.length} / -${removed.length})`);
   if (added.length > 0) {
     console.log(`\n  added (+${added.length}):`);
     console.table(added);

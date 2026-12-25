@@ -168,6 +168,98 @@ LEFT JOIN coverage c ON c.file_path = s.file_path`,
   });
 });
 
+describe("a count of what was not measured", () => {
+  const project = createProject({
+    "a.ts": 'import "./b";\nexport function a() {}',
+    "b.ts": "export const b = 1;",
+  });
+
+  it.each([
+    [["--recipe", "symbols-by-crap-score", "--summary"], "count: not measured"],
+    [
+      ["--recipe", "symbols-by-crap-score", "--summary", "--json"],
+      '{"count":null}',
+    ],
+    [["--recipe", "clones", "--summary", "--json"], '{"count":null}'],
+    [["--recipe", "rule-violations", "--summary", "--json"], '{"count":null}'],
+    [["--recipe", "find-console-calls", "--summary"], "count: 0"],
+    [["--recipe", "find-console-calls", "--summary", "--json"], '{"count":0}'],
+    [["--recipe", "fan-in", "--summary", "--json"], '{"count":1}'],
+    [
+      ["--recipe", "symbols-by-crap-score", "--format", "badge"],
+      "codemap: not measured",
+    ],
+    [
+      ["--recipe", "symbols-by-crap-score", "--position", "--format", "badge"],
+      "codemap: not measured",
+    ],
+    [
+      ["--recipe", "find-console-calls", "--format", "badge"],
+      "codemap: 0 found",
+    ],
+    [["--recipe", "fan-in", "--format", "badge"], "codemap: 1 found"],
+    [["--recipe", "index-summary", "--format", "badge"], "codemap: 1 found"],
+  ])("%p prints %s", (args, answer) => {
+    const result = project.run("query", ...args);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim()).toBe(answer);
+  });
+
+  it("is not measured in every group", () => {
+    const args = [
+      "--summary",
+      "--group-by",
+      "directory",
+      "SELECT 'src/a.ts' AS path, COUNT(*) FROM coverage",
+    ];
+    expect(project.run("query", ...args).stdout).toBe(
+      "group_by: directory\n  src: not measured\n",
+    );
+    expect(JSON.parse(project.run("query", "--json", ...args).stdout)).toEqual({
+      group_by: "directory",
+      groups: [{ key: "src", count: null }],
+    });
+  });
+
+  describe("in a baseline", () => {
+    const copies = createProject(
+      { "a.ts": "export const a = 1;" },
+      { clones: { enabled: true } },
+    );
+    const sql =
+      "SELECT path FROM files, (SELECT COUNT(*) FROM clone_groups) WHERE path = 'a.ts'";
+    beforeAll(() => {
+      const saved = copies.run("query", "--save-baseline=copies", sql);
+      expect(saved.status, saved.stderr).toBe(0);
+      copies.configure({});
+    });
+
+    it.each([[[]], [["--summary"]]])("is not compared, %p", (form) => {
+      const compare = [...form, "--baseline=copies", sql];
+      const json = copies.run("query", "--json", ...compare);
+      expect(JSON.parse(json.stdout)).toMatchObject({
+        baseline: { row_count: 1 },
+        current_row_count: null,
+        added: null,
+        removed: null,
+      });
+      expect(json.stderr).toContain(CLONES_OFF);
+      expect(copies.run("query", ...compare).stdout).toBe(
+        'baseline "copies": 1 rows → not measured\n',
+      );
+    });
+
+    it("is not saved", () => {
+      const refused = copies.run("query", "--json", "--save-baseline=new", sql);
+      expect(refused.status).toBe(1);
+      expect(JSON.parse(refused.stdout).error).toStartWith(
+        `codemap: baseline "new" not saved. ${CLONES_OFF}`,
+      );
+      expect(copies.run("query", "--baselines").stdout).not.toContain("new");
+    });
+  });
+});
+
 describe("a gate on data that is missing", () => {
   const project = createProject({ "a.ts": "export function a() {}" });
 
@@ -444,8 +536,15 @@ describe("exports that Codemap can't read", () => {
 
 describe("over MCP and HTTP", () => {
   installCodemapTestTeardown();
-  const project = createProject({ "a.ts": "export const a = 1;" });
+  const project = createProject(
+    { "a.ts": "export const a = 1;" },
+    { clones: { enabled: true } },
+  );
+  const ALL_COPIES = "SELECT * FROM clone_groups";
   beforeAll(() => {
+    const saved = project.run("query", "--save-baseline=copies", ALL_COPIES);
+    expect(saved.status, saved.stderr).toBe(0);
+    project.configure({});
     expect(project.run("--full").status).toBe(0);
   });
 
@@ -465,6 +564,103 @@ describe("over MCP and HTTP", () => {
     ],
     ["decision_surface", { sql: "SELECT * FROM clone_groups" }],
   ])("%s says it once, for %p", async (name, args) => {
+    const content = await askMcp(name, args);
+    expect(content.filter((text) => text.includes(CLONES_OFF))).toHaveLength(1);
+    expect(content.findLast((text) => text.includes(CLONES_OFF))).toStartWith(
+      "@codemap/warning\n",
+    );
+
+    const { warning, status } = await askHttp(name, args);
+    expect(status).toBe(200);
+    expect(warning).toContain(CLONES_OFF);
+  });
+
+  it.each([
+    [{ sql: ALL_COPIES }, CLONES_OFF],
+    [{ recipe: "exports-by-coverage" }, "No coverage data is loaded"],
+  ])("save_baseline refuses what was not measured: %p", async (source, why) => {
+    const args = { name: "new", ...source };
+    const refusal = `codemap: baseline "new" not saved. ${why}`;
+    const [text = ""] = await askMcp("save_baseline", args);
+    expect(JSON.parse(text).error).toStartWith(refusal);
+    const { body, status } = await askHttp("save_baseline", args);
+    expect(status).toBe(400);
+    expect(JSON.parse(body).error).toStartWith(refusal);
+  });
+
+  it("save_baseline fills in the parameters of a recipe", async () => {
+    const all = { name: "sizes", recipe: "files-largest" };
+    const none = { ...all, params: { row_limit: 0 } };
+    for (const [args, row_count] of [
+      [all, 1],
+      [none, 0],
+    ] as const) {
+      const [text = ""] = await askMcp("save_baseline", args);
+      expect(JSON.parse(text)).toMatchObject({ saved: "sizes", row_count });
+      const { body } = await askHttp("save_baseline", args);
+      expect(JSON.parse(body)).toMatchObject({ saved: "sizes", row_count });
+    }
+  });
+
+  const grouped = (sql: string) => ({
+    sql,
+    summary: true,
+    group_by: "directory",
+  });
+  it.each([
+    ["query_recipe", { recipe: "clones", summary: true }, { count: null }],
+    [
+      "query",
+      { sql: "SELECT * FROM clone_groups", summary: true },
+      { count: null },
+    ],
+    [
+      "query",
+      grouped("SELECT 'src/a.ts' AS path, COUNT(*) FROM clone_groups"),
+      { group_by: "directory", groups: [{ key: "src", count: null }] },
+    ],
+    [
+      "query",
+      grouped("SELECT 'src/a.ts' AS path FROM files WHERE path = 'a.ts'"),
+      { group_by: "directory", groups: [{ key: "src", count: 1 }] },
+    ],
+    ["query_recipe", { recipe: "fan-out", summary: true }, { count: 0 }],
+    [
+      "query_batch",
+      {
+        summary: true,
+        statements: ["SELECT * FROM clone_groups", "SELECT * FROM markers"],
+      },
+      [{ count: null }, { count: 0 }],
+    ],
+    [
+      "query",
+      { sql: ALL_COPIES, baseline: "copies" },
+      { current_row_count: null, added: null, removed: null },
+    ],
+    [
+      "query_recipe",
+      { recipe: "clones", format: "badge", badge_style: "json" },
+      {
+        schemaVersion: 1,
+        label: "codemap",
+        message: "not measured",
+        color: "lightgrey",
+        count: null,
+      },
+    ],
+  ])(
+    "%s counts nothing as 0 that wasn't measured, for %j",
+    async (name, args, answer) => {
+      const [text = ""] = await askMcp(name, args);
+      expect(JSON.parse(text)).toMatchObject(answer);
+      const { body, status } = await askHttp(name, args);
+      expect(status, body).toBe(200);
+      expect(JSON.parse(body)).toMatchObject(answer);
+    },
+  );
+
+  async function askMcp(name: string, args: object): Promise<string[]> {
     await createCodemap({ root: project.root });
     const server = createMcpServer({ version: "0", root: project.root });
     const client = new Client({ name: "test", version: "0" });
@@ -473,18 +669,15 @@ describe("over MCP and HTTP", () => {
     try {
       const { content } = (await client.callTool({
         name,
-        arguments: args,
+        arguments: { ...args },
       })) as { content: { text: string }[] };
-      expect(
-        content.filter(({ text }) => text.includes(CLONES_OFF)),
-      ).toHaveLength(1);
-      expect(
-        content.findLast(({ text }) => text.includes(CLONES_OFF))?.text,
-      ).toStartWith("@codemap/warning\n");
+      return content.map(({ text }) => text);
     } finally {
       await server.close();
     }
+  }
 
+  async function askHttp(name: string, args: object) {
     const http = createServer(
       (req, res) =>
         void handleRequest(req, res, {
@@ -503,11 +696,13 @@ describe("over MCP and HTTP", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(args),
       });
-      expect(response.status).toBe(200);
-      expect(response.headers.get("X-Codemap-Warning")).toContain(CLONES_OFF);
-      await response.text();
+      return {
+        body: await response.text(),
+        status: response.status,
+        warning: response.headers.get("X-Codemap-Warning"),
+      };
     } finally {
       http.close();
     }
-  });
+  }
 });

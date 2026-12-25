@@ -1,0 +1,116 @@
+---
+title: Tenets
+description: How Codemap decides what it does and what it doesn't do.
+search:
+  tags: ["concept"]
+---
+
+Each rule below comes with an example you can run. The answers are from Codemap 0.14 on its own code, shortened to the columns that matter. To get the same ones, [install Codemap](/guides/getting-started#install) 0.14 or later and check out this version:
+
+```bash
+git clone --depth 1 --branch '@stainless-code/codemap@0.13.1' https://github.com/stainless-code/codemap
+cd codemap
+```
+
+## Codemap measures, you decide
+
+```bash
+codemap query --recipe large-functions --position --params row_limit=1 --json
+```
+
+```json
+[{ "name": "main", "file_path": "src/cli/main.ts", "body_line_count": 760,
+   "position_pct": 99.9, "compared_with": "3223 functions outside tests" }]
+```
+
+Our longest function has 760 lines and is longer than 99.9 % of the 3223 functions outside tests. Codemap doesn't say whether that is too long. You or your agent can, because you know what the function is for.
+
+Anybody can check the number. The same code, Git history, coverage report, settings and Codemap version give the same rows. See [Numbers with context](/recipes#numbers-with-context).
+
+## Every recipe shows its SQL
+
+```bash
+codemap query --print-sql files-largest
+```
+
+```sql
+SELECT path, line_count, size, language
+FROM files
+WHERE language IN ('ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'css', 'sh')
+  AND path NOT GLOB '.yarn/*'
+  AND path NOT GLOB '*/.yarn/*'
+ORDER BY line_count DESC, path ASC
+LIMIT ?
+```
+
+If you disagree with a definition, copy the SQL and change it. `codemap recipes files-largest --json` has the description too. All of them are in the [recipe catalog](/recipes).
+
+Commands that aren't recipes, such as `impact`, `affected` and `audit`, have no SQL to print. They read the same index, and `codemap schema` lists its tables.
+
+## Limits are yours
+
+```bash
+codemap gate
+```
+
+```text
+No gates are configured (looked in …)
+Gates: pass
+```
+
+Codemap has no opinion on how long a function may be, so no finding fails a run until you [write a gate](/guides/gates) or add `--ci` to a command. A gate that fails shows your number: "23 found, your limit is 20".
+
+Many recipes show only the top of a list. How many rows you get is a parameter, and `row_limit=-1` means all of them where a recipe has it.
+
+## Unknown is unknown
+
+```bash
+codemap query --recipe fan-in --params row_limit=1 --json
+```
+
+```json
+[{ "to_path": "src/db.ts", "fan_in": 163, "coverage_pct": null }]
+```
+
+```text
+No coverage data is loaded, so coverage is not measured in this answer (null or left out).
+```
+
+A value or a count that wasn't measured is `null`. Coverage of 0 means that the tests ran and never reached the code. A gate that needs coverage fails without it. See [Not measured is not 0%](/guides/coverage-churn#not-measured-is-not-0).
+
+## Your code stays on your machine
+
+The index is a SQLite file in your project, `.codemap/index.db`. Codemap doesn't send your code or usage data anywhere. Turn off your network and ask:
+
+```bash
+codemap query --ephemeral --recipe files-largest --params row_limit=1 --json
+```
+
+```json
+[{ "path": "src/application/heritage-resolver.test.ts", "line_count": 4200 }]
+```
+
+This is what does use the network:
+
+- Installing Codemap downloads it.
+- If your project [pins a version](/guides/getting-started#pin-a-version-for-the-project) that you don't have yet, Codemap downloads that version from GitHub once.
+- In a partial clone, Git fetches the file contents you don't have yet from your remote, for the commit you are on and for older ones.
+- The [GitHub Action](/guides/github-action) runs on GitHub. It downloads Node, a package-manager detector and Codemap. It uploads its findings to Code Scanning unless you set `upload-sarif: "false"`, and comments on the pull request if you set `pr-comment: "true"`.
+- `codemap serve` answers only your own machine, unless you give it another `--host`.
+- An agent that asks Codemap gets the rows, and usually sends them to its model provider.
+
+## Honest about its limits
+
+```bash
+codemap query --recipe index-summary --json
+```
+
+```json
+[{ "calls": 56466, "calls_with_target": 19763, "calls_unresolved": 22145 }]
+```
+
+- Codemap couldn't resolve 22145 of these 56466 calls. Most are methods called on a value, where you need the type to know the target. Codemap doesn't work out types.
+- It reads the structure of TypeScript, JavaScript and CSS. In shell, Markdown, JSON and YAML files it only counts lines and finds notes such as `TODO`. It doesn't read other languages, or the code in `.vue`, `.svelte`, `.astro` and `.mdx` files.
+- It knows coverage only when you [load a report](/guides/coverage-churn).
+
+For renames, types, text search or many languages, other tools are better. [When to skip](/concepts/when-to-skip) says which, and [Comparison](/concepts/comparison) names similar ones.

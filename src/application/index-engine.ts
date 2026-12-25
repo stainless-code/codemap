@@ -1791,6 +1791,7 @@ export function printQueryResult(
   opts?: {
     json?: boolean;
     summary?: boolean;
+    isMeasured?: boolean;
     changedFiles?: Set<string> | undefined;
     recipeActions?: readonly RecipeAction[] | undefined;
     bindValues?: QueryBindValue[] | undefined;
@@ -1825,11 +1826,10 @@ export function printQueryResult(
       });
     }
     if (summary) {
-      if (json) {
-        console.log(JSON.stringify({ count: rows.length }));
-      } else {
-        console.log(`count: ${rows.length}`);
-      }
+      const count = opts?.isMeasured === false ? null : rows.length;
+      console.log(
+        json ? JSON.stringify({ count }) : `count: ${count ?? "not measured"}`,
+      );
     } else if (json) {
       console.log(JSON.stringify(rows));
       for (const line of stderrNotes(answerActions(rows, recipeActions))) {

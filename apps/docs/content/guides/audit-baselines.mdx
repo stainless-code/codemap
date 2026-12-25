@@ -26,7 +26,7 @@ codemap query --baselines
 codemap query --drop-baseline pre-refactor
 ```
 
-`--baseline` returns `{ baseline, current_row_count, added, removed }` from filled rows and compares exact row JSON. Only `unused-imports` compares by what the finding is, so line moves and used-name edits do not count as changes there. The full diff and `--summary` counts agree. Incompatible with non-`json` `--format` / `--group-by`. Ad-hoc SQL must pass an explicit `=<name>` on `--save-baseline`. A `unused-imports` baseline saved before its identity columns existed must be saved again.
+`--baseline` returns `{ baseline, current_row_count, added, removed }` from filled rows and compares exact row JSON. Only `unused-imports` compares by what the finding is, so line moves and used-name edits do not count as changes there. The full diff and `--summary` counts agree. When Codemap doesn't have what the query needs, such as coverage, `current_row_count`, `added` and `removed` are `null`, and `--save-baseline` is refused. Incompatible with non-`json` `--format` / `--group-by`. Ad-hoc SQL must pass an explicit `=<name>` on `--save-baseline`. A `unused-imports` baseline saved before its identity columns existed must be saved again.
 
 ## audit --base (PR merge-base)
 
