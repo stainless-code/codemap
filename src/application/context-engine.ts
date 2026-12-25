@@ -6,7 +6,7 @@ import { hashContent } from "../hash";
 import { OUTCOME_ALIASES } from "../outcome-aliases";
 import { pathEscapesProjectRoot } from "../path-containment";
 import { CODEMAP_VERSION } from "../version";
-import { readLocalHistory } from "./git-tree";
+import { hasNoFileLists } from "./churn-ingest";
 import { computeIndexFreshness } from "./index-freshness";
 import type { IndexFreshness } from "./index-freshness";
 import { NO_FILE_LISTS } from "./missing-data";
@@ -453,10 +453,9 @@ export function composeStartHere(
     }),
   };
   if (index_summary.file_churn === 0) {
-    start.churn_hint =
-      readLocalHistory(opts.projectRoot) === "commits"
-        ? NO_FILE_LISTS
-        : "file_churn is empty — run `codemap` (git history) or `ingest_churn` / `codemap ingest-churn <json>` / config `churn.file` before `churn-complexity`.";
+    start.churn_hint = hasNoFileLists(db)
+      ? NO_FILE_LISTS
+      : "file_churn is empty — run `codemap` (git history) or `ingest_churn` / `codemap ingest-churn <json>` / config `churn.file` before `churn-complexity`.";
   }
   return start;
 }

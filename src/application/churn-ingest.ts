@@ -24,7 +24,7 @@ import {
   getProjectRoot,
 } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
-import { readLocalHistory } from "./git-tree";
+import { lacksObjects, readLocalHistory } from "./git-tree";
 import type { LocalHistory } from "./git-tree";
 import { ingestChurnFromConfigPath } from "./ingest-churn-run";
 
@@ -313,6 +313,11 @@ function churnFingerprint(
   localHistory: LocalHistory,
 ): string {
   return `${halfLifeDays}|${since ?? ""}|${localHistory}`;
+}
+
+export function hasNoFileLists(db: CodemapDatabase): boolean {
+  const suffix: `|${LocalHistory}` = "|commits";
+  return getMeta(db, META_CHURN_CONFIG_FINGERPRINT)?.endsWith(suffix) === true;
 }
 
 function stampChurnMeta(
@@ -643,8 +648,7 @@ export function ingestFileChurnFromGit(
   const localHistory = options.localHistory ?? readLocalHistory(projectRoot);
   const fingerprint = churnFingerprint(halfLife, since, localHistory);
   if (localHistory === "commits") {
-    const reason =
-      "skipped: this partial clone lacks the file lists of old commits";
+    const reason = "skipped: this clone lacks the file lists of old commits";
     if (!quiet) console.error(`[churn] ${reason}`);
     replaceFileChurn(db, [], "git");
     stampChurnMeta(db, head, fingerprint);
@@ -665,6 +669,15 @@ export function ingestFileChurnFromGit(
         merge ? scopePaths : undefined,
         ignoresCase,
       );
+  if (!log.ok && lacksObjects(log.stderr)) {
+    return ingestFileChurnFromGit(db, {
+      ...options,
+      history: undefined,
+      // External: Git may have all contents of some files, but not of others.
+      scopePaths: undefined,
+      localHistory: localHistory === "contents" ? "names" : "commits",
+    });
+  }
   if (
     (!log.ok || log.stdout.trim() === "") &&
     since !== null &&

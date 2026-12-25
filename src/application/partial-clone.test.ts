@@ -19,6 +19,10 @@ const HISTORY =
   "SELECT file_path, commit_count, lines_added, lines_removed, last_commit_at FROM file_churn ORDER BY file_path";
 const NO_LINES = "added and removed lines are not measured";
 const NO_LISTS = "lacks the file lists of old commits";
+const STEPS =
+  "complete the clone with `git config --unset remote.origin.partialclonefilter` and `git fetch --refetch`, then run `codemap --full`";
+const NO_DOWNLOAD =
+  /[:.] The files of the base commit \S+ aren't in this clone, and Git could not download them\. Git says: (?:fatal|error): .+\n$/;
 const DAY = "2026-01-01T00:00:00.000Z";
 
 const tempDir = tempDirs();
@@ -99,6 +103,7 @@ describe("a clone with --filter=blob:none", () => {
       row("b.ts", 1, null, null),
     ]);
     expect(result.stderr).toContain(NO_LINES);
+    expect(result.stderr).toContain(STEPS);
     expect(countDownloads(root)).toBe(downloads);
   });
 
@@ -119,7 +124,7 @@ describe("a clone with --filter=blob:none", () => {
     expect(result.answer()).toMatchObject([
       { file_path: "a.ts", weighted_commits: 2, churn_complexity_score: 2 },
     ]);
-    expect(result.stderr).not.toContain("partial clone");
+    expect(result.stderr).not.toContain("This clone lacks");
   });
 
   it("fails a gate on lines instead of passing it", () => {
@@ -171,18 +176,97 @@ describe("a clone with --filter=blob:none", () => {
       row("a.ts", 2, 2, 0),
       row("b.ts", 3, 3, 2),
     ]);
-    expect(result.stderr).not.toContain("partial clone");
+    expect(result.stderr).not.toContain("This clone lacks");
   });
 });
 
-it("downloads nothing for a clone that lost its filter setting", () => {
-  const { root, run } = createClone("blob:none");
+describe.each([
+  ["remote", ["remote", "remove", "origin"]],
+  ["filter setting", ["config", "--unset", "remote.origin.partialclonefilter"]],
+])("a partial clone that lost its %s", (_, loseIt) => {
+  it("counts the commits, and no lines, also after a commit", () => {
+    const { root, run } = createClone("blob:none");
+    gitRun(root, ...loseIt);
+    const downloads = countDownloads(root);
+    const first = run("query", "--json", HISTORY);
+    expect(first.answer()).toEqual([
+      row("a.ts", 2, null, null),
+      row("b.ts", 1, null, null),
+    ]);
+    expect(first.stderr).toContain(NO_LINES);
+
+    commitProjectFiles(root, "three", { "c.ts": "export const c = 3;\n" });
+    expect(run("query", "--json", HISTORY).answer()).toEqual([
+      row("a.ts", 2, null, null),
+      row("b.ts", 1, null, null),
+      row("c.ts", 1, null, null),
+    ]);
+    expect(countDownloads(root)).toBe(downloads);
+  });
+
+  it("says that there are no file lists", () => {
+    const { root, run } = createClone("tree:0");
+    gitRun(root, ...loseIt);
+    const downloads = countDownloads(root);
+    const { stderr, answer } = run("query", "--json", HISTORY);
+    expect(answer()).toEqual([]);
+    expect(stderr).toContain(NO_LISTS);
+    expect(countDownloads(root)).toBe(downloads);
+  });
+});
+
+it("measures no lines at all once one file lacks old contents", () => {
+  const { source, root, run } = createClone("blob:none");
   gitRun(root, "config", "--unset", "remote.origin.partialclonefilter");
-  const downloads = countDownloads(root);
-  const result = run("--full");
-  expect(result.status, result.stderr).toBe(0);
-  expect(result.stderr).toContain("[churn] skipped: git log failed");
-  expect(countDownloads(root)).toBe(downloads);
+  gitRun(root, "fetch", "-q", "--refetch");
+  expect(run("query", "--json", HISTORY).answer()).toEqual([
+    row("a.ts", 2, 2, 0),
+    row("b.ts", 1, 1, 0),
+  ]);
+
+  commitProjectFiles(source, "three", { "b.ts": "export const b = 3;\n" });
+  commitProjectFiles(source, "four", { "b.ts": "export const b = 4;\n" });
+  gitRun(root, "fetch", "-q", "--filter=blob:none", "origin");
+  gitRun(root, "merge", "-q", "origin/main");
+  gitRun(root, "remote", "remove", "origin");
+  expect(run("query", "--json", HISTORY).answer()).toEqual([
+    row("a.ts", 2, null, null),
+    row("b.ts", 3, null, null),
+  ]);
+});
+
+describe.each(["blob:none", "tree:0"] as const)(
+  "a base commit that Git can't download, with --filter=%s",
+  (filter) => {
+    const { offline } = createClone(filter);
+    beforeAll(() => {
+      expect(offline("--full").status).toBe(0);
+    });
+
+    it.each([
+      [["audit", "--base", "HEAD~1"]],
+      [["query", "--recipe", "large-functions", "--base", "HEAD~1"]],
+    ])("%p says so in one line", (args) => {
+      const result = offline(...args);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(NO_DOWNLOAD);
+      expect(result.stderr.trim().split("\n")).toHaveLength(1);
+    });
+  },
+);
+
+it("says so too when --changed-since needs old contents for a rename", () => {
+  const { source, root, offline } = createClone("blob:none");
+  const text = Array.from({ length: 9 }, (_, i) => `// line ${i}\n`).join("");
+  commitProjectFiles(source, "three", { "old.ts": text });
+  gitRun(source, "mv", "old.ts", "new.ts");
+  commitProjectFiles(source, "four", { "new.ts": `${text}// more\n` });
+  gitRun(root, "pull", "-q");
+  expect(offline("--full").status).toBe(0);
+  const sql = "SELECT path FROM files";
+  const result = offline("query", "--changed-since", "HEAD~1", sql);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toMatch(NO_DOWNLOAD);
 });
 
 describe("a clone with --filter=tree:0", () => {
@@ -201,6 +285,7 @@ describe("a clone with --filter=tree:0", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.answer()).toEqual([]);
     expect(result.stderr).toContain(NO_LISTS);
+    expect(result.stderr).toContain(STEPS);
   };
 
   it("reads the files, and says why there is no history", () => {

@@ -709,39 +709,47 @@ export interface QueryBatchArgs {
   group_by?: GroupByMode;
 }
 
+export function answerQueryBatch(
+  args: QueryBatchArgs,
+  root: string,
+): { results: unknown[]; messages: string[] } {
+  const resolveChanged = makeChangedFilesResolver(root);
+  const messages = new Set<string>();
+  const results = args.statements.map((item) => {
+    try {
+      const merged = mergeBatchItem(item, args);
+      const changed = resolveChanged(merged.changed_since);
+      if (changed && typeof changed === "object" && "error" in changed) {
+        return { error: changed.error };
+      }
+      const notices = readNotices({ sql: merged.sql }, root);
+      const payload = executeQuery({
+        sql: merged.sql,
+        summary: merged.summary,
+        isMeasured: notices?.notMeasured === undefined,
+        changedFiles: changed as Set<string> | undefined,
+        groupBy: merged.group_by,
+        adHoc: true,
+        root,
+      });
+      if (!isEnginePayloadError(payload)) {
+        for (const message of notices?.messages ?? []) messages.add(message);
+      }
+      return payload;
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
+    }
+  });
+  return { results, messages: [...messages] };
+}
+
 export function handleQueryBatch(
   args: QueryBatchArgs,
   root: string,
 ): ToolResult {
   try {
-    const resolveChanged = makeChangedFilesResolver(root);
-    const messages = new Set<string>();
-    const results = args.statements.map((item) => {
-      try {
-        const merged = mergeBatchItem(item, args);
-        const changed = resolveChanged(merged.changed_since);
-        if (changed && typeof changed === "object" && "error" in changed) {
-          return { error: changed.error };
-        }
-        const notices = readNotices({ sql: merged.sql }, root);
-        const payload = executeQuery({
-          sql: merged.sql,
-          summary: merged.summary,
-          isMeasured: notices?.notMeasured === undefined,
-          changedFiles: changed as Set<string> | undefined,
-          groupBy: merged.group_by,
-          adHoc: true,
-          root,
-        });
-        if (!isEnginePayloadError(payload)) {
-          for (const message of notices?.messages ?? []) messages.add(message);
-        }
-        return payload;
-      } catch (e) {
-        return { error: e instanceof Error ? e.message : String(e) };
-      }
-    });
-    return withWarnings(ok(results), [...messages]);
+    const { results, messages } = answerQueryBatch(args, root);
+    return withWarnings(ok(results), messages);
   } catch (e) {
     return err(e instanceof Error ? e.message : String(e), 500);
   }

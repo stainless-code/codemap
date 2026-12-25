@@ -4,7 +4,7 @@ import { includeNoMatchMessage, isDefaultInclude } from "../config";
 import { getMeta, META_CLONES_ENABLED_KEY, META_FTS5_ENABLED_KEY } from "../db";
 import type { CodemapDatabase } from "../db";
 import { getChurnFilePath, getCodemapConfig } from "../runtime";
-import { readLocalHistory } from "./git-tree";
+import { hasNoFileLists } from "./churn-ingest";
 import type { QueryBindValue } from "./query-engine";
 import { getQueryRecipeParams } from "./query-recipes";
 import type { RecipeParam } from "./query-recipes";
@@ -26,7 +26,7 @@ export const EXPORT_RECIPES: ReadonlySet<string> = new Set([
 const SOURCES: readonly {
   tables: readonly string[];
   isMissing: (db: CodemapDatabase) => boolean;
-  message: string | (() => string);
+  message: string | ((db: CodemapDatabase) => string);
 }[] = [
   {
     tables: ["clone_groups", "clone_instances", "clone_token_streams"],
@@ -53,11 +53,12 @@ const SOURCES: readonly {
   },
 ];
 
-export const NO_FILE_LISTS =
-  "This partial clone lacks the file lists of old commits, so Codemap didn't read the Git history and this answer says nothing about changes. Clone with `--filter=blob:none` or without a filter, or load the history with `codemap ingest-churn <file>`.";
+const COMPLETE_CLONE =
+  "complete the clone with `git config --unset remote.origin.partialclonefilter` and `git fetch --refetch`, then run `codemap --full`";
 
-const NO_CHANGED_LINES =
-  "This partial clone lacks the contents of old files, so added and removed lines are not measured in this answer (null). Commit counts and dates are complete. To measure the lines, clone without `--filter`.";
+export const NO_FILE_LISTS = `This clone lacks the file lists of old commits, so Codemap didn't read the Git history and this answer says nothing about changes. To read it, ${COMPLETE_CLONE}. Or load the history with \`codemap ingest-churn <file>\`.`;
+
+const NO_CHANGED_LINES = `This clone lacks the contents of old files, so added and removed lines are not measured in this answer (null). Commit counts and dates are complete. To measure the lines, ${COMPLETE_CLONE}.`;
 
 const RULE_RECIPE = "rule-violations";
 
@@ -110,7 +111,7 @@ export function findMissingData(
       source.isMissing(db),
   ).map((source) => ({
     message:
-      typeof source.message === "string" ? source.message : source.message(),
+      typeof source.message === "string" ? source.message : source.message(db),
     isBlind: source.tables.some((table) => tables.has(table)),
   }));
   const lines = reported.has("file_churn") ? changedLinesIn(sql) : undefined;
@@ -145,12 +146,12 @@ function missingInclude(db: CodemapDatabase): MissingData | undefined {
   };
 }
 
-function noHistoryMessage(): string {
+function noHistoryMessage(db: CodemapDatabase): string {
   const churnFile = getChurnFilePath();
   if (churnFile !== null && !existsSync(churnFile)) {
     return `The configured churn file ${churnFile} does not exist, and the index has no churn rows, so this answer says nothing about changes. Run Codemap in a Git repository, or load the history with \`codemap ingest-churn <file>\`.`;
   }
-  return readLocalHistory(getCodemapConfig().root) === "commits"
+  return hasNoFileLists(db)
     ? NO_FILE_LISTS
     : "The index has no Git history, so this answer says nothing about changes. Run Codemap in a Git repository, or load the history with `codemap ingest-churn <file>`.";
 }
