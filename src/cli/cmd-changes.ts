@@ -26,7 +26,9 @@ Also exports that packages gained or lost, removed exports that are still
 imported, new import cycles, and what Codemap can't know about this change.
 
 Order: files outside the change that use the declaration, then the difference
-in lines. Declarations in test files are not listed.
+in lines. Added declarations that nothing outside the change uses and no package
+entry exports come last, with one short line each. Declarations in test files
+are not listed.
 
 Flags:
   --base <ref>   Branch, tag or commit (default HEAD: uncommitted work only).

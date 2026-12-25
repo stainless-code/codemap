@@ -24,11 +24,11 @@ The change starts at the merge base of `--base` and `HEAD` and ends at the worki
 
 - **`isPlainObject`** function `packages/query-core/src/utils.ts:571`: changed, other signature; used in 1 file, 0 outside this change: `packages/query-core/src/utils.ts:354`; lines 35 → 10 (60.3%), cognitive complexity 6 → 2 (82.6%); used in 2 test files: `packages/query-core/src/__tests__/utils.test-d.tsx` +1
 
-Removed, and no file outside this change used them: `hasObjectPrototype`.
+Removed, and no file outside this change used or imported them, tests included: `hasObjectPrototype`.
 
 ### Unknown
 
-- Changed files that aren't TypeScript or JavaScript: .md 1
+- Changed files that aren't TypeScript or JavaScript: `.md` 1
 - Coverage wasn't measured
 ```
 
@@ -39,25 +39,29 @@ One entry per declaration that was added, changed, removed or moved: functions, 
 | Fact | JSON | Measured as |
 | --- | --- | --- |
 | Changed | `change` | The code differs. Changed comments and blank lines are only counted (`only_comments`) |
-| Moved | `moved_from` | Same name and kind in another file, with at least half of its lines. `change` is `moved` when the code is the same, else `changed` |
+| Moved | `moved_from` | Same name and kind in another file, with at least half of its lines, or changed in a file that Git calls renamed. `change` is `moved` when the code is the same, else `changed`; Markdown then says both |
 | Other signature | `signature_changed` | What stands before the body of a function, method or class: parameters with types and defaults, return type, type parameters, base class. Line breaks and comments don't count |
-| Uses | `used_in` | Files that call or name it, without tests, imports and the declaration itself. `files_outside_change` is how many of them this change doesn't touch. `through` names members of a base class or interface whose uses are counted too |
-| Unknown calls | `possible_calls` | Calls of a method of that name where Codemap can't tell the class |
+| Uses | `used_in` | Files that call or name it, without tests, imports and the declaration itself. After `import * as z`, only `z.name` counts, also through files that pass `z` on. `files_outside_change` is how many of them this change doesn't touch. `through` names members of a base class or interface whose uses are counted too |
+| Possible uses | `possible_uses` | Where Codemap can't tell. For a method: calls of that name on an unknown class. For other declarations: files that take the whole module, for example with `import()` in a callback, or by passing on what `import *` gave them |
 | Size | `lines`, `cognitive_complexity` | Before and now. `position_pct` is the [position](/recipes#numbers-with-context) in this project, for functions. The complexity is that of the most complex function in the declaration; `now_function` and `base_function` name it, for example a hook in a plugin |
 | Tests | `used_in.test_files`, `nearest_test` | Test files that use it. Without one, the test file with the shortest chain of imports to its file; `null` when there is none |
 | Coverage | `coverage_pct` | From `codemap ingest-coverage`, else `null` |
-| Exports | `export`, `package_entries` | Whether its file exports it, and the package entries that do |
+| Exports | `export`, `package_entries` | Whether its file exports it, and the package entries that do. A method has none of its own |
 
 Around the list:
 
 - **`package_names`**: names that a package entry offers now or offered before, also through `export *`.
 - **`removed_exports_in_use`**: names that nothing exports any more, although files outside the change import them.
 - **`import_cycles`**: cycles through a file that was in none before. Cycles of type imports don't count.
-- **`removed_without_use_outside`**: declarations that are gone and that only this change used.
+- **`removed_without_use_outside`**: declarations that are gone and that no file outside this change used or imported, tests included. The others are in the list, also when a use is only possible.
 
 ## Order and limit
 
-First come declarations that the most files outside the change use, then those whose number of lines changed the most. Path and line decide the rest, so the same commit, base and version give the same bytes. The list stops at 30 entries, or at `--limit`; `-1` lists all. The last line says how many are missing.
+First come declarations that the most files outside the change use, then those whose number of lines changed the most. Path and line decide the rest, so the same commit, base and version give the same bytes.
+
+Added declarations without a use outside the change and without a package entry come last. Markdown gives them a group of their own with one short line each: name, kind, place, lines and the number of test files that use them. JSON has the same facts for them as for all others.
+
+The list stops at 30 entries, or at `--limit`; `-1` lists all. The last line says how many are missing.
 
 Markdown names up to three places of use. `--json` has all of them.
 
@@ -67,7 +71,7 @@ Read the section `Unknown` (`unknown` in JSON) before you conclude something fro
 
 - files that aren't TypeScript or JavaScript, files outside the index or the project folder, and files that don't parse
 - imports that lead to no file
-- calls of a method on an unknown class, given with each method
+- calls of a method on an unknown class, and files that take a whole module without saying what they use of it, given with each declaration
 - users of a package entry outside this repository
 
 A test that reads a file instead of importing it doesn't count as reaching it.
