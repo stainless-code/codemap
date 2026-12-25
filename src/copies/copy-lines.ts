@@ -57,11 +57,31 @@ const LARGE_FROM = 8;
 const BLOCK: Part = { role: "fixed", text: "{…}" };
 const OWN_LINE: Part = { role: "fixed", text: "…" };
 
+const FIXED = 0;
+const NAME = 1;
+const OUTSIDE = 2;
+const DECLARED = 3;
+const USED = 4;
+
 const hashOf = (text: string): number => new Hasher().text(text).bits32();
+
+class Words {
+  readonly #hashes = new Map<string, number>();
+
+  hash(word: string): number {
+    let hash = this.#hashes.get(word);
+    if (hash === undefined) {
+      hash = new Hasher().text(word).bits53();
+      this.#hashes.set(word, hash);
+    }
+    return hash;
+  }
+}
 
 function hashWithNamePattern(
   { parts, values }: Draft,
   localNames: ReadonlySet<string>,
+  words: Words,
 ) {
   const hasher = new Hasher();
   const text = new Hasher();
@@ -70,14 +90,20 @@ function hashWithNamePattern(
   const declared: number[] = [];
   const used: number[] = [];
   for (const { role, text: word } of parts) {
-    text.text(role === "fixed" ? word : `name ${word}`);
-    if (role === "fixed") hasher.text(word);
-    else if (!localNames.has(word)) hasher.text(`outside ${word}`);
+    const hash = words.hash(word);
+    if (role === "fixed") {
+      text.kind(FIXED).number(hash);
+      hasher.kind(FIXED).number(hash);
+      continue;
+    }
+    text.kind(NAME).number(hash);
+    if (!localNames.has(word)) hasher.kind(OUTSIDE).number(hash);
     else {
       if (role === "declared") declared.push(hashOf(word));
       else if (!slots.has(word)) used.push(hashOf(word));
       if (role === "declared" || !slots.has(word)) slots.set(word, nextSlot++);
-      hasher.text(`${role} ${slots.get(word)}`);
+      hasher.kind(role === "declared" ? DECLARED : USED);
+      hasher.number(slots.get(word)!);
     }
   }
   for (const value of values) text.number(value);
@@ -97,6 +123,7 @@ export class CopyLineWriter {
   readonly #open: Draft[] = [];
   readonly #lineAt: (offset: number) => number;
   readonly #origin: Origin | undefined;
+  readonly #words = new Words();
   #localNames = new Set<string>();
 
   constructor(lineAt: (offset: number) => number, origin?: Origin) {
@@ -294,7 +321,7 @@ export class CopyLineWriter {
     this.#origin?.sourceLines.push(draft.sourceLines);
     const line: Line = {
       ...draft,
-      ...hashWithNamePattern(draft, this.#localNames),
+      ...hashWithNamePattern(draft, this.#localNames, this.#words),
       parts: [],
       inside: [],
       parent,
@@ -306,10 +333,20 @@ export class CopyLineWriter {
   }
 }
 
+const tokensBefore = new WeakMap<CopyLines, Uint32Array>();
+
+function countTokensBefore(lines: CopyLines): Uint32Array {
+  const before = new Uint32Array(lines.tokens.length + 1);
+  for (let at = 0; at < lines.tokens.length; at++) {
+    before[at + 1] = before[at]! + lines.tokens[at]!;
+  }
+  tokensBefore.set(lines, before);
+  return before;
+}
+
 export function sumTokens(lines: CopyLines, from: number, to: number): number {
-  let tokens = 0;
-  for (let at = from; at < to; at++) tokens += lines.tokens[at]!;
-  return tokens;
+  const before = tokensBefore.get(lines) ?? countTokensBefore(lines);
+  return to > from ? before[to]! - before[from]! : 0;
 }
 
 export function sliceLines(

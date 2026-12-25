@@ -18,6 +18,11 @@ export class Hasher {
     return this;
   }
 
+  kind(kind: number): this {
+    this.#mix(kind);
+    return this;
+  }
+
   bits32(): number {
     return (this.#first ^ this.#second) >>> 0;
   }

@@ -3,7 +3,7 @@ import type { CopyLines } from "./copy-lines";
 import { withEqualLinesBetween } from "./equal-lines";
 import { LinePairs, MatchedLines } from "./line-pairs";
 import type { Pair } from "./line-pairs";
-import { wholeRuns } from "./whole-runs";
+import { endOf, wholeRuns } from "./whole-runs";
 
 export interface CopySide {
   firstLine: number;
@@ -32,27 +32,23 @@ const MAX_LOSS = 50;
 const MAX_SKIPPED_LINES = 8;
 const MIN_TOKENS_AFTER_SKIP = 4;
 
-const FEWEST_SKIPS_FIRST: Pair[] = Array.from(
+const FEWEST_SKIPS_FIRST = Array.from(
   { length: (MAX_SKIPPED_LINES + 1) ** 2 },
   (_, at): Pair => [
     at % (MAX_SKIPPED_LINES + 1),
     Math.floor(at / (MAX_SKIPPED_LINES + 1)),
   ],
 ).toSorted((x, y) => x[0] + x[1] - (y[0] + y[1]));
+const SKIPS_IN_A = Uint8Array.from(FEWEST_SKIPS_FIRST, ([inA]) => inA);
+const SKIPS_IN_B = Uint8Array.from(FEWEST_SKIPS_FIRST, ([, inB]) => inB);
 
 function endOfSurroundingBlock(lines: CopyLines, line: number): number {
   const parent = lines.parents[line]!;
   return parent === -1 ? lines.hashes.length : lines.lastInside[parent]! + 1;
 }
 
-function reachesTokens(lines: CopyLines, from: number, to: number): boolean {
-  let tokens = 0;
-  for (let at = from; at < to; at++) {
-    tokens += lines.tokens[at]!;
-    if (tokens >= MIN_COPY_TOKENS) return true;
-  }
-  return false;
-}
+const reachesTokens = (lines: CopyLines, from: number, to: number): boolean =>
+  sumTokens(lines, from, to) >= MIN_COPY_TOKENS;
 
 function rangeOf(lines: CopyLines, first: number, last: number): CopySide {
   const lastLine = lines.lastInside[last]!;
@@ -65,10 +61,23 @@ function rangeOf(lines: CopyLines, first: number, last: number): CopySide {
   };
 }
 
+class DifferentPairs {
+  count = 0;
+  readonly #known = new Map<number, Set<number>>();
+
+  add([a, b]: Pair): void {
+    const known = this.#known.get(a);
+    if (known?.has(b)) return;
+    if (known) known.add(b);
+    else this.#known.set(a, new Set([b]));
+    this.count++;
+  }
+}
+
 function countEqualCode(lines: LinePairs, pairs: readonly Pair[]) {
   const different = new Set<number>();
-  const changedNames = new Set<string>();
-  const changedValues = new Set<string>();
+  const changedNames = new DifferentPairs();
+  const changedValues = new DifferentPairs();
   const all = { tokens: 0, matched: 0 };
   const equal = { tokens: 0, matched: 0 };
   let [matched, logic] = [0, 0];
@@ -76,11 +85,10 @@ function countEqualCode(lines: LinePairs, pairs: readonly Pair[]) {
     const line = pair[0];
     const tokens = lines.a.tokens[line]!;
     const values = lines.changedValues(pair);
-    const namesBefore = changedNames.size;
-    for (const [a, b] of lines.changedNames(pair))
-      changedNames.add(`${a} ${b}`);
-    const newNames = changedNames.size - namesBefore;
-    for (const [a, b] of values) changedValues.add(`${a} ${b}`);
+    const namesBefore = changedNames.count;
+    for (const changed of lines.changedNames(pair)) changedNames.add(changed);
+    const newNames = changedNames.count - namesBefore;
+    for (const changed of values) changedValues.add(changed);
     const hasOtherValues = values.length > 0;
     const countedOnce = hasOtherValues
       ? lines.a.hashes[line]!
@@ -100,10 +108,14 @@ function countEqualCode(lines: LinePairs, pairs: readonly Pair[]) {
     equal,
     matched,
     logic,
-    changedNames: changedNames.size,
-    changedValues: changedValues.size,
+    changedNames: changedNames.count,
+    changedValues: changedValues.count,
   };
 }
+
+const canBeEnough = (matched: number, a: CopySide, b: CopySide): boolean =>
+  matched >= MIN_COPY_TOKENS &&
+  matched / Math.max(a.size, b.size) >= MIN_SIMILARITY;
 
 function describe(
   lines: LinePairs,
@@ -111,6 +123,9 @@ function describe(
   a: CopySide,
   b: CopySide,
 ): Copy | undefined {
+  let possible = 0;
+  for (const [line] of pairs) possible += lines.a.tokens[line]!;
+  if (!canBeEnough(possible, a, b)) return undefined;
   const counts = countEqualCode(lines, pairs);
   const isPlainData = counts.logic < MIN_LOGIC;
   const { tokens, matched } = isPlainData ? counts.equal : counts.all;
@@ -139,7 +154,7 @@ class Comparison {
   traceBackOnce(start: Pair): Pair | undefined {
     let earliest = start;
     for (;;) {
-      const key = this.#lines.key(earliest);
+      const key = this.#lines.key(...earliest);
       if (this.#traced.has(key)) return undefined;
       this.#traced.add(key);
       const previous = this.#previousPair(earliest);
@@ -163,12 +178,13 @@ class Comparison {
     const pairs = withEqualLinesBetween(lines, followed, shortlyAfter);
     const copies: Copy[] = [];
     for (const { pairs: inRun, last } of wholeRuns(lines, pairs)) {
-      const [first, end] = [inRun[0]!, lines.endOf(last)];
+      const [first, end] = [inRun[0]!, endOf(lines, last)];
       const isPart = copies.some((copy) => holds(copy, first));
       if (isPart || !reachesTokens(lines.a, first[0], end[0])) continue;
-      const all = withEqualLinesBetween(lines, inRun, end);
       const a = rangeOf(lines.a, first[0], last[0]);
       const b = rangeOf(lines.b, first[1], last[1]);
+      if (!canBeEnough(Math.min(a.size, b.size), a, b)) continue;
+      const all = withEqualLinesBetween(lines, inRun, end);
       const copy = describe(lines, all, a, b);
       if (copy) copies.push(copy);
     }
@@ -191,7 +207,7 @@ class Comparison {
         sumTokens(linesA, a, next[0]),
         sumTokens(linesB, b, next[1]),
       );
-      const changed = this.#lines.changedValues(next).length;
+      const changed = this.#lines.countChangedValues(...next);
       score += linesA.tokens[next[0]]! - changed - skipped;
       bestScore = Math.max(bestScore, score);
       if (score < bestScore - MAX_LOSS) return pairs;
@@ -221,36 +237,35 @@ class Comparison {
     [endA, endB]: Pair,
     matched: MatchedLines,
   ): Pair | undefined {
-    for (const [skippedA, skippedB] of FEWEST_SKIPS_FIRST) {
-      const pair: Pair = [fromA + skippedA, fromB + skippedB];
-      if (pair[0] >= endA || pair[1] >= endB) continue;
-      if (!this.#canFollow(pair, skippedA + skippedB > 0)) continue;
-      if (matched.fits(pair)) return pair;
+    const { hashes: hashesA, tokens } = this.#lines.a;
+    const { hashes: hashesB } = this.#lines.b;
+    for (let skip = 0; skip < SKIPS_IN_A.length; skip++) {
+      const a = fromA + SKIPS_IN_A[skip]!;
+      const b = fromB + SKIPS_IN_B[skip]!;
+      if (a >= endA || b >= endB || hashesA[a] !== hashesB[b]) continue;
+      if (skip > 0 && tokens[a]! < MIN_TOKENS_AFTER_SKIP) continue;
+      if (matched.fits(a, b)) return [a, b];
     }
     return undefined;
   }
 
   #previousPair([fromA, fromB]: Pair): Pair | undefined {
     const { a: linesA, b: linesB } = this.#lines;
-    for (const [skippedA, skippedB] of FEWEST_SKIPS_FIRST) {
-      const pair: Pair = [fromA - 1 - skippedA, fromB - 1 - skippedB];
-      if (pair[0] < 0 || pair[1] < 0) continue;
-      if (!this.#canFollow(pair, skippedA + skippedB > 0)) continue;
+    const { hashes: hashesA, tokens } = linesA;
+    const { hashes: hashesB } = linesB;
+    for (let skip = 0; skip < SKIPS_IN_A.length; skip++) {
+      const a = fromA - 1 - SKIPS_IN_A[skip]!;
+      const b = fromB - 1 - SKIPS_IN_B[skip]!;
+      if (a < 0 || b < 0 || hashesA[a] !== hashesB[b]) continue;
+      if (skip > 0 && tokens[a]! < MIN_TOKENS_AFTER_SKIP) continue;
       const leadsOn =
-        endOfSurroundingBlock(linesA, pair[0]) > fromA &&
-        endOfSurroundingBlock(linesB, pair[1]) > fromB;
-      if (leadsOn) return pair;
+        endOfSurroundingBlock(linesA, a) > fromA &&
+        endOfSurroundingBlock(linesB, b) > fromB;
+      if (leadsOn) return [a, b];
     }
-    const parents = this.#lines.parentsOf([fromA, fromB]);
-    const areEqual = Math.min(...parents) >= 0 && this.#lines.areEqual(parents);
-    return areEqual ? parents : undefined;
-  }
-
-  #canFollow(pair: Pair, isAfterSkip: boolean): boolean {
-    const { a } = this.#lines;
-    const isLargeEnough =
-      !isAfterSkip || a.tokens[pair[0]]! >= MIN_TOKENS_AFTER_SKIP;
-    return this.#lines.areEqual(pair) && isLargeEnough;
+    const [a, b] = [linesA.parents[fromA]!, linesB.parents[fromB]!];
+    const areEqual = a >= 0 && b >= 0 && this.#lines.areEqual(a, b);
+    return areEqual ? [a, b] : undefined;
   }
 }
 
@@ -286,11 +301,12 @@ export function copiesBetween(
     );
     const isFound = found.length > 0;
     const compared = isFound ? found.flatMap((copy) => copy.pairs) : pairs;
-    for (const pair of compared) followed.add(lines.key(pair));
+    for (const pair of compared) followed.add(lines.key(...pair));
     return isFound;
   };
   const isDone = (start: Pair): boolean =>
-    followed.has(lines.key(start)) || copies.some((copy) => holds(copy, start));
+    followed.has(lines.key(...start)) ||
+    copies.some((copy) => holds(copy, start));
   const fromTheTop = starts.toSorted((x, y) => x[0] - y[0] || x[1] - y[1]);
   for (const start of fromTheTop) {
     if (isDone(start)) continue;

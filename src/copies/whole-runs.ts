@@ -15,10 +15,15 @@ interface OpenRun {
   scoreNow: number;
 }
 
+export const endOf = ({ a, b }: LinePairs, [lineA, lineB]: Pair): Pair => [
+  a.lastInside[lineA]! + 1,
+  b.lastInside[lineB]! + 1,
+];
+
 function gainsUpTo(lines: LinePairs, pairs: readonly Pair[]): Float64Array {
   const gains = new Float64Array(pairs.length + 1);
   for (const [at, pair] of pairs.entries()) {
-    const changed = lines.changedValues(pair).length;
+    const changed = lines.countChangedValues(...pair);
     const gain = (1 + COST_OF_EXTRA_CODE) * lines.a.tokens[pair[0]]! - changed;
     gains[at + 1] = gains[at]! + gain;
   }
@@ -71,13 +76,16 @@ export function wholeRuns(
   const gains = gainsUpTo(lines, pairs);
   for (const [at, pair] of pairs.entries()) {
     const matched = gains[endInside(lines, pairs, at)]! - gains[at]!;
-    const gain = matched - costOf(lines, pair, lines.endOf(pair));
-    const block = lines.key(lines.parentsOf(pair));
+    const gain = matched - costOf(lines, pair, endOf(lines, pair));
+    const block = lines.key(
+      lines.a.parents[pair[0]]!,
+      lines.b.parents[pair[1]]!,
+    );
     const run = openRuns.get(block);
     const last = run && pairs[run.last]!;
     const score =
       run && canContinue(lines, pairs[run.from]!, last!, pair)
-        ? run.scoreNow - costOf(lines, lines.endOf(last!), pair)
+        ? run.scoreNow - costOf(lines, endOf(lines, last!), pair)
         : 0;
     if (run && score > 0) {
       run.scoreNow = score + gain;

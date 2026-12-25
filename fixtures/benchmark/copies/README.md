@@ -116,12 +116,18 @@ Apple M4 Max, one thread. The time after one changed file includes comparing and
 |                                      | n8n     | vscode  |
 | ------------------------------------ | ------- | ------- |
 | Files                                | 29,425  | 15,449  |
-| Parse, for comparison                | 4.2 s   | 5.6 s   |
-| Write the lines                      | 4.6 s   | 6.0 s   |
-| Compare all                          | 4.4 s   | 3.8 s   |
-| Group                                | 0.2 s   | 0.2 s   |
-| Lines and lookup in a trial database | 198 MB  | 229 MB  |
+| Parse, for comparison                | 4.3 s   | 6.2 s   |
+| Write the lines                      | 5.3 s   | 6.3 s   |
+| Compare all                          | 3.0 s   | 2.5 s   |
+| Group                                | 0.1 s   | 0.1 s   |
+| Lines and lookup in a trial database | 202 MB  | 232 MB  |
 | One changed file, median             | 0.3 ms  | 0.4 ms  |
-| One changed file, 99 %               | 11.8 ms | 14.2 ms |
-| One changed file, slowest            | 94 ms   | 303 ms  |
-| Files that need 50 ms or more        | 4       | 20      |
+| One changed file, 99 %               | 10.6 ms | 12.4 ms |
+| One changed file, slowest            | 59 ms   | 225 ms  |
+| Files that need 50 ms or more        | 2       | 16      |
+
+What is left has three reasons:
+
+- **Very long tests**, 12 of the 16 files in vscode, with more than 10,000 lines each. `agentService.test.ts` has 49,314 lines and needs 70 ms to parse and 225 ms for the copies. About 40 % of that writes its lines, the rest compares them with 172 other files.
+- **Data in code**: a file of numbers (176 ms), two syntax definitions (75 ms) and a test with recorded key presses (56 ms) in vscode. Many lines have the same shape, so the numbers alone have 38,000 pairs of lines where a copy could begin.
+- **Files with very many relatives** in n8n: a node that is compared with 730 other files (59 ms), and a credential whose whole family is grouped again (52 ms).

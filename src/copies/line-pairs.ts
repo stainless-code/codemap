@@ -17,109 +17,115 @@ export class LinePairs {
     return this.a === this.b;
   }
 
-  key([a, b]: Pair): number {
+  key(a: number, b: number): number {
     return a * this.b.hashes.length + b;
   }
 
-  parentsOf([a, b]: Pair): Pair {
-    return [this.a.parents[a]!, this.b.parents[b]!];
-  }
-
-  endOf([a, b]: Pair): Pair {
-    return [this.a.lastInside[a]! + 1, this.b.lastInside[b]! + 1];
-  }
-
-  areEqual([a, b]: Pair): boolean {
+  areEqual(a: number, b: number): boolean {
     return this.a.hashes[a] === this.b.hashes[b];
   }
 
-  haveSameText([a, b]: Pair): boolean {
+  haveSameText(a: number, b: number): boolean {
     return (
       this.a.texts[a] === this.b.texts[b] &&
       this.a.tokens[a] === this.b.tokens[b]
     );
   }
 
-  usedNames(pair: Pair): Pair[] {
-    const declared = this.a.declaredCounts[pair[0]]!;
-    return this.#names(pair, declared, this.#nameCount(pair));
+  changedNames([a, b]: Pair): Pair[] {
+    if (!this.areEqual(a, b) || this.haveSameText(a, b)) return NOTHING;
+    const [from, to] = [this.a.nameOffsets[a]!, this.a.nameOffsets[a + 1]!];
+    const toB = this.b.nameOffsets[b]! - from;
+    return changesIn(this.a.names, this.b.names, from, to, toB);
   }
 
-  declaredNames(pair: Pair): Pair[] {
-    return this.#names(pair, 0, this.a.declaredCounts[pair[0]]!);
+  changedValues([a, b]: Pair): Pair[] {
+    if (!this.areEqual(a, b) || this.haveSameText(a, b)) return NOTHING;
+    const [from, to] = [this.a.valueOffsets[a]!, this.a.valueOffsets[a + 1]!];
+    const toB = this.b.valueOffsets[b]! - from;
+    return changesIn(this.a.values, this.b.values, from, to, toB);
   }
 
-  changedNames(pair: Pair): Pair[] {
-    if (this.haveSameText(pair)) return NOTHING;
-    return this.#names(pair, 0, this.#nameCount(pair)).filter(
-      ([a, b]) => a !== b,
-    );
-  }
-
-  changedValues(pair: Pair): Pair[] {
-    if (!this.areEqual(pair) || this.haveSameText(pair)) return NOTHING;
-    const [a, b] = pair;
-    const startA = this.a.valueOffsets[a]!;
-    const startB = this.b.valueOffsets[b]!;
-    const count = this.a.valueOffsets[a + 1]! - startA;
-    const changed: Pair[] = [];
-    for (let at = 0; at < count; at++) {
-      const valueA = this.a.values[startA + at]!;
-      const valueB = this.b.values[startB + at]!;
-      if (valueA !== valueB) changed.push([valueA, valueB]);
-    }
-    return changed;
-  }
-
-  #nameCount([a]: Pair): number {
-    return this.a.nameOffsets[a + 1]! - this.a.nameOffsets[a]!;
-  }
-
-  #names(pair: Pair, from: number, to: number): Pair[] {
-    if (from === to || !this.areEqual(pair)) return NOTHING;
-    const startA = this.a.nameOffsets[pair[0]]!;
-    const startB = this.b.nameOffsets[pair[1]]!;
-    const names: Pair[] = [];
+  countChangedValues(a: number, b: number): number {
+    if (!this.areEqual(a, b) || this.haveSameText(a, b)) return 0;
+    const [from, to] = [this.a.valueOffsets[a]!, this.a.valueOffsets[a + 1]!];
+    const toB = this.b.valueOffsets[b]! - from;
+    let count = 0;
     for (let at = from; at < to; at++) {
-      names.push([this.a.names[startA + at]!, this.b.names[startB + at]!]);
+      if (this.a.values[at] !== this.b.values[at + toB]) count++;
     }
-    return names;
+    return count;
   }
+}
+
+function changesIn(
+  inA: Uint32Array,
+  inB: Uint32Array,
+  from: number,
+  to: number,
+  toB: number,
+): Pair[] {
+  let changes = NOTHING;
+  for (let at = from; at < to; at++) {
+    const [a, b] = [inA[at]!, inB[at + toB]!];
+    if (a === b) continue;
+    if (changes === NOTHING) changes = [];
+    changes.push([a, b]);
+  }
+  return changes;
 }
 
 export class MatchedLines {
   readonly #lines: LinePairs;
-  readonly #start: Pair;
-  readonly #aToB = new Map<number, number>();
-  readonly #matchedB = new Set<number>();
+  readonly #startA: number;
+  readonly #startB: number;
+  readonly #parentsAToB = new Map<number, number>();
+  readonly #parentsInB = new Set<number>();
   readonly #nameToB = new Map<number, number>();
   readonly #nameToA = new Map<number, number>();
 
-  constructor(lines: LinePairs, start: Pair) {
+  constructor(lines: LinePairs, [startA, startB]: Pair) {
     this.#lines = lines;
-    this.#start = start;
+    this.#startA = startA;
+    this.#startB = startB;
   }
 
-  add(pair: Pair): void {
-    this.#aToB.set(...pair);
-    this.#matchedB.add(pair[1]);
-    for (const names of this.#lines.usedNames(pair)) this.#bind(names);
-    for (const names of this.#lines.declaredNames(pair)) this.#bind(names);
+  add([a, b]: Pair): void {
+    const { a: linesA, b: linesB } = this.#lines;
+    if (linesA.lastInside[a]! > a) this.#parentsAToB.set(a, b);
+    if (linesB.lastInside[b]! > b) this.#parentsInB.add(b);
+    if (!this.#lines.areEqual(a, b)) return;
+    const [from, to] = [linesA.nameOffsets[a]!, linesA.nameOffsets[a + 1]!];
+    const toB = linesB.nameOffsets[b]! - from;
+    const firstUsed = from + linesA.declaredCounts[a]!;
+    for (let at = firstUsed; at < to; at++) {
+      this.#bind(linesA.names[at]!, linesB.names[at + toB]!);
+    }
+    for (let at = from; at < firstUsed; at++) {
+      this.#bind(linesA.names[at]!, linesB.names[at + toB]!);
+    }
   }
 
-  fits(pair: Pair): boolean {
-    const doNamesFit = this.#lines
-      .usedNames(pair)
-      .every(
-        ([a, b]) =>
-          (this.#nameToB.get(a) ?? b) === b &&
-          (this.#nameToA.get(b) ?? a) === a,
-      );
-    return doNamesFit && this.#areInSameBlock(pair);
+  fits(a: number, b: number): boolean {
+    return this.#doUsedNamesFit(a, b) && this.#areInSameBlock(a, b);
   }
 
-  #bind([a, b]: Pair): void {
+  #doUsedNamesFit(a: number, b: number): boolean {
+    if (!this.#lines.areEqual(a, b)) return true;
+    const { a: linesA, b: linesB } = this.#lines;
+    const [from, to] = [linesA.nameOffsets[a]!, linesA.nameOffsets[a + 1]!];
+    const toB = linesB.nameOffsets[b]! - from;
+    for (let at = from + linesA.declaredCounts[a]!; at < to; at++) {
+      const [nameA, nameB] = [linesA.names[at]!, linesB.names[at + toB]!];
+      if ((this.#nameToB.get(nameA) ?? nameB) !== nameB) return false;
+      if ((this.#nameToA.get(nameB) ?? nameA) !== nameA) return false;
+    }
+    return true;
+  }
+
+  #bind(a: number, b: number): void {
     const previousB = this.#nameToB.get(a);
+    if (previousB === b) return;
     if (previousB !== undefined) this.#nameToA.delete(previousB);
     const previousA = this.#nameToA.get(b);
     if (previousA !== undefined) this.#nameToB.delete(previousA);
@@ -127,24 +133,24 @@ export class MatchedLines {
     this.#nameToA.set(b, a);
   }
 
-  #areInSameBlock([a, b]: Pair): boolean {
-    const [startA, startB] = this.#start;
-    const isMatchedA = (line: number) => line < startA || this.#aToB.has(line);
-    const isMatchedB = (line: number) =>
-      line < startB || this.#matchedB.has(line);
-    const [parentA, slotA] = blockAround(this.#lines.a, a, isMatchedA);
-    const [parentB, slotB] = blockAround(this.#lines.b, b, isMatchedB);
+  #areInSameBlock(a: number, b: number): boolean {
+    const { a: linesA, b: linesB } = this.#lines;
+    const [startA, startB] = [this.#startA, this.#startB];
+    let [innerA, innerB] = [a, b];
+    let parentA = linesA.parents[a]!;
+    while (parentA >= startA && !this.#parentsAToB.has(parentA)) {
+      innerA = parentA;
+      parentA = linesA.parents[parentA]!;
+    }
+    let parentB = linesB.parents[b]!;
+    while (parentB >= startB && !this.#parentsInB.has(parentB)) {
+      innerB = parentB;
+      parentB = linesB.parents[parentB]!;
+    }
     if (parentA < startA) return parentB < startB;
-    return this.#aToB.get(parentA) === parentB && slotA === slotB;
+    return (
+      this.#parentsAToB.get(parentA) === parentB &&
+      linesA.slots[innerA] === linesB.slots[innerB]
+    );
   }
-}
-
-function blockAround(
-  { parents, slots }: CopyLines,
-  line: number,
-  isMatched: (line: number) => boolean,
-): [parent: number, slot: number] {
-  let inner = line;
-  while (!isMatched(parents[inner]!)) inner = parents[inner]!;
-  return [parents[inner]!, slots[inner]!];
 }

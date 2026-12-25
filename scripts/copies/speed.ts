@@ -96,6 +96,8 @@ class StandInForCopyTables implements ChangeableCopyIndex {
   readonly #writeLines;
   readonly #writeKey;
   readonly #removeKey;
+  readonly #forgetPlaces;
+  readonly #rememberPlaces;
 
   constructor(path: string, files: ReadonlyMap<string, CopyLines>) {
     this.#db = new Database(path);
@@ -105,13 +107,18 @@ class StandInForCopyTables implements ChangeableCopyIndex {
     this.#db.run(
       "CREATE TABLE copy_keys (key INTEGER, file INTEGER, count INTEGER, PRIMARY KEY (key, file)) WITHOUT ROWID",
     );
+    this.#db.run(
+      "CREATE TABLE repeated_copy_keys (key INTEGER PRIMARY KEY, places INTEGER)",
+    );
     this.#selectLines = this.#db.query<{ lines: Uint8Array }, [number]>(
       "SELECT lines FROM copy_lines WHERE file = ?",
     );
     this.#findFiles = this.#db.query<{ key: number; file: number }, [string]>(
       `SELECT found.key, found.file
-       FROM json_each(?) AS wanted JOIN copy_keys AS found ON found.key = wanted.value
-       WHERE (SELECT sum(count) FROM copy_keys WHERE key = wanted.value) <= ${COMMON_FROM}`,
+       FROM json_each(?) AS wanted
+       CROSS JOIN repeated_copy_keys AS repeated ON repeated.key = wanted.value
+       CROSS JOIN copy_keys AS found ON found.key = repeated.key
+       WHERE repeated.places <= ${COMMON_FROM}`,
     );
     this.#countPlaces = this.#db.query<
       { key: number; places: number },
@@ -132,6 +139,13 @@ class StandInForCopyTables implements ChangeableCopyIndex {
     this.#removeKey = this.#db.query(
       "DELETE FROM copy_keys WHERE key = ? AND file = ?",
     );
+    this.#forgetPlaces = this.#db.query(
+      "DELETE FROM repeated_copy_keys WHERE key = ?",
+    );
+    this.#rememberPlaces = this.#db.query(
+      `INSERT INTO repeated_copy_keys
+       SELECT key, sum(count) FROM copy_keys WHERE key = ? GROUP BY key HAVING sum(count) > 1`,
+    );
     this.#db.transaction(() => {
       for (const [file, lines] of files) {
         const id = this.#paths.push(file) - 1;
@@ -141,6 +155,10 @@ class StandInForCopyTables implements ChangeableCopyIndex {
           this.#writeKey.run(key, id, count);
         }
       }
+      this.#db.run(
+        `INSERT INTO repeated_copy_keys
+         SELECT key, sum(count) FROM copy_keys GROUP BY key HAVING sum(count) > 1`,
+      );
     })();
   }
 
@@ -157,6 +175,11 @@ class StandInForCopyTables implements ChangeableCopyIndex {
       }
       for (const [key, count] of after) {
         if (before.get(key) !== count) this.#writeKey.run(key, id, count);
+      }
+      for (const key of new Set([...before.keys(), ...after.keys()])) {
+        if (before.get(key) === after.get(key)) continue;
+        this.#forgetPlaces.run(key);
+        this.#rememberPlaces.run(key);
       }
     })();
     this.#cache.set(file, lines);

@@ -130,12 +130,14 @@ const childrenOf = memoized((type): readonly string[] => {
 const isSetting = memoized((type) => {
   const known = new Map<string, boolean>([["type", false]]);
   return (key: string): boolean => {
-    const answer =
-      known.get(key) ??
-      (hasMeaning(type, key) &&
+    let answer = known.get(key);
+    if (answer === undefined) {
+      answer =
+        hasMeaning(type, key) &&
         !COMPARED_AS_CONTENT.has(`${type}.${key}`) &&
-        !childrenOf(type).includes(key));
-    known.set(key, answer);
+        !childrenOf(type).includes(key);
+      known.set(key, answer);
+    }
     return answer;
   };
 });
@@ -143,9 +145,10 @@ const isSetting = memoized((type) => {
 function settingsOf(node: Node): string {
   const isCounted = isSetting(node.type);
   let settings = "";
-  for (const [key, value] of Object.entries(node) as [string, unknown][]) {
-    if (value === false || value === null || value === undefined) continue;
+  for (const key of Object.keys(node)) {
     if (!isCounted(key)) continue;
+    const value = (node as unknown as Record<string, unknown>)[key];
+    if (value === false || value === null || value === undefined) continue;
     const text = typeof value === "object" ? JSON.stringify(value) : value;
     settings += ` ${key}=${String(text)}`;
   }

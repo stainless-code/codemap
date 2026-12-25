@@ -18,7 +18,8 @@ function slotTowards(
 
 function areAroundTheSame(
   lines: LinePairs,
-  [a, b]: Pair,
+  a: number,
+  b: number,
   pairs: readonly Pair[],
   from: number,
 ): boolean {
@@ -32,79 +33,121 @@ function areAroundTheSame(
   return true;
 }
 
-function worthOfPairs(
+interface Match {
+  a: number;
+  b: number;
+  worth: number;
+}
+
+function matchesBetween(
   lines: LinePairs,
   [fromA, fromB]: Pair,
   [toA, toB]: Pair,
-  isAllowed: (pair: Pair) => boolean,
-): Float64Array | undefined {
-  let worth: Float64Array | undefined;
-  const countB = toB - fromB;
+  isAllowed: (a: number, b: number) => boolean,
+): Match[] {
+  const matches: Match[] = [];
+  const { hashes, texts, tokens } = lines.b;
   for (let a = fromA; a < toA; a++) {
+    const hash = lines.a.hashes[a]!;
+    const text = lines.a.texts[a]!;
+    const size = lines.a.tokens[a]!;
     for (let b = fromB; b < toB; b++) {
-      const pair: Pair = [a, b];
-      if (!lines.areEqual(pair) && !lines.haveSameText(pair)) continue;
-      if (!isAllowed(pair)) continue;
-      worth ??= new Float64Array((toA - fromA) * countB);
-      const changed = lines.changedValues(pair).length;
-      worth[(a - fromA) * countB + b - fromB] =
-        lines.a.tokens[a]! + 1 - changed / 1000;
+      const isEqual =
+        hashes[b] === hash || (texts[b] === text && tokens[b] === size);
+      if (!isEqual || !isAllowed(a, b)) continue;
+      const changed = lines.countChangedValues(a, b);
+      matches.push({ a, b, worth: size + 1 - changed / 1000 });
     }
   }
-  return worth;
+  return matches;
 }
 
-function bestPath(
-  worth: Float64Array,
-  countA: number,
-  countB: number,
-  [beginA, beginB]: Pair,
-): Pair[] {
-  const width = countB + 1;
-  const best = new Float64Array((countA + 1) * width);
-  for (let a = countA - 1; a >= beginA; a--) {
-    for (let b = countB - 1; b >= beginB; b--) {
-      best[a * width + b] = Math.max(
-        best[(a + 1) * width + b]!,
-        best[a * width + b + 1]!,
-        best[(a + 1) * width + b + 1]! + worth[a * countB + b]!,
-      );
+interface Position {
+  row: number;
+  column: number;
+  isAtColumn: boolean;
+}
+
+class BestPath {
+  readonly #linesA: number[];
+  readonly #linesB: number[];
+  readonly #width: number;
+  readonly #worth: Float64Array;
+  readonly #best: Float64Array;
+
+  constructor(matches: readonly Match[]) {
+    this.#linesA = [...new Set(matches.map(({ a }) => a))];
+    this.#linesB = [...new Set(matches.map(({ b }) => b))].toSorted(
+      (x, y) => x - y,
+    );
+    this.#width = this.#linesB.length + 1;
+    const size = (this.#linesA.length + 1) * this.#width;
+    this.#worth = new Float64Array(size);
+    this.#best = new Float64Array(size);
+    const columns = new Map(this.#linesB.map((line, column) => [line, column]));
+    let row = 0;
+    for (const { a, b, worth } of matches) {
+      if (this.#linesA[row] !== a) row++;
+      this.#worth[row * this.#width + columns.get(b)!] = worth;
     }
   }
-  const path: Pair[] = [];
-  for (let [a, b] = [beginA, beginB]; a < countA && b < countB;) {
-    const here = best[a * width + b]!;
-    const own = worth[a * countB + b]!;
-    if (own > 0 && here === best[(a + 1) * width + b + 1]! + own) {
-      path.push([a++, b++]);
-    } else if (here === best[(a + 1) * width + b]) a++;
-    else b++;
+
+  addTo(fromB: number, add: (pair: Pair) => boolean): void {
+    const [best, worth, width] = [this.#best, this.#worth, this.#width];
+    const [linesA, linesB] = [this.#linesA, this.#linesB];
+    let begin = { row: 0, column: 0, isAtColumn: linesB[0] === fromB };
+    let { row, column, isAtColumn } = begin;
+    this.#update(begin, linesA.length - 1, linesB.length - 1);
+    let unusable = 0;
+    while (row < linesA.length && column < linesB.length) {
+      const at = row * width + column;
+      const own = isAtColumn ? worth[at]! : 0;
+      if (own > 0 && best[at] === best[at + width + 1]! + own) {
+        if (add([linesA[row]!, linesB[column]!])) {
+          begin = {
+            row: row + 1,
+            column: column + 1,
+            isAtColumn: linesB[column + 1] === linesB[column]! + 1,
+          };
+        } else {
+          if (++unusable === MAX_REPEATS) return;
+          worth[at] = 0;
+          this.#update(begin, row, column);
+        }
+        ({ row, column, isAtColumn } = begin);
+      } else if (best[at] === best[at + width]) row++;
+      else {
+        if (isAtColumn) column++;
+        isAtColumn = true;
+      }
+    }
   }
-  return path;
+
+  #update(begin: Position, lastRow: number, lastColumn: number): void {
+    const [best, worth, width] = [this.#best, this.#worth, this.#width];
+    for (let row = lastRow; row >= begin.row; row--) {
+      for (let column = lastColumn; column >= begin.column; column--) {
+        const at = row * width + column;
+        best[at] = Math.max(
+          best[at + width]!,
+          best[at + 1]!,
+          best[at + width + 1]! + worth[at]!,
+        );
+      }
+    }
+  }
 }
 
 function addEqualLines(
   lines: LinePairs,
   from: Pair,
-  to: Pair,
-  isAllowed: (pair: Pair) => boolean,
+  end: Pair,
+  isAllowed: (a: number, b: number) => boolean,
   add: (pair: Pair) => boolean,
 ): void {
-  const [countA, countB] = [to[0] - from[0], to[1] - from[1]];
-  if (countA * countB > MAX_COMPARED_LINES) return;
-  const worth = worthOfPairs(lines, from, to, isAllowed);
-  if (worth === undefined) return;
-  let begin: Pair = [0, 0];
-  for (let repeats = 0; repeats < MAX_REPEATS; repeats++) {
-    const path = bestPath(worth, countA, countB, begin);
-    const unusable = path.find(([a, b]) => {
-      if (!add([from[0] + a, from[1] + b])) return true;
-      begin = [a + 1, b + 1];
-      return false;
-    });
-    if (unusable === undefined) return;
-    worth[unusable[0] * countB + unusable[1]] = 0;
-  }
+  if ((end[0] - from[0]) * (end[1] - from[1]) > MAX_COMPARED_LINES) return;
+  const matches = matchesBetween(lines, from, end, isAllowed);
+  if (matches.length > 0) new BestPath(matches).addTo(from[1], add);
 }
 
 export function withEqualLinesBetween(
@@ -112,22 +155,30 @@ export function withEqualLinesBetween(
   pairs: readonly Pair[],
   end: Pair,
 ): Pair[] {
-  const matched = new MatchedLines(lines, pairs[0]!);
   const all: Pair[] = [];
+  let matched: MatchedLines | undefined;
   const add = (pair: Pair): void => {
-    matched.add(pair);
+    matched?.add(pair);
     all.push(pair);
   };
+  const addIfUsable = (pair: Pair): boolean => {
+    if (matched === undefined) {
+      matched = new MatchedLines(lines, pairs[0]!);
+      for (const known of all) matched.add(known);
+    }
+    const isUsable = matched.fits(...pair);
+    if (isUsable) add(pair);
+    return isUsable;
+  };
   let next = pairs[0]!;
-  for (const [at, pair] of [...pairs, end].entries()) {
-    const isAllowed = (between: Pair): boolean =>
-      areAroundTheSame(lines, between, pairs, at);
-    addEqualLines(lines, next, pair, isAllowed, (between) => {
-      const isUsable = matched.fits(between);
-      if (isUsable) add(between);
-      return isUsable;
-    });
-    if (pair !== end) add(pair);
+  for (let at = 0; at <= pairs.length; at++) {
+    const pair = pairs[at] ?? end;
+    if (next[0] < pair[0] && next[1] < pair[1]) {
+      const isAllowed = (a: number, b: number): boolean =>
+        areAroundTheSame(lines, a, b, pairs, at);
+      addEqualLines(lines, next, pair, isAllowed, addIfUsable);
+    }
+    if (at < pairs.length) add(pair);
     next = [pair[0] + 1, pair[1] + 1];
   }
   return all;
