@@ -1,5 +1,138 @@
 # @stainless-code/codemap
 
+## 0.14.0
+
+### Minor Changes
+
+- [#678](https://github.com/stainless-code/codemap/pull/678) [`20f2f0f`](https://github.com/stainless-code/codemap/commit/20f2f0f52e7292029b2520c73754811cd2220135) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **Breaking:** a count of what was not measured is `null` instead of `0`, and a badge says how many rows there are instead of judging them. "Not measured" is the same decision that makes a gate fail: no coverage is loaded, there is no Git history, copied-code detection is off, and so on. The message that says why is unchanged, and a real 0 stays 0.
+
+  | Command                             | Before                                          | Now                                                   |
+  | ----------------------------------- | ----------------------------------------------- | ----------------------------------------------------- |
+  | `--summary --json`, not measured    | `{"count":0}`                                   | `{"count":null}`                                      |
+  | `--summary`, not measured           | `count: 0`                                      | `count: not measured`                                 |
+  | `--format badge`                    | `codemap: 2 issues`, `codemap: clean`           | `codemap: 2 found`, `codemap: 0 found`                |
+  | `--format badge`, not measured      | `codemap: clean`                                | `codemap: not measured`                               |
+  | `--format badge --badge-style json` | `schema`, `label`, `message`, `count`, `status` | `schemaVersion`, `label`, `message`, `color`, `count` |
+  - With `--group-by`, the counts of `--summary` are `null` too.
+  - `--baseline`, with or without `--summary`, prints `not measured` instead of `0 rows` and "no diff", with `current_row_count`, `added` and `removed` as `null` in JSON. `--save-baseline` and `save_baseline` refuse an answer that was not measured. Save a baseline again if coverage was missing when you saved it.
+  - The badge counts every row, like `--summary`. It left out rows without a file path, so `index-summary` was `clean`.
+  - The JSON badge has the format of a shields.io endpoint badge, plus `count`. It has no `status` any more: test `jq -e '.count == 0'` instead of `.status == "pass"`, or write a gate. `count` is `null` when not measured, so that test fails then.
+  - MCP and HTTP answer the same with `summary`, `baseline` and `format: "badge"`.
+  - `save_baseline` over MCP and HTTP takes `params` with a recipe, and uses their defaults.
+
+- [#680](https://github.com/stainless-code/codemap/pull/680) [`0879eae`](https://github.com/stainless-code/codemap/commit/0879eae3cfde76d60154e12dc7c65b896b45f184) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - `codemap changes` describes a change in numbers, for whoever reviews or continues it:
+
+  ```bash
+  codemap changes --base main
+  ```
+
+  For each function, method, class, component, type and constant that was added, changed, removed or moved since the merge base, it says where it is used and how many of those files the change doesn't touch, how long and complex it was and is, where that stands in the project, which test uses or reaches it, and which package entries export it. It also names exports that packages gained or lost, removed exports that are still imported, new import cycles, and what Codemap can't know about the change.
+
+  - What only the change itself uses gets one short line at the end.
+  - No grades and no advice. The list is ordered by measured values, cut at `--limit` (default 30), and says how much it left out.
+  - Markdown by default, `--json` for every place of use.
+  - Names from the code are always printed as code, so a file or branch name can't put links, images or mentions into the comment. `codemap gate --format markdown` and `codemap pr-comment` do the same now.
+  - MCP and HTTP: the tool `changes`. GitHub Action: `mode: changes`, with `pr-comment: true` as a comment on the pull request.
+
+- [#673](https://github.com/stainless-code/codemap/pull/673) [`08448fc`](https://github.com/stainless-code/codemap/commit/08448fcccc474b1a57fdb0edbb7a7c8ed24e2713) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - Answers state facts: names say what is measured, and a value that was not measured is `null` instead of `0`. Asking for a renamed recipe fails and names the new one; there are no aliases.
+
+  **Renamed recipes**
+
+  | Before                      | Now                                  |
+  | --------------------------- | ------------------------------------ |
+  | `untested-and-dead`         | `exported-functions-without-callers` |
+  | `worst-covered-exports`     | `exports-by-coverage`                |
+  | `high-crap-score`           | `symbols-by-crap-score`              |
+  | `high-cognitive-complexity` | `functions-by-cognitive-complexity`  |
+  | `churn-complexity-hotspots` | `churn-complexity`                   |
+  | `clone-hotspots`            | `files-by-duplicated-tokens`         |
+  | `find-leftover-console`     | `find-console-calls`                 |
+  | `stale-imports`             | `unused-imports`                     |
+
+  Use the new names in gates, in `codemap-ignore` comments (a message names the first file with an old one), in project recipes that replace a bundled one, and save baselines of these recipes again. `codemap gate --base` reads an old name at the merge base as the new one, so the pull request that upgrades can pass.
+
+  **Renamed and removed columns**
+
+  | Recipe                               | Before                                      | Now                                                               |
+  | ------------------------------------ | ------------------------------------------- | ----------------------------------------------------------------- |
+  | `churn-complexity`                   | `hotspot_score`, `hotspot_score_normalized` | `churn_complexity_score`, `churn_complexity_score_normalized`     |
+  | `symbols-by-crap-score`              | `effective_coverage_pct`, `coverage_source` | `coverage_pct`, always measured                                   |
+  | `exported-functions-without-callers` | `confidence`                                | read `coverage_pct` (0 or `null`) and `is_entry_file`             |
+  | `find-decorator-usage`               | `target_symbol_id`                          | removed: a row number of the index that changed with every update |
+
+  **Renamed commands:** `codemap dead-code` is `codemap no-callers`, `codemap hotspots` is `codemap most-imported`, `codemap coverage-gaps` is `codemap least-covered`. An old name fails and names the new one.
+
+  **Not measured is `null`**
+
+  - `exported-functions-without-callers` and `exports-by-coverage`: `coverage_pct` is `null` for a function without measured coverage, and 0 only when the tests never ran it.
+  - `symbols-by-crap-score` no longer estimates coverage from imports. Functions without measured coverage have no score and are not listed. Without any coverage the list is empty, a message says so, and a gate on it fails.
+  - `call-path`: `line_start` is `null` for a step between two files, which was 0.
+  - Recipes that show coverage say so when none is loaded, also `fan-in`.
+
+  **Limits are parameters:** `fan-in`, `fan-out`, `files-by-coverage`, `files-largest`, `functions-by-cognitive-complexity`, `symbols-by-crap-score`, `large-functions`, `visibility-tags` and `exports-by-coverage` take `row_limit` (-1 for all). The defaults are the old limits.
+
+  **Recipe actions** say what a row is and how to look closer, not what to do about it. These types have new names: `review-churn-hotspot` → `review-churn-complexity`, `flag-caller` → `review-deprecated-uses`, `review-stability` → `review-fan-in`, `review-coupling` → `review-fan-out`, `prioritise-test-targets` → `review-file-coverage`, `split-file` → `review-file-size`, `review-for-deletion` → `review-uses`, `review-test-coverage` → `review-test-files`, `flag-non-public` → `review-visibility`, `add-test-suite` → `review-export-coverage`, `remove-stale-import` → `remove-unused-import`.
+
+  The catalog groups `CI / dead code / boundaries`, `Coverage & churn risk` and `Smells & quality` are now `Usage & boundaries`, `Coverage & churn` and `Code shape`.
+
+  **Same commit, same answer:** `churn-complexity` counts the age of a commit in whole days before HEAD instead of before the run, so its numbers change once and then stay the same for a commit. The new index format makes the next run rebuild the index. Rows also come in the same order after an update and after a rebuild.
+
+  `codemap file` averages coverage over measured functions only, and `codemap context --for` classifies questions about churn as `churn` instead of `refactor-priority`.
+
+- [#672](https://github.com/stainless-code/codemap/pull/672) [`13c5826`](https://github.com/stainless-code/codemap/commit/13c5826f52cb59530aed9c5aaf75f2b7ae94707b) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **Breaking:** `codemap gate --base <ref>` takes the gates, their limits, the project recipes they use, and all other settings from the merge base instead of the working tree. A pull request can't pass by raising its own limit, removing a gate, or changing the SQL behind it. The answer says what it changes, for example `limit 20 → 50 in this change`, and that the new version counts after the merge. No `config.ts` of the change runs. Without `--base`, the working tree counts as before. MCP, HTTP and the library do the same with `base`.
+
+  - A gate shows `23 found, your limit is 20` instead of `23/20`, in text, Markdown, annotations and SARIF. In annotations it is a line of its own before the findings.
+  - New and changed gates are tried without counting: `It counts after the merge: 3 found, limit 0`, or why the gate can't run.
+  - `gate --json` has the new key `changes` with `--base`.
+  - `--base` refuses a config file or state directory outside of the repository, and an index that Git tracks.
+  - A `config.ts` at the merge base can import files of the repository, the modules built into Node, and `@stainless-code/codemap`, but no installed package.
+  - The GitHub Action no longer builds the index in a step before the gates.
+
+- [#677](https://github.com/stainless-code/codemap/pull/677) [`2e30def`](https://github.com/stainless-code/codemap/commit/2e30defdb14a2c8396d323403b2a27be2b01f68f) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - A measured number now comes with its context. For every recipe that measures something, `--position` adds where the number stands in this project, and `--base <ref>` what it was at the merge base:
+
+  ```bash
+  codemap query --recipe large-functions --position --base main --changed-since main --json
+  ```
+
+  ```json
+  [
+    {
+      "name": "handler",
+      "file_path": "src/booking.ts",
+      "body_line_count": 240,
+      "measured": "body_line_count",
+      "position_pct": 99.2,
+      "compared_with": "2431 functions outside tests",
+      "base_value": 200
+    }
+  ]
+  ```
+
+  - `position_pct` is the share of comparable things with a smaller value, rounded down. Tests and other code are compared apart, and your limits don't change what is compared. With fewer than 20 things it is `null`.
+  - `base_value` is `null` when the thing wasn't there. `--base` is refused for recipes that read coverage or Git history, and when the merge base has other settings.
+  - MCP and HTTP: `position: true` and `base: "<ref>"` on `query_recipe`.
+  - `codemap query --print-sql <id> --position` prints the calculation, ready to run.
+  - Your own recipes get both with a `measure:` block in their Markdown file. Each parameter then says `no_limit: <value>` or `changes_value: true`; without one of them the recipe doesn't load.
+
+  It works for `churn-complexity`, `exports-by-coverage`, `fan-in`, `fan-out`, `files-by-coverage`, `files-by-duplicated-tokens`, `files-largest`, `functions-by-cognitive-complexity`, `large-functions` and `symbols-by-crap-score`. Without the flags, nothing changes.
+
+- [#679](https://github.com/stainless-code/codemap/pull/679) [`1816073`](https://github.com/stainless-code/codemap/commit/1816073bd789f3af3a83a4cf36e4851871ea0f5e) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - Indexing a partial clone (`git clone --filter=...`) no longer downloads the Git history file by file, which took many minutes. It now takes as long as in a full clone and works offline.
+
+  - With `--filter=blob:none`, commit counts, dates and `churn-complexity` are the same as in a full clone, apart from files that Git treats as binary: only a full clone can tell and leave them out. `lines_added` and `lines_removed` in `file_churn` are `null`, because they can't be measured without the old file contents. A query that shows them says so, and a gate that needs them fails instead of passing.
+  - With `--filter=tree:0`, no Git history is read, and answers about changes say why.
+  - `--base` and `audit` fetch the files of the base commit in one download with `--filter=blob:none` and in two with `--filter=tree:0`, instead of one per file. Without a network they say that the files are missing.
+  - `codemap query batch` says on stderr what is not measured, as a single query does.
+
+  To measure the lines, run `git config --unset remote.origin.partialclonefilter`, `git fetch --refetch` and `codemap --full`.
+
+- [#674](https://github.com/stainless-code/codemap/pull/674) [`308eb7a`](https://github.com/stainless-code/codemap/commit/308eb7a3897cb085bccf7eb1ca23a235e48818e6) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - The lookups of a running server (MCP and HTTP) and `codemap watch` now follow every file that decides where an import leads. They missed a changed path alias when `include` left out `tsconfig.json`, or when the `tsconfig.json` extends a file above the project, as in most monorepos: `impact` went on naming the old importers until another command updated the index. The same goes for `package.json`, `pnpm-workspace.yaml` and a base tsconfig with another name or in an excluded folder.
+
+  The first run after the upgrade rebuilds the index.
+
+### Patch Changes
+
+- [#678](https://github.com/stainless-code/codemap/pull/678) [`20f2f0f`](https://github.com/stainless-code/codemap/commit/20f2f0f52e7292029b2520c73754811cd2220135) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - The README links to a new page, [Tenets](https://stainless-code.com/codemap/concepts/tenets). It says what Codemap does and doesn't do, with an example you can run for each rule.
+
 ## 0.13.1
 
 ### Patch Changes
