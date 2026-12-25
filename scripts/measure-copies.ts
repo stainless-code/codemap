@@ -10,6 +10,7 @@ import {
   LABELS,
   printCode,
   readLabels,
+  READERS,
   sampleOf,
   writeLabels,
 } from "./copies/labels";
@@ -80,48 +81,35 @@ function checkLabels(repositories: readonly string[]): CheckedLabel[] {
 
 function showLabels(repositories: readonly string[]): void {
   const labels = checkLabels(repositories);
-  const share = (
-    some: readonly CheckedLabel[],
-    reader: "copy" | "judge",
-  ): string => {
-    const read = some.filter((label) => label[reader] !== "?");
-    const copies = read.filter((label) => label[reader] === "yes");
-    return `${copies.length} of ${read.length} (${percent(copies.length, read.length)})`;
-  };
-  const rows = SETS.flatMap((set) =>
-    (["from 75", "50 to 75"] as const).flatMap((tokens) =>
-      (["code", "test"] as const).flatMap((kind) =>
-        [true, false].map((isListed) => {
-          const some = labels.filter(
-            (label) =>
-              REPOSITORIES[label.repository]!.set === set &&
-              label.tokens === tokens &&
-              label.kind === kind &&
-              label.isListed === isListed,
-          );
-          return [
-            set,
-            tokens,
-            kind,
-            isListed ? "yes" : "no",
-            String(some.length),
-            share(some, "copy"),
-            share(some, "judge"),
-          ];
-        }),
-      ),
+  const rows = repositories.flatMap((name) =>
+    (["code", "test"] as const).flatMap((kind) =>
+      [true, false].map((isListed) => {
+        const some = labels.filter(
+          (label) =>
+            label.repository === name &&
+            label.kind === kind &&
+            label.isListed === isListed,
+        );
+        const copiesFor = (reader: (typeof READERS)[number]): string => {
+          const answers = some.map((label) => label[reader]);
+          const read = answers.filter((answer) => answer !== "?").length;
+          const copies = answers.filter((answer) => answer === "yes").length;
+          return read === 0 ? "–" : `${copies} of ${read}`;
+        };
+        const place = [REPOSITORIES[name]!.set, name, kind];
+        return [
+          ...place,
+          isListed ? "yes" : "no",
+          String(some.length),
+          ...READERS.map(copiesFor),
+        ];
+      }),
     ),
   );
   printTable(
-    ["Set", "Tokens", "Kind", "Listed", "Findings", "Author", "Judge"],
+    ["Set", "Repository", "Kind", "Listed", "Findings", ...READERS],
     rows.filter((row) => row[4] !== "0"),
   );
-  for (const { repository, a, b, copy, judge, isListed } of labels) {
-    const answer = judge === "?" ? copy : judge;
-    if (answer === "?" || (answer === "yes") === isListed) continue;
-    const change = isListed ? "listed, no copy" : "left out, but a copy";
-    console.log(`${change}: ${repository} ${a} and ${b}`);
-  }
 }
 
 function addSample(corpora: Iterable<Corpus>): void {

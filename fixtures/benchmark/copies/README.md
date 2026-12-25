@@ -2,10 +2,10 @@
 
 Proof for step 1 of [#671](https://github.com/stainless-code/codemap/issues/671). The engine is `src/copies` (compares lines, knows no language) and `src/extractors/copy-lines.ts` (writes the lines of TypeScript and JavaScript). No command uses it yet.
 
-| File                | What it holds                                                                                                                                   |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `repositories.json` | Fourteen public repositories, each pinned to a commit                                                                                           |
-| `labels.tsv`        | 511 findings: both places, the author's answer to "is this a copy?" and why, and the answer of an independent judge. `?` means not answered yet |
+| File                | What it holds                                                                                                                                            |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repositories.json` | Fourteen public repositories, each pinned to a commit                                                                                                    |
+| `labels.tsv`        | 511 findings: both places, the author's answer to "is this a copy?" and why, and the answers of independent judges, one column each. `?` means not asked |
 
 ```bash
 bun scripts/measure-copies.ts                    # what it can do
@@ -54,14 +54,18 @@ With the rule for other content, by the judge's answers (here `e2e`, `fixtures` 
 
 That makes 88 % for code in the list (84 of 95), below the goal of 97 %. Seven of the eleven others are translations of zod, just below the limit or with only two changed texts. The other four are lists: icons, checkboxes, keyboard keys and a short entry file.
 
-| Fresh repositories | Kind                         | Findings in code | In the list | Sample: list, left out |
-| ------------------ | ---------------------------- | ---------------- | ----------- | ---------------------- |
-| date-fns           | translations written as code | 1,859            | 755         | 40, 15                 |
-| outline            | application                  | 170              | 169         | 40, 1                  |
-| highlight.js       | library with much data       | 9                | 9           | 9, 0                   |
-| plotly.js          | library with much data       | 1,189            | 1,187       | 40, 2                  |
+Two judges of two companies answered for the fresh repositories, without seeing each other's answers or which pairs the list leaves out:
 
-highlight.js has too few findings, so plotly.js was added after the first three were drawn, with the rule unchanged. These 147 findings wait for two judges.
+| Called a copy by                       | Ember, in the list | Gemini, in the list | Ember, left out | Gemini, left out |
+| -------------------------------------- | ------------------ | ------------------- | --------------- | ---------------- |
+| outline, an application                | 37 of 40           | 40 of 40            | 1 of 1          | 1 of 1           |
+| plotly.js, a library with much data    | 15 of 40           | 37 of 40            | 0 of 2          | 1 of 2           |
+| highlight.js, a library with much data | 3 of 9             | 3 of 9              | –               | –                |
+| date-fns, translations written as code | 8 of 40            | 40 of 40            | 1 of 15         | 15 of 15         |
+
+They agree on the application and on highlight.js. On translations and similar definitions they contradict each other, in the pairs that are left out as well. Both say no to nine pairs: six of highlight.js, where the engine cut a piece out of one long expression, and three of plotly.js. Gemini was unsure about one more pair of plotly.js. So "is it a copy?" has no single answer for such code, and no limit can fit both judges.
+
+highlight.js has only nine findings in code, so plotly.js was added after the first three were drawn, with the rule unchanged.
 
 | Planted copies, found with 50 tokens or more | 1 line | 2 lines | 3 lines | Together |
 | -------------------------------------------- | ------ | ------- | ------- | -------- |

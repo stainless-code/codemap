@@ -1,512 +1,512 @@
-repository	tokens	kind	a	b	copy	why	judge
-cal.com	from 75	code	packages/platform/examples/base/src/pages/event-types.tsx:65-90	packages/platform/examples/base/src/pages/event-types.tsx:93-119	yes	same event type list for team events	yes
-cal.com	from 75	code	packages/features/booking-audit/lib/actions/AttendeeAddedAuditActionService.ts:23-76	packages/features/booking-audit/lib/actions/CancelledAuditActionService.ts:25-78	yes	same audit service for another action	?
-cal.com	from 75	code	packages/app-store/alby/components/EventTypeAppCardInterface.tsx:14-57	packages/app-store/paypal/components/EventTypeAppCardInterface.tsx:14-59	yes	same app card for another payment app	?
-cal.com	from 75	code	packages/app-store/databuddy/components/EventTypeAppCardInterface.tsx:9-39	packages/app-store/ga4/components/EventTypeAppCardInterface.tsx:9-38	yes	same app card for another analytics app	yes
-cal.com	from 75	code	packages/app-store/office365calendar/lib/CalendarService.ts:191-242	packages/app-store/office365video/lib/VideoApiAdapter.ts:158-208	yes	same Office 365 login code for calendar and video	?
-cal.com	from 75	code	packages/emails/src/components/BaseEmailHtml.tsx:145-196	packages/emails/src/components/V2BaseEmailHtml.tsx:131-182	yes	same e-mail cell in the old and new template	?
-cal.com	from 75	code	packages/features/calendar-subscription/lib/cache/CalendarCacheWrapper.ts:14-56	packages/features/calendar-subscription/lib/telemetry/CalendarTelemetryWrapper.ts:14-59	yes	same calendar wrapper class, cache became telemetry	yes
-cal.com	from 75	code	packages/features/booking-audit/lib/actions/NoShowUpdatedAuditActionService.ts:35-77	packages/features/booking-audit/lib/actions/RescheduleRequestedAuditActionService.ts:23-65	yes	same audit service for another action	?
-cal.com	from 75	code	packages/emails/templates/organizer-add-attendee-email.ts:7-40	packages/emails/templates/organizer-add-guests-email.ts:8-41	yes	same organizer e-mail, guests instead of attendee	?
-cal.com	from 75	code	apps/web/modules/signup-view.tsx:602-649	apps/web/modules/signup-view.tsx:653-700	yes	same login button, Microsoft instead of Google	yes
-cal.com	from 75	code	packages/app-store/fathom/components/EventTypeAppCardInterface.tsx:9-34	packages/app-store/gtm/components/EventTypeAppCardInterface.tsx:9-34	yes	same app card for another analytics app	?
-cal.com	from 75	code	packages/features/bookings/repositories/BookingRepository.ts:1125-1167	packages/features/bookings/repositories/BookingRepository.ts:1283-1326	yes	same booking counts in two repository methods	?
-cal.com	from 75	code	apps/web/app/api/auth/signup/handlers/calcomSignupHandler.ts:178-251	apps/web/app/api/auth/signup/handlers/selfHostedHandler.ts:75-157	yes	same signup handler, self-hosted variant	?
-cal.com	from 75	code	packages/features/booking-audit/lib/actions/AcceptedAuditActionService.ts:24-70	packages/features/booking-audit/lib/actions/LocationChangedAuditActionService.ts:23-69	yes	same audit service for another action	yes
-cal.com	from 75	code	packages/features/booking-audit/lib/actions/ReassignmentAuditActionService.ts:34-76	packages/features/booking-audit/lib/actions/RejectedAuditActionService.ts:25-67	yes	same audit service for another action	?
-cal.com	from 75	test	apps/web/test/lib/getSchedule.test.ts:455-544	apps/web/test/lib/getSchedule.test.ts:552-641	yes	same schedule test, other availability	?
-cal.com	from 75	test	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/booking-fields.e2e-spec.ts:30-101	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/recurring-bookings.e2e-spec.ts:30-89	yes	same setup of a booking test	yes
-cal.com	from 75	test	apps/web/test/lib/getSchedule/futureLimit.timezone.test.ts:833-906	apps/web/test/lib/getSchedule/futureLimit.timezone.test.ts:1477-1543	yes	same slot limit test, other period type	?
-cal.com	from 75	test	packages/features/bookings/lib/handleSeats/test/handleSeats.test.ts:1446-1481	packages/features/bookings/lib/handleSeats/test/handleSeats.test.ts:2167-2200	yes	same organizer and booking fixtures	?
-cal.com	from 75	test	packages/features/bookings/lib/handleCancelBooking/test/handleCancelBooking.test.ts:1538-1600	packages/features/bookings/lib/handleCancelBooking/test/handleCancelBooking.test.ts:1602-1664	yes	same cancellation test, other setting	yes
-cal.com	from 75	test	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/seated-bookings.e2e-spec.ts:226-257	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/seated-bookings.e2e-spec.ts:416-447	yes	same seat booking test, other seat	?
-cal.com	from 75	test	packages/features/tasker/tasks/triggerNoShow/triggerGuestNoShow.test.ts:42-134	packages/features/tasker/tasks/triggerNoShow/triggerGuestNoShow.test.ts:205-297	yes	same no-show test, other guest	?
-cal.com	from 75	test	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/add-guests.e2e-spec.ts:351-415	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/remove-attendee.e2e-spec.ts:358-428	yes	same disabled-email setup for remove instead of add	yes
-cal.com	from 75	test	packages/lib/tasker/Tasker.test.ts:214-274	packages/lib/tasker/Tasker.test.ts:329-393	yes	same tasker test, other error	?
-cal.com	from 75	test	packages/features/bookings/lib/handleNewBooking/test/spam-booking.integration-test.ts:81-144	packages/features/bookings/lib/handleNewBooking/test/spam-booking.integration-test.ts:300-355	yes	same spam test, other failure	?
-cal.com	from 75	test	packages/features/bookings/lib/handleNewBooking/test/booking-validations.test.ts:732-784	packages/features/bookings/lib/handleNewBooking/test/booking-validations.test.ts:813-861	yes	same verification test, other e-mail	yes
-cal.com	from 75	test	packages/features/bookings/lib/handleNewBooking/test/fresh-booking.test.ts:2138-2206	packages/features/bookings/lib/handleNewBooking/test/fresh-booking.test.ts:2218-2290	yes	same calendar conflict test, other event type	?
-cal.com	from 75	test	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/emails/confirm-emails.e2e-spec.ts:234-266	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/emails/user-emails.e2e-spec.ts:347-375	yes	same managed-user test, e-mails on instead of off	?
-cal.com	from 75	test	apps/web/pages/api/book/recurring-event.test.ts:113-251	apps/web/pages/api/book/recurring-event.test.ts:461-592	yes	same recurring booking test, other counts	yes
-cal.com	from 75	test	apps/api/v2/src/modules/slots/slots-2024-09-04/controllers/e2e/user-event-type-slots.controller.e2e-spec.ts:1517-1555	apps/api/v2/src/modules/slots/slots-2024-09-04/controllers/e2e/user-event-type-slots.controller.e2e-spec.ts:1597-1635	yes	same reservation test, other booking status	?
-cal.com	50 to 75	code	packages/app-store/basecamp3/lib/CalendarService.ts:105-127	packages/app-store/basecamp3/lib/CalendarService.ts:147-170	yes	same Basecamp request, POST became PUT	?
-cal.com	50 to 75	code	packages/platform/examples/base/src/pages/api/managed-user.ts:221-244	packages/platform/examples/base/src/pages/api/managed-user.ts:246-269	yes	same request, round robin instead of collective	yes
-cal.com	50 to 75	code	apps/web/modules/apps/components/ConferencingAppsViewWebWrapper.tsx:203-221	apps/web/modules/apps/installed/[category]/installed-category-view.tsx:211-229	yes	same remove-app mutation in two views	?
-cal.com	50 to 75	code	packages/emails/templates/attendee-daily-video-download-recording-email.ts:47-75	packages/emails/templates/attendee-scheduled-email.ts:82-110	yes	same date methods in two e-mail templates	?
-cal.com	50 to 75	code	apps/web/modules/event-types/components/tabs/advanced/FormBuilder.tsx:744-761	apps/web/modules/event-types/components/tabs/advanced/FormBuilder.tsx:765-782	yes	same e-mail filter field, require became exclude	yes
-cal.com	50 to 75	test	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/user-bookings.e2e-spec.ts:1967-1982	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/user-bookings.e2e-spec.ts:2663-2677	yes	same booking request and first assertions	?
-cal.com	50 to 75	test	packages/app-store/_utils/oauth/OAuthManager.test.ts:1109-1130	packages/app-store/_utils/oauth/OAuthManager.test.ts:1463-1484	yes	same token test, other response helper	?
-cal.com	50 to 75	test	packages/features/bookings/lib/handleNewBooking/test/reschedule.test.ts:62-99	packages/features/bookings/lib/handleNewBooking/test/reschedule.test.ts:1093-1130	yes	same reschedule test, Google Meet instead of Cal Video	?
-cal.com	50 to 75	test	apps/web/playwright/event-types.e2e.ts:487-503	apps/web/playwright/event-types.e2e.ts:511-528	yes	same language test, other last step	yes
-cal.com	50 to 75	test	apps/api/v2/src/modules/oauth-clients/controllers/oauth-clients/oauth-clients.controller.e2e-spec.ts:121-137	apps/api/v2/src/modules/oauth-clients/controllers/oauth-clients/oauth-clients.controller.e2e-spec.ts:139-159	yes	same endpoint tests for a member, status codes changed	?
-excalidraw	from 75	code	packages/excalidraw/renderer/interactiveScene.ts:670-703	packages/excalidraw/renderer/interactiveScene.ts:712-745	yes	same corner drawing for diamond and rectangle	yes
-excalidraw	from 75	code	packages/excalidraw/components/TTDDialog/utils/mermaidAutoFix.ts:443-459	packages/excalidraw/fonts/google/index.ts:347-363	yes	same edit distance function, one name changed	yes
-excalidraw	from 75	code	packages/excalidraw/actions/actionCanvas.tsx:324-361	packages/excalidraw/actions/actionCanvas.tsx:409-439	yes	same zoom action, other scope	yes
-excalidraw	from 75	code	packages/excalidraw/components/Stats/utils.ts:145-175	packages/excalidraw/components/Stats/utils.ts:205-238	yes	same rotation maths for an element and its child	yes
-excalidraw	from 75	code	packages/element/src/transform.ts:443-494	packages/element/src/transform.ts:537-587	yes	same binding code for start and end	yes
-excalidraw	from 75	code	packages/element/src/elbowArrow.ts:1863-1892	packages/element/src/elbowArrow.ts:1893-1922	yes	same bounds formula, first and second box	yes
-excalidraw	from 75	code	packages/element/src/geometricShapes.ts:376-415	packages/math/src/ellipse.ts:95-139	yes	same ellipse distance, circle case added	yes
-excalidraw	from 75	code	packages/element/src/utils.ts:346-383	packages/element/src/utils.ts:620-658	yes	same corner offset code for two shapes	yes
-excalidraw	from 75	code	packages/excalidraw/renderer/staticScene.ts:147-167	packages/excalidraw/renderer/staticScene.ts:169-188	yes	same grid line loop, y instead of x	yes
-excalidraw	from 75	code	packages/element/src/arrows/focus.ts:353-412	packages/element/src/arrows/focus.ts:510-562	yes	same focus point check, returns less	yes
-excalidraw	from 75	code	packages/math/src/curveToBezier.ts:36-46	packages/sloppy/src/renderer.ts:657-667	yes	same curve control points in two packages	yes
-excalidraw	from 75	code	packages/excalidraw/components/Actions.tsx:644-703	packages/excalidraw/components/Actions.tsx:803-851	yes	same compact toolbar with other actions	yes
-excalidraw	from 75	code	packages/element/src/binding.ts:766-814	packages/element/src/binding.ts:1080-1128	yes	same binding start in two functions	yes
-excalidraw	from 75	code	packages/excalidraw/components/MobileToolbar.tsx:298-369	packages/excalidraw/components/Toolbar.tsx:169-249	yes	same tool menu for mobile and desktop	yes
-excalidraw	from 75	code	packages/excalidraw/snapping.ts:353-382	packages/excalidraw/snapping.ts:397-425	yes	same gap search, vertical instead of horizontal	yes
-excalidraw	from 75	test	packages/excalidraw/tests/drawShape.test.tsx:168-191	packages/excalidraw/tests/drawShape.test.tsx:407-430	yes	same arrow upgrade test, with live preview	yes
-excalidraw	from 75	test	packages/excalidraw/tests/element/bucketFill.test.ts:411-456	packages/excalidraw/tests/element/bucketFill.test.ts:522-567	yes	same bucket fill test, other shapes	yes
-excalidraw	from 75	test	excalidraw-app/tests/collabJoin.test.tsx:14-69	excalidraw-app/tests/collabMessageFormat.test.tsx:29-80	yes	same socket mock in two test files	yes
-excalidraw	from 75	test	packages/excalidraw/tests/element/resize.test.tsx:708-760	packages/excalidraw/tests/element/resize.test.tsx:762-816	yes	same elbow arrow test, rotate instead of resize	yes
-excalidraw	from 75	test	packages/excalidraw/tests/search.test.tsx:102-134	packages/excalidraw/tests/search.test.tsx:150-182	yes	same search test, frame instead of text	yes
-excalidraw	from 75	test	packages/excalidraw/tests/elementLocking.test.tsx:293-323	packages/excalidraw/tests/elementLocking.test.tsx:325-355	yes	same locked text test, other tool	yes
-excalidraw	from 75	test	packages/excalidraw/tests/element/align.test.tsx:404-454	packages/excalidraw/tests/element/align.test.tsx:572-628	yes	same align tests, nested group added	yes
-excalidraw	from 75	test	packages/element/src/__tests__/transform.test.ts:435-513	packages/element/src/__tests__/transform.test.ts:515-597	yes	same arrow label test, text instead of shapes	yes
-excalidraw	from 75	test	packages/excalidraw/tests/element/binding.test.tsx:57-83	packages/excalidraw/tests/element/binding.test.tsx:577-609	yes	same binding test, filled rectangle added	yes
-excalidraw	from 75	test	packages/excalidraw/tests/element/elbowArrow.test.tsx:1098-1139	packages/excalidraw/tests/element/elbowArrow.test.tsx:1294-1333	yes	same inside-binding test, other drag	yes
-excalidraw	from 75	test	packages/excalidraw/charts.test.ts:339-387	packages/excalidraw/charts.test.ts:1044-1089	yes	same chart colour test, radar instead of bar	yes
-excalidraw	from 75	test	packages/excalidraw/actions/actionDeleteSelected.test.tsx:61-120	packages/excalidraw/actions/actionDeleteSelected.test.tsx:137-196	yes	same delete test, more elements selected	yes
-excalidraw	from 75	test	packages/excalidraw/tests/element/flowchart.test.tsx:85-98	packages/excalidraw/tests/element/flowchart.test.tsx:122-140	yes	same flowchart assertions for the third child	yes
-excalidraw	from 75	test	packages/excalidraw/tests/clipboard.test.tsx:948-966	packages/excalidraw/tests/clipboard.test.tsx:1044-1061	yes	same paste test, one frame more	yes
-excalidraw	from 75	test	packages/element/src/__tests__/stickyNote.test.ts:492-534	packages/element/src/__tests__/stickyNote.test.ts:590-630	yes	same sticky note resize test, other size	yes
-excalidraw	50 to 75	code	packages/element/src/linearElementEditor.ts:1460-1468	packages/element/src/linearElementEditor.ts:1520-1529	yes	same rotation maths in two methods	yes
-excalidraw	50 to 75	code	packages/sloppy/src/fillers/dashedFiller.ts:38-50	packages/sloppy/src/fillers/zigzagLineFiller.ts:29-40	yes	same line loop in two hachure fillers	yes
-excalidraw	50 to 75	code	packages/excalidraw/components/Stats/Dimension.tsx:226-242	packages/excalidraw/components/Stats/MultiDimension.tsx:378-394	yes	same step size code for one and many elements	yes
-excalidraw	50 to 75	code	examples/with-script-in-browser/components/ExampleApp.tsx:712-751	examples/with-script-in-browser/components/ExampleApp.tsx:752-789	yes	same checkbox markup repeated for other settings	no
-excalidraw	50 to 75	code	packages/excalidraw/components/icons.tsx:1965-2046	packages/excalidraw/components/icons.tsx:2176-2242	no	only the wrapper of an icon is the same, the drawings differ	no
-excalidraw	50 to 75	test	packages/excalidraw/tests/history.test.tsx:4648-4663	packages/excalidraw/tests/history.test.tsx:4685-4701	yes	same history assertions	yes
-excalidraw	50 to 75	test	packages/excalidraw/tests/dragCreate.test.tsx:141-155	packages/excalidraw/tests/multiPointCreate.test.tsx:54-69	yes	same assertions after creating an arrow, counts differ	yes
-excalidraw	50 to 75	test	packages/excalidraw/tests/contextmenu.test.tsx:31-42	packages/excalidraw/tests/regressionTests.test.tsx:44-55	yes	same checkpoint helper in two test files	yes
-excalidraw	50 to 75	test	packages/excalidraw/components/Stats/stats.test.tsx:357-386	packages/excalidraw/components/Stats/stats.test.tsx:865-895	yes	same setup of a stats test	yes
-excalidraw	50 to 75	test	packages/excalidraw/tests/selection.test.tsx:1045-1073	packages/excalidraw/tests/selection.test.tsx:1248-1275	yes	same nested rectangles fixture	yes
-n8n	from 75	code	packages/nodes-base/nodes/AgileCrm/CompanyDescription.ts:497-608	packages/nodes-base/nodes/AgileCrm/ContactDescription.ts:1068-1179	yes	same option list for company and contact	?
-n8n	from 75	code	packages/nodes-base/nodes/Google/Sheet/v2/actions/sheet/appendOrUpdate.operation.ts:321-447	packages/nodes-base/nodes/Google/Sheet/v2/actions/sheet/update.operation.ts:305-432	yes	same column handling in update and append	yes
-n8n	from 75	code	packages/@n8n/api-types/src/schemas/llm-step-display.ts:534-577	packages/@n8n/api-types/src/schemas/llm-step-display.ts:579-622	yes	same parser for tool calls and tool results	?
-n8n	from 75	code	packages/nodes-base/nodes/Google/Contacts/GenericFunctions.ts:14-59	packages/nodes-base/nodes/Keap/GenericFunctions.ts:15-59	yes	same API request function for another service	?
-n8n	from 75	code	packages/nodes-base/nodes/Databricks/actions/unityCatalog/listFunctions.operation.ts:11-33	packages/nodes-base/nodes/Databricks/actions/unityCatalog/listTables.operation.ts:11-33	yes	same operation, tables instead of functions	yes
-n8n	from 75	code	packages/nodes-base/nodes/Pipedrive/v2/actions/lead/get.operation.ts:23-69	packages/nodes-base/nodes/Pipedrive/v2/actions/product/delete.operation.ts:23-62	yes	same operation file, get became delete	?
-n8n	from 75	code	packages/nodes-base/nodes/MailerLite/v2/MailerLiteTriggerHelpers.ts:20-41	packages/nodes-base/nodes/Typeform/TypeformTriggerHelpers.ts:18-41	yes	same signature check, digest and header differ	?
-n8n	from 75	code	packages/nodes-base/nodes/If/V1/IfV1.node.ts:326-364	packages/nodes-base/nodes/Switch/V1/SwitchV1.node.ts:536-573	yes	same compare operations in If and Switch	yes
-n8n	from 75	code	packages/nodes-base/nodes/Harvest/Harvest.node.ts:399-527	packages/nodes-base/nodes/Harvest/Harvest.node.ts:749-876	yes	same operations for client and contact	?
-n8n	from 75	code	packages/nodes-base/nodes/Pipedrive/v2/actions/person/create.operation.ts:156-231	packages/nodes-base/nodes/Pipedrive/v2/actions/person/update.operation.ts:163-243	yes	same operation file, create became update	?
-n8n	from 75	code	packages/nodes-base/nodes/Segment/Segment.node.ts:119-214	packages/nodes-base/nodes/Segment/Segment.node.ts:242-337	yes	same context mapping twice in one node	yes
-n8n	from 75	code	packages/@n8n/nodes-langchain/nodes/llms/LMChatOllama/LmChatOllama.node.ts:22-80	packages/@n8n/nodes-langchain/nodes/llms/LMOllama/LmOllama.node.ts:19-77	yes	same model node, chat became completion	?
-n8n	from 75	code	packages/nodes-base/nodes/Pipedrive/v2/actions/activity/delete.operation.ts:23-62	packages/nodes-base/nodes/Pipedrive/v2/actions/dealProduct/remove.operation.ts:32-77	yes	same operation file, one id more	?
-n8n	from 75	code	packages/nodes-base/credentials/FacebookGraphApiOAuth2Api.credentials.ts:21-94	packages/nodes-base/credentials/GumroadOAuth2Api.credentials.ts:13-86	yes	same OAuth credential, other URLs	yes
-n8n	from 75	code	packages/@n8n/typeorm/src/persistence/subject-builder/ManyToManySubjectBuilder.ts:88-143	packages/@n8n/typeorm/src/persistence/subject-builder/OneToManySubjectBuilder.ts:52-110	yes	same relation diff code in two subject builders	?
-n8n	from 75	test	packages/@n8n/typeorm/test/github-issues/3991/issue-3991.ts:8-39	packages/@n8n/typeorm/test/github-issues/3997/issue-3997.ts:7-38	yes	same database setup of an issue test	?
-n8n	from 75	test	packages/nodes-base/nodes/Box/__test__/BoxTrigger.node.test.ts:46-91	packages/nodes-base/nodes/Box/__test__/BoxTrigger.node.test.ts:112-159	yes	same webhook check test, other webhook data	yes
-n8n	from 75	test	packages/cli/src/controllers/oauth/__tests__/oauth2-credential.controller.test.ts:1902-1954	packages/cli/src/controllers/oauth/__tests__/oauth2-credential.controller.test.ts:2006-2059	yes	same OAuth error test, other values	?
-n8n	from 75	test	packages/nodes-base/nodes/NocoDB/test/v2/actions/rows/upload.test.ts:40-80	packages/nodes-base/nodes/NocoDB/test/v2/actions/rows/upload.test.ts:113-153	yes	same upload test, URL instead of base64	?
-n8n	from 75	test	packages/@n8n/ai-workflow-builder.ee/src/code-builder/handlers/test/tool-dispatch-handler.test.ts:76-97	packages/@n8n/ai-workflow-builder.ee/src/code-builder/handlers/test/tool-dispatch-handler.test.ts:130-150	yes	same dispatch test, other tool	?
-n8n	from 75	test	packages/@n8n/instance-ai/evaluations/__tests__/user-proxy.test.ts:808-870	packages/@n8n/instance-ai/evaluations/__tests__/user-proxy.test.ts:1291-1353	yes	same setup wizard test, other credentials	yes
-n8n	from 75	test	packages/@n8n/typeorm/test/functional/find-options/array-contains-operator/array-contains-operator.test.ts:11-137	packages/@n8n/typeorm/test/functional/find-options/array-overlap/array-overlap-operator.test.ts:11-137	yes	same query tests with another operator	?
-n8n	from 75	test	packages/frontend/editor-ui/src/app/composables/useCanvasOperations.test.ts:1315-1356	packages/frontend/editor-ui/src/app/composables/useCanvasOperations.test.ts:1372-1413	yes	same canvas test, other position	?
-n8n	from 75	test	packages/nodes-base/nodes/Microsoft/SharePoint/test/v2/item/upsert.test.ts:73-88	packages/nodes-base/nodes/Microsoft/SharePoint/test/v2/list/getAll.test.ts:73-90	yes	same mock setup in two test files	yes
-n8n	from 75	test	packages/@n8n/typeorm/test/functional/embedded/embedded-many-to-many-case2/embedded-many-to-many-case2.ts:216-246	packages/@n8n/typeorm/test/functional/embedded/embedded-many-to-many-case3/embedded-many-to-many-case3.ts:397-425	yes	same assertions in two cases of one feature	?
-n8n	from 75	test	packages/@n8n/agents/src/__tests__/integration/helpers.ts:193-207	packages/@n8n/agents/src/__tests__/integration/max-iterations.test.ts:30-44	yes	same delete tool in a helper and a test	?
-n8n	from 75	test	packages/@n8n/typeorm/test/functional/query-builder/relational/with-many/query-builder-relational-load-many.ts:23-49	packages/@n8n/typeorm/test/functional/query-builder/relational/with-one/query-builder-relational-set-one-to-one-inverse.ts:116-140	yes	same image fixtures, relation differs	yes
-n8n	from 75	test	packages/nodes-base/nodes/Aws/S3/test/regression/legacy/AwsS3V1.ts:473-754	packages/nodes-base/nodes/Aws/S3/test/regression/legacy/AwsS3V2.ts:493-788	yes	legacy node V2 is V1 with another request function	?
-n8n	from 75	test	packages/@n8n/typeorm/test/functional/tree-tables/materialized-path/materialized-path.ts:476-498	packages/@n8n/typeorm/test/github-issues/7068/issue-7068.ts:104-126	yes	same tree fixture in two tests	?
-n8n	from 75	test	packages/cli/src/modules/chat-hub/__tests__/chat-hub.service.integration.test.ts:2030-2082	packages/cli/src/modules/chat-hub/__tests__/chat-hub.service.integration.test.ts:2173-2225	yes	same chat run data, one text differs	yes
-n8n	50 to 75	code	packages/nodes-base/nodes/Freshservice/Freshservice.node.ts:515-549	packages/nodes-base/nodes/Freshservice/Freshservice.node.ts:929-959	yes	same delete and get branches for another resource	?
-n8n	50 to 75	code	packages/nodes-base/nodes/Aws/DynamoDB/AwsDynamoDB.node.ts:138-152	packages/nodes-base/nodes/Baserow/Baserow.node.ts:500-511	yes	same auto-map code in two nodes	?
-n8n	50 to 75	code	packages/@n8n/cli/src/commands/project/delete.ts:5-24	packages/@n8n/cli/src/commands/variable/delete.ts:5-24	yes	same delete command for another resource	yes
-n8n	50 to 75	code	packages/nodes-base/nodes/Affinity/Affinity.node.ts:141-154	packages/nodes-base/nodes/SentryIo/SentryIo.node.ts:248-262	yes	same start of execute() in two nodes, down to the variable order	?
-n8n	50 to 75	code	packages/nodes-base/nodes/Hubspot/V1/CompanyDescription.ts:362-417	packages/nodes-base/nodes/Hubspot/V2/CompanyDescription.ts:364-419	yes	same node fields in V1 and V2	?
-n8n	50 to 75	test	packages/cli/test/integration/database/repositories/project.repository.test.ts:21-54	packages/cli/test/integration/database/repositories/project.repository.test.ts:70-103	yes	same test for the OrFail variant	yes
-n8n	50 to 75	test	packages/cli/src/modules/mcp/__tests__/update-workflow.tool.test.ts:1594-1616	packages/cli/src/modules/mcp/__tests__/update-workflow.tool.test.ts:1618-1637	yes	same tool call test, other operations	?
-n8n	50 to 75	test	packages/@n8n/typeorm/test/functional/decorators/relation-id/relation-id-many-to-many/relation-id-decorator-many-to-many.ts:380-401	packages/@n8n/typeorm/test/functional/query-builder/relation-id/one-to-one/multiple-pk/multiple-pk.ts:182-203	yes	same image and category fixtures, names changed	?
-n8n	50 to 75	test	packages/@n8n/typeorm/test/functional/query-builder/soft-delete/query-builder-soft-delete.ts:15-32	packages/@n8n/typeorm/test/functional/repository/find-options/repository-find-options.ts:20-36	yes	same setup of a database test	no
-n8n	50 to 75	test	packages/cli/test/migration/1766064542000-add-workflow-publish-scope-to-project-roles.test.ts:12-57	packages/cli/test/migration/1786666615643-add-coalesce-owner-misfire-policy.test.ts:15-36	yes	same setup of a migration test	?
-nest	from 75	code	packages/core/guards/guards-context-creator.ts:20-150	packages/core/interceptors/interceptors-context-creator.ts:19-149	yes	same context creator for guards and interceptors	yes
-nest	from 75	code	packages/microservices/decorators/event-pattern.decorator.ts:27-96	packages/microservices/decorators/message-pattern.decorator.ts:33-92	yes	same decorator for events and messages	yes
-nest	from 75	code	packages/core/router/router-execution-context.ts:458-486	packages/microservices/context/rpc-context-creator.ts:344-372	yes	same pipe resolution for HTTP and RPC	yes
-nest	from 75	code	packages/platform-express/adapters/utils/get-media-type-version.util.ts:5-63	packages/platform-fastify/adapters/utils/get-media-type-version.util.ts:5-63	yes	same media type parser in two adapters	yes
-nest	from 75	code	packages/platform-express/multer/interceptors/any-files.interceptor.ts:30-67	packages/platform-node/multer/interceptors/any-files.interceptor.ts:30-67	yes	same interceptor in two adapters	yes
-nest	from 75	code	packages/platform-fastify/multipart/storage/chunk-list.ts:2-47	packages/platform-node/body-parser/body-parser.ts:415-460	yes	same chunk list class in two packages	yes
-nest	from 75	code	sample/31-graphql-federation-code-first/gateway/generate-supergraph.ts:14-44	sample/32-graphql-federation-schema-first/gateway/generate-supergraph.ts:13-43	yes	same supergraph script in two samples	yes
-nest	from 75	code	packages/platform-ws/utils/merge-map-bounded.util.ts:31-112	packages/websockets/utils/merge-map-bounded.util.ts:31-112	yes	same operator in two packages	yes
-nest	from 75	code	packages/platform-express/multer/multer.module.ts:15-77	packages/platform-node/multer/multer.module.ts:15-77	yes	same multer module in two adapters	yes
-nest	from 75	code	packages/platform-express/multer/multer/multer.utils.ts:420-547	packages/platform-node/multer/multer/multer.utils.ts:401-516	yes	same multer helpers in two adapters	yes
-nest	from 75	code	packages/core/middleware/utils.ts:584-641	packages/platform-node/adapters/utils/get-media-type-version.util.ts:5-63	yes	same media type parser in core and adapter	yes
-nest	from 75	code	integration/microservices/src/rmq/rmq.controller.ts:107-140	integration/microservices/src/tcp-tls/app.controller.ts:110-143	yes	same sum handlers for RabbitMQ and TCP	yes
-nest	from 75	code	packages/platform-fastify/adapters/fastify-adapter.ts:315-343	packages/platform-node/router/utils.ts:20-48	yes	same token check in two adapters	yes
-nest	from 75	code	packages/platform-express/multer/interceptors/files.interceptor.ts:33-76	packages/platform-node/multer/interceptors/files.interceptor.ts:33-76	yes	same interceptor in two adapters	yes
-nest	from 75	code	packages/core/helpers/external-context-creator.ts:367-399	packages/websockets/context/ws-context-creator.ts:271-303	yes	same parameter resolution for RPC and WebSockets	yes
-nest	from 75	test	packages/platform-express/test/adapters/express-adapter.spec.ts:1424-1459	packages/platform-fastify/test/adapters/fastify-adapter.spec.ts:676-728	yes	same mapException tests for Express and Fastify	yes
-nest	from 75	test	packages/microservices/test/client/client-nats.spec.ts:753-830	packages/microservices/test/server/server-nats.spec.ts:1119-1188	yes	same status tests for NATS client and server	yes
-nest	from 75	test	packages/microservices/test/client/client-kafka.spec.ts:675-701	packages/microservices/test/client/client-kafka.spec.ts:837-862	yes	same close-while-connecting test, producer instead of consumer	yes
-nest	from 75	test	integration/nest-application/sse/e2e/node.spec.ts:406-436	integration/nest-application/sse/e2e/node.spec.ts:438-474	yes	same SSE disconnect test, POST instead of GET	yes
-nest	from 75	test	packages/testing/test/testing-injector.spec.ts:28-79	packages/testing/test/testing-injector.spec.ts:141-185	yes	same injector tests for another method	yes
-nest	from 75	test	packages/platform-express/test/multer/interceptors/any-files.interceptor.spec.ts:8-88	packages/platform-node/test/multer/interceptors/files.interceptor.spec.ts:8-91	yes	same multer interceptor tests, other interceptor	yes
-nest	from 75	test	integration/nest-application/request-hooks/e2e/express.spec.ts:17-91	integration/nest-application/request-hooks/e2e/node.spec.ts:14-88	yes	same request hook tests, Node instead of Express	yes
-nest	from 75	test	packages/platform-express/test/multer/interceptors/files.interceptor.spec.ts:8-91	packages/platform-node/test/multer/interceptors/file.interceptor.spec.ts:8-89	yes	same multer interceptor tests, single file	yes
-nest	from 75	test	integration/versioning/e2e/uri-versioning-node.spec.ts:185-278	integration/versioning/e2e/uri-versioning-node.spec.ts:359-480	yes	same versioning tests, prefix and other route	yes
-nest	from 75	test	integration/route-conflict/e2e/wildcard-resolution-strategy-node.spec.ts:17-79	integration/route-conflict/e2e/wildcard-resolution-strategy.spec.ts:16-78	yes	same wildcard tests, Express instead of Node	yes
-nest	from 75	test	sample/31-graphql-federation-code-first/users-application/src/users/users.resolver.spec.ts:6-39	sample/32-graphql-federation-schema-first/users-application/src/users/users.resolver.spec.ts:6-39	yes	same resolver test in two samples	yes
-nest	from 75	test	packages/core/test/router/router-response-controller.spec.ts:2596-2634	packages/core/test/router/router-response-controller.spec.ts:2636-2675	yes	same SSE error test, other bad message	yes
-nest	from 75	test	integration/nest-application/sse/e2e/fastify.spec.ts:314-399	integration/nest-application/sse/e2e/fastify.spec.ts:401-488	yes	same SSE disconnect tests, with interceptor	yes
-nest	from 75	test	packages/core/test/exceptions/exceptions-handler.spec.ts:620-649	packages/core/test/exceptions/external-exceptions-handler.spec.ts:97-125	yes	same filter tests of two handlers	yes
-nest	from 75	test	integration/microservices/e2e/sum-rmq.spec.ts:7-92	integration/microservices/e2e/sum-rpc.spec.ts:8-101	yes	same transport tests, TCP instead of RabbitMQ	yes
-nest	50 to 75	code	packages/platform-express/adapters/express-adapter.ts:121-143	packages/platform-node/adapters/node-adapter.ts:970-993	yes	same call-once guard in two adapters	yes
-nest	50 to 75	code	integration/microservices/src/mqtt/mqtt.controller.ts:48-61	integration/microservices/src/redis/redis.controller.ts:33-46	yes	same concurrent endpoint for MQTT and Redis	yes
-nest	50 to 75	code	vitest.config.integration.mts:12-46	vitest.config.mts:12-46	yes	same resolve plugin in two configs	yes
-nest	50 to 75	code	sample/12-graphql-schema-first/src/common/directives/upper-case.directive.ts:4-32	sample/23-graphql-code-first/src/common/directives/upper-case.directive.ts:4-32	yes	same directive in two samples	yes
-nest	50 to 75	code	packages/core/hooks/before-app-shutdown.hook.ts:51-67	packages/core/hooks/on-module-init.hook.ts:38-57	yes	same instance hook, other order	yes
-nest	50 to 75	test	integration/versioning/e2e/custom-versioning-fastify.spec.ts:406-448	integration/versioning/e2e/custom-versioning-fastify.spec.ts:473-515	yes	same versioned route tests, other route	yes
-nest	50 to 75	test	packages/common/test/decorators/route-params.decorator.spec.ts:123-131	packages/common/test/decorators/route-params.decorator.spec.ts:497-505	yes	same metadata assertions for another decorator	yes
-nest	50 to 75	test	integration/hello-world/e2e/standard-schema-serializer.spec.ts:186-208	integration/hello-world/e2e/standard-schema-serializer.spec.ts:258-280	yes	same serializer tests, class level	yes
-nest	50 to 75	test	packages/microservices/test/decorators/message-pattern.decorator.spec.ts:165-202	packages/microservices/test/decorators/message-pattern.decorator.spec.ts:208-245	yes	same decorator tests, stream variant	yes
-nest	50 to 75	test	packages/microservices/test/server/server-grpc.spec.ts:2358-2390	packages/microservices/test/server/server-grpc.spec.ts:2429-2463	yes	same unsubscribe test, other method kind	yes
-query	from 75	code	examples/preact/ssr-streaming/server.js:5-54	examples/preact/ssr/server.js:4-47	yes	same SSR server, streaming part missing	?
-query	from 75	code	examples/solid/chat/src/services/messages/api.ts:1-33	examples/svelte/chat/src/lib/services/messages/api.ts:1-33	yes	same chat API in two examples	?
-query	from 75	code	examples/solid/playground/src/services/todos/queries.ts:4-28	examples/vue/playground/src/services/todos/queries.ts:4-28	yes	same query options in two examples	yes
-query	from 75	code	examples/react/contacts-react-router/src/services/contacts/api.ts:4-93	examples/vue/contacts-tanstack-router/src/services/contacts/api.ts:4-93	yes	same mock contacts API in two examples	?
-query	from 75	code	examples/preact/chat/src/services/messages/api.ts:1-33	examples/react/chat/src/services/messages/api.ts:1-33	yes	same chat API in two examples	?
-query	from 75	code	examples/preact/prefetching-preact-iso/src/Home.tsx:7-85	examples/react/prefetching-nextjs-pages-router/src/pages/index.tsx:8-86	yes	same prefetch example in Preact and Next	yes
-query	from 75	code	packages/query-codemods/src/v4/__testfixtures__/named-import.output.tsx:26-44	packages/query-codemods/src/v4/__testfixtures__/namespaced-import.output.tsx:16-34	yes	same calls in two codemod fixtures	?
-query	from 75	code	examples/react/optimistic-updates-nextjs-app-router/components/TodoListCache.tsx:17-65	examples/solid/optimistic-updates-solid-start2/src/components/TodoListCache.tsx:12-67	yes	same optimistic todo example in React and Solid	?
-query	from 75	code	examples/preact/basic/src/index.tsx:21-100	examples/react/basic-graphql-request/src/index.tsx:39-122	yes	same posts example with another API	yes
-query	from 75	code	packages/preact-query/src/useQueries.ts:303-440	packages/react-query/src/useQueries.ts:355-493	yes	same useQueries hook in Preact and React	?
-query	from 75	code	examples/react/contacts-tanstack-router/src/services/contacts/api.ts:4-93	examples/vue/contacts-vue-router/src/services/contacts/api.ts:4-93	yes	same mock contacts API in two examples	?
-query	from 75	code	examples/lit/batching/src/services/characters/api.ts:10-54	examples/vue/batching/src/services/characters/api.ts:10-54	yes	same characters API in two examples	yes
-query	from 75	code	packages/angular-query-devtools/vite.config.ts:60-113	packages/angular-query/vite.config.ts:44-90	yes	same Vite config of two packages	?
-query	from 75	code	examples/solid/basic-graphql-request/src/index.tsx:38-114	examples/solid/basic/src/index.tsx:21-97	yes	same posts example with another API	?
-query	from 75	code	packages/preact-query/src/errorBoundaryUtils.ts:20-102	packages/react-query/src/errorBoundaryUtils.ts:21-103	yes	same error boundary helpers in Preact and React	yes
-query	from 75	test	packages/react-query/src/__tests__/useQueries.test.tsx:1296-1313	packages/svelte-query/tests/createQueries/createQueries.svelte.test.ts:346-363	yes	same assertions in the React and Svelte tests	?
-query	from 75	test	packages/preact-query/src/__tests__/QueryResetErrorBoundary.test.tsx:91-152	packages/preact-query/src/__tests__/useSuspenseQuery.test.tsx:300-354	yes	same error boundary test, other hook	?
-query	from 75	test	examples/react/offline-react-router/src/mocks.ts:4-60	examples/react/offline-tanstack-router/src/mocks.ts:4-60	yes	same mock data in two examples	yes
-query	from 75	test	packages/react-query/src/__tests__/useInfiniteQuery.test.tsx:636-679	packages/solid-query/src/__tests__/useInfiniteQuery.test.tsx:784-828	yes	same infinite query test, next page instead of refetch	?
-query	from 75	test	packages/svelte-query/tests/mutationOptions/mutationOptions.svelte.test.ts:39-132	packages/svelte-query/tests/mutationOptions/mutationOptions.svelte.test.ts:134-231	yes	same mutation count test, filter added	?
-query	from 75	test	packages/react-query/src/__tests__/QueryResetErrorBoundary.test.tsx:830-893	packages/react-query/src/__tests__/useSuspenseQuery.test.tsx:428-482	yes	same reset test, other suspense hook	yes
-query	from 75	test	packages/preact-query/src/__tests__/mutationOptions.test.tsx:217-248	packages/preact-query/src/__tests__/mutationOptions.test.tsx:250-279	yes	same mutation count test, no filter	?
-query	from 75	test	packages/solid-query/src/__tests__/useMutation.test.tsx:1697-1742	packages/solid-query/src/__tests__/useMutation.test.tsx:1744-1794	yes	same parallel mutation test, allSettled instead of all	?
-query	from 75	test	packages/preact-query/src/__tests__/useInfiniteQuery.test.tsx:1475-1504	packages/preact-query/src/__tests__/useInfiniteQuery.test.tsx:1607-1639	yes	same load-more test, other page numbers	yes
-query	from 75	test	packages/solid-query/src/__tests__/useQuery.test.tsx:284-325	packages/solid-query/src/__tests__/useQuery.test.tsx:1993-2035	yes	same fetch state test, other options	?
-query	from 75	test	packages/react-query/src/__tests__/useQuery.test.tsx:1222-1282	packages/react-query/src/__tests__/useQuery.test.tsx:1284-1347	yes	same placeholder test, select added	?
-query	from 75	test	packages/preact-query/src/__tests__/useQuery.test.tsx:6844-6897	packages/preact-query/src/__tests__/useQuery.test.tsx:6918-6958	yes	same throwOnError test, other function	?
-query	from 75	test	packages/angular-query/src/__tests__/inject-mutation.test-d.ts:109-168	packages/solid-query/src/__tests__/useMutation.test-d.tsx:140-203	yes	same mutation type tests, order and helpers differ a little	yes
-query	from 75	test	packages/preact-query/src/__tests__/useSuspenseQueries.test-d.tsx:8-257	packages/react-query/src/__tests__/useSuspenseQueries.test-d.tsx:8-256	yes	same type tests in Preact and React	?
-query	from 75	test	packages/react-query/src/__tests__/useSuspenseQueries.test.tsx:1225-1289	packages/react-query/src/__tests__/useSuspenseQueries.test.tsx:1293-1345	yes	same suspense test, both queries stale	?
-query	50 to 75	code	examples/react/offline-react-router/src/routes/list.tsx:5-47	examples/react/offline-tanstack-router/src/routes/index.tsx:9-53	yes	same movie list route for two routers	yes
-query	50 to 75	code	examples/lit/offline-lit-labs-router/src/services/movies/queries.ts:4-32	examples/react/offline-react-router/src/services/movies/queries.ts:4-32	yes	same query options in two examples	?
-query	50 to 75	code	examples/react/algolia/src/services/products/queries.ts:5-33	examples/solid/algolia/src/services/products/queries.ts:5-33	yes	same query options in two examples	?
-query	50 to 75	code	examples/preact/offline-preact-iso/src/services/movies/queries.ts:4-32	examples/solid/offline-solid-router/src/services/movies/queries.ts:4-32	yes	same query options in two examples	yes
-query	50 to 75	code	examples/react/contacts-tanstack-router/src/services/contacts/queries.ts:6-19	examples/solid/contacts-solid-router/src/services/contacts/queries.ts:4-17	yes	same query options in two examples	?
-query	50 to 75	test	packages/preact-query/src/__tests__/suspense.test.tsx:133-181	packages/preact-query/src/__tests__/suspense.test.tsx:183-231	yes	same stale time tests, other value	?
-query	50 to 75	test	packages/react-query-persist-client/src/__tests__/PersistQueryClientProvider.test.tsx:279-299	packages/solid-query-persist-client/src/__tests__/PersistQueryClientProvider.test.tsx:396-415	yes	same restore test in React and Solid	yes
-query	50 to 75	test	packages/angular-query/src/__tests__/inject-queries.test.ts:1017-1027	packages/angular-query/src/__tests__/pending-tasks.test.ts:541-552	yes	same steps and assertions on pending queries, names changed	?
-query	50 to 75	test	packages/query-devtools/src/__tests__/Devtools.test.tsx:587-603	packages/query-devtools/src/__tests__/Devtools.test.tsx:650-664	yes	same client switch test, mutations instead of queries	?
-query	50 to 75	test	packages/query-core/src/__tests__/queryClient.test.tsx:2598-2619	packages/query-core/src/__tests__/queryClient.test.tsx:2621-2643	yes	same refetch test, cancelRefetch off	yes
-svelte	from 75	code	packages/svelte/src/compiler/phases/3-transform/client/visitors/DeclarationTag.js:13-90	packages/svelte/src/compiler/phases/3-transform/server/visitors/DeclarationTag.js:12-86	yes	same visitor for client and server	yes
-svelte	from 75	code	packages/svelte/src/compiler/phases/3-transform/client/visitors/VariableDeclaration.js:280-306	packages/svelte/src/compiler/phases/3-transform/server/visitors/VariableDeclaration.js:140-166	yes	same declaration loop for client and server	yes
-svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/animation-js/_config.js:41-61	packages/svelte/tests/runtime-legacy/samples/animation-js/_config.js:63-84	yes	same animation assertions, second direction	yes
-svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/transition-js-nested-each-keyed/_config.js:3-28	packages/svelte/tests/runtime-legacy/samples/transition-js-nested-if/_config.js:3-28	yes	same transition test, if instead of each	yes
-svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/store-invalidation-while-update-1/_config.js:4-64	packages/svelte/tests/runtime-legacy/samples/store-invalidation-while-update-2/_config.js:4-64	yes	same store test, only the spacing of the HTML differs	yes
-svelte	from 75	test	packages/svelte/tests/custom-renderers/shared.ts:150-181	packages/svelte/tests/runtime-legacy/shared.ts:338-382	yes	same log filter, second text added	yes
-svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/dynamic-element-animation-2/_config.js:68-91	packages/svelte/tests/runtime-legacy/samples/dynamic-element-animation-2/_config.js:93-117	yes	same animation assertions, other tag	yes
-svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/svg-html-tag/_config.js:3-38	packages/svelte/tests/runtime-legacy/samples/svg-html-tag2/_config.js:3-43	yes	same SVG test, one shape more	yes
-svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/transition-js-local-nested-each-keyed/_config.js:3-37	packages/svelte/tests/runtime-legacy/samples/transition-js-local-nested-each/_config.js:3-35	yes	same transition test, each without keys	yes
-svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/transition-js-each-block-intro-outro/_config.js:8-29	packages/svelte/tests/runtime-legacy/samples/transition-js-each-block-intro/_config.js:10-31	yes	same transition assertions, other change between	yes
-svelte	from 75	test	packages/svelte/tests/snapshot/samples/select-with-rich-content/_expected/client/index.svelte.js:279-304	packages/svelte/tests/snapshot/samples/select-with-rich-content/_expected/client/index.svelte.js:341-371	yes	same compiled block for the next option	no
-svelte	from 75	test	packages/svelte/tests/runtime-runes/samples/async-fork-shared-script-error-fork-owner/_config.js:6-26	packages/svelte/tests/runtime-runes/samples/async-fork-shared-script-error-real-failure/_config.js:7-28	yes	same fork test, other promise fails	yes
-svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/binding-input-group-each-1/_config.js:5-339	packages/svelte/tests/runtime-legacy/samples/binding-input-group-each-3/_config.js:5-338	yes	same radio group test in two samples	yes
-svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/transition-js-nested-await/_config.js:11-40	packages/svelte/tests/runtime-legacy/samples/transition-js-nested-component/_config.js:3-28	yes	same transition test, component instead of await	yes
-svelte	from 75	test	packages/svelte/tests/runtime-browser/samples/svelte-component-css-custom-properties/_config.js:3-68	packages/svelte/tests/runtime-browser/samples/svelte-component-css-custom-properties2/_config.js:3-70	yes	same custom property test in two samples	yes
-svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/binding-input-group-each-11/_config.js:5-93	packages/svelte/tests/runtime-legacy/samples/binding-input-group-each-12/_config.js:5-91	yes	same input group test, checkbox instead of radio	yes
-svelte	from 75	test	packages/svelte/tests/runtime-runes/samples/transition-delayed-events-css/_config.js:4-32	packages/svelte/tests/runtime-runes/samples/transition-delayed-events-js/_config.js:4-32	yes	same event test for JS transitions	yes
-svelte	50 to 75	code	packages/svelte/src/compiler/phases/2-analyze/visitors/SvelteDocument.js:13-29	packages/svelte/src/compiler/phases/2-analyze/visitors/SvelteWindow.js:13-29	yes	same visitor for document and window	yes
-svelte	50 to 75	code	packages/svelte/src/compiler/phases/3-transform/client/visitors/HtmlTag.js:51-68	packages/svelte/src/compiler/phases/3-transform/client/visitors/KeyBlock.js:28-45	yes	same async wrapper in two visitors	yes
-svelte	50 to 75	code	packages/svelte/src/compiler/phases/3-transform/client/visitors/IfBlock.js:114-129	packages/svelte/src/compiler/phases/3-transform/client/visitors/SvelteElement.js:152-167	yes	same async wrapper in two visitors	yes
-svelte	50 to 75	code	packages/svelte/src/compiler/utils/mapped_code.js:147-155	packages/svelte/src/compiler/utils/mapped_code.js:156-165	yes	same index rewrite, names instead of sources	yes
-svelte	50 to 75	code	packages/svelte/src/compiler/phases/3-transform/client/visitors/shared/component.js:83-109	packages/svelte/src/compiler/phases/3-transform/server/visitors/shared/component.js:58-85	yes	same prop helper for client and server	yes
-svelte	50 to 75	test	packages/svelte/tests/runtime-legacy/samples/transition-js-slot-4-cancelled/_config.js:6-58	packages/svelte/tests/runtime-legacy/samples/transition-js-slot-7-spread-cancelled-overflow/_config.js:8-55	yes	same transition test, spread variant	yes
-svelte	50 to 75	test	packages/svelte/tests/runtime-legacy/samples/component-binding-deep/_config.js:4-33	packages/svelte/tests/runtime-legacy/samples/component-binding-deep2/_config.js:4-33	yes	same binding test in two samples	yes
-svelte	50 to 75	test	packages/svelte/tests/runtime-legacy/samples/transition-js-local-nested-await/_config.js:11-36	packages/svelte/tests/runtime-legacy/samples/transition-js-nested-each/_config.js:3-23	yes	same transition test, no promise	yes
-svelte	50 to 75	test	packages/svelte/tests/runtime-legacy/samples/ignore-unchanged-raw/_config.js:4-28	packages/svelte/tests/runtime-legacy/samples/ignore-unchanged-tag/_config.js:4-28	yes	same test in two samples	yes
-svelte	50 to 75	test	packages/svelte/tests/runtime-runes/samples/async-each-item-skipped-stale/_config.js:4-34	packages/svelte/tests/runtime-runes/samples/async-each-keyed-order-overlapping/_config.js:4-28	yes	same steps on other buttons, one check less	yes
-typescript-eslint	from 75	code	packages/eslint-plugin/src/rules/strict-boolean-expressions.ts:629-712	packages/eslint-plugin/src/rules/strict-boolean-expressions.ts:714-799	yes	same fixer list for object and string	?
-typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/references.test.ts:435-456	packages/scope-manager/tests/eslint-scope/references.test.ts:458-479	yes	same reference test, object instead of array pattern	?
-typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/es6-block-scope.test.ts:30-52	packages/scope-manager/tests/eslint-scope/es6-iteration-scope.test.ts:5-29	yes	same scope assertions for another code sample	no
-typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/add-globals.test.ts:275-301	packages/scope-manager/tests/eslint-scope/add-globals.test.ts:380-403	yes	same global variable test, other expectations between	?
-typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/es6-import.test.ts:57-82	packages/scope-manager/tests/eslint-scope/es6-import.test.ts:84-109	yes	same import test, renamed import	?
-typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/es6-object.test.ts:34-64	packages/scope-manager/tests/eslint-scope/es6-template-literal.test.ts:7-34	yes	same scope assertions for another code sample	no
-typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/es6-default-parameters.test.ts:90-140	packages/scope-manager/tests/eslint-scope/es6-default-parameters.test.ts:142-192	yes	same default parameter tests, other code samples	?
-typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/es6-class.test.ts:48-67	packages/scope-manager/tests/eslint-scope/es6-switch.test.ts:7-33	yes	same scope assertions for another code sample	?
-typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/catch-scope.test.ts:4-40	packages/scope-manager/tests/eslint-scope/es6-super.test.ts:4-49	yes	same scope assertions for another code sample, some differ	?
-typescript-eslint	from 75	test	packages/type-utils/tests/test-utils/custom-matchers/custom-matchers.ts:35-83	packages/typescript-estree/tests/test-utils/custom-matchers/custom-matchers.ts:5-52	yes	same chai matcher in two packages	yes
-typescript-eslint	from 75	test	packages/rule-tester/tests/RuleTester.test.ts:1708-1848	packages/rule-tester/tests/RuleTester.test.ts:1901-2041	yes	same rule tester tests, other option value	?
-typescript-eslint	from 75	test	packages/eslint-plugin/tests/util/getConstraintInfo.test.ts:112-141	packages/eslint-plugin/tests/util/getConstraintInfo.test.ts:143-171	yes	same constraint test, no type parameter	?
-typescript-eslint	from 75	test	packages/typescript-estree/tests/lib/semanticInfo.test.ts:164-225	packages/typescript-estree/tests/lib/semanticInfo.test.ts:227-291	yes	same semantic info test for a Vue file	yes
-typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/use-strict-directive.test.ts:79-129	packages/scope-manager/tests/eslint-scope/use-strict-directive.test.ts:145-187	yes	same strict mode test, directive in brackets	?
-typescript-eslint	from 75	test	packages/eslint-plugin/tests/configs.test.ts:122-227	packages/eslint-plugin/tests/configs.test.ts:254-379	yes	same config tests for another config	?
-typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/function-expression-name.test.ts:4-31	packages/scope-manager/tests/eslint-scope/label.test.ts:4-27	yes	same scope assertions for another code sample	no
-typescript-eslint	50 to 75	code	packages/typescript-estree/src/convert.ts:1070-1090	packages/typescript-estree/src/convert.ts:1167-1187	yes	same function node for method and constructor	?
-typescript-eslint	50 to 75	code	packages/rule-tester/src/RuleTester.ts:1121-1137	packages/rule-tester/src/RuleTester.ts:1312-1323	yes	same placeholder check for a suggestion	?
-typescript-eslint	50 to 75	code	packages/eslint-plugin/src/rules/prefer-includes.ts:249-265	packages/eslint-plugin/src/rules/prefer-string-starts-ends-with.ts:702-717	yes	same fixer in two rules, one line missing	yes
-typescript-eslint	50 to 75	code	packages/eslint-plugin/src/rules/no-unnecessary-condition.ts:285-318	packages/eslint-plugin/src/rules/no-useless-default-assignment.ts:86-108	yes	same compiler option checks in two rules	?
-typescript-eslint	50 to 75	code	packages/eslint-plugin/src/rules/prefer-optional-chain-utils/analyzeChain.ts:155-218	packages/eslint-plugin/src/rules/prefer-optional-chain-utils/analyzeChain.ts:219-282	yes	same operand switch for "or" instead of "and"	?
-typescript-eslint	50 to 75	test	packages/scope-manager/tests/eslint-scope/es6-destructuring-assignments.test.ts:439-446	packages/scope-manager/tests/eslint-scope/es6-destructuring-assignments.test.ts:447-454	yes	same reference assertions with the next index	no
-typescript-eslint	50 to 75	test	packages/scope-manager/tests/eslint-scope/implicit-global-reference.test.ts:54-67	packages/scope-manager/tests/eslint-scope/implicit-global-reference.test.ts:111-126	yes	same implicit global assertions, other counts	?
-typescript-eslint	50 to 75	test	packages/scope-manager/tests/eslint-scope/es6-arrow-function-expression.test.ts:86-103	packages/scope-manager/tests/eslint-scope/es6-catch.test.ts:7-30	yes	same scope assertions for another code sample	?
-typescript-eslint	50 to 75	test	packages/scope-manager/tests/eslint-scope/es6-export.test.ts:4-21	packages/scope-manager/tests/eslint-scope/with-scope.test.ts:4-29	yes	same scope assertions for another code sample	no
-typescript-eslint	50 to 75	test	packages/ast-spec/tests/util/custom-matchers/custom-matchers.ts:7-27	packages/scope-manager/tests/test-utils/custom-matchers/custom-matchers.ts:75-96	yes	same chai matcher for another object	?
-vite	from 75	code	playground/ssr-bundled-dev/src/app.js:3-73	playground/ssr/src/app.js:3-73	yes	same SSR app in two playgrounds	yes
-vite	from 75	code	docs/_data/acknowledgements.data.ts:141-158	packages/vite/rollupLicensePlugin.ts:203-220	yes	same repository URL clean-up in two scripts	yes
-vite	from 75	code	packages/create-vite/template-solid-ts/src/App.tsx:7-106	packages/create-vite/template-solid/src/App.jsx:7-106	yes	same template in TS and JS	yes
-vite	from 75	code	playground/external/public/slash@3.0.0.js:5-5	playground/ssr-html/public/slash@3.0.0.js:5-5	yes	same package file in two playgrounds	yes
-vite	from 75	code	playground/ssr-conditions/server.js:6-85	playground/ssr-noexternal/server.js:5-83	yes	same SSR server, other entry	yes
-vite	from 75	code	packages/plugin-legacy/src/index.ts:62-98	packages/vite/src/node/build.ts:1860-1895	yes	same path function in two packages	yes
-vite	from 75	test	playground/cli-module/__tests__/serve.ts:25-111	playground/cli/__tests__/serve.ts:28-114	yes	same CLI test server, other timeout	yes
-vite	from 75	test	packages/vite/src/node/__tests__/plugins/hooks.spec.ts:411-440	packages/vite/src/node/__tests__/plugins/hooks.spec.ts:442-471	yes	same watch test, unlink instead of change	yes
-vite	from 75	test	playground/assets/__tests__/assets.spec.ts:230-270	playground/assets/__tests__/relative-base/assets-relative-base.spec.ts:86-123	yes	same asset tests, relative base	yes
-vite	from 75	test	playground/css-sourcemap/__tests__/css-sourcemap.spec.ts:23-388	playground/css-sourcemap/__tests__/lightningcss/lightningcss.spec.ts:20-354	yes	same source map tests, other CSS engine	yes
-vite	from 75	test	playground/assets/__tests__/encoded-base/assets-encoded-base.spec.ts:16-256	playground/assets/__tests__/url-base/assets-url-base.spec.ts:16-258	yes	same asset tests, URL base	yes
-vite	from 75	test	playground/js-sourcemap/__tests__/js-sourcemap.spec.ts:273-287	playground/js-sourcemap/__tests__/js-sourcemap.spec.ts:294-313	yes	same source map test, optimized import	yes
-vite	from 75	test	playground/ssr-html/__tests__/ssr-html.spec.ts:10-45	playground/ssr-pug/__tests__/ssr-pug.spec.ts:5-40	yes	same script tests in two SSR playgrounds	yes
-vite	from 75	test	playground/tailwind-v3/__test__/tailwind-v3.spec.ts:15-90	playground/tailwind/__test__/tailwind.spec.ts:38-113	yes	same Tailwind tests for v3 and v4	yes
-vite	from 75	test	playground/legacy/__tests__/client-and-ssr/serve.ts:32-58	playground/legacy/__tests__/ssr/serve.ts:20-46	yes	same legacy SSR server, other entry	yes
-vite	from 75	test	packages/vite/src/node/__tests__/dev.spec.ts:330-366	packages/vite/src/node/__tests__/dev.spec.ts:402-437	yes	same module path test, asset instead of import	yes
-vite	from 75	test	playground/worker/__tests__/sourcemap-hidden/worker-sourcemap-hidden.spec.ts:6-124	playground/worker/__tests__/sourcemap/worker-sourcemap.spec.ts:6-126	yes	same worker source map tests, maps visible	yes
-vite	from 75	test	playground/ssr-bundled-dev/__tests__/serve.ts:8-41	playground/ssr-html/__tests__/serve.ts:8-40	yes	same SSR test server, other port	yes
-vite	from 75	test	playground/ssr-bundled-dev/__tests__/ssr.spec.ts:5-80	playground/ssr/__tests__/ssr.spec.ts:5-80	yes	same SSR tests in two playgrounds	yes
-vite	from 75	test	playground/hmr-ssr/__tests__/hmr-ssr.spec.ts:507-547	playground/hmr/__tests__/hmr.spec.ts:657-698	yes	same HMR tests, browser instead of runner	yes
-vite	from 75	test	packages/vite/src/node/__tests__/config.spec.ts:711-786	packages/vite/src/node/__tests__/config.spec.ts:788-863	yes	same options test for the build	yes
-vite	50 to 75	code	packages/vite/src/client/client.ts:641-654	packages/vite/src/node/plugins/importAnalysis.ts:1273-1286	yes	same function, inlined under another name	yes
-vite	50 to 75	code	playground/multiple-entrypoints/entrypoints/a1.js:25-29	playground/multiple-entrypoints/entrypoints/a4.js:22-26	yes	same file with other imports	no
-vite	50 to 75	code	playground/ssr-html/server.js:5-54	playground/ssr/server.js:5-38	yes	same start of an SSR server, HTML part missing	yes
-vite	50 to 75	code	playground/tailwind-v3/vite.config.ts:4-42	playground/tailwind/vite.config.ts:5-44	yes	same Tailwind config, plugin added	yes
-vite	50 to 75	code	playground/hmr/intermediate-file-delete/index.js:3-21	playground/hmr/orphan-no-boundary/index.js:3-21	yes	same counter in two HMR samples	yes
-vite	50 to 75	test	playground/ssr-pug/__tests__/serve.ts:8-35	playground/ssr-wasm/__tests__/serve.ts:9-42	yes	same SSR test server, build step added	yes
-vite	50 to 75	test	playground/ssr-noexternal/__tests__/serve.ts:24-51	playground/ssr/__tests__/serve.ts:13-40	yes	same SSR test server, other options	yes
-vite	50 to 75	test	playground/css/__tests__/tests.ts:31-50	playground/css/__tests__/tests.ts:52-73	yes	same CSS test, import from JS	yes
-vite	50 to 75	test	packages/vite/src/node/__tests__/commandLock.spec.ts:192-212	packages/vite/src/node/__tests__/commandLock.spec.ts:218-235	yes	same lock tests, other start time	yes
-vite	50 to 75	test	playground/worker/__tests__/es/worker-es.spec.ts:262-290	playground/worker/__tests__/iife/worker-iife.spec.ts:171-199	yes	same worker tests in ES and IIFE build	yes
-vscode	from 75	code	extensions/terminal-suggest/src/completions/upstream/cargo.ts:768-995	extensions/terminal-suggest/src/completions/upstream/cargo.ts:1860-2092	yes	same list of cargo options, texts changed	?
-vscode	from 75	code	extensions/copilot/src/extension/tools/node/getNotebookCellOutputTool.tsx:76-94	extensions/copilot/src/extension/tools/node/runNotebookCellTool.tsx:157-175	yes	same output loop in two notebook tools	yes
-vscode	from 75	code	extensions/copilot/src/extension/completions-core/vscode-node/extension/src/panelShared/themes/light-modern.ts:153-507	extensions/copilot/src/extension/completions-core/vscode-node/extension/src/panelShared/themes/vs-light.ts:43-397	yes	same colour rules in two themes	?
-vscode	from 75	code	src/vs/workbench/contrib/chat/browser/agentSessions/agentHost/agentHostSessionInputPills.ts:408-425	src/vs/workbench/contrib/chat/browser/agentSessions/agentHost/agentHostSessionInputPills.ts:440-457	yes	same subscription code for issues and pull requests	?
-vscode	from 75	code	src/vs/platform/git/common/gitRepositoryRemotes.ts:307-341	src/vs/workbench/contrib/sessions/browser/gitHubRepositoryResolver.ts:96-130	yes	same path parser in two services, one case simpler	?
-vscode	from 75	code	src/vs/workbench/contrib/debug/browser/breakpointsView.ts:881-921	src/vs/workbench/contrib/debug/browser/breakpointsView.ts:1121-1154	yes	same renderer for breakpoints and function breakpoints	yes
-vscode	from 75	code	src/vs/base/common/path.ts:243-307	src/vs/base/common/path.ts:348-419	yes	same root parsing in resolve and normalize	?
-vscode	from 75	code	src/vs/base/browser/ui/button/button.ts:266-310	src/vs/base/browser/ui/button/button.ts:711-750	yes	same label setter in two button classes	?
-vscode	from 75	code	extensions/copilot/src/extension/completions-core/vscode-node/extension/src/panelShared/languages/cuda-cpp.tmLanguage.ts:5771-6052	extensions/copilot/src/extension/completions-core/vscode-node/extension/src/panelShared/languages/cuda-cpp.tmLanguage.ts:8050-8331	yes	same grammar block in one file	yes
-vscode	from 75	code	extensions/copilot/src/platform/promptFiles/node/automaticInstructionsCollector.ts:468-542	src/vs/workbench/contrib/chat/common/promptSyntax/computeAutomaticInstructions.ts:438-518	yes	same skill prompt in the extension and in the core	?
-vscode	from 75	code	src/vs/workbench/contrib/authentication/browser/actions/manageTrustedExtensionsForAccountAction.ts:162-211	src/vs/workbench/contrib/authentication/browser/actions/manageTrustedMcpServersForAccountAction.ts:166-218	yes	same picker item for extensions and MCP servers	?
-vscode	from 75	code	src/vs/platform/agentHost/node/copilot/copilotAgent.ts:7849-7871	src/vs/platform/agentHost/node/copilot/copilotAgent.ts:7882-7904	yes	same lookup of the chat context	yes
-vscode	from 75	code	extensions/copilot/src/extension/prompts/node/agent/defaultAgentInstructions.tsx:157-202	extensions/copilot/src/extension/prompts/node/agent/geminiPrompts.tsx:194-239	yes	same prompt instructions, wording changed	?
-vscode	from 75	code	extensions/copilot/src/platform/git/common/utils.ts:16-52	extensions/git/src/git.ts:831-867	yes	same git config parser in two extensions	?
-vscode	from 75	code	src/vs/workbench/contrib/callHierarchy/browser/callHierarchyPeek.ts:43-428	src/vs/workbench/contrib/typeHierarchy/browser/typeHierarchyPeek.ts:44-422	yes	same peek widget for calls and types	yes
-vscode	from 75	test	src/vs/sessions/test/browser/chatGroupsView.test.ts:1445-1465	src/vs/sessions/test/browser/chatGroupsView.test.ts:1494-1517	yes	same drag test, other drop side and drag data	?
-vscode	from 75	test	src/vs/platform/agentHost/test/node/copilotCustomizationInstallations.test.ts:671-734	src/vs/platform/agentHost/test/node/copilotCustomizationInstallations.test.ts:764-808	yes	same installation test, other operation	?
-vscode	from 75	test	test/smoke/src/areas/agentsWindow/agentsWindow.test.ts:782-796	test/smoke/src/areas/agentsWindow/agentsWindow.test.ts:978-995	yes	same proxy test, PAC proxy instead of Kerberos	yes
-vscode	from 75	test	extensions/copilot/src/extension/completions-core/vscode-node/lib/src/prompt/components/test/completionsPromptRenderer.test.tsx:787-815	extensions/copilot/src/extension/completions-core/vscode-node/lib/src/prompt/components/test/completionsPromptRenderer.test.tsx:821-858	yes	same render test, one update step added	?
-vscode	from 75	test	src/vs/platform/telemetry/test/browser/telemetryService.test.ts:754-816	src/vs/platform/telemetry/test/browser/telemetryService.test.ts:883-950	yes	same telemetry test, other error message	?
-vscode	from 75	test	src/vs/sessions/test/browser/workbench.test.ts:5785-5836	src/vs/sessions/test/browser/workbench.test.ts:5898-5947	yes	same grid test, host object renamed	yes
-vscode	from 75	test	src/vs/platform/agentHost/test/node/copilotAgentSession.test.ts:32279-32312	src/vs/platform/agentHost/test/node/copilotAgentSession.test.ts:32330-32361	yes	same auto-answer test, other setting	?
-vscode	from 75	test	extensions/copilot/src/extension/inlineEdits/test/node/nextEditProviderSpeculative.spec.ts:450-467	extensions/copilot/src/extension/inlineEdits/test/node/nextEditProviderSpeculative.spec.ts:637-658	yes	same speculative request test, other behaviour queued	?
-vscode	from 75	test	extensions/copilot/src/extension/prompts/node/test/fixtures/strings.test-example.ts:216-268	src/vs/base/test/common/strings.test.ts:353-405	yes	same tests in a fixture and in the original	yes
-vscode	from 75	test	src/vs/workbench/contrib/chat/test/browser/chatEditing/chatEditingModifiedNotebookEntry.test.ts:736-770	src/vs/workbench/contrib/chat/test/browser/chatEditing/chatEditingModifiedNotebookEntry.test.ts:1272-1306	yes	same notebook edit test, other cell indexes	?
-vscode	from 75	test	src/vs/workbench/contrib/chat/test/browser/agentSessions/agentHostChatContribution.test.ts:21871-21904	src/vs/workbench/contrib/chat/test/browser/agentSessions/agentHostChatContribution.test.ts:22273-22316	yes	same eager-create test, other session config	?
-vscode	from 75	test	src/vs/base/test/common/observables/observable.test.ts:1304-1334	src/vs/base/test/common/observables/observable.test.ts:1363-1393	yes	same promise tests, resolve became reject	yes
-vscode	from 75	test	src/vs/platform/agentHost/test/node/claudeAgent.test.ts:11670-11684	src/vs/platform/agentHost/test/node/claudeAgent.test.ts:11837-11855	yes	same extra-chat test, one call added	?
-vscode	from 75	test	src/vs/workbench/contrib/sessions/test/browser/editorWindow/editorWindowSessionsRuntime.test.ts:313-332	src/vs/workbench/contrib/sessions/test/browser/editorWindow/editorWindowSessionsRuntime.test.ts:481-496	yes	same window session test, less recorded	?
-vscode	from 75	test	src/vs/platform/configuration/test/common/configurations.test.ts:298-305	src/vs/platform/configuration/test/common/configurations.test.ts:334-341	yes	same assertions, other property list	?
-vscode	50 to 75	code	src/vs/workbench/services/keybinding/browser/keyboardLayouts/de.linux.ts:159-185	src/vs/workbench/services/keybinding/browser/keyboardLayouts/en.linux.ts:162-188	yes	same list of media keys	no
-vscode	50 to 75	code	src/vs/editor/contrib/suggest/browser/suggestWidgetRenderer.ts:210-219	src/vs/workbench/services/suggest/browser/simpleSuggestWidgetRenderer.ts:176-186	yes	same label code in two suggest widgets	?
-vscode	50 to 75	code	src/vs/workbench/contrib/sessions/providers/remoteAgentHost/browser/browserTunnelAgentHostService.ts:450-469	src/vs/workbench/contrib/sessions/providers/remoteAgentHost/electron-browser/tunnelAgentHostServiceImpl.ts:528-548	yes	same method, the call in the middle differs	?
-vscode	50 to 75	code	src/vs/platform/userDataSync/common/promptsSync/promptsSync.ts:211-224	src/vs/platform/userDataSync/common/promptsSync/promptsSync.ts:360-373	yes	same preview object, contents read from another place	yes
-vscode	50 to 75	code	src/vs/workbench/contrib/chat/browser/chatDebug/chatDebugFlowChartView.ts:586-593	src/vs/workbench/contrib/chat/browser/chatDebug/chatDebugFlowChartView.ts:680-690	yes	same zoom maths, centre became mouse position	?
-vscode	50 to 75	test	src/vs/workbench/contrib/scm/test/browser/scmHistory.test.ts:626-633	src/vs/workbench/contrib/scm/test/browser/scmHistory.test.ts:635-642	yes	same six assertions for the next node	?
-vscode	50 to 75	test	src/vs/platform/userDataSync/test/common/promptsSync.test.ts:306-338	src/vs/platform/userDataSync/test/common/promptsSync.test.ts:344-374	yes	same sync test: add became update, one file less	yes
-vscode	50 to 75	test	src/vs/workbench/services/sessions/test/browser/visibleSessions.test.ts:980-1020	src/vs/workbench/services/sessions/test/browser/visibleSessions.test.ts:1267-1307	no	only the helpers for the test data are the same, the steps and results differ	?
-vscode	50 to 75	test	src/vs/workbench/contrib/sessions/providers/remoteAgentHost/test/browser/cloudSandboxAgentHostContribution.test.ts:1604-1613	src/vs/workbench/contrib/sessions/providers/remoteAgentHost/test/browser/cloudSandboxAgentHostContribution.test.ts:1794-1804	yes	same test, rename instead of archive	?
-vscode	50 to 75	test	src/vs/platform/agentHost/test/node/codex/codexCreateChat.test.ts:3393-3403	src/vs/platform/agentHost/test/node/codex/codexCreateChat.test.ts:4763-4769	yes	same start of a test, other session name	yes
-zod	from 75	code	packages/zod/src/v4/locales/es.ts:118-130	packages/zod/src/v4/locales/fr.ts:109-124	yes	same message map, Spanish and French	no
-zod	from 75	code	packages/zod/src/v4/locales/is.ts:94-115	packages/zod/src/v4/locales/nl.ts:96-117	yes	same message map, Icelandic and Dutch	no
-zod	from 75	code	packages/zod/src/v4/locales/el.ts:61-106	packages/zod/src/v4/locales/th.ts:64-106	yes	same message map, Greek and Thai	no
-zod	from 75	code	packages/zod/src/v4/locales/hy.ts:147-159	packages/zod/src/v4/locales/id.ts:92-104	yes	same message map, Armenian and Indonesian	no
-zod	from 75	code	packages/zod/src/v4/locales/en.ts:80-119	packages/zod/src/v4/locales/gu.ts:70-109	yes	same message map, English and Gujarati	no
-zod	from 75	code	packages/zod/src/v4/locales/ar.ts:5-77	packages/zod/src/v4/locales/ko.ts:5-77	yes	same message map, Arabic and Korean	no
-zod	from 75	code	packages/zod/src/v4/locales/kn.ts:5-108	packages/zod/src/v4/locales/ps.ts:5-117	yes	same message map, Kannada and Pashto	no
-zod	from 75	code	packages/zod/src/v4/locales/ja.ts:63-112	packages/zod/src/v4/locales/zh-TW.ts:61-113	yes	same message map, Japanese and Chinese	no
-zod	from 75	code	packages/zod/src/v4/locales/eo.ts:64-116	packages/zod/src/v4/locales/ka.ts:66-121	yes	same message map, Esperanto and Georgian	no
-zod	from 75	code	packages/zod/src/v4/locales/pl.ts:5-113	packages/zod/src/v4/locales/sl.ts:5-113	yes	same message map, Polish and Slovenian	no
-zod	from 75	code	packages/zod/src/v4/locales/fa.ts:63-124	packages/zod/src/v4/locales/ta.ts:64-116	yes	same message map, Persian and Tamil	no
-zod	from 75	code	packages/zod/src/v4/locales/cs.ts:65-105	packages/zod/src/v4/locales/tk.ts:61-95	yes	same message map, Czech and Turkmen	no
-zod	from 75	code	packages/zod/src/v4/locales/fr-CA.ts:5-121	packages/zod/src/v4/locales/mk.ts:5-123	yes	same message map, French and Macedonian	no
-zod	from 75	code	packages/zod/src/v4/locales/ca.ts:5-103	packages/zod/src/v4/locales/ne.ts:5-102	yes	same message map, Catalan and Nepali	no
-zod	from 75	code	packages/zod/src/v4/locales/vi.ts:5-112	packages/zod/src/v4/locales/yo.ts:5-119	yes	same message map, Vietnamese and Yoruba	no
-zod	from 75	test	packages/zod/src/v3/tests/literal.test.ts:6-31	packages/zod/src/v4/classic/tests/literal.test.ts:5-28	yes	same literal tests in v3 and v4	yes
-zod	from 75	test	packages/zod/src/v4/core/tests/locales/en.test.ts:4-22	packages/zod/src/v4/core/tests/locales/tr.test.ts:5-22	yes	same type tests for English and Turkish	yes
-zod	from 75	test	packages/zod/src/v4/classic/tests/index.test.ts:781-829	packages/zod/src/v4/mini/tests/index.test.ts:915-965	yes	same tests in classic and mini	yes
-zod	from 75	test	packages/zod/src/v4/core/tests/locales/el.test.ts:41-62	packages/zod/src/v4/core/tests/locales/he.test.ts:55-75	yes	same size error test, Greek and Hebrew	no
-zod	from 75	test	packages/zod/src/v4/classic/tests/default.test.ts:116-139	packages/zod/src/v4/classic/tests/default.test.ts:237-260	yes	same default test with failing values	yes
-zod	from 75	test	packages/zod/src/v4/classic/tests/codec-examples.test.ts:14-37	packages/zod/src/v4/classic/tests/codec-examples.test.ts:43-66	yes	same codec test, integer instead of number	yes
-zod	from 75	test	packages/zod/src/v4/classic/tests/standard-schema.test.ts:84-108	packages/zod/src/v4/classic/tests/standard-schema.test.ts:110-134	yes	same standard schema test, function instead of method	yes
-zod	from 75	test	packages/zod/src/v3/tests/string.test.ts:677-732	packages/zod/src/v4/classic/tests/datetime.test.ts:158-213	yes	same date tests in v3 and v4	yes
-zod	from 75	test	packages/integration/fixtures/internal-types/cjs-test.cts:6-55	packages/integration/fixtures/internal-types/index.ts:7-56	yes	same type sample as CommonJS and module	yes
-zod	from 75	test	packages/resolution/attw.test.ts:11-157	packages/resolution/attw.test.ts:159-208	yes	same package check for the mini package	yes
-zod	from 75	test	packages/zod/src/v4/core/tests/locales/es.test.ts:5-171	packages/zod/src/v4/core/tests/locales/hr.test.ts:5-163	yes	same error tests, Spanish and Croatian	yes
-zod	from 75	test	packages/zod/src/v3/tests/catch.test.ts:7-181	packages/zod/src/v4/classic/tests/catch.test.ts:4-178	yes	same catch tests in v3 and v4	yes
-zod	from 75	test	packages/zod/src/v3/tests/instanceof.test.ts:7-37	packages/zod/src/v4/classic/tests/instanceof.test.ts:4-34	yes	same instanceof tests in v3 and v4	yes
-zod	from 75	test	packages/zod/src/v3/tests/enum.test.ts:56-77	packages/zod/src/v4/classic/tests/enum.test.ts:183-205	yes	same enum error test in v3 and v4	yes
-zod	from 75	test	packages/zod/src/v3/tests/intersection.test.ts:70-102	packages/zod/src/v4/classic/tests/intersection.test.ts:109-142	yes	same intersection test in v3 and v4	yes
-zod	50 to 75	code	packages/zod/src/v4/locales/lt.ts:188-202	packages/zod/src/v4/locales/no.ts:63-77	yes	same message map, Lithuanian and Norwegian	no
-zod	50 to 75	code	packages/zod/src/v4/core/schemas.ts:3344-3362	packages/zod/src/v4/core/schemas.ts:3435-3454	yes	same record loop twice in one file	yes
-zod	50 to 75	code	packages/zod/src/v4/locales/fi.ts:96-108	packages/zod/src/v4/locales/pt.ts:125-135	yes	same message map, Finnish and Portuguese	no
-zod	50 to 75	code	packages/zod/src/v4/locales/ckb.ts:106-118	packages/zod/src/v4/locales/uz.ts:92-102	yes	same message map, Kurdish and Uzbek	no
-zod	50 to 75	code	packages/bench/compile-passthrough.ts:76-87	packages/bench/compile-passthrough.ts:179-191	yes	same benchmark function under another name	yes
-zod	50 to 75	test	packages/zod/src/v4/core/tests/url-no-canparse.test.ts:76-93	packages/zod/src/v4/core/tests/url-no-canparse.test.ts:95-112	yes	same fallback test, URL.parse instead of canParse	yes
-zod	50 to 75	test	packages/zod/src/v3/tests/refine.test.ts:8-18	packages/zod/src/v4/classic/tests/refine.test.ts:5-15	yes	same refine test in v3 and v4	yes
-zod	50 to 75	test	packages/zod/src/v4/classic/tests/partial.test.ts:79-92	packages/zod/src/v4/classic/tests/partial.test.ts:94-108	yes	same mask test, false value added	yes
-zod	50 to 75	test	packages/zod/src/v3/tests/map.test.ts:47-66	packages/zod/src/v3/tests/set.test.ts:127-148	yes	same invalid key tests for map and set	yes
-zod	50 to 75	test	packages/zod/src/v4/classic/tests/to-json-schema.test.ts:159-207	packages/zod/src/v4/classic/tests/to-json-schema.test.ts:422-479	yes	same schema snapshots in two tests	yes
-date-fns	from 75	code	pkgs/core/src/locale/fr/_lib/formatDistance/index.ts:5-98	pkgs/core/src/locale/ro/_lib/formatDistance/index.ts:10-104	?		?
-date-fns	from 75	code	pkgs/core/src/locale/es/_lib/match/index.ts:78-139	pkgs/core/src/locale/tr/_lib/match/index.ts:90-151	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/ms/_lib/localize/index.ts:135-170	pkgs/core/src/locale/uz-Cyrl/_lib/localize/index.ts:89-123	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/bs/_lib/localize/index.ts:187-224	pkgs/core/src/locale/sr-Latn/_lib/localize/index.ts:187-224	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/kn/_lib/localize/index.ts:147-174	pkgs/core/src/locale/nn/_lib/localize/index.ts:96-123	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/ro/_lib/localize/index.ts:134-168	pkgs/core/src/locale/uz/_lib/localize/index.ts:138-172	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/id/_lib/localize/index.ts:140-178	pkgs/core/src/locale/it/_lib/localize/index.ts:134-169	?		?
-date-fns	from 75	code	pkgs/core/src/locale/bg/_lib/formatDistance/index.ts:10-102	pkgs/core/src/locale/uz/_lib/formatDistance/index.ts:10-102	?		?
-date-fns	from 75	code	pkgs/core/src/locale/ja-Hira/_lib/localize/index.ts:147-203	pkgs/core/src/locale/ja/_lib/localize/index.ts:142-198	?		?
-date-fns	from 75	code	pkgs/core/src/locale/ar-SA/_lib/match/index.ts:83-142	pkgs/core/src/locale/hy/_lib/match/index.ts:84-143	?		?
-date-fns	from 75	code	pkgs/core/src/locale/ka/_lib/match/index.ts:59-117	pkgs/core/src/locale/sr/_lib/match/index.ts:74-132	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/az/_lib/formatDistance/index.ts:89-110	pkgs/core/src/locale/te/_lib/formatDistance/index.ts:187-211	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/ca/_lib/formatDistance/index.ts:104-121	pkgs/core/src/locale/mt/_lib/formatDistance/index.ts:94-111	?		?
-date-fns	from 75	code	pkgs/core/src/locale/hi/_lib/formatDistance/index.ts:15-103	pkgs/core/src/locale/it/_lib/formatDistance/index.ts:10-98	?		?
-date-fns	50 to 75	code	pkgs/core/src/parse/_lib/parsers/AMPMMidnightParser.ts:6-59	pkgs/core/src/parse/_lib/parsers/DayPeriodParser.ts:7-60	?		?
-date-fns	from 75	code	pkgs/core/src/locale/de/_lib/formatDistance/index.ts:10-197	pkgs/core/src/locale/te/_lib/formatDistance/index.ts:15-203	?		?
-date-fns	from 75	code	pkgs/core/src/locale/mn/_lib/formatDistance/index.ts:10-104	pkgs/core/src/locale/sq/_lib/formatDistance/index.ts:10-101	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/is/_lib/formatDistance/index.ts:89-110	pkgs/core/src/locale/ro/_lib/formatDistance/index.ts:89-110	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/el/_lib/formatDistance/index.ts:89-110	pkgs/core/src/locale/en-CA/_lib/formatDistance/index.ts:89-110	?		?
-date-fns	from 75	code	pkgs/core/src/locale/et/_lib/match/index.ts:73-131	pkgs/core/src/locale/mk/_lib/match/index.ts:68-126	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/en-US/_lib/formatDistance/index.ts:89-110	pkgs/core/src/locale/nl/_lib/formatDistance/index.ts:89-110	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/pt/_lib/localize/index.ts:134-169	pkgs/core/src/locale/te/_lib/localize/index.ts:150-185	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/ckb/_lib/localize/index.ts:160-194	pkgs/core/src/locale/ta/_lib/localize/index.ts:156-190	?		?
-date-fns	from 75	code	pkgs/core/src/locale/bs/_lib/match/index.ts:14-132	pkgs/core/src/locale/sr/_lib/match/index.ts:14-132	?		?
-date-fns	from 75	code	pkgs/core/src/locale/ms/_lib/formatDistance/index.ts:10-110	pkgs/core/src/locale/se/_lib/formatDistance/index.ts:10-110	?		?
-date-fns	from 75	code	pkgs/core/src/locale/ht/_lib/formatDistance/index.ts:10-98	pkgs/core/src/locale/ko/_lib/formatDistance/index.ts:10-98	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/da/_lib/localize/index.ts:140-175	pkgs/core/src/locale/km/_lib/localize/index.ts:134-169	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/kk/_lib/formatDistance/index.ts:227-246	pkgs/core/src/locale/uk/_lib/formatDistance/index.ts:13-34	?		?
-date-fns	from 75	code	pkgs/core/src/locale/be-tarask/_lib/localize/index.ts:160-225	pkgs/core/src/locale/be/_lib/localize/index.ts:160-225	?		?
-date-fns	from 75	code	pkgs/core/src/locale/da/_lib/match/index.ts:14-133	pkgs/core/src/locale/en-US/_lib/match/index.ts:14-133	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/gl/_lib/localize/index.ts:134-169	pkgs/core/src/locale/pt-BR/_lib/localize/index.ts:142-181	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/ko/_lib/localize/index.ts:142-187	pkgs/core/src/locale/sv/_lib/localize/index.ts:135-179	?		?
-date-fns	50 to 75	code	pkgs/core/examples/node-esm/fp.js:4-19	pkgs/core/examples/webpack/fp.js:4-19	?		?
-date-fns	from 75	code	pkgs/core/src/locale/ca/_lib/localize/index.ts:188-236	pkgs/core/src/locale/en-US/_lib/localize/index.ts:133-187	?		?
-date-fns	from 75	code	pkgs/core/src/locale/en-CA/_lib/formatDistance/index.ts:10-98	pkgs/core/src/locale/gu/_lib/formatDistance/index.ts:11-99	?		?
-date-fns	from 75	code	pkgs/core/src/locale/vi/_lib/formatDistance/index.ts:10-110	pkgs/core/src/locale/zh-HK/_lib/formatDistance/index.ts:10-110	?		?
-date-fns	from 75	code	pkgs/core/src/locale/bn/_lib/formatDistance/index.ts:11-99	pkgs/core/src/locale/nl/_lib/formatDistance/index.ts:10-98	?		?
-date-fns	from 75	code	pkgs/core/src/locale/af/_lib/formatDistance/index.ts:10-98	pkgs/core/src/locale/tr/_lib/formatDistance/index.ts:10-98	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/nb/_lib/localize/index.ts:96-129	pkgs/core/src/locale/nl/_lib/localize/index.ts:96-129	?		?
-date-fns	from 75	code	pkgs/core/src/locale/bg/_lib/match/index.ts:70-128	pkgs/core/src/locale/zh-CN/_lib/match/index.ts:73-131	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/az/_lib/localize/index.ts:169-198	pkgs/core/src/locale/ht/_lib/localize/index.ts:104-136	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/bs/_lib/formatRelative/index.ts:3-47	pkgs/core/src/locale/sr-Latn/_lib/formatRelative/index.ts:3-47	?		?
-date-fns	50 to 75	code	pkgs/core/src/eachDayOfInterval/index.ts:66-90	pkgs/core/src/eachHourOfInterval/index.ts:63-87	?		?
-date-fns	from 75	code	pkgs/core/src/locale/mn/_lib/match/index.ts:80-139	pkgs/core/src/locale/pt-BR/_lib/match/index.ts:76-135	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/eu/_lib/localize/index.ts:134-169	pkgs/core/src/locale/mt/_lib/localize/index.ts:129-164	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/de/_lib/formatDistance/index.ts:182-205	pkgs/core/src/locale/gl/_lib/formatDistance/index.ts:89-110	?		?
-date-fns	from 75	code	pkgs/core/src/locale/da/_lib/formatDistance/index.ts:10-110	pkgs/core/src/locale/nl-BE/_lib/formatDistance/index.ts:10-110	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/ru/_lib/formatRelative/index.ts:62-106	pkgs/core/src/locale/sk/_lib/formatRelative/index.ts:55-99	?		?
-date-fns	from 75	code	pkgs/core/src/locale/ko/_lib/match/index.ts:59-117	pkgs/core/src/locale/th/_lib/match/index.ts:77-135	?		?
-date-fns	from 75	code	pkgs/core/src/locale/el/_lib/formatDistance/index.ts:10-110	pkgs/core/src/locale/fa-IR/_lib/formatDistance/index.ts:10-110	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/fa-IR/_lib/formatDistance/index.ts:89-110	pkgs/core/src/locale/it/_lib/formatDistance/index.ts:89-110	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/hy/_lib/localize/index.ts:129-178	pkgs/core/src/locale/is/_lib/localize/index.ts:142-178	?		?
-date-fns	50 to 75	code	pkgs/core/src/tp/eachMonthOfInterval/index.ts:1-21	pkgs/core/src/tp/eachYearOfInterval/index.ts:1-20	?		?
-date-fns	50 to 75	code	pkgs/core/src/locale/bg/_lib/formatRelative/index.ts:63-113	pkgs/core/src/locale/uk/_lib/formatRelative/index.ts:57-108	?		?
-date-fns	from 75	code	pkgs/core/src/locale/oc/_lib/match/index.ts:78-136	pkgs/core/src/locale/uz-Cyrl/_lib/match/index.ts:74-132	?		?
-highlight.js	50 to 75	code	src/languages/isbl.js:1523-1523	src/languages/isbl.js:2229-2229	?		?
-highlight.js	50 to 75	code	src/languages/isbl.js:1522-1523	src/languages/isbl.js:2228-2229	?		?
-highlight.js	50 to 75	code	src/languages/c.js:491-529	src/languages/cpp.js:579-618	?		?
-highlight.js	50 to 75	code	src/languages/isbl.js:2229-2229	src/languages/isbl.js:2229-2229	?		?
-highlight.js	50 to 75	code	src/languages/isbl.js:2229-2229	src/languages/isbl.js:2229-2229	?		?
-highlight.js	50 to 75	code	src/languages/isbl.js:1523-1555	src/languages/isbl.js:2229-2257	?		?
-highlight.js	50 to 75	code	src/languages/ada.js:21-34	src/languages/vhdl.js:10-21	?		?
-highlight.js	50 to 75	code	tools/buildSizeReport.js:81-96	tools/buildSizeReport.js:98-113	?		?
-highlight.js	50 to 75	code	src/languages/isbl.js:2229-2229	src/languages/isbl.js:2229-2229	?		?
-outline	50 to 75	code	server/utils/requestFilteringAgent/index.ts:226-249	server/utils/requestFilteringAgent/index.ts:258-281	?		?
-outline	from 75	code	app/actions/definitions/documents.tsx:601-629	app/actions/definitions/documents.tsx:647-675	?		?
-outline	from 75	code	shared/editor/selection/ColumnSelection.ts:8-135	shared/editor/selection/RowSelection.ts:8-136	?		?
-outline	50 to 75	code	app/scenes/Developer/components/ExampleData.ts:1515-1562	app/scenes/Developer/components/ExampleData.ts:1867-1914	?		?
-outline	50 to 75	code	server/mcp/tools/documents.ts:260-276	server/mcp/tools/documents.ts:323-338	?		?
-outline	from 75	code	server/emails/templates/DocumentMentionedEmail.tsx:52-92	server/emails/templates/GroupDocumentMentionedEmail.tsx:59-99	?		?
-outline	from 75	code	plugins/gitea/client/components/GiteaConnectDialog.tsx:55-92	plugins/gitlab/client/components/GitLabConnectDialog.tsx:74-101	?		?
-outline	50 to 75	code	shared/editor/nodes/Embed.tsx:190-211	shared/editor/nodes/Mention.tsx:411-432	?		?
-outline	50 to 75	code	plugins/linear/server/linear.ts:39-63	plugins/linear/server/linear.ts:67-90	?		?
-outline	50 to 75	code	plugins/figma/server/api/schema.ts:5-18	server/chat/schema.ts:5-18	?		?
-outline	50 to 75	code	server/routes/api/oauthClients/schema.ts:37-65	server/routes/api/oauthClients/schema.ts:85-114	?		?
-outline	from 75	code	server/models/GroupMembership.ts:366-493	server/models/UserMembership.ts:367-509	?		?
-outline	from 75	code	app/scenes/Settings/CustomEmojis.tsx:54-99	plugins/webhooks/client/Settings.tsx:63-104	?		?
-outline	50 to 75	code	shared/editor/commands/link.ts:146-172	shared/editor/commands/link.ts:195-220	?		?
-outline	from 75	code	server/emails/templates/CommentMentionedEmail.tsx:39-186	server/emails/templates/CommentResolvedEmail.tsx:40-177	?		?
-outline	from 75	code	server/routes/api/comments/comments.ts:409-434	server/routes/api/comments/comments.ts:463-488	?		?
-outline	50 to 75	code	app/scenes/Settings/GroupMembers.tsx:169-186	app/scenes/Settings/Templates.tsx:91-108	?		?
-outline	50 to 75	code	server/routes/api/collections/schema.ts:146-175	server/routes/api/documents/schema.ts:686-716	?		?
-outline	50 to 75	code	server/policies/collection.ts:368-405	server/policies/document.ts:370-410	?		?
-outline	50 to 75	code	server/models/Team.ts:437-477	server/models/User.ts:382-422	?		?
-outline	50 to 75	code	app/scenes/DocumentPermanentDelete.tsx:16-36	app/scenes/Trash/components/DeleteDocumentsInTrash.tsx:15-35	?		?
-outline	from 75	code	app/components/Sharing/Collection/SharePopover.tsx:370-442	app/components/Sharing/Document/SharePopover.tsx:388-462	?		?
-outline	50 to 75	code	server/queues/tasks/ExportDocumentTreeTask.ts:69-97	server/queues/tasks/ExportJSONTask.ts:111-145	?		?
-outline	from 75	code	plugins/googleanalytics/client/Settings.tsx:84-117	plugins/umami/client/Settings.tsx:112-158	?		?
-outline	50 to 75	code	plugins/asana/server/api/schema.ts:5-18	plugins/notion/server/api/schema.ts:5-18	?		?
-outline	from 75	code	server/scripts/20221008000000-backfill-crdt.ts:8-34	server/scripts/20221029000000-crdt-to-text.ts:9-38	?		?
-outline	50 to 75	code	app/editor/extensions/PasteHandler.tsx:455-464	app/editor/extensions/PasteHandler.tsx:472-483	?		?
-outline	50 to 75	code	shared/editor/embeds/GitLabSnippet.tsx:6-26	shared/editor/embeds/Pinterest.tsx:8-28	?		?
-outline	50 to 75	code	app/models/Collection.ts:355-376	app/models/base/NavigableModel.ts:185-205	?		?
-outline	50 to 75	code	app/editor/components/SuggestionsMenu.tsx:1111-1135	app/editor/components/SuggestionsMenu.tsx:1169-1189	?		?
-outline	from 75	code	shared/editor/components/Mentions.tsx:460-521	shared/editor/components/Mentions.tsx:542-603	?		?
-outline	50 to 75	code	shared/editor/nodes/Attachment.tsx:99-121	shared/editor/nodes/Video.tsx:133-155	?		?
-outline	50 to 75	code	server/mcp/tools/collections.ts:54-87	server/mcp/tools/notifications.ts:34-67	?		?
-outline	from 75	code	server/queues/tasks/CleanupOldEventsTask.ts:11-67	server/queues/tasks/CleanupOldSearchQueriesTask.ts:11-67	?		?
-outline	from 75	code	server/routes/api/documents/documents.ts:1017-1089	server/routes/api/revisions/revisions.ts:216-286	?		?
-outline	50 to 75	code	app/editor/menus/tableCol.tsx:49-67	app/editor/menus/tableRow.tsx:42-60	?		?
-outline	from 75	code	server/queues/tasks/CommentCreatedNotificationsTask.ts:51-111	server/queues/tasks/CommentUpdatedNotificationsTask.ts:45-102	?		?
-outline	50 to 75	code	server/routes/embeds.ts:58-83	server/routes/embeds.ts:85-111	?		?
-outline	from 75	code	app/scenes/Settings/Groups.tsx:93-140	app/scenes/Settings/Users.tsx:80-125	?		?
-outline	50 to 75	code	server/models/Document.ts:1815-1839	server/models/Document.ts:1850-1873	?		?
-outline	50 to 75	code	.claude/skills/verify-outline/journeys/search-filters.mjs:26-31	.claude/skills/verify-outline/journeys/search-filters.mjs:35-40	?		?
-plotly.js	50 to 75	code	src/traces/icicle/style.js:26-42	src/traces/sunburst/style.js:26-42	?		?
-plotly.js	50 to 75	code	src/traces/carpet/create_i_derivative_evaluator.js:106-115	src/traces/carpet/create_spline_evaluator.js:98-108	?		?
-plotly.js	50 to 75	code	src/lib/geometry2d.js:402-412	src/lib/geometry2d.js:544-552	?		?
-plotly.js	50 to 75	code	src/components/drawing/index.js:1257-1260	src/components/drawing/index.js:1287-1290	?		?
-plotly.js	from 75	code	src/traces/scatterpolargl/defaults.js:35-64	src/traces/scatterternarygl/defaults.js:55-89	?		?
-plotly.js	50 to 75	code	src/traces/cone/convert.js:115-141	src/traces/streamtube/convert.js:188-214	?		?
-plotly.js	50 to 75	code	src/traces/scatterpolar/calc.js:1-28	src/traces/scattersmith/calc.js:1-26	?		?
-plotly.js	from 75	code	src/traces/scattercarpet/defaults.js:45-76	src/traces/scattersmith/defaults.js:34-68	?		?
-plotly.js	from 75	code	src/traces/scatterpolar/defaults.js:28-71	src/traces/scatterternary/defaults.js:50-95	?		?
-plotly.js	50 to 75	code	src/traces/sunburst/plot.js:188-209	src/traces/treemap/plot_one.js:470-487	?		?
-plotly.js	50 to 75	code	src/components/colorbar/attributes.js:207-226	src/traces/indicator/attributes.js:317-336	?		?
-plotly.js	from 75	code	src/traces/scatterpolar/hover.js:1-66	src/traces/scattersmith/hover.js:1-66	?		?
-plotly.js	50 to 75	code	src/traces/quiver/calc.js:219-226	src/traces/scatter/arrays_to_calcdata.js:17-23	?		?
-plotly.js	from 75	code	src/traces/carpet/create_j_derivative_evaluator.js:5-34	src/traces/carpet/create_j_derivative_evaluator.js:76-93	?		?
-plotly.js	50 to 75	code	src/traces/funnel/style.js:1-23	src/traces/waterfall/style.js:1-23	?		?
-plotly.js	50 to 75	code	src/traces/bar/index.js:4-23	src/traces/box/index.js:4-21	?		?
-plotly.js	50 to 75	code	src/components/fx/hover.js:2460-2464	src/plots/gl3d/scene.js:368-372	?		?
-plotly.js	50 to 75	code	src/plots/plots.js:1775-1782	src/plots/plots.js:1788-1795	?		?
-plotly.js	50 to 75	code	src/traces/scattergl/calc.js:111-124	src/traces/scatterternarygl/plot.js:103-114	?		?
-plotly.js	from 75	code	src/plots/cartesian/index.js:738-761	src/traces/parcoords/base_plot.js:25-47	?		?
-plotly.js	50 to 75	code	src/lib/loggers.js:18-34	src/lib/loggers.js:38-54	?		?
-plotly.js	from 75	code	src/traces/contour/convert_to_constraints.js:21-38	src/traces/contour/convert_to_constraints.js:47-68	?		?
-plotly.js	from 75	code	stackgl_modules/index.js:34871-34871	stackgl_modules/index.js:34871-34871	?		?
-plotly.js	from 75	code	src/traces/scattergl/convert.js:536-551	src/traces/scattergl/convert.js:607-622	?		?
-plotly.js	50 to 75	code	src/traces/funnelarea/style.js:1-23	src/traces/pie/style.js:1-23	?		?
-plotly.js	50 to 75	code	src/traces/icicle/draw_descendants.js:17-36	src/traces/treemap/draw_ancestors.js:16-35	?		?
-plotly.js	from 75	code	src/traces/bar/calc.js:1-36	src/traces/funnel/calc.js:1-31	?		?
-plotly.js	50 to 75	code	src/traces/heatmap/hover.js:47-52	src/traces/heatmap/hover.js:54-58	?		?
-plotly.js	50 to 75	code	src/traces/funnel/layout_defaults.js:1-27	src/traces/waterfall/layout_defaults.js:1-27	?		?
-plotly.js	50 to 75	code	src/traces/bar/cross_trace_calc.js:409-424	src/traces/bar/cross_trace_calc.js:434-447	?		?
-plotly.js	50 to 75	code	src/traces/choropleth/calc.js:14-28	src/traces/scattergeo/calc.js:17-33	?		?
-plotly.js	from 75	code	src/plots/polar/index.js:1-62	src/plots/smith/index.js:1-59	?		?
-plotly.js	from 75	code	src/plot_api/subroutines.js:285-307	src/plot_api/subroutines.js:325-344	?		?
-plotly.js	50 to 75	code	src/assets/geo_assets.js:4-21	topojson/index.js:4-21	?		?
-plotly.js	from 75	code	src/plots/cartesian/range_defaults.js:33-58	src/plots/polar/layout_defaults.js:84-109	?		?
-plotly.js	from 75	code	src/components/shapes/draw.js:495-522	src/components/shapes/draw.js:543-571	?		?
-plotly.js	50 to 75	code	src/traces/icicle/index.js:1-30	src/traces/sunburst/index.js:1-30	?		?
-plotly.js	50 to 75	code	src/components/modebar/buttons.js:340-350	src/plots/cartesian/dragbox.js:833-843	?		?
-plotly.js	50 to 75	code	src/traces/scattercarpet/index.js:1-18	src/traces/scatterternary/index.js:1-18	?		?
-plotly.js	from 75	code	src/traces/carpet/set_convert.js:147-158	src/traces/carpet/set_convert.js:160-171	?		?
-plotly.js	50 to 75	code	src/traces/isosurface/convert.js:93-111	src/traces/mesh3d/convert.js:139-158	?		?
-plotly.js	50 to 75	code	src/traces/scatter/defaults.js:1-31	src/traces/scattergl/defaults.js:1-34	?		?
+repository	tokens	kind	a	b	copy	why	judge	ember	gemini
+cal.com	from 75	code	packages/platform/examples/base/src/pages/event-types.tsx:65-90	packages/platform/examples/base/src/pages/event-types.tsx:93-119	yes	same event type list for team events	yes	?	?
+cal.com	from 75	code	packages/features/booking-audit/lib/actions/AttendeeAddedAuditActionService.ts:23-76	packages/features/booking-audit/lib/actions/CancelledAuditActionService.ts:25-78	yes	same audit service for another action	?	?	?
+cal.com	from 75	code	packages/app-store/alby/components/EventTypeAppCardInterface.tsx:14-57	packages/app-store/paypal/components/EventTypeAppCardInterface.tsx:14-59	yes	same app card for another payment app	?	?	?
+cal.com	from 75	code	packages/app-store/databuddy/components/EventTypeAppCardInterface.tsx:9-39	packages/app-store/ga4/components/EventTypeAppCardInterface.tsx:9-38	yes	same app card for another analytics app	yes	?	?
+cal.com	from 75	code	packages/app-store/office365calendar/lib/CalendarService.ts:191-242	packages/app-store/office365video/lib/VideoApiAdapter.ts:158-208	yes	same Office 365 login code for calendar and video	?	?	?
+cal.com	from 75	code	packages/emails/src/components/BaseEmailHtml.tsx:145-196	packages/emails/src/components/V2BaseEmailHtml.tsx:131-182	yes	same e-mail cell in the old and new template	?	?	?
+cal.com	from 75	code	packages/features/calendar-subscription/lib/cache/CalendarCacheWrapper.ts:14-56	packages/features/calendar-subscription/lib/telemetry/CalendarTelemetryWrapper.ts:14-59	yes	same calendar wrapper class, cache became telemetry	yes	?	?
+cal.com	from 75	code	packages/features/booking-audit/lib/actions/NoShowUpdatedAuditActionService.ts:35-77	packages/features/booking-audit/lib/actions/RescheduleRequestedAuditActionService.ts:23-65	yes	same audit service for another action	?	?	?
+cal.com	from 75	code	packages/emails/templates/organizer-add-attendee-email.ts:7-40	packages/emails/templates/organizer-add-guests-email.ts:8-41	yes	same organizer e-mail, guests instead of attendee	?	?	?
+cal.com	from 75	code	apps/web/modules/signup-view.tsx:602-649	apps/web/modules/signup-view.tsx:653-700	yes	same login button, Microsoft instead of Google	yes	?	?
+cal.com	from 75	code	packages/app-store/fathom/components/EventTypeAppCardInterface.tsx:9-34	packages/app-store/gtm/components/EventTypeAppCardInterface.tsx:9-34	yes	same app card for another analytics app	?	?	?
+cal.com	from 75	code	packages/features/bookings/repositories/BookingRepository.ts:1125-1167	packages/features/bookings/repositories/BookingRepository.ts:1283-1326	yes	same booking counts in two repository methods	?	?	?
+cal.com	from 75	code	apps/web/app/api/auth/signup/handlers/calcomSignupHandler.ts:178-251	apps/web/app/api/auth/signup/handlers/selfHostedHandler.ts:75-157	yes	same signup handler, self-hosted variant	?	?	?
+cal.com	from 75	code	packages/features/booking-audit/lib/actions/AcceptedAuditActionService.ts:24-70	packages/features/booking-audit/lib/actions/LocationChangedAuditActionService.ts:23-69	yes	same audit service for another action	yes	?	?
+cal.com	from 75	code	packages/features/booking-audit/lib/actions/ReassignmentAuditActionService.ts:34-76	packages/features/booking-audit/lib/actions/RejectedAuditActionService.ts:25-67	yes	same audit service for another action	?	?	?
+cal.com	from 75	test	apps/web/test/lib/getSchedule.test.ts:455-544	apps/web/test/lib/getSchedule.test.ts:552-641	yes	same schedule test, other availability	?	?	?
+cal.com	from 75	test	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/booking-fields.e2e-spec.ts:30-101	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/recurring-bookings.e2e-spec.ts:30-89	yes	same setup of a booking test	yes	?	?
+cal.com	from 75	test	apps/web/test/lib/getSchedule/futureLimit.timezone.test.ts:833-906	apps/web/test/lib/getSchedule/futureLimit.timezone.test.ts:1477-1543	yes	same slot limit test, other period type	?	?	?
+cal.com	from 75	test	packages/features/bookings/lib/handleSeats/test/handleSeats.test.ts:1446-1481	packages/features/bookings/lib/handleSeats/test/handleSeats.test.ts:2167-2200	yes	same organizer and booking fixtures	?	?	?
+cal.com	from 75	test	packages/features/bookings/lib/handleCancelBooking/test/handleCancelBooking.test.ts:1538-1600	packages/features/bookings/lib/handleCancelBooking/test/handleCancelBooking.test.ts:1602-1664	yes	same cancellation test, other setting	yes	?	?
+cal.com	from 75	test	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/seated-bookings.e2e-spec.ts:226-257	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/seated-bookings.e2e-spec.ts:416-447	yes	same seat booking test, other seat	?	?	?
+cal.com	from 75	test	packages/features/tasker/tasks/triggerNoShow/triggerGuestNoShow.test.ts:42-134	packages/features/tasker/tasks/triggerNoShow/triggerGuestNoShow.test.ts:205-297	yes	same no-show test, other guest	?	?	?
+cal.com	from 75	test	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/add-guests.e2e-spec.ts:351-415	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/remove-attendee.e2e-spec.ts:358-428	yes	same disabled-email setup for remove instead of add	yes	?	?
+cal.com	from 75	test	packages/lib/tasker/Tasker.test.ts:214-274	packages/lib/tasker/Tasker.test.ts:329-393	yes	same tasker test, other error	?	?	?
+cal.com	from 75	test	packages/features/bookings/lib/handleNewBooking/test/spam-booking.integration-test.ts:81-144	packages/features/bookings/lib/handleNewBooking/test/spam-booking.integration-test.ts:300-355	yes	same spam test, other failure	?	?	?
+cal.com	from 75	test	packages/features/bookings/lib/handleNewBooking/test/booking-validations.test.ts:732-784	packages/features/bookings/lib/handleNewBooking/test/booking-validations.test.ts:813-861	yes	same verification test, other e-mail	yes	?	?
+cal.com	from 75	test	packages/features/bookings/lib/handleNewBooking/test/fresh-booking.test.ts:2138-2206	packages/features/bookings/lib/handleNewBooking/test/fresh-booking.test.ts:2218-2290	yes	same calendar conflict test, other event type	?	?	?
+cal.com	from 75	test	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/emails/confirm-emails.e2e-spec.ts:234-266	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/emails/user-emails.e2e-spec.ts:347-375	yes	same managed-user test, e-mails on instead of off	?	?	?
+cal.com	from 75	test	apps/web/pages/api/book/recurring-event.test.ts:113-251	apps/web/pages/api/book/recurring-event.test.ts:461-592	yes	same recurring booking test, other counts	yes	?	?
+cal.com	from 75	test	apps/api/v2/src/modules/slots/slots-2024-09-04/controllers/e2e/user-event-type-slots.controller.e2e-spec.ts:1517-1555	apps/api/v2/src/modules/slots/slots-2024-09-04/controllers/e2e/user-event-type-slots.controller.e2e-spec.ts:1597-1635	yes	same reservation test, other booking status	?	?	?
+cal.com	50 to 75	code	packages/app-store/basecamp3/lib/CalendarService.ts:105-127	packages/app-store/basecamp3/lib/CalendarService.ts:147-170	yes	same Basecamp request, POST became PUT	?	?	?
+cal.com	50 to 75	code	packages/platform/examples/base/src/pages/api/managed-user.ts:221-244	packages/platform/examples/base/src/pages/api/managed-user.ts:246-269	yes	same request, round robin instead of collective	yes	?	?
+cal.com	50 to 75	code	apps/web/modules/apps/components/ConferencingAppsViewWebWrapper.tsx:203-221	apps/web/modules/apps/installed/[category]/installed-category-view.tsx:211-229	yes	same remove-app mutation in two views	?	?	?
+cal.com	50 to 75	code	packages/emails/templates/attendee-daily-video-download-recording-email.ts:47-75	packages/emails/templates/attendee-scheduled-email.ts:82-110	yes	same date methods in two e-mail templates	?	?	?
+cal.com	50 to 75	code	apps/web/modules/event-types/components/tabs/advanced/FormBuilder.tsx:744-761	apps/web/modules/event-types/components/tabs/advanced/FormBuilder.tsx:765-782	yes	same e-mail filter field, require became exclude	yes	?	?
+cal.com	50 to 75	test	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/user-bookings.e2e-spec.ts:1967-1982	apps/api/v2/src/platform/bookings/2024-08-13/controllers/e2e/user-bookings.e2e-spec.ts:2663-2677	yes	same booking request and first assertions	?	?	?
+cal.com	50 to 75	test	packages/app-store/_utils/oauth/OAuthManager.test.ts:1109-1130	packages/app-store/_utils/oauth/OAuthManager.test.ts:1463-1484	yes	same token test, other response helper	?	?	?
+cal.com	50 to 75	test	packages/features/bookings/lib/handleNewBooking/test/reschedule.test.ts:62-99	packages/features/bookings/lib/handleNewBooking/test/reschedule.test.ts:1093-1130	yes	same reschedule test, Google Meet instead of Cal Video	?	?	?
+cal.com	50 to 75	test	apps/web/playwright/event-types.e2e.ts:487-503	apps/web/playwright/event-types.e2e.ts:511-528	yes	same language test, other last step	yes	?	?
+cal.com	50 to 75	test	apps/api/v2/src/modules/oauth-clients/controllers/oauth-clients/oauth-clients.controller.e2e-spec.ts:121-137	apps/api/v2/src/modules/oauth-clients/controllers/oauth-clients/oauth-clients.controller.e2e-spec.ts:139-159	yes	same endpoint tests for a member, status codes changed	?	?	?
+excalidraw	from 75	code	packages/excalidraw/renderer/interactiveScene.ts:670-703	packages/excalidraw/renderer/interactiveScene.ts:712-745	yes	same corner drawing for diamond and rectangle	yes	?	?
+excalidraw	from 75	code	packages/excalidraw/components/TTDDialog/utils/mermaidAutoFix.ts:443-459	packages/excalidraw/fonts/google/index.ts:347-363	yes	same edit distance function, one name changed	yes	?	?
+excalidraw	from 75	code	packages/excalidraw/actions/actionCanvas.tsx:324-361	packages/excalidraw/actions/actionCanvas.tsx:409-439	yes	same zoom action, other scope	yes	?	?
+excalidraw	from 75	code	packages/excalidraw/components/Stats/utils.ts:145-175	packages/excalidraw/components/Stats/utils.ts:205-238	yes	same rotation maths for an element and its child	yes	?	?
+excalidraw	from 75	code	packages/element/src/transform.ts:443-494	packages/element/src/transform.ts:537-587	yes	same binding code for start and end	yes	?	?
+excalidraw	from 75	code	packages/element/src/elbowArrow.ts:1863-1892	packages/element/src/elbowArrow.ts:1893-1922	yes	same bounds formula, first and second box	yes	?	?
+excalidraw	from 75	code	packages/element/src/geometricShapes.ts:376-415	packages/math/src/ellipse.ts:95-139	yes	same ellipse distance, circle case added	yes	?	?
+excalidraw	from 75	code	packages/element/src/utils.ts:346-383	packages/element/src/utils.ts:620-658	yes	same corner offset code for two shapes	yes	?	?
+excalidraw	from 75	code	packages/excalidraw/renderer/staticScene.ts:147-167	packages/excalidraw/renderer/staticScene.ts:169-188	yes	same grid line loop, y instead of x	yes	?	?
+excalidraw	from 75	code	packages/element/src/arrows/focus.ts:353-412	packages/element/src/arrows/focus.ts:510-562	yes	same focus point check, returns less	yes	?	?
+excalidraw	from 75	code	packages/math/src/curveToBezier.ts:36-46	packages/sloppy/src/renderer.ts:657-667	yes	same curve control points in two packages	yes	?	?
+excalidraw	from 75	code	packages/excalidraw/components/Actions.tsx:644-703	packages/excalidraw/components/Actions.tsx:803-851	yes	same compact toolbar with other actions	yes	?	?
+excalidraw	from 75	code	packages/element/src/binding.ts:766-814	packages/element/src/binding.ts:1080-1128	yes	same binding start in two functions	yes	?	?
+excalidraw	from 75	code	packages/excalidraw/components/MobileToolbar.tsx:298-369	packages/excalidraw/components/Toolbar.tsx:169-249	yes	same tool menu for mobile and desktop	yes	?	?
+excalidraw	from 75	code	packages/excalidraw/snapping.ts:353-382	packages/excalidraw/snapping.ts:397-425	yes	same gap search, vertical instead of horizontal	yes	?	?
+excalidraw	from 75	test	packages/excalidraw/tests/drawShape.test.tsx:168-191	packages/excalidraw/tests/drawShape.test.tsx:407-430	yes	same arrow upgrade test, with live preview	yes	?	?
+excalidraw	from 75	test	packages/excalidraw/tests/element/bucketFill.test.ts:411-456	packages/excalidraw/tests/element/bucketFill.test.ts:522-567	yes	same bucket fill test, other shapes	yes	?	?
+excalidraw	from 75	test	excalidraw-app/tests/collabJoin.test.tsx:14-69	excalidraw-app/tests/collabMessageFormat.test.tsx:29-80	yes	same socket mock in two test files	yes	?	?
+excalidraw	from 75	test	packages/excalidraw/tests/element/resize.test.tsx:708-760	packages/excalidraw/tests/element/resize.test.tsx:762-816	yes	same elbow arrow test, rotate instead of resize	yes	?	?
+excalidraw	from 75	test	packages/excalidraw/tests/search.test.tsx:102-134	packages/excalidraw/tests/search.test.tsx:150-182	yes	same search test, frame instead of text	yes	?	?
+excalidraw	from 75	test	packages/excalidraw/tests/elementLocking.test.tsx:293-323	packages/excalidraw/tests/elementLocking.test.tsx:325-355	yes	same locked text test, other tool	yes	?	?
+excalidraw	from 75	test	packages/excalidraw/tests/element/align.test.tsx:404-454	packages/excalidraw/tests/element/align.test.tsx:572-628	yes	same align tests, nested group added	yes	?	?
+excalidraw	from 75	test	packages/element/src/__tests__/transform.test.ts:435-513	packages/element/src/__tests__/transform.test.ts:515-597	yes	same arrow label test, text instead of shapes	yes	?	?
+excalidraw	from 75	test	packages/excalidraw/tests/element/binding.test.tsx:57-83	packages/excalidraw/tests/element/binding.test.tsx:577-609	yes	same binding test, filled rectangle added	yes	?	?
+excalidraw	from 75	test	packages/excalidraw/tests/element/elbowArrow.test.tsx:1098-1139	packages/excalidraw/tests/element/elbowArrow.test.tsx:1294-1333	yes	same inside-binding test, other drag	yes	?	?
+excalidraw	from 75	test	packages/excalidraw/charts.test.ts:339-387	packages/excalidraw/charts.test.ts:1044-1089	yes	same chart colour test, radar instead of bar	yes	?	?
+excalidraw	from 75	test	packages/excalidraw/actions/actionDeleteSelected.test.tsx:61-120	packages/excalidraw/actions/actionDeleteSelected.test.tsx:137-196	yes	same delete test, more elements selected	yes	?	?
+excalidraw	from 75	test	packages/excalidraw/tests/element/flowchart.test.tsx:85-98	packages/excalidraw/tests/element/flowchart.test.tsx:122-140	yes	same flowchart assertions for the third child	yes	?	?
+excalidraw	from 75	test	packages/excalidraw/tests/clipboard.test.tsx:948-966	packages/excalidraw/tests/clipboard.test.tsx:1044-1061	yes	same paste test, one frame more	yes	?	?
+excalidraw	from 75	test	packages/element/src/__tests__/stickyNote.test.ts:492-534	packages/element/src/__tests__/stickyNote.test.ts:590-630	yes	same sticky note resize test, other size	yes	?	?
+excalidraw	50 to 75	code	packages/element/src/linearElementEditor.ts:1460-1468	packages/element/src/linearElementEditor.ts:1520-1529	yes	same rotation maths in two methods	yes	?	?
+excalidraw	50 to 75	code	packages/sloppy/src/fillers/dashedFiller.ts:38-50	packages/sloppy/src/fillers/zigzagLineFiller.ts:29-40	yes	same line loop in two hachure fillers	yes	?	?
+excalidraw	50 to 75	code	packages/excalidraw/components/Stats/Dimension.tsx:226-242	packages/excalidraw/components/Stats/MultiDimension.tsx:378-394	yes	same step size code for one and many elements	yes	?	?
+excalidraw	50 to 75	code	examples/with-script-in-browser/components/ExampleApp.tsx:712-751	examples/with-script-in-browser/components/ExampleApp.tsx:752-789	yes	same checkbox markup repeated for other settings	no	?	?
+excalidraw	50 to 75	code	packages/excalidraw/components/icons.tsx:1965-2046	packages/excalidraw/components/icons.tsx:2176-2242	no	only the wrapper of an icon is the same, the drawings differ	no	?	?
+excalidraw	50 to 75	test	packages/excalidraw/tests/history.test.tsx:4648-4663	packages/excalidraw/tests/history.test.tsx:4685-4701	yes	same history assertions	yes	?	?
+excalidraw	50 to 75	test	packages/excalidraw/tests/dragCreate.test.tsx:141-155	packages/excalidraw/tests/multiPointCreate.test.tsx:54-69	yes	same assertions after creating an arrow, counts differ	yes	?	?
+excalidraw	50 to 75	test	packages/excalidraw/tests/contextmenu.test.tsx:31-42	packages/excalidraw/tests/regressionTests.test.tsx:44-55	yes	same checkpoint helper in two test files	yes	?	?
+excalidraw	50 to 75	test	packages/excalidraw/components/Stats/stats.test.tsx:357-386	packages/excalidraw/components/Stats/stats.test.tsx:865-895	yes	same setup of a stats test	yes	?	?
+excalidraw	50 to 75	test	packages/excalidraw/tests/selection.test.tsx:1045-1073	packages/excalidraw/tests/selection.test.tsx:1248-1275	yes	same nested rectangles fixture	yes	?	?
+n8n	from 75	code	packages/nodes-base/nodes/AgileCrm/CompanyDescription.ts:497-608	packages/nodes-base/nodes/AgileCrm/ContactDescription.ts:1068-1179	yes	same option list for company and contact	?	?	?
+n8n	from 75	code	packages/nodes-base/nodes/Google/Sheet/v2/actions/sheet/appendOrUpdate.operation.ts:321-447	packages/nodes-base/nodes/Google/Sheet/v2/actions/sheet/update.operation.ts:305-432	yes	same column handling in update and append	yes	?	?
+n8n	from 75	code	packages/@n8n/api-types/src/schemas/llm-step-display.ts:534-577	packages/@n8n/api-types/src/schemas/llm-step-display.ts:579-622	yes	same parser for tool calls and tool results	?	?	?
+n8n	from 75	code	packages/nodes-base/nodes/Google/Contacts/GenericFunctions.ts:14-59	packages/nodes-base/nodes/Keap/GenericFunctions.ts:15-59	yes	same API request function for another service	?	?	?
+n8n	from 75	code	packages/nodes-base/nodes/Databricks/actions/unityCatalog/listFunctions.operation.ts:11-33	packages/nodes-base/nodes/Databricks/actions/unityCatalog/listTables.operation.ts:11-33	yes	same operation, tables instead of functions	yes	?	?
+n8n	from 75	code	packages/nodes-base/nodes/Pipedrive/v2/actions/lead/get.operation.ts:23-69	packages/nodes-base/nodes/Pipedrive/v2/actions/product/delete.operation.ts:23-62	yes	same operation file, get became delete	?	?	?
+n8n	from 75	code	packages/nodes-base/nodes/MailerLite/v2/MailerLiteTriggerHelpers.ts:20-41	packages/nodes-base/nodes/Typeform/TypeformTriggerHelpers.ts:18-41	yes	same signature check, digest and header differ	?	?	?
+n8n	from 75	code	packages/nodes-base/nodes/If/V1/IfV1.node.ts:326-364	packages/nodes-base/nodes/Switch/V1/SwitchV1.node.ts:536-573	yes	same compare operations in If and Switch	yes	?	?
+n8n	from 75	code	packages/nodes-base/nodes/Harvest/Harvest.node.ts:399-527	packages/nodes-base/nodes/Harvest/Harvest.node.ts:749-876	yes	same operations for client and contact	?	?	?
+n8n	from 75	code	packages/nodes-base/nodes/Pipedrive/v2/actions/person/create.operation.ts:156-231	packages/nodes-base/nodes/Pipedrive/v2/actions/person/update.operation.ts:163-243	yes	same operation file, create became update	?	?	?
+n8n	from 75	code	packages/nodes-base/nodes/Segment/Segment.node.ts:119-214	packages/nodes-base/nodes/Segment/Segment.node.ts:242-337	yes	same context mapping twice in one node	yes	?	?
+n8n	from 75	code	packages/@n8n/nodes-langchain/nodes/llms/LMChatOllama/LmChatOllama.node.ts:22-80	packages/@n8n/nodes-langchain/nodes/llms/LMOllama/LmOllama.node.ts:19-77	yes	same model node, chat became completion	?	?	?
+n8n	from 75	code	packages/nodes-base/nodes/Pipedrive/v2/actions/activity/delete.operation.ts:23-62	packages/nodes-base/nodes/Pipedrive/v2/actions/dealProduct/remove.operation.ts:32-77	yes	same operation file, one id more	?	?	?
+n8n	from 75	code	packages/nodes-base/credentials/FacebookGraphApiOAuth2Api.credentials.ts:21-94	packages/nodes-base/credentials/GumroadOAuth2Api.credentials.ts:13-86	yes	same OAuth credential, other URLs	yes	?	?
+n8n	from 75	code	packages/@n8n/typeorm/src/persistence/subject-builder/ManyToManySubjectBuilder.ts:88-143	packages/@n8n/typeorm/src/persistence/subject-builder/OneToManySubjectBuilder.ts:52-110	yes	same relation diff code in two subject builders	?	?	?
+n8n	from 75	test	packages/@n8n/typeorm/test/github-issues/3991/issue-3991.ts:8-39	packages/@n8n/typeorm/test/github-issues/3997/issue-3997.ts:7-38	yes	same database setup of an issue test	?	?	?
+n8n	from 75	test	packages/nodes-base/nodes/Box/__test__/BoxTrigger.node.test.ts:46-91	packages/nodes-base/nodes/Box/__test__/BoxTrigger.node.test.ts:112-159	yes	same webhook check test, other webhook data	yes	?	?
+n8n	from 75	test	packages/cli/src/controllers/oauth/__tests__/oauth2-credential.controller.test.ts:1902-1954	packages/cli/src/controllers/oauth/__tests__/oauth2-credential.controller.test.ts:2006-2059	yes	same OAuth error test, other values	?	?	?
+n8n	from 75	test	packages/nodes-base/nodes/NocoDB/test/v2/actions/rows/upload.test.ts:40-80	packages/nodes-base/nodes/NocoDB/test/v2/actions/rows/upload.test.ts:113-153	yes	same upload test, URL instead of base64	?	?	?
+n8n	from 75	test	packages/@n8n/ai-workflow-builder.ee/src/code-builder/handlers/test/tool-dispatch-handler.test.ts:76-97	packages/@n8n/ai-workflow-builder.ee/src/code-builder/handlers/test/tool-dispatch-handler.test.ts:130-150	yes	same dispatch test, other tool	?	?	?
+n8n	from 75	test	packages/@n8n/instance-ai/evaluations/__tests__/user-proxy.test.ts:808-870	packages/@n8n/instance-ai/evaluations/__tests__/user-proxy.test.ts:1291-1353	yes	same setup wizard test, other credentials	yes	?	?
+n8n	from 75	test	packages/@n8n/typeorm/test/functional/find-options/array-contains-operator/array-contains-operator.test.ts:11-137	packages/@n8n/typeorm/test/functional/find-options/array-overlap/array-overlap-operator.test.ts:11-137	yes	same query tests with another operator	?	?	?
+n8n	from 75	test	packages/frontend/editor-ui/src/app/composables/useCanvasOperations.test.ts:1315-1356	packages/frontend/editor-ui/src/app/composables/useCanvasOperations.test.ts:1372-1413	yes	same canvas test, other position	?	?	?
+n8n	from 75	test	packages/nodes-base/nodes/Microsoft/SharePoint/test/v2/item/upsert.test.ts:73-88	packages/nodes-base/nodes/Microsoft/SharePoint/test/v2/list/getAll.test.ts:73-90	yes	same mock setup in two test files	yes	?	?
+n8n	from 75	test	packages/@n8n/typeorm/test/functional/embedded/embedded-many-to-many-case2/embedded-many-to-many-case2.ts:216-246	packages/@n8n/typeorm/test/functional/embedded/embedded-many-to-many-case3/embedded-many-to-many-case3.ts:397-425	yes	same assertions in two cases of one feature	?	?	?
+n8n	from 75	test	packages/@n8n/agents/src/__tests__/integration/helpers.ts:193-207	packages/@n8n/agents/src/__tests__/integration/max-iterations.test.ts:30-44	yes	same delete tool in a helper and a test	?	?	?
+n8n	from 75	test	packages/@n8n/typeorm/test/functional/query-builder/relational/with-many/query-builder-relational-load-many.ts:23-49	packages/@n8n/typeorm/test/functional/query-builder/relational/with-one/query-builder-relational-set-one-to-one-inverse.ts:116-140	yes	same image fixtures, relation differs	yes	?	?
+n8n	from 75	test	packages/nodes-base/nodes/Aws/S3/test/regression/legacy/AwsS3V1.ts:473-754	packages/nodes-base/nodes/Aws/S3/test/regression/legacy/AwsS3V2.ts:493-788	yes	legacy node V2 is V1 with another request function	?	?	?
+n8n	from 75	test	packages/@n8n/typeorm/test/functional/tree-tables/materialized-path/materialized-path.ts:476-498	packages/@n8n/typeorm/test/github-issues/7068/issue-7068.ts:104-126	yes	same tree fixture in two tests	?	?	?
+n8n	from 75	test	packages/cli/src/modules/chat-hub/__tests__/chat-hub.service.integration.test.ts:2030-2082	packages/cli/src/modules/chat-hub/__tests__/chat-hub.service.integration.test.ts:2173-2225	yes	same chat run data, one text differs	yes	?	?
+n8n	50 to 75	code	packages/nodes-base/nodes/Freshservice/Freshservice.node.ts:515-549	packages/nodes-base/nodes/Freshservice/Freshservice.node.ts:929-959	yes	same delete and get branches for another resource	?	?	?
+n8n	50 to 75	code	packages/nodes-base/nodes/Aws/DynamoDB/AwsDynamoDB.node.ts:138-152	packages/nodes-base/nodes/Baserow/Baserow.node.ts:500-511	yes	same auto-map code in two nodes	?	?	?
+n8n	50 to 75	code	packages/@n8n/cli/src/commands/project/delete.ts:5-24	packages/@n8n/cli/src/commands/variable/delete.ts:5-24	yes	same delete command for another resource	yes	?	?
+n8n	50 to 75	code	packages/nodes-base/nodes/Affinity/Affinity.node.ts:141-154	packages/nodes-base/nodes/SentryIo/SentryIo.node.ts:248-262	yes	same start of execute() in two nodes, down to the variable order	?	?	?
+n8n	50 to 75	code	packages/nodes-base/nodes/Hubspot/V1/CompanyDescription.ts:362-417	packages/nodes-base/nodes/Hubspot/V2/CompanyDescription.ts:364-419	yes	same node fields in V1 and V2	?	?	?
+n8n	50 to 75	test	packages/cli/test/integration/database/repositories/project.repository.test.ts:21-54	packages/cli/test/integration/database/repositories/project.repository.test.ts:70-103	yes	same test for the OrFail variant	yes	?	?
+n8n	50 to 75	test	packages/cli/src/modules/mcp/__tests__/update-workflow.tool.test.ts:1594-1616	packages/cli/src/modules/mcp/__tests__/update-workflow.tool.test.ts:1618-1637	yes	same tool call test, other operations	?	?	?
+n8n	50 to 75	test	packages/@n8n/typeorm/test/functional/decorators/relation-id/relation-id-many-to-many/relation-id-decorator-many-to-many.ts:380-401	packages/@n8n/typeorm/test/functional/query-builder/relation-id/one-to-one/multiple-pk/multiple-pk.ts:182-203	yes	same image and category fixtures, names changed	?	?	?
+n8n	50 to 75	test	packages/@n8n/typeorm/test/functional/query-builder/soft-delete/query-builder-soft-delete.ts:15-32	packages/@n8n/typeorm/test/functional/repository/find-options/repository-find-options.ts:20-36	yes	same setup of a database test	no	?	?
+n8n	50 to 75	test	packages/cli/test/migration/1766064542000-add-workflow-publish-scope-to-project-roles.test.ts:12-57	packages/cli/test/migration/1786666615643-add-coalesce-owner-misfire-policy.test.ts:15-36	yes	same setup of a migration test	?	?	?
+nest	from 75	code	packages/core/guards/guards-context-creator.ts:20-150	packages/core/interceptors/interceptors-context-creator.ts:19-149	yes	same context creator for guards and interceptors	yes	?	?
+nest	from 75	code	packages/microservices/decorators/event-pattern.decorator.ts:27-96	packages/microservices/decorators/message-pattern.decorator.ts:33-92	yes	same decorator for events and messages	yes	?	?
+nest	from 75	code	packages/core/router/router-execution-context.ts:458-486	packages/microservices/context/rpc-context-creator.ts:344-372	yes	same pipe resolution for HTTP and RPC	yes	?	?
+nest	from 75	code	packages/platform-express/adapters/utils/get-media-type-version.util.ts:5-63	packages/platform-fastify/adapters/utils/get-media-type-version.util.ts:5-63	yes	same media type parser in two adapters	yes	?	?
+nest	from 75	code	packages/platform-express/multer/interceptors/any-files.interceptor.ts:30-67	packages/platform-node/multer/interceptors/any-files.interceptor.ts:30-67	yes	same interceptor in two adapters	yes	?	?
+nest	from 75	code	packages/platform-fastify/multipart/storage/chunk-list.ts:2-47	packages/platform-node/body-parser/body-parser.ts:415-460	yes	same chunk list class in two packages	yes	?	?
+nest	from 75	code	sample/31-graphql-federation-code-first/gateway/generate-supergraph.ts:14-44	sample/32-graphql-federation-schema-first/gateway/generate-supergraph.ts:13-43	yes	same supergraph script in two samples	yes	?	?
+nest	from 75	code	packages/platform-ws/utils/merge-map-bounded.util.ts:31-112	packages/websockets/utils/merge-map-bounded.util.ts:31-112	yes	same operator in two packages	yes	?	?
+nest	from 75	code	packages/platform-express/multer/multer.module.ts:15-77	packages/platform-node/multer/multer.module.ts:15-77	yes	same multer module in two adapters	yes	?	?
+nest	from 75	code	packages/platform-express/multer/multer/multer.utils.ts:420-547	packages/platform-node/multer/multer/multer.utils.ts:401-516	yes	same multer helpers in two adapters	yes	?	?
+nest	from 75	code	packages/core/middleware/utils.ts:584-641	packages/platform-node/adapters/utils/get-media-type-version.util.ts:5-63	yes	same media type parser in core and adapter	yes	?	?
+nest	from 75	code	integration/microservices/src/rmq/rmq.controller.ts:107-140	integration/microservices/src/tcp-tls/app.controller.ts:110-143	yes	same sum handlers for RabbitMQ and TCP	yes	?	?
+nest	from 75	code	packages/platform-fastify/adapters/fastify-adapter.ts:315-343	packages/platform-node/router/utils.ts:20-48	yes	same token check in two adapters	yes	?	?
+nest	from 75	code	packages/platform-express/multer/interceptors/files.interceptor.ts:33-76	packages/platform-node/multer/interceptors/files.interceptor.ts:33-76	yes	same interceptor in two adapters	yes	?	?
+nest	from 75	code	packages/core/helpers/external-context-creator.ts:367-399	packages/websockets/context/ws-context-creator.ts:271-303	yes	same parameter resolution for RPC and WebSockets	yes	?	?
+nest	from 75	test	packages/platform-express/test/adapters/express-adapter.spec.ts:1424-1459	packages/platform-fastify/test/adapters/fastify-adapter.spec.ts:676-728	yes	same mapException tests for Express and Fastify	yes	?	?
+nest	from 75	test	packages/microservices/test/client/client-nats.spec.ts:753-830	packages/microservices/test/server/server-nats.spec.ts:1119-1188	yes	same status tests for NATS client and server	yes	?	?
+nest	from 75	test	packages/microservices/test/client/client-kafka.spec.ts:675-701	packages/microservices/test/client/client-kafka.spec.ts:837-862	yes	same close-while-connecting test, producer instead of consumer	yes	?	?
+nest	from 75	test	integration/nest-application/sse/e2e/node.spec.ts:406-436	integration/nest-application/sse/e2e/node.spec.ts:438-474	yes	same SSE disconnect test, POST instead of GET	yes	?	?
+nest	from 75	test	packages/testing/test/testing-injector.spec.ts:28-79	packages/testing/test/testing-injector.spec.ts:141-185	yes	same injector tests for another method	yes	?	?
+nest	from 75	test	packages/platform-express/test/multer/interceptors/any-files.interceptor.spec.ts:8-88	packages/platform-node/test/multer/interceptors/files.interceptor.spec.ts:8-91	yes	same multer interceptor tests, other interceptor	yes	?	?
+nest	from 75	test	integration/nest-application/request-hooks/e2e/express.spec.ts:17-91	integration/nest-application/request-hooks/e2e/node.spec.ts:14-88	yes	same request hook tests, Node instead of Express	yes	?	?
+nest	from 75	test	packages/platform-express/test/multer/interceptors/files.interceptor.spec.ts:8-91	packages/platform-node/test/multer/interceptors/file.interceptor.spec.ts:8-89	yes	same multer interceptor tests, single file	yes	?	?
+nest	from 75	test	integration/versioning/e2e/uri-versioning-node.spec.ts:185-278	integration/versioning/e2e/uri-versioning-node.spec.ts:359-480	yes	same versioning tests, prefix and other route	yes	?	?
+nest	from 75	test	integration/route-conflict/e2e/wildcard-resolution-strategy-node.spec.ts:17-79	integration/route-conflict/e2e/wildcard-resolution-strategy.spec.ts:16-78	yes	same wildcard tests, Express instead of Node	yes	?	?
+nest	from 75	test	sample/31-graphql-federation-code-first/users-application/src/users/users.resolver.spec.ts:6-39	sample/32-graphql-federation-schema-first/users-application/src/users/users.resolver.spec.ts:6-39	yes	same resolver test in two samples	yes	?	?
+nest	from 75	test	packages/core/test/router/router-response-controller.spec.ts:2596-2634	packages/core/test/router/router-response-controller.spec.ts:2636-2675	yes	same SSE error test, other bad message	yes	?	?
+nest	from 75	test	integration/nest-application/sse/e2e/fastify.spec.ts:314-399	integration/nest-application/sse/e2e/fastify.spec.ts:401-488	yes	same SSE disconnect tests, with interceptor	yes	?	?
+nest	from 75	test	packages/core/test/exceptions/exceptions-handler.spec.ts:620-649	packages/core/test/exceptions/external-exceptions-handler.spec.ts:97-125	yes	same filter tests of two handlers	yes	?	?
+nest	from 75	test	integration/microservices/e2e/sum-rmq.spec.ts:7-92	integration/microservices/e2e/sum-rpc.spec.ts:8-101	yes	same transport tests, TCP instead of RabbitMQ	yes	?	?
+nest	50 to 75	code	packages/platform-express/adapters/express-adapter.ts:121-143	packages/platform-node/adapters/node-adapter.ts:970-993	yes	same call-once guard in two adapters	yes	?	?
+nest	50 to 75	code	integration/microservices/src/mqtt/mqtt.controller.ts:48-61	integration/microservices/src/redis/redis.controller.ts:33-46	yes	same concurrent endpoint for MQTT and Redis	yes	?	?
+nest	50 to 75	code	vitest.config.integration.mts:12-46	vitest.config.mts:12-46	yes	same resolve plugin in two configs	yes	?	?
+nest	50 to 75	code	sample/12-graphql-schema-first/src/common/directives/upper-case.directive.ts:4-32	sample/23-graphql-code-first/src/common/directives/upper-case.directive.ts:4-32	yes	same directive in two samples	yes	?	?
+nest	50 to 75	code	packages/core/hooks/before-app-shutdown.hook.ts:51-67	packages/core/hooks/on-module-init.hook.ts:38-57	yes	same instance hook, other order	yes	?	?
+nest	50 to 75	test	integration/versioning/e2e/custom-versioning-fastify.spec.ts:406-448	integration/versioning/e2e/custom-versioning-fastify.spec.ts:473-515	yes	same versioned route tests, other route	yes	?	?
+nest	50 to 75	test	packages/common/test/decorators/route-params.decorator.spec.ts:123-131	packages/common/test/decorators/route-params.decorator.spec.ts:497-505	yes	same metadata assertions for another decorator	yes	?	?
+nest	50 to 75	test	integration/hello-world/e2e/standard-schema-serializer.spec.ts:186-208	integration/hello-world/e2e/standard-schema-serializer.spec.ts:258-280	yes	same serializer tests, class level	yes	?	?
+nest	50 to 75	test	packages/microservices/test/decorators/message-pattern.decorator.spec.ts:165-202	packages/microservices/test/decorators/message-pattern.decorator.spec.ts:208-245	yes	same decorator tests, stream variant	yes	?	?
+nest	50 to 75	test	packages/microservices/test/server/server-grpc.spec.ts:2358-2390	packages/microservices/test/server/server-grpc.spec.ts:2429-2463	yes	same unsubscribe test, other method kind	yes	?	?
+query	from 75	code	examples/preact/ssr-streaming/server.js:5-54	examples/preact/ssr/server.js:4-47	yes	same SSR server, streaming part missing	?	?	?
+query	from 75	code	examples/solid/chat/src/services/messages/api.ts:1-33	examples/svelte/chat/src/lib/services/messages/api.ts:1-33	yes	same chat API in two examples	?	?	?
+query	from 75	code	examples/solid/playground/src/services/todos/queries.ts:4-28	examples/vue/playground/src/services/todos/queries.ts:4-28	yes	same query options in two examples	yes	?	?
+query	from 75	code	examples/react/contacts-react-router/src/services/contacts/api.ts:4-93	examples/vue/contacts-tanstack-router/src/services/contacts/api.ts:4-93	yes	same mock contacts API in two examples	?	?	?
+query	from 75	code	examples/preact/chat/src/services/messages/api.ts:1-33	examples/react/chat/src/services/messages/api.ts:1-33	yes	same chat API in two examples	?	?	?
+query	from 75	code	examples/preact/prefetching-preact-iso/src/Home.tsx:7-85	examples/react/prefetching-nextjs-pages-router/src/pages/index.tsx:8-86	yes	same prefetch example in Preact and Next	yes	?	?
+query	from 75	code	packages/query-codemods/src/v4/__testfixtures__/named-import.output.tsx:26-44	packages/query-codemods/src/v4/__testfixtures__/namespaced-import.output.tsx:16-34	yes	same calls in two codemod fixtures	?	?	?
+query	from 75	code	examples/react/optimistic-updates-nextjs-app-router/components/TodoListCache.tsx:17-65	examples/solid/optimistic-updates-solid-start2/src/components/TodoListCache.tsx:12-67	yes	same optimistic todo example in React and Solid	?	?	?
+query	from 75	code	examples/preact/basic/src/index.tsx:21-100	examples/react/basic-graphql-request/src/index.tsx:39-122	yes	same posts example with another API	yes	?	?
+query	from 75	code	packages/preact-query/src/useQueries.ts:303-440	packages/react-query/src/useQueries.ts:355-493	yes	same useQueries hook in Preact and React	?	?	?
+query	from 75	code	examples/react/contacts-tanstack-router/src/services/contacts/api.ts:4-93	examples/vue/contacts-vue-router/src/services/contacts/api.ts:4-93	yes	same mock contacts API in two examples	?	?	?
+query	from 75	code	examples/lit/batching/src/services/characters/api.ts:10-54	examples/vue/batching/src/services/characters/api.ts:10-54	yes	same characters API in two examples	yes	?	?
+query	from 75	code	packages/angular-query-devtools/vite.config.ts:60-113	packages/angular-query/vite.config.ts:44-90	yes	same Vite config of two packages	?	?	?
+query	from 75	code	examples/solid/basic-graphql-request/src/index.tsx:38-114	examples/solid/basic/src/index.tsx:21-97	yes	same posts example with another API	?	?	?
+query	from 75	code	packages/preact-query/src/errorBoundaryUtils.ts:20-102	packages/react-query/src/errorBoundaryUtils.ts:21-103	yes	same error boundary helpers in Preact and React	yes	?	?
+query	from 75	test	packages/react-query/src/__tests__/useQueries.test.tsx:1296-1313	packages/svelte-query/tests/createQueries/createQueries.svelte.test.ts:346-363	yes	same assertions in the React and Svelte tests	?	?	?
+query	from 75	test	packages/preact-query/src/__tests__/QueryResetErrorBoundary.test.tsx:91-152	packages/preact-query/src/__tests__/useSuspenseQuery.test.tsx:300-354	yes	same error boundary test, other hook	?	?	?
+query	from 75	test	examples/react/offline-react-router/src/mocks.ts:4-60	examples/react/offline-tanstack-router/src/mocks.ts:4-60	yes	same mock data in two examples	yes	?	?
+query	from 75	test	packages/react-query/src/__tests__/useInfiniteQuery.test.tsx:636-679	packages/solid-query/src/__tests__/useInfiniteQuery.test.tsx:784-828	yes	same infinite query test, next page instead of refetch	?	?	?
+query	from 75	test	packages/svelte-query/tests/mutationOptions/mutationOptions.svelte.test.ts:39-132	packages/svelte-query/tests/mutationOptions/mutationOptions.svelte.test.ts:134-231	yes	same mutation count test, filter added	?	?	?
+query	from 75	test	packages/react-query/src/__tests__/QueryResetErrorBoundary.test.tsx:830-893	packages/react-query/src/__tests__/useSuspenseQuery.test.tsx:428-482	yes	same reset test, other suspense hook	yes	?	?
+query	from 75	test	packages/preact-query/src/__tests__/mutationOptions.test.tsx:217-248	packages/preact-query/src/__tests__/mutationOptions.test.tsx:250-279	yes	same mutation count test, no filter	?	?	?
+query	from 75	test	packages/solid-query/src/__tests__/useMutation.test.tsx:1697-1742	packages/solid-query/src/__tests__/useMutation.test.tsx:1744-1794	yes	same parallel mutation test, allSettled instead of all	?	?	?
+query	from 75	test	packages/preact-query/src/__tests__/useInfiniteQuery.test.tsx:1475-1504	packages/preact-query/src/__tests__/useInfiniteQuery.test.tsx:1607-1639	yes	same load-more test, other page numbers	yes	?	?
+query	from 75	test	packages/solid-query/src/__tests__/useQuery.test.tsx:284-325	packages/solid-query/src/__tests__/useQuery.test.tsx:1993-2035	yes	same fetch state test, other options	?	?	?
+query	from 75	test	packages/react-query/src/__tests__/useQuery.test.tsx:1222-1282	packages/react-query/src/__tests__/useQuery.test.tsx:1284-1347	yes	same placeholder test, select added	?	?	?
+query	from 75	test	packages/preact-query/src/__tests__/useQuery.test.tsx:6844-6897	packages/preact-query/src/__tests__/useQuery.test.tsx:6918-6958	yes	same throwOnError test, other function	?	?	?
+query	from 75	test	packages/angular-query/src/__tests__/inject-mutation.test-d.ts:109-168	packages/solid-query/src/__tests__/useMutation.test-d.tsx:140-203	yes	same mutation type tests, order and helpers differ a little	yes	?	?
+query	from 75	test	packages/preact-query/src/__tests__/useSuspenseQueries.test-d.tsx:8-257	packages/react-query/src/__tests__/useSuspenseQueries.test-d.tsx:8-256	yes	same type tests in Preact and React	?	?	?
+query	from 75	test	packages/react-query/src/__tests__/useSuspenseQueries.test.tsx:1225-1289	packages/react-query/src/__tests__/useSuspenseQueries.test.tsx:1293-1345	yes	same suspense test, both queries stale	?	?	?
+query	50 to 75	code	examples/react/offline-react-router/src/routes/list.tsx:5-47	examples/react/offline-tanstack-router/src/routes/index.tsx:9-53	yes	same movie list route for two routers	yes	?	?
+query	50 to 75	code	examples/lit/offline-lit-labs-router/src/services/movies/queries.ts:4-32	examples/react/offline-react-router/src/services/movies/queries.ts:4-32	yes	same query options in two examples	?	?	?
+query	50 to 75	code	examples/react/algolia/src/services/products/queries.ts:5-33	examples/solid/algolia/src/services/products/queries.ts:5-33	yes	same query options in two examples	?	?	?
+query	50 to 75	code	examples/preact/offline-preact-iso/src/services/movies/queries.ts:4-32	examples/solid/offline-solid-router/src/services/movies/queries.ts:4-32	yes	same query options in two examples	yes	?	?
+query	50 to 75	code	examples/react/contacts-tanstack-router/src/services/contacts/queries.ts:6-19	examples/solid/contacts-solid-router/src/services/contacts/queries.ts:4-17	yes	same query options in two examples	?	?	?
+query	50 to 75	test	packages/preact-query/src/__tests__/suspense.test.tsx:133-181	packages/preact-query/src/__tests__/suspense.test.tsx:183-231	yes	same stale time tests, other value	?	?	?
+query	50 to 75	test	packages/react-query-persist-client/src/__tests__/PersistQueryClientProvider.test.tsx:279-299	packages/solid-query-persist-client/src/__tests__/PersistQueryClientProvider.test.tsx:396-415	yes	same restore test in React and Solid	yes	?	?
+query	50 to 75	test	packages/angular-query/src/__tests__/inject-queries.test.ts:1017-1027	packages/angular-query/src/__tests__/pending-tasks.test.ts:541-552	yes	same steps and assertions on pending queries, names changed	?	?	?
+query	50 to 75	test	packages/query-devtools/src/__tests__/Devtools.test.tsx:587-603	packages/query-devtools/src/__tests__/Devtools.test.tsx:650-664	yes	same client switch test, mutations instead of queries	?	?	?
+query	50 to 75	test	packages/query-core/src/__tests__/queryClient.test.tsx:2598-2619	packages/query-core/src/__tests__/queryClient.test.tsx:2621-2643	yes	same refetch test, cancelRefetch off	yes	?	?
+svelte	from 75	code	packages/svelte/src/compiler/phases/3-transform/client/visitors/DeclarationTag.js:13-90	packages/svelte/src/compiler/phases/3-transform/server/visitors/DeclarationTag.js:12-86	yes	same visitor for client and server	yes	?	?
+svelte	from 75	code	packages/svelte/src/compiler/phases/3-transform/client/visitors/VariableDeclaration.js:280-306	packages/svelte/src/compiler/phases/3-transform/server/visitors/VariableDeclaration.js:140-166	yes	same declaration loop for client and server	yes	?	?
+svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/animation-js/_config.js:41-61	packages/svelte/tests/runtime-legacy/samples/animation-js/_config.js:63-84	yes	same animation assertions, second direction	yes	?	?
+svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/transition-js-nested-each-keyed/_config.js:3-28	packages/svelte/tests/runtime-legacy/samples/transition-js-nested-if/_config.js:3-28	yes	same transition test, if instead of each	yes	?	?
+svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/store-invalidation-while-update-1/_config.js:4-64	packages/svelte/tests/runtime-legacy/samples/store-invalidation-while-update-2/_config.js:4-64	yes	same store test, only the spacing of the HTML differs	yes	?	?
+svelte	from 75	test	packages/svelte/tests/custom-renderers/shared.ts:150-181	packages/svelte/tests/runtime-legacy/shared.ts:338-382	yes	same log filter, second text added	yes	?	?
+svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/dynamic-element-animation-2/_config.js:68-91	packages/svelte/tests/runtime-legacy/samples/dynamic-element-animation-2/_config.js:93-117	yes	same animation assertions, other tag	yes	?	?
+svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/svg-html-tag/_config.js:3-38	packages/svelte/tests/runtime-legacy/samples/svg-html-tag2/_config.js:3-43	yes	same SVG test, one shape more	yes	?	?
+svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/transition-js-local-nested-each-keyed/_config.js:3-37	packages/svelte/tests/runtime-legacy/samples/transition-js-local-nested-each/_config.js:3-35	yes	same transition test, each without keys	yes	?	?
+svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/transition-js-each-block-intro-outro/_config.js:8-29	packages/svelte/tests/runtime-legacy/samples/transition-js-each-block-intro/_config.js:10-31	yes	same transition assertions, other change between	yes	?	?
+svelte	from 75	test	packages/svelte/tests/snapshot/samples/select-with-rich-content/_expected/client/index.svelte.js:279-304	packages/svelte/tests/snapshot/samples/select-with-rich-content/_expected/client/index.svelte.js:341-371	yes	same compiled block for the next option	no	?	?
+svelte	from 75	test	packages/svelte/tests/runtime-runes/samples/async-fork-shared-script-error-fork-owner/_config.js:6-26	packages/svelte/tests/runtime-runes/samples/async-fork-shared-script-error-real-failure/_config.js:7-28	yes	same fork test, other promise fails	yes	?	?
+svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/binding-input-group-each-1/_config.js:5-339	packages/svelte/tests/runtime-legacy/samples/binding-input-group-each-3/_config.js:5-338	yes	same radio group test in two samples	yes	?	?
+svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/transition-js-nested-await/_config.js:11-40	packages/svelte/tests/runtime-legacy/samples/transition-js-nested-component/_config.js:3-28	yes	same transition test, component instead of await	yes	?	?
+svelte	from 75	test	packages/svelte/tests/runtime-browser/samples/svelte-component-css-custom-properties/_config.js:3-68	packages/svelte/tests/runtime-browser/samples/svelte-component-css-custom-properties2/_config.js:3-70	yes	same custom property test in two samples	yes	?	?
+svelte	from 75	test	packages/svelte/tests/runtime-legacy/samples/binding-input-group-each-11/_config.js:5-93	packages/svelte/tests/runtime-legacy/samples/binding-input-group-each-12/_config.js:5-91	yes	same input group test, checkbox instead of radio	yes	?	?
+svelte	from 75	test	packages/svelte/tests/runtime-runes/samples/transition-delayed-events-css/_config.js:4-32	packages/svelte/tests/runtime-runes/samples/transition-delayed-events-js/_config.js:4-32	yes	same event test for JS transitions	yes	?	?
+svelte	50 to 75	code	packages/svelte/src/compiler/phases/2-analyze/visitors/SvelteDocument.js:13-29	packages/svelte/src/compiler/phases/2-analyze/visitors/SvelteWindow.js:13-29	yes	same visitor for document and window	yes	?	?
+svelte	50 to 75	code	packages/svelte/src/compiler/phases/3-transform/client/visitors/HtmlTag.js:51-68	packages/svelte/src/compiler/phases/3-transform/client/visitors/KeyBlock.js:28-45	yes	same async wrapper in two visitors	yes	?	?
+svelte	50 to 75	code	packages/svelte/src/compiler/phases/3-transform/client/visitors/IfBlock.js:114-129	packages/svelte/src/compiler/phases/3-transform/client/visitors/SvelteElement.js:152-167	yes	same async wrapper in two visitors	yes	?	?
+svelte	50 to 75	code	packages/svelte/src/compiler/utils/mapped_code.js:147-155	packages/svelte/src/compiler/utils/mapped_code.js:156-165	yes	same index rewrite, names instead of sources	yes	?	?
+svelte	50 to 75	code	packages/svelte/src/compiler/phases/3-transform/client/visitors/shared/component.js:83-109	packages/svelte/src/compiler/phases/3-transform/server/visitors/shared/component.js:58-85	yes	same prop helper for client and server	yes	?	?
+svelte	50 to 75	test	packages/svelte/tests/runtime-legacy/samples/transition-js-slot-4-cancelled/_config.js:6-58	packages/svelte/tests/runtime-legacy/samples/transition-js-slot-7-spread-cancelled-overflow/_config.js:8-55	yes	same transition test, spread variant	yes	?	?
+svelte	50 to 75	test	packages/svelte/tests/runtime-legacy/samples/component-binding-deep/_config.js:4-33	packages/svelte/tests/runtime-legacy/samples/component-binding-deep2/_config.js:4-33	yes	same binding test in two samples	yes	?	?
+svelte	50 to 75	test	packages/svelte/tests/runtime-legacy/samples/transition-js-local-nested-await/_config.js:11-36	packages/svelte/tests/runtime-legacy/samples/transition-js-nested-each/_config.js:3-23	yes	same transition test, no promise	yes	?	?
+svelte	50 to 75	test	packages/svelte/tests/runtime-legacy/samples/ignore-unchanged-raw/_config.js:4-28	packages/svelte/tests/runtime-legacy/samples/ignore-unchanged-tag/_config.js:4-28	yes	same test in two samples	yes	?	?
+svelte	50 to 75	test	packages/svelte/tests/runtime-runes/samples/async-each-item-skipped-stale/_config.js:4-34	packages/svelte/tests/runtime-runes/samples/async-each-keyed-order-overlapping/_config.js:4-28	yes	same steps on other buttons, one check less	yes	?	?
+typescript-eslint	from 75	code	packages/eslint-plugin/src/rules/strict-boolean-expressions.ts:629-712	packages/eslint-plugin/src/rules/strict-boolean-expressions.ts:714-799	yes	same fixer list for object and string	?	?	?
+typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/references.test.ts:435-456	packages/scope-manager/tests/eslint-scope/references.test.ts:458-479	yes	same reference test, object instead of array pattern	?	?	?
+typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/es6-block-scope.test.ts:30-52	packages/scope-manager/tests/eslint-scope/es6-iteration-scope.test.ts:5-29	yes	same scope assertions for another code sample	no	?	?
+typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/add-globals.test.ts:275-301	packages/scope-manager/tests/eslint-scope/add-globals.test.ts:380-403	yes	same global variable test, other expectations between	?	?	?
+typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/es6-import.test.ts:57-82	packages/scope-manager/tests/eslint-scope/es6-import.test.ts:84-109	yes	same import test, renamed import	?	?	?
+typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/es6-object.test.ts:34-64	packages/scope-manager/tests/eslint-scope/es6-template-literal.test.ts:7-34	yes	same scope assertions for another code sample	no	?	?
+typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/es6-default-parameters.test.ts:90-140	packages/scope-manager/tests/eslint-scope/es6-default-parameters.test.ts:142-192	yes	same default parameter tests, other code samples	?	?	?
+typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/es6-class.test.ts:48-67	packages/scope-manager/tests/eslint-scope/es6-switch.test.ts:7-33	yes	same scope assertions for another code sample	?	?	?
+typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/catch-scope.test.ts:4-40	packages/scope-manager/tests/eslint-scope/es6-super.test.ts:4-49	yes	same scope assertions for another code sample, some differ	?	?	?
+typescript-eslint	from 75	test	packages/type-utils/tests/test-utils/custom-matchers/custom-matchers.ts:35-83	packages/typescript-estree/tests/test-utils/custom-matchers/custom-matchers.ts:5-52	yes	same chai matcher in two packages	yes	?	?
+typescript-eslint	from 75	test	packages/rule-tester/tests/RuleTester.test.ts:1708-1848	packages/rule-tester/tests/RuleTester.test.ts:1901-2041	yes	same rule tester tests, other option value	?	?	?
+typescript-eslint	from 75	test	packages/eslint-plugin/tests/util/getConstraintInfo.test.ts:112-141	packages/eslint-plugin/tests/util/getConstraintInfo.test.ts:143-171	yes	same constraint test, no type parameter	?	?	?
+typescript-eslint	from 75	test	packages/typescript-estree/tests/lib/semanticInfo.test.ts:164-225	packages/typescript-estree/tests/lib/semanticInfo.test.ts:227-291	yes	same semantic info test for a Vue file	yes	?	?
+typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/use-strict-directive.test.ts:79-129	packages/scope-manager/tests/eslint-scope/use-strict-directive.test.ts:145-187	yes	same strict mode test, directive in brackets	?	?	?
+typescript-eslint	from 75	test	packages/eslint-plugin/tests/configs.test.ts:122-227	packages/eslint-plugin/tests/configs.test.ts:254-379	yes	same config tests for another config	?	?	?
+typescript-eslint	from 75	test	packages/scope-manager/tests/eslint-scope/function-expression-name.test.ts:4-31	packages/scope-manager/tests/eslint-scope/label.test.ts:4-27	yes	same scope assertions for another code sample	no	?	?
+typescript-eslint	50 to 75	code	packages/typescript-estree/src/convert.ts:1070-1090	packages/typescript-estree/src/convert.ts:1167-1187	yes	same function node for method and constructor	?	?	?
+typescript-eslint	50 to 75	code	packages/rule-tester/src/RuleTester.ts:1121-1137	packages/rule-tester/src/RuleTester.ts:1312-1323	yes	same placeholder check for a suggestion	?	?	?
+typescript-eslint	50 to 75	code	packages/eslint-plugin/src/rules/prefer-includes.ts:249-265	packages/eslint-plugin/src/rules/prefer-string-starts-ends-with.ts:702-717	yes	same fixer in two rules, one line missing	yes	?	?
+typescript-eslint	50 to 75	code	packages/eslint-plugin/src/rules/no-unnecessary-condition.ts:285-318	packages/eslint-plugin/src/rules/no-useless-default-assignment.ts:86-108	yes	same compiler option checks in two rules	?	?	?
+typescript-eslint	50 to 75	code	packages/eslint-plugin/src/rules/prefer-optional-chain-utils/analyzeChain.ts:155-218	packages/eslint-plugin/src/rules/prefer-optional-chain-utils/analyzeChain.ts:219-282	yes	same operand switch for "or" instead of "and"	?	?	?
+typescript-eslint	50 to 75	test	packages/scope-manager/tests/eslint-scope/es6-destructuring-assignments.test.ts:439-446	packages/scope-manager/tests/eslint-scope/es6-destructuring-assignments.test.ts:447-454	yes	same reference assertions with the next index	no	?	?
+typescript-eslint	50 to 75	test	packages/scope-manager/tests/eslint-scope/implicit-global-reference.test.ts:54-67	packages/scope-manager/tests/eslint-scope/implicit-global-reference.test.ts:111-126	yes	same implicit global assertions, other counts	?	?	?
+typescript-eslint	50 to 75	test	packages/scope-manager/tests/eslint-scope/es6-arrow-function-expression.test.ts:86-103	packages/scope-manager/tests/eslint-scope/es6-catch.test.ts:7-30	yes	same scope assertions for another code sample	?	?	?
+typescript-eslint	50 to 75	test	packages/scope-manager/tests/eslint-scope/es6-export.test.ts:4-21	packages/scope-manager/tests/eslint-scope/with-scope.test.ts:4-29	yes	same scope assertions for another code sample	no	?	?
+typescript-eslint	50 to 75	test	packages/ast-spec/tests/util/custom-matchers/custom-matchers.ts:7-27	packages/scope-manager/tests/test-utils/custom-matchers/custom-matchers.ts:75-96	yes	same chai matcher for another object	?	?	?
+vite	from 75	code	playground/ssr-bundled-dev/src/app.js:3-73	playground/ssr/src/app.js:3-73	yes	same SSR app in two playgrounds	yes	?	?
+vite	from 75	code	docs/_data/acknowledgements.data.ts:141-158	packages/vite/rollupLicensePlugin.ts:203-220	yes	same repository URL clean-up in two scripts	yes	?	?
+vite	from 75	code	packages/create-vite/template-solid-ts/src/App.tsx:7-106	packages/create-vite/template-solid/src/App.jsx:7-106	yes	same template in TS and JS	yes	?	?
+vite	from 75	code	playground/external/public/slash@3.0.0.js:5-5	playground/ssr-html/public/slash@3.0.0.js:5-5	yes	same package file in two playgrounds	yes	?	?
+vite	from 75	code	playground/ssr-conditions/server.js:6-85	playground/ssr-noexternal/server.js:5-83	yes	same SSR server, other entry	yes	?	?
+vite	from 75	code	packages/plugin-legacy/src/index.ts:62-98	packages/vite/src/node/build.ts:1860-1895	yes	same path function in two packages	yes	?	?
+vite	from 75	test	playground/cli-module/__tests__/serve.ts:25-111	playground/cli/__tests__/serve.ts:28-114	yes	same CLI test server, other timeout	yes	?	?
+vite	from 75	test	packages/vite/src/node/__tests__/plugins/hooks.spec.ts:411-440	packages/vite/src/node/__tests__/plugins/hooks.spec.ts:442-471	yes	same watch test, unlink instead of change	yes	?	?
+vite	from 75	test	playground/assets/__tests__/assets.spec.ts:230-270	playground/assets/__tests__/relative-base/assets-relative-base.spec.ts:86-123	yes	same asset tests, relative base	yes	?	?
+vite	from 75	test	playground/css-sourcemap/__tests__/css-sourcemap.spec.ts:23-388	playground/css-sourcemap/__tests__/lightningcss/lightningcss.spec.ts:20-354	yes	same source map tests, other CSS engine	yes	?	?
+vite	from 75	test	playground/assets/__tests__/encoded-base/assets-encoded-base.spec.ts:16-256	playground/assets/__tests__/url-base/assets-url-base.spec.ts:16-258	yes	same asset tests, URL base	yes	?	?
+vite	from 75	test	playground/js-sourcemap/__tests__/js-sourcemap.spec.ts:273-287	playground/js-sourcemap/__tests__/js-sourcemap.spec.ts:294-313	yes	same source map test, optimized import	yes	?	?
+vite	from 75	test	playground/ssr-html/__tests__/ssr-html.spec.ts:10-45	playground/ssr-pug/__tests__/ssr-pug.spec.ts:5-40	yes	same script tests in two SSR playgrounds	yes	?	?
+vite	from 75	test	playground/tailwind-v3/__test__/tailwind-v3.spec.ts:15-90	playground/tailwind/__test__/tailwind.spec.ts:38-113	yes	same Tailwind tests for v3 and v4	yes	?	?
+vite	from 75	test	playground/legacy/__tests__/client-and-ssr/serve.ts:32-58	playground/legacy/__tests__/ssr/serve.ts:20-46	yes	same legacy SSR server, other entry	yes	?	?
+vite	from 75	test	packages/vite/src/node/__tests__/dev.spec.ts:330-366	packages/vite/src/node/__tests__/dev.spec.ts:402-437	yes	same module path test, asset instead of import	yes	?	?
+vite	from 75	test	playground/worker/__tests__/sourcemap-hidden/worker-sourcemap-hidden.spec.ts:6-124	playground/worker/__tests__/sourcemap/worker-sourcemap.spec.ts:6-126	yes	same worker source map tests, maps visible	yes	?	?
+vite	from 75	test	playground/ssr-bundled-dev/__tests__/serve.ts:8-41	playground/ssr-html/__tests__/serve.ts:8-40	yes	same SSR test server, other port	yes	?	?
+vite	from 75	test	playground/ssr-bundled-dev/__tests__/ssr.spec.ts:5-80	playground/ssr/__tests__/ssr.spec.ts:5-80	yes	same SSR tests in two playgrounds	yes	?	?
+vite	from 75	test	playground/hmr-ssr/__tests__/hmr-ssr.spec.ts:507-547	playground/hmr/__tests__/hmr.spec.ts:657-698	yes	same HMR tests, browser instead of runner	yes	?	?
+vite	from 75	test	packages/vite/src/node/__tests__/config.spec.ts:711-786	packages/vite/src/node/__tests__/config.spec.ts:788-863	yes	same options test for the build	yes	?	?
+vite	50 to 75	code	packages/vite/src/client/client.ts:641-654	packages/vite/src/node/plugins/importAnalysis.ts:1273-1286	yes	same function, inlined under another name	yes	?	?
+vite	50 to 75	code	playground/multiple-entrypoints/entrypoints/a1.js:25-29	playground/multiple-entrypoints/entrypoints/a4.js:22-26	yes	same file with other imports	no	?	?
+vite	50 to 75	code	playground/ssr-html/server.js:5-54	playground/ssr/server.js:5-38	yes	same start of an SSR server, HTML part missing	yes	?	?
+vite	50 to 75	code	playground/tailwind-v3/vite.config.ts:4-42	playground/tailwind/vite.config.ts:5-44	yes	same Tailwind config, plugin added	yes	?	?
+vite	50 to 75	code	playground/hmr/intermediate-file-delete/index.js:3-21	playground/hmr/orphan-no-boundary/index.js:3-21	yes	same counter in two HMR samples	yes	?	?
+vite	50 to 75	test	playground/ssr-pug/__tests__/serve.ts:8-35	playground/ssr-wasm/__tests__/serve.ts:9-42	yes	same SSR test server, build step added	yes	?	?
+vite	50 to 75	test	playground/ssr-noexternal/__tests__/serve.ts:24-51	playground/ssr/__tests__/serve.ts:13-40	yes	same SSR test server, other options	yes	?	?
+vite	50 to 75	test	playground/css/__tests__/tests.ts:31-50	playground/css/__tests__/tests.ts:52-73	yes	same CSS test, import from JS	yes	?	?
+vite	50 to 75	test	packages/vite/src/node/__tests__/commandLock.spec.ts:192-212	packages/vite/src/node/__tests__/commandLock.spec.ts:218-235	yes	same lock tests, other start time	yes	?	?
+vite	50 to 75	test	playground/worker/__tests__/es/worker-es.spec.ts:262-290	playground/worker/__tests__/iife/worker-iife.spec.ts:171-199	yes	same worker tests in ES and IIFE build	yes	?	?
+vscode	from 75	code	extensions/terminal-suggest/src/completions/upstream/cargo.ts:768-995	extensions/terminal-suggest/src/completions/upstream/cargo.ts:1860-2092	yes	same list of cargo options, texts changed	?	?	?
+vscode	from 75	code	extensions/copilot/src/extension/tools/node/getNotebookCellOutputTool.tsx:76-94	extensions/copilot/src/extension/tools/node/runNotebookCellTool.tsx:157-175	yes	same output loop in two notebook tools	yes	?	?
+vscode	from 75	code	extensions/copilot/src/extension/completions-core/vscode-node/extension/src/panelShared/themes/light-modern.ts:153-507	extensions/copilot/src/extension/completions-core/vscode-node/extension/src/panelShared/themes/vs-light.ts:43-397	yes	same colour rules in two themes	?	?	?
+vscode	from 75	code	src/vs/workbench/contrib/chat/browser/agentSessions/agentHost/agentHostSessionInputPills.ts:408-425	src/vs/workbench/contrib/chat/browser/agentSessions/agentHost/agentHostSessionInputPills.ts:440-457	yes	same subscription code for issues and pull requests	?	?	?
+vscode	from 75	code	src/vs/platform/git/common/gitRepositoryRemotes.ts:307-341	src/vs/workbench/contrib/sessions/browser/gitHubRepositoryResolver.ts:96-130	yes	same path parser in two services, one case simpler	?	?	?
+vscode	from 75	code	src/vs/workbench/contrib/debug/browser/breakpointsView.ts:881-921	src/vs/workbench/contrib/debug/browser/breakpointsView.ts:1121-1154	yes	same renderer for breakpoints and function breakpoints	yes	?	?
+vscode	from 75	code	src/vs/base/common/path.ts:243-307	src/vs/base/common/path.ts:348-419	yes	same root parsing in resolve and normalize	?	?	?
+vscode	from 75	code	src/vs/base/browser/ui/button/button.ts:266-310	src/vs/base/browser/ui/button/button.ts:711-750	yes	same label setter in two button classes	?	?	?
+vscode	from 75	code	extensions/copilot/src/extension/completions-core/vscode-node/extension/src/panelShared/languages/cuda-cpp.tmLanguage.ts:5771-6052	extensions/copilot/src/extension/completions-core/vscode-node/extension/src/panelShared/languages/cuda-cpp.tmLanguage.ts:8050-8331	yes	same grammar block in one file	yes	?	?
+vscode	from 75	code	extensions/copilot/src/platform/promptFiles/node/automaticInstructionsCollector.ts:468-542	src/vs/workbench/contrib/chat/common/promptSyntax/computeAutomaticInstructions.ts:438-518	yes	same skill prompt in the extension and in the core	?	?	?
+vscode	from 75	code	src/vs/workbench/contrib/authentication/browser/actions/manageTrustedExtensionsForAccountAction.ts:162-211	src/vs/workbench/contrib/authentication/browser/actions/manageTrustedMcpServersForAccountAction.ts:166-218	yes	same picker item for extensions and MCP servers	?	?	?
+vscode	from 75	code	src/vs/platform/agentHost/node/copilot/copilotAgent.ts:7849-7871	src/vs/platform/agentHost/node/copilot/copilotAgent.ts:7882-7904	yes	same lookup of the chat context	yes	?	?
+vscode	from 75	code	extensions/copilot/src/extension/prompts/node/agent/defaultAgentInstructions.tsx:157-202	extensions/copilot/src/extension/prompts/node/agent/geminiPrompts.tsx:194-239	yes	same prompt instructions, wording changed	?	?	?
+vscode	from 75	code	extensions/copilot/src/platform/git/common/utils.ts:16-52	extensions/git/src/git.ts:831-867	yes	same git config parser in two extensions	?	?	?
+vscode	from 75	code	src/vs/workbench/contrib/callHierarchy/browser/callHierarchyPeek.ts:43-428	src/vs/workbench/contrib/typeHierarchy/browser/typeHierarchyPeek.ts:44-422	yes	same peek widget for calls and types	yes	?	?
+vscode	from 75	test	src/vs/sessions/test/browser/chatGroupsView.test.ts:1445-1465	src/vs/sessions/test/browser/chatGroupsView.test.ts:1494-1517	yes	same drag test, other drop side and drag data	?	?	?
+vscode	from 75	test	src/vs/platform/agentHost/test/node/copilotCustomizationInstallations.test.ts:671-734	src/vs/platform/agentHost/test/node/copilotCustomizationInstallations.test.ts:764-808	yes	same installation test, other operation	?	?	?
+vscode	from 75	test	test/smoke/src/areas/agentsWindow/agentsWindow.test.ts:782-796	test/smoke/src/areas/agentsWindow/agentsWindow.test.ts:978-995	yes	same proxy test, PAC proxy instead of Kerberos	yes	?	?
+vscode	from 75	test	extensions/copilot/src/extension/completions-core/vscode-node/lib/src/prompt/components/test/completionsPromptRenderer.test.tsx:787-815	extensions/copilot/src/extension/completions-core/vscode-node/lib/src/prompt/components/test/completionsPromptRenderer.test.tsx:821-858	yes	same render test, one update step added	?	?	?
+vscode	from 75	test	src/vs/platform/telemetry/test/browser/telemetryService.test.ts:754-816	src/vs/platform/telemetry/test/browser/telemetryService.test.ts:883-950	yes	same telemetry test, other error message	?	?	?
+vscode	from 75	test	src/vs/sessions/test/browser/workbench.test.ts:5785-5836	src/vs/sessions/test/browser/workbench.test.ts:5898-5947	yes	same grid test, host object renamed	yes	?	?
+vscode	from 75	test	src/vs/platform/agentHost/test/node/copilotAgentSession.test.ts:32279-32312	src/vs/platform/agentHost/test/node/copilotAgentSession.test.ts:32330-32361	yes	same auto-answer test, other setting	?	?	?
+vscode	from 75	test	extensions/copilot/src/extension/inlineEdits/test/node/nextEditProviderSpeculative.spec.ts:450-467	extensions/copilot/src/extension/inlineEdits/test/node/nextEditProviderSpeculative.spec.ts:637-658	yes	same speculative request test, other behaviour queued	?	?	?
+vscode	from 75	test	extensions/copilot/src/extension/prompts/node/test/fixtures/strings.test-example.ts:216-268	src/vs/base/test/common/strings.test.ts:353-405	yes	same tests in a fixture and in the original	yes	?	?
+vscode	from 75	test	src/vs/workbench/contrib/chat/test/browser/chatEditing/chatEditingModifiedNotebookEntry.test.ts:736-770	src/vs/workbench/contrib/chat/test/browser/chatEditing/chatEditingModifiedNotebookEntry.test.ts:1272-1306	yes	same notebook edit test, other cell indexes	?	?	?
+vscode	from 75	test	src/vs/workbench/contrib/chat/test/browser/agentSessions/agentHostChatContribution.test.ts:21871-21904	src/vs/workbench/contrib/chat/test/browser/agentSessions/agentHostChatContribution.test.ts:22273-22316	yes	same eager-create test, other session config	?	?	?
+vscode	from 75	test	src/vs/base/test/common/observables/observable.test.ts:1304-1334	src/vs/base/test/common/observables/observable.test.ts:1363-1393	yes	same promise tests, resolve became reject	yes	?	?
+vscode	from 75	test	src/vs/platform/agentHost/test/node/claudeAgent.test.ts:11670-11684	src/vs/platform/agentHost/test/node/claudeAgent.test.ts:11837-11855	yes	same extra-chat test, one call added	?	?	?
+vscode	from 75	test	src/vs/workbench/contrib/sessions/test/browser/editorWindow/editorWindowSessionsRuntime.test.ts:313-332	src/vs/workbench/contrib/sessions/test/browser/editorWindow/editorWindowSessionsRuntime.test.ts:481-496	yes	same window session test, less recorded	?	?	?
+vscode	from 75	test	src/vs/platform/configuration/test/common/configurations.test.ts:298-305	src/vs/platform/configuration/test/common/configurations.test.ts:334-341	yes	same assertions, other property list	?	?	?
+vscode	50 to 75	code	src/vs/workbench/services/keybinding/browser/keyboardLayouts/de.linux.ts:159-185	src/vs/workbench/services/keybinding/browser/keyboardLayouts/en.linux.ts:162-188	yes	same list of media keys	no	?	?
+vscode	50 to 75	code	src/vs/editor/contrib/suggest/browser/suggestWidgetRenderer.ts:210-219	src/vs/workbench/services/suggest/browser/simpleSuggestWidgetRenderer.ts:176-186	yes	same label code in two suggest widgets	?	?	?
+vscode	50 to 75	code	src/vs/workbench/contrib/sessions/providers/remoteAgentHost/browser/browserTunnelAgentHostService.ts:450-469	src/vs/workbench/contrib/sessions/providers/remoteAgentHost/electron-browser/tunnelAgentHostServiceImpl.ts:528-548	yes	same method, the call in the middle differs	?	?	?
+vscode	50 to 75	code	src/vs/platform/userDataSync/common/promptsSync/promptsSync.ts:211-224	src/vs/platform/userDataSync/common/promptsSync/promptsSync.ts:360-373	yes	same preview object, contents read from another place	yes	?	?
+vscode	50 to 75	code	src/vs/workbench/contrib/chat/browser/chatDebug/chatDebugFlowChartView.ts:586-593	src/vs/workbench/contrib/chat/browser/chatDebug/chatDebugFlowChartView.ts:680-690	yes	same zoom maths, centre became mouse position	?	?	?
+vscode	50 to 75	test	src/vs/workbench/contrib/scm/test/browser/scmHistory.test.ts:626-633	src/vs/workbench/contrib/scm/test/browser/scmHistory.test.ts:635-642	yes	same six assertions for the next node	?	?	?
+vscode	50 to 75	test	src/vs/platform/userDataSync/test/common/promptsSync.test.ts:306-338	src/vs/platform/userDataSync/test/common/promptsSync.test.ts:344-374	yes	same sync test: add became update, one file less	yes	?	?
+vscode	50 to 75	test	src/vs/workbench/services/sessions/test/browser/visibleSessions.test.ts:980-1020	src/vs/workbench/services/sessions/test/browser/visibleSessions.test.ts:1267-1307	no	only the helpers for the test data are the same, the steps and results differ	?	?	?
+vscode	50 to 75	test	src/vs/workbench/contrib/sessions/providers/remoteAgentHost/test/browser/cloudSandboxAgentHostContribution.test.ts:1604-1613	src/vs/workbench/contrib/sessions/providers/remoteAgentHost/test/browser/cloudSandboxAgentHostContribution.test.ts:1794-1804	yes	same test, rename instead of archive	?	?	?
+vscode	50 to 75	test	src/vs/platform/agentHost/test/node/codex/codexCreateChat.test.ts:3393-3403	src/vs/platform/agentHost/test/node/codex/codexCreateChat.test.ts:4763-4769	yes	same start of a test, other session name	yes	?	?
+zod	from 75	code	packages/zod/src/v4/locales/es.ts:118-130	packages/zod/src/v4/locales/fr.ts:109-124	yes	same message map, Spanish and French	no	?	?
+zod	from 75	code	packages/zod/src/v4/locales/is.ts:94-115	packages/zod/src/v4/locales/nl.ts:96-117	yes	same message map, Icelandic and Dutch	no	?	?
+zod	from 75	code	packages/zod/src/v4/locales/el.ts:61-106	packages/zod/src/v4/locales/th.ts:64-106	yes	same message map, Greek and Thai	no	?	?
+zod	from 75	code	packages/zod/src/v4/locales/hy.ts:147-159	packages/zod/src/v4/locales/id.ts:92-104	yes	same message map, Armenian and Indonesian	no	?	?
+zod	from 75	code	packages/zod/src/v4/locales/en.ts:80-119	packages/zod/src/v4/locales/gu.ts:70-109	yes	same message map, English and Gujarati	no	?	?
+zod	from 75	code	packages/zod/src/v4/locales/ar.ts:5-77	packages/zod/src/v4/locales/ko.ts:5-77	yes	same message map, Arabic and Korean	no	?	?
+zod	from 75	code	packages/zod/src/v4/locales/kn.ts:5-108	packages/zod/src/v4/locales/ps.ts:5-117	yes	same message map, Kannada and Pashto	no	?	?
+zod	from 75	code	packages/zod/src/v4/locales/ja.ts:63-112	packages/zod/src/v4/locales/zh-TW.ts:61-113	yes	same message map, Japanese and Chinese	no	?	?
+zod	from 75	code	packages/zod/src/v4/locales/eo.ts:64-116	packages/zod/src/v4/locales/ka.ts:66-121	yes	same message map, Esperanto and Georgian	no	?	?
+zod	from 75	code	packages/zod/src/v4/locales/pl.ts:5-113	packages/zod/src/v4/locales/sl.ts:5-113	yes	same message map, Polish and Slovenian	no	?	?
+zod	from 75	code	packages/zod/src/v4/locales/fa.ts:63-124	packages/zod/src/v4/locales/ta.ts:64-116	yes	same message map, Persian and Tamil	no	?	?
+zod	from 75	code	packages/zod/src/v4/locales/cs.ts:65-105	packages/zod/src/v4/locales/tk.ts:61-95	yes	same message map, Czech and Turkmen	no	?	?
+zod	from 75	code	packages/zod/src/v4/locales/fr-CA.ts:5-121	packages/zod/src/v4/locales/mk.ts:5-123	yes	same message map, French and Macedonian	no	?	?
+zod	from 75	code	packages/zod/src/v4/locales/ca.ts:5-103	packages/zod/src/v4/locales/ne.ts:5-102	yes	same message map, Catalan and Nepali	no	?	?
+zod	from 75	code	packages/zod/src/v4/locales/vi.ts:5-112	packages/zod/src/v4/locales/yo.ts:5-119	yes	same message map, Vietnamese and Yoruba	no	?	?
+zod	from 75	test	packages/zod/src/v3/tests/literal.test.ts:6-31	packages/zod/src/v4/classic/tests/literal.test.ts:5-28	yes	same literal tests in v3 and v4	yes	?	?
+zod	from 75	test	packages/zod/src/v4/core/tests/locales/en.test.ts:4-22	packages/zod/src/v4/core/tests/locales/tr.test.ts:5-22	yes	same type tests for English and Turkish	yes	?	?
+zod	from 75	test	packages/zod/src/v4/classic/tests/index.test.ts:781-829	packages/zod/src/v4/mini/tests/index.test.ts:915-965	yes	same tests in classic and mini	yes	?	?
+zod	from 75	test	packages/zod/src/v4/core/tests/locales/el.test.ts:41-62	packages/zod/src/v4/core/tests/locales/he.test.ts:55-75	yes	same size error test, Greek and Hebrew	no	?	?
+zod	from 75	test	packages/zod/src/v4/classic/tests/default.test.ts:116-139	packages/zod/src/v4/classic/tests/default.test.ts:237-260	yes	same default test with failing values	yes	?	?
+zod	from 75	test	packages/zod/src/v4/classic/tests/codec-examples.test.ts:14-37	packages/zod/src/v4/classic/tests/codec-examples.test.ts:43-66	yes	same codec test, integer instead of number	yes	?	?
+zod	from 75	test	packages/zod/src/v4/classic/tests/standard-schema.test.ts:84-108	packages/zod/src/v4/classic/tests/standard-schema.test.ts:110-134	yes	same standard schema test, function instead of method	yes	?	?
+zod	from 75	test	packages/zod/src/v3/tests/string.test.ts:677-732	packages/zod/src/v4/classic/tests/datetime.test.ts:158-213	yes	same date tests in v3 and v4	yes	?	?
+zod	from 75	test	packages/integration/fixtures/internal-types/cjs-test.cts:6-55	packages/integration/fixtures/internal-types/index.ts:7-56	yes	same type sample as CommonJS and module	yes	?	?
+zod	from 75	test	packages/resolution/attw.test.ts:11-157	packages/resolution/attw.test.ts:159-208	yes	same package check for the mini package	yes	?	?
+zod	from 75	test	packages/zod/src/v4/core/tests/locales/es.test.ts:5-171	packages/zod/src/v4/core/tests/locales/hr.test.ts:5-163	yes	same error tests, Spanish and Croatian	yes	?	?
+zod	from 75	test	packages/zod/src/v3/tests/catch.test.ts:7-181	packages/zod/src/v4/classic/tests/catch.test.ts:4-178	yes	same catch tests in v3 and v4	yes	?	?
+zod	from 75	test	packages/zod/src/v3/tests/instanceof.test.ts:7-37	packages/zod/src/v4/classic/tests/instanceof.test.ts:4-34	yes	same instanceof tests in v3 and v4	yes	?	?
+zod	from 75	test	packages/zod/src/v3/tests/enum.test.ts:56-77	packages/zod/src/v4/classic/tests/enum.test.ts:183-205	yes	same enum error test in v3 and v4	yes	?	?
+zod	from 75	test	packages/zod/src/v3/tests/intersection.test.ts:70-102	packages/zod/src/v4/classic/tests/intersection.test.ts:109-142	yes	same intersection test in v3 and v4	yes	?	?
+zod	50 to 75	code	packages/zod/src/v4/locales/lt.ts:188-202	packages/zod/src/v4/locales/no.ts:63-77	yes	same message map, Lithuanian and Norwegian	no	?	?
+zod	50 to 75	code	packages/zod/src/v4/core/schemas.ts:3344-3362	packages/zod/src/v4/core/schemas.ts:3435-3454	yes	same record loop twice in one file	yes	?	?
+zod	50 to 75	code	packages/zod/src/v4/locales/fi.ts:96-108	packages/zod/src/v4/locales/pt.ts:125-135	yes	same message map, Finnish and Portuguese	no	?	?
+zod	50 to 75	code	packages/zod/src/v4/locales/ckb.ts:106-118	packages/zod/src/v4/locales/uz.ts:92-102	yes	same message map, Kurdish and Uzbek	no	?	?
+zod	50 to 75	code	packages/bench/compile-passthrough.ts:76-87	packages/bench/compile-passthrough.ts:179-191	yes	same benchmark function under another name	yes	?	?
+zod	50 to 75	test	packages/zod/src/v4/core/tests/url-no-canparse.test.ts:76-93	packages/zod/src/v4/core/tests/url-no-canparse.test.ts:95-112	yes	same fallback test, URL.parse instead of canParse	yes	?	?
+zod	50 to 75	test	packages/zod/src/v3/tests/refine.test.ts:8-18	packages/zod/src/v4/classic/tests/refine.test.ts:5-15	yes	same refine test in v3 and v4	yes	?	?
+zod	50 to 75	test	packages/zod/src/v4/classic/tests/partial.test.ts:79-92	packages/zod/src/v4/classic/tests/partial.test.ts:94-108	yes	same mask test, false value added	yes	?	?
+zod	50 to 75	test	packages/zod/src/v3/tests/map.test.ts:47-66	packages/zod/src/v3/tests/set.test.ts:127-148	yes	same invalid key tests for map and set	yes	?	?
+zod	50 to 75	test	packages/zod/src/v4/classic/tests/to-json-schema.test.ts:159-207	packages/zod/src/v4/classic/tests/to-json-schema.test.ts:422-479	yes	same schema snapshots in two tests	yes	?	?
+date-fns	from 75	code	pkgs/core/src/locale/fr/_lib/formatDistance/index.ts:5-98	pkgs/core/src/locale/ro/_lib/formatDistance/index.ts:10-104	?		?	no	yes
+date-fns	from 75	code	pkgs/core/src/locale/es/_lib/match/index.ts:78-139	pkgs/core/src/locale/tr/_lib/match/index.ts:90-151	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/ms/_lib/localize/index.ts:135-170	pkgs/core/src/locale/uz-Cyrl/_lib/localize/index.ts:89-123	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/bs/_lib/localize/index.ts:187-224	pkgs/core/src/locale/sr-Latn/_lib/localize/index.ts:187-224	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/kn/_lib/localize/index.ts:147-174	pkgs/core/src/locale/nn/_lib/localize/index.ts:96-123	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/ro/_lib/localize/index.ts:134-168	pkgs/core/src/locale/uz/_lib/localize/index.ts:138-172	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/id/_lib/localize/index.ts:140-178	pkgs/core/src/locale/it/_lib/localize/index.ts:134-169	?		?	no	yes
+date-fns	from 75	code	pkgs/core/src/locale/bg/_lib/formatDistance/index.ts:10-102	pkgs/core/src/locale/uz/_lib/formatDistance/index.ts:10-102	?		?	no	yes
+date-fns	from 75	code	pkgs/core/src/locale/ja-Hira/_lib/localize/index.ts:147-203	pkgs/core/src/locale/ja/_lib/localize/index.ts:142-198	?		?	yes	yes
+date-fns	from 75	code	pkgs/core/src/locale/ar-SA/_lib/match/index.ts:83-142	pkgs/core/src/locale/hy/_lib/match/index.ts:84-143	?		?	no	yes
+date-fns	from 75	code	pkgs/core/src/locale/ka/_lib/match/index.ts:59-117	pkgs/core/src/locale/sr/_lib/match/index.ts:74-132	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/az/_lib/formatDistance/index.ts:89-110	pkgs/core/src/locale/te/_lib/formatDistance/index.ts:187-211	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/ca/_lib/formatDistance/index.ts:104-121	pkgs/core/src/locale/mt/_lib/formatDistance/index.ts:94-111	?		?	no	yes
+date-fns	from 75	code	pkgs/core/src/locale/hi/_lib/formatDistance/index.ts:15-103	pkgs/core/src/locale/it/_lib/formatDistance/index.ts:10-98	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/parse/_lib/parsers/AMPMMidnightParser.ts:6-59	pkgs/core/src/parse/_lib/parsers/DayPeriodParser.ts:7-60	?		?	yes	yes
+date-fns	from 75	code	pkgs/core/src/locale/de/_lib/formatDistance/index.ts:10-197	pkgs/core/src/locale/te/_lib/formatDistance/index.ts:15-203	?		?	no	yes
+date-fns	from 75	code	pkgs/core/src/locale/mn/_lib/formatDistance/index.ts:10-104	pkgs/core/src/locale/sq/_lib/formatDistance/index.ts:10-101	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/is/_lib/formatDistance/index.ts:89-110	pkgs/core/src/locale/ro/_lib/formatDistance/index.ts:89-110	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/el/_lib/formatDistance/index.ts:89-110	pkgs/core/src/locale/en-CA/_lib/formatDistance/index.ts:89-110	?		?	no	yes
+date-fns	from 75	code	pkgs/core/src/locale/et/_lib/match/index.ts:73-131	pkgs/core/src/locale/mk/_lib/match/index.ts:68-126	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/en-US/_lib/formatDistance/index.ts:89-110	pkgs/core/src/locale/nl/_lib/formatDistance/index.ts:89-110	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/pt/_lib/localize/index.ts:134-169	pkgs/core/src/locale/te/_lib/localize/index.ts:150-185	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/ckb/_lib/localize/index.ts:160-194	pkgs/core/src/locale/ta/_lib/localize/index.ts:156-190	?		?	no	yes
+date-fns	from 75	code	pkgs/core/src/locale/bs/_lib/match/index.ts:14-132	pkgs/core/src/locale/sr/_lib/match/index.ts:14-132	?		?	yes	yes
+date-fns	from 75	code	pkgs/core/src/locale/ms/_lib/formatDistance/index.ts:10-110	pkgs/core/src/locale/se/_lib/formatDistance/index.ts:10-110	?		?	no	yes
+date-fns	from 75	code	pkgs/core/src/locale/ht/_lib/formatDistance/index.ts:10-98	pkgs/core/src/locale/ko/_lib/formatDistance/index.ts:10-98	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/da/_lib/localize/index.ts:140-175	pkgs/core/src/locale/km/_lib/localize/index.ts:134-169	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/kk/_lib/formatDistance/index.ts:227-246	pkgs/core/src/locale/uk/_lib/formatDistance/index.ts:13-34	?		?	yes	yes
+date-fns	from 75	code	pkgs/core/src/locale/be-tarask/_lib/localize/index.ts:160-225	pkgs/core/src/locale/be/_lib/localize/index.ts:160-225	?		?	yes	yes
+date-fns	from 75	code	pkgs/core/src/locale/da/_lib/match/index.ts:14-133	pkgs/core/src/locale/en-US/_lib/match/index.ts:14-133	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/gl/_lib/localize/index.ts:134-169	pkgs/core/src/locale/pt-BR/_lib/localize/index.ts:142-181	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/ko/_lib/localize/index.ts:142-187	pkgs/core/src/locale/sv/_lib/localize/index.ts:135-179	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/examples/node-esm/fp.js:4-19	pkgs/core/examples/webpack/fp.js:4-19	?		?	yes	yes
+date-fns	from 75	code	pkgs/core/src/locale/ca/_lib/localize/index.ts:188-236	pkgs/core/src/locale/en-US/_lib/localize/index.ts:133-187	?		?	no	yes
+date-fns	from 75	code	pkgs/core/src/locale/en-CA/_lib/formatDistance/index.ts:10-98	pkgs/core/src/locale/gu/_lib/formatDistance/index.ts:11-99	?		?	no	yes
+date-fns	from 75	code	pkgs/core/src/locale/vi/_lib/formatDistance/index.ts:10-110	pkgs/core/src/locale/zh-HK/_lib/formatDistance/index.ts:10-110	?		?	no	yes
+date-fns	from 75	code	pkgs/core/src/locale/bn/_lib/formatDistance/index.ts:11-99	pkgs/core/src/locale/nl/_lib/formatDistance/index.ts:10-98	?		?	no	yes
+date-fns	from 75	code	pkgs/core/src/locale/af/_lib/formatDistance/index.ts:10-98	pkgs/core/src/locale/tr/_lib/formatDistance/index.ts:10-98	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/nb/_lib/localize/index.ts:96-129	pkgs/core/src/locale/nl/_lib/localize/index.ts:96-129	?		?	no	yes
+date-fns	from 75	code	pkgs/core/src/locale/bg/_lib/match/index.ts:70-128	pkgs/core/src/locale/zh-CN/_lib/match/index.ts:73-131	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/az/_lib/localize/index.ts:169-198	pkgs/core/src/locale/ht/_lib/localize/index.ts:104-136	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/bs/_lib/formatRelative/index.ts:3-47	pkgs/core/src/locale/sr-Latn/_lib/formatRelative/index.ts:3-47	?		?	yes	yes
+date-fns	50 to 75	code	pkgs/core/src/eachDayOfInterval/index.ts:66-90	pkgs/core/src/eachHourOfInterval/index.ts:63-87	?		?	yes	yes
+date-fns	from 75	code	pkgs/core/src/locale/mn/_lib/match/index.ts:80-139	pkgs/core/src/locale/pt-BR/_lib/match/index.ts:76-135	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/eu/_lib/localize/index.ts:134-169	pkgs/core/src/locale/mt/_lib/localize/index.ts:129-164	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/de/_lib/formatDistance/index.ts:182-205	pkgs/core/src/locale/gl/_lib/formatDistance/index.ts:89-110	?		?	no	yes
+date-fns	from 75	code	pkgs/core/src/locale/da/_lib/formatDistance/index.ts:10-110	pkgs/core/src/locale/nl-BE/_lib/formatDistance/index.ts:10-110	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/ru/_lib/formatRelative/index.ts:62-106	pkgs/core/src/locale/sk/_lib/formatRelative/index.ts:55-99	?		?	no	yes
+date-fns	from 75	code	pkgs/core/src/locale/ko/_lib/match/index.ts:59-117	pkgs/core/src/locale/th/_lib/match/index.ts:77-135	?		?	no	yes
+date-fns	from 75	code	pkgs/core/src/locale/el/_lib/formatDistance/index.ts:10-110	pkgs/core/src/locale/fa-IR/_lib/formatDistance/index.ts:10-110	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/fa-IR/_lib/formatDistance/index.ts:89-110	pkgs/core/src/locale/it/_lib/formatDistance/index.ts:89-110	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/hy/_lib/localize/index.ts:129-178	pkgs/core/src/locale/is/_lib/localize/index.ts:142-178	?		?	no	yes
+date-fns	50 to 75	code	pkgs/core/src/tp/eachMonthOfInterval/index.ts:1-21	pkgs/core/src/tp/eachYearOfInterval/index.ts:1-20	?		?	yes	yes
+date-fns	50 to 75	code	pkgs/core/src/locale/bg/_lib/formatRelative/index.ts:63-113	pkgs/core/src/locale/uk/_lib/formatRelative/index.ts:57-108	?		?	no	yes
+date-fns	from 75	code	pkgs/core/src/locale/oc/_lib/match/index.ts:78-136	pkgs/core/src/locale/uz-Cyrl/_lib/match/index.ts:74-132	?		?	no	yes
+highlight.js	50 to 75	code	src/languages/isbl.js:1523-1523	src/languages/isbl.js:2229-2229	?		?	no	no
+highlight.js	50 to 75	code	src/languages/isbl.js:1522-1523	src/languages/isbl.js:2228-2229	?		?	no	no
+highlight.js	50 to 75	code	src/languages/c.js:491-529	src/languages/cpp.js:579-618	?		?	yes	yes
+highlight.js	50 to 75	code	src/languages/isbl.js:2229-2229	src/languages/isbl.js:2229-2229	?		?	no	no
+highlight.js	50 to 75	code	src/languages/isbl.js:2229-2229	src/languages/isbl.js:2229-2229	?		?	no	no
+highlight.js	50 to 75	code	src/languages/isbl.js:1523-1555	src/languages/isbl.js:2229-2257	?		?	no	no
+highlight.js	50 to 75	code	src/languages/ada.js:21-34	src/languages/vhdl.js:10-21	?		?	yes	yes
+highlight.js	50 to 75	code	tools/buildSizeReport.js:81-96	tools/buildSizeReport.js:98-113	?		?	yes	yes
+highlight.js	50 to 75	code	src/languages/isbl.js:2229-2229	src/languages/isbl.js:2229-2229	?		?	no	no
+outline	50 to 75	code	server/utils/requestFilteringAgent/index.ts:226-249	server/utils/requestFilteringAgent/index.ts:258-281	?		?	yes	yes
+outline	from 75	code	app/actions/definitions/documents.tsx:601-629	app/actions/definitions/documents.tsx:647-675	?		?	yes	yes
+outline	from 75	code	shared/editor/selection/ColumnSelection.ts:8-135	shared/editor/selection/RowSelection.ts:8-136	?		?	yes	yes
+outline	50 to 75	code	app/scenes/Developer/components/ExampleData.ts:1515-1562	app/scenes/Developer/components/ExampleData.ts:1867-1914	?		?	yes	yes
+outline	50 to 75	code	server/mcp/tools/documents.ts:260-276	server/mcp/tools/documents.ts:323-338	?		?	yes	yes
+outline	from 75	code	server/emails/templates/DocumentMentionedEmail.tsx:52-92	server/emails/templates/GroupDocumentMentionedEmail.tsx:59-99	?		?	yes	yes
+outline	from 75	code	plugins/gitea/client/components/GiteaConnectDialog.tsx:55-92	plugins/gitlab/client/components/GitLabConnectDialog.tsx:74-101	?		?	yes	yes
+outline	50 to 75	code	shared/editor/nodes/Embed.tsx:190-211	shared/editor/nodes/Mention.tsx:411-432	?		?	yes	yes
+outline	50 to 75	code	plugins/linear/server/linear.ts:39-63	plugins/linear/server/linear.ts:67-90	?		?	yes	yes
+outline	50 to 75	code	plugins/figma/server/api/schema.ts:5-18	server/chat/schema.ts:5-18	?		?	yes	yes
+outline	50 to 75	code	server/routes/api/oauthClients/schema.ts:37-65	server/routes/api/oauthClients/schema.ts:85-114	?		?	yes	yes
+outline	from 75	code	server/models/GroupMembership.ts:366-493	server/models/UserMembership.ts:367-509	?		?	yes	yes
+outline	from 75	code	app/scenes/Settings/CustomEmojis.tsx:54-99	plugins/webhooks/client/Settings.tsx:63-104	?		?	yes	yes
+outline	50 to 75	code	shared/editor/commands/link.ts:146-172	shared/editor/commands/link.ts:195-220	?		?	yes	yes
+outline	from 75	code	server/emails/templates/CommentMentionedEmail.tsx:39-186	server/emails/templates/CommentResolvedEmail.tsx:40-177	?		?	yes	yes
+outline	from 75	code	server/routes/api/comments/comments.ts:409-434	server/routes/api/comments/comments.ts:463-488	?		?	yes	yes
+outline	50 to 75	code	app/scenes/Settings/GroupMembers.tsx:169-186	app/scenes/Settings/Templates.tsx:91-108	?		?	no	yes
+outline	50 to 75	code	server/routes/api/collections/schema.ts:146-175	server/routes/api/documents/schema.ts:686-716	?		?	yes	yes
+outline	50 to 75	code	server/policies/collection.ts:368-405	server/policies/document.ts:370-410	?		?	yes	yes
+outline	50 to 75	code	server/models/Team.ts:437-477	server/models/User.ts:382-422	?		?	yes	yes
+outline	50 to 75	code	app/scenes/DocumentPermanentDelete.tsx:16-36	app/scenes/Trash/components/DeleteDocumentsInTrash.tsx:15-35	?		?	yes	yes
+outline	from 75	code	app/components/Sharing/Collection/SharePopover.tsx:370-442	app/components/Sharing/Document/SharePopover.tsx:388-462	?		?	yes	yes
+outline	50 to 75	code	server/queues/tasks/ExportDocumentTreeTask.ts:69-97	server/queues/tasks/ExportJSONTask.ts:111-145	?		?	yes	yes
+outline	from 75	code	plugins/googleanalytics/client/Settings.tsx:84-117	plugins/umami/client/Settings.tsx:112-158	?		?	yes	yes
+outline	50 to 75	code	plugins/asana/server/api/schema.ts:5-18	plugins/notion/server/api/schema.ts:5-18	?		?	yes	yes
+outline	from 75	code	server/scripts/20221008000000-backfill-crdt.ts:8-34	server/scripts/20221029000000-crdt-to-text.ts:9-38	?		?	yes	yes
+outline	50 to 75	code	app/editor/extensions/PasteHandler.tsx:455-464	app/editor/extensions/PasteHandler.tsx:472-483	?		?	yes	yes
+outline	50 to 75	code	shared/editor/embeds/GitLabSnippet.tsx:6-26	shared/editor/embeds/Pinterest.tsx:8-28	?		?	yes	yes
+outline	50 to 75	code	app/models/Collection.ts:355-376	app/models/base/NavigableModel.ts:185-205	?		?	yes	yes
+outline	50 to 75	code	app/editor/components/SuggestionsMenu.tsx:1111-1135	app/editor/components/SuggestionsMenu.tsx:1169-1189	?		?	yes	yes
+outline	from 75	code	shared/editor/components/Mentions.tsx:460-521	shared/editor/components/Mentions.tsx:542-603	?		?	yes	yes
+outline	50 to 75	code	shared/editor/nodes/Attachment.tsx:99-121	shared/editor/nodes/Video.tsx:133-155	?		?	yes	yes
+outline	50 to 75	code	server/mcp/tools/collections.ts:54-87	server/mcp/tools/notifications.ts:34-67	?		?	no	yes
+outline	from 75	code	server/queues/tasks/CleanupOldEventsTask.ts:11-67	server/queues/tasks/CleanupOldSearchQueriesTask.ts:11-67	?		?	yes	yes
+outline	from 75	code	server/routes/api/documents/documents.ts:1017-1089	server/routes/api/revisions/revisions.ts:216-286	?		?	yes	yes
+outline	50 to 75	code	app/editor/menus/tableCol.tsx:49-67	app/editor/menus/tableRow.tsx:42-60	?		?	yes	yes
+outline	from 75	code	server/queues/tasks/CommentCreatedNotificationsTask.ts:51-111	server/queues/tasks/CommentUpdatedNotificationsTask.ts:45-102	?		?	yes	yes
+outline	50 to 75	code	server/routes/embeds.ts:58-83	server/routes/embeds.ts:85-111	?		?	yes	yes
+outline	from 75	code	app/scenes/Settings/Groups.tsx:93-140	app/scenes/Settings/Users.tsx:80-125	?		?	yes	yes
+outline	50 to 75	code	server/models/Document.ts:1815-1839	server/models/Document.ts:1850-1873	?		?	yes	yes
+outline	50 to 75	code	.claude/skills/verify-outline/journeys/search-filters.mjs:26-31	.claude/skills/verify-outline/journeys/search-filters.mjs:35-40	?		?	no	yes
+plotly.js	50 to 75	code	src/traces/icicle/style.js:26-42	src/traces/sunburst/style.js:26-42	?		?	yes	yes
+plotly.js	50 to 75	code	src/traces/carpet/create_i_derivative_evaluator.js:106-115	src/traces/carpet/create_spline_evaluator.js:98-108	?		?	no	yes
+plotly.js	50 to 75	code	src/lib/geometry2d.js:402-412	src/lib/geometry2d.js:544-552	?		?	no	unsure
+plotly.js	50 to 75	code	src/components/drawing/index.js:1257-1260	src/components/drawing/index.js:1287-1290	?		?	no	yes
+plotly.js	from 75	code	src/traces/scatterpolargl/defaults.js:35-64	src/traces/scatterternarygl/defaults.js:55-89	?		?	no	yes
+plotly.js	50 to 75	code	src/traces/cone/convert.js:115-141	src/traces/streamtube/convert.js:188-214	?		?	yes	yes
+plotly.js	50 to 75	code	src/traces/scatterpolar/calc.js:1-28	src/traces/scattersmith/calc.js:1-26	?		?	no	yes
+plotly.js	from 75	code	src/traces/scattercarpet/defaults.js:45-76	src/traces/scattersmith/defaults.js:34-68	?		?	no	yes
+plotly.js	from 75	code	src/traces/scatterpolar/defaults.js:28-71	src/traces/scatterternary/defaults.js:50-95	?		?	no	yes
+plotly.js	50 to 75	code	src/traces/sunburst/plot.js:188-209	src/traces/treemap/plot_one.js:470-487	?		?	yes	yes
+plotly.js	50 to 75	code	src/components/colorbar/attributes.js:207-226	src/traces/indicator/attributes.js:317-336	?		?	no	yes
+plotly.js	from 75	code	src/traces/scatterpolar/hover.js:1-66	src/traces/scattersmith/hover.js:1-66	?		?	yes	yes
+plotly.js	50 to 75	code	src/traces/quiver/calc.js:219-226	src/traces/scatter/arrays_to_calcdata.js:17-23	?		?	no	yes
+plotly.js	from 75	code	src/traces/carpet/create_j_derivative_evaluator.js:5-34	src/traces/carpet/create_j_derivative_evaluator.js:76-93	?		?	no	yes
+plotly.js	50 to 75	code	src/traces/funnel/style.js:1-23	src/traces/waterfall/style.js:1-23	?		?	yes	yes
+plotly.js	50 to 75	code	src/traces/bar/index.js:4-23	src/traces/box/index.js:4-21	?		?	no	no
+plotly.js	50 to 75	code	src/components/fx/hover.js:2460-2464	src/plots/gl3d/scene.js:368-372	?		?	no	no
+plotly.js	50 to 75	code	src/plots/plots.js:1775-1782	src/plots/plots.js:1788-1795	?		?	no	yes
+plotly.js	50 to 75	code	src/traces/scattergl/calc.js:111-124	src/traces/scatterternarygl/plot.js:103-114	?		?	no	yes
+plotly.js	from 75	code	src/plots/cartesian/index.js:738-761	src/traces/parcoords/base_plot.js:25-47	?		?	yes	yes
+plotly.js	50 to 75	code	src/lib/loggers.js:18-34	src/lib/loggers.js:38-54	?		?	yes	yes
+plotly.js	from 75	code	src/traces/contour/convert_to_constraints.js:21-38	src/traces/contour/convert_to_constraints.js:47-68	?		?	no	yes
+plotly.js	from 75	code	stackgl_modules/index.js:34871-34871	stackgl_modules/index.js:34871-34871	?		?	no	no
+plotly.js	from 75	code	src/traces/scattergl/convert.js:536-551	src/traces/scattergl/convert.js:607-622	?		?	yes	yes
+plotly.js	50 to 75	code	src/traces/funnelarea/style.js:1-23	src/traces/pie/style.js:1-23	?		?	yes	yes
+plotly.js	50 to 75	code	src/traces/icicle/draw_descendants.js:17-36	src/traces/treemap/draw_ancestors.js:16-35	?		?	no	yes
+plotly.js	from 75	code	src/traces/bar/calc.js:1-36	src/traces/funnel/calc.js:1-31	?		?	no	yes
+plotly.js	50 to 75	code	src/traces/heatmap/hover.js:47-52	src/traces/heatmap/hover.js:54-58	?		?	no	yes
+plotly.js	50 to 75	code	src/traces/funnel/layout_defaults.js:1-27	src/traces/waterfall/layout_defaults.js:1-27	?		?	yes	yes
+plotly.js	50 to 75	code	src/traces/bar/cross_trace_calc.js:409-424	src/traces/bar/cross_trace_calc.js:434-447	?		?	yes	yes
+plotly.js	50 to 75	code	src/traces/choropleth/calc.js:14-28	src/traces/scattergeo/calc.js:17-33	?		?	no	yes
+plotly.js	from 75	code	src/plots/polar/index.js:1-62	src/plots/smith/index.js:1-59	?		?	yes	yes
+plotly.js	from 75	code	src/plot_api/subroutines.js:285-307	src/plot_api/subroutines.js:325-344	?		?	yes	yes
+plotly.js	50 to 75	code	src/assets/geo_assets.js:4-21	topojson/index.js:4-21	?		?	no	yes
+plotly.js	from 75	code	src/plots/cartesian/range_defaults.js:33-58	src/plots/polar/layout_defaults.js:84-109	?		?	yes	yes
+plotly.js	from 75	code	src/components/shapes/draw.js:495-522	src/components/shapes/draw.js:543-571	?		?	yes	yes
+plotly.js	50 to 75	code	src/traces/icicle/index.js:1-30	src/traces/sunburst/index.js:1-30	?		?	no	yes
+plotly.js	50 to 75	code	src/components/modebar/buttons.js:340-350	src/plots/cartesian/dragbox.js:833-843	?		?	no	yes
+plotly.js	50 to 75	code	src/traces/scattercarpet/index.js:1-18	src/traces/scatterternary/index.js:1-18	?		?	no	yes
+plotly.js	from 75	code	src/traces/carpet/set_convert.js:147-158	src/traces/carpet/set_convert.js:160-171	?		?	no	yes
+plotly.js	50 to 75	code	src/traces/isosurface/convert.js:93-111	src/traces/mesh3d/convert.js:139-158	?		?	no	yes
+plotly.js	50 to 75	code	src/traces/scatter/defaults.js:1-31	src/traces/scattergl/defaults.js:1-34	?		?	no	yes

@@ -12,46 +12,49 @@ import type { Corpus } from "./corpus";
 import { seededRandom, shuffled } from "./syntax";
 
 export const LABELS = join(FIXTURES, "labels.tsv");
-const COLUMNS = "repository\ttokens\tkind\ta\tb\tcopy\twhy\tjudge";
+const COLUMNS = [
+  "repository",
+  "tokens",
+  "kind",
+  "a",
+  "b",
+  "copy",
+  "why",
+  "judge",
+  "ember",
+  "gemini",
+] as const;
+export const READERS = ["copy", "judge", "ember", "gemini"] as const;
 const FRESH_LISTED = 40;
 const FRESH_LEFT_OUT = 15;
 const PER_KIND = { "from 75": 15, "50 to 75": 5 };
 
-type Answer = "yes" | "no" | "?";
+type Answer = "yes" | "no" | "unsure" | "?";
 
-export interface Label {
+export interface Label extends Record<(typeof READERS)[number], Answer> {
   repository: string;
   tokens: "from 75" | "50 to 75";
   kind: "code" | "test";
   a: string;
   b: string;
-  copy: Answer;
   why: string;
-  judge: Answer;
 }
 
 export function readLabels(): Label[] {
   const [, ...rows] = readFileSync(LABELS, "utf8").trim().split("\n");
   return rows.map((row) => {
-    const [repository, tokens, kind, a, b, copy, why, judge] = row.split("\t");
-    return { repository, tokens, kind, a, b, copy, why, judge } as Label;
+    const cells = row.split("\t");
+    return Object.fromEntries(
+      COLUMNS.map((column, at) => [column, cells[at]]),
+    ) as unknown as Label;
   });
 }
 
 export function writeLabels(labels: readonly Label[]): void {
   const rows = labels.map((label) =>
-    [
-      label.repository,
-      label.tokens,
-      label.kind,
-      label.a,
-      label.b,
-      label.copy,
-      label.why,
-      label.judge,
-    ].join("\t"),
+    COLUMNS.map((column) => label[column]).join("\t"),
   );
-  writeFileSync(LABELS, `${[COLUMNS, ...rows].join("\n")}\n`);
+  writeFileSync(LABELS, `${[COLUMNS.join("\t"), ...rows].join("\n")}\n`);
 }
 
 const placeOf = (file: string, { startLine, endLine }: CopySide): string =>
@@ -69,9 +72,11 @@ function labelFor(repository: string, copy: FileCopy): Label {
     kind: isTest(copy.fileA) || isTest(copy.fileB) ? "test" : "code",
     a: placeOf(copy.fileA, copy.a),
     b: placeOf(copy.fileB, copy.b),
-    copy: "?",
     why: "",
+    copy: "?",
     judge: "?",
+    ember: "?",
+    gemini: "?",
   };
 }
 
