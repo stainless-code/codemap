@@ -22,7 +22,9 @@ The script clones the repositories into the temporary folder and leaves them the
 - **names** and **texts or numbers** that are replaced by others, each once,
 - **pieces of code that only one of the two places has**, and how many lines they take.
 
-Everything else is the same. A place is a run of whole statements, members or elements next to each other, with 50 tokens or more, and at least 70 % of the longer place are the same. Not compared are comments, formatting, types, imports and exports, fields without a value, and braces around a single statement. White space inside a template counts as one space.
+Everything else that has a meaning is the same. A place is a run of whole statements, members or elements next to each other, with 50 tokens or more, and at least 70 % of the longer place are the same. White space inside a template counts as one space.
+
+**Every kind of syntax counts unless a list says that it has no meaning here.** The list is [`without-meaning.ts`](../../../src/extractors/without-meaning.ts): types, imports and exports, and other ways to write the same. Comments, formatting, fields without a value and braces around a single statement don't count either. A test goes through all kinds of nodes and all their properties in the parser's type definitions. It changes each one and fails when neither the lines change nor the list names it, so new syntax can't slip through. The independent check has to pass the same test.
 
 ## Is it true?
 
@@ -30,9 +32,9 @@ Everything else is the same. A place is a run of whole statements, members or el
 
 | Repository        | Findings   | Statements about two places | Wrong |
 | ----------------- | ---------- | --------------------------- | ----- |
-| n8n               | 29,043     | 36,518                      | 0     |
-| vscode            | 28,600     | 35,883                      | 0     |
-| cal.com           | 4,114      | 5,343                       | 0     |
+| n8n               | 29,041     | 36,516                      | 0     |
+| vscode            | 28,601     | 35,885                      | 0     |
+| cal.com           | 4,110      | 5,338                       | 0     |
 | plotly.js         | 3,164      | 3,974                       | 0     |
 | query             | 3,010      | 4,065                       | 0     |
 | date-fns          | 2,391      | 2,780                       | 0     |
@@ -44,16 +46,16 @@ Everything else is the same. A place is a run of whole statements, members or el
 | svelte            | 583        | 683                         | 0     |
 | vite              | 274        | 321                         | 0     |
 | highlight.js      | 16         | 16                          | 0     |
-| **All**           | **78,835** | **101,033**                 | **0** |
+| **All**           | **78,830** | **101,028**                 | **0** |
 
-On the way the check found mistakes that no reading of samples had shown, for example code between two elements that was never compared. Its own tests change a true finding in 13 ways and expect an objection.
+On the way the check found mistakes that no reading of samples had shown, for example code between two elements that was never compared. On six other repositories, which nobody had used while building the engine, 29 of 24,494 findings were wrong: `accessor` fields, class expressions and `import defer` looked like their common forms. Since the list above exists, babel and webpack, where all 29 were, have none. Its own tests change a true finding in 13 ways and expect an objection.
 
 ## Groups
 
 | Repository | Entries for code | Places in them | Most places | Entries for tests | Places in them |
 | ---------- | ---------------- | -------------- | ----------- | ----------------- | -------------- |
-| n8n        | 1,552            | 4,120          | 22          | 6,949             | 20,120         |
-| vscode     | 1,323            | 3,093          | 51          | 6,997             | 20,266         |
+| n8n        | 1,552            | 4,120          | 22          | 6,948             | 20,118         |
+| vscode     | 1,322            | 3,091          | 51          | 6,998             | 20,269         |
 | zod        | 120              | 1,720          | 54          | 139               | 345            |
 | date-fns   | 55               | 387            | 46          | 75                | 251            |
 | outline    | 130              | 305            | 6           | 581               | 1,529          |
@@ -61,7 +63,7 @@ On the way the check found mistakes that no reading of samples had shown, for ex
 
 Before, zod's list had 831 pairs of code, 780 of them pairs of its translation files.
 
-800 random changes in eight repositories (files removed, replaced and extended, functions removed) gave the same groups as a fresh start, which reads the files in reverse order.
+1,400 random changes in the fourteen repositories (files removed, replaced and extended, functions removed) gave the same groups as a fresh start, which reads the files in reverse order.
 
 ## What the list leaves out
 
@@ -92,10 +94,10 @@ Functions from 75 tokens were copied and changed, with the same names, with othe
 
 | Found with 50 tokens or more | 1 line | 2 lines | 3 lines | Together | 1 text | 3 texts | 10 texts |
 | ---------------------------- | ------ | ------- | ------- | -------- | ------ | ------- | -------- |
-| Tuning                       | 98.8 % | 98.0 %  | 94.3 %  | 97.0 %   | 99.7 % | 99.7 %  | 99.6 %   |
-| Held-out                     | 98.4 % | 97.2 %  | 93.5 %  | 96.4 %   | 99.1 % | 99.3 %  | 98.4 %   |
+| Tuning                       | 98.9 % | 98.2 %  | 94.9 %  | 97.3 %   | 99.7 % | 99.7 %  | 99.6 %   |
+| Held-out                     | 98.4 % | 97.2 %  | 93.6 %  | 96.4 %   | 99.1 % | 99.3 %  | 98.4 %   |
 
-With 10 other texts, 91.7 % and 91.8 % are in the list. The weak spot are functions of 75 to 100 tokens with three changed lines: 83.6 % on the held-out set.
+With 10 other texts, 91.7 % and 91.8 % are in the list. The weak spot are functions of 75 to 100 tokens with three changed lines: 83.8 % on the held-out set.
 
 Renamed files, moved functions, reformatted files and renamed variables in a fifth of the files: 81,941 places checked before and after, 6 of them more often. All 6 are three similar classes in one file of vscode, just at the 70 %.
 

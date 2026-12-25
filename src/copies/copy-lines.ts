@@ -177,8 +177,8 @@ export class CopyLineWriter {
     line.logic++;
   }
 
-  shape(size: number | "object"): void {
-    this.#add("fixed", `/${size}`);
+  shape(text: string): void {
+    this.#add("fixed", `/${text}`);
   }
 
   value(kind: string, text: string): void {

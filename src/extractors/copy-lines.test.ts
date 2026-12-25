@@ -87,7 +87,9 @@ describe("extractCopyLines", () => {
   });
 
   it("reads the code inside a namespace", () => {
-    expect(hashes("namespace Text { save(1); }")).toEqual(hashes("save(1);"));
+    const [namespace, ...inside] = hashes("namespace Text { save(1); }");
+    expect(inside).toEqual(hashes("save(1);"));
+    expect(hashes("namespace Text { load(1); }")[0]).toBe(namespace!);
   });
 
   it("ignores which local names a function has, but not in which pattern", () => {
@@ -147,6 +149,18 @@ describe("extractCopyLines", () => {
     );
     expect([...parents]).toEqual([-1, 0, 1, 2, 1]);
     expect([...slots]).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  it.each([
+    ["class A { accessor x = 1 }", "class A { x = 1 }"],
+    ["export default class A {}", "export default (class A {});"],
+    ["load(import.defer('x'));", "load(import('x'));"],
+    ["a?.b();", "a.b();"],
+    ["(a?.b).c;", "a?.b.c;"],
+    ["namespace A { run(); }", "namespace B { run(); }"],
+    ["class A { #x = 1 }", "class A { '#x' = 1 }"],
+  ])("keeps %p apart from %p", (one, other) => {
+    expect(hashes(one)).not.toEqual(hashes(other));
   });
 
   it("writes a chain of the same operator as one list", () => {

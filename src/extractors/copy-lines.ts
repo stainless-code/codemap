@@ -1,7 +1,5 @@
 import type {
   AccessorProperty,
-  ArrowFunctionExpression,
-  Function as FunctionNode,
   MethodDefinition,
   Node,
   Program,
@@ -13,41 +11,23 @@ import type { CopyLines, Origin } from "../copies/copy-lines";
 import { oxcParser } from "../lazy-packages";
 import { offsetToLine } from "./offsets";
 import { walkPattern } from "./params";
+import {
+  hasMeaning,
+  NODES_WITHOUT_MEANING,
+  ONLY_AROUND_CODE,
+} from "./without-meaning";
 
 type NodeOf<T extends Node["type"]> = Extract<Node, { type: T }>;
 type NodeType = Node["type"];
 type Child = Node | null | undefined;
-type PropertyNode =
+type WithKey =
   | NodeOf<"Property">
+  | NodeOf<"TSEnumMember">
   | AccessorProperty
   | MethodDefinition
   | PropertyDefinition;
 
 const LISTED_FROM = 3;
-
-const WITHOUT_CODE = new Set<NodeType>([
-  "EmptyStatement",
-  "ExportAllDeclaration",
-  "ImportDeclaration",
-  "JSXClosingElement",
-  "JSXEmptyExpression",
-]);
-
-const TYPE_WRAPPERS = new Set<NodeType>([
-  "TSAsExpression",
-  "TSInstantiationExpression",
-  "TSNonNullExpression",
-  "TSSatisfiesExpression",
-  "TSTypeAssertion",
-]);
-
-const NAMESPACES = new Set<NodeType>(["TSModuleBlock", "TSModuleDeclaration"]);
-
-const ENUMS = new Set<NodeType>([
-  "TSEnumBody",
-  "TSEnumDeclaration",
-  "TSEnumMember",
-]);
 
 const LINES = new Set<NodeType>([
   "BreakStatement",
@@ -74,6 +54,8 @@ const LINES = new Set<NodeType>([
   "SwitchStatement",
   "TSEnumDeclaration",
   "TSEnumMember",
+  "TSExportAssignment",
+  "TSModuleDeclaration",
   "ThrowStatement",
   "TryStatement",
   "VariableDeclaration",
@@ -81,33 +63,40 @@ const LINES = new Set<NodeType>([
   "WithStatement",
 ]);
 
-const WITHOUT_TOKEN = new Set<NodeType>([
-  "BlockStatement",
+const NOT_COUNTED = new Set<NodeType>([
+  "CatchClause",
   "ChainExpression",
   "ClassBody",
-  "ExpressionStatement",
-  "JSXClosingFragment",
-  "JSXExpressionContainer",
-  "JSXOpeningFragment",
-  "ParenthesizedExpression",
-  "Program",
+  "JSXElement",
+  "JSXOpeningElement",
+  "ObjectExpression",
   "TSEnumBody",
+  "TSModuleBlock",
   "VariableDeclarator",
-  ...TYPE_WRAPPERS,
-  ...NAMESPACES,
 ]);
 
 const LOGIC = new Set<NodeType>([
+  "AssignmentExpression",
   "AwaitExpression",
+  "BinaryExpression",
+  "CallExpression",
   "ConditionalExpression",
   "DoWhileStatement",
+  "ForInStatement",
+  "ForOfStatement",
+  "ForStatement",
+  "IfStatement",
   "ImportExpression",
+  "LogicalExpression",
   "NewExpression",
   "SwitchCase",
   "SwitchStatement",
   "TaggedTemplateExpression",
   "ThrowStatement",
+  "UnaryExpression",
+  "UpdateExpression",
   "WhileStatement",
+  "YieldExpression",
 ]);
 
 const HOLDS_BRANCH = new Set<NodeType>([
@@ -118,21 +107,49 @@ const HOLDS_BRANCH = new Set<NodeType>([
 
 const BLOCKS = new Set<string>(["body", "cases", "consequent", "members"]);
 
-const LISTS = new Set<string>([
-  "arguments",
-  "elements",
-  "params",
-  "properties",
+const COMPARED_AS_CONTENT = new Set<string>([
+  "Identifier.name",
+  "JSXText.value",
+  "Literal.value",
 ]);
 
-function isType(node: Node): boolean {
-  return (
-    /^(?:TS|JSDoc)/.test(node.type) &&
-    !TYPE_WRAPPERS.has(node.type) &&
-    !NAMESPACES.has(node.type) &&
-    !ENUMS.has(node.type) &&
-    node.type !== "TSParameterProperty"
-  );
+function memoized<T>(read: (type: NodeType) => T): (type: NodeType) => T {
+  const known = new Map<NodeType, T>();
+  return (type) => {
+    const value = known.get(type) ?? read(type);
+    known.set(type, value);
+    return value;
+  };
+}
+
+const childrenOf = memoized((type): readonly string[] => {
+  const keys = oxcParser().visitorKeys as Record<string, readonly string[]>;
+  return (keys[type] ?? []).filter((key) => hasMeaning(type, key));
+});
+
+const isSetting = memoized((type) => {
+  const known = new Map<string, boolean>([["type", false]]);
+  return (key: string): boolean => {
+    const answer =
+      known.get(key) ??
+      (hasMeaning(type, key) &&
+        !COMPARED_AS_CONTENT.has(`${type}.${key}`) &&
+        !childrenOf(type).includes(key));
+    known.set(key, answer);
+    return answer;
+  };
+});
+
+function settingsOf(node: Node): string {
+  const isCounted = isSetting(node.type);
+  let settings = "";
+  for (const [key, value] of Object.entries(node) as [string, unknown][]) {
+    if (value === false || value === null || value === undefined) continue;
+    if (!isCounted(key)) continue;
+    const text = typeof value === "object" ? JSON.stringify(value) : value;
+    settings += ` ${key}=${String(text)}`;
+  }
+  return settings;
 }
 
 function isDeclarationOnly(node: Node): boolean {
@@ -158,7 +175,7 @@ function isRequire(node: Node): boolean {
 
 function keyName(key: Node): string | undefined {
   if (key.type === "Identifier") return key.name;
-  if (key.type === "PrivateIdentifier") return `#${key.name}`;
+  if (key.type === "PrivateIdentifier") return `private ${key.name}`;
   if (key.type === "Literal") return String(key.value);
   return undefined;
 }
@@ -196,7 +213,6 @@ const endOfWords = ({ start, value, raw }: NodeOf<"JSXText">): number =>
 
 class Walk {
   readonly #writer: CopyLineWriter;
-  readonly #keys = oxcParser().visitorKeys as Record<string, readonly string[]>;
   readonly #declared = new Set<Node>();
 
   constructor(lineMap: number[], origin?: Origin) {
@@ -209,16 +225,14 @@ class Walk {
   program({ body }: Program): CopyLines {
     for (const statement of body) {
       if (isRequire(statement)) continue;
-      this.#span(statement, "scopeOfNames", () =>
-        this.#list([statement], false),
-      );
+      this.#span(statement, "scopeOfNames", () => this.#block([statement]));
       this.#declared.clear();
     }
     return this.#writer.finish();
   }
 
   #node(node: Child): void {
-    if (!node || WITHOUT_CODE.has(node.type) || isType(node)) return;
+    if (!node || NODES_WITHOUT_MEANING.has(node.type)) return;
     if (isDeclarationOnly(node)) return;
     const kind = LINES.has(node.type) ? "line" : "ownLineIfLarge";
     this.#span(node, kind, () => this.#content(node));
@@ -234,35 +248,52 @@ class Walk {
     this.#writer[kind](start, node.end - 1, write);
   }
 
+  #label(node: Node, name = ""): void {
+    if (ONLY_AROUND_CODE.has(node.type)) return;
+    const label = `${node.type}${settingsOf(node)}${name}`;
+    if (LOGIC.has(node.type)) this.#writer.logic(label);
+    else if (NOT_COUNTED.has(node.type)) this.#writer.shape(label);
+    else this.#writer.token(label);
+  }
+
   #children(node: Node, except: readonly string[] = []): void {
-    for (const key of this.#keys[node.type] ?? []) {
+    for (const key of childrenOf(node.type)) {
       if (except.includes(key)) continue;
       const child = (node as unknown as Record<string, Child | Child[]>)[key];
-      if (Array.isArray(child) && BLOCKS.has(key)) {
-        this.#writer.block(() => this.#list(child, false));
-      } else if (Array.isArray(child)) this.#list(child, LISTS.has(key));
-      else this.#node(child);
+      if (Array.isArray(child)) {
+        if (BLOCKS.has(key)) this.#writer.block(() => this.#block(child));
+        else if (key === "decorators") this.#decorators(child as Node[]);
+        else this.#list(child);
+      } else if (child) this.#node(child);
+      else if (key !== "decorators") this.#writer.shape(`no ${key}`);
     }
   }
 
-  #list(nodes: readonly Child[], counted: boolean): void {
-    if (counted) this.#writer.shape(nodes.length);
+  #list(nodes: readonly Child[]): void {
+    this.#writer.shape(String(nodes.length));
     for (const node of nodes) {
-      if (node === null) this.#writer.shape(0);
-      else if (node?.type === "BlockStatement") this.#blockAlone(node);
+      if (node) this.#node(node);
+      else this.#writer.shape("nothing");
+    }
+  }
+
+  #block(nodes: readonly Child[]): void {
+    for (const node of nodes) {
+      if (node?.type === "BlockStatement") this.#blockAlone(node);
       else this.#node(node);
     }
   }
 
   #blockAlone(node: NodeOf<"BlockStatement">): void {
     this.#span(node, "line", () => {
-      this.#writer.token("block");
+      this.#writer.token(node.type);
       this.#content(node);
     });
   }
 
   #decorators(decorators: readonly Node[] | undefined): void {
-    this.#writer.block(() => this.#list(decorators ?? [], false));
+    if (!decorators?.length) return;
+    this.#writer.block(() => this.#block(decorators));
   }
 
   #declares(...patterns: Parameters<typeof walkPattern>[0][]): void {
@@ -272,36 +303,17 @@ class Walk {
   }
 
   #content(node: Node): void {
-    const writer = this.#writer;
     switch (node.type) {
-      case "Identifier": {
-        if (node.decorators?.length) this.#decorators(node.decorators);
-        writer.name(node.name, this.#declared.has(node) ? "declared" : "used");
-        return;
-      }
-      case "Literal": {
-        this.#literal(node);
-        return;
-      }
+      case "Identifier":
+      case "Literal":
       case "TemplateLiteral": {
-        const texts = node.quasis.map(({ value }) => value.raw).join("${}");
-        writer.value("template", texts.replace(/\s+/g, " "));
-        this.#list(node.expressions, true);
-        return;
-      }
-      case "MemberExpression": {
-        this.#member(node);
+        const settings = settingsOf(node);
+        if (settings !== "") this.#writer.shape(settings);
+        this.#nameOrValue(node);
         return;
       }
       case "ObjectExpression": {
-        writer.shape("object");
-        if (node.properties.length < LISTED_FROM) {
-          this.#list(node.properties, true);
-          return;
-        }
-        writer.block(() => {
-          for (const property of node.properties) this.#ownLine(property);
-        });
+        this.#object(node);
         return;
       }
       case "ArrayExpression": {
@@ -313,114 +325,28 @@ class Walk {
         this.#chain(node);
         return;
       }
-      case "AssignmentExpression":
-      case "UnaryExpression": {
-        writer.logic(`${node.type} ${node.operator}`);
-        this.#children(node);
+      case "ChainExpression": {
+        this.#label(node);
+        this.#content(node.expression);
         return;
       }
-      case "UpdateExpression": {
-        writer.logic(`${node.prefix ? "before" : "after"} ${node.operator}`);
-        this.#children(node);
-        return;
-      }
-      case "CallExpression": {
-        writer.logic(node.optional ? "call?." : "call");
-        this.#children(node);
-        return;
-      }
-      case "YieldExpression": {
-        writer.logic(node.delegate ? "yield*" : "yield");
-        this.#children(node);
-        return;
-      }
-      default: {
-        this.#declaration(node);
-      }
-    }
-  }
-
-  #ownLine(node: Node): void {
-    if (LINES.has(node.type)) this.#node(node);
-    else this.#span(node, "line", () => this.#node(node));
-  }
-
-  #array({ elements }: NodeOf<"ArrayExpression">): void {
-    this.#writer.token("ArrayExpression");
-    const hasRecords = elements.some(
-      (element) =>
-        element?.type === "ObjectExpression" &&
-        element.properties.length >= LISTED_FROM,
-    );
-    if (!hasRecords) {
-      this.#list(elements, true);
-      return;
-    }
-    this.#writer.block(() => {
-      for (const element of elements) {
-        if (element === null) this.#writer.shape(0);
-        else this.#ownLine(element);
-      }
-    });
-  }
-
-  #chain(node: NodeOf<"BinaryExpression" | "LogicalExpression">): void {
-    const operands: Node[] = [];
-    let first: Node = node;
-    while (first.type === node.type && first.operator === node.operator) {
-      operands.unshift(first.right);
-      first = first.left;
-    }
-    this.#writer.logic(`${node.type} ${node.operator}`);
-    this.#list([first, ...operands], true);
-  }
-
-  #declaration(node: Node): void {
-    switch (node.type) {
-      case "FunctionDeclaration":
-      case "FunctionExpression":
-      case "ArrowFunctionExpression": {
-        this.#function(node);
-        return;
-      }
-      case "ClassDeclaration":
-      case "ClassExpression": {
-        this.#declares(node.id);
-        this.#decorators(node.decorators);
-        this.#writer.token("class");
-        this.#children(node, ["decorators"]);
+      case "MemberExpression": {
+        const name = node.computed ? undefined : keyName(node.property);
+        this.#label(node, ` ${name ?? "[]"}`);
+        this.#node(node.object);
+        if (name === undefined) this.#node(node.property);
         return;
       }
       case "Property":
       case "MethodDefinition":
       case "PropertyDefinition":
-      case "AccessorProperty": {
-        this.#property(node);
-        return;
-      }
-      case "VariableDeclaration": {
-        for (const { id } of node.declarations) this.#declares(id);
-        this.#writer.token(node.kind);
-        this.#children(node);
-        return;
-      }
-      case "TSEnumDeclaration": {
-        this.#declares(node.id);
-        this.#writer.token("enum");
-        this.#children(node);
-        return;
-      }
+      case "AccessorProperty":
       case "TSEnumMember": {
-        this.#writer.token(`member ${keyName(node.id) ?? "[]"}`);
-        this.#node(node.initializer);
+        this.#withKey(node);
         return;
       }
       case "ExportNamedDeclaration": {
         this.#node(node.declaration);
-        return;
-      }
-      case "TSModuleDeclaration": {
-        this.#node(node.body);
         return;
       }
       default: {
@@ -432,22 +358,17 @@ class Walk {
   #statement(node: Node): void {
     switch (node.type) {
       case "IfStatement": {
-        this.#writer.logic("if");
+        this.#label(node);
         this.#node(node.test);
         this.#node(node.consequent);
         this.#branch("else", node.alternate, node.consequent.end);
         return;
       }
       case "TryStatement": {
-        this.#writer.token("try");
+        this.#label(node);
         this.#node(node.block);
         this.#branch("catch", node.handler);
         this.#branch("finally", node.finalizer);
-        return;
-      }
-      case "CatchClause": {
-        this.#declares(node.param);
-        this.#children(node);
         return;
       }
       case "ForStatement":
@@ -456,42 +377,106 @@ class Walk {
         this.#loop(node);
         return;
       }
-      default: {
+      case "JSXElement":
+      case "JSXFragment": {
         this.#markup(node);
+        return;
+      }
+      default: {
+        this.#declaresOf(node);
+        this.#label(node);
+        this.#children(node);
       }
     }
   }
 
-  #markup(node: Node): void {
+  #declaresOf(node: Node): void {
     switch (node.type) {
-      case "JSXElement": {
-        const { start, end } = node.openingElement;
-        this.#writer.placeAt(start, end - 1);
-        this.#content(node.openingElement);
-        this.#writer.block(() => this.#markupChildren(node.children));
+      case "FunctionDeclaration":
+      case "FunctionExpression":
+      case "ArrowFunctionExpression": {
+        this.#declares(node.id, ...node.params);
         return;
       }
-      case "JSXFragment": {
-        this.#writer.token("fragment");
-        this.#writer.block(() => this.#markupChildren(node.children));
+      case "ClassDeclaration":
+      case "ClassExpression":
+      case "TSEnumDeclaration": {
+        this.#declares(node.id);
         return;
       }
-      case "JSXOpeningElement": {
-        if (isComponent(node)) this.#writer.logic("component");
-        this.#children(node);
+      case "VariableDeclaration": {
+        this.#declares(...node.declarations.map(({ id }) => id));
         return;
       }
-      case "JSXIdentifier":
-      case "PrivateIdentifier": {
-        this.#writer.token(node.name);
+      case "CatchClause": {
+        this.#declares(node.param);
         return;
       }
-      default: {
-        if (LOGIC.has(node.type)) this.#writer.logic(node.type);
-        else if (!WITHOUT_TOKEN.has(node.type)) this.#writer.token(node.type);
-        this.#children(node);
-      }
+      default:
     }
+  }
+
+  #nameOrValue(
+    node: NodeOf<"Identifier"> | NodeOf<"Literal"> | NodeOf<"TemplateLiteral">,
+  ): void {
+    if (node.type === "Identifier") {
+      this.#decorators(node.decorators);
+      const role = this.#declared.has(node) ? "declared" : "used";
+      this.#writer.name(node.name, role);
+    } else if (node.type === "Literal") {
+      this.#literal(node);
+    } else {
+      const texts = node.quasis.map(({ value }) => value.raw).join("${}");
+      this.#writer.value("template", texts.replace(/\s+/g, " "));
+      this.#list(node.expressions);
+    }
+  }
+
+  #ownLine(node: Node): void {
+    if (LINES.has(node.type)) this.#node(node);
+    else this.#span(node, "line", () => this.#node(node));
+  }
+
+  #object(node: NodeOf<"ObjectExpression">): void {
+    this.#label(node);
+    if (node.properties.length < LISTED_FROM) {
+      this.#list(node.properties);
+      return;
+    }
+    this.#writer.block(() => {
+      for (const property of node.properties) this.#ownLine(property);
+    });
+  }
+
+  #array(node: NodeOf<"ArrayExpression">): void {
+    this.#label(node);
+    const { elements } = node;
+    const hasRecords = elements.some(
+      (element) =>
+        element?.type === "ObjectExpression" &&
+        element.properties.length >= LISTED_FROM,
+    );
+    if (!hasRecords) {
+      this.#list(elements);
+      return;
+    }
+    this.#writer.block(() => {
+      for (const element of elements) {
+        if (element === null) this.#writer.shape("nothing");
+        else this.#ownLine(element);
+      }
+    });
+  }
+
+  #chain(node: NodeOf<"BinaryExpression" | "LogicalExpression">): void {
+    const operands: Node[] = [node.right];
+    let first: Node = node.left;
+    while (first.type === node.type && settingsOf(first) === settingsOf(node)) {
+      operands.unshift(first.right);
+      first = first.left;
+    }
+    this.#label(node);
+    this.#list([first, ...operands]);
   }
 
   #literal(node: NodeOf<"Literal">): void {
@@ -533,33 +518,13 @@ class Walk {
     writeText();
   }
 
-  #member(node: NodeOf<"MemberExpression">): void {
-    const access = node.optional ? "?." : ".";
-    const name = node.computed ? undefined : keyName(node.property);
-    this.#writer.token(`${access}${name ?? "[]"}`);
-    this.#node(node.object);
-    if (name === undefined) this.#node(node.property);
-  }
-
-  #property(node: PropertyNode): void {
-    if ("decorators" in node) this.#decorators(node.decorators);
-    const name = node.computed ? undefined : keyName(node.key);
-    const isMethod = "method" in node && node.method;
-    const kind = isMethod ? "method" : "kind" in node ? node.kind : "field";
-    const owner = "static" in node && node.static ? "static " : "";
-    this.#writer.token(`${owner}${kind} ${name ?? "[]"}`);
-    if (name === undefined) this.#node(node.key);
-    this.#node(node.value);
-  }
-
-  #function(node: FunctionNode | ArrowFunctionExpression): void {
-    this.#declares(node.id, ...node.params);
-    const isArrow = node.type === "ArrowFunctionExpression";
-    const kind = !isArrow ? "function" : node.expression ? "=> value" : "=>";
-    this.#writer.token(
-      `${node.async ? "async " : ""}${kind}${node.generator ? "*" : ""}`,
-    );
-    this.#children(node);
+  #withKey(node: WithKey): void {
+    this.#decorators("decorators" in node ? node.decorators : []);
+    const key = node.type === "TSEnumMember" ? node.id : node.key;
+    const name = node.computed ? undefined : keyName(key);
+    this.#label(node, ` ${name ?? "[]"}`);
+    if (name === undefined) this.#node(key);
+    this.#children(node, ["decorators", "id", "key"]);
   }
 
   #branch(keyword: string, node: Node | null, start = node?.start ?? 0): void {
@@ -574,12 +539,25 @@ class Walk {
   #loop(
     node: NodeOf<"ForStatement" | "ForInStatement" | "ForOfStatement">,
   ): void {
-    const waits = node.type === "ForOfStatement" && node.await;
-    this.#writer.logic(`${node.type}${waits ? " await" : ""}`);
+    this.#label(node);
     const header = node.type === "ForStatement" ? node.init : node.left;
     if (header?.type === "VariableDeclaration") this.#content(header);
-    else this.#node(header);
+    else if (header) this.#node(header);
+    else this.#writer.shape("no init");
     this.#children(node, ["init", "left"]);
+  }
+
+  #markup(node: NodeOf<"JSXElement"> | NodeOf<"JSXFragment">): void {
+    this.#label(node);
+    if (node.type === "JSXElement") {
+      const { openingElement } = node;
+      const { start, end } = openingElement;
+      this.#writer.placeAt(start, end - 1);
+      if (isComponent(openingElement)) this.#writer.logic("component");
+      this.#label(openingElement);
+      this.#children(openingElement);
+    }
+    this.#writer.block(() => this.#markupChildren(node.children));
   }
 }
 

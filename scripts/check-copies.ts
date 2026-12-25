@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 
 import { parseSync, visitorKeys } from "oxc-parser";
-import type { Node } from "oxc-parser";
+import type { Node, Program } from "oxc-parser";
 
 const USAGE = `usage: bun scripts/check-copies.ts <folder> <findings.jsonl>
 
@@ -11,43 +11,38 @@ Reads the source files again and checks every statement about copied code. Each
 line of the file is a finding: a place, and how many other places have the same
 code apart from the listed names, texts and pieces. Uses no code of the engine.`;
 
-const TYPE_WRAPPER =
-  /^TS(?:As|Instantiation|NonNull|Satisfies)Expression$|^TSTypeAssertion$/;
-const CODE_IN_TYPESCRIPT = /^TS(?:Enum|Module|ParameterProperty)/;
-const WITHOUT_MEANING = new Set([
-  "ChainExpression",
+const ONLY_AROUND_CODE = new Set([
   "ExportNamedDeclaration",
   "ExpressionStatement",
   "JSXExpressionContainer",
-  "TSModuleBlock",
-  "TSModuleDeclaration",
+  "TSAsExpression",
+  "TSInstantiationExpression",
+  "TSNonNullExpression",
+  "TSSatisfiesExpression",
+  "TSTypeAssertion",
 ]);
-const ONLY_FOR_TYPES_OR_POSITION = new Set([
-  "abstract",
-  "accessibility",
-  "bigint",
-  "const",
-  "declare",
-  "definite",
-  "directive",
-  "end",
-  "exportKind",
-  "expression",
-  "global",
-  "importKind",
-  "kind",
-  "name",
-  "optional",
-  "override",
-  "raw",
-  "readonly",
-  "selfClosing",
-  "shorthand",
-  "start",
-  "type",
-  "value",
-]);
+const NO_CODE = new Set(
+  `EmptyStatement ExportAllDeclaration ImportDeclaration JSXClosingElement
+  JSXClosingFragment JSXEmptyExpression JSXOpeningFragment
+  TSAbstractAccessorProperty TSAbstractMethodDefinition
+  TSAbstractPropertyDefinition TSDeclareFunction TSEmptyBodyFunctionExpression
+  TSImportEqualsDeclaration TSIndexSignature TSInterfaceDeclaration
+  TSNamespaceExportDeclaration TSTypeAliasDeclaration`.split(/\s+/),
+);
+const ONLY_FOR_TYPES_OR_WRITING = new Set(
+  `abstract accessibility bigint declare definite directive end exportKind
+  name override range raw readonly selfClosing shorthand start type value
+  AccessorProperty.optional ArrayPattern.optional AssignmentPattern.optional
+  Identifier.optional MethodDefinition.optional ObjectPattern.optional
+  PropertyDefinition.optional RestElement.optional
+  TSModuleDeclaration.kind`.split(/\s+/),
+);
+const CHILDREN_WITHOUT_CODE = new Set(
+  `implements returnType superTypeArguments typeAnnotation typeArguments
+  typeParameters`.split(/\s+/),
+);
 const BRANCHES = new Set(["alternate", "body", "consequent"]);
+const IS_NAME = /^(?:PrivateIdentifier|Identifier|Literal)$/;
 const BRANCH_OF = /^(?:If|For|ForIn|ForOf|While|DoWhile|With)Statement|^else/;
 
 interface Range {
@@ -104,16 +99,8 @@ const isNode = (value: unknown): value is AnyNode =>
   typeof value === "object" && value !== null && "type" in value;
 
 function isLeftOut(node: AnyNode, isTopLevel: boolean): boolean {
+  if (NO_CODE.has(node.type) || node.declare === true) return true;
   switch (node.type) {
-    case "EmptyStatement":
-    case "ExportAllDeclaration":
-    case "ImportDeclaration":
-    case "JSXClosingElement":
-    case "JSXClosingFragment":
-    case "JSXEmptyExpression":
-    case "JSXOpeningFragment": {
-      return true;
-    }
     case "JSXExpressionContainer": {
       return node.expression.type === "JSXEmptyExpression";
     }
@@ -121,7 +108,7 @@ function isLeftOut(node: AnyNode, isTopLevel: boolean): boolean {
       return node.declaration === null;
     }
     case "VariableDeclaration": {
-      return node.declare === true || (isTopLevel && onlyRequires(node));
+      return isTopLevel && onlyRequires(node);
     }
     case "PropertyDefinition": {
       return node.value === null;
@@ -129,17 +116,11 @@ function isLeftOut(node: AnyNode, isTopLevel: boolean): boolean {
     case "MethodDefinition": {
       return node.value.body === null;
     }
-    case "FunctionDeclaration":
-    case "ClassDeclaration": {
-      return node.declare === true || node.body === null;
+    case "FunctionDeclaration": {
+      return node.body === null;
     }
     default: {
-      if (node.declare === true) return true;
-      return (
-        /^(?:TS|JSDoc)/.test(node.type) &&
-        !TYPE_WRAPPER.test(node.type) &&
-        !CODE_IN_TYPESCRIPT.test(node.type)
-      );
+      return false;
     }
   }
 }
@@ -173,20 +154,16 @@ function trimmed(node: Node): Range {
 const oneSpace = (text: string): string => text.replace(/\s+/g, " ");
 
 function labelOf(node: AnyNode): string {
-  const settings = Object.entries(node)
-    .filter(
-      ([key, value]) =>
-        !ONLY_FOR_TYPES_OR_POSITION.has(key) &&
-        (typeof value !== "object" || value === null) &&
-        value !== null &&
-        value !== undefined &&
-        value !== false,
-    )
-    .map(([key, value]) => `${key}=${String(value)}`);
-  if ("kind" in node) settings.push(String(node.kind));
-  if (/^(?:Member|Call)Expression$/.test(node.type) && node.optional === true) {
-    settings.push("?.");
-  }
+  const settings = Object.entries(node).flatMap(([key, value]) => {
+    const isLeftOut =
+      ONLY_FOR_TYPES_OR_WRITING.has(key) ||
+      ONLY_FOR_TYPES_OR_WRITING.has(`${node.type}.${key}`) ||
+      (visitorKeys[node.type] ?? []).includes(key) ||
+      key === "regex";
+    const isSet = value !== null && value !== undefined && value !== false;
+    if (isLeftOut || !isSet) return [];
+    return [`${key}=${JSON.stringify(value)}`];
+  });
   return [node.type, ...settings].join(" ");
 }
 
@@ -214,7 +191,7 @@ class Reader {
 
   read(node: AnyNode, key = "", isTopLevel = false): void {
     if (isLeftOut(node, isTopLevel)) return;
-    if (WITHOUT_MEANING.has(node.type) || TYPE_WRAPPER.test(node.type)) {
+    if (ONLY_AROUND_CODE.has(node.type)) {
       this.#open(node, key, "").isSilent = true;
       this.#children(node, key, isTopLevel);
       return;
@@ -265,17 +242,17 @@ class Reader {
   }
 
   #nameOrText(node: AnyNode, item: Item): boolean {
-    if (item.key === "fixed key") {
+    if (item.key === "fixed key" && IS_NAME.test(node.type)) {
       const name =
         "name" in node ? node.name : (node as { value?: unknown }).value;
-      const mark = node.type === "PrivateIdentifier" ? "#" : "";
+      const mark = node.type === "PrivateIdentifier" ? "private " : "";
       item.label = `key ${mark}${String(name)}`;
       return true;
     }
     if (node.type === "Identifier") item.name = node.name;
     else if (node.type === "Literal") {
       const isWord = node.value === null || typeof node.value === "boolean";
-      if (isWord) item.label += ` ${node.raw}`;
+      if (isWord) item.label += ` ${String(node.value)}`;
       else {
         item.label += "regex" in node ? " regex" : ` ${typeof node.value}`;
         item.value = String(node.value);
@@ -292,6 +269,7 @@ class Reader {
   #children(node: AnyNode, inherited?: string, isTopLevel = false): void {
     const isKeyFixed = "computed" in node && node.computed === false;
     for (const key of visitorKeys[node.type] ?? []) {
+      if (CHILDREN_WITHOUT_CODE.has(key)) continue;
       if (node.type === "TemplateLiteral" && key === "quasis") continue;
       const isFixed = isKeyFixed && (key === "key" || key === "property");
       const label =
@@ -364,10 +342,12 @@ function readSource(folder: string, file: string): Source {
       ? "tsx"
       : "ts";
   const { program } = parseSync(file, source, { lang, preserveParens: false });
+  return readProgram(program, source);
+}
+
+export function readProgram({ body }: Program, source: string): Source {
   const reader = new Reader(source);
-  for (const statement of program.body) {
-    reader.read(statement as AnyNode, "", true);
-  }
+  for (const statement of body) reader.read(statement as AnyNode, "", true);
   return { items: reader.items, lineAt: reader.lineAt };
 }
 

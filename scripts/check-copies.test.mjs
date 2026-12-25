@@ -3,7 +3,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { checkFinding, sourcesIn } from "./check-copies";
+import {
+  hasMeaning,
+  NODES_WITHOUT_MEANING,
+  ONLY_AROUND_CODE,
+} from "../src/extractors/without-meaning";
+import { EverySyntax } from "../src/test-helpers/every-syntax";
+import { checkFinding, readProgram, sourcesIn } from "./check-copies";
 
 const A = `function total(orders) {
   let sum = 0;
@@ -165,4 +171,24 @@ it("objects when the places of a finding have several references", () => {
   expect(problemsOf(TRUE, other)).toContain(
     "the places have several references",
   );
+});
+
+it("sees every kind of node and every property that has a meaning", () => {
+  const syntax = new EverySyntax({
+    isLeftOut: (kind) => NODES_WITHOUT_MEANING.has(kind),
+    isOnlyAroundCode: (kind) => ONLY_AROUND_CODE.has(kind),
+    hasMeaning,
+  });
+  const read = (program) =>
+    JSON.stringify(
+      readProgram(program, "x")
+        .items.filter(({ isSilent }) => !isSilent)
+        .map(({ key, label, name, value }) => [key, label, name, value]),
+    );
+  const missed = [];
+  for (const { kind, property, programs, meanings } of syntax.changes()) {
+    const different = new Set(programs.map(read));
+    if (different.size !== meanings) missed.push(`${kind}.${property}`);
+  }
+  expect(missed).toEqual([]);
 });
