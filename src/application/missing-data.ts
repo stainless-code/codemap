@@ -1,7 +1,13 @@
 import { existsSync } from "node:fs";
 
 import { includeNoMatchMessage, isDefaultInclude } from "../config";
-import { getMeta, META_CLONES_ENABLED_KEY, META_FTS5_ENABLED_KEY } from "../db";
+import {
+  closeDb,
+  getMeta,
+  META_CLONES_ENABLED_KEY,
+  META_FTS5_ENABLED_KEY,
+  openReadonlyDb,
+} from "../db";
 import type { CodemapDatabase } from "../db";
 import { getChurnFilePath, getCodemapConfig } from "../runtime";
 import type { QueryBindValue } from "./query-engine";
@@ -123,6 +129,32 @@ export function findMissingData(
     if (unreadable !== undefined) missing.push(unreadable);
   }
   return missing;
+}
+
+export interface CountedQuery {
+  sql: string;
+  recipeId?: string | null | undefined;
+  bindValues?: readonly QueryBindValue[] | undefined;
+}
+
+export function isMeasured(
+  db: CodemapDatabase,
+  { sql, recipeId, bindValues }: CountedQuery,
+): boolean {
+  return findMissingData(db, {
+    sql,
+    recipeId: recipeId ?? undefined,
+    bindValues: bindValues ?? [],
+  }).every(({ isBlind }) => !isBlind);
+}
+
+export function readIsMeasured(query: CountedQuery): boolean {
+  const db = openReadonlyDb();
+  try {
+    return isMeasured(db, query);
+  } finally {
+    closeDb(db, { readonly: true });
+  }
 }
 
 function missingInclude(db: CodemapDatabase): MissingData | undefined {

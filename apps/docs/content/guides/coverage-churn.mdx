@@ -44,6 +44,6 @@ Empty `file_churn` → check `context` / `churn_hint`. Full catalog: [Recipes](/
 
 ## Not measured is not 0%
 
-`coverage_pct` is `null` when coverage was not measured, and 0 only when the tests ran and never reached the code. `symbols-by-crap-score` needs coverage: without it the list is empty and a message says so, and with it functions that the report doesn't contain are left out.
+`coverage_pct` is `null` when coverage was not measured, and 0 only when the tests ran and never reached the code. `symbols-by-crap-score` needs coverage. Without it the list is empty, a message says so, and `--summary` prints `not measured` (`null` in JSON). With it, functions that the report doesn't contain are left out.
 
 For complex code that is barely tested: `codemap query --recipe symbols-by-crap-score --params min_crap=0,min_complexity=10,max_coverage=50`.

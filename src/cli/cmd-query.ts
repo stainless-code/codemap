@@ -15,6 +15,7 @@ import {
   queryRows,
 } from "../application/index-engine";
 import type { IndexFreshness } from "../application/index-freshness";
+import { readIsMeasured } from "../application/missing-data";
 import type { BadgeStyle } from "../application/output-formatters";
 import {
   formatQueryRows,
@@ -924,11 +925,12 @@ Flags:
                                          before_pattern, after_pattern}.
                             diff-json    Structured diff envelope for agents.
                             codeclimate  GitLab Code Quality JSON array (severity minor; stable fingerprints).
-                            badge        Single-line issue count from locatable rows only
-                                         (codemap: N issues / codemap: clean — same contract as SARIF).
+                            badge        One line with the number of locatable rows: codemap: N found,
+                                         or codemap: not measured (say, no coverage is loaded).
                           Formatted outputs require a flat row list — incompatible with --summary,
                           --group-by, --save-baseline, --baseline (parser rejects at parse time).
-  --badge-style <style>   With --format badge only: markdown (default) or json (codemap-badge/v1 schema).
+  --badge-style <style>   With --format badge only: markdown (default) or json (for a shields.io endpoint
+                          badge, plus count: N, or null when not measured).
                           Agents triage via query JSON rows — badge is presentation for README / CI paste.
   --with-row-keys         Add row_key to each flat JSON row.
   --surface <file>        Write a decision surface (JSON, schema version ${DECISION_SURFACE_VERSION}) for this
@@ -945,6 +947,8 @@ Flags:
                           --summary, --group-by, the baseline verbs and the --print-* inspection
                           flags. Re-running on an unchanged index rewrites the same bytes.
   --summary               Print only the row count (no rows). With --json: {"count": N}. Without: count: N.
+                          When Codemap doesn't have what the query needs (say, no coverage is
+                          loaded), every count is null, in text "not measured".
                           With --group-by, output collapses to {"group_by": "<mode>", "groups": [{key, count}]}.
                           With --baseline, collapses to {baseline, current_row_count, added: N, removed: N}.
                           Useful for dashboards and agent context windows where the rows are noise.
@@ -1505,6 +1509,7 @@ function printFormattedQuery(
       format: opts.format,
       recipeId: opts.recipeId,
       badgeStyle: opts.badgeStyle,
+      isMeasured: opts.format !== "badge" || readIsMeasured({ ...opts, sql }),
       projectRoot: getProjectRoot(),
     });
     if (!formatted.ok) {
@@ -1570,15 +1575,15 @@ function runGroupedQuery(opts: {
   }
 
   const grouped = groupRowsBy(rows, bucketize.fn, bucketize.noBucketLabel);
+  const isCounted = !opts.summary || readIsMeasured(opts);
+  const counts = grouped.map(({ key, count }) => ({
+    key,
+    count: isCounted ? count : null,
+  }));
 
   if (opts.json) {
     if (opts.summary) {
-      console.log(
-        JSON.stringify({
-          group_by: opts.groupBy,
-          groups: grouped.map((g) => ({ key: g.key, count: g.count })),
-        }),
-      );
+      console.log(JSON.stringify({ group_by: opts.groupBy, groups: counts }));
     } else {
       console.log(
         JSON.stringify({
@@ -1597,11 +1602,13 @@ function runGroupedQuery(opts: {
   }
   if (opts.summary) {
     console.log(`group_by: ${opts.groupBy}`);
-    for (const g of grouped) console.log(`  ${g.key}: ${g.count}`);
+    for (const { key, count } of counts) {
+      console.log(`  ${key}: ${count ?? "not measured"}`);
+    }
     return;
   }
   console.log(`group_by: ${opts.groupBy}`);
-  console.table(grouped.map((g) => ({ key: g.key, count: g.count })));
+  console.table(counts);
 }
 
 function runSaveBaseline(opts: {
@@ -1695,15 +1702,12 @@ function runBaselineDiff(opts: {
   }
 
   if (opts.summary) {
-    const added = result.added as number;
-    const removed = result.removed as number;
-    if (opts.json) {
-      console.log(JSON.stringify(result));
-    } else {
-      console.log(
-        `baseline "${result.baseline.name}": ${result.baseline.row_count} rows → ${result.current_row_count} rows  (+${added} / -${removed})`,
-      );
-    }
+    const { baseline, current_row_count, added, removed } = result;
+    console.log(
+      opts.json
+        ? JSON.stringify(result)
+        : `baseline "${baseline.name}": ${baseline.row_count} rows → ${current_row_count === null ? "not measured" : `${current_row_count} rows  (+${added} / -${removed})`}`,
+    );
     return;
   }
 

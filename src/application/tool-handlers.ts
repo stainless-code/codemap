@@ -83,6 +83,7 @@ import { IndexLockHeldError } from "./index-lock";
 import { ingestChurnFromJsonFile } from "./ingest-churn-run";
 import { runIngestCoverageOnDb } from "./ingest-coverage-run";
 import type { McpToolName } from "./mcp-tool-allowlist";
+import { readIsMeasured } from "./missing-data";
 import type { BadgeStyle } from "./output-formatters";
 import {
   formatQueryRows,
@@ -2097,6 +2098,7 @@ function runFormattedQuery(args: {
     format: args.format,
     recipeId: args.recipeId,
     badgeStyle: args.badgeStyle,
+    isMeasured: args.format !== "badge" || readIsMeasured(args),
     projectRoot: args.root,
   });
   if (!formatted.ok) return err(formatted.error);

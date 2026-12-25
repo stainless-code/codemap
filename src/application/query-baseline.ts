@@ -3,6 +3,7 @@ import { diffRows } from "../diff-rows";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { answerActions } from "./answer-notes";
 import { hydrateEditRows, isEditRecipe } from "./edit-rows";
+import { isMeasured } from "./missing-data";
 import type { QueryBindValue } from "./query-engine";
 import { enrichQueryError } from "./query-errors";
 import { getQueryRecipeIdentity } from "./query-recipes";
@@ -28,9 +29,9 @@ export interface QueryBaselineDiffPayload {
 
 export interface QueryBaselineDiffSummaryPayload {
   baseline: QueryBaselineMeta;
-  current_row_count: number;
-  added: number;
-  removed: number;
+  current_row_count: number | null;
+  added: number | null;
+  removed: number | null;
 }
 
 export interface QueryBaselineError {
@@ -136,6 +137,14 @@ export function compareQueryBaseline(opts: {
     };
 
     if (opts.summary) {
+      if (!isMeasured(db, opts)) {
+        return {
+          baseline: meta,
+          current_row_count: null,
+          added: null,
+          removed: null,
+        };
+      }
       return {
         baseline: meta,
         current_row_count: currentRows.length,

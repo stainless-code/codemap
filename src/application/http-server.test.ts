@@ -460,7 +460,7 @@ describe("http-server — POST /tool/query", () => {
     });
     expect(r.status).toBe(200);
     expect(r.headers.get("content-type")).toContain("text/plain");
-    expect(await r.text()).toBe("codemap: 1 issue");
+    expect(await r.text()).toBe("codemap: 1 found");
   });
 
   it("format=badge badge_style=json returns application/json", async () => {
@@ -476,9 +476,11 @@ describe("http-server — POST /tool/query", () => {
     });
     expect(r.status).toBe(200);
     expect(r.headers.get("content-type")).toContain("application/json");
-    const doc = (await r.json()) as { schema: string; count: number };
-    expect(doc.schema).toBe("codemap-badge/v1");
-    expect(doc.count).toBe(1);
+    expect(await r.json()).toMatchObject({
+      schemaVersion: 1,
+      message: "1 found",
+      count: 1,
+    });
   });
 
   it("format=annotations returns text/plain", async () => {

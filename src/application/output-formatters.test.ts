@@ -11,7 +11,6 @@ import { join } from "node:path";
 
 import { applyDiffPayload } from "./apply-engine";
 import {
-  buildBadgeSummary,
   buildCodeClimateFingerprint,
   buildMessageText,
   detectLocationColumn,
@@ -451,76 +450,33 @@ describe("formatCodeClimate", () => {
 });
 
 describe("formatBadge", () => {
-  it("markdown clean when no locatable rows", () => {
+  const rows = [
+    { file_path: "a.ts", name: "foo" },
+    { kind: "noise" },
+    { file_path: "b.ts", name: "bar" },
+  ];
+
+  it.each([
+    ["counts the rows with a place", rows, true, "codemap: 2 found"],
+    ["says 0 found", [], true, "codemap: 0 found"],
+    ["says not measured", [], false, "codemap: not measured"],
+  ])("%s", (_, given, isMeasured, text) => {
+    expect(formatBadge({ rows: given, isMeasured })).toBe(text);
+  });
+
+  it.each([
+    [rows, true, { message: "2 found", color: "blue", count: 2 }],
+    [[], true, { message: "0 found", color: "blue", count: 0 }],
+    [[], false, { message: "not measured", color: "lightgrey", count: null }],
+  ])("as JSON for shields.io: %j, measured %p", (given, isMeasured, badge) => {
     expect(
-      formatBadge({ rows: [{ kind: "TODO" }], recipeId: "index-summary" }),
-    ).toBe("codemap: clean");
-  });
-
-  it("markdown pluralizes issue count from locatable rows only", () => {
-    expect(
-      formatBadge({
-        rows: [
-          { file_path: "a.ts", name: "foo" },
-          { kind: "noise" },
-          { file_path: "b.ts", name: "bar" },
-        ],
-        recipeId: "deprecated-symbols",
-      }),
-    ).toBe("codemap: 2 issues");
-  });
-
-  it("markdown singular for one issue", () => {
-    expect(
-      formatBadge({
-        rows: [{ file_path: "a.ts", name: "foo" }],
-        recipeId: "deprecated-symbols",
-      }),
-    ).toBe("codemap: 1 issue");
-  });
-
-  it("json emits codemap-badge/v1", () => {
-    const doc = JSON.parse(
-      formatBadgeJson({
-        rows: [{ file_path: "a.ts", name: "foo" }],
-        recipeId: "deprecated-symbols",
-      }),
-    );
-    expect(doc).toEqual({
-      schema: "codemap-badge/v1",
-      label: "codemap",
-      message: "1 issue",
-      count: 1,
-      status: "fail",
-    });
-  });
-
-  it("json clean when no locatable rows", () => {
-    const doc = JSON.parse(
-      formatBadgeJson({ rows: [], recipeId: "index-summary" }),
-    );
-    expect(doc).toMatchObject({
-      schema: "codemap-badge/v1",
-      count: 0,
-      status: "pass",
-      message: "clean",
-    });
+      JSON.parse(formatBadgeJson({ rows: given, isMeasured })),
+    ).toStrictEqual({ schemaVersion: 1, label: "codemap", ...badge });
   });
 
   it("countLocatableFindings matches locatable row semantics", () => {
-    const rows = [{ kind: "TODO" }, { file_path: "a.ts" }];
-    expect(countLocatableFindings(rows)).toBe(1);
+    expect(countLocatableFindings(rows)).toBe(2);
     expect(hasLocatableRows(rows)).toBe(true);
-  });
-
-  it("buildBadgeSummary matches markdown/json count", () => {
-    const rows = [{ file_path: "a.ts" }, { file_path: "b.ts" }];
-    const summary = buildBadgeSummary({ rows, recipeId: "fan-in" });
-    expect(summary).toMatchObject({
-      count: 2,
-      status: "fail",
-      message: "2 issues",
-    });
   });
 });
 

@@ -11,6 +11,7 @@ import {
 import type { Bucketizer, GroupByMode } from "../group-by";
 import type { CodemapDatabase } from "../sqlite-db";
 import { hydrateEditRows } from "./edit-rows";
+import { isMeasured } from "./missing-data";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
 
@@ -29,14 +30,14 @@ export interface ExecuteQueryOpts {
 
 export type QueryResultPayload =
   | unknown[]
-  | { count: number }
+  | { count: number | null }
   | {
       group_by: GroupByMode;
       groups: unknown[];
     }
   | {
       group_by: GroupByMode;
-      groups: Array<{ key: string; count: number }>;
+      groups: Array<{ key: string; count: number | null }>;
     };
 
 export interface ExecuteQueryError {
@@ -90,9 +91,13 @@ function executeQueryOnDb(
       const grouped = groupRowsBy(rows, bucketize.fn, bucketize.noBucketLabel);
 
       if (opts.summary) {
+        const isCounted = isMeasured(db, opts);
         return {
           group_by: opts.groupBy,
-          groups: grouped.map((g) => ({ key: g.key, count: g.count })),
+          groups: grouped.map(({ key, count }) => ({
+            key,
+            count: isCounted ? count : null,
+          })),
         };
       }
       return {
@@ -102,7 +107,7 @@ function executeQueryOnDb(
     }
 
     if (opts.summary) {
-      return { count: rows.length };
+      return { count: isMeasured(db, opts) ? rows.length : null };
     }
 
     return rows;

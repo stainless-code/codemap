@@ -168,6 +168,72 @@ LEFT JOIN coverage c ON c.file_path = s.file_path`,
   });
 });
 
+describe("a count of what was not measured", () => {
+  const project = createProject({
+    "a.ts": 'import "./b";\nexport function a() {}',
+    "b.ts": "export const b = 1;",
+  });
+
+  it.each([
+    [["--recipe", "symbols-by-crap-score", "--summary"], "count: not measured"],
+    [
+      ["--recipe", "symbols-by-crap-score", "--summary", "--json"],
+      '{"count":null}',
+    ],
+    [["--recipe", "clones", "--summary", "--json"], '{"count":null}'],
+    [["--recipe", "rule-violations", "--summary", "--json"], '{"count":null}'],
+    [["--recipe", "find-console-calls", "--summary"], "count: 0"],
+    [["--recipe", "find-console-calls", "--summary", "--json"], '{"count":0}'],
+    [["--recipe", "fan-in", "--summary", "--json"], '{"count":1}'],
+    [
+      ["--recipe", "symbols-by-crap-score", "--format", "badge"],
+      "codemap: not measured",
+    ],
+    [
+      ["--recipe", "symbols-by-crap-score", "--position", "--format", "badge"],
+      "codemap: not measured",
+    ],
+    [
+      ["--recipe", "find-console-calls", "--format", "badge"],
+      "codemap: 0 found",
+    ],
+    [["--recipe", "fan-in", "--format", "badge"], "codemap: 1 found"],
+  ])("%p prints %s", (args, answer) => {
+    const result = project.run("query", ...args);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim()).toBe(answer);
+  });
+
+  it("is not measured in every group", () => {
+    const args = [
+      "--summary",
+      "--group-by",
+      "directory",
+      "SELECT 'src/a.ts' AS path, COUNT(*) FROM coverage",
+    ];
+    expect(project.run("query", ...args).stdout).toBe(
+      "group_by: directory\n  src: not measured\n",
+    );
+    expect(JSON.parse(project.run("query", "--json", ...args).stdout)).toEqual({
+      group_by: "directory",
+      groups: [{ key: "src", count: null }],
+    });
+  });
+
+  it("is not compared with a baseline", () => {
+    const measured = createProject({ "a.ts": "export function a() {}" });
+    const recipe = ["--recipe", "files-by-coverage"];
+    measured.run("query", ...recipe, "--save-baseline");
+    const compare = [...recipe, "--baseline", "--summary"];
+    expect(
+      JSON.parse(measured.run("query", "--json", ...compare).stdout),
+    ).toMatchObject({ current_row_count: null, added: null, removed: null });
+    expect(measured.run("query", ...compare).stdout).toBe(
+      'baseline "files-by-coverage": 0 rows → not measured\n',
+    );
+  });
+});
+
 describe("a gate on data that is missing", () => {
   const project = createProject({ "a.ts": "export function a() {}" });
 
@@ -465,6 +531,69 @@ describe("over MCP and HTTP", () => {
     ],
     ["decision_surface", { sql: "SELECT * FROM clone_groups" }],
   ])("%s says it once, for %p", async (name, args) => {
+    const content = await askMcp(name, args);
+    expect(content.filter((text) => text.includes(CLONES_OFF))).toHaveLength(1);
+    expect(content.findLast((text) => text.includes(CLONES_OFF))).toStartWith(
+      "@codemap/warning\n",
+    );
+
+    const { warning } = await askHttp(name, args);
+    expect(warning).toContain(CLONES_OFF);
+  });
+
+  const grouped = (sql: string) => ({
+    sql,
+    summary: true,
+    group_by: "directory",
+  });
+  it.each([
+    ["query_recipe", { recipe: "clones", summary: true }, { count: null }],
+    [
+      "query",
+      { sql: "SELECT * FROM clone_groups", summary: true },
+      { count: null },
+    ],
+    [
+      "query",
+      grouped("SELECT 'src/a.ts' AS path, COUNT(*) FROM clone_groups"),
+      { group_by: "directory", groups: [{ key: "src", count: null }] },
+    ],
+    [
+      "query",
+      grouped("SELECT 'src/a.ts' AS path FROM files WHERE path = 'a.ts'"),
+      { group_by: "directory", groups: [{ key: "src", count: 1 }] },
+    ],
+    ["query_recipe", { recipe: "fan-out", summary: true }, { count: 0 }],
+    [
+      "query_batch",
+      {
+        summary: true,
+        statements: ["SELECT * FROM clone_groups", "SELECT * FROM markers"],
+      },
+      [{ count: null }, { count: 0 }],
+    ],
+    [
+      "query_recipe",
+      { recipe: "clones", format: "badge", badge_style: "json" },
+      {
+        schemaVersion: 1,
+        label: "codemap",
+        message: "not measured",
+        color: "lightgrey",
+        count: null,
+      },
+    ],
+  ])(
+    "%s counts nothing as 0 that wasn't measured, for %j",
+    async (name, args, answer) => {
+      const [text = ""] = await askMcp(name, args);
+      expect(JSON.parse(text)).toMatchObject(answer);
+      const { body } = await askHttp(name, args);
+      expect(JSON.parse(body)).toMatchObject(answer);
+    },
+  );
+
+  async function askMcp(name: string, args: object): Promise<string[]> {
     await createCodemap({ root: project.root });
     const server = createMcpServer({ version: "0", root: project.root });
     const client = new Client({ name: "test", version: "0" });
@@ -473,18 +602,15 @@ describe("over MCP and HTTP", () => {
     try {
       const { content } = (await client.callTool({
         name,
-        arguments: args,
+        arguments: { ...args },
       })) as { content: { text: string }[] };
-      expect(
-        content.filter(({ text }) => text.includes(CLONES_OFF)),
-      ).toHaveLength(1);
-      expect(
-        content.findLast(({ text }) => text.includes(CLONES_OFF))?.text,
-      ).toStartWith("@codemap/warning\n");
+      return content.map(({ text }) => text);
     } finally {
       await server.close();
     }
+  }
 
+  async function askHttp(name: string, args: object) {
     const http = createServer(
       (req, res) =>
         void handleRequest(req, res, {
@@ -503,11 +629,11 @@ describe("over MCP and HTTP", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(args),
       });
-      expect(response.status).toBe(200);
-      expect(response.headers.get("X-Codemap-Warning")).toContain(CLONES_OFF);
-      await response.text();
+      const body = await response.text();
+      expect(response.status, body).toBe(200);
+      return { body, warning: response.headers.get("X-Codemap-Warning") };
     } finally {
       http.close();
     }
-  });
+  }
 });
