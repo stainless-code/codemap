@@ -35,7 +35,7 @@ MCP initialize also injects operational **`instructions`** (tool selection playb
 | `gate`              | Evaluate gates defined in project config                            |
 | `decision_surface`  | Result rows with a stable `signal_id` for citing findings            |
 | `verify`            | Check cited `signal_id`s against a decision surface                  |
-| `save_baseline`     | Snapshot rows (`{name, sql? \| recipe?}`)                            |
+| `save_baseline`     | Snapshot rows (`{name, sql? \| recipe?, params?}`)                   |
 | `list_baselines`    | Saved baselines                                                      |
 | `drop_baseline`     | Delete a baseline by name                                            |
 | `ingest_coverage`   | Load Istanbul / LCOV / V8 coverage                                   |

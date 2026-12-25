@@ -677,13 +677,13 @@ describe("MCP server — query_recipe tool", () => {
         arguments: { recipe: "deprecated-symbols", format: "badge" },
       });
       const text = (r as { content: { text: string }[] }).content[0]!.text;
-      expect(text).toBe("codemap: 1 issue");
+      expect(text).toBe("codemap: 1 found");
     } finally {
       await server.close();
     }
   });
 
-  it("returns codemap-badge/v1 with format=badge badge_style=json", async () => {
+  it("returns a shields.io badge with format=badge badge_style=json", async () => {
     const db = openDb();
     try {
       db.run(
@@ -705,9 +705,9 @@ describe("MCP server — query_recipe tool", () => {
       });
       const doc = readJson(r);
       expect(doc).toMatchObject({
-        schema: "codemap-badge/v1",
+        schemaVersion: 1,
+        message: "1 found",
         count: 1,
-        status: "fail",
       });
     } finally {
       await server.close();

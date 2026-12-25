@@ -20,17 +20,17 @@ export interface QueryBaselineMeta {
 
 export interface QueryBaselineDiffPayload {
   baseline: QueryBaselineMeta;
-  current_row_count: number;
+  current_row_count: number | null;
   actions?: readonly RecipeAction[];
-  added: unknown[];
-  removed: unknown[];
+  added: unknown[] | null;
+  removed: unknown[] | null;
 }
 
 export interface QueryBaselineDiffSummaryPayload {
   baseline: QueryBaselineMeta;
-  current_row_count: number;
-  added: number;
-  removed: number;
+  current_row_count: number | null;
+  added: number | null;
+  removed: number | null;
 }
 
 export interface QueryBaselineError {
@@ -43,6 +43,7 @@ export function compareQueryBaseline(opts: {
   bindValues?: QueryBindValue[];
   changedFiles?: Set<string>;
   summary?: boolean;
+  isMeasured: boolean;
   recipeActions?: readonly RecipeAction[];
   recipeId?: string | null;
   root?: string;
@@ -135,6 +136,14 @@ export function compareQueryBaseline(opts: {
       created_at: baselineRow.created_at,
     };
 
+    if (!opts.isMeasured) {
+      return {
+        baseline: meta,
+        current_row_count: null,
+        added: null,
+        removed: null,
+      };
+    }
     if (opts.summary) {
       return {
         baseline: meta,
@@ -170,4 +179,11 @@ export function baselineQueryIncompatibility(args: {
   if (args.group_by !== undefined) offenders.push("group_by");
   if (offenders.length === 0) return undefined;
   return `codemap: baseline cannot be combined with ${offenders.join(", ")} (different output shapes).`;
+}
+
+export function unmeasuredBaselineMessage(
+  name: string,
+  notMeasured: string,
+): string {
+  return `codemap: baseline "${name}" not saved. ${notMeasured}`;
 }
