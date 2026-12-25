@@ -5,7 +5,7 @@ search:
   tags: ["concept"]
 ---
 
-Each rule below comes with an example you can run. The answers are from Codemap 0.14 on its own code, shortened to the columns that matter. To get the same ones:
+Each rule below comes with an example you can run. The answers are from Codemap 0.14 on its own code, shortened to the columns that matter. To get the same ones, [install Codemap](/guides/getting-started#install) 0.14 or later and check out this version:
 
 ```bash
 git clone --depth 1 --branch '@stainless-code/codemap@0.13.1' https://github.com/stainless-code/codemap
@@ -54,7 +54,7 @@ codemap gate
 ```
 
 ```text
-No gates are configured
+No gates are configured (looked in …)
 Gates: pass
 ```
 
@@ -94,8 +94,9 @@ This is what does use the network:
 
 - Installing Codemap downloads it.
 - If your project [pins a version](/guides/getting-started#pin-a-version-for-the-project) that you don't have yet, Codemap downloads that version from GitHub once.
-- In a partial clone, Git fetches missing files from your remote when Codemap reads the history.
-- The [GitHub Action](/guides/github-action) runs on GitHub and uploads its findings to Code Scanning, unless you set `upload-sarif: "false"`.
+- In a partial clone, Git fetches the file contents you don't have yet from your remote, for the commit you are on and for older ones.
+- The [GitHub Action](/guides/github-action) runs on GitHub. It downloads Node, a package-manager detector and Codemap. It uploads its findings to Code Scanning unless you set `upload-sarif: "false"`, and comments on the pull request if you set `pr-comment: "true"`.
+- `codemap serve` answers only your own machine, unless you give it another `--host`.
 - An agent that asks Codemap gets the rows, and usually sends them to its model provider.
 
 ## Honest about its limits
