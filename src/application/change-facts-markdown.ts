@@ -5,6 +5,12 @@ const LISTED = 3;
 
 const NAMES_LISTED = 10;
 
+const CLASS_MEMBER_KINDS: ReadonlySet<string> = new Set([
+  "getter",
+  "method",
+  "setter",
+]);
+
 export function renderChangeFacts(facts: ChangeFacts): string {
   const { base, declarations, list, left_out } = facts;
   const removed = facts.removed_without_use_outside;
@@ -142,7 +148,7 @@ function describeDeclaration(facts: DeclarationFacts): string {
 }
 
 function describeUses(facts: DeclarationFacts): string {
-  const { change, used_in, possible_calls } = facts;
+  const { change, kind, used_in, possible_uses } = facts;
   const { places, files_outside_change, through } = used_in;
   const parts = [
     places.length === 0
@@ -152,12 +158,14 @@ function describeUses(facts: DeclarationFacts): string {
   if (through.length > 0) {
     parts.push(`calls of ${firstOf(through, LISTED)} included`);
   }
-  const { count, first } = possible_calls;
+  const { count, first } = possible_uses;
   if (count > 0) {
     const where =
       count === first.length ? `: ${firstOf(first.map(placeOf), LISTED)}` : "";
     parts.push(
-      `${plural(count, "call")} of that name on an unknown class${where}`,
+      CLASS_MEMBER_KINDS.has(kind)
+        ? `${plural(count, "call")} of that name on an unknown class${where}`
+        : `unknown in ${plural(count, "file")} that take${count === 1 ? "s" : ""} its whole module${where}`,
     );
   }
   return parts.join(", ");

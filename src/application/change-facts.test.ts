@@ -263,32 +263,99 @@ describe("uses", () => {
     });
   });
 
-  it("finds a name that a file takes from import(), require or import *", async () => {
+  const placesOf = ({ used_in, possible_uses }: DeclarationFacts) => {
+    const text = (places: { file_path: string; line_start: number }[]) =>
+      places.map(({ file_path, line_start }) => `${file_path}:${line_start}`);
+    return {
+      certain: text(used_in.places),
+      possible: text(possible_uses.first),
+    };
+  };
+
+  it("finds what a file takes from import * through barrels, not a member of that name on another object", async () => {
+    const lib = (size: number) =>
+      `export function _trim() {\n  return ${size};\n}\nexport interface Shape {\n  size: ${size};\n}\nexport const Shape = ${size};\nfunction hidden() {\n  return ${size};\n}\nexport { hidden as shown };\n`;
+    const facts = await change(
+      {
+        "lib.ts": lib(1),
+        "checks.ts":
+          'export { _trim as trim, Shape, shown } from "./lib";\nexport const text = () => "";\n',
+        "index.ts":
+          'import * as z from "./checks";\nexport * from "./checks";\nexport { z };\nexport default z;\n',
+        "nested.ts": 'export * as core from "./index";\n',
+        "star.ts": 'import * as z from "./index";\n\nz.trim();\n',
+        "named.ts": 'import { z as y } from "./index";\n\ny?.trim();\n',
+        "default.ts": 'import z from "./index";\n\nz\n  .trim();\n',
+        "value.ts":
+          'import { z } from "./index";\n\nexport const all = [z.trim];\n',
+        "deep.ts":
+          'import * as all from "./nested";\n\nall.core.z.trim.bind(1);\n',
+        "component.tsx":
+          'import * as z from "./checks";\n\nexport const page = <z.trim />;\n',
+        "other-object.ts":
+          'import * as z from "./index";\nconst d = " ";\nd.trim();\nz.text().trim();\nz.trimmed.trim();\nconst f = (z: string) => z.trim();\nf(z.text()).trim();\n',
+        "type.ts":
+          'import type * as z from "./index";\n\nexport type S = z.Shape;\n',
+        "alias.ts":
+          'import * as lib from "./lib";\n\nlib.shown();\nlib.hidden();\n',
+        "whole.ts":
+          'import * as z from "./checks";\n\nconst { trim } = z;\ntrim();\n',
+      },
+      { "lib.ts": lib(2) },
+    );
+    expect(placesOf(find(facts, "_trim"))).toEqual({
+      certain: [
+        "component.tsx:3",
+        "deep.ts:3",
+        "default.ts:4",
+        "named.ts:3",
+        "star.ts:3",
+        "value.ts:3",
+      ],
+      possible: ["whole.ts:3"],
+    });
+    const byKind = (kind: string) =>
+      placesOf(facts.list.find((row) => row.kind === kind)!).certain;
+    expect(byKind("interface")).toEqual(["type.ts:3"]);
+    expect(byKind("const")).toEqual([]);
+    expect(placesOf(find(facts, "hidden")).certain).toEqual(["alias.ts:3"]);
+  });
+
+  it("finds what a file takes from import() or require, and says when it can't tell", async () => {
     const lib = (size: number) =>
       `export function load() {\n  return ${size};\n}\nexport default function main() {\n  return ${size};\n}\n`;
     const facts = await change(
       {
         "lib.ts": lib(1),
-        "dynamic.ts":
+        "names.ts":
           'export async function go() {\n  const { load } = await import("./lib");\n  load();\n}\n',
+        "whole.ts":
+          'export async function go() {\n  const lib =\n    await import("./lib");\n  lib.load();\n  lib.default();\n}\n',
         "require.js": 'const { load } = require("./lib");\nload();\n',
-        "star.ts":
-          'import * as lib from "./lib";\nexport const loaders = [lib.load];\n',
+        "require-whole.js": 'const lib = require("./lib");\nlib.load();\n',
         "own.ts":
-          'import * as lib from "./lib";\nfunction load() {}\nload();\nexport { lib };\n',
+          'export async function go() {\n  const { load } = await import("./other");\n  const lib = await import("./lib");\n  load();\n  lib.other();\n}\n',
+        "other.ts": "export function load() {}\n",
+        "lazy.ts": 'export const page = lazy(() => import("./lib"));\n',
+        "renamed.ts":
+          'export async function go() {\n  const { load: run } = await import("./lib");\n  run();\n}\n',
+        "member.js": 'const main = require("./lib").default;\nmain();\n',
       },
       { "lib.ts": lib(2) },
     );
-    const places = (name: string) =>
-      find(facts, name).used_in.places.map(
-        ({ file_path, line_start }) => `${file_path}:${line_start}`,
-      );
-    expect(places("load")).toEqual([
-      "dynamic.ts:3",
-      "require.js:2",
-      "star.ts:2",
-    ]);
-    expect(places("main")).toEqual(["dynamic.ts:2"]);
+    expect(placesOf(find(facts, "load"))).toEqual({
+      certain: [
+        "names.ts:3",
+        "require-whole.js:2",
+        "require.js:2",
+        "whole.ts:4",
+      ],
+      possible: ["lazy.ts:1", "member.js:1", "renamed.ts:2"],
+    });
+    expect(placesOf(find(facts, "main"))).toEqual({
+      certain: ["whole.ts:5"],
+      possible: ["lazy.ts:1", "member.js:1", "renamed.ts:2"],
+    });
   });
 
   it("finds a name that a file imports from a package of this repository, also when the import leads nowhere", async () => {
@@ -301,13 +368,17 @@ describe("uses", () => {
         "lib/src/send.ts": send(1),
         "app/user.ts":
           'import { send as post } from "@me/lib/send";\npost();\n',
+        "app/star.ts": 'import * as lib from "@me/lib/send";\nlib.send();\n',
         "app/other.ts": 'import { send } from "@me/other/send";\nsend();\n',
+        "app/same-name.ts":
+          'import { send } from "@me/lib/send";\nmail.send();\nexport const f = (send: () => void) => send();\n',
       },
       { "lib/src/send.ts": send(2) },
     );
-    expect(find(facts, "send").used_in.places).toEqual([
-      { file_path: "app/user.ts", line_start: 2 },
-    ]);
+    expect(placesOf(find(facts, "send"))).toEqual({
+      certain: ["app/star.ts:2", "app/user.ts:2"],
+      possible: [],
+    });
   });
 
   it("counts calls through an interface, and says how many calls have an unknown class", async () => {
@@ -330,7 +401,7 @@ describe("uses", () => {
         files_outside_change: 1,
         through: ["Store.save"],
       },
-      possible_calls: {
+      possible_uses: {
         count: 1,
         first: [{ file_path: "untyped.ts", line_start: 1 }],
       },

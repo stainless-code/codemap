@@ -17,6 +17,7 @@ import {
   ENTRY_NAME_SQL,
   findNewImportCycles,
   findRemovedExportsInUse,
+  OFFERS_SQL,
 } from "./change-exports";
 import type {
   ImportCycle,
@@ -28,8 +29,8 @@ import {
   findFilesWithoutChange,
   sortChangedFiles,
 } from "./change-files";
-import { findCallsOnUnknownClass, OFFERS_SQL, readUses } from "./change-uses";
-import type { CallPlace, Uses } from "./change-uses";
+import { readUses } from "./change-uses";
+import type { CallPlace, FoundUses, Uses } from "./change-uses";
 import { createNearestTest } from "./nearest-test";
 import type { NearestTest } from "./nearest-test";
 import { readSnapshot } from "./read-snapshot";
@@ -67,7 +68,7 @@ export interface DeclarationFacts {
     now_function: string | null;
   };
   used_in: Uses;
-  possible_calls: { count: number; first: CallPlace[] };
+  possible_uses: { count: number; first: CallPlace[] };
   nearest_test?: NearestTest | null;
   coverage_pct: number | null;
 }
@@ -195,9 +196,8 @@ function describeChange(
   };
 }
 
-interface RankedChange extends DeclarationChange {
+interface RankedChange extends DeclarationChange, FoundUses {
   declaration: Declaration;
-  uses: Uses;
 }
 
 function rankChanges(
@@ -220,7 +220,7 @@ function rankChanges(
     ...readUses(db, present, changedPaths),
   ]);
   return ranked
-    .map((change) => ({ ...change, uses: uses.get(change.declaration)! }))
+    .map((change) => ({ ...change, ...uses.get(change.declaration)! }))
     .sort(byUsesThenSize);
 }
 
@@ -264,19 +264,9 @@ function describeListed(
 ): DeclarationFacts[] {
   const positionOf = readFunctionPositions(db);
   const nearestTest = createNearestTest(db, root);
-  const possibleCalls = findCallsOnUnknownClass(
-    db,
-    listed.flatMap(({ after }) =>
-      after?.is_member === true ? memberName(after) : [],
-    ),
-  );
   const { coverageOf, entriesOf } = readContext(db, listed);
 
   return listed.map(({ change, before, after, declaration, uses, ...rest }) => {
-    const possible =
-      after?.is_member === true
-        ? (possibleCalls.get(memberName(after)) ?? [])
-        : [];
     const needsNearestTest =
       after !== undefined &&
       uses.test_files.length === 0 &&
@@ -309,9 +299,9 @@ function describeListed(
         now_function: after?.most_complex?.name ?? null,
       },
       used_in: uses,
-      possible_calls: {
-        count: possible.length,
-        first: possible
+      possible_uses: {
+        count: rest.possible_uses.length,
+        first: rest.possible_uses
           .slice(0, 3)
           .map(({ file_path, line_start }) => ({ file_path, line_start })),
       },
@@ -320,9 +310,6 @@ function describeListed(
     };
   });
 }
-
-const memberName = ({ name }: Declaration): string =>
-  name.slice(name.lastIndexOf(".") + 1);
 
 function describeExport(
   before: Declaration | undefined,
