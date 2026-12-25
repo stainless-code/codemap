@@ -69,11 +69,29 @@ The report has the count and the limit of each failed gate, and the gates that t
 
 Error-level violations fail the step by default. Set `fail-on: warning` to fail on warnings as well. Notes appear in SARIF and leave the step passing.
 
+## Facts about a pull request
+
+`mode: changes` runs [`codemap changes`](/guides/changes) from the base commit of the pull request. With `pr-comment: true` it posts the Markdown as a comment:
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+- uses: stainless-code/codemap@main # pin a tag or SHA in production
+  with:
+    mode: changes
+    pr-comment: "true"
+    output-path: changes.md
+```
+
+The job needs `pull-requests: write`. Every run posts a new comment.
+
 ## Modes
 
 | `mode`    | Behavior                                                                 |
 | --------- | ------------------------------------------------------------------------ |
 | `audit`   | `codemap audit --base <ref> --format <format>` (default on PRs)          |
+| `changes` | `codemap changes --base <ref>`. Writes Markdown, whatever `format` says |
 | `gate`    | `codemap gate --base <ref> --format sarif`                              |
 | `recipe`  | `codemap query --recipe <id>` — set `recipe` (+ optional `params`)       |
 | `command` | Escape hatch — raw CLI args (split on whitespace, not shell-evaluated) |
@@ -90,7 +108,7 @@ Error-level violations fail the step by default. Set `fail-on: warning` to fail 
 | `mode` / `recipe`   | See Modes                                                              |
 | `params`            | Multiline `key=value` for parametrised recipes (`mode: recipe`); lines starting with `#` are skipped |
 | `baseline`          | Saved baseline name → `query --baseline` (`mode: recipe`)              |
-| `audit-base`        | Git ref for `audit --base`; empty → `github.base_ref` on PRs           |
+| `audit-base`        | Git ref for `audit --base` and `changes --base`; empty → on PRs `github.base_ref` for `audit`, the PR base SHA for `changes` |
 | `gate-base`         | Git ref for `gate --base`: gates and limits come from its merge base with `HEAD`. Defaults to the PR base SHA. |
 | `format`            | Default `sarif`; also `json`, `annotations`, …                         |
 | `output-path`       | Written artifact path (default `codemap.sarif`)                        |

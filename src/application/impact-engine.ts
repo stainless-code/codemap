@@ -230,6 +230,13 @@ function answerImpact(
   return result;
 }
 
+export const CALLS_ON_UNKNOWN_CLASS_SQL = `
+  FROM json_each(?) wanted
+  CROSS JOIN "references" r ON r.name = wanted.value AND r.kind = 'member'
+  CROSS JOIN calls c ON c.file_path = r.file_path
+    AND c.line_start = r.line_start AND c.column_start = r.column_start
+  WHERE c.callee_symbol_id IS NULL AND c.provenance = 'ast'`;
+
 function describeMember(
   db: CodemapDatabase,
   target: ImpactTarget,
@@ -248,14 +255,9 @@ function describeMember(
   );
   const { count } = db
     .query<{ count: number }>(
-      `SELECT COUNT(DISTINCT c.id) AS count
-       FROM "references" r
-       CROSS JOIN calls c ON c.file_path = r.file_path
-         AND c.line_start = r.line_start AND c.column_start = r.column_start
-       WHERE r.name = ? AND r.kind = 'member'
-         AND c.callee_symbol_id IS NULL AND c.provenance = 'ast'`,
+      `SELECT COUNT(DISTINCT c.id) AS count ${CALLS_ON_UNKNOWN_CLASS_SQL}`,
     )
-    .get(target.name)!;
+    .get(JSON.stringify([target.name]))!;
   return {
     ...(bases.size > 0 && {
       via_base: [...bases.values()].map((base) => ({

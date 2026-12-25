@@ -154,14 +154,9 @@ ${everything}
   const joins: string[] = [];
   if (position) {
     const thingsInGroup = `${quoteText(things)} || CASE WHEN groups.in_tests THEN ' in tests' ELSE ' outside tests' END`;
-    tables.push(`positions AS (
-SELECT in_tests, value,
-  SUM(COUNT(*)) OVER (PARTITION BY in_tests ORDER BY value) - COUNT(*) AS smaller
-FROM measured WHERE value IS NOT NULL GROUP BY in_tests, value),
-groups AS (
-SELECT in_tests, COUNT(value) AS compared FROM measured GROUP BY in_tests)`);
+    tables.push(positionsSql("in_tests"));
     columns.push(
-      `CASE WHEN compared >= ${MIN_COMPARED} THEN 1000 * smaller / compared / 10.0 END AS position_pct`,
+      `${POSITION_SQL} AS position_pct`,
       `CASE WHEN compared >= ${MIN_COMPARED}
     THEN compared || ' ' || ${thingsInGroup}
     ELSE ${thingsInGroup} || ': ' || compared || ', a position needs ${MIN_COMPARED}' END AS compared_with`,
@@ -186,6 +181,41 @@ WHERE (value ->> 0, value ->> 1) IN (
 SELECT ${columns.join(",\n  ")}
 FROM listed
 ${joins.join("\n")}`;
+}
+
+const positionsSql = (group: string): string => `positions AS (
+SELECT ${group}, value,
+  SUM(COUNT(*)) OVER (PARTITION BY ${group} ORDER BY value) - COUNT(*) AS smaller
+FROM measured WHERE value IS NOT NULL GROUP BY ${group}, value),
+groups AS (
+SELECT ${group}, COUNT(value) AS compared FROM measured GROUP BY ${group})`;
+
+const POSITION_SQL = `CASE WHEN compared >= ${MIN_COMPARED} THEN 1000 * smaller / compared / 10.0 END`;
+
+type FunctionMeasure = "cognitive_complexity" | "lines";
+
+export function readFunctionPositions(
+  db: CodemapDatabase,
+): (measure: FunctionMeasure, value: number | null) => number | null {
+  const rows = db
+    .query<{ measure: string; value: number; position_pct: number | null }>(
+      `WITH functions AS MATERIALIZED (
+  SELECT body_line_count, cognitive_complexity FROM symbols
+  WHERE body_line_count IS NOT NULL AND file_path NOT IN (SELECT path FROM test_files)
+),
+measured AS (
+  SELECT 'lines' AS measure, body_line_count AS value FROM functions
+  UNION ALL
+  SELECT 'cognitive_complexity', cognitive_complexity FROM functions
+),
+${positionsSql("measure")}
+SELECT measure, value, ${POSITION_SQL} AS position_pct FROM positions JOIN groups USING (measure)`,
+    )
+    .all();
+  const positions = new Map(
+    rows.map((row) => [`${row.measure} ${row.value}`, row.position_pct]),
+  );
+  return (measure, value) => positions.get(`${measure} ${value}`) ?? null;
 }
 
 function thingSql(rows: string, { column, path, name }: RecipeMeasure) {

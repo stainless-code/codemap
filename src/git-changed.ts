@@ -6,6 +6,7 @@ import {
 } from "./application/git-tree";
 import { createDiskSpelling } from "./disk-spelling";
 import { gitSpawnEnv } from "./git-env";
+import { projectRepoPrefix } from "./repo-paths";
 
 export function getFilesChangedSince(
   ref: string,
@@ -88,6 +89,66 @@ export function getFilesChangedSince(
     ok: true,
     files: new Set([...diffFiles, ...statusFiles].map(spell)),
   };
+}
+
+export interface ChangedFile {
+  before?: string;
+  after?: string;
+}
+
+export function readFilesChangedToWorkingTree(
+  commit: string,
+  root: string,
+): { files: ChangedFile[]; outside_project: number } {
+  const run = (args: string[]): string[] => {
+    const { status, stdout, stderr } = spawnSync("git", args, {
+      cwd: root,
+      maxBuffer: GIT_PATH_BUFFER_BYTES,
+      env: { ...gitSpawnEnv(root), GIT_OPTIONAL_LOCKS: "0" },
+    });
+    if (status !== 0) {
+      throw new Error(
+        `codemap: git ${args[0]} failed (${stderr.toString().trim()})`,
+      );
+    }
+    return stdout.toString().split("\0").filter(Boolean);
+  };
+  const records = run([
+    "diff",
+    "--name-status",
+    "-z",
+    "--find-renames=50%",
+    "-l1000",
+    "--no-ext-diff",
+    "--ignore-submodules=dirty",
+    commit,
+  ]);
+  const untracked = run(["ls-files", "--others", "--exclude-standard", "-z"]);
+
+  const prefix = projectRepoPrefix(root);
+  const inProject = (path: string): string | undefined => {
+    if (prefix === "") return path;
+    return path.startsWith(`${prefix}/`)
+      ? path.slice(prefix.length + 1)
+      : undefined;
+  };
+  const spell = createDiskSpelling(root) ?? ((path: string) => path);
+  const files: ChangedFile[] = untracked.map((path) => ({
+    after: spell(path),
+  }));
+  let outside = 0;
+  for (let i = 0; i < records.length;) {
+    const status = records[i++]!;
+    const isRename = status.startsWith("R");
+    const first = inProject(records[i++]!);
+    const second = isRename ? inProject(records[i++]!) : first;
+    const file: ChangedFile = {};
+    if (first !== undefined && status !== "A") file.before = first;
+    if (second !== undefined && status !== "D") file.after = spell(second);
+    if (file.before === undefined && file.after === undefined) outside++;
+    else files.push(file);
+  }
+  return { files, outside_project: outside };
 }
 
 export const PATH_COLUMNS = [

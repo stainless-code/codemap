@@ -689,10 +689,10 @@ it("annotates failed gates in config order and lists them first in markdown", ()
   const markdown = run("gate", "--format", "markdown");
   expect(markdown.code).toBe(1);
   expect(markdown.out.match(/^### .+$/gm)).toEqual([
-    "### review entry",
-    "### block entry",
-    "### mention entry",
-    "### within limit",
+    "### `review entry`",
+    "### `block entry`",
+    "### `mention entry`",
+    "### `within limit`",
   ]);
 });
 

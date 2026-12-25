@@ -58,6 +58,7 @@ codemap show runQueryCmd
 codemap show foo --kind function --in src/cli
 codemap snippet runQueryCmd --json
 codemap impact handleQuery            # blast radius (callers / dependents)
+codemap changes --base main           # facts about a change, for a review
 codemap affected --json               # changed sources → tests to run
 codemap trace --from createCodemap --to openDatabase
 codemap explore handleQuery executeQuery --depth 1

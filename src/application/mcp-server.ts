@@ -17,6 +17,7 @@ import {
 } from "../runtime";
 import { assembleMcpInstructions, listSkillTopics } from "./agent-content";
 import { mcpNotes } from "./answer-notes";
+import { CHANGE_FACTS } from "./change-facts-name";
 import { buildMcpInstructionsCodebaseMapAppendix } from "./context-engine";
 import {
   formatIndexFreshnessMcpBlock,
@@ -59,6 +60,7 @@ import {
   applyDiffInputArgsSchema,
   applyRowsArgsSchema,
   auditArgsSchema,
+  changesArgsSchema,
   gateArgsSchema,
   contextArgsSchema,
   decisionSurfaceArgsSchema,
@@ -70,6 +72,7 @@ import {
   handleApplyDiffInput,
   handleApplyRows,
   handleAudit,
+  handleChanges,
   handleAffected,
   handleContext,
   handleDropBaseline,
@@ -216,6 +219,7 @@ export function createMcpServer(opts: ServerOpts): McpServer {
   maybeRegister("show", () => registerShowTool(server, opts));
   maybeRegister("snippet", () => registerSnippetTool(server, opts));
   maybeRegister("impact", () => registerImpactTool(server));
+  maybeRegister(CHANGE_FACTS, () => registerChangesTool(server, opts));
   maybeRegister("affected", () => registerAffectedTool(server, opts));
   maybeRegister("trace", () => registerTraceTool(server, opts));
   maybeRegister("explore", () => registerExploreTool(server, opts));
@@ -463,6 +467,18 @@ function registerAffectedTool(server: McpServer, opts: ServerOpts): void {
       inputSchema: affectedArgsSchema,
     }),
     async (args) => wrapToolResult(await handleAffected(args, opts.root)),
+  );
+}
+
+function registerChangesTool(server: McpServer, opts: ServerOpts): void {
+  server.registerTool(
+    CHANGE_FACTS,
+    withToolAnnotations(CHANGE_FACTS, {
+      description:
+        'Facts about a change, from the merge base with `base` to the working tree, for whoever reviews or continues it. For each function, method, class, component and type that was added, changed, removed or moved: where it is used and how many of those files the change doesn\'t touch, lines and cognitive complexity before and after with their position in the project, tests that use it or the nearest one, package entries that export it. Also: exports of packages that came or went, removed exports that are still imported, new import cycles, and what Codemap can\'t know. No judgement. `format`: "markdown" (default, short) or "json" (every place of use). The first call for a base commit builds its index; later calls reuse it.',
+      inputSchema: changesArgsSchema,
+    }),
+    async (args) => wrapToolResult(await handleChanges(args, opts.root)),
   );
 }
 

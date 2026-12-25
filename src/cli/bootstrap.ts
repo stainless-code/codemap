@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 
+import { CHANGE_FACTS } from "../application/change-facts-name";
 import { RENAMED_COMMANDS, renamedMessage } from "../renames";
 import { CODEMAP_VERSION } from "../version";
 
@@ -33,6 +34,9 @@ Validate (compare on-disk SHA-256 to indexed hash):
 Context (project snapshot envelope for any agent):
   codemap context [--compact] [--for "<intent>"] [--include-snippets]
 
+Facts about a change (what it touches, who uses that, size, tests):
+  codemap ${CHANGE_FACTS} [--base <ref>] [--limit N] [--json]
+
 Audit (structural drift — baseline snapshots or git ref):
   codemap audit [--baseline <prefix>] [--base <ref>] [--json] [--ci] ...
 
@@ -51,7 +55,7 @@ PR comment renderer (audit/SARIF → markdown summary):
   codemap pr-comment <file> [--shape audit|sarif] [--json]   # - for stdin
 
 MCP server (Model Context Protocol — for agent hosts):
-  codemap mcp                                        # stdio JSON-RPC (24 tools; watcher default-ON)
+  codemap mcp                                        # stdio JSON-RPC (25 tools; watcher default-ON)
   # CLI parity: query batch, trace, explore, node, file, schema, symbols, context --include-snippets
 
 HTTP server (for non-MCP consumers — CI scripts, curl, IDE plugins):
@@ -157,6 +161,7 @@ export function validateIndexModeArgs(rest: string[]): void {
   if (rest[0] === "snippet") return;
   if (rest[0] === "impact") return;
   if (rest[0] === "affected") return;
+  if (rest[0] === CHANGE_FACTS) return;
   if (rest[0] === "apply") return;
   if (rest[0] === "ingest-coverage") return;
   if (rest[0] === "ingest-churn") return;

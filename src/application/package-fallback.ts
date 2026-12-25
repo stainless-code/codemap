@@ -183,6 +183,7 @@ export function walkWithPackages(
   changedPaths: readonly string[],
   maxDepth: number,
   goneImporters: ReadonlyMap<string, readonly string[]>,
+  isGoal?: (file: string) => boolean,
 ): Map<string, ReachedFile> {
   const seen = new Map<string, ReachedFile>();
   const visited = new Set<Dependents>();
@@ -205,6 +206,7 @@ export function walkWithPackages(
       seen.set(file, { depth, unfollowedImport });
     }
     if (depth === maxDepth) break;
+    if (isGoal !== undefined && frontier.some(isGoal)) break;
     next = new Map();
     for (const { importer, target } of importersOf(frontier)) {
       reach(importer, seen.get(target)?.unfollowedImport);

@@ -396,7 +396,7 @@ it("shows the count, the limit and the changed limit in every format", () => {
     `::error::No old names: ${count}`,
   ]);
   const markdown = as("markdown");
-  expect(markdown).toContain(`- ${notice}`);
+  expect(markdown).toContain(`- \`${notice}\``);
   expect(markdown).toContain(`fail (error): ${count}`);
 
   const sarif = as("sarif");
@@ -418,7 +418,7 @@ it("shows the count, the limit and the changed limit in every format", () => {
   const file = join(root, "gate.sarif");
   writeFileSync(file, sarif);
   const comment = run(root, "pr-comment", file).out;
-  expect(comment).toContain(`- ${notice}`);
+  expect(comment).toContain(`- \`${notice}\``);
   expect(comment).toContain(`No old names: ${count}`);
 });
 

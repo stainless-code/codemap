@@ -1,0 +1,297 @@
+import { isAddedWithoutUseOutside } from "./change-facts";
+import type { ChangeFacts, DeclarationFacts, Measured } from "./change-facts";
+import type { CallPlace } from "./change-uses";
+import { code } from "./markdown-code";
+
+const LISTED = 3;
+
+const NAMES_LISTED = 10;
+
+const CLASS_MEMBER_KINDS: ReadonlySet<string> = new Set([
+  "getter",
+  "method",
+  "setter",
+]);
+
+export function renderChangeFacts(facts: ChangeFacts): string {
+  const { base, declarations, list, left_out } = facts;
+  const removed = facts.removed_without_use_outside;
+  const total = list.length + left_out;
+  const groups = Map.groupBy(list, (listed) =>
+    isAddedWithoutUseOutside(listed, listed.used_in) ? "short" : "full",
+  );
+  const short = groups.get("short") ?? [];
+  const sections = [
+    `## Changes since ${code(base.ref)} (${base.commit.slice(0, 8)})`,
+    describeFiles(facts),
+    describeExports(facts),
+  ];
+  if (total + removed.length > 0) {
+    sections.push(
+      `### Declarations\n\n${[
+        counted(declarations.changed, "changed"),
+        counted(declarations.added, "added"),
+        counted(declarations.removed, "removed"),
+        counted(declarations.moved, "moved"),
+        counted(declarations.only_comments, "with changed comments only"),
+      ]
+        .filter(Boolean)
+        .join(
+          ", ",
+        )}. Order: files outside this change that use it, then difference in lines. A share says how many functions of this project (without tests) have a smaller value.`,
+      (groups.get("full") ?? []).map(describeDeclaration).join("\n"),
+    );
+  }
+  if (short.length > 0) {
+    sections.push(
+      "### Added, no use outside this change found except in tests, no package entry exports it",
+      short.map(describeAdded).join("\n"),
+    );
+  }
+  if (removed.length > 0) {
+    sections.push(
+      `Removed, and no file outside this change used or imported them, tests included: ${firstOf(
+        removed.map(({ name }) => name),
+        NAMES_LISTED,
+      )}.`,
+    );
+  }
+  if (left_out > 0) {
+    sections.push(
+      `Left out: ${left_out} of ${total} declarations. The limit -1 lists all.`,
+    );
+  }
+  sections.push(describeUnknown(facts));
+  return sections.filter(Boolean).join("\n\n");
+}
+
+const placeOf = ({ file_path, line_start }: CallPlace): string =>
+  `${file_path}:${line_start}`;
+
+const counted = (count: number, what: string): string =>
+  count === 0 ? "" : `${count} ${what}`;
+
+const plural = (count: number, one: string): string =>
+  `${count} ${one}${count === 1 ? "" : "s"}`;
+
+function firstOf(items: readonly string[], limit: number): string {
+  const shown = items.slice(0, limit).map(code).join(", ");
+  return items.length > limit ? `${shown} +${items.length - limit}` : shown;
+}
+
+function describeFiles({ files }: ChangeFacts): string {
+  const { changed, compared, tests } = files;
+  if (changed === 0) return "No file differs.";
+  const unchanged = files.without_changed_declarations;
+  const lines = [
+    `${plural(changed, "file")}: ${compared} compared, ${tests} in tests, ${changed - compared - tests} not compared.`,
+  ];
+  if (unchanged.length > 0) {
+    lines.push(
+      `Changed only outside of declarations: ${firstOf(unchanged, LISTED)}.`,
+    );
+  }
+  return lines.join("\n");
+}
+
+function describeExports(facts: ChangeFacts): string {
+  const sameNames = Map.groupBy(facts.package_names, ({ added, removed }) =>
+    [
+      added.length > 0 ? `added ${firstOf(added, NAMES_LISTED)}` : "",
+      removed.length > 0 ? `removed ${firstOf(removed, NAMES_LISTED)}` : "",
+    ]
+      .filter(Boolean)
+      .join("; "),
+  );
+  const packages = [...sameNames].map(
+    ([names, entries]) =>
+      `Exports of ${firstOf(
+        entries.map(({ entry }) => entry),
+        LISTED,
+      )}: ${names}`,
+  );
+  const stillImported = facts.removed_exports_in_use.map(
+    ({ name, file_path, files_outside_change }) =>
+      `${code(name)} is no longer exported by ${code(file_path)}, but still imported by ${firstOf(files_outside_change, LISTED)}`,
+  );
+  const cycles = facts.import_cycles.map(
+    ({ kind, files, path }) =>
+      `New import cycle (${kind}, ${files} files): ${code(path)}`,
+  );
+  return [
+    ...firstLines(packages, "other exports of packages"),
+    ...firstLines(stillImported, "removed exports that are still imported"),
+    ...firstLines(cycles, "new import cycles"),
+  ].join("\n");
+}
+
+function firstLines(lines: readonly string[], what: string): string[] {
+  const shown = lines.slice(0, NAMES_LISTED).map((line) => `- ${line}`);
+  const rest = lines.length - shown.length;
+  return rest === 0 ? shown : [...shown, `- Left out: ${rest} more, ${what}`];
+}
+
+function describeDeclaration(facts: DeclarationFacts): string {
+  const { change, name, kind, moved_from } = facts;
+  const { kind_before } = facts;
+  const what = [
+    change === "moved" ? "" : change,
+    moved_from === null ? "" : `moved from ${code(moved_from)}`,
+    kind_before === null || kind_before === kind ? "" : `was a ${kind_before}`,
+    facts.signature_changed ? "other signature" : "",
+    facts.export === "added" && change !== "added" ? "now exported" : "",
+    facts.export === "removed" && change !== "removed"
+      ? "no longer exported"
+      : "",
+  ];
+  return `- **${code(name)}** ${kind} ${code(placeOf(facts))}: ${[
+    what.filter(Boolean).join(", "),
+    describeUses(facts),
+    describeSize(facts),
+    describeTests(facts),
+    facts.package_entries.length > 0
+      ? `exported by ${firstOf(facts.package_entries, LISTED)}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("; ")}`;
+}
+
+function describeAdded(facts: DeclarationFacts): string {
+  const { name, kind, lines, used_in } = facts;
+  const tests = used_in.test_files.length;
+  return `- ${[
+    `${code(name)} ${kind} ${code(placeOf(facts))}`,
+    describeMeasured("lines", lines, "", `${lines.now}`),
+    ...(tests > 0 ? [`used in ${plural(tests, "test file")}`] : []),
+    ...describePossibleUses(facts),
+  ].join(", ")}`;
+}
+
+function describeUses(facts: DeclarationFacts): string {
+  const { change, used_in } = facts;
+  const { places, files_outside_change, through } = used_in;
+  const parts = [
+    places.length === 0
+      ? "no use outside of tests found"
+      : `${change === "removed" ? "was used" : "used"} in ${plural(places.length, "file")}, ${files_outside_change} outside this change: ${firstOf(places.map(placeOf), LISTED)}`,
+  ];
+  if (through.length > 0) {
+    parts.push(`calls of ${firstOf(through, LISTED)} included`);
+  }
+  return [...parts, ...describePossibleUses(facts)].join(", ");
+}
+
+function describePossibleUses({
+  kind,
+  possible_uses: { count, first },
+}: DeclarationFacts): string[] {
+  if (count === 0) return [];
+  const where =
+    count === first.length ? `: ${firstOf(first.map(placeOf), LISTED)}` : "";
+  return [
+    CLASS_MEMBER_KINDS.has(kind)
+      ? `${plural(count, "call")} of that name on an unknown class${where}`
+      : `unknown in ${plural(count, "file")} that take${count === 1 ? "s" : ""} the whole module${where}`,
+  ];
+}
+
+function describeSize(facts: DeclarationFacts): string {
+  const { name, lines, cognitive_complexity: complexity } = facts;
+  const parts = [
+    describeMeasured("lines", lines, `${lines.base}`, `${lines.now}`),
+  ];
+  if ((complexity.base ?? 0) > 0 || (complexity.now ?? 0) > 0) {
+    const { base_function, now_function } = complexity;
+    const inFunction = (value: number | null, local: string | null): string =>
+      local === null || local === name
+        ? `${value}`
+        : `${value} in ${code(local)}`;
+    parts.push(
+      describeMeasured(
+        "cognitive complexity",
+        complexity,
+        base_function === now_function
+          ? `${complexity.base}`
+          : inFunction(complexity.base, base_function),
+        inFunction(complexity.now, now_function),
+      ),
+    );
+  }
+  return parts.join(", ");
+}
+
+function describeMeasured(
+  what: string,
+  { base, now, position_pct }: Measured,
+  baseText: string,
+  nowText: string,
+): string {
+  const share = position_pct === null ? "" : ` (${position_pct}%)`;
+  if (base === null || base === now) return `${what} ${nowText}${share}`;
+  if (now === null) return `${what} ${baseText}`;
+  return `${what} ${baseText} → ${nowText}${share}`;
+}
+
+function describeTests(facts: DeclarationFacts): string {
+  const { change, used_in, nearest_test, coverage_pct } = facts;
+  const { test_files } = used_in;
+  const parts: string[] = [];
+  if (test_files.length > 0) {
+    const verb = change === "removed" ? "was used" : "used";
+    parts.push(
+      `${verb} in ${plural(test_files.length, "test file")}: ${firstOf(test_files, 1)}`,
+    );
+  } else if (nearest_test === null)
+    parts.push("no test imports its file, also not through other files");
+  else if (nearest_test !== undefined) {
+    const { file_path, imports } = nearest_test;
+    parts.push(
+      `no use in tests found, nearest test ${plural(imports, "import")} away: ${code(file_path)}`,
+    );
+  }
+  if (coverage_pct !== null) parts.push(`${coverage_pct}% covered`);
+  return parts.join(", ");
+}
+
+function describeUnknown({ list, unknown }: ChangeFacts): string {
+  const lines: string[] = [];
+  if (unknown.without_code.length > 0) {
+    const types = unknown.without_code.map(
+      ({ extension, files }) =>
+        `${extension === "" ? "no extension" : code(extension)} ${files}`,
+    );
+    lines.push(
+      `Changed files that aren't TypeScript or JavaScript: ${types.join(", ")}`,
+    );
+  }
+  if (unknown.not_indexed.length > 0) {
+    lines.push(`Not in the index: ${firstOf(unknown.not_indexed, LISTED)}`);
+  }
+  if (unknown.not_parsed.length > 0) {
+    lines.push(`Not parsed: ${firstOf(unknown.not_parsed, LISTED)}`);
+  }
+  if (unknown.not_in_base_index.length > 0) {
+    lines.push(
+      `Not in the index of the base commit: ${firstOf(unknown.not_in_base_index, LISTED)}`,
+    );
+  }
+  if (unknown.outside_project > 0) {
+    lines.push(
+      `${plural(unknown.outside_project, "changed file")} outside of this project folder`,
+    );
+  }
+  if (unknown.unresolved_imports.length > 0) {
+    const sources = unknown.unresolved_imports.map(({ source }) => source);
+    lines.push(
+      `Imports that lead to no file: ${firstOf([...new Set(sources)], LISTED)}`,
+    );
+  }
+  if (list.some(({ package_entries }) => package_entries.length > 0)) {
+    lines.push("Uses of package exports outside this repository");
+  }
+  if (!unknown.is_coverage_measured) lines.push("Coverage wasn't measured");
+  return lines.length === 0
+    ? ""
+    : `### Unknown\n\n${lines.map((line) => `- ${line}`).join("\n")}`;
+}

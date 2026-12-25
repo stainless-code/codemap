@@ -1,3 +1,4 @@
+import { CHANGE_FACTS } from "../application/change-facts-name.js";
 import { unsupportedNodeMessage } from "../sqlite-db.js";
 import {
   isOutcomeAlias,
@@ -422,6 +423,19 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       json: parsed.json,
       noAutoIndex: parsed.noAutoIndex,
     });
+    return;
+  }
+
+  if (rest[0] === CHANGE_FACTS) {
+    const { parseChangesRest, printChangesCmdHelp, runChangesCmd } =
+      await import("./cmd-changes.js");
+    const parsed = parseChangesRest(rest);
+    if (parsed.kind === "help") {
+      printChangesCmdHelp();
+      return;
+    }
+    if (parsed.kind === "error") exitOnParseError(parsed.message);
+    await runChangesCmd({ root, configFile, stateDir, ...parsed });
     return;
   }
 

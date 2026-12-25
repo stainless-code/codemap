@@ -1,0 +1,122 @@
+import { DEFAULT_CHANGE_LIMIT } from "../application/change-facts";
+import { CHANGE_FACTS } from "../application/change-facts-name";
+import { handleChanges } from "../application/tool-handlers";
+import { getProjectRoot } from "../runtime";
+import { bootstrapCodemap } from "./bootstrap-codemap";
+import { emitJsonError, emitToolResult } from "./emit-tool-result";
+
+const COMMAND = `codemap ${CHANGE_FACTS}`;
+
+export function printChangesCmdHelp(): void {
+  console.log(`Usage: ${COMMAND} [--base <ref>] [--limit <N>] [--json]
+
+Facts about a change, for whoever reviews or continues it. The change starts at
+the merge base of <ref> and HEAD and ends at the working tree, with uncommitted
+and untracked files.
+
+For each function, method, class, component, type and constant at the top level
+of a file that was added, changed, removed or moved:
+  - the files that use it, and how many of them this change doesn't touch
+  - lines and cognitive complexity before and after, with the share of this
+    project's functions that have a smaller value
+  - test files that use it, or the nearest one that imports its file
+  - coverage, if \`codemap ingest-coverage\` measured it
+  - package entries that export it
+Also exports that packages gained or lost, removed exports that are still
+imported, new import cycles, and what Codemap can't know about this change.
+
+Order: files outside the change that use the declaration, then the difference
+in lines. Added declarations that nothing outside the change but tests uses and
+no package entry exports come last, with one short line each. Declarations in
+test files are not listed.
+
+Flags:
+  --base <ref>   Branch, tag or commit (default HEAD: uncommitted work only).
+                 The first run for a base commit builds its index under
+                 .codemap/audit-cache/; later runs reuse it.
+  --limit <N>    Declarations to list (default ${DEFAULT_CHANGE_LIMIT}, -1 for all). The last line says
+                 how many are missing.
+  --json         JSON with every place of use, instead of Markdown.
+  --help, -h     Show this help.
+
+Examples:
+  ${COMMAND} --base main
+  ${COMMAND} --base origin/main --json
+  ${COMMAND} --base main | gh pr comment <number> -F -
+`);
+}
+
+interface ChangesRun {
+  base: string | undefined;
+  limit: number | undefined;
+  json: boolean;
+}
+
+export function parseChangesRest(
+  rest: string[],
+):
+  | { kind: "help" }
+  | { kind: "error"; message: string }
+  | ({ kind: "run" } & ChangesRun) {
+  const error = (message: string) => ({
+    kind: "error" as const,
+    message: `${COMMAND}: ${message}`,
+  });
+  const run: ChangesRun = { base: undefined, limit: undefined, json: false };
+  for (let i = 1; i < rest.length; i++) {
+    const [flag, inline] = splitFlag(rest[i]!);
+    if (flag === "--help" || flag === "-h") return { kind: "help" };
+    if (flag === "--json") {
+      run.json = true;
+    } else if (flag === "--base") {
+      const base = inline ?? rest[++i];
+      if (!base || base.startsWith("-")) {
+        return error('"--base" needs a branch, tag or commit.');
+      }
+      run.base = base;
+    } else if (flag === "--limit") {
+      const limit = Number(inline ?? rest[++i] ?? Number.NaN);
+      if (!Number.isInteger(limit) || limit < -1) {
+        return error('"--limit" needs a whole number, or -1 for all.');
+      }
+      run.limit = limit;
+    } else if (flag.startsWith("-")) {
+      return error(`unknown option "${flag}". See \`${COMMAND} --help\`.`);
+    } else {
+      return error(`unexpected "${flag}". A ref goes after --base.`);
+    }
+  }
+  return { kind: "run", ...run };
+}
+
+function splitFlag(argument: string): [flag: string, inline?: string] {
+  const equals = argument.indexOf("=");
+  return argument.startsWith("--") && equals > 0
+    ? [argument.slice(0, equals), argument.slice(equals + 1)]
+    : [argument];
+}
+
+export async function runChangesCmd(
+  opts: ChangesRun & {
+    root: string;
+    configFile: string | undefined;
+    stateDir?: string | undefined;
+  },
+): Promise<void> {
+  const { base, limit, json } = opts;
+  try {
+    await bootstrapCodemap(opts);
+    const result = await handleChanges(
+      { base, limit, format: json ? "json" : "markdown" },
+      getProjectRoot(),
+    );
+    emitToolResult(result, { json, pretty: false });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (json) emitJsonError(message);
+    else {
+      console.error(message);
+      process.exitCode = 1;
+    }
+  }
+}

@@ -1,6 +1,7 @@
 import { ToolAnnotationsSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 
+import { CHANGE_FACTS } from "./change-facts-name";
 import type { McpToolName } from "./mcp-tool-allowlist";
 
 let sdkSupportOverrideForTests: boolean | undefined;
@@ -47,6 +48,11 @@ export const MCP_TOOL_ANNOTATIONS = {
   snippet: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   impact: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   affected: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+  },
+  [CHANGE_FACTS]: {
     readOnlyHint: true,
     destructiveHint: false,
     idempotentHint: true,
