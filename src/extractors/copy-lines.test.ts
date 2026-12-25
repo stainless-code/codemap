@@ -140,7 +140,7 @@ describe("extractCopyLines", () => {
       "if (a) { b(); } else { c(); } try { d(); } catch { e(); } finally { f(); }",
     );
     expect([...parents]).toEqual([-1, 0, 0, 2, -1, 4, 4, 6, 4, 8]);
-    expect([...slots]).toEqual([1, 1, 2, 1, 1, 1, 2, 1, 3, 1]);
+    expect([...slots]).toEqual([2, 2, 4, 2, 2, 2, 4, 2, 6, 2]);
   });
 
   it("ends the block of an element inside an expression", () => {
@@ -148,7 +148,19 @@ describe("extractCopyLines", () => {
       "<div>{isOpen && <Row />}<Field /></div>;",
     );
     expect([...parents]).toEqual([-1, 0, 1, 2, 1]);
-    expect([...slots]).toEqual([1, 1, 1, 1, 1]);
+    expect([...slots]).toEqual([2, 2, 2, 3, 2]);
+  });
+
+  it("puts large items next to each other in a list into one slot", () => {
+    const large = (name: string) => `${name}(a, b, c, d, e, f, g)`;
+    const slotsOf = (source: string) => [...copyLinesFrom(source).slots];
+    const [x, y] = [large("x"), large("y")];
+    expect(slotsOf(`run(${x}, ${y});`)).toEqual([2, 3, 3]);
+    expect(slotsOf(`run(${x} as any, ${y});`)).toEqual([2, 3, 3]);
+    expect(slotsOf(`run(${x}, 1, ${y});`)).toEqual([2, 3, 5]);
+    expect(slotsOf(`run([${x}], ${y});`)).toEqual([2, 3, 5]);
+    expect(slotsOf(`run(a - ${x} - ${y});`)).toEqual([2, 3, 3]);
+    expect(slotsOf(`a = b ? ${x} : ${y};`)).toEqual([2, 2, 4]);
   });
 
   it.each([

@@ -8,6 +8,7 @@ import {
   NODES_WITHOUT_MEANING,
   ONLY_AROUND_CODE,
 } from "../src/extractors/without-meaning";
+import { differencesIn } from "../src/test-helpers/copies";
 import { EverySyntax } from "../src/test-helpers/every-syntax";
 import { checkFinding, readProgram, sourcesIn } from "./check-copies";
 
@@ -64,11 +65,11 @@ function problemsOf(...statements) {
   return problemsOfFinding({ otherPlaces: statements.length, statements });
 }
 
-function problemsOfFinding(finding) {
+function problemsOfFinding(finding, [a, b] = [A, B]) {
   const folder = mkdtempSync(join(tmpdir(), "check-copies-"));
   try {
-    writeFileSync(join(folder, "a.ts"), A);
-    writeFileSync(join(folder, "b.ts"), B);
+    writeFileSync(join(folder, "a.ts"), a);
+    writeFileSync(join(folder, "b.ts"), b);
     return checkFinding(finding, sourcesIn(folder));
   } finally {
     rmSync(folder, { recursive: true });
@@ -143,6 +144,27 @@ it("objects when equal code is listed as different", () => {
   });
   expect(problems).toHaveLength(1);
   expect(problems[0]).toStartWith("listed as different, but equal");
+});
+
+it.each([
+  ["arguments", (x, y) => `run(${x}, ${y})`, 1],
+  ["later operands", (x, y) => `run(ok && ${x} && ${y})`, 1],
+  ["branches of an expression", (x, y) => `run(ok ? ${x} : ${y})`, 2],
+])("agrees with the engine about swapped %s", (_, code, piecesOnlyHere) => {
+  const steps = Array.from({ length: 12 }, (_, n) => `store.step${n}(a, b);`);
+  const sourceWith = (first, second) =>
+    `function total(a, b) {\n${steps.join("\n")}\nreturn ${code(first, second)};\n}`;
+  const [x, y] = ["x", "y"].map((name) => `${name}(a, b, c, d, e, f, 1)`);
+  const sources = [sourceWith(x, y), sourceWith(y, x)];
+  const said = differencesIn({ "a.ts": sources[0], "b.ts": sources[1] });
+  expect(said.a.onlyHere).toHaveLength(piecesOnlyHere);
+  const statement = {
+    ...said,
+    a: { file: "a.ts", ...said.a },
+    b: { file: "b.ts", ...said.b },
+  };
+  const finding = { otherPlaces: 1, statements: [statement] };
+  expect(problemsOfFinding(finding, sources)).toEqual([]);
 });
 
 it("objects when a finding has overlapping places or a wrong count", () => {

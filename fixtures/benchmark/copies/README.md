@@ -28,38 +28,43 @@ Everything else that has a meaning is the same. A place is a run of whole statem
 
 ## Is it true?
 
-`scripts/check-copies.ts` reads the source files again and confirms each finding. It shares no code with the engine, only the parser. It checks that the places exist and hold whole pieces of code, that the code is the same apart from what is listed, that nothing listed is wrong or in fact equal, that the number of lines is right, and that the places of a finding don't overlap.
+This is the goal: every statement is right. `scripts/check-copies.ts` reads the source files again and confirms each finding. It shares no code with the engine, only the parser. It checks that the places exist and hold whole pieces of code, that the code is the same apart from what is listed, that nothing listed is wrong or in fact equal, that the number of lines is right, and that the places of a finding don't overlap.
 
 | Repository        | Findings   | Statements about two places | Wrong |
 | ----------------- | ---------- | --------------------------- | ----- |
-| n8n               | 29,041     | 36,516                      | 0     |
-| vscode            | 28,601     | 35,885                      | 0     |
+| n8n               | 28,996     | 36,468                      | 0     |
+| vscode            | 28,608     | 35,896                      | 0     |
 | cal.com           | 4,110      | 5,338                       | 0     |
-| plotly.js         | 3,164      | 3,974                       | 0     |
-| query             | 3,010      | 4,065                       | 0     |
+| plotly.js         | 3,166      | 3,975                       | 0     |
+| query             | 3,003      | 4,058                       | 0     |
 | date-fns          | 2,391      | 2,780                       | 0     |
 | zod               | 2,007      | 3,888                       | 0     |
 | outline           | 1,961      | 2,375                       | 0     |
-| nest              | 1,462      | 2,131                       | 0     |
+| nest              | 1,462      | 2,128                       | 0     |
 | typescript-eslint | 1,229      | 1,848                       | 0     |
-| excalidraw        | 981        | 1,208                       | 0     |
+| excalidraw        | 982        | 1,209                       | 0     |
 | svelte            | 583        | 683                         | 0     |
 | vite              | 274        | 321                         | 0     |
 | highlight.js      | 16         | 16                          | 0     |
-| **All**           | **78,830** | **101,028**                 | **0** |
+| **All**           | **78,788** | **100,983**                 | **0** |
 
-On the way the check found mistakes that no reading of samples had shown, for example code between two elements that was never compared. On six other repositories, which nobody had used while building the engine, 29 of 24,494 findings were wrong: `accessor` fields, class expressions and `import defer` looked like their common forms. Since the list above exists, babel and webpack, where all 29 were, have none. Its own tests change a true finding in 13 ways and expect an objection.
+On the way the check found mistakes that no reading of samples had shown, for example code between two elements that was never compared. On six other repositories, which nobody had used while building the engine, 29 of 24,494 findings were wrong: `accessor` fields, class expressions and `import defer` looked like their common forms. Since the list above exists, babel and webpack, where all 29 were, have none. In a second round with six more repositories and 41,064 findings, no finding called code the same that isn't. 18 were wrong in two other ways:
+
+- **Equal code was listed as different** (8). An argument or element that only moved in its list was listed twice. And after 20 equal lines whose names didn't fit, the engine stopped looking for more. Now an item may move, and the search goes on.
+- **A place was called a copy of itself** (10). Between two halves of the same file, a line could be matched with itself. The checker saw two overlapping places.
+
+Both are fixed, and angular and three.js, where all 18 were, have none any more. Its own tests change a true finding in 13 ways and expect an objection.
 
 ## Groups
 
 | Repository | Entries for code | Places in them | Most places | Entries for tests | Places in them |
 | ---------- | ---------------- | -------------- | ----------- | ----------------- | -------------- |
-| n8n        | 1,552            | 4,120          | 22          | 6,948             | 20,118         |
-| vscode     | 1,322            | 3,091          | 51          | 6,998             | 20,269         |
+| n8n        | 1,552            | 4,120          | 22          | 6,948             | 20,115         |
+| vscode     | 1,322            | 3,091          | 51          | 6,999             | 20,273         |
 | zod        | 120              | 1,720          | 54          | 139               | 345            |
 | date-fns   | 55               | 387            | 46          | 75                | 251            |
 | outline    | 130              | 305            | 6           | 581               | 1,529          |
-| plotly.js  | 271              | 839            | 24          | 540               | 1,582          |
+| plotly.js  | 271              | 839            | 24          | 540               | 1,581          |
 
 Before, zod's list had 831 pairs of code, 780 of them pairs of its translation files.
 
@@ -99,7 +104,7 @@ Functions from 75 tokens were copied and changed, with the same names, with othe
 
 With 10 other texts, 91.7 % and 91.8 % are in the list. The weak spot are functions of 75 to 100 tokens with three changed lines: 83.8 % on the held-out set.
 
-Renamed files, moved functions, reformatted files and renamed variables in a fifth of the files: 81,941 places checked before and after, 6 of them more often. All 6 are three similar classes in one file of vscode, just at the 70 %.
+Renamed files, moved functions, reformatted files and renamed variables in a fifth of the files: about 82,000 places checked before and after, 6 of them more often. All 6 are three similar classes in one file of vscode, just at the 70 %.
 
 It misses:
 
@@ -121,13 +126,13 @@ Apple M4 Max, one thread. The time after one changed file includes comparing and
 | Compare all                          | 3.0 s   | 2.5 s   |
 | Group                                | 0.1 s   | 0.1 s   |
 | Lines and lookup in a trial database | 202 MB  | 232 MB  |
-| One changed file, median             | 0.3 ms  | 0.4 ms  |
-| One changed file, 99 %               | 10.6 ms | 12.4 ms |
-| One changed file, slowest            | 59 ms   | 225 ms  |
-| Files that need 50 ms or more        | 2       | 16      |
+| One changed file, median             | 0.3 ms  | 0.3 ms  |
+| One changed file, 99 %               | 10.0 ms | 11.3 ms |
+| One changed file, slowest            | 54 ms   | 216 ms  |
+| Files that need 50 ms or more        | 2       | 15      |
 
-What is left has three reasons:
+The goal is 50 ms for one changed file. These are the exceptions:
 
-- **Very long tests**, 12 of the 16 files in vscode, with more than 10,000 lines each. `agentService.test.ts` has 49,314 lines and needs 70 ms to parse and 225 ms for the copies. About 40 % of that writes its lines, the rest compares them with 172 other files.
-- **Data in code**: a file of numbers (176 ms), two syntax definitions (75 ms) and a test with recorded key presses (56 ms) in vscode. Many lines have the same shape, so the numbers alone have 38,000 pairs of lines where a copy could begin.
-- **Files with very many relatives** in n8n: a node that is compared with 730 other files (59 ms), and a credential whose whole family is grouped again (52 ms).
+- **Very long tests**, 11 of the 15 files in vscode, with more than 10,000 lines each. `agentService.test.ts` has 49,314 lines and needs 70 ms to parse and 216 ms for the copies. About 40 % of that writes its lines, the rest compares them with 172 other files.
+- **Data in code**: a file of numbers (178 ms), two syntax definitions (73 ms) and a test with recorded key presses (55 ms) in vscode. Many lines have the same shape, so the numbers alone have 38,000 pairs of lines where a copy could begin.
+- **Files with very many relatives** in n8n: a node that is compared with 730 other files (54 ms), and a credential whose whole family is grouped again (51 ms).

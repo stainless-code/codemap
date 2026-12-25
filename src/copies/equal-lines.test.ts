@@ -1,5 +1,6 @@
 import { expect, it } from "bun:test";
 
+import { copyLinesFrom } from "../test-helpers/copies";
 import { CopyLineWriter } from "./copy-lines";
 import type { CopyLines } from "./copy-lines";
 import { withEqualLinesBetween } from "./equal-lines";
@@ -71,3 +72,43 @@ it("matches as much code as possible, and skips lines of the first place first",
     expect(pairs).toEqual(mostEqualLines(a, b));
   }
 });
+
+it("doesn't match a line of a file with itself", () => {
+  const line: Line = { word: "a", value: "x" };
+  const lines = linesOf([START, START, line, line, line]);
+  const pairs = withEqualLinesBetween(
+    new LinePairs(lines, lines),
+    [[0, 1]],
+    [6, 6],
+  );
+  expect(pairs).toEqual([
+    [0, 1],
+    [1, 2],
+    [3, 4],
+    [4, 5],
+  ]);
+});
+
+it.each([30, 300])(
+  "finds equal lines after %d lines whose names don't fit",
+  (count) => {
+    const linesWith = (line: string) =>
+      copyLinesFrom(`function run(x, y, z) {
+        use(x, y, z);
+        ${line.repeat(count)}
+        z = z;
+        z = z;
+      }`);
+    const lines = new LinePairs(linesWith("x = y;"), linesWith("y = x;"));
+    const start: Pair[] = [
+      [0, 0],
+      [1, 1],
+    ];
+    const end: Pair = [count + 4, count + 4];
+    expect(withEqualLinesBetween(lines, start, end)).toEqual([
+      ...start,
+      [count + 2, count + 2],
+      [count + 3, count + 3],
+    ]);
+  },
+);

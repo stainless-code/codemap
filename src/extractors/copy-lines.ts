@@ -155,6 +155,13 @@ function settingsOf(node: Node): string {
   return settings;
 }
 
+const isAroundExpression = (
+  node: Node,
+): node is Extract<Node, { expression: Node }> =>
+  ONLY_AROUND_CODE.has(node.type) &&
+  !LINES.has(node.type) &&
+  "expression" in node;
+
 function isDeclarationOnly(node: Node): boolean {
   if ("declare" in node && node.declare === true) return true;
   if (node.type === "PropertyDefinition") return node.value === null;
@@ -237,6 +244,11 @@ class Walk {
   #node(node: Child): void {
     if (!node || NODES_WITHOUT_MEANING.has(node.type)) return;
     if (isDeclarationOnly(node)) return;
+    if (isAroundExpression(node)) {
+      this.#writer.placeAt(node.start, node.end - 1);
+      this.#node(node.expression);
+      return;
+    }
     const kind = LINES.has(node.type) ? "line" : "ownLineIfLarge";
     this.#span(node, kind, () => this.#content(node));
   }
@@ -274,10 +286,16 @@ class Walk {
 
   #list(nodes: readonly Child[]): void {
     this.#writer.shape(String(nodes.length));
-    for (const node of nodes) {
-      if (node) this.#node(node);
-      else this.#writer.shape("nothing");
-    }
+    this.#items(nodes);
+  }
+
+  #items(nodes: readonly Child[]): void {
+    this.#writer.list(() => {
+      for (const node of nodes) {
+        if (node) this.#node(node);
+        else this.#writer.shape("nothing");
+      }
+    });
   }
 
   #block(nodes: readonly Child[]): void {
@@ -479,7 +497,9 @@ class Walk {
       first = first.left;
     }
     this.#label(node);
-    this.#list([first, ...operands]);
+    this.#writer.shape(String(operands.length + 1));
+    this.#node(first);
+    this.#items(operands);
   }
 
   #literal(node: NodeOf<"Literal">): void {

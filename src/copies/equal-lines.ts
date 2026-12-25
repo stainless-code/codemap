@@ -3,7 +3,7 @@ import { MatchedLines } from "./line-pairs";
 import type { LinePairs, Pair } from "./line-pairs";
 
 const MAX_COMPARED_LINES = 1_000_000;
-const MAX_REPEATS = 20;
+const MAX_WORK = 1_000_000;
 
 function slotTowards(
   { parents, slots, lastInside }: CopyLines,
@@ -74,6 +74,7 @@ class BestPath {
   readonly #width: number;
   readonly #worth: Float64Array;
   readonly #best: Float64Array;
+  #work = 0;
 
   constructor(matches: readonly Match[]) {
     this.#linesA = [...new Set(matches.map(({ a }) => a))];
@@ -98,7 +99,6 @@ class BestPath {
     let begin = { row: 0, column: 0, isAtColumn: linesB[0] === fromB };
     let { row, column, isAtColumn } = begin;
     this.#update(begin, linesA.length - 1, linesB.length - 1);
-    let unusable = 0;
     while (row < linesA.length && column < linesB.length) {
       const at = row * width + column;
       const own = isAtColumn ? worth[at]! : 0;
@@ -110,8 +110,11 @@ class BestPath {
             isAtColumn: linesB[column + 1] === linesB[column]! + 1,
           };
         } else {
-          if (++unusable === MAX_REPEATS) return;
           worth[at] = 0;
+          if (this.#work > MAX_WORK) {
+            this.#addFirstUsable(begin, add);
+            return;
+          }
           this.#update(begin, row, column);
         }
         ({ row, column, isAtColumn } = begin);
@@ -123,8 +126,21 @@ class BestPath {
     }
   }
 
+  #addFirstUsable(begin: Position, add: (pair: Pair) => boolean): void {
+    let nextColumn = begin.column;
+    for (let row = begin.row; row < this.#linesA.length; row++) {
+      for (let column = nextColumn; column < this.#linesB.length; column++) {
+        if (this.#worth[row * this.#width + column] === 0) continue;
+        if (!add([this.#linesA[row]!, this.#linesB[column]!])) continue;
+        nextColumn = column + 1;
+        break;
+      }
+    }
+  }
+
   #update(begin: Position, lastRow: number, lastColumn: number): void {
     const [best, worth, width] = [this.#best, this.#worth, this.#width];
+    this.#work += (lastRow - begin.row + 1) * (lastColumn - begin.column + 1);
     for (let row = lastRow; row >= begin.row; row--) {
       for (let column = lastColumn; column >= begin.column; column--) {
         const at = row * width + column;
@@ -163,7 +179,7 @@ export function withEqualLinesBetween(
   };
   const addIfUsable = (pair: Pair): boolean => {
     if (matched === undefined) {
-      matched = new MatchedLines(lines, pairs[0]!);
+      matched = new MatchedLines(lines, pairs[0]!, { canMoveInList: true });
       for (const known of all) matched.add(known);
     }
     const isUsable = matched.fits(...pair);
@@ -175,6 +191,7 @@ export function withEqualLinesBetween(
     const pair = pairs[at] ?? end;
     if (next[0] < pair[0] && next[1] < pair[1]) {
       const isAllowed = (a: number, b: number): boolean =>
+        !(lines.isSameFile && a >= b) &&
         areAroundTheSame(lines, a, b, pairs, at);
       addEqualLines(lines, next, pair, isAllowed, addIfUsable);
     }

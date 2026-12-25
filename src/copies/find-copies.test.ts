@@ -161,6 +161,26 @@ describe("findCopies", () => {
     }
   });
 
+  it("doesn't call a place a copy of itself", () => {
+    const list = (...added: number[]) =>
+      `  new Words([${[...Array(60).keys(), ...added].join(", ")}]),`;
+    const copies = copiesIn({
+      "a.ts": `use([\n${[list(), list(1), list(2), list(), list(3)].join("\n")}\n]);`,
+    });
+    expect(copies.length).toBeGreaterThan(0);
+    for (const { a, b } of copies) expect(a.lastLine).toBeLessThan(b.firstLine);
+  });
+
+  it("doesn't call code a copy of the code around it", () => {
+    const nested = (inner: string) => `if (a.b(c, d, e, f, g)) {
+      ${Array.from({ length: 10 }, (_, at) => `h.step${at}(a, c, d);`).join("\n")}
+      ${inner}
+    }`;
+    expect(copiesIn({ "a.ts": nested(nested("")) }).map(placesOf)).toEqual([
+      ["a.ts:2-11", "a.ts:13-22"],
+    ]);
+  });
+
   it("ends a copy that began inside a block with the block", () => {
     const wrapped = (start: string, condition: string) => `
       function check(${start}) {

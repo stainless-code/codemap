@@ -193,7 +193,9 @@ class Comparison {
 
   #follow(start: Pair): Pair[] {
     const { a: linesA, b: linesB } = this.#lines;
-    const matched = new MatchedLines(this.#lines, start);
+    const matched = new MatchedLines(this.#lines, start, {
+      canMoveInList: false,
+    });
     const pairs: Pair[] = [];
     const ends = this.#endsWithoutOverlap(start);
     let [score, bestScore] = [0, 0];

@@ -42,6 +42,7 @@ const CHILDREN_WITHOUT_CODE = new Set(
   typeParameters`.split(/\s+/),
 );
 const BRANCHES = new Set(["alternate", "body", "consequent"]);
+const IS_OPERATION = /^(?:Binary|Logical)Expression$/;
 const IS_NAME = /^(?:PrivateIdentifier|Identifier|Literal)$/;
 const BRANCH_OF = /^(?:If|For|ForIn|ForOf|While|DoWhile|With)Statement|^else/;
 
@@ -79,7 +80,6 @@ interface Item extends Range {
   parent: Item | undefined;
   goesWithParent?: boolean;
   isSilent?: boolean;
-  isInsideChain?: boolean;
   label: string;
   name?: string;
   value?: string;
@@ -94,6 +94,7 @@ interface Source {
 
 type AnyNode = Node & Record<string, unknown>;
 type NodeOf<T extends Node["type"]> = Extract<Node, { type: T }>;
+type Operation = NodeOf<"BinaryExpression" | "LogicalExpression"> & AnyNode;
 
 const isNode = (value: unknown): value is AnyNode =>
   typeof value === "object" && value !== null && "type" in value;
@@ -208,14 +209,30 @@ class Reader {
       return;
     }
     const item = this.#open(withDecorators(node), key, labelOf(node));
-    const outer = this.#parent;
-    item.isInsideChain =
-      key === "left" &&
-      /^(?:Binary|Logical)Expression/.test(item.label) &&
-      item.label === outer?.label;
+    if (IS_OPERATION.test(node.type)) {
+      this.#operands(node as Operation, item);
+      return;
+    }
     const isKey = this.#nameOrText(node, item);
     this.#inside(item, () => {
       if (!isKey) this.#children(node);
+    });
+  }
+
+  #operands(node: Operation, item: Item): void {
+    const later: AnyNode[] = [];
+    let first: AnyNode = node as AnyNode;
+    while (
+      first.type === node.type &&
+      labelOf(first) === labelOf(node as AnyNode)
+    ) {
+      later.unshift((first as Operation).right as AnyNode);
+      first = (first as Operation).left as AnyNode;
+    }
+    item.label += ` of ${later.length + 1}`;
+    this.#inside(item, () => {
+      this.read(first, "first operand");
+      for (const operand of later) this.read(operand, "later operand");
     });
   }
 
@@ -400,7 +417,7 @@ function checkSide(side: Side, { items, lineAt }: Source): CheckedSide {
     problems.push("no code begins at the start");
   const same: Item[] = [];
   const lines = new Set<number>();
-  const pieces = side.onlyHere.map((piece) => ({ piece, at: 0, code: "" }));
+  const pieces = side.onlyHere.map((piece) => ({ piece, at: "", code: "" }));
   for (const item of inside) {
     let decides = item;
     while (decides.goesWithParent && decides.parent) decides = decides.parent;
@@ -415,12 +432,11 @@ function checkSide(side: Side, { items, lineAt }: Source): CheckedSide {
       }
       continue;
     }
-    if (!item.isInsideChain && !item.goesWithParent)
-      lines.add(item.firstLine).add(item.lastLine);
+    if (!item.goesWithParent) lines.add(item.firstLine).add(item.lastLine);
     if (item.isSilent) continue;
     const { piece } = pieces.findLast((each) => contains(each.piece, item))!;
     const holder = pieces.find((each) => each.piece === piece)!;
-    if (holder.code === "") holder.at = same.length;
+    if (holder.code === "") holder.at = `${same.length} ${item.key}`;
     holder.code += `${item.label} ${item.name ?? item.value ?? ""}\n`;
   }
   if (pieces.some((piece) => piece.code === ""))

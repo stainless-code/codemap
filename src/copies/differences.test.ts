@@ -1,6 +1,7 @@
 import { expect, it } from "bun:test";
 
 import { differencesIn } from "../test-helpers/copies";
+import type { OnlyHere } from "./differences";
 
 const CODE = [
   "function run(queue) {",
@@ -100,4 +101,25 @@ it("tries the next equal line when the first one belongs to another block", () =
   });
   expect(a.onlyHere).toHaveLength(2);
   expect(b.onlyHere).toHaveLength(1);
+});
+
+it("doesn't list an item that only moved in its list", () => {
+  const event = (name: string) =>
+    `new Change("${name}", old.${name}, now.${name}, true, 1)`;
+  const expected = (...names: string[]) =>
+    withLines(
+      4,
+      0,
+      `  expect(events).toEqual([${names.map(event).join(", ")}]);`,
+    );
+  const [a, b] = [expected("first", "second"), expected("second", "first")];
+  const said = differencesIn({ "a.ts": a, "b.ts": b });
+  const inCode = (code: string, { start, end }: OnlyHere) =>
+    code.slice(start, end);
+  expect(said.a.onlyHere.map((piece) => inCode(a, piece))).toEqual([
+    event("first"),
+  ]);
+  expect(said.b.onlyHere.map((piece) => inCode(b, piece))).toEqual([
+    event("first"),
+  ]);
 });

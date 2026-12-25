@@ -1,3 +1,4 @@
+import { isInList } from "./copy-lines";
 import type { CopyLines } from "./copy-lines";
 
 export type Pair = readonly [a: number, b: number];
@@ -75,8 +76,20 @@ function changesIn(
   return changes;
 }
 
+function placeInList(
+  { parents, slots, lastInside }: CopyLines,
+  line: number,
+): number {
+  let place = 0;
+  for (let at = parents[line]! + 1; at < line; at = lastInside[at]! + 1) {
+    if (slots[at] === slots[line]) place++;
+  }
+  return place;
+}
+
 export class MatchedLines {
   readonly #lines: LinePairs;
+  readonly #canMoveInList: boolean;
   readonly #startA: number;
   readonly #startB: number;
   readonly #parentsAToB = new Map<number, number>();
@@ -84,8 +97,13 @@ export class MatchedLines {
   readonly #nameToB = new Map<number, number>();
   readonly #nameToA = new Map<number, number>();
 
-  constructor(lines: LinePairs, [startA, startB]: Pair) {
+  constructor(
+    lines: LinePairs,
+    [startA, startB]: Pair,
+    { canMoveInList }: { canMoveInList: boolean },
+  ) {
     this.#lines = lines;
+    this.#canMoveInList = canMoveInList;
     this.#startA = startA;
     this.#startB = startB;
   }
@@ -148,9 +166,13 @@ export class MatchedLines {
       parentB = linesB.parents[parentB]!;
     }
     if (parentA < startA) return parentB < startB;
-    return (
+    const isSameSlot =
       this.#parentsAToB.get(parentA) === parentB &&
-      linesA.slots[innerA] === linesB.slots[innerB]
+      linesA.slots[innerA] === linesB.slots[innerB];
+    if (!isSameSlot || this.#canMoveInList) return isSameSlot;
+    return (
+      !isInList(linesA.slots[innerA]!) ||
+      placeInList(linesA, innerA) === placeInList(linesB, innerB)
     );
   }
 }

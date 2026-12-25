@@ -1,4 +1,4 @@
-import { sumTokens } from "./copy-lines";
+import { isInList, sumTokens } from "./copy-lines";
 import type { LinePairs, Pair } from "./line-pairs";
 
 const COST_OF_EXTRA_CODE = 0.5;
@@ -52,16 +52,22 @@ const costOf = (lines: LinePairs, from: Pair, to: Pair): number =>
     sumTokens(lines.b, from[1], to[1]),
   );
 
+const doOverlap = (
+  { a, isSameFile }: LinePairs,
+  first: Pair,
+  last: Pair,
+): boolean => isSameFile && a.lastInside[last[0]]! >= first[1];
+
 function canContinue(
   lines: LinePairs,
   first: Pair,
   last: Pair,
   next: Pair,
 ): boolean {
-  const { a, b, isSameFile } = lines;
-  const isOverlap = isSameFile && a.lastInside[next[0]]! >= first[1];
+  const { a, b } = lines;
   return (
-    !isOverlap &&
+    !doOverlap(lines, first, next) &&
+    !isInList(a.slots[next[0]]!) &&
     a.slots[next[0]] === a.slots[last[0]] &&
     b.slots[next[1]] === b.slots[last[1]]
   );
@@ -93,7 +99,7 @@ export function wholeRuns(
         run.score = run.scoreNow;
         run.last = at;
       }
-    } else if (gain > 0) {
+    } else if (gain > 0 && !doOverlap(lines, pair, pair)) {
       const started = { from: at, last: at, score: gain, scoreNow: gain };
       runs.push(started);
       openRuns.set(block, started);

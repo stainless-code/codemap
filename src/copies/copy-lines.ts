@@ -40,8 +40,14 @@ interface Draft {
   slot: number;
   block: number;
   partsInBlock: number;
+  list: List | undefined;
   sourceLines: number[];
   inside: Draft[];
+}
+
+interface List {
+  slot: number;
+  partsAfterLine: number;
 }
 
 interface Line extends Draft {
@@ -54,6 +60,8 @@ interface Line extends Draft {
 }
 
 const LARGE_FROM = 8;
+const SLOT_STEP = 2;
+const IN_LIST = 1;
 const BLOCK: Part = { role: "fixed", text: "{…}" };
 const OWN_LINE: Part = { role: "fixed", text: "…" };
 
@@ -147,13 +155,17 @@ export class CopyLineWriter {
   branch(start: number, end: number, write: () => void): void {
     const draft = this.#write(start, end, write);
     const line = this.#current();
-    draft.slot = ++line.slots;
+    draft.slot = SLOT_STEP * ++line.slots;
     line.inside.push(draft);
   }
 
   block(write: () => void): void {
     const line = this.#current();
     this.#within(line, this.#newSlot(line), write);
+  }
+
+  list(write: () => void): void {
+    this.#withList(this.#current(), { slot: 0, partsAfterLine: -1 }, write);
   }
 
   ownLineIfLarge(start: number, end: number, write: () => void): void {
@@ -166,7 +178,7 @@ export class CopyLineWriter {
       line.sourceLines.length,
     ];
     this.#addSourceLines(line, start, end);
-    this.#within(line, 0, write);
+    this.#withList(line, undefined, () => this.#within(line, 0, write));
     if (line.tokens - tokens < LARGE_FROM) return;
     const own: Draft = {
       start,
@@ -176,17 +188,18 @@ export class CopyLineWriter {
       parts: line.parts.splice(parts),
       values: line.values.splice(values),
       slots: line.slots - slots,
-      slot: slots + 1,
+      slot: 0,
       block: 0,
       partsInBlock: 0,
+      list: undefined,
       sourceLines: line.sourceLines.splice(sourceLines),
       inside: line.inside.splice(inside),
     };
-    for (const inner of own.inside) inner.slot -= slots;
+    for (const inner of own.inside) inner.slot -= SLOT_STEP * slots;
     line.tokens = tokens;
     line.logic = logic;
-    line.slots = slots + 1;
-    line.parts.push(OWN_LINE);
+    line.slots = slots;
+    own.slot = this.#newSlot(line, OWN_LINE);
     line.inside.push(own);
   }
 
@@ -258,6 +271,7 @@ export class CopyLineWriter {
       slot: 0,
       block: 0,
       partsInBlock: 0,
+      list: undefined,
       sourceLines: [],
       inside: [],
     };
@@ -268,10 +282,16 @@ export class CopyLineWriter {
     return draft;
   }
 
-  #newSlot(line: Draft): number {
-    line.parts.push(BLOCK);
-    line.partsInBlock = line.parts.length;
-    return ++line.slots;
+  #newSlot(line: Draft, mark: Part = BLOCK): number {
+    const { list } = line;
+    const isNextInList = list?.partsAfterLine === line.parts.length;
+    const slot = isNextInList
+      ? list.slot
+      : SLOT_STEP * ++line.slots + (list ? IN_LIST : 0);
+    line.parts.push(mark);
+    if (mark === BLOCK) line.partsInBlock = line.parts.length;
+    if (list) line.list = { slot, partsAfterLine: line.parts.length };
+    return slot;
   }
 
   #slotForNextLine(line: Draft): number {
@@ -279,6 +299,13 @@ export class CopyLineWriter {
     const isAfterOwnCode = line.parts.length > line.partsInBlock;
     if (isAfterOwnCode) line.block = this.#newSlot(line);
     return line.block;
+  }
+
+  #withList(line: Draft, list: List | undefined, write: () => void): void {
+    const outerList = line.list;
+    line.list = list;
+    write();
+    line.list = outerList;
   }
 
   #within(line: Draft, block: number, write: () => void): void {
@@ -332,6 +359,8 @@ export class CopyLineWriter {
     line.lastInside = this.#lines.length - 1;
   }
 }
+
+export const isInList = (slot: number): boolean => slot % SLOT_STEP === IN_LIST;
 
 const tokensBefore = new WeakMap<CopyLines, Uint32Array>();
 
