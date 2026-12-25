@@ -295,6 +295,7 @@ runs:
         printf '\n'
         # `codemap changes` counts new files of the project, its own report too.
         REPORT="$(mktemp)"
+        trap 'rm -f "$REPORT"' EXIT
         "${EXEC_CMD[@]}" "${ARGS[@]}" > "$REPORT"
         EXIT=$?
         if ! cat "$REPORT" > "$OUTPUT_PATH"; then
