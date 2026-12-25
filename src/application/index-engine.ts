@@ -138,7 +138,6 @@ import {
 } from "./heritage-resolver";
 import { reportIndexProgress } from "./index-lock";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
-import { isMeasured } from "./missing-data";
 import { persistPackageEntries } from "./package-entries";
 import type { PhaseRecorder } from "./phase-recorder";
 import type { QueryBindValue } from "./query-engine";
@@ -1792,6 +1791,7 @@ export function printQueryResult(
   opts?: {
     json?: boolean;
     summary?: boolean;
+    isMeasured?: boolean;
     changedFiles?: Set<string> | undefined;
     recipeActions?: readonly RecipeAction[] | undefined;
     bindValues?: QueryBindValue[] | undefined;
@@ -1824,17 +1824,13 @@ export function printQueryResult(
         recipeId: opts?.recipeId,
         root: opts?.root,
       });
-      if (summary) {
-        const count = isMeasured(db, { ...opts, sql }) ? rows.length : null;
-        console.log(
-          json
-            ? JSON.stringify({ count })
-            : `count: ${count ?? "not measured"}`,
-        );
-        return 0;
-      }
     }
-    if (json) {
+    if (summary) {
+      const count = opts?.isMeasured === false ? null : rows.length;
+      console.log(
+        json ? JSON.stringify({ count }) : `count: ${count ?? "not measured"}`,
+      );
+    } else if (json) {
       console.log(JSON.stringify(rows));
       for (const line of stderrNotes(answerActions(rows, recipeActions))) {
         console.error(line);

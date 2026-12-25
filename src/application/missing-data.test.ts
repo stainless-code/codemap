@@ -198,6 +198,7 @@ describe("a count of what was not measured", () => {
       "codemap: 0 found",
     ],
     [["--recipe", "fan-in", "--format", "badge"], "codemap: 1 found"],
+    [["--recipe", "index-summary", "--format", "badge"], "codemap: 1 found"],
   ])("%p prints %s", (args, answer) => {
     const result = project.run("query", ...args);
     expect(result.status, result.stderr).toBe(0);
@@ -220,17 +221,42 @@ describe("a count of what was not measured", () => {
     });
   });
 
-  it("is not compared with a baseline", () => {
-    const measured = createProject({ "a.ts": "export function a() {}" });
-    const recipe = ["--recipe", "files-by-coverage"];
-    measured.run("query", ...recipe, "--save-baseline");
-    const compare = [...recipe, "--baseline", "--summary"];
-    expect(
-      JSON.parse(measured.run("query", "--json", ...compare).stdout),
-    ).toMatchObject({ current_row_count: null, added: null, removed: null });
-    expect(measured.run("query", ...compare).stdout).toBe(
-      'baseline "files-by-coverage": 0 rows → not measured\n',
+  describe("in a baseline", () => {
+    const copies = createProject(
+      { "a.ts": "export const a = 1;" },
+      { clones: { enabled: true } },
     );
+    const sql =
+      "SELECT path FROM files, (SELECT COUNT(*) FROM clone_groups) WHERE path = 'a.ts'";
+    beforeAll(() => {
+      const saved = copies.run("query", "--save-baseline=copies", sql);
+      expect(saved.status, saved.stderr).toBe(0);
+      copies.configure({});
+    });
+
+    it.each([[[]], [["--summary"]]])("is not compared, %p", (form) => {
+      const compare = [...form, "--baseline=copies", sql];
+      const json = copies.run("query", "--json", ...compare);
+      expect(JSON.parse(json.stdout)).toMatchObject({
+        baseline: { row_count: 1 },
+        current_row_count: null,
+        added: null,
+        removed: null,
+      });
+      expect(json.stderr).toContain(CLONES_OFF);
+      expect(copies.run("query", ...compare).stdout).toBe(
+        'baseline "copies": 1 rows → not measured\n',
+      );
+    });
+
+    it("is not saved", () => {
+      const refused = copies.run("query", "--json", "--save-baseline=new", sql);
+      expect(refused.status).toBe(1);
+      expect(JSON.parse(refused.stdout).error).toStartWith(
+        `codemap: baseline "new" not saved. ${CLONES_OFF}`,
+      );
+      expect(copies.run("query", "--baselines").stdout).not.toContain("new");
+    });
   });
 });
 
@@ -510,8 +536,15 @@ describe("exports that Codemap can't read", () => {
 
 describe("over MCP and HTTP", () => {
   installCodemapTestTeardown();
-  const project = createProject({ "a.ts": "export const a = 1;" });
+  const project = createProject(
+    { "a.ts": "export const a = 1;" },
+    { clones: { enabled: true } },
+  );
+  const ALL_COPIES = "SELECT * FROM clone_groups";
   beforeAll(() => {
+    const saved = project.run("query", "--save-baseline=copies", ALL_COPIES);
+    expect(saved.status, saved.stderr).toBe(0);
+    project.configure({});
     expect(project.run("--full").status).toBe(0);
   });
 
@@ -537,8 +570,19 @@ describe("over MCP and HTTP", () => {
       "@codemap/warning\n",
     );
 
-    const { warning } = await askHttp(name, args);
+    const { warning, status } = await askHttp(name, args);
+    expect(status).toBe(200);
     expect(warning).toContain(CLONES_OFF);
+  });
+
+  it("save_baseline refuses what was not measured", async () => {
+    const args = { name: "new", sql: ALL_COPIES };
+    const refusal = `codemap: baseline "new" not saved. ${CLONES_OFF}`;
+    const [text = ""] = await askMcp("save_baseline", args);
+    expect(JSON.parse(text).error).toStartWith(refusal);
+    const { body, status } = await askHttp("save_baseline", args);
+    expect(status).toBe(400);
+    expect(JSON.parse(body).error).toStartWith(refusal);
   });
 
   const grouped = (sql: string) => ({
@@ -573,6 +617,11 @@ describe("over MCP and HTTP", () => {
       [{ count: null }, { count: 0 }],
     ],
     [
+      "query",
+      { sql: ALL_COPIES, baseline: "copies" },
+      { current_row_count: null, added: null, removed: null },
+    ],
+    [
       "query_recipe",
       { recipe: "clones", format: "badge", badge_style: "json" },
       {
@@ -588,7 +637,8 @@ describe("over MCP and HTTP", () => {
     async (name, args, answer) => {
       const [text = ""] = await askMcp(name, args);
       expect(JSON.parse(text)).toMatchObject(answer);
-      const { body } = await askHttp(name, args);
+      const { body, status } = await askHttp(name, args);
+      expect(status, body).toBe(200);
       expect(JSON.parse(body)).toMatchObject(answer);
     },
   );
@@ -629,9 +679,11 @@ describe("over MCP and HTTP", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(args),
       });
-      const body = await response.text();
-      expect(response.status, body).toBe(200);
-      return { body, warning: response.headers.get("X-Codemap-Warning") };
+      return {
+        body: await response.text(),
+        status: response.status,
+        warning: response.headers.get("X-Codemap-Warning"),
+      };
     } finally {
       http.close();
     }

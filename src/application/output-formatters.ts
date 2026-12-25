@@ -76,7 +76,7 @@ export function noLocatableFindingsWarning(
   opts?: { ci?: boolean },
 ): string | undefined {
   if (opts?.ci === true) return undefined;
-  if (format === "mermaid") return undefined;
+  if (format === "mermaid" || format === "badge") return undefined;
   if (rows.length === 0 || hasLocatableRows(rows)) return undefined;
   return `codemap: --format ${format}: recipe / SQL emitted ${rows.length} row(s) with no file_path / path / to_path / from_path column — these aren't findings, skipping. (Aggregate recipes like index-summary don't map to ${format} v1.)`;
 }
@@ -309,12 +309,6 @@ export function formatSarif(opts: FormatOpts): string {
   return sarifDocument([rule], results);
 }
 
-export function countLocatableFindings(
-  rows: Record<string, unknown>[],
-): number {
-  return rows.filter((row) => detectLocationColumn(row) !== null).length;
-}
-
 export function buildCodeClimateFingerprint(
   recipeId: string | undefined,
   filePath: string,
@@ -368,7 +362,7 @@ interface BadgeOpts {
 
 /** External: [shields.io endpoint badge](https://shields.io/badges/endpoint-badge), which ignores `count`. */
 function buildBadge({ rows, isMeasured }: BadgeOpts) {
-  const count = isMeasured ? countLocatableFindings(rows) : null;
+  const count = isMeasured ? rows.length : null;
   return {
     schemaVersion: 1,
     label: "codemap",

@@ -11,7 +11,6 @@ import {
 import type { Bucketizer, GroupByMode } from "../group-by";
 import type { CodemapDatabase } from "../sqlite-db";
 import { hydrateEditRows } from "./edit-rows";
-import { isMeasured } from "./missing-data";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
 
@@ -20,6 +19,7 @@ export type QueryBindValue = string | number | bigint | null;
 export interface ExecuteQueryOpts {
   sql: string;
   summary?: boolean;
+  isMeasured?: boolean;
   changedFiles?: Set<string> | undefined;
   groupBy?: GroupByMode | undefined;
   recipeId?: string | null | undefined;
@@ -91,12 +91,11 @@ function executeQueryOnDb(
       const grouped = groupRowsBy(rows, bucketize.fn, bucketize.noBucketLabel);
 
       if (opts.summary) {
-        const isCounted = isMeasured(db, opts);
         return {
           group_by: opts.groupBy,
           groups: grouped.map(({ key, count }) => ({
             key,
-            count: isCounted ? count : null,
+            count: opts.isMeasured === false ? null : count,
           })),
         };
       }
@@ -107,7 +106,7 @@ function executeQueryOnDb(
     }
 
     if (opts.summary) {
-      return { count: isMeasured(db, opts) ? rows.length : null };
+      return { count: opts.isMeasured === false ? null : rows.length };
     }
 
     return rows;

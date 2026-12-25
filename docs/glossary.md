@@ -622,7 +622,7 @@ GitLab [Code Quality](https://docs.gitlab.com/ee/ci/testing/code_quality.html) J
 
 ### Badge format (`badge`)
 
-The number of locatable rows, for a README or CI log. CLI: `codemap query --format badge` prints `codemap: N found`, or `codemap: not measured` when the index lacks what the query needs. `--badge-style json` prints what a [shields.io endpoint badge](https://shields.io/badges/endpoint-badge) reads (`{schemaVersion, label, message, color}`) plus `count`, `null` when not measured. The colour doesn't judge: blue, or light grey when not measured. MCP/HTTP: `format: "badge"` + optional `badge_style`.
+The number of rows, for a README or CI log. CLI: `codemap query --format badge` prints `codemap: N found`, or `codemap: not measured` when the index lacks what the query needs. `--badge-style json` prints what a [shields.io endpoint badge](https://shields.io/badges/endpoint-badge) reads (`{schemaVersion, label, message, color}`) plus `count`, `null` when not measured. The colour doesn't judge: blue, or light grey when not measured. MCP/HTTP: `format: "badge"` + optional `badge_style`.
 
 ### SARIF
 

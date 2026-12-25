@@ -12,6 +12,8 @@
 | `--format badge`, not measured      | `codemap: clean`                                | `codemap: not measured`                               |
 | `--format badge --badge-style json` | `schema`, `label`, `message`, `count`, `status` | `schemaVersion`, `label`, `message`, `color`, `count` |
 
-- With `--group-by`, the counts of `--summary` are `null` too, and with `--baseline` so are `current_row_count`, `added` and `removed`.
+- With `--group-by`, the counts of `--summary` are `null` too.
+- `--baseline`, with or without `--summary`, prints `not measured` instead of `0 rows` and "no diff", with `current_row_count`, `added` and `removed` as `null` in JSON. `--save-baseline` and `save_baseline` refuse an answer that was not measured. Save a baseline again if coverage was missing when you saved it.
+- The badge counts every row, like `--summary`. It left out rows without a file path, so `index-summary` was `clean`.
 - The JSON badge has the format of a shields.io endpoint badge, plus `count`. It has no `status` any more: test `jq -e '.count == 0'` instead of `.status == "pass"`, or write a gate. `count` is `null` when not measured, so that test fails then.
-- MCP and HTTP answer the same with `summary` and `format: "badge"`.
+- MCP and HTTP answer the same with `summary`, `baseline` and `format: "badge"`.

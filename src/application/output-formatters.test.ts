@@ -18,7 +18,6 @@ import {
   escapeAnnotationProperty,
   formatAuditSarif,
   formatBadge,
-  countLocatableFindings,
   formatBadgeJson,
   formatCodeClimate,
   formatDiff,
@@ -80,7 +79,7 @@ describe("detectLocationColumn", () => {
 describe("noLocatableFindingsWarning", () => {
   it("returns undefined for locatable rows", () => {
     expect(
-      noLocatableFindingsWarning("badge", [{ file_path: "a.ts" }]),
+      noLocatableFindingsWarning("codeclimate", [{ file_path: "a.ts" }]),
     ).toBeUndefined();
   });
 
@@ -90,10 +89,8 @@ describe("noLocatableFindingsWarning", () => {
     );
   });
 
-  it("skips mermaid", () => {
-    expect(
-      noLocatableFindingsWarning("mermaid", [{ count: 5 }]),
-    ).toBeUndefined();
+  it.each(["mermaid", "badge"])("skips %s", (format) => {
+    expect(noLocatableFindingsWarning(format, [{ count: 5 }])).toBeUndefined();
   });
 
   it("suppresses warning when ci is true", () => {
@@ -452,12 +449,12 @@ describe("formatCodeClimate", () => {
 describe("formatBadge", () => {
   const rows = [
     { file_path: "a.ts", name: "foo" },
-    { kind: "noise" },
+    { kind: "no path" },
     { file_path: "b.ts", name: "bar" },
   ];
 
   it.each([
-    ["counts the rows with a place", rows, true, "codemap: 2 found"],
+    ["counts every row", rows, true, "codemap: 3 found"],
     ["says 0 found", [], true, "codemap: 0 found"],
     ["says not measured", [], false, "codemap: not measured"],
   ])("%s", (_, given, isMeasured, text) => {
@@ -465,18 +462,13 @@ describe("formatBadge", () => {
   });
 
   it.each([
-    [rows, true, { message: "2 found", color: "blue", count: 2 }],
+    [rows, true, { message: "3 found", color: "blue", count: 3 }],
     [[], true, { message: "0 found", color: "blue", count: 0 }],
     [[], false, { message: "not measured", color: "lightgrey", count: null }],
   ])("as JSON for shields.io: %j, measured %p", (given, isMeasured, badge) => {
     expect(
       JSON.parse(formatBadgeJson({ rows: given, isMeasured })),
     ).toStrictEqual({ schemaVersion: 1, label: "codemap", ...badge });
-  });
-
-  it("countLocatableFindings matches locatable row semantics", () => {
-    expect(countLocatableFindings(rows)).toBe(2);
-    expect(hasLocatableRows(rows)).toBe(true);
   });
 });
 
