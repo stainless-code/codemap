@@ -150,12 +150,12 @@ describe("handleQuery baseline", () => {
     expect(result).toMatchObject({
       ok: true,
       format: "badge",
-      payload: "codemap: 1 issue",
+      payload: "codemap: 1 found",
       badgeStyle: "markdown",
     });
   });
 
-  it("format=badge badge_style=json returns codemap-badge/v1", () => {
+  it("format=badge badge_style=json returns a shields.io badge", () => {
     const result = handleQuery(
       {
         sql: "SELECT file_path, line_start, name FROM symbols",
@@ -168,9 +168,9 @@ describe("handleQuery baseline", () => {
     if (!result.ok || result.format !== "badge") return;
     expect(result.badgeStyle).toBe("json");
     expect(JSON.parse(result.payload)).toMatchObject({
-      schema: "codemap-badge/v1",
+      schemaVersion: 1,
+      message: "1 found",
       count: 1,
-      status: "fail",
     });
   });
 

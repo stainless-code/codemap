@@ -76,7 +76,7 @@ export function noLocatableFindingsWarning(
   opts?: { ci?: boolean },
 ): string | undefined {
   if (opts?.ci === true) return undefined;
-  if (format === "mermaid") return undefined;
+  if (format === "mermaid" || format === "badge") return undefined;
   if (rows.length === 0 || hasLocatableRows(rows)) return undefined;
   return `codemap: --format ${format}: recipe / SQL emitted ${rows.length} row(s) with no file_path / path / to_path / from_path column — these aren't findings, skipping. (Aggregate recipes like index-summary don't map to ${format} v1.)`;
 }
@@ -131,6 +131,7 @@ export function formatQueryRows(opts: {
   format: FormattedRowsFormat;
   recipeId: string | undefined;
   badgeStyle?: BadgeStyle | undefined;
+  isMeasured: boolean;
   projectRoot: string;
 }):
   | { ok: true; text: string; badgeStyle?: BadgeStyle }
@@ -179,10 +180,7 @@ export function formatQueryRows(opts: {
     return {
       ok: true,
       badgeStyle,
-      text:
-        badgeStyle === "json"
-          ? formatBadgeJson({ rows, recipeId })
-          : formatBadge({ rows, recipeId }),
+      text: badgeStyle === "json" ? formatBadgeJson(opts) : formatBadge(opts),
     };
   }
   return { ok: true, text: formatAnnotations({ rows }) };
@@ -311,12 +309,6 @@ export function formatSarif(opts: FormatOpts): string {
   return sarifDocument([rule], results);
 }
 
-export function countLocatableFindings(
-  rows: Record<string, unknown>[],
-): number {
-  return rows.filter((row) => detectLocationColumn(row) !== null).length;
-}
-
 export function buildCodeClimateFingerprint(
   recipeId: string | undefined,
   filePath: string,
@@ -363,38 +355,30 @@ export function formatCodeClimate(opts: FormatOpts): string {
 
 export type BadgeStyle = "markdown" | "json";
 
-export interface BadgeSummary {
-  label: "codemap";
-  message: string;
-  count: number;
-  status: "pass" | "fail";
+interface BadgeOpts {
+  rows: Record<string, unknown>[];
+  isMeasured: boolean;
 }
 
-export interface CodemapBadgeV1 extends BadgeSummary {
-  schema: "codemap-badge/v1";
-}
-
-export function buildBadgeSummary(opts: FormatOpts): BadgeSummary {
-  const count = countLocatableFindings(opts.rows);
-  const message =
-    count === 0 ? "clean" : count === 1 ? "1 issue" : `${count} issues`;
+/** External: [shields.io endpoint badge](https://shields.io/badges/endpoint-badge), which ignores `count`. */
+function buildBadge({ rows, isMeasured }: BadgeOpts) {
+  const count = isMeasured ? rows.length : null;
   return {
+    schemaVersion: 1,
     label: "codemap",
-    message,
+    message: count === null ? "not measured" : `${count} found`,
+    color: count === null ? "lightgrey" : "blue",
     count,
-    status: count === 0 ? "pass" : "fail",
   };
 }
 
-export function formatBadge(opts: FormatOpts): string {
-  const summary = buildBadgeSummary(opts);
-  return `codemap: ${summary.message}`;
+export function formatBadge(opts: BadgeOpts): string {
+  const { label, message } = buildBadge(opts);
+  return `${label}: ${message}`;
 }
 
-export function formatBadgeJson(opts: FormatOpts): string {
-  const summary = buildBadgeSummary(opts);
-  const doc: CodemapBadgeV1 = { schema: "codemap-badge/v1", ...summary };
-  return JSON.stringify(doc, null, 2);
+export function formatBadgeJson(opts: BadgeOpts): string {
+  return JSON.stringify(buildBadge(opts), null, 2);
 }
 
 export interface AuditSarifDelta {

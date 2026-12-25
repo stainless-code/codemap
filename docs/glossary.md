@@ -635,11 +635,7 @@ GitLab [Code Quality](https://docs.gitlab.com/ee/ci/testing/code_quality.html) J
 
 ### Badge format (`badge`)
 
-Issue-count presentation derived from locatable-row count only — not a triage primitive. CLI: `codemap query --format badge` prints `codemap: N issues` / `codemap: clean`; `--badge-style json` emits `codemap-badge/v1` (`{schema, label, message, count, status}`). MCP/HTTP: `format: "badge"` + optional `badge_style`. Agents should triage via JSON query rows or `--summary`, not badge stdout.
-
-### `codemap-badge/v1`
-
-JSON schema for structured badge output (`badge_style: "json"`). Fields: `schema`, `label` (`"codemap"`), `message`, `count`, `status` (`pass` when `count === 0`). Intended for CI gates (`jq -e '.status == "pass"'`).
+The number of rows, for a README or CI log. CLI: `codemap query --format badge` prints `codemap: N found`, or `codemap: not measured` when the index lacks what the query needs. `--badge-style json` prints what a [shields.io endpoint badge](https://shields.io/badges/endpoint-badge) reads (`{schemaVersion, label, message, color}`) plus `count`, `null` when not measured. The colour doesn't judge: blue, or light grey when not measured. MCP/HTTP: `format: "badge"` + optional `badge_style`.
 
 ### SARIF
 

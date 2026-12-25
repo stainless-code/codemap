@@ -40,7 +40,7 @@ codemap query --print-sql <id> [--position [--params k=v,…]]
 codemap query --recipe <id> --position      # where each number stands in the project
 codemap query --recipe <id> --base <ref>    # and what it was at the merge base
 codemap query --recipe <id> [--params k=v,…] --print-plan
-codemap query --summary
+codemap query --summary         # only the count; null when it was not measured
 codemap query --changed-since <ref>
 codemap query --group-by directory|owner|package
 codemap query --save-baseline[=name]

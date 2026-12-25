@@ -20,12 +20,7 @@ Not grep semantics by default — use ripgrep / your IDE for raw text. Opt-in FT
 
 Indexed structural queries stay sub-millisecond on typical trees; the real win for agents is **token cost** — rows instead of whole-file reads, compounded across a session.
 
-## Four tenets (short)
-
-1. **Structural over semantic** — facts the AST and resolver can prove; no embeddings in the box.
-2. **Predicate-as-API** — SQL + named recipes; SARIF/annotations are output modes, not primitives.
-3. **Local-first, agent-native** — SQLite on disk; CLI, MCP, HTTP, GitHub Action share the same recipes.
-4. **Honest scope** — say what not to use it for. See [When to skip](/concepts/when-to-skip).
+What Codemap does and doesn't do, with an example for each rule: [Tenets](/concepts/tenets).
 
 ## Vs alternatives (axes)
 

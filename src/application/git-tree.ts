@@ -1,4 +1,5 @@
 import { execFile, spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
 
@@ -43,8 +44,41 @@ function toOutput(stdout: string, stderr: string): GitOutput {
   return { stdout, isIncomplete: INCOMPLETE_WARNING.test(stderr) };
 }
 
+export function runGit(
+  root: string,
+  args: string[],
+  options: {
+    env?: NodeJS.ProcessEnv;
+    input?: Buffer;
+    encoding?: BufferEncoding;
+  } = {},
+): SpawnSyncReturns<string> {
+  const defaults = gitOptions(root);
+  return spawnSync("git", args, {
+    ...defaults,
+    ...options,
+    env: { ...defaults.env, ...options.env },
+  });
+}
+
+const MISSING_OBJECT =
+  /could not fetch [0-9a-f]+ from promisor remote|unable to read (?:tree |sha1 file of .*)?\(?[0-9a-f]{40}|failed to unpack tree object|not a tree object/;
+
+export function lacksObjects(stderr: string): boolean {
+  return MISSING_OBJECT.test(stderr);
+}
+
+export function missingFilesMessage(
+  commit: string,
+  stderr: string,
+): string | undefined {
+  if (!lacksObjects(stderr)) return undefined;
+  const reason = /^(?!warning:).*\S/im.exec(stderr)?.[0];
+  return `The files of the base commit ${commit} aren't in this clone, and Git could not download them. Git says: ${reason}`;
+}
+
 function git(root: string, args: string[]): GitOutput | undefined {
-  const { status, stdout, stderr } = spawnSync("git", args, gitOptions(root));
+  const { status, stdout, stderr } = runGit(root, args);
   return status === 0 ? toOutput(stdout, stderr) : undefined;
 }
 
@@ -213,6 +247,33 @@ function commonDirOf(gitDir: string): string {
   } catch {
     return gitDir;
   }
+}
+
+export type LocalHistory = "contents" | "names" | "commits";
+
+/**
+ * External: which objects a partial clone has depends on what Git downloaded
+ * since. Only its filter gives the same answer every time.
+ */
+export function readLocalHistory(root: string): LocalHistory {
+  const filters = readCloneFilters(root);
+  if (filters.length === 0) return "contents";
+  return filters.every((filter) => filter.startsWith("blob:"))
+    ? "names"
+    : "commits";
+}
+
+function readCloneFilters(root: string): string[] {
+  const gitDir = findRepository(root)?.gitDir;
+  if (gitDir === undefined) return [];
+  let config: string;
+  try {
+    config = readFileSync(join(commonDirOf(gitDir), "config"), "utf8");
+  } catch {
+    // External: Git works without this file, and reports one that it can't read.
+    return [];
+  }
+  return config.match(/(?<=^\s*partialclonefilter\s*=\s*"?)[^\s"]+/gim) ?? [];
 }
 
 export function findOuterIgnoreFiles(root: string): string[] {

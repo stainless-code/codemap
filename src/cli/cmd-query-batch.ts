@@ -7,7 +7,7 @@ import {
   reportQueryFreshness,
 } from "../application/query-freshness";
 import {
-  handleQueryBatch,
+  answerQueryBatch,
   queryBatchArgsSchema,
 } from "../application/tool-handlers";
 import type { QueryBatchArgs } from "../application/tool-handlers";
@@ -15,7 +15,7 @@ import type { GroupByMode } from "../group-by";
 import { GROUP_BY_MODES, isGroupByMode } from "../group-by";
 import { getProjectRoot } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
-import { emitToolResult } from "./emit-tool-result";
+import { emitJsonPayload, emitToolResult } from "./emit-tool-result";
 import { readJsonFromStdin } from "./read-json-stdin";
 
 interface QueryBatchOpts {
@@ -253,11 +253,12 @@ export async function runQueryBatchCmd(
 
     await bootstrapCodemap(opts);
     const root = getProjectRoot();
-    const result = await readPreparedQuery((freshness) => {
+    const { results, messages } = await readPreparedQuery((freshness) => {
       reportQueryFreshness(freshness);
-      return handleQueryBatch(parsed, root);
+      return answerQueryBatch(parsed, root);
     }, opts.noAutoIndex);
-    emitToolResult(result, { json: true, pretty: !opts.compact });
+    emitJsonPayload(results, { pretty: !opts.compact });
+    for (const message of messages) console.error(message);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     emitToolResult({ ok: false, error: msg }, { json: true });

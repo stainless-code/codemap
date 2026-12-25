@@ -1,7 +1,6 @@
-import { spawnSync } from "node:child_process";
 import { sep } from "node:path";
 
-import { gitSpawnEnv } from "../git-env";
+import { missingFilesMessage, readLocalHistory, runGit } from "./git-tree";
 
 // External: git-lfs run by checkout would download pointer targets an
 // audit never reads; `lfs.skipSmudge` passes a real git-lfs's pointers
@@ -27,41 +26,28 @@ export function extractCommitFiles(opts: {
   destRoot: string;
   indexPath: string;
 }): string | null {
-  const failed = (stage: string, stderr: string): string =>
-    `codemap audit: git ${stage} failed for sha ${opts.sha}${
-      stderr ? ` (${stderr})` : ""
+  const failed = (stage: string, stderr: string): string => {
+    const missing = missingFilesMessage(opts.sha.slice(0, 10), stderr);
+    if (missing !== undefined) return `codemap audit: ${missing}`;
+    const reason = stderr.trim();
+    return `codemap audit: git ${stage} failed for sha ${opts.sha}${
+      reason ? ` (${reason})` : ""
     }.`;
-  const env: NodeJS.ProcessEnv = {
-    ...gitSpawnEnv(opts.gitTop),
-    GIT_INDEX_FILE: opts.indexPath,
   };
+  const env = { GIT_INDEX_FILE: opts.indexPath };
 
-  const readTree = spawnSync("git", ["read-tree", opts.sha], {
-    cwd: opts.gitTop,
-    env,
-  });
-  if (readTree.status !== 0) {
-    return failed("read-tree", readTree.stderr.toString().trim());
-  }
-
-  // External: spawnSync's default maxBuffer (1 MiB) truncates a monorepo
-  // name list; names alone stay far below this cap.
-  const listing = spawnSync(
-    "git",
-    ["ls-tree", "-r", "-z", "--name-only", opts.sha],
-    {
-      cwd: opts.gitTop,
-      env: gitSpawnEnv(opts.gitTop),
-      maxBuffer: 256 * 1024 * 1024,
-    },
-  );
-  if (listing.status !== 0) {
-    return failed("ls-tree", listing.stderr.toString().trim());
-  }
+  const readTree = runGit(opts.gitTop, ["read-tree", opts.sha], { env });
+  if (readTree.status !== 0) return failed("read-tree", readTree.stderr);
 
   // External: latin1 maps every byte to one character and back, so a name
   // with non-ASCII, a line break or a leading `-` reaches checkout-index
   // verbatim; `-z` keeps git from quoting.
+  const listing = runGit(
+    opts.gitTop,
+    ["ls-tree", "-r", "-z", "--name-only", opts.sha],
+    { encoding: "latin1" },
+  );
+  if (listing.status !== 0) return failed("ls-tree", listing.stderr);
   const prefix = Buffer.from(opts.prefixSegments.join("/"), "utf8").toString(
     "latin1",
   );
@@ -70,7 +56,6 @@ export function extractCommitFiles(opts: {
     name === prefix ||
     name.startsWith(`${prefix}/`);
   const names = listing.stdout
-    .toString("latin1")
     .split("\0")
     .filter(
       (name) =>
@@ -80,13 +65,18 @@ export function extractCommitFiles(opts: {
     );
   if (!names.some(underPrefix)) return null;
 
+  if (readLocalHistory(opts.gitTop) !== "contents") {
+    const download = downloadContents(opts);
+    if (download.status !== 0) return failed("diff-tree", download.stderr);
+  }
+
   const prefixPath = `${opts.destRoot.split(sep).join("/")}/`;
   const input = Buffer.from(
     names.map((name) => `${name}\0`).join(""),
     "latin1",
   );
-  const checkout = spawnSync(
-    "git",
+  const checkout = runGit(
+    opts.gitTop,
     [
       ...CHECKOUT_OPTIONS,
       "checkout-index",
@@ -95,9 +85,38 @@ export function extractCommitFiles(opts: {
       "--stdin",
       `--prefix=${prefixPath}`,
     ],
-    { cwd: opts.gitTop, env, input },
+    { env, input },
   );
   return checkout.status === 0
     ? null
-    : failed("checkout-index", checkout.stderr.toString().trim());
+    : failed("checkout-index", checkout.stderr);
+}
+
+/**
+ * External: in a partial clone `git checkout-index` downloads the missing files
+ * one by one, a diff downloads them all at once.
+ */
+function downloadContents(opts: {
+  gitTop: string;
+  sha: string;
+  prefixSegments: string[];
+  withJsonOutsidePrefix: boolean;
+}) {
+  const emptyTree = runGit(opts.gitTop, [
+    "hash-object",
+    "-t",
+    "tree",
+    "--stdin",
+  ]).stdout.trim();
+  const prefix = opts.prefixSegments.join("/");
+  return runGit(opts.gitTop, [
+    "diff-tree",
+    "-r",
+    "--shortstat",
+    emptyTree,
+    opts.sha,
+    "--",
+    prefix === "" ? "." : `:(literal)${prefix}`,
+    ...(opts.withJsonOutsidePrefix ? [":(glob)**/*.json"] : []),
+  ]);
 }

@@ -198,8 +198,8 @@ export function createTables(db: CodemapDatabase) {
       file_path TEXT PRIMARY KEY REFERENCES files(path) ON DELETE CASCADE,
       commit_count INTEGER NOT NULL,
       weighted_commits REAL NOT NULL,
-      lines_added INTEGER NOT NULL,
-      lines_removed INTEGER NOT NULL,
+      lines_added INTEGER,
+      lines_removed INTEGER,
       last_commit_at TEXT,
       churn_trend TEXT,
       computed_at TEXT NOT NULL,
@@ -2338,8 +2338,8 @@ export interface FileChurnRow {
   file_path: string;
   commit_count: number;
   weighted_commits: number;
-  lines_added: number;
-  lines_removed: number;
+  lines_added: number | null;
+  lines_removed: number | null;
   last_commit_at: string | null;
   churn_trend: string | null;
   computed_at: string;

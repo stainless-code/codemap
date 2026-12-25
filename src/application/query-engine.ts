@@ -19,6 +19,7 @@ export type QueryBindValue = string | number | bigint | null;
 export interface ExecuteQueryOpts {
   sql: string;
   summary?: boolean;
+  isMeasured?: boolean;
   changedFiles?: Set<string> | undefined;
   groupBy?: GroupByMode | undefined;
   recipeId?: string | null | undefined;
@@ -29,14 +30,14 @@ export interface ExecuteQueryOpts {
 
 export type QueryResultPayload =
   | unknown[]
-  | { count: number }
+  | { count: number | null }
   | {
       group_by: GroupByMode;
       groups: unknown[];
     }
   | {
       group_by: GroupByMode;
-      groups: Array<{ key: string; count: number }>;
+      groups: Array<{ key: string; count: number | null }>;
     };
 
 export interface ExecuteQueryError {
@@ -92,7 +93,10 @@ function executeQueryOnDb(
       if (opts.summary) {
         return {
           group_by: opts.groupBy,
-          groups: grouped.map((g) => ({ key: g.key, count: g.count })),
+          groups: grouped.map(({ key, count }) => ({
+            key,
+            count: opts.isMeasured === false ? null : count,
+          })),
         };
       }
       return {
@@ -102,7 +106,7 @@ function executeQueryOnDb(
     }
 
     if (opts.summary) {
-      return { count: rows.length };
+      return { count: opts.isMeasured === false ? null : rows.length };
     }
 
     return rows;

@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 export function deterministicGitEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
@@ -53,4 +54,17 @@ export function commitProjectFiles(
   gitRun(root, "add", "-A");
   gitRun(root, "commit", "-q", "-m", message, "--no-gpg-sign");
   return gitRun(root, "rev-parse", "HEAD");
+}
+
+export function clonePartially(
+  source: string,
+  target: string,
+  filter: "blob:none" | "tree:0",
+): void {
+  gitRun(source, "config", "uploadpack.allowFilter", "true");
+  // External: with a plain path Git copies the repository and ignores the filter.
+  const url = pathToFileURL(source).href;
+  gitRun(source, "clone", "-q", `--filter=${filter}`, url, target);
+  gitRun(target, "config", "user.email", "test@example.com");
+  gitRun(target, "config", "user.name", "Test");
 }

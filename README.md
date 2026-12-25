@@ -5,6 +5,8 @@
 - **Not** grep by default — use ripgrep / your IDE for raw text. Opt-in FTS5 (`--with-fts` / `fts5: true`) when body matches need to JOIN with structure.
 - **Is** a fast, token-efficient way to navigate **structure**.
 
+Codemap measures, you decide: the [tenets](https://stainless-code.com/codemap/concepts/tenets) say what it does and doesn't do, with an example for each.
+
 **Docs:** [https://stainless-code.com/codemap](https://stainless-code.com/codemap)
 
 ---

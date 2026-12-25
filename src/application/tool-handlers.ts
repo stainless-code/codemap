@@ -96,6 +96,7 @@ import {
 import {
   baselineQueryIncompatibility,
   compareQueryBaseline,
+  unmeasuredBaselineMessage,
 } from "./query-baseline";
 import { executeQuery } from "./query-engine";
 import {
@@ -117,6 +118,7 @@ import {
 import { buildMeasureQuery } from "./recipe-measure";
 import type { MeasureQuery } from "./recipe-measure";
 import { readAnswerNotices } from "./recipe-notices";
+import type { AnswerNotices } from "./recipe-notices";
 import { resolveRecipeParams } from "./recipe-params";
 import type {
   RecipeParamValues,
@@ -387,10 +389,16 @@ export interface QueryArgs {
 }
 
 export function handleQuery(args: QueryArgs, root: string): ToolResult {
-  return withNotices([{ sql: args.sql }], root, answerQuery(args, root));
+  return withNotices({ sql: args.sql }, root, (isMeasured) =>
+    answerQuery(args, root, isMeasured),
+  );
 }
 
-function answerQuery(args: QueryArgs, root: string): ToolResult {
+function answerQuery(
+  args: QueryArgs,
+  root: string,
+  isMeasured: boolean,
+): ToolResult {
   try {
     const badgeIncompat = badgeStyleIncompatibility(args.format, args);
     if (badgeIncompat !== undefined) return err(badgeIncompat);
@@ -409,6 +417,7 @@ function answerQuery(args: QueryArgs, root: string): ToolResult {
         sql: args.sql,
         changedFiles: changed as Set<string> | undefined,
         summary: args.summary,
+        isMeasured,
         root,
         adHoc: true,
       });
@@ -425,12 +434,14 @@ function answerQuery(args: QueryArgs, root: string): ToolResult {
         changedFiles: changed as Set<string> | undefined,
         format: args.format,
         badgeStyle: args.badge_style,
+        isMeasured,
         root,
       });
     }
     const payload = executeQuery({
       sql: args.sql,
       summary: args.summary,
+      isMeasured,
       changedFiles: changed as Set<string> | undefined,
       groupBy: args.group_by,
       adHoc: true,
@@ -538,7 +549,9 @@ export function handleQueryRecipe(
   root: string,
   query?: MeasureQuery,
 ): ToolResult {
-  return withNotices([args], root, answerQueryRecipe(args, root, query));
+  return withNotices(args, root, (isMeasured) =>
+    answerQueryRecipe(args, root, query, isMeasured),
+  );
 }
 
 interface NoticeArgs {
@@ -548,40 +561,57 @@ interface NoticeArgs {
   changed_since?: string | undefined;
 }
 
-function withNotices(
-  queries: readonly NoticeArgs[],
+function readNotices(
+  { recipe, sql: ownSql, params, changed_since }: NoticeArgs,
   root: string,
-  result: ToolResult,
+): AnswerNotices | undefined {
+  const sql = recipe === undefined ? ownSql : getQueryRecipeSql(recipe);
+  const resolved = resolveRecipeParams({
+    recipeId: recipe ?? "",
+    declared: recipe === undefined ? [] : getQueryRecipeParams(recipe),
+    provided: params,
+    projectRoot: root,
+  });
+  const changedFiles = makeChangedFilesResolver(root)(changed_since);
+  if (sql === undefined || !resolved.ok) return undefined;
+  if (changedFiles !== undefined && "error" in changedFiles) return undefined;
+  return readAnswerNotices(
+    { sql, recipeId: recipe, bindValues: resolved.values, changedFiles },
+    root,
+  );
+}
+
+function withNotices(
+  args: NoticeArgs,
+  root: string,
+  answer: (isMeasured: boolean) => ToolResult,
 ): ToolResult {
-  if (!result.ok) return result;
-  const resolveChanged = makeChangedFilesResolver(root);
-  const messages = new Set<string>();
-  for (const { recipe, sql: ownSql, params, changed_since } of queries) {
-    const sql = recipe === undefined ? ownSql : getQueryRecipeSql(recipe);
-    const resolved = resolveRecipeParams({
-      recipeId: recipe ?? "",
-      declared: recipe === undefined ? [] : getQueryRecipeParams(recipe),
-      provided: params,
-      projectRoot: root,
-    });
-    const changedFiles = resolveChanged(changed_since);
-    if (sql === undefined || !resolved.ok) continue;
-    if (changedFiles !== undefined && "error" in changedFiles) continue;
-    const notices = readAnswerNotices(
-      { sql, recipeId: recipe, bindValues: resolved.values, changedFiles },
-      root,
-    );
-    for (const message of notices.messages) messages.add(message);
+  let notices: AnswerNotices | undefined;
+  try {
+    notices = readNotices(args, root);
+  } catch (error) {
+    return err(error instanceof Error ? error.message : String(error));
   }
-  return messages.size === 0
+  return withWarnings(
+    answer(notices?.notMeasured === undefined),
+    notices?.messages ?? [],
+  );
+}
+
+function withWarnings(
+  result: ToolResult,
+  messages: readonly string[],
+): ToolResult {
+  return !result.ok || messages.length === 0
     ? result
-    : { ...result, generalWarning: [...messages].join(" ") };
+    : { ...result, generalWarning: messages.join(" ") };
 }
 
 function answerQueryRecipe(
   args: QueryRecipeArgs,
   root: string,
   measure: MeasureQuery | undefined,
+  isMeasured: boolean,
 ): ToolResult {
   try {
     const badgeIncompat = badgeStyleIncompatibility(args.format, args);
@@ -618,6 +648,7 @@ function answerQueryRecipe(
         bindValues: resolvedParams.values,
         changedFiles: changed as Set<string> | undefined,
         summary: args.summary,
+        isMeasured,
         recipeActions,
         recipeId: args.recipe,
         root,
@@ -635,6 +666,7 @@ function answerQueryRecipe(
         changedFiles: changed as Set<string> | undefined,
         format: args.format,
         badgeStyle: args.badge_style,
+        isMeasured,
         root,
       });
       if (result.ok) tryRecordRecipeRun(args.recipe);
@@ -643,6 +675,7 @@ function answerQueryRecipe(
     const payload = executeQuery({
       ...query,
       summary: args.summary,
+      isMeasured,
       changedFiles: changed as Set<string> | undefined,
       groupBy: args.group_by,
       recipeId: args.recipe,
@@ -679,41 +712,47 @@ export interface QueryBatchArgs {
   group_by?: GroupByMode;
 }
 
+export function answerQueryBatch(
+  args: QueryBatchArgs,
+  root: string,
+): { results: unknown[]; messages: string[] } {
+  const resolveChanged = makeChangedFilesResolver(root);
+  const messages = new Set<string>();
+  const results = args.statements.map((item) => {
+    try {
+      const merged = mergeBatchItem(item, args);
+      const changed = resolveChanged(merged.changed_since);
+      if (changed && typeof changed === "object" && "error" in changed) {
+        return { error: changed.error };
+      }
+      const notices = readNotices({ sql: merged.sql }, root);
+      const payload = executeQuery({
+        sql: merged.sql,
+        summary: merged.summary,
+        isMeasured: notices?.notMeasured === undefined,
+        changedFiles: changed as Set<string> | undefined,
+        groupBy: merged.group_by,
+        adHoc: true,
+        root,
+      });
+      if (!isEnginePayloadError(payload)) {
+        for (const message of notices?.messages ?? []) messages.add(message);
+      }
+      return payload;
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
+    }
+  });
+  return { results, messages: [...messages] };
+}
+
 export function handleQueryBatch(
   args: QueryBatchArgs,
   root: string,
 ): ToolResult {
   try {
-    const resolveChanged = makeChangedFilesResolver(root);
-    const results = args.statements.map((item) => {
-      try {
-        const merged = mergeBatchItem(item, args);
-        const changed = resolveChanged(merged.changed_since);
-        if (changed && typeof changed === "object" && "error" in changed) {
-          return { error: changed.error };
-        }
-        return executeQuery({
-          sql: merged.sql,
-          summary: merged.summary,
-          changedFiles: changed as Set<string> | undefined,
-          groupBy: merged.group_by,
-          adHoc: true,
-          root,
-        });
-      } catch (e) {
-        return { error: e instanceof Error ? e.message : String(e) };
-      }
-    });
-    const answered = args.statements.filter(
-      (_, index) => !isEnginePayloadError(results[index]),
-    );
-    return withNotices(
-      answered.map((item) => ({
-        sql: typeof item === "string" ? item : item.sql,
-      })),
-      root,
-      ok(results),
-    );
+    const { results, messages } = answerQueryBatch(args, root);
+    return withWarnings(ok(results), messages);
   } catch (e) {
     return err(e instanceof Error ? e.message : String(e), 500);
   }
@@ -780,7 +819,7 @@ export function handleDecisionSurface(
   args: DecisionSurfaceArgs,
   root: string,
 ): ToolResult {
-  return withNotices([args], root, answerDecisionSurface(args, root));
+  return withNotices(args, root, () => answerDecisionSurface(args, root));
 }
 
 function answerDecisionSurface(
@@ -1378,12 +1417,14 @@ export const saveBaselineArgsSchema = {
   name: z.string().min(1, "name must be a non-empty string"),
   sql: z.string().optional(),
   recipe: z.string().optional(),
+  params: queryRecipeArgsSchema.params,
 };
 
 export interface SaveBaselineArgs {
   name: string;
   sql?: string;
   recipe?: string;
+  params?: RecipeParamValues;
 }
 
 export function handleSaveBaseline(
@@ -1394,26 +1435,31 @@ export function handleSaveBaseline(
     if ((args.sql == null) === (args.recipe == null)) {
       return err("save_baseline: pass exactly one of `sql` or `recipe`.");
     }
-    let sql: string;
-    let recipeId: string | null = null;
-    if (args.recipe != null) {
-      const recipeSql = getQueryRecipeSql(args.recipe);
-      if (recipeSql === undefined) {
-        return err(
-          brokenRecipeError(args.recipe) ??
-            `save_baseline: unknown recipe "${args.recipe}". List available recipes via the codemap://recipes resource.`,
-          404,
-        );
-      }
-      sql = recipeSql;
-      recipeId = args.recipe;
-    } else {
-      sql = args.sql!;
+    const sql = args.sql ?? getQueryRecipeSql(args.recipe!);
+    if (sql === undefined) {
+      return err(
+        brokenRecipeError(args.recipe!) ??
+          `save_baseline: unknown recipe "${args.recipe}". List available recipes via the codemap://recipes resource.`,
+        404,
+      );
+    }
+    const recipeId = args.recipe ?? null;
+    const resolved = resolveRecipeParams({
+      recipeId: args.recipe ?? "",
+      declared: args.recipe == null ? [] : getQueryRecipeParams(args.recipe),
+      provided: args.params,
+      projectRoot: root,
+    });
+    if (!resolved.ok) return err(resolved.error);
+    const notMeasured = readNotices(args, root)?.notMeasured;
+    if (notMeasured !== undefined) {
+      return err(unmeasuredBaselineMessage(args.name, notMeasured));
     }
     const payload = executeQuery({
       sql,
+      bindValues: resolved.values,
       root,
-      recipeId: recipeId ?? undefined,
+      recipeId: args.recipe,
       adHoc: recipeId === null,
     });
     if (isEnginePayloadError(payload)) return err(payload.error);
@@ -2129,6 +2175,7 @@ function runFormattedQuery(args: {
     | "codeclimate"
     | "badge";
   badgeStyle?: BadgeStyle | undefined;
+  isMeasured: boolean;
   adHoc?: boolean;
   root: string;
 }): ToolResult {
@@ -2154,6 +2201,7 @@ function runFormattedQuery(args: {
     format: args.format,
     recipeId: args.recipeId,
     badgeStyle: args.badgeStyle,
+    isMeasured: args.isMeasured,
     projectRoot: args.root,
   });
   if (!formatted.ok) return err(formatted.error);

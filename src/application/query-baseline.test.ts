@@ -51,6 +51,7 @@ describe("compareQueryBaseline", () => {
   it("returns full diff with added and removed rows", () => {
     const payload = compareQueryBaseline({
       baselineName: "symbols",
+      isMeasured: true,
       sql: "SELECT name FROM symbols ORDER BY name",
     });
     expect("error" in payload).toBe(false);
@@ -78,6 +79,7 @@ describe("compareQueryBaseline", () => {
     }
     const payload = compareQueryBaseline({
       baselineName: "changed",
+      isMeasured: true,
       sql: "SELECT name, line_start FROM symbols ORDER BY name",
       recipeId: "public-api",
     });
@@ -90,6 +92,7 @@ describe("compareQueryBaseline", () => {
   it("summary mode returns counts only", () => {
     const payload = compareQueryBaseline({
       baselineName: "symbols",
+      isMeasured: true,
       sql: "SELECT name FROM symbols ORDER BY name",
       summary: true,
     });
@@ -102,6 +105,7 @@ describe("compareQueryBaseline", () => {
   it("errors on missing baseline", () => {
     const payload = compareQueryBaseline({
       baselineName: "missing",
+      isMeasured: true,
       sql: "SELECT 1",
     });
     expect(payload).toMatchObject({
@@ -126,6 +130,7 @@ describe("compareQueryBaseline", () => {
     }
     const payload = compareQueryBaseline({
       baselineName: "bad-json",
+      isMeasured: true,
       sql: "SELECT 1",
     });
     expect(payload).toMatchObject({
@@ -150,6 +155,7 @@ describe("compareQueryBaseline", () => {
     }
     const payload = compareQueryBaseline({
       baselineName: "object-json",
+      isMeasured: true,
       sql: "SELECT 1",
     });
     expect(payload).toMatchObject({
@@ -161,6 +167,7 @@ describe("compareQueryBaseline", () => {
     const target = join(projectRoot, "attached.db");
     const r = compareQueryBaseline({
       baselineName: "symbols",
+      isMeasured: true,
       sql: `ATTACH DATABASE '${target}' AS extra`,
     });
     expect(r).toMatchObject({
@@ -171,6 +178,7 @@ describe("compareQueryBaseline", () => {
   it("errors on invalid SQL", () => {
     const payload = compareQueryBaseline({
       baselineName: "symbols",
+      isMeasured: true,
       sql: "SELECT FROM bad",
     });
     expect("error" in payload).toBe(true);
@@ -181,6 +189,7 @@ describe("compareQueryBaseline", () => {
   it("filters current rows by changedFiles", () => {
     const payload = compareQueryBaseline({
       baselineName: "symbols",
+      isMeasured: true,
       sql: "SELECT file_path, name FROM symbols ORDER BY name",
       changedFiles: new Set(["src/other.ts"]),
     });
@@ -195,6 +204,7 @@ describe("compareQueryBaseline", () => {
     const actions = [{ type: "inspect", description: "review" }];
     const payload = compareQueryBaseline({
       baselineName: "symbols",
+      isMeasured: true,
       sql: "SELECT name FROM symbols ORDER BY name",
       recipeActions: actions,
     });

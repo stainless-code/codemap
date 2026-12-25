@@ -30,13 +30,13 @@ import {
   validateExportedConfig,
 } from "../config";
 import type { CodemapUserConfig, ConfigLocation, GateConfig } from "../config";
-import { gitSpawnEnv } from "../git-env";
 import { canonicalFsPath, isWithinProjectRoot } from "../path-containment";
 import { RENAMED_RECIPES } from "../renames";
 import { findGitTop } from "../repo-paths";
 import { extractCommitFiles } from "./audit-snapshot";
 import { readConfigText } from "./config-text";
 import type { GateSource } from "./gate-changes";
+import { missingFilesMessage, runGit } from "./git-tree";
 import { resolveBundledRecipesDir } from "./query-recipes";
 import { loadAllRecipes } from "./recipes-loader";
 import type { LoadedRecipes } from "./recipes-loader";
@@ -154,13 +154,12 @@ async function readCommittedConfig(
   { stateDir, configFile }: ConfigLocation,
 ): Promise<CodemapUserConfig | undefined> {
   const git = (...args: string[]) => {
-    const run = spawnSync("git", args, {
-      cwd: top,
-      encoding: "utf8",
-      env: gitSpawnEnv(top),
-    });
+    const run = runGit(top, args);
     if (run.status !== 0) {
-      throw new Error(`git ${args[0]} failed: ${run.stderr.trim()}`);
+      throw new Error(
+        missingFilesMessage(sha.slice(0, 10), run.stderr) ??
+          `git ${args[0]} failed: ${run.stderr.trim()}`,
+      );
     }
     return run.stdout;
   };

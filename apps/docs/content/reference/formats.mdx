@@ -5,7 +5,7 @@ search:
   tags: ["reference", "formats"]
 ---
 
-`--format` (and `--ci`) apply to flat row lists — not `--summary` / `--group-by` / baseline envelopes. Use JSON for triage; use SARIF / badge / annotations for gates. Full set: `text` | `json` | `sarif` | `annotations` | `mermaid` | `diff` | `diff-json` | `codeclimate` | `badge`.
+`--format` (and `--ci`) apply to flat row lists — not `--summary` / `--group-by` / baseline envelopes. Use JSON for triage and SARIF or annotations in CI. Full set: `text` | `json` | `sarif` | `annotations` | `mermaid` | `diff` | `diff-json` | `codeclimate` | `badge`.
 
 | Format         | Use                                                              |
 | -------------- | ---------------------------------------------------------------- |
@@ -17,7 +17,7 @@ search:
 | `diff`         | Unified edit preview from `{file_path, line_start, before_pattern, after_pattern}` |
 | `diff-json`    | Same row contract as JSON (feeds [Apply](/guides/apply))         |
 | `codeclimate`  | GitLab Code Quality artifact (locatable rows; flat `minor`)      |
-| `badge`        | Issue-count summary; `--badge-style json` for CI gates           |
+| `badge`        | One line with the number of rows ([Badge](#badge))               |
 
 ```bash
 codemap query --recipe deprecated-symbols --format sarif
@@ -27,4 +27,14 @@ codemap query --recipe rule-violations --format badge --badge-style json
 codemap audit --base origin/main --format sarif
 ```
 
-`rule.id` is `codemap.<recipe-id>` (or `codemap.adhoc`). SARIF / annotations / codeclimate / badge auto-detect path columns (`file_path` / `path` / `to_path` / `from_path`). Gate SARIF results also carry the gate row's `signal_id` and `evidence_hash` in `partialFingerprints`; gate annotations and gate markdown list each finding's `signal_id` in the text, so [verify](/reference/cli#verify) finds it. Each failed gate says `23 found, your limit is 20`: in the `fullDescription` of its SARIF rule, in an annotation of its own, and in markdown. CI wiring: [GitHub Action](/guides/github-action).
+`rule.id` is `codemap.<recipe-id>` (or `codemap.adhoc`). SARIF / annotations / codeclimate auto-detect path columns (`file_path` / `path` / `to_path` / `from_path`). Gate SARIF results also carry the gate row's `signal_id` and `evidence_hash` in `partialFingerprints`; gate annotations and gate markdown list each finding's `signal_id` in the text, so [verify](/reference/cli#verify) finds it. Each failed gate says `23 found, your limit is 20`: in the `fullDescription` of its SARIF rule, in an annotation of its own, and in markdown. CI wiring: [GitHub Action](/guides/github-action).
+
+## Badge
+
+`--format badge` prints `codemap: 23 found`, or `codemap: not measured` when Codemap doesn't have what the query needs, such as coverage. `--badge-style json` prints the same for a [shields.io endpoint badge](https://shields.io/badges/endpoint-badge), plus `count`:
+
+```json
+{ "schemaVersion": 1, "label": "codemap", "message": "23 found", "color": "blue", "count": 23 }
+```
+
+When it wasn't measured, `count` is `null` and the colour is `lightgrey`. The colour never says whether a number is good. For a limit, write a [gate](/guides/gates).
