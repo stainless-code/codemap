@@ -23,7 +23,7 @@ interface UseRecord {
   in_tests: number;
 }
 
-const USES_SQL = `
+const BOUND_USES_SQL = `
   SELECT used.id AS symbol_id, r.file_path, r.line_start
   FROM wanted
   CROSS JOIN symbols used ON used.id = wanted.id
@@ -63,6 +63,37 @@ const USES_AFTER_IMPORT_CALL_REQUIRE_OR_STAR_SQL = `
   CROSS JOIN dynamic_imports d ON d.resolved_path = o.file_path
   WHERE o.name = 'default'`;
 
+export const OFFERS_SQL = `WITH wanted(id) AS (SELECT value FROM json_each(?)),
+offers(id, name, file_path) AS MATERIALIZED (
+  SELECT s.id, IIF(s.is_default_export, 'default', s.name), s.file_path
+  FROM wanted
+  CROSS JOIN symbols s ON s.id = wanted.id AND s.is_exported = 1
+  UNION
+  SELECT s.id, r.from_name, r.from_file
+  FROM wanted
+  CROSS JOIN symbols s ON s.id = wanted.id AND s.is_exported = 1
+  CROSS JOIN re_export_chains r ON r.to_file = s.file_path
+    AND (r.to_name = s.name OR s.is_default_export AND r.to_name = 'default')
+)`;
+
+const USES_SQL = `
+${OFFERS_SQL},
+loads(resolved_path, file_path) AS MATERIALIZED (
+  SELECT o.file_path, d.file_path
+  FROM offers o CROSS JOIN dynamic_imports d ON d.resolved_path = o.file_path
+  UNION
+  SELECT o.file_path, i.file_path
+  FROM offers o CROSS JOIN imports i ON i.resolved_path = o.file_path
+  WHERE i.kind = 'require' OR EXISTS (
+    SELECT 1 FROM import_specifiers n
+    WHERE n.import_id = i.id AND n.kind = 'namespace'
+  )
+)
+SELECT symbol_id, file_path, line_start,
+       file_path IN (SELECT path FROM test_files) AS in_tests
+FROM (${BOUND_USES_SQL} UNION ${USES_AFTER_IMPORT_CALL_REQUIRE_OR_STAR_SQL})
+ORDER BY file_path, line_start`;
+
 export function readUses(
   db: CodemapDatabase,
   declarations: readonly Declaration[],
@@ -93,35 +124,7 @@ export function readUses(
   }
 
   const rows = db
-    .query<UseRecord>(
-      `WITH wanted(id) AS (SELECT value FROM json_each(?)),
-       offers(id, name, file_path) AS MATERIALIZED (
-         SELECT s.id, IIF(s.is_default_export, 'default', s.name), s.file_path
-         FROM wanted
-         CROSS JOIN symbols s ON s.id = wanted.id AND s.is_exported = 1
-         UNION
-         SELECT s.id, r.from_name, r.from_file
-         FROM wanted
-         CROSS JOIN symbols s ON s.id = wanted.id AND s.is_exported = 1
-         CROSS JOIN re_export_chains r ON r.to_file = s.file_path
-           AND (r.to_name = s.name OR s.is_default_export AND r.to_name = 'default')
-       ),
-       loads(resolved_path, file_path) AS MATERIALIZED (
-         SELECT o.file_path, d.file_path
-         FROM offers o CROSS JOIN dynamic_imports d ON d.resolved_path = o.file_path
-         UNION
-         SELECT o.file_path, i.file_path
-         FROM offers o CROSS JOIN imports i ON i.resolved_path = o.file_path
-         WHERE i.kind = 'require' OR EXISTS (
-           SELECT 1 FROM import_specifiers n
-           WHERE n.import_id = i.id AND n.kind = 'namespace'
-         )
-       )
-       SELECT symbol_id, file_path, line_start,
-              file_path IN (SELECT path FROM test_files) AS in_tests
-       FROM (${USES_SQL} UNION ${USES_AFTER_IMPORT_CALL_REQUIRE_OR_STAR_SQL})
-       ORDER BY file_path, line_start`,
-    )
+    .query<UseRecord>(USES_SQL)
     .all(JSON.stringify([...usedAs.keys()]));
   const seen = new Set<string>();
   for (const { symbol_id, file_path, line_start, in_tests } of rows) {

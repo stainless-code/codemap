@@ -203,7 +203,9 @@ interface SourceLines {
   withoutComments: () => string[];
 }
 
-function createSourceReader(root: string): (path: string) => SourceLines {
+type ReadSource = (path: string) => SourceLines;
+
+function createSourceReader(root: string): ReadSource {
   const known = new Map<string, SourceLines>();
   return (path) => {
     let source = known.get(path);
@@ -256,6 +258,23 @@ function linesOf(
 const isSame = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((line, index) => line === b[index]);
 
+function compareCode(
+  old: ReadDeclaration,
+  current: ReadDeclaration,
+  readBase: ReadSource,
+  readNow: ReadSource,
+): "only comments" | "other code" | "same" {
+  const isSameIn = (pick: (source: SourceLines) => string[]): boolean =>
+    isSame(
+      linesOf(old, pick(readBase(old.file_path)), old.members),
+      linesOf(current, pick(readNow(current.file_path)), current.members),
+    );
+  if (isSameIn(({ written }) => written)) return "same";
+  return isSameIn(({ withoutComments }) => withoutComments())
+    ? "only comments"
+    : "other code";
+}
+
 export function compareDeclarations(
   base: Side,
   now: Side,
@@ -281,23 +300,16 @@ export function compareDeclarations(
     current: ReadDeclaration,
     isMoved: boolean,
   ): void => {
-    const isSameIn = (pick: (source: SourceLines) => string[]): boolean =>
-      isSame(
-        linesOf(old, pick(readBase(old.file_path)), old.members),
-        linesOf(current, pick(readNow(current.file_path)), current.members),
-      );
-    const isTextSame = isSameIn(({ written }) => written);
-    const isUnchanged =
-      isTextSame || isSameIn(({ withoutComments }) => withoutComments());
-    if (isMoved || !isUnchanged) {
+    const difference = compareCode(old, current, readBase, readNow);
+    if (isMoved || difference === "other code") {
       changes.push({
-        change: isUnchanged ? "moved" : "changed",
+        change: difference === "other code" ? "changed" : "moved",
         before: old,
         after: current,
         moved_from: isMoved ? old.file_path : null,
         signature_changed: old.shape !== current.shape,
       });
-    } else if (!isTextSame) onlyComments++;
+    } else if (difference === "only comments") onlyComments++;
     compareLists(old.members, current.members);
   };
 
@@ -344,8 +356,8 @@ export function compareDeclarations(
 function findMoves(
   removed: readonly ReadDeclaration[],
   added: readonly ReadDeclaration[],
-  readBase: (path: string) => SourceLines,
-  readNow: (path: string) => SourceLines,
+  readBase: ReadSource,
+  readNow: ReadSource,
 ): [ReadDeclaration, ReadDeclaration][] {
   const sameName = ({ name, key }: ReadDeclaration) => `${name}\0${key}`;
   const candidates = Map.groupBy(added, sameName);

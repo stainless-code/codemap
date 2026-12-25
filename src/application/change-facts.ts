@@ -26,7 +26,7 @@ import {
   findFilesWithoutChange,
   sortChangedFiles,
 } from "./change-files";
-import { findCallsOnUnknownClass, readUses } from "./change-uses";
+import { findCallsOnUnknownClass, OFFERS_SQL, readUses } from "./change-uses";
 import type { CallPlace, Uses } from "./change-uses";
 import { createNearestTest } from "./nearest-test";
 import type { NearestTest } from "./nearest-test";
@@ -367,19 +367,9 @@ function readContext(db: CodemapDatabase, listed: readonly RankedChange[]) {
   const entries = Map.groupBy(
     db
       .query<{ id: number; entry: string }>(
-        `WITH wanted(id) AS (SELECT value FROM json_each(?)),
-         offered(id, file_path) AS (
-           SELECT s.id, s.file_path
-           FROM wanted
-           CROSS JOIN symbols s ON s.id = wanted.id AND s.is_exported = 1
-           UNION
-           SELECT s.id, r.from_file
-           FROM wanted
-           CROSS JOIN symbols s ON s.id = wanted.id AND s.is_exported = 1
-           CROSS JOIN re_export_chains r ON r.to_file = s.file_path AND r.to_name = s.name
-         )
+        `${OFFERS_SQL}
          SELECT DISTINCT o.id, ${ENTRY_NAME_SQL} AS entry
-         FROM offered o
+         FROM offers o
          CROSS JOIN package_entries e ON e.file_path = o.file_path
          WHERE e.kind = 'export' AND e.package_name IS NOT NULL
          ORDER BY entry`,

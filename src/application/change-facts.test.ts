@@ -322,15 +322,21 @@ describe("the rest of the project", () => {
     const facts = await change(
       {
         "lib/package.json": '{"name":"@me/lib","exports":"./index.ts"}',
-        "lib/index.ts": 'export * from "./parts";\n',
-        "lib/parts.ts": "export const kept = 1;\nexport const gone = 1;\n",
+        "lib/index.ts":
+          'export * from "./parts";\nexport { default as main } from "./parts";\n',
+        "lib/parts.ts":
+          "export const kept = 1;\nexport const gone = 1;\nexport default function run() {\n  return 1;\n}\n",
       },
-      { "lib/parts.ts": "export const kept = 2;\nexport const fresh = 1;\n" },
+      {
+        "lib/parts.ts":
+          "export const kept = 2;\nexport const fresh = 1;\nexport default function run() {\n  return 2;\n}\n",
+      },
     );
     expect(facts.package_names).toEqual([
       { entry: "@me/lib", added: ["fresh"], removed: ["gone"] },
     ]);
     expect(find(facts, "kept").package_entries).toEqual(["@me/lib"]);
+    expect(find(facts, "run").package_entries).toEqual(["@me/lib"]);
   });
 
   it("tells a removed export that is still imported, but not one that only changed its file", async () => {
