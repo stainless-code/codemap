@@ -1,0 +1,39 @@
+name: tmp action try
+on:
+  pull_request:
+    branches: [tmp/action-base]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - name: Install the built package in the test project
+        run: |
+          bun run build
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+          cd try && npm install --no-save "$RUNNER_TEMP"/*.tgz
+      - name: changes
+        uses: ./
+        with:
+          working-directory: try
+          mode: changes
+          pr-comment: "true"
+          output-path: changes.md
+      - name: gate
+        id: gate
+        continue-on-error: true
+        uses: ./
+        with:
+          working-directory: try
+          mode: gate
+          pr-comment: "true"
+          upload-sarif: "false"
+      - name: The raised limit must not count
+        run: test "${{ steps.gate.outcome }}" = failure
