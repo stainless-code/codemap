@@ -89,7 +89,7 @@ export function findMissingData(
     sql,
     recipeId,
     bindValues,
-    params = getQueryRecipeParams(RULE_RECIPE),
+    params,
   }: {
     sql: string;
     recipeId: string | undefined;
@@ -124,7 +124,9 @@ export function findMissingData(
   const rules = missingRules(
     db,
     tables,
-    recipeId === RULE_RECIPE ? askedRuleKind(bindValues, params) : undefined,
+    recipeId === RULE_RECIPE
+      ? askedRuleKind(bindValues, params ?? getQueryRecipeParams(RULE_RECIPE))
+      : undefined,
   );
   if (rules !== undefined) missing.push({ message: rules, isBlind: true });
   const include = missingInclude(db);

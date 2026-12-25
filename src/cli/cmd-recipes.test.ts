@@ -81,6 +81,13 @@ describe("a project recipe that can't be loaded", () => {
     );
   });
 
+  it("isn't read for a question with your own SQL", () => {
+    writeRecipes({ "broken.sql": "-- later\n" });
+    const { out, err } = runCli("query", "--json", "SELECT 7 AS n");
+    expect(out).toBe('[{"n":7}]\n');
+    expect(err).not.toContain("recipe");
+  });
+
   it("skips a recipe file that can't be read", () => {
     const dir = writeRecipes({});
     mkdirSync(join(dir, "broken.sql"));
