@@ -412,8 +412,9 @@ describe("uses", () => {
     const facts = await change(
       {
         "lib/package.json":
-          '{"name":"@me/lib","exports":{"./send":"./src/send.ts"}}',
+          '{"name":"@me/lib","exports":{"./send":{"node":"./src/node.ts","default":"./src/send.ts"}}}',
         "lib/src/send.ts": send(1),
+        "lib/src/node.ts": "export const receive = 1;\n",
         "app/user.ts":
           'import { send as post } from "@me/lib/send";\npost();\n',
         "app/star.ts": 'import * as lib from "@me/lib/send";\nlib.send();\n',
@@ -421,7 +422,10 @@ describe("uses", () => {
         "app/same-name.ts":
           'import { send } from "@me/lib/send";\nmail.send();\nexport const f = (send: () => void) => send();\n',
       },
-      { "lib/src/send.ts": send(2) },
+      {
+        "lib/src/send.ts": send(2),
+        "lib/src/node.ts": "export const receive = 2;\n",
+      },
     );
     expect(placesOf(find(facts, "send"))).toEqual({
       certain: ["app/star.ts:2", "app/user.ts:2"],

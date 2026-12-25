@@ -11,7 +11,7 @@ const LONGEST_PATH = 3;
 
 const IS_PLAIN_SQL = "(t.signature GLOB t.kind || ' *')";
 
-const TAKEN_NAMES_SQL = `
+const PATHS_SQL = `
 ${OFFERS_SQL},
 own_namespaces(file_path, name, module) AS (
   SELECT file_path, name, re_export_resolved_path
@@ -32,18 +32,20 @@ namespaces(file_path, name, module) AS MATERIALIZED (
   FROM own_namespaces n
   CROSS JOIN re_export_chains r ON r.to_file = n.file_path AND r.to_name = n.name
 ),
-paths(id, space, module, path, name, rest, length) AS (
-  SELECT o.id,
-         CASE WHEN s.kind IN ('interface', 'type') THEN 'type'
-              WHEN s.kind NOT IN ('class', 'enum', 'namespace') THEN 'value' END,
-         o.file_path, o.name, o.name, '', 1
-  FROM offers o CROSS JOIN symbols s ON s.id = o.id
+paths(symbol_id, module, name, path, length) AS (
+  SELECT id, file_path, name, name, 1 FROM offers
   UNION
-  SELECT p.id, p.space, n.file_path, n.name || '.' || p.path, n.name, p.path, p.length + 1
+  SELECT p.symbol_id, n.file_path, n.name, n.name || '.' || p.path, p.length + 1
   FROM paths p CROSS JOIN namespaces n ON n.module = p.module
   WHERE p.length < ${LONGEST_PATH}
-),
-modules(file_path) AS MATERIALIZED (SELECT DISTINCT module FROM paths),
+)
+SELECT p.symbol_id, p.module, p.path,
+       CASE WHEN s.kind IN ('interface', 'type') THEN 'type'
+            WHEN s.kind NOT IN ('class', 'enum', 'namespace') THEN 'value' END AS space
+FROM paths p CROSS JOIN symbols s ON s.id = p.symbol_id`;
+
+const LOCALS_SQL = `
+WITH modules(file_path) AS (SELECT value FROM json_each(?)),
 module_imports(import_id, module, is_resolved) AS (
   SELECT i.id, m.file_path, 1
   FROM modules m CROSS JOIN imports i ON i.resolved_path = m.file_path
@@ -106,30 +108,34 @@ open_loads AS (
   GROUP BY l.module, l.file_path, l.line_start, l.column_start
   HAVING COUNT(t.taken) = 0 OR COUNT(t.taken) < COUNT(t.symbol_id)
 )
-SELECT p.id AS symbol_id, p.space, s.file_path, s.local_name, NULL AS local_symbol_id,
-       IIF(s.kind = 'namespace', p.path, p.rest) AS path, NULL AS line_start
-FROM paths p
-CROSS JOIN module_imports i ON i.module = p.module
+SELECT i.module, IIF(s.kind = 'namespace', '*', s.imported_name) AS taken, i.is_resolved,
+       s.file_path, s.local_name, NULL AS local_symbol_id, NULL AS line_start
+FROM module_imports i
 CROSS JOIN import_specifiers s ON s.import_id = i.import_id
-WHERE s.kind = 'namespace'
-  OR s.imported_name = p.name AND (p.rest != '' OR i.is_resolved = 0)
 UNION
-SELECT p.id, p.space, t.file_path, t.local_name, t.symbol_id, IIF(t.taken = '*', p.path, p.rest), NULL
-FROM paths p
-CROSS JOIN load_targets t ON t.module = p.module AND t.taken IN ('*', p.name)
+SELECT module, taken, 1, file_path, local_name, symbol_id, NULL
+FROM load_targets
+WHERE taken IS NOT NULL
 UNION
-SELECT p.id, p.space, l.file_path, NULL, NULL, '', l.line_start
-FROM paths p CROSS JOIN open_loads l ON l.module = p.module`;
+SELECT module, '*', 1, file_path, NULL, NULL, line_start
+FROM open_loads`;
 
 type Space = "type" | "value";
 
-interface TakenName {
+interface Path {
   symbol_id: number;
-  space: Space | null;
-  file_path: string;
-  local_name: string | null;
-  local_symbol_id: number | null;
+  module: string;
   path: string;
+  space: Space | null;
+}
+
+interface Local {
+  module: string;
+  taken: string;
+  is_resolved: number;
+  file_path: string;
+  local_name: string;
+  local_symbol_id: number | null;
   line_start: number | null;
 }
 
@@ -178,25 +184,23 @@ const MEMBERS_SQL = `
         AND c.callee_name = json_extract(object.value, '$[1]') || '.' || m.name
     )`;
 
-interface Target {
-  symbol_id: number;
-  path: string[];
+interface Names {
+  ends: Path[];
+  below: Path[];
+  members: Map<string, Names>;
 }
 
 interface ModuleObject {
   id: number;
   file_path: string;
   line_start: number;
+  space: Space;
   written: string;
-  targets: Target[];
+  names: Names;
 }
 
-interface LocalReference {
-  id: number;
-  file_path: string;
+interface LocalReference extends Omit<ModuleObject, "written" | "names"> {
   name: string;
-  line_start: number;
-  space: Space;
   local_symbol_id: number | null;
 }
 
@@ -216,67 +220,101 @@ export function findModuleObjectUses(
   db: CodemapDatabase,
   symbolIds: readonly number[],
 ): ModuleObjectUses {
-  const taken = db
-    .query<TakenName>(TAKEN_NAMES_SQL)
-    .all(JSON.stringify(symbolIds));
+  const modules = readModules(db, symbolIds);
+  const locals = db
+    .query<Local>(LOCALS_SQL)
+    .all(JSON.stringify([...modules.keys()]));
   const uses: Use[] = [];
-  const unclear = taken.flatMap(({ symbol_id, file_path, line_start }) =>
-    line_start === null ? [] : { symbol_id, file_path, line_start },
-  );
-  let objects = readLocalReferences(
-    db,
-    taken.filter(({ line_start }) => line_start === null),
-  );
+  const unclear: Use[] = [];
+  for (const { module, file_path, line_start } of locals) {
+    if (line_start === null) continue;
+    for (const { symbol_id } of modules.get(module)!.below) {
+      unclear.push({ symbol_id, file_path, line_start });
+    }
+  }
+  let objects = readLocalReferences(db, modules, locals);
   while (objects.length > 0) {
     const members = readMembers(db, objects);
     objects = objects.flatMap((object) => {
-      const { file_path, line_start, targets } = object;
-      const member = members.get(object.id);
-      const left: Target[] = [];
-      for (const { symbol_id, path } of targets) {
-        const use = { symbol_id, file_path, line_start };
-        if (path.length === 0) uses.push(use);
-        else if (member === undefined) unclear.push(use);
-        else if (path[0] === member.name) {
-          left.push({ symbol_id, path: path.slice(1) });
+      const { file_path, line_start, space, names } = object;
+      const add = (to: Use[], paths: readonly Path[]): void => {
+        for (const path of paths) {
+          if (path.space !== null && path.space !== space) continue;
+          to.push({ symbol_id: path.symbol_id, file_path, line_start });
         }
+      };
+      add(uses, names.ends);
+      const member = members.get(object.id);
+      if (member === undefined) {
+        add(unclear, names.below);
+        return [];
       }
-      if (member === undefined || left.length === 0) return [];
+      const next = names.members.get(member.name);
+      if (next === undefined) return [];
       return {
         id: member.id,
         file_path,
         line_start: member.line_start,
+        space,
         written: `${object.written}.${member.name}`,
-        targets: left,
+        names: next,
       };
     });
   }
   return { uses, unclear };
 }
 
+const noNames = (): Names => ({ ends: [], below: [], members: new Map() });
+
+function readModules(
+  db: CodemapDatabase,
+  symbolIds: readonly number[],
+): Map<string, Names> {
+  const modules = new Map<string, Names>();
+  for (const path of db.query<Path>(PATHS_SQL).all(JSON.stringify(symbolIds))) {
+    let names = modules.get(path.module) ?? noNames();
+    modules.set(path.module, names);
+    for (const name of path.path.split(".")) {
+      names.below.push(path);
+      const next = names.members.get(name) ?? noNames();
+      names.members.set(name, next);
+      names = next;
+    }
+    names.ends.push(path);
+  }
+  return modules;
+}
+
 function readLocalReferences(
   db: CodemapDatabase,
-  taken: readonly TakenName[],
+  modules: ReadonlyMap<string, Names>,
+  locals: readonly Local[],
 ): ModuleObject[] {
-  const targetsOf = Map.groupBy(taken, (name) =>
-    JSON.stringify([name.file_path, name.local_name, name.local_symbol_id]),
-  );
+  const namesOf = new Map<string, Names[]>();
+  for (const local of locals) {
+    const { module, taken, is_resolved, file_path, line_start } = local;
+    if (line_start !== null) continue;
+    const all = modules.get(module)!;
+    const names = taken === "*" ? all : all.members.get(taken);
+    const isBound = is_resolved === 1 && local.local_symbol_id === null;
+    if (names === undefined || (isBound && names.below.length === 0)) continue;
+    const key = JSON.stringify([
+      file_path,
+      local.local_name,
+      local.local_symbol_id,
+    ]);
+    const known = namesOf.get(key);
+    if (known === undefined) namesOf.set(key, [names]);
+    else known.push(names);
+  }
   return db
     .query<LocalReference>(LOCAL_REFERENCES_SQL)
-    .all(`[${[...targetsOf.keys()].join()}]`)
-    .map(({ id, file_path, name, line_start, space, local_symbol_id }) => ({
-      id,
-      file_path,
-      line_start,
-      written: name,
-      targets: targetsOf
-        .get(JSON.stringify([file_path, name, local_symbol_id]))!
-        .filter((target) => target.space === null || target.space === space)
-        .map(({ symbol_id, path }) => ({
-          symbol_id,
-          path: path.split(".").filter(Boolean),
-        })),
-    }));
+    .all(`[${[...namesOf.keys()].join()}]`)
+    .flatMap(({ name, local_symbol_id, ...reference }) =>
+      namesOf
+        .get(JSON.stringify([reference.file_path, name, local_symbol_id]))!
+        .map((names) => ({ ...reference, written: name, names })),
+    );
 }
 
 function readMembers(
@@ -285,6 +323,12 @@ function readMembers(
 ): Map<number, MemberReference> {
   const rows = db
     .query<MemberReference>(MEMBERS_SQL)
-    .all(JSON.stringify(objects.map(({ id, written }) => [id, written])));
+    .all(
+      JSON.stringify(
+        objects
+          .filter(({ names }) => names.members.size > 0)
+          .map(({ id, written }) => [id, written]),
+      ),
+    );
   return new Map(rows.map((row) => [row.object_id, row]));
 }

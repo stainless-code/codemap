@@ -187,7 +187,7 @@ function describeUses(facts: DeclarationFacts): string {
     parts.push(
       CLASS_MEMBER_KINDS.has(kind)
         ? `${plural(count, "call")} of that name on an unknown class${where}`
-        : `unknown in ${plural(count, "file")} that take${count === 1 ? "s" : ""} its whole module${where}`,
+        : `unknown in ${plural(count, "file")} that take${count === 1 ? "s" : ""} the whole module${where}`,
     );
   }
   return parts.join(", ");
