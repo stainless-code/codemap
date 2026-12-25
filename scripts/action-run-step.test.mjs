@@ -336,6 +336,12 @@ describe("action.yml `Run codemap` step", () => {
     expect(result.report).not.toContain("changes.md");
   });
 
+  it("fails when it can't write the report", () => {
+    const result = runCodemapStep({ OUTPUT_PATH: "missing/changes.md" });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("::error::codemap action: cannot write");
+  });
+
   it("posts the Markdown of changes mode as it is", () => {
     const step = STEPS.find((step) => step.name === "Post PR summary comment");
     const dir = join(workRoot, "comment");

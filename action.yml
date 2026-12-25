@@ -297,7 +297,10 @@ runs:
         REPORT="$(mktemp)"
         "${EXEC_CMD[@]}" "${ARGS[@]}" > "$REPORT"
         EXIT=$?
-        mv "$REPORT" "$OUTPUT_PATH"
+        if ! mv "$REPORT" "$OUTPUT_PATH"; then
+          echo "::error::codemap action: cannot write 'output-path' ($OUTPUT_PATH)."
+          exit 1
+        fi
 
         if [ "$MODE" = "gate" ] && [ -z "$COMMAND" ]; then
           if [ -s "$OUTPUT_PATH" ]; then
