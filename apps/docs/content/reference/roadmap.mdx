@@ -40,18 +40,15 @@ welcome — open an issue first for anything below so we can agree on shape.
 
 ## Out of scope
 
-Codemap stays a structural-index primitive. In particular:
+The [tenets](/concepts/tenets) say how we decide. In particular:
 
-- **SQL (and recipes) stay the API** — no pre-baked pass/fail verdict primitive;
-  SARIF / audit deltas are output modes.
 - **No rename / go-to-def LSP engine** — read-side `show` / `snippet` / `impact`
   already cover agent lookup; diagnostic-push is the only LSP track above.
 - **No LLM or embeddings in the box** — the agent host owns meaning; we supply
   structure.
 - **No opinionated autofix engine** — `codemap apply` executes explicit
   recipe/agent diff rows with confirmation gates.
-- **No telemetry upload, no remote-repo clone-and-index** — local checkout is
-  the source of truth.
+- **No remote-repo clone-and-index** — local checkout is the source of truth.
 
 Maintainer detail (plans, floors, perf triggers) lives in the repo’s
 [`docs/roadmap.md`](https://github.com/stainless-code/codemap/blob/main/docs/roadmap.md).
