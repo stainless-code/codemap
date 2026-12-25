@@ -88,26 +88,35 @@ describe("what counts as a change", () => {
     });
   });
 
-  it("tells a changed signature, also when only the type of a parameter differs", async () => {
+  it("tells a changed signature from changed code, wrapping and an added export", async () => {
+    const before = [
+      "export function parameter(id: string) {\n  return id;\n}\n",
+      "export function result(): Promise<string> {\n  return one();\n}\n",
+      "export const arrow = (run = () => {}) => {\n  run();\n};\n",
+      "export function body(id: string) {\n  return id;\n}\n",
+      "export function wrapped(id: string, name: string) {\n  return id;\n}\n",
+      "function shared() {\n  return 1;\n}\n",
+    ];
+    const after = [
+      "export function parameter(id: number) {\n  return id;\n}\n",
+      "export function result(): Promise<string | { a: 1 }> {\n  return one();\n}\n",
+      "export const arrow = (run = () => {}, now?: boolean) => {\n  run();\n};\n",
+      "export function body(id: string) {\n  return id + 1;\n}\n",
+      "export function wrapped(\n  id: string, // first\n  name: string,\n) {\n  return id;\n}\n",
+      "export function shared() {\n  return 1;\n}\n",
+    ];
     const facts = await change(
-      {
-        "a.ts":
-          "export function typed(id: string) {\n  return id;\n}\nexport function body(id: string) {\n  return id;\n}\n",
-      },
-      {
-        "a.ts":
-          "export function typed(id: number) {\n  return id;\n}\nexport function body(id: string) {\n  return id + 1;\n}\n",
-      },
+      { "a.ts": before.join("") },
+      { "a.ts": after.join("") },
     );
-    expect(
-      facts.list.map(({ name, signature_changed }) => [
-        name,
-        signature_changed,
-      ]),
-    ).toEqual([
-      ["typed", true],
-      ["body", false],
-    ]);
+    const bySignature = (isChanged: boolean) =>
+      facts.list
+        .filter(({ signature_changed }) => signature_changed === isChanged)
+        .map(({ name }) => name)
+        .sort();
+    expect(bySignature(true)).toEqual(["arrow", "parameter", "result"]);
+    expect(bySignature(false)).toEqual(["body", "shared", "wrapped"]);
+    expect(find(facts, "shared").export).toBe("added");
   });
 
   it("lists the methods of a class, and the class only when its own code or constructor differs", async () => {
@@ -265,6 +274,25 @@ describe("uses", () => {
       "star.ts:2",
     ]);
     expect(places("main")).toEqual(["dynamic.ts:2"]);
+  });
+
+  it("finds a name that a file imports from a package of this repository, also when the import leads nowhere", async () => {
+    const send = (size: number) =>
+      `export function send() {\n  return ${size};\n}\n`;
+    const facts = await change(
+      {
+        "lib/package.json":
+          '{"name":"@me/lib","exports":{"./send":"./src/send.ts"}}',
+        "lib/src/send.ts": send(1),
+        "app/user.ts":
+          'import { send as post } from "@me/lib/send";\npost();\n',
+        "app/other.ts": 'import { send } from "@me/other/send";\nsend();\n',
+      },
+      { "lib/src/send.ts": send(2) },
+    );
+    expect(find(facts, "send").used_in.places).toEqual([
+      { file_path: "app/user.ts", line_start: 2 },
+    ]);
   });
 
   it("counts calls through an interface, and says how many calls have an unknown class", async () => {

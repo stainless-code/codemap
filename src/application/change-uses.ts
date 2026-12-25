@@ -1,6 +1,7 @@
 import { CALLS_AST_ONLY_SQL } from "../db";
 import type { CodemapDatabase } from "../db";
 import type { Declaration } from "./change-declarations";
+import { ENTRY_NAME_SQL } from "./change-exports";
 import { createClassMembers } from "./class-members";
 import { CALLS_ON_UNKNOWN_CLASS_SQL } from "./impact-engine";
 
@@ -23,18 +24,20 @@ interface UseRecord {
   in_tests: number;
 }
 
+const IS_IMPORT_SQL = `EXISTS (
+      SELECT 1 FROM import_specifiers i
+      WHERE i.file_path = r.file_path
+        AND (i.line = r.line_start AND i.column_start = r.column_start
+          OR i.imported_line = r.line_start AND i.imported_column = r.column_start)
+    )`;
+
 const BOUND_USES_SQL = `
   SELECT used.id AS symbol_id, r.file_path, r.line_start
   FROM wanted
   CROSS JOIN symbols used ON used.id = wanted.id
   CROSS JOIN bindings b ON b.resolved_symbol_id = used.id
   CROSS JOIN "references" r ON r.id = b.reference_id
-  WHERE NOT EXISTS (
-      SELECT 1 FROM import_specifiers i
-      WHERE i.file_path = r.file_path
-        AND (i.line = r.line_start AND i.column_start = r.column_start
-          OR i.imported_line = r.line_start AND i.imported_column = r.column_start)
-    )
+  WHERE NOT ${IS_IMPORT_SQL}
     AND NOT EXISTS (
       SELECT 1 FROM exports e
       WHERE e.file_path = r.file_path
@@ -62,6 +65,19 @@ const USES_AFTER_IMPORT_CALL_REQUIRE_OR_STAR_SQL = `
   FROM offers o
   CROSS JOIN dynamic_imports d ON d.resolved_path = o.file_path
   WHERE o.name = 'default'`;
+
+const USES_BY_PACKAGE_NAME_SQL = `
+  SELECT o.id AS symbol_id, r.file_path, r.line_start
+  FROM (
+    SELECT DISTINCT o.id, o.name, ${ENTRY_NAME_SQL} AS entry
+    FROM offers o CROSS JOIN package_entries e ON e.file_path = o.file_path
+    WHERE e.kind = 'export'
+  ) o
+  CROSS JOIN imports m ON m.source = o.entry AND m.resolved_path IS NULL
+  CROSS JOIN import_specifiers s ON s.import_id = m.id AND s.imported_name = o.name
+  CROSS JOIN "references" r
+    ON r.name = s.local_name AND r.file_path = m.file_path AND r.is_write = 0
+  WHERE NOT ${IS_IMPORT_SQL}`;
 
 export const OFFERS_SQL = `WITH wanted(id) AS (SELECT value FROM json_each(?)),
 offers(id, name, file_path) AS MATERIALIZED (
@@ -91,7 +107,11 @@ loads(resolved_path, file_path) AS MATERIALIZED (
 )
 SELECT symbol_id, file_path, line_start,
        file_path IN (SELECT path FROM test_files) AS in_tests
-FROM (${BOUND_USES_SQL} UNION ${USES_AFTER_IMPORT_CALL_REQUIRE_OR_STAR_SQL})
+FROM (
+  ${BOUND_USES_SQL}
+  UNION ${USES_AFTER_IMPORT_CALL_REQUIRE_OR_STAR_SQL}
+  UNION ${USES_BY_PACKAGE_NAME_SQL}
+)
 ORDER BY file_path, line_start`;
 
 export function readUses(

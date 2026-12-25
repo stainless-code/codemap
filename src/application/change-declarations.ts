@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import type { Node } from "oxc-parser";
+
 import type { CodemapDatabase } from "../db";
 import type { ChangedFile } from "../git-changed";
 import { oxcParser } from "../lazy-packages";
@@ -27,7 +29,6 @@ export interface Declaration {
 
 interface ReadDeclaration extends Declaration {
   key: string;
-  shape: string;
   members: ReadDeclaration[];
 }
 
@@ -82,7 +83,6 @@ interface SymbolRecord {
   class_scope_id: number | null;
   name_column_start: number;
   name_column_end: number;
-  params: string | null;
 }
 
 function readDeclarations(
@@ -98,14 +98,7 @@ function readDeclarations(
               EXISTS (
                 SELECT 1 FROM components c
                 WHERE c.file_path = s.file_path AND c.name = s.name
-              ) AS is_component,
-              (
-                SELECT json_group_array(json_array(
-                  p.position, p.name, p.type_text, p.default_text, p.is_rest, p.is_optional))
-                FROM function_params p
-                WHERE p.file_path = s.file_path AND p.owner_name = s.name
-                  AND p.line_start BETWEEN s.line_start AND s.line_end
-              ) AS params
+              ) AS is_component
        FROM json_each(?) wanted
        CROSS JOIN symbols s ON s.file_path = wanted.value
        WHERE s.cognitive_complexity IS NOT NULL OR ${DECLARATION_SQL}
@@ -166,7 +159,6 @@ function toDeclaration(
     is_member: isMember,
     ranges: [[row.line_start, row.line_end]],
     key: `${row.kind}\0${isMember && isStatic}\0${name}`,
-    shape: `${row.signature}\0${row.params}`,
     members: [],
   };
   addFunction(declaration, { ...row, name: declaration.name });
@@ -193,20 +185,29 @@ function addOverload(whole: ReadDeclaration, part: ReadDeclaration): void {
   whole.ids.push(...part.ids);
   whole.ranges.push(...part.ranges);
   whole.lines += part.lines;
-  whole.shape += `\0${part.shape}`;
   whole.most_complex ??= part.most_complex;
   whole.is_function ||= part.is_function;
 }
 
-interface SourceLines {
-  written: string[];
-  withoutComments: () => string[];
+type Span = [start: number, end: number];
+
+interface ParsedSource {
+  codeLines: string[];
+  code: string;
+  functionBodies: Span[];
+  classBodies: Span[];
+  constructors: Span[];
 }
 
-type ReadSource = (path: string) => SourceLines;
+interface Source {
+  lines: string[];
+  parsed: () => ParsedSource;
+}
+
+type ReadSource = (path: string) => Source;
 
 function createSourceReader(root: string): ReadSource {
-  const known = new Map<string, SourceLines>();
+  const known = new Map<string, Source>();
   return (path) => {
     let source = known.get(path);
     if (source === undefined) {
@@ -214,10 +215,10 @@ function createSourceReader(root: string): ReadSource {
         "\r\n",
         "\n",
       );
-      let code: string[] | undefined;
+      let parsed: ParsedSource | undefined;
       source = {
-        written: text.split("\n"),
-        withoutComments: () => (code ??= linesWithoutComments(path, text)),
+        lines: text.split("\n"),
+        parsed: () => (parsed ??= parseSource(path, text)),
       };
       known.set(path, source);
     }
@@ -225,16 +226,78 @@ function createSourceReader(root: string): ReadSource {
   };
 }
 
-function linesWithoutComments(path: string, text: string): string[] {
-  let code = "";
+function parseSource(path: string, text: string): ParsedSource {
+  const { comments, program } = oxcParser().parseSync(path, text);
+  const functionBodies: Span[] = [];
+  const classBodies: Span[] = [];
+  const constructors: Span[] = [];
+  const onFunction = ({ body }: { body: Node | null }): void => {
+    if (body !== null) functionBodies.push([body.start, body.end]);
+  };
+  new (oxcParser().Visitor)({
+    FunctionDeclaration: onFunction,
+    FunctionExpression: onFunction,
+    ArrowFunctionExpression: onFunction,
+    ClassBody: ({ start, end }) => classBodies.push([start, end]),
+    MethodDefinition: ({ kind, start, value }) => {
+      if (kind !== "constructor") return;
+      constructors.push([start, value.body?.start ?? value.end]);
+    },
+  }).visit(program);
+  return {
+    codeLines: replaceSpans(text, comments, "")
+      .split("\n")
+      .map((line) => line.trimEnd()),
+    code: replaceSpans(text, comments, " "),
+    functionBodies,
+    classBodies,
+    constructors,
+  };
+}
+
+function replaceSpans(
+  text: string,
+  spans: readonly { start: number; end: number }[],
+  filler: string,
+): string {
+  let result = "";
   let end = 0;
-  for (const comment of oxcParser().parseSync(path, text).comments) {
-    code += text.slice(end, comment.start);
-    code += text.slice(comment.start, comment.end).replace(/[^\n]/g, "");
-    end = comment.end;
+  for (const span of spans) {
+    result += text.slice(end, span.start);
+    result += text.slice(span.start, span.end).replace(/[^\n]/g, filler);
+    end = span.end;
   }
-  code += text.slice(end);
-  return code.split("\n").map((line) => line.trimEnd());
+  return result + text.slice(end);
+}
+
+function signatureOf(
+  { kind, ranges }: ReadDeclaration,
+  { lines, parsed }: Source,
+): string {
+  const { code, functionBodies, classBodies, constructors } = parsed();
+  const offsetOf = (line: number): number =>
+    lines.slice(0, line).reduce((sum, text) => sum + text.length + 1, 0);
+  return ranges
+    .map(([first, last]) => {
+      const start = offsetOf(first - 1);
+      const end = offsetOf(last);
+      const inside = (spans: readonly Span[]): Span[] =>
+        spans.filter((span) => span[0] >= start && span[1] <= end);
+      const isClass = kind === "class";
+      const [body] = inside(isClass ? classBodies : functionBodies).sort(
+        (a, b) => b[1] - b[0] - (a[1] - a[0]),
+      );
+      return [
+        code.slice(start, body?.[0] ?? end),
+        ...(isClass ? inside(constructors) : []).map((span) =>
+          code.slice(...span),
+        ),
+      ].join(";");
+    })
+    .join(";")
+    .replace(/\s+/g, "")
+    .replace(/^export(?:default)?/, "")
+    .replace(/,([)>\]}])/g, "$1");
 }
 
 function linesOf(
@@ -264,13 +327,13 @@ function compareCode(
   readBase: ReadSource,
   readNow: ReadSource,
 ): "only comments" | "other code" | "same" {
-  const isSameIn = (pick: (source: SourceLines) => string[]): boolean =>
+  const isSameIn = (pick: (source: Source) => string[]): boolean =>
     isSame(
       linesOf(old, pick(readBase(old.file_path)), old.members),
       linesOf(current, pick(readNow(current.file_path)), current.members),
     );
-  if (isSameIn(({ written }) => written)) return "same";
-  return isSameIn(({ withoutComments }) => withoutComments())
+  if (isSameIn(({ lines }) => lines)) return "same";
+  return isSameIn(({ parsed }) => parsed().codeLines)
     ? "only comments"
     : "other code";
 }
@@ -307,7 +370,12 @@ export function compareDeclarations(
         before: old,
         after: current,
         moved_from: isMoved ? old.file_path : null,
-        signature_changed: old.shape !== current.shape,
+        signature_changed:
+          (current.is_function ||
+            current.kind === "class" ||
+            current.kind === "component") &&
+          signatureOf(old, readBase(old.file_path)) !==
+            signatureOf(current, readNow(current.file_path)),
       });
     } else if (difference === "only comments") onlyComments++;
     compareLists(old.members, current.members);
@@ -366,8 +434,8 @@ function findMoves(
       old,
       current,
       share: shareOfSameLines(
-        linesOf(old, readBase(old.file_path).written),
-        linesOf(current, readNow(current.file_path).written),
+        linesOf(old, readBase(old.file_path).lines),
+        linesOf(current, readNow(current.file_path).lines),
       ),
     })),
   );
