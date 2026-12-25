@@ -89,7 +89,13 @@ export function parse(file: string, source: string) {
     lang: isTypeScript ? (extension === ".tsx" ? "tsx" : "ts") : "jsx",
     preserveParens: false,
   });
-  return result.errors.length === 0 ? result.program : undefined;
+  if (result.errors.length > 0) return undefined;
+  try {
+    return result.program;
+  } catch (error) {
+    if (error instanceof SyntaxError) return undefined;
+    throw error;
+  }
 }
 
 export function copyLinesOf(

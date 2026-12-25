@@ -49,3 +49,9 @@ it("explains itself without a command", () => {
   expect(status).toBe(2);
   expect(stderr).toStartWith("usage: bun scripts/measure-copies.ts <command>");
 });
+
+it("skips a file with an error, also when the parser fails to report it", () => {
+  expect(parse("a.jsx", "<b />;")?.body).toHaveLength(1);
+  expect(parse("a.jsx", "<b>;")).toBeUndefined();
+  expect(parse("a.jsx", "<\\u{2F804} />;")).toBeUndefined();
+});
