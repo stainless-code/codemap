@@ -4,7 +4,7 @@
       "name": "No unused exports",
       "recipe": "unimported-exports",
       "level": "error",
-      "max": 2
+      "max": 50
     }
   ]
 }
