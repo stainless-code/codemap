@@ -371,7 +371,7 @@ describe("uses", () => {
 
   it("finds what a file takes from import() or require, and says when it can't tell", async () => {
     const lib = (size: number) =>
-      `export function load() {\n  return ${size};\n}\nexport default function main() {\n  return ${size};\n}\n`;
+      `export function load() {\n  return ${size};\n}\nexport default function main() {\n  return ${size};\n}\nexport type Size = ${size};\n`;
     const facts = await change(
       {
         "lib.ts": lib(1),
@@ -400,6 +400,7 @@ describe("uses", () => {
       ],
       possible: ["lazy.ts:1", "member.js:1", "renamed.ts:2"],
     });
+    expect(placesOf(find(facts, "Size")).possible).toEqual([]);
     expect(placesOf(find(facts, "main"))).toEqual({
       certain: ["whole.ts:5"],
       possible: ["lazy.ts:1", "member.js:1", "renamed.ts:2"],

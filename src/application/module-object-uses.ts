@@ -211,7 +211,7 @@ interface MemberReference {
   line_start: number;
 }
 
-export interface ModuleObjectUses {
+interface ModuleObjectUses {
   uses: Use[];
   unclear: Use[];
 }
@@ -228,8 +228,8 @@ export function findModuleObjectUses(
   const unclear: Use[] = [];
   for (const { module, file_path, line_start } of locals) {
     if (line_start === null) continue;
-    for (const { symbol_id } of modules.get(module)!.below) {
-      unclear.push({ symbol_id, file_path, line_start });
+    for (const { symbol_id, space } of modules.get(module)!.below) {
+      if (space !== "type") unclear.push({ symbol_id, file_path, line_start });
     }
   }
   let objects = readLocalReferences(db, modules, locals);

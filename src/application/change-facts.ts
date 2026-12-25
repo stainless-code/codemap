@@ -1,6 +1,7 @@
 import type { CodemapDatabase } from "../db";
 import { readFilesChangedToWorkingTree } from "../git-changed";
 import type { ChangedFile } from "../git-changed";
+import { isInFolder } from "../own-packages";
 import { toProjectPath } from "../repo-paths";
 import { getCodemapConfig, getStateDir } from "../runtime";
 import { resolveMergeBase } from "./audit-cache";
@@ -156,12 +157,13 @@ function describeChange(
     root,
   );
   const stateDir = toProjectPath(root, getStateDir());
-  const files = all.filter(
-    ({ before, after }) =>
-      ![stateDir, STATE_DIR_DEFAULT].some((folder) =>
-        `/${(after ?? before)!}`.includes(`/${folder}/`),
-      ),
-  );
+  const files = all.filter(({ before, after }) => {
+    const path = (after ?? before)!;
+    return (
+      !isInFolder(stateDir, path) &&
+      !`/${path}`.includes(`/${STATE_DIR_DEFAULT}/`)
+    );
+  });
   const changedPaths = new Set(
     files.flatMap(({ before, after }) => [before ?? [], after ?? []].flat()),
   );
@@ -212,12 +214,10 @@ interface RankedChange extends DeclarationChange, FoundUses {
   package_entries: string[];
 }
 
-export const isAddedWithoutUseOutside = ({
-  change,
-  package_entries,
-  files_outside_change,
-}: Pick<RankedChange, "change" | "package_entries"> &
-  Pick<Uses, "files_outside_change">): boolean =>
+export const isAddedWithoutUseOutside = (
+  { change, package_entries }: Pick<RankedChange, "change" | "package_entries">,
+  { files_outside_change }: Uses,
+): boolean =>
   change === "added" &&
   files_outside_change === 0 &&
   package_entries.length === 0;
@@ -280,8 +280,8 @@ function rankChanges(
 function byUsesThenSize(a: RankedChange, b: RankedChange): number {
   const grown = ({ before, after }: RankedChange): number =>
     Math.abs((after?.lines ?? 0) - (before?.lines ?? 0));
-  const isLast = ({ uses, ...change }: RankedChange): number =>
-    isAddedWithoutUseOutside({ ...change, ...uses }) ? 1 : 0;
+  const isLast = (change: RankedChange): number =>
+    isAddedWithoutUseOutside(change, change.uses) ? 1 : 0;
   return (
     isLast(a) - isLast(b) ||
     b.uses.files_outside_change - a.uses.files_outside_change ||

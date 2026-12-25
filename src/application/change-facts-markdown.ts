@@ -17,9 +17,10 @@ export function renderChangeFacts(facts: ChangeFacts): string {
   const { base, declarations, list, left_out } = facts;
   const removed = facts.removed_without_use_outside;
   const total = list.length + left_out;
-  const addedInside = list.filter(({ used_in, ...facts }) =>
-    isAddedWithoutUseOutside({ ...facts, ...used_in }),
+  const groups = Map.groupBy(list, (listed) =>
+    isAddedWithoutUseOutside(listed, listed.used_in) ? "short" : "full",
   );
+  const short = groups.get("short") ?? [];
   const sections = [
     `## Changes since ${code(base.ref)} (${base.commit.slice(0, 8)})`,
     describeFiles(facts),
@@ -38,16 +39,13 @@ export function renderChangeFacts(facts: ChangeFacts): string {
         .join(
           ", ",
         )}. Order: files outside this change that use it, then difference in lines. A share says how many functions of this project (without tests) have a smaller value.`,
-      list
-        .filter((facts) => !addedInside.includes(facts))
-        .map(describeDeclaration)
-        .join("\n"),
+      (groups.get("full") ?? []).map(describeDeclaration).join("\n"),
     );
   }
-  if (addedInside.length > 0) {
+  if (short.length > 0) {
     sections.push(
       "### Added, no use outside this change found, no package entry exports it",
-      addedInside.map(describeAdded).join("\n"),
+      short.map(describeAdded).join("\n"),
     );
   }
   if (removed.length > 0) {
