@@ -6,14 +6,16 @@ import { join } from "node:path";
 import type { CopyLines } from "../../src/copies/copy-lines";
 import {
   COMMON_FROM,
-  copiesOf,
   findCopies,
   possibleStarts,
 } from "../../src/copies/find-copies";
-import type { CopyIndex, Place } from "../../src/copies/find-copies";
+import type { Place } from "../../src/copies/find-copies";
+import { groupCopies } from "../../src/copies/group-copies";
+import { CopiesOfProject } from "../../src/copies/project-copies";
+import type { ChangeableCopyIndex } from "../../src/copies/project-copies";
 import { extractCopyLines } from "../../src/extractors/copy-lines";
 import { buildLineMap } from "../../src/extractors/offsets";
-import { parse } from "./corpus";
+import { isListed, parse } from "./corpus";
 import type { Corpus } from "./corpus";
 
 const COLUMNS = {
@@ -82,13 +84,15 @@ function countKeys(lines: CopyLines): Map<number, number> {
   return counts;
 }
 
-class StandInForCopyTables implements CopyIndex {
+class StandInForCopyTables implements ChangeableCopyIndex {
   readonly #db: Database;
   readonly #ids = new Map<string, number>();
   readonly #paths: string[] = [];
   readonly #cache = new Map<string, CopyLines>();
   readonly #selectLines;
   readonly #findFiles;
+  readonly #countPlaces;
+  readonly #filesWith;
   readonly #writeLines;
   readonly #writeKey;
   readonly #removeKey;
@@ -108,6 +112,16 @@ class StandInForCopyTables implements CopyIndex {
       `SELECT found.key, found.file
        FROM json_each(?) AS wanted JOIN copy_keys AS found ON found.key = wanted.value
        WHERE (SELECT sum(count) FROM copy_keys WHERE key = wanted.value) <= ${COMMON_FROM}`,
+    );
+    this.#countPlaces = this.#db.query<
+      { key: number; places: number },
+      [string]
+    >(
+      `SELECT key, sum(count) AS places FROM copy_keys
+       WHERE key IN (SELECT value FROM json_each(?)) GROUP BY key`,
+    );
+    this.#filesWith = this.#db.query<{ file: number }, [number]>(
+      "SELECT file FROM copy_keys WHERE key = ?",
     );
     this.#writeLines = this.#db.query(
       "INSERT OR REPLACE INTO copy_lines VALUES (?, ?)",
@@ -130,10 +144,11 @@ class StandInForCopyTables implements CopyIndex {
     })();
   }
 
-  replace(file: string, lines: CopyLines): void {
+  replace(file: string, lines: CopyLines): CopyLines {
     this.#cache.clear();
     const id = this.#ids.get(file)!;
-    const before = countKeys(this.lines(file));
+    const linesBefore = this.lines(file);
+    const before = countKeys(linesBefore);
     const after = countKeys(lines);
     this.#db.transaction(() => {
       this.#writeLines.run(id, pack(lines));
@@ -145,6 +160,7 @@ class StandInForCopyTables implements CopyIndex {
       }
     })();
     this.#cache.set(file, lines);
+    return linesBefore;
   }
 
   lines(file: string): CopyLines {
@@ -167,6 +183,15 @@ class StandInForCopyTables implements CopyIndex {
     }
   }
 
+  countPlaces(keys: readonly number[]): Map<number, number> {
+    const counts = this.#countPlaces.all(JSON.stringify(keys));
+    return new Map(counts.map(({ key, places }) => [key, places]));
+  }
+
+  filesWith(key: number): string[] {
+    return this.#filesWith.all(key).map(({ file }) => this.#paths[file]!);
+  }
+
   close(): void {
     this.#db.run("PRAGMA wal_checkpoint(TRUNCATE)");
     this.#db.close();
@@ -181,6 +206,7 @@ interface ChangedFile {
 
 function changeOneFile(
   index: StandInForCopyTables,
+  project: CopiesOfProject,
   file: string,
   source: string,
 ): ChangedFile {
@@ -188,8 +214,9 @@ function changeOneFile(
   const start = performance.now();
   const program = parse(file, changed)!;
   const parsed = performance.now();
-  index.replace(file, extractCopyLines(program, buildLineMap(changed)));
-  copiesOf(file, index);
+  const after = extractCopyLines(program, buildLineMap(changed));
+  const before = index.replace(file, after);
+  project.update(file, before, after);
   return {
     file,
     parseMs: parsed - start,
@@ -201,18 +228,25 @@ export function measureSpeed(corpus: Corpus) {
   const start = performance.now();
   const copies = findCopies(corpus.lines);
   const findMs = performance.now() - start;
+  const startOfGroups = performance.now();
+  const linesOf = (file: string) => corpus.lines.get(file)!;
+  const groups = groupCopies(copies, linesOf, isListed);
+  const groupMs = performance.now() - startOfGroups;
   const memoryAfterBytes = process.memoryUsage().rss;
   const folder = mkdtempSync(join(tmpdir(), "codemap-copies-speed-"));
   try {
     const path = join(folder, "copies.db");
     const index = new StandInForCopyTables(path, corpus.lines);
+    const project = new CopiesOfProject(index, copies, isListed);
     const changed = [...corpus.sources].map(([file, source]) =>
-      changeOneFile(index, file, source),
+      changeOneFile(index, project, file, source),
     );
     index.close();
     return {
       copies,
       findMs,
+      groups,
+      groupMs,
       memoryAfterBytes,
       changed,
       indexBytes: statSync(path).size,

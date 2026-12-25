@@ -1,7 +1,8 @@
 import { copiesBetween } from "./compare";
-import type { Copy, Pair } from "./compare";
+import type { Copy } from "./compare";
 import type { CopyLines } from "./copy-lines";
 import { Hasher } from "./hasher";
+import type { Pair } from "./line-pairs";
 
 export interface FileCopy extends Copy {
   fileA: string;

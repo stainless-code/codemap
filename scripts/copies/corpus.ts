@@ -3,6 +3,8 @@ import { existsSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 
+import { hasOtherContent } from "../../src/copies/compare";
+import type { Copy } from "../../src/copies/compare";
 import type { CopyLines } from "../../src/copies/copy-lines";
 import { extractCopyLines } from "../../src/extractors/copy-lines";
 import { buildLineMap } from "../../src/extractors/offsets";
@@ -73,6 +75,8 @@ function fetchRepository(name: string): string {
   }
   return folder;
 }
+
+export const isListed = (copy: Copy): boolean => !hasOtherContent(copy);
 
 export function isTest(file: string): boolean {
   return TEST.test(file);

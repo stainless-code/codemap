@@ -291,6 +291,14 @@ describe("findCopies", () => {
     ]);
   });
 
+  it("finds plain data built from another variable", () => {
+    const build = (input: string) =>
+      `function build(${input}) { return { ${Array.from({ length: 30 }, (_, at) => `field${at}: ${input}.field${at}`).join(", ")} }; }`;
+    expect(
+      copiesIn({ "a.ts": build("input"), "b.ts": build("row") }),
+    ).toMatchObject([{ changedNames: 1, changedValues: 0 }]);
+  });
+
   it("finds no list of other names", () => {
     const list = (own: string) => {
       const names = Array.from({ length: 60 }, (_, at) => `${own}${at}`);

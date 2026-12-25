@@ -1,60 +1,77 @@
-# Does the engine for copied code find real copies?
+# Does the engine for copied code say what is true?
 
-Proof for step 1 of [#671](https://github.com/stainless-code/codemap/issues/671). The engine is `src/copies` (compares lines, knows no language) and `src/extractors/copy-lines.ts` (writes the lines of TypeScript and JavaScript). No command uses it yet.
+Measurements for step 1 of [#671](https://github.com/stainless-code/codemap/issues/671). The engine is `src/copies` (compares lines, knows no language) and `src/extractors/copy-lines.ts` (writes the lines of TypeScript and JavaScript). No command uses it yet. The design of groups: [`docs/plans/copied-code.md`](../../../docs/plans/copied-code.md).
 
-| File                | What it holds                                                                                                                                            |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `repositories.json` | Fourteen public repositories, each pinned to a commit                                                                                                    |
-| `labels.tsv`        | 511 findings: both places, the author's answer to "is this a copy?" and why, and the answers of independent judges, one column each. `?` means not asked |
+| File                | What it holds                                                                                                                                                                     |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repositories.json` | Fourteen public repositories, each pinned to a commit                                                                                                                             |
+| `labels.tsv`        | 511 pairs of places with the answers to "is this a copy?": `copy` and `why` by the author of the engine, `judge`, `ember` and `gemini` by independent judges. `?` means not asked |
 
 ```bash
 bun scripts/measure-copies.ts                    # what it can do
-bun scripts/measure-copies.ts labels             # shares, and labels the engine no longer agrees with
-bun scripts/measure-copies.ts sheet fresh        # the code of each finding, without any answer
+bun scripts/measure-copies.ts check zod          # confirm every statement about zod
+bun scripts/measure-copies.ts groups zod         # the list, and its ten largest entries
 ```
 
-The script clones the repositories into the temporary folder and leaves them there. It only reads them.
+The script clones the repositories into the temporary folder and leaves them there. It only reads them. Vendored folders, build output, `.d.ts` and files that say they are generated are left out.
 
-## How it was measured
+## What a finding says
 
-- **Three sets.** Ten repositories in alphabetical order, every second one held out. The limits were chosen on the tuning set. The held-out set was measured after that. The fresh set was pinned when the rule for other content was fixed, before anything of it was measured.
-- **Sample of the first ten.** Up to 15 findings of code and 15 of tests from 75 tokens, and 5 and 5 from 50 to 75 tokens, drawn at random. Each file is in the sample once, otherwise a few large families would fill it.
-- **Sample of the fresh ones.** Code outside of tests only: up to 40 findings of the list and 15 that are left out, each file once as far as possible.
-- **Not read.** Vendored folders, build output, `.d.ts` and files that say they are generated.
+"This code is also in these other places", with one place as the reference. For each other place it lists what differs from the reference:
 
-**What counts as a copy.** Both places do the same steps in the same order with the same calls. Names, values and some lines may differ. It is no copy when only the shape is alike: a list of similar calls with other content, or different steps that use the same helpers. Whether somebody should remove the copy doesn't matter.
+- **names** and **texts or numbers** that are replaced by others, each once,
+- **pieces of code that only one of the two places has**, and how many lines they take.
+
+Everything else is the same. A place is a run of whole statements, members or elements next to each other, with 50 tokens or more, and at least 70 % of the longer place are the same. Not compared are comments, formatting, types, imports and exports, fields without a value, and braces around a single statement. White space inside a template counts as one space.
+
+## Is it true?
+
+`scripts/check-copies.ts` reads the source files again and confirms each finding. It shares no code with the engine, only the parser. It checks that the places exist and hold whole pieces of code, that the code is the same apart from what is listed, that nothing listed is wrong or in fact equal, that the number of lines is right, and that the places of a finding don't overlap.
+
+| Repository        | Findings   | Statements about two places | Wrong |
+| ----------------- | ---------- | --------------------------- | ----- |
+| n8n               | 29,043     | 36,518                      | 0     |
+| vscode            | 28,600     | 35,883                      | 0     |
+| cal.com           | 4,114      | 5,343                       | 0     |
+| plotly.js         | 3,164      | 3,974                       | 0     |
+| query             | 3,010      | 4,065                       | 0     |
+| date-fns          | 2,391      | 2,780                       | 0     |
+| zod               | 2,007      | 3,888                       | 0     |
+| outline           | 1,961      | 2,375                       | 0     |
+| nest              | 1,462      | 2,131                       | 0     |
+| typescript-eslint | 1,229      | 1,848                       | 0     |
+| excalidraw        | 981        | 1,208                       | 0     |
+| svelte            | 583        | 683                         | 0     |
+| vite              | 274        | 321                         | 0     |
+| highlight.js      | 16         | 16                          | 0     |
+| **All**           | **78,835** | **101,033**                 | **0** |
+
+On the way the check found mistakes that no reading of samples had shown, for example code between two elements that was never compared. Its own tests change a true finding in 13 ways and expect an objection.
+
+## Groups
+
+| Repository | Entries for code | Places in them | Most places | Entries for tests | Places in them |
+| ---------- | ---------------- | -------------- | ----------- | ----------------- | -------------- |
+| n8n        | 1,552            | 4,120          | 22          | 6,949             | 20,120         |
+| vscode     | 1,323            | 3,093          | 51          | 6,997             | 20,266         |
+| zod        | 120              | 1,720          | 54          | 139               | 345            |
+| date-fns   | 55               | 387            | 46          | 75                | 251            |
+| outline    | 130              | 305            | 6           | 581               | 1,529          |
+| plotly.js  | 271              | 839            | 24          | 540               | 1,582          |
+
+Before, zod's list had 831 pairs of code, 780 of them pairs of its translation files.
+
+800 random changes in eight repositories (files removed, replaced and extended, functions removed) gave the same groups as a fresh start, which reads the files in reverse order.
 
 ## What the list leaves out
 
-Every finding says how many different texts and numbers changed (`changedValues`) and how much of its tokens they are (`changedContent`). **From one in ten on, the two places share a frame, but have other content**, and the finding isn't in the list. It stays in the result with its numbers.
+**When one token in ten or more is another text or number, the two places share a frame but have other content.** Such findings are kept and grouped, but not in the list. The limit was chosen by reading findings of five repositories. It doesn't leave out all translations: messages with many conditions around them have more code per text.
 
-Typical cases are messages in two languages, lists of messages and descriptions of fields. In such code the texts are the content. A function that was copied and got other texts stays in the list: `CallHierarchyPeek` and `TypeHierarchyPeek` in vscode differ in 9 texts and have 1,100 tokens. The limit was chosen by reading findings of the tuning set. Above it most are a shared frame, below it most are adapted copies. In the first ten repositories 2,556 of 52,651 findings are left out.
+**Plain data counts only its equal lines.** Code with fewer than four calls, conditions or operators is data. A long list of other names is no copy, and one other value doesn't hide a copied table.
 
-The rule doesn't solve translations: in zod, 780 of the 831 findings of code in the list are still pairs of its translation files. Messages with many conditions around them have more code per text, 0.075 to 0.099 in the judged pairs.
+## Is it a copy?
 
-## Results
-
-The author of the engine, one AI model, answered for the first ten repositories, and called 362 of 364 a copy. That was too generous. A model of another company judged 238 of them without seeing the answers:
-
-| Independent judge                           | Copies            |
-| ------------------------------------------- | ----------------- |
-| All                                         | 208 of 238 (87 %) |
-| Code outside of tests, without translations | 88 of 92 (96 %)   |
-| zod's translation files                     | 0 of 18           |
-| Tests                                       | 120 of 128 (94 %) |
-
-With the rule for other content, by the judge's answers (here `e2e`, `fixtures` and similar folders count as tests, so the kinds differ by four findings):
-
-| Judged findings | All       | In the list | Left out |
-| --------------- | --------- | ----------- | -------- |
-| Code, tuning    | 27 of 28  | 27 of 28    | –        |
-| Code, held-out  | 57 of 78  | 57 of 67    | 0 of 11  |
-| Tests, tuning   | 26 of 32  | 26 of 32    | –        |
-| Tests, held-out | 98 of 100 | 97 of 99    | 1 of 1   |
-
-That makes 88 % for code in the list (84 of 95), below the goal of 97 %. Seven of the eleven others are translations of zod, just below the limit or with only two changed texts. The other four are lists: icons, checkboxes, keyboard keys and a short entry file.
-
-Two judges of two companies answered for the fresh repositories, without seeing each other's answers or which pairs the list leaves out:
+That is an opinion where the texts are the content. Two judges of two companies answered for four repositories, without seeing each other's answers or which pairs the list left out:
 
 | Called a copy by                       | Ember, in the list | Gemini, in the list | Ember, left out | Gemini, left out |
 | -------------------------------------- | ------------------ | ------------------- | --------------- | ---------------- |
@@ -63,52 +80,46 @@ Two judges of two companies answered for the fresh repositories, without seeing 
 | highlight.js, a library with much data | 3 of 9             | 3 of 9              | –               | –                |
 | date-fns, translations written as code | 8 of 40            | 40 of 40            | 1 of 15         | 15 of 15         |
 
-They agree on the application and on highlight.js. On translations and similar definitions they contradict each other, in the pairs that are left out as well. Both say no to nine pairs: six of highlight.js, where the engine cut a piece out of one long expression, and three of plotly.js. Gemini was unsure about one more pair of plotly.js. So "is it a copy?" has no single answer for such code, and no limit can fit both judges.
+They agree on the application and contradict each other on translations and similar definitions. Both said no to nine pairs. Six of them were places inside one long list of names in highlight.js, which are no longer reported.
 
-highlight.js has only nine findings in code, so plotly.js was added after the first three were drawn, with the rule unchanged.
+An earlier judge answered for 238 pairs of the first ten repositories: 88 of 92 are copies in code outside of tests without translations, 0 of 18 in zod's translation files, 120 of 128 in tests. The author had called 237 of these 238 a copy, which was too generous.
 
-| Planted copies, found with 50 tokens or more | 1 line | 2 lines | 3 lines | Together |
-| -------------------------------------------- | ------ | ------- | ------- | -------- |
-| Tuning (4,395)                               | 99.1 % | 97.1 %  | 93.4 %  | 96.5 %   |
-| Held-out (4,421)                             | 97.9 % | 96.2 %  | 91.5 %  | 95.2 %   |
+These answers are about the pairs that the engine reported at that time. 87 of the 511 aren't reported any more. Those that were read again ended in the middle of a statement, and the whole statements in them are too short or too different.
 
-The planted copies are functions from 75 tokens with one to three lines added, removed or changed, with the same names, with other names, or inside another function. All that are found are in the list. Functions of 75 to 100 tokens with three changed lines are the weak spot: 74 % on the held-out set.
+## What it finds and what it misses
 
-| Planted copies with other texts and numbers | 1 text | 3 texts | 10 texts |
-| ------------------------------------------- | ------ | ------- | -------- |
-| Tuning, found                               | 99.3 % | 99.0 %  | 98.1 %   |
-| Tuning, in the list                         | 99.3 % | 99.0 %  | 91.1 %   |
-| Held-out, found                             | 98.3 % | 98.7 %  | 97.9 %   |
-| Held-out, in the list                       | 98.3 % | 98.7 %  | 90.6 %   |
+Functions from 75 tokens were copied and changed, with the same names, with other names, or inside another function:
 
-Ten other texts in a function of 75 to 100 tokens are one in ten, so such a copy is left out.
+| Found with 50 tokens or more | 1 line | 2 lines | 3 lines | Together | 1 text | 3 texts | 10 texts |
+| ---------------------------- | ------ | ------- | ------- | -------- | ------ | ------- | -------- |
+| Tuning                       | 98.8 % | 98.0 %  | 94.3 %  | 97.0 %   | 99.7 % | 99.7 %  | 99.6 %   |
+| Held-out                     | 98.4 % | 97.2 %  | 93.5 %  | 96.4 %   | 99.1 % | 99.3 %  | 98.4 %   |
 
-Renamed files, moved functions, reformatted files and renamed variables in a fifth of the files of each repository: 81,497 places checked before and after, none of them more often.
+With 10 other texts, 91.7 % and 91.8 % are in the list. The weak spot are functions of 75 to 100 tokens with three changed lines: 83.6 % on the held-out set.
 
-| Speed (Apple M4 Max, one thread)     | n8n    | vscode  |
-| ------------------------------------ | ------ | ------- |
-| Files                                | 29,425 | 15,449  |
-| Parse, for comparison                | 4.6 s  | 5.6 s   |
-| Write the lines                      | 4.1 s  | 4.8 s   |
-| Compare all                          | 2.1 s  | 2.1 s   |
-| Lines and lookup in a trial database | 182 MB | 210 MB  |
-| One changed file, median             | 0.3 ms | 0.4 ms  |
-| One changed file, 99 %               | 7.8 ms | 13.1 ms |
-| One changed file, slowest            | 43 ms  | 209 ms  |
+Renamed files, moved functions, reformatted files and renamed variables in a fifth of the files: 81,941 places checked before and after, 6 of them more often. All 6 are three similar classes in one file of vscode, just at the 70 %.
 
-On vscode, 14 or 15 files need more than 50 ms: very long test files and one file of generated numbers. The times leave out parsing the file, which an index run does anyway.
+It misses:
 
-## What it gets wrong
-
-- **Translations** with more code than text, see above.
-- **Runs of similar short calls.** Four tests of eslint-scope check other things with the same few assertions. No rule was found that separates them: "most lines are common in the project" catches them, but also six of the 53 real copies in the tuning set.
-- **Plain lists** with the same values, such as the unused keys of two keyboard layouts.
-
-## What it misses
-
-- **Other members or called functions in most lines.** `addCursorDown` and `addCursorUp` in vscode (`cursorMoveCommands.ts`), `setUserFeatureState` and `setTeamFeatureState` in cal.com (`features.repository.ts`). Of 340 pairs of functions with exactly the same syntax, 311 are reported; most of the others are of this kind.
-- **Data and markup with a changed value.** Code with fewer than four calls, conditions or operators counts as data, and data with another value is no copy. One changed text is enough: the 275-token start page of `create-vite` for Preact in JavaScript and in TypeScript isn't found.
-- **Short copies with many changes**, see above.
+- **Other members or called functions in most lines**, such as `addCursorDown` and `addCursorUp` in vscode.
+- **Copies that end inside a statement**, when the whole statements before are below 50 tokens.
 - **Code in more than 60 places**, unless a part of it is rarer.
 - **The same lines in another order**, and the same behaviour in other words.
 - **Vue, Svelte and Astro files**, because only TypeScript and JavaScript files are read.
+
+## Speed
+
+Apple M4 Max, one thread. The time after one changed file includes comparing and grouping, but not parsing.
+
+|                                      | n8n     | vscode  |
+| ------------------------------------ | ------- | ------- |
+| Files                                | 29,425  | 15,449  |
+| Parse, for comparison                | 4.2 s   | 5.6 s   |
+| Write the lines                      | 4.6 s   | 6.0 s   |
+| Compare all                          | 4.4 s   | 3.8 s   |
+| Group                                | 0.2 s   | 0.2 s   |
+| Lines and lookup in a trial database | 198 MB  | 229 MB  |
+| One changed file, median             | 0.3 ms  | 0.4 ms  |
+| One changed file, 99 %               | 11.8 ms | 14.2 ms |
+| One changed file, slowest            | 94 ms   | 303 ms  |
+| Files that need 50 ms or more        | 4       | 20      |

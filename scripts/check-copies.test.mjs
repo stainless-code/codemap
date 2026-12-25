@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { checkStatement, sourcesIn } from "./check-copies";
+import { checkFinding, sourcesIn } from "./check-copies";
 
 const A = `function total(orders) {
   let sum = 0;
@@ -54,12 +54,16 @@ const TRUE = {
   values: [["total", "sum"]],
 };
 
-function problemsOf(statement) {
+function problemsOf(...statements) {
+  return problemsOfFinding({ otherPlaces: statements.length, statements });
+}
+
+function problemsOfFinding(finding) {
   const folder = mkdtempSync(join(tmpdir(), "check-copies-"));
   try {
     writeFileSync(join(folder, "a.ts"), A);
     writeFileSync(join(folder, "b.ts"), B);
-    return checkStatement(statement, sourcesIn(folder));
+    return checkFinding(finding, sourcesIn(folder));
   } finally {
     rmSync(folder, { recursive: true });
   }
@@ -133,4 +137,32 @@ it("objects when equal code is listed as different", () => {
   });
   expect(problems).toHaveLength(1);
   expect(problems[0]).toStartWith("listed as different, but equal");
+});
+
+it("objects when a finding has overlapping places or a wrong count", () => {
+  expect(problemsOf(TRUE, TRUE)).toEqual(["two places of one finding overlap"]);
+  expect(problemsOfFinding({ otherPlaces: 2, statements: [TRUE] })).toEqual([
+    "2 other places said, 1 given",
+  ]);
+});
+
+it("objects when the places of a finding have several references", () => {
+  const loop = at(A, "for (const order of orders) sum += order.price;");
+  const other = {
+    a: { ...TRUE.a, ...loop, startLine: 3, endLine: 3 },
+    b: {
+      ...TRUE.b,
+      ...at(B, "for (const order of items) sum += order.price;"),
+      startLine: 4,
+      endLine: 4,
+      onlyHere: [],
+      linesOnlyHere: 0,
+    },
+    names: TRUE.names,
+    values: [],
+  };
+  expect(problemsOf(other)).toEqual([]);
+  expect(problemsOf(TRUE, other)).toContain(
+    "the places have several references",
+  );
 });

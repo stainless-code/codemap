@@ -7,8 +7,11 @@ import { parseArgs } from "node:util";
 
 import { hasOtherContent } from "../src/copies/compare";
 import { findCopies } from "../src/copies/find-copies";
+import { groupCopies } from "../src/copies/group-copies";
 import {
   folderOf,
+  isListed,
+  isTest,
   LONG_FROM_TOKENS,
   readCorpus,
   REPOSITORIES,
@@ -29,8 +32,10 @@ import type { PlantedCopy } from "./copies/planted";
 import { measureSpeed } from "./copies/speed";
 import { statementsOf } from "./copies/statements";
 import { checkUnchanged } from "./copies/unchanged";
+import { countWrongUpdates } from "./copies/updates";
 
 const MAX_UPDATE_MS = 50;
+const UPDATES = 100;
 const CHECKER = join(import.meta.dirname, "check-copies.ts");
 const SETS = ["tuning", "held-out", "fresh"] as const;
 
@@ -45,6 +50,8 @@ Sets: ${SETS.join(", ")}. Without one, all repositories.
   planted     hide changed copies in the code and count which are found and listed
   unchanged   rename, move and reformat code and count places before and after
   check       let check-copies.ts confirm every statement about the findings
+  groups      entries of the list, their places and the ten largest
+  updates     change files at random and compare the groups with a fresh start
   speed       time, memory and index size, and the time after one changed file
 
 The repositories are cloned into the temporary folder and stay there.`;
@@ -223,17 +230,17 @@ function showUnchanged(corpora: Iterable<Corpus>): void {
 
 function showSpeed(corpora: Iterable<Corpus>): void {
   for (const corpus of corpora) {
-    const { copies, findMs, changed, indexBytes, memoryAfterBytes } =
-      measureSpeed(corpus);
+    const measured = measureSpeed(corpus);
+    const { copies, groups, findMs, groupMs, changed } = measured;
     const times = changed
       .map(({ copiesMs }) => copiesMs)
       .toSorted((x, y) => x - y);
     const at = (share: number): string =>
       milliseconds(times[Math.floor(share * (times.length - 1))]!);
     console.log(
-      `\n${corpus.name}: ${corpus.lines.size} files, ${copies.length} copies, ${copies.filter(hasOtherContent).length} of them with other content
-parse ${milliseconds(corpus.parseMs)}, write the lines ${milliseconds(corpus.walkMs)}, compare all ${milliseconds(findMs)}
-memory before ${megabytes(corpus.memoryBytes)}, after ${megabytes(memoryAfterBytes)}; index ${megabytes(indexBytes)}
+      `\n${corpus.name}: ${corpus.lines.size} files, ${copies.length} pairs, ${copies.filter(hasOtherContent).length} of them with other content, ${groups.length} groups in the list
+parse ${milliseconds(corpus.parseMs)}, write the lines ${milliseconds(corpus.walkMs)}, compare all ${milliseconds(findMs)}, group ${milliseconds(groupMs)}
+memory before ${megabytes(corpus.memoryBytes)}, after ${megabytes(measured.memoryAfterBytes)}; index ${megabytes(measured.indexBytes)}
 one changed file, for each file: median ${at(0.5)}, 99 % ${at(0.99)}, slowest ${at(1)}`,
     );
     const slow = changed.filter(({ copiesMs }) => copiesMs >= MAX_UPDATE_MS);
@@ -246,10 +253,55 @@ one changed file, for each file: median ${at(0.5)}, 99 % ${at(0.99)}, slowest ${
   }
 }
 
+function showGroups(corpora: Iterable<Corpus>): void {
+  for (const corpus of corpora) {
+    const groups = groupCopies(
+      findCopies(corpus.lines),
+      (file) => corpus.lines.get(file)!,
+      isListed,
+    );
+    const rows = (["code", "test"] as const).map((kind) => {
+      const ofKind = groups.filter(
+        ({ reference }) => isTest(reference.file) === (kind === "test"),
+      );
+      const places = ofKind.map((group) => group.places.length + 1);
+      return [
+        kind,
+        String(ofKind.length),
+        String(places.reduce((sum, count) => sum + count, 0)),
+        String(Math.max(0, ...places)),
+      ];
+    });
+    console.log(`\n${corpus.name}`);
+    printTable(["Kind", "Entries", "Places", "Most places"], rows);
+    const code = groups.filter(({ reference }) => !isTest(reference.file));
+    const mostPlacesFirst = code.toSorted(
+      (x, y) =>
+        y.places.length - x.places.length ||
+        y.reference.size - x.reference.size,
+    );
+    for (const { reference, places } of mostPlacesFirst.slice(0, 10)) {
+      const { file, startLine, endLine, size } = reference;
+      console.log(
+        `- ${file}:${startLine}-${endLine} (${size} tokens) and ${places.length} other places`,
+      );
+    }
+  }
+}
+
+function checkWithUpdates(corpora: Iterable<Corpus>): void {
+  for (const corpus of corpora) {
+    const wrong = countWrongUpdates(corpus, UPDATES);
+    console.log(
+      `${corpus.name}: ${UPDATES} updates, ${wrong} not the same as from scratch`,
+    );
+  }
+}
+
 function checkStatements(corpora: Iterable<Corpus>): void {
   for (const corpus of corpora) {
     const path = join(tmpdir(), `codemap-copies-${corpus.name}.jsonl`);
-    writeFileSync(path, `${statementsOf(corpus).join("\n")}\n`);
+    writeFileSync(path, [...statementsOf(corpus)].join("\n"));
     spawnSync(process.execPath, [CHECKER, folderOf(corpus.name), path], {
       stdio: "inherit",
     });
@@ -263,6 +315,8 @@ const COMMANDS: Record<string, (corpora: Iterable<Corpus>) => void> = {
   unchanged: showUnchanged,
   speed: showSpeed,
   check: checkStatements,
+  groups: showGroups,
+  updates: checkWithUpdates,
 };
 
 const { positionals } = parseArgs({ allowPositionals: true });

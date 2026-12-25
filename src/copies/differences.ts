@@ -1,5 +1,6 @@
-import type { Copy, CopySide, Pair } from "./compare";
+import type { Copy, CopySide } from "./compare";
 import type { CopyLines, Origin } from "./copy-lines";
+import type { Pair } from "./line-pairs";
 
 export interface CodeOfFile {
   lines: CopyLines;

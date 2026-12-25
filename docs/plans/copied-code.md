@@ -16,6 +16,6 @@ A pair is the wrong unit. 50 translation files are 1,225 pairs, but one fact: "4
 
 **Pieces are whole.** A place is a run of whole statements, members or elements next to each other, never half of a statement. Only then can a sentence such as "lines 12 to 40 are the same except for line 15" be checked against the file.
 
-**An update.** The groups are a function of the pairs. The pairs of two files depend on these files and on which keys are common, meaning in more than 60 places. So an update compares the changed file again and also the files that share a key which became common or stopped being it. Then it groups again what is connected with a changed pair.
+**An update.** The groups are a function of the pairs. The pairs of two files depend on these files and on which keys are common, meaning in more than 60 places. So an update compares the changed file again and also the files that share a key which became common or stopped being it. Then it groups again what is connected with a changed pair. Pairs are connected when they touch the same code in a file. Each connected part is grouped on its own, from scratch as well, so nothing outside of it can matter.
 
 **The check.** A script without code of the engine reads the source files and confirms every sentence of the result. The README of the measurements says what it compares.

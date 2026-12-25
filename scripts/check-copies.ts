@@ -5,11 +5,11 @@ import { extname, join } from "node:path";
 import { parseSync, visitorKeys } from "oxc-parser";
 import type { Node } from "oxc-parser";
 
-const USAGE = `usage: bun scripts/check-copies.ts <folder> <statements.jsonl>
+const USAGE = `usage: bun scripts/check-copies.ts <folder> <findings.jsonl>
 
-Reads the source files again and checks every statement about a copy. Each line
-of the file says that two places have the same code apart from the listed names,
-texts and pieces. Uses no code of the engine.`;
+Reads the source files again and checks every statement about copied code. Each
+line of the file is a finding: a place, and how many other places have the same
+code apart from the listed names, texts and pieces. Uses no code of the engine.`;
 
 const TYPE_WRAPPER =
   /^TS(?:As|Instantiation|NonNull|Satisfies)Expression$|^TSTypeAssertion$/;
@@ -72,6 +72,11 @@ export interface Statement {
   b: Side;
   names: [string, string][];
   values: [string, string][];
+}
+
+export interface Finding {
+  otherPlaces: number;
+  statements: Statement[];
 }
 
 interface Item extends Range {
@@ -527,33 +532,68 @@ export function sourcesIn(folder: string): (file: string) => Source {
   };
 }
 
-if (import.meta.main) {
-  const [folder, statements] = process.argv.slice(2);
-  if (folder === undefined || statements === undefined) {
-    console.error(USAGE);
-    process.exit(2);
+const overlap = (x: Side, y: Side): boolean =>
+  x.file === y.file && x.start < y.end && y.start < x.end;
+
+export function checkFinding(
+  { otherPlaces, statements }: Finding,
+  sourceOf: (file: string) => Source,
+): string[] {
+  const problems = statements.flatMap((statement) =>
+    checkStatement(statement, sourceOf),
+  );
+  if (otherPlaces !== statements.length || otherPlaces === 0) {
+    problems.push(
+      `${otherPlaces} other places said, ${statements.length} given`,
+    );
   }
+  const [first] = statements;
+  const references = new Set(
+    statements.map(({ a }) => `${a.file} ${a.start} ${a.end}`),
+  );
+  if (references.size > 1) problems.push("the places have several references");
+  const places = first ? [first.a, ...statements.map(({ b }) => b)] : [];
+  if (places.some((x, at) => places.slice(at + 1).some((y) => overlap(x, y)))) {
+    problems.push("two places of one finding overlap");
+  }
+  return problems;
+}
+
+function report(folder: string, path: string): number {
   const sourceOf = sourcesIn(folder);
   const kinds = new Map<string, { count: number; example: string }>();
-  let [checked, wrong] = [0, 0];
-  for (const row of readFileSync(statements, "utf8").trim().split("\n")) {
-    const statement = JSON.parse(row) as Statement;
-    const problems = checkStatement(statement, sourceOf);
-    checked++;
+  let [findings, checked, wrong] = [0, 0, 0];
+  for (const row of readFileSync(path, "utf8").trim().split("\n")) {
+    const finding = JSON.parse(row) as Finding;
+    const problems = checkFinding(finding, sourceOf);
+    findings++;
+    checked += finding.statements.length;
     if (problems.length > 0) wrong++;
+    const { a, b } = finding.statements[0]!;
     for (const problem of problems) {
-      const kind = problem.replace(/\d+/g, "N").slice(0, 90);
-      const known = kinds.get(kind) ?? { count: 0, example: "" };
+      const kind = problem.replace(/\d+/g, "N");
+      const known = kinds.get(kind) ?? {
+        count: 0,
+        example: `${a.file}:${a.startLine} and ${b.file}:${b.startLine}: ${problem}`,
+      };
       known.count++;
-      known.example ||= `${statement.a.file}:${statement.a.startLine}-${statement.a.endLine} and ${statement.b.file}:${statement.b.startLine}-${statement.b.endLine}: ${problem}`;
       kinds.set(kind, known);
     }
   }
-  console.log(`${checked} statements checked, ${wrong} wrong`);
-  for (const { count, example } of [...kinds.values()]
-    .toSorted((x, y) => y.count - x.count)
-    .slice(0, 25)) {
-    console.log(`${count} × ${example.slice(0, 420)}`);
+  console.log(
+    `${findings} findings with ${checked} statements, ${wrong} wrong`,
+  );
+  for (const { count, example } of kinds.values()) {
+    console.log(`${count} × ${example}`);
   }
-  process.exitCode = wrong > 0 ? 1 : 0;
+  return wrong;
+}
+
+if (import.meta.main) {
+  const [folder, path] = process.argv.slice(2);
+  if (folder === undefined || path === undefined) {
+    console.error(USAGE);
+    process.exit(2);
+  }
+  process.exitCode = report(folder, path) > 0 ? 1 : 0;
 }
