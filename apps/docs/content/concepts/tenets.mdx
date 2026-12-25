@@ -76,9 +76,7 @@ codemap query --recipe fan-in --params row_limit=1 --json
 No coverage data is loaded, so coverage is not measured in this answer (null or left out).
 ```
 
-A value that wasn't measured is `null`. Coverage of 0 means that the tests ran and never reached the code. A gate that needs coverage fails without it. See [Not measured is not 0%](/guides/coverage-churn#not-measured-is-not-0).
-
-One exception: `--summary` and `--format badge` count rows. When nothing was measured they print `0` and `clean`, with the message above next to it.
+A value or a count that wasn't measured is `null`. Coverage of 0 means that the tests ran and never reached the code. A gate that needs coverage fails without it. See [Not measured is not 0%](/guides/coverage-churn#not-measured-is-not-0).
 
 ## Your code stays on your machine
 
