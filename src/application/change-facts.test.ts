@@ -698,6 +698,7 @@ describe("added declarations", () => {
         "lib/package.json": '{"name":"@me/lib","exports":"./index.ts"}',
         "lib/index.ts": "export const old = 1;\n",
         "a.test.ts": "test('a', () => 1);\n",
+        "all.ts": 'import * as a from "./a";\nuse(a);\n',
       },
       {
         "lib/index.ts": "export const old = 2;\nexport const offered = 1;\n",
@@ -709,7 +710,7 @@ describe("added declarations", () => {
     );
     const lines = ((await answer(root, {})) as string).split("\n");
     const heading = lines.indexOf(
-      "### Added, no use outside this change found, no package entry exports it",
+      "### Added, no use outside this change found except in tests, no package entry exports it",
     );
     expect(lines.slice(heading - 3, heading + 4)).toEqual([
       expect.stringContaining("- **`offered`** const `lib/index.ts:2`: added;"),
@@ -717,7 +718,7 @@ describe("added declarations", () => {
       "",
       lines[heading]!,
       "",
-      "- `helper` function `a.ts:1`, lines 3, used in 1 test file",
+      "- `helper` function `a.ts:1`, lines 3, used in 1 test file, unknown in 1 file that takes the whole module: `all.ts:2`",
       "- `Props` interface `a.ts:4`, lines 3",
     ]);
     expect(find(await ask(root), "helper")).toMatchObject({

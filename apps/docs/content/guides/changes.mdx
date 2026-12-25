@@ -59,7 +59,7 @@ Around the list:
 
 First come declarations that the most files outside the change use, then those whose number of lines changed the most. Path and line decide the rest, so the same commit, base and version give the same bytes.
 
-Added declarations without a use outside the change and without a package entry come last. Markdown gives them a group of their own with one short line each: name, kind, place, lines and the number of test files that use them. JSON has the same facts for them as for all others.
+Added declarations without a use outside the change, except in tests, and without a package entry come last. Markdown gives them a group of their own with one short line each: name, kind, place, lines, the number of test files that use them, and files where Codemap can't tell. JSON has the same facts for them as for all others.
 
 The list stops at 30 entries, or at `--limit`; `-1` lists all. The last line says how many are missing.
 

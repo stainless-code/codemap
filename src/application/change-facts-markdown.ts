@@ -44,7 +44,7 @@ export function renderChangeFacts(facts: ChangeFacts): string {
   }
   if (short.length > 0) {
     sections.push(
-      "### Added, no use outside this change found, no package entry exports it",
+      "### Added, no use outside this change found except in tests, no package entry exports it",
       short.map(describeAdded).join("\n"),
     );
   }
@@ -164,11 +164,12 @@ function describeAdded(facts: DeclarationFacts): string {
     `${code(name)} ${kind} ${code(placeOf(facts))}`,
     describeMeasured("lines", lines, "", `${lines.now}`),
     ...(tests > 0 ? [`used in ${plural(tests, "test file")}`] : []),
+    ...describePossibleUses(facts),
   ].join(", ")}`;
 }
 
 function describeUses(facts: DeclarationFacts): string {
-  const { change, kind, used_in, possible_uses } = facts;
+  const { change, used_in } = facts;
   const { places, files_outside_change, through } = used_in;
   const parts = [
     places.length === 0
@@ -178,17 +179,21 @@ function describeUses(facts: DeclarationFacts): string {
   if (through.length > 0) {
     parts.push(`calls of ${firstOf(through, LISTED)} included`);
   }
-  const { count, first } = possible_uses;
-  if (count > 0) {
-    const where =
-      count === first.length ? `: ${firstOf(first.map(placeOf), LISTED)}` : "";
-    parts.push(
-      CLASS_MEMBER_KINDS.has(kind)
-        ? `${plural(count, "call")} of that name on an unknown class${where}`
-        : `unknown in ${plural(count, "file")} that take${count === 1 ? "s" : ""} the whole module${where}`,
-    );
-  }
-  return parts.join(", ");
+  return [...parts, ...describePossibleUses(facts)].join(", ");
+}
+
+function describePossibleUses({
+  kind,
+  possible_uses: { count, first },
+}: DeclarationFacts): string[] {
+  if (count === 0) return [];
+  const where =
+    count === first.length ? `: ${firstOf(first.map(placeOf), LISTED)}` : "";
+  return [
+    CLASS_MEMBER_KINDS.has(kind)
+      ? `${plural(count, "call")} of that name on an unknown class${where}`
+      : `unknown in ${plural(count, "file")} that take${count === 1 ? "s" : ""} the whole module${where}`,
+  ];
 }
 
 function describeSize(facts: DeclarationFacts): string {
