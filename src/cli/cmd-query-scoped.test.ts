@@ -286,9 +286,9 @@ describe("--ephemeral on a project without an index", () => {
   it.each([
     ["find-references", "name=ProductCard", "find-references"],
     [
-      "stale-imports",
+      "unused-imports",
       "in_file=src/components/shop/ProductCard",
-      "stale-imports",
+      "unused-imports",
     ],
   ])(
     "%s indexes some files in memory and writes nothing",
@@ -346,7 +346,7 @@ describe("--ephemeral on a project without an index", () => {
 
   it("answers from no files when `in_file` matches nothing", () => {
     useFixture();
-    const result = run("stale-imports", "in_file=no/such/dir/", "--ephemeral");
+    const result = run("unused-imports", "in_file=no/such/dir/", "--ephemeral");
     expect(result.exitCode).toBe(0);
     expect(result.out).toEqual([]);
     expect(result.coverage?.indexed).toBe(0);
@@ -391,7 +391,7 @@ describe("churn after a scoped lookup", () => {
   });
 
   it.each([
-    ["the bundled recipe", ["--recipe", "churn-complexity-hotspots"], 3],
+    ["the bundled recipe", ["--recipe", "churn-complexity"], 3],
     [
       "a project recipe for the one covered file",
       ["--recipe", "team-churn", "--params", "file_path=src/a.ts"],
@@ -418,7 +418,7 @@ describe("churn after a scoped lookup", () => {
   });
 
   it.each([
-    ["the bundled recipe", ["--recipe", "churn-complexity-hotspots"]],
+    ["the bundled recipe", ["--recipe", "churn-complexity"]],
     [
       "a project recipe for the one covered file",
       ["--recipe", "team-churn", "--params", "file_path=src/a.ts"],

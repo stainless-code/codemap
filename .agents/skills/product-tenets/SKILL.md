@@ -19,7 +19,7 @@ The index carries facts the AST and resolver can prove: symbols, imports, export
 SQL is the API. Every structural question is a `SELECT`; every repeated pattern is a named recipe (`codemap query --recipe`). Verdicts (SARIF, annotations, exit codes) are an **output mode** of recipes, never a primitive — `codemap apply` executes diff rows you provide, it doesn't invent fixes.
 
 - Rules out: pre-baked graph verbs that hide the query; magic "find dead code" buttons with no SQL behind them; severity engines that can't be recomposed.
-- Codemap shape: `query --json` / `--print-sql` / `--recipe` / `recipes --json`; `apply` / `apply_rows` / `apply_diff_input` over explicit rows; recipes compose (`untested-and-dead`, `rule-violations`, `churn-complexity-hotspots`, …).
+- Codemap shape: `query --json` / `--print-sql` / `--recipe` / `recipes --json`; `apply` / `apply_rows` / `apply_diff_input` over explicit rows; recipes compose (`exported-functions-without-callers`, `rule-violations`, `churn-complexity`, …).
 
 ## 3. Local-first, agent-native surfaces
 

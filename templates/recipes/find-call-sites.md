@@ -8,12 +8,12 @@ params:
     description: Callee name, or its last part (`foo` also finds `obj.foo` and `this.foo`).
 actions:
   - type: navigate-to-call-sites
-    description: "Each row carries `file_path:line_start:column_start` for IDE / agent navigation; column-precise per R.6 (callee identifier token, not the surrounding CallExpression)."
+    description: "`file_path`, `line_start` and `column_start` point at the name of the called function."
 ---
 
 Parse-resolved call sites with precise positions when locating calls to a function.
 
-List every parse-resolved call site of a named function with column-precise position (excludes `provenance = 'heuristic'` — same Moat-A filter as `call-path`). Foundation for app-wide rename and replace-deprecated-call recipes (Tier 6 extension of `rename-preview`). For callback-synthesis edges, query `calls` rows with `provenance = 'heuristic'`. The list goes by name, so it also has calls of a library's function or a test framework's global with that name; `calls.callee_resolution_kind` is `library` for those.
+List every parse-resolved call site of a named function with column-precise position that is written in the code. Guessed calls through callbacks are left out, as in `call-path`; they are the `calls` rows with `provenance = 'heuristic'`. The list goes by name, so it also has calls of a library's function or a test framework's global with that name; `calls.callee_resolution_kind` is `library` for those.
 
 ```bash
 codemap query --recipe find-call-sites --params callee=createClient
@@ -26,4 +26,4 @@ codemap query --recipe find-call-sites --params callee=Date.now
 codemap query --recipe find-call-sites --params callee=this.foo
 ```
 
-`column_start` / `column_end` are byte offsets within `line_start` (0-indexed; end is one-past-last per R.6 + LSP `Location` convention).
+`column_start` / `column_end` are byte offsets within `line_start` (0-indexed; the end is one past the last).

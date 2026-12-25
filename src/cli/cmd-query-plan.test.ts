@@ -161,7 +161,7 @@ const SYMBOL_ARGS = [
 
 const FILE_ARGS = [
   "--recipe",
-  "stale-imports",
+  "unused-imports",
   "--params",
   "in_file=src/lib/permissions.ts",
 ];
@@ -351,9 +351,9 @@ describe("query --print-plan — symbol anchor", () => {
   });
 
   it("reports a whole-repo plan when no anchor value is supplied", () => {
-    const plan = printPlanJson("--recipe", "stale-imports");
+    const plan = printPlanJson("--recipe", "unused-imports");
     expect(plan).toEqual({ anchor: "file", mode: "full", files: [] });
-    const text = runCli("query", "--recipe", "stale-imports", "--print-plan");
+    const text = runCli("query", "--recipe", "unused-imports", "--print-plan");
     expect(text.out).toContain("no anchor value was supplied");
   });
 
@@ -370,7 +370,7 @@ describe("query --print-plan — symbol anchor", () => {
   it("reports and drops an anchor path outside the project root", () => {
     const plan = printPlanJson(
       "--recipe",
-      "stale-imports",
+      "unused-imports",
       "--params",
       "in_file=../outside-the-root.ts",
     );
@@ -378,7 +378,7 @@ describe("query --print-plan — symbol anchor", () => {
     const text = runCli(
       "query",
       "--recipe",
-      "stale-imports",
+      "unused-imports",
       "--params",
       "in_file=../outside-the-root.ts",
       "--print-plan",
@@ -405,7 +405,7 @@ describe("query --print-plan — symbol anchor", () => {
   it("reports a prefix that matches no included file", () => {
     const text = printPlanText(
       "--recipe",
-      "stale-imports",
+      "unused-imports",
       "--params",
       "in_file=src/lib/missing.ts",
     );
@@ -547,7 +547,7 @@ describe("query --print-plan — file anchor", () => {
     write("src/lib/lonely.ts", "export const lonely = 1;\n");
     const plan = printPlanJson(
       "--recipe",
-      "stale-imports",
+      "unused-imports",
       "--params",
       "in_file=src/lib/lonely.ts",
     );
@@ -579,7 +579,7 @@ describe("query --print-plan — file anchor", () => {
   it("expands a prefix param to every included file under it", () => {
     const plan = printPlanJson(
       "--recipe",
-      "stale-imports",
+      "unused-imports",
       "--params",
       "in_file=src/lib/",
     );
@@ -597,13 +597,18 @@ describe("query --print-plan — file anchor", () => {
     index();
     const plan = printPlanJson(
       "--recipe",
-      "stale-imports",
+      "unused-imports",
       "--params",
       "in_file=src/app",
     );
     expect(plan.files).toEqual(["src/app/panel.ts", "src/lib/permissions.ts"]);
     expect(
-      printPlanText("--recipe", "stale-imports", "--params", "in_file=src/app"),
+      printPlanText(
+        "--recipe",
+        "unused-imports",
+        "--params",
+        "in_file=src/app",
+      ),
     ).not.toContain("no index at the configured database path");
   });
 
@@ -637,12 +642,20 @@ describe("query --print-plan — file anchor", () => {
     write("src/lib/service.ts", "export const service = 1;\n");
     write("src/library.ts", "export const library = 2;\n");
     expect(
-      printPlanJson("--recipe", "stale-imports", "--params", "in_file=SRC/lib/")
-        .files,
+      printPlanJson(
+        "--recipe",
+        "unused-imports",
+        "--params",
+        "in_file=SRC/lib/",
+      ).files,
     ).toContain("src/lib/service.ts");
     expect(
-      printPlanJson("--recipe", "stale-imports", "--params", "in_file=src/lib_")
-        .files,
+      printPlanJson(
+        "--recipe",
+        "unused-imports",
+        "--params",
+        "in_file=src/lib_",
+      ).files,
     ).toEqual(expect.arrayContaining(["src/lib/service.ts", "src/library.ts"]));
   });
 
@@ -703,7 +716,7 @@ describe("query --print-plan — file anchor", () => {
   it("does not call `in_file=.` outside the project root", () => {
     const text = printPlanText(
       "--recipe",
-      "stale-imports",
+      "unused-imports",
       "--params",
       "in_file=.",
     );
@@ -878,7 +891,7 @@ describe("query --print-plan — index state", () => {
     db.close();
     const text = printPlanText(
       "--recipe",
-      "stale-imports",
+      "unused-imports",
       "--params",
       "in_file=src/lib/",
     );

@@ -5,4 +5,4 @@ SELECT
   detail AS method
 FROM runtime_markers
 WHERE kind = 'console'
-ORDER BY file_path, line_start;
+ORDER BY file_path, line_start, column_start;

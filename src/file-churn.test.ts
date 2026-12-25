@@ -14,7 +14,7 @@ import { openCodemapDatabase } from "./sqlite-db";
 
 const REPO_ROOT = join(import.meta.dir, "..");
 
-describe("file_churn + churn-complexity-hotspots recipe", () => {
+describe("file_churn + churn-complexity recipe", () => {
   it("ranks files by weighted_commits × max complexity", () => {
     const db = openCodemapDatabase(":memory:");
     try {
@@ -67,23 +67,23 @@ describe("file_churn + churn-complexity-hotspots recipe", () => {
       );
 
       const sql = readFileSync(
-        join(REPO_ROOT, "templates/recipes/churn-complexity-hotspots.sql"),
+        join(REPO_ROOT, "templates/recipes/churn-complexity.sql"),
         "utf-8",
       );
       const rows = db.query(sql).all(20, 1, 0, "") as Array<{
         file_path: string;
-        hotspot_score: number;
-        hotspot_score_normalized: number;
+        churn_complexity_score: number;
+        churn_complexity_score_normalized: number;
         symbol_name: string | null;
       }>;
       expect(rows.length).toBe(2);
       expect(rows[0]?.file_path).toBe("src/hot.ts");
-      expect(rows[0]?.hotspot_score).toBe(180);
-      expect(rows[0]?.hotspot_score_normalized).toBe(100);
+      expect(rows[0]?.churn_complexity_score).toBe(180);
+      expect(rows[0]?.churn_complexity_score_normalized).toBe(100);
       expect(rows[0]?.symbol_name).toBeNull();
       expect(rows[1]?.file_path).toBe("src/cold.ts");
-      expect(rows[1]?.hotspot_score).toBe(3);
-      expect(rows[1]?.hotspot_score_normalized).toBe(1.7);
+      expect(rows[1]?.churn_complexity_score).toBe(3);
+      expect(rows[1]?.churn_complexity_score_normalized).toBe(1.7);
     } finally {
       closeDb(db);
     }
@@ -137,15 +137,15 @@ describe("file_churn + churn-complexity-hotspots recipe", () => {
       );
 
       const sql = readFileSync(
-        join(REPO_ROOT, "templates/recipes/churn-complexity-hotspots.sql"),
+        join(REPO_ROOT, "templates/recipes/churn-complexity.sql"),
         "utf-8",
       );
       const rows = db.query(sql).all(20, 1, 0, "src/lib/") as Array<{
         file_path: string;
-        hotspot_score: number;
+        churn_complexity_score: number;
       }>;
       expect(rows.map((r) => r.file_path)).toEqual(["src/lib/hot.ts"]);
-      expect(rows[0]?.hotspot_score).toBe(40);
+      expect(rows[0]?.churn_complexity_score).toBe(40);
     } finally {
       closeDb(db);
     }

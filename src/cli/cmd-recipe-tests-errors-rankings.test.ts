@@ -268,7 +268,7 @@ describe("files-largest", () => {
   });
 });
 
-describe("worst-covered-exports", () => {
+describe("exports-by-coverage", () => {
   const source = (name: string) =>
     `export function ${name}() {\n  return 1;\n}\n`;
   const measured = (file: string, hits: number) => ({
@@ -300,13 +300,13 @@ describe("worst-covered-exports", () => {
     });
     codemap("--full");
 
-    expect(recipe("worst-covered-exports")).toEqual([]);
+    expect(recipe("exports-by-coverage")).toEqual([]);
 
     codemap("ingest-coverage", "coverage.json");
 
-    expect(
-      pick(recipe("worst-covered-exports"), "name", "coverage_pct"),
-    ).toEqual([["measured", 0]]);
+    expect(pick(recipe("exports-by-coverage"), "name", "coverage_pct")).toEqual(
+      [["measured", 0]],
+    );
   });
 });
 

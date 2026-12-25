@@ -265,19 +265,38 @@ it("tries new gates without counting them", () => {
 });
 
 it("fills the rows of a bundled edit recipe that the change replaces", () => {
-  const stale = { name: "Stale", recipe: "stale-imports", level: "error" };
+  const stale = { name: "Stale", recipe: "unused-imports", level: "error" };
   const base = {
     "src/a.ts": "export const used = 1;\nexport const unused = 2;\n",
     "src/b.ts": 'import { used, unused } from "./a";\nexport const b = used;\n',
     [CONFIG]: config(stale),
   };
   const head = {
-    ".codemap/recipes/stale-imports.sql": "SELECT 1 AS n WHERE 0",
+    ".codemap/recipes/unused-imports.sql": "SELECT 1 AS n WHERE 0",
   };
 
   expect(answerFor(head, { base }).gates[0].rows).toMatchObject([
     { after_pattern: 'import { used } from "./a";' },
   ]);
+});
+
+it("counts a gate of the base that has the old name of a recipe", () => {
+  const base = {
+    "src/a.ts": "export const used = 1;\nexport const unused = 2;\n",
+    "src/b.ts": 'import { used, unused } from "./a";\nexport const b = used;\n',
+    [CONFIG]: config({ name, recipe: "stale-imports", level: "error" }),
+  };
+  const renamed = config({ name, recipe: "unused-imports", level: "error" });
+
+  expect(answerFor({ [CONFIG]: renamed }, { base })).toMatchObject({
+    gates: [{ name, count: 1 }],
+    changes: { gates: [] },
+  });
+  const replaced = {
+    ...base,
+    ".codemap/recipes/stale-imports.sql": "SELECT 1 AS n WHERE 0",
+  };
+  expect(answerFor({}, { base: replaced }).gates).toMatchObject([{ count: 0 }]);
 });
 
 it.skipIf(process.platform === "win32")(

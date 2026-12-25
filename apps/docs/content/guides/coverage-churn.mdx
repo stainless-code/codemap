@@ -9,7 +9,7 @@ related:
   - /guides/config
 ---
 
-Structural dead-code guesses without runtime evidence are noisy. Load coverage (and optional churn) once, then rank with the [Coverage & churn recipes](/recipes#coverage--churn-risk).
+Whether code is called is one kind of evidence, whether the tests ran it another. Load coverage (and optional churn) once, then use the [Coverage & churn recipes](/recipes#coverage--churn).
 
 ## Ingest coverage
 
@@ -36,14 +36,14 @@ Config `churn.file` can replace git-derived churn. Manually ingested rows are pr
 
 | After ingest                         | Recipe ids                                                                 |
 | ------------------------------------ | -------------------------------------------------------------------------- |
-| Coverage                             | `worst-covered-exports`, `files-by-coverage`, `untested-and-dead` |
-| Coverage (improves / overrides)      | `high-crap-score`, `fan-in`                                 |
-| Churn (git default or ingest/config) | `churn-complexity-hotspots`                                                |
+| Coverage | `exports-by-coverage`, `files-by-coverage`, `symbols-by-crap-score` |
+| Coverage (one column) | `exported-functions-without-callers`, `fan-in` |
+| Churn (git default or ingest/config) | `churn-complexity`                                                |
 
 Empty `file_churn` → check `context` / `churn_hint`. Full catalog: [Recipes](/recipes).
 
-## high-crap-score caveat
+## Not measured is not 0%
 
-Without measured coverage, `high-crap-score` can still emit rows using **graph-estimated** coverage tiers (85% / 40% / 0%). Parse `coverage_source` on each row before CI gates — prefer `ingest-coverage` first so scores use measured data. An estimated score only gives an order.
+`coverage_pct` is `null` when coverage was not measured, and 0 only when the tests ran and never reached the code. `symbols-by-crap-score` needs coverage: without it the list is empty and a message says so, and with it functions that the report doesn't contain are left out.
 
-For complex code that is barely tested: `codemap query --recipe high-crap-score --params min_crap=0,min_complexity=10,max_coverage=50`.
+For complex code that is barely tested: `codemap query --recipe symbols-by-crap-score --params min_crap=0,min_complexity=10,max_coverage=50`.

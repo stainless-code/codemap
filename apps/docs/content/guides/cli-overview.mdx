@@ -44,9 +44,10 @@ echo '{"statements":["SELECT COUNT(*) AS n FROM symbols","SELECT COUNT(*) AS n F
 Outcome aliases are thin wrappers over `query --recipe` (every query flag passes through):
 
 ```bash
-codemap dead-code --json              # → untested-and-dead
+codemap no-callers --json             # → exported-functions-without-callers
 codemap deprecated --ci               # → deprecated-symbols --ci
-codemap hotspots --json               # → fan-in (import hubs — not churn×complexity)
+codemap most-imported --json          # → fan-in (importer count — not churn×complexity)
+codemap least-covered --json          # → exports-by-coverage
 codemap boundaries --format sarif     # → rule-violations --params kind=boundary
 ```
 

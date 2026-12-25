@@ -5,17 +5,17 @@ search:
   tags: ["recipe"]
 ---
 
-High fan-in means changes ripple through many consumers — protect with tests before refactoring.
+A change to a file with many importers can reach all of them. `coverage_pct` is the measured coverage of the file, or null when it was not measured.
 
 ```bash
 codemap query --json --recipe fan-in
-codemap hotspots --json   # outcome alias → same recipe
+codemap most-imported --json   # outcome alias → same recipe
 ```
 
-No params. The `dependencies` table aggregates static imports, `export … from` barrel re-exports, and resolved dynamic `import()` edges. Provenance lives in `dependencies.kind` (`static` / `dynamic`); a static edge wins when both exist for the same pair.
+Parameters: `row_limit` (default 15, -1 for all) and `without_barrels=true`, which leaves out files that only re-export. The `dependencies` table aggregates static imports, `export … from` barrel re-exports, and resolved dynamic `import()` edges. Provenance lives in `dependencies.kind` (`static` / `dynamic`); a static edge wins when both exist for the same pair.
 
 :::note
-`hotspots` / `fan-in` rank **import hubs**. Change-frequency × complexity is a different recipe: `churn-complexity-hotspots`.
+`most-imported` / `fan-in` rank files by importer count. Change-frequency × complexity is a different recipe: `churn-complexity`.
 :::
 
 Inspect SQL: `codemap query --print-sql fan-in`. Full catalog: `codemap recipes --json`. Related: `codemap impact <file>` for a single target’s dependents.

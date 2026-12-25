@@ -1,13 +1,17 @@
 ---
 anchor: global
 category: Graphs & types
+params:
+  - name: row_limit
+    type: number
+    required: false
+    default: 10
+    description: Maximum rows to return (default 10; -1 for all)
 actions:
-  - type: review-coupling
-    description: "High fan-out usually means orchestrator role; consider extracting helpers or splitting responsibilities."
+  - type: review-fan-out
+    description: "This file imports `deps` files. `sample_targets` has the first five; the table `dependencies` has all of them."
 ---
 
-Files ranked by dependency count when looking for modules with broad coordination duties.
+Files by how many files they import, highest first; top 10 by default.
 
-`sample_targets` names the first five files, by path.
-
-Files at the top of this list act as orchestrators — they depend on many other files (the `dependencies` table aggregates static imports, `export … from` barrel re-exports, and resolved dynamic `import()` edges, with provenance in `dependencies.kind`). High fan-out usually means coordination logic that's a candidate for refactoring (extracting helpers, splitting responsibilities). Pair with `fan-in` to see hubs that are both depended-on AND depend-on-many.
+`deps` counts static imports, `export … from` re-exports, and dynamic `import()` with a known target (`dependencies.kind` tells them apart). `sample_targets` names the first five, by path. The recipe `fan-in` counts the other direction.

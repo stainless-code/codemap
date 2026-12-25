@@ -6,6 +6,7 @@ import {
   PATH_COLUMNS,
 } from "../git-changed";
 import { gitSpawnEnv } from "../git-env";
+import { RENAMED_RECIPES, renamedMessage } from "../renames";
 import { getCodemapConfig, getStateDir, isEphemeralMode } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import type { CodemapDatabase } from "../sqlite-db";
@@ -125,9 +126,11 @@ function findGateRecipe(
   if (id === undefined) return undefined;
   const recipe = recipes.find((candidate) => candidate.id === id);
   if (recipe === undefined) {
-    throw new Error(
-      `Gate "${name}" recipe: ${brokenProjectRecipes.get(id) ?? `unknown recipe "${id}".`}`,
-    );
+    const reason =
+      brokenProjectRecipes.get(id) ??
+      renamedMessage(RENAMED_RECIPES, id) ??
+      `unknown recipe "${id}".`;
+    throw new Error(`Gate "${name}" recipe: ${reason}`);
   }
   return recipe;
 }

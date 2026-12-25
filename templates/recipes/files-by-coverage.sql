@@ -9,4 +9,4 @@ SELECT
 FROM coverage
 GROUP BY file_path
 ORDER BY coverage_pct ASC NULLS LAST, file_path ASC
-LIMIT 100
+LIMIT ?

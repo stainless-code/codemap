@@ -7,16 +7,21 @@ params:
     required: false
     default: false
     description: When true, leave out files that only re-export.
+  - name: row_limit
+    type: number
+    required: false
+    default: 15
+    description: Maximum rows to return (default 15; -1 for all)
 actions:
-  - type: review-stability
-    description: "High fan-in: changes here ripple through many consumers. Protect with tests before refactoring."
+  - type: review-fan-in
+    description: "`fan_in` files import this file. The recipe `importers-of-file` lists them; `coverage_pct` is its measured coverage, null when not measured."
 ---
 
-Files ranked by dependent count when assessing how widely a change could propagate or what is risky to refactor.
+Files by how many files import them, highest first, with their measured coverage; top 15 by default.
 
-Files at the top are the most depended-on in the codebase (the `dependencies` table aggregates static imports, `export … from` barrel re-exports, and resolved dynamic `import()` edges) — changes here ripple through many consumers. Protect with tests before refactoring; treat as the project's de-facto stable API even if not formally exported.
+`fan_in` counts static imports, `export … from` re-exports, and dynamic `import()` with a known target. A change to such a file can reach all its importers.
 
-- **`coverage_pct`** is the share of covered statements in the file's measured functions. It is `null` without coverage for the file: run `codemap ingest-coverage` first. Many importers and low coverage make a risky refactor.
+- **`coverage_pct`** is the share of covered statements in the file's measured functions. It is `null` without coverage for the file: run `codemap ingest-coverage` first.
 - **`without_barrels=true`** leaves out files that only re-export, which often lead the list.
 
 ```bash

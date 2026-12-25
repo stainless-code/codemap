@@ -1,4 +1,4 @@
--- Honors `// codemap-ignore-{next-line,file} untested-and-dead` via the suppressions LEFT JOIN.
+-- Honors `// codemap-ignore-{next-line,file} exported-functions-without-callers` via the suppressions LEFT JOIN.
 WITH params(path_prefix, row_limit) AS (
   SELECT ?, ?
 ),
@@ -20,12 +20,7 @@ SELECT
   s.name,
   s.file_path,
   s.line_start,
-  COALESCE(c.coverage_pct, 0) AS coverage_pct,
-  CASE
-    WHEN s.file_path IN (SELECT path FROM entry_files) THEN 'low'
-    WHEN c.coverage_pct = 0 THEN 'high'
-    ELSE 'medium'
-  END AS confidence,
+  c.coverage_pct,
   s.file_path IN (SELECT path FROM entry_files) AS is_entry_file
 FROM symbols s
 CROSS JOIN params p
@@ -35,7 +30,7 @@ LEFT JOIN coverage c
   AND c.line_start = s.line_start
 LEFT JOIN suppressions sup
   ON  sup.file_path = s.file_path
-  AND sup.recipe_id = 'untested-and-dead'
+  AND sup.recipe_id = 'exported-functions-without-callers'
   AND (sup.line_number = 0 OR sup.line_number = s.line_start)
 WHERE s.kind = 'function'
   AND s.body_line_count IS NOT NULL
@@ -87,10 +82,12 @@ WHERE s.kind = 'function'
           )
       )
   )
-  AND COALESCE(c.coverage_pct, 0) = 0
+  AND (c.coverage_pct IS NULL OR c.coverage_pct = 0)
   AND sup.id IS NULL
 ORDER BY
-  CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
+  is_entry_file ASC,
+  c.coverage_pct ASC NULLS LAST,
   s.file_path ASC,
-  s.line_start ASC
+  s.line_start ASC,
+  s.name ASC
 LIMIT (SELECT row_limit FROM params)

@@ -235,7 +235,7 @@ export const codemapUserConfigSchema = z
           .positive()
           .optional()
           .describe(
-            "Exponential half-life (days) for `file_churn.weighted_commits`. Default `90`.",
+            "Days before HEAD after which a commit counts half in `file_churn.weighted_commits`. Default `90`.",
           ),
         since: z
           .string()

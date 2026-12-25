@@ -23,7 +23,7 @@ Run one query on any JavaScript or TypeScript project. Nothing is installed in t
 npx @stainless-code/codemap query --ephemeral --recipe find-references --params name=createCodemap
 ```
 
-`--ephemeral` keeps the index in memory and drops it after the answer. The common name lookups and `stale-imports` with `in_file` index only [the files they need](/recipes#answers-without-a-full-index), and say how many. Any other query first says that it needs the full index, and then indexes the whole project in memory. To ask more than a few questions, install Codemap and keep the index on disk.
+`--ephemeral` keeps the index in memory and drops it after the answer. The common name lookups and `unused-imports` with `in_file` index only [the files they need](/recipes#answers-without-a-full-index), and say how many. Any other query first says that it needs the full index, and then indexes the whole project in memory. To ask more than a few questions, install Codemap and keep the index on disk.
 
 ## Install
 

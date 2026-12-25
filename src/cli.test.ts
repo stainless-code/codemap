@@ -275,6 +275,18 @@ describe("CLI unknown / invalid args", () => {
     expect(err).toContain("unexpected argument");
   });
 
+  test.each([
+    ["dead-code", "no-callers"],
+    ["hotspots", "most-imported"],
+    ["coverage-gaps", "least-covered"],
+  ])("the old command %s names the new one, %s", async (old, now) => {
+    const { exitCode, err } = await runCli([old, "--json"]);
+    expect(exitCode).toBe(1);
+    expect(err).toBe(
+      `codemap: "${old}" is now called "${now}".\nRun codemap --help for usage.\n`,
+    );
+  });
+
   test("query --recipes-json no longer prints the catalog", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-cli-recipes-json-"));
     try {

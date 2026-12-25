@@ -16,5 +16,5 @@ CROSS JOIN params p
 WHERE body_line_count IS NOT NULL
   AND body_line_count >= p.min_lines
   AND (p.path_prefix = '' OR substr(file_path, 1, length(p.path_prefix)) = p.path_prefix)
-ORDER BY body_line_count DESC
-LIMIT 50;
+ORDER BY body_line_count DESC, file_path, line_start, name
+LIMIT ?;

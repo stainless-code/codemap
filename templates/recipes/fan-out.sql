@@ -6,4 +6,4 @@ SELECT d.from_path,
 FROM dependencies d
 GROUP BY d.from_path
 ORDER BY deps DESC, d.from_path ASC
-LIMIT 10
+LIMIT ?

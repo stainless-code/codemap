@@ -54,7 +54,7 @@ codemap rename --params old=foo,new=bar,define_in=lib/a.ts --dry-run
 Skip the recipe when you already have rows (agent / codemod / audit `added`):
 
 ```bash
-codemap query --recipe stale-imports --json > rows.json
+codemap query --recipe unused-imports --json > rows.json
 codemap apply --rows rows.json --dry-run
 codemap apply --rows - --yes < rows.json
 

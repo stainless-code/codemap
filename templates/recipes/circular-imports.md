@@ -12,7 +12,7 @@ params:
 actions:
   - type: review-import-cycle
     auto_fixable: false
-    description: "Follow `path` and remove one import on it, for example by moving what both files share to a third file."
+    description: "The file imports itself through other files; `path` is the shortest way back. Open a file on it with `codemap snippet` to see what the import is for."
 ---
 
 Files grouped by import cycle when investigating circular dependencies.

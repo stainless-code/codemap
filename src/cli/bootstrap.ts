@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 
+import { RENAMED_COMMANDS, renamedMessage } from "../renames";
 import { CODEMAP_VERSION } from "../version";
 
 /**
@@ -20,11 +21,11 @@ Query:
   codemap query batch [--stdin | --file <path>] [--summary | --no-summary] [--changed-since <ref>] [--group-by <mode>] [--compact]
 
 Outcome aliases (thin wrappers around \`query --recipe <id>\`; pass-through flags):
-  codemap dead-code         # query --recipe untested-and-dead
+  codemap no-callers        # query --recipe exported-functions-without-callers
   codemap deprecated        # query --recipe deprecated-symbols
   codemap boundaries        # query --recipe rule-violations --params kind=boundary
-  codemap hotspots          # query --recipe fan-in
-  codemap coverage-gaps     # query --recipe worst-covered-exports
+  codemap most-imported     # query --recipe fan-in
+  codemap least-covered     # query --recipe exports-by-coverage
 
 Validate (compare on-disk SHA-256 to indexed hash):
   codemap validate [--json] [paths...]
@@ -212,7 +213,9 @@ export function validateIndexModeArgs(rest: string[]): void {
       console.error("Run codemap --help for usage.");
       process.exit(1);
     }
-    console.error(`codemap: unexpected argument "${a}"`);
+    console.error(
+      `codemap: ${renamedMessage(RENAMED_COMMANDS, a) ?? `unexpected argument "${a}"`}`,
+    );
     console.error("Run codemap --help for usage.");
     process.exit(1);
   }

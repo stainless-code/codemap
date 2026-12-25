@@ -1,7 +1,7 @@
 ---
 anchor: file
 plan_prefix: in_file
-category: CI / dead code / boundaries
+category: Usage & boundaries
 identity:
   - file_path
   - source
@@ -17,22 +17,22 @@ params:
     default: false
     description: When true, include unused `import type { … }` specifiers.
 actions:
-  - type: remove-stale-import
+  - type: remove-unused-import
     auto_fixable: false
     description: Remove the unused names of an import statement, or all of it when none are used.
-    command: codemap apply stale-imports --params in_file={{in_file}},include_type_only={{include_type_only}} --dry-run --force
+    command: codemap apply unused-imports --params in_file={{in_file}},include_type_only={{include_type_only}} --dry-run --force
 ---
 
-Unused import specifier edit rows when reviewing dead import candidates for removal.
+Imported names that their file never uses, as edit rows that remove them.
 
-Diff-shape rows for **unused import specifiers** — structural dead-import candidates from `import_specifiers` × `"references"`, not a formatter.
+Diff-shape rows for **unused import specifiers**: names with no reference outside their import statement, from `import_specifiers` × `"references"`, not a formatter.
 
 ```bash
-codemap query --recipe stale-imports --format diff-json
-codemap query --recipe stale-imports --params in_file=src/bench --format diff-json
-codemap apply stale-imports --dry-run
-codemap apply stale-imports --params in_file=src/bench --dry-run --force
-codemap apply stale-imports --params in_file=src/bench,include_type_only=true --dry-run --force
+codemap query --recipe unused-imports --format diff-json
+codemap query --recipe unused-imports --params in_file=src/bench --format diff-json
+codemap apply unused-imports --dry-run
+codemap apply unused-imports --params in_file=src/bench --dry-run --force
+codemap apply unused-imports --params in_file=src/bench,include_type_only=true --dry-run --force
 ```
 
 Each row carries `source` (the module specifier), `unused_names` (a JSON array of the local names that the code doesn't use) and `link_only_names` (those among them that a `{@link}` uses) alongside the hydrated line fields. Those three identity columns name the finding: an unused import replaced by a different unused name or module is an introduced and a removed finding, while adding or renaming a used name on the line or moving the line keeps the same identity. Internal offsets and `edit_*` columns are never part of a row key.

@@ -106,6 +106,7 @@ import {
   getQueryRecipeIdentity,
   getQueryRecipeParams,
   brokenRecipeError,
+  RecipeError,
   getQueryRecipeSql,
   unknownQueryRecipeMessage,
 } from "./query-recipes";
@@ -250,7 +251,8 @@ const err = (error: string, status: ErrorStatus = 400) => ({
 export function indexErrorStatus(error: unknown): ErrorStatus {
   if (error instanceof IndexBuildingError) return 503;
   if (error instanceof IndexLockHeldError) return 503;
-  return error instanceof PartialIndexError ? 400 : 500;
+  if (error instanceof PartialIndexError) return 400;
+  return error instanceof RecipeError ? 404 : 500;
 }
 
 function indexReadErr(error: unknown) {

@@ -1,0 +1,116 @@
+[
+  {
+    "name": "FormatPrice",
+    "file_path": "src/components/shop/ShopButton.tsx",
+    "line_start": 4,
+    "coverage_pct": 0
+  },
+  {
+    "name": "_epochSeconds",
+    "file_path": "src/utils/date.ts",
+    "line_start": 12,
+    "coverage_pct": 0
+  },
+  {
+    "name": "nanoseconds",
+    "file_path": "src/utils/date.ts",
+    "line_start": 19,
+    "coverage_pct": 0
+  },
+  {
+    "name": "epochMs",
+    "file_path": "src/utils/format.ts",
+    "line_start": 5,
+    "coverage_pct": 0
+  },
+  {
+    "name": "deeplyNested",
+    "file_path": "src/lib/complexity-fixture.ts",
+    "line_start": 6,
+    "coverage_pct": 40
+  },
+  {
+    "name": "ProductCard",
+    "file_path": "src/components/shop/ProductCard.tsx",
+    "line_start": 10,
+    "coverage_pct": 100
+  },
+  {
+    "name": "ShopButton",
+    "file_path": "src/components/shop/ShopButton.tsx",
+    "line_start": 8,
+    "coverage_pct": 100
+  },
+  {
+    "name": "labyrinth",
+    "file_path": "src/lib/complexity-fixture.ts",
+    "line_start": 22,
+    "coverage_pct": 100
+  },
+  {
+    "name": "usePermissions",
+    "file_path": "src/usePermissions.ts",
+    "line_start": 1,
+    "coverage_pct": 100
+  },
+  {
+    "name": "now",
+    "file_path": "src/utils/date.ts",
+    "line_start": 5,
+    "coverage_pct": 100
+  },
+  {
+    "name": "nowIso",
+    "file_path": "src/utils/format.ts",
+    "line_start": 14,
+    "coverage_pct": 100
+  },
+  {
+    "name": "createClient",
+    "file_path": "src/api/client.ts",
+    "line_start": 20,
+    "coverage_pct": null
+  },
+  {
+    "name": "setupTransport",
+    "file_path": "src/api/client.ts",
+    "line_start": 27,
+    "coverage_pct": null
+  },
+  {
+    "name": "openSocket",
+    "file_path": "src/api/client.ts",
+    "line_start": 33,
+    "coverage_pct": null
+  },
+  {
+    "name": "handshake",
+    "file_path": "src/api/client.ts",
+    "line_start": 37,
+    "coverage_pct": null
+  },
+  {
+    "name": "legacyClient",
+    "file_path": "src/api/client.ts",
+    "line_start": 46,
+    "coverage_pct": null
+  },
+  {
+    "name": "catchInnerArrowRethrow",
+    "file_path": "src/lib/complexity-fixture.ts",
+    "line_start": 86,
+    "coverage_pct": null
+  },
+  {
+    "name": "catchDirectRethrow",
+    "file_path": "src/lib/complexity-fixture.ts",
+    "line_start": 98,
+    "coverage_pct": null
+  },
+  {
+    "name": "_hiResEpoch",
+    "file_path": "src/utils/date.ts",
+    "line_start": 26,
+    "coverage_pct": null
+  }
+]

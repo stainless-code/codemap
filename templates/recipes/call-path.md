@@ -32,7 +32,7 @@ Shortest path between two symbols via a cycle-safe recursive walk on `calls`, wi
 **`via` modes:**
 
 - **`calls`** (default) — symbol-level edges only. Each row is a call with its source line, or the line where `caller_name` creates the method `callee_name` (`via = 'creates'`).
-- **`dependencies`** — file-level import path between files that define `from` and `to`. Rows use **file paths** as `caller_name` / `callee_name` and `line_start = 0`. Returns `[]` when both symbols live in the same file (no import hop).
+- **`dependencies`** — file-level import path between files that define `from` and `to`. Rows use **file paths** as `caller_name` / `callee_name` and have no `line_start` (null). Returns `[]` when both symbols live in the same file (no import hop).
 - **`all`** — call path when one exists; otherwise the shortest file-import path. Never mixes backends in one result.
 
 Empty `[]` means no path within `max_depth`, unknown symbol names, or `from = to` with no self-call edge.

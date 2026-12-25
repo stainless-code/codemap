@@ -14,7 +14,7 @@ params:
 actions:
   - type: review-importers
     auto_fixable: false
-    description: "Update these files when you move or split the target."
+    description: "This file imports the target: how (`kind`), where (`line_start`), and which names it takes."
 ---
 
 Which files import a file, and which names they take.

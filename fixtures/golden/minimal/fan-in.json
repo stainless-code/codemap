@@ -27,7 +27,7 @@
   {
     "to_path": "src/lib/complexity-fixture.ts",
     "fan_in": 2,
-    "coverage_pct": null
+    "coverage_pct": 57.14
   },
   {
     "to_path": "src/usePermissions.ts",

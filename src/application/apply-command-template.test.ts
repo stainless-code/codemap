@@ -55,15 +55,15 @@ describe("renderRecipeActionCommands", () => {
     const out = renderRecipeActionCommands(
       [
         {
-          type: "remove-stale-import",
+          type: "remove-unused-import",
           command:
-            "codemap apply stale-imports --params in_file={{in_file}},include_type_only={{include_type_only}} --dry-run --force",
+            "codemap apply unused-imports --params in_file={{in_file}},include_type_only={{include_type_only}} --dry-run --force",
         },
       ],
       { in_file: "src/widget", include_type_only: 1 },
     );
     expect(out?.[0]?.command).toBe(
-      "codemap apply stale-imports --params in_file=src/widget,include_type_only=1 --dry-run --force",
+      "codemap apply unused-imports --params in_file=src/widget,include_type_only=1 --dry-run --force",
     );
   });
 });

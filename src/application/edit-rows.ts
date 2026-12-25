@@ -15,7 +15,7 @@ export interface HydrateEditRowsOpts {
   root?: string;
 }
 
-type EditRecipe = "stale-imports" | "migrate-import-source";
+type EditRecipe = "unused-imports" | "migrate-import-source";
 
 interface ImportSpecifier {
   name: string;
@@ -31,12 +31,12 @@ interface LineInfo {
 }
 
 const EDIT_RECIPES: ReadonlySet<string> = new Set([
-  "stale-imports",
+  "unused-imports",
   "migrate-import-source",
 ]);
 
 const REQUIRED_COLUMNS: Record<EditRecipe, readonly string[]> = {
-  "stale-imports": ["edit_kind", "edit_payload"],
+  "unused-imports": ["edit_kind", "edit_payload"],
   "migrate-import-source": ["before_pattern"],
 };
 
@@ -504,7 +504,7 @@ export function hydrateEditRows<T>(
   >();
   const importSources = new Map<string, Map<string, SourcePlace[]>>();
   const importUses =
-    recipe === "stale-imports" ? createImportUses(db, root) : undefined;
+    recipe === "unused-imports" ? createImportUses(db, root) : undefined;
   const out: T[] = [];
 
   for (const entry of rows) {

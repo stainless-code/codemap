@@ -32,6 +32,7 @@ import {
 import type { CodemapUserConfig, ConfigLocation, GateConfig } from "../config";
 import { gitSpawnEnv } from "../git-env";
 import { canonicalFsPath, isWithinProjectRoot } from "../path-containment";
+import { RENAMED_RECIPES } from "../renames";
 import { findGitTop } from "../repo-paths";
 import { extractCommitFiles } from "./audit-snapshot";
 import { readConfigText } from "./config-text";
@@ -110,6 +111,8 @@ export async function readBaseSource(
     const config = { ...fromFile, ...location.overrides };
     const usesRecipes = config.gates?.some(({ recipe }) => recipe) === true;
     if (usesRecipes && !needsWholeCommit) extract(stateDir);
+    const recipesDir = join(copy, stateDir, "recipes");
+    config.gates = config.gates?.map((gate) => withNewName(gate, recipesDir));
     const loaded = loadGateRecipes(config.gates, join(copy, stateDir));
     const brokenProjectRecipes = new Map(
       [...loaded.brokenProjectRecipes].map(([id, error]) => [
@@ -124,6 +127,13 @@ export async function readBaseSource(
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+}
+
+function withNewName(gate: GateConfig, projectRecipesDir: string): GateConfig {
+  const { recipe = "" } = gate;
+  const renamed = RENAMED_RECIPES.get(recipe);
+  const isProjectRecipe = existsSync(join(projectRecipesDir, `${recipe}.sql`));
+  return renamed && !isProjectRecipe ? { ...gate, recipe: renamed } : gate;
 }
 
 function pathInTop(top: string, path: string): string {

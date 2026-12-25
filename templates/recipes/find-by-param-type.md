@@ -8,7 +8,7 @@ params:
     description: Type to find in parameter annotations, as whole words (`AppState` also matches `AppState | null`). Case-sensitive.
 actions:
   - type: navigate-to-param
-    description: "Every function/method/arrow with a parameter whose type annotation mentions this type; `type_text` is the whole annotation. Combine with `find-symbol-references` to find callers when refactoring a shared type."
+    description: "Every function/method/arrow with a parameter whose type annotation mentions this type; `type_text` is the whole annotation. The recipe `find-symbol-references` lists the callers."
 ---
 
 Parameters with matching type annotations when finding functions that accept a particular type.

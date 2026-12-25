@@ -133,7 +133,7 @@ describe("#272 resolved dynamic import() creates dependency edges", () => {
       to_path: string;
       fan_in: number;
       coverage_pct: number | null;
-    }>(sql!, [0]);
+    }>(sql!, [0, 15]);
     expect(rows.find((r) => r.to_path === "src/lazy-child.ts")).toEqual({
       to_path: "src/lazy-child.ts",
       fan_in: 3,
@@ -1243,14 +1243,14 @@ describe("#366 barrel and import aliases", () => {
     }
   });
 
-  it("untested-and-dead ignores import tokens and keeps reads before them", async () => {
+  it("exported-functions-without-callers ignores import tokens and keeps reads before them", async () => {
     write("work.ts", "export function work() {}\nexport function unused() {}");
     write(
       "consumer.ts",
       'consume(work); import { work as alias, work, unused\nas unusedAlias } from "./work";',
     );
     await indexProject();
-    const sql = getQueryRecipeSql("untested-and-dead");
+    const sql = getQueryRecipeSql("exported-functions-without-callers");
     if (!sql) throw new Error("Unknown recipe");
     expect(
       query<{ name: string }>(sql, ["", 100]).map((row) => row.name),
@@ -1283,9 +1283,9 @@ describe("#276 namespace member calls bind to their member symbol", () => {
     );
   });
 
-  it("untested-and-dead keeps called namespace members out of the dead list", async () => {
+  it("exported-functions-without-callers keeps called namespace members out of the dead list", async () => {
     await indexProject();
-    const sql = getQueryRecipeSql("untested-and-dead");
+    const sql = getQueryRecipeSql("exported-functions-without-callers");
     if (!sql) throw new Error("Unknown recipe");
     expect(
       query<{ name: string }>(sql, ["", 100])

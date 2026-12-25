@@ -169,6 +169,29 @@ const FILES: Record<string, string> = {
   "src/alone.ts": branchy("untested"),
   "src/reached.ts": branchy("reached") + "export const seen = 1;\n",
   "src/called.ts": branchy("called"),
+  "lcov.info": [
+    "SF:src/alone.ts",
+    "FN:1,untested",
+    "FNDA:0,untested",
+    "DA:1,0",
+    "end_of_record",
+    "SF:src/reached.ts",
+    "FN:1,reached",
+    "FNDA:0,reached",
+    "DA:1,0",
+    "end_of_record",
+    "SF:src/called.ts",
+    "FN:1,called",
+    "FNDA:1,called",
+    "DA:1,1",
+    "end_of_record",
+    "SF:src/shapes.ts",
+    "FN:2,wide",
+    "FNDA:0,wide",
+    "DA:2,0",
+    "end_of_record",
+    "",
+  ].join("\n"),
   "src/called.test.ts": [
     'import { called } from "./called";',
     'import { seen } from "./reached";',
@@ -184,6 +207,7 @@ beforeAll(() => {
     writeFileSync(join(root, path), content);
   }
   codemap("--full");
+  codemap("ingest-coverage", "lcov.info");
 }, LIMIT_MS);
 
 describe("scores and depth per function", () => {
@@ -209,30 +233,33 @@ describe("scores and depth per function", () => {
   );
 });
 
-describe("high-cognitive-complexity --params min_nesting", () => {
+describe("functions-by-cognitive-complexity --params min_nesting", () => {
   it(
     "keeps only functions that are nested that deep",
     () => {
       expect(
-        recipeNames("high-cognitive-complexity", "min_score=0,min_nesting=4"),
+        recipeNames(
+          "functions-by-cognitive-complexity",
+          "min_score=0,min_nesting=4",
+        ),
       ).toEqual(["deep"]);
-      expect(recipeNames("high-cognitive-complexity", "min_nesting=0")).toEqual(
-        ["wide"],
-      );
-      expect(recipeNames("high-cognitive-complexity", "min_nesting=1")).toEqual(
-        ["wide"],
-      );
-      expect(recipeNames("high-cognitive-complexity", "min_nesting=2")).toEqual(
-        [],
-      );
+      expect(
+        recipeNames("functions-by-cognitive-complexity", "min_nesting=0"),
+      ).toEqual(["wide"]);
+      expect(
+        recipeNames("functions-by-cognitive-complexity", "min_nesting=1"),
+      ).toEqual(["wide"]);
+      expect(
+        recipeNames("functions-by-cognitive-complexity", "min_nesting=2"),
+      ).toEqual([]);
     },
     LIMIT_MS,
   );
 });
 
-describe("high-crap-score --params min_complexity and max_coverage", () => {
+describe("symbols-by-crap-score --params min_complexity and max_coverage", () => {
   const filtered = (params: string) =>
-    recipeNames("high-crap-score", `min_crap=0,${params}`).sort();
+    recipeNames("symbols-by-crap-score", `min_crap=0,${params}`).sort();
 
   it(
     "keeps functions at or above the complexity and at or below the coverage",
@@ -249,6 +276,7 @@ describe("high-crap-score --params min_complexity and max_coverage", () => {
         "wide",
       ]);
       expect(filtered("min_complexity=11,max_coverage=39")).toEqual([
+        "reached",
         "untested",
         "wide",
       ]);

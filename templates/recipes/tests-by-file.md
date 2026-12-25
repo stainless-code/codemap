@@ -2,13 +2,11 @@
 anchor: global
 category: Symbol & reference lookup
 actions:
-  - type: review-test-coverage
-    description: "Test-file roll-up: describes / tests / skipped / .only / todos per file with detected framework. Cross-reference against coverage for files-without-tests audits."
+  - type: review-test-files
+    description: "How many suites, tests, skipped, `.only` and todo tests this file declares, and with which framework."
 ---
 
 Test counts and frameworks per file when reviewing test suite distribution.
-
-Test counts per test file. Useful for surfacing high-density test files (potential split candidates) and zero-test source files (cross-reference against coverage).
 
 ```bash
 codemap query --recipe tests-by-file

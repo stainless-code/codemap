@@ -94,13 +94,18 @@ describe("a function in a class property", () => {
   });
 
   it("is in the rankings of functions, and keeps its callers and decorator", () => {
-    const { codemap, rows } = project({ "src/editor.ts": source });
+    const { codemap, rows } = project({
+      "src/editor.ts": source,
+      "lcov.info":
+        "SF:src/editor.ts\nFN:2,save\nFNDA:0,save\nDA:2,0\nend_of_record\n",
+    });
+    codemap("ingest-coverage", "lcov.info");
     const ranked = JSON.parse(
       codemap(
         "query",
         "--json",
         "--recipe",
-        "high-crap-score",
+        "symbols-by-crap-score",
         "--params",
         "min_crap=10",
       ),

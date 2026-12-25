@@ -11,7 +11,7 @@ base AS (
     fc.commit_count,
     fc.churn_trend,
     s.complexity,
-    ROUND(fc.weighted_commits * s.complexity, 2) AS hotspot_score
+    ROUND(fc.weighted_commits * s.complexity, 2) AS churn_complexity_score
   FROM file_churn fc
   JOIN symbols s ON s.file_path = fc.file_path
   CROSS JOIN params p
@@ -30,7 +30,7 @@ file_rows AS (
     churn_trend,
     MAX(complexity) AS max_complexity,
     ROUND(AVG(complexity), 1) AS avg_complexity,
-    MAX(hotspot_score) AS hotspot_score
+    MAX(churn_complexity_score) AS churn_complexity_score
   FROM base
   GROUP BY file_path, weighted_commits, commit_count, churn_trend
 ),
@@ -45,7 +45,7 @@ symbol_rows AS (
     churn_trend,
     complexity AS max_complexity,
     complexity AS avg_complexity,
-    hotspot_score
+    churn_complexity_score
   FROM base
 ),
 combined AS (
@@ -57,12 +57,12 @@ normalized AS (
   SELECT
     c.*,
     ROUND(
-      100.0 * c.hotspot_score / NULLIF(MAX(c.hotspot_score) OVER (), 0),
+      100.0 * c.churn_complexity_score / NULLIF(MAX(c.churn_complexity_score) OVER (), 0),
       1
-    ) AS hotspot_score_normalized
+    ) AS churn_complexity_score_normalized
   FROM combined c
 )
 SELECT *
 FROM normalized
-ORDER BY hotspot_score DESC, file_path, symbol_name
+ORDER BY churn_complexity_score DESC, file_path, symbol_name, line_start
 LIMIT (SELECT row_limit FROM params);
