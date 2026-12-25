@@ -358,7 +358,7 @@ function registerSaveBaselineTool(server: McpServer, opts: ServerOpts): void {
     "save_baseline",
     withToolAnnotations("save_baseline", {
       description:
-        "Snapshot the rows of a SQL or recipe under `name` in query_baselines. Polymorphic input: pass exactly one of `sql` (ad-hoc SELECT) or `recipe` (catalog recipe id). Mirrors `codemap query --save-baseline=<name>`'s single-verb shape; the runtime check that exactly one is set keeps the agent from accidentally saving an unintended source.",
+        "Snapshot the rows of a SQL or recipe under `name` in query_baselines. Polymorphic input: pass exactly one of `sql` (ad-hoc SELECT) or `recipe` (catalog recipe id, with its `params`). Mirrors `codemap query --save-baseline=<name>`'s single-verb shape; the runtime check that exactly one is set keeps the agent from accidentally saving an unintended source.",
       inputSchema: saveBaselineArgsSchema,
     }),
     async (args) =>

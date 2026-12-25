@@ -1352,12 +1352,14 @@ export const saveBaselineArgsSchema = {
   name: z.string().min(1, "name must be a non-empty string"),
   sql: z.string().optional(),
   recipe: z.string().optional(),
+  params: queryRecipeArgsSchema.params,
 };
 
 export interface SaveBaselineArgs {
   name: string;
   sql?: string;
   recipe?: string;
+  params?: RecipeParamValues;
 }
 
 export function handleSaveBaseline(
@@ -1368,33 +1370,34 @@ export function handleSaveBaseline(
     if ((args.sql == null) === (args.recipe == null)) {
       return err("save_baseline: pass exactly one of `sql` or `recipe`.");
     }
-    let sql: string;
-    let recipeId: string | null = null;
-    if (args.recipe != null) {
-      const recipeSql = getQueryRecipeSql(args.recipe);
-      if (recipeSql === undefined) {
-        return err(
-          brokenRecipeError(args.recipe) ??
-            `save_baseline: unknown recipe "${args.recipe}". List available recipes via the codemap://recipes resource.`,
-          404,
-        );
-      }
-      sql = recipeSql;
-      recipeId = args.recipe;
-    } else {
-      sql = args.sql!;
+    const sql = args.sql ?? getQueryRecipeSql(args.recipe!);
+    if (sql === undefined) {
+      return err(
+        brokenRecipeError(args.recipe!) ??
+          `save_baseline: unknown recipe "${args.recipe}". List available recipes via the codemap://recipes resource.`,
+        404,
+      );
     }
-    const payload = executeQuery({
-      sql,
-      root,
-      recipeId: recipeId ?? undefined,
-      adHoc: recipeId === null,
+    const recipeId = args.recipe ?? null;
+    const resolved = resolveRecipeParams({
+      recipeId: args.recipe ?? "",
+      declared: args.recipe == null ? [] : getQueryRecipeParams(args.recipe),
+      provided: args.params,
+      projectRoot: root,
     });
-    if (isEnginePayloadError(payload)) return err(payload.error);
+    if (!resolved.ok) return err(resolved.error);
     const notMeasured = readNotices(args, root)?.notMeasured;
     if (notMeasured !== undefined) {
       return err(unmeasuredBaselineMessage(args.name, notMeasured));
     }
+    const payload = executeQuery({
+      sql,
+      bindValues: resolved.values,
+      root,
+      recipeId: args.recipe,
+      adHoc: recipeId === null,
+    });
+    if (isEnginePayloadError(payload)) return err(payload.error);
     const rows = payload as unknown[];
     const db = openDb();
     const savedAt = Date.now();

@@ -575,14 +575,31 @@ describe("over MCP and HTTP", () => {
     expect(warning).toContain(CLONES_OFF);
   });
 
-  it("save_baseline refuses what was not measured", async () => {
-    const args = { name: "new", sql: ALL_COPIES };
-    const refusal = `codemap: baseline "new" not saved. ${CLONES_OFF}`;
+  it.each([
+    [{ sql: ALL_COPIES }, CLONES_OFF],
+    [{ recipe: "exports-by-coverage" }, "No coverage data is loaded"],
+  ])("save_baseline refuses what was not measured: %p", async (source, why) => {
+    const args = { name: "new", ...source };
+    const refusal = `codemap: baseline "new" not saved. ${why}`;
     const [text = ""] = await askMcp("save_baseline", args);
     expect(JSON.parse(text).error).toStartWith(refusal);
     const { body, status } = await askHttp("save_baseline", args);
     expect(status).toBe(400);
     expect(JSON.parse(body).error).toStartWith(refusal);
+  });
+
+  it("save_baseline fills in the parameters of a recipe", async () => {
+    const all = { name: "sizes", recipe: "files-largest" };
+    const none = { ...all, params: { row_limit: 0 } };
+    for (const [args, row_count] of [
+      [all, 1],
+      [none, 0],
+    ] as const) {
+      const [text = ""] = await askMcp("save_baseline", args);
+      expect(JSON.parse(text)).toMatchObject({ saved: "sizes", row_count });
+      const { body } = await askHttp("save_baseline", args);
+      expect(JSON.parse(body)).toMatchObject({ saved: "sizes", row_count });
+    }
   });
 
   const grouped = (sql: string) => ({

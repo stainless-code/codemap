@@ -17,3 +17,4 @@
 - The badge counts every row, like `--summary`. It left out rows without a file path, so `index-summary` was `clean`.
 - The JSON badge has the format of a shields.io endpoint badge, plus `count`. It has no `status` any more: test `jq -e '.count == 0'` instead of `.status == "pass"`, or write a gate. `count` is `null` when not measured, so that test fails then.
 - MCP and HTTP answer the same with `summary`, `baseline` and `format: "badge"`.
+- `save_baseline` over MCP and HTTP takes `params` with a recipe, and uses their defaults.
