@@ -24,7 +24,7 @@ import { openCodemapDatabase } from "../sqlite-db";
 import { gitRun as git, commitProjectFiles } from "../test-helpers/git-repo";
 import { includeMatcher, readGitTree } from "./git-tree";
 import { DEFAULT_INCLUDE_GLOBS, getChangedFiles } from "./index-engine";
-import { computeResolverInputFingerprint } from "./index-fingerprint";
+import { readResolverInputs } from "./index-fingerprint";
 
 let repo = "";
 
@@ -264,8 +264,8 @@ describe("readGitTree", () => {
       });
       expect(walked).toContain("ignored/deep/package.json");
       expect(tree.manifests!.sort()).toEqual(walked.sort());
-      expect(computeResolverInputFingerprint(config, tree)).toBe(
-        computeResolverInputFingerprint(config),
+      expect(readResolverInputs(config, tree).fingerprint).toBe(
+        readResolverInputs(config).fingerprint,
       );
     },
   );
