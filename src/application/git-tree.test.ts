@@ -270,6 +270,19 @@ describe("readGitTree", () => {
     },
   );
 
+  test("lists the tsconfig files in one order, whatever the order of the files", () => {
+    write("b/tsconfig.json", "a/tsconfig.json", "tsconfig.json");
+    commit();
+    const config = resolveCodemapConfig(repo, {});
+    const tree = readGitTree(config)!;
+    const manifests = ["b/tsconfig.json", "a/tsconfig.json"];
+    for (const order of [manifests, manifests.toReversed()]) {
+      expect(
+        readResolverInputs(config, { ...tree, manifests: order }).tsconfigFiles,
+      ).toEqual(["a/tsconfig.json", "b/tsconfig.json", "tsconfig.json"]);
+    }
+  });
+
   test("reads no manifest through a link that Git doesn't report", () => {
     write("sub/package.json", "mod/package.json");
     git(join(repo, "mod"), "init", "-q");

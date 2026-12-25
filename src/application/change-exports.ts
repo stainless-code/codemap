@@ -120,16 +120,29 @@ export function findRemovedExportsInUse(
   changedPaths: ReadonlySet<string>,
 ): RemovedExport[] {
   const paths = JSON.stringify([...changedPaths]);
-  const offeredBefore = readOffers(baseDb, changedPaths);
+  const barrels = baseDb
+    .query<{ path: string }>(
+      `SELECT DISTINCT r.from_file AS path
+       FROM json_each(?) changed
+       CROSS JOIN re_export_chains r ON r.to_file = changed.value`,
+    )
+    .all(paths)
+    .map(({ path }) => path);
+  const offeredBefore = readOffers(baseDb, [...changedPaths, ...barrels]);
+  const offeredNow = readOffers(db, barrels);
+  const filesWithLoss = new Set(changedPaths);
+  for (const offer of offeredBefore) {
+    if (!offeredNow.has(offer)) filesWithLoss.add(offer.split("\0")[0]!);
+  }
   const imports = baseDb
     .query<NamedImport & { file_path: string }>(
       `WITH changed(path) AS (SELECT value FROM json_each(?))
        SELECT * FROM (${NAMED_IMPORTS_SQL})
-       WHERE file_path IN (SELECT path FROM changed)
+       WHERE file_path IN (SELECT value FROM json_each(?))
          AND importer NOT IN (SELECT path FROM changed)
        ORDER BY file_path, name, importer`,
     )
-    .all(paths)
+    .all(paths, JSON.stringify([...filesWithLoss]))
     .filter(({ file_path, name }) =>
       offeredBefore.has(offerOf(file_path, name)),
     );

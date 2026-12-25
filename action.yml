@@ -293,8 +293,15 @@ runs:
         printf '+'
         printf ' %q' "${EXEC_CMD[@]}" "${ARGS[@]}"
         printf '\n'
-        "${EXEC_CMD[@]}" "${ARGS[@]}" > "$OUTPUT_PATH"
+        # `codemap changes` counts new files of the project, its own report too.
+        REPORT="$(mktemp)"
+        trap 'rm -f "$REPORT"' EXIT
+        "${EXEC_CMD[@]}" "${ARGS[@]}" > "$REPORT"
         EXIT=$?
+        if ! cat "$REPORT" > "$OUTPUT_PATH"; then
+          echo "::error::codemap action: cannot write 'output-path' ($OUTPUT_PATH)."
+          exit 1
+        fi
 
         if [ "$MODE" = "gate" ] && [ -z "$COMMAND" ]; then
           if [ -s "$OUTPUT_PATH" ]; then

@@ -332,7 +332,7 @@ export function readResolverInputs(
       manifests.readable,
     ]),
   );
-  return { fingerprint, tsconfigFiles };
+  return { fingerprint, tsconfigFiles: tsconfigFiles.sort() };
 }
 
 export function computeIndexFingerprint(
