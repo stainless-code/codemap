@@ -26,6 +26,18 @@ import { createTsconfigReader } from "../tsconfig";
 import type { GitTree } from "./git-tree";
 
 const META_INDEX_FINGERPRINT = "index_fingerprint";
+const META_TSCONFIG_FILES = "tsconfig_files";
+
+export const RESOLVER_FILE_NAMES: ReadonlySet<string> = new Set([
+  "package.json",
+  "tsconfig.json",
+  "pnpm-workspace.yaml",
+]);
+
+export interface ResolverInputs {
+  fingerprint: string;
+  tsconfigFiles: string[];
+}
 
 export interface IndexFingerprint {
   extraction: string;
@@ -229,23 +241,20 @@ function discoverManifestPaths(config: ResolvedCodemapConfig): {
  * force a rebuild the resolution did not need, but no edit can leave
  * `resolved_path` stale.
  */
-function discoverAncestorManifestPaths(root: string): string[] {
+export function ancestorManifestPaths(root: string): string[] {
   const manifests: string[] = [];
   let dir = root;
   while (dirname(dir) !== dir) {
     dir = dirname(dir);
-    for (const name of ["package.json", "tsconfig.json"]) {
-      const manifest = join(dir, name);
-      if (existsSync(manifest)) manifests.push(manifest);
-    }
+    manifests.push(join(dir, "package.json"), join(dir, "tsconfig.json"));
   }
   return manifests;
 }
 
-export function computeResolverInputFingerprint(
+export function readResolverInputs(
   config: ResolvedCodemapConfig,
   tree?: GitTree,
-): string {
+): ResolverInputs {
   const { root, tsconfigPath } = config;
   const files = new Map<string, string | null>();
 
@@ -297,7 +306,7 @@ export function computeResolverInputFingerprint(
   ] as const) {
     files.set(key, hashContent(JSON.stringify([...value].sort())));
   }
-  for (const manifest of discoverAncestorManifestPaths(root)) {
+  for (const manifest of ancestorManifestPaths(root).filter(existsSync)) {
     if (basename(manifest) === "tsconfig.json") {
       tsconfigs.push(manifest);
       continue;
@@ -305,27 +314,31 @@ export function computeResolverInputFingerprint(
     files.set(manifest.split(sep).join("/"), manifestFingerprint(manifest));
   }
 
+  const tsconfigFiles: string[] = [];
   if (tsconfigPath !== null) {
     const configs =
       tsconfigPath === NEAREST_TSCONFIG ? tsconfigs : [tsconfigPath];
     for (const input of createTsconfigReader(tsconfigPath).inputsOf(configs)) {
       if (isDependencyPath(input)) continue;
-      files.set(inputKey(root, input), fileFingerprint(input));
+      const key = inputKey(root, input);
+      tsconfigFiles.push(key);
+      files.set(key, fileFingerprint(input));
     }
   }
 
-  return hashContent(
+  const fingerprint = hashContent(
     JSON.stringify([
       [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
       manifests.readable,
     ]),
   );
+  return { fingerprint, tsconfigFiles };
 }
 
 export function computeIndexFingerprint(
   config: ResolvedCodemapConfig,
   head: string,
-  resolverInputs = computeResolverInputFingerprint(config),
+  resolverFingerprint = readResolverInputs(config).fingerprint,
 ): IndexFingerprint {
   const {
     root,
@@ -345,7 +358,7 @@ export function computeIndexFingerprint(
         [...excludeDirNames].sort(),
         skipBundledFiles,
         tsconfigPath,
-        resolverInputs,
+        resolverFingerprint,
         fts5,
         synthesis.heuristicCalls,
       ]),
@@ -386,4 +399,15 @@ export function persistIndexFingerprint(
     META_INDEX_FINGERPRINT,
     [extraction, boundaries, rules, churn].join(":"),
   );
+}
+
+export function persistTsconfigFiles(
+  db: CodemapDatabase,
+  { tsconfigFiles }: ResolverInputs,
+): void {
+  setMeta(db, META_TSCONFIG_FILES, JSON.stringify(tsconfigFiles));
+}
+
+export function readTsconfigFiles(db: CodemapDatabase): string[] {
+  return JSON.parse(getMeta(db, META_TSCONFIG_FILES) ?? "[]") as string[];
 }

@@ -206,7 +206,10 @@ async function bootstrapForServe(opts: HttpServerOpts): Promise<void> {
     stateDir: opts.stateDir,
   });
   initCodemap(
-    resolveCodemapConfig(opts.root, user, { stateDir: opts.stateDir }),
+    resolveCodemapConfig(opts.root, user, {
+      stateDir: opts.stateDir,
+      configFile: opts.configFile,
+    }),
   );
   configureResolver(getProjectRoot(), getTsconfigPath());
 }

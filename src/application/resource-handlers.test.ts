@@ -78,6 +78,29 @@ describe("readResource — codemap://files/{path}", () => {
     expect(payload.coverage).toBeNull();
   });
 
+  it("counts and averages only measured coverage", () => {
+    const coverageAfter = (sql: string) => {
+      const db = openDb();
+      try {
+        db.run(sql);
+      } finally {
+        closeDb(db);
+      }
+      return JSON.parse(readResource("codemap://files/src/foo.ts")!.text)
+        .coverage;
+    };
+    expect(
+      coverageAfter(
+        "INSERT INTO coverage VALUES ('src/foo.ts', 'helper', 20, NULL, 0, 0)",
+      ),
+    ).toMatchObject({ measured_symbols: 0, avg_coverage_pct: null });
+    expect(
+      coverageAfter(
+        "INSERT INTO coverage VALUES ('src/foo.ts', 'foo', 5, 50, 1, 2)",
+      ),
+    ).toMatchObject({ measured_symbols: 1, avg_coverage_pct: 50 });
+  });
+
   it("returns empty specifiers for malformed imports.specifiers JSON", () => {
     const db = openDb();
     try {

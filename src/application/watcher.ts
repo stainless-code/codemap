@@ -1,6 +1,13 @@
-import { lstatSync, unwatchFile, watchFile } from "node:fs";
-import type { Stats } from "node:fs";
-import { extname, join, posix, relative, resolve, sep } from "node:path";
+import { lstatSync } from "node:fs";
+import {
+  extname,
+  isAbsolute,
+  join,
+  posix,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 
 import type { FSWatcher } from "chokidar";
 
@@ -8,13 +15,21 @@ import { DEFAULT_INCLUDE_PATTERNS } from "../config";
 import { closeDb, openDb } from "../db";
 import type { CodemapDatabase } from "../db";
 import { chokidar } from "../lazy-packages";
+import { isInFolder } from "../own-packages";
 import { getCodemapConfig, getProjectRoot, getStateDir } from "../runtime";
 import { createBusyPaths } from "./busy-paths";
 import { findOuterIgnoreFiles, includeMatcher } from "./git-tree";
 import { hasIndexTables } from "./index-coverage";
 import { keepIncludedFiles } from "./index-engine";
+import {
+  ancestorManifestPaths,
+  readTsconfigFiles,
+  RESOLVER_FILE_NAMES,
+} from "./index-fingerprint";
 import { hasUsableIndex } from "./index-guard";
 import { createNativeBackend } from "./native-watch-backend";
+import { createOuterFiles } from "./outer-files";
+import type { OuterFiles } from "./outer-files";
 import {
   rebuildOutdatedIndex,
   refreshStaleIndex,
@@ -159,6 +174,9 @@ let watchMissedChanges = false;
 let watchDebouncer: Debouncer | undefined;
 let watchAwaitBatch: (() => Promise<void>) | undefined;
 let watchHoldsChange: (() => boolean) | undefined;
+let watchOuterFiles: OuterFiles | undefined;
+let watchTsconfigFiles: ((files: string[], readAt: number) => void) | undefined;
+let tsconfigFiles: readonly string[] = [];
 let watchReindexInFlight = false;
 let watchPrimeInFlight = false;
 let firstLookSucceeded = false;
@@ -205,6 +223,7 @@ const SEEN_CHANGES_WAIT_MS = 1_000;
 const SEEN_CHANGES_POLL_MS = 20;
 
 export async function awaitSeenChanges(): Promise<void> {
+  watchOuterFiles?.look();
   const deadline = performance.now() + SEEN_CHANGES_WAIT_MS;
   while (watchHoldsChange?.() === true && performance.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, SEEN_CHANGES_POLL_MS));
@@ -228,6 +247,10 @@ export function _resetWatchStateForTests(): void {
   watchDebouncer = undefined;
   watchAwaitBatch = undefined;
   watchHoldsChange = undefined;
+  watchOuterFiles?.stop();
+  watchOuterFiles = undefined;
+  watchTsconfigFiles = undefined;
+  tsconfigFiles = [];
   watchReindexInFlight = false;
   watchPrimeInFlight = false;
   firstLookSucceeded = false;
@@ -246,6 +269,26 @@ function serverMayNotBuild(coverage: "full" | "any"): boolean {
   );
 }
 
+function decidesWhereImportsLead(fileOrFolder: string): boolean {
+  return (
+    RESOLVER_FILE_NAMES.has(posix.basename(fileOrFolder)) ||
+    tsconfigFiles.some((tsconfig) => isInFolder(fileOrFolder, tsconfig))
+  );
+}
+
+async function updateAndFollow(
+  updateIndex: () => Promise<unknown>,
+): Promise<void> {
+  const readAt = Date.now();
+  await updateIndex();
+  const db = openDb();
+  try {
+    watchTsconfigFiles?.(readTsconfigFiles(db), readAt);
+  } finally {
+    closeDb(db);
+  }
+}
+
 export function createPrimeIndex(opts: {
   quiet: boolean;
   label?: string;
@@ -254,7 +297,9 @@ export function createPrimeIndex(opts: {
   return async (isSecondLook = false) => {
     if (serverMayNotBuild("full")) return;
     const t0 = performance.now();
-    await (isSecondLook ? refreshStaleIndexHere() : refreshStaleIndex());
+    await updateAndFollow(
+      isSecondLook ? refreshStaleIndexHere : refreshStaleIndex,
+    );
     if (!opts.quiet && !isSecondLook) {
       const ms = Math.round(performance.now() - t0);
       // eslint-disable-next-line no-console -- intentional prime-status log
@@ -262,8 +307,6 @@ export function createPrimeIndex(opts: {
     }
   };
 }
-
-const IGNORE_FILE_POLL_MS = 500;
 
 const WHOLE_PROJECT_FILES = 500;
 
@@ -321,6 +364,18 @@ function indexedFilesAt(db: CodemapDatabase, path: string): string[] {
   return rows.map((row) => row.path);
 }
 
+async function reindexFiles(files: string[]): Promise<void> {
+  // Only a server has to: its targeted run would turn into a full rebuild
+  // and block every request.
+  if (isServerIndexing() && (await rebuildOutdatedIndex())) return;
+  const db = openDb();
+  try {
+    await runCodemapIndex(db, { mode: "files", files, quiet: true });
+  } finally {
+    closeDb(db);
+  }
+}
+
 export function createReindexOnChange(opts: {
   quiet: boolean;
   label?: string;
@@ -334,22 +389,15 @@ export function createReindexOnChange(opts: {
       const checkAll =
         watchMissedChanges || paths.has("") || paths.size > WHOLE_PROJECT_FILES;
       if (checkAll && !serverMayNotBuild("full")) {
-        await refreshStaleIndex();
+        await updateAndFollow(refreshStaleIndex);
         watchMissedChanges = false;
       } else {
         const files = resolveChangedFiles(paths);
-        if (files.length === 0) return;
-        what = `reindex ${files.length} file(s)`;
-        // Only a server has to: its targeted run would turn into a full rebuild
-        // and block every request.
-        if (!(isServerIndexing() && (await rebuildOutdatedIndex()))) {
-          const db = openDb();
-          try {
-            await runCodemapIndex(db, { mode: "files", files, quiet: true });
-          } finally {
-            closeDb(db);
-          }
+        if (files.length === 0 && ![...paths].some(decidesWhereImportsLead)) {
+          return;
         }
+        what = `reindex ${files.length} file(s)`;
+        await updateAndFollow(() => reindexFiles(files));
       }
       if (!opts.quiet) {
         const ms = Math.round(performance.now() - t0);
@@ -432,23 +480,25 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       : createChokidarBackend;
   const backend: WatchBackend = opts.backend ?? createBackend(isIgnored);
 
-  const outerIgnoreFiles = findOuterIgnoreFiles(opts.root);
-  const onIgnoreFileChange = (now: Stats, before: Stats): void => {
-    if (now.mtimeMs !== before.mtimeMs || now.size !== before.size) {
-      debouncer.trigger("");
-    }
-  };
-  for (const file of outerIgnoreFiles) {
-    watchFile(file, { interval: IGNORE_FILE_POLL_MS }, onIgnoreFileChange);
-  }
-  const stopPolling = (): void => {
-    for (const file of outerIgnoreFiles) unwatchFile(file, onIgnoreFileChange);
+  const outerFiles = createOuterFiles(
+    [...findOuterIgnoreFiles(opts.root), ...ancestorManifestPaths(opts.root)],
+    () => debouncer.trigger(""),
+  );
+  watchOuterFiles = outerFiles;
+  watchTsconfigFiles = (files, readAt) => {
+    tsconfigFiles = files;
+    outerFiles.follow(
+      files
+        .filter((file) => isAbsolute(file) || isIgnored(file))
+        .map((file) => resolve(opts.root, file)),
+      readAt,
+    );
   };
 
   let failed = false;
   const fail = (err: Error): void => {
     watchActive = false;
-    stopPolling();
+    outerFiles.stop();
     if (failed) return;
     failed = true;
     // eslint-disable-next-line no-console -- intentional: watcher errors must surface
@@ -480,7 +530,8 @@ export function runWatchLoop(opts: WatchLoopOpts): {
               opts.excludeDirNames,
               recipesPrefix,
               mayBeIncluded,
-            );
+            ) ||
+            (decidesWhereImportsLead(rel) && !isIgnored(rel));
       if (isRelevant) debouncer.trigger(rel);
     },
     onError: fail,
@@ -537,6 +588,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       return (
         extname(rel) === "" ||
         posix.basename(rel) === ".gitignore" ||
+        decidesWhereImportsLead(rel) ||
         mayBeIncluded(rel)
       );
     }) === true;
@@ -551,7 +603,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
     async stop() {
       stopped = true;
       watchActive = false;
-      stopPolling();
+      outerFiles.stop();
       await primingDone;
       await secondLook;
       debouncer.flushNow();
@@ -562,6 +614,8 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       watchDebouncer = undefined;
       watchAwaitBatch = undefined;
       watchHoldsChange = undefined;
+      watchOuterFiles = undefined;
+      watchTsconfigFiles = undefined;
       watchReindexInFlight = false;
       watchPrimeInFlight = false;
       watchActive = false;

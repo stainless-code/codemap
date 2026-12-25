@@ -52,15 +52,13 @@ function fixtureEnv(dates: {
   return e;
 }
 
+const FIRST_DATE = "2026-06-01T12:00:00Z";
+let commitDate = FIRST_DATE;
+
 function git(args: string[], env?: NodeJS.ProcessEnv): void {
   const r = spawnSync("git", args, {
     cwd: projectRoot,
-    env:
-      env ??
-      fixtureEnv({
-        author: "2026-06-01T12:00:00Z",
-        committer: "2026-06-01T12:00:00Z",
-      }),
+    env: env ?? fixtureEnv({ author: commitDate, committer: commitDate }),
   });
   if (r.status !== 0) {
     throw new Error(`git ${args.join(" ")}: ${r.stderr.toString().trim()}`);
@@ -582,10 +580,18 @@ describe("refreshFileChurn", () => {
       });
       expect(result.ok).toBe(true);
     };
+    const daysLater = (days: number) => {
+      commitDate = new Date(
+        Date.parse(commitDate) + days * 86_400_000,
+      ).toISOString();
+    };
+    afterEach(() => {
+      commitDate = FIRST_DATE;
+    });
     const counts = (db: ReturnType<typeof openIndex>) =>
       db
         .query(
-          `SELECT file_path, commit_count, lines_added, lines_removed, last_commit_at, churn_trend
+          `SELECT file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend
            FROM file_churn ORDER BY 1`,
         )
         .all();
@@ -641,6 +647,7 @@ describe("refreshFileChurn", () => {
           "no commit": () => {},
         };
         for (const [step, run] of Object.entries(steps)) {
+          daysLater(17);
           run();
           refresh(db, []);
           const full = openIndex();
@@ -658,6 +665,63 @@ describe("refreshFileChurn", () => {
         closeDb(db);
       }
     }, 60_000);
+
+    it("weighs commits by their age at HEAD, whatever the time of the run", () => {
+      const weights = (db: ReturnType<typeof openIndex>) =>
+        db
+          .query(
+            "SELECT file_path, weighted_commits, churn_trend FROM file_churn ORDER BY 1",
+          )
+          .all();
+      write("src/b.ts", "1;\n");
+      commitAll("b");
+      daysLater(90);
+      write("src/a.ts", "2;\n");
+      commitAll("a");
+      const db = openIndex();
+      try {
+        refresh(db);
+        expect(weights(db)).toEqual([
+          { file_path: "src/a.ts", weighted_commits: 1.5, churn_trend: null },
+          { file_path: "src/b.ts", weighted_commits: 0.5, churn_trend: null },
+        ]);
+        daysLater(90);
+        write("README.md", "not indexed\n");
+        commitAll("nothing indexed");
+        refresh(db, []);
+        expect(weights(db)).toEqual([
+          { file_path: "src/a.ts", weighted_commits: 0.75, churn_trend: null },
+          { file_path: "src/b.ts", weighted_commits: 0.25, churn_trend: null },
+        ]);
+      } finally {
+        closeDb(db);
+      }
+    });
+
+    it("moves the trend of a file that no new commit touched", () => {
+      for (const n of [1, 2, 3, 4]) {
+        write("src/b.ts", `${n};\n`);
+        commitAll(`b${n}`);
+      }
+      const db = openIndex();
+      const trend = () =>
+        db
+          .query<{ churn_trend: string | null }>(
+            "SELECT churn_trend FROM file_churn WHERE file_path = 'src/b.ts'",
+          )
+          .get()?.churn_trend;
+      try {
+        refresh(db);
+        expect(trend()).toBe("accelerating");
+        daysLater(46);
+        write("src/a.ts", "2;\n");
+        commitAll("a");
+        refresh(db, []);
+        expect(trend()).toBe("cooling");
+      } finally {
+        closeDb(db);
+      }
+    });
 
     it.each([
       { name: "a project in a folder with brackets", folder: "[app]" },
@@ -805,10 +869,6 @@ describe("refreshFileChurn", () => {
         refresh(db, []);
         expect(commitsOf("src/a.ts")).toBeLessThan(99);
         expect(commitsOf("src/b.ts")).toBe(99);
-
-        db.run("UPDATE file_churn SET computed_at = '2020-01-01T00:00:00Z'");
-        refresh(db, []);
-        expect(commitsOf("src/b.ts")).toBe(1);
       } finally {
         closeDb(db);
       }

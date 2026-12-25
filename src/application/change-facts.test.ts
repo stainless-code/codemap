@@ -179,6 +179,21 @@ describe("what counts as a change", () => {
     ]);
   });
 
+  it("reads both sides with the settings of the working tree", async () => {
+    const include = (...files: string[]) => JSON.stringify({ include: files });
+    const facts = await change(
+      {
+        ".codemap/config.json": include("a.ts"),
+        "b.ts": "export const b = 1;\n",
+      },
+      {
+        ".codemap/config.json": include("a.ts", "b.ts"),
+        "b.ts": "export const b = 2;\n",
+      },
+    );
+    expect(summary(facts)).toEqual(["changed b"]);
+  });
+
   it("starts at the merge base and takes uncommitted and untracked files along", async () => {
     const { root } = createProject(
       { "a.ts": "export const a = 1;\n", "b.ts": "export const b = 1;\n" },

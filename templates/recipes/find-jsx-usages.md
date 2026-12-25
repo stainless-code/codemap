@@ -19,7 +19,7 @@ actions:
 
 JSX element sites when locating uses of a component or HTML tag.
 
-JSX element rows from the `jsx_elements` substrate (Tier 3).
+JSX elements, from the table `jsx_elements`.
 
 `component_name` is the tag as written and has to match in full: `Tab` does not list `<Sidebar.Tab>`, and `div` does not list `<motion.div>`.
 

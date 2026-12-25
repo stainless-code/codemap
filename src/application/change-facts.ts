@@ -3,13 +3,15 @@ import { readFilesChangedToWorkingTree } from "../git-changed";
 import type { ChangedFile } from "../git-changed";
 import { isInFolder } from "../own-packages";
 import { toProjectPath } from "../repo-paths";
-import { getStateDir } from "../runtime";
-import { openCodemapDatabase } from "../sqlite-db";
-import { resolveMergeBase, withWorktreeSnapshot } from "./audit-cache";
-import type { PopulatedCacheEntry } from "./audit-cache";
-import { makeWorktreeReindex } from "./audit-engine";
+import { getCodemapConfig, getStateDir } from "../runtime";
+import { resolveMergeBase } from "./audit-cache";
+import { withBaseIndex } from "./audit-engine";
 import { compareDeclarations } from "./change-declarations";
-import type { Declaration, DeclarationChange } from "./change-declarations";
+import type {
+  ComparedSide,
+  Declaration,
+  DeclarationChange,
+} from "./change-declarations";
 import {
   comparePackageNames,
   ENTRY_NAME_SQL,
@@ -110,18 +112,18 @@ export async function withChangeFacts<T>(
 ): Promise<T> {
   const commit = resolveMergeBase(base, root);
   if ("error" in commit) throw changeFactsError(commit.error);
-  const result = await withWorktreeSnapshot(
-    {
-      projectRoot: root,
-      sha: commit.sha,
-      reindex: makeWorktreeReindex({
-        pinDatabaseToCache: true,
-        headRoot: root,
-      }),
-    },
-    async (entry) => ({
+  const result = await withBaseIndex(
+    { sha: commit.sha, userConfig: getCodemapConfig().origin.user },
+    async (baseDb, baseRoot) => ({
       answered: await answer((db) =>
-        readChangeFacts(db, entry, { base, limit, root }),
+        readSnapshot(db, () =>
+          describeChange(
+            { db, root },
+            { db: baseDb, root: baseRoot },
+            { ref: base, commit: commit.sha },
+            limit,
+          ),
+        ),
       ),
     }),
   );
@@ -132,27 +134,16 @@ export async function withChangeFacts<T>(
 const changeFactsError = (message: string): Error =>
   new Error(message.replace(/^codemap audit: /, "codemap: "));
 
-function readChangeFacts(
-  db: CodemapDatabase,
-  entry: PopulatedCacheEntry,
-  opts: ChangeFactsOptions,
-): ChangeFacts {
-  const baseDb = openCodemapDatabase(entry.dbPath, true);
-  try {
-    return readSnapshot(db, () => describeChange(db, baseDb, entry, opts));
-  } finally {
-    baseDb.close();
-  }
-}
-
 function describeChange(
-  db: CodemapDatabase,
-  baseDb: CodemapDatabase,
-  entry: PopulatedCacheEntry,
-  { base, limit, root }: ChangeFactsOptions,
+  now: ComparedSide,
+  before: ComparedSide,
+  base: ChangeFacts["base"],
+  limit: number,
 ): ChangeFacts {
+  const { db, root } = now;
+  const baseDb = before.db;
   const { files: all, outside_project } = readFilesChangedToWorkingTree(
-    entry.sha,
+    base.commit,
     root,
   );
   const stateDir = toProjectPath(root, getStateDir());
@@ -163,11 +154,7 @@ function describeChange(
     files.flatMap(({ before, after }) => [before ?? [], after ?? []].flat()),
   );
   const { compared, tests, ...unread } = sortChangedFiles(db, baseDb, files);
-  const { changes, only_comments } = compareDeclarations(
-    { db: baseDb, root: entry.worktreePath },
-    { db, root },
-    compared,
-  );
+  const { changes, only_comments } = compareDeclarations(before, now, compared);
   const ranked = rankChanges(db, baseDb, changes, changedPaths);
   const isSettled = ({ change, uses }: RankedChange): boolean =>
     change === "removed" && uses.files_outside_change === 0;
@@ -177,7 +164,7 @@ function describeChange(
     changes.filter(({ change }) => change === kind).length;
 
   return {
-    base: { ref: base, commit: entry.sha },
+    base,
     files: {
       changed: files.length,
       compared: compared.length,

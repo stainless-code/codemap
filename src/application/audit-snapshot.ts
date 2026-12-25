@@ -23,6 +23,7 @@ export function extractCommitFiles(opts: {
   gitTop: string;
   sha: string;
   prefixSegments: string[];
+  withJsonOutsidePrefix: boolean;
   destRoot: string;
   indexPath: string;
 }): string | null {
@@ -72,7 +73,10 @@ export function extractCommitFiles(opts: {
     .toString("latin1")
     .split("\0")
     .filter(
-      (name) => name !== "" && (underPrefix(name) || name.endsWith(".json")),
+      (name) =>
+        name !== "" &&
+        (underPrefix(name) ||
+          (opts.withJsonOutsidePrefix && name.endsWith(".json"))),
     );
   if (!names.some(underPrefix)) return null;
 

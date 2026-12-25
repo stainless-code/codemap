@@ -1,8 +1,10 @@
 import { loadUserConfig, resolveCodemapConfig } from "../config";
+import type { CodemapUserConfig } from "../config";
 import { getQueryBaseline } from "../db";
 import type { CodemapDatabase } from "../db";
 import { diffRows } from "../diff-rows";
 import { createModuleResolver } from "../resolver";
+import { getCodemapConfig } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import {
   isGitRepo,
@@ -10,8 +12,10 @@ import {
   withWorktreeSnapshot,
   worktreeDatabasePath,
 } from "./audit-cache";
+import type { WorktreeError } from "./audit-cache";
 import { mirrorRemaps } from "./audit-mirrors";
 import { getCurrentCommit } from "./index-engine";
+import { computeIndexFingerprint } from "./index-fingerprint";
 import { projectRow, rowKey } from "./row-identity";
 import { runCodemapIndex } from "./run-index";
 
@@ -337,13 +341,17 @@ export type ReindexFn = (
 export function makeWorktreeReindex({
   pinDatabaseToCache = false,
   headRoot,
+  userConfig,
 }: {
   pinDatabaseToCache?: boolean;
   headRoot?: string;
+  userConfig?: CodemapUserConfig;
 } = {}): ReindexFn {
   return async (worktreePath, commit) => {
-    const userConfig = await loadUserConfig(worktreePath, undefined);
-    const config = resolveCodemapConfig(worktreePath, userConfig);
+    const config = resolveCodemapConfig(
+      worktreePath,
+      userConfig ?? (await loadUserConfig(worktreePath)),
+    );
     const db = openCodemapDatabase(
       pinDatabaseToCache
         ? worktreeDatabasePath(worktreePath)
@@ -371,6 +379,37 @@ export function makeWorktreeReindex({
       db.close();
     }
   };
+}
+
+export function withBaseIndex<T>(
+  { sha, userConfig }: { sha: string; userConfig: CodemapUserConfig },
+  read: (db: CodemapDatabase, root: string) => T | Promise<T>,
+): Promise<T | WorktreeError> {
+  const indexed = getCodemapConfig();
+  return withWorktreeSnapshot(
+    {
+      projectRoot: indexed.root,
+      sha,
+      settings: JSON.stringify([
+        computeIndexFingerprint(indexed, sha, ""),
+        indexed.clones,
+      ]),
+      reindex: makeWorktreeReindex({
+        pinDatabaseToCache: true,
+        headRoot: indexed.root,
+        userConfig,
+      }),
+    },
+    async (entry) => {
+      const db = openCodemapDatabase(entry.dbPath);
+      try {
+        db.run("PRAGMA query_only = 1");
+        return await read(db, entry.worktreePath);
+      } finally {
+        db.close();
+      }
+    },
+  );
 }
 
 export interface RunAuditFromRefOpts {

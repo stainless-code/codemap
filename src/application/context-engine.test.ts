@@ -204,9 +204,9 @@ describe("resolveContextBudget", () => {
 });
 
 describe("classifyIntent", () => {
-  it("maps hotspot/churn intents to refactor-priority recipe cards", () => {
+  it("maps hotspot/churn intents to churn recipe cards", () => {
     const c = classifyIntent("which files churn often and are complex");
-    expect(c.classified_as).toBe("refactor-priority");
+    expect(c.classified_as).toBe("churn");
     expect(c.matched_recipes[0]).toBe("churn-complexity");
   });
 });

@@ -15,6 +15,7 @@ import {
   pathEscapesProjectRoot,
 } from "../path-containment";
 import { CODEMAP_VERSION } from "../version";
+import { describeGateCount } from "./gate-changes";
 import { getQueryRecipeCatalogEntry } from "./query-recipes";
 
 const LOCATION_COLUMNS = ["file_path", "path", "to_path", "from_path"] as const;
@@ -243,7 +244,11 @@ function sarifLocations(row: Record<string, unknown>, path: string) {
   return [{ physicalLocation }];
 }
 
-function sarifDocument(rules: unknown[], results: unknown[]): string {
+function sarifDocument(
+  rules: unknown[],
+  results: unknown[],
+  notices: readonly string[] = [],
+): string {
   const sarif = {
     $schema:
       "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/Schemata/sarif-schema-2.1.0.json",
@@ -258,6 +263,17 @@ function sarifDocument(rules: unknown[], results: unknown[]): string {
             rules,
           },
         },
+        ...(notices.length > 0 && {
+          invocations: [
+            {
+              executionSuccessful: true,
+              toolConfigurationNotifications: notices.map((text) => ({
+                level: "note",
+                message: { text },
+              })),
+            },
+          ],
+        }),
         results,
       },
     ],
@@ -407,26 +423,39 @@ interface SarifFindingGroup {
   rows: Record<string, unknown>[];
   fallback?: string;
   messagePrefix?: string;
+  gate?: Pick<GateFindingGroup, "count" | "max">;
 }
 
-export function formatGateSarif(gates: GateFindingGroup[]): string {
+export function formatGateSarif(
+  gates: GateFindingGroup[],
+  notices: readonly string[],
+): string {
   return formatFindingSarif(
-    gates.map(({ name, level, rows }) => ({
+    gates.map(({ name, level, count, max, rows }) => ({
       id: `codemap.gate.${name}`,
       name,
       description: name,
       level,
       rows,
       messagePrefix: name,
+      gate: { count, max },
     })),
+    notices,
   );
 }
 
-function formatFindingSarif(groups: SarifFindingGroup[]): string {
-  const rules = groups.map(({ id, name, description, level }) => ({
+function formatFindingSarif(
+  groups: SarifFindingGroup[],
+  notices?: readonly string[],
+): string {
+  const rules = groups.map(({ id, name, description, level, gate }) => ({
     id,
     name,
     shortDescription: { text: description },
+    ...(gate && {
+      fullDescription: { text: `${name}: ${describeGateCount(gate)}` },
+      properties: gate,
+    }),
     defaultConfiguration: { level },
   }));
 
@@ -464,26 +493,36 @@ function formatFindingSarif(groups: SarifFindingGroup[]): string {
       }),
   );
 
-  return sarifDocument(rules, results);
+  return sarifDocument(rules, results, notices);
 }
 
 interface GateFindingGroup {
   name: string;
   level: GateConfig["level"];
+  count: number;
+  max: number;
   rows: Record<string, unknown>[];
 }
 
-export function formatGateAnnotations(gates: GateFindingGroup[]): string {
-  return gates
-    .map(({ name, level, rows }) =>
-      formatAnnotations({
-        rows,
-        level: level === "note" ? "notice" : level,
-        messagePrefix: name,
-      }),
-    )
-    .filter(Boolean)
-    .join("\n");
+export function formatGateAnnotations(
+  gates: GateFindingGroup[],
+  notices: readonly string[],
+): string {
+  return [
+    ...notices.map((text) => `::notice::${escapeAnnotationData(text)}`),
+    ...gates.flatMap((gate) => {
+      const level = gate.level === "note" ? "notice" : gate.level;
+      const count = `${gate.name}: ${describeGateCount(gate)}`;
+      return [
+        `::${level}::${escapeAnnotationData(count)}`,
+        formatAnnotations({
+          rows: gate.rows,
+          level,
+          messagePrefix: gate.name,
+        }),
+      ];
+    }),
+  ].join("\n");
 }
 
 export interface AnnotationsOpts {

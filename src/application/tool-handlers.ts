@@ -60,12 +60,21 @@ import {
   assertBaseSnapshotGateAllowed,
   findScopedGate,
   formatGateResult,
+  gatesToRun,
+  noGatesAtBase,
   GATE_FORMATS,
   requireGateBase,
   requiresBaseSnapshot,
   runGates,
 } from "./gate-engine";
 import type { GateEnvelope, GateFormat } from "./gate-engine";
+import {
+  GatePreflightError,
+  readBaseLimitsForLoadedConfig,
+  readWorkingTreeLimits,
+  refuseCommittedIndex,
+} from "./gate-limits";
+import type { GateLimits } from "./gate-limits";
 import { findImpact } from "./impact-engine";
 import type { ImpactBackend, ImpactDirection } from "./impact-engine";
 import { PartialIndexError } from "./index-coverage";
@@ -449,14 +458,14 @@ export const queryRecipeArgsSchema = {
     .boolean()
     .optional()
     .describe(
-      "Add to each row its position in the project: the share of comparable things with a smaller value.",
+      "For recipes that measure something. Adds `measured` (the name of the measured column), `position_pct` (things in this project with a smaller value / all compared x 100, rounded down; equal values share it) and `compared_with` (what was compared). Tests and other code are compared apart; params that only shorten the list don't change what is compared. `position_pct` is null with fewer than 20 things to compare, and for a value that wasn't measured.",
     ),
   base: z
     .string()
     .min(1)
     .optional()
     .describe(
-      "Git ref. Add to each row the value at the merge base of this ref and HEAD.",
+      "Git ref, for recipes that measure something. Adds `measured` and `base_value`, the value at the merge base of this ref and HEAD. `base_value` is null when the thing is new, moved or renamed, wasn't measured there, or when the file has two of that name, now or there. Refused for recipes that read coverage or Git history, and when the merge base has other settings that decide what is counted.",
     ),
 };
 
@@ -896,7 +905,9 @@ export const gateArgsSchema = {
     .trim()
     .min(1)
     .optional()
-    .describe("Git ref for introduced or changed scopes."),
+    .describe(
+      "Git ref. The gates, limits and project recipes then come from its merge base with HEAD, and the answer says what this change does to them. Needed for introduced or changed scopes.",
+    ),
   format: z
     .enum(["json", ...GATE_FORMATS])
     .optional()
@@ -926,9 +937,8 @@ export interface GatePreparedOutcome {
 export interface GatePreparedOptions {
   noAutoIndex?: boolean;
   noAutoIndexFlagName?: string;
+  limits?: GateLimits | undefined;
 }
-
-class GatePreflightError extends Error {}
 
 interface GateOptOutWhy {
   flag: boolean;
@@ -938,7 +948,7 @@ interface GateOptOutWhy {
 
 function gatePreflight(
   gates: readonly GateConfig[],
-  base: string | undefined,
+  base: GateLimits["base"],
 ): void {
   const scoped = findScopedGate(gates);
   if (scoped !== undefined) requireGateBase(scoped, base);
@@ -1026,11 +1036,23 @@ export async function runPreparedGate(
   opts: GatePreparedOptions = {},
 ): Promise<GatePreparedOutcome> {
   const config = getCodemapConfig();
-  const { gates, root } = config;
+  const limits =
+    opts.limits ??
+    (args.base === undefined
+      ? readWorkingTreeLimits(config)
+      : await readBaseLimitsForLoadedConfig(args.base, config));
+  const { base } = limits;
+  const { root } = config;
+  const gates = gatesToRun(limits);
+  if (base !== undefined && !config.ephemeral) refuseCommittedIndex(config);
   if (gates.length === 0) {
     const envelope: GateEnvelope = {
       status: "pass",
-      generalWarning: `No gates are configured (looked in ${STATE_CONFIG_BASENAMES.map((basename) => join(config.stateDir, basename)).join(", ")}).`,
+      generalWarning:
+        base === undefined
+          ? `No gates are configured (looked in ${STATE_CONFIG_BASENAMES.map((basename) => join(config.stateDir, basename)).join(", ")}).`
+          : noGatesAtBase(base.sha),
+      ...(base && { changes: base.changes }),
       gates: [],
     };
     if (isEphemeralMode()) return { envelope, freshness: null };
@@ -1040,7 +1062,7 @@ export async function runPreparedGate(
       { mayBeAbsent: true },
     );
   }
-  gatePreflight(gates, args.base);
+  gatePreflight(limits.gates, base);
 
   if (isEphemeralMode()) {
     if (opts.noAutoIndex === true) {
@@ -1049,7 +1071,7 @@ export async function runPreparedGate(
     return await runExclusive(async () => {
       await ensureEphemeralIndexInOperation();
       return {
-        envelope: await runGates(gates, root, args.base),
+        envelope: await runGates(limits, root),
         freshness: null,
       };
     });
@@ -1068,13 +1090,13 @@ export async function runPreparedGate(
   if (!optOut) {
     if (!introduced) {
       return await readPreparedQuery<GatePreparedOutcome>(async (freshness) => {
-        const envelope = await runGates(gates, root, args.base);
+        const envelope = await runGates(limits, root);
         return { envelope, freshness: reportableGateFreshness(freshness) };
       });
     }
     const refreshFreshness = await readPreparedQuery((freshness) => freshness);
     let finalFreshness: IndexFreshness | null = null;
-    const envelope = await runGates(gates, root, args.base, (read) =>
+    const envelope = await runGates(limits, root, (read) =>
       runExclusiveIndexOperation(async () => {
         finalFreshness = await readGateFreshnessLocked(false);
         return await read();
@@ -1090,14 +1112,14 @@ export async function runPreparedGate(
 
   if (!introduced) {
     const { value, freshness } = await withGateOptOut(why, () =>
-      runGates(gates, root, args.base),
+      runGates(limits, root),
     );
     return { envelope: value, freshness };
   }
 
   await refuseUnusableGateIndex(why);
   let finalFreshness: IndexFreshness | null = null;
-  const envelope = await runGates(gates, root, args.base, (read) =>
+  const envelope = await runGates(limits, root, (read) =>
     runExclusiveIndexOperation(async () => {
       finalFreshness = await readGateFreshnessLocked(true);
       return await read();

@@ -74,6 +74,6 @@ A test that reads a file instead of importing it doesn't count as reaching it.
 
 ## The first run
 
-The first run for a base commit indexes that commit, which takes about as long as a full index. The result stays in `.codemap/audit-cache/` and is shared with `codemap audit --base` and `codemap query --base`.
+The first run for a base commit indexes that commit, which takes about as long as a full index. The result stays in `.codemap/audit-cache/` and is shared with `codemap query --base`. Both sides are indexed with the settings of your working tree, so a changed `include` alone is no change of the code.
 
 In a pull request, the [GitHub Action](/guides/github-action#facts-about-a-pull-request) posts the Markdown as a comment.

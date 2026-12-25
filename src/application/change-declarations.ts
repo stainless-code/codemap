@@ -45,7 +45,7 @@ export interface DeclarationChanges {
   only_comments: number;
 }
 
-interface Side {
+export interface ComparedSide {
   db: CodemapDatabase;
   root: string;
 }
@@ -339,8 +339,8 @@ function compareCode(
 }
 
 export function compareDeclarations(
-  base: Side,
-  now: Side,
+  base: ComparedSide,
+  now: ComparedSide,
   files: readonly ChangedFile[],
 ): DeclarationChanges {
   const readBase = createSourceReader(base.root);

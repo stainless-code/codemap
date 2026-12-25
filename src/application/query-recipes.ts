@@ -2,6 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { resolveAgentsTemplateDir } from "../agents-template-path";
+import { RENAMED_RECIPES, renamedMessage } from "../renames";
 import { getProjectRoot, getStateDir } from "../runtime";
 import { renderRecipeActionCommands } from "./apply-command-template";
 import { closestQueryNames } from "./query-errors";
@@ -145,22 +146,11 @@ function findRecipe(id: string): LoadedRecipe | undefined {
   return getRegistry(id).find((recipe) => recipe.id === id);
 }
 
-const RENAMED_RECIPES: ReadonlyMap<string, string> = new Map([
-  ["churn-complexity-hotspots", "churn-complexity"],
-  ["clone-hotspots", "files-by-duplicated-tokens"],
-  ["find-leftover-console", "find-console-calls"],
-  ["high-cognitive-complexity", "functions-by-cognitive-complexity"],
-  ["high-crap-score", "symbols-by-crap-score"],
-  ["stale-imports", "unused-imports"],
-  ["untested-and-dead", "exported-functions-without-callers"],
-  ["worst-covered-exports", "exports-by-coverage"],
-]);
-
 export function brokenRecipeError(id: string): string | undefined {
-  const broken = loadRegistry().brokenProjectRecipes.get(id);
-  if (broken !== undefined) return broken;
-  const renamed = RENAMED_RECIPES.get(id);
-  return renamed && `"${id}" is now called "${renamed}".`;
+  return (
+    loadRegistry().brokenProjectRecipes.get(id) ??
+    renamedMessage(RENAMED_RECIPES, id)
+  );
 }
 
 export class RecipeError extends Error {}
@@ -274,17 +264,24 @@ export function getQueryRecipeActionsRendered(
   id: string,
   params: RecipeParamValues | undefined,
 ): RecipeAction[] | undefined {
-  const actions = getQueryRecipeActions(id);
+  const recipe = findRecipe(id);
+  return recipe === undefined ? undefined : renderRecipeActions(recipe, params);
+}
+
+export function renderRecipeActions(
+  { id, actions, params: declared }: LoadedRecipe,
+  params: RecipeParamValues | undefined,
+): RecipeAction[] | undefined {
   if (actions === undefined) return undefined;
   const resolved = resolveRecipeParams({
     recipeId: id,
-    declared: getQueryRecipeParams(id),
+    declared,
     provided: params,
   });
   if (!resolved.ok) return actions;
   return renderRecipeActionCommands(
     actions,
-    recipeParamValuesFromResolved(getQueryRecipeParams(id), resolved.values),
+    recipeParamValuesFromResolved(declared, resolved.values),
   );
 }
 

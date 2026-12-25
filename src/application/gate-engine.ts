@@ -6,38 +6,40 @@ import {
   PATH_COLUMNS,
 } from "../git-changed";
 import { gitSpawnEnv } from "../git-env";
+import { RENAMED_RECIPES, renamedMessage } from "../renames";
 import { getStateDir, isEphemeralMode } from "../runtime";
-import { openCodemapDatabase } from "../sqlite-db";
 import type { CodemapDatabase } from "../sqlite-db";
 import { answerActions } from "./answer-notes";
-import { resolveMergeBase, withWorktreeSnapshot } from "./audit-cache";
-import { makeWorktreeReindex } from "./audit-engine";
+import { withBaseIndex } from "./audit-engine";
 import {
   getFileHashesForRows,
   normaliseRecipeParams,
   withSignalIds,
 } from "./decision-surface";
 import { hydrateEditRows } from "./edit-rows";
+import { describeGateChanges } from "./gate-changes";
+import type { GateChanges, GateTrial } from "./gate-changes";
+import type { GateLimits } from "./gate-limits";
 import { withQueryRows } from "./index-engine";
 import { findMissingData } from "./missing-data";
 import { formatGateAnnotations, formatGateSarif } from "./output-formatters";
 import { renderGateComment } from "./pr-comment-engine";
 import type { QueryBindValue } from "./query-engine";
-import {
-  getQueryRecipeActionsRendered,
-  getQueryRecipeIdentity,
-  getQueryRecipeParams,
-  getQueryRecipeSql,
-  brokenRecipeError,
-} from "./query-recipes";
+import { renderRecipeActions } from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
 import { validateRecipeSql } from "./recipes-loader";
-import type { RecipeAction } from "./recipes-loader";
+import type {
+  LoadedRecipe,
+  LoadedRecipes,
+  RecipeAction,
+} from "./recipes-loader";
 import { queryRowKey } from "./row-identity";
 
 export interface GateEnvelope {
   status: "pass" | "warn" | "fail";
   generalWarning?: string;
+  /** With `--base`: what this change does to the gates. */
+  changes?: GateChanges;
   gates: {
     name: string;
     level: "error" | "warning" | "note";
@@ -69,7 +71,7 @@ export function findScopedGate(
 }
 
 /**
- * The `base` a scoped gate requires, or the refusal naming it.
+ * The base a scoped gate requires, or the refusal naming it.
  *
  * Shared with `Codemap#gate()`, which runs it before its in-memory build: the
  * requirement is decided by the config and the argument alone, so neither path
@@ -77,8 +79,8 @@ export function findScopedGate(
  */
 export function requireGateBase(
   gate: GateConfig,
-  base: string | undefined,
-): string {
+  base: GateLimits["base"],
+): NonNullable<GateLimits["base"]> {
   if (base === undefined) {
     throw new Error(
       `Gate "${gate.name}" scope "${gate.scope}" requires --base <ref>.`,
@@ -105,7 +107,7 @@ export function requiresBaseSnapshot(config: readonly GateConfig[]): boolean {
  */
 export function assertBaseSnapshotGateAllowed(
   config: readonly GateConfig[],
-  base: string | undefined,
+  base: GateLimits["base"],
 ): void {
   if (base === undefined || !requiresBaseSnapshot(config)) return;
   if (!isEphemeralMode()) return;
@@ -114,24 +116,38 @@ export function assertBaseSnapshotGateAllowed(
   );
 }
 
+function findGateRecipe(
+  { name, recipe: id }: GateConfig,
+  { recipes, brokenProjectRecipes }: LoadedRecipes,
+): LoadedRecipe | undefined {
+  if (id === undefined) return undefined;
+  const recipe = recipes.find((candidate) => candidate.id === id);
+  if (recipe === undefined) {
+    const reason =
+      brokenProjectRecipes.get(id) ??
+      renamedMessage(RENAMED_RECIPES, id) ??
+      `unknown recipe "${id}".`;
+    throw new Error(`Gate "${name}" recipe: ${reason}`);
+  }
+  return recipe;
+}
+
 function evaluateGate(
   gate: GateConfig,
+  recipes: LoadedRecipes,
   baseDb: CodemapDatabase | undefined,
   changedFiles: Set<string> | undefined,
   root: string,
 ): GateEnvelope["gates"][number] {
-  const { name, level, recipe, params } = gate;
+  const { name, level, params } = gate;
   const max = gate.max ?? 0;
-  const sql = recipe === undefined ? gate.sql : getQueryRecipeSql(recipe);
-  if (sql === undefined)
-    throw new Error(
-      `Gate "${name}" recipe: ${brokenRecipeError(recipe!) ?? `unknown recipe "${recipe}".`}`,
-    );
+  const recipe = findGateRecipe(gate, recipes);
+  const sql = recipe?.sql ?? gate.sql;
+  if (sql === undefined) throw new Error(`Gate "${name}" has no query.`);
 
   const source = recipe === undefined ? "sql" : "recipe";
   let bindValues: QueryBindValue[] | undefined;
   let signalParams: Record<string, string> = {};
-  let signalIdentity: readonly string[] | undefined;
   if (recipe === undefined) {
     try {
       validateRecipeSql(name, "gates config", sql);
@@ -141,17 +157,15 @@ function evaluateGate(
       );
     }
   } else {
-    const declared = getQueryRecipeParams(recipe);
     const resolved = resolveRecipeParams({
-      recipeId: recipe,
-      declared,
+      recipeId: recipe.id,
+      declared: recipe.params,
       provided: params,
     });
     if (!resolved.ok)
       throw new Error(`Gate "${name}" params: ${resolved.error}`);
     bindValues = resolved.values;
-    signalParams = normaliseRecipeParams(declared, resolved.values);
-    signalIdentity = getQueryRecipeIdentity(recipe);
+    signalParams = normaliseRecipeParams(recipe.params, resolved.values);
   }
 
   let baseRows: unknown[] | undefined;
@@ -180,16 +194,15 @@ function evaluateGate(
       } => {
         const missing = findMissingData(db, {
           sql,
-          recipeId: recipe,
+          recipeId: recipe?.id,
           bindValues: bindValues ?? [],
+          params: recipe?.params,
         }).find(({ isBlind }) => isBlind);
         if (missing !== undefined) throw new Error(missing.message);
         let selected: unknown[] = found;
         if (baseRows !== undefined) {
-          const identity =
-            recipe === undefined ? undefined : getQueryRecipeIdentity(recipe);
           selected = diffRows(baseRows, selected, (row) =>
-            queryRowKey(row, identity),
+            queryRowKey(row, recipe?.identity),
           ).added;
         }
         if (gate.scope === "changed" && changedFiles !== undefined) {
@@ -209,15 +222,16 @@ function evaluateGate(
           return { invalid: true, rows: selected };
         }
         const hydrated = hydrateEditRows(selected, db, {
-          recipeId: recipe,
+          recipeId: recipe?.id,
+          recipeSource: recipe?.source,
           root,
         });
         const withIds = withSignalIds({
           rows: hydrated,
-          recipeId: recipe ?? null,
+          recipeId: recipe?.id ?? null,
           sql,
           params: signalParams,
-          identity: signalIdentity,
+          identity: recipe?.identity,
           fileHashes: getFileHashesForRows(db, hydrated),
         });
         return { invalid: false, rows: withIds };
@@ -232,10 +246,7 @@ function evaluateGate(
   }
   if (invalidRows)
     throw new Error(`Gate "${name}" ${source}: expected row objects.`);
-  const actions =
-    recipe === undefined
-      ? undefined
-      : getQueryRecipeActionsRendered(recipe, params);
+  const actions = recipe && renderRecipeActions(recipe, params);
   const count = rows.length;
   const status = count > max ? "fail" : "pass";
   return {
@@ -249,29 +260,77 @@ function evaluateGate(
   };
 }
 
+export function noGatesAtBase(sha: string): string {
+  return `No gates are configured at the merge base ${sha.slice(0, 10)}, so nothing counted.`;
+}
+
+export function gatesToRun({ gates, base }: GateLimits): GateConfig[] {
+  return [...gates, ...(base?.afterMerge.gates ?? [])];
+}
+
+function tryNewGates(
+  { changes, afterMerge }: NonNullable<GateLimits["base"]>,
+  run: (
+    gate: GateConfig,
+    recipes: LoadedRecipes,
+  ) => GateEnvelope["gates"][number],
+): GateChanges {
+  if ("unread" in changes) return changes;
+  const tryGate = (gate: GateConfig): GateTrial => {
+    try {
+      const { count, max } = run(gate, afterMerge.recipes);
+      return { count, max };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      const own = reason.replace(`Gate "${gate.name}"`, "");
+      return { error: own.replace(/^:? /, "") };
+    }
+  };
+  return {
+    ...changes,
+    gates: changes.gates.map((change) => {
+      const gate = afterMerge.gates.find(({ name }) => name === change.name);
+      return gate === undefined
+        ? change
+        : { ...change, after_merge: tryGate(gate) };
+    }),
+  };
+}
+
 export type GateReadLock = <T>(read: () => T | Promise<T>) => Promise<T>;
 
 export async function runGates(
-  config: readonly GateConfig[],
+  limits: GateLimits,
   root: string,
-  base?: string,
   lock?: GateReadLock,
 ): Promise<GateEnvelope> {
+  const { gates: counted, recipes, base } = limits;
+  const config = gatesToRun(limits);
   const introduced = config.find((gate) => gate.scope === "introduced");
   const changed = config.find((gate) => gate.scope === "changed");
   const scoped = findScopedGate(config);
   let changedFiles: Set<string> | undefined;
+  const scopeErrors = new Map<GateConfig["scope"], string>();
   function evaluate(baseDb?: CodemapDatabase): GateEnvelope {
-    const gates = config.map((gate) =>
-      evaluateGate(gate, baseDb, changedFiles, root),
-    );
+    const run = (gate: GateConfig, from = recipes) => {
+      const error = scopeErrors.get(gate.scope);
+      if (error !== undefined) throw new Error(`Gate "${gate.name}"${error}`);
+      return evaluateGate(gate, from, baseDb, changedFiles, root);
+    };
+    const gates = counted.map((gate) => run(gate));
     const failed = gates.filter((gate) => gate.status === "fail");
     const status = failed.some((gate) => gate.level === "error")
       ? "fail"
       : failed.length > 0
         ? "warn"
         : "pass";
-    return { status, gates };
+    return {
+      status,
+      ...(base &&
+        counted.length === 0 && { generalWarning: noGatesAtBase(base.sha) }),
+      ...(base && { changes: tryNewGates(base, run) }),
+      gates,
+    };
   }
   const evaluateLocked = async (
     baseDb?: CodemapDatabase,
@@ -283,53 +342,22 @@ export async function runGates(
   if (scoped === undefined) return await evaluateLocked();
   // Argument check first: the same `--base` requirement `Codemap#gate()`
   // applies before it builds the in-memory index.
-  const baseRef = requireGateBase(scoped, base);
-  // Only an `introduced`-scoped gate snapshots the base. Refuse that case before
-  // resolving the ref or the changed-file set, so a fresh ephemeral handle fails
-  // fast without starting a git process; a `changed`-scoped gate reads the live
-  // index and still evaluates.
-  assertBaseSnapshotGateAllowed(config, baseRef);
-  const resolved = resolveMergeBase(baseRef, root);
-  if ("error" in resolved) {
-    throw new Error(
-      `Gate "${scoped.name}": ${resolved.error.replace(/^codemap audit: /, "")}`,
-    );
-  }
+  const { sha, config: userConfig } = requireGateBase(scoped, base);
   if (changed !== undefined) {
-    const files = getFilesChangedSince(resolved.sha, root, gitSpawnEnv(root));
-    if (!files.ok)
-      throw new Error(
-        `Gate "${changed.name}": ${files.error.replace(/^--changed-since/, "--base")}`,
-      );
-    changedFiles = files.files;
+    const files = getFilesChangedSince(sha, root, gitSpawnEnv(root));
+    if (files.ok) changedFiles = files.files;
+    else {
+      const reason = files.error.replace(/^--changed-since/, "--base");
+      scopeErrors.set("changed", `: ${reason}`);
+    }
   }
   if (introduced === undefined) return await evaluateLocked();
 
-  const result = await withWorktreeSnapshot(
-    {
-      projectRoot: root,
-      sha: resolved.sha,
-      reindex: makeWorktreeReindex({
-        pinDatabaseToCache: true,
-        headRoot: root,
-      }),
-    },
-    async (entry) => {
-      const baseDb = openCodemapDatabase(entry.dbPath);
-      try {
-        baseDb.run("PRAGMA query_only = 1");
-        return await evaluateLocked(baseDb);
-      } finally {
-        baseDb.close();
-      }
-    },
-  );
-  if ("error" in result) {
-    throw new Error(
-      `Gate "${introduced.name}" --base: ${result.error.replace(/^codemap audit: /, "")}`,
-    );
-  }
-  return result;
+  const result = await withBaseIndex({ sha, userConfig }, evaluateLocked);
+  if (!("error" in result)) return result;
+  const reason = result.error.replace(/^codemap audit: /, "");
+  scopeErrors.set("introduced", ` --base: ${reason}`);
+  return await evaluateLocked();
 }
 
 export type GateFormat = "sarif" | "annotations" | "markdown";
@@ -344,18 +372,23 @@ export function formatGateResult(
   format: GateFormat,
 ): string {
   const failed = result.gates.filter((gate) => gate.status === "fail");
+  const notices = [
+    ...(result.generalWarning === undefined ? [] : [result.generalWarning]),
+    ...describeGateChanges(result.changes),
+  ];
   switch (format) {
     case "sarif": {
-      return formatGateSarif(failed);
+      return formatGateSarif(failed, notices);
     }
     case "annotations": {
-      return formatGateAnnotations(failed);
+      return formatGateAnnotations(failed, notices);
     }
     case "markdown": {
-      return renderGateComment(result.status, [
-        ...failed,
-        ...result.gates.filter((gate) => gate.status === "pass"),
-      ]);
+      return renderGateComment(
+        result.status,
+        [...failed, ...result.gates.filter((gate) => gate.status === "pass")],
+        notices,
+      );
     }
   }
 }

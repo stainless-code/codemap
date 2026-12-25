@@ -13,7 +13,7 @@ params:
     description: When true, list only the writes (`is_write=1`).
 actions:
   - type: navigate-to-reference
-    description: "Each row is a single identifier USE — value, type, or JSX. `file_path:line_start:column_start` is column-precise per R.11 (identifier token, not the surrounding expression). `is_write=1` flags writes, also of a property: assignments, declarations with a value, loop variables, `++` and `delete` (R.13). JOIN to `scopes` gives enclosing function/class for rename impact assessment."
+    description: "One use of the name, as a value, type or JSX tag; `file_path`, `line_start` and `column_start` point at the name itself. `is_write` = 1: this use writes, also to a property (an assignment, a declaration with a value, a loop variable, `++`, `delete`). The table `scopes` has the function or class around it."
 ---
 
 Identifier uses with scope and write flags when surveying occurrences by name.
@@ -39,7 +39,7 @@ List only the writes, of variables and of properties, with `writes_only`:
 codemap query --recipe find-references --params name=count,writes_only=true
 ```
 
-`is_write` semantics per R.13:
+What `is_write` says:
 
 | Source pattern                                   | Rows for `x`               |
 | ------------------------------------------------ | -------------------------- |

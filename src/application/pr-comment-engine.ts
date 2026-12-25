@@ -1,3 +1,4 @@
+import { describeGateCount } from "./gate-changes";
 import type { GateEnvelope } from "./gate-engine";
 import { signalIdSuffix } from "./output-formatters";
 
@@ -19,12 +20,16 @@ interface SarifRule {
   id: string;
   name: string;
   shortDescription?: { text: string };
+  fullDescription?: { text: string };
 }
 
 interface SarifDocument {
   version: string;
   runs: Array<{
     tool: { driver: { name: string; rules: SarifRule[] } };
+    invocations?: Array<{
+      toolConfigurationNotifications?: Array<{ message: { text: string } }>;
+    }>;
     results: SarifResult[];
   }>;
 }
@@ -138,7 +143,15 @@ export function renderSarifComment(doc: SarifDocument): RenderedComment {
   lines.push("## codemap findings");
   lines.push("");
 
-  const results = (doc.runs ?? []).flatMap((run) => run.results ?? []);
+  const runs = doc.runs ?? [];
+  const notices = runs
+    .flatMap((run) => run.invocations ?? [])
+    .flatMap((run) => run.toolConfigurationNotifications ?? []);
+  if (notices.length > 0) {
+    lines.push(...notices.map(({ message }) => formatNotice(message.text)), "");
+  }
+
+  const results = runs.flatMap((run) => run.results ?? []);
   if (results.length === 0) {
     lines.push("✅ No findings.");
     return {
@@ -155,6 +168,12 @@ export function renderSarifComment(doc: SarifDocument): RenderedComment {
     byRule.set(r.ruleId, list);
   }
 
+  const gateCounts = new Map(
+    runs
+      .flatMap((run) => run.tool?.driver?.rules ?? [])
+      .filter(({ id }) => id.startsWith("codemap.gate."))
+      .map(({ id, fullDescription }) => [id, fullDescription?.text]),
+  );
   const summaryParts: string[] = [];
   for (const [ruleId, ruleResults] of byRule) {
     summaryParts.push(`**${ruleId}**: ${ruleResults.length}`);
@@ -165,6 +184,8 @@ export function renderSarifComment(doc: SarifDocument): RenderedComment {
   for (const [ruleId, ruleResults] of byRule) {
     lines.push(`### ${ruleId} (${ruleResults.length})`);
     lines.push("");
+    const count = gateCounts.get(ruleId);
+    if (count !== undefined) lines.push(escapeMarkdownHtml(count), "");
     lines.push(
       `<details><summary>${ruleResults.length} finding${ruleResults.length === 1 ? "" : "s"}</summary>`,
     );
@@ -244,22 +265,31 @@ function formatSarifLine(r: SarifResult): string {
   return `${r.message.text}${where}${sarifSignalSuffix(r)}`;
 }
 
+function escapeMarkdownHtml(text: string): string {
+  return text
+    .replace(/[\r\n]+/g, " ")
+    .replace(/[&<>]/g, (character) =>
+      character === "&" ? "&amp;" : character === "<" ? "&lt;" : "&gt;",
+    );
+}
+
+function formatNotice(text: string): string {
+  return `- ${escapeMarkdownHtml(text)}`;
+}
+
 export function renderGateComment(
   status: GateEnvelope["status"],
   orderedGates: GateEnvelope["gates"],
+  notices: readonly string[],
 ): string {
   const lines = ["## codemap gates", "", `Status: ${status}`];
+  if (notices.length > 0) lines.push("", ...notices.map(formatNotice));
   for (const gate of orderedGates) {
-    const name = gate.name
-      .replace(/[\r\n]+/g, " ")
-      .replace(/[&<>]/g, (character) =>
-        character === "&" ? "&amp;" : character === "<" ? "&lt;" : "&gt;",
-      );
     lines.push(
       "",
-      `### ${name}`,
+      `### ${escapeMarkdownHtml(gate.name)}`,
       "",
-      `${gate.status} (${gate.level}): ${gate.count}/${gate.max}`,
+      `${gate.status} (${gate.level}): ${describeGateCount(gate)}`,
     );
     if (gate.status === "pass") continue;
     lines.push("");

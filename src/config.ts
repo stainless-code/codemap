@@ -17,7 +17,9 @@ import { isReadableTsconfig } from "./tsconfig";
 export type { CodemapUserConfig, GateConfig } from "./config-schema";
 
 /** Without a config file nobody needs the schema, and zod takes a while to load. */
-async function validate(config: unknown): Promise<CodemapUserConfig> {
+export async function validateUserConfig(
+  config: unknown,
+): Promise<CodemapUserConfig> {
   const { parseCodemapUserConfig } = await import("./config-schema");
   return parseCodemapUserConfig(config);
 }
@@ -160,6 +162,12 @@ export interface ResolvedCodemapConfig {
   };
   /** When this process read the config file. */
   readonly loadedAt: number;
+  /** What this was resolved from. */
+  readonly origin: {
+    readonly user: CodemapUserConfig;
+    readonly configFile?: string | undefined;
+    readonly overrides?: CodemapUserConfig | undefined;
+  };
   readonly autoIndex: boolean;
   readonly watchSyncTimeoutMs: number;
   /**
@@ -216,6 +224,8 @@ export interface ResolvedCodemapConfig {
 }
 
 export interface ResolveCodemapConfigOpts {
+  configFile?: string | undefined;
+  overrides?: CodemapUserConfig | undefined;
   stateDir?: string | undefined;
   fts5Cli?: boolean | undefined;
   clonesCli?: boolean | undefined;
@@ -353,6 +363,11 @@ export function resolveCodemapConfig(
       clones: { ...clones, enabled: user?.clones?.enabled ?? null },
     },
     loadedAt: Date.now(),
+    origin: {
+      user: user ?? {},
+      configFile: opts.configFile,
+      overrides: opts.overrides,
+    },
     boundaries,
     rules,
     autoIndex: user?.autoIndex !== false,
@@ -415,51 +430,52 @@ function expandFolderPatterns(
   });
 }
 
+export interface ConfigLocation {
+  stateDir: string;
+  configFile?: string | undefined;
+}
+
+export function findConfigFile({
+  stateDir,
+  configFile,
+}: ConfigLocation): string | undefined {
+  const candidates =
+    configFile === undefined
+      ? STATE_CONFIG_BASENAMES.map((basename) => join(stateDir, basename))
+      : [configFile];
+  return candidates.find((file) => existsSync(file));
+}
+
 export async function loadUserConfig(
   root: string,
-  explicitPath?: string,
+  configFile?: string,
   opts: { stateDir?: string | undefined } = {},
 ): Promise<CodemapUserConfig | undefined> {
-  const tryImport = async (
-    file: string,
-  ): Promise<CodemapUserConfig | undefined> => {
-    if (!existsSync(file)) return undefined;
-    const mod = await import(pathToFileURL(file).href);
-    const def = mod.default;
-    if (typeof def === "function") {
-      const out = await def();
-      return validate(out);
-    }
-    if (def && typeof def === "object" && !Array.isArray(def)) {
-      return validate(def);
-    }
+  const file = findConfigFile({
+    stateDir: opts.stateDir ?? resolveStateDir({ root }),
+    configFile,
+  });
+  return file === undefined ? undefined : loadConfigFile(file);
+}
+
+export async function loadConfigFile(file: string): Promise<CodemapUserConfig> {
+  if (file.endsWith(".json"))
+    return validateUserConfig(await readJsonFile(file));
+  const { default: exported } = await import(pathToFileURL(file).href);
+  return validateExportedConfig(
+    file,
+    typeof exported === "function" ? await exported() : exported,
+  );
+}
+
+export function validateExportedConfig(
+  file: string,
+  config: unknown,
+): Promise<CodemapUserConfig> {
+  if (typeof config !== "object" || config === null || Array.isArray(config)) {
     throw new TypeError(
       `Codemap config: ${file} has no default export. Add one, for example: export default { include: ["src/**/*.ts"] };`,
     );
-  };
-
-  if (explicitPath) {
-    if (explicitPath.endsWith(".json")) {
-      if (!existsSync(explicitPath)) return undefined;
-      const raw = await readJsonFile(explicitPath);
-      return validate(raw);
-    }
-    return tryImport(explicitPath);
   }
-
-  const stateDir = opts.stateDir ?? resolveStateDir({ root });
-  for (const basename of STATE_CONFIG_BASENAMES) {
-    const candidate = join(stateDir, basename);
-    if (basename.endsWith(".json")) {
-      if (existsSync(candidate)) {
-        const raw = await readJsonFile(candidate);
-        return validate(raw);
-      }
-      continue;
-    }
-    const fromImport = await tryImport(candidate);
-    if (fromImport) return fromImport;
-  }
-
-  return undefined;
+  return validateUserConfig(config);
 }

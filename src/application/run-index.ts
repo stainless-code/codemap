@@ -51,9 +51,10 @@ import {
 import type { IndexContext } from "./index-engine";
 import {
   computeIndexFingerprint,
-  computeResolverInputFingerprint,
   persistIndexFingerprint,
+  persistTsconfigFiles,
   readIndexFingerprint,
+  readResolverInputs,
 } from "./index-fingerprint";
 import { inspectIndex, needsFullRebuild } from "./index-inspection";
 import type { IndexCheck, IndexSnapshot } from "./index-inspection";
@@ -634,11 +635,11 @@ async function refreshIndexTables(
   // in that order: snapshot first, then let the shared resolver rebuild its
   // factories from that snapshot.
   const resolverInputs =
-    snapshot?.resolverInputs ?? computeResolverInputFingerprint(config, tree);
+    snapshot?.resolverInputs ?? readResolverInputs(config, tree);
   const fingerprint =
     snapshot?.fingerprint ??
-    computeIndexFingerprint(config, head, resolverInputs);
-  context.resolver.syncResolverInputs(resolverInputs);
+    computeIndexFingerprint(config, head, resolverInputs.fingerprint);
+  context.resolver.syncResolverInputs(resolverInputs.fingerprint);
   let previous: ReturnType<typeof readIndexFingerprint>;
   if (needsSchemaRebuild) {
     mode = "full";
@@ -952,6 +953,7 @@ async function refreshIndexTables(
       previous !== undefined
     ) {
       persistIndexFingerprint(db, { ...fingerprint, churn });
+      persistTsconfigFiles(db, resolverInputs);
     }
     persistIndexSettings(db, config);
     persistClonesSettings(db, config, result.mode === "full");
