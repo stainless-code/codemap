@@ -27,7 +27,7 @@ Functions without a body, such as `declare function`, are left out: there is not
 
 Without loaded coverage the list is empty and a message says so. Load it with `codemap ingest-coverage <path>`.
 
-`--position` adds where `coverage_pct` stands among all exported functions with measured coverage in the project. `codemap skill recipes` defines the columns.
+`--position` adds where `coverage_pct` stands among all exported functions with measured coverage in the project, tests apart from other code. `codemap skill recipes` defines the columns.
 
 ```bash
 codemap query --recipe exports-by-coverage --position

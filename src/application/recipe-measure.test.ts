@@ -139,6 +139,24 @@ beforeAll(async () => {
     [...things(20), "('unmeasured', 'src/a.ts', NULL)"],
     "ORDER BY size DESC",
   );
+  writeProjectRecipe(
+    root,
+    "mixed-parameters",
+    `WITH things(file_path, size) AS (VALUES ${things(20)
+      .map((thing) => thing.replace(/'n\d+', /, ""))
+      .join(", ")})
+SELECT file_path, size, ?2 AS b, ?1 AS a, ? AS c FROM things`,
+    `---
+measure:
+  column: size
+  things: things
+  path: file_path
+params:
+${["a", "b", "c"].map((name) => `  - name: ${name}\n    type: string\n    default: ${name}\n    changes_value: true`).join("\n")}
+---
+Things of a test.
+`,
+  );
   valuesRecipe("wrong-column", things(20), "ORDER BY name", "sizee");
   valuesRecipe("all-unmeasured", ["('one', 'src/a.ts', NULL)"], "");
   const cm = await createCodemap({ root });
@@ -247,6 +265,13 @@ describe("position", () => {
         compared_with: "20 things outside tests",
       })),
     );
+  });
+
+  it("numbers a plain ? after the highest number, as SQLite does", async () => {
+    const [plain] = await ask({ recipe: "mixed-parameters" });
+    const [row] = await ask({ recipe: "mixed-parameters", position: true });
+    expect(plain).toMatchObject({ a: "a", b: "b", c: "c" });
+    expect(row).toMatchObject(plain!);
   });
 
   it("leaves out a thing without a measured value", async () => {
