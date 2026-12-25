@@ -178,7 +178,7 @@ function ephemeralCacheRefusal(): WorktreeError {
 
 export async function withWorktreeSnapshot<T>(
   opts: PopulateOpts,
-  use: (entry: PopulatedCacheEntry) => T,
+  use: (entry: PopulatedCacheEntry) => T | Promise<T>,
 ): Promise<T | WorktreeError> {
   if (isEphemeralMode()) return ephemeralCacheRefusal();
   const hit = lookupCacheEntry(opts.sha, opts);
@@ -197,7 +197,7 @@ export function populateWorktree(
  */
 async function populateWorktreeAndUse<T>(
   opts: PopulateOpts,
-  use: (entry: PopulatedCacheEntry) => T,
+  use: (entry: PopulatedCacheEntry) => T | Promise<T>,
 ): Promise<T | WorktreeError> {
   if (isEphemeralMode()) return ephemeralCacheRefusal();
   const cacheRoot = auditCacheDir(opts.projectRoot);

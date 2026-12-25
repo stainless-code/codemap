@@ -772,6 +772,22 @@ describe("createCodemap", () => {
     }
   });
 
+  test("names the new recipe of a gate that the caller passes with an old name, also with a base", async () => {
+    const root = tempDir("codemap-api-old-recipe-");
+    writeFixtureFiles(root, { "a.ts": "export const a = 1;" });
+    fixtureGit(root, "init", "-q");
+    commitFixture(root, ".");
+    const cm = await createCodemap({
+      root,
+      config: {
+        gates: [{ name: "Old", recipe: "stale-imports", level: "error" }],
+      },
+    });
+    const message = '"stale-imports" is now called "unused-imports".';
+    await expect(cm.gate()).rejects.toThrow(message);
+    await expect(cm.gate({ base: "HEAD" })).rejects.toThrow(message);
+  });
+
   test("rebuilds when an in-root manifest appears in a project without Git", async () => {
     const root = tempDir("codemap-api-nogit-manifest-");
     try {

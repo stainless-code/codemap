@@ -23,7 +23,7 @@ MCP initialize also injects operational **`instructions`** (tool selection playb
 | `validate`          | Per-file staleness                                                   |
 | `query`             | Ad-hoc SQL                                                           |
 | `query_batch`       | N statements / one round-trip                                        |
-| `query_recipe`      | Named recipe by id                                                   |
+| `query_recipe`      | Named recipe by id; `position` and `base` add [context](/recipes#numbers-with-context) |
 | `show`              | Exact / field-qualified symbol lookup                                |
 | `snippet`           | Same rows as `show` + disk text                                      |
 | `impact`            | Blast radius (callers / dependents)                                  |

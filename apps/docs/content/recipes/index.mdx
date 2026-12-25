@@ -52,6 +52,72 @@ In a `command`, codemap has already filled in the params of the run. `{{row.sour
 
 If your recipe has a column named `actions`, each row keeps its own.
 
+## Numbers with context
+
+"240 lines" says little. `--position` says where a number stands in this project, and `--base <ref>` what it was before your change:
+
+```bash
+codemap query --recipe large-functions --position --base main --changed-since main --json
+```
+
+```json
+[{ "name": "handler", "file_path": "src/booking.ts", "body_line_count": 240, "measured": "body_line_count",
+   "position_pct": 99.2, "compared_with": "2431 functions outside tests", "base_value": 200 }]
+```
+
+(Other columns left out.) This function is longer than 99.2 % of the 2431 functions outside tests, and it had 200 lines at the merge base with `main`. Over MCP and HTTP, pass `position: true` and `base: "main"` to `query_recipe`.
+
+| Column | Meaning |
+| --- | --- |
+| `measured` | The name of the measured column |
+| `position_pct` | Things with a smaller value ÷ all things compared × 100, rounded down to one decimal. Equal values are not smaller, so they share a position. The smallest value has 0, and no value reaches 100 |
+| `compared_with` | What was compared, and how many. It is there in every row |
+| `base_value` | The value at the merge base of the ref and `HEAD` |
+
+- Every thing that the recipe can list in this project is compared, whatever `row_limit`, `path_prefix` or `min_lines` you pass. Tests and other code are compared apart. The recipe `fan-in` lists files that are imported at least once, so only those are compared.
+- With fewer than 20 things there is no position: `position_pct` is `null`, and `compared_with` says why: `functions in tests: 7, a position needs 20`.
+- A value that wasn't measured is `null` and isn't compared.
+- `base_value` is `null` for a thing that wasn't there under the same path and name or wasn't measured there, and when a file has or had two functions of that name.
+- Coverage and Git history exist for the current code only, so recipes that read them refuse `--base`.
+- When the config at the merge base has other settings that decide what is indexed or counted, `--base` is refused and names them. The difference could come from the setting instead of the code.
+- The first run with a new merge base indexes that commit, which takes as long as a full index. After that it is kept, as for `codemap audit --base`.
+
+These recipes measure something: `churn-complexity`, `exports-by-coverage`, `fan-in`, `fan-out`, `files-by-coverage`, `files-by-duplicated-tokens`, `files-largest`, `functions-by-cognitive-complexity`, `large-functions` and `symbols-by-crap-score`.
+
+`--print-sql` with `--position` prints the whole calculation, ready to run:
+
+```bash
+codemap query --json "$(codemap query --print-sql large-functions --position)"
+```
+
+A project recipe gets both when its Markdown file says what it measures:
+
+```yaml
+---
+measure:
+  column: line_count # the measured column
+  things: stylesheets # plural noun for compared_with
+  path: file_path # column with the file
+  name: selector # column with the name; leave it out when the thing is the file
+params:
+  - name: row_limit
+    type: number
+    default: 20
+    no_limit: -1
+  - name: min_width
+    type: number
+    default: 0
+    changes_value: true
+---
+```
+
+Each parameter says one of two things, or the recipe doesn't load:
+
+- `no_limit: <value>`: it only shortens the list, and with this value it leaves nothing out. The position is worked out with this value.
+- `changes_value: true`: it changes the measured value or what is measured, so the value you pass counts for the comparison too. If a boolean parameter lists other things when it is true, name them: `things: functions`.
+
+A fixed `WHERE` or `LIMIT` in the SQL always counts, so write a limit on the list as a parameter.
+
 ## Anchors and `--print-plan`
 
 Every recipe declares what it is anchored on in `<id>.md` frontmatter:

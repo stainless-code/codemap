@@ -1,6 +1,10 @@
 ---
 anchor: global
 category: Code shape
+measure:
+  column: duplicated_tokens
+  things: files with copied code
+  path: file_path
 identity:
   - file_path
 params:
@@ -8,21 +12,25 @@ params:
     type: number
     required: false
     default: 40
+    changes_value: true
     description: Minimum repeated run length in code tokens (default 40; structure markers do not count, and the index never stores anything shorter than its configured clones.minTokens)
   - name: path_prefix
     type: string
     required: false
     default: ""
+    no_limit: ""
     description: Optional file_path prefix filter (default ""; a literal prefix, not a LIKE pattern; every column except total_tokens is counted within it)
   - name: row_limit
     type: number
     required: false
     default: 20
+    no_limit: -1
     description: Maximum files to return (default 20)
   - name: include_tests
     type: boolean
     required: false
     default: false
+    changes_value: true
     description: Include copies in test files (test suites, *.test.* / *.test-d.* / *.spec.* / *.e2e.*, and test, tests, __tests__ or __mocks__ folders)
 actions:
   - type: review-clone-span
@@ -48,3 +56,9 @@ codemap query --recipe files-by-duplicated-tokens --params min_tokens=80,row_lim
 **`files-by-duplicated-tokens` vs `clones` vs `duplicates`:** `files-by-duplicated-tokens` ranks files, `clones` lists each copied span, and `duplicates` compares whole function bodies without the opt-in.
 
 Tests are left out unless `include_tests=true`. The index drops runs repeated more than 100 times as boilerplate, so a very repetitive project can hold more duplication than this shows.
+
+`--position` adds where `duplicated_tokens` stands among all files with copied code in the project, tests apart from other code; `--base <ref>` adds what it was before your change. `codemap skill recipes` defines the columns.
+
+```bash
+codemap query --recipe files-by-duplicated-tokens --position --base main
+```

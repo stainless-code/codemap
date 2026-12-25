@@ -1,6 +1,11 @@
 ---
 anchor: global
 category: Coverage & churn
+measure:
+  column: churn_complexity_score
+  things: files
+  path: file_path
+  name: symbol_name
 actions:
   - type: review-churn-complexity
     auto_fixable: false
@@ -10,21 +15,26 @@ params:
     type: number
     required: false
     default: 20
+    no_limit: -1
     description: Maximum rows to return (default 20; -1 for all)
   - name: min_complexity
     type: number
     required: false
     default: 1
+    no_limit: 0
     description: Minimum cyclomatic complexity (default 1)
   - name: by_symbol
     type: boolean
     required: false
     default: false
+    changes_value: true
+    things: functions
     description: When true, one row per symbol; default false ranks files (max complexity in-file)
   - name: path_prefix
     type: string
     required: false
     default: ""
+    no_limit: ""
     description: Limit to files under this path prefix (e.g. src/lib/)
 ---
 
@@ -49,3 +59,9 @@ codemap ingest-churn churn-metrics.json
 **Output columns:** shared — `file_path`, `weighted_commits`, `commit_count`, `churn_trend`, `churn_complexity_score`, `churn_complexity_score_normalized`. File grain (`by_symbol=false`, default) — `symbol_name`/`symbol_kind`/`line_start` null; `max_complexity`, `avg_complexity`. Symbol grain (`by_symbol=true`) — `symbol_name`, `symbol_kind`, `line_start`; `max_complexity` = symbol complexity. `churn_trend` is `accelerating`, `stable`, or `cooling`: it compares the weight of the commits from the last 45 days before HEAD (half of `churn.halfLifeDays`) with that of the older ones. It is null below 4 commits.
 
 **Ingest JSON** (`ingest-churn` / `ingest_churn` / `churn.file`): array of `{file_path, commit_count, weighted_commits, lines_added?, lines_removed?, last_commit_at?, churn_trend?, computed_at?}`. Manual ingest keeps rows for paths the index does not currently list (they apply once indexed); config `churn.file` applies to indexed paths only.
+
+`--position` adds where `churn_complexity_score` stands among all files, or with `by_symbol=true` all functions, that have Git history and a function in the project, tests apart from other code. `codemap skill recipes` defines the columns.
+
+```bash
+codemap query --recipe churn-complexity --position
+```

@@ -1,21 +1,29 @@
 ---
 anchor: global
 category: Code shape
+measure:
+  column: cognitive_complexity
+  things: functions
+  path: file_path
+  name: name
 params:
   - name: min_score
     type: number
     required: false
     default: 15
+    no_limit: 0
     description: Minimum cognitive complexity score (default 15 matches Sonar rule threshold)
   - name: min_nesting
     type: number
     required: false
     default: 0
+    no_limit: 0
     description: Minimum nesting depth (default 0)
   - name: row_limit
     type: number
     required: false
     default: 50
+    no_limit: -1
     description: Maximum rows to return (default 50; -1 for all)
 actions:
   - type: review-cognitive-complexity
@@ -50,3 +58,9 @@ Two Sonar rules aren't applied: a function inside another one isn't added to the
 ## Nesting depth
 
 The deepest level of `if`, loops, `? :` and `catch` inside each other. An `else if` chain is one level. `switch` adds no level.
+
+`--position` adds where `cognitive_complexity` stands among all functions in the project, tests apart from other code; `--base <ref>` adds what it was before your change. `codemap skill recipes` defines the columns.
+
+```bash
+codemap query --recipe functions-by-cognitive-complexity --position --base main
+```

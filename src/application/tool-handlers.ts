@@ -102,6 +102,7 @@ import {
   readPreparedQuery,
 } from "./query-freshness";
 import {
+  buildRecipeScope,
   getQueryRecipeActionsRendered,
   getQueryRecipeIdentity,
   getQueryRecipeParams,
@@ -110,6 +111,8 @@ import {
   getQueryRecipeSql,
   unknownQueryRecipeMessage,
 } from "./query-recipes";
+import { buildMeasureQuery } from "./recipe-measure";
+import type { MeasureQuery } from "./recipe-measure";
 import { readAnswerNotices } from "./recipe-notices";
 import { resolveRecipeParams } from "./recipe-params";
 import type {
@@ -118,7 +121,7 @@ import type {
 } from "./recipe-params";
 import { tryRecordRecipeRun } from "./recipe-recency";
 import { refreshStaleIndex, runExclusiveIndexOperation } from "./run-index";
-import { hasIndexAt } from "./scoped-index";
+import { hasIndexAt, readsChurn } from "./scoped-index";
 import type { PreparedQueryScope } from "./scoped-index";
 import {
   IndexBuildingError,
@@ -448,6 +451,19 @@ export const queryRecipeArgsSchema = {
   params: z
     .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
     .optional(),
+  position: z
+    .boolean()
+    .optional()
+    .describe(
+      "For recipes that measure something. Adds `measured` (the name of the measured column), `position_pct` (things in this project with a smaller value / all compared x 100, rounded down; equal values share it) and `compared_with` (what was compared). Tests and other code are compared apart; params that only shorten the list don't change what is compared. `position_pct` is null with fewer than 20 things to compare, and for a value that wasn't measured.",
+    ),
+  base: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Git ref, for recipes that measure something. Adds `measured` and `base_value`, the value at the merge base of this ref and HEAD. `base_value` is null when the thing is new, moved or renamed, wasn't measured there, or when the file has two of that name, now or there. Refused for recipes that read coverage or Git history, and when the merge base has other settings that decide what is counted.",
+    ),
 };
 
 export interface QueryRecipeArgs {
@@ -467,13 +483,59 @@ export interface QueryRecipeArgs {
   badge_style?: BadgeStyle;
   baseline?: string;
   params?: RecipeParamValues;
+  position?: boolean;
+  base?: string;
+}
+
+export function answerPreparedRecipe(
+  args: QueryRecipeArgs,
+  root: string,
+): Promise<PreparedToolResult> {
+  const asksForMeasure = args.position === true || args.base !== undefined;
+  if (!asksForMeasure || getQueryRecipeSql(args.recipe) === undefined) {
+    return withPreparedQuery(
+      () => handleQueryRecipe(args, root),
+      buildRecipeScope(args.recipe, args.params, root),
+    );
+  }
+  return withOneWait(async () => {
+    const refusal = measureIncompatibility(args);
+    if (refusal !== undefined) return err(refusal);
+    let query: MeasureQuery;
+    try {
+      query = await buildMeasureQuery({
+        recipeId: args.recipe,
+        params: args.params,
+        position: args.position === true,
+        base: args.base,
+        root,
+      });
+    } catch (error) {
+      return err(error instanceof Error ? error.message : String(error));
+    }
+    return withPreparedQuery(
+      () => handleQueryRecipe(args, root, query),
+      undefined,
+      readsChurn(query),
+    );
+  });
+}
+
+function measureIncompatibility(args: QueryRecipeArgs): string | undefined {
+  const offenders: string[] = [];
+  if (args.summary === true) offenders.push("summary");
+  if (args.baseline !== undefined) offenders.push("baseline");
+  return offenders.length === 0
+    ? undefined
+    : `codemap: position and base add columns to the rows of a recipe; they do not compose with ${offenders.join(", ")}.`;
 }
 
 export function handleQueryRecipe(
   args: QueryRecipeArgs,
   root: string,
+  query?: MeasureQuery,
 ): ToolResult {
-  return withNotices([args], root, answerQueryRecipe(args, root));
+  return withNotices([args], root, answerQueryRecipe(args, root, query));
 }
 
 interface NoticeArgs {
@@ -513,7 +575,11 @@ function withNotices(
     : { ...result, generalWarning: [...messages].join(" ") };
 }
 
-function answerQueryRecipe(args: QueryRecipeArgs, root: string): ToolResult {
+function answerQueryRecipe(
+  args: QueryRecipeArgs,
+  root: string,
+  measure: MeasureQuery | undefined,
+): ToolResult {
   try {
     const badgeIncompat = badgeStyleIncompatibility(args.format, args);
     if (badgeIncompat !== undefined) return err(badgeIncompat);
@@ -532,6 +598,7 @@ function answerQueryRecipe(args: QueryRecipeArgs, root: string): ToolResult {
       projectRoot: root,
     });
     if (!resolvedParams.ok) return err(resolvedParams.error);
+    const query = measure ?? { sql, bindValues: resolvedParams.values };
     const recipeActions = getQueryRecipeActionsRendered(
       args.recipe,
       args.params,
@@ -560,10 +627,9 @@ function answerQueryRecipe(args: QueryRecipeArgs, root: string): ToolResult {
       const incompat = formatToolIncompatibility(args.format, args);
       if (incompat !== undefined) return err(incompat);
       const result = runFormattedQuery({
-        sql,
+        ...query,
         recipeId: args.recipe,
         changedFiles: changed as Set<string> | undefined,
-        bindValues: resolvedParams.values,
         format: args.format,
         badgeStyle: args.badge_style,
         root,
@@ -572,12 +638,11 @@ function answerQueryRecipe(args: QueryRecipeArgs, root: string): ToolResult {
       return result;
     }
     const payload = executeQuery({
-      sql,
+      ...query,
       summary: args.summary,
       changedFiles: changed as Set<string> | undefined,
       groupBy: args.group_by,
       recipeId: args.recipe,
-      bindValues: resolvedParams.values,
       root,
     });
     if (isEnginePayloadError(payload)) return err(payload.error);

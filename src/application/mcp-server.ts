@@ -87,7 +87,7 @@ import {
   withPreparedGate,
   withPreparedQuery,
   handleQueryBatch,
-  handleQueryRecipe,
+  answerPreparedRecipe,
   handleSaveBaseline,
   handleShow,
   handleSnippet,
@@ -259,16 +259,10 @@ function registerQueryRecipeTool(server: McpServer, opts: ServerOpts): void {
     "query_recipe",
     withToolAnnotations("query_recipe", {
       description:
-        'Run a recipe by id (bundled or project-local). What to do with a row comes once, in a block `@codemap/actions` after the rows (recipe-only — `query` never adds it; under `group_by` / `baseline` it is the key `actions`). Parametrised recipes accept `params: {key: value}` validated against recipe frontmatter. Compose with `summary` / `changed_since` / `group_by` / `baseline` exactly like `query` (`baseline`: `actions` are for the `added` rows). Pass `format: "sarif"` / `"annotations"` / `"mermaid"` / `"diff"` / `"diff-json"` / `"codeclimate"` / `"badge"` to receive a formatted payload (incompatible with `summary` / `group_by` / `baseline`); SARIF rule id derives from the recipe id (`codemap.<recipe>`). With `format: "badge"`, optional `badge_style: "markdown"` (default) or `"json"` (`codemap-badge/v1`). codeclimate/badge require locatable rows (badge counts them; codeclimate emits one issue per locatable row). List available recipes via the `codemap://recipes` resource.',
+        'Run a recipe by id (bundled or project-local). What to do with a row comes once, in a block `@codemap/actions` after the rows (recipe-only — `query` never adds it; under `group_by` / `baseline` it is the key `actions`). Parametrised recipes accept `params: {key: value}` validated against recipe frontmatter. Compose with `summary` / `changed_since` / `group_by` / `baseline` exactly like `query` (`baseline`: `actions` are for the `added` rows). Pass `format: "sarif"` / `"annotations"` / `"mermaid"` / `"diff"` / `"diff-json"` / `"codeclimate"` / `"badge"` to receive a formatted payload (incompatible with `summary` / `group_by` / `baseline`); SARIF rule id derives from the recipe id (`codemap.<recipe>`). With `format: "badge"`, optional `badge_style: "markdown"` (default) or `"json"` (`codemap-badge/v1`). codeclimate/badge require locatable rows (badge counts them; codeclimate emits one issue per locatable row). For recipes that measure something (`measure` in the catalog), `position: true` adds where each number stands in the project (tests and other code apart; null with fewer than 20 things or without a measured value) and `base: "<ref>"` its value at the merge base (null when the thing is new or its file has two of that name); incompatible with `summary` / `baseline`. List available recipes via the `codemap://recipes` resource.',
       inputSchema: queryRecipeArgsSchema,
     }),
-    async (args) =>
-      wrapToolResult(
-        await withPreparedQuery(
-          () => handleQueryRecipe(args, opts.root),
-          buildRecipeScope(args.recipe, args.params, opts.root),
-        ),
-      ),
+    async (args) => wrapToolResult(await answerPreparedRecipe(args, opts.root)),
   );
 }
 
