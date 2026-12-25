@@ -1,7 +1,6 @@
 import type { CodemapDatabase } from "../db";
 import { readFilesChangedToWorkingTree } from "../git-changed";
 import type { ChangedFile } from "../git-changed";
-import { isInFolder } from "../own-packages";
 import { toProjectPath } from "../repo-paths";
 import { getCodemapConfig, getStateDir } from "../runtime";
 import { resolveMergeBase } from "./audit-cache";
@@ -15,6 +14,7 @@ import type {
 import {
   comparePackageNames,
   ENTRY_NAME_SQL,
+  findDeclarationsOf,
   findNewImportCycles,
   findRemovedExportsInUse,
   OFFERS_SQL,
@@ -24,6 +24,7 @@ import type {
   PackageNames,
   RemovedExport,
 } from "./change-exports";
+import { CHANGE_FACTS } from "./change-facts-name";
 import {
   compareText,
   findFilesWithoutChange,
@@ -36,6 +37,7 @@ import type { NearestTest } from "./nearest-test";
 import { readSnapshot } from "./read-snapshot";
 import { readFunctionPositions } from "./recipe-measure";
 import { createExternalImportCheck } from "./resolution-coverage";
+import { STATE_DIR_DEFAULT } from "./state-dir";
 
 export const DEFAULT_CHANGE_LIMIT = 30;
 
@@ -112,7 +114,11 @@ export async function withChangeFacts<T>(
   answer: (read: (db: CodemapDatabase) => ChangeFacts) => Promise<T>,
 ): Promise<T> {
   const commit = resolveMergeBase(base, root);
-  if ("error" in commit) throw changeFactsError(commit.error);
+  if ("error" in commit) {
+    throw commit.code === "not-git-repo"
+      ? new Error(`codemap: ${CHANGE_FACTS} needs a Git repository.`)
+      : changeFactsError(commit.error);
+  }
   const result = await withBaseIndex(
     { sha: commit.sha, userConfig: getCodemapConfig().origin.user },
     async (baseDb, baseRoot) => ({
@@ -133,7 +139,9 @@ export async function withChangeFacts<T>(
 }
 
 const changeFactsError = (message: string): Error =>
-  new Error(message.replace(/^codemap audit: /, "codemap: "));
+  new Error(
+    message.replace(/^(?:codemap(?: audit)?: )?(?:--base: )?/, "codemap: "),
+  );
 
 function describeChange(
   now: ComparedSide,
@@ -149,7 +157,10 @@ function describeChange(
   );
   const stateDir = toProjectPath(root, getStateDir());
   const files = all.filter(
-    ({ before, after }) => !isInFolder(stateDir, (after ?? before)!),
+    ({ before, after }) =>
+      ![stateDir, STATE_DIR_DEFAULT].some((folder) =>
+        `/${(after ?? before)!}`.includes(`/${folder}/`),
+      ),
   );
   const changedPaths = new Set(
     files.flatMap(({ before, after }) => [before ?? [], after ?? []].flat()),
@@ -157,9 +168,9 @@ function describeChange(
   const { compared, tests, ...unread } = sortChangedFiles(db, baseDb, files);
   const { changes, only_comments } = compareDeclarations(before, now, compared);
   const ranked = rankChanges(db, baseDb, changes, changedPaths);
-  const isSettled = ({ change, uses }: RankedChange): boolean =>
-    change === "removed" && uses.files_outside_change === 0;
-  const worthListing = ranked.filter((change) => !isSettled(change));
+  const removedInUse = findRemovedExportsInUse(baseDb, db, changedPaths);
+  const settled = findSettled(baseDb, ranked, removedInUse, changedPaths);
+  const worthListing = ranked.filter((change) => !settled.has(change));
   const listed = limit < 0 ? worthListing : worthListing.slice(0, limit);
   const count = (kind: DeclarationChange["change"]): number =>
     changes.filter(({ change }) => change === kind).length;
@@ -180,13 +191,13 @@ function describeChange(
       only_comments,
     },
     package_names: comparePackageNames(baseDb, db),
-    removed_exports_in_use: findRemovedExportsInUse(baseDb, db, changedPaths),
+    removed_exports_in_use: removedInUse,
     import_cycles: findNewImportCycles(baseDb, db, compared),
     list: describeListed(db, root, listed),
     left_out: worthListing.length - listed.length,
-    removed_without_use_outside: ranked
-      .filter(isSettled)
-      .map(({ declaration: { name, file_path } }) => ({ name, file_path })),
+    removed_without_use_outside: [...settled].map(
+      ({ declaration: { name, file_path } }) => ({ name, file_path }),
+    ),
     unknown: {
       ...unread,
       outside_project,
@@ -198,6 +209,42 @@ function describeChange(
 
 interface RankedChange extends DeclarationChange, FoundUses {
   declaration: Declaration;
+  package_entries: string[];
+}
+
+export const isAddedWithoutUseOutside = ({
+  change,
+  package_entries,
+  files_outside_change,
+}: Pick<RankedChange, "change" | "package_entries"> &
+  Pick<Uses, "files_outside_change">): boolean =>
+  change === "added" &&
+  files_outside_change === 0 &&
+  package_entries.length === 0;
+
+function findSettled(
+  baseDb: CodemapDatabase,
+  ranked: readonly RankedChange[],
+  removedInUse: readonly RemovedExport[],
+  changedPaths: ReadonlySet<string>,
+): Set<RankedChange> {
+  const removed = ranked.filter(({ change }) => change === "removed");
+  const stillImported = findDeclarationsOf(
+    baseDb,
+    removed.flatMap(({ declaration }) => declaration.ids),
+    removedInUse,
+  );
+  return new Set(
+    removed.filter(
+      ({ declaration, uses, possible_uses }) =>
+        !declaration.ids.some((id) => stillImported.has(id)) &&
+        [
+          ...uses.test_files,
+          ...uses.places.map(({ file_path }) => file_path),
+          ...possible_uses.map(({ file_path }) => file_path),
+        ].every((path) => changedPaths.has(path)),
+    ),
+  );
 }
 
 function rankChanges(
@@ -219,15 +266,24 @@ function rankChanges(
     ...readUses(baseDb, gone, changedPaths),
     ...readUses(db, present, changedPaths),
   ]);
+  const entriesOf = readPackageEntries(db, present);
   return ranked
-    .map((change) => ({ ...change, ...uses.get(change.declaration)! }))
+    .map((change) => ({
+      ...change,
+      ...uses.get(change.declaration)!,
+      package_entries:
+        change.after === undefined ? [] : entriesOf(change.after),
+    }))
     .sort(byUsesThenSize);
 }
 
 function byUsesThenSize(a: RankedChange, b: RankedChange): number {
   const grown = ({ before, after }: RankedChange): number =>
     Math.abs((after?.lines ?? 0) - (before?.lines ?? 0));
+  const isLast = ({ uses, ...change }: RankedChange): number =>
+    isAddedWithoutUseOutside({ ...change, ...uses }) ? 1 : 0;
   return (
+    isLast(a) - isLast(b) ||
     b.uses.files_outside_change - a.uses.files_outside_change ||
     grown(b) - grown(a) ||
     compareText(a.declaration.file_path, b.declaration.file_path) ||
@@ -264,7 +320,7 @@ function describeListed(
 ): DeclarationFacts[] {
   const positionOf = readFunctionPositions(db);
   const nearestTest = createNearestTest(db, root);
-  const { coverageOf, entriesOf } = readContext(db, listed);
+  const coverageOf = readCoverage(db, listed);
 
   return listed.map(({ change, before, after, declaration, uses, ...rest }) => {
     const needsNearestTest =
@@ -281,7 +337,7 @@ function describeListed(
       moved_from: rest.moved_from,
       signature_changed: rest.signature_changed,
       export: describeExport(before, after),
-      package_entries: after === undefined ? [] : entriesOf(after),
+      package_entries: rest.package_entries,
       lines: {
         base: before?.lines ?? null,
         now: after?.lines ?? null,
@@ -322,10 +378,10 @@ function describeExport(
   return was ? "removed" : "none";
 }
 
-function readContext(db: CodemapDatabase, listed: readonly RankedChange[]) {
-  const ids = JSON.stringify(
-    listed.flatMap(({ after }) => (after === undefined ? [] : after.ids)),
-  );
+function readCoverage(
+  db: CodemapDatabase,
+  listed: readonly RankedChange[],
+): (declaration: Declaration) => number | null {
   const coverage = new Map(
     db
       .query<{ id: number; coverage_pct: number | null }>(
@@ -335,9 +391,17 @@ function readContext(db: CodemapDatabase, listed: readonly RankedChange[]) {
          CROSS JOIN coverage c ON c.file_path = s.file_path
            AND c.name = s.name AND c.line_start = s.line_start`,
       )
-      .all(ids)
+      .all(JSON.stringify(listed.flatMap(({ after }) => after?.ids ?? [])))
       .map((row) => [row.id, row.coverage_pct]),
   );
+  return ({ ids }) =>
+    ids.map((id) => coverage.get(id)).find((pct) => pct !== undefined) ?? null;
+}
+
+function readPackageEntries(
+  db: CodemapDatabase,
+  declarations: readonly Declaration[],
+): (declaration: Declaration) => string[] {
   const entries = Map.groupBy(
     db
       .query<{ id: number; entry: string }>(
@@ -348,17 +412,12 @@ function readContext(db: CodemapDatabase, listed: readonly RankedChange[]) {
          WHERE e.kind = 'export' AND e.package_name IS NOT NULL
          ORDER BY entry`,
       )
-      .all(ids),
+      .all(JSON.stringify(declarations.flatMap(({ ids }) => ids))),
     ({ id }) => id,
   );
-  return {
-    coverageOf: ({ ids }: Declaration) =>
-      ids.map((id) => coverage.get(id)).find((pct) => pct !== undefined) ??
-      null,
-    entriesOf: ({ ids }: Declaration) => [
-      ...new Set(
-        ids.flatMap((id) => (entries.get(id) ?? []).map(({ entry }) => entry)),
-      ),
-    ],
-  };
+  return ({ ids }) => [
+    ...new Set(
+      ids.flatMap((id) => (entries.get(id) ?? []).map(({ entry }) => entry)),
+    ),
+  ];
 }

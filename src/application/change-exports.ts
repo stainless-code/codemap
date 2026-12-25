@@ -163,6 +163,25 @@ export function findRemovedExportsInUse(
   return [...removed.values()];
 }
 
+export function findDeclarationsOf(
+  db: CodemapDatabase,
+  symbolIds: readonly number[],
+  exports: readonly RemovedExport[],
+): Set<number> {
+  const wanted = new Set(
+    exports.map(({ file_path, name }) => offerOf(file_path, name)),
+  );
+  return new Set(
+    db
+      .query<{ id: number; name: string; file_path: string }>(
+        `${OFFERS_SQL} SELECT id, name, file_path FROM offers`,
+      )
+      .all(JSON.stringify(symbolIds))
+      .filter(({ name, file_path }) => wanted.has(offerOf(file_path, name)))
+      .map(({ id }) => id),
+  );
+}
+
 export interface ImportCycle {
   kind: string;
   files: number;

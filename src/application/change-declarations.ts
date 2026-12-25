@@ -369,7 +369,7 @@ export function compareDeclarations(
         change: difference === "other code" ? "changed" : "moved",
         before: old,
         after: current,
-        moved_from: isMoved ? old.file_path : null,
+        moved_from: old.file_path === current.file_path ? null : old.file_path,
         signature_changed:
           (current.is_function ||
             current.kind === "class" ||

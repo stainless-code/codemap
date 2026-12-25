@@ -1,3 +1,4 @@
+import { isAddedWithoutUseOutside } from "./change-facts";
 import type { ChangeFacts, DeclarationFacts, Measured } from "./change-facts";
 import type { CallPlace } from "./change-uses";
 import { code } from "./markdown-code";
@@ -16,6 +17,9 @@ export function renderChangeFacts(facts: ChangeFacts): string {
   const { base, declarations, list, left_out } = facts;
   const removed = facts.removed_without_use_outside;
   const total = list.length + left_out;
+  const addedInside = list.filter(({ used_in, ...facts }) =>
+    isAddedWithoutUseOutside({ ...facts, ...used_in }),
+  );
   const sections = [
     `## Changes since ${code(base.ref)} (${base.commit.slice(0, 8)})`,
     describeFiles(facts),
@@ -34,12 +38,21 @@ export function renderChangeFacts(facts: ChangeFacts): string {
         .join(
           ", ",
         )}. Order: files outside this change that use it, then difference in lines. A share says how many functions of this project (without tests) have a smaller value.`,
-      list.map(describeDeclaration).join("\n"),
+      list
+        .filter((facts) => !addedInside.includes(facts))
+        .map(describeDeclaration)
+        .join("\n"),
+    );
+  }
+  if (addedInside.length > 0) {
+    sections.push(
+      "### Added, no use outside this change found, no package entry exports it",
+      addedInside.map(describeAdded).join("\n"),
     );
   }
   if (removed.length > 0) {
     sections.push(
-      `Removed, and no file outside this change used them: ${firstOf(
+      `Removed, and no file outside this change used or imported them, tests included: ${firstOf(
         removed.map(({ name }) => name),
         NAMES_LISTED,
       )}.`,
@@ -121,7 +134,7 @@ function firstLines(lines: readonly string[], what: string): string[] {
 }
 
 function describeDeclaration(facts: DeclarationFacts): string {
-  const { change, name, kind, file_path, line_start, moved_from } = facts;
+  const { change, name, kind, moved_from } = facts;
   const { kind_before } = facts;
   const what = [
     change === "moved" ? "" : change,
@@ -133,7 +146,7 @@ function describeDeclaration(facts: DeclarationFacts): string {
       ? "no longer exported"
       : "",
   ];
-  return `- **${code(name)}** ${kind} ${code(`${file_path}:${line_start}`)}: ${[
+  return `- **${code(name)}** ${kind} ${code(placeOf(facts))}: ${[
     what.filter(Boolean).join(", "),
     describeUses(facts),
     describeSize(facts),
@@ -144,6 +157,16 @@ function describeDeclaration(facts: DeclarationFacts): string {
   ]
     .filter(Boolean)
     .join("; ")}`;
+}
+
+function describeAdded(facts: DeclarationFacts): string {
+  const { name, kind, lines, used_in } = facts;
+  const tests = used_in.test_files.length;
+  return `- ${[
+    `${code(name)} ${kind} ${code(placeOf(facts))}`,
+    describeMeasured("lines", lines, "", `${lines.now}`),
+    ...(tests > 0 ? [`used in ${plural(tests, "test file")}`] : []),
+  ].join(", ")}`;
 }
 
 function describeUses(facts: DeclarationFacts): string {

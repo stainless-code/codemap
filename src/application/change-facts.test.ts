@@ -185,6 +185,40 @@ describe("what counts as a change", () => {
     ]);
   });
 
+  it("says both when a declaration moved and changed, also with its renamed file", async () => {
+    const lines = (last: string) =>
+      `export function steps() {\n  one();\n  two();\n  ${last}();\n}\n`;
+    const { root } = createProject(
+      {
+        "old.ts": lines("three"),
+        "from.ts": lines("three").replace("steps", "other"),
+      },
+      { "to.ts": lines("four").replace("steps", "other") },
+      ["from.ts"],
+    );
+    gitRun(root, "mv", "old.ts", "new.ts");
+    writeProjectFiles(root, { "new.ts": lines("four") });
+    const text = (await answer(root, {})) as string;
+    expect(text).toContain(
+      "- **`other`** function `to.ts:1`: changed, moved from `from.ts`;",
+    );
+    expect(text).toContain(
+      "- **`steps`** function `new.ts:1`: changed, moved from `old.ts`;",
+    );
+  });
+
+  it("doesn't count the state folders of Codemap, also below the root", async () => {
+    const facts = await change(
+      { "app/.codemap/config.json": "{}\n", "a.ts": "export const a = 1;\n" },
+      {
+        "app/.codemap/config.json": '{"fts5":true}\n',
+        ".codemap/recipes/one.sql": "SELECT 1\n",
+        "a.ts": "export const a = 2;\n",
+      },
+    );
+    expect(facts.files.changed).toBe(1);
+  });
+
   it("reads both sides with the settings of the working tree", async () => {
     const include = (...files: string[]) => JSON.stringify({ include: files });
     const facts = await change(
@@ -212,10 +246,18 @@ describe("what counts as a change", () => {
     gitRun(root, "switch", "-q", "topic");
     writeProjectFiles(root, { "c.ts": "export const c = 1;\n" });
     expect(summary(await ask(root, { base: "main" }))).toEqual([
-      "added c",
       "changed a",
+      "added c",
     ]);
     expect(summary(await ask(root))).toEqual(["added c"]);
+  });
+
+  it("asks for a Git repository, not for a base that nobody gave", async () => {
+    const withoutGit = tempDir("codemap-changes-no-git-");
+    writeProjectFiles(withoutGit, { "a.ts": "export const a = 1;\n" });
+    await expect(answer(withoutGit, {})).rejects.toThrow(
+      /^codemap: changes needs a Git repository\.$/,
+    );
   });
 });
 
@@ -478,6 +520,37 @@ describe("the rest of the project", () => {
     ]);
   });
 
+  it("calls a removed declaration unused only when no file outside the change used or imported it, tests included", async () => {
+    const { root } = createProject(
+      {
+        "a.ts":
+          "export const unused = 1;\nexport const here = 1;\nexport const tested = 1;\nexport const imported = 1;\n",
+        "job.ts": "export class Job {\n  loose() {}\n}\n",
+        "a.test.ts":
+          'import { tested } from "./a";\ntest("a", () => tested);\n',
+        "importer.ts": 'import { imported } from "./a";\n',
+        "calls.ts": "export const run = (job) => job.loose();\n",
+        "changed.ts": 'import { here } from "./a";\nhere;\n',
+      },
+      { "changed.ts": "export {};\n", "job.ts": "export class Job {}\n" },
+      ["a.ts"],
+    );
+    const facts = await ask(root);
+    const names = facts.removed_without_use_outside.map(({ name }) => name);
+    expect(names).toEqual(["unused", "here"]);
+    expect(summary(facts)).toEqual([
+      "changed Job",
+      "removed tested",
+      "removed imported",
+      "removed Job.loose",
+    ]);
+    const text = (await answer(root, {})) as string;
+    expect(text).toContain(
+      "Removed, and no file outside this change used or imported them, tests included: `unused`, `here`.",
+    );
+    expect(text).toContain("was used in 1 test file: `a.test.ts`");
+  });
+
   it("tells an import cycle that wasn't there, not an older one", async () => {
     const facts = await change(
       {
@@ -613,6 +686,43 @@ describe("the rest of the project", () => {
   });
 });
 
+describe("added declarations", () => {
+  it("have a short line in a group at the end when nothing outside the change uses them and no package exports them", async () => {
+    const { root } = createProject(
+      {
+        "lib/package.json": '{"name":"@me/lib","exports":"./index.ts"}',
+        "lib/index.ts": "export const old = 1;\n",
+        "a.test.ts": "test('a', () => 1);\n",
+      },
+      {
+        "lib/index.ts": "export const old = 2;\nexport const offered = 1;\n",
+        "a.ts":
+          "export function helper() {\n  return 1;\n}\nexport interface Props {\n  a: 1;\n}\n",
+        "a.test.ts":
+          'import { helper } from "./a";\ntest("a", () => helper());\n',
+      },
+    );
+    const lines = ((await answer(root, {})) as string).split("\n");
+    const heading = lines.indexOf(
+      "### Added, no use outside this change found, no package entry exports it",
+    );
+    expect(lines.slice(heading - 3, heading + 4)).toEqual([
+      expect.stringContaining("- **`offered`** const `lib/index.ts:2`: added;"),
+      expect.stringContaining("- **`old`** const `lib/index.ts:1`: changed;"),
+      "",
+      lines[heading]!,
+      "",
+      "- `helper` function `a.ts:1`, lines 3, used in 1 test file",
+      "- `Props` interface `a.ts:4`, lines 3",
+    ]);
+    expect(find(await ask(root), "helper")).toMatchObject({
+      used_in: { test_files: ["a.test.ts"] },
+      cognitive_complexity: { now: 0 },
+      coverage_pct: null,
+    });
+  });
+});
+
 describe("a large change", () => {
   it("stays short for a change of 200 files, and says so", async () => {
     const files = (size: number): Files =>
@@ -696,7 +806,7 @@ describe("the answer", () => {
 
 - **\`price\`** function \`lib/price.ts:1\`: changed, other signature; used in 2 files, 2 outside this change: \`cart.ts:2\`, \`shop.ts:2\`; lines 3 → 4, cognitive complexity 0 → 1; used in 1 test file: \`price.test.ts\`; exported by \`@me/lib\`
 
-Removed, and no file outside this change used them: \`old\`.
+Removed, and no file outside this change used or imported them, tests included: \`old\`.
 
 Left out: 1 of 2 declarations. The limit -1 lists all.
 
@@ -810,9 +920,17 @@ Left out: 1 of 2 declarations. The limit -1 lists all.
     }
   });
 
-  it("refuses a ref that it can't resolve", () => {
-    expect(answer(root, { base: "nowhere" })).rejects.toThrow(
-      'codemap: --base: cannot resolve "nowhere" to a commit',
+  it("says why it can't compare, in the words of whoever asks", async () => {
+    const errorOf = async (project: string, args: ChangesArgs) =>
+      answer(project, args).catch((error: Error) => error.message);
+    expect(await errorOf(root, { base: "nowhere" })).toStartWith(
+      'codemap: cannot resolve "nowhere" to a commit',
     );
+    gitRun(root, "checkout", "-q", "--orphan", "other");
+    gitRun(root, "commit", "-q", "-m", "other", "--no-gpg-sign");
+    expect(await errorOf(root, { base: "main" })).toBe(
+      'codemap: cannot find a merge base for "main" and HEAD.',
+    );
+    gitRun(root, "checkout", "-q", "main");
   });
 });
