@@ -26,7 +26,7 @@ A file that the report doesn't contain, or that has no statements (only types, f
 
 Without loaded coverage the list is empty and a message says so. Load it with `codemap ingest-coverage <path>`.
 
-`--position` adds where `coverage_pct` stands among all files with measured coverage in the project. `codemap skill recipes` defines the columns.
+`--position` adds where `coverage_pct` stands among all files with measured coverage in the project, tests apart from other code. `codemap skill recipes` defines the columns.
 
 ```bash
 codemap query --recipe files-by-coverage --position

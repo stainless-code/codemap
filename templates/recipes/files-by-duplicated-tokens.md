@@ -57,7 +57,7 @@ codemap query --recipe files-by-duplicated-tokens --params min_tokens=80,row_lim
 
 Tests are left out unless `include_tests=true`. The index drops runs repeated more than 100 times as boilerplate, so a very repetitive project can hold more duplication than this shows.
 
-`--position` adds where `duplicated_tokens` stands among all files with copied code in the project, and `--base <ref>` what it was before your change. `codemap skill recipes` defines the columns.
+`--position` adds where `duplicated_tokens` stands among all files with copied code in the project, tests apart from other code; `--base <ref>` adds what it was before your change. `codemap skill recipes` defines the columns.
 
 ```bash
 codemap query --recipe files-by-duplicated-tokens --position --base main
