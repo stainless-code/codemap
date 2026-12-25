@@ -23,7 +23,7 @@ codemap query --recipe large-functions --position --params row_limit=1 --json
    "position_pct": 99.9, "compared_with": "3223 functions outside tests" }]
 ```
 
-Our longest function has 760 lines, more than 99.9 % of the others. Codemap doesn't say whether that is too long. You or your agent can, because you know what the function is for.
+Our longest function has 760 lines and is longer than 99.9 % of the 3223 functions outside tests. Codemap doesn't say whether that is too long. You or your agent can, because you know what the function is for.
 
 Anybody can check the number. The same code, Git history, coverage report, settings and Codemap version give the same rows. See [Numbers with context](/recipes#numbers-with-context).
 
@@ -111,7 +111,7 @@ codemap query --recipe index-summary --json
 ```
 
 - Codemap couldn't resolve 22145 of these 56466 calls. Most are methods called on a value, where you need the type to know the target. Codemap doesn't work out types.
-- It reads the structure of TypeScript, JavaScript and CSS. It doesn't read other languages, or code in `.vue`, `.svelte`, `.astro` and `.mdx` files.
+- It reads the structure of TypeScript, JavaScript and CSS. In shell, Markdown, JSON and YAML files it only counts lines and finds notes such as `TODO`. It doesn't read other languages, or the code in `.vue`, `.svelte`, `.astro` and `.mdx` files.
 - It knows coverage only when you [load a report](/guides/coverage-churn).
 
 For renames, types, text search or many languages, other tools are better. [When to skip](/concepts/when-to-skip) says which, and [Comparison](/concepts/comparison) names similar ones.
