@@ -22,9 +22,15 @@ import {
   initGitRepository,
   writeProjectFiles,
 } from "../test-helpers/git-repo";
+import {
+  HOSTILE_NAMES,
+  HOSTILE_TEXT,
+  textOutsideCode,
+} from "../test-helpers/hostile-names";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { tempDirs } from "../test-helpers/temp-dirs";
 import type { ChangeFacts, DeclarationFacts } from "./change-facts";
+import { renderChangeFacts } from "./change-facts-markdown";
 import { handleRequest } from "./http-server";
 import { createMcpServer } from "./mcp-server";
 import { handleChanges, handleIngestCoverage } from "./tool-handlers";
@@ -734,6 +740,74 @@ Left out: 1 of 2 declarations. The limit -1 lists all.
       body: JSON.stringify({ limit: 1 }),
     });
     expect(await response.text()).toBe(markdown());
+  });
+
+  it("prints no name of the change outside a code span", () => {
+    for (const name of HOSTILE_NAMES) {
+      const place = { file_path: name, line_start: 1 };
+      const markdown = renderChangeFacts({
+        base: { ref: name, commit: "0123456789" },
+        files: {
+          changed: 1,
+          compared: 1,
+          tests: 0,
+          without_changed_declarations: [name],
+        },
+        declarations: {
+          changed: 1,
+          added: 0,
+          removed: 1,
+          moved: 0,
+          only_comments: 0,
+        },
+        package_names: [{ entry: name, added: [name], removed: [name] }],
+        removed_exports_in_use: [
+          { name, file_path: name, files_outside_change: [name] },
+        ],
+        import_cycles: [{ kind: "static", files: 2, path: name }],
+        list: [
+          {
+            change: "changed",
+            name,
+            kind: "function",
+            ...place,
+            kind_before: "const",
+            moved_from: name,
+            signature_changed: true,
+            export: "kept",
+            package_entries: [name],
+            lines: { base: 1, now: 2, position_pct: null },
+            cognitive_complexity: {
+              base: 1,
+              now: 2,
+              position_pct: null,
+              base_function: "one",
+              now_function: name,
+            },
+            used_in: {
+              places: [place],
+              test_files: [name],
+              files_outside_change: 1,
+              through: [name],
+            },
+            possible_uses: { count: 1, first: [place] },
+            coverage_pct: null,
+          },
+        ],
+        left_out: 0,
+        removed_without_use_outside: [{ name, file_path: name }],
+        unknown: {
+          without_code: [{ extension: name, files: 1 }],
+          not_indexed: [name],
+          not_parsed: [name],
+          not_in_base_index: [name],
+          outside_project: 0,
+          unresolved_imports: [{ file_path: name, source: name }],
+          is_coverage_measured: true,
+        },
+      });
+      expect(textOutsideCode(markdown)).not.toMatch(HOSTILE_TEXT);
+    }
   });
 
   it("refuses a ref that it can't resolve", () => {

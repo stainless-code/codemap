@@ -1,6 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
 import {
+  HOSTILE_NAMES,
+  HOSTILE_TEXT,
+  textOutsideCode,
+} from "../test-helpers/hostile-names";
+import { formatGateSarif } from "./output-formatters";
+import {
   detectCommentInputShape,
   renderAuditComment,
   renderGateComment,
@@ -205,13 +211,13 @@ describe("renderSarifComment", () => {
       ],
     });
     expect(r.findings_count).toBe(3);
-    expect(r.markdown).toContain("**codemap.deprecated-symbols**: 2");
+    expect(r.markdown).toContain("`codemap.deprecated-symbols`: 2");
     expect(r.markdown).toContain(
-      "**codemap.exported-functions-without-callers**: 1",
+      "`codemap.exported-functions-without-callers`: 1",
     );
-    expect(r.markdown).toContain("### codemap.deprecated-symbols (2)");
+    expect(r.markdown).toContain("### `codemap.deprecated-symbols` (2)");
     expect(r.markdown).toContain(
-      "### codemap.exported-functions-without-callers (1)",
+      "### `codemap.exported-functions-without-callers` (1)",
     );
     expect(r.markdown).toContain("`src/a.ts:12`");
     expect(r.markdown).toContain("`src/b.ts`");
@@ -390,5 +396,41 @@ describe("renderGateComment signal ids", () => {
       },
     } as never);
     expect(r.markdown).not.toContain(ID);
+  });
+});
+
+describe("names that come from a pull request", () => {
+  it("can't break out of the comment", () => {
+    for (const name of HOSTILE_NAMES) {
+      const row = { file_path: name, name, kind: name, line_start: 1 };
+      const gate = {
+        name,
+        status: "fail",
+        level: "error",
+        count: 1,
+        max: 0,
+        rows: [
+          { ...row, signal_id: name },
+          { from_path: name, path: name },
+        ],
+      } as const;
+      const comments = [
+        renderGateComment("fail", [gate as never], [name]),
+        renderAuditComment({
+          deltas: {
+            files: {
+              base: { source: "ref", ref: name, sha: "abc" },
+              added: [row, { other: name }],
+              removed: [],
+            },
+          },
+        } as never).markdown,
+        renderSarifComment(JSON.parse(formatGateSarif([gate as never], [name])))
+          .markdown,
+      ];
+      for (const comment of comments) {
+        expect(textOutsideCode(comment)).not.toMatch(HOSTILE_TEXT);
+      }
+    }
   });
 });

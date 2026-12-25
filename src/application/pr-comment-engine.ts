@@ -1,5 +1,6 @@
 import { describeGateCount } from "./gate-changes";
 import type { GateEnvelope } from "./gate-engine";
+import { code } from "./markdown-code";
 import { signalIdSuffix } from "./output-formatters";
 
 interface SarifResult {
@@ -148,7 +149,7 @@ export function renderSarifComment(doc: SarifDocument): RenderedComment {
     .flatMap((run) => run.invocations ?? [])
     .flatMap((run) => run.toolConfigurationNotifications ?? []);
   if (notices.length > 0) {
-    lines.push(...notices.map(({ message }) => formatNotice(message.text)), "");
+    lines.push(...notices.map(({ message }) => `- ${code(message.text)}`), "");
   }
 
   const results = runs.flatMap((run) => run.results ?? []);
@@ -176,16 +177,16 @@ export function renderSarifComment(doc: SarifDocument): RenderedComment {
   );
   const summaryParts: string[] = [];
   for (const [ruleId, ruleResults] of byRule) {
-    summaryParts.push(`**${ruleId}**: ${ruleResults.length}`);
+    summaryParts.push(`${code(ruleId)}: ${ruleResults.length}`);
   }
   lines.push(summaryParts.join(" · "));
   lines.push("");
 
   for (const [ruleId, ruleResults] of byRule) {
-    lines.push(`### ${ruleId} (${ruleResults.length})`);
+    lines.push(`### ${code(ruleId)} (${ruleResults.length})`);
     lines.push("");
     const count = gateCounts.get(ruleId);
-    if (count !== undefined) lines.push(escapeMarkdownHtml(count), "");
+    if (count !== undefined) lines.push(code(count), "");
     lines.push(
       `<details><summary>${ruleResults.length} finding${ruleResults.length === 1 ? "" : "s"}</summary>`,
     );
@@ -210,26 +211,25 @@ export function renderSarifComment(doc: SarifDocument): RenderedComment {
 
 function describeBase(base: AuditDelta["base"]): string {
   if (base.source === "ref") {
-    return `\`${base.ref ?? "(unknown ref)"}\` (${(base.sha ?? "").slice(0, 8)})`;
+    return `${code(base.ref ?? "(unknown ref)")} (${(base.sha ?? "").slice(0, 8)})`;
   }
   if (base.source === "baseline") {
-    return `saved baseline \`${base.name ?? "(unknown)"}\``;
+    return `saved baseline ${code(base.name ?? "(unknown)")}`;
   }
-  return `\`${base.source}\``;
+  return code(base.source);
 }
 
 function formatRowLine(row: Record<string, unknown>, isGate = false): string {
-  const path =
-    (row["file_path"] as string | undefined) ??
-    (row["path"] as string | undefined) ??
-    (row["to_path"] as string | undefined);
-  const fromPath = row["from_path"] as string | undefined;
-  const name = row["name"] as string | undefined;
-  const kind = row["kind"] as string | undefined;
+  const text = (column: string): string | undefined =>
+    row[column] == null ? undefined : String(row[column]);
+  const path = text("file_path") ?? text("path") ?? text("to_path");
+  const fromPath = text("from_path");
+  const name = text("name");
+  const kind = text("kind");
   const lineStart = row["line_start"];
-  const suffix = isGate ? signalIdSuffix(row) : "";
+  const suffix = isGate ? codeSuffix(signalIdSuffix(row)) : "";
   if (fromPath !== undefined && path !== undefined) {
-    return `\`${fromPath}\` → \`${path}\`${suffix}`;
+    return `${code(fromPath)} → ${code(path)}${suffix}`;
   }
   if (path !== undefined) {
     const loc =
@@ -238,12 +238,12 @@ function formatRowLine(row: Record<string, unknown>, isGate = false): string {
         : path;
     if (name !== undefined) {
       const nameLabel =
-        kind !== undefined ? `\`${name}\` (${kind})` : `\`${name}\``;
-      return `${nameLabel} — \`${loc}\`${suffix}`;
+        kind === undefined ? code(name) : `${code(name)} (${code(kind)})`;
+      return `${nameLabel} — ${code(loc)}${suffix}`;
     }
-    return `\`${loc}\`${suffix}`;
+    return `${code(loc)}${suffix}`;
   }
-  return `\`${JSON.stringify(row)}\``;
+  return code(JSON.stringify(row));
 }
 
 function sarifSignalSuffix(r: SarifResult): string {
@@ -260,22 +260,13 @@ function formatSarifLine(r: SarifResult): string {
     uri === undefined
       ? ""
       : startLine === undefined
-        ? ` — \`${uri}\``
-        : ` — \`${uri}:${startLine}\``;
-  return `${r.message.text}${where}${sarifSignalSuffix(r)}`;
+        ? ` — ${code(uri)}`
+        : ` — ${code(`${uri}:${startLine}`)}`;
+  return `${code(r.message.text)}${where}${codeSuffix(sarifSignalSuffix(r))}`;
 }
 
-function escapeMarkdownHtml(text: string): string {
-  return text
-    .replace(/[\r\n]+/g, " ")
-    .replace(/[&<>]/g, (character) =>
-      character === "&" ? "&amp;" : character === "<" ? "&lt;" : "&gt;",
-    );
-}
-
-function formatNotice(text: string): string {
-  return `- ${escapeMarkdownHtml(text)}`;
-}
+const codeSuffix = (text: string): string =>
+  text === "" ? "" : ` ${code(text.trim())}`;
 
 export function renderGateComment(
   status: GateEnvelope["status"],
@@ -283,11 +274,12 @@ export function renderGateComment(
   notices: readonly string[],
 ): string {
   const lines = ["## codemap gates", "", `Status: ${status}`];
-  if (notices.length > 0) lines.push("", ...notices.map(formatNotice));
+  if (notices.length > 0)
+    lines.push("", ...notices.map((notice) => `- ${code(notice)}`));
   for (const gate of orderedGates) {
     lines.push(
       "",
-      `### ${escapeMarkdownHtml(gate.name)}`,
+      `### ${code(gate.name)}`,
       "",
       `${gate.status} (${gate.level}): ${describeGateCount(gate)}`,
     );

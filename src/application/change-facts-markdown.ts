@@ -1,5 +1,6 @@
 import type { ChangeFacts, DeclarationFacts, Measured } from "./change-facts";
 import type { CallPlace } from "./change-uses";
+import { code } from "./markdown-code";
 
 const LISTED = 3;
 
@@ -16,7 +17,7 @@ export function renderChangeFacts(facts: ChangeFacts): string {
   const removed = facts.removed_without_use_outside;
   const total = list.length + left_out;
   const sections = [
-    `## Changes since \`${base.ref}\` (${base.commit.slice(0, 8)})`,
+    `## Changes since ${code(base.ref)} (${base.commit.slice(0, 8)})`,
     describeFiles(facts),
     describeExports(facts),
   ];
@@ -52,8 +53,6 @@ export function renderChangeFacts(facts: ChangeFacts): string {
   sections.push(describeUnknown(facts));
   return sections.filter(Boolean).join("\n\n");
 }
-
-const code = (text: string): string => `\`${text}\``;
 
 const placeOf = ({ file_path, line_start }: CallPlace): string =>
   `${file_path}:${line_start}`;
@@ -233,7 +232,8 @@ function describeUnknown({ list, unknown }: ChangeFacts): string {
   const lines: string[] = [];
   if (unknown.without_code.length > 0) {
     const types = unknown.without_code.map(
-      ({ extension, files }) => `${extension || "no extension"} ${files}`,
+      ({ extension, files }) =>
+        `${extension === "" ? "no extension" : code(extension)} ${files}`,
     );
     lines.push(
       `Changed files that aren't TypeScript or JavaScript: ${types.join(", ")}`,
