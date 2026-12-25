@@ -6,6 +6,11 @@ import type { ChangedFile } from "../git-changed";
 import { oxcParser } from "../lazy-packages";
 import { memberNameOf } from "./class-members";
 
+export interface ComplexFunction {
+  name: string;
+  cognitive_complexity: number;
+}
+
 export interface Declaration {
   ids: number[];
   file_path: string;
@@ -13,8 +18,9 @@ export interface Declaration {
   kind: string;
   line_start: number;
   lines: number;
-  cognitive_complexity: number | null;
+  most_complex: ComplexFunction | null;
   is_exported: boolean;
+  is_function: boolean;
   is_member: boolean;
   ranges: [start: number, end: number][];
 }
@@ -47,8 +53,17 @@ const MOVED_SHARE = 0.5;
 
 const FIRST_LINE_WITH_NAME = 1;
 
-const TOP_LEVEL_KINDS = `'function', 'class', 'interface', 'type', 'enum',
-  'const', 'let', 'var', 'using', 'namespace'`;
+const DECLARATION_SQL = `(
+  s.scope_local_id = 0
+    AND s.kind IN ('function', 'class', 'interface', 'type', 'enum', 'const', 'let', 'var', 'using', 'namespace')
+    -- Not \`declare module "x"\`, which adds to another module.
+    AND NOT (s.kind = 'namespace' AND s.name GLOB '*[^A-Za-z0-9_$.]*')
+  OR s.kind IN ('method', 'getter', 'setter') AND s.name != 'constructor' AND EXISTS (
+    SELECT 1 FROM symbols owner
+    WHERE owner.file_path = s.file_path AND owner.kind = 'class'
+      AND owner.class_scope_id = s.class_scope_id AND owner.scope_local_id = 0
+  )
+)`;
 
 interface SymbolRecord {
   id: number;
@@ -58,7 +73,9 @@ interface SymbolRecord {
   signature: string;
   line_start: number;
   line_end: number;
+  body_line_count: number | null;
   cognitive_complexity: number | null;
+  is_declaration: number;
   is_exported: number;
   is_component: number;
   scope_local_id: number;
@@ -75,7 +92,8 @@ function readDeclarations(
   const rows = db
     .query<SymbolRecord>(
       `SELECT s.id, s.file_path, s.name, s.kind, s.signature, s.line_start, s.line_end,
-              s.cognitive_complexity, s.is_exported, s.scope_local_id, s.class_scope_id,
+              s.body_line_count, s.cognitive_complexity,
+              ${DECLARATION_SQL} AS is_declaration, s.is_exported, s.scope_local_id, s.class_scope_id,
               s.name_column_start, s.name_column_end,
               EXISTS (
                 SELECT 1 FROM components c
@@ -90,15 +108,8 @@ function readDeclarations(
               ) AS params
        FROM json_each(?) wanted
        CROSS JOIN symbols s ON s.file_path = wanted.value
-       WHERE s.scope_local_id = 0 AND s.kind IN (${TOP_LEVEL_KINDS})
-         -- Not \`declare module "x"\`, which adds to another module.
-         AND NOT (s.kind = 'namespace' AND s.name GLOB '*[^A-Za-z0-9_$.]*')
-         OR s.kind IN ('method', 'getter', 'setter') AND s.name != 'constructor' AND EXISTS (
-           SELECT 1 FROM symbols owner
-           WHERE owner.file_path = s.file_path AND owner.kind = 'class'
-             AND owner.class_scope_id = s.class_scope_id AND owner.scope_local_id = 0
-         )
-       ORDER BY s.file_path, s.line_start, s.id`,
+       WHERE s.cognitive_complexity IS NOT NULL OR ${DECLARATION_SQL}
+       ORDER BY s.file_path, s.line_start, s.line_end DESC, s.id`,
     )
     .all(JSON.stringify(paths));
 
@@ -106,6 +117,14 @@ function readDeclarations(
   const known = new Map<string, ReadDeclaration>();
   const classes = new Map<string, ReadDeclaration>();
   for (const row of rows) {
+    if (row.is_declaration === 0) {
+      const topLevel = byFile.get(row.file_path)?.at(-1);
+      const container = [topLevel?.members.at(-1), topLevel].find(
+        (declaration) => declaration && isWithin(declaration, row),
+      );
+      if (container !== undefined) addFunction(container, row);
+      continue;
+    }
     const scope = `${row.file_path}\0${row.class_scope_id}`;
     const owner = row.scope_local_id === 0 ? undefined : classes.get(scope);
     const declaration = toDeclaration(row, owner);
@@ -134,21 +153,40 @@ function toDeclaration(
   const { isStatic, isPrivate } = memberNameOf(row);
   const isMember = owner !== undefined;
   const name = `${isMember && isPrivate ? "#" : ""}${row.name}`;
-  return {
+  const declaration: ReadDeclaration = {
     ids: [row.id],
     file_path: row.file_path,
     name: isMember ? `${owner.name}.${name}` : name,
     kind: row.is_component === 1 ? "component" : row.kind,
     line_start: row.line_start,
     lines: row.line_end - row.line_start + 1,
-    cognitive_complexity: row.cognitive_complexity,
+    most_complex: null,
     is_exported: row.is_exported === 1,
+    is_function: row.body_line_count !== null,
     is_member: isMember,
     ranges: [[row.line_start, row.line_end]],
     key: `${row.kind}\0${isMember && isStatic}\0${name}`,
     shape: `${row.signature}\0${row.params}`,
     members: [],
   };
+  addFunction(declaration, { ...row, name: declaration.name });
+  return declaration;
+}
+
+const isWithin = (
+  { ranges }: ReadDeclaration,
+  { line_start, line_end }: SymbolRecord,
+): boolean =>
+  ranges.some(([start, end]) => line_start >= start && line_end <= end);
+
+function addFunction(
+  declaration: ReadDeclaration,
+  { name, cognitive_complexity }: SymbolRecord,
+): void {
+  const known = declaration.most_complex?.cognitive_complexity ?? -1;
+  if (cognitive_complexity !== null && cognitive_complexity > known) {
+    declaration.most_complex = { name, cognitive_complexity };
+  }
 }
 
 function addOverload(whole: ReadDeclaration, part: ReadDeclaration): void {
@@ -156,7 +194,8 @@ function addOverload(whole: ReadDeclaration, part: ReadDeclaration): void {
   whole.ranges.push(...part.ranges);
   whole.lines += part.lines;
   whole.shape += `\0${part.shape}`;
-  whole.cognitive_complexity ??= part.cognitive_complexity;
+  whole.most_complex ??= part.most_complex;
+  whole.is_function ||= part.is_function;
 }
 
 interface SourceLines {

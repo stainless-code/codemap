@@ -27,7 +27,7 @@ import { tempDirs } from "../test-helpers/temp-dirs";
 import type { ChangeFacts, DeclarationFacts } from "./change-facts";
 import { handleRequest } from "./http-server";
 import { createMcpServer } from "./mcp-server";
-import { handleChanges } from "./tool-handlers";
+import { handleChanges, handleIngestCoverage } from "./tool-handlers";
 import type { ChangesArgs } from "./tool-handlers";
 
 installCodemapTestTeardown();
@@ -39,7 +39,6 @@ function createProject(before: Files, after: Files, gone: string[] = []) {
   const root = tempDir("codemap-changes-");
   initGitRepository(root);
   const base = commitProjectFiles(root, "base", {
-    ".gitignore": ".codemap/\n",
     "package.json": "{}\n",
     ...before,
   });
@@ -191,6 +190,25 @@ describe("what counts as a change", () => {
 });
 
 describe("uses", () => {
+  it("puts first what the most files outside the change use, then what grew or shrank most", async () => {
+    const lib = (big: string, size: number) =>
+      `export function big() {\n${big}}\nexport function small() {}\nexport const used = ${size};\n`;
+    const facts = await change(
+      {
+        "lib.ts": lib("  one();\n  two();\n  three();\n", 1),
+        "user.ts": 'import { used } from "./lib";\nconsole.log(used);\n',
+      },
+      {
+        "lib.ts": lib("", 2).replace("small() {}", "small() {\n}"),
+      },
+    );
+    expect(summary(facts)).toEqual([
+      "changed used",
+      "changed big",
+      "changed small",
+    ]);
+  });
+
   it("counts files, those outside the change first, without imports, exports and the declaration itself", async () => {
     const facts = await change(
       {
@@ -321,7 +339,7 @@ describe("the rest of the project", () => {
         "a.ts": "export const gone = 1;\nexport const kept = 1;\n",
         "moved.ts": "export const moved = 1;\n",
         "user.ts":
-          'import { gone, kept } from "./a";\nimport { moved } from "./moved";\nconsole.log(gone, kept, moved);\n',
+          'import { gone, kept, never } from "./a";\nimport { moved } from "./moved";\nconsole.log(gone, kept, never, moved);\n',
       },
       {
         "a.ts": "export const kept = 1;\n",
@@ -360,13 +378,68 @@ describe("the rest of the project", () => {
     const big = (branches: number) =>
       `export function big(n: number) {\n${"  if (n) n++;\n".repeat(branches)}}\n`;
     const facts = await change(
-      { "small.ts": small, "big.ts": big(2) },
+      { "small.ts": small, "small.test.ts": small, "big.ts": big(2) },
       { "big.ts": big(3) },
     );
     expect(find(facts, "big")).toMatchObject({
       lines: { base: 4, now: 5, position_pct: 95 },
       cognitive_complexity: { base: 2, now: 3, position_pct: 95 },
     });
+  });
+
+  it("names the most complex function in a declaration when it is a local one", async () => {
+    const source = (branches: number) =>
+      [
+        "export function plugin(n: number) {\n  if (n) n++;\n  return {\n    run() {\n",
+        "      if (n) n++;\n".repeat(branches),
+        "    },\n  };\n}\nexport class Job {\n  own() {}\n  constructor(n: number) {\n",
+        "    if (n) n++;\n".repeat(branches),
+        "  }\n}\n",
+      ].join("");
+    const { root } = createProject(
+      { "a.ts": source(1) },
+      { "a.ts": source(3) },
+    );
+    const facts = await ask(root);
+    expect(find(facts, "plugin").cognitive_complexity).toEqual({
+      base: 1,
+      now: 3,
+      position_pct: null,
+      base_function: "plugin",
+      now_function: "run",
+    });
+    expect(find(facts, "Job").cognitive_complexity).toMatchObject({
+      now: 3,
+      now_function: "constructor",
+    });
+    expect(await answer(root, {})).toContain(
+      "cognitive complexity 1 → 3 in `run`;",
+    );
+  });
+
+  it("gives measured coverage, and null for what wasn't measured", async () => {
+    const source = (size: number) =>
+      `export function known() {\n  return ${size};\n}\nexport function unknown() {\n  return ${size};\n}\n`;
+    const { root } = createProject(
+      { "a.ts": source(1) },
+      {
+        "a.ts": source(2),
+        "coverage/lcov.info":
+          "SF:a.ts\nFN:1,known\nFNDA:1,known\nDA:1,1\nDA:2,0\nend_of_record\n",
+      },
+    );
+    await ask(root);
+    const ingested = await handleIngestCoverage(
+      { path: "coverage/lcov.info" },
+      root,
+    );
+    expect(ingested.ok).toBe(true);
+    const facts = await ask(root);
+    expect(facts.unknown.is_coverage_measured).toBe(true);
+    expect(facts.list.map((row) => [row.name, row.coverage_pct])).toEqual([
+      ["known", 50],
+      ["unknown", null],
+    ]);
   });
 
   it("says what it can't know", async () => {
@@ -411,6 +484,35 @@ describe("the rest of the project", () => {
       unresolved_imports: [{ file_path: "a.ts", source: "./missing" }],
       is_coverage_measured: false,
     });
+  });
+});
+
+describe("a large change", () => {
+  it("stays short for a change of 200 files, and says so", async () => {
+    const files = (size: number): Files =>
+      Object.fromEntries(
+        Array.from({ length: 200 }, (_, i) => [
+          `p${i}/a.ts`,
+          `export const a${i} = ${size};\n`,
+        ]).concat(
+          Array.from({ length: 12 }, (_, i) => [
+            `lib${i}/package.json`,
+            `{"name":"lib${i}","exports":"./index.ts"}`,
+          ]),
+          Array.from({ length: 12 }, (_, i) => [
+            `lib${i}/index.ts`,
+            `export const only${i}_${size} = 1;\n`,
+          ]),
+        ),
+      );
+    const large = createProject(files(1), files(2));
+    const text = (await answer(large.root, {})) as string;
+    const lines = text.split("\n");
+    expect(lines).toContain("- Left out: 2 more, other exports of packages");
+    expect(lines).toContain(
+      "Left out: 182 of 212 declarations. The limit -1 lists all.",
+    );
+    expect(text.length).toBeLessThan(8000);
   });
 });
 
@@ -470,10 +572,11 @@ describe("the answer", () => {
 
 Removed, and no file outside this change used them: \`old\`.
 
-Left out: 1 of 2 declarations. All of them: \`--limit -1\`.
+Left out: 1 of 2 declarations. The limit -1 lists all.
 
 ### Unknown
 
+- Uses of package exports outside this repository
 - Coverage wasn't measured`;
 
   it("is short Markdown that says what it left out, the same bytes each time", async () => {

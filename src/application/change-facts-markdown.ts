@@ -1,5 +1,5 @@
 import type { ChangeFacts, DeclarationFacts, Measured } from "./change-facts";
-import type { CallPlace } from "./impact-engine";
+import type { CallPlace } from "./change-uses";
 
 const LISTED = 3;
 
@@ -21,7 +21,7 @@ export function renderChangeFacts(facts: ChangeFacts): string {
         counted(declarations.added, "added"),
         counted(declarations.removed, "removed"),
         counted(declarations.moved, "moved"),
-        counted(declarations.only_comments, "with other comments only"),
+        counted(declarations.only_comments, "with changed comments only"),
       ]
         .filter(Boolean)
         .join(
@@ -40,7 +40,7 @@ export function renderChangeFacts(facts: ChangeFacts): string {
   }
   if (left_out > 0) {
     sections.push(
-      `Left out: ${left_out} of ${total} declarations. All of them: \`--limit -1\`.`,
+      `Left out: ${left_out} of ${total} declarations. The limit -1 lists all.`,
     );
   }
   sections.push(describeUnknown(facts));
@@ -87,29 +87,32 @@ function describeExports(facts: ChangeFacts): string {
       .filter(Boolean)
       .join("; "),
   );
-  const lines = [...sameNames].slice(0, NAMES_LISTED).map(
+  const packages = [...sameNames].map(
     ([names, entries]) =>
-      `- Exports of ${firstOf(
+      `Exports of ${firstOf(
         entries.map(({ entry }) => entry),
         LISTED,
       )}: ${names}`,
   );
-  if (sameNames.size > NAMES_LISTED) {
-    const rest = [...sameNames.values()].slice(NAMES_LISTED).flat();
-    lines.push(
-      `- Left out: ${plural(rest.length, "more package entry")} with other exports`,
-    );
-  }
-  for (const removed of facts.removed_exports_in_use) {
-    const { name, file_path, files_outside_change } = removed;
-    lines.push(
-      `- ${code(name)} is no longer exported by ${code(file_path)}, but still imported by ${firstOf(files_outside_change, LISTED)}`,
-    );
-  }
-  for (const { kind, files, path } of facts.import_cycles) {
-    lines.push(`- New import cycle (${kind}, ${files} files): ${code(path)}`);
-  }
-  return lines.join("\n");
+  const stillImported = facts.removed_exports_in_use.map(
+    ({ name, file_path, files_outside_change }) =>
+      `${code(name)} is no longer exported by ${code(file_path)}, but still imported by ${firstOf(files_outside_change, LISTED)}`,
+  );
+  const cycles = facts.import_cycles.map(
+    ({ kind, files, path }) =>
+      `New import cycle (${kind}, ${files} files): ${code(path)}`,
+  );
+  return [
+    ...firstLines(packages, "other exports of packages"),
+    ...firstLines(stillImported, "removed exports that are still imported"),
+    ...firstLines(cycles, "new import cycles"),
+  ].join("\n");
+}
+
+function firstLines(lines: readonly string[], what: string): string[] {
+  const shown = lines.slice(0, NAMES_LISTED).map((line) => `- ${line}`);
+  const rest = lines.length - shown.length;
+  return rest === 0 ? shown : [...shown, `- Left out: ${rest} more, ${what}`];
 }
 
 function describeDeclaration(facts: DeclarationFacts): string {
@@ -161,21 +164,40 @@ function describeUses(facts: DeclarationFacts): string {
 }
 
 function describeSize(facts: DeclarationFacts): string {
-  const parts = [describeMeasured(facts.lines, "lines")];
-  const { cognitive_complexity: complexity } = facts;
+  const { name, lines, cognitive_complexity: complexity } = facts;
+  const parts = [
+    describeMeasured("lines", lines, `${lines.base}`, `${lines.now}`),
+  ];
   if ((complexity.base ?? 0) > 0 || (complexity.now ?? 0) > 0) {
-    parts.push(describeMeasured(complexity, "cognitive complexity"));
+    const { base_function, now_function } = complexity;
+    const inFunction = (value: number | null, local: string | null): string =>
+      local === null || local === name
+        ? `${value}`
+        : `${value} in ${code(local)}`;
+    parts.push(
+      describeMeasured(
+        "cognitive complexity",
+        complexity,
+        base_function === now_function
+          ? `${complexity.base}`
+          : inFunction(complexity.base, base_function),
+        inFunction(complexity.now, now_function),
+      ),
+    );
   }
   return parts.join(", ");
 }
 
 function describeMeasured(
-  { base, now, position_pct }: Measured,
   what: string,
+  { base, now, position_pct }: Measured,
+  baseText: string,
+  nowText: string,
 ): string {
-  const values = [...new Set([base, now])].filter((value) => value !== null);
   const share = position_pct === null ? "" : ` (${position_pct}%)`;
-  return `${what} ${values.join(" → ")}${share}`;
+  if (base === null || base === now) return `${what} ${nowText}${share}`;
+  if (now === null) return `${what} ${baseText}`;
+  return `${what} ${baseText} → ${nowText}${share}`;
 }
 
 function describeTests(facts: DeclarationFacts): string {
@@ -199,7 +221,7 @@ function describeTests(facts: DeclarationFacts): string {
   return parts.join(", ");
 }
 
-function describeUnknown({ unknown }: ChangeFacts): string {
+function describeUnknown({ list, unknown }: ChangeFacts): string {
   const lines: string[] = [];
   if (unknown.without_code.length > 0) {
     const types = unknown.without_code.map(
@@ -231,6 +253,11 @@ function describeUnknown({ unknown }: ChangeFacts): string {
       `Imports that lead to no file: ${firstOf([...new Set(sources)], LISTED)}`,
     );
   }
+  if (list.some(({ package_entries }) => package_entries.length > 0)) {
+    lines.push("Uses of package exports outside this repository");
+  }
   if (!unknown.is_coverage_measured) lines.push("Coverage wasn't measured");
-  return `### Unknown\n\n${lines.map((line) => `- ${line}`).join("\n")}`;
+  return lines.length === 0
+    ? ""
+    : `### Unknown\n\n${lines.map((line) => `- ${line}`).join("\n")}`;
 }

@@ -26,10 +26,8 @@ import {
   findFilesWithoutChange,
   sortChangedFiles,
 } from "./change-files";
-import { readUses } from "./change-uses";
-import type { Uses } from "./change-uses";
-import { findCallsOnUnknownClass } from "./impact-engine";
-import type { CallPlace } from "./impact-engine";
+import { findCallsOnUnknownClass, readUses } from "./change-uses";
+import type { CallPlace, Uses } from "./change-uses";
 import { createNearestTest } from "./nearest-test";
 import type { NearestTest } from "./nearest-test";
 import { readSnapshot } from "./read-snapshot";
@@ -62,7 +60,10 @@ export interface DeclarationFacts {
   export: "added" | "kept" | "none" | "removed";
   package_entries: string[];
   lines: Measured;
-  cognitive_complexity: Measured;
+  cognitive_complexity: Measured & {
+    base_function: string | null;
+    now_function: string | null;
+  };
   used_in: Uses;
   possible_calls: { count: number; first: CallPlace[] };
   nearest_test?: NearestTest | null;
@@ -289,7 +290,6 @@ function describeListed(
       after?.is_member === true
         ? (possibleCalls.get(memberName(after)) ?? [])
         : [];
-    const isFunction = declaration.cognitive_complexity !== null;
     const needsNearestTest =
       after !== undefined &&
       uses.test_files.length === 0 &&
@@ -309,20 +309,25 @@ function describeListed(
         base: before?.lines ?? null,
         now: after?.lines ?? null,
         position_pct:
-          isFunction && after !== undefined
-            ? positionOf("lines", after.lines)
-            : null,
+          after?.is_function === true ? positionOf("lines", after.lines) : null,
       },
       cognitive_complexity: {
-        base: before?.cognitive_complexity ?? null,
-        now: after?.cognitive_complexity ?? null,
+        base: before?.most_complex?.cognitive_complexity ?? null,
+        now: after?.most_complex?.cognitive_complexity ?? null,
         position_pct: positionOf(
           "cognitive_complexity",
-          after?.cognitive_complexity ?? null,
+          after?.most_complex?.cognitive_complexity ?? null,
         ),
+        base_function: before?.most_complex?.name ?? null,
+        now_function: after?.most_complex?.name ?? null,
       },
       used_in: uses,
-      possible_calls: { count: possible.length, first: possible.slice(0, 3) },
+      possible_calls: {
+        count: possible.length,
+        first: possible
+          .slice(0, 3)
+          .map(({ file_path, line_start }) => ({ file_path, line_start })),
+      },
       ...(needsNearestTest && { nearest_test: nearestTest(after.file_path) }),
       coverage_pct: after === undefined ? null : coverageOf(after),
     };

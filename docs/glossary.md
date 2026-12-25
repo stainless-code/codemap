@@ -136,6 +136,7 @@ Facts about a **change**: everything between the merge base with `--base <ref>` 
 - **changed**: other code. Comments and blank lines don't count (`only_comments`).
 - **moved**: the same name and kind went from one file to another with at least half of its lines. A file that Git calls renamed is the same file.
 - **outside the change**: files that don't differ from the merge base. `files_outside_change` counts those that use the declaration, without tests.
+- **cognitive complexity**: the highest one of a function in the declaration, which can be a local function or an object method. `now_function` names it. That keeps the position comparable with single functions.
 - **possible calls**: calls of a method of that name whose class isn't known, the `possible_calls` of `impact`.
 - **nearest test**: the first test file on the walk of `affected` from the declaration's file, for a declaration that no test uses.
 

@@ -2,7 +2,12 @@ import { CALLS_AST_ONLY_SQL } from "../db";
 import type { CodemapDatabase } from "../db";
 import type { Declaration } from "./change-declarations";
 import { createClassMembers } from "./class-members";
-import type { CallPlace } from "./impact-engine";
+import { CALLS_ON_UNKNOWN_CLASS_SQL } from "./impact-engine";
+
+export interface CallPlace {
+  file_path: string;
+  line_start: number;
+}
 
 export interface Uses {
   places: CallPlace[];
@@ -150,3 +155,17 @@ const isInside = (
 ): boolean =>
   path === file_path &&
   ranges.some(([start, end]) => line >= start && line <= end);
+
+export function findCallsOnUnknownClass(
+  db: CodemapDatabase,
+  names: Iterable<string>,
+): Map<string, CallPlace[]> {
+  const rows = db
+    .query<CallPlace & { name: string }>(
+      `SELECT DISTINCT r.name, c.id, c.file_path, c.line_start
+       ${CALLS_ON_UNKNOWN_CLASS_SQL}
+       ORDER BY c.file_path, c.line_start`,
+    )
+    .all(JSON.stringify([...new Set(names)]));
+  return Map.groupBy(rows, ({ name }) => name);
+}

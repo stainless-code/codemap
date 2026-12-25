@@ -36,17 +36,17 @@ Removed, and no file outside this change used them: `hasObjectPrototype`.
 
 One entry per declaration that was added, changed, removed or moved: functions, classes, components, types and constants at the top level of a file, and the methods of classes. A local function belongs to the function around it, a constructor to its class. Declarations in test files are not listed, the diff shows them.
 
-| Fact            | JSON                                 | Measured as                                                                                                                                                                                                                          |
-| --------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Changed         | `change`                             | The code differs. Changed comments and blank lines are only counted (`only_comments`)                                                                                                                                                |
-| Moved           | `moved_from`                         | Same name and kind in another file, with at least half of its lines                                                                                                                                                                  |
-| Other signature | `signature_changed`                  | Name, type, default or number of parameters, return type, type parameters                                                                                                                                                            |
-| Uses            | `used_in`                            | Files that call or name it, without tests, imports and the declaration itself. `files_outside_change` is how many of them this change doesn't touch. `through` names members of a base class or interface whose uses are counted too |
-| Unknown calls   | `possible_calls`                     | Calls of a method of that name where Codemap can't tell the class                                                                                                                                                                    |
-| Size            | `lines`, `cognitive_complexity`      | Before and now. `position_pct` is the [position](/recipes#numbers-with-context) in this project, for functions                                                                                                                       |
-| Tests           | `used_in.test_files`, `nearest_test` | Test files that use it. Without one, the test file with the shortest chain of imports to its file; `null` when there is none                                                                                                         |
-| Coverage        | `coverage_pct`                       | From `codemap ingest-coverage`, else `null`                                                                                                                                                                                          |
-| Exports         | `export`, `package_entries`          | Whether its file exports it, and the package entries that do                                                                                                                                                                         |
+| Fact | JSON | Measured as |
+| --- | --- | --- |
+| Changed | `change` | The code differs. Changed comments and blank lines are only counted (`only_comments`) |
+| Moved | `moved_from` | Same name and kind in another file, with at least half of its lines. `change` is `moved` when the code is the same, else `changed` |
+| Other signature | `signature_changed` | Name, type, default or number of parameters, return type, type parameters |
+| Uses | `used_in` | Files that call or name it, without tests, imports and the declaration itself. `files_outside_change` is how many of them this change doesn't touch. `through` names members of a base class or interface whose uses are counted too |
+| Unknown calls | `possible_calls` | Calls of a method of that name where Codemap can't tell the class |
+| Size | `lines`, `cognitive_complexity` | Before and now. `position_pct` is the [position](/recipes#numbers-with-context) in this project, for functions. The complexity is that of the most complex function in the declaration; `now_function` and `base_function` name it, for example a hook in a plugin |
+| Tests | `used_in.test_files`, `nearest_test` | Test files that use it. Without one, the test file with the shortest chain of imports to its file; `null` when there is none |
+| Coverage | `coverage_pct` | From `codemap ingest-coverage`, else `null` |
+| Exports | `export`, `package_entries` | Whether its file exports it, and the package entries that do |
 
 Around the list:
 
