@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { sep } from "node:path";
 
 import { gitSpawnEnv } from "../git-env";
+import { readLocalHistory } from "./git-tree";
 
 // External: git-lfs run by checkout would download pointer targets an
 // audit never reads; `lfs.skipSmudge` passes a real git-lfs's pointers
@@ -80,6 +81,13 @@ export function extractCommitFiles(opts: {
     );
   if (!names.some(underPrefix)) return null;
 
+  if (readLocalHistory(opts.gitTop) !== "contents") {
+    const download = downloadContents(opts);
+    if (download.status !== 0) {
+      return failed("diff-tree", download.stderr.toString().trim());
+    }
+  }
+
   const prefixPath = `${opts.destRoot.split(sep).join("/")}/`;
   const input = Buffer.from(
     names.map((name) => `${name}\0`).join(""),
@@ -100,4 +108,36 @@ export function extractCommitFiles(opts: {
   return checkout.status === 0
     ? null
     : failed("checkout-index", checkout.stderr.toString().trim());
+}
+
+/**
+ * External: in a partial clone `git checkout-index` downloads the missing files
+ * one by one, a diff downloads them all at once.
+ */
+function downloadContents(opts: {
+  gitTop: string;
+  sha: string;
+  prefixSegments: string[];
+  withJsonOutsidePrefix: boolean;
+}) {
+  const git = (...args: string[]) =>
+    spawnSync("git", args, {
+      cwd: opts.gitTop,
+      env: gitSpawnEnv(opts.gitTop),
+      input: "",
+    });
+  const emptyTree = git("hash-object", "-t", "tree", "--stdin")
+    .stdout.toString()
+    .trim();
+  const prefix = opts.prefixSegments.join("/");
+  return git(
+    "diff-tree",
+    "-r",
+    "--shortstat",
+    emptyTree,
+    opts.sha,
+    "--",
+    prefix === "" ? "." : `:(literal)${prefix}`,
+    ...(opts.withJsonOutsidePrefix ? [":(glob)**/*.json"] : []),
+  );
 }

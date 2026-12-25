@@ -1,0 +1,265 @@
+import { beforeAll, describe, expect, it } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, renameSync } from "node:fs";
+import { join } from "node:path";
+
+import {
+  clonePartially,
+  commitProjectFiles,
+  deterministicGitEnv,
+  gitRun,
+  initGitRepository,
+  writeProjectFiles,
+} from "../test-helpers/git-repo";
+import { tempDirs } from "../test-helpers/temp-dirs";
+import { extractCommitFiles } from "./audit-snapshot";
+
+const CLI = join(import.meta.dir, "../index.ts");
+const HISTORY =
+  "SELECT file_path, commit_count, lines_added, lines_removed, last_commit_at FROM file_churn ORDER BY file_path";
+const NO_LINES = "added and removed lines are not measured";
+const NO_LISTS = "lacks the file lists of old commits";
+const DAY = "2026-01-01T00:00:00.000Z";
+
+const tempDir = tempDirs();
+
+function row(
+  file: string,
+  commits: number,
+  added: number | null,
+  removed: number | null,
+) {
+  return {
+    file_path: file,
+    commit_count: commits,
+    lines_added: added,
+    lines_removed: removed,
+    last_commit_at: DAY,
+  };
+}
+
+function createClone(filter: "blob:none" | "tree:0") {
+  const parent = tempDir("partial-clone-");
+  const source = join(parent, "source");
+  const root = join(parent, "clone");
+  writeProjectFiles(source, {
+    ".gitignore": ".codemap/\n",
+    "a.ts": "export function a() {}\n",
+    "b.ts": "export const b = 1;\n",
+  });
+  initGitRepository(source);
+  commitProjectFiles(source, "one");
+  commitProjectFiles(source, "two", {
+    "a.ts": "export function a() {}\nexport const a2 = 2;\n",
+  });
+  gitRun(source, "switch", "-q", "-c", "side", "HEAD~1");
+  commitProjectFiles(source, "side one", { "c.ts": "export const c = 1;\n" });
+  commitProjectFiles(source, "side two", { "c.ts": "export const c = 2;\n" });
+  gitRun(source, "switch", "-q", "main");
+  clonePartially(source, root, filter);
+
+  const run = (...args: string[]) => {
+    const result = spawnSync(process.execPath, [CLI, "--root", root, ...args], {
+      encoding: "utf8",
+      env: { ...deterministicGitEnv(), CI: undefined },
+    });
+    return { ...result, answer: () => JSON.parse(result.stdout) as unknown };
+  };
+  const offline = (...args: string[]) => {
+    renameSync(source, `${source}-off`);
+    try {
+      return run(...args);
+    } finally {
+      renameSync(`${source}-off`, source);
+    }
+  };
+  return { source, root, run, offline };
+}
+
+function countDownloads(root: string): number {
+  return readdirSync(join(root, ".git", "objects", "pack")).filter((file) =>
+    file.endsWith(".promisor"),
+  ).length;
+}
+
+describe("a clone with --filter=blob:none", () => {
+  const { root, run, offline } = createClone("blob:none");
+  let downloads: number;
+
+  beforeAll(() => {
+    downloads = countDownloads(root);
+    const first = offline("--full");
+    expect(first.status, first.stderr).toBe(0);
+  });
+
+  it("counts the commits without a download, and no lines", () => {
+    const result = offline("query", "--json", HISTORY);
+    expect(result.answer()).toEqual([
+      row("a.ts", 2, null, null),
+      row("b.ts", 1, null, null),
+    ]);
+    expect(result.stderr).toContain(NO_LINES);
+    expect(countDownloads(root)).toBe(downloads);
+  });
+
+  it.each([
+    ["SELECT * FROM file_churn", true],
+    ["SELECT f.path, c.* FROM files f JOIN file_churn c", true],
+    ["SELECT SUM(lines_added) AS n FROM file_churn", true],
+    ["SELECT COUNT(*) AS n FROM file_churn", false],
+    ["SELECT commit_count * 2 AS n FROM file_churn", false],
+    ["SELECT * FROM files", false],
+  ])("%p says that lines are missing: %p", (sql, isTold) => {
+    const { stderr } = offline("query", "--json", sql);
+    expect(stderr.split(NO_LINES)).toHaveLength(isTold ? 2 : 1);
+  });
+
+  it("ranks by commits without a message", () => {
+    const result = offline("query", "--json", "--recipe", "churn-complexity");
+    expect(result.answer()).toMatchObject([
+      { file_path: "a.ts", weighted_commits: 2, churn_complexity_score: 2 },
+    ]);
+    expect(result.stderr).not.toContain("partial clone");
+  });
+
+  it("fails a gate on lines instead of passing it", () => {
+    writeProjectFiles(root, {
+      ".codemap/config.json": JSON.stringify({
+        gates: [
+          {
+            name: "Lines",
+            level: "error",
+            sql: "SELECT file_path FROM file_churn WHERE lines_added > 0",
+          },
+        ],
+      }),
+    });
+    const result = offline("gate");
+    writeProjectFiles(root, { ".codemap/config.json": "{}" });
+    expect(result.status).not.toBe(0);
+    expect(result.stdout + result.stderr).toContain(NO_LINES);
+  });
+
+  it("adds a new commit the same way", () => {
+    commitProjectFiles(root, "three", { "b.ts": "export const b = 3;\n" });
+    expect(offline("query", "--json", HISTORY).answer()).toEqual([
+      row("a.ts", 2, null, null),
+      row("b.ts", 2, null, null),
+    ]);
+  });
+
+  it("follows a branch switch", () => {
+    gitRun(root, "switch", "-q", "side");
+    expect(offline("query", "--json", HISTORY).answer()).toEqual([
+      row("a.ts", 1, null, null),
+      row("b.ts", 1, null, null),
+      row("c.ts", 2, null, null),
+    ]);
+    gitRun(root, "switch", "-q", "main");
+    expect(offline("query", "--json", HISTORY).answer()).toEqual([
+      row("a.ts", 2, null, null),
+      row("b.ts", 2, null, null),
+    ]);
+  });
+
+  it("measures all lines once the clone is complete", () => {
+    gitRun(root, "config", "--unset", "remote.origin.partialclonefilter");
+    gitRun(root, "fetch", "-q", "--refetch");
+    commitProjectFiles(root, "four", { "b.ts": "export const b = 4;\n" });
+    const result = run("query", "--json", HISTORY);
+    expect(result.answer()).toEqual([
+      row("a.ts", 2, 2, 0),
+      row("b.ts", 3, 3, 2),
+    ]);
+    expect(result.stderr).not.toContain("partial clone");
+  });
+});
+
+it("downloads nothing for a clone that lost its filter setting", () => {
+  const { root, run } = createClone("blob:none");
+  gitRun(root, "config", "--unset", "remote.origin.partialclonefilter");
+  const downloads = countDownloads(root);
+  const result = run("--full");
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stderr).toContain("[churn] skipped: git log failed");
+  expect(countDownloads(root)).toBe(downloads);
+});
+
+describe("a clone with --filter=tree:0", () => {
+  const { root, offline } = createClone("tree:0");
+  let downloads: number;
+
+  beforeAll(() => {
+    downloads = countDownloads(root);
+    const first = offline("--full");
+    expect(first.status, first.stderr).toBe(0);
+    expect(first.stderr).toContain(NO_LISTS);
+  });
+
+  const expectNoHistory = () => {
+    const result = offline("query", "--json", HISTORY);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.answer()).toEqual([]);
+    expect(result.stderr).toContain(NO_LISTS);
+  };
+
+  it("reads the files, and says why there is no history", () => {
+    expectNoHistory();
+    expect(
+      offline("query", "--json", "SELECT path FROM files").answer(),
+    ).toHaveLength(2);
+    expect(offline("context").stdout).toContain(NO_LISTS);
+    expect(countDownloads(root)).toBe(downloads);
+  });
+
+  it("stays so after a commit and a branch switch", () => {
+    commitProjectFiles(root, "three", { "b.ts": "export const b = 3;\n" });
+    expectNoHistory();
+    gitRun(root, "switch", "-q", "side");
+    expectNoHistory();
+  });
+});
+
+describe.each(["blob:none", "tree:0"] as const)(
+  "the files of an old commit in a clone with --filter=%s",
+  (filter) => {
+    it("come in one download, and only those of the project", () => {
+      const parent = tempDir("partial-base-");
+      const source = join(parent, "source");
+      const root = join(parent, "clone");
+      const names = Array.from({ length: 5 }, (_, i) => `file-${i}.ts`);
+      const files = (text: string) =>
+        Object.fromEntries([
+          ...names.map((name) => [`app/${name}`, `${text} ${name}\n`]),
+          ["package.json", `{ "name": "${text}" }\n`],
+          ["other/large.ts", `${text} large\n`],
+        ]);
+      writeProjectFiles(source, files("old"));
+      initGitRepository(source);
+      const sha = commitProjectFiles(source, "old");
+      const large = gitRun(source, "rev-parse", "HEAD:other/large.ts");
+      commitProjectFiles(source, "new", files("new"));
+      clonePartially(source, root, filter);
+      gitRun(root, "ls-tree", "-r", sha);
+      const downloads = countDownloads(root);
+
+      const destRoot = join(parent, "base");
+      const error = extractCommitFiles({
+        gitTop: root,
+        sha,
+        prefixSegments: ["app"],
+        withJsonOutsidePrefix: true,
+        destRoot,
+        indexPath: join(parent, "index"),
+      });
+
+      expect(error).toBeNull();
+      expect(readdirSync(join(destRoot, "app")).toSorted()).toEqual(names);
+      expect(existsSync(join(destRoot, "package.json"))).toBeTrue();
+      expect(countDownloads(root)).toBe(downloads + 1);
+      expect(
+        gitRun(root, "rev-list", "--objects", "--all", "--missing=print"),
+      ).toContain(`?${large}`);
+    });
+  },
+);

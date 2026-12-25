@@ -215,6 +215,35 @@ function commonDirOf(gitDir: string): string {
   }
 }
 
+export type LocalHistory = "contents" | "names" | "commits";
+
+/**
+ * External: which objects a partial clone has depends on what Git downloaded
+ * since. Only its filter gives the same answer every time.
+ */
+export function readLocalHistory(root: string): LocalHistory {
+  const filters = readCloneFilters(root);
+  if (filters.length === 0) return "contents";
+  return filters.every((filter) => filter.startsWith("blob:"))
+    ? "names"
+    : "commits";
+}
+
+function readCloneFilters(root: string): string[] {
+  const gitDir = findRepository(root)?.gitDir;
+  if (gitDir === undefined) return [];
+  let config: string;
+  try {
+    config = readFileSync(join(commonDirOf(gitDir), "config"), "utf8");
+  } catch {
+    // External: Git works without this file, and reports one that it can't read.
+    return [];
+  }
+  return [
+    ...config.matchAll(/^\s*partialclonefilter\s*=\s*"?([^\s"]+)/gim),
+  ].map(([, filter]) => filter!);
+}
+
 export function findOuterIgnoreFiles(root: string): string[] {
   const result = git(root, ["rev-parse", "--show-cdup", "--git-dir"]);
   if (result === undefined) return [];

@@ -340,7 +340,7 @@ describe("refreshFileChurn", () => {
         indexed_at: 1,
       });
       setMeta(db, META_CHURN_INDEXED_COMMIT, head);
-      setMeta(db, META_CHURN_CONFIG_FINGERPRINT, "90|");
+      setMeta(db, META_CHURN_CONFIG_FINGERPRINT, "90||contents");
 
       const result = refreshFileChurn(db, {
         projectRoot,
@@ -906,7 +906,7 @@ describe("refreshFileChurn", () => {
         .query<{ c: number }>("SELECT COUNT(*) AS c FROM file_churn")
         .get()?.c;
       expect(afterCount).toBe(fullCount);
-      expect(getMeta(db, META_CHURN_CONFIG_FINGERPRINT)).toBe("90|");
+      expect(getMeta(db, META_CHURN_CONFIG_FINGERPRINT)).toBe("90||contents");
     } finally {
       closeDb(db);
     }
@@ -1482,7 +1482,7 @@ describe("ingested churn preservation", () => {
           .get("src/a.ts"),
       ).toEqual({ commit_count: 42 });
 
-      setMeta(db, META_CHURN_CONFIG_FINGERPRINT, "90|");
+      setMeta(db, META_CHURN_CONFIG_FINGERPRINT, "90||contents");
       writeFileSync(join(projectRoot, "src/b.ts"), "export const b = 1;\n");
       git(["add", "src/b.ts"]);
       git(["commit", "-m", "add b", "--no-gpg-sign"]);

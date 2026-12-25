@@ -4,10 +4,11 @@ import { includeNoMatchMessage, isDefaultInclude } from "../config";
 import { getMeta, META_CLONES_ENABLED_KEY, META_FTS5_ENABLED_KEY } from "../db";
 import type { CodemapDatabase } from "../db";
 import { getChurnFilePath, getCodemapConfig } from "../runtime";
+import { readLocalHistory } from "./git-tree";
 import type { QueryBindValue } from "./query-engine";
 import { getQueryRecipeParams } from "./query-recipes";
 import type { RecipeParam } from "./query-recipes";
-import { sqlSources } from "./sql-sources";
+import { sqlSources, sqlTokens } from "./sql-sources";
 
 export interface MissingData {
   message: string;
@@ -25,7 +26,7 @@ export const EXPORT_RECIPES: ReadonlySet<string> = new Set([
 const SOURCES: readonly {
   tables: readonly string[];
   isMissing: (db: CodemapDatabase) => boolean;
-  message: string;
+  message: string | (() => string);
 }[] = [
   {
     tables: ["clone_groups", "clone_instances", "clone_token_streams"],
@@ -48,10 +49,15 @@ const SOURCES: readonly {
   {
     tables: ["file_churn"],
     isMissing: (db) => isEmpty(db, "file_churn"),
-    message:
-      "The index has no Git history, so this answer says nothing about changes. Run Codemap in a Git repository, or load the history with `codemap ingest-churn <file>`.",
+    message: noHistoryMessage,
   },
 ];
+
+export const NO_FILE_LISTS =
+  "This partial clone lacks the file lists of old commits, so Codemap didn't read the Git history and this answer says nothing about changes. Clone with `--filter=blob:none` or without a filter, or load the history with `codemap ingest-churn <file>`.";
+
+const NO_CHANGED_LINES =
+  "This partial clone lacks the contents of old files, so added and removed lines are not measured in this answer (null). Commit counts and dates are complete. To measure the lines, clone without `--filter`.";
 
 const RULE_RECIPE = "rule-violations";
 
@@ -98,18 +104,22 @@ export function findMissingData(
     recipeId === undefined
       ? tables
       : new Set(sources.map(({ table }) => table));
-  const missingChurnFile = missingChurnFilePath();
   const missing: MissingData[] = SOURCES.filter(
     (source) =>
       source.tables.some((table) => reported.has(table)) &&
       source.isMissing(db),
   ).map((source) => ({
     message:
-      source.tables.includes("file_churn") && missingChurnFile !== null
-        ? `The configured churn file ${missingChurnFile} does not exist, and the index has no churn rows, so this answer says nothing about changes. Run Codemap in a Git repository, or load the history with \`codemap ingest-churn <file>\`.`
-        : source.message,
+      typeof source.message === "string" ? source.message : source.message(),
     isBlind: source.tables.some((table) => tables.has(table)),
   }));
+  const lines = reported.has("file_churn") ? changedLinesIn(sql) : undefined;
+  if (lines !== undefined && hasUnmeasuredLines(db)) {
+    missing.push({
+      message: NO_CHANGED_LINES,
+      isBlind: lines === "used" && tables.has("file_churn"),
+    });
+  }
   const rules = missingRules(
     db,
     tables,
@@ -135,9 +145,34 @@ function missingInclude(db: CodemapDatabase): MissingData | undefined {
   };
 }
 
-function missingChurnFilePath(): string | null {
+function noHistoryMessage(): string {
   const churnFile = getChurnFilePath();
-  return churnFile !== null && !existsSync(churnFile) ? churnFile : null;
+  if (churnFile !== null && !existsSync(churnFile)) {
+    return `The configured churn file ${churnFile} does not exist, and the index has no churn rows, so this answer says nothing about changes. Run Codemap in a Git repository, or load the history with \`codemap ingest-churn <file>\`.`;
+  }
+  return readLocalHistory(getCodemapConfig().root) === "commits"
+    ? NO_FILE_LISTS
+    : "The index has no Git history, so this answer says nothing about changes. Run Codemap in a Git repository, or load the history with `codemap ingest-churn <file>`.";
+}
+
+function hasUnmeasuredLines(db: CodemapDatabase): boolean {
+  const row = db
+    .query(
+      "SELECT 1 FROM file_churn WHERE source = 'git' AND lines_added IS NULL LIMIT 1",
+    )
+    .get();
+  return row != null;
+}
+
+function changedLinesIn(sql: string): "used" | "shown" | undefined {
+  const text = sqlTokens(sql).join(" ");
+  if (/\blines_(?:added|removed)\b/i.test(text)) return "used";
+  const showsAll = text
+    .split(/\bSELECT /i)
+    .some((select) =>
+      /(?:^|[.,] |\b(?:DISTINCT|ALL) )\* .*\bfile_churn\b/is.test(select),
+    );
+  return showsAll ? "shown" : undefined;
 }
 
 function isEmpty(db: CodemapDatabase, table: "coverage" | "file_churn") {
