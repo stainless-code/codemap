@@ -38,3 +38,47 @@ Limits written down before measuring. The code of the probes is thrown away.
 | A. 50 tokens instead of 75  | 0 wrong statements. At most twice as many entries for code outside of tests. Of 30 new entries picked at random, at least 20 are code that somebody copied and adapted, and at most 10 are lists or code that a framework asks for          |
 | B. Cost inside the index    | One changed file: at most 50 ms more for 99 of 100 files. 200 changed files: at most 25 % more. To be on by default also: first index at most 25 % more time and instructions, index file at most 25 % larger                               |
 | C. Useful for pull requests | At least one in ten changed functions gets an answer, and at least 5 of the 15 pull requests get one. At least half of the answers read name places that a reviewer would want to look at. At least one change that was forgotten in a copy |
+
+### Results, 2026-12-25
+
+The code of the probes is on the local branch `probe/copied-code` and isn't pushed.
+
+**A. 50 tokens instead of 75: 0 wrong, but slightly more than twice as many entries.**
+
+| Repository | Code: 75 | Code: 50 | Of these new | Tests: 75 | Tests: 50 |
+| ---------- | -------- | -------- | ------------ | --------- | --------- |
+| outline    | 61       | 130      | 58           | 186       | 581       |
+| cal.com    | 118      | 276      | 142          | 393       | 841       |
+| n8n        | 745      | 1,560    | 699          | 2,374     | 6,940     |
+| vscode     | 642      | 1,392    | 688          | 2,588     | 6,929     |
+| zod        | 90       | 120      | 17           | 67        | 139       |
+
+Together 2.1 times as many entries for code, with a limit of 2. Of 30 random new entries, 26 are adapted code and 4 are lists or set-up. The new ones are as good as the old ones. A person can read the list of outline, cal.com and zod. Nobody reads 1,392 or 1,560 entries, and with 75 tokens it is still 642 and 745. Tests are three quarters of the list and more.
+
+**B. Cost inside the index: updates are within the limit, the first index is not.**
+
+|                               | cal.com            | n8n                    | Limit     |
+| ----------------------------- | ------------------ | ---------------------- | --------- |
+| First index, time             | 6.1 → 6.7 s, +9 %  | 72.8 → 78.3 s, +8 %    | +25 %     |
+| First index, instructions     | +29 %              | +26 %                  | +25 %     |
+| First index, processor time   | +37 %              | +34 %                  |           |
+| Index file                    | 347 → 364 MB, +5 % | 4,689 → 4,895 MB, +4 % | +25 %     |
+| One changed file, median      | +2 ms              | not measurable         | +50 ms    |
+| One changed file, 95 %        | +12 ms             | +33 ms                 | +50 ms    |
+| One changed file, most of 100 | +30 ms             | +53 ms                 | 99 of 100 |
+| 200 changed files, time       | +5 %               | +6 %                   | +25 %     |
+
+The times of n8n vary a lot: in a first round the 95 % were +73 ms, but also +44 ms for a variant that worked less than 1 ms longer. The work itself takes 2 ms in the median and 15 ms for 95 of 100 files. `PipedriveV1.node.ts` needs 78 ms and is an exception. After all updates the stored pairs were the same as in a fresh index.
+
+**C. Useful for pull requests: rarely.** The first three pull requests merged since 2026-08-10 that change at least three functions, in outline, cal.com, n8n, vscode and zod. In cal.com only two do, so the third changes two functions. The history of vscode begins on 2026-11-05.
+
+| What                                  | Found          | Limit |
+| ------------------------------------- | -------------- | ----- |
+| Changed functions with an answer      | 11 of 140, 8 % | 10 %  |
+| Pull requests with an answer          | 5 of 15        | 5     |
+| Answers that a reviewer would look at | 6 of 11        | half  |
+| Changes that were forgotten in a copy | 0              | 1     |
+
+Because 15 are few, a script looked at 804 more or less consecutive pull requests by the same rule for size: 4 % of 5,288 changed functions have an answer. In 32 pull requests a changed line stands in a copy as well, in 14 of them a copy kept the old line. Read one by one, 2 were forgotten, both in zod: [#6177](https://github.com/colinhacks/zod/pull/6177) says "exactly 2 items" only in English, and [#5906](https://github.com/colinhacks/zod/pull/5906) names `Infinity` only in English. German still had the old lines on 2026-12-23. The others were meant to differ. No later commit repaired one.
+
+**What follows.** The engine is right and cheap enough for updates, but a list and an index for everybody cost more than they give. Recommended is a smaller feature: off by default, no list and no gate, and one answer for a change: "this line that you changed also stands there, unchanged". The owner decides.
