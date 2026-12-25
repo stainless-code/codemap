@@ -1,9 +1,18 @@
 #!/usr/bin/env bun
+import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { hasOtherContent } from "../src/copies/compare";
 import { findCopies } from "../src/copies/find-copies";
-import { LONG_FROM_TOKENS, readCorpus, REPOSITORIES } from "./copies/corpus";
+import {
+  folderOf,
+  LONG_FROM_TOKENS,
+  readCorpus,
+  REPOSITORIES,
+} from "./copies/corpus";
 import type { Corpus } from "./copies/corpus";
 import {
   findingsAt,
@@ -18,9 +27,11 @@ import type { Label } from "./copies/labels";
 import { CHANGED_TEXTS, KINDS, plantCopies } from "./copies/planted";
 import type { PlantedCopy } from "./copies/planted";
 import { measureSpeed } from "./copies/speed";
+import { statementsOf } from "./copies/statements";
 import { checkUnchanged } from "./copies/unchanged";
 
 const MAX_UPDATE_MS = 50;
+const CHECKER = join(import.meta.dirname, "check-copies.ts");
 const SETS = ["tuning", "held-out", "fresh"] as const;
 
 const USAGE = `usage: bun scripts/measure-copies.ts <command> [<repository or set>...]
@@ -33,6 +44,7 @@ Sets: ${SETS.join(", ")}. Without one, all repositories.
   sheet       print the code of the labelled findings, without label and reason
   planted     hide changed copies in the code and count which are found and listed
   unchanged   rename, move and reformat code and count places before and after
+  check       let check-copies.ts confirm every statement about the findings
   speed       time, memory and index size, and the time after one changed file
 
 The repositories are cloned into the temporary folder and stay there.`;
@@ -234,12 +246,23 @@ one changed file, for each file: median ${at(0.5)}, 99 % ${at(0.99)}, slowest ${
   }
 }
 
+function checkStatements(corpora: Iterable<Corpus>): void {
+  for (const corpus of corpora) {
+    const path = join(tmpdir(), `codemap-copies-${corpus.name}.jsonl`);
+    writeFileSync(path, `${statementsOf(corpus).join("\n")}\n`);
+    spawnSync(process.execPath, [CHECKER, folderOf(corpus.name), path], {
+      stdio: "inherit",
+    });
+  }
+}
+
 const COMMANDS: Record<string, (corpora: Iterable<Corpus>) => void> = {
   sample: addSample,
   sheet: printSheet,
   planted: showPlanted,
   unchanged: showUnchanged,
   speed: showSpeed,
+  check: checkStatements,
 };
 
 const { positionals } = parseArgs({ allowPositionals: true });

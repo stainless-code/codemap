@@ -45,7 +45,6 @@ it("finds copies in the lines of any language", () => {
     a: { startLine: 1, endLine: 13 },
     b: { startLine: 1, endLine: 13 },
     tokens: 63,
-    logic: 13,
     similarity: 1,
     changedNames: 1,
   });

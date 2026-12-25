@@ -46,7 +46,6 @@ describe("findCopies", () => {
       similarity: 1,
       changedNames: 0,
       changedValues: 0,
-      changedLines: 0,
     });
   });
 
@@ -65,7 +64,7 @@ describe("findCopies", () => {
     expect(copy).toMatchObject({
       changedNames: 2,
       changedValues: 2,
-      changedLines: 1,
+      similarity: 59 / 65,
     });
     expect(placesOf(copy!)).toEqual(["a.ts:1-15", "b.ts:1-16"]);
   });
@@ -85,7 +84,7 @@ describe("findCopies", () => {
       "a.ts": TOTAL,
       "b.ts": edited(["notify(total, tax)", "notify(tax, total)"]),
     });
-    expect(copy).toMatchObject({ changedNames: 0, changedLines: 1 });
+    expect(copy).toMatchObject({ changedNames: 0, similarity: 57 / 61 });
   });
 
   it("lets a name stand for another one once it is declared again", () => {
@@ -121,9 +120,7 @@ describe("findCopies", () => {
       { "a.ts": one, "b.ts": other },
       { "a.ts": other, "b.ts": one },
     ]) {
-      expect(copiesIn(files)).toMatchObject([
-        { similarity: 1, changedLines: 0 },
-      ]);
+      expect(copiesIn(files)).toMatchObject([{ similarity: 1 }]);
     }
   });
 
@@ -132,7 +129,7 @@ describe("findCopies", () => {
       "a.ts": TOTAL,
       "b.ts": edited(["let total = 0;", "let total = start();"]),
     });
-    expect(copy).toMatchObject({ changedLines: 1 });
+    expect(copy).toMatchObject({ similarity: 58 / 62 });
     expect(placesOf(copy!)).toEqual(["a.ts:1-15", "b.ts:1-15"]);
   });
 
@@ -193,14 +190,14 @@ describe("findCopies", () => {
     const code = (own: string) =>
       [
         ...steps(8, "queue", "queue"),
-        `${own}.open(${own}.first, ${own}.last, ${own}.next);`,
+        ...steps(3, own, own),
         "save(state.first, state.last);",
       ].join("\n");
     const [copy] = copiesIn({ "a.ts": code("left"), "b.ts": code("right") });
     expect(placesOf(copy!)).toEqual(["a.ts:1-8", "b.ts:1-8"]);
   });
 
-  it("doesn't count a tiny line that two changed parts have in common", () => {
+  it("counts a tiny line that is the same between two changed ones", () => {
     const code = (...changed: string[]) =>
       [
         ...steps(8, "queue", "queue"),
@@ -211,7 +208,7 @@ describe("findCopies", () => {
       "a.ts": code("left.open(1, 2, 3);", "stop();"),
       "b.ts": code("stop();", "right.close(1, 2, 3);"),
     });
-    expect(copy).toMatchObject({ tokens: 128, changedLines: 2 });
+    expect(copy).toMatchObject({ tokens: 130, similarity: 130 / 136 });
   });
 
   it("finds a copy after a line that ties the names in another way", () => {
@@ -281,6 +278,41 @@ describe("findCopies", () => {
       copiesIn({ "a.ts": table("px"), "b.ts": table("px") }).map(placesOf),
     ).toEqual([["a.ts:1-32", "b.ts:1-32"]]);
     expect(copiesIn({ "a.ts": table("px"), "b.ts": table("em") })).toEqual([]);
+  });
+
+  it("finds plain data with one other value", () => {
+    const table = (last: number) =>
+      `export const sizes = {\n${Array.from(
+        { length: 30 },
+        (_, at) => `  size${at}: ${at === 29 ? last : at},`,
+      ).join("\n")}\n};`;
+    expect(copiesIn({ "a.ts": table(1), "b.ts": table(2) })).toMatchObject([
+      { changedValues: 1, similarity: 60 / 62 },
+    ]);
+  });
+
+  it("finds no list of other names", () => {
+    const list = (own: string) => {
+      const names = Array.from({ length: 60 }, (_, at) => `${own}${at}`);
+      return `export function all(${names.join(", ")}) { return ${names.join(" + ")}; }`;
+    };
+    expect(copiesIn({ "a.ts": list("a"), "b.ts": list("b") })).toEqual([]);
+  });
+
+  it("wants the same code in the same block", () => {
+    const code = (inner: number) => {
+      const lines = steps(8, "state", "state");
+      return `function run(state) { if (state.isOpen) { ${lines.slice(0, inner).join(" ")} } ${lines.slice(inner).join(" ")} }`;
+    };
+    const [copy] = copiesIn({ "a.ts": code(4), "b.ts": code(7) });
+    expect(copy).toBeUndefined();
+  });
+
+  it("reports whole statements", () => {
+    const code = (own: string) =>
+      `function first(state) {\n${steps(9, "state", "state").join("\n")}\n${Array.from({ length: 30 }, (_, at) => `${own}${at}(${own});`).join("\n")}\n}`;
+    const [copy] = copiesIn({ "a.ts": code("left"), "b.ts": code("right") });
+    expect(placesOf(copy!)).toEqual(["a.ts:2-10", "b.ts:2-10"]);
   });
 
   it("counts calls that differ only in their values once", () => {

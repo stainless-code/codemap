@@ -22,7 +22,7 @@ describe("extractCopyLines", () => {
         "};",
       ].join("\n"),
     );
-    expect([...lines.startLines]).toEqual([1, 2, 3, 3, 4, 4, 7, 8, 9, 10]);
+    expect([...lines.startLines]).toEqual([1, 2, 3, 3, 3, 4, 7, 8, 9, 10]);
     expect([...lines.endLines]).toEqual([6, 5, 4, 3, 4, 4, 11, 8, 9, 10]);
     expect([...lines.parents]).toEqual([-1, 0, 1, 2, 2, 4, -1, 6, 6, 6]);
     expect([...lines.lastInside]).toEqual([5, 5, 5, 3, 5, 5, 9, 7, 8, 9]);
@@ -115,8 +115,43 @@ describe("extractCopyLines", () => {
     ["the number of arguments", "run(a, b);", "run(a);"],
     ["else if", "if (a) b(); else if (c) d();", "if (a) b(); if (c) d();"],
     ["await", "run();", "await run();"],
+    [
+      "a method and a function",
+      "run({ a() {} });",
+      "run({ a: function () {} });",
+    ],
+    ["an object and a block", "run(() => ({}));", "run(() => {});"],
+    ["a fragment", "<><Row /></>;", "<Row />;"],
+    ["text before and after an element", "<p>a<b /></p>;", "<p><b />a</p>;"],
+    ["an enum member", "enum Size { Small }", "enum Size { Large }"],
+    [
+      "names after one of them is declared again",
+      "function a(x, y) { (x) => run(x, y); }",
+      "function a(x, y) { (x) => run(x, x); }",
+    ],
   ])("sees a difference in %s", (_, before, after) => {
     expect(hashes(before)).not.toEqual(hashes(after));
+  });
+
+  it("puts the branches of a statement into different blocks", () => {
+    const { parents, slots } = copyLinesFrom(
+      "if (a) { b(); } else { c(); } try { d(); } catch { e(); } finally { f(); }",
+    );
+    expect([...parents]).toEqual([-1, 0, 0, 2, -1, 4, 4, 6, 4, 8]);
+    expect([...slots]).toEqual([1, 1, 2, 1, 1, 1, 2, 1, 3, 1]);
+  });
+
+  it("ends the block of an element inside an expression", () => {
+    const { parents, slots } = copyLinesFrom(
+      "<div>{isOpen && <Row />}<Field /></div>;",
+    );
+    expect([...parents]).toEqual([-1, 0, 1, 2, 1]);
+    expect([...slots]).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  it("writes a chain of the same operator as one list", () => {
+    expect([...copyLinesFrom("a + b + c + d;").logic]).toEqual([1]);
+    expect([...copyLinesFrom("a + b * c + d;").logic]).toEqual([2]);
   });
 
   it("keeps texts and numbers apart from the line", () => {

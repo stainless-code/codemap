@@ -18,9 +18,11 @@ import type { Corpus } from "./corpus";
 
 const COLUMNS = {
   hashes: Float64Array,
+  texts: Uint32Array,
   tokens: Uint32Array,
   logic: Uint32Array,
   parents: Int32Array,
+  slots: Uint32Array,
   lastInside: Uint32Array,
   startLines: Uint32Array,
   endLines: Uint32Array,
@@ -31,10 +33,17 @@ const COLUMNS = {
   values: Uint32Array,
 } satisfies Record<keyof CopyLines, unknown>;
 const NAMES = Object.keys(COLUMNS) as (keyof CopyLines)[];
-const IS_HASH = new Set<keyof CopyLines>(["hashes", "names", "values"]);
+const IS_HASH = new Set<keyof CopyLines>([
+  "hashes",
+  "texts",
+  "names",
+  "values",
+]);
 
 function pack(lines: CopyLines): Uint8Array {
-  const isSmall = lines.endLines.every((line) => line < 2 ** 15);
+  const isSmall = NAMES.every(
+    (name) => IS_HASH.has(name) || lines[name].every((at) => at < 2 ** 15),
+  );
   const Small = isSmall ? Int16Array : Int32Array;
   const columns = NAMES.map((name) =>
     IS_HASH.has(name) ? lines[name] : Small.from(lines[name]),

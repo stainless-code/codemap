@@ -59,9 +59,11 @@ function git(folder: string, ...args: string[]): string {
   return result.stdout;
 }
 
+export const folderOf = (name: string): string => join(WORK_DIR, name);
+
 function fetchRepository(name: string): string {
   const { url, commit } = REPOSITORIES[name]!;
-  const folder = join(WORK_DIR, name);
+  const folder = folderOf(name);
   if (!existsSync(join(folder, ".git"))) {
     console.error(`Fetching ${name}…`);
     mkdirSync(folder, { recursive: true });

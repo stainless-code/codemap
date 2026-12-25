@@ -2,9 +2,11 @@ import { Hasher } from "./hasher";
 
 export interface CopyLines {
   hashes: Float64Array;
+  texts: Uint32Array;
   tokens: Uint32Array;
   logic: Uint32Array;
   parents: Int32Array;
+  slots: Uint32Array;
   lastInside: Uint32Array;
   startLines: Uint32Array;
   endLines: Uint32Array;
@@ -13,6 +15,13 @@ export interface CopyLines {
   names: Uint32Array;
   valueOffsets: Uint32Array;
   values: Uint32Array;
+}
+
+export interface Origin {
+  starts: number[];
+  ends: number[];
+  sourceLines: number[][];
+  texts: Map<number, string>;
 }
 
 interface Part {
@@ -27,11 +36,17 @@ interface Draft {
   logic: number;
   parts: Part[];
   values: number[];
+  slots: number;
+  slot: number;
+  block: number;
+  partsInBlock: number;
+  sourceLines: number[];
   inside: Draft[];
 }
 
 interface Line extends Draft {
   hash: number;
+  text: number;
   declared: number[];
   used: number[];
   parent: number;
@@ -39,28 +54,34 @@ interface Line extends Draft {
 }
 
 const LARGE_FROM = 8;
+const BLOCK: Part = { role: "fixed", text: "{…}" };
+const OWN_LINE: Part = { role: "fixed", text: "…" };
 
 const hashOf = (text: string): number => new Hasher().text(text).bits32();
 
 function hashWithNamePattern(
-  parts: readonly Part[],
+  { parts, values }: Draft,
   localNames: ReadonlySet<string>,
 ) {
   const hasher = new Hasher();
+  const text = new Hasher();
   const slots = new Map<string, number>();
+  let nextSlot = 0;
   const declared: number[] = [];
   const used: number[] = [];
-  for (const { role, text } of parts) {
-    if (role === "fixed") hasher.text(text);
-    else if (!localNames.has(text)) hasher.text(`outside ${text}`);
+  for (const { role, text: word } of parts) {
+    text.text(role === "fixed" ? word : `name ${word}`);
+    if (role === "fixed") hasher.text(word);
+    else if (!localNames.has(word)) hasher.text(`outside ${word}`);
     else {
-      if (role === "declared") declared.push(hashOf(text));
-      else if (!slots.has(text)) used.push(hashOf(text));
-      if (role === "declared" || !slots.has(text)) slots.set(text, slots.size);
-      hasher.text(`${role} ${slots.get(text)}`);
+      if (role === "declared") declared.push(hashOf(word));
+      else if (!slots.has(word)) used.push(hashOf(word));
+      if (role === "declared" || !slots.has(word)) slots.set(word, nextSlot++);
+      hasher.text(`${role} ${slots.get(word)}`);
     }
   }
-  return { hash: hasher.bits53(), declared, used };
+  for (const value of values) text.number(value);
+  return { hash: hasher.bits53(), text: text.bits32(), declared, used };
 }
 
 function offsetsOf(lists: readonly (readonly number[])[]): Uint32Array {
@@ -75,32 +96,50 @@ export class CopyLineWriter {
   readonly #lines: Line[] = [];
   readonly #open: Draft[] = [];
   readonly #lineAt: (offset: number) => number;
+  readonly #origin: Origin | undefined;
   #localNames = new Set<string>();
 
-  constructor(lineAt: (offset: number) => number) {
+  constructor(lineAt: (offset: number) => number, origin?: Origin) {
     this.#lineAt = lineAt;
+    this.#origin = origin;
   }
 
   scopeOfNames(start: number, end: number, write: () => void): void {
-    const scope = this.#write(start, end, write);
+    const scope = this.#write(start, end, () => this.block(write));
     for (const draft of scope.inside) this.#finishLine(draft, -1);
     this.#localNames = new Set();
   }
 
   line(start: number, end: number, write: () => void): void {
     const draft = this.#write(start, end, write);
-    this.#current().inside.push(draft);
+    const line = this.#current();
+    draft.slot = this.#slotForNextLine(line);
+    line.inside.push(draft);
+  }
+
+  branch(start: number, end: number, write: () => void): void {
+    const draft = this.#write(start, end, write);
+    const line = this.#current();
+    draft.slot = ++line.slots;
+    line.inside.push(draft);
+  }
+
+  block(write: () => void): void {
+    const line = this.#current();
+    this.#within(line, this.#newSlot(line), write);
   }
 
   ownLineIfLarge(start: number, end: number, write: () => void): void {
     const line = this.#current();
-    const { tokens, logic } = line;
-    const [parts, values, inside] = [
+    const { tokens, logic, slots } = line;
+    const [parts, values, inside, sourceLines] = [
       line.parts.length,
       line.values.length,
       line.inside.length,
+      line.sourceLines.length,
     ];
-    write();
+    this.#addSourceLines(line, start, end);
+    this.#within(line, 0, write);
     if (line.tokens - tokens < LARGE_FROM) return;
     const own: Draft = {
       start,
@@ -109,12 +148,23 @@ export class CopyLineWriter {
       logic: line.logic - logic,
       parts: line.parts.splice(parts),
       values: line.values.splice(values),
+      slots: line.slots - slots,
+      slot: slots + 1,
+      block: 0,
+      partsInBlock: 0,
+      sourceLines: line.sourceLines.splice(sourceLines),
       inside: line.inside.splice(inside),
     };
+    for (const inner of own.inside) inner.slot -= slots;
     line.tokens = tokens;
     line.logic = logic;
-    line.parts.push({ role: "fixed", text: "…" });
+    line.slots = slots + 1;
+    line.parts.push(OWN_LINE);
     line.inside.push(own);
+  }
+
+  placeAt(start: number, end: number): void {
+    this.#addSourceLines(this.#current(), start, end);
   }
 
   token(text: string): void {
@@ -127,18 +177,21 @@ export class CopyLineWriter {
     line.logic++;
   }
 
-  shape(size: number): void {
+  shape(size: number | "object"): void {
     this.#add("fixed", `/${size}`);
   }
 
   value(kind: string, text: string): void {
     const line = this.#add("fixed", kind);
+    const value = hashOf(text);
     line.tokens++;
-    line.values.push(hashOf(text));
+    line.values.push(value);
+    this.#origin?.texts.set(value, text);
   }
 
   name(name: string, role: "declared" | "used"): void {
     if (role === "declared") this.#localNames.add(name);
+    this.#origin?.texts.set(hashOf(name), name);
     this.#add(role, name).tokens++;
   }
 
@@ -150,9 +203,11 @@ export class CopyLineWriter {
       Uint32Array.from(lines, read);
     return {
       hashes: Float64Array.from(lines, ({ hash }) => hash),
+      texts: column(({ text }) => text),
       tokens: column(({ tokens }) => tokens),
       logic: column(({ logic }) => logic),
       parents: Int32Array.from(lines, ({ parent }) => parent),
+      slots: column(({ slot }) => slot),
       lastInside: column(({ lastInside }) => lastInside),
       startLines: column(({ start }) => this.#lineAt(start)),
       endLines: column(({ end }) => this.#lineAt(end)),
@@ -172,12 +227,44 @@ export class CopyLineWriter {
       logic: 0,
       parts: [],
       values: [],
+      slots: 0,
+      slot: 0,
+      block: 0,
+      partsInBlock: 0,
+      sourceLines: [],
       inside: [],
     };
+    this.#addSourceLines(draft, start, end);
     this.#open.push(draft);
     write();
     this.#open.pop();
     return draft;
+  }
+
+  #newSlot(line: Draft): number {
+    line.parts.push(BLOCK);
+    line.partsInBlock = line.parts.length;
+    return ++line.slots;
+  }
+
+  #slotForNextLine(line: Draft): number {
+    if (line.block === 0) return this.#newSlot(line);
+    const isAfterOwnCode = line.parts.length > line.partsInBlock;
+    if (isAfterOwnCode) line.block = this.#newSlot(line);
+    return line.block;
+  }
+
+  #within(line: Draft, block: number, write: () => void): void {
+    const { block: outerBlock, partsInBlock } = line;
+    line.block = block;
+    write();
+    line.block = outerBlock;
+    line.partsInBlock = partsInBlock;
+  }
+
+  #addSourceLines(draft: Draft, start: number, end: number): void {
+    if (this.#origin === undefined) return;
+    draft.sourceLines.push(this.#lineAt(start), this.#lineAt(end));
   }
 
   #current(): Draft {
@@ -193,10 +280,21 @@ export class CopyLineWriter {
   }
 
   #finishLine(draft: Draft, parent: number): void {
+    const [part, ...otherParts] = draft.parts;
+    if (part === OWN_LINE && otherParts.length === 0) {
+      const { start, end, slot } = draft;
+      const inner = draft.inside[0]!;
+      const sourceLines = [...draft.sourceLines, ...inner.sourceLines];
+      this.#finishLine({ ...inner, start, end, slot, sourceLines }, parent);
+      return;
+    }
     const index = this.#lines.length;
+    this.#origin?.starts.push(draft.start);
+    this.#origin?.ends.push(draft.end + 1);
+    this.#origin?.sourceLines.push(draft.sourceLines);
     const line: Line = {
       ...draft,
-      ...hashWithNamePattern(draft.parts, this.#localNames),
+      ...hashWithNamePattern(draft, this.#localNames),
       parts: [],
       inside: [],
       parent,
@@ -229,11 +327,13 @@ export function sliceLines(
   ];
   return {
     hashes: lines.hashes.slice(from, to),
+    texts: lines.texts.slice(from, to),
     tokens: lines.tokens.slice(from, to),
     logic: lines.logic.slice(from, to),
     parents: lines.parents
       .slice(from, to)
       .map((parent) => (parent < from ? -1 : parent - from)),
+    slots: lines.slots.slice(from, to),
     lastInside: lines.lastInside
       .slice(from, to)
       .map((last) => Math.min(last, to - 1) - from),
