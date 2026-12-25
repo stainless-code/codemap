@@ -131,7 +131,9 @@ function runCodemapStep(env) {
         !["argv.bin", "github-output", "out.json", "stub-exec"].includes(name),
     )
     .sort();
+  const report = join(dir, env.OUTPUT_PATH ?? "out.json");
   return {
+    report: existsSync(report) ? readFileSync(report, "utf8") : undefined,
     status: result.status,
     stderr: result.stderr,
     stdout: result.stdout,
@@ -319,6 +321,19 @@ describe("action.yml `Run codemap` step", () => {
 
     expect(result.status).toBe(0);
     expect(result.argv).toEqual(["changes", "--base", "1a2b3c"]);
+  });
+
+  it("writes the report only after codemap has looked at the project", () => {
+    const lister = join(workRoot, "list-files");
+    writeFileSync(lister, "#!/usr/bin/env bash\nls\n", { mode: 0o755 });
+    const result = runCodemapStep({
+      MODE: "changes",
+      PR_BASE_SHA: "abc",
+      EXEC: lister,
+      OUTPUT_PATH: "changes.md",
+    });
+    expect(result.sideEffects).toContain("changes.md");
+    expect(result.report).not.toContain("changes.md");
   });
 
   it("posts the Markdown of changes mode as it is", () => {

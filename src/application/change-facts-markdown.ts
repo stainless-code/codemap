@@ -22,7 +22,7 @@ export function renderChangeFacts(facts: ChangeFacts): string {
   );
   const short = groups.get("short") ?? [];
   const sections = [
-    `## Changes since ${code(base.ref)} (${base.commit.slice(0, 8)})`,
+    `## Changes since ${describeBase(base)}`,
     describeFiles(facts),
     describeExports(facts),
   ];
@@ -63,6 +63,11 @@ export function renderChangeFacts(facts: ChangeFacts): string {
   }
   sections.push(describeUnknown(facts));
   return sections.filter(Boolean).join("\n\n");
+}
+
+function describeBase({ ref, commit }: ChangeFacts["base"]): string {
+  const short = commit.slice(0, 8);
+  return commit === ref ? short : `${code(ref)} (${short})`;
 }
 
 const placeOf = ({ file_path, line_start }: CallPlace): string =>
@@ -243,7 +248,7 @@ function describeTests(facts: DeclarationFacts): string {
       `${verb} in ${plural(test_files.length, "test file")}: ${firstOf(test_files, 1)}`,
     );
   } else if (nearest_test === null)
-    parts.push("no test imports its file, also not through other files");
+    parts.push("no test reaches its file through imports");
   else if (nearest_test !== undefined) {
     const { file_path, imports } = nearest_test;
     parts.push(

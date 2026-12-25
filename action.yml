@@ -293,8 +293,11 @@ runs:
         printf '+'
         printf ' %q' "${EXEC_CMD[@]}" "${ARGS[@]}"
         printf '\n'
-        "${EXEC_CMD[@]}" "${ARGS[@]}" > "$OUTPUT_PATH"
+        # `codemap changes` counts new files of the project, its own report too.
+        REPORT="$(mktemp)"
+        "${EXEC_CMD[@]}" "${ARGS[@]}" > "$REPORT"
         EXIT=$?
+        mv "$REPORT" "$OUTPUT_PATH"
 
         if [ "$MODE" = "gate" ] && [ -z "$COMMAND" ]; then
           if [ -s "$OUTPUT_PATH" ]; then

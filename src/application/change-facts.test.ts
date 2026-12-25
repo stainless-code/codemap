@@ -825,6 +825,9 @@ Left out: 1 of 2 declarations. The limit -1 lists all.
     const first = await answer(root, { limit: 1 });
     expect(first).toBe(markdown());
     expect(await answer(root, { limit: 1 })).toBe(first);
+    expect(await answer(root, { base, limit: 1 })).toStartWith(
+      `## Changes since ${base.slice(0, 8)}\n`,
+    );
   });
 
   it("is the same on the command line, over MCP and over HTTP", async () => {
