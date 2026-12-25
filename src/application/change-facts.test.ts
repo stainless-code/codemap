@@ -525,6 +525,26 @@ describe("the rest of the project", () => {
     ]);
   });
 
+  it("tells a removed export that is still imported through export *", async () => {
+    const facts = await change(
+      {
+        "a.ts": "export const gone = 1;\nexport const kept = 1;\n",
+        "barrel.ts": 'export * from "./a";\n',
+        "outer.ts": 'export { gone as old } from "./barrel";\n',
+        "user.ts":
+          'import { gone, kept } from "./barrel";\nconsole.log(gone, kept);\n',
+      },
+      { "a.ts": "export const kept = 2;\n" },
+    );
+    expect(facts.removed_exports_in_use).toEqual([
+      {
+        name: "gone",
+        file_path: "barrel.ts",
+        files_outside_change: ["outer.ts", "user.ts"],
+      },
+    ]);
+  });
+
   it("calls a removed declaration unused only when no file outside the change used or imported it, tests included", async () => {
     const { root } = createProject(
       {
