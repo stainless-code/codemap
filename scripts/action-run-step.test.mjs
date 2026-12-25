@@ -325,19 +325,24 @@ describe("action.yml `Run codemap` step", () => {
 
   it("writes the report only after codemap has looked at the project", () => {
     const lister = join(workRoot, "list-files");
-    writeFileSync(lister, "#!/usr/bin/env bash\nls\n", { mode: 0o755 });
+    writeFileSync(lister, "#!/usr/bin/env bash\necho files:\nls\n", {
+      mode: 0o755,
+    });
     const result = runCodemapStep({
       MODE: "changes",
       PR_BASE_SHA: "abc",
       EXEC: lister,
       OUTPUT_PATH: "changes.md",
     });
-    expect(result.sideEffects).toContain("changes.md");
+    expect(result.status).toBe(0);
+    expect(result.report).toStartWith("files:\n");
     expect(result.report).not.toContain("changes.md");
   });
 
   it("fails when it can't write the report", () => {
-    const result = runCodemapStep({ OUTPUT_PATH: "missing/changes.md" });
+    const result = runCodemapStep({
+      OUTPUT_PATH: "missing/changes.md",
+    });
     expect(result.status).toBe(1);
     expect(result.stdout).toContain("::error::codemap action: cannot write");
   });

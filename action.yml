@@ -297,7 +297,7 @@ runs:
         REPORT="$(mktemp)"
         "${EXEC_CMD[@]}" "${ARGS[@]}" > "$REPORT"
         EXIT=$?
-        if ! mv "$REPORT" "$OUTPUT_PATH"; then
+        if ! cat "$REPORT" > "$OUTPUT_PATH"; then
           echo "::error::codemap action: cannot write 'output-path' ($OUTPUT_PATH)."
           exit 1
         fi
