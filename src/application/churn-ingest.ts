@@ -24,6 +24,8 @@ import {
   getProjectRoot,
 } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
+import { lacksObjects, readLocalHistory } from "./git-tree";
+import type { LocalHistory } from "./git-tree";
 import { ingestChurnFromConfigPath } from "./ingest-churn-run";
 
 export const DEFAULT_CHURN_HALF_LIFE_DAYS = 90;
@@ -114,8 +116,8 @@ export interface ChurnIngestResult {
 
 interface FileCommits {
   times: number[];
-  lines_added: number;
-  lines_removed: number;
+  lines_added: number | null;
+  lines_removed: number | null;
 }
 
 interface GitHead {
@@ -224,7 +226,7 @@ function weighAgain(
   })();
 }
 
-function parseGitNumstatLog(
+function parseGitLog(
   stdout: string,
   options: {
     indexedPaths: Set<string>;
@@ -245,13 +247,12 @@ function parseGitNumstatLog(
     if (!line.trim() || commitTs <= 0) continue;
     const tab = line.indexOf("\t");
     if (tab < 0) continue;
-    const rest = line.slice(tab + 1);
-    const tab2 = rest.indexOf("\t");
-    if (tab2 < 0) continue;
-    const addedRaw = line.slice(0, tab);
-    const removedRaw = rest.slice(0, tab2);
-    const gitPath = rest.slice(tab2 + 1);
-    if (addedRaw === "-" || removedRaw === "-") continue;
+    // External: Git's `--numstat` writes two columns before the path, `--name-status` one.
+    const tab2 = line.indexOf("\t", tab + 1);
+    const lines =
+      tab2 < 0 ? null : [line.slice(0, tab), line.slice(tab + 1, tab2)];
+    const gitPath = line.slice((tab2 < 0 ? tab : tab2) + 1);
+    if (lines?.includes("-")) continue;
 
     const listedPath = indexedPathFromGit(gitPath, options.projectPrefix);
     const filePath =
@@ -262,12 +263,13 @@ function parseGitNumstatLog(
 
     let commits = byFile.get(filePath);
     if (!commits) {
-      commits = { times: [], lines_added: 0, lines_removed: 0 };
+      commits = { times: [], lines_added: null, lines_removed: null };
       byFile.set(filePath, commits);
     }
     commits.times.push(commitTs);
-    commits.lines_added += Number(addedRaw) || 0;
-    commits.lines_removed += Number(removedRaw) || 0;
+    if (lines === null) continue;
+    commits.lines_added = (commits.lines_added ?? 0) + Number(lines[0]);
+    commits.lines_removed = (commits.lines_removed ?? 0) + Number(lines[1]);
   }
   return byFile;
 }
@@ -305,41 +307,40 @@ function askGit(projectRoot: string, ...args: string[]): string | null {
   return answer.length > 0 ? answer : null;
 }
 
-export function churnConfigFingerprint(
+function churnFingerprint(
   halfLifeDays: number,
   since: string | null,
+  localHistory: LocalHistory,
 ): string {
-  return `${halfLifeDays}|${since ?? ""}`;
+  return `${halfLifeDays}|${since ?? ""}|${localHistory}`;
+}
+
+export function hasNoFileLists(db: CodemapDatabase): boolean {
+  const suffix: `|${LocalHistory}` = "|commits";
+  return getMeta(db, META_CHURN_CONFIG_FINGERPRINT)?.endsWith(suffix) === true;
 }
 
 function stampChurnMeta(
   db: CodemapDatabase,
   head: GitHead | null,
-  halfLifeDays: number,
-  since: string | null,
+  fingerprint: string,
 ): void {
   if (head) {
     setMeta(db, META_CHURN_INDEXED_COMMIT, head.commit);
     setMeta(db, META_CHURN_INDEXED_DAY, String(head.day));
   }
-  setMeta(
-    db,
-    META_CHURN_CONFIG_FINGERPRINT,
-    churnConfigFingerprint(halfLifeDays, since),
-  );
+  setMeta(db, META_CHURN_CONFIG_FINGERPRINT, fingerprint);
 }
 
 function canIdleSkipChurn(
   db: CodemapDatabase,
   head: string | null,
   prevHead: string | null,
-  halfLifeDays: number,
-  since: string | null,
+  fingerprint: string,
 ): boolean {
   if (!head || !prevHead || head !== prevHead) return false;
   if (countFileChurn(db) === 0) return false;
-  const fp = churnConfigFingerprint(halfLifeDays, since);
-  return getMeta(db, META_CHURN_CONFIG_FINGERPRINT) === fp;
+  return getMeta(db, META_CHURN_CONFIG_FINGERPRINT) === fingerprint;
 }
 
 const warnedChurnMessages = new Set<string>();
@@ -390,10 +391,10 @@ function optionalRuntimeChurnFile(): string | null {
  */
 const MAX_SCOPED_LOG_PATHS = 500;
 
-function runGitNumstatLog(
+function runChangesLog(
   gitRootRaw: string,
   projectPrefix: string,
-  range: string,
+  changes: string[],
   scopePaths?: string[],
   ignoresCase = false,
 ): GitLog {
@@ -411,11 +412,12 @@ function runGitNumstatLog(
           ]);
           return [...forms].map((form) => `:(icase,literal)${form}`);
         });
-  return runGitLog(gitRootRaw, pathspecs, numstatArgs(range));
+  return runGitLog(gitRootRaw, pathspecs, changes);
 }
 
-function numstatArgs(range: string): string[] {
-  return ["--numstat", "--format=COMMIT %H %ct", range];
+function changesArgs(localHistory: LocalHistory, range: string): string[] {
+  const changes = localHistory === "contents" ? "--numstat" : "--name-status";
+  return [changes, "--format=COMMIT %H %ct", range];
 }
 
 function churnRange(since: string | null, head: string): string {
@@ -446,17 +448,23 @@ function gitLogInput(pathspecs: string[]): string {
   return ["--", ...pathspecs, ""].join("\n");
 }
 
-const MAX_LOG_BYTES = 64 * 1024 * 1024;
+function gitLogOptions(cwd: string) {
+  return {
+    cwd,
+    // External: Git 2.45 and later. Without it, Git downloads what a partial
+    // clone lacks, commit by commit.
+    env: { ...gitSpawnEnv(cwd), GIT_NO_LAZY_FETCH: "1" },
+    encoding: "utf-8",
+    maxBuffer: 64 * 1024 * 1024,
+  } as const;
+}
 
 type GitLog = { ok: true; stdout: string } | { ok: false; stderr: string };
 
 function runGitLog(cwd: string, pathspecs: string[], args: string[]): GitLog {
   const log = spawnSync("git", gitLogArgs(args), {
-    cwd,
-    env: gitSpawnEnv(cwd),
-    encoding: "utf-8",
+    ...gitLogOptions(cwd),
     input: gitLogInput(pathspecs),
-    maxBuffer: MAX_LOG_BYTES,
   });
   if (log.status !== 0) {
     return { ok: false, stderr: log.stderr?.toString().trim() || "unknown" };
@@ -481,7 +489,12 @@ export function readChurnHistoryAhead(options: {
   const ref = options.since?.trim();
   const since = ref ? resolveCommit(projectRoot, ref) : null;
   const probe = probeGitWorkTree(projectRoot);
-  if (probe.kind !== "worktree" || (ref && since === null)) {
+  const localHistory = readLocalHistory(projectRoot);
+  if (
+    probe.kind !== "worktree" ||
+    (ref && since === null) ||
+    localHistory === "commits"
+  ) {
     return { result: Promise.resolve(undefined), cancel: () => {} };
   }
   const gitRoot = probe.root;
@@ -489,13 +502,8 @@ export function readChurnHistoryAhead(options: {
   const result = new Promise<ChurnHistory | undefined>((done) => {
     const log = execFile(
       "git",
-      gitLogArgs(numstatArgs(churnRange(since, head))),
-      {
-        cwd: gitRoot,
-        env: gitSpawnEnv(gitRoot),
-        encoding: "utf-8",
-        maxBuffer: MAX_LOG_BYTES,
-      },
+      gitLogArgs(changesArgs(localHistory, churnRange(since, head))),
+      gitLogOptions(gitRoot),
       (error, stdout) => {
         const log = error
           ? ({ ok: false, stderr: "unknown" } as const)
@@ -571,6 +579,7 @@ export function ingestFileChurnFromGit(
     quiet?: boolean;
     scopePaths?: string[];
     head?: GitHead | null;
+    localHistory?: LocalHistory;
     mode?: ChurnRefreshMode;
     history?: ChurnHistory | undefined;
   },
@@ -636,6 +645,15 @@ export function ingestFileChurnFromGit(
   const projectPrefix = projectPrefixIn(gitRootRaw, projectRoot);
 
   const head = options.head ?? resolveGitHead(projectRoot);
+  const localHistory = options.localHistory ?? readLocalHistory(projectRoot);
+  const fingerprint = churnFingerprint(halfLife, since, localHistory);
+  if (localHistory === "commits") {
+    const reason = "skipped: this clone lacks the file lists of old commits";
+    if (!quiet) console.error(`[churn] ${reason}`);
+    replaceFileChurn(db, [], "git");
+    stampChurnMeta(db, head, fingerprint);
+    return finish({ ok: true, rowCount: countFileChurn(db), reason });
+  }
   const scopeFilter = merge && scopePaths ? new Set(scopePaths) : undefined;
   const ignoresCase = createDiskSpelling(projectRoot) !== undefined;
   const isCurrent =
@@ -644,13 +662,22 @@ export function ingestFileChurnFromGit(
     history?.since === (since ? resolveCommit(projectRoot, since) : null);
   const log: GitLog = isCurrent
     ? history.log
-    : runGitNumstatLog(
+    : runChangesLog(
         gitRootRaw,
         projectPrefix,
-        churnRange(since, "HEAD"),
+        changesArgs(localHistory, churnRange(since, "HEAD")),
         merge ? scopePaths : undefined,
         ignoresCase,
       );
+  if (!log.ok && lacksObjects(log.stderr)) {
+    return ingestFileChurnFromGit(db, {
+      ...options,
+      history: undefined,
+      // External: Git may have all contents of some files, but not of others.
+      scopePaths: undefined,
+      localHistory: localHistory === "contents" ? "names" : "commits",
+    });
+  }
   if (
     (!log.ok || log.stdout.trim() === "") &&
     since !== null &&
@@ -675,7 +702,7 @@ export function ingestFileChurnFromGit(
     return finish({ ok: false, rowCount: countFileChurn(db), reason });
   }
 
-  const byFile = parseGitNumstatLog(log.stdout, {
+  const byFile = parseGitLog(log.stdout, {
     indexedPaths,
     projectPrefix,
     scopeFilter,
@@ -698,7 +725,7 @@ export function ingestFileChurnFromGit(
       `[churn] file_churn ${merge ? "merged" : "populated"}: ${rows.length} files (${rowCount} total)`,
     );
   }
-  stampChurnMeta(db, head, halfLife, since);
+  stampChurnMeta(db, head, fingerprint);
   return finish({ ok: true, rowCount });
 }
 
@@ -771,16 +798,12 @@ export function refreshFileChurn(
 
   const head = resolveGitHead(projectRoot);
   const prevHead = getMeta(db, META_CHURN_INDEXED_COMMIT) ?? null;
+  const localHistory = readLocalHistory(projectRoot);
+  const fp = churnFingerprint(halfLifeDays, since ?? null, localHistory);
 
   if (
     mode === "idle" &&
-    canIdleSkipChurn(
-      db,
-      head?.commit ?? null,
-      prevHead,
-      halfLifeDays,
-      since ?? null,
-    )
+    canIdleSkipChurn(db, head?.commit ?? null, prevHead, fp)
   ) {
     const rowCount = countFileChurn(db);
     return {
@@ -791,11 +814,10 @@ export function refreshFileChurn(
     };
   }
 
-  const fp = churnConfigFingerprint(halfLifeDays, since ?? null);
   const storedFp = getMeta(db, META_CHURN_CONFIG_FINGERPRINT);
   if (mode === "deletions" && (storedFp === undefined || storedFp === fp)) {
     const rowCount = countFileChurn(db);
-    stampChurnMeta(db, head, halfLifeDays, since ?? null);
+    stampChurnMeta(db, head, fp);
     return {
       ok: true,
       rowCount,
@@ -812,6 +834,7 @@ export function refreshFileChurn(
     quiet,
     mode,
     head,
+    localHistory,
     history: options?.history,
   };
 
@@ -839,7 +862,7 @@ export function refreshFileChurn(
       if (scopePaths.length > 0) {
         return finish(ingestFileChurnFromGit(db, { ...base, scopePaths }));
       }
-      stampChurnMeta(db, head, halfLifeDays, null);
+      stampChurnMeta(db, head, fp);
       return finish({
         ok: true,
         rowCount: countFileChurn(db),

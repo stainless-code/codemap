@@ -659,7 +659,7 @@ describe("populateWorktree + lookupCacheEntry", () => {
       reindex: async () => {},
     });
     expect(r).toMatchObject({ code: "worktree-add-failed" });
-    if ("error" in r) expect(r.error).toContain("git read-tree failed");
+    if ("error" in r) expect(r.error).toContain("aren't in this clone");
   });
 });
 

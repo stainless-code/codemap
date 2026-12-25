@@ -1,6 +1,9 @@
 import { spawnSync } from "node:child_process";
 
-import { GIT_PATH_BUFFER_BYTES } from "./application/git-tree";
+import {
+  GIT_PATH_BUFFER_BYTES,
+  missingFilesMessage,
+} from "./application/git-tree";
 import { createDiskSpelling } from "./disk-spelling";
 import { gitSpawnEnv } from "./git-env";
 
@@ -51,7 +54,7 @@ export function getFilesChangedSince(
     const stderr = diff.stderr.toString().trim();
     return {
       ok: false,
-      error: `--changed-since: git diff failed${stderr ? ` (${stderr})` : ""}`,
+      error: `--changed-since: ${missingFilesMessage(ref, stderr) ?? `git diff failed${stderr ? ` (${stderr})` : ""}`}`,
     };
   }
 

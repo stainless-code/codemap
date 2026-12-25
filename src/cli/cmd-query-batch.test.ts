@@ -1,6 +1,48 @@
 import { describe, expect, it } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 
+import { writeProjectFiles } from "../test-helpers/git-repo";
+import { tempDirs } from "../test-helpers/temp-dirs";
 import { parseQueryBatchInput, parseQueryBatchRest } from "./cmd-query-batch";
+
+const tempDir = tempDirs();
+
+describe("codemap query batch", () => {
+  it("says once on stderr what is not measured", () => {
+    const root = tempDir("codemap-batch-");
+    writeProjectFiles(root, { "a.ts": "export const a = 1;\n" });
+    const { status, stdout, stderr } = spawnSync(
+      process.execPath,
+      [
+        join(import.meta.dir, "../index.ts"),
+        "--root",
+        root,
+        "query",
+        "batch",
+        "--stdin",
+        "--compact",
+      ],
+      {
+        encoding: "utf8",
+        input: JSON.stringify([
+          "SELECT file_path FROM coverage",
+          "SELECT name FROM coverage",
+          "SELECT 1 FROM clone_groups",
+          "SELECT path FROM files",
+        ]),
+      },
+    );
+    expect(status, stderr).toBe(0);
+    expect(stdout).toBe('[[],[],[],[{"path":"a.ts"}]]\n');
+    expect(
+      stderr.split("\n").filter((line) => /No coverage|is off/.test(line)),
+    ).toEqual([
+      expect.stringMatching(/^No coverage data is loaded/),
+      expect.stringMatching(/^Copied-code detection is off/),
+    ]);
+  });
+});
 
 describe("parseQueryBatchRest", () => {
   it("parses --stdin with batch flags", () => {
