@@ -60,7 +60,7 @@ codemap ingest-churn churn-metrics.json
 
 **Ingest JSON** (`ingest-churn` / `ingest_churn` / `churn.file`): array of `{file_path, commit_count, weighted_commits, lines_added?, lines_removed?, last_commit_at?, churn_trend?, computed_at?}`. Manual ingest keeps rows for paths the index does not currently list (they apply once indexed); config `churn.file` applies to indexed paths only.
 
-`--position` adds where `churn_complexity_score` stands among all files, or with `by_symbol=true` all functions, that have Git history and a function in the project. `codemap skill recipes` defines the columns.
+`--position` adds where `churn_complexity_score` stands among all files, or with `by_symbol=true` all functions, that have Git history and a function in the project, tests apart from other code. `codemap skill recipes` defines the columns.
 
 ```bash
 codemap query --recipe churn-complexity --position

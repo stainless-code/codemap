@@ -111,14 +111,15 @@ function withLiterals(
   sql: string,
   values: readonly ResolvedRecipeParamValue[],
 ): string {
-  let last = 0;
+  let highest = 0;
   return sql.replace(
     /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|`[^`]*`|\[[^\]]*\]|;|\?(\d*)/g,
     (token, number?: string) => {
       if (token === ";") return "";
       if (number === undefined) return token;
-      last = number === "" ? last + 1 : Number(number);
-      return `(${literal(values[last - 1] ?? null)})`;
+      const index = number === "" ? highest + 1 : Number(number);
+      highest = Math.max(highest, index);
+      return `(${literal(values[index - 1] ?? null)})`;
     },
   );
 }

@@ -21,7 +21,7 @@ Files by how many files they import, highest first; top 10 by default.
 
 `deps` counts static imports, `export … from` re-exports, and dynamic `import()` with a known target (`dependencies.kind` tells them apart). `sample_targets` names the first five, by path. The recipe `fan-in` counts the other direction.
 
-`--position` adds where `deps` stands among all files that import at least one other in the project, and `--base <ref>` what it was before your change. `codemap skill recipes` defines the columns.
+`--position` adds where `deps` stands among all files that import at least one other in the project, tests apart from other code; `--base <ref>` adds what it was before your change. `codemap skill recipes` defines the columns.
 
 ```bash
 codemap query --recipe fan-out --position --base main

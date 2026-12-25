@@ -59,7 +59,7 @@ Two Sonar rules aren't applied: a function inside another one isn't added to the
 
 The deepest level of `if`, loops, `? :` and `catch` inside each other. An `else if` chain is one level. `switch` adds no level.
 
-`--position` adds where `cognitive_complexity` stands among all functions in the project, and `--base <ref>` what it was before your change. `codemap skill recipes` defines the columns.
+`--position` adds where `cognitive_complexity` stands among all functions in the project, tests apart from other code; `--base <ref>` adds what it was before your change. `codemap skill recipes` defines the columns.
 
 ```bash
 codemap query --recipe functions-by-cognitive-complexity --position --base main
