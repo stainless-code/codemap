@@ -1799,6 +1799,7 @@ export function printQueryResult(
     root?: string | undefined;
     adHoc?: boolean;
     rows?: readonly unknown[] | undefined;
+    onRows?: ((rows: readonly unknown[]) => void) | undefined;
   },
 ): number {
   const json = opts?.json === true;
@@ -1825,6 +1826,7 @@ export function printQueryResult(
         root: opts?.root,
       });
     }
+    opts?.onRows?.(rows);
     if (summary) {
       const count = opts?.isMeasured === false ? null : rows.length;
       console.log(
@@ -1870,6 +1872,7 @@ export function queryRows(
     recipeId?: string | null | undefined;
     root?: string | undefined;
     changedFiles?: Set<string> | undefined;
+    onRows?: ((rows: readonly unknown[]) => void) | undefined;
   },
 ): unknown[] {
   return withReadonlyQuery(sql, (db) => {
@@ -1877,6 +1880,7 @@ export function queryRows(
     if (opts?.changedFiles !== undefined) {
       rows = filterRowsByChangedFiles(rows, opts.changedFiles);
     }
+    opts?.onRows?.(rows);
     return hydrateEditRows(rows, db, {
       recipeId: opts?.recipeId,
       root: opts?.root,

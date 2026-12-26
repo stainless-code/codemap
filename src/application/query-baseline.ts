@@ -48,6 +48,7 @@ export function compareQueryBaseline(opts: {
   recipeId?: string;
   root?: string;
   adHoc?: boolean;
+  onRows?: ((rows: readonly unknown[]) => void) | undefined;
 }):
   | QueryBaselineDiffPayload
   | QueryBaselineDiffSummaryPayload
@@ -106,6 +107,7 @@ export function compareQueryBaseline(opts: {
       recipeId: opts.recipeId,
       root: opts.root,
     });
+    opts.onRows?.(currentRows);
 
     const identity =
       opts.recipeId === undefined

@@ -25,6 +25,7 @@ export interface ExecuteQueryOpts {
   recipeId?: string | null | undefined;
   bindValues?: QueryBindValue[] | undefined;
   adHoc?: boolean;
+  onRows?: ((rows: readonly unknown[]) => void) | undefined;
   root: string;
 }
 
@@ -83,6 +84,7 @@ function executeQueryOnDb(
       recipeId: opts.recipeId,
       root: opts.root,
     });
+    opts.onRows?.(rows);
 
     if (opts.groupBy !== undefined) {
       const bucketize = resolveBucketizer(opts.groupBy, opts.root);

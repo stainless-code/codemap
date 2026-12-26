@@ -1166,6 +1166,11 @@ export async function runQueryCmd(opts: {
             root: getProjectRoot(),
           });
 
+    let answered: readonly unknown[] = [];
+    const onRows = (rows: readonly unknown[]): void => {
+      answered = rows;
+    };
+
     const printRows = (
       rows: readonly unknown[] | undefined,
       isMeasured: boolean,
@@ -1181,6 +1186,7 @@ export async function runQueryCmd(opts: {
             recipeId: opts.recipeId,
             root: getProjectRoot(),
             changedFiles,
+            onRows,
           });
         } else {
           keyedRows = rows;
@@ -1207,6 +1213,7 @@ export async function runQueryCmd(opts: {
           badgeStyle: opts.badgeStyle ?? "markdown",
           isMeasured,
           rows,
+          onRows,
         });
         if (result.ok) {
           querySucceeded = true;
@@ -1230,6 +1237,7 @@ export async function runQueryCmd(opts: {
         root: getProjectRoot(),
         adHoc: opts.recipeId === undefined,
         rows,
+        onRows,
       });
       if (code === 0) querySucceeded = true;
       if (code !== 0) process.exitCode = code;
@@ -1248,7 +1256,7 @@ export async function runQueryCmd(opts: {
       );
       printAnswer(notMeasured);
       if (!querySucceeded) return;
-      for (const line of messages.flatMap((generalWarning) =>
+      for (const line of messages(answered).flatMap((generalWarning) =>
         stderrNotes({ generalWarning }),
       )) {
         console.error(line);
@@ -1284,6 +1292,7 @@ export async function runQueryCmd(opts: {
         console.error(
           `Wrote decision surface ${written.path} (${written.row_count} row(s), surface version ${written.version}).`,
         );
+        onRows(written.rows);
         printRows(written.rows, isMeasured);
         return;
       }
@@ -1306,6 +1315,7 @@ export async function runQueryCmd(opts: {
           changedFiles,
           bindValues: bindValues.values,
           notMeasured,
+          onRows,
         });
         if (process.exitCode !== 1 || before === 1) querySucceeded = true;
         return;
@@ -1324,6 +1334,7 @@ export async function runQueryCmd(opts: {
           recipeId: opts.recipeId,
           bindValues: bindValues.values,
           adHoc: opts.recipeId === undefined,
+          onRows,
         });
         if (process.exitCode !== 1 || before === 1) querySucceeded = true;
         return;
@@ -1342,6 +1353,7 @@ export async function runQueryCmd(opts: {
           recipeId: opts.recipeId,
           bindValues: query.bindValues,
           root: getProjectRoot(),
+          onRows,
         });
         if (process.exitCode !== 1 || before === 1) querySucceeded = true;
         return;
@@ -1498,6 +1510,7 @@ function printFormattedQuery(
     badgeStyle: BadgeStyle;
     isMeasured: boolean;
     rows?: readonly unknown[] | undefined;
+    onRows: (rows: readonly unknown[]) => void;
   },
 ): FormattedQueryResult {
   try {
@@ -1509,6 +1522,7 @@ function printFormattedQuery(
         recipeId: opts.recipeId,
         root: getProjectRoot(),
         changedFiles: opts.changedFiles,
+        onRows: opts.onRows,
       }) as Record<string, unknown>[];
     }
 
@@ -1568,6 +1582,7 @@ function runGroupedQuery(opts: {
   recipeId: string | undefined;
   bindValues: ResolvedRecipeParamValue[] | undefined;
   root: string;
+  onRows: (rows: readonly unknown[]) => void;
 }) {
   const bucketize = resolveBucketizer(opts.groupBy, opts.root);
   if ("error" in bucketize) {
@@ -1581,6 +1596,7 @@ function runGroupedQuery(opts: {
       recipeId: opts.recipeId,
       root: opts.root,
       changedFiles: opts.changedFiles,
+      onRows: opts.onRows,
     });
   } catch (err) {
     emitErrorMaybeJson(
@@ -1634,12 +1650,14 @@ function runSaveBaseline(opts: {
   changedFiles: Set<string> | undefined;
   bindValues: ResolvedRecipeParamValue[] | undefined;
   notMeasured: string | undefined;
+  onRows: (rows: readonly unknown[]) => void;
 }) {
   let rows: unknown[];
   try {
     rows = queryRows(opts.sql, opts.bindValues, {
       recipeId: opts.recipeId,
       root: getProjectRoot(),
+      onRows: opts.onRows,
     });
   } catch (err) {
     emitErrorMaybeJson(
@@ -1707,6 +1725,7 @@ function runBaselineDiff(opts: {
   recipeId: string | undefined;
   bindValues: ResolvedRecipeParamValue[] | undefined;
   adHoc?: boolean;
+  onRows: (rows: readonly unknown[]) => void;
 }) {
   const result = compareQueryBaseline({
     baselineName: opts.baselineName,
@@ -1719,6 +1738,7 @@ function runBaselineDiff(opts: {
     recipeId: opts.recipeId,
     root: getProjectRoot(),
     adHoc: opts.adHoc === true,
+    onRows: opts.onRows,
   });
 
   if ("error" in result) {

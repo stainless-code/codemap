@@ -223,6 +223,10 @@ describe("path_prefix and row_limit", () => {
       ["--summary"],
       ["--group-by", "directory"],
       ["--format", "sarif"],
+      ["--with-row-keys", "--json"],
+      ["--save-baseline=cut"],
+      ["--baseline=cut"],
+      ["--surface", join(project.root, ".codemap", "surface.json")],
     ]) {
       expect(
         project.run(
@@ -387,6 +391,8 @@ register(cost, z);`,
       for (const [name, args] of [
         ["query_recipe", {}],
         ["query_recipe", { format: "sarif" }],
+        ["query_recipe", { summary: true }],
+        ["query_recipe", { group_by: "directory" }],
         ["decision_surface", {}],
       ] as const) {
         const { content } = (await client.callTool({

@@ -170,6 +170,15 @@ describe("computeSignalId", () => {
     expect(a).toBe(b);
   });
 
+  it("ignores how much of the list is shown", () => {
+    const idWith = (params: Record<string, string>) =>
+      computeSignalId({ recipeId: "r", sql: "SELECT 1", params, rowKey });
+    const id = idWith({ min_lines: "50" });
+    expect(idWith({ min_lines: "50", row_limit: "20" })).toBe(id);
+    expect(idWith({ min_lines: "50", group_limit: "-1" })).toBe(id);
+    expect(idWith({ min_lines: "60" })).not.toBe(id);
+  });
+
   it("ignores the SQL text for a recipe id but keys ad-hoc SQL on it", () => {
     const first = computeSignalId({
       recipeId: "r",

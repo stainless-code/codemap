@@ -549,8 +549,8 @@ export function handleQueryRecipe(
   root: string,
   query?: MeasureQuery,
 ): ToolResult {
-  return withNotices(args, root, (isMeasured) =>
-    answerQueryRecipe(args, root, query, isMeasured),
+  return withNotices(args, root, (isMeasured, onRows) =>
+    answerQueryRecipe(args, root, query, isMeasured, onRows),
   );
 }
 
@@ -581,10 +581,12 @@ function readNotices(
   );
 }
 
+type OnRows = (rows: readonly unknown[]) => void;
+
 function withNotices(
   args: NoticeArgs,
   root: string,
-  answer: (isMeasured: boolean) => ToolResult,
+  answer: (isMeasured: boolean, onRows: OnRows) => ToolResult,
 ): ToolResult {
   let notices: AnswerNotices | undefined;
   try {
@@ -592,10 +594,11 @@ function withNotices(
   } catch (error) {
     return err(error instanceof Error ? error.message : String(error));
   }
-  return withWarnings(
-    answer(notices?.notMeasured === undefined),
-    notices?.messages ?? [],
-  );
+  let answered: readonly unknown[] = [];
+  const result = answer(notices?.notMeasured === undefined, (rows) => {
+    answered = rows;
+  });
+  return withWarnings(result, notices?.messages(answered) ?? []);
 }
 
 function withWarnings(
@@ -612,6 +615,7 @@ function answerQueryRecipe(
   root: string,
   measure: MeasureQuery | undefined,
   isMeasured: boolean,
+  onRows: OnRows,
 ): ToolResult {
   try {
     const badgeIncompat = badgeStyleIncompatibility(args.format, args);
@@ -649,6 +653,7 @@ function answerQueryRecipe(
         changedFiles: changed as Set<string> | undefined,
         summary: args.summary,
         isMeasured,
+        onRows,
         recipeActions,
         recipeId: args.recipe,
         root,
@@ -667,6 +672,7 @@ function answerQueryRecipe(
         format: args.format,
         badgeStyle: args.badge_style,
         isMeasured,
+        onRows,
         root,
       });
       if (result.ok) tryRecordRecipeRun(args.recipe);
@@ -676,6 +682,7 @@ function answerQueryRecipe(
       ...query,
       summary: args.summary,
       isMeasured,
+      onRows,
       changedFiles: changed as Set<string> | undefined,
       groupBy: args.group_by,
       recipeId: args.recipe,
@@ -736,7 +743,8 @@ export function answerQueryBatch(
         root,
       });
       if (!isEnginePayloadError(payload)) {
-        for (const message of notices?.messages ?? []) messages.add(message);
+        for (const message of notices?.messages([]) ?? [])
+          messages.add(message);
       }
       return payload;
     } catch (e) {
@@ -819,12 +827,15 @@ export function handleDecisionSurface(
   args: DecisionSurfaceArgs,
   root: string,
 ): ToolResult {
-  return withNotices(args, root, () => answerDecisionSurface(args, root));
+  return withNotices(args, root, (_isMeasured, onRows) =>
+    answerDecisionSurface(args, root, onRows),
+  );
 }
 
 function answerDecisionSurface(
   args: DecisionSurfaceArgs,
   root: string,
+  onRows: OnRows,
 ): ToolResult {
   try {
     if ((args.recipe == null) === (args.sql == null)) {
@@ -877,6 +888,7 @@ function answerDecisionSurface(
       commit: tryGetGitRefSafe() ?? "",
     });
     if (!built.ok) return err(built.error);
+    onRows(built.rows);
     if (recipeId !== null) tryRecordRecipeRun(recipeId);
     return ok(built.doc);
   } catch (e) {
@@ -2176,6 +2188,7 @@ function runFormattedQuery(args: {
     | "badge";
   badgeStyle?: BadgeStyle | undefined;
   isMeasured: boolean;
+  onRows?: OnRows;
   adHoc?: boolean;
   root: string;
 }): ToolResult {
@@ -2185,6 +2198,7 @@ function runFormattedQuery(args: {
     changedFiles: args.changedFiles,
     recipeId: args.recipeId,
     bindValues: args.bindValues,
+    onRows: args.onRows,
     root: args.root,
   });
   if (isEnginePayloadError(payload)) return err(payload.error);

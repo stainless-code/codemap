@@ -176,7 +176,7 @@ Use `codemap gate --base origin/main --format sarif` for SARIF findings, `--form
 
 ## Cite gate findings
 
-Every gate row carries `signal_id` and `evidence_hash`, equal to what `codemap query --surface` gives for the same recipe or SQL, the same params (defaults included), and the same row. Only `row_limit` and `group_limit` don't change the id. Copy the id from gate output and check it with a surface for that query.
+Every gate row carries `signal_id` and `evidence_hash`, equal to what `codemap query --surface` gives for the same recipe or SQL, the same params (defaults included, `row_limit` and `group_limit` left out), and the same row. Copy the id from gate output and check it with a surface for that query.
 
 ```bash
 codemap query --recipe <id> --params <name>=<value> --surface surface.json
