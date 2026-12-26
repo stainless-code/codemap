@@ -217,7 +217,7 @@ function describeImports(changed: ChangedPackage): string {
   const what = module === name ? "" : `${code(module)} `;
   const parts = [
     import_files === 0
-      ? "no import found"
+      ? `no import found${changed.other_package_files > 0 ? " there" : ""}`
       : `${what}${isRemoved(changed) ? "still " : ""}imported by ${plural(import_files, "file")}`,
   ];
   if (missing > 0) {

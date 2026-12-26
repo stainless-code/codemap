@@ -1113,6 +1113,20 @@ describe("packages that a change adds and removes", () => {
     ]);
   });
 
+  it("say that no import was found there when another package.json has the package", async () => {
+    const { root } = createProject(
+      {
+        "app/package.json": manifest({ dependencies: { shared: "1" } }),
+        "lib/package.json": manifest({ dependencies: { shared: "1" } }),
+        "lib/a.ts": uses("shared"),
+      },
+      { "app/package.json": manifest({}) },
+    );
+    expect(await linesOf(root)).toEqual([
+      "- Package `shared` removed from `app/package.json`, still in 1 other: no import found there",
+    ]);
+  });
+
   it("say where a file that isn't read may import them", async () => {
     const { root } = createProject(
       {

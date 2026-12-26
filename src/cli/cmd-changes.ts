@@ -23,7 +23,9 @@ of a file that was added, changed, removed or moved:
   - coverage, if \`codemap ingest-coverage\` measured it
   - package entries that export it
 Also exports that packages gained or lost, removed exports that are still
-imported, new import cycles, and what Codemap can't know about this change.
+imported, new import cycles, packages that a package.json gained or lost,
+exports and files that lost their last use, and what Codemap can't know about
+this change.
 
 Order: files outside the change that use the declaration, then the difference
 in lines. Added declarations that nothing outside the change but tests uses and
