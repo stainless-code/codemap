@@ -115,15 +115,29 @@ Old consumer pointer files that only say `codemap skill` now receive the index; 
 
 ## MCP server instructions
 
-`codemap mcp` passes a tool-selection playbook in the MCP **`initialize`** response **`instructions`** field. MCP clients (Cursor, Claude Code, etc.) inject this into the agent system prompt — operational guidance only (which tool when, common chains, anti-patterns). The playbook points at the skill topic index **`codemap://skill`** (topics at **`codemap://skill/<topic>`**, full document **`codemap://skill/full`**) and the rule at **`codemap://rule`**.
+`codemap mcp` sends a start text in the **`instructions`** field of the MCP **`initialize`** response. Clients put it into the agent's context in every session, so it holds only what each session needs: what Codemap is good for, which question goes to which tool, the rules against wrong answers, and how to read more. Everything else belongs in the description of the tool it is about, in a message next to the answer, or in a skill topic.
 
-| Surface             | URI / field                                                                                                    |
-| ------------------- | -------------------------------------------------------------------------------------------------------------- |
-| MCP initialize      | `instructions` on handshake                                                                                    |
-| MCP / HTTP resource | `codemap://mcp-instructions`                                                                                   |
-| Source file         | `templates/agent-content/mcp-instructions.md` (assembled by `assembleMcpInstructions()` in `agent-content.ts`) |
+Clients cut long texts. What they document:
 
-Recipe ids cited in the playbook are machine-validated in tests against the live catalog (`extractMcpInstructionRecipeIds`).
+| Client                   | Start text                                                                 | Tool description                                                  | Resource                                                                          |
+| ------------------------ | -------------------------------------------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Claude Code              | 4,096 characters, before 2.1.296 2,048 ([docs][cc-mcp])                    | the same, 16,384 when loaded through tool search ([docs][cc-mcp]) | not documented                                                                    |
+| Cursor                   | not documented ([docs][cursor-mcp])                                        | not documented                                                    | not documented                                                                    |
+| VS Code (GitHub Copilot) | not documented ([docs][vscode-mcp])                                        | not documented                                                    | the agent may not read them; return content in a tool result ([docs][vscode-mcp]) |
+| Gemini CLI               | "appended to the system instructions", no limit named ([docs][gemini-mcp]) | not documented                                                    | not documented                                                                    |
+
+[cc-mcp]: https://code.claude.com/docs/en/mcp#for-mcp-server-authors
+[cursor-mcp]: https://cursor.com/docs/mcp
+[vscode-mcp]: https://code.visualstudio.com/api/extension-guides/ai/mcp
+[gemini-mcp]: https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md
+
+So the start text has at most 2,000 characters, and a tool description at most 2,048. `mcp-server.test.ts` holds both, and checks that the tools, recipes and resources that the start text names exist.
+
+| Surface             | URI / field                                   |
+| ------------------- | --------------------------------------------- |
+| MCP initialize      | `instructions` on handshake                   |
+| MCP / HTTP resource | `codemap://mcp-instructions`                  |
+| Source file         | `templates/agent-content/mcp-instructions.md` |
 
 ## MCP session lifecycle
 

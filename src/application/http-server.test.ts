@@ -1540,9 +1540,13 @@ describe("http-server — GET /resources", () => {
     expect(r.headers.get("content-type")).toContain("application/json");
     const body = (await r.json()) as { id: string }[];
     expect(Array.isArray(body)).toBe(true);
-    expect(body.find((recipe) => recipe.id === "fan-out")).toMatchObject({
-      category: "Graphs & types",
-      example: "codemap query --recipe fan-out",
+    const listed: unknown = body.find((recipe) => recipe.id === "fan-out");
+    expect(listed).toEqual({
+      id: "fan-out",
+      description: expect.any(String),
+      params: [
+        { name: "row_limit", type: "number", required: false, default: 10 },
+      ],
     });
   });
 

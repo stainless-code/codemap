@@ -94,10 +94,10 @@ Resources:
     codemap://skill/full         Full skill markdown (\`codemap skill --full\`).
     codemap://skill/{topic}      One skill topic (\`codemap skill <topic>\`).
     codemap://rule               Assembled codemap rule markdown.
-    codemap://mcp-instructions   MCP initialize tool-selection playbook.
+    codemap://mcp-instructions   The text that the server sends at the start.
   Live read-per-call (no caching — see latest indexed state every read):
-    codemap://recipes            Full recipe catalog (recency fields stay fresh).
-    codemap://recipes/{id}       Single recipe (id, description, sql).
+    codemap://recipes            Every recipe: id, one sentence, params.
+    codemap://recipes/{id}       One recipe with everything, SQL included.
     codemap://files/{path}       Per-file roll-up (symbols, imports,
                                  exports, coverage). URI-encode the path.
                                  CLI: codemap file <path>.
