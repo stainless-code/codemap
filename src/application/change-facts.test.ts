@@ -653,6 +653,51 @@ describe("lost its last use", () => {
     });
   });
 
+  it("names a member of what import() or require gave, also with all of it on one line", async () => {
+    const facts = await change(
+      {
+        "lib.ts":
+          "export const one = 1;\nexport const two = 1;\nexport const three = 1;\nexport const four = 1;\nexport const kept = 1;\n",
+        "keep.ts": 'import { kept } from "./lib";\nkept;\n',
+        "one.ts": 'const m = await import("./lib"); m.one;\n',
+        "two.ts":
+          'export async function go() { const m = await import("./lib"); return m.two; }\n',
+        "three.js": 'const m = require("./lib"); m.three;\n',
+        "four.ts": 'const m = (await import("./lib")).kept; m.four;\n',
+      },
+      { "one.ts": "", "two.ts": "", "three.js": "", "four.ts": "" },
+    );
+    expect(lostIn(facts)).toEqual(["lib.ts one", "lib.ts two", "lib.ts three"]);
+  });
+
+  it("counts an import that the code doesn't use, now and at the base", async () => {
+    const leftover = (name: string) =>
+      `import { ${name} } from "./lib";\nconsole.log(1);\n`;
+    const facts = await change(
+      {
+        "lib.ts":
+          "export const inDeleted = 1;\nexport const removed = 1;\nexport const inTest = 1;\nexport const stays = 1;\nexport const passed = 1;\n",
+        "deleted.ts": leftover("inDeleted"),
+        "user.ts": leftover("removed, stays"),
+        "a.test.ts": leftover("inTest"),
+        "index.ts": 'import { passed } from "./lib";\nexport { passed };\n',
+      },
+      {
+        "user.ts": leftover("stays"),
+        "a.test.ts": "console.log(1);\n",
+        "index.ts": NONE,
+      },
+      ["deleted.ts"],
+    );
+    expect(
+      facts.lost_last_use.map(({ name, used_before }) => [name, used_before]),
+    ).toEqual([
+      ["inDeleted", { files: ["deleted.ts"], test_files: [] }],
+      ["removed", { files: ["user.ts"], test_files: [] }],
+      ["inTest", { files: [], test_files: ["a.test.ts"] }],
+    ]);
+  });
+
   it("doesn't count a re-export as a use, but an import that is left", async () => {
     const facts = await change(
       {
@@ -765,6 +810,25 @@ describe("lost its last use", () => {
       line_start: null,
       used_before: { files: ["user.ts"], test_files: [] },
     });
+  });
+
+  it("names the export of a test file, not the file, which runs on its own", async () => {
+    const image = 'export const setup = 1;\ntest("image", () => {});\n';
+    const facts = await change(
+      {
+        "tests/image.test.ts": image,
+        "tests/suite.ts": image,
+        "tests/helper.ts": "export const helper = 1;\n",
+        "tests/crop.test.ts":
+          'import { setup } from "./image.test";\nimport { setup as other } from "./suite";\nimport { helper } from "./helper";\ntest("crop", () => setup + other + helper);\n',
+      },
+      { "tests/crop.test.ts": 'test("crop", () => {});\n' },
+    );
+    expect(lostIn(facts)).toEqual([
+      "tests/helper.ts",
+      "tests/image.test.ts setup",
+      "tests/suite.ts setup",
+    ]);
   });
 
   it("says what can still use it: a package entry, a framework, and files that aren't read", async () => {

@@ -139,7 +139,7 @@ Facts about a **change**: everything between the merge base with `--base <ref>` 
 - **cognitive complexity**: the highest one of a function in the declaration, which can be a local function or an object method. `now_function` names it. That keeps the position comparable with single functions.
 - **possible uses**: places where Codemap can't tell. For a method, calls of that name whose class isn't known, the `possible_calls` of `impact`. For other declarations, files that take the whole module: an `import()` in a callback, or a `z` of `import * as z` that is passed on.
 - **nearest test**: the first test file on the walk of `affected` from the declaration's file, for a declaration that no test uses. A test file of the change that reaches the file through imports comes before a nearer one (`in_change`).
-- **lost its last use** (`lost_last_use`): an export or file with a use at the merge base and none now, or now only in tests. For an export, a use is a reference outside its declaration or an import that isn't only passed on; for a file, an import or re-export of it.
+- **lost its last use** (`lost_last_use`): an export or file with a use at the merge base and none now, or now only in tests. For an export, a use is a reference outside its declaration or an import that isn't only passed on, also when the code doesn't use it; for a file, an import or re-export of it.
 
 No verdict: the order is a measured one (files outside the change, then difference in lines), and `unknown` lists what wasn't looked at. MCP / HTTP: `changes`. Markdown by default, `--json` / `format: "json"` for every place of use.
 

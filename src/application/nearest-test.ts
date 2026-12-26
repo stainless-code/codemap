@@ -76,21 +76,23 @@ function findReachedFiles(
   db: CodemapDatabase,
   tests: readonly string[],
 ): Map<string, NearestTest> {
-  const importsOf = db.query<{ path: string }>(
-    "SELECT to_path AS path FROM dependencies WHERE from_path = ?",
+  const importsOf = db.query<{ path: string; test: string }>(
+    `SELECT d.to_path AS path, MIN(json_extract(reached.value, '$[1]')) AS test
+     FROM json_each(?) reached
+     CROSS JOIN dependencies d ON d.from_path = json_extract(reached.value, '$[0]')
+     GROUP BY d.to_path`,
   );
   const reached = new Map<string, NearestTest>();
-  let frontier = tests.toSorted().map((test) => ({ path: test, test }));
+  let next = tests.map((test) => ({ path: test, test }));
   for (let imports = 0; imports <= AFFECTED_DEFAULT_MAX_DEPTH; imports++) {
-    const next: typeof frontier = [];
-    for (const { path, test } of frontier) {
-      if (reached.has(path)) continue;
+    const found = next.filter(({ path }) => !reached.has(path));
+    if (found.length === 0) break;
+    for (const { path, test } of found) {
       reached.set(path, { file_path: test, imports, in_change: true });
-      for (const imported of importsOf.all(path)) {
-        next.push({ path: imported.path, test });
-      }
     }
-    frontier = next;
+    next = importsOf.all(
+      JSON.stringify(found.map(({ path, test }) => [path, test])),
+    );
   }
   return reached;
 }

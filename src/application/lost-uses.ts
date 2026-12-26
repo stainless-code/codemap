@@ -1,5 +1,6 @@
 import type { CodemapDatabase } from "../db";
 import type { ChangedFile } from "../git-changed";
+import { isSelectedTest } from "./affected-engine";
 import type {
   ComparedSide,
   Declaration,
@@ -168,8 +169,13 @@ function findLostFiles({
     )
     .map(({ path }) => path);
   const importersNow = readImporters(now, present);
+  const testSuite = now.db.query(
+    "SELECT 1 FROM test_suites WHERE file_path = ?",
+  );
   const unused = present.filter(
-    (path) => importersNow(path).files.length === 0,
+    (path) =>
+      importersNow(path).files.length === 0 &&
+      !isSelectedTest(path, {}, () => Boolean(testSuite.get(path))),
   );
   const importersBefore = readImporters(
     before,
@@ -382,13 +388,12 @@ function findLostExports({
     usedBefore.map((used) => [keyOf(placed(used)), used]),
   );
   const candidates = [...readExports(now.db, usedBefore.map(placed))];
-  const importsNow = readOfDeclarations<{ file_path: string }>(
+  const importsNow = readImportsOf(
     now.db,
-    IMPORTS_SQL,
     candidates.map(([, declaration]) => declaration),
   );
   const notImported = candidates.flatMap(([key, declaration]) => {
-    const importers = importsNow(declaration).map(({ file_path }) => file_path);
+    const importers = importsNow(declaration);
     return importers.every((path) => now.testFiles.has(path))
       ? [{ old: oldPlaces.get(key)!, declaration, importers }]
       : [];
@@ -413,14 +418,16 @@ function findLostExports({
     before.db,
     unused.map(({ old }) => old),
   );
-  const usesBefore = readUses(before, [...exportsBefore.values()], new Set());
+  const declaredBefore = [...exportsBefore.values()];
+  const usesBefore = readUses(before, declaredBefore, new Set());
+  const importsBefore = readImportsOf(before.db, declaredBefore);
   const lost = unused.flatMap(({ old, ...row }) => {
     const declaration = exportsBefore.get(keyOf(old));
     if (declaration === undefined) return [];
-    const used_before = toUsers(
-      before,
-      pathsOf(usesBefore.get(declaration)!.uses),
-    );
+    const used_before = toUsers(before, [
+      ...pathsOf(usesBefore.get(declaration)!.uses),
+      ...importsBefore(declaration),
+    ]);
     const used_now = { files: [], test_files: row.test_files };
     return hasLostUse(used_before, used_now) ? [{ ...row, used_before }] : [];
   });
@@ -521,6 +528,19 @@ function readOfDeclarations<Row>(
   const ids = declarations.flatMap((declaration) => declaration.ids);
   const rowsOf = readGrouped<Row, number>(db, sql, ids);
   return (declaration) => declaration.ids.flatMap((id) => rowsOf(id));
+}
+
+function readImportsOf(
+  db: CodemapDatabase,
+  declarations: readonly Export[],
+): (declaration: Export) => string[] {
+  const importsOf = readOfDeclarations<{ file_path: string }>(
+    db,
+    IMPORTS_SQL,
+    declarations,
+  );
+  return (declaration) =>
+    importsOf(declaration).map(({ file_path }) => file_path);
 }
 
 const readBrokenFiles = (db: CodemapDatabase): string[] =>

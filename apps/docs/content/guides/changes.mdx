@@ -63,7 +63,7 @@ Around the list:
 - Lost the last use outside of tests: file `packages/excalidraw/components/Popover.tsx` (package export)
 ```
 
-A use of an export is any place that names it, also as a type, in its own file, or as `z.name` after `import * as z`. An import that is left counts too, a re-export doesn't. A use of a file is any import of it, also with `import type`, `import()` or `export … from`. What the change moved is followed to its new place, what it deleted isn't listed. If a file lost its last use, its exports aren't listed again.
+A use of an export is any place that names it, also as a type, in its own file, or as `z.name` after `import * as z`. An import counts too, also when the code doesn't use it; a re-export doesn't. A use of a file is any import of it, also with `import type`, `import()` or `export … from`. What the change moved is followed to its new place, what it deleted isn't listed. If a file lost its last use, its exports aren't listed again. A test file runs on its own, so only its exports are listed.
 
 It is a fact about this repository, not advice to delete. Each entry says what else is known:
 
@@ -76,6 +76,12 @@ It is a fact about this repository, not advice to delete. Each entry says what e
 | `possible_uses` | Places where Codemap can't tell: a file that takes the whole module, an import of that name that leads to no file, or the name in a `.vue`, `.svelte`, `.astro` or `.mdx` file or in one that doesn't parse |
 
 A path in a configuration file, in HTML or in a string isn't an import and isn't seen. Neither is `import("./file").Name` as a type for the entry of a file, or a default export without a name.
+
+These can be missing from the list too:
+
+- A name whose last use was `(await import("./lib")).name` or `import("./lib").then((m) => m.name)`. After `const m = await import("./lib")`, `m.name` is seen.
+- A name in a namespace that a second file passes on (`export * as core from "./lib"`, then `export * from "./index"` elsewhere) or that has a copy (`export const api = lib`).
+- A use that breaks without a change to the file that has it, because the file it imports moved away or only `paths` in `tsconfig.json` changed.
 
 ## Order and limit
 

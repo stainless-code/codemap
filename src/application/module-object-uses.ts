@@ -95,11 +95,13 @@ load_targets AS MATERIALIZED (
         AND (d.line_start, d.column_start) > (w.line_start, w.column_start)
         AND (d.line_start, d.column_start) < (l.line_start, l.column_start)
     )
-    AND NOT EXISTS (
-      SELECT 1 FROM "references" r
-      WHERE r.file_path = l.file_path AND r.kind = 'member'
+    AND 'member' IS NOT (
+      SELECT r.kind FROM "references" r
+      WHERE r.file_path = l.file_path
         AND r.line_start BETWEEN l.line_start AND max(l.line_start, t.line_end)
         AND (r.line_start, r.column_start) > (l.line_start, l.column_start)
+      ORDER BY r.line_start, r.column_start
+      LIMIT 1
     )
 ),
 open_loads AS (
