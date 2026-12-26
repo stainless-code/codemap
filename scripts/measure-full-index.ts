@@ -214,20 +214,14 @@ async function measureEveryday(
   build: Build,
   repository: Repository,
 ): Promise<Run> {
-  const scratch = mkdtempSync(join(WORK_DIR, "run-"));
   const load = loadavg()[0]!;
   const jobs = everydayJobs({
     entry: build.entry,
     folder: repository.folder,
     commit: repository.commit,
-    stateDir: join(scratch, "state"),
     known: REPOSITORIES[repository.name]!.everyday,
   });
-  const cleanUp = () => rmSync(scratch, { recursive: true, force: true });
-  stopRun = () => {
-    jobs.stop();
-    cleanUp();
-  };
+  stopRun = () => jobs.stop();
   try {
     return {
       repository: repository.name,
@@ -237,7 +231,6 @@ async function measureEveryday(
       ...(await jobs.run()),
     };
   } finally {
-    cleanUp();
     stopRun = () => {};
   }
 }
