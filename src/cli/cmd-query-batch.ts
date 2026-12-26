@@ -1,7 +1,5 @@
 import { readFileSync } from "node:fs";
 
-import { z } from "zod";
-
 import {
   readPreparedQuery,
   reportQueryFreshness,
@@ -214,7 +212,7 @@ export function parseQueryBatchInput(
   else if (cliDefaults.groupBy !== undefined)
     merged.group_by = cliDefaults.groupBy;
 
-  const parsed = z.object(queryBatchArgsSchema).safeParse(merged);
+  const parsed = queryBatchArgsSchema.safeParse(merged);
   if (!parsed.success) {
     return {
       error: `codemap query batch: invalid input — ${parsed.error.message}`,

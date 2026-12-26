@@ -169,7 +169,7 @@ export interface ResolvedCodemapConfig {
     readonly mode: "strict";
   };
   /**
-   * `fts5` and `clones` as the config file has them, without the CLI flags.
+   * `fts5`, `clones` and `churn.lines` as the config file has them, without the CLI flags.
    * `null` where the file doesn't say on or off.
    */
   readonly configured: {
@@ -179,6 +179,7 @@ export interface ResolvedCodemapConfig {
       readonly minTokens: number;
       readonly mode: "strict";
     };
+    readonly churnLines: boolean | null;
   };
   /** When this process read the config file. */
   readonly loadedAt: number;
@@ -235,12 +236,10 @@ export interface ResolvedCodemapConfig {
     readonly halfLifeDays: number;
     /** When set, only commits after this git ref are counted. */
     readonly since: string | null;
+    /** Whether Git counts added and removed lines, which takes much longer. */
+    readonly lines: boolean;
     /** Optional JSON churn import when git is unavailable. */
     readonly file: string | null;
-  };
-  /** When `heuristicCalls` is true, runs callback-synthesis after `resolveCalls`. */
-  readonly synthesis: {
-    readonly heuristicCalls: boolean;
   };
   /**
    * When non-empty, `codemap apply --yes <recipe>` requires the recipe id to
@@ -255,6 +254,7 @@ export interface ResolveCodemapConfigOpts {
   stateDir?: string | undefined;
   fts5Cli?: boolean | undefined;
   clonesCli?: boolean | undefined;
+  churnLinesCli?: boolean | undefined;
   churnSinceCli?: string | undefined;
   ephemeral?: boolean | undefined;
 }
@@ -350,12 +350,15 @@ export function resolveCodemapConfig(
 
   const recipeRecency = user?.recipeRecency !== false;
 
-  const heuristicCalls = user?.synthesis?.heuristicCalls === true;
-
   const churnHalfLifeDays = user?.churn?.halfLifeDays ?? 90;
   const churnFile = user?.churn?.file
     ? resolve(absRoot, user.churn.file)
     : null;
+  if (opts.churnLinesCli === true && user?.churn?.lines === false) {
+    console.error(
+      "[churn] CLI override: enabled despite config churn.lines=false",
+    );
+  }
   let churnSince: string | null = user?.churn?.since ?? null;
   if (opts.churnSinceCli !== undefined && opts.churnSinceCli !== "") {
     churnSince = opts.churnSinceCli;
@@ -387,6 +390,7 @@ export function resolveCodemapConfig(
     configured: {
       fts5: user?.fts5 ?? null,
       clones: { ...clones, enabled: user?.clones?.enabled ?? null },
+      churnLines: user?.churn?.lines ?? null,
     },
     loadedAt: Date.now(),
     origin: {
@@ -404,9 +408,9 @@ export function resolveCodemapConfig(
     churn: {
       halfLifeDays: churnHalfLifeDays,
       since: churnSince,
+      lines: opts.churnLinesCli ?? user?.churn?.lines ?? false,
       file: churnFile,
     },
-    synthesis: { heuristicCalls },
     applyAutoApplyRecipes,
   };
 }

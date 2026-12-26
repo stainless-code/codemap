@@ -12,7 +12,22 @@ interface IndexSettings {
   loadedAt: number;
   fts5: boolean;
   clones: ResolvedCodemapConfig["clones"];
+  churnLines: boolean;
 }
+
+const settingsOf = ({
+  configured,
+  loadedAt,
+  fts5,
+  clones,
+  churn,
+}: ResolvedCodemapConfig): IndexSettings => ({
+  configured,
+  loadedAt,
+  fts5,
+  clones,
+  churnLines: churn.lines,
+});
 
 function readSettings(db: CodemapDatabase): IndexSettings | undefined {
   const isEmpty =
@@ -38,21 +53,26 @@ const isSame = (a: unknown, b: unknown): boolean =>
 
 function chooseSettings(
   stored: IndexSettings | undefined,
-  { configured, loadedAt, fts5, clones }: ResolvedCodemapConfig,
+  own: IndexSettings,
 ): IndexSettings {
-  const own = { configured, loadedAt, fts5, clones };
   if (stored === undefined) return own;
+  const { configured, fts5, clones, churnLines } = own;
   const isUnchanged = {
     fts5: isSame(stored.configured.fts5, configured.fts5),
     clones: isSame(stored.configured.clones, configured.clones),
+    churnLines: isSame(stored.configured.churnLines, configured.churnLines),
   };
-  if (loadedAt < stored.loadedAt && !(isUnchanged.fts5 && isUnchanged.clones)) {
+  if (
+    own.loadedAt < stored.loadedAt &&
+    !isSame(stored.configured, configured)
+  ) {
     return stored;
   }
   return {
     ...own,
     fts5: fts5 || (isUnchanged.fts5 && stored.fts5),
     clones: !clones.enabled && isUnchanged.clones ? stored.clones : clones,
+    churnLines: churnLines || (isUnchanged.churnLines && stored.churnLines),
   };
 }
 
@@ -61,8 +81,13 @@ export function withIndexSettings(
   context: IndexContext,
 ): IndexContext {
   if (context.archive) return context;
-  const settings = chooseSettings(readSettings(db), context.config);
-  return { ...context, config: { ...context.config, ...settings } };
+  const { config } = context;
+  const { churnLines, ...settings } = chooseSettings(
+    readSettings(db),
+    settingsOf(config),
+  );
+  const churn = { ...config.churn, lines: churnLines };
+  return { ...context, config: { ...config, ...settings, churn } };
 }
 
 export function isConfiguredAnew(
@@ -74,10 +99,9 @@ export function isConfiguredAnew(
 
 export function persistIndexSettings(
   db: CodemapDatabase,
-  { configured, loadedAt, fts5, clones }: ResolvedCodemapConfig,
+  config: ResolvedCodemapConfig,
 ): void {
-  const settings: IndexSettings = { configured, loadedAt, fts5, clones };
-  setMeta(db, META_INDEX_SETTINGS, JSON.stringify(settings));
+  setMeta(db, META_INDEX_SETTINGS, JSON.stringify(settingsOf(config)));
 }
 
 /**

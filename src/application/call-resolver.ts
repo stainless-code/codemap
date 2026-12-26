@@ -1,11 +1,8 @@
-import type { BindingRow, CodemapDatabase, UnresolvedCallRow } from "../db";
+import type { BindingRow, CodemapDatabase } from "../db";
 import { CALLS_AST_ONLY_SQL } from "../db";
 import {
-  deleteUnresolvedCalls,
-  insertUnresolvedCalls,
   readCallSources,
   replaceCallSources,
-  setMeta,
   updateCallResolutions,
 } from "../db";
 import {
@@ -20,8 +17,6 @@ import { createMemberCalls } from "./member-calls";
 import type { MemberCalls } from "./member-calls";
 import { createExternalImportCheck } from "./resolution-coverage";
 import { createTestGlobalCheck } from "./test-globals";
-
-export const META_UNRESOLVED_CALLS_RESIDUAL = "unresolved_calls_residual";
 
 interface CallRowDb {
   id: number;
@@ -425,18 +420,12 @@ function resolveOneCall(
   };
 }
 
-export interface ResolveCallsResult {
-  total: number;
-  resolved: number;
-  unresolved: number;
-}
-
 export function resolveCalls(
   db: CodemapDatabase,
   options?: { filePaths?: readonly string[] },
-): ResolveCallsResult {
+): void {
   // One commit for the whole pass.
-  return db.transaction(() => resolveCallsInTransaction(db, options))();
+  db.transaction(() => resolveCallsInTransaction(db, options))();
 }
 
 function resolveCreatedMembers(
@@ -464,15 +453,12 @@ function resolveCreatedMembers(
 function resolveCallsInTransaction(
   db: CodemapDatabase,
   options?: { filePaths?: readonly string[] },
-): ResolveCallsResult {
+): void {
   const filePaths = options?.filePaths;
-  deleteUnresolvedCalls(db, filePaths?.length ? filePaths : undefined);
-
   const contextFiles = filePaths?.length
     ? [...new Set([...filePaths, ...readCallSources(db, filePaths)])]
     : undefined;
   const ctx = loadBindingIndexContext(db, contextFiles);
-  const createdAt = new Date().toISOString();
 
   let sql = `SELECT id, file_path, caller_scope, callee_name, line_start, column_start, column_end, is_method_call, this_class_scope_id, this_is_static, callee_symbol_id, callee_resolution_kind FROM calls WHERE ${CALLS_AST_ONLY_SQL}`;
   const params: string[] = [];
@@ -485,9 +471,7 @@ function resolveCallsInTransaction(
 
   resolveCreatedMembers(db, filePaths);
 
-  const unresolvedRows: UnresolvedCallRow[] = [];
   const changed: CallRowDb[] = [];
-  let resolved = 0;
 
   const scopeLookup = new CallScopeLookup(db);
   const memberCalls = createMemberCalls(
@@ -517,19 +501,6 @@ function resolveCallsInTransaction(
       call.callee_resolution_kind = target.kind;
       changed.push(call);
     }
-    if (target !== UNKNOWN && target !== UNRESOLVED) {
-      resolved++;
-    } else if (target === UNRESOLVED && !call.is_method_call) {
-      unresolvedRows.push({
-        file_path: call.file_path,
-        caller_scope: call.caller_scope,
-        callee_name: call.callee_name,
-        line_start: call.line_start,
-        column_start: call.column_start,
-        reference_kind: "call",
-        created_at: createdAt,
-      });
-    }
   }
 
   updateCallResolutions(db, changed);
@@ -538,19 +509,4 @@ function resolveCallsInTransaction(
     filePaths?.length ? filePaths : undefined,
     memberCalls.usedFiles(),
   );
-
-  if (unresolvedRows.length > 0) {
-    insertUnresolvedCalls(db, unresolvedRows);
-  }
-
-  const residual = db
-    .query<{ n: number }>("SELECT COUNT(*) AS n FROM unresolved_calls")
-    .get()!.n;
-  setMeta(db, META_UNRESOLVED_CALLS_RESIDUAL, String(residual));
-
-  return {
-    total: calls.length,
-    resolved,
-    unresolved: unresolvedRows.length,
-  };
 }

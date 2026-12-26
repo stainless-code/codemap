@@ -369,6 +369,15 @@ describe("http-server — while the watcher gets ready", () => {
   });
 });
 
+describe("http-server — unknown arguments", () => {
+  it.each([...MCP_TOOL_NAMES])("%s refuses one", async (name) => {
+    serverHandle = await startServer();
+    const r = await postTool(serverHandle.port, name, { not_known: 1 });
+    expect(r.status).toBe(400);
+    expect(r.json.error).toContain('unknown argument "not_known"');
+  });
+});
+
 describe("http-server — POST /tool/query", () => {
   it("rejects ATTACH without creating a file", async () => {
     serverHandle = await startServer();
@@ -1540,9 +1549,13 @@ describe("http-server — GET /resources", () => {
     expect(r.headers.get("content-type")).toContain("application/json");
     const body = (await r.json()) as { id: string }[];
     expect(Array.isArray(body)).toBe(true);
-    expect(body.find((recipe) => recipe.id === "fan-out")).toMatchObject({
-      category: "Graphs & types",
-      example: "codemap query --recipe fan-out",
+    const listed: unknown = body.find((recipe) => recipe.id === "fan-out");
+    expect(listed).toEqual({
+      id: "fan-out",
+      description: expect.any(String),
+      params: [
+        { name: "row_limit", type: "number", required: false, default: 10 },
+      ],
     });
   });
 

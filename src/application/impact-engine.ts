@@ -1,4 +1,3 @@
-import { CALL_GRAPH_SQL } from "../db";
 import type { CodemapDatabase } from "../db";
 import { createClassMembers, memberNameOf } from "./class-members";
 import { readSnapshot } from "./read-snapshot";
@@ -552,8 +551,7 @@ function findCallSites(
               COALESCE(${UNKNOWN_VALUE_SQL}, 0) AS callee_is_value
        FROM json_each(?) wanted
        CROSS JOIN calls c ON c.${column} = wanted.value
-       LEFT JOIN symbols s ON s.id = c.callee_symbol_id
-       WHERE ${CALL_GRAPH_SQL}`,
+       LEFT JOIN symbols s ON s.id = c.callee_symbol_id`,
     )
     .all(JSON.stringify([...values]));
 }

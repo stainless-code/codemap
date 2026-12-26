@@ -27,13 +27,11 @@ const SUBSTRATE_SCENARIO_BY_TABLE = {
   entry_file_globs: "framework-entry-files",
   banned_import_rules: "rule-violations",
   banned_call_rules: "rule-violations",
-  unresolved_calls: "unresolved-calls-rows",
   calls: "calls-createClient-resolved",
   coverage: "coverage-rows-after-ingest",
   jsx_elements: "index-table-stats",
   jsx_attributes: "index-table-stats",
   try_catch: "try-catch-rethrow-heuristics",
-  jsdoc_tags: "jsdoc-tags-createClient",
   suppressions: "suppressions-orphan",
   source_fts: "source-fts-row-count",
   meta: "meta-fts5-enabled",
@@ -84,7 +82,6 @@ describe("golden coverage matrix", () => {
     const scenario = scenarios.find((s) => s.id === "index-table-stats");
     expect(scenario?.sql).toContain("FROM file_metrics");
     expect(scenario?.sql).toContain("FROM file_churn");
-    expect(scenario?.sql).toContain("FROM unresolved_calls");
     expect(scenario?.sql).toContain('FROM "references"');
   });
 

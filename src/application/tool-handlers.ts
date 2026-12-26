@@ -102,6 +102,7 @@ import { executeQuery } from "./query-engine";
 import {
   assertSchemaIsCurrent,
   checkIndexFreshness,
+  isWatchedIndexCurrent,
   readFreshLookup,
   readPreparedQuery,
 } from "./query-freshness";
@@ -153,7 +154,7 @@ import {
   verifySurface,
   describeVersion,
 } from "./verify-engine";
-import { isWatchActive } from "./watcher";
+import { isIndexFreshForCall } from "./watcher";
 
 export type ToolResult =
   | ((
@@ -333,6 +334,42 @@ function tryGetGitRefSafe(): string | null {
   }
 }
 
+function toolArgs<Shape extends z.ZodRawShape>(shape: Shape) {
+  return z.strictObject(shape, {
+    error: (issue) =>
+      issue.code === "unrecognized_keys"
+        ? unknownArgumentsMessage(
+            issue.keys as string[],
+            issue.input as Record<string, unknown>,
+            Object.keys(shape),
+          )
+        : undefined,
+  });
+}
+
+function unknownArgumentsMessage(
+  unknown: string[],
+  input: Record<string, unknown>,
+  known: string[],
+): string {
+  const recipeParams =
+    known.includes("params") && typeof input.recipe === "string"
+      ? (getQueryRecipeParams(input.recipe) ?? [])
+      : [];
+  const misplaced = recipeParams
+    .filter(({ name }) => unknown.includes(name))
+    .map(({ name }) => [name, input[name]]);
+  return [
+    `unknown argument ${unknown.map((key) => `"${key}"`).join(", ")}.`,
+    ...(misplaced.length > 0
+      ? [
+          `Parameters of the recipe go into params: ${JSON.stringify(Object.fromEntries(misplaced))}.`,
+        ]
+      : []),
+    `Known arguments: ${known.join(", ") || "none"}.`,
+  ].join(" ");
+}
+
 export const groupByEnum = z.enum(
   GROUP_BY_MODES as unknown as readonly [GroupByMode, ...GroupByMode[]],
 );
@@ -352,7 +389,7 @@ export const badgeStyleEnum = z.enum(["markdown", "json"]);
 
 export const batchItemSchema = z.union([
   z.string().min(1, "sql must be a non-empty string"),
-  z.object({
+  toolArgs({
     sql: z.string().min(1, "sql must be a non-empty string"),
     summary: z.boolean().optional(),
     changed_since: z.string().optional(),
@@ -360,7 +397,7 @@ export const batchItemSchema = z.union([
   }),
 ]);
 
-export const queryArgsSchema = {
+export const queryArgsSchema = toolArgs({
   sql: z.string().min(1, "sql must be a non-empty string"),
   summary: z.boolean().optional(),
   changed_since: z.string().optional(),
@@ -368,7 +405,7 @@ export const queryArgsSchema = {
   format: formatEnum.optional(),
   badge_style: badgeStyleEnum.optional(),
   baseline: z.string().min(1).optional(),
-};
+});
 
 export interface QueryArgs {
   sql: string;
@@ -454,7 +491,7 @@ function answerQuery(
   }
 }
 
-export const queryRecipeArgsSchema = {
+export const queryRecipeArgsSchema = toolArgs({
   recipe: z.string().min(1, "recipe must be a non-empty string"),
   summary: z.boolean().optional(),
   changed_since: z.string().optional(),
@@ -478,7 +515,7 @@ export const queryRecipeArgsSchema = {
     .describe(
       "Git ref, for recipes that measure something. Adds `measured` and `base_value`, the value at the merge base of this ref and HEAD. `base_value` is null when the thing is new, moved or renamed, wasn't measured there, or when the file has two of that name, now or there. Refused for recipes that read coverage or Git history, and when the merge base has other settings that decide what is counted.",
     ),
-};
+});
 
 export interface QueryRecipeArgs {
   recipe: string;
@@ -698,12 +735,12 @@ function answerQueryRecipe(
   }
 }
 
-export const queryBatchArgsSchema = {
+export const queryBatchArgsSchema = toolArgs({
   statements: z.array(batchItemSchema).min(1),
   summary: z.boolean().optional(),
   changed_since: z.string().optional(),
   group_by: groupByEnum.optional(),
-};
+});
 
 export interface QueryBatchArgs {
   statements: z.infer<typeof batchItemSchema>[];
@@ -789,7 +826,7 @@ function mergeBatchItem(
   };
 }
 
-export const decisionSurfaceArgsSchema = {
+export const decisionSurfaceArgsSchema = toolArgs({
   recipe: z
     .string()
     .min(1, "recipe must be a non-empty string")
@@ -806,7 +843,7 @@ export const decisionSurfaceArgsSchema = {
     .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
     .optional(),
   changed_since: z.string().optional(),
-};
+});
 
 export interface DecisionSurfaceArgs {
   recipe?: string;
@@ -884,7 +921,7 @@ function answerDecisionSurface(
   }
 }
 
-export const verifyArgsSchema = {
+export const verifyArgsSchema = toolArgs({
   surface: z
     .record(z.string(), z.unknown())
     .describe(
@@ -895,7 +932,7 @@ export const verifyArgsSchema = {
     .string()
     .optional()
     .describe("Text scanned for `sig_` citation tokens (the `--doc` twin)."),
-};
+});
 
 export interface VerifyArgs {
   surface: Record<string, unknown> | DecisionSurfaceDocument;
@@ -938,7 +975,7 @@ export function handleVerify(args: VerifyArgs): ToolResult {
   }
 }
 
-export const gateArgsSchema = {
+export const gateArgsSchema = toolArgs({
   base: z
     .string()
     .trim()
@@ -951,7 +988,7 @@ export const gateArgsSchema = {
     .enum(["json", ...GATE_FORMATS])
     .optional()
     .describe("Output format. Defaults to JSON."),
-};
+});
 
 export interface GateArgs {
   base?: string | undefined;
@@ -1214,19 +1251,17 @@ export async function handleGate(args: GateArgs): Promise<GateToolResult> {
   }
 }
 
-export const auditArgsSchema = {
+export const auditArgsSchema = toolArgs({
   baseline_prefix: z.string().optional(),
   base: z.string().optional(),
-  baselines: z
-    .object({
-      files: z.string().optional(),
-      dependencies: z.string().optional(),
-      deprecated: z.string().optional(),
-    })
-    .optional(),
+  baselines: toolArgs({
+    files: z.string().optional(),
+    dependencies: z.string().optional(),
+    deprecated: z.string().optional(),
+  }).optional(),
   summary: z.boolean().optional(),
   no_index: z.boolean().optional(),
-};
+});
 
 export interface AuditArgs {
   baseline_prefix?: string;
@@ -1247,10 +1282,11 @@ async function answerAudit(args: AuditArgs): Promise<ToolResult> {
       "codemap audit: `base` and `baseline_prefix` are mutually exclusive. Use `base` for ad-hoc git-ref comparison; `baseline_prefix` for saved snapshots. Per-delta `baselines.<key>` overrides compose with either.",
     );
   }
-  const watchKeepsIndexFresh = isWatchActive() && args.no_index !== false;
-  const shouldRunPrelude = !args.no_index && !watchKeepsIndexFresh;
   try {
-    if (shouldRunPrelude) {
+    const isCurrent =
+      args.no_index ??
+      (isIndexFreshForCall() && (await isWatchedIndexCurrent()));
+    if (!isCurrent) {
       await withinIndexWait(refreshStaleIndex);
     }
     return await withCompleteIndex(
@@ -1299,7 +1335,7 @@ async function answerAudit(args: AuditArgs): Promise<ToolResult> {
   }
 }
 
-export const changesArgsSchema = {
+export const changesArgsSchema = toolArgs({
   base: z
     .string()
     .min(1)
@@ -1316,7 +1352,7 @@ export const changesArgsSchema = {
       `Declarations to list (default ${DEFAULT_CHANGE_LIMIT}, -1 for all).`,
     ),
   format: z.enum(["markdown", "json"]).optional(),
-};
+});
 
 export interface ChangesArgs {
   base?: string | undefined;
@@ -1353,12 +1389,12 @@ export function handleChanges(
   });
 }
 
-export const contextArgsSchema = {
+export const contextArgsSchema = toolArgs({
   compact: z.boolean().optional(),
   intent: z.string().optional(),
   include_snippets: z.boolean().optional(),
   include_codebase_map: z.boolean().optional(),
-};
+});
 
 export interface ContextArgs {
   compact?: boolean;
@@ -1387,9 +1423,9 @@ export function handleContext(args: ContextArgs): Promise<PreparedToolResult> {
   return withFreshLookup("codemap context", answer, undefined, true);
 }
 
-export const validateArgsSchema = {
+export const validateArgsSchema = toolArgs({
   paths: z.array(z.string()).optional(),
-};
+});
 
 export interface ValidateArgs {
   paths?: string[];
@@ -1411,12 +1447,12 @@ export async function handleValidate(args: ValidateArgs): Promise<ToolResult> {
   }
 }
 
-export const saveBaselineArgsSchema = {
+export const saveBaselineArgsSchema = toolArgs({
   name: z.string().min(1, "name must be a non-empty string"),
   sql: z.string().optional(),
   recipe: z.string().optional(),
-  params: queryRecipeArgsSchema.params,
-};
+  params: queryRecipeArgsSchema.shape.params,
+});
 
 export interface SaveBaselineArgs {
   name: string;
@@ -1490,7 +1526,7 @@ export function handleSaveBaseline(
   }
 }
 
-export const listBaselinesArgsSchema = {};
+export const listBaselinesArgsSchema = toolArgs({});
 
 export function handleListBaselines(): ToolResult {
   try {
@@ -1505,9 +1541,9 @@ export function handleListBaselines(): ToolResult {
   }
 }
 
-export const dropBaselineArgsSchema = {
+export const dropBaselineArgsSchema = toolArgs({
   name: z.string().min(1, "name must be a non-empty string"),
-};
+});
 
 export interface DropBaselineArgs {
   name: string;
@@ -1533,13 +1569,13 @@ export function handleDropBaseline(args: DropBaselineArgs): ToolResult {
   }
 }
 
-export const showArgsSchema = {
+export const showArgsSchema = toolArgs({
   name: z.string().min(1, "name must be a non-empty string").optional(),
   kind: z.string().optional(),
   in: z.string().optional(),
   query: z.string().min(1, "query must be a non-empty string").optional(),
   with_fts: z.boolean().optional(),
-};
+});
 
 export interface ShowArgs {
   name?: string;
@@ -1560,13 +1596,13 @@ export function handleShow(
   });
 }
 
-export const snippetArgsSchema = {
+export const snippetArgsSchema = toolArgs({
   name: z.string().min(1, "name must be a non-empty string").optional(),
   kind: z.string().optional(),
   in: z.string().optional(),
   query: z.string().min(1, "query must be a non-empty string").optional(),
   with_fts: z.boolean().optional(),
-};
+});
 
 export interface SnippetArgs {
   name?: string;
@@ -1618,13 +1654,13 @@ async function handleShowLike<T>(
   return withFreshLookup(read, answer, exactLookupScope(mode));
 }
 
-export const affectedArgsSchema = {
+export const affectedArgsSchema = toolArgs({
   paths: z.array(z.string()).optional(),
   changed_since: z.string().optional(),
   test_glob: z.string().optional(),
   max_depth: z.number().int().nonnegative().optional(),
   test_glob_only: z.boolean().optional(),
-};
+});
 
 export interface AffectedArgs {
   paths?: string[];
@@ -1705,7 +1741,7 @@ async function answerAffected(
   }
 }
 
-export const impactArgsSchema = {
+export const impactArgsSchema = toolArgs({
   target: z.string().min(1, "target must be a non-empty string"),
   direction: z.enum(["up", "down", "both"]).optional(),
   via: z.enum(["dependencies", "calls", "imports", "all"]).optional(),
@@ -1713,7 +1749,7 @@ export const impactArgsSchema = {
   limit: z.number().int().positive().optional(),
   in: z.string().min(1).optional(),
   summary: z.boolean().optional(),
-};
+});
 
 export interface ImpactArgs {
   target: string;
@@ -1752,13 +1788,13 @@ export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
   });
 }
 
-export const traceArgsSchema = {
+export const traceArgsSchema = toolArgs({
   from: z.string().min(1, "from must be a non-empty string"),
   to: z.string().min(1, "to must be a non-empty string"),
   max_depth: z.number().int().nonnegative().optional(),
   via: z.enum(["calls", "dependencies", "all"]).optional(),
   budget_chars: z.number().int().positive().optional(),
-};
+});
 
 export interface TraceArgs {
   from: string;
@@ -1799,14 +1835,14 @@ export function handleTrace(
   });
 }
 
-export const exploreArgsSchema = {
+export const exploreArgsSchema = toolArgs({
   names: z
     .array(z.string().min(1))
     .min(1, "names must contain at least one symbol"),
   depth: z.number().int().nonnegative().optional(),
   kind: z.string().optional(),
   budget_chars: z.number().int().positive().optional(),
-};
+});
 
 export interface ExploreArgs {
   names: string[];
@@ -1832,13 +1868,13 @@ export function handleExplore(
   });
 }
 
-export const nodeArgsSchema = {
+export const nodeArgsSchema = toolArgs({
   name: z.string().min(1, "name must be a non-empty string"),
   kind: z.string().optional(),
   in: z.string().optional(),
   include_snippets: z.boolean().optional(),
   budget_chars: z.number().int().positive().optional(),
-};
+});
 
 export interface NodeArgs {
   name: string;
@@ -1872,7 +1908,7 @@ export function handleNode(
 
 export { applyRowSchema };
 
-export const applyArgsSchema = {
+export const applyArgsSchema = toolArgs({
   recipe: z.string().min(1, "recipe must be a non-empty string"),
   params: z
     .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
@@ -1883,7 +1919,7 @@ export const applyArgsSchema = {
   until_empty: z.boolean().optional(),
   max_passes: z.number().int().positive().optional(),
   commit_message: z.string().min(1).optional(),
-};
+});
 
 export interface ApplyArgs {
   recipe: string;
@@ -1896,12 +1932,12 @@ export interface ApplyArgs {
   commit_message?: string;
 }
 
-export const applyDiffInputArgsSchema = {
+export const applyDiffInputArgsSchema = toolArgs({
   diff_text: z.string().min(1),
   dry_run: z.boolean().optional(),
   yes: z.boolean().optional(),
   commit_message: z.string().min(1).optional(),
-};
+});
 
 export interface ApplyDiffInputArgs {
   diff_text: string;
@@ -1910,11 +1946,11 @@ export interface ApplyDiffInputArgs {
   commit_message?: string;
 }
 
-export const applyRowsArgsSchema = {
+export const applyRowsArgsSchema = toolArgs({
   rows: applyRowsArraySchema,
   dry_run: z.boolean().optional(),
   yes: z.boolean().optional(),
-};
+});
 
 export interface ApplyRowsArgs {
   rows: Array<{
@@ -2049,10 +2085,10 @@ export async function handleApplyRows(
   }
 }
 
-export const ingestCoverageArgsSchema = {
+export const ingestCoverageArgsSchema = toolArgs({
   path: z.string().min(1, "path must be a non-empty string"),
   runtime: z.boolean().optional(),
-};
+});
 
 export interface IngestCoverageArgs {
   path: string;
@@ -2083,9 +2119,9 @@ export async function handleIngestCoverage(
   }
 }
 
-export const ingestChurnArgsSchema = {
+export const ingestChurnArgsSchema = toolArgs({
   path: z.string().min(1, "path must be a non-empty string"),
-};
+});
 
 export interface IngestChurnArgs {
   path: string;

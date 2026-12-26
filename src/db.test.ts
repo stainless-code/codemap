@@ -38,6 +38,7 @@ import {
   upsertSourceFts,
 } from "./db";
 import type { CodemapDatabase, SymbolRow, TestSuiteRow } from "./db";
+import { REMOVED_TABLE_HINTS } from "./renames";
 import { initCodemap } from "./runtime";
 import { openCodemapDatabase } from "./sqlite-db";
 import { installCodemapTestTeardown } from "./test-helpers/runtime-reset";
@@ -818,8 +819,63 @@ describe("SQLite layer (in-memory)", () => {
   });
 });
 
+it("dropAll() drops the removed tables of an older index", () => {
+  const db = openCodemapDatabase(":memory:");
+  try {
+    for (const table of REMOVED_TABLE_HINTS.keys())
+      db.run(`CREATE TABLE ${table} (id INTEGER)`);
+    dropAll(db);
+    expect(
+      db.query("SELECT name FROM sqlite_schema WHERE type = 'table'").all(),
+    ).toEqual([]);
+  } finally {
+    closeDb(db);
+  }
+});
+
 describe("tables that dropAll() keeps", () => {
-  it("have the shape of every released index, so another shape needs a migration", () => {
+  it("let ingested churn of an older index stay, and take rows without lines", () => {
+    const db = openCodemapDatabase(":memory:");
+    const row = {
+      commit_count: 7,
+      weighted_commits: 6.5,
+      last_commit_at: null,
+      churn_trend: null,
+      computed_at: "2026-06-10T00:00:00Z",
+    };
+    const old = {
+      ...row,
+      file_path: "a.ts",
+      lines_added: 20,
+      lines_removed: 3,
+    };
+    const added = {
+      ...row,
+      file_path: "b.ts",
+      lines_added: null,
+      lines_removed: null,
+    };
+    const stored = () => db.query("SELECT * FROM file_churn_ingest").all();
+    try {
+      db.run(
+        "CREATE TABLE file_churn_ingest (file_path TEXT PRIMARY KEY, commit_count INTEGER NOT NULL, weighted_commits REAL NOT NULL, lines_added INTEGER NOT NULL, lines_removed INTEGER NOT NULL, last_commit_at TEXT, churn_trend TEXT, computed_at TEXT NOT NULL) STRICT",
+      );
+      db.run(
+        "INSERT INTO file_churn_ingest VALUES ('a.ts', 7, 6.5, 20, 3, NULL, NULL, '2026-06-10T00:00:00Z')",
+      );
+      for (let rebuild = 0; rebuild < 2; rebuild++) {
+        dropAll(db);
+        createTables(db);
+        expect(stored()).toEqual([old]);
+      }
+      replaceIngestedFileChurn(db, [added]);
+      expect(stored()).toEqual([added]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("have the shape that every released index gets, so another shape needs a migration", () => {
     const db = openCodemapDatabase(":memory:");
     try {
       createTables(db);
@@ -833,7 +889,7 @@ describe("tables that dropAll() keeps", () => {
         .toMatchInlineSnapshot(`
         [
           "CREATE TABLE coverage ( file_path TEXT NOT NULL, name TEXT NOT NULL, line_start INTEGER NOT NULL, coverage_pct REAL, hit_statements INTEGER NOT NULL, total_statements INTEGER NOT NULL, PRIMARY KEY (file_path, name, line_start) ) STRICT, WITHOUT ROWID",
-          "CREATE TABLE file_churn_ingest ( file_path TEXT PRIMARY KEY, commit_count INTEGER NOT NULL, weighted_commits REAL NOT NULL, lines_added INTEGER NOT NULL, lines_removed INTEGER NOT NULL, last_commit_at TEXT, churn_trend TEXT, computed_at TEXT NOT NULL ) STRICT",
+          "CREATE TABLE file_churn_ingest ( file_path TEXT PRIMARY KEY, commit_count INTEGER NOT NULL, weighted_commits REAL NOT NULL, lines_added INTEGER, lines_removed INTEGER, last_commit_at TEXT, churn_trend TEXT, computed_at TEXT NOT NULL ) STRICT",
           "CREATE TABLE query_baselines ( name TEXT PRIMARY KEY, recipe_id TEXT, sql TEXT NOT NULL, rows_json TEXT NOT NULL, row_count INTEGER NOT NULL, git_ref TEXT, created_at INTEGER NOT NULL ) STRICT",
           "CREATE TABLE recipe_recency ( recipe_id TEXT PRIMARY KEY, last_run_at INTEGER NOT NULL, run_count INTEGER NOT NULL DEFAULT 1 ) STRICT, WITHOUT ROWID",
         ]
@@ -896,15 +952,13 @@ describe("indexing one file again", () => {
   const count = (db: CodemapDatabase, table: string) =>
     db.query<{ n: number }>(`SELECT count(*) AS n FROM ${table}`).get()?.n;
 
-  it("clears the text and the tags of a file whose symbol stays", () => {
+  it("clears the text of a file whose symbol stays", () => {
     withFile((db) => {
       insertSymbols(db, [symbol("kept"), symbol("gone")]);
       insertSourceFts(db, "a.ts", "text");
-      db.run("INSERT INTO jsdoc_tags (symbol_id, tag) VALUES (1, 'param')");
       clearFileData(db, "a.ts", [1]);
       expect(count(db, "symbols")).toBe(1);
       expect(count(db, "source_fts")).toBe(0);
-      expect(count(db, "jsdoc_tags")).toBe(0);
     });
   });
 

@@ -30,6 +30,8 @@ export function fitComment(parts: CommentParts, command?: string): string {
       .flatMap((part) => (typeof part === "string" ? part : fill(part, room)))
       .join("\n")
       .trim();
+  const whole = render(Infinity);
+  if (whole.length <= MAX_LENGTH) return whole;
   let comment = render(0);
   if (comment.length > MAX_LENGTH) {
     const where = command === undefined ? "" : ` ${listsAll(command)}.`;

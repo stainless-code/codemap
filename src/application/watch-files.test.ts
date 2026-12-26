@@ -37,7 +37,7 @@ import { createNativeBackend } from "./native-watch-backend";
 import { readFreshLookup } from "./query-freshness";
 import type { WatchBackend } from "./watcher";
 import {
-  awaitSeenChanges,
+  catchUpWithDisk,
   createPrimeIndex,
   createReindexOnChange,
   createWatchIgnore,
@@ -110,7 +110,7 @@ async function start(
 
 /** Wait until the watcher has been idle for longer than all its delays. */
 async function settled(): Promise<void> {
-  await awaitSeenChanges();
+  await catchUpWithDisk();
   let quietSince = Date.now();
   let seen = batches.length;
   while (Date.now() - quietSince < 550) {
@@ -694,6 +694,15 @@ describe("a watcher that can't see every change", () => {
     }
   }, 20_000);
 
+  it("doesn't decide how old an answer is", async () => {
+    await start({ backend: fakeBackend() });
+    expect(isWatchActive()).toBe(true);
+    write("src/a.ts", "export const unseen = 1;\n");
+    expect(await readFreshLookup("show", () => indexed()["src/a.ts"])).toBe(
+      "unseen",
+    );
+  });
+
   it("says once that it failed, and never claims to be active again", async () => {
     const backend = fakeBackend();
     const stderr = spyOn(console, "error").mockImplementation(() => {});
@@ -724,6 +733,7 @@ describe.skipIf(!isNative)("the native backend", () => {
     const backend = createNativeBackend(() => false, lossyBurstEvents);
     backend.start({
       root: folder,
+      onSeen: () => {},
       onEvent: (kind, path) => seen.push(`${kind} ${path}`),
       onError: (error) => errors.push(error.message),
     });

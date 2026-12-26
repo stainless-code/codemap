@@ -29,16 +29,12 @@ import {
 } from "../test-helpers/outside-payload";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { canCreateSymlinks } from "../test/symlink-capable";
-import { assembleMcpInstructions } from "./agent-content";
-import { buildMcpInstructionsCodebaseMapAppendix } from "./context-engine";
 import { computeEvidenceHash } from "./decision-surface";
 import { markFullCoverage } from "./index-coverage";
-import {
-  createMcpServer,
-  resolveMcpInitializeInstructions,
-} from "./mcp-server";
+import { createMcpServer } from "./mcp-server";
 import { MCP_TOOL_NAMES } from "./mcp-tool-allowlist";
 import { MCP_TOOL_ANNOTATIONS } from "./mcp-tool-annotations";
+import { listQueryRecipeCatalog } from "./query-recipes";
 
 installCodemapTestTeardown();
 
@@ -137,80 +133,140 @@ function readJson(result: unknown): any {
 }
 
 describe("MCP server — initialize instructions", () => {
-  it("includes tool-selection playbook in initialize handshake", async () => {
+  it("sends a start text that no known client cuts", async () => {
     const { client, server } = await makeClient();
     try {
-      const instructions = client.getInstructions();
-      expect(instructions).toBeDefined();
-      expect(instructions!.length).toBeGreaterThan(500);
-      expect(instructions).toContain("Session start");
-      expect(instructions).toContain("codemap://rule");
-      expect(instructions).toContain("codemap://skill");
-      expect(instructions).toContain("topic index");
-      expect(instructions).toContain("codemap://skill/full");
-      expect(instructions).toContain("index_freshness");
-      expect(instructions).toContain("start_here");
-      expect(instructions).toContain("pending_sync");
+      const text = client.getInstructions()!;
+      expect(text).toContain("## Against wrong answers");
+      // The shortest documented cut is 2,048: https://code.claude.com/docs/en/mcp#for-mcp-server-authors
+      expect(text.length).toBeLessThanOrEqual(2000);
     } finally {
       await server.close();
     }
   });
 
-  it("resolveMcpInitializeInstructions honors caller-provided instructions", async () => {
-    const custom = "custom-mcp-instructions\n";
-    const resolved = await resolveMcpInitializeInstructions({
-      instructions: custom,
-    });
-    expect(resolved).toBe(custom);
-  });
-
-  it("resolveMcpInitializeInstructions assembles codebase map appendix by default", async () => {
-    const resolved = await resolveMcpInitializeInstructions({});
-    expect(resolved).toContain("map_id:");
-    expect(resolved).toContain("Session start");
-  });
-
-  it("can append codebase map block to initialize instructions", async () => {
-    const db = openDb();
-    let appendix: string;
+  it("names only tools, recipes and resources that exist in the start text", async () => {
+    const { client, server } = await makeClient();
     try {
-      appendix = buildMcpInstructionsCodebaseMapAppendix(db);
-    } finally {
-      closeDb(db, { readonly: true });
-    }
-    expect(appendix).toContain("map_id:");
-    expect(appendix).toContain("Codebase map");
+      const text = client.getInstructions()!;
+      const tools = (await client.listTools()).tools.map((tool) => tool.name);
+      const recipes = listQueryRecipeCatalog().map((recipe) => recipe.id);
+      const uris = (await client.listResources()).resources.map((r) => r.uri);
 
-    const server = createMcpServer({
-      version: "0.0.0-test",
-      root: benchDir,
-      instructions: assembleMcpInstructions(appendix),
-    });
-    const client = new Client({ name: "test-client", version: "0.0.0" });
-    const [clientTransport, serverTransport] =
-      InMemoryTransport.createLinkedPair();
-    try {
-      await Promise.all([
-        server.connect(serverTransport),
-        client.connect(clientTransport),
-      ]);
-      const instructions = client.getInstructions();
-      expect(instructions).toContain("map_id:");
-      expect(instructions).toContain("call MCP tool `context`");
+      const [, routing = ""] = text.split("## Question → tool");
+      const [table = ""] = routing.split("## ");
+      const named = [...table.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]);
+      expect(named.length).toBeGreaterThan(0);
+      expect(tools).toEqual(expect.arrayContaining(named));
+
+      const ids = [...text.matchAll(/`([a-z]+(?:-[a-z]+)+)`/g)].map(
+        (m) => m[1],
+      );
+      expect(ids.length).toBeGreaterThan(0);
+      expect(recipes).toEqual(expect.arrayContaining(ids));
+
+      const links = [...text.matchAll(/`(codemap:\/\/[a-z/]+)`/g)].map(
+        (m) => m[1],
+      );
+      expect(links.length).toBeGreaterThan(0);
+      expect(uris).toEqual(expect.arrayContaining(links));
     } finally {
       await server.close();
     }
   });
 
-  it("cites only shipped recipe ids", async () => {
-    const { assembleMcpInstructions, extractMcpInstructionRecipeIds } =
-      await import("./agent-content");
-    const { listQueryRecipeCatalog } = await import("./query-recipes");
-    const cited = extractMcpInstructionRecipeIds(assembleMcpInstructions());
-    expect(cited.length).toBeGreaterThan(0);
-    const catalog = new Set(listQueryRecipeCatalog().map((e) => e.id));
-    for (const id of cited) {
-      expect(catalog.has(id)).toBe(true);
+  it("keeps every tool description below the shortest documented cut", async () => {
+    const { client, server } = await makeClient();
+    try {
+      const { tools } = await client.listTools();
+      const tooLong = tools.filter(
+        ({ description }) => description!.length > 2048,
+      );
+      expect(tooLong.map((tool) => tool.name)).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+describe("MCP server — unknown arguments", () => {
+  const callText = async (name: string, args: Record<string, unknown>) => {
+    const { client, server } = await makeClient();
+    try {
+      const { isError, content } = (await client.callTool({
+        name,
+        arguments: args,
+      })) as { isError?: boolean; content: { text: string }[] };
+      return { isError, text: content[0]!.text };
+    } finally {
+      await server.close();
+    }
+  };
+
+  it("refuses one on every tool and names the arguments that the tool has", async () => {
+    const { client, server } = await makeClient();
+    try {
+      const { tools } = await client.listTools();
+      expect(tools.map((tool) => tool.name).sort()).toEqual(
+        [...MCP_TOOL_NAMES].sort(),
+      );
+      for (const { name, inputSchema } of tools) {
+        expect(inputSchema.additionalProperties).toBe(false);
+        const { isError, text } = await callText(name, { not_known: 1 });
+        expect(isError).toBe(true);
+        expect(text).toContain('unknown argument "not_known"');
+        for (const known of Object.keys(inputSchema.properties ?? {})) {
+          expect(text).toContain(known);
+        }
+      }
+    } finally {
+      await server.close();
+    }
+  });
+
+  it.each([
+    ["query_recipe", {}],
+    ["decision_surface", {}],
+    ["apply", { dry_run: true }],
+    ["save_baseline", { name: "b" }],
+  ])("%s says where a recipe parameter belongs", async (name, args) => {
+    const { text } = await callText(name, {
+      recipe: "fan-in",
+      row_limit: -1,
+      ...args,
+    });
+    expect(text).toContain('unknown argument "row_limit"');
+    expect(text).toContain('params: {"row_limit":-1}');
+  });
+
+  it("refuses one inside a statement of query_batch", async () => {
+    const { isError, text } = await callText("query_batch", {
+      statements: [{ sql: "SELECT 1", limit: 5 }],
+    });
+    expect(isError).toBe(true);
+    expect(text).toContain('unknown argument "limit"');
+    expect(text).toContain("statements[0]");
+  });
+
+  it("refuses an unknown delta in `baselines` of audit", async () => {
+    const { isError, text } = await callText("audit", {
+      baselines: { symbols: "x" },
+    });
+    expect(isError).toBe(true);
+    expect(text).toContain('unknown argument "symbols"');
+  });
+
+  it("accepts `_meta`, which clients send next to the arguments", async () => {
+    const { client, server } = await makeClient();
+    try {
+      const result = await client.callTool({
+        name: "query",
+        arguments: { sql: "SELECT 1 AS one" },
+        _meta: { progressToken: "t", "example.com/extra": true },
+      });
+      expect(readJson(result)).toEqual([{ one: 1 }]);
+    } finally {
+      await server.close();
     }
   });
 });
@@ -1461,7 +1517,7 @@ describe("MCP server — resources", () => {
     }
   });
 
-  it("codemap://recipes returns the catalog as JSON", async () => {
+  it("codemap://recipes lists each recipe with one sentence and its parameters", async () => {
     const { client, server } = await makeClient();
     try {
       const r = await client.readResource({ uri: "codemap://recipes" });
@@ -1471,12 +1527,12 @@ describe("MCP server — resources", () => {
       const parsed = JSON.parse(readResourceText(r));
       expect(Array.isArray(parsed)).toBe(true);
       expect(parsed.length).toBeGreaterThan(0);
-      expect(parsed[0]).toMatchObject({
-        id: expect.any(String),
+      expect(
+        parsed.find((entry: { id: string }) => entry.id === "find-call-sites"),
+      ).toEqual({
+        id: "find-call-sites",
         description: expect.any(String),
-        category: expect.any(String),
-        example: expect.stringContaining("codemap query --recipe"),
-        sql: expect.any(String),
+        params: [{ name: "callee", type: "string", required: true }],
       });
     } finally {
       await server.close();
@@ -1580,7 +1636,7 @@ describe("MCP server — resources", () => {
     }
   });
 
-  it("codemap://mcp-instructions returns the MCP playbook", async () => {
+  it("codemap://mcp-instructions returns the start text", async () => {
     const { client, server } = await makeClient();
     try {
       const r = await client.readResource({
@@ -1589,8 +1645,7 @@ describe("MCP server — resources", () => {
       const first = r.contents[0] as { mimeType?: string };
       expect(first.mimeType).toBe("text/markdown");
       const text = readResourceText(r);
-      expect(text).toContain("tool selection");
-      expect(text).toContain("Session start");
+      expect(text).toBe(client.getInstructions()!);
     } finally {
       await server.close();
     }

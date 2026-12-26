@@ -76,10 +76,8 @@ Recipe goldens prove query _behavior_; these scenarios pin **persisted rows** on
 | `package_mentions`                    | `package-mentions`                              |
 | `banned_import_rules`                 | `rule-violations`                               |
 | `banned_call_rules`                   | `rule-violations`                               |
-| `unresolved_calls`                    | `unresolved-calls-rows`                         |
 | `calls` (resolution)                  | `calls-createClient-resolved`                   |
 | `try_catch`                           | `try-catch-rethrow-heuristics`                  |
-| `jsdoc_tags`                          | `jsdoc-tags-createClient`                       |
 | `suppressions`                        | `suppressions-orphan`                           |
 | `coverage`                            | `coverage-rows-after-ingest` (+ killer recipes) |
 

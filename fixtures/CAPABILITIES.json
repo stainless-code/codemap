@@ -59,19 +59,18 @@
     },
     {
       "id": "calls.phase2",
-      "description": "Two-phase call resolution and unresolved_calls queue",
+      "description": "Two-phase call resolution and calls that lead nowhere",
       "fixtureFiles": [
         "src/consumer.ts",
         "src/lib/complexity-fixture.ts",
         "src/bench/method-call-sites.ts",
-        "src/bench/jsx-synthesis/PageShell.tsx",
-        "src/bench/jsx-synthesis/ChildCard.tsx"
+        "src/bench/jsx-nesting/PageShell.tsx",
+        "src/bench/jsx-nesting/ChildCard.tsx"
       ],
       "goldenScenarios": [
         "index-summary",
-        "unresolved-calls-rows",
-        "calls-method-ping",
-        "calls-heuristic-rows"
+        "calls-unresolved",
+        "calls-method-ping"
       ],
       "knownGaps": [
         "method-call callee_symbol_id deferred until namespace/member resolve"
@@ -150,8 +149,7 @@
         "try-catch-rethrow-heuristics",
         "decorators-sealed",
         "runtime-markers-env",
-        "find-console-calls",
-        "jsdoc-tags-createClient"
+        "find-console-calls"
       ]
     },
     {

@@ -9,11 +9,13 @@ Start with `codemap agents init --mcp --write`, then `codemap mcp` (stdio; watch
 
 ## Session start
 
-1. Call **`context`** — root, schema version, recipe cards, hub leaders, `index_freshness`, optional `codebase_map` / `map_id`.
-2. Read **`codemap://rule`** (always-on priming: query the index for structure, don’t grep).
-3. Catalog / DDL when needed: **`codemap://recipes`**, **`codemap://schema`**.
+The server sends your agent a short start text: what Codemap is good for, which question goes to which tool, the rules against wrong answers, and how to read more. It has at most 2,000 characters, because clients such as Claude Code cut longer ones. Read it at **`codemap://mcp-instructions`**.
 
-MCP initialize also injects operational **`instructions`** (tool selection playbook). The playbook points at the skill topic index **`codemap://skill`**: fetch one topic at **`codemap://skill/<topic>`** or the full skill at **`codemap://skill/full`**. The rule stays on **`codemap://rule`**.
+More when it is needed:
+
+- **`context`** — an overview of the project: languages, most imported files, recipe ids, `index_freshness`.
+- **`codemap://recipes`** — every recipe with its parameters; **`codemap://schema`** — the tables for SQL.
+- **`codemap://skill`** — the skill's topics; one topic at **`codemap://skill/<topic>`**, all at **`codemap://skill/full`**.
 
 ## Tools
 
@@ -63,6 +65,8 @@ MCP initialize also injects operational **`instructions`** (tool selection playb
 | Freshness / bootstrap        | `context` / `validate`       | —                                    |
 | Coverage / churn ingest      | `ingest_coverage` / `ingest_churn` | —                              |
 | Apply recipe / rows / diff   | `apply` / `apply_rows` / `apply_diff_input` | — (writes need `yes: true`) |
+
+A tool refuses an argument that it doesn't have, over MCP and HTTP. The error names the argument and the ones the tool has. Parameters of a recipe go into `params`: `{"recipe": "files-largest", "params": {"row_limit": -1}}`.
 
 MCP sends array results directly in the first content block. Array tools and `gate` append a second block prefixed `@codemap/index_freshness` when there is freshness to report (for `gate`: indexing ran or the index is stale/old); a current, untouched index adds no freshness block. Other object tools include freshness in the result object. Empty `impact` / `trace` results include a `warning` when the index's import-resolution ratio is high; empty `affected` arrays carry the same warning in a third `@codemap/graph_warning` block (HTTP: `X-Codemap-Graph-Warning` header). Queries and recipes add an `@codemap/warning` block (HTTP: `X-Codemap-Warning` header) when they need something that is off or missing, such as copied-code detection or coverage data. An empty array with this block is not a clean result. The recipes `unimported-exports`, `exported-functions-without-callers`, `clones` and `duplicates` also add it when their list is cut or unsafe. `query_recipe` and `affected` send the recipe's `actions` once, in an `@codemap/actions` block (HTTP: `X-Codemap-Actions` header, percent-encoded): see [Actions](/recipes#actions). `affected` always ends with an `@codemap/affected_summary` block (HTTP: `X-Codemap-Affected-Summary` header) that says whether the list is [complete](/guides/affected#pick-tests-in-ci).
 
@@ -119,8 +123,8 @@ Copy ids whole. An id has `sig_` and 32 characters (`0-9`, `a-f`). Most broken i
 | `codemap://skill/<topic>`   | One skill topic (listed per section)         |
 | `codemap://skill/full`      | Full skill (recipes + schema + patterns)     |
 | `codemap://schema`          | Live DDL                                     |
-| `codemap://recipes`         | Catalog                                      |
-| `codemap://recipes/{id}`    | One recipe                                   |
-| `codemap://mcp-instructions`| Initialize playbook text                     |
+| `codemap://recipes`         | Every recipe: id, one sentence, parameters   |
+| `codemap://recipes/{id}`    | One recipe with everything, SQL included     |
+| `codemap://mcp-instructions`| The start text                               |
 | `codemap://files/{path}`    | Live file card                               |
 | `codemap://symbols/{name}`  | Live symbol card                             |

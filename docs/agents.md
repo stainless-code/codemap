@@ -115,15 +115,29 @@ Old consumer pointer files that only say `codemap skill` now receive the index; 
 
 ## MCP server instructions
 
-`codemap mcp` passes a tool-selection playbook in the MCP **`initialize`** response **`instructions`** field. MCP clients (Cursor, Claude Code, etc.) inject this into the agent system prompt — operational guidance only (which tool when, common chains, anti-patterns). The playbook points at the skill topic index **`codemap://skill`** (topics at **`codemap://skill/<topic>`**, full document **`codemap://skill/full`**) and the rule at **`codemap://rule`**.
+`codemap mcp` sends a start text in the **`instructions`** field of the MCP **`initialize`** response. Clients put it into the agent's context in every session, so it holds only what each session needs: what Codemap is good for, which question goes to which tool, the rules against wrong answers, and how to read more. Everything else belongs in the description of the tool it is about, in a message next to the answer, or in a skill topic.
 
-| Surface             | URI / field                                                                                                    |
-| ------------------- | -------------------------------------------------------------------------------------------------------------- |
-| MCP initialize      | `instructions` on handshake                                                                                    |
-| MCP / HTTP resource | `codemap://mcp-instructions`                                                                                   |
-| Source file         | `templates/agent-content/mcp-instructions.md` (assembled by `assembleMcpInstructions()` in `agent-content.ts`) |
+Clients cut long texts. What they document:
 
-Recipe ids cited in the playbook are machine-validated in tests against the live catalog (`extractMcpInstructionRecipeIds`).
+| Client                   | Start text                                                                 | Tool description                                                  | Resource                                                                          |
+| ------------------------ | -------------------------------------------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Claude Code              | 4,096 characters, before 2.1.296 2,048 ([docs][cc-mcp])                    | the same, 16,384 when loaded through tool search ([docs][cc-mcp]) | not documented                                                                    |
+| Cursor                   | not documented ([docs][cursor-mcp])                                        | not documented                                                    | not documented                                                                    |
+| VS Code (GitHub Copilot) | not documented ([docs][vscode-mcp])                                        | not documented                                                    | the agent may not read them; return content in a tool result ([docs][vscode-mcp]) |
+| Gemini CLI               | "appended to the system instructions", no limit named ([docs][gemini-mcp]) | not documented                                                    | not documented                                                                    |
+
+[cc-mcp]: https://code.claude.com/docs/en/mcp#for-mcp-server-authors
+[cursor-mcp]: https://cursor.com/docs/mcp
+[vscode-mcp]: https://code.visualstudio.com/api/extension-guides/ai/mcp
+[gemini-mcp]: https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md
+
+So the start text has at most 2,000 characters, and a tool description at most 2,048. `mcp-server.test.ts` holds both, and checks that the tools, recipes and resources that the start text names exist.
+
+| Surface             | URI / field                                   |
+| ------------------- | --------------------------------------------- |
+| MCP initialize      | `instructions` on handshake                   |
+| MCP / HTTP resource | `codemap://mcp-instructions`                  |
+| Source file         | `templates/agent-content/mcp-instructions.md` |
 
 ## MCP session lifecycle
 
@@ -139,7 +153,7 @@ See [architecture.md § Session lifecycle wiring](./architecture.md#session-life
 
 ## MCP tool allowlist
 
-**`context.index_freshness`** — session bootstrap includes index-level freshness metadata: `commit_drift` (HEAD ≠ `last_indexed_commit`), `pending_sync` (watcher debounce queue or in-flight reindex), optional disk-drift counts when watch is off, and a single `warning` string when agents should pause or re-index. **`context.start_here`** (non-compact) adds inline index summary, intent-ranked `query_recipe` cards, and top hub files with export signatures (adaptive caps by file count; optional MCP/HTTP `include_snippets` for one-line previews). **`context.map_id`** + **`context.codebase_map`** (non-compact, default on) add a hash-stable routing card: top hub paths plus codemap CLI outcome aliases and session-start MCP tools — omit with `--no-codebase-map` / `include_codebase_map: false` or `--compact`. MCP initialize **`instructions`** also carry `map_id` and top three hubs; call **`context`** for the full map. Debug intent biases `sample_markers` toward FIXME/TODO. **MCP:** array-shaped JSON tools (`query`, …) keep row payloads verbatim and append a second `content` block prefixed `@codemap/index_freshness`; object-shaped tools merge `index_freshness` inline. **HTTP:** `POST /tool/*` adds `X-Codemap-Pending-Sync`, `X-Codemap-Commit-Drift`, and `X-Codemap-Warning` headers without changing JSON bodies; **`GET /health`** includes full cheap `index_freshness` when the DB is readable. Complements per-file `validate` / snippet `stale`. See [architecture.md § Context wiring](./architecture.md#context-wiring).
+**`context.index_freshness`** — session bootstrap includes index-level freshness metadata: `commit_drift` (HEAD ≠ `last_indexed_commit`), `pending_sync` (watcher debounce queue or in-flight reindex), optional disk-drift counts when watch is off, and a single `warning` string when agents should pause or re-index. **`context.start_here`** (non-compact) adds inline index summary, intent-ranked `query_recipe` cards, and top hub files with export signatures (adaptive caps by file count; optional MCP/HTTP `include_snippets` for one-line previews). **`context.map_id`** + **`context.codebase_map`** (non-compact, default on) add a hash-stable routing card: top hub paths plus codemap CLI outcome aliases and session-start MCP tools — omit with `--no-codebase-map` / `include_codebase_map: false` or `--compact`. Debug intent biases `sample_markers` toward FIXME/TODO. **MCP:** array-shaped JSON tools (`query`, …) keep row payloads verbatim and append a second `content` block prefixed `@codemap/index_freshness`; object-shaped tools merge `index_freshness` inline. **HTTP:** `POST /tool/*` adds `X-Codemap-Pending-Sync`, `X-Codemap-Commit-Drift`, and `X-Codemap-Warning` headers without changing JSON bodies; **`GET /health`** includes full cheap `index_freshness` when the DB is readable. Complements per-file `validate` / snippet `stale`. See [architecture.md § Context wiring](./architecture.md#context-wiring).
 
 **MCP ToolAnnotations** — `tools/list` (and HTTP `GET /tools`) expose advisory `readOnlyHint` / `destructiveHint` / `idempotentHint` per tool so clients can gate auto-approval. Read paths (`query`, `show`, `audit`, …) → `readOnlyHint: true`; disk-write apply tools → `destructiveHint: true` (writes still require `yes: true`); index mutators (`save_baseline`, `drop_baseline`, `ingest_coverage`, `ingest_churn`) → `readOnlyHint: false` without `destructiveHint`.
 

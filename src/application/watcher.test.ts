@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import {
   _resetWatchStateForTests,
-  awaitSeenChanges,
+  catchUpWithDisk,
   createDebouncer,
   drainWatchSync,
   getWatchSyncState,
@@ -621,22 +621,25 @@ describe("runWatchLoop — backend dispatch + path filter", () => {
     await stopping;
   });
 
-  it("awaitSeenChanges stops waiting for a file that is written all the time", async () => {
-    _resetWatchStateForTests();
-    const backend = Object.assign(fakeBackend(), {
-      holdsChange: () => true,
-    });
-    const handle = runWatchLoop({
-      root: "/tmp/proj",
-      excludeDirNames: exclude,
-      debounceMs: 10,
-      backend,
-      onChange: () => {},
-    });
-    try {
-      await awaitSeenChanges();
-    } finally {
-      await handle.stop();
-    }
-  });
+  it.each([true, false])(
+    "catchUpWithDisk gives up on a backend that reports no marker (sees them: %p)",
+    async (seesMarkers) => {
+      _resetWatchStateForTests();
+      const backend = Object.assign(fakeBackend(), {
+        seesMarkers: () => seesMarkers,
+      });
+      const handle = runWatchLoop({
+        root: "/tmp/proj",
+        excludeDirNames: exclude,
+        debounceMs: 10,
+        backend,
+        onChange: () => {},
+      });
+      try {
+        expect(await catchUpWithDisk()).toBe(false);
+      } finally {
+        await handle.stop();
+      }
+    },
+  );
 });

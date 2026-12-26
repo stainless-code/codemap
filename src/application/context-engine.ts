@@ -6,7 +6,7 @@ import { hashContent } from "../hash";
 import { OUTCOME_ALIASES } from "../outcome-aliases";
 import { pathEscapesProjectRoot } from "../path-containment";
 import { CODEMAP_VERSION } from "../version";
-import { hasNoFileLists } from "./churn-ingest";
+import { indexedDetail } from "./churn-ingest";
 import { computeIndexFreshness } from "./index-freshness";
 import type { IndexFreshness } from "./index-freshness";
 import { NO_FILE_LISTS } from "./missing-data";
@@ -209,42 +209,6 @@ export function buildCodebaseMap(opts: {
     hub_paths: opts.hubLeaders.map((h) => h.file_path),
     cli_entry_hints: buildCliEntryHints(),
   };
-}
-
-export function formatCodebaseMapMcpAppendix(
-  map_id: string,
-  hub_paths: string[],
-): string {
-  const top = hub_paths.slice(0, 3);
-  const hubLine =
-    top.length > 0
-      ? `top hubs: ${top.map((p) => `\`${p}\``).join(", ")}`
-      : "top hubs: (none indexed)";
-  return [
-    "",
-    "## Codebase map (indexed project)",
-    "",
-    `map_id: \`${map_id}\``,
-    hubLine,
-    "",
-    "Full routing table and fresh map_id: call MCP tool `context` (or `codemap context --json`).",
-  ].join("\n");
-}
-
-export function buildMcpInstructionsCodebaseMapAppendix(
-  db: CodemapDatabase,
-): string {
-  const fileCount = countFiles(db);
-  const { hub_limit } = resolveContextBudget(fileCount);
-  const hub_paths = readFanInHubs(db, hub_limit).map((hub) => hub.to_path);
-  const map_id = computeMapId({
-    hub_paths,
-    index_summary: readIndexSummary(db),
-    schema_version: SCHEMA_VERSION,
-    file_count: fileCount,
-    last_indexed_commit: getMeta(db, "last_indexed_commit") ?? null,
-  });
-  return formatCodebaseMapMcpAppendix(map_id, hub_paths);
 }
 
 export function classifyIntent(intent: string): {
@@ -453,9 +417,10 @@ export function composeStartHere(
     }),
   };
   if (index_summary.file_churn === 0) {
-    start.churn_hint = hasNoFileLists(db)
-      ? NO_FILE_LISTS
-      : "file_churn is empty — run `codemap` (git history) or `ingest_churn` / `codemap ingest-churn <json>` / config `churn.file` before `churn-complexity`.";
+    start.churn_hint =
+      indexedDetail(db) === "commits"
+        ? NO_FILE_LISTS
+        : "file_churn is empty — run `codemap` (git history) or `ingest_churn` / `codemap ingest-churn <json>` / config `churn.file` before `churn-complexity`.";
   }
   return start;
 }

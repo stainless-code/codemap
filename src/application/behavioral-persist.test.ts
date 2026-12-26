@@ -5,7 +5,7 @@ import type { CodemapDatabase } from "../db";
 import type { ParsedDecorator } from "../extractors/behavioral";
 import { extractFileData } from "../parser";
 import { openCodemapDatabase } from "../sqlite-db";
-import { insertDecorators, insertJsdocTags } from "./behavioral-persist";
+import { insertDecorators } from "./behavioral-persist";
 
 const REL_PATH = "x.ts";
 
@@ -312,13 +312,13 @@ describe("symbol lookups during a full rebuild", () => {
 
   it("reads only the file's own symbols while no index exists", () => {
     const { db } = indexSource("class Other { @dec m() {} }");
-    const src = `/** @deprecated old */\nexport function f() {}\nclass C { @dec m() {} }`;
+    const src = `export function f() {}\nclass C { @dec m() {} }`;
     const path = "y.ts";
     insertFile(db, {
       path,
       content_hash: "h2",
       size: src.length,
-      line_count: 3,
+      line_count: 2,
       language: "ts",
       last_modified: 0,
       indexed_at: 0,
@@ -334,9 +334,8 @@ describe("symbol lookups during a full rebuild", () => {
     }));
     insertDecorators(db, path, data.decorators, floor);
     insertDecorators(db, path, legacy as unknown as ParsedDecorator[], floor);
-    insertJsdocTags(db, path, data.jsdocTags, floor);
 
-    expect(new Set(lookups).size).toBe(4);
+    expect(new Set(lookups).size).toBe(3);
     for (const sql of new Set(lookups)) {
       const plan = db
         .query<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`)
@@ -352,16 +351,12 @@ describe("symbol lookups during a full rebuild", () => {
         .query(
           `SELECT s.name, s.file_path FROM decorators d
            JOIN symbols s ON s.id = d.target_symbol_id
-           WHERE d.file_path = 'y.ts'
-           UNION ALL
-           SELECT s.name, s.file_path FROM jsdoc_tags t
-           JOIN symbols s ON s.id = t.symbol_id`,
+           WHERE d.file_path = 'y.ts'`,
         )
         .all(),
     ).toEqual([
       { name: "m", file_path: path },
       { name: "m", file_path: path },
-      { name: "f", file_path: path },
     ]);
   });
 });

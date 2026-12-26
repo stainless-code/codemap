@@ -387,12 +387,12 @@ describe("rule-violations recipe", () => {
     }
   });
 
-  it("returns banned-call rows and ignores non-matching callees and heuristic edges", () => {
+  it("returns banned-call rows and ignores non-matching callees and created callbacks", () => {
     const db = openDb();
     try {
       seedFiles(db, ["src/consumer.ts"]);
       db.run(
-        "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, provenance) VALUES ('src/consumer.ts', 'run', 'module', 'console.debug', 10, 2, 15, NULL), ('src/consumer.ts', 'run', 'module', 'console.debug', 11, 2, 15, 'heuristic'), ('src/consumer.ts', 'run', 'module', 'console.error', 12, 2, 15, 'ast'), ('src/consumer.ts', 'run', 'module', 'other.value', 13, 2, 10, NULL)",
+        "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, provenance) VALUES ('src/consumer.ts', 'run', 'module', 'console.debug', 10, 2, 15, NULL), ('src/consumer.ts', 'run', 'module', 'console.debug', 11, 2, 15, 'creates'), ('src/consumer.ts', 'run', 'module', 'console.error', 12, 2, 15, 'ast'), ('src/consumer.ts', 'run', 'module', 'other.value', 13, 2, 10, NULL)",
       );
       reconcileRulePacks(db, [
         {

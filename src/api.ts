@@ -1,7 +1,5 @@
 import { resolve } from "node:path";
 
-import { z } from "zod";
-
 import {
   assertEphemeralReadable,
   closeEphemeral,
@@ -260,8 +258,8 @@ export class Codemap {
   async gate(
     options: GateArgs & { noAutoIndex?: boolean } = {},
   ): Promise<(GateEnvelope & { index_freshness?: IndexFreshness }) | string> {
-    const noAutoIndex = options.noAutoIndex === true;
-    const args = z.object(gateArgsSchema).parse(options);
+    const { noAutoIndex = false, ...rest } = options;
+    const args = gateArgsSchema.parse(rest);
     const outcome = await runPreparedGate(args, {
       noAutoIndex,
       noAutoIndexFlagName: "noAutoIndex",
