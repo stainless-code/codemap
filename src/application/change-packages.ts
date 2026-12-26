@@ -1,3 +1,4 @@
+import { isBuiltin } from "node:module";
 import { posix } from "node:path";
 
 import type { CodemapDatabase } from "../db";
@@ -123,9 +124,10 @@ export function findChangedPackages(
               !isDeclared(importer),
           )
           .map(({ file_path }) => file_path),
-        possible_uses: searchUnread([importOfPackage(module)]).filter(
-          isOtherFile,
-        ),
+        possible_uses: [
+          ...(isBuiltin(module) ? readImportsLikeNode(now.db, module) : []),
+          ...searchUnread([importOfPackage(module)]),
+        ].filter(isOtherFile),
         named_in:
           declaring.length === 0
             ? null
@@ -139,6 +141,15 @@ export function findChangedPackages(
     })
     .sort(byWhatIsMissing);
 }
+
+const readImportsLikeNode = (db: CodemapDatabase, module: string) =>
+  db
+    .query<CallPlace>(
+      `SELECT file_path, MIN(line_number) AS line_start FROM imports
+       WHERE source IN (?, ? || '/')
+       GROUP BY file_path ORDER BY file_path`,
+    )
+    .all(module, module);
 
 export const isRemoved = ({ package_files }: ChangedPackage): boolean =>
   package_files.every(({ kinds_now }) => kinds_now.length === 0);

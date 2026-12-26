@@ -1132,6 +1132,20 @@ describe("packages that a change adds and removes", () => {
     ]);
   });
 
+  it("say where an import may mean a package or the module of Node with that name", async () => {
+    const { root } = createProject(
+      {
+        "package.json": manifest({ dependencies: { buffer: "1" } }),
+        "a.ts": uses("node:buffer", "x"),
+        "b.ts": uses("x", "buffer", "buffer/"),
+      },
+      { "package.json": manifest({}) },
+    );
+    expect(await linesOf(root)).toEqual([
+      "- Package `buffer` removed from `package.json`: no import found, may be imported in `b.ts:2`",
+    ]);
+  });
+
   it("take their package.json out of the files that weren't compared", async () => {
     const facts = await change(
       {

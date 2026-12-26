@@ -74,7 +74,7 @@ Each package has one entry, however many `package.json` files change it. In Mark
 | `import_files` | How many files import it now, tests included. A file counts for the nearest `package.json` above it that declares the package or did before the change |
 | `undeclared_in` | Those of them without a declaration |
 | `named_in` | Scripts and config files that name it. `null` when no `package.json` declares it any more, because Codemap looks only for declared packages. Markdown shows it when no import was found |
-| `possible_uses` | `.vue`, `.svelte`, `.astro`, `.mdx` and style files, and files that don't parse, that have its name in a string, as an import has |
+| `possible_uses` | `.vue`, `.svelte`, `.astro`, `.mdx` and style files, and files that don't parse, that have its name in a string, as an import has. For a package such as `buffer`, also the imports that can mean the module of Node |
 
 A package goes by the name that the code imports, also with an `npm:` alias. For `@types/x`, the imports of `x` count. The packages of the project itself and `workspace:` versions aren't listed. Neither is a changed version: the diff shows it.
 
