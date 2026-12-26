@@ -12,7 +12,7 @@ import {
   listQueryRecipeCatalog,
 } from "./query-recipes";
 import type { QueryRecipeCatalogEntry } from "./query-recipes";
-import { resolveRecipeParams } from "./recipe-params";
+import { noLimits, resolveRecipeParams } from "./recipe-params";
 import type {
   RecipeParamValues,
   ResolvedRecipeParamValue,
@@ -64,11 +64,6 @@ function readMeasuringRecipe(
       `codemap: recipe "${id}" measures nothing, so its rows have no position and no base value. These recipes do: ${measuring.join(", ")}.`,
     );
   }
-  const noLimits = Object.fromEntries(
-    (entry.params ?? []).flatMap(({ name, no_limit }) =>
-      no_limit === undefined ? [] : [[name, no_limit]],
-    ),
-  );
   const values = boundValues(entry, params, root);
   const otherThings = entry.params?.find(
     ({ things }, index) => things !== undefined && values[index] === 1,
@@ -81,7 +76,7 @@ function readMeasuringRecipe(
     listed: withLiterals(entry.sql, values),
     everything: withLiterals(
       entry.sql,
-      boundValues(entry, { ...params, ...noLimits }, root),
+      boundValues(entry, { ...params, ...noLimits(entry.params) }, root),
     ),
   };
 }

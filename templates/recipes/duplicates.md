@@ -30,6 +30,7 @@ params:
     type: number
     required: false
     default: 20
+    no_limit: -1
     description: Maximum groups to return (default 20; -1 for all)
 actions:
   - type: review-duplicate-bodies

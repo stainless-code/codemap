@@ -12,6 +12,7 @@ params:
     type: number
     required: false
     default: 30
+    no_limit: -1
     description: Maximum rows to return (default 30; -1 for all)
 actions:
   - type: review-copies

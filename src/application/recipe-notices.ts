@@ -16,6 +16,8 @@ import type { ImportGraph } from "./package-fallback";
 import type { QueryBindValue } from "./query-engine";
 import { enrichQueryError } from "./query-errors";
 import { getQueryRecipeParams } from "./query-recipes";
+import { isListLimit } from "./recipe-params";
+import type { RecipeParam } from "./recipes-loader";
 import { topSpecifiers } from "./resolution-coverage";
 
 const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
@@ -67,7 +69,13 @@ export function readAnswerNotices(
           isDeadCode ? unfollowedImportsNotice(db, root, recipeId) : undefined,
           isDeadCode ? unreadFilesNotice() : undefined,
           isDeadCode ? oldIgnoreCommentsNotice(db, recipeId) : undefined,
-          cutNotice(db, sql, recipeId, bindValues, changedFiles),
+          cutNotice(db, {
+            sql,
+            recipeId,
+            params: getQueryRecipeParams(recipeId),
+            bindValues,
+            changedFiles,
+          }),
         ].filter((notice) => notice !== undefined),
       );
     }
@@ -134,23 +142,30 @@ function hasImport(file: string): boolean {
   }
 }
 
-function cutNotice(
+export function cutNotice(
   db: CodemapDatabase,
-  sql: string,
-  recipeId: string,
-  bindValues: readonly QueryBindValue[],
-  changedFiles: Set<string> | undefined,
+  {
+    sql,
+    recipeId,
+    params = [],
+    bindValues,
+    changedFiles,
+  }: AnsweredQuery & { recipeId: string; params?: RecipeParam[] | undefined },
 ): string | undefined {
-  const group = GROUP_COLUMNS.get(recipeId);
-  const param = group === undefined ? "row_limit" : "group_limit";
+  const position = params.findIndex(({ name }) => isListLimit(name));
+  const { name: param, no_limit = -1 } = params[position] ?? {};
+  const group =
+    param === "group_limit" ? GROUP_COLUMNS.get(recipeId) : undefined;
   const unit = group === undefined ? "rows" : "groups";
-  const params = getQueryRecipeParams(recipeId) ?? [];
-  const position = params.findIndex(({ name }) => name === param);
+  const noLimit = Number(no_limit);
+  const isLimitOfCount =
+    changedFiles === undefined &&
+    (group !== undefined || param === "row_limit");
   const folderHint = params.some(({ name }) => name === "path_prefix")
     ? " or pass a folder as path_prefix"
     : "";
   const limit = bindValues[position];
-  if (typeof limit !== "number" || limit < 0) {
+  if (typeof limit !== "number" || limit < 0 || limit === noLimit) {
     return undefined;
   }
   const rows = `(${sql.replace(/;\s*$/, "")}\n)`;
@@ -176,13 +191,13 @@ function cutNotice(
   let total: number;
   let shown: number;
   try {
-    total = countRows(-1);
-    shown = changedFiles === undefined ? limit : countRows(limit);
+    total = countRows(noLimit);
+    shown = isLimitOfCount ? limit : countRows(limit);
   } catch {
     return undefined;
   }
   return total > shown
-    ? `${recipeId} shows ${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} ${unit}${changedFiles === undefined ? "" : " in changed files"}. For the rest, raise the parameter ${param} (-1 for all)${folderHint}.`
+    ? `${recipeId} shows ${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} ${unit}${changedFiles === undefined ? "" : " in changed files"}. For the rest, raise the parameter ${param} (${noLimit} for all)${folderHint}.`
     : undefined;
 }
 

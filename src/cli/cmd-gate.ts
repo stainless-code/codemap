@@ -60,6 +60,10 @@ Evaluate recipe or SQL gates declared in config.
 
 Without --base, the config and recipes of the working tree count.
 
+A gate counts all rows, also where the recipe shows only the first ones by
+default. A row_limit in the gate's own params stays, and the answer says when it
+cuts rows.
+
 Builds or refreshes the index before evaluating, like \`codemap query\`.
 An error-level gate exits 1 when its row count exceeds its max.`);
     return;
@@ -142,6 +146,7 @@ An error-level gate exits 1 when its row count exceeds its max.`);
         console.log(
           `${gate.status}  ${gate.name} (${gate.level})  ${describeGateCount(gate)}`,
         );
+        if (gate.warning !== undefined) console.log(`  ${gate.warning}`);
         const message = limits.gates[index]?.message;
         if (gate.status === "fail" && message !== undefined)
           console.log(`  ${message}`);

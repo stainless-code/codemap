@@ -15,6 +15,7 @@ params:
     type: number
     required: false
     default: 50
+    no_limit: -1
     description: Maximum rows to return (default 50; -1 for all)
 actions:
   - type: review-uses
