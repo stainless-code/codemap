@@ -6,6 +6,7 @@ identity:
   - kind
   - rule_name
   - matched_value
+  - matched_via
 params:
   - name: kind
     type: string

@@ -408,6 +408,26 @@ it("gives methods of one name in two classes their own SARIF id, whatever their 
   expect(readIds(6, 10)).toEqual([second, first]);
 });
 
+it("gives the calls of two methods with one name their own row key", () => {
+  writeFileSync(
+    join(root, "entry.ts"),
+    "class A { run() { bar(1); } }\nclass B { run() { bar(2); } }\n",
+  );
+  const rows = JSON.parse(
+    run(
+      "query",
+      "--json",
+      "--with-row-keys",
+      "--recipe",
+      "find-call-sites",
+      "--params",
+      "callee=bar",
+    ).out,
+  ) as { row_key?: string }[];
+  const keys = rows.flatMap(({ row_key }) => row_key ?? []);
+  expect(new Set(keys).size).toBe(2);
+});
+
 it("counts only rows in changed files", () => {
   const base = history("\nexport function findingA() {}\n", {
     config: scopedConfig("changed"),

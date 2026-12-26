@@ -4,6 +4,7 @@ category: Symbol & reference lookup
 identity:
   - file_path
   - caller_name
+  - caller_scope
   - callee_name
 params:
   - name: callee

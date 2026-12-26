@@ -3,6 +3,7 @@ anchor: global
 category: Code shape
 identity:
   - file_path
+  - caller_scope
   - awaited_expression
 params: []
 actions:

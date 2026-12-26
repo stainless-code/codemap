@@ -4,6 +4,8 @@ category: Code shape
 identity:
   - file_path
   - catch_param
+  - catch_is_empty
+  - catch_logs_only
 params: []
 actions:
   - type: navigate-to-swallowed-errors
