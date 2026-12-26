@@ -1,6 +1,10 @@
 ---
 anchor: symbol
 category: Symbol & reference lookup
+identity:
+  - file_path
+  - name
+  - kind
 params:
   - name: name
     type: string

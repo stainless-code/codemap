@@ -1,6 +1,9 @@
 ---
 anchor: symbol
 category: Symbol & reference lookup
+identity:
+  - file_path
+  - component_name
 params:
   - name: component_name
     type: string

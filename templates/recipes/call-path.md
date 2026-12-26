@@ -1,6 +1,11 @@
 ---
 anchor: global
 category: Graphs & types
+identity:
+  - file_path
+  - caller_name
+  - callee_name
+  - via
 params:
   - name: from
     type: string

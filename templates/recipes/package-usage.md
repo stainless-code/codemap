@@ -1,6 +1,9 @@
 ---
 anchor: global
 category: Symbol & reference lookup
+identity:
+  - package
+  - name
 params:
   - name: package
     type: string

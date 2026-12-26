@@ -42,10 +42,6 @@ const REQUIRED_COLUMNS: Record<EditRecipe, readonly string[]> = {
 
 const STALE_BEFORE = "\u0000codemap-stale-row";
 
-export function isEditRecipe(recipeId: string | null | undefined): boolean {
-  return editRecipe(recipeId) !== undefined;
-}
-
 function editRecipe(
   recipeId: string | null | undefined,
   source?: LoadedRecipe["source"],

@@ -2,6 +2,7 @@
   {
     "name": "deeplyNested",
     "kind": "function",
+    "parent_name": null,
     "file_path": "src/lib/complexity-fixture.ts",
     "line_start": 6,
     "line_end": 20,

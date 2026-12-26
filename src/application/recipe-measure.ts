@@ -5,7 +5,7 @@ import { resolveMergeBase } from "./audit-cache";
 import { withBaseIndex } from "./audit-engine";
 import { changedSettings } from "./gate-changes";
 import { readBaseSource } from "./gate-source";
-import { findMissingData } from "./missing-data";
+import { findMissingData, whyNoBase } from "./missing-data";
 import { enrichQueryError, measureAlias } from "./query-errors";
 import {
   getQueryRecipeCatalogEntry,
@@ -18,14 +18,8 @@ import type {
   ResolvedRecipeParamValue,
 } from "./recipe-params";
 import type { RecipeMeasure } from "./recipes-loader";
-import { sqlSources } from "./sql-sources";
 
 const MIN_COMPARED = 20;
-
-const TABLES_WITHOUT_A_BASE: ReadonlySet<string> = new Set([
-  "coverage",
-  "file_churn",
-]);
 
 interface MeasuringRecipe {
   id: string;
@@ -233,12 +227,10 @@ async function readBaseValues(
   ref: string,
   root: string,
 ): Promise<unknown[][]> {
-  const currentOnly = sqlSources(recipe.sql).find(
-    ({ table, isOptional }) => !isOptional && TABLES_WITHOUT_A_BASE.has(table),
-  );
-  if (currentOnly !== undefined) {
+  const reason = whyNoBase(recipe.sql);
+  if (reason !== undefined) {
     throw new Error(
-      `codemap: recipe "${recipe.id}" has no base value: it reads ${currentOnly.table}, which Codemap has for the current code only.`,
+      `codemap: recipe "${recipe.id}" has no base value: ${reason}.`,
     );
   }
   const commit = resolveMergeBase(ref, root);

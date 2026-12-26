@@ -1,6 +1,8 @@
 ---
 anchor: global
 category: Graphs & types
+identity:
+  - path
 params: []
 actions:
   - type: navigate-to-definition

@@ -1,6 +1,8 @@
 ---
 anchor: global
 category: Code shape
+identity:
+  - copy_file
 params:
   - name: target
     type: string

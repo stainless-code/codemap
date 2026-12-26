@@ -1,6 +1,10 @@
 ---
 anchor: global
 category: Symbol & reference lookup
+identity:
+  - file_path
+  - source_kind
+  - source_text
 params: []
 actions:
   - type: navigate-to-reference
