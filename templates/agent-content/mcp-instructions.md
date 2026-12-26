@@ -27,7 +27,7 @@ Key fields: `pending_sync` (watcher debounce queue or in-flight reindex), `commi
 
 **Agent guidance**
 
-- If **`pending_sync: true`** — wait ~250ms (debounce) and retry, or call **`validate`** for per-file drift.
+- An answer counts every edit saved before the call: no wait after an edit. If **`pending_sync: true`** — repeat the call, or call **`validate`** for per-file drift.
 - If **`commit_drift: true`** or **`warning`** is set — run **`codemap`** (or rely on watch prime) before treating structural queries as authoritative.
 - Prefer **`context`** at session start for the full disk-drift picture; use **`validate`** / snippet `stale` for individual files.
 

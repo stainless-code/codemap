@@ -1,5 +1,6 @@
-import { lstatSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, rmdirSync, watch } from "node:fs";
 import {
+  basename,
   extname,
   isAbsolute,
   join,
@@ -17,7 +18,6 @@ import type { CodemapDatabase } from "../db";
 import { chokidar } from "../lazy-packages";
 import { isInFolder } from "../own-packages";
 import { getCodemapConfig, getProjectRoot, getStateDir } from "../runtime";
-import { createBusyPaths } from "./busy-paths";
 import { findOuterIgnoreFiles, includeMatcher } from "./git-tree";
 import { hasIndexTables } from "./index-coverage";
 import { keepIncludedFiles } from "./index-engine";
@@ -41,6 +41,7 @@ import {
   isServerIndexing,
   serverStopSignal,
 } from "./server-indexing";
+import { createSettlingPaths } from "./settling-paths";
 import { STATE_DIR_DEFAULT } from "./state-dir";
 
 function includeMatcherForAnyFolder(
@@ -173,7 +174,8 @@ let watchMissedChanges = false;
 
 let watchDebouncer: Debouncer | undefined;
 let watchAwaitBatch: (() => Promise<void>) | undefined;
-let watchHoldsChange: (() => boolean) | undefined;
+let watchCatchUp: (() => Promise<boolean>) | undefined;
+let watchBatches = 0;
 let watchOuterFiles: OuterFiles | undefined;
 let watchTsconfigFiles: ((files: string[], readAt: number) => void) | undefined;
 let tsconfigFiles: readonly string[] = [];
@@ -195,39 +197,26 @@ export function getWatchSyncState(): Readonly<{
   };
 }
 
-export async function drainWatchSync(timeoutMs = 1_000): Promise<void> {
-  const deadline = performance.now() + timeoutMs;
-  while (watchAwaitBatch !== undefined) {
-    const sync = getWatchSyncState();
-    if (!sync.reindex_in_flight && sync.pending_paths === 0) return;
-    const remaining = deadline - performance.now();
-    if (remaining <= 0) return;
-
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const expired = new Promise<false>((resolve) => {
-        timeout = setTimeout(() => resolve(false), remaining);
-      });
-      const completed = await Promise.race([
-        watchAwaitBatch().then(() => true),
-        expired,
-      ]);
-      if (!completed) return;
-    } finally {
-      clearTimeout(timeout);
-    }
+export async function drainWatchSync(timeoutMs = 1_000): Promise<boolean> {
+  if (watchAwaitBatch === undefined) return true;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<boolean>((resolve) => {
+    timeout = setTimeout(() => resolve(false), timeoutMs);
+  });
+  try {
+    return await Promise.race([watchAwaitBatch().then(() => true), expired]);
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
-const SEEN_CHANGES_WAIT_MS = 1_000;
-const SEEN_CHANGES_POLL_MS = 20;
-
-export async function awaitSeenChanges(): Promise<void> {
+export async function catchUpWithDisk(): Promise<boolean> {
   watchOuterFiles?.look();
-  const deadline = performance.now() + SEEN_CHANGES_WAIT_MS;
-  while (watchHoldsChange?.() === true && performance.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, SEEN_CHANGES_POLL_MS));
-  }
+  return (await watchCatchUp?.()) === true;
+}
+
+export function getWatchBatchCount(): number {
+  return watchBatches;
 }
 
 export function isWatchActive(): boolean {
@@ -246,7 +235,7 @@ export function _resetWatchStateForTests(): void {
   watchMissedChanges = false;
   watchDebouncer = undefined;
   watchAwaitBatch = undefined;
-  watchHoldsChange = undefined;
+  watchCatchUp = undefined;
   watchOuterFiles?.stop();
   watchOuterFiles = undefined;
   watchTsconfigFiles = undefined;
@@ -429,11 +418,13 @@ export type WatchEventKind = "add" | "change" | "unlink" | "tree";
 export interface WatchBackend {
   start(opts: {
     root: string;
+    onSeen: (absPath: string) => void;
     onEvent: (kind: WatchEventKind, absPath: string) => void;
     onError: (err: Error) => void;
   }): void;
   whenReady?(): Promise<void>;
-  holdsChange?(isRelevant: (absPath: string) => boolean): boolean;
+  seesMarkers?(): boolean;
+  flush?(): void;
   stop(): Promise<void>;
 }
 
@@ -453,6 +444,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
 
   let inFlight: Promise<void> = Promise.resolve();
   const debouncer = createDebouncer((paths) => {
+    watchBatches++;
     watchReindexPendingBatches++;
     inFlight = inFlight
       .then(async () => {
@@ -506,9 +498,12 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       `codemap watch: the file watcher failed: ${err.message}. Changes may no longer be picked up in the background, as with --no-watch. Restart codemap to watch again.`,
     );
   };
+  const stateFolder = posix.dirname(recipesPrefix);
+  const markers = createMarkers(join(opts.root, stateFolder));
   let saidCheckAll = false;
   backend.start({
     root: opts.root,
+    onSeen: markers.onSeen,
     onEvent: (kind, absPath) => {
       const rel = toRelativePosix(opts.root, absPath);
       if (rel === "" && kind === "tree" && !saidCheckAll) {
@@ -580,18 +575,12 @@ export function runWatchLoop(opts: WatchLoopOpts): {
     });
   }
 
-  watchHoldsChange = () =>
-    backend.holdsChange?.((absPath) => {
-      const rel = toRelativePosix(opts.root, absPath);
-      if (isIgnored(rel)) return false;
-      // Without an extension it may be a folder that was moved or deleted.
-      return (
-        extname(rel) === "" ||
-        posix.basename(rel) === ".gitignore" ||
-        decidesWhereImportsLead(rel) ||
-        mayBeIncluded(rel)
-      );
-    }) === true;
+  watchCatchUp = async () => {
+    const canSeeMarkers = !isIgnored(stateFolder) && backend.seesMarkers?.();
+    if (!canSeeMarkers || !(await markers.isReported())) return false;
+    backend.flush?.();
+    return true;
+  };
 
   watchAwaitBatch = async () => {
     debouncer.flushNow();
@@ -613,7 +602,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       if (serverStopSignal()?.aborted !== true) await backend.stop();
       watchDebouncer = undefined;
       watchAwaitBatch = undefined;
-      watchHoldsChange = undefined;
+      watchCatchUp = undefined;
       watchOuterFiles = undefined;
       watchTsconfigFiles = undefined;
       watchReindexInFlight = false;
@@ -628,64 +617,135 @@ function toRelativePosix(root: string, absPath: string): string {
   return sep === "/" ? rel : rel.split(sep).join("/");
 }
 
-const CHOKIDAR_STABLE_MS = 200;
-const CHOKIDAR_POLL_MS = 50;
+const MARKER_WAIT_MS = 250;
+let markerCount = 0;
 
 /**
- * External: chokidar `awaitWriteFinish` handles editors that write large
- * files in chunks, and `atomic` keeps mv-replace editors from firing
- * unlink+add.
+ * External: the systems report changes in the order in which they were made.
+ * Once the watcher reports a folder that was made just now, it has reported
+ * every earlier change. Git doesn't list empty folders.
  */
+function createMarkers(folder: string) {
+  const arrivals = new Map<string, () => void>();
+  return {
+    onSeen: (absPath: string) => arrivals.get(basename(absPath))?.(),
+    async isReported(): Promise<boolean> {
+      const name = `seen-${process.pid}-${++markerCount}`;
+      const path = join(folder, name);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const arrival = new Promise<boolean>((resolve) => {
+        // External: on Linux, Bun hands over a batch of events folder by folder:
+        // https://github.com/oven-sh/bun/blob/bun-v1.4.4/src/runtime/node/path_watcher.rs#L1005
+        arrivals.set(name, () => setImmediate(resolve, true));
+        timer = setTimeout(() => resolve(false), MARKER_WAIT_MS);
+      });
+      try {
+        mkdirSync(path);
+        rmdirSync(path);
+        return await arrival;
+      } catch {
+        return false;
+      } finally {
+        clearTimeout(timer);
+        arrivals.delete(name);
+      }
+    },
+  };
+}
+
+/**
+ * External: chokidar reads a new folder first and watches it some steps later,
+ * so it never reports what changes in between:
+ * https://github.com/paulmillr/chokidar/blob/5.0.0/src/handler.ts#L655
+ */
+function createNewFolders(
+  isIgnored: (absPath: string) => boolean,
+  see: (event: string, absPath: string) => void,
+) {
+  const watchers = new Map<string, ReturnType<typeof watch>>();
+
+  const forget = (folder: string) => {
+    for (const [path, watcher] of watchers) {
+      if (!isInFolder(folder, path)) continue;
+      watcher.close();
+      watchers.delete(path);
+    }
+  };
+
+  const watchTree = (path: string) => {
+    if (isIgnored(path)) return;
+    try {
+      if (!lstatSync(path).isDirectory()) return;
+      const watcher = watch(path, (event, name) =>
+        see(event, name === null ? path : join(path, name)),
+      );
+      watcher.on("error", () => forget(path));
+      watchers.set(path, watcher);
+      for (const name of readdirSync(path)) watchTree(join(path, name));
+    } catch {
+      return;
+    }
+  };
+
+  return {
+    follow(path: string) {
+      forget(path);
+      watchTree(path);
+    },
+    stop: () => watchers.forEach((watcher) => watcher.close()),
+  };
+}
+
 function createChokidarBackend(
   isIgnored: (relPath: string) => boolean,
 ): WatchBackend {
   let watcher: FSWatcher | undefined;
   let ready: Promise<void> | undefined;
-  const heldSince = new Map<string, number>();
-  const busyPaths = createBusyPaths();
+  let settling: ReturnType<typeof createSettlingPaths> | undefined;
+  let newFolders: ReturnType<typeof createNewFolders>;
   return {
-    start({ root, onEvent, onError }) {
-      watcher = chokidar().watch(root, {
+    start({ root, onSeen, onEvent, onError }) {
+      const isIgnoredPath = (path: string) =>
+        isIgnored(toRelativePosix(root, path));
+      const { observe } = (settling = createSettlingPaths(
+        isIgnoredPath,
+        onEvent,
+      ));
+      const started = chokidar().watch(root, {
         ignoreInitial: true,
-        atomic: true,
-        awaitWriteFinish: {
-          stabilityThreshold: CHOKIDAR_STABLE_MS,
-          pollInterval: CHOKIDAR_POLL_MS,
-        },
-        ignored: (path) => isIgnored(toRelativePosix(root, path)),
+        atomic: false,
+        ignored: isIgnoredPath,
       });
-      const started = watcher;
+      watcher = started;
       ready = new Promise((resolve) => started.once("ready", resolve));
-      watcher.on("add", (p) => onEvent("add", p));
-      watcher.on("change", (p) => onEvent("change", p));
-      watcher.on("unlink", (p) => onEvent("unlink", p));
-      watcher.on("error", (err) => onError(err as Error));
-      watcher.on("raw", (_event, name, details) => {
+      const see = (event: string, path: string) => {
+        onSeen(path);
+        if (isIgnoredPath(path)) return;
+        if (event === "rename") newFolders.follow(path);
+        observe(path, event === "rename");
+      };
+      newFolders = createNewFolders(isIgnoredPath, see);
+      started.on("add", (path) => observe(path, true));
+      started.on("change", (path) => observe(path, false));
+      started.on("unlink", (path) => observe(path, true));
+      started.on("error", (err) => onError(err as Error));
+      started.on("raw", (event, name, details) => {
         // External: with polling, `name` is the whole path and there is no `watchedPath`.
         const { watchedPath = name } = details as { watchedPath?: string };
         // External: a watched folder reports the name inside it, a file its own name.
         const isOwnName =
           !name || name === watchedPath || posix.basename(watchedPath) === name;
-        const path = isOwnName ? watchedPath : join(watchedPath, name);
-        busyPaths.sawChange(path);
-        heldSince.set(path, performance.now());
+        see(event, isOwnName ? watchedPath : join(watchedPath, name));
       });
     },
     whenReady: () => ready ?? Promise.resolve(),
-    holdsChange(isRelevant) {
-      const emittedBefore =
-        performance.now() - CHOKIDAR_STABLE_MS - 2 * CHOKIDAR_POLL_MS;
-      for (const [path, since] of heldSince) {
-        if (since < emittedBefore) heldSince.delete(path);
-        else if (!busyPaths.isBusy(path) && isRelevant(path)) return true;
-      }
-      return false;
-    },
+    seesMarkers: () => watcher?.options.usePolling === false,
+    flush: () => settling?.flush(),
     async stop() {
-      if (watcher !== undefined) {
-        await watcher.close();
-        watcher = undefined;
-      }
+      settling?.stop();
+      newFolders.stop();
+      await watcher?.close();
+      watcher = undefined;
     },
   };
 }

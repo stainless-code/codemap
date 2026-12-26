@@ -102,6 +102,7 @@ import { executeQuery } from "./query-engine";
 import {
   assertSchemaIsCurrent,
   checkIndexFreshness,
+  isWatchedIndexCurrent,
   readFreshLookup,
   readPreparedQuery,
 } from "./query-freshness";
@@ -153,7 +154,7 @@ import {
   verifySurface,
   describeVersion,
 } from "./verify-engine";
-import { isWatchActive } from "./watcher";
+import { isIndexFreshForCall } from "./watcher";
 
 export type ToolResult =
   | ((
@@ -1247,10 +1248,11 @@ async function answerAudit(args: AuditArgs): Promise<ToolResult> {
       "codemap audit: `base` and `baseline_prefix` are mutually exclusive. Use `base` for ad-hoc git-ref comparison; `baseline_prefix` for saved snapshots. Per-delta `baselines.<key>` overrides compose with either.",
     );
   }
-  const watchKeepsIndexFresh = isWatchActive() && args.no_index !== false;
-  const shouldRunPrelude = !args.no_index && !watchKeepsIndexFresh;
   try {
-    if (shouldRunPrelude) {
+    const isCurrent =
+      args.no_index ??
+      (isIndexFreshForCall() && (await isWatchedIndexCurrent()));
+    if (!isCurrent) {
       await withinIndexWait(refreshStaleIndex);
     }
     return await withCompleteIndex(
