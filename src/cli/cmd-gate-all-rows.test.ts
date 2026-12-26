@@ -286,12 +286,13 @@ SELECT file_path, name FROM exports JOIN first_names USING (name)`,
       [CONFIG]: config([{ ...deadCode, params: { row_limit: 2 } }]),
     });
     const [gate] = gateJson(root).gates;
+    const warning = gate?.warning ?? "";
     expect(gate).toMatchObject(
       shows(4, "parameter row_limit \\(-1 for all\\)"),
     );
     const params = ["--params", "row_limit=2"];
     const { err } = run(root, "query", "--recipe", recipe, ...params);
-    expect(err.split("\n")).toContain(gate!.warning!);
+    expect(err.split("\n")).toContain(warning);
   });
 });
 
