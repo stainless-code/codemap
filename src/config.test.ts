@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach, afterEach } from "bun:test";
+import { describe, expect, it, beforeEach, afterEach, spyOn } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
@@ -261,12 +261,23 @@ describe("resolveCodemapConfig", () => {
     ]);
   });
 
-  it("says that synthesis was removed, next to other unknown keys", () => {
-    expect(() =>
-      parseCodemapUserConfig({ synthesis: { heuristicCalls: true }, bad: 1 }),
-    ).toThrow(
-      /Unrecognized keys: "synthesis", "bad"\. Codemap no longer guesses calls.+Delete "synthesis"$/,
-    );
+  it("goes on without a removed setting and says why", () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const synthesis = { heuristicCalls: true };
+      expect(parseCodemapUserConfig({ synthesis, fts5: true })).toEqual({
+        fts5: true,
+      });
+      expect(warn.mock.calls).toEqual([
+        [
+          expect.stringMatching(
+            /"synthesis" has no effect any more\. Codemap no longer guesses calls.+Delete it\.$/,
+          ),
+        ],
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("rejects unknown action values", () => {
