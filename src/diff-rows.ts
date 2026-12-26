@@ -3,30 +3,25 @@ export function diffRows<T>(
   current: readonly T[],
   keyForRow: (row: T) => string = JSON.stringify,
 ): { added: T[]; removed: T[] } {
-  const countKeys = (rows: readonly T[]) => {
-    const m = new Map<string, number>();
-    for (const r of rows) {
-      const k = keyForRow(r);
-      m.set(k, (m.get(k) ?? 0) + 1);
-    }
-    return m;
+  const baselineKeys = baseline.map((row) => keyForRow(row));
+  const currentKeys = current.map((row) => keyForRow(row));
+  return {
+    added: unmatchedRows(current, currentKeys, baselineKeys),
+    removed: unmatchedRows(baseline, baselineKeys, currentKeys),
   };
-  const baseCounts = countKeys(baseline);
-  const curCounts = countKeys(current);
+}
 
-  const added: T[] = [];
-  for (const r of current) {
-    const k = keyForRow(r);
-    const remaining = baseCounts.get(k) ?? 0;
-    if (remaining > 0) baseCounts.set(k, remaining - 1);
-    else added.push(r);
-  }
-  const removed: T[] = [];
-  for (const r of baseline) {
-    const k = keyForRow(r);
-    const remaining = curCounts.get(k) ?? 0;
-    if (remaining > 0) curCounts.set(k, remaining - 1);
-    else removed.push(r);
-  }
-  return { added, removed };
+function unmatchedRows<T>(
+  rows: readonly T[],
+  keys: readonly string[],
+  otherKeys: readonly string[],
+): T[] {
+  const counts = new Map<string, number>();
+  for (const key of otherKeys) counts.set(key, (counts.get(key) ?? 0) + 1);
+  return rows.filter((_, i) => {
+    const key = keys[i]!;
+    const remaining = counts.get(key) ?? 0;
+    if (remaining > 0) counts.set(key, remaining - 1);
+    return remaining === 0;
+  });
 }

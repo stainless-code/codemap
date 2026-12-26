@@ -305,6 +305,79 @@ it("ignores a line shift in introduced scope", () => {
   expect(scopedGate(base)).toMatchObject({ code: 0, count: 0 });
 });
 
+const nested = (name: string, depth: number) =>
+  `export function ${name}(a: number) { ${"if (a) { ".repeat(depth)}${"} ".repeat(depth)}}\n`;
+const inner = (outer: string, depth: number) =>
+  `export function ${outer}() { ${nested("twin", depth).slice("export ".length)}}\n`;
+const complexityAtBase =
+  nested("simpler", 10) +
+  nested("worse", 6) +
+  nested("crosses", 1) +
+  inner("outerA", 6);
+const complexityAtHead =
+  nested("simpler", 6) +
+  nested("worse", 10) +
+  nested("crosses", 6) +
+  inner("outerA", 6) +
+  inner("outerB", 6);
+const complexityRecipe = "functions-by-cognitive-complexity";
+const namesAndScores = (rows: Record<string, unknown>[]) =>
+  rows.map((row) => [row.name, row.cognitive_complexity]);
+
+it("counts a function that crosses the limit as introduced, not one whose number changed", () => {
+  const base = history(complexityAtHead, {
+    baseSource: complexityAtBase,
+    config: {
+      gates: [
+        {
+          name: "complex",
+          recipe: complexityRecipe,
+          scope: "introduced",
+          level: "error",
+        },
+      ],
+    },
+  });
+  const gate = scopedGate(base);
+  expect(gate.count).toBe(2);
+  expect(namesAndScores(gate.rows)).toEqual([
+    ["crosses", 21],
+    ["twin", 21],
+  ]);
+});
+
+it("compares a baseline of a measuring recipe by the function, not by its number", () => {
+  const file = join(root, "entry.ts");
+  const query = (...args: string[]) =>
+    run("query", "--json", "--recipe", complexityRecipe, ...args);
+  writeFileSync(file, complexityAtBase);
+  expect(query("--save-baseline").code).toBe(0);
+  writeFileSync(file, complexityAtHead);
+  const diff = JSON.parse(query("--baseline").out);
+  expect(namesAndScores(diff.added)).toEqual([
+    ["crosses", 21],
+    ["twin", 21],
+  ]);
+  expect(diff.removed).toEqual([]);
+});
+
+it("keeps the SARIF id of a function whose number changed", () => {
+  setGates({ name: "complex", recipe: complexityRecipe, level: "error" });
+  const readIds = () => {
+    const sarif = JSON.parse(run("gate", "--format", "sarif").out);
+    return sarif.runs[0].results.map(
+      (result: { partialFingerprints: { signal_id: string } }) =>
+        result.partialFingerprints.signal_id,
+    );
+  };
+  const file = join(root, "entry.ts");
+  writeFileSync(file, nested("simpler", 10));
+  const before = readIds();
+  expect(before).toHaveLength(1);
+  writeFileSync(file, nested("simpler", 6));
+  expect(readIds()).toEqual(before);
+});
+
 it("counts only rows in changed files", () => {
   const base = history("\nexport function findingA() {}\n", {
     config: scopedConfig("changed"),

@@ -994,9 +994,9 @@ Flags:
                           Output: {baseline:{...}, current_row_count, added: [...], removed: [...]}
                           (with --json) or a two-section terminal dump. Set membership uses
                           JSON.stringify(row) — exact-match identity, no fuzzy "changed" category.
-                          unused-imports compares what the finding is, so moved
-                          lines don't count; a baseline of it from 0.11 must be saved
-                          again. The key actions, when the recipe has them, is for the added rows.
+                          A recipe with identity: or measure: compares what the finding
+                          is, so moved lines and changed numbers don't count.
+                          The key actions, when the recipe has them, is for the added rows.
                           current_row_count, added and removed are null when not measured.
   --baselines             List saved baselines (name, recipe_id, row_count, git_ref, created_at).
   --drop-baseline <name>  Delete a saved baseline. Exits 1 if the name doesn't exist.

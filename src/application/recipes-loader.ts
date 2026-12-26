@@ -366,9 +366,13 @@ export function extractFrontmatterAndBody(
   const body = afterStart.slice(endMatch.index! + endMatch[0].length);
   const actions = parseActionsFromFrontmatter(fmText);
   const params = parseParamsFromFrontmatter(fmText);
-  const identity = scanFrontmatterBlock(fmText, "identity", (lines, start) =>
-    parseIdentityList(lines, start, source),
-  );
+  const measure = scanFrontmatterBlock(fmText, "measure", (lines, start) => [
+    parseMeasure(lines, start, params, source),
+  ])?.[0];
+  const identity =
+    scanFrontmatterBlock(fmText, "identity", (lines, start) =>
+      parseIdentityList(lines, start, source),
+    ) ?? measuredThingColumns(measure);
   const rawCategory = fmText.match(/^category:[ \t]*([^\r\n]*)/m)?.[1];
   const category =
     rawCategory === undefined ? undefined : parseScalar(rawCategory);
@@ -383,9 +387,7 @@ export function extractFrontmatterAndBody(
     identity,
     anchor,
     plan: parsePlanHintsFromFrontmatter(fmText, params, anchor, source),
-    measure: scanFrontmatterBlock(fmText, "measure", (lines, start) => [
-      parseMeasure(lines, start, params, source),
-    ])?.[0],
+    measure,
     body,
   };
 }
@@ -589,6 +591,14 @@ function parseMeasure(
     );
   }
   return { column, things, path, ...(name !== undefined && { name }) };
+}
+
+function measuredThingColumns(
+  measure: RecipeMeasure | undefined,
+): string[] | undefined {
+  if (measure === undefined) return undefined;
+  const { path, name } = measure;
+  return name === undefined ? [path] : [path, name];
 }
 
 function parseBlockList<T>(

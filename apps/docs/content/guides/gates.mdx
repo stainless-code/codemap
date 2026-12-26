@@ -70,6 +70,35 @@ A `// codemap-ignore-next-line <recipe>` or `// codemap-ignore-file <recipe>` co
 
 This counts files that are in no cycle at the base, not cycles. Type-only imports do not count. A file that was already in a cycle does not count again when it gets another one, or when one of its imports becomes lazy or stops being lazy. Inherited rows do not count toward the limit.
 
+## Report functions that became too complex
+
+```json
+{
+  "gates": [
+    {
+      "name": "New complex functions",
+      "recipe": "functions-by-cognitive-complexity",
+      "params": { "min_score": 15, "row_limit": -1 },
+      "scope": "introduced",
+      "max": 0,
+      "level": "warning"
+    }
+  ]
+}
+```
+
+This counts functions that reach `min_score` now and didn't at the base. The list must be complete on both sides, so keep `"row_limit": -1`: a function that only moves up into the first 50 would look introduced.
+
+A function that was over the limit before isn't introduced, whether its number falls or rises. So this gate doesn't report a function that gets worse. To see what a branch did to the numbers, put them next to those of the base:
+
+```bash
+codemap query --recipe functions-by-cognitive-complexity --changed-since origin/main --position --base origin/main
+```
+
+`base_value` is the number at the merge base ([Numbers with context](/recipes#numbers-with-context)).
+
+All recipes that measure something work like this: a row is the same when the file and name are. A renamed or moved function counts as introduced. Functions with the same name in one file are told apart by count: with one at the base and two now, one row is introduced, and it can be either of the two.
+
 ## Limit exported functions without callers
 
 ```json
