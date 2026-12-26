@@ -56,8 +56,6 @@
     "check": "bun run build && bun run --parallel format:check lint:ci test test:scripts typecheck dedupe:check && bun run test:golden && bun run test:agent-eval",
     "check-updates": "bun update -i --latest",
     "check:pack": "attw --pack . --profile esm-only && publint",
-    "check:perf-baseline": "bun scripts/check-perf-baseline.ts",
-    "check:perf-baseline:update": "bun scripts/check-perf-baseline.ts --update",
     "clean": "git clean -xdf -e .env -e docs/research/scratch",
     "comments:check": "bun scripts/check-added-comments.mjs",
     "dedupe:check": "bun dedupe --check",

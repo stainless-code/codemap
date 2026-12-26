@@ -1,0 +1,54 @@
+# Huge repositories, compared with the last release: every week, and by hand before a release.
+# Pull requests have the same check on a smaller repository (ci.yml).
+name: Speed against the last release
+
+on:
+  schedule:
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  speed:
+    name: 📈 Huge repositories
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+          # The last release is found by its tag.
+          fetch-depth: 0
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Build
+        run: bun run build
+
+      - name: Compare with the last release
+        id: compare
+        run: |
+          set -o pipefail
+          release="$(git describe --tags --abbrev=0 --match '@stainless-code/codemap@*')"
+          echo "Compared with $release." > "$RUNNER_TEMP/report.md"
+          bun run measure n8n vscode --check "$release" --runs 2 | tee -a "$RUNNER_TEMP/report.md"
+
+      - name: Open or update the issue
+        if: failure() && steps.compare.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: Speed check against the last release fails
+        run: |
+          sed -i 's/^::error::/- /' "$RUNNER_TEMP/report.md"
+          echo "[This run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)" >> "$RUNNER_TEMP/report.md"
+          issue="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')"
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/report.md"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$RUNNER_TEMP/report.md"
+          fi

@@ -13,6 +13,7 @@ import { join } from "node:path";
 
 const SCRIPT = join(import.meta.dirname, "measure-full-index.ts");
 const CODEMAP = join(import.meta.dirname, "../src/index.ts");
+const DIST = join(import.meta.dirname, "../dist/index.mjs");
 
 let folder = "";
 let commit = "";
@@ -65,7 +66,7 @@ process.exit(status ?? 1);
   return file;
 }
 
-function measure(entry, answers = {}) {
+function runTiny(args, answers = {}) {
   const set = join(folder, "repositories.json");
   writeFileSync(
     set,
@@ -87,17 +88,7 @@ function measure(entry, answers = {}) {
   const out = join(folder, "result.json");
   const result = spawnSync(
     "bun",
-    [
-      SCRIPT,
-      "tiny",
-      "--everyday",
-      "--runs",
-      "1",
-      "--build",
-      entry,
-      "--out",
-      out,
-    ],
+    [SCRIPT, "tiny", "--runs", "1", "--out", out, ...args],
     {
       encoding: "utf8",
       env: {
@@ -113,8 +104,13 @@ function measure(entry, answers = {}) {
   expect(git(clone, "rev-parse", "HEAD")).toBe(commit);
   return {
     ...result,
-    run: existsSync(out) && JSON.parse(readFileSync(out, "utf8")).runs[0],
+    runs: existsSync(out) ? JSON.parse(readFileSync(out, "utf8")).runs : [],
   };
+}
+
+function measure(entry, answers) {
+  const result = runTiny(["--everyday", "--build", entry], answers);
+  return { ...result, run: result.runs[0] };
 }
 
 it("measures every job and leaves the clone clean", () => {
@@ -125,6 +121,8 @@ it("measures every job and leaves the clone clean", () => {
   expect(Object.keys(run.jobs)).toEqual([
     "First lookup without an index, recipe",
     "First lookup without an index, `show`",
+    "Full index with clones",
+    "Full index",
     "CLI: symbol lookup",
     "CLI: impact",
     "CLI: recipe over all files",
@@ -136,6 +134,7 @@ it("measures every job and leaves the clone clean", () => {
     "First query after a commit",
     "Update after 5 edited files",
     "First `gate --base`, 5 edited files",
+    "Second `gate --base`, 5 edited files",
     "MCP: start to first answer, without an index",
   ]);
   for (const cost of Object.values(run.jobs)) {
@@ -199,5 +198,46 @@ it("refuses a folder, because it knows no answers for it", () => {
   });
 
   expect(result.status).toBe(2);
-  expect(result.stderr).toContain("needs a repository of the set");
+  expect(result.stderr).toContain("need a repository of the set");
 });
+
+it.skipIf(!existsSync(DIST))(
+  "measures again and then fails the check when a job got worse",
+  () => {
+    const head = git(import.meta.dirname, "rev-parse", "HEAD");
+    const base = join(folder, "codemap-measure/builds", head, "dist");
+    mkdirSync(base, { recursive: true });
+    writeFileSync(
+      join(base, "index.mjs"),
+      `import { spawnSync } from "node:child_process";
+const args = process.argv.slice(2);
+if (args[4] === "show") {
+  console.log(JSON.stringify([{ file_path: "src/greet.ts", line_start: 2 }]));
+  process.exit(0);
+}
+const { status } = spawnSync("node", [${JSON.stringify(DIST)}, ...args], { stdio: "inherit" });
+process.exit(status ?? 1);
+`,
+    );
+
+    const { status, stdout, runs } = runTiny(["--check", "HEAD"]);
+
+    expect(status).toBe(1);
+    expect(stdout).toMatch(
+      /tiny, CLI: symbol lookup: [\d.]+ % more CPU time than \w{8} \(limit 5 %\)\. If this is wanted/,
+    );
+    expect(runs).toHaveLength(4);
+    expect(stdout).toContain("| Full index | peak memory |");
+    expect(Object.keys(runs[0].jobs)).toEqual([
+      "Full index",
+      "CLI: symbol lookup",
+      "CLI: impact",
+      "CLI: recipe over all files",
+      "Update after 1 edited file",
+      "Update after 5 edited files",
+      "First `gate --base`, 5 edited files",
+      "Second `gate --base`, 5 edited files",
+    ]);
+  },
+  120_000,
+);
