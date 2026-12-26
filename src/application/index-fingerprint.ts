@@ -283,12 +283,6 @@ export function ancestorManifestPaths(root: string): string[] {
   ]);
 }
 
-export function outerInstallFolders(root: string): string[] {
-  return [root, ...ancestorFolders(root)].map((folder) =>
-    join(folder, "node_modules"),
-  );
-}
-
 function ancestorFolders(root: string): string[] {
   const parent = dirname(root);
   return parent === root ? [] : [parent, ...ancestorFolders(parent)];

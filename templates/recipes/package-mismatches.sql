@@ -23,10 +23,9 @@ declared AS MATERIALIZED (
 ),
 importers AS MATERIALIZED (
   SELECT package, file_path, MIN(line_number) AS line_number,
-    MIN(is_type_only) AS is_type_only, MAX(is_installed) AS is_installed
+    MIN(is_type_only) AS is_type_only, MAX(is_resolved) AS is_resolved
   FROM package_imports
-  WHERE package != 'node'
-    AND package NOT IN (SELECT package_name FROM manifests WHERE package_name IS NOT NULL)
+  WHERE package NOT IN (SELECT package_name FROM manifests WHERE package_name IS NOT NULL)
   GROUP BY package, file_path
 ),
 uses(package, file_path, line_number, is_import) AS (
@@ -88,7 +87,7 @@ undeclared AS MATERIALIZED (
         AND substr(i.file_path, 1, length(d.folder)) = d.folder
     ) AS has_types
   FROM importers i
-  WHERE NOT EXISTS (
+  WHERE i.package != 'node' AND NOT EXISTS (
     SELECT 1 FROM declared d
     WHERE d.imported_as = i.package
       AND (d.package = i.package OR i.is_type_only = 1)
@@ -96,7 +95,7 @@ undeclared AS MATERIALIZED (
   )
 ),
 findings(file_path, package, finding, declared_as, evidence, found_at, import_files, rank) AS (
-  SELECT declared_in, package, 'declared, not imported', kinds,
+  SELECT declared_in, package, 'not imported', kinds,
     CASE
       WHEN place = '1 undeclared import' THEN 'imported where it is not declared'
       WHEN place = '2 mention' THEN 'named in a script or config file'
@@ -115,12 +114,12 @@ findings(file_path, package, finding, declared_as, evidence, found_at, import_fi
   FROM closest
   WHERE position = 1 AND place != '0 import'
   UNION ALL
-  SELECT manifest, package, 'imported, not declared', NULL,
+  SELECT manifest, package, 'not declared', NULL,
     CASE
       WHEN MAX(has_types) = 1 THEN 'only its types are declared'
-      WHEN MAX(is_installed) = 1 THEN 'found in node_modules'
-      WHEN MAX(is_installed) = 0 THEN 'not found in node_modules'
-      ELSE 'only exported again, not looked up in node_modules'
+      WHEN MAX(is_resolved) = 1 THEN 'found in node_modules'
+      WHEN MAX(is_resolved) = 0 THEN 'the import does not resolve'
+      ELSE 'only re-exported, not looked up'
     END,
     MIN(file_path) || ':' || line_number, COUNT(*), 2
   FROM undeclared

@@ -254,6 +254,10 @@ The verifiable-citation artifact `codemap query --surface <file>` writes (spec [
 
 Data Definition Language — the `CREATE TABLE` / `CREATE INDEX` strings in `src/db.ts`. Distinct from **schema** (the conceptual structure) and from **`SCHEMA_VERSION`** (the integer that triggers auto-rebuild on mismatch).
 
+### declared package / mention (`declared_packages`, `config_words`, `package_mentions`)
+
+A **declared package** is an entry of `dependencies`, `devDependencies`, `peerDependencies` or `optionalDependencies` in a `package.json`. A **mention** is the first place where a script or a config file names it: by its name, by one of its commands (`tsc` of `typescript`), or in the short form that its tool allows (`react` for `eslint-plugin-react`). An import is not a mention; the view `package_imports` has those. A use counts for the nearest `package.json` above it that declares the package. See [architecture.md § `declared_packages`](./architecture.md#declared_packages--the-packages-that-each-packagejson-declares-strict-without-rowid).
+
 ### `dependencies` (table)
 
 Resolved file-to-file edges derived from `imports.resolved_path`, `exports.re_export_resolved_path`, and resolved literal dynamic `import()` rows (`kind = 'dynamic'`). Composite primary key `(from_path, to_path)`; static edges are inserted first and win collisions. Self-edges and unresolved imports are excluded. `STRICT, WITHOUT ROWID`. See `DependencyRow`.

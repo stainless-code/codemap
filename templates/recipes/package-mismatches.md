@@ -15,7 +15,7 @@ params:
     type: string
     required: false
     default: ""
-    description: Only `declared, not imported` or only `imported, not declared` (default both)
+    description: Only `not imported` or only `not declared` (default both)
   - name: include_known_uses
     type: boolean
     required: false
@@ -29,15 +29,15 @@ params:
 actions:
   - type: review-packages
     auto_fixable: false
-    description: "`evidence` says what was found and `found_at` where. `declared, not imported` with `no mention found`: no import, script or config file in the project names the package. Something can still need it: a peer dependency, a plugin that its tool finds by itself, or a command that code starts. `imported, not declared`: no package.json above the file declares the package."
+    description: "`evidence` says what was found and `found_at` where. `not imported` with `no mention found`: no import, script or config file in the project names the package. Something can still need it: a peer dependency, a plugin that its tool finds by itself, or a command that code starts. `not declared`: no package.json above the file declares the package."
 ---
 
-Where `package.json` files and imports disagree, in both directions: packages that are declared and not imported, and packages that are imported and not declared.
+Packages that a `package.json` declares and no file imports, and packages that are imported and not declared, with what was found.
 
 ```bash
 codemap query --recipe package-mismatches
 codemap query --recipe package-mismatches --params include_known_uses=false,path_prefix=apps/web/
-codemap query --recipe package-mismatches --params "finding=imported, not declared"
+codemap query --recipe package-mismatches --params "finding=not declared"
 ```
 
 ## What counts
@@ -48,7 +48,7 @@ An import, a script or a config file counts for the nearest `package.json` above
 - Imports, `export … from`, `require` and literal `import()` count, also of a sub-path. An import of `x` counts for `@types/x` too.
 - The project's own packages, `workspace:` versions and Node built-ins are left out.
 
-`evidence` for `declared, not imported`:
+`evidence` for `not imported`:
 
 - **`no mention found`**: nothing in the project imports the package, and no script or config file names it or one of its commands.
 - **`used only below another package.json that declares it`**: the same for this `package.json`, but another part of the project declares and uses the package.
@@ -58,11 +58,11 @@ An import, a script or a config file counts for the nearest `package.json` above
 
 `import_files` counts the files in the whole project that import the package.
 
-`evidence` for `imported, not declared`: whether the package was found in `node_modules`, or whether only `@types/x` is declared. `file_path` is the nearest `package.json`, `found_at` the first import below it, `import_files` the number of files below it that import the package. Files without a `package.json` above them are left out.
+`evidence` for `not declared`: whether the import leads to `node_modules`, or that only `@types/x` is declared. `file_path` is the nearest `package.json`, `found_at` the first import below it, `import_files` the number of files below it that import the package. Files without a `package.json` above them are left out.
 
 ## What is not seen
 
-- A command that code starts, for example `spawn("biome")`.
+- A command that code starts, for example `spawn("biome")`, and a path into `node_modules` in code outside of config files.
 - `import("x").T` in a type, `/// <reference types="x" />`, and `require.resolve("x")` outside of config files.
 - A plugin or peer dependency that another package loads without a config that names it.
 - Files that aren't indexed. Messages name `.vue`, `.svelte`, `.astro` and `.mdx` files, packages that aren't installed, and a `package.json` that can't be read. The command line prints them to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`.
@@ -75,12 +75,16 @@ This one finds a package that a pull request adds and doesn't import, and an imp
 
 ```json
 {
-  "gates": {
-    "package-mismatches": {
+  "gates": [
+    {
+      "name": "No unexplained packages",
+      "recipe": "package-mismatches",
+      "params": { "include_known_uses": false },
       "scope": "introduced",
-      "params": { "include_known_uses": false }
+      "max": 0,
+      "level": "error"
     }
-  }
+  ]
 }
 ```
 

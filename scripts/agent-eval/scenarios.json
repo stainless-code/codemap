@@ -137,6 +137,15 @@
       }
     },
     {
+      "id": "package-mismatches",
+      "goldenId": "package-mismatches",
+      "traditional": {
+        "globs": ["**/package.json", "**/*.{ts,tsx}"],
+        "regex": "zod|eslint|vitest|react|unresolved-orphan",
+        "mode": "matches"
+      }
+    },
+    {
       "id": "rule-violations-boundary",
       "goldenId": "rule-violations-boundary",
       "traditional": {

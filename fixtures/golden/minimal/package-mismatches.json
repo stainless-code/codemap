@@ -1,0 +1,56 @@
+[
+  {
+    "file_path": "packages/kit/package.json",
+    "package": "zod",
+    "finding": "not imported",
+    "declared_as": "dependencies",
+    "evidence": "no mention found",
+    "found_at": null,
+    "import_files": 0
+  },
+  {
+    "file_path": "package.json",
+    "package": "@codemap-fixture/unresolved-orphan",
+    "finding": "not declared",
+    "declared_as": null,
+    "evidence": "the import does not resolve",
+    "found_at": "src/lib/alias-blind-spot.ts:3",
+    "import_files": 1
+  },
+  {
+    "file_path": "package.json",
+    "package": "vitest",
+    "finding": "not declared",
+    "declared_as": null,
+    "evidence": "the import does not resolve",
+    "found_at": "src/__tests__/smoke.test.ts:1",
+    "import_files": 1
+  },
+  {
+    "file_path": "package.json",
+    "package": "@types/react",
+    "finding": "not imported",
+    "declared_as": "devDependencies",
+    "evidence": "not installed, so its commands are not known",
+    "found_at": null,
+    "import_files": 0
+  },
+  {
+    "file_path": "package.json",
+    "package": "react",
+    "finding": "not imported",
+    "declared_as": "devDependencies",
+    "evidence": "not installed, so its commands are not known",
+    "found_at": null,
+    "import_files": 0
+  },
+  {
+    "file_path": "packages/kit/package.json",
+    "package": "eslint",
+    "finding": "not imported",
+    "declared_as": "devDependencies",
+    "evidence": "named in a script or config file",
+    "found_at": "packages/kit/package.json:6",
+    "import_files": 0
+  }
+]

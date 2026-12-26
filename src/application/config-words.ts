@@ -1,12 +1,13 @@
 import { posix } from "node:path";
 
 import { packageNameOfSpecifier } from "../own-packages";
+import { isRecord } from "./package-manifests";
 import type { Manifest } from "./package-manifests";
 
 export type FirstLineByWord = ReadonlyMap<string, number | null>;
 
 const CODE = /\.[cm]?[jt]sx?$/;
-const RUNS_COMMANDS = /^(?:Dockerfile.*|Makefile|.*\.sh)$/;
+const RUNS_COMMANDS = /^(?:Dockerfile.*|Makefile|.*\.sh)$/i;
 const NO_CONFIG =
   /(?:\.(?:md|mdx|mdc|txt|lock)|^(?:package-lock|npm-shrinkwrap)\.json|^pnpm-lock\.yaml)$/i;
 
@@ -68,7 +69,8 @@ const FIELDS_WITHOUT_USE: ReadonlySet<string> = new Set([
 ]);
 
 const WORD = /@?[\w.][\w./@-]*/g;
-const PACKAGE_NAME = /^(?:@[\w.~-]+\/)?(?=.*[a-z])[a-z\d][\w.-]*$/i;
+const PACKAGE_OR_SCOPE =
+  /^(?:@[\w.~-]+|(?:@[\w.~-]+\/)?(?=.*[a-z])[a-z\d][\w.-]*)$/i;
 const ONE_LINE_STRING =
   /"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\\n]|\\.)*)`/g;
 const STRING_OR_KEY = new RegExp(
@@ -97,7 +99,9 @@ export function shortNameOf(name: string): string | null {
 }
 
 function toolOf(name: string): string | undefined {
-  return /^\.?([a-z\d]+?)(?:rc(?![a-z])|[^a-z\d]|$)/.exec(name)?.[1];
+  return /^\.?(?!config\b)([a-z\d]+?)(?:rc(?![a-z])|[^a-z\d]|$)/.exec(
+    name,
+  )?.[1];
 }
 
 export function wordsInConfigFile(path: string, text: string): FirstLineByWord {
@@ -123,18 +127,39 @@ export function wordsInManifest({ text, fields }: Manifest): FirstLineByWord {
   for (const [field, value] of Object.entries(fields)) {
     if (FIELDS_WITHOUT_USE.has(field)) continue;
     const lineAt = createForwardLineCounter(text);
-    let from = text.indexOf(JSON.stringify(field));
-    for (const string of stringsIn(value)) {
+    let from = findField(text, field, value);
+    const add = (string: string, part: string, tool?: string): void => {
       const at = text.indexOf(JSON.stringify(string), from);
       if (at !== -1) from = at;
-      const part =
-        field === "scripts" ? string : RUNNER_AND_COMMAND.exec(string)?.[0];
-      addWords(words, part ?? "", toolOf(field), () =>
-        at === -1 ? null : lineAt(at),
-      );
+      addWords(words, part, tool, () => (at === -1 ? null : lineAt(at)));
+    };
+    if (field === "scripts") {
+      const scripts = isRecord(value) ? Object.values(value) : [];
+      for (const script of stringsIn(scripts)) add(script, script);
+      continue;
+    }
+    for (const string of stringsIn(value)) {
+      add(string, RUNNER_AND_COMMAND.exec(string)?.[0] ?? "", toolOf(field));
     }
   }
   return words;
+}
+
+function findField(text: string, field: string, value: unknown): number {
+  const key = JSON.stringify(field);
+  const opening =
+    typeof value === "string"
+      ? JSON.stringify(value)
+      : Array.isArray(value)
+        ? "["
+        : "{";
+  let at = text.indexOf(key);
+  while (at !== -1) {
+    const rest = text.slice(at + key.length).replace(/^\s*:\s*/, "");
+    if (rest.startsWith(opening)) return at;
+    at = text.indexOf(key, at + 1);
+  }
+  return 0;
 }
 
 function addWords(
@@ -149,7 +174,7 @@ function addWords(
   for (const { 0: word, index } of part.matchAll(WORD)) {
     const name = packageNameIn(word);
     if (
-      !PACKAGE_NAME.test(name) ||
+      !PACKAGE_OR_SCOPE.test(name) ||
       part.startsWith("://", index + word.length)
     ) {
       continue;

@@ -53,8 +53,11 @@ Prefer [recipes](/recipes) until you know the join paths. Live DDL: MCP/HTTP `co
 | `coverage`         | Statement coverage after `ingest-coverage`                    |
 | `boundary_rules`   | From config `boundaries`                                      |
 | `framework_entry_files` | View: files that something loads without an import (`path`, `rule`), by built-in rules and config `entryFiles` |
+| `declared_packages` | What each `package.json` declares: package, kind, version, and the commands of the installed package |
+| `package_mentions` | View: the first line of each script or config file that names a declared package |
+| `package_imports`  | View: imports that lead outside of the project, by package    |
 | `query_baselines`  | Saved query snapshots for `--baseline` / `audit`              |
 | `source_fts`       | Opt-in FTS5 over file bodies (`fts5: true` / `--with-fts`)    |
 | `meta`             | Key-value index metadata                                      |
 
-Languages: deep extraction for JS/TS/JSX/TSX/CSS; markers-only for markdown/json/yaml/sh and similar. Adapters: [Programmatic](/guides/programmatic).
+Languages: deep extraction for JS/TS/JSX/TSX/CSS; markers-only for markdown/json/yaml/toml/sh and similar. Adapters: [Programmatic](/guides/programmatic).

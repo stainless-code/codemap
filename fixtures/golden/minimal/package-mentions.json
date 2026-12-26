@@ -1,0 +1,9 @@
+[
+  {
+    "package": "eslint",
+    "file_path": "packages/kit/package.json",
+    "line_number": 6,
+    "word": "eslint",
+    "kind": "devDependencies"
+  }
+]

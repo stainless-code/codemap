@@ -1,5 +1,14 @@
 {
   "name": "@codemap-fixture/kit",
   "version": "0.0.0",
-  "exports": "./src/index.ts"
+  "exports": "./src/index.ts",
+  "scripts": {
+    "lint": "eslint src"
+  },
+  "dependencies": {
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "eslint": "^9.0.0"
+  }
 }

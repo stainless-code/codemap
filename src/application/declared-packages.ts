@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 
-import { indexedFileLookup } from "../db";
+import { indexedFileLookup, insertConfigWords } from "../db";
 import type { CodemapDatabase } from "../db";
 import { DEPENDENCY_FIELDS } from "../own-packages";
 import {
@@ -29,12 +29,7 @@ export function persistPackages(
   const read = createManifestReader(root);
   const insertWords = (configs: readonly string[]): void => {
     for (const path of configs) {
-      for (const [word, line] of readWords(root, path, read)) {
-        db.run(
-          "INSERT INTO config_words (file_path, word, line_number) VALUES (?, ?, ?)",
-          [path, word, line],
-        );
-      }
+      insertConfigWords(db, path, readWords(root, path, read));
     }
   };
   const changedManifests = clearedPaths.filter(isManifest);
@@ -187,6 +182,7 @@ function createCommandReader(root: string): CommandReader {
 }
 
 function readCommands(file: string, name: string): string | null {
+  if (!existsSync(file)) return null;
   let manifest: unknown;
   try {
     manifest = JSON.parse(readFileSync(file, "utf8"));

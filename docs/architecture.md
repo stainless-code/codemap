@@ -1002,7 +1002,34 @@ Tokens come from the **existing** `parseSync` AST (`src/extractors/clone-tokens.
 
 ### `package_entries` — What each `package.json` names (derived) (`STRICT`)
 
-Rewritten by `persistPackageEntries` (`src/application/package-entries.ts`) on every index run that changes something. `declared_in` is a `package.json`. `kind` is `package` (one row per manifest, with its name in `package_name`) or `export` (a file that `exports`, `main`, `module` or `types` leads to, in `file_path`; a subpath with `*` has one row for each file, with its real subpath). `is_private` is 1 when the manifest has `"private": true` or no `name`: nobody can publish it.
+Written by `persistPackages` (`src/application/declared-packages.ts`): for a changed manifest, and for every manifest when files came or went, because an entry with `*` or a build folder depends on the files. `declared_in` is a `package.json`. `kind` is `package` (one row per manifest, with its name in `package_name`) or `export` (a file that `exports`, `main`, `module` or `types` leads to, in `file_path`; a subpath with `*` has one row for each file, with its real subpath). `is_private` is 1 when the manifest has `"private": true` or no `name`: nobody can publish it.
+
+### `declared_packages` — The packages that each `package.json` declares (`STRICT, WITHOUT ROWID`)
+
+One row for each entry of `dependencies`, `devDependencies`, `peerDependencies` and `optionalDependencies`, with the primary key `(declared_in, package, kind)`. Overrides and catalogs declare nothing.
+
+| Column      | Type         | Description                                                                                       |
+| ----------- | ------------ | ------------------------------------------------------------------------------------------------- |
+| declared_in | TEXT FK      | The `package.json`                                                                                |
+| package     | TEXT         | The name as written. For `"react": "npm:preact@10"` that is `react`, the name that code imports   |
+| kind        | TEXT         | The field                                                                                         |
+| version     | TEXT         | As written, also `workspace:*` and `catalog:`                                                     |
+| imported_as | TEXT         | `x` for `@types/x`, else the same as `package`                                                    |
+| short_name  | TEXT \| NULL | How a config of its tool can write it: `eslint:react` for `eslint-plugin-react`                   |
+| commands    | TEXT \| NULL | JSON list of the commands that the installed package has. NULL: it is not installed, so not known |
+
+`commands` comes from `bin` of the package in the nearest `node_modules`, also above the project. An install changes no file of the project, so the index fingerprint has the part `installed`, from the state of these folders. When only that part moved, `refreshInstalledCommands` reads the commands again, without a rebuild.
+
+### `config_words` — Words of scripts and config files (`STRICT, WITHOUT ROWID`)
+
+One row for each word of a config file that can name a package or a command, with its first line. `line_number` is NULL for a word that comes from the name of the file: `turbo` of `turbo.json`. Written by `src/application/config-words.ts`, for a changed config file only. The words don't depend on what is declared, so a new package needs no second look at the files.
+
+- **Config files** are files next to a `package.json` or at the root, files below a dot folder, names that start with a dot or contain `config`, `Dockerfile*`, `Makefile`, `.sh` and `.css` files. Not Markdown, text and lock files.
+- **`package.json`**: every word of a script, and the first two words of each string in the fields of tools (`jest`, `eslintConfig`, …). Fields that declare or describe packages don't count.
+- **JSON and code with a config name**: the first two words of each string, and the keys. **Other code** next to a `package.json`: strings without a space. **CSS**: only `@plugin "x"`. **Everything else**: all words outside `#` comments.
+- A path is cut to its package: `./node_modules/x/run.js` and `x/run` give `x`. In a config of a tool, each word also stands there with the tool: `eslint:react`.
+
+The view `package_mentions` joins both tables: `package`, `file_path`, `line_number` and `word` of the first place where a file names a declared package. The view `package_imports` gives the package of each import, re-export, `require` and literal `import()` that leads outside of the project; Node built-ins are `node`. The recipe `package-mismatches` compares the two with what is declared.
 
 ### `entry_file_globs` — Entry files of the project (config-derived) (`STRICT, WITHOUT ROWID`)
 
@@ -1103,10 +1130,11 @@ Where the manifest names a build, `own-source.ts` looks for the source, also whe
 
 ### Generic text files
 
-Files without a specialized parser (`.md`, `.mdc`, `.mdx`, `.json`, `.yaml`, `.sh`, `.txt`) get:
+Files without a specialized parser (`.md`, `.mdc`, `.mdx`, `.json`, `.yaml`, `.toml`, `.prisma`, `.sh`, `.txt`, and files without a known extension such as `Dockerfile`) get:
 
 - Basic `files` table entry (path, size, line count, language, hash)
 - Marker extraction (`TODO`/`FIXME`/`HACK`/`NOTE`) via regex
+- Rows in [`config_words`](#config_words--words-of-scripts-and-config-files-strict-without-rowid), when it is a config file
 
 ## Incremental Updates
 
@@ -1130,7 +1158,8 @@ When an incremental or targeted pass adds or removes files, the indexer retries 
 - The file keeps its row in `files`, and each declaration that stayed the same keeps its `symbols.id` (`clearFileData`, `replaceSymbols`). Rows of other files that point there stay valid. A new row never gets the id of a deleted one.
 - Files that import a changed name, also through re-exports or with a whole module, get new bindings, base classes and call targets (`filesImportingNames`).
 - When a member, a type or a base class changed, the calls of all importers are resolved again, and those that `call_sources` names.
-- Import cycles, re-export chains, package entries and the resolution coverage are computed for the whole project, but only when an import or export changed, or files came or went.
+- Import cycles, re-export chains and the resolution coverage are computed for the whole project, but only when an import or export changed, or files came or went.
+- Declared packages and config words are written again only for the files that changed. When a `package.json` comes or goes, other files become config files or stop being one, and the words of all are read again.
 
 With `synthesis.heuristicCalls` on, every edit counts as visible, because those edges are matched by name across files. `update-equals-rebuild.test.ts` compares an updated index with a rebuilt one in all tables, after every single edit of a small workspace and after random ones.
 
@@ -1403,18 +1432,20 @@ During full rebuild the tables are empty (just created), so the per-file `delete
 
 ## Supported File Types
 
-| Extension(s)                  | Language | Parser         | What's extracted                                     |
-| ----------------------------- | -------- | -------------- | ---------------------------------------------------- |
-| `.ts`, `.tsx`, `.mts`, `.cts` | ts/tsx   | `oxc-parser`   | Symbols, imports, exports, components, deps, markers |
-| `.js`, `.jsx`, `.mjs`, `.cjs` | js/jsx   | `oxc-parser`   | Same as TS (parser handles JS fine)                  |
-| `.css`                        | css      | `lightningcss` | Variables, classes, keyframes, imports, markers      |
-| `.md`                         | md       | regex          | Markers only                                         |
-| `.mdx`                        | mdx      | regex          | Markers only                                         |
-| `.mdc`                        | mdc      | regex          | Markers only                                         |
-| `.json`                       | json     | regex          | Markers only                                         |
-| `.yml`, `.yaml`               | yaml     | regex          | Markers only                                         |
-| `.sh`                         | sh       | regex          | Markers only                                         |
-| `.txt`                        | txt      | regex          | Markers only                                         |
+| Extension(s)                                 | Language    | Parser         | What's extracted                                     |
+| -------------------------------------------- | ----------- | -------------- | ---------------------------------------------------- |
+| `.ts`, `.tsx`, `.mts`, `.cts`                | ts/tsx      | `oxc-parser`   | Symbols, imports, exports, components, deps, markers |
+| `.js`, `.jsx`, `.mjs`, `.cjs`                | js/jsx      | `oxc-parser`   | Same as TS (parser handles JS fine)                  |
+| `.css`                                       | css         | `lightningcss` | Variables, classes, keyframes, imports, markers      |
+| `.md`                                        | md          | regex          | Markers only                                         |
+| `.mdx`                                       | mdx         | regex          | Markers only                                         |
+| `.mdc`                                       | mdc         | regex          | Markers only                                         |
+| `.json`                                      | json        | regex          | Markers only                                         |
+| `.yml`, `.yaml`                              | yaml        | regex          | Markers only                                         |
+| `.toml`, `.prisma`                           | toml/prisma | regex          | Markers only                                         |
+| `Dockerfile*`, `Makefile`, `.*rc`, Git hooks | text        | regex          | Markers only                                         |
+| `.sh`                                        | sh          | regex          | Markers only                                         |
+| `.txt`                                       | txt         | regex          | Markers only                                         |
 
 CommonJS files get import edges from static `require("<string>")` calls (the `commonjs-require` extractor); non-literal `require(expr)` is skipped because the target cannot be resolved statically.
 

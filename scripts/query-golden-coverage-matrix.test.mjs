@@ -39,6 +39,8 @@ const SUBSTRATE_SCENARIO_BY_TABLE = {
   meta: "meta-fts5-enabled",
   clone_groups: "clones",
   package_entries: "package-usage",
+  declared_packages: "package-mismatches",
+  config_words: "package-mentions",
   clone_instances: "clones",
 };
 

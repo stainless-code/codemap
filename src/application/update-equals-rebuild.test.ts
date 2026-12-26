@@ -150,7 +150,22 @@ const VARIANTS: Record<string, string[]> = {
     'import legacy = require("./legacy");\nimport { Service } from "./service";\nimport { Child } from "./child";\nexport const Page = (props: { service: Service }) => { props.service.find(); legacy(); return <Child />; };',
     'import { Page as Other } from "@w/core/main";\nexport function Page() { return <Other title="a" />; }',
   ],
+  "packages/ui/package.json": [
+    '{ "name": "@w/ui", "dependencies": { "eslint": "9" }, "scripts": { "lint": "eslint . && tsc" } }',
+    '{ "name": "@w/ui", "devDependencies": { "eslint": "8", "typescript": "5", "eslint-plugin-react": "7" }, "scripts": { "lint": "tsc" } }',
+    '{ "name": "@w/ui", "peerDependencies": { "typescript": "5" }, "eslintConfig": { "plugins": ["react"] } }',
+    '{ "name": "@w/ui", "dependencies": {',
+  ],
+  "packages/ui/.eslintrc.json": [
+    '{ "plugins": ["react"] }',
+    '{\n  "extends": "typescript"\n}',
+  ],
+  "packages/ui/setup.ts": [
+    'import "typescript";\nexport const plugins = ["eslint-plugin-react"];',
+    'export const plugins = [\n  "eslint",\n];',
+  ],
 };
+const UI = "packages/ui/package.json";
 
 /** The same steps for the same seed. */
 function random(seed: number): (below: number) => number {
@@ -170,9 +185,13 @@ const write = (path: string, text: string): void => {
   writeFileSync(join(root, path), text);
 };
 
+const install = (name: string, bin: object): void =>
+  write(`node_modules/${name}/package.json`, JSON.stringify({ name, bin }));
+
 beforeEach(async () => {
   root = makeFolder("codemap-update-rebuild-");
   for (const [path, [text]] of Object.entries(VARIANTS)) write(path, text!);
+  install("typescript", { tsc: "tsc.js" });
   initCodemap(resolveCodemapConfig(root, {}));
   configureResolver(root, null);
   updated = openCodemapDatabase(":memory:");
@@ -284,6 +303,54 @@ describe("an updated index", () => {
     },
     120_000,
   );
+});
+
+describe("the packages of an updated index", () => {
+  it("get their commands from an install that changes no file", async () => {
+    const commandsOf = (name: string) =>
+      updated
+        .query("SELECT commands FROM declared_packages WHERE package = ?")
+        .get(name);
+    expect(commandsOf("eslint")).toEqual({ commands: null });
+    install("eslint", { eslint: "e.js", "eslint-init": "i.js" });
+    await update([]);
+    expect(commandsOf("eslint")).toEqual({
+      commands: '["eslint","eslint-init"]',
+    });
+    expect(await differences()).toEqual({});
+
+    install("@scope/tool", { one: "1.js" });
+    write(UI, '{ "dependencies": { "@scope/tool": "1", "@scope/late": "1" } }');
+    await update([UI]);
+    expect(commandsOf("@scope/late")).toEqual({ commands: null });
+    install("@scope/late", { late: "l.js" });
+    await update([]);
+    expect(commandsOf("@scope/late")).toEqual({ commands: '["late"]' });
+    expect(await differences()).toEqual({});
+  });
+
+  it("know the config files beside a package.json that comes later", async () => {
+    const later = openCodemapDatabase(":memory:");
+    try {
+      const files = Object.keys(VARIANTS).filter((path) => path !== UI);
+      await runCodemapIndex(later, { mode: "files", files, quiet: true });
+      const wordsOf = (db: CodemapDatabase) =>
+        db
+          .query(
+            "SELECT word FROM config_words WHERE file_path = 'packages/ui/setup.ts' ORDER BY 1",
+          )
+          .all();
+      expect(wordsOf(later)).toEqual([]);
+      await runCodemapIndex(later, { mode: "files", files: [UI], quiet: true });
+      expect(wordsOf(later)).toEqual([
+        { word: "eslint-plugin-react" },
+        { word: "typescript" },
+      ]);
+      expect(indexRows(later)).toEqual(await rebuild());
+    } finally {
+      later.close();
+    }
+  });
 });
 
 describe("an edit", () => {

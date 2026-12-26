@@ -730,7 +730,7 @@ export function createTables(db: CodemapDatabase) {
     GROUP BY n.package, w.file_path;
 
     CREATE VIEW IF NOT EXISTS package_imports AS
-    WITH sources(file_path, line_number, source, is_type_only, is_installed) AS (
+    WITH sources(file_path, line_number, source, is_type_only, is_resolved) AS (
       SELECT file_path, line_number, source, is_type_only, resolved_path IS NOT NULL
       FROM imports
       WHERE resolved_path IS NULL OR instr(resolved_path, 'node_modules/') > 0
@@ -759,7 +759,7 @@ export function createTables(db: CodemapDatabase) {
           substr(source, length(first_part) + 2, instr(substr(source, length(first_part) + 2) || '/', '/') - 1)
         ELSE first_part
       END AS package,
-      is_type_only, is_installed
+      is_type_only, is_resolved
     FROM named;
 
     CREATE TABLE IF NOT EXISTS entry_file_globs (
@@ -1487,6 +1487,20 @@ function batchInsertRows(
     }
     db.run(`${sqlPrefix} VALUES ${placeholders}${sqlSuffix}`, values);
   }
+}
+
+export function insertConfigWords(
+  db: CodemapDatabase,
+  filePath: string,
+  words: ReadonlyMap<string, number | null>,
+): void {
+  batchInsert(
+    db,
+    [...words],
+    "INSERT INTO config_words (file_path, word, line_number)",
+    "(?,?,?)",
+    ([word, line], out) => out.push(filePath, word, line),
+  );
 }
 
 function insertPackedRows(

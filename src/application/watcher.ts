@@ -23,7 +23,6 @@ import { hasIndexTables } from "./index-coverage";
 import { keepIncludedFiles } from "./index-engine";
 import {
   ancestorManifestPaths,
-  outerInstallFolders,
   readTsconfigFiles,
   RESOLVER_FILE_NAMES,
 } from "./index-fingerprint";
@@ -482,11 +481,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
   const backend: WatchBackend = opts.backend ?? createBackend(isIgnored);
 
   const outerFiles = createOuterFiles(
-    [
-      ...findOuterIgnoreFiles(opts.root),
-      ...ancestorManifestPaths(opts.root),
-      ...outerInstallFolders(opts.root),
-    ],
+    [...findOuterIgnoreFiles(opts.root), ...ancestorManifestPaths(opts.root)],
     () => debouncer.trigger(""),
   );
   watchOuterFiles = outerFiles;
