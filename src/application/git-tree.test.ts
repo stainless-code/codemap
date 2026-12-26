@@ -334,6 +334,11 @@ test("includeMatcher agrees with the glob library", () => {
     ".netrc",
     ".pypirc",
     ".terraformrc",
+    ".envrc",
+    ".bashrc",
+    ".zshrc",
+    ".curlrc",
+    ".wgetrc",
     ".cargo/credentials.toml",
     ".streamlit/secrets.toml",
     ".husky/pre-commit",
@@ -357,7 +362,17 @@ test("includeMatcher agrees with the glob library", () => {
   const cases: [string[], string[]][] = [
     [
       ["**/.*rc", "!**/.npmrc"],
-      [".babelrc", ".netrc", ".pypirc", ".terraformrc"],
+      [
+        ".babelrc",
+        ".bashrc",
+        ".curlrc",
+        ".envrc",
+        ".netrc",
+        ".pypirc",
+        ".terraformrc",
+        ".wgetrc",
+        ".zshrc",
+      ],
     ],
     [["**/Dockerfile*"], ["api/Dockerfile"]],
     [["src/*b*"], ["src/b.tsx"]],
@@ -480,8 +495,9 @@ test("includeMatcher agrees with the glob library", () => {
       "api/Cargo.toml",
     ]),
   );
-  const secret = /\.(?:npm|net|pypi|terraform)rc$|\/(?:credentials|secrets)\./;
-  expect(all.filter((path) => secret.test(path))).toHaveLength(6);
+  const secret =
+    /\.(?:npm|net|pypi|terraform|env|bash|zsh|curl|wget)rc$|\/(?:credentials|secrets)\./;
+  expect(all.filter((path) => secret.test(path))).toHaveLength(11);
   expect(byDefault.filter((path) => secret.test(path))).toEqual([]);
   expect(byDefault).not.toContain("api/not-a-Dockerfile");
   expect(byDefault.sort()).toEqual(

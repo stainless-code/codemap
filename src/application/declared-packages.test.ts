@@ -223,25 +223,51 @@ describe("package_mentions", () => {
 
 describe("secrets in config files", () => {
   const SECRET = "hunter2";
+  const NAMES_ONLY = [
+    ".babelrc",
+    ".husky/commit-msg",
+    ".husky/pre-commit",
+    ".husky/pre-push",
+    "Dockerfile",
+    "Dockerfile.dev",
+    "Makefile",
+    "schema.prisma",
+    "service.toml",
+  ];
+  const LEFT_OUT = [
+    ".bashrc",
+    ".cargo/credentials.toml",
+    ".curlrc",
+    ".envrc",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    ".streamlit/secrets.toml",
+    ".terraformrc",
+    ".wgetrc",
+    ".zshrc",
+  ];
   const files = (n: number) => ({
     "package.json": manifest({
       scripts: { deploy: `TOKEN=${SECRET}-script${n} vercel deploy` },
       dependencies: {
         ...versions("pm2", "redis", "vercel", "plugin"),
-        private: `git+https://bot:${SECRET}-git${n}@example.com/x.git?token=${SECRET}#v1`,
+        private: `git+https://bot:${SECRET}-git${n}@example.com/${SECRET}/@x/y.git?token=${SECRET}#${SECRET}`,
       },
     }),
     "docker-compose.yml": `services:\n  db:\n    image: redis\n    environment:\n      POSTGRES_PASSWORD: ${SECRET}-compose${n}\n`,
     ".yarnrc.yml": `npmAuthToken: ${SECRET}-yarn${n}\nplugins:\n  - plugin\n`,
-    Dockerfile: `FROM node\nENV PASSWORD=${SECRET}-docker${n}\nRUN pm2 start\n`,
     ".github/workflows/ci.yml": `env:\n  TOKEN: ${SECRET}-ci${n}\nsteps:\n  - run: vercel deploy\n`,
     "app.config.js": `module.exports = { key: "${SECRET}-js${n}", "pm2": 1 };\n`,
-    ".npmrc": `# TODO: rotate ${SECRET}-npm${n}\n`,
-    ".netrc": `# TODO: rotate ${SECRET}-net${n}\n`,
-    ".pypirc": `# TODO: rotate ${SECRET}-pypi${n}\n`,
-    ".terraformrc": `# TODO: rotate ${SECRET}-terraform${n}\n`,
-    ".cargo/credentials.toml": `# TODO: rotate ${SECRET}-cargo${n}\n`,
-    ".streamlit/secrets.toml": `# TODO: rotate ${SECRET}-streamlit${n}\n`,
+    ...Object.fromEntries(
+      NAMES_ONLY.map((path) => [
+        path,
+        `# TODO: rotate ${SECRET}-todo${n}\n// NOTE ${SECRET}-note${n}\n# codemap-ignore-file ${SECRET}-ignore${n}\ntoken = "${SECRET}-value${n}" # ${SECRET}-comment${n}\nrun = "pm2 start"\n`,
+      ]),
+    ),
+    ...Object.fromEntries(
+      LEFT_OUT.map((path) => [path, `# TODO: rotate ${SECRET}${n}\npm2\n`]),
+    ),
   });
 
   it("are in no table and no byte of the index", () => {
@@ -278,13 +304,13 @@ describe("secrets in config files", () => {
       }
     };
     const found = [
+      ...NAMES_ONLY.map((path) => `${path} | pm2 | 5 | pm2`),
       ".github/workflows/ci.yml | vercel | 4 | vercel",
       ".yarnrc.yml | plugin | 3 | plugin",
-      "Dockerfile | pm2 | 3 | pm2",
       "app.config.js | pm2 | 1 | pm2",
       "docker-compose.yml | redis | 3 | redis",
       "package.json | vercel | 3 | vercel",
-    ];
+    ].sort();
     expect(places()).toEqual(found);
     expect(tablesWith("vercel")).toContain("package_mentions");
     expect(tablesWith(SECRET)).toEqual([]);
@@ -293,7 +319,7 @@ describe("secrets in config files", () => {
     expect(
       query("SELECT version FROM declared_packages WHERE package = 'private'")
         .rows,
-    ).toEqual([{ version: "git+https://example.com/x.git#v1" }]);
+    ).toEqual([{ version: "git+https://example.com" }]);
 
     write(files(2));
     expect(places()).toEqual(found);
@@ -465,6 +491,23 @@ import "#alias";
     ]);
     expect(after.stderr).not.toContain("declared packages aren't installed");
     expect(after.stderr).not.toContain("Fix the JSON");
+  });
+
+  it("prefers an import elsewhere to a package that is not installed", () => {
+    const { list } = createProject({
+      "package.json": manifest({ name: "root" }),
+      "a/package.json": manifest({ dependencies: versions("zod", "tool") }),
+      "b/package.json": manifest({
+        scripts: { build: "tool" },
+        dependencies: versions("zod", "tool"),
+      }),
+      "b/b.ts": 'import "zod";\n',
+    });
+    expect(places(list().rows, NOT_IMPORTED)).toEqual([
+      "a/package.json zod: used only below another package.json that declares it | b/b.ts:1 | 1",
+      "a/package.json tool: not installed, so its commands are not known | b/package.json:3 | 0",
+      "b/package.json tool: named in a script or config file | b/package.json:3 | 0",
+    ]);
   });
 
   it("does not pass a gate without a package.json", () => {

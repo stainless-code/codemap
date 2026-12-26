@@ -51,14 +51,14 @@ An import, a script or a config file counts for the nearest `package.json` above
 `evidence` for `not imported`:
 
 - **`no mention found`**: nothing in the project imports the package, and no script or config file names it or one of its commands.
-- **`used only below another package.json that declares it`**: the same for this `package.json`, but another part of the project declares and uses the package.
-- **`not installed, so its commands are not known`**: the name was not found, but a script can run a command with another name, as `tsc` of `typescript`.
+- **`used only below another package.json that declares it`**: no use counts for this `package.json`, but another part of the project declares and uses the package, at `found_at`.
+- **`not installed, so its commands are not known`**: no import was found and nothing below this `package.json` names it, but a script can run a command with another name, as `tsc` of `typescript`.
 - **`imported where it is not declared`**: a file imports it, and no `package.json` above that file declares it.
 - **`named in a script or config file`**: `found_at` is the first place.
 
 `import_files` counts the files in the whole project that import the package.
 
-`evidence` for `not declared`: whether the import leads to `node_modules`, or that only `@types/x` is declared. `file_path` is the nearest `package.json`, `found_at` the first import below it, `import_files` the number of files below it that import the package. Files without a `package.json` above them are left out.
+`evidence` for `not declared`: whether the import leads to `node_modules`, or that only `@types/x` is declared. `file_path` is the nearest `package.json`, `found_at` the first import below it, `import_files` the number of files below it that import the package. Files without a `package.json` above them are left out. An alias that only a bundler or a framework makes, such as `@theme/Layout` or `@site/src/x` in Docusaurus, looks like a package and appears as `the import does not resolve`.
 
 ## What is not seen
 

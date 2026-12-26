@@ -57,7 +57,7 @@ Prefer [recipes](/recipes) until you know the join paths. Live DDL: MCP/HTTP `co
 | `package_mentions` | The first line of each script or config file that names a declared package. Holds only these names, never another word of the file |
 | `package_imports`  | View: imports that lead outside of the project, by package    |
 | `query_baselines`  | Saved query snapshots for `--baseline` / `audit`              |
-| `source_fts`       | Opt-in FTS5 over file bodies (`fts5: true` / `--with-fts`)    |
+| `source_fts`       | Opt-in FTS5 over file bodies (`fts5: true` / `--with-fts`). Stores the whole text of every indexed file, config files too |
 | `meta`             | Key-value index metadata                                      |
 
-Languages: deep extraction for JS/TS/JSX/TSX/CSS; markers-only for markdown/json/yaml/toml/sh and similar. Adapters: [Programmatic](/guides/programmatic).
+Languages: deep extraction for JS/TS/JSX/TSX/CSS; markers-only for markdown/json/yaml/sh and similar; `.toml`, `.prisma`, `.*rc`, `Dockerfile*`, `Makefile` and Git hooks only for the names of declared packages. Adapters: [Programmatic](/guides/programmatic).

@@ -830,7 +830,7 @@ Per-block extraction with skip/only/todo flags + framework detection from import
 | name        | TEXT       | Animation name                    |
 | line_number | INTEGER    | Line number (1-based)             |
 
-### `markers` — TODO/FIXME/HACK/NOTE comments (extracted from all file types) (`STRICT`)
+### `markers` — TODO/FIXME/HACK/NOTE comments (`STRICT`)
 
 | Column       | Type       | Description                             |
 | ------------ | ---------- | --------------------------------------- |
@@ -864,7 +864,7 @@ The `fts5_enabled` key tracks the FTS5 toggle state at the last reindex; a run w
 
 ### `source_fts` — Opt-in FTS5 virtual table over file content
 
-Always created (near-zero space when empty); populated by the indexer only when the resolved config has FTS5 enabled (`.codemap/config.ts` `fts5: true` OR `--with-fts` CLI flag at index time). Tokenizer `porter unicode61` (Porter stemmer over Unicode-aware tokeniser; ~3× smaller than the trigram alternative). `file_path UNINDEXED` skips tokenising paths since filtering is exact via `WHERE file_path = ?`.
+Always created (near-zero space when empty); populated by the indexer only when the resolved config has FTS5 enabled (`.codemap/config.ts` `fts5: true` OR `--with-fts` CLI flag at index time). Tokenizer `porter unicode61` (Porter stemmer over Unicode-aware tokeniser; ~3× smaller than the trigram alternative). `file_path UNINDEXED` skips tokenising paths since filtering is exact via `WHERE file_path = ?`. **It stores the whole text of every indexed file, config files too**: a password in one of them then stands in `index.db`.
 
 | Column    | Type           | Description                                                                |
 | --------- | -------------- | -------------------------------------------------------------------------- |
@@ -1008,15 +1008,15 @@ Written by `persistPackages` (`src/application/declared-packages.ts`): for a cha
 
 One row for each entry of `dependencies`, `devDependencies`, `peerDependencies` and `optionalDependencies`, with the primary key `(declared_in, package, kind)`. Overrides and catalogs declare nothing.
 
-| Column      | Type         | Description                                                                                       |
-| ----------- | ------------ | ------------------------------------------------------------------------------------------------- |
-| declared_in | TEXT FK      | The `package.json`                                                                                |
-| package     | TEXT         | The name as written. For `"react": "npm:preact@10"` that is `react`, the name that code imports   |
-| kind        | TEXT         | The field                                                                                         |
-| version     | TEXT         | As written, also `workspace:*` and `catalog:`. A URL without its user, password and query         |
-| imported_as | TEXT         | `x` for `@types/x`, else the same as `package`                                                    |
-| short_name  | TEXT \| NULL | How a config of its tool can write it: `eslint:react` for `eslint-plugin-react`                   |
-| commands    | TEXT \| NULL | JSON list of the commands that the installed package has. NULL: it is not installed, so not known |
+| Column      | Type         | Description                                                                                                                         |
+| ----------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| declared_in | TEXT FK      | The `package.json`                                                                                                                  |
+| package     | TEXT         | The name as written. For `"react": "npm:preact@10"` that is `react`, the name that code imports                                     |
+| kind        | TEXT         | The field                                                                                                                           |
+| version     | TEXT         | As written, also `workspace:*` and `catalog:`. Of a URL only the scheme and the host, because a token can stand anywhere else in it |
+| imported_as | TEXT         | `x` for `@types/x`, else the same as `package`                                                                                      |
+| short_name  | TEXT \| NULL | How a config of its tool can write it: `eslint:react` for `eslint-plugin-react`                                                     |
+| commands    | TEXT \| NULL | JSON list of the commands that the installed package has. NULL: it is not installed, so not known                                   |
 
 `commands` comes from `bin` of the package in the nearest `node_modules`, also above the project. An install changes no file of the project, so the index fingerprint has the part `installed`, from the state of these folders. When only that part moved, `refreshInstalledCommands` reads the commands again, without a rebuild.
 
@@ -1142,7 +1142,7 @@ Where the manifest names a build, `own-source.ts` looks for the source, also whe
 Files without a specialized parser (`.md`, `.mdc`, `.mdx`, `.json`, `.yaml`, `.toml`, `.prisma`, `.sh`, `.txt`, and files without a known extension such as `Dockerfile`) get:
 
 - Basic `files` table entry (path, size, line count, language, hash)
-- Marker extraction (`TODO`/`FIXME`/`HACK`/`NOTE`) via regex
+- Marker extraction (`TODO`/`FIXME`/`HACK`/`NOTE`) via regex. Not for `.toml`, `.prisma`, `.*rc`, `Dockerfile*`, `Makefile` and Git hooks (`isOnlyReadForPackageNames` in `parse-worker-core.ts`): they are indexed only for the names of declared packages, and a comment there can hold a token. They get no suppressions either
 - Rows in [`package_mentions`](#package_mentions--scripts-and-config-files-that-name-a-declared-package-strict-without-rowid), when it is a config file
 
 ## Incremental Updates
@@ -1451,8 +1451,8 @@ During full rebuild the tables are empty (just created), so the per-file `delete
 | `.mdc`                                       | mdc         | regex          | Markers only                                         |
 | `.json`                                      | json        | regex          | Markers only                                         |
 | `.yml`, `.yaml`                              | yaml        | regex          | Markers only                                         |
-| `.toml`, `.prisma`                           | toml/prisma | regex          | Markers only                                         |
-| `Dockerfile*`, `Makefile`, `.*rc`, Git hooks | text        | regex          | Markers only                                         |
+| `.toml`, `.prisma`                           | toml/prisma | regex          | Names of declared packages, no markers               |
+| `Dockerfile*`, `Makefile`, `.*rc`, Git hooks | text        | regex          | Names of declared packages, no markers               |
 | `.sh`                                        | sh          | regex          | Markers only                                         |
 | `.txt`                                       | txt         | regex          | Markers only                                         |
 

@@ -106,7 +106,7 @@ findings(file_path, package, finding, declared_as, evidence, found_at, import_fi
     CASE
       WHEN place = '1 undeclared import' THEN 'imported where it is not declared'
       WHEN place = '2 mention' THEN 'named in a script or config file'
-      WHEN is_not_installed = 1 THEN 'not installed, so its commands are not known'
+      WHEN place != '3 elsewhere' AND is_not_installed = 1 THEN 'not installed, so its commands are not known'
       WHEN place = 'none' THEN 'no mention found'
       ELSE 'used only below another package.json that declares it'
     END,
@@ -115,7 +115,7 @@ findings(file_path, package, finding, declared_as, evidence, found_at, import_fi
     CASE
       WHEN place = '1 undeclared import' THEN 4
       WHEN place = '2 mention' THEN 5
-      WHEN is_not_installed = 1 THEN 3
+      WHEN place != '3 elsewhere' AND is_not_installed = 1 THEN 3
       ELSE place != 'none'
     END
   FROM closest

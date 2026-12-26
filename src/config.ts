@@ -56,6 +56,10 @@ export const DEFAULT_INCLUDE_PATTERNS = [
   "!**/.netrc",
   "!**/.pypirc",
   "!**/.terraformrc",
+  "!**/.curlrc",
+  "!**/.wgetrc",
+  "!**/.envrc",
+  "!**/.*shrc",
   "!**/credentials.toml",
   "!**/secrets.toml",
 ] as const;

@@ -226,7 +226,7 @@ function insertDeclaredPackages(
           path,
           name,
           kind,
-          withoutCredentials(version),
+          withoutUrlDetails(version),
           importedName(name),
           shortNameOf(name),
           commandsOf(path, name),
@@ -236,9 +236,9 @@ function insertDeclaredPackages(
   }
 }
 
-/** `git+https://user:token@host/x?token=y#main` becomes `git+https://host/x#main`. */
-function withoutCredentials(version: string): string {
-  return version.replace(/(?<=:\/\/)[^/]*@/, "").replace(/\?[^#]*/, "");
+/** `git+https://user:token@host/x#main` becomes `git+https://host`. */
+function withoutUrlDetails(version: string): string {
+  return version.replace(/(?<=:\/\/)(?:[^/]*@)?([\w.-]*).*/s, "$1");
 }
 
 type JsonList = string;
