@@ -282,7 +282,7 @@ describe("codemap gate refreshes the index like query", () => {
     expect(empty.code, empty.err).toBe(0);
     expect(JSON.parse(empty.out)).toEqual({
       status: "pass",
-      generalWarning: `No gates are configured (looked in ${join(root, ".codemap", "config.ts")}, ${join(root, ".codemap", "config.js")}, ${join(root, ".codemap", "config.json")}).`,
+      generalWarning: `No gates are configured (looked in ${join(root, ".codemap", "config.ts")}, ${join(root, ".codemap", "config.js")}, ${join(root, ".codemap", "config.json")}). \`codemap gate --init\` shows gates to start with.`,
       gates: [],
     });
     expect(existsSync(indexed)).toBe(false);

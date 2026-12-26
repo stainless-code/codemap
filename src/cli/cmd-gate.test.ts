@@ -168,7 +168,7 @@ it("returns pass with an empty gate list when no policy is configured", () => {
   expect(result.code).toBe(0);
   expect(JSON.parse(result.out)).toEqual({
     status: "pass",
-    generalWarning: `No gates are configured (looked in ${join(realpathSync(stateDir), "config.ts")}, ${join(realpathSync(stateDir), "config.js")}, ${join(realpathSync(stateDir), "config.json")}).`,
+    generalWarning: `No gates are configured (looked in ${join(realpathSync(stateDir), "config.ts")}, ${join(realpathSync(stateDir), "config.js")}, ${join(realpathSync(stateDir), "config.json")}). \`codemap gate --init\` shows gates to start with.`,
     gates: [],
   });
 });

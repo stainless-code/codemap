@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
-  appendToStringArray,
+  appendToArray,
   detectJsonIndentUnit,
   setObjectMember,
 } from "./agents-init-jsonc";
@@ -1074,7 +1074,7 @@ describe("insert keeps a same-line trailing comment with its member", () => {
     const input =
       '{\n  "permissions": {\n    "allow": [\n      "x", // keep\n    ]\n  }\n}\n';
     expect(
-      appendToStringArray(input, ["permissions", "allow"], "mcp__codemap__*"),
+      appendToArray(input, ["permissions", "allow"], "mcp__codemap__*"),
     ).toBe(
       '{\n  "permissions": {\n    "allow": [\n      "x", // keep\n      "mcp__codemap__*"\n    ]\n  }\n}\n',
     );
@@ -1084,7 +1084,7 @@ describe("insert keeps a same-line trailing comment with its member", () => {
     const input =
       '{\n  "permissions": {\n    "allow": [\n      "x" // keep\n    ]\n  }\n}\n';
     expect(
-      appendToStringArray(input, ["permissions", "allow"], "mcp__codemap__*"),
+      appendToArray(input, ["permissions", "allow"], "mcp__codemap__*"),
     ).toBe(
       '{\n  "permissions": {\n    "allow": [\n      "x", // keep\n      "mcp__codemap__*"\n    ]\n  }\n}\n',
     );
@@ -1094,7 +1094,7 @@ describe("insert keeps a same-line trailing comment with its member", () => {
     const input =
       '{\n  "permissions": {\n    "allow": [\n      "x" /* keep */\n    ]\n  }\n}\n';
     expect(
-      appendToStringArray(input, ["permissions", "allow"], "mcp__codemap__*"),
+      appendToArray(input, ["permissions", "allow"], "mcp__codemap__*"),
     ).toBe(
       '{\n  "permissions": {\n    "allow": [\n      "x", /* keep */\n      "mcp__codemap__*"\n    ]\n  }\n}\n',
     );
@@ -1113,7 +1113,7 @@ describe("insert keeps a same-line trailing comment with its member", () => {
   it("CRLF array: no comma before a same-line comment", () => {
     const input =
       '{\r\n  "permissions": {\r\n    "allow": [\r\n      "x" // keep\r\n    ]\r\n  }\r\n}\r\n';
-    const out = appendToStringArray(
+    const out = appendToArray(
       input,
       ["permissions", "allow"],
       "mcp__codemap__*",
@@ -1127,7 +1127,7 @@ describe("insert keeps a same-line trailing comment with its member", () => {
     const input =
       '{\n  "permissions": {\n    "allow": [\n      // disabled for now\n    ]\n  }\n}\n';
     expect(
-      appendToStringArray(input, ["permissions", "allow"], "mcp__codemap__*"),
+      appendToArray(input, ["permissions", "allow"], "mcp__codemap__*"),
     ).toBe(
       '{\n  "permissions": {\n    "allow": [\n      // disabled for now\n      "mcp__codemap__*"\n    ]\n  }\n}\n',
     );
@@ -1155,7 +1155,7 @@ describe("insert keeps a same-line trailing comment with its member", () => {
   it("empty multi-line allow array written at element indent", () => {
     const input = '{\n  "permissions": {\n    "allow": [\n      ]\n  }\n}\n';
     expect(
-      appendToStringArray(input, ["permissions", "allow"], "mcp__codemap__*"),
+      appendToArray(input, ["permissions", "allow"], "mcp__codemap__*"),
     ).toBe(
       '{\n  "permissions": {\n    "allow": [\n      "mcp__codemap__*"\n    ]\n  }\n}\n',
     );

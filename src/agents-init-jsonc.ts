@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 interface JsoncMember {
   key: string;
   keyStart: number;
@@ -370,10 +372,10 @@ export function setObjectMember(
   return fail(0, "cannot create member path");
 }
 
-export function appendToStringArray(
+export function appendToArray(
   text: string,
   path: readonly string[],
-  value: string,
+  value: unknown,
 ): string {
   const unit = detectJsonIndentUnit(text);
   const eol = detectJsonEol(text);
@@ -413,16 +415,20 @@ export function appendToStringArray(
       }
     }
   }
-  const quoted = JSON.stringify(value);
   const first = elements[0];
   const last = elements[elements.length - 1];
   if (first === undefined || last === undefined) {
     const inner = text.slice(arrStart + 1, closeBracket);
     if (!inner.includes("\n")) {
-      return text.slice(0, closeBracket) + quoted + text.slice(closeBracket);
+      return (
+        text.slice(0, closeBracket) +
+        JSON.stringify(value) +
+        text.slice(closeBracket)
+      );
     }
     const keyIndent = indentOfLineAt(text, member.keyStart);
     const elemIndent = keyIndent + unit;
+    const rendered = renderValue(value, unit, eol, elemIndent, false);
     let insertAt = arrStart + 1;
     for (let scan = arrStart + 1; scan < closeBracket;) {
       if (text[scan] === "/" && text[scan + 1] === "/") {
@@ -443,12 +449,13 @@ export function appendToStringArray(
     }
     return (
       text.slice(0, insertAt) +
-      `${eol}${elemIndent}${quoted}${eol}${keyIndent}` +
+      `${eol}${elemIndent}${rendered}${eol}${keyIndent}` +
       text.slice(closeBracket)
     );
   }
   const inner = text.slice(arrStart + 1, closeBracket);
   if (!inner.includes("\n")) {
+    const rendered = JSON.stringify(value);
     const trailing = scanSameLineTrailing(text, last.end);
     const afterTrailing = skipTrivia(text, trailing.end);
     const commaComment =
@@ -460,10 +467,10 @@ export function appendToStringArray(
         text,
         last.end,
         ",",
-        ` ${quoted}`,
+        ` ${rendered}`,
       );
     }
-    return text.slice(0, last.end) + `, ${quoted}` + text.slice(last.end);
+    return text.slice(0, last.end) + `, ${rendered}` + text.slice(last.end);
   }
   let elemIndent = indentOfLineAt(text, first.start);
   if (elemIndent === "") elemIndent = nav.ownerIndent + unit;
@@ -471,7 +478,7 @@ export function appendToStringArray(
     text,
     last.end,
     ",",
-    `${eol}${elemIndent}${quoted}`,
+    `${eol}${elemIndent}${renderValue(value, unit, eol, elemIndent, false)}`,
   );
 }
 
@@ -507,4 +514,15 @@ export function parseJsonc(text: string): unknown {
     i++;
   }
   return JSON.parse(out) as unknown;
+}
+
+/**
+ * Strict UTF-8 read for editing: invalid bytes (a Latin-1 comment, say) refuse
+ * the file instead of being silently replaced when written back.
+ */
+export function readUtf8Strict(path: string): string {
+  const buf = readFileSync(path);
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(buf);
+  const hasBom = buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
+  return hasBom && !text.startsWith("\uFEFF") ? `\uFEFF${text}` : text;
 }

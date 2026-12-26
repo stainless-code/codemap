@@ -45,6 +45,7 @@ Verify (check citations against a decision surface and the current index):
 
 Gates (evaluate configured SQL and recipe thresholds; refreshes the index like query):
   codemap gate [--base <ref>] [--no-auto-index] [--json] [--list]
+  codemap gate --init [--write] [--json]     # gates to start with
 
 Agents:
   codemap agents init [options] (run codemap agents init --help)
