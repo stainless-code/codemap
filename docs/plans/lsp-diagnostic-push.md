@@ -1,6 +1,6 @@
 # LSP diagnostic-push server + VSCode extension — plan
 
-> **Status:** open, nothing in the repository yet · **Effort:** XL · better after [C.9](./c9-plugin-layer.md), but not blocked by it.
+> **Status:** open, nothing in the repository yet · **Effort:** XL · better after [#633](https://github.com/stainless-code/codemap/issues/633), but not blocked by it.
 >
 > **Motivator:** show recipe results to people in their editor. Squigglies for `untested-and-dead`, `unimported-exports`, `rule-violations`, `high-crap-score` and uses of `deprecated-symbols`; a hover with signature, doc comment, complexity and number of callers; code lenses; quick fixes from a recipe's `actions`.
 >
@@ -20,7 +20,7 @@
 | L.4 | **TypeScript on Node/Bun**, not Rust, so that it can import the engines.                                                                                                                                                       | The repository is TypeScript                                    |
 | L.5 | **Server and extension are one unit** (see above).                                                                                                                                                                             | Motivator                                                       |
 | L.6 | **No JS execution at index time**; the server runs no code from the extension or from recipes.                                                                                                                                 | [Floors](../roadmap.md#floors-v1-product-shape)                 |
-| L.7 | **Not blocked by C.9.** `untested-and-dead` and `unimported-exports` already mark framework entry files in `is_entry_file`, which the server can use for severity. C.9 adds what those files reach.                            | [C.9 § What exists](./c9-plugin-layer.md#what-exists)           |
+| L.7 | **Not blocked by #633.** `exported-functions-without-callers` and `unimported-exports` already mark entry files in `is_entry_file`, which the server can use for severity. #633 adds what those files reach.                   | [#633](https://github.com/stainless-code/codemap/issues/633)    |
 
 ## Protocol surface
 
@@ -62,7 +62,7 @@ On a file change, the shipped watcher updates the index, then the server runs th
 
 ## Repo-structure tradeoffs (canonical home for the monorepo-vs-flat decision)
 
-[C.9](./c9-plugin-layer.md) and the [roadmap](../roadmap.md#performance-and-structure-trigger-gated) link here.
+The [roadmap](../roadmap.md#performance-and-structure-trigger-gated) links here.
 
 **Today:** one published npm package at the root, with the command and the library API; `workspaces: [".", "apps/*"]` exists only for the private docs app.
 
@@ -76,7 +76,7 @@ On a file change, the shipped watcher updates the index, then the server runs th
 
 ### When to revisit (triggers, not preferences)
 
-1. Community plugins (C.9) ship as separate npm packages.
+1. Packages of our own, such as shared entry file rules, ship as separate npm packages.
 2. Someone needs engines that the public API (`createCodemap`) doesn't offer.
 3. A second product ships, for example a server that is released apart from the CLI.
 4. One shared version for CLI and server gets in the way often.

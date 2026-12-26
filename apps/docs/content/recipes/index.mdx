@@ -80,7 +80,7 @@ codemap query --recipe large-functions --position --base main --changed-since ma
 - `base_value` is `null` for a thing that wasn't there under the same path and name or wasn't measured there, and when a file has or had two functions of that name.
 - Coverage and Git history exist for the current code only, so recipes that read them refuse `--base`.
 - When the config at the merge base has other settings that decide what is indexed or counted, `--base` is refused and names them. The difference could come from the setting instead of the code.
-- The first run with a new merge base indexes that commit, which takes as long as a full index. After that it is kept, as for `codemap audit --base`.
+- The first run with a new merge base [copies your index and updates the copy](/guides/audit-baselines#the-first-run-with-a-base) to that commit. After that it is kept, as for `codemap audit --base`.
 
 These recipes measure something: `churn-complexity`, `exports-by-coverage`, `fan-in`, `fan-out`, `files-by-coverage`, `files-by-duplicated-tokens`, `files-largest`, `functions-by-cognitive-complexity`, `large-functions` and `symbols-by-crap-score`.
 
@@ -237,7 +237,7 @@ The next name adds its files to the same index. The first recipe that needs the 
 | Id                              | Outcome                                                                              |
 | ------------------------------- | ------------------------------------------------------------------------------------ |
 | `deprecated-symbols`            | What is `@deprecated`, how much it is still used and where (`places=true`)          |
-| `unimported-exports`            | Exports that nothing imports, also not lazily; `used_in_file` tells if only `export` is extra |
+| `unimported-exports`            | Exports that nothing imports, also not lazily; `used_in_file` tells if only `export` is extra, `exported_by` if a package exports the name |
 | `rule-violations`               | Imports and calls that break a `boundaries` or `rules` entry of the config, with line and message |
 | `exported-functions-without-callers` | Exported functions that nobody calls, with their measured coverage (null = not measured) |
 | `unused-imports`                 | One edit row per import line with unused specifiers removed (structural; not a formatter) |

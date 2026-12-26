@@ -4,7 +4,7 @@
 >
 > **Motivator:** Agents ask "what handles `/api/users`?", and the index has no answer. The view `framework_entry_files` knows files that hold a route by their place, but not the path, the method or the handler.
 >
-> **Roadmap:** [§ Backlog](../roadmap.md#backlog) · doesn't wait for [C.9](./c9-plugin-layer.md): [#624](https://github.com/stainless-code/codemap/issues/624) shows that it works without plugins
+> **Roadmap:** [§ Backlog](../roadmap.md#backlog) · needs no plugins: [#624](https://github.com/stainless-code/codemap/issues/624) shows that it works without
 
 ---
 
@@ -12,7 +12,7 @@
 
 | #   | Decision                                                                                                                                                  | Source                                                           |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| L.1 | **Built in, without plugins.** If C.9 ever ships, its plugins may add route rows to the same table.                                                       | [#624](https://github.com/stainless-code/codemap/issues/624)     |
+| L.1 | **Built in, without plugins.**                                                                                                                            | [#624](https://github.com/stainless-code/codemap/issues/624)     |
 | L.2 | **Moat-B substrate** — new table `routes` (or `http_routes`): `method`, `path_pattern`, `handler_symbol`, `file_path`, `line_start`, `framework`.         | [Moat B](../roadmap.md#moats-load-bearing)                       |
 | L.3 | **Moat-A exposure** — bundled recipe `http-routes` + parametrised `find-route-by-path`.                                                                   | Moat A                                                           |
 | L.4 | **Static extraction only** — regex/AST patterns on oxc-parsed files; no runtime route registration.                                                       | [Floor — No JS execution](../roadmap.md#floors-v1-product-shape) |

@@ -139,7 +139,7 @@ Several tools pre-index repos for AI agents (tree-sitter or AST parsers → SQLi
 | CI boundary enforcement + SARIF                     | **Codemap**                                             |
 | Coverage-aware export analysis                      | **Codemap**                                             |
 | Polyglot "who calls X" across many languages        | Multi-language index tools (outside codemap's TS focus) |
-| Express/Next route inventory from framework plugins | Framework-aware index tools; codemap backlog (C.9)      |
+| Express/Next route inventory from framework plugins | Framework-aware index tools; codemap backlog            |
 | Explore codebase in a 3D graph UI                   | Graph visualization products (different lane)           |
 | Ask NL questions over the whole repo                | Agent host + embeddings (not codemap)                   |
 

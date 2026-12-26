@@ -60,6 +60,7 @@ export function withIndexSettings(
   db: CodemapDatabase,
   context: IndexContext,
 ): IndexContext {
+  if (context.archive) return context;
   const settings = chooseSettings(readSettings(db), context.config);
   return { ...context, config: { ...context.config, ...settings } };
 }

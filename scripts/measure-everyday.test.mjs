@@ -135,6 +135,7 @@ it("measures every job and leaves the clone clean", () => {
     "Update after 1 edited file",
     "First query after a commit",
     "Update after 5 edited files",
+    "First `gate --base`, 5 edited files",
     "MCP: start to first answer, without an index",
   ]);
   for (const cost of Object.values(run.jobs)) {

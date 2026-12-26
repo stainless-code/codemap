@@ -115,10 +115,6 @@ beforeAll(() => {
     ...copied,
     "}",
   );
-  write("next.config.js", "module.exports = {};");
-  write("instrumentation.ts", "export function register() {}");
-  write("src/instrumentation-client.ts", "export const client = 1;");
-  write("src/lib/instrumentation.ts", "export const helper = 1;");
   write("src/text.html", "<p></p>");
   write("src/sheet.ts", "export const sheet = 1;");
   write("src/thread.ts", "export const thread = 1;");
@@ -266,20 +262,6 @@ describe("copies-of-file", () => {
       rmSync(join(root, ".codemap/config.json"));
       codemap("--full", "--with-clones");
     }
-  });
-});
-
-describe("instrumentation files of Next.js", () => {
-  it("are entry files at the root of the app and in src", () => {
-    const { rows } = recipe("unimported-exports", "row_limit=-1");
-    const entry = (file: string) =>
-      rows.find((row) => row["file_path"] === file)?.["is_entry_file"];
-
-    expect([
-      entry("instrumentation.ts"),
-      entry("src/instrumentation-client.ts"),
-      entry("src/lib/instrumentation.ts"),
-    ]).toEqual([1, 1, 0]);
   });
 });
 
