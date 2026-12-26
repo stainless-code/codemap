@@ -331,6 +331,11 @@ test("includeMatcher agrees with the glob library", () => {
     "weird (1)+x/f.ts",
     ".babelrc",
     ".npmrc",
+    ".netrc",
+    ".pypirc",
+    ".terraformrc",
+    ".cargo/credentials.toml",
+    ".streamlit/secrets.toml",
     ".husky/pre-commit",
     "api/Dockerfile",
     "api/dockerfile.dev",
@@ -350,7 +355,10 @@ test("includeMatcher agrees with the glob library", () => {
     "src/x.TS",
   ];
   const cases: [string[], string[]][] = [
-    [["**/.*rc", "!**/.npmrc"], [".babelrc"]],
+    [
+      ["**/.*rc", "!**/.npmrc"],
+      [".babelrc", ".netrc", ".pypirc", ".terraformrc"],
+    ],
     [["**/Dockerfile*"], ["api/Dockerfile"]],
     [["src/*b*"], ["src/b.tsx"]],
     [["src/.*.ts"], ["src/.hidden.ts"]],
@@ -472,7 +480,9 @@ test("includeMatcher agrees with the glob library", () => {
       "api/Cargo.toml",
     ]),
   );
-  expect(byDefault).not.toContain(".npmrc");
+  const secret = /\.(?:npm|net|pypi|terraform)rc$|\/(?:credentials|secrets)\./;
+  expect(all.filter((path) => secret.test(path))).toHaveLength(6);
+  expect(byDefault.filter((path) => secret.test(path))).toEqual([]);
   expect(byDefault).not.toContain("api/not-a-Dockerfile");
   expect(byDefault.sort()).toEqual(
     globSync(DEFAULT_INCLUDE_GLOBS, repo, { ignore: [".git/**"] }).sort(),

@@ -40,7 +40,7 @@ const SUBSTRATE_SCENARIO_BY_TABLE = {
   clone_groups: "clones",
   package_entries: "package-usage",
   declared_packages: "package-mismatches",
-  config_words: "package-mentions",
+  package_mentions: "package-mentions",
   clone_instances: "clones",
 };
 

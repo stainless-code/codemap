@@ -1013,23 +1013,32 @@ One row for each entry of `dependencies`, `devDependencies`, `peerDependencies` 
 | declared_in | TEXT FK      | The `package.json`                                                                                |
 | package     | TEXT         | The name as written. For `"react": "npm:preact@10"` that is `react`, the name that code imports   |
 | kind        | TEXT         | The field                                                                                         |
-| version     | TEXT         | As written, also `workspace:*` and `catalog:`                                                     |
+| version     | TEXT         | As written, also `workspace:*` and `catalog:`. A URL without its user, password and query         |
 | imported_as | TEXT         | `x` for `@types/x`, else the same as `package`                                                    |
 | short_name  | TEXT \| NULL | How a config of its tool can write it: `eslint:react` for `eslint-plugin-react`                   |
 | commands    | TEXT \| NULL | JSON list of the commands that the installed package has. NULL: it is not installed, so not known |
 
 `commands` comes from `bin` of the package in the nearest `node_modules`, also above the project. An install changes no file of the project, so the index fingerprint has the part `installed`, from the state of these folders. When only that part moved, `refreshInstalledCommands` reads the commands again, without a rebuild.
 
-### `config_words` — Words of scripts and config files (`STRICT, WITHOUT ROWID`)
+### `package_mentions` — Scripts and config files that name a declared package (`STRICT, WITHOUT ROWID`)
 
-One row for each word of a config file that can name a package or a command, with its first line. `line_number` is NULL for a word that comes from the name of the file: `turbo` of `turbo.json`. Written by `src/application/config-words.ts`, for a changed config file only. The words don't depend on what is declared, so a new package needs no second look at the files.
+One row for each declared package that a config file names, with the first place. Written by `src/application/package-mentions.ts` and `declared-packages.ts`. **Only names of declared packages are stored, never another word or a value of the file**, because a config file can hold passwords.
+
+| Column      | Type            | Description                                                                                |
+| ----------- | --------------- | ------------------------------------------------------------------------------------------ |
+| file_path   | TEXT FK         | The file, primary key together with `package`                                              |
+| package     | TEXT            | A `package` of `declared_packages`                                                         |
+| line_number | INTEGER \| NULL | The first line. NULL when only the name of the file says it: `turbo.json`                  |
+| word        | TEXT            | What stands there: the package, its `imported_as`, its `short_name` or one of its commands |
+
+A changed config file is read again. When a package gets a name that it didn't have before (a new dependency, an install that brings a command), all config files are read again, because the index doesn't know what else stands in them. A package that is no longer declared only loses its rows.
 
 - **Config files** are files next to a `package.json` or at the root, files below a dot folder, names that start with a dot or contain `config`, `Dockerfile*`, `Makefile`, `.sh` and `.css` files. Not Markdown, text and lock files.
 - **`package.json`**: every word of a script, and the first two words of each string in the fields of tools (`jest`, `eslintConfig`, …). Fields that declare or describe packages don't count.
 - **JSON and code with a config name**: the first two words of each string, and the keys. **Other code** next to a `package.json`: strings without a space. **CSS**: only `@plugin "x"`. **Everything else**: all words outside `#` comments.
-- A path is cut to its package: `./node_modules/x/run.js` and `x/run` give `x`. In a config of a tool, each word also stands there with the tool: `eslint:react`.
+- A path is cut to its package: `./node_modules/x/run.js` and `x/run` give `x`. In a config of a tool, a word also counts with the tool: `react` in `.eslintrc.json` is `eslint:react`.
 
-The view `package_mentions` joins both tables: `package`, `file_path`, `line_number` and `word` of the first place where a file names a declared package. The view `package_imports` gives the package of each import, re-export, `require` and literal `import()` that leads outside of the project; Node built-ins are `node`. The recipe `package-mismatches` compares the two with what is declared.
+The view `package_imports` gives the package of each import, re-export, `require` and literal `import()` that leads outside of the project; Node built-ins are `node`. The recipe `package-mismatches` compares the two with what is declared.
 
 ### `entry_file_globs` — Entry files of the project (config-derived) (`STRICT, WITHOUT ROWID`)
 
@@ -1134,7 +1143,7 @@ Files without a specialized parser (`.md`, `.mdc`, `.mdx`, `.json`, `.yaml`, `.t
 
 - Basic `files` table entry (path, size, line count, language, hash)
 - Marker extraction (`TODO`/`FIXME`/`HACK`/`NOTE`) via regex
-- Rows in [`config_words`](#config_words--words-of-scripts-and-config-files-strict-without-rowid), when it is a config file
+- Rows in [`package_mentions`](#package_mentions--scripts-and-config-files-that-name-a-declared-package-strict-without-rowid), when it is a config file
 
 ## Incremental Updates
 
@@ -1159,7 +1168,7 @@ When an incremental or targeted pass adds or removes files, the indexer retries 
 - Files that import a changed name, also through re-exports or with a whole module, get new bindings, base classes and call targets (`filesImportingNames`).
 - When a member, a type or a base class changed, the calls of all importers are resolved again, and those that `call_sources` names.
 - Import cycles, re-export chains and the resolution coverage are computed for the whole project, but only when an import or export changed, or files came or went.
-- Declared packages and config words are written again only for the files that changed. When a `package.json` comes or goes, other files become config files or stop being one, and the words of all are read again.
+- Declared packages and mentions are written again only for the files that changed. All config files are read again when a declared package gets a new name to look for, and when a `package.json` comes or goes, because other files then become config files or stop being one.
 
 With `synthesis.heuristicCalls` on, every edit counts as visible, because those edges are matched by name across files. `update-equals-rebuild.test.ts` compares an updated index with a rebuilt one in all tables, after every single edit of a small workspace and after random ones.
 

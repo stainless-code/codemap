@@ -90,4 +90,4 @@ This one finds a package that a pull request adds and doesn't import, and an imp
 
 ## Your own SQL
 
-`declared_packages` holds each declared package with its kind, version and commands. The view `package_mentions` holds the first line of each file that names a package, and `package_imports` each import of a package.
+`declared_packages` holds each declared package with its kind, version and commands. `package_mentions` holds the first line of each script or config file that names a package: only these names, never another word or value of the file. The view `package_imports` holds each import of a package.

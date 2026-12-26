@@ -329,20 +329,57 @@ describe("the packages of an updated index", () => {
     expect(await differences()).toEqual({});
   });
 
+  it("find names in files that did not change", async () => {
+    const SETUP = "packages/ui/setup.ts";
+    const mentions = () =>
+      updated
+        .query<object>(
+          "SELECT package, line_number, word FROM package_mentions WHERE file_path = ? ORDER BY 1",
+        )
+        .all(SETUP)
+        .map((row) => Object.values(row).join(" "));
+    const declare = async (...names: string[]) => {
+      const dependencies = Object.fromEntries(names.map((name) => [name, "1"]));
+      write(UI, JSON.stringify({ dependencies }));
+      await update([UI]);
+    };
+    write(
+      SETUP,
+      'export const all = [\n  "run-late",\n  "late",\n  "new",\n];\n',
+    );
+    await update([SETUP]);
+    expect(mentions()).toEqual([]);
+
+    await declare("late", "new");
+    expect(mentions()).toEqual(["late 3 late", "new 4 new"]);
+    expect(await differences()).toEqual({});
+
+    install("late", { "run-late": "l.js" });
+    await update([]);
+    expect(mentions()).toEqual(["late 2 run-late", "new 4 new"]);
+    expect(await differences()).toEqual({});
+
+    install("late", { other: "o.js" });
+    await declare("late");
+    expect(mentions()).toEqual(["late 3 late"]);
+    expect(await differences()).toEqual({});
+  });
+
   it("know the config files beside a package.json that comes later", async () => {
     const later = openCodemapDatabase(":memory:");
     try {
+      write(UI, VARIANTS[UI]![1]!);
       const files = Object.keys(VARIANTS).filter((path) => path !== UI);
       await runCodemapIndex(later, { mode: "files", files, quiet: true });
-      const wordsOf = (db: CodemapDatabase) =>
+      const mentionsIn = (db: CodemapDatabase) =>
         db
           .query(
-            "SELECT word FROM config_words WHERE file_path = 'packages/ui/setup.ts' ORDER BY 1",
+            "SELECT word FROM package_mentions WHERE file_path = 'packages/ui/setup.ts' ORDER BY 1",
           )
           .all();
-      expect(wordsOf(later)).toEqual([]);
+      expect(mentionsIn(later)).toEqual([]);
       await runCodemapIndex(later, { mode: "files", files: [UI], quiet: true });
-      expect(wordsOf(later)).toEqual([
+      expect(mentionsIn(later)).toEqual([
         { word: "eslint-plugin-react" },
         { word: "typescript" },
       ]);

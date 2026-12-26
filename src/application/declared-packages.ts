@@ -1,17 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 
-import { indexedFileLookup, insertConfigWords } from "../db";
-import type { CodemapDatabase } from "../db";
+import { indexedFileLookup, insertPackageMentions } from "../db";
+import type { CodemapDatabase, PackageMention } from "../db";
 import { DEPENDENCY_FIELDS } from "../own-packages";
-import {
-  importedName,
-  isConfigFile,
-  shortNameOf,
-  wordsInConfigFile,
-  wordsInManifest,
-} from "./config-words";
-import type { FirstLineByWord } from "./config-words";
 import { insertPackageEntries } from "./package-entries";
 import {
   createManifestReader,
@@ -19,6 +11,14 @@ import {
   isRecord,
 } from "./package-manifests";
 import type { Manifest, ManifestReader } from "./package-manifests";
+import {
+  importedName,
+  isConfigFile,
+  namesInConfigFile,
+  namesInManifest,
+  shortNameOf,
+} from "./package-mentions";
+import type { FirstLineByName, SoughtNames } from "./package-mentions";
 
 export function persistPackages(
   db: CodemapDatabase,
@@ -27,15 +27,13 @@ export function persistPackages(
   filesMoved: boolean,
 ): void {
   const read = createManifestReader(root);
-  const insertWords = (configs: readonly string[]): void => {
-    for (const path of configs) {
-      insertConfigWords(db, path, readWords(root, path, read));
-    }
-  };
   const changedManifests = clearedPaths.filter(isManifest);
   if (!filesMoved && changedManifests.length === 0) {
     const { has } = indexedFileLookup(db);
-    insertWords(clearedPaths.filter((path) => isConfigFile(path, has)));
+    const configs = clearedPaths.filter((path) => isConfigFile(path, has));
+    if (configs.length > 0) {
+      insertMentions(db, root, configs, readNames(db), read);
+    }
     return;
   }
 
@@ -47,8 +45,6 @@ export function persistPackages(
   const haveManifestsMoved = changedManifests.some(
     (path) => !known.has(path) || !indexed.has(path),
   );
-  const isConfig = (path: string): boolean =>
-    isConfigFile(path, (file) => indexed.has(file));
 
   db.transaction(() => {
     for (const path of filesMoved
@@ -59,18 +55,29 @@ export function persistPackages(
       if (manifest) insertPackageEntries(db, manifest, indexed);
     }
 
+    const namesBefore = readNames(db);
     const commandsOf = createCommandReader(root);
     for (const path of changedManifests) {
+      db.run("DELETE FROM declared_packages WHERE declared_in = ?", [path]);
       const manifest = indexed.has(path) ? read(path) : undefined;
       if (manifest) insertDeclaredPackages(db, manifest, commandsOf);
     }
 
-    if (haveManifestsMoved) db.run("DELETE FROM config_words");
-    insertWords(
-      haveManifestsMoved
-        ? [...indexed].filter(isConfig)
-        : clearedPaths.filter((path) => indexed.has(path) && isConfig(path)),
+    const names = readNames(db);
+    const isConfig = (path: string): boolean =>
+      indexed.has(path) && isConfigFile(path, (file) => indexed.has(file));
+    if (
+      haveManifestsMoved ||
+      haveDeclaredPackagesOtherNames(namesBefore, names)
+    ) {
+      db.run("DELETE FROM package_mentions");
+      insertMentions(db, root, [...indexed].filter(isConfig), names, read);
+      return;
+    }
+    db.run(
+      "DELETE FROM package_mentions WHERE package NOT IN (SELECT package FROM declared_packages)",
     );
+    insertMentions(db, root, clearedPaths.filter(isConfig), names, read);
   })();
 }
 
@@ -78,6 +85,7 @@ export function refreshInstalledCommands(
   db: CodemapDatabase,
   root: string,
 ): void {
+  const namesBefore = readNames(db);
   const commandsOf = createCommandReader(root);
   const rows = db
     .query<{ declared_in: string; package: string; commands: string | null }>(
@@ -93,7 +101,88 @@ export function refreshInstalledCommands(
         [commands, row.declared_in, row.package],
       );
     }
+    const names = readNames(db);
+    if (!haveDeclaredPackagesOtherNames(namesBefore, names)) return;
+    const indexed = readPaths(db, "SELECT path FROM files");
+    const isIndexed = (path: string): boolean => indexed.has(path);
+    db.run("DELETE FROM package_mentions");
+    insertMentions(
+      db,
+      root,
+      [...indexed].filter((path) => isConfigFile(path, isIndexed)),
+      names,
+      createManifestReader(root),
+    );
   })();
+}
+
+type NamesByPackage = ReadonlyMap<string, ReadonlySet<string>>;
+
+function readNames(db: CodemapDatabase): NamesByPackage {
+  const rows = db
+    .query<{
+      package: string;
+      imported_as: string;
+      short_name: string | null;
+      commands: string | null;
+    }>(
+      "SELECT package, imported_as, short_name, commands FROM declared_packages",
+    )
+    .all();
+  const namesOf = new Map<string, Set<string>>();
+  for (const row of rows) {
+    let names = namesOf.get(row.package);
+    if (names === undefined) {
+      names = new Set([row.package, row.imported_as]);
+      if (row.short_name !== null) names.add(row.short_name);
+      namesOf.set(row.package, names);
+    }
+    for (const command of JSON.parse(row.commands ?? "[]") as string[]) {
+      names.add(command);
+    }
+  }
+  return namesOf;
+}
+
+function haveDeclaredPackagesOtherNames(
+  before: NamesByPackage,
+  now: NamesByPackage,
+): boolean {
+  return [...now].some(([name, names]) => {
+    const old = before.get(name);
+    return (
+      old?.size !== names.size || [...names].some((word) => !old.has(word))
+    );
+  });
+}
+
+function insertMentions(
+  db: CodemapDatabase,
+  root: string,
+  configs: readonly string[],
+  namesByPackage: NamesByPackage,
+  read: ManifestReader,
+): void {
+  const packagesOf = new Map<string, string[]>();
+  for (const [name, names] of namesByPackage) {
+    for (const word of names) {
+      const packages = packagesOf.get(word);
+      if (packages) packages.push(name);
+      else packagesOf.set(word, [name]);
+    }
+  }
+  const sought = new Set(packagesOf.keys());
+  for (const path of configs) {
+    const mentions = new Map<string, PackageMention>();
+    for (const [word, line] of namesIn(root, path, read, sought)) {
+      for (const name of packagesOf.get(word)!) {
+        if (!mentions.has(name)) {
+          mentions.set(name, { package: name, line, word });
+        }
+      }
+    }
+    insertPackageMentions(db, path, [...mentions.values()]);
+  }
 }
 
 function readPaths(db: CodemapDatabase, sql: string): Set<string> {
@@ -101,14 +190,15 @@ function readPaths(db: CodemapDatabase, sql: string): Set<string> {
   return new Set(rows.map(({ path }) => path));
 }
 
-function readWords(
+function namesIn(
   root: string,
   path: string,
   read: ManifestReader,
-): FirstLineByWord {
+  sought: SoughtNames,
+): FirstLineByName {
   if (isManifest(path)) {
     const manifest = read(path);
-    return manifest ? wordsInManifest(manifest) : new Map();
+    return manifest ? namesInManifest(manifest, sought) : new Map();
   }
   let text: string;
   try {
@@ -117,7 +207,7 @@ function readWords(
     // External: an editor or Git can delete the file after it was indexed.
     return new Map();
   }
-  return wordsInConfigFile(path, text);
+  return namesInConfigFile(path, text, sought);
 }
 
 function insertDeclaredPackages(
@@ -136,7 +226,7 @@ function insertDeclaredPackages(
           path,
           name,
           kind,
-          version,
+          withoutCredentials(version),
           importedName(name),
           shortNameOf(name),
           commandsOf(path, name),
@@ -144,6 +234,11 @@ function insertDeclaredPackages(
       );
     }
   }
+}
+
+/** `git+https://user:token@host/x?token=y#main` becomes `git+https://host/x#main`. */
+function withoutCredentials(version: string): string {
+  return version.replace(/(?<=:\/\/)[^/]*@/, "").replace(/\?[^#]*/, "");
 }
 
 type JsonList = string;

@@ -707,27 +707,13 @@ export function createTables(db: CodemapDatabase) {
       PRIMARY KEY (declared_in, package, kind)
     ) STRICT, WITHOUT ROWID;
 
-    CREATE TABLE IF NOT EXISTS config_words (
+    CREATE TABLE IF NOT EXISTS package_mentions (
       file_path   TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
-      word        TEXT NOT NULL,
+      package     TEXT NOT NULL,
       line_number INTEGER,
-      PRIMARY KEY (file_path, word)
+      word        TEXT NOT NULL,
+      PRIMARY KEY (file_path, package)
     ) STRICT, WITHOUT ROWID;
-
-    CREATE VIEW IF NOT EXISTS package_mentions AS
-    WITH names(package, word) AS (
-      SELECT package, package FROM declared_packages
-      UNION
-      SELECT package, imported_as FROM declared_packages
-      UNION
-      SELECT package, short_name FROM declared_packages WHERE short_name IS NOT NULL
-      UNION
-      SELECT d.package, c.value FROM declared_packages d, json_each(d.commands) c
-    )
-    SELECT n.package, w.file_path, MIN(w.line_number) AS line_number, w.word
-    FROM config_words w
-    JOIN names n ON n.word = w.word
-    GROUP BY n.package, w.file_path;
 
     CREATE VIEW IF NOT EXISTS package_imports AS
     WITH sources(file_path, line_number, source, is_type_only, is_resolved) AS (
@@ -1093,9 +1079,8 @@ export function dropAll(db: CodemapDatabase) {
     DROP VIEW IF EXISTS framework_entry_files;
     DROP VIEW IF EXISTS test_files;
     DROP VIEW IF EXISTS package_imports;
-    DROP VIEW IF EXISTS package_mentions;
     DROP TABLE IF EXISTS entry_file_globs;
-    DROP TABLE IF EXISTS config_words;
+    DROP TABLE IF EXISTS package_mentions;
     DROP TABLE IF EXISTS declared_packages;
     DROP TABLE IF EXISTS package_entries;
     DROP TABLE IF EXISTS parse_errors;
@@ -1265,6 +1250,7 @@ const WHOLE_PROJECT_TABLES = [
   "re_export_chains",
   "module_cycles",
   "package_entries",
+  "declared_packages",
 ];
 
 const knownClearStatements = new WeakMap<CodemapDatabase, string[]>();
@@ -1489,17 +1475,24 @@ function batchInsertRows(
   }
 }
 
-export function insertConfigWords(
+export interface PackageMention {
+  package: string;
+  line: number | null;
+  word: string;
+}
+
+export function insertPackageMentions(
   db: CodemapDatabase,
   filePath: string,
-  words: ReadonlyMap<string, number | null>,
+  mentions: readonly PackageMention[],
 ): void {
   batchInsert(
     db,
-    [...words],
-    "INSERT INTO config_words (file_path, word, line_number)",
-    "(?,?,?)",
-    ([word, line], out) => out.push(filePath, word, line),
+    mentions,
+    "INSERT INTO package_mentions (file_path, package, line_number, word)",
+    "(?,?,?,?)",
+    (mention, out) =>
+      out.push(filePath, mention.package, mention.line, mention.word),
   );
 }
 

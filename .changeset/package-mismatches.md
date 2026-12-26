@@ -13,6 +13,6 @@ codemap query --recipe package-mismatches
 - A use counts for the nearest `package.json` that declares the package. `tsc` counts for `typescript`, `x` for `@types/x`, and `react` in an ESLint config for `eslint-plugin-react`.
 - `--params include_known_uses=false` leaves out packages with a known use. A gate with that and `"scope": "introduced"` finds a package that a pull request adds and doesn't import.
 
-For your own SQL there are the tables `declared_packages` and `config_words` and the views `package_mentions` and `package_imports`.
+For your own SQL there are the tables `declared_packages` and `package_mentions` and the view `package_imports`.
 
-By default Codemap now also indexes `.toml` and `.prisma` files, `Dockerfile*`, `Makefile`, files such as `.babelrc`, and the Git hooks `pre-commit`, `pre-push` and `commit-msg`. `.npmrc` stays out, because it can hold a token. Only their markers and the names in them are read.
+By default Codemap now also indexes `.toml` and `.prisma` files, `Dockerfile*`, `Makefile`, files such as `.babelrc`, and the Git hooks `pre-commit`, `pre-push` and `commit-msg`. To find packages in scripts and config files, the index stores only names of your declared packages with their line, never another word or value. Symbols and comments such as `TODO` are stored as in every other file. Files for credentials stay out: `.npmrc`, `.netrc`, `.pypirc`, `.terraformrc`, `credentials.toml` and `secrets.toml`.

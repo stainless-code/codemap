@@ -408,6 +408,7 @@ function includePatternText(
   }
   const name = nameText(match[4]!);
   if (name === undefined) return undefined;
+  if (isDeep && folder === "") return { ...parsed, text: `(?:^|/)${name}` };
   return { ...parsed, text: `${start}${isDeep ? "(?:.*/)?" : ""}${name}` };
 }
 

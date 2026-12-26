@@ -51,8 +51,13 @@ export const DEFAULT_INCLUDE_PATTERNS = [
   "**/pre-commit",
   "**/pre-push",
   "**/commit-msg",
-  // External: can hold a token, https://docs.npmjs.com/cli/configuring-npm/npmrc
+  // External: tools keep passwords and tokens in these.
   "!**/.npmrc",
+  "!**/.netrc",
+  "!**/.pypirc",
+  "!**/.terraformrc",
+  "!**/credentials.toml",
+  "!**/secrets.toml",
 ] as const;
 
 /** The default patterns also take `B.TS`; own patterns are matched as written. */

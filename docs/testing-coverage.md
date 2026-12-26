@@ -73,7 +73,7 @@ Recipe goldens prove query _behavior_; these scenarios pin **persisted rows** on
 | `boundary_rules`                      | `boundary-rules-ui-no-api`                      |
 | `entry_file_globs`                    | `framework-entry-files`                         |
 | `declared_packages`                   | `package-mismatches`                            |
-| `config_words`                        | `package-mentions`                              |
+| `package_mentions`                    | `package-mentions`                              |
 | `banned_import_rules`                 | `rule-violations`                               |
 | `banned_call_rules`                   | `rule-violations`                               |
 | `unresolved_calls`                    | `unresolved-calls-rows`                         |

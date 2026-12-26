@@ -4,7 +4,8 @@ import { packageNameOfSpecifier } from "../own-packages";
 import { isRecord } from "./package-manifests";
 import type { Manifest } from "./package-manifests";
 
-export type FirstLineByWord = ReadonlyMap<string, number | null>;
+export type SoughtNames = ReadonlySet<string>;
+export type FirstLineByName = ReadonlyMap<string, number | null>;
 
 const CODE = /\.[cm]?[jt]sx?$/;
 const RUNS_COMMANDS = /^(?:Dockerfile.*|Makefile|.*\.sh)$/i;
@@ -104,26 +105,37 @@ function toolOf(name: string): string | undefined {
   )?.[1];
 }
 
-export function wordsInConfigFile(path: string, text: string): FirstLineByWord {
-  const words = new Map<string, number | null>();
+export function namesInConfigFile(
+  path: string,
+  text: string,
+  sought: SoughtNames,
+): FirstLineByName {
+  const found = new Map<string, number | null>();
   const name = posix.basename(path);
   const tool =
     isConfigName(name) || name.endsWith(".json") ? toolOf(name) : undefined;
   const lineAt = createForwardLineCounter(text);
   for (const { part, start } of partsOf(name, text)) {
-    addWords(words, part, tool, (index) => lineAt(start + index));
+    addNames(found, sought, part, tool, (index) => lineAt(start + index));
   }
   const namedAfter = name.startsWith("tsconfig.")
     ? "typescript"
     : TOOL_IN_FILE_NAME.exec(name)?.[1];
-  if (namedAfter !== undefined && !words.has(namedAfter)) {
-    words.set(namedAfter, null);
+  if (
+    namedAfter !== undefined &&
+    sought.has(namedAfter) &&
+    !found.has(namedAfter)
+  ) {
+    found.set(namedAfter, null);
   }
-  return words;
+  return found;
 }
 
-export function wordsInManifest({ text, fields }: Manifest): FirstLineByWord {
-  const words = new Map<string, number | null>();
+export function namesInManifest(
+  { text, fields }: Manifest,
+  sought: SoughtNames,
+): FirstLineByName {
+  const found = new Map<string, number | null>();
   for (const [field, value] of Object.entries(fields)) {
     if (FIELDS_WITHOUT_USE.has(field)) continue;
     const lineAt = createForwardLineCounter(text);
@@ -131,7 +143,9 @@ export function wordsInManifest({ text, fields }: Manifest): FirstLineByWord {
     const add = (string: string, part: string, tool?: string): void => {
       const at = text.indexOf(JSON.stringify(string), from);
       if (at !== -1) from = at;
-      addWords(words, part, tool, () => (at === -1 ? null : lineAt(at)));
+      addNames(found, sought, part, tool, () =>
+        at === -1 ? null : lineAt(at),
+      );
     };
     if (field === "scripts") {
       const scripts = isRecord(value) ? Object.values(value) : [];
@@ -142,7 +156,7 @@ export function wordsInManifest({ text, fields }: Manifest): FirstLineByWord {
       add(string, RUNNER_AND_COMMAND.exec(string)?.[0] ?? "", toolOf(field));
     }
   }
-  return words;
+  return found;
 }
 
 function findField(text: string, field: string, value: unknown): number {
@@ -162,14 +176,15 @@ function findField(text: string, field: string, value: unknown): number {
   return 0;
 }
 
-function addWords(
-  words: Map<string, number | null>,
+function addNames(
+  found: Map<string, number | null>,
+  sought: SoughtNames,
   part: string,
   tool: string | undefined,
   lineOf: (index: number) => number | null,
 ): void {
-  const add = (word: string, index: number): void => {
-    if (!words.has(word)) words.set(word, lineOf(index));
+  const add = (name: string, index: number): void => {
+    if (sought.has(name) && !found.has(name)) found.set(name, lineOf(index));
   };
   for (const { 0: word, index } of part.matchAll(WORD)) {
     const name = packageNameIn(word);

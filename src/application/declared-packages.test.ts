@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { realpathSync, rmSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
+import { openCodemapDatabase } from "../sqlite-db";
 import {
   commitProjectFiles,
   gitRun,
@@ -217,6 +218,87 @@ describe("package_mentions", () => {
       "schema.prisma | 2 | prisma-docs | prisma-docs",
       "turbo.json | null | turbo | turbo",
     ]);
+  });
+});
+
+describe("secrets in config files", () => {
+  const SECRET = "hunter2";
+  const files = (n: number) => ({
+    "package.json": manifest({
+      scripts: { deploy: `TOKEN=${SECRET}-script${n} vercel deploy` },
+      dependencies: {
+        ...versions("pm2", "redis", "vercel", "plugin"),
+        private: `git+https://bot:${SECRET}-git${n}@example.com/x.git?token=${SECRET}#v1`,
+      },
+    }),
+    "docker-compose.yml": `services:\n  db:\n    image: redis\n    environment:\n      POSTGRES_PASSWORD: ${SECRET}-compose${n}\n`,
+    ".yarnrc.yml": `npmAuthToken: ${SECRET}-yarn${n}\nplugins:\n  - plugin\n`,
+    Dockerfile: `FROM node\nENV PASSWORD=${SECRET}-docker${n}\nRUN pm2 start\n`,
+    ".github/workflows/ci.yml": `env:\n  TOKEN: ${SECRET}-ci${n}\nsteps:\n  - run: vercel deploy\n`,
+    "app.config.js": `module.exports = { key: "${SECRET}-js${n}", "pm2": 1 };\n`,
+    ".npmrc": `# TODO: rotate ${SECRET}-npm${n}\n`,
+    ".netrc": `# TODO: rotate ${SECRET}-net${n}\n`,
+    ".pypirc": `# TODO: rotate ${SECRET}-pypi${n}\n`,
+    ".terraformrc": `# TODO: rotate ${SECRET}-terraform${n}\n`,
+    ".cargo/credentials.toml": `# TODO: rotate ${SECRET}-cargo${n}\n`,
+    ".streamlit/secrets.toml": `# TODO: rotate ${SECRET}-streamlit${n}\n`,
+  });
+
+  it("are in no table and no byte of the index", () => {
+    const { root, write, query } = createProject(files(1));
+    const places = () =>
+      lines(
+        query(
+          "SELECT file_path, package, line_number, word FROM package_mentions ORDER BY 1, 2",
+        ).rows,
+      );
+    const filesWith = (text: string) =>
+      readdirSync(join(root, ".codemap")).filter(
+        (name) =>
+          name.startsWith("index.db") &&
+          readFileSync(join(root, ".codemap", name)).includes(text),
+      );
+    const tablesWith = (text: string) => {
+      const db = openCodemapDatabase(join(root, ".codemap/index.db"));
+      try {
+        const names = db
+          .query<{ name: string }>(
+            "SELECT name FROM sqlite_master WHERE type IN ('table', 'view')",
+          )
+          .all()
+          .map(({ name }) => name);
+        expect(names.length).toBeGreaterThan(40);
+        return names.filter((name) =>
+          JSON.stringify(db.query(`SELECT * FROM "${name}"`).all()).includes(
+            text,
+          ),
+        );
+      } finally {
+        db.close();
+      }
+    };
+    const found = [
+      ".github/workflows/ci.yml | vercel | 4 | vercel",
+      ".yarnrc.yml | plugin | 3 | plugin",
+      "Dockerfile | pm2 | 3 | pm2",
+      "app.config.js | pm2 | 1 | pm2",
+      "docker-compose.yml | redis | 3 | redis",
+      "package.json | vercel | 3 | vercel",
+    ];
+    expect(places()).toEqual(found);
+    expect(tablesWith("vercel")).toContain("package_mentions");
+    expect(tablesWith(SECRET)).toEqual([]);
+    expect(filesWith("vercel")).toContain("index.db");
+    expect(filesWith(SECRET)).toEqual([]);
+    expect(
+      query("SELECT version FROM declared_packages WHERE package = 'private'")
+        .rows,
+    ).toEqual([{ version: "git+https://example.com/x.git#v1" }]);
+
+    write(files(2));
+    expect(places()).toEqual(found);
+    expect(tablesWith(SECRET)).toEqual([]);
+    expect(filesWith(SECRET)).toEqual([]);
   });
 });
 
