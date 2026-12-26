@@ -13,7 +13,14 @@ manifests AS MATERIALIZED (
 ),
 declared AS MATERIALIZED (
   SELECT d.declared_in, m.folder, d.package, d.imported_as,
-    group_concat(d.kind, ', ' ORDER BY d.kind) AS kinds,
+    (
+      SELECT group_concat(kind, ', ')
+      FROM (
+        SELECT kind FROM declared_packages k
+        WHERE k.declared_in = d.declared_in AND k.package = d.package
+        ORDER BY kind
+      )
+    ) AS kinds,
     MAX(d.commands IS NULL) AS is_not_installed
   FROM declared_packages d
   JOIN manifests m ON m.path = d.declared_in
