@@ -9,11 +9,13 @@ Start with `codemap agents init --mcp --write`, then `codemap mcp` (stdio; watch
 
 ## Session start
 
-1. Call **`context`** — root, schema version, recipe cards, hub leaders, `index_freshness`, optional `codebase_map` / `map_id`.
-2. Read **`codemap://rule`** (always-on priming: query the index for structure, don’t grep).
-3. Catalog / DDL when needed: **`codemap://recipes`**, **`codemap://schema`**.
+The server sends your agent a short start text: what Codemap is good for, which question goes to which tool, the rules against wrong answers, and how to read more. It has at most 2,000 characters, because clients such as Claude Code cut longer ones. Read it at **`codemap://mcp-instructions`**.
 
-MCP initialize also injects operational **`instructions`** (tool selection playbook). The playbook points at the skill topic index **`codemap://skill`**: fetch one topic at **`codemap://skill/<topic>`** or the full skill at **`codemap://skill/full`**. The rule stays on **`codemap://rule`**.
+More when it is needed:
+
+- **`context`** — an overview of the project: languages, most imported files, recipe ids, `index_freshness`.
+- **`codemap://recipes`** — every recipe with its parameters; **`codemap://schema`** — the tables for SQL.
+- **`codemap://skill`** — the skill's topics; one topic at **`codemap://skill/<topic>`**, all at **`codemap://skill/full`**.
 
 ## Tools
 
@@ -119,8 +121,8 @@ Copy ids whole. An id has `sig_` and 32 characters (`0-9`, `a-f`). Most broken i
 | `codemap://skill/<topic>`   | One skill topic (listed per section)         |
 | `codemap://skill/full`      | Full skill (recipes + schema + patterns)     |
 | `codemap://schema`          | Live DDL                                     |
-| `codemap://recipes`         | Catalog                                      |
-| `codemap://recipes/{id}`    | One recipe                                   |
-| `codemap://mcp-instructions`| Initialize playbook text                     |
+| `codemap://recipes`         | Every recipe: id, one sentence, parameters   |
+| `codemap://recipes/{id}`    | One recipe with everything, SQL included     |
+| `codemap://mcp-instructions`| The start text                               |
 | `codemap://files/{path}`    | Live file card                               |
 | `codemap://symbols/{name}`  | Live symbol card                             |

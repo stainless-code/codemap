@@ -26,12 +26,10 @@ import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import {
   buildCliEntryHints,
   buildContextEnvelope,
-  buildMcpInstructionsCodebaseMapAppendix,
   classifyIntent,
   composeStartHere,
   computeMapId,
   defaultStartHereClassification,
-  formatCodebaseMapMcpAppendix,
   normalizeContextIntent,
   resolveContextBudget,
   SESSION_START_MCP_TOOLS,
@@ -476,26 +474,6 @@ describe("computeMapId", () => {
   });
 });
 
-describe("formatCodebaseMapMcpAppendix", () => {
-  it("lists map_id and top three hub paths", () => {
-    const text = formatCodebaseMapMcpAppendix("deadbeefcafebabe", [
-      "src/hub.ts",
-      "src/other.ts",
-      "src/leaf.ts",
-      "src/extra.ts",
-    ]);
-    expect(text).toContain("map_id: `deadbeefcafebabe`");
-    expect(text).toContain("`src/hub.ts`");
-    expect(text).not.toContain("`src/extra.ts`");
-    expect(text).toContain("call MCP tool `context`");
-  });
-
-  it("handles empty hub paths", () => {
-    const text = formatCodebaseMapMcpAppendix("abc", []);
-    expect(text).toContain("top hubs: (none indexed)");
-  });
-});
-
 describe("buildContextEnvelope", () => {
   it("includes map_id and codebase_map in non-compact mode", () => {
     const revParse = spyOn(indexEngine, "getCurrentCommit").mockReturnValue("");
@@ -876,45 +854,5 @@ describe("buildContextEnvelope", () => {
       expect(wide?.signature.endsWith("…")).toBe(true);
       expect(wide!.signature.length).toBeLessThanOrEqual(120);
     });
-  });
-});
-
-describe("buildMcpInstructionsCodebaseMapAppendix", () => {
-  it("names the map of `context` without looking at calls or changed files", () => {
-    const commit = spyOn(indexEngine, "getCurrentCommit").mockReturnValue("");
-    const changes = spyOn(indexEngine, "getChangedFiles");
-    try {
-      withSeededDb((db) => {
-        const envelope = buildContextEnvelope(db, benchDir, {
-          compact: false,
-          intent: null,
-        });
-        changes.mockClear();
-        commit.mockClear();
-
-        const statements: string[] = [];
-        const appendix = buildMcpInstructionsCodebaseMapAppendix({
-          ...db,
-          query(sql) {
-            statements.push(sql);
-            return db.query(sql);
-          },
-        });
-
-        expect(appendix).toBe(
-          formatCodebaseMapMcpAppendix(
-            envelope.map_id!,
-            envelope.codebase_map!.hub_paths,
-          ),
-        );
-        expect(statements.length).toBeGreaterThan(0);
-        expect(statements.join("\n")).not.toMatch(/\bcalls\b/);
-        expect(changes).not.toHaveBeenCalled();
-        expect(commit).not.toHaveBeenCalled();
-      });
-    } finally {
-      changes.mockRestore();
-      commit.mockRestore();
-    }
   });
 });

@@ -21,23 +21,11 @@ export function resolveAgentContentDir(): string {
   return join(resolveAgentsTemplateDir(), "..", "agent-content");
 }
 
-const MCP_INSTRUCTIONS_FILE = "mcp-instructions.md";
-const MCP_RECIPE_REFS_RE = /<!--\s*codemap-mcp-recipe-refs:\s*([^>]+?)-->/;
-
-export function assembleMcpInstructions(appendix?: string): string {
-  const path = join(resolveAgentContentDir(), MCP_INSTRUCTIONS_FILE);
-  const base = readFileSync(path, "utf8").trimEnd() + "\n";
-  if (appendix === undefined || appendix === "") return base;
-  return base + appendix;
-}
-
-export function extractMcpInstructionRecipeIds(content: string): string[] {
-  const match = content.match(MCP_RECIPE_REFS_RE);
-  if (match === null) return [];
-  return match[1]!
-    .split(",")
-    .map((id) => id.trim())
-    .filter(Boolean);
+export function readMcpInstructions(): string {
+  return readFileSync(
+    join(resolveAgentContentDir(), "mcp-instructions.md"),
+    "utf8",
+  );
 }
 
 const RENDERERS: Record<string, () => string> = {
