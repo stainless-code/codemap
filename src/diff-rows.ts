@@ -1,27 +1,33 @@
+interface KeyedRow<T> {
+  row: T;
+  key: string;
+}
+
 export function diffRows<T>(
   baseline: readonly T[],
   current: readonly T[],
   keyForRow: (row: T) => string = JSON.stringify,
 ): { added: T[]; removed: T[] } {
-  const baselineKeys = baseline.map((row) => keyForRow(row));
-  const currentKeys = current.map((row) => keyForRow(row));
+  const withKey = (row: T) => ({ row, key: keyForRow(row) });
+  const before = baseline.map(withKey);
+  const after = current.map(withKey);
   return {
-    added: unmatchedRows(current, currentKeys, baselineKeys),
-    removed: unmatchedRows(baseline, baselineKeys, currentKeys),
+    added: unmatchedRows(after, before),
+    removed: unmatchedRows(before, after),
   };
 }
 
 function unmatchedRows<T>(
-  rows: readonly T[],
-  keys: readonly string[],
-  otherKeys: readonly string[],
+  rows: readonly KeyedRow<T>[],
+  others: readonly KeyedRow<T>[],
 ): T[] {
   const counts = new Map<string, number>();
-  for (const key of otherKeys) counts.set(key, (counts.get(key) ?? 0) + 1);
-  return rows.filter((_, i) => {
-    const key = keys[i]!;
+  for (const { key } of others) counts.set(key, (counts.get(key) ?? 0) + 1);
+  const unmatched: T[] = [];
+  for (const { row, key } of rows) {
     const remaining = counts.get(key) ?? 0;
     if (remaining > 0) counts.set(key, remaining - 1);
-    return remaining === 0;
-  });
+    else unmatched.push(row);
+  }
+  return unmatched;
 }

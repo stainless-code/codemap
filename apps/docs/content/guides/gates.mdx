@@ -97,7 +97,9 @@ codemap query --recipe functions-by-cognitive-complexity --changed-since origin/
 
 `base_value` is the number at the merge base ([Numbers with context](/recipes#numbers-with-context)).
 
-All recipes that measure something work like this: a row is the same when the file and name are. A renamed or moved function counts as introduced. Functions with the same name in one file are told apart by count: with one at the base and two now, one row is introduced, and it can be either of the two.
+All recipes that measure something work like this. Recipes for files compare by file, `exports-by-coverage` by file and name, and the other recipes for functions by file, name, and the class or function around it (`parent_name`). So a function counts as introduced when it is renamed, or moved to another file, class or function. Two functions with the same name in the same place are told apart by count: with one at the base and two now, one row is introduced, and it can be either of the two.
+
+Codemap has coverage and Git history for the current code only. An `introduced` gate on `exports-by-coverage`, `files-by-coverage`, `symbols-by-crap-score` or `churn-complexity` has nothing to compare with, so it can't run, and the answer says why. Use `changed` or `all` there.
 
 ## Limit exported functions without callers
 

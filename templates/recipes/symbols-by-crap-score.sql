@@ -5,6 +5,7 @@ scored AS (
   SELECT
     s.name,
     s.kind,
+    s.parent_name,
     s.file_path,
     s.line_start,
     s.line_end,

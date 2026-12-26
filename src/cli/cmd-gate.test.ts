@@ -307,36 +307,33 @@ it("ignores a line shift in introduced scope", () => {
 
 const nested = (name: string, depth: number) =>
   `export function ${name}(a: number) { ${"if (a) { ".repeat(depth)}${"} ".repeat(depth)}}\n`;
-const inner = (outer: string, depth: number) =>
-  `export function ${outer}() { ${nested("twin", depth).slice("export ".length)}}\n`;
+const twins = (count: number) =>
+  `export function outer() { ${`{ ${nested("twin", 6).slice("export ".length)}} `.repeat(count)}}\n`;
+const method = (owner: string, depth: number) =>
+  `export class ${owner} { ${nested("run", depth).slice("export function ".length)}}\n`;
 const complexityAtBase =
-  nested("simpler", 10) +
-  nested("worse", 6) +
-  nested("crosses", 1) +
-  inner("outerA", 6);
+  nested("simpler", 10) + nested("worse", 6) + nested("crosses", 1) + twins(1);
 const complexityAtHead =
-  nested("simpler", 6) +
-  nested("worse", 10) +
-  nested("crosses", 6) +
-  inner("outerA", 6) +
-  inner("outerB", 6);
+  nested("simpler", 6) + nested("worse", 10) + nested("crosses", 6) + twins(2);
 const complexityRecipe = "functions-by-cognitive-complexity";
 const namesAndScores = (rows: Record<string, unknown>[]) =>
   rows.map((row) => [row.name, row.cognitive_complexity]);
 
+const newComplexFunctions = {
+  gates: [
+    {
+      name: "complex",
+      recipe: complexityRecipe,
+      scope: "introduced",
+      level: "error",
+    },
+  ],
+};
+
 it("counts a function that crosses the limit as introduced, not one whose number changed", () => {
   const base = history(complexityAtHead, {
     baseSource: complexityAtBase,
-    config: {
-      gates: [
-        {
-          name: "complex",
-          recipe: complexityRecipe,
-          scope: "introduced",
-          level: "error",
-        },
-      ],
-    },
+    config: newComplexFunctions,
   });
   const gate = scopedGate(base);
   expect(gate.count).toBe(2);
@@ -344,6 +341,17 @@ it("counts a function that crosses the limit as introduced, not one whose number
     ["crosses", 21],
     ["twin", 21],
   ]);
+});
+
+it("reports the method that crossed the limit, not its namesake in another class", () => {
+  const base = history(method("Old", 6) + method("New", 10), {
+    baseSource: method("Old", 6) + method("New", 1),
+    config: newComplexFunctions,
+  });
+  expect(scopedGate(base)).toMatchObject({
+    count: 1,
+    rows: [{ parent_name: "New", name: "run", cognitive_complexity: 55 }],
+  });
 });
 
 it("compares a baseline of a measuring recipe by the function, not by its number", () => {
@@ -361,21 +369,24 @@ it("compares a baseline of a measuring recipe by the function, not by its number
   expect(diff.removed).toEqual([]);
 });
 
-it("keeps the SARIF id of a function whose number changed", () => {
+it("gives methods of one name in two classes their own SARIF id, whatever their number", () => {
   setGates({ name: "complex", recipe: complexityRecipe, level: "error" });
-  const readIds = () => {
+  const readIds = (first: number, second: number) => {
+    writeFileSync(
+      join(root, "entry.ts"),
+      method("First", first) + method("Second", second),
+    );
     const sarif = JSON.parse(run("gate", "--format", "sarif").out);
     return sarif.runs[0].results.map(
       (result: { partialFingerprints: { signal_id: string } }) =>
         result.partialFingerprints.signal_id,
     );
   };
-  const file = join(root, "entry.ts");
-  writeFileSync(file, nested("simpler", 10));
-  const before = readIds();
-  expect(before).toHaveLength(1);
-  writeFileSync(file, nested("simpler", 6));
-  expect(readIds()).toEqual(before);
+  const [first, second] = readIds(10, 6);
+  expect(first).toStartWith("sig_");
+  expect(second).toStartWith("sig_");
+  expect(first).not.toBe(second);
+  expect(readIds(6, 10)).toEqual([second, first]);
 });
 
 it("counts only rows in changed files", () => {

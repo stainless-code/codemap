@@ -992,10 +992,10 @@ Flags:
                           coverage is loaded).
   --baseline[=<name>]     Diff the current result against the saved baseline of the same name.
                           Output: {baseline:{...}, current_row_count, added: [...], removed: [...]}
-                          (with --json) or a two-section terminal dump. Set membership uses
-                          JSON.stringify(row) — exact-match identity, no fuzzy "changed" category.
-                          A recipe with identity: or measure: compares what the finding
-                          is, so moved lines and changed numbers don't count.
+                          (with --json) or a two-section terminal dump. A recipe with
+                          identity: or measure: compares what the finding is, so moved
+                          lines and changed numbers don't count. All other rows must be
+                          exactly equal. There is no "changed" category.
                           The key actions, when the recipe has them, is for the added rows.
                           current_row_count, added and removed are null when not measured.
   --baselines             List saved baselines (name, recipe_id, row_count, git_ref, created_at).

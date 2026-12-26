@@ -689,6 +689,8 @@ describe("measure", () => {
     for (const block of [
       "  column: size\n  things: things",
       "  column: size\n  things: things\n  path: p\n  nmae: name",
+      '  column: size\n  things: things\n  path: p\n  name: ""',
+      "  column: size\n  things: things\n  path: p\n  name:",
     ]) {
       expect(() =>
         extractFrontmatterAndBody(`---\nmeasure:\n${block}\n---\nbody\n`),

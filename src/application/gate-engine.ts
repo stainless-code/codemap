@@ -21,7 +21,7 @@ import { describeGateChanges } from "./gate-changes";
 import type { GateChanges, GateTrial } from "./gate-changes";
 import type { GateLimits } from "./gate-limits";
 import { withQueryRows } from "./index-engine";
-import { findMissingData } from "./missing-data";
+import { findMissingData, whyNoBase } from "./missing-data";
 import { formatGateAnnotations, formatGateSarif } from "./output-formatters";
 import { renderGateComment } from "./pr-comment-engine";
 import type { QueryBindValue } from "./query-engine";
@@ -168,16 +168,20 @@ function evaluateGate(
     signalParams = normaliseRecipeParams(recipe.params, resolved.values);
   }
 
-  let baseRows: unknown[] | undefined;
-  if (gate.scope === "introduced" && baseDb !== undefined) {
-    try {
-      baseRows = baseDb.query(sql).all(...(bindValues ?? []));
-    } catch (error) {
-      throw new Error(
-        `Gate "${name}" comparison: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
+  const introducedBase = gate.scope === "introduced" ? baseDb : undefined;
+  const reason = introducedBase && whyNoBase(sql);
+  if (reason !== undefined) {
+    throw new Error(
+      `Gate "${name}" scope "introduced": ${reason}, so there is nothing to compare with. Use scope "changed" or "all".`,
+    );
   }
+  const findBlindSpot = (db: CodemapDatabase) =>
+    findMissingData(db, {
+      sql,
+      recipeId: recipe?.id,
+      bindValues: bindValues ?? [],
+      params: recipe?.params,
+    }).find(({ isBlind }) => isBlind)?.message;
   let rows: unknown[] = [];
   let invalidRows = false;
   try {
@@ -192,15 +196,19 @@ function evaluateGate(
         invalid: boolean;
         rows: unknown[];
       } => {
-        const missing = findMissingData(db, {
-          sql,
-          recipeId: recipe?.id,
-          bindValues: bindValues ?? [],
-          params: recipe?.params,
-        }).find(({ isBlind }) => isBlind);
-        if (missing !== undefined) throw new Error(missing.message);
+        const missing = findBlindSpot(db);
+        if (missing !== undefined) throw new Error(missing);
         let selected: unknown[] = found;
-        if (baseRows !== undefined) {
+        if (introducedBase !== undefined) {
+          const missingAtBase = findBlindSpot(introducedBase);
+          if (missingAtBase !== undefined) {
+            throw new Error(
+              `the merge base can't be compared. ${missingAtBase} Or use scope "changed" or "all".`,
+            );
+          }
+          const baseRows: unknown[] = introducedBase
+            .query(sql)
+            .all(...(bindValues ?? []));
           selected = diffRows(baseRows, selected, (row) =>
             queryRowKey(row, recipe?.identity),
           ).added;
