@@ -97,6 +97,7 @@ const ROW_IDENTITIES = {
   "migrate-deprecated": "file_path before_pattern after_pattern location_kind",
   "migrate-import-source": EVERY_COLUMN,
   "migrate-jsx-prop": EVERY_COLUMN,
+  "package-mismatches": "file_path package finding",
   "package-usage": "package name",
   "public-api": "name kind",
   "rename-preview": "file_path before_pattern after_pattern location_kind",
