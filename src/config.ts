@@ -1,5 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -15,6 +16,8 @@ import { canonicalFsPath } from "./path-containment";
 import { isReadableTsconfig } from "./tsconfig";
 
 export type { CodemapUserConfig, GateConfig } from "./config-schema";
+
+const require = createRequire(import.meta.url);
 
 /** Without a config file nobody needs the schema, and zod takes a while to load. */
 export async function validateUserConfig(
@@ -473,7 +476,9 @@ export function fileVersion(file: string): string {
 export async function loadConfigFile(file: string): Promise<CodemapUserConfig> {
   if (file.endsWith(".json"))
     return validateUserConfig(await readJsonFile(file));
-  // External: an import stays in the module cache under its URL.
+  // External: Bun before 1.5 caches a module by its real path and ignores the
+  // version in the URL, and every runtime keeps a CommonJS module that way.
+  delete require.cache[canonicalFsPath(file)];
   const url = `${pathToFileURL(file).href}?${fileVersion(file)}`;
   const { default: exported } = await import(url);
   return validateExportedConfig(
