@@ -588,7 +588,7 @@ One record in a SQLite table. Each table has a corresponding TS interface (`File
 
 ### row identity
 
-The projection of a query row onto its identity columns, serialized as `row_key` with `codemap query --json --with-row-keys`. Recipes can declare the columns in frontmatter with `identity:`; without it, a recipe with a `measure:` block uses its `path` and `name` columns. For all other rows, the default skips line and column positions and integer values in columns named `id` or ending in `_id` (case-insensitive). Multiple rows can share a key by design. For per-occurrence keys, declare an `identity` that uses stable columns to distinguish each occurrence. The introduced gate scope uses these keys as a multiset. Each base occurrence matches one head occurrence with the same key. Any excess head rows count as introduced.
+The projection of a query row onto its identity columns, serialized as `row_key` with `codemap query --json --with-row-keys`. Recipes can declare the columns in frontmatter with `identity:`; without it, a recipe with a `measure:` block uses its `path` and `name` columns. For all other rows, the default skips line and column positions and integer values in columns named `id` or ending in `_id` (case-insensitive). A scope path stands in a key without its running numbers: `run.$anon_4` is `run.$anon`. Multiple rows can share a key by design. For per-occurrence keys, declare an `identity` that uses stable columns to distinguish each occurrence. The introduced gate scope uses these keys as a multiset. Each base occurrence matches one head occurrence with the same key. Any excess head rows count as introduced.
 
 ## S
 

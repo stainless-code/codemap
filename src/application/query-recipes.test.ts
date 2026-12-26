@@ -107,7 +107,7 @@ const ROW_IDENTITIES = {
   "type-descendants": "descendant_file_path descendant_name relation",
   "unimported-exports": "file_path name kind",
   "unused-imports": "file_path source unused_names",
-  "visibility-tags": "file_path name kind visibility signature",
+  "visibility-tags": "file_path name kind visibility",
 };
 
 describe("bundled recipes", () => {
