@@ -1,6 +1,9 @@
+import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { dirname } from "node:path";
+
 import { loadUserConfig, resolveCodemapConfig } from "../config";
 import type { CodemapUserConfig } from "../config";
-import { getQueryBaseline } from "../db";
+import { clearRecordedData, getQueryBaseline } from "../db";
 import type { CodemapDatabase } from "../db";
 import { diffRows } from "../diff-rows";
 import { createModuleResolver } from "../resolver";
@@ -13,9 +16,12 @@ import {
   worktreeDatabasePath,
 } from "./audit-cache";
 import type { WorktreeError } from "./audit-cache";
-import { mirrorRemaps } from "./audit-mirrors";
+import { findArchive, mirrorRemaps } from "./audit-mirrors";
 import { getCurrentCommit } from "./index-engine";
+import type { IndexContext } from "./index-engine";
 import { computeIndexFingerprint } from "./index-fingerprint";
+import { inspectForArchive } from "./index-inspection";
+import type { IndexCheck } from "./index-inspection";
 import { projectRow, rowKey } from "./row-identity";
 import { runCodemapIndex } from "./run-index";
 
@@ -338,47 +344,53 @@ export type ReindexFn = (
   commit?: string,
 ) => Promise<void>;
 
-export function makeWorktreeReindex({
-  pinDatabaseToCache = false,
-  headRoot,
-  userConfig,
-}: {
-  pinDatabaseToCache?: boolean;
-  headRoot?: string;
-  userConfig?: CodemapUserConfig;
-} = {}): ReindexFn {
+export function makeWorktreeReindex(userConfig?: CodemapUserConfig): ReindexFn {
   return async (worktreePath, commit) => {
     const config = resolveCodemapConfig(
       worktreePath,
       userConfig ?? (await loadUserConfig(worktreePath)),
     );
-    const db = openCodemapDatabase(
-      pinDatabaseToCache
-        ? worktreeDatabasePath(worktreePath)
-        : config.databasePath,
-    );
+    const { root } = getCodemapConfig();
+    const archive = findArchive(root, config.root);
+    const context: IndexContext = {
+      config,
+      resolver: createModuleResolver(config.root, config.tsconfigPath, {
+        remapPrefixes: mirrorRemaps(root, archive),
+      }),
+      archive,
+    };
+    const databasePath = worktreeDatabasePath(worktreePath);
+    for (const end of ["", "-wal", "-shm"]) {
+      rmSync(`${databasePath}${end}`, { force: true });
+    }
+    const check = copyProjectIndex(databasePath, context);
+    const db = openCodemapDatabase(databasePath);
     try {
-      await runCodemapIndex(
-        db,
-        { mode: "full", quiet: true, commit },
-        {
-          config,
-          resolver: createModuleResolver(
-            config.root,
-            config.tsconfigPath,
-            headRoot === undefined
-              ? undefined
-              : {
-                  remapPrefixes: mirrorRemaps(headRoot, config.root),
-                },
-          ),
-          fromArchive: true,
-        },
-      );
+      if (check.mode !== "full") clearRecordedData(db);
+      await runCodemapIndex(db, { ...check, quiet: true, commit }, context);
     } finally {
       db.close();
     }
   };
+}
+
+function copyProjectIndex(copyPath: string, context: IndexContext): IndexCheck {
+  const { databasePath } = getCodemapConfig();
+  if (!existsSync(databasePath)) return { mode: "full" };
+  const db = openCodemapDatabase(databasePath, true);
+  const readVersion = () =>
+    db.query<{ data_version: number }>("PRAGMA data_version").get()!
+      .data_version;
+  try {
+    const version = readVersion();
+    const check = inspectForArchive(db, context);
+    if (check.mode === "full") return check;
+    mkdirSync(dirname(copyPath), { recursive: true });
+    db.run("VACUUM INTO ?", [copyPath]);
+    return readVersion() === version ? check : { mode: check.mode };
+  } finally {
+    db.close();
+  }
 }
 
 export function withBaseIndex<T>(
@@ -394,11 +406,7 @@ export function withBaseIndex<T>(
         computeIndexFingerprint(indexed, sha, ""),
         indexed.clones,
       ]),
-      reindex: makeWorktreeReindex({
-        pinDatabaseToCache: true,
-        headRoot: indexed.root,
-        userConfig,
-      }),
+      reindex: makeWorktreeReindex(userConfig),
     },
     async (entry) => {
       const db = openCodemapDatabase(entry.dbPath);

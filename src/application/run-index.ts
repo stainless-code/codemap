@@ -50,11 +50,10 @@ import {
 } from "./index-engine";
 import type { IndexContext } from "./index-engine";
 import {
-  computeIndexFingerprint,
   persistIndexFingerprint,
   persistTsconfigFiles,
   readIndexFingerprint,
-  readResolverInputs,
+  readIndexInputs,
 } from "./index-fingerprint";
 import { inspectIndex, needsFullRebuild } from "./index-inspection";
 import type { IndexCheck, IndexSnapshot } from "./index-inspection";
@@ -222,7 +221,7 @@ let indexRunChain: Promise<unknown> = Promise.resolve();
 /** @internal */
 export function runCodemapIndex(
   db: CodemapDatabase,
-  options: RunIndexOptions,
+  options: RunIndexOptions & Pick<IndexCheck, "snapshot">,
   context: IndexContext,
 ): Promise<IndexResult>;
 
@@ -243,7 +242,7 @@ export function runCodemapIndex(
 
 export async function runCodemapIndex(
   db: CodemapDatabase,
-  options: RunIndexOptions = {},
+  options: RunIndexOptions & Pick<IndexCheck, "snapshot"> = {},
   context?: IndexContext,
 ): Promise<IndexResult> {
   return enqueueIndexRun(async () => {
@@ -625,20 +624,17 @@ async function refreshIndexTables(
     snapshot === undefined &&
     mode === "incremental" &&
     !needsSchemaRebuild &&
-    !context.fromArchive
+    !context.archive
   ) {
     tree = readGitTree(config);
   }
   const commit = options.commit ?? tree?.head ?? getCurrentCommit(config.root);
-  const head = context.fromArchive ? "" : commit;
+  const head = context.archive ? "" : commit;
   // The resolver and the persisted fingerprint must describe the same inputs,
   // in that order: snapshot first, then let the shared resolver rebuild its
   // factories from that snapshot.
-  const resolverInputs =
-    snapshot?.resolverInputs ?? readResolverInputs(config, tree);
-  const fingerprint =
-    snapshot?.fingerprint ??
-    computeIndexFingerprint(config, head, resolverInputs.fingerprint);
+  const { resolverInputs, fingerprint } =
+    snapshot ?? readIndexInputs(context, head, tree);
   context.resolver.syncResolverInputs(resolverInputs.fingerprint);
   let previous: ReturnType<typeof readIndexFingerprint>;
   if (needsSchemaRebuild) {
@@ -776,7 +772,9 @@ async function refreshIndexTables(
         };
       }
     } else {
-      const diff = snapshot?.changes ?? getChangedFiles(db, config, tree);
+      const diff =
+        snapshot?.changes ??
+        getChangedFiles(db, config, tree, undefined, context.archive);
       if (diff && !isRebuildFaster(diff)) {
         beginIndexUpdate(db, config.ephemeral);
         warnUnreadableFiles(diff.unreadable ?? []);
@@ -789,21 +787,22 @@ async function refreshIndexTables(
           JSON.parse(getMeta(db, META_LEFT_OUT_FILES) ?? "[]") as string[],
         );
         // A file that this run stops indexing is left out from now on.
-        leftOut = [
+        const now = new Set([
           ...(diff.leftOut ?? []),
           ...diff.deleted.filter(
             (path) =>
               existsSync(resolve(config.root, path)) &&
               isBundledFile(config, path),
           ),
-        ];
+        ]);
+        leftOut = [...now];
         isWholeTree = true;
-        const now = new Set(leftOut);
         const leftOutChange = {
           added: (diff.leftOut ?? []).filter((path) => !before.has(path)),
           gone: [...before].filter((path) => !now.has(path)),
         };
         if (
+          context.archive ||
           diff.changed.length > 0 ||
           diff.deleted.length > 0 ||
           leftOutChange.added.length > 0 ||
@@ -925,7 +924,9 @@ async function refreshIndexTables(
   // tsconfig makes a full run. An explicit run without a changed file looks for
   // installed packages too.
   const hasSameImports =
-    !importsChanged && (churnMode !== "idle" || snapshot !== undefined);
+    !importsChanged &&
+    !context.archive &&
+    (churnMode !== "idle" || snapshot !== undefined);
   const resolutionCoverage = hasSameImports
     ? readResolutionCoverage(db, config)
     : computeResolutionCoverage(db, config);

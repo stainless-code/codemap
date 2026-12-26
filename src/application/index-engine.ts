@@ -147,10 +147,15 @@ import type { RecipeAction } from "./recipes-loader";
 import { haveTestGlobalsChanged } from "./test-globals";
 import type { IndexRunStats, IndexTableStats } from "./types";
 
+export interface CommitArchive {
+  readonly repositoryTop: string;
+  readonly archiveTop: string;
+}
+
 export interface IndexContext {
   readonly config: ResolvedCodemapConfig;
   readonly resolver: ModuleResolver;
-  readonly fromArchive?: boolean;
+  readonly archive?: CommitArchive | undefined;
 }
 
 export function runtimeIndexContext(): IndexContext {
@@ -307,15 +312,15 @@ function sharedFolderIsLinked(root: string, files: readonly string[]): boolean {
 
 export function collectFiles({
   config,
-  fromArchive,
+  archive,
   bundled,
   treeFiles,
-}: Pick<IndexContext, "config" | "fromArchive"> & {
+}: Pick<IndexContext, "config" | "archive"> & {
   bundled?: string[];
   treeFiles?: ReadonlySet<string>;
 }): string[] {
   const { root, include, excludeDirNames } = config;
-  const gitFiles = fromArchive ? undefined : (treeFiles ?? listGitFiles(root));
+  const gitFiles = archive ? undefined : (treeFiles ?? listGitFiles(root));
   // Route excludeDirNames into the glob layer as `**/<name>/**` ignores —
   // tinyglobby prunes those subtrees up-front instead of walking + post-
   // filtering.
@@ -553,6 +558,7 @@ export function getChangedFiles(
   config?: ResolvedCodemapConfig,
   tree?: GitTree,
   look?: IndexedFilesLook,
+  archive?: CommitArchive,
 ): ChangedFiles | null {
   const lastCommit = getMeta(db, "last_indexed_commit");
   if (lastCommit === undefined) return null;
@@ -564,10 +570,10 @@ export function getChangedFiles(
     let diffFiles: string[] = [];
     let snapshotPaths: Set<string> | undefined;
     const leftOut: string[] = [];
-    if (lastCommit === "") {
-      if (getCurrentCommit(root) !== "") return null;
+    if (archive || lastCommit === "") {
+      if (!archive && getCurrentCommit(root) !== "") return null;
       snapshotPaths = new Set(
-        collectFiles({ config: resolved, bundled: leftOut }),
+        collectFiles({ config: resolved, archive, bundled: leftOut }),
       );
     } else {
       tree ??= readGitTree(resolved);
@@ -805,7 +811,7 @@ function refreshUnchangedModuleEdges(
   addedPaths: Set<string>,
   indexedPaths: Set<string>,
   leftOutAdded: ReadonlySet<string>,
-  { config, resolver }: IndexContext,
+  { config, resolver, archive }: IndexContext,
 ): string[] {
   const { root } = config;
   const changed = new Set<string>();
@@ -835,11 +841,13 @@ function refreshUnchangedModuleEdges(
   const isChangedPackage = (specifier: string): boolean =>
     changedPackages.has(packageNameOfSpecifier(specifier));
   const resolveLocal = resolver.createLocalModuleResolver(isChangedPackage);
+  const canLeadElsewhere = (file: string, specifier: string): boolean =>
+    archive !== undefined || isStylesheet(file) || isChangedPackage(specifier);
   for (const { candidates, update, resolve } of [
     {
       candidates: `SELECT id, file_path, source, resolved_path, kind FROM imports`,
       update: "UPDATE imports SET resolved_path = ? WHERE id = ?",
-      resolve: resolveLocal,
+      resolve: archive ? resolver.resolveModuleSpecifier : resolveLocal,
     },
     {
       candidates: `SELECT id, file_path, source_text AS source, resolved_path, 'import' AS kind FROM dynamic_imports
@@ -863,11 +871,10 @@ function refreshUnchangedModuleEdges(
         row.resolved_path === null ||
         addedPaths.size > 0 ||
         leftOutAdded.size > 0 ||
-        isStylesheet(row.file_path) ||
-        isChangedPackage(row.source);
+        canLeadElsewhere(row.file_path, row.source);
       if (!canMove) continue;
       const target = resolve(join(root, row.file_path), row.source, row.kind);
-      if (isStylesheet(row.file_path) || isChangedPackage(row.source)) {
+      if (canLeadElsewhere(row.file_path, row.source)) {
         const isNewEdge = target !== null && addedPaths.has(target);
         if (target === row.resolved_path && !isNewEdge) continue;
       } else if (
@@ -1488,7 +1495,7 @@ export async function indexFiles(
       phases?.enter("other");
       indexed += inserted.indexed;
       unreadable.push(...inserted.unreadable);
-      return fileSetChanged
+      return fileSetChanged || context.archive
         ? refreshUnchangedModuleEdges(
             db,
             parsedPaths,

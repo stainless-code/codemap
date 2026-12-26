@@ -30,7 +30,7 @@ codemap query --drop-baseline pre-refactor
 
 ## audit --base (PR merge-base)
 
-Materialises `<ref>` via `git archive`, reindexes into a sha-keyed cache, then diffs. No baseline setup required:
+Indexes the files of `<ref>` beside your own index, then diffs. No baseline setup required:
 
 ```bash
 codemap audit --base origin/main --json
@@ -41,6 +41,16 @@ codemap audit --base origin/main --ci          # SARIF + non-zero on additions
 With `--format json`, each **added** row carries `attribution`: `introduced` (branch-new) or `inherited` (already present at the merge base). Summary adds `added_introduced` / `added_inherited` per delta.
 
 v1 deltas: `files`, `dependencies`, `deprecated`.
+
+### The first run with a base
+
+`audit --base`, `gate --base`, `changes --base` and `query --base` need an index of the base commit. The first run copies your index and updates the files that differ in the copy. Your own index stays as it is, and nothing you haven't committed gets into the copy. Later runs with the same base commit read the result from `.codemap/audit-cache/`.
+
+Codemap indexes the base commit from nothing, which takes as long as a full index, in the same cases in which it would index your project again:
+
+- there is no complete index of your project, or another version made it that stores other things
+- the settings that decide what is indexed, a `tsconfig.json`, the entries of a `package.json` or the installed versions of your own packages differ at the base commit
+- 50 or more files differ, and they are more than a third of all files
 
 ## audit --baseline (prefix)
 

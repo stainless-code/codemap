@@ -14,11 +14,7 @@ import type {
   IndexContext,
   IndexedFilesLook,
 } from "./index-engine";
-import {
-  computeIndexFingerprint,
-  readIndexFingerprint,
-  readResolverInputs,
-} from "./index-fingerprint";
+import { readIndexFingerprint, readIndexInputs } from "./index-fingerprint";
 import type { IndexFingerprint, ResolverInputs } from "./index-fingerprint";
 import {
   haveClonesSettingsChanged,
@@ -44,12 +40,12 @@ export async function needsFullRebuild(
   db: CodemapDatabase,
   context: IndexContext,
 ): Promise<boolean> {
-  const config = readUsableConfig(db, context);
-  if (config === undefined) return true;
+  const usable = readUsableContext(db, context);
+  if (usable === undefined) return true;
   const tree = hasCommit(db)
-    ? (await startGitTree(config, () => {})).tree
+    ? (await startGitTree(usable.config, () => {})).tree
     : undefined;
-  return inspectInputs(db, config, tree) === undefined;
+  return inspectInputs(db, usable, tree) === undefined;
 }
 
 /**
@@ -64,8 +60,9 @@ export async function inspectIndex(
   readsChurn = true,
 ): Promise<IndexCheck> {
   const listedAt = Date.now();
-  const config = readUsableConfig(db, context);
-  if (config === undefined) return { mode: "full" };
+  const usable = readUsableContext(db, context);
+  if (usable === undefined) return { mode: "full" };
+  const { config } = usable;
   const look = (): IndexedFilesLook | undefined => {
     try {
       return lookAtIndexedFiles(db, config);
@@ -76,17 +73,28 @@ export async function inspectIndex(
   const { tree, seen } = hasCommit(db)
     ? await startGitTree(config, look)
     : { tree: undefined, seen: look() };
-  return inspectChanges(db, config, listedAt, tree, seen, readsChurn);
+  return inspectChanges(db, usable, listedAt, tree, seen, readsChurn);
+}
+
+export function inspectForArchive(
+  db: CodemapDatabase,
+  context: IndexContext,
+): IndexCheck {
+  const listedAt = Date.now();
+  const usable = readUsableContext(db, context);
+  return usable === undefined
+    ? { mode: "full" }
+    : inspectChanges(db, usable, listedAt, undefined);
 }
 
 function hasCommit(db: CodemapDatabase): boolean {
   return getMeta(db, "last_indexed_commit") !== "";
 }
 
-function readUsableConfig(
+function readUsableContext(
   db: CodemapDatabase,
-  context: IndexContext,
-): IndexContext["config"] | undefined {
+  given: IndexContext,
+): IndexContext | undefined {
   if (
     schemaNeedsRebuild(db) ||
     !db
@@ -100,22 +108,23 @@ function readUsableConfig(
     return undefined;
   }
 
-  const { config } = withIndexSettings(db, context);
-  return haveClonesSettingsChanged(db, config) ? undefined : config;
+  const context = withIndexSettings(db, given);
+  return haveClonesSettingsChanged(db, context.config) ? undefined : context;
 }
 
 function inspectInputs(
   db: CodemapDatabase,
-  config: IndexContext["config"],
+  context: IndexContext,
   tree: GitTree | undefined,
 ) {
   const previous = readIndexFingerprint(db);
-  const resolverInputs = readResolverInputs(config, tree);
-  const head = tree?.head ?? getCurrentCommit(config.root);
-  const current = computeIndexFingerprint(
-    config,
+  const head = context.archive
+    ? ""
+    : (tree?.head ?? getCurrentCommit(context.config.root));
+  const { resolverInputs, fingerprint: current } = readIndexInputs(
+    context,
     head,
-    resolverInputs.fingerprint,
+    tree,
   );
   if (previous?.extraction !== current.extraction) return undefined;
   return { previous, current, resolverInputs, head };
@@ -123,17 +132,18 @@ function inspectInputs(
 
 function inspectChanges(
   db: CodemapDatabase,
-  config: IndexContext["config"],
+  context: IndexContext,
   listedAt: number,
   tree: GitTree | undefined,
   look?: IndexedFilesLook,
   readsChurn = true,
 ): IndexCheck {
-  const inputs = inspectInputs(db, config, tree);
+  const { config, archive } = context;
+  const inputs = inspectInputs(db, context, tree);
   if (inputs === undefined) return { mode: "full" };
   const { previous, current, resolverInputs, head } = inputs;
 
-  const changes = getChangedFiles(db, config, tree, look);
+  const changes = getChangedFiles(db, config, tree, look, archive);
   if (changes === null || isRebuildFaster(changes)) return { mode: "full" };
   const isBehind =
     haveFilesChanged(changes) ||
@@ -168,10 +178,10 @@ export function inspectPlanIndex(
 ): PlanIndexFreshness {
   try {
     const listedAt = Date.now();
-    const config = readUsableConfig(db, context);
-    if (config === undefined) return "stale";
-    const tree = hasCommit(db) ? readGitTree(config) : undefined;
-    const check = inspectChanges(db, config, listedAt, tree);
+    const usable = readUsableContext(db, context);
+    if (usable === undefined) return "stale";
+    const tree = hasCommit(db) ? readGitTree(usable.config) : undefined;
+    const check = inspectChanges(db, usable, listedAt, tree);
     if (check.mode === undefined) return "current";
     const { snapshot } = check;
     return snapshot === undefined || haveFilesChanged(snapshot.changes)
