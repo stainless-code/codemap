@@ -251,6 +251,12 @@ export const codemapUserConfigSchema = z
           .describe(
             "Git revision (commit/tag/branch) — only commits after this ref contribute to churn. CLI `--churn-since` overrides.",
           ),
+        lines: z
+          .boolean()
+          .optional()
+          .describe(
+            "Count added and removed lines per file (`file_churn.lines_added` / `lines_removed`, shown by `churn-complexity`). Default `false`, because Git then compares every version of every file. Override at the CLI with `--with-churn-lines` (CLI wins; logs a stderr line on override).",
+          ),
         file: z
           .string()
           .min(1)

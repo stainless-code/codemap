@@ -17,6 +17,7 @@ export async function runIndexCmd(opts: {
   stateDir?: string | undefined;
   fts5Cli?: boolean | undefined;
   clonesCli?: boolean | undefined;
+  churnLinesCli?: boolean | undefined;
   churnSinceCli?: string | undefined;
   rest: string[];
 }): Promise<void> {

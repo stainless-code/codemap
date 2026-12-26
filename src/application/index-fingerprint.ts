@@ -395,6 +395,7 @@ export function computeIndexFingerprint(
       JSON.stringify([
         config.churn.halfLifeDays,
         config.churn.since,
+        config.churn.lines,
         config.churn.file,
         fileFingerprint(config.churn.file),
         head,

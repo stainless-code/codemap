@@ -74,7 +74,7 @@ Import resolution depends on every `tsconfig.json` in and above the project (or 
 | `rules`            | Declarative banned imports/calls → `rule-violations` recipe            |
 | `entryFiles`       | Globs of files that something loads without an import → `is_entry_file` in the dead-code recipes |
 | `testReads`        | Declared reads: `{test, globs}` entries so `affected` selects a test when a matching non-imported file changes |
-| `churn`            | Half-life / `since` / optional precomputed `file`                    |
+| `churn`            | Half-life / `since` / `lines` (count changed lines; CLI `--with-churn-lines`) / optional precomputed `file` |
 | `apply`            | `autoApplyRecipes` allowlist for `codemap apply`                     |
 
 Types and helpers: [API reference](/reference/api). Library entry: [Programmatic](/guides/programmatic).
