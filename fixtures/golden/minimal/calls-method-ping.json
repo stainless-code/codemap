@@ -2,7 +2,7 @@
   {
     "callee_name": "this.ping",
     "is_method_call": 1,
-    "callee_symbol_id": 78,
+    "callee_symbol_id": 84,
     "callee_resolution_kind": "same-file"
   }
 ]

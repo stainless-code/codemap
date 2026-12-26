@@ -34,6 +34,7 @@ export default defineConfig({
       callee: "console.debug",
     },
   ],
+  entryFiles: ["db/migrations/**", "**/*.credentials.ts"],
   synthesis: {
     heuristicCalls: false,
   },
@@ -49,6 +50,8 @@ Set `autoIndex: false` to disable automatic index builds and refreshes for CLI, 
 An auto-indexing query waits up to 30 seconds for pending watcher work. Set `watchSyncTimeoutMs` to change that limit. If the watcher exceeds the limit, the query returns an error and can be retried.
 
 `boundaries` and `rules` are config-derived tables, reconciled on every index pass. Both resolved sets are part of the index fingerprint, so editing them in a gitignored `.codemap/` is enough to make the next auto-indexing query refresh the tables before it reads — no `codemap --full` and no source change required.
+
+`entryFiles` names files that something loads without an import, for example migrations that a tool runs by their folder. Codemap knows such files of a few frameworks by itself; this adds yours. The patterns are SQLite GLOB, as in `boundaries`: `*` and `**` match `/` too, and `**/*.credentials.ts` doesn't match a file in the project root. `unimported-exports` and `exported-functions-without-callers` list these files last, with `is_entry_file` = 1 and `entry_rule` = `setting` (`built-in` for a file that Codemap knows by itself). Your own recipes get both from the view `framework_entry_files` (`path`, `rule`). A pattern that matches no indexed file is named in a message. A change counts from the next query on, also in a running server.
 
 `.yarn/releases/`, `.pnp.*`, `*.min.js`, `*.min.css`, and JS or CSS files of 4 KB or more with very long lines (over 500 bytes on average, in the first 64 KB) are not indexed. A full index says how many it left out. Set `skipBundledFiles: false` to index them.
 
@@ -72,6 +75,7 @@ Import resolution depends on every `tsconfig.json` in and above the project (or 
 | `clones`           | Opt-in token-level clone detection (`clone_groups` / `clone_instances`); CLI `--with-clones` wins until this changes |
 | `boundaries`       | Which folders must not import which → `codemap boundaries`, `rule-violations` recipe |
 | `rules`            | Declarative banned imports/calls → `rule-violations` recipe            |
+| `entryFiles`       | Globs of files that something loads without an import → `is_entry_file` in the dead-code recipes |
 | `synthesis`        | e.g. `heuristicCalls` for opt-in heuristic call edges                |
 | `testReads`        | Declared reads: `{test, globs}` entries so `affected` selects a test when a matching non-imported file changes |
 | `churn`            | Half-life / `since` / optional precomputed `file`                    |

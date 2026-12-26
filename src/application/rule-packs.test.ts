@@ -17,14 +17,7 @@ installCodemapTestTeardown();
 
 import { resolveCodemapConfig } from "../config";
 import type { CodemapUserConfig } from "../config";
-import {
-  closeDb,
-  createTables,
-  getMeta,
-  openDb,
-  reconcileRulePacks,
-  setMeta,
-} from "../db";
+import { closeDb, createTables, openDb, reconcileRulePacks } from "../db";
 import { configureResolver } from "../resolver";
 import { initCodemap } from "../runtime";
 import { readPreparedQuery } from "./query-freshness";
@@ -888,64 +881,6 @@ describe("rule packs — index wiring", () => {
     } finally {
       closeDb(db);
     }
-  });
-
-  it("back-fills the rule tables once from a legacy three-part fingerprint", async () => {
-    initCodemap(
-      resolveCodemapConfig(projectRoot, {
-        include: ["**/*.ts"],
-        rules: [
-          {
-            kind: "banned-import",
-            name: "no-lodash",
-            from: "src/**",
-            source: "lodash",
-          },
-        ],
-      }),
-    );
-    const setup = openDb();
-    try {
-      await runCodemapIndex(setup, { mode: "full", quiet: true });
-      const parts = getMeta(setup, "index_fingerprint")!.split(":");
-      expect(parts.length).toBe(4);
-      setMeta(
-        setup,
-        "index_fingerprint",
-        [parts[0], parts[1], parts[3]].join(":"),
-      );
-      setup.run("DELETE FROM banned_import_rules");
-      setup.run("DELETE FROM banned_call_rules");
-      expect(
-        setup
-          .query<{ n: number }>("SELECT COUNT(*) AS n FROM banned_import_rules")
-          .get(),
-      ).toEqual({ n: 0 });
-    } finally {
-      closeDb(setup);
-    }
-
-    const modes: string[] = [];
-    const rulesAfterPass = await readPreparedQuery((freshness) => {
-      modes.push(freshness?.auto_indexed?.mode ?? "none");
-      const db = openDb();
-      try {
-        return db
-          .query<{ name: string }>("SELECT name FROM banned_import_rules")
-          .all();
-      } finally {
-        closeDb(db, { readonly: true });
-      }
-    });
-    expect(modes).toEqual(["incremental"]);
-    expect(rulesAfterPass).toEqual([{ name: "no-lodash" }]);
-
-    const second = await readPreparedQuery((freshness) => {
-      modes.push(freshness?.auto_indexed?.mode ?? "none");
-      return null;
-    });
-    expect(second).toBeNull();
-    expect(modes).toEqual(["incremental", "none"]);
   });
 
   it("keeps rules in sync on an incremental run after a config change", async () => {

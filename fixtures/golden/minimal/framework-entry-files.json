@@ -1,0 +1,10 @@
+[
+  {
+    "path": "packages/kit/src/Button.stories.ts",
+    "rule": "built-in"
+  },
+  {
+    "path": "src/jobs/nightly.ts",
+    "rule": "setting"
+  }
+]

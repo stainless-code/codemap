@@ -1,5 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -15,6 +16,8 @@ import { canonicalFsPath } from "./path-containment";
 import { isReadableTsconfig } from "./tsconfig";
 
 export type { CodemapUserConfig, GateConfig } from "./config-schema";
+
+const require = createRequire(import.meta.url);
 
 /** Without a config file nobody needs the schema, and zod takes a while to load. */
 export async function validateUserConfig(
@@ -186,6 +189,12 @@ export interface ResolvedCodemapConfig {
     readonly test: string;
     readonly globs: readonly string[];
   }>;
+  /**
+   * SQLite GLOB patterns of files that something loads without an import.
+   * Reconciled into the `entry_file_globs` table on every index pass; the view
+   * `framework_entry_files` adds the files they match.
+   */
+  readonly entryFiles: readonly string[];
   /**
    * Reconciled into the `boundary_rules` table on every index pass. The
    * bundled `rule-violations` recipe matches it against every import via
@@ -374,6 +383,7 @@ export function resolveCodemapConfig(
     watchSyncTimeoutMs: user?.watchSyncTimeoutMs ?? 30_000,
     recipeRecency,
     testReads: user?.testReads ?? [],
+    entryFiles: user?.entryFiles ?? [],
     churn: {
       halfLifeDays: churnHalfLifeDays,
       since: churnSince,
@@ -458,10 +468,20 @@ export async function loadUserConfig(
   return file === undefined ? undefined : loadConfigFile(file);
 }
 
+export function fileVersion(file: string): string {
+  const { ctimeMs, size } = statSync(file);
+  return `${ctimeMs}-${size}`;
+}
+
 export async function loadConfigFile(file: string): Promise<CodemapUserConfig> {
   if (file.endsWith(".json"))
     return validateUserConfig(await readJsonFile(file));
-  const { default: exported } = await import(pathToFileURL(file).href);
+  // External: Bun before 1.5 ignores the version in the URL, and every runtime
+  // keeps a CommonJS module that way. The key isn't always the real path
+  // (`/var` on macOS, `RUNNER~1` on Windows), so the resolver names it.
+  delete require.cache[require.resolve(file)];
+  const url = `${pathToFileURL(file).href}?${fileVersion(file)}`;
+  const { default: exported } = await import(url);
   return validateExportedConfig(
     file,
     typeof exported === "function" ? await exported() : exported,

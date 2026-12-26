@@ -1,5 +1,4 @@
-import { readFileSync } from "node:fs";
-import { join, posix } from "node:path";
+import { posix } from "node:path";
 
 import { closeDb, openReadonlyDb } from "../db";
 import type { CodemapDatabase } from "../db";
@@ -8,8 +7,6 @@ import { createOwnPackages, isDeclarationFile } from "../own-packages";
 import type { NamedImport, OwnPackage } from "../own-packages";
 import { RENAMED_RECIPES } from "../renames";
 import { isStylesheet } from "../resolver";
-import { getCodemapConfig } from "../runtime";
-import { collectFiles } from "./index-engine";
 import { findMissingData } from "./missing-data";
 import { createUnfollowedImports, indexedGraph } from "./package-fallback";
 import type { ImportGraph } from "./package-fallback";
@@ -17,6 +14,7 @@ import type { QueryBindValue } from "./query-engine";
 import { enrichQueryError } from "./query-errors";
 import { getQueryRecipeParams } from "./query-recipes";
 import { topSpecifiers } from "./resolution-coverage";
+import { findUnreadFiles, UNREAD_KINDS } from "./unread-files";
 
 const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
   "unimported-exports",
@@ -106,15 +104,8 @@ function oldIgnoreCommentsNotice(
   return `Ignore comments with the old name "${old}" have no effect. Write "${recipeId}" in ${first.file_path}${others}.`;
 }
 
-const UNREAD_KINDS = ["astro", "mdx", "svelte", "vue"] as const;
-
 function unreadFilesNotice(): string | undefined {
-  const config = getCodemapConfig();
-  const files = collectFiles({
-    config: { ...config, include: [`**/*.{${UNREAD_KINDS.join(",")}}`] },
-  }).filter(
-    (path) => !path.endsWith(".mdx") || hasImport(join(config.root, path)),
-  );
+  const files = findUnreadFiles();
   const counts = UNREAD_KINDS.flatMap((kind) => {
     const n = files.filter((path) => path.endsWith(`.${kind}`)).length;
     return n === 0
@@ -124,14 +115,6 @@ function unreadFilesNotice(): string | undefined {
   if (counts.length === 0) return undefined;
   const verb = files.length === 1 ? "isn't" : "aren't";
   return `This list is unsafe: ${new Intl.ListFormat("en-GB").format(counts)} ${verb} read, so code that only they use is listed as unused.`;
-}
-
-function hasImport(file: string): boolean {
-  try {
-    return /^import\s/m.test(readFileSync(file, "utf8"));
-  } catch {
-    return false;
-  }
 }
 
 function cutNotice(

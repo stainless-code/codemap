@@ -1,5 +1,17 @@
 [
   {
+    "path": "packages/kit/src/index.ts",
+    "language": "ts",
+    "is_barrel": 1,
+    "has_side_effects": 0
+  },
+  {
+    "path": "packages/kit/src/parts.ts",
+    "language": "ts",
+    "is_barrel": 1,
+    "has_side_effects": 0
+  },
+  {
     "path": "src/bench/rename-complete/barrel.ts",
     "language": "ts",
     "is_barrel": 1,

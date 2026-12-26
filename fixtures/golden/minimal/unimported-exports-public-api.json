@@ -1,0 +1,15 @@
+[
+  {
+    "name": "spacing",
+    "kind": "value",
+    "file_path": "packages/kit/src/tokens.ts",
+    "is_default": 0,
+    "re_export_source": null,
+    "used_in_file": 0,
+    "exported_by": "public package",
+    "is_entry_file": 0,
+    "entry_rule": null,
+    "reason": "reexport_chain_possible",
+    "evidence_json": "[{\"kind\":\"reexport\",\"from_file\":\"packages/kit/src/index.ts\",\"to_file\":\"packages/kit/src/tokens.ts\",\"hops\":1,\"truncated\":0}]"
+  }
+]

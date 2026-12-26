@@ -370,7 +370,7 @@ describe("codemap query --ephemeral (CLI)", () => {
     expect(peekEphemeralDatabase()).toBeNull();
     const cm = await createCodemap({ root, ephemeral: true });
     const { rows } = await cm.queryAsync("SELECT COUNT(*) AS n FROM files");
-    expect(rows).toEqual([{ n: 59 }]);
+    expect(rows).toEqual([{ n: 70 }]);
     cm.close();
     rmSync(root, { recursive: true, force: true });
   }, 120_000);

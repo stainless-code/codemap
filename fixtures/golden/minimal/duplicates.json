@@ -7,7 +7,7 @@
     "line_end": 3,
     "body_hash": "e8d16be3d228ad8e8c6031f8519bdcebd650b1f8b98d74cc237d0fb06693e44c",
     "body_line_count": 3,
-    "duplicate_count": 4
+    "duplicate_count": 5
   },
   {
     "name": "helper",
@@ -17,7 +17,17 @@
     "line_end": 3,
     "body_hash": "e8d16be3d228ad8e8c6031f8519bdcebd650b1f8b98d74cc237d0fb06693e44c",
     "body_line_count": 3,
-    "duplicate_count": 4
+    "duplicate_count": 5
+  },
+  {
+    "name": "runNightly",
+    "kind": "function",
+    "file_path": "src/jobs/nightly.ts",
+    "line_start": 2,
+    "line_end": 4,
+    "body_hash": "e8d16be3d228ad8e8c6031f8519bdcebd650b1f8b98d74cc237d0fb06693e44c",
+    "body_line_count": 3,
+    "duplicate_count": 5
   },
   {
     "name": "ignoredExport",
@@ -27,7 +37,7 @@
     "line_end": 4,
     "body_hash": "e8d16be3d228ad8e8c6031f8519bdcebd650b1f8b98d74cc237d0fb06693e44c",
     "body_line_count": 3,
-    "duplicate_count": 4
+    "duplicate_count": 5
   },
   {
     "name": "orphanHelper",
@@ -37,7 +47,7 @@
     "line_end": 9,
     "body_hash": "e8d16be3d228ad8e8c6031f8519bdcebd650b1f8b98d74cc237d0fb06693e44c",
     "body_line_count": 3,
-    "duplicate_count": 4
+    "duplicate_count": 5
   },
   {
     "name": "legacyClient",
