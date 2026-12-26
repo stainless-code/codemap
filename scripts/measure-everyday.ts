@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { appendFileSync, rmSync } from "node:fs";
+import { appendFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -25,6 +25,9 @@ export interface EverydayResult {
 const MANY_EDITS = 200;
 const FIRST_ANSWER_LIMIT_MS = 15 * 60_000;
 const RETRY_AFTER_MS = 200;
+const STATE_DIR = ".codemap-measured";
+const EDITED =
+  "SELECT file_path FROM symbols WHERE name GLOB 'codemapMeasured*'";
 const CODE_FILES = ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"].map(
   (extension) => `*.${extension}`,
 );
@@ -63,10 +66,10 @@ export function everydayJobs(options: {
   entry: string;
   folder: string;
   commit: string;
-  stateDir: string;
   known: KnownAnswers;
 }) {
-  const { entry, folder, commit, stateDir, known } = options;
+  const { entry, folder, commit, known } = options;
+  const stateDir = join(folder, STATE_DIR);
   const jobs: Record<string, Cost> = {};
   const codemap = [entry, "--root", folder, "--state-dir", stateDir];
   let current = "";
@@ -262,7 +265,7 @@ export function everydayJobs(options: {
         "query",
         "--no-auto-index",
         "--json",
-        "SELECT file_path FROM symbols WHERE name GLOB 'codemapMeasured*'",
+        EDITED,
       ]);
       assertAnswer(check.stdout, isRight);
       return cost;
@@ -306,6 +309,21 @@ export function everydayJobs(options: {
 
     edit(known.file, 0);
     await updateJob("Update after 1 edited file", 1, isAt(known.file));
+    writeFileSync(
+      join(stateDir, "config.json"),
+      JSON.stringify({
+        gates: [
+          {
+            name: "edited",
+            sql: EDITED,
+            scope: "introduced",
+            max: MANY_EDITS,
+            level: "error",
+          },
+        ],
+      }),
+    );
+    git("add", "--", STATE_DIR);
     git(
       "-c",
       "user.name=codemap",
@@ -338,9 +356,17 @@ export function everydayJobs(options: {
         );
       },
     );
+    await cliJob(
+      `First \`gate --base\`, ${many.length} edited files`,
+      ["gate", "--base", "HEAD", "--json"],
+      (answer) => {
+        const { gates } = answer as { gates?: { rows: unknown }[] };
+        const found = rowsOf(gates?.[0]?.rows).map((row) => row.file_path);
+        return found.sort().join("\n") === [...many].sort().join("\n");
+      },
+    );
     cleanClone();
 
-    forget();
     await withServer((ask) =>
       job("MCP: start to first answer, without an index", () =>
         ask("show", { name: known.symbol }, isLookup),
@@ -350,6 +376,9 @@ export function everydayJobs(options: {
 
   function cleanClone(): void {
     git("reset", "--quiet", "--hard", commit);
+    for (const written of [stateDir, join(folder, ".codemap/audit-cache")]) {
+      rmSync(written, { recursive: true, force: true });
+    }
   }
 
   return {

@@ -294,11 +294,12 @@ One run does these jobs, in this order:
 1. **First lookup without an index:** a function by its name, with the recipe `find-call-sites` for its callers and then, again without an index, with `codemap show`.
 2. **On the finished index:** `show`, `impact` (direct callers) and the recipe `fan-in`, which reads the whole repository. First from the command line, then from one running MCP server. The server's time to its first answer counts from the start of its process.
 3. **Updates:** `codemap` after one edited file, a query after that edit was committed, and `codemap` after 200 more edited files.
-4. **The MCP server without an index,** from its start to the first right answer.
+4. **A base:** the first `gate --base HEAD` with those 200 edited files, which makes the index of the base commit.
+5. **The MCP server without an index,** from its start to the first right answer.
 
 - **Checking for changes:** `query` first looks for changed files, on the command line and in the server. `show` and `impact` answer from the finished index as it is, so their times contain no such check.
 - **Edits** are the same in every run: a small function at the end of the same files. The clone is reset afterwards.
-- **Answers are checked.** A wrong or empty one fails the run and names the job. The known answers are in [`fixtures/benchmark/repositories.json`](../fixtures/benchmark/repositories.json), for the pinned commits, and were not taken from codemap: the place of a definition was read in the source, and the importers of a file were counted from the import lines. For `impact`, `git grep` counts the calling files during the run. An update must list exactly the edited files.
+- **Answers are checked.** A wrong or empty one fails the run and names the job. The known answers are in [`fixtures/benchmark/repositories.json`](../fixtures/benchmark/repositories.json), for the pinned commits, and were not taken from codemap: the place of a definition was read in the source, and the importers of a file were counted from the import lines. For `impact`, `git grep` counts the calling files during the run. An update and the gate must list exactly the edited files.
 - **Pick a new symbol with care** when a commit moves: only one definition, and callers that `git grep` finds in code files. `impact` lists callers by name, so callers with the same name, such as two test files that call at the top level, show up as one.
 - **Git history:** the clone of n8n has its full history for these jobs (30,311 commits, a download of about 700 MB). The others have one commit, so their query after a commit reads almost no history.
 - **Memory** of a command is the highest of the samples and what the system reports for its process. Between two questions to a running server it is the server's.
