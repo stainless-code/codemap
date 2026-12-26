@@ -1260,7 +1260,7 @@ describe("createCodemap", () => {
             "SELECT value FROM meta WHERE key = 'churn_config_fingerprint'",
           )
         ).rows,
-      ).toEqual([{ value: "30||contents" }]);
+      ).toEqual([{ value: "30||no-lines" }]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

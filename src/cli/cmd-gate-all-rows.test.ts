@@ -406,7 +406,7 @@ const GROUPS: Record<string, string> = {
 };
 
 it("counts every row of every bundled recipe that shows only a part by default", () => {
-  const settings = { clones: { enabled: true } };
+  const settings = { churn: { lines: true }, clones: { enabled: true } };
   const root = project({
     ...largeProject(),
     [CONFIG]: JSON.stringify(settings),
