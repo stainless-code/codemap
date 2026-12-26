@@ -476,9 +476,10 @@ export function fileVersion(file: string): string {
 export async function loadConfigFile(file: string): Promise<CodemapUserConfig> {
   if (file.endsWith(".json"))
     return validateUserConfig(await readJsonFile(file));
-  // External: Bun before 1.5 caches a module by its real path and ignores the
-  // version in the URL, and every runtime keeps a CommonJS module that way.
-  delete require.cache[canonicalFsPath(file)];
+  // External: Bun before 1.5 ignores the version in the URL, and every runtime
+  // keeps a CommonJS module that way. The key isn't always the real path
+  // (`/var` on macOS, `RUNNER~1` on Windows), so the resolver names it.
+  delete require.cache[require.resolve(file)];
   const url = `${pathToFileURL(file).href}?${fileVersion(file)}`;
   const { default: exported } = await import(url);
   return validateExportedConfig(
