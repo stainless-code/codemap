@@ -30,10 +30,7 @@ import {
 import { tempDirs } from "../test-helpers/temp-dirs";
 import { handleRequest } from "./http-server";
 import { createMcpServer } from "./mcp-server";
-import {
-  getQueryRecipeIdentity,
-  listQueryRecipeCatalog,
-} from "./query-recipes";
+import { listQueryRecipeCatalog } from "./query-recipes";
 import { answerPreparedRecipe } from "./tool-handlers";
 import type { QueryRecipeArgs } from "./tool-handlers";
 
@@ -438,25 +435,6 @@ describe("bundled recipes that measure", () => {
     listQueryRecipeCatalog().filter(
       ({ measure, source }) => measure !== undefined && source === "bundled",
     );
-
-  it("tell their rows apart by the thing, never by a number", () => {
-    expect(
-      Object.fromEntries(
-        measuring().map(({ id }) => [id, getQueryRecipeIdentity(id)]),
-      ),
-    ).toEqual({
-      "churn-complexity": ["file_path", "parent_name", "symbol_name"],
-      "exports-by-coverage": ["file_path", "name"],
-      "fan-in": ["to_path"],
-      "fan-out": ["from_path"],
-      "files-by-coverage": ["file_path"],
-      "files-by-duplicated-tokens": ["file_path"],
-      "files-largest": ["path"],
-      "functions-by-cognitive-complexity": ["file_path", "parent_name", "name"],
-      "large-functions": ["file_path", "parent_name", "name"],
-      "symbols-by-crap-score": ["file_path", "parent_name", "name"],
-    });
-  });
 
   it("add the same columns and change nothing else", async () => {
     writeProjectFiles(root, {

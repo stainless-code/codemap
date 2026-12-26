@@ -1,6 +1,10 @@
 ---
 anchor: symbol
 category: Symbol & reference lookup
+identity:
+  - file_path
+  - caller_name
+  - callee_name
 params:
   - name: callee
     type: string

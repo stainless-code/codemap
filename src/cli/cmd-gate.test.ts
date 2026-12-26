@@ -319,16 +319,10 @@ const complexityRecipe = "functions-by-cognitive-complexity";
 const namesAndScores = (rows: Record<string, unknown>[]) =>
   rows.map((row) => [row.name, row.cognitive_complexity]);
 
-const newComplexFunctions = {
-  gates: [
-    {
-      name: "complex",
-      recipe: complexityRecipe,
-      scope: "introduced",
-      level: "error",
-    },
-  ],
-};
+const introducedGate = (recipe: string) => ({
+  gates: [{ name: recipe, recipe, scope: "introduced", level: "error" }],
+});
+const newComplexFunctions = introducedGate(complexityRecipe);
 
 it("counts a function that crosses the limit as introduced, not one whose number changed", () => {
   const base = history(complexityAtHead, {
@@ -352,6 +346,31 @@ it("reports the method that crossed the limit, not its namesake in another class
     count: 1,
     rows: [{ parent_name: "New", name: "run", cognitive_complexity: 55 }],
   });
+});
+
+const oldExport = "export function old(a: number) { return a; }\n";
+
+it("counts a new export without an importer, not an old one that its own file now uses", () => {
+  const base = history(`${oldExport}old(1);\nexport const added = 1;\n`, {
+    baseSource: oldExport,
+    config: introducedGate("unimported-exports"),
+  });
+  const { rows } = scopedGate(base);
+  expect(rows).toMatchObject([{ name: "added", used_in_file: 0 }]);
+  expect(rows).toHaveLength(1);
+});
+
+it("counts a new function without a caller, not an old one whose coverage is now measured", () => {
+  const base = history(`${oldExport}export function added() {}\n`, {
+    baseSource: oldExport,
+    config: introducedGate("exported-functions-without-callers"),
+  });
+  const report = join(root, "lcov.info");
+  writeFileSync(report, "SF:entry.ts\nDA:1,0\nDA:2,0\nend_of_record\n");
+  expect(run("ingest-coverage", report).code).toBe(0);
+  const { rows } = scopedGate(base);
+  expect(rows).toMatchObject([{ name: "added", coverage_pct: 0 }]);
+  expect(rows).toHaveLength(1);
 });
 
 it("compares a baseline of a measuring recipe by the function, not by its number", () => {

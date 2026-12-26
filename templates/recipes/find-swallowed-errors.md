@@ -1,6 +1,9 @@
 ---
 anchor: global
 category: Code shape
+identity:
+  - file_path
+  - catch_param
 params: []
 actions:
   - type: navigate-to-swallowed-errors

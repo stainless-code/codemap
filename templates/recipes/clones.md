@@ -1,6 +1,8 @@
 ---
 anchor: global
 category: Code shape
+identity:
+  - file_path
 params:
   - name: min_tokens
     type: number

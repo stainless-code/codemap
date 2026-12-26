@@ -1,6 +1,11 @@
 ---
 anchor: global
 category: Symbol & reference lookup
+identity:
+  - file_path
+  - target_kind
+  - target_name
+  - name
 params:
   - name: name
     type: string

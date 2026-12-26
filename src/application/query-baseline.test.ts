@@ -62,7 +62,7 @@ describe("compareQueryBaseline", () => {
     expect(payload.removed).toEqual([{ name: "bar" }]);
   });
 
-  it("shows a changed value as added and removed for a non-edit recipe", () => {
+  it("shows a changed value as added and removed for a recipe without an identity", () => {
     const db = openDb();
     try {
       upsertQueryBaseline(db, {
@@ -81,7 +81,7 @@ describe("compareQueryBaseline", () => {
       baselineName: "changed",
       isMeasured: true,
       sql: "SELECT name, line_start FROM symbols ORDER BY name",
-      recipeId: "public-api",
+      recipeId: "find-console-calls",
     });
     expect("error" in payload).toBe(false);
     if ("error" in payload) return;

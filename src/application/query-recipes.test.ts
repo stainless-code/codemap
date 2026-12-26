@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,12 +9,14 @@ import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 installCodemapTestTeardown();
 
 import { resolveCodemapConfig } from "../config";
-import { initCodemap } from "../runtime";
+import { closeDb, createTables, openDb } from "../db";
+import { getDatabasePath, initCodemap } from "../runtime";
 import {
   _resetRecipesCacheForTests,
   buildRecipeScope,
   getQueryRecipeActions,
   getQueryRecipeCatalogEntry,
+  getQueryRecipeIdentity,
   getQueryRecipeSql,
   isMentionsOnlyRecipe,
   listQueryRecipeCatalog,
@@ -52,6 +55,91 @@ describe("a renamed recipe", () => {
     expect(unknownQueryRecipeMessage(old)).toBe(
       `codemap: "${old}" is now called "${renamed}".`,
     );
+  });
+});
+
+const EVERY_COLUMN = undefined;
+const ROW_IDENTITIES = {
+  "call-path": "file_path caller_name callee_name via",
+  "churn-complexity": "file_path parent_name symbol_name",
+  "circular-imports": "file_path",
+  clones: "file_path",
+  "copies-of-file": "copy_file",
+  "deprecated-symbols": "file_path name kind used_in",
+  duplicates: "file_path name kind",
+  "env-var-audit": "env_var",
+  "exported-functions-without-callers": "file_path name",
+  "exports-by-coverage": "file_path name",
+  "fan-in": "to_path",
+  "fan-out": "from_path",
+  "files-by-coverage": "file_path",
+  "files-by-duplicated-tokens": "file_path",
+  "files-largest": "path",
+  "find-await-in-loop": "file_path awaited_expression",
+  "find-barrel-files": "path",
+  "find-by-param-type": "file_path owner_kind owner_name name",
+  "find-call-sites": "file_path caller_name callee_name",
+  "find-console-calls": EVERY_COLUMN,
+  "find-decorator-usage": "file_path target_kind target_name name",
+  "find-dynamic-imports": "file_path source_kind source_text",
+  "find-export-sites": "file_path name kind",
+  "find-import-sites": "file_path source imported_name local_name",
+  "find-jsx-usages": "file_path component_name",
+  "find-references": EVERY_COLUMN,
+  "find-skipped-tests": "file_path kind name status",
+  "find-swallowed-errors": "file_path catch_param",
+  "find-symbol-references": "file_path kind is_write scope_kind scope_owner",
+  "functions-by-cognitive-complexity": "file_path parent_name name",
+  "importers-of-file": "file_path kind",
+  "index-summary": EVERY_COLUMN,
+  "large-functions": "file_path parent_name name",
+  "migrate-deprecated": "file_path before_pattern after_pattern location_kind",
+  "migrate-import-source": EVERY_COLUMN,
+  "migrate-jsx-prop": EVERY_COLUMN,
+  "package-usage": "package name",
+  "public-api": "name kind",
+  "rename-preview": "file_path before_pattern after_pattern location_kind",
+  "rule-violations": "file_path kind rule_name matched_value",
+  "symbols-by-crap-score": "file_path parent_name name",
+  "tests-by-file": "file_path framework",
+  "type-ancestors": "ancestor_file_path ancestor_name relation",
+  "type-descendants": "descendant_file_path descendant_name relation",
+  "unimported-exports": "file_path name kind",
+  "unused-imports": "file_path source unused_names",
+  "visibility-tags": "file_path name kind visibility",
+};
+
+describe("bundled recipes", () => {
+  it("each say which columns name the row, or that all of them do", () => {
+    expect(
+      Object.fromEntries(
+        listQueryRecipeIds().map((id) => [
+          id,
+          getQueryRecipeIdentity(id)?.join(" "),
+        ]),
+      ),
+    ).toStrictEqual(ROW_IDENTITIES);
+  });
+
+  it("have every column that names the row in their result", () => {
+    const db = openDb();
+    try {
+      createTables(db);
+    } finally {
+      closeDb(db);
+    }
+    const index = new Database(getDatabasePath(), { readonly: true });
+    try {
+      const missing = listQueryRecipeIds().flatMap((id) => {
+        const { columnNames } = index.query(getQueryRecipeSql(id) ?? "");
+        return (getQueryRecipeIdentity(id) ?? [])
+          .filter((column) => !columnNames.includes(column))
+          .map((column) => `${id}: ${column}`);
+      });
+      expect(missing).toEqual([]);
+    } finally {
+      index.close();
+    }
   });
 });
 

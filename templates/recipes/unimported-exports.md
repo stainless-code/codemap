@@ -1,6 +1,10 @@
 ---
 anchor: global
 category: Usage & boundaries
+identity:
+  - file_path
+  - name
+  - kind
 params:
   - name: path_prefix
     type: string

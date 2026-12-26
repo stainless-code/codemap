@@ -1,6 +1,11 @@
 ---
 anchor: global
 category: Usage & boundaries
+identity:
+  - file_path
+  - name
+  - kind
+  - used_in
 params:
   - name: places
     type: boolean

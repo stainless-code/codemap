@@ -1,6 +1,11 @@
 ---
 anchor: symbol
 category: Apply / migrate
+identity:
+  - file_path
+  - before_pattern
+  - after_pattern
+  - location_kind
 params:
   - name: symbol
     type: string
