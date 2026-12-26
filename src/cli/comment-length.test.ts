@@ -170,15 +170,16 @@ describe("the comment of a gate", () => {
   });
 
   it("says so when not even the names of the gates fit", () => {
-    const gates = numbers(3000).map((i) =>
-      failing(`a gate with number ${i}`, "SELECT path FROM files LIMIT 1"),
+    const gates = numbers(400).map((i) =>
+      failing(`${"long ".repeat(40)}${i}`, "SELECT path FROM files LIMIT 1"),
     );
-    for (const markdown of gateComments(gates)) {
+    const comments = gateComments(gates);
+    for (const markdown of comments) {
       expectFits(markdown);
       expect(markdown).toContain("too long for a comment");
       expect(markdown).toContain("`codemap gate --json`");
     }
-    expect(gateComments(gates)[0]).toContain("Status: fail");
+    expect(comments[0]).toContain("Status: fail");
   });
 
   it("says which command lists the rows beyond the first 50", () => {
