@@ -123,6 +123,7 @@ import {
   persistCloneDetection,
 } from "./clone-detection";
 import { persistModuleCycles } from "./cycles-engine";
+import { persistPackages } from "./declared-packages";
 import { hydrateEditRows } from "./edit-rows";
 import { appendIndexError } from "./error-log";
 import { persistFileBarrelFlags } from "./file-graph-flags";
@@ -138,7 +139,6 @@ import {
 } from "./heritage-resolver";
 import { reportIndexProgress } from "./index-lock";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
-import { persistPackageEntries } from "./package-entries";
 import type { PhaseRecorder } from "./phase-recorder";
 import type { QueryBindValue } from "./query-engine";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
@@ -283,7 +283,10 @@ function listGitFiles(root: string): Set<string> | undefined {
 
 /** `ts` as `[tT][sS]`: ignoring case in the glob library would also skip `Build`. */
 export const DEFAULT_INCLUDE_GLOBS = DEFAULT_INCLUDE_PATTERNS.map((pattern) =>
-  pattern.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`),
+  pattern.replace(
+    /[a-z]/gi,
+    (letter) => `[${letter.toLowerCase()}${letter.toUpperCase()}]`,
+  ),
 );
 
 /**
@@ -1222,7 +1225,8 @@ interface UpdateScope {
   heritage: string[];
   calls: string[];
   callers: string[];
-  packages: boolean;
+  changed: string[];
+  filesMoved: boolean;
   cycles: boolean;
   reExports: boolean;
   imports: boolean;
@@ -1543,11 +1547,8 @@ export async function indexFiles(
       ],
       calls: [...seenByAll, ...seenByCalls],
       callers: seenByCalls.length > 0 ? expand(seenByCalls) : [],
-      packages:
-        filesMoved ||
-        changedModulePaths.some(
-          (path) => posix.basename(path) === "package.json",
-        ),
+      changed: changedBindingPaths,
+      filesMoved,
       cycles: filesMoved || changes.some(({ edgesChanged }) => edgesChanged),
       reExports:
         filesMoved || changes.some(({ movedNames }) => movedNames.size > 0),
@@ -1576,7 +1577,12 @@ export async function indexFiles(
   setMeta(db, "project_root", root);
 
   persistFileBarrelFlags(db, update?.parsed);
-  if (update?.packages !== false) persistPackageEntries(db, root);
+  persistPackages(
+    db,
+    root,
+    update?.changed ?? safeFilePaths,
+    update?.filesMoved ?? true,
+  );
 
   if (update === undefined) {
     phases?.enter("bindings");

@@ -1,18 +1,8 @@
-import { readFileSync } from "node:fs";
-import { join, posix } from "node:path";
+import { posix } from "node:path";
 
 import type { CodemapDatabase } from "../db";
 import { exportedFiles } from "../own-packages";
-
-interface Manifest {
-  name?: unknown;
-  private?: unknown;
-  exports?: unknown;
-  main?: unknown;
-  module?: unknown;
-  types?: unknown;
-  typings?: unknown;
-}
+import type { Manifest } from "./package-manifests";
 
 interface Entry {
   subpath: string;
@@ -31,62 +21,47 @@ const EXTENSIONS = [
 ] as const;
 const BUILD_FOLDERS = /^(?:dist|build|lib|out|esm|cjs)\//;
 
-export function persistPackageEntries(db: CodemapDatabase, root: string): void {
-  const indexed = new Set(
-    db
-      .query<{ path: string }>("SELECT path FROM files")
-      .all()
-      .map(({ path }) => path),
-  );
-  const rows: (string | number | null)[][] = [];
-  for (const manifestPath of indexed) {
-    if (posix.basename(manifestPath) !== "package.json") continue;
-    const manifest = readManifest(join(root, manifestPath));
-    if (manifest === undefined) continue;
-    const name = typeof manifest.name === "string" ? manifest.name : null;
-    const isPrivate = manifest.private === true ? 1 : 0;
-    const folder = posix.dirname(manifestPath);
-    rows.push([manifestPath, name, isPrivate, "package", null, null]);
-    for (const { subpath, target } of declaredEntries(manifest)) {
-      for (const { file, star } of sourcesOf(folder, target, indexed)) {
-        const own =
-          star === undefined ? subpath : subpath.replaceAll("*", () => star);
-        rows.push([manifestPath, name, isPrivate, "export", own, file]);
-      }
-    }
-  }
-  db.transaction(() => {
-    db.run("DELETE FROM package_entries");
-    for (const row of rows) {
-      db.run(
-        "INSERT INTO package_entries (declared_in, package_name, is_private, kind, subpath, file_path) VALUES (?, ?, ?, ?, ?, ?)",
-        row,
+export function insertPackageEntries(
+  db: CodemapDatabase,
+  { path, fields }: Manifest,
+  indexed: ReadonlySet<string>,
+): void {
+  const name = typeof fields.name === "string" ? fields.name : null;
+  const isPrivate = fields.private === true ? 1 : 0;
+  const insert = (
+    kind: "package" | "export",
+    subpath: string | null,
+    file: string | null,
+  ): void => {
+    db.run(
+      "INSERT INTO package_entries (declared_in, package_name, is_private, kind, subpath, file_path) VALUES (?, ?, ?, ?, ?, ?)",
+      [path, name, isPrivate, kind, subpath, file],
+    );
+  };
+  insert("package", null, null);
+  for (const { subpath, target } of declaredEntries(fields)) {
+    for (const { file, star } of sourcesOf(
+      posix.dirname(path),
+      target,
+      indexed,
+    )) {
+      insert(
+        "export",
+        star === undefined ? subpath : subpath.replaceAll("*", () => star),
+        file,
       );
     }
-  })();
-}
-
-function readManifest(file: string): Manifest | undefined {
-  try {
-    const manifest: unknown = JSON.parse(
-      readFileSync(file, "utf8").replace(/^\uFEFF/, ""),
-    );
-    return typeof manifest === "object" && manifest !== null
-      ? manifest
-      : undefined;
-  } catch {
-    return undefined;
   }
 }
 
-function declaredEntries(manifest: Manifest): Entry[] {
+function declaredEntries(fields: Manifest["fields"]): Entry[] {
   const entries: Entry[] = [];
   const add = (subpath: string, value: unknown): void => {
     for (const target of exportedFiles(value)) {
       entries.push({ subpath, target });
     }
   };
-  const { exports, main, module, types, typings } = manifest;
+  const { exports, main, module, types, typings } = fields;
   if (isSubpathMap(exports)) {
     for (const [subpath, value] of Object.entries(exports)) add(subpath, value);
   } else {

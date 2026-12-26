@@ -112,11 +112,7 @@ function inspectInputs(
   const previous = readIndexFingerprint(db);
   const resolverInputs = readResolverInputs(config, tree);
   const head = tree?.head ?? getCurrentCommit(config.root);
-  const current = computeIndexFingerprint(
-    config,
-    head,
-    resolverInputs.fingerprint,
-  );
+  const current = computeIndexFingerprint(config, head, resolverInputs);
   if (previous?.extraction !== current.extraction) return undefined;
   return { previous, current, resolverInputs, head };
 }
@@ -140,7 +136,8 @@ function inspectChanges(
     isConfiguredAnew(db, config) ||
     previous.boundaries !== current.boundaries ||
     previous.rules !== current.rules ||
-    previous.entryFiles !== current.entryFiles;
+    previous.entryFiles !== current.entryFiles ||
+    previous.installed !== current.installed;
   const isChurnBehind = previous.churn !== current.churn;
   const hasMoved = getMeta(db, "last_indexed_commit") !== head;
   if (!isBehind && !(isChurnBehind && (readsChurn || hasMoved))) return {};

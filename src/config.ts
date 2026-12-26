@@ -40,8 +40,16 @@ export const DEFAULT_INCLUDE_PATTERNS = [
   "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
   "**/*.css",
   "**/*.{md,mdx,mdc}",
-  "**/*.{json,yml,yaml}",
+  "**/*.{json,yml,yaml,toml,prisma}",
   "**/*.sh",
+  "**/.*rc",
+  "**/Dockerfile*",
+  "**/Makefile",
+  "**/pre-commit",
+  "**/pre-push",
+  "**/commit-msg",
+  // External: can hold a token, https://docs.npmjs.com/cli/configuring-npm/npmrc
+  "!**/.npmrc",
 ] as const;
 
 /** The default patterns also take `B.TS`; own patterns are matched as written. */

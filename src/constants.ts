@@ -13,6 +13,8 @@ export const LANG_MAP: Record<string, string> = {
   ".mdc": "mdc",
   ".yml": "yaml",
   ".yaml": "yaml",
+  ".toml": "toml",
+  ".prisma": "prisma",
   ".txt": "txt",
   ".json": "json",
   ".sh": "sh",

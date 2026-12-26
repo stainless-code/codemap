@@ -27,6 +27,7 @@ const CUT_RECIPES: ReadonlySet<string> = new Set([
   ...DEAD_CODE_RECIPES,
   "public-api",
   "package-usage",
+  "package-mismatches",
   "importers-of-file",
   "copies-of-file",
 ]);
@@ -65,7 +66,16 @@ export function readAnswerNotices(
       notices.push(
         ...[
           isDeadCode ? unfollowedImportsNotice(db, root, recipeId) : undefined,
-          isDeadCode ? unreadFilesNotice() : undefined,
+          isDeadCode
+            ? unreadFilesNotice(
+                "so code that only they use is listed as unused",
+              )
+            : undefined,
+          recipeId === "package-mismatches"
+            ? unreadFilesNotice(
+                "so a package that only they import is listed as not imported",
+              )
+            : undefined,
           isDeadCode ? oldIgnoreCommentsNotice(db, recipeId) : undefined,
           cutNotice(db, sql, recipeId, bindValues, changedFiles),
         ].filter((notice) => notice !== undefined),
@@ -108,7 +118,7 @@ function oldIgnoreCommentsNotice(
 
 const UNREAD_KINDS = ["astro", "mdx", "svelte", "vue"] as const;
 
-function unreadFilesNotice(): string | undefined {
+function unreadFilesNotice(effect: string): string | undefined {
   const config = getCodemapConfig();
   const files = collectFiles({
     config: { ...config, include: [`**/*.{${UNREAD_KINDS.join(",")}}`] },
@@ -123,7 +133,7 @@ function unreadFilesNotice(): string | undefined {
   });
   if (counts.length === 0) return undefined;
   const verb = files.length === 1 ? "isn't" : "aren't";
-  return `This list is unsafe: ${new Intl.ListFormat("en-GB").format(counts)} ${verb} read, so code that only they use is listed as unused.`;
+  return `This list is unsafe: ${new Intl.ListFormat("en-GB").format(counts)} ${verb} read, ${effect}.`;
 }
 
 function hasImport(file: string): boolean {

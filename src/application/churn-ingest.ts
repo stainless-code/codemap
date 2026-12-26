@@ -104,6 +104,7 @@ export interface ChurnRefreshOptions {
   churnFile?: string | null;
   mode?: ChurnRefreshMode;
   changedPaths?: string[];
+  commit?: string;
   history?: ChurnHistory | undefined;
 }
 
@@ -796,8 +797,12 @@ export function refreshFileChurn(
     };
   };
 
-  const head = resolveGitHead(projectRoot);
   const prevHead = getMeta(db, META_CHURN_INDEXED_COMMIT) ?? null;
+  const prevDay = getMeta(db, META_CHURN_INDEXED_DAY);
+  const head =
+    prevHead !== null && prevHead === options?.commit && prevDay !== undefined
+      ? { commit: prevHead, day: Number(prevDay) }
+      : resolveGitHead(projectRoot);
   const localHistory = readLocalHistory(projectRoot);
   const fp = churnFingerprint(halfLifeDays, since ?? null, localHistory);
 
@@ -855,7 +860,7 @@ export function refreshFileChurn(
   if (head && options?.changedPaths && storedFp === fp && !since) {
     const touched = pathsOfNewCommits(db, projectRoot, prevHead, head.commit);
     if (touched !== undefined) {
-      if (getMeta(db, META_CHURN_INDEXED_DAY) !== String(head.day)) {
+      if (prevDay !== String(head.day)) {
         weighAgain(db, head.day, halfLifeDays);
       }
       const scopePaths = [...new Set([...options.changedPaths, ...touched])];

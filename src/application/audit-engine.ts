@@ -391,7 +391,11 @@ export function withBaseIndex<T>(
       projectRoot: indexed.root,
       sha,
       settings: JSON.stringify([
-        computeIndexFingerprint(indexed, sha, ""),
+        computeIndexFingerprint(indexed, sha, {
+          fingerprint: "",
+          installed: "",
+          tsconfigFiles: [],
+        }),
         indexed.clones,
       ]),
       reindex: makeWorktreeReindex({

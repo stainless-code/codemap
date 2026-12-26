@@ -381,7 +381,8 @@ function extensionText(part: string): string | undefined {
 function nameText(part: string): string | undefined {
   if (part === "*") return "[^/]+";
   if (part === "**") return ".+";
-  return /[*?[\]{}()|\\]/.test(part) ? undefined : escapeRegExpText(part);
+  if (/\*\*|[?[\]{}()|\\]/.test(part)) return undefined;
+  return part.split("*").map(escapeRegExpText).join("[^/]*");
 }
 
 function includePatternText(

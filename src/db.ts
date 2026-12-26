@@ -696,6 +696,72 @@ export function createTables(db: CodemapDatabase) {
       file_path     TEXT REFERENCES files(path) ON DELETE CASCADE
     ) STRICT;
 
+    CREATE TABLE IF NOT EXISTS declared_packages (
+      declared_in TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+      package     TEXT NOT NULL,
+      kind        TEXT NOT NULL CHECK (kind IN ('dependencies','devDependencies','peerDependencies','optionalDependencies')),
+      version     TEXT NOT NULL,
+      imported_as TEXT NOT NULL,
+      short_name  TEXT,
+      commands    TEXT,
+      PRIMARY KEY (declared_in, package, kind)
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE IF NOT EXISTS config_words (
+      file_path   TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+      word        TEXT NOT NULL,
+      line_number INTEGER,
+      PRIMARY KEY (file_path, word)
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE VIEW IF NOT EXISTS package_mentions AS
+    WITH names(package, word) AS (
+      SELECT package, package FROM declared_packages
+      UNION
+      SELECT package, imported_as FROM declared_packages
+      UNION
+      SELECT package, short_name FROM declared_packages WHERE short_name IS NOT NULL
+      UNION
+      SELECT d.package, c.value FROM declared_packages d, json_each(d.commands) c
+    )
+    SELECT n.package, w.file_path, MIN(w.line_number) AS line_number, w.word
+    FROM config_words w
+    JOIN names n ON n.word = w.word
+    GROUP BY n.package, w.file_path;
+
+    CREATE VIEW IF NOT EXISTS package_imports AS
+    WITH sources(file_path, line_number, source, is_type_only, is_installed) AS (
+      SELECT file_path, line_number, source, is_type_only, resolved_path IS NOT NULL
+      FROM imports
+      WHERE resolved_path IS NULL OR instr(resolved_path, 'node_modules/') > 0
+      UNION ALL
+      SELECT file_path, line_start, re_export_source, 0, NULL
+      FROM exports
+      WHERE is_re_export = 1 AND re_export_resolved_path IS NULL
+      UNION ALL
+      SELECT file_path, line_start, source_text, 0, resolved_path IS NOT NULL
+      FROM dynamic_imports
+      WHERE source_kind = 'literal'
+        AND (resolved_path IS NULL OR instr(resolved_path, 'node_modules/') > 0)
+    ),
+    named AS (
+      SELECT *, substr(source, 1, instr(source || '/', '/') - 1) AS first_part
+      FROM sources
+      WHERE source NOT GLOB '[./#~]*' AND source NOT GLOB '@/*' AND source <> ''
+        AND (source NOT GLOB '*:*' OR source GLOB 'node:*')
+    )
+    SELECT file_path, line_number,
+      CASE
+        WHEN source GLOB 'node:*' OR first_part IN (
+          'assert','async_hooks','buffer','child_process','cluster','console','constants','crypto','dgram','diagnostics_channel','dns','domain','events','fs','http','http2','https','inspector','module','net','os','path','perf_hooks','process','punycode','querystring','readline','repl','stream','string_decoder','sys','timers','tls','trace_events','tty','url','util','v8','vm','wasi','worker_threads','zlib'
+        ) THEN 'node'
+        WHEN source GLOB '@*' THEN first_part || '/' ||
+          substr(source, length(first_part) + 2, instr(substr(source, length(first_part) + 2) || '/', '/') - 1)
+        ELSE first_part
+      END AS package,
+      is_type_only, is_installed
+    FROM named;
+
     CREATE TABLE IF NOT EXISTS entry_file_globs (
       glob TEXT PRIMARY KEY
     ) STRICT, WITHOUT ROWID;
@@ -1026,7 +1092,11 @@ export function dropAll(db: CodemapDatabase) {
   db.run(`
     DROP VIEW IF EXISTS framework_entry_files;
     DROP VIEW IF EXISTS test_files;
+    DROP VIEW IF EXISTS package_imports;
+    DROP VIEW IF EXISTS package_mentions;
     DROP TABLE IF EXISTS entry_file_globs;
+    DROP TABLE IF EXISTS config_words;
+    DROP TABLE IF EXISTS declared_packages;
     DROP TABLE IF EXISTS package_entries;
     DROP TABLE IF EXISTS parse_errors;
     DROP TABLE IF EXISTS jsdoc_tags;

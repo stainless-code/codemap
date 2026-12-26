@@ -1,0 +1,89 @@
+---
+anchor: global
+category: Usage & boundaries
+identity:
+  - file_path
+  - package
+  - finding
+params:
+  - name: path_prefix
+    type: string
+    required: false
+    default: ""
+    description: Optional prefix of the package.json path, for example a folder such as apps/web/ (default ""; a literal prefix, not a LIKE pattern)
+  - name: finding
+    type: string
+    required: false
+    default: ""
+    description: Only `declared, not imported` or only `imported, not declared` (default both)
+  - name: include_known_uses
+    type: boolean
+    required: false
+    default: true
+    description: When false, leave out declared packages that a script or config file names, or that a file imports where they are not declared.
+  - name: row_limit
+    type: number
+    required: false
+    default: 50
+    description: Maximum rows to return (default 50; -1 for all)
+actions:
+  - type: review-packages
+    auto_fixable: false
+    description: "`evidence` says what was found and `found_at` where. `declared, not imported` with `no mention found`: no import, script or config file in the project names the package. Something can still need it: a peer dependency, a plugin that its tool finds by itself, or a command that code starts. `imported, not declared`: no package.json above the file declares the package."
+---
+
+Where `package.json` files and imports disagree, in both directions: packages that are declared and not imported, and packages that are imported and not declared.
+
+```bash
+codemap query --recipe package-mismatches
+codemap query --recipe package-mismatches --params include_known_uses=false,path_prefix=apps/web/
+codemap query --recipe package-mismatches --params "finding=imported, not declared"
+```
+
+## What counts
+
+An import, a script or a config file counts for the nearest `package.json` above it that declares the package. When none above it does, it counts for every one that declares the package.
+
+- `dependencies`, `devDependencies`, `peerDependencies` and `optionalDependencies` are read. `declared_as` names them.
+- Imports, `export … from`, `require` and literal `import()` count, also of a sub-path. An import of `x` counts for `@types/x` too.
+- The project's own packages, `workspace:` versions and Node built-ins are left out.
+
+`evidence` for `declared, not imported`:
+
+- **`no mention found`**: nothing in the project imports the package, and no script or config file names it or one of its commands.
+- **`used only below another package.json that declares it`**: the same for this `package.json`, but another part of the project declares and uses the package.
+- **`not installed, so its commands are not known`**: the name was not found, but a script can run a command with another name, as `tsc` of `typescript`.
+- **`imported where it is not declared`**: a file imports it, and no `package.json` above that file declares it.
+- **`named in a script or config file`**: `found_at` is the first place.
+
+`import_files` counts the files in the whole project that import the package.
+
+`evidence` for `imported, not declared`: whether the package was found in `node_modules`, or whether only `@types/x` is declared. `file_path` is the nearest `package.json`, `found_at` the first import below it, `import_files` the number of files below it that import the package. Files without a `package.json` above them are left out.
+
+## What is not seen
+
+- A command that code starts, for example `spawn("biome")`.
+- `import("x").T` in a type, `/// <reference types="x" />`, and `require.resolve("x")` outside of config files.
+- A plugin or peer dependency that another package loads without a config that names it.
+- Files that aren't indexed. Messages name `.vue`, `.svelte`, `.astro` and `.mdx` files, packages that aren't installed, and a `package.json` that can't be read. The command line prints them to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`.
+
+Config files are indexed files next to a `package.json`, at the root, below a folder that starts with a dot, or with a name that starts with a dot or contains `config`, and every `Dockerfile`, `Makefile` and `.sh` file. In CSS files only `@plugin` counts. Comments that start with `#`, Markdown and lock files don't count.
+
+## As a gate
+
+This one finds a package that a pull request adds and doesn't import, and an import that it adds without a declaration:
+
+```json
+{
+  "gates": {
+    "package-mismatches": {
+      "scope": "introduced",
+      "params": { "include_known_uses": false }
+    }
+  }
+}
+```
+
+## Your own SQL
+
+`declared_packages` holds each declared package with its kind, version and commands. The view `package_mentions` holds the first line of each file that names a package, and `package_imports` each import of a package.
