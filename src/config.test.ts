@@ -434,22 +434,21 @@ describe("loadUserConfig", () => {
   });
 
   it.each([
-    ["config.ts", "export default"],
-    ["config.js", "module.exports ="],
-  ])(
-    "runs a changed %s again (%s), also behind a link",
-    async (name, start) => {
-      mkdirSync(join(dir, "real"));
-      symlinkSync(join(dir, "real"), join(dir, "link"), "junction");
-      const file = join(dir, "link", name);
-      const load = (glob: string) => {
-        writeFileSync(file, `${start} { entryFiles: ["${glob}"] };\n`);
-        return loadUserConfig(dir, file);
-      };
-      expect(await load("jobs/**")).toEqual({ entryFiles: ["jobs/**"] });
-      expect(await load("db/**")).toEqual({ entryFiles: ["db/**"] });
-    },
-  );
+    ["config.ts", "export default", "real"],
+    ["config.ts", "export default", "link"],
+    ["config.js", "module.exports =", "real"],
+    ["config.js", "module.exports =", "link"],
+  ])("runs a changed %s again (%s, %s folder)", async (name, start, folder) => {
+    mkdirSync(join(dir, "real"));
+    symlinkSync(join(dir, "real"), join(dir, "link"), "junction");
+    const file = join(dir, folder, name);
+    const load = (glob: string) => {
+      writeFileSync(file, `${start} { entryFiles: ["${glob}"] };\n`);
+      return loadUserConfig(dir, file);
+    };
+    expect(await load("jobs/**")).toEqual({ entryFiles: ["jobs/**"] });
+    expect(await load("db/**")).toEqual({ entryFiles: ["db/**"] });
+  });
 
   it("returns undefined when explicit json path is missing", async () => {
     const cfg = await loadUserConfig(dir, join(dir, "nope.json"));
