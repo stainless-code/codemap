@@ -1,4 +1,4 @@
-import { expect, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import {
   cpSync,
   mkdirSync,
@@ -10,18 +10,33 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { STARTER_GATES } from "../application/starter-gates";
 import { codemapUserConfigSchema } from "../config-schema";
 import { gitSpawnEnv } from "../git-env";
+import {
+  commitProjectFiles,
+  initGitRepository,
+} from "../test-helpers/git-repo";
+import { tempDirs } from "../test-helpers/temp-dirs";
 
 const repo = resolve(import.meta.dir, "../..");
 const page = readFileSync(
   join(repo, "apps/docs/content/guides/gates.mdx"),
   "utf8",
 );
-const presets = Array.from(
-  page.matchAll(/```json\n([\s\S]*?)\n```/g),
-  (match) => codemapUserConfigSchema.parse(JSON.parse(match[1] ?? "")),
+const starterConfig = JSON.stringify(
+  { gates: STARTER_GATES.map(({ gate }) => gate) },
+  null,
+  2,
 );
+const blocks = Array.from(
+  page.matchAll(/```json\n([\s\S]*?)\n```/g),
+  (match) => match[1] ?? "",
+);
+const presets = blocks
+  .filter((block) => block !== starterConfig)
+  .map((block) => codemapUserConfigSchema.parse(JSON.parse(block)));
+const makeDir = tempDirs();
 
 it("documents at least three copyable gate presets", () => {
   expect(presets.length).toBeGreaterThanOrEqual(3);
@@ -90,3 +105,77 @@ it.each(presets)(
   },
   30_000,
 );
+
+describe("the starter gates", () => {
+  it("are in the guide as `--write` adds them", () => {
+    expect(blocks).toContain(starterConfig);
+  });
+
+  it.each([
+    "apps/docs/content/guides/gates.mdx",
+    "apps/docs/content/guides/github-action.mdx",
+    "templates/agent-content/skill/13-gates.md",
+  ])("are the same in %s", (file) => {
+    const listed = readFileSync(join(repo, file), "utf8")
+      .split("\n")
+      .filter((line) => /^- \*\*.+\*\* \(`/.test(line));
+    expect(listed).toEqual(
+      STARTER_GATES.map(
+        ({ asks, gate }) =>
+          `- **${gate.name}** (\`${gate.recipe}\`, \`${gate.level}\`): ${asks}`,
+      ),
+    );
+  });
+
+  it("find what a change adds, first as a try, then for real", () => {
+    const root = makeDir("codemap-starter-gates-");
+    const gate = (...args: string[]) => {
+      const { stdout } = Bun.spawnSync(
+        [process.execPath, join(repo, "src/index.ts"), "--root", root].concat(
+          "gate",
+          "--json",
+          args,
+        ),
+        { env: gitSpawnEnv() },
+      );
+      return JSON.parse(stdout.toString());
+    };
+    initGitRepository(root);
+    const start = commitProjectFiles(root, "start", {
+      "src/old.ts": 'import "./old-b";\nexport const old = 1;\n',
+      "src/old-b.ts": 'import "./old";\n',
+      "src/a.ts": "export const a = 1;\n",
+    });
+    gate("--init", "--write");
+    const base = commitProjectFiles(root, "gates");
+    const nested = `${"if (n) { ".repeat(7)}${"} ".repeat(7)}`;
+    commitProjectFiles(root, "worse", {
+      "src/a.ts": `import "./b";\nexport function a(n: number) { ${nested} }\n`,
+      "src/b.ts": 'import "./a";\n',
+    });
+    const counts = [2, 1];
+
+    const tried = gate("--base", start).changes.gates;
+    expect(tried).toEqual(
+      STARTER_GATES.map(({ gate: { name } }, i) =>
+        expect.objectContaining({
+          name,
+          after_merge: expect.objectContaining({ count: counts[i], max: 0 }),
+        }),
+      ),
+    );
+
+    const { status, gates } = gate("--base", base);
+    expect(status).toBe("fail");
+    expect(gates).toEqual(
+      STARTER_GATES.map(({ gate: { name, level } }, i) =>
+        expect.objectContaining({
+          name,
+          level,
+          status: "fail",
+          count: counts[i],
+        }),
+      ),
+    );
+  });
+});

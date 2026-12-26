@@ -313,6 +313,9 @@ function evaluateGate(
   };
 }
 
+export const STARTER_GATES_HINT =
+  "`codemap gate --init` shows gates to start with.";
+
 export function noGatesAtBase(sha: string): string {
   return `No gates are configured at the merge base ${sha.slice(0, 10)}, so nothing counted.`;
 }

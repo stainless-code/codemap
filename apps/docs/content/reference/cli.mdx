@@ -177,7 +177,11 @@ codemap gate --json
 codemap gate --base origin/main --json
 codemap gate --format sarif
 codemap gate --no-auto-index --json
+codemap gate --init
+codemap gate --init --write
 ```
+
+`--init` shows [gates to start with](/guides/gates#start-with-two-gates) and what each one asks, and writes nothing. With `--write` it adds them to `config.json`, or to the file of `--config`, and keeps everything else in it. A gate whose name or recipe is there already is skipped. `--json` prints `{config_file, can_write, written, add, skipped}`: `add` lists `{asks, gate}`, `skipped` lists `{name, reason}`. A `config.ts` or `config.js` is never edited: `can_write` is `false`, and with `--write` the command exits with code `1` when there is something to add. `--init` needs no index and takes no other gate option.
 
 `gate` builds or refreshes the index before evaluating, like `codemap query`, and prints the same `Auto-indexed (…)` line on stderr. `--no-auto-index` reads the existing index without refreshing it; when the refresh check finds it stale (including uncommitted edits), it warns on stderr and still prints the verdict. `autoIndex: false` in config opts out as well, except with `--base`: the index then has to match the settings of the merge base. With the option off, a missing index is refused with `codemap gate: no index …` and a way out (`codemap --full`, or dropping `--no-auto-index` / setting `autoIndex: true` when config opted out); it is not reported as an SQL error. If the refresh fails, the command exits `1` with the reason and no verdict. `--list`, an empty gate list, invalid arguments, and a scoped gate set without `--base` are handled before any index work.
 

@@ -1,0 +1,6 @@
+{
+  "how_to_change": "A limit is how much worse a job may get than the base, in percent. To accept a slowdown that is wanted, add { \"job\", \"cpu_percent\" or \"memory_percent\", \"reason\" } to accepted: it is added to the limit of that job until the base has the same entry. Empty the list after a release.",
+  "cpu_percent": 5,
+  "memory_percent": 8,
+  "accepted": []
+}

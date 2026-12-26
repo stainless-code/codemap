@@ -75,7 +75,7 @@ export async function bootstrapCodemap(
   }
 }
 
-function assertProjectFolderExists(root: string): void {
+export function assertProjectFolderExists(root: string): void {
   const stat = statSync(root, { throwIfNoEntry: false });
   if (stat === undefined) {
     throw new Error(`Codemap: project folder ${root} does not exist.`);

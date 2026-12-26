@@ -4,7 +4,11 @@ import {
   describeGateChanges,
   describeGateCount,
 } from "../application/gate-changes";
-import { formatGateResult, GATE_FORMATS } from "../application/gate-engine";
+import {
+  formatGateResult,
+  GATE_FORMATS,
+  STARTER_GATES_HINT,
+} from "../application/gate-engine";
 import {
   baseConfigError,
   readBaseLimits,
@@ -48,6 +52,7 @@ export async function runGateCmd(
 ): Promise<void> {
   if (args.includes("--help") || args.includes("-h")) {
     console.log(`Usage: codemap gate [--base <ref>] [--no-auto-index] [--json | --format sarif|annotations|markdown] [--list]
+       codemap gate --init [--write] [--json]
 
 Evaluate recipe or SQL gates declared in config.
   --base <ref>  Take the gates, their limits and the config from the merge base
@@ -57,6 +62,11 @@ Evaluate recipe or SQL gates declared in config.
   --json   Print the result as JSON.
   --format <format>  json (same as --json), sarif, annotations, or markdown.
   --list   List configured gates and their recipe ID or SQL without running them.
+  --init   Show gates to start with, what each one asks, and which of them the
+           config has already. Writes nothing.
+  --write  With --init: add them to config.json and keep everything else in it.
+           Exits 1 if gates are missing in a config.ts or config.js, which
+           you edit yourself.
 
 Without --base, the config and recipes of the working tree count.
 
@@ -85,6 +95,8 @@ An error-level gate exits 1 when its row count exceeds its max.`);
         list: { type: "boolean" },
         format: { type: "string" },
         "no-auto-index": { type: "boolean" },
+        init: { type: "boolean" },
+        write: { type: "boolean" },
       },
     });
     if (values.base?.trim() === "")
@@ -100,14 +112,25 @@ An error-level gate exits 1 when its row count exceeds its max.`);
     if (format !== undefined && (json || list))
       throw new Error("--format cannot be combined with --json or --list.");
 
-    const limits = await bootstrapWithLimits(opts, values.base);
+    const { base, init = false, write = false } = values;
+    if (write && !init) throw new Error("--write needs --init.");
+    if (init) {
+      const other = base ?? format ?? values["no-auto-index"];
+      if (other !== undefined || list)
+        throw new Error("--init takes only --write and --json.");
+      const { runGateInit } = await import("./cmd-gate-init.js");
+      return await runGateInit(opts, { write, json });
+    }
+
+    const limits = await bootstrapWithLimits(opts, base);
 
     if (list) {
       const entries = limits.gates.map(({ name, recipe, sql }) =>
         recipe !== undefined ? { name, recipe } : { name, sql },
       );
       if (json) emitJsonPayload(entries);
-      else if (entries.length === 0) console.log("No gates configured.");
+      else if (entries.length === 0)
+        console.log(`No gates configured. ${STARTER_GATES_HINT}`);
       else
         for (const { name, recipe, sql } of entries) {
           console.log(
@@ -120,7 +143,7 @@ An error-level gate exits 1 when its row count exceeds its max.`);
     }
 
     const outcome = await runPreparedGate(
-      { base: values.base },
+      { base },
       {
         noAutoIndex: values["no-auto-index"] === true,
         noAutoIndexFlagName: "--no-auto-index",
