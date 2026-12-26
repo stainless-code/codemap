@@ -1,5 +1,5 @@
 import { readFileSync, statSync } from "node:fs";
-import { join, extname } from "node:path";
+import { basename, extname, join } from "node:path";
 
 import { getAdapterForExtension } from "./adapters/builtin";
 import type { ParseContext } from "./adapters/types";
@@ -35,6 +35,17 @@ function parseAsTextFallback(
     markers: extractMarkers(source, relPath),
     suppressions: extractSuppressions(source, relPath),
   };
+}
+
+const ONLY_PACKAGE_NAMES =
+  /^(?:\..*rc|Dockerfile.*|Makefile|pre-commit|pre-push|commit-msg)$/i;
+
+function isOnlyReadForPackageNames(relPath: string, language: string): boolean {
+  return (
+    language === "toml" ||
+    language === "prisma" ||
+    (language === "text" && ONLY_PACKAGE_NAMES.test(basename(relPath)))
+  );
 }
 
 export function parseWorkerInput(input: WorkerInput): WorkerOutput {
@@ -99,6 +110,11 @@ export function parseWorkerInput(input: WorkerInput): WorkerOutput {
       captureEditPositions: true,
       ...(clonesEnabled === true ? { collectCloneTokens: true } : {}),
     };
+
+    if (isOnlyReadForPackageNames(relPath, language)) {
+      results.push(parsed);
+      continue;
+    }
 
     const parseStart = performance.now();
     try {

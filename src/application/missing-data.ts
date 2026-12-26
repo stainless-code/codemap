@@ -51,6 +51,12 @@ const SOURCES: readonly {
     isMissing: (db) => isEmpty(db, "file_churn"),
     message: noHistoryMessage,
   },
+  {
+    tables: ["declared_packages", "package_mentions"],
+    isMissing: (db) => findManifests(db).readable === 0,
+    message:
+      "No package.json is indexed that Codemap can read, so this answer says nothing about declared packages.",
+  },
 ];
 
 const CURRENT_CODE_ONLY_TABLES: ReadonlySet<string> = new Set([
@@ -172,6 +178,21 @@ export function findMissingData(
       missing.push({ message: unmatched, isBlind: false });
     }
   }
+  if (reported.has("declared_packages")) {
+    const { readable, broken } = findManifests(db);
+    if (readable > 0 && broken.length > 0) {
+      missing.push({
+        message: `Codemap can't read ${nameFiles(broken)}, so the packages declared there are missing in this answer. Fix the JSON.`,
+        isBlind: false,
+      });
+    }
+  }
+  if (reported.has("package_mentions")) {
+    const uninstalled = uninstalledPackagesMessage(db);
+    if (uninstalled !== undefined) {
+      missing.push({ message: uninstalled, isBlind: false });
+    }
+  }
   const include = missingInclude(db);
   if (include !== undefined) missing.push(include);
   if (recipeId !== undefined && EXPORT_RECIPES.has(recipeId)) {
@@ -189,6 +210,36 @@ function missingInclude(db: CodemapDatabase): MissingData | undefined {
     message: includeNoMatchMessage(config.include),
     isBlind: true,
   };
+}
+
+function findManifests(db: CodemapDatabase): {
+  readable: number;
+  broken: string[];
+} {
+  const manifests = db
+    .query<{ path: string; is_readable: number }>(
+      `SELECT path, path IN (SELECT declared_in FROM package_entries) AS is_readable
+       FROM files
+       WHERE path = 'package.json' OR path GLOB '*/package.json'
+       ORDER BY path`,
+    )
+    .all();
+  const broken = manifests.filter(({ is_readable }) => is_readable === 0);
+  return {
+    readable: manifests.length - broken.length,
+    broken: broken.map(({ path }) => path),
+  };
+}
+
+function uninstalledPackagesMessage(db: CodemapDatabase): string | undefined {
+  const { missing, declared } = db
+    .query<{ missing: number | null; declared: number }>(
+      `SELECT COUNT(*) AS declared, SUM(is_missing) AS missing
+       FROM (SELECT MAX(commands IS NULL) AS is_missing FROM declared_packages GROUP BY declared_in, package)`,
+    )
+    .get()!;
+  if (missing === null || missing === 0) return undefined;
+  return `${missing.toLocaleString("en-US")} of ${declared.toLocaleString("en-US")} declared packages aren't installed, so their commands aren't known. A script that runs such a command is not counted as a use, unless the command has the name of the package. Install them, then ask again.`;
 }
 
 function findUnmatchedEntryFiles(db: CodemapDatabase): string | undefined {
@@ -306,13 +357,16 @@ function findUnreadableExports(db: CodemapDatabase): MissingData | undefined {
     .query<{ file_path: string }>("SELECT DISTINCT file_path FROM exports")
     .all()
     .filter(({ file_path }) => !isToolConfig(file_path)).length;
-  const named = files.slice(0, NAMED_FILES).join(", ");
-  const others = files.length - NAMED_FILES;
-  const rest = others > 0 ? ` and ${others} more` : "";
   return {
-    message: `${files.length} ${files.length === 1 ? "file exports" : "files export"} with \`module.exports\` or \`exports.name\`, which Codemap can't read, so what they export is missing here: ${named}${rest}. \`codemap affected\` still follows their imports. To get their exports too, write them with ES \`export\`.`,
+    message: `${files.length} ${files.length === 1 ? "file exports" : "files export"} with \`module.exports\` or \`exports.name\`, which Codemap can't read, so what they export is missing here: ${nameFiles(files)}. \`codemap affected\` still follows their imports. To get their exports too, write them with ES \`export\`.`,
     isBlind: files.length > readable,
   };
+}
+
+function nameFiles(files: readonly string[]): string {
+  const named = files.slice(0, NAMED_FILES).join(", ");
+  const others = files.length - NAMED_FILES;
+  return others > 0 ? `${named} and ${others} more` : named;
 }
 
 function isToolConfig(file: string): boolean {

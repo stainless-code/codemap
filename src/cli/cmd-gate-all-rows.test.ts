@@ -371,12 +371,13 @@ function shapeOf(i: number): string {
 
 function largeProject(): Files {
   const files: Files = {
+    "package.json": "{}",
     "src/index.ts": unusedExports(501),
     "src/target.ts": `export const target = 1;\nexport function same() ${COPIED}\n`,
   };
   for (const i of numbers(201)) {
     files[`src/f${i}.ts`] = `import { target } from "./target";
-import { z${i} } from "zod";
+import { z${i} } from "zod"; import "undeclared-${i}";
 import { helper${(i + 1) % 201} } from "./f${(i + 1) % 201}";
 export const helper${i} = [z${i}, target, helper${(i + 1) % 201}];
 /** @internal */

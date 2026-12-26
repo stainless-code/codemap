@@ -238,6 +238,16 @@
       ]
     },
     {
+      "id": "declared-packages",
+      "description": "Packages that are declared and not imported, or imported and not declared",
+      "fixtureFiles": [
+        "package.json",
+        "packages/kit/package.json",
+        "src/lib/alias-blind-spot.ts"
+      ],
+      "goldenScenarios": ["package-mismatches", "package-mentions"]
+    },
+    {
       "id": "entry-files",
       "description": "Entry files by built-in rules and by the config's entryFiles",
       "fixtureFiles": [".codemap/config.json", "src/jobs/nightly.ts"],

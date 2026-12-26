@@ -185,7 +185,7 @@ Opt-in substrate for copy-paste spans. `clone_token_streams` caches each file's 
 
 ### `source_fts` (FTS5 virtual table) / `--with-fts` / opt-in full-text
 
-Opt-in FTS5 virtual table over file content (`tokenize='porter unicode61'`). Always created (near-zero space when empty); populated only when the resolved config has FTS5 enabled (`.codemap/config.ts` `fts5: true` OR `--with-fts` CLI flag at index time; CLI wins until `fts5` changes in the config, logs stderr override). Its rows JOIN with `symbols` and `coverage`, which ripgrep can't do. Toggle change auto-detects via `meta.fts5_enabled` and forces a full rebuild so `source_fts` is consistently populated. Stderr telemetry `[fts5] source_fts populated: <N> files / <X> KB` on first populate. Distinct from `coverage` — `source_fts` is an FTS5 **virtual** table; `coverage` is a regular `STRICT, WITHOUT ROWID` table. Default OFF preserves `.codemap/index.db` size for non-users (~30–50% growth on text-heavy projects).
+Opt-in FTS5 virtual table over file content (`tokenize='porter unicode61'`). It stores the whole text of every indexed file, config files too. Always created (near-zero space when empty); populated only when the resolved config has FTS5 enabled (`.codemap/config.ts` `fts5: true` OR `--with-fts` CLI flag at index time; CLI wins until `fts5` changes in the config, logs stderr override). Its rows JOIN with `symbols` and `coverage`, which ripgrep can't do. Toggle change auto-detects via `meta.fts5_enabled` and forces a full rebuild so `source_fts` is consistently populated. Stderr telemetry `[fts5] source_fts populated: <N> files / <X> KB` on first populate. Distinct from `coverage` — `source_fts` is an FTS5 **virtual** table; `coverage` is a regular `STRICT, WITHOUT ROWID` table. Default OFF preserves `.codemap/index.db` size for non-users (~30–50% growth on text-heavy projects).
 
 ### `--format mermaid` / `formatMermaid` / `MERMAID_MAX_EDGES`
 
@@ -254,6 +254,10 @@ The verifiable-citation artifact `codemap query --surface <file>` writes (spec [
 ### DDL
 
 Data Definition Language — the `CREATE TABLE` / `CREATE INDEX` strings in `src/db.ts`. Distinct from **schema** (the conceptual structure) and from **`SCHEMA_VERSION`** (the integer that triggers auto-rebuild on mismatch).
+
+### declared package / mention (`declared_packages`, `package_mentions`)
+
+A **declared package** is an entry of `dependencies`, `devDependencies`, `peerDependencies` or `optionalDependencies` in a `package.json`. A **mention** is the first place where a script or a config file names it: by its name, by one of its commands (`tsc` of `typescript`), or in the short form that its tool allows (`react` for `eslint-plugin-react`). An import is not a mention; the view `package_imports` has those. A use counts for the nearest `package.json` above it that declares the package. See [architecture.md § `declared_packages`](./architecture.md#declared_packages--the-packages-that-each-packagejson-declares-strict-without-rowid).
 
 ### `dependencies` (table)
 

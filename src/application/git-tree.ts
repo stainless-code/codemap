@@ -381,7 +381,8 @@ function extensionText(part: string): string | undefined {
 function nameText(part: string): string | undefined {
   if (part === "*") return "[^/]+";
   if (part === "**") return ".+";
-  return /[*?[\]{}()|\\]/.test(part) ? undefined : escapeRegExpText(part);
+  if (/\*\*|[?[\]{}()|\\]/.test(part)) return undefined;
+  return part.split("*").map(escapeRegExpText).join("[^/]*");
 }
 
 function includePatternText(
@@ -407,6 +408,7 @@ function includePatternText(
   }
   const name = nameText(match[4]!);
   if (name === undefined) return undefined;
+  if (isDeep && folder === "") return { ...parsed, text: `(?:^|/)${name}` };
   return { ...parsed, text: `${start}${isDeep ? "(?:.*/)?" : ""}${name}` };
 }
 

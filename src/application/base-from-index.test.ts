@@ -219,6 +219,11 @@ describe("the base index made from the index of the project", () => {
         },
       ];
       for (const files of [{}, {}, FILES]) commit(files);
+      writeProjectFiles(root, {
+        "node_modules/typescript/package.json": '{ "bin": { "tsc": "t.js" } }',
+        "packages/ui/node_modules/eslint/package.json":
+          '{ "bin": { "eslint": "e.js", "typescript": "t.js" } }',
+      });
       let copied = 0;
       for (let turn = 0; turn < 8; turn++) {
         for (let edits = 1 + next(3); edits > 0; edits--) pick(steps)();

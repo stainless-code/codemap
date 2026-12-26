@@ -27,6 +27,7 @@ import {
   refreshFileChurn,
 } from "./churn-ingest";
 import type { ChurnRefreshMode } from "./churn-ingest";
+import { refreshInstalledCommands } from "./declared-packages";
 import { readGitTree } from "./git-tree";
 import {
   META_COVERAGE_STATE,
@@ -893,6 +894,13 @@ async function refreshIndexTables(
     throw error;
   }
   reconcileConfigDerivedRules(db, config);
+  if (
+    result.mode !== "full" &&
+    previous !== undefined &&
+    previous.installed !== fingerprint.installed
+  ) {
+    refreshInstalledCommands(db, config.root);
+  }
 
   const churnChanged = previous?.churn !== fingerprint.churn;
   let churn = fingerprint.churn;
@@ -909,6 +917,7 @@ async function refreshIndexTables(
       mode: churnChanged ? "full" : churnMode,
       // An earlier run left churn out, for files that this one doesn't know.
       changedPaths: previous?.churn ? churnChangedPaths : undefined,
+      commit: head,
       projectRoot: config.root,
       halfLifeDays: config.churn.halfLifeDays,
       since: config.churn.since,

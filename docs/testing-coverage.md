@@ -72,6 +72,8 @@ Recipe goldens prove query _behavior_; these scenarios pin **persisted rows** on
 | `function_params`                     | `function-params-createClient`                  |
 | `boundary_rules`                      | `boundary-rules-ui-no-api`                      |
 | `entry_file_globs`                    | `framework-entry-files`                         |
+| `declared_packages`                   | `package-mismatches`                            |
+| `package_mentions`                    | `package-mentions`                              |
 | `banned_import_rules`                 | `rule-violations`                               |
 | `banned_call_rules`                   | `rule-violations`                               |
 | `calls` (resolution)                  | `calls-createClient-resolved`                   |

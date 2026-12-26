@@ -20,6 +20,8 @@ import { runCodemapIndex } from "./run-index";
 installCodemapTestTeardown();
 const makeFolder = tempDirs();
 
+const UI = "packages/ui/package.json";
+
 let root: string;
 let updated: CodemapDatabase;
 let rebuilt: CodemapDatabase;
@@ -29,10 +31,14 @@ const write = (path: string, text: string): void => {
   writeFileSync(join(root, path), text);
 };
 
+const install = (name: string, bin: object): void =>
+  write(`node_modules/${name}/package.json`, JSON.stringify({ name, bin }));
+
 beforeEach(async () => {
   root = makeFolder("codemap-update-rebuild-");
   for (const [path, [text]] of Object.entries(WORKSPACE_VARIANTS))
     write(path, text!);
+  install("typescript", { tsc: "tsc.js" });
   initCodemap(resolveCodemapConfig(root, {}));
   configureResolver(root, null);
   updated = openCodemapDatabase(":memory:");
@@ -144,6 +150,93 @@ describe("an updated index", () => {
     },
     120_000,
   );
+});
+
+describe("the packages of an updated index", () => {
+  it("get their commands from an install that changes no file", async () => {
+    const commandsOf = (name: string) =>
+      updated
+        .query("SELECT commands FROM declared_packages WHERE package = ?")
+        .get(name);
+    expect(commandsOf("eslint")).toEqual({ commands: null });
+    install("eslint", { eslint: "e.js", "eslint-init": "i.js" });
+    await update([]);
+    expect(commandsOf("eslint")).toEqual({
+      commands: '["eslint","eslint-init"]',
+    });
+    expect(await differences()).toEqual({});
+
+    install("@scope/tool", { one: "1.js" });
+    write(UI, '{ "dependencies": { "@scope/tool": "1", "@scope/late": "1" } }');
+    await update([UI]);
+    expect(commandsOf("@scope/late")).toEqual({ commands: null });
+    install("@scope/late", { late: "l.js" });
+    await update([]);
+    expect(commandsOf("@scope/late")).toEqual({ commands: '["late"]' });
+    expect(await differences()).toEqual({});
+  });
+
+  it("find names in files that did not change", async () => {
+    const SETUP = "packages/ui/setup.ts";
+    const mentions = () =>
+      updated
+        .query<object>(
+          "SELECT package, line_number, word FROM package_mentions WHERE file_path = ? ORDER BY 1",
+        )
+        .all(SETUP)
+        .map((row) => Object.values(row).join(" "));
+    const declare = async (...names: string[]) => {
+      const dependencies = Object.fromEntries(names.map((name) => [name, "1"]));
+      write(UI, JSON.stringify({ dependencies }));
+      await update([UI]);
+    };
+    write(
+      SETUP,
+      'export const all = [\n  "run-late",\n  "late",\n  "new",\n];\n',
+    );
+    await update([SETUP]);
+    expect(mentions()).toEqual([]);
+
+    await declare("late", "new");
+    expect(mentions()).toEqual(["late 3 late", "new 4 new"]);
+    expect(await differences()).toEqual({});
+
+    install("late", { "run-late": "l.js" });
+    await update([]);
+    expect(mentions()).toEqual(["late 2 run-late", "new 4 new"]);
+    expect(await differences()).toEqual({});
+
+    install("late", { other: "o.js" });
+    await declare("late");
+    expect(mentions()).toEqual(["late 3 late"]);
+    expect(await differences()).toEqual({});
+  });
+
+  it("know the config files beside a package.json that comes later", async () => {
+    const later = openCodemapDatabase(":memory:");
+    try {
+      write(UI, WORKSPACE_VARIANTS[UI]![1]!);
+      const files = Object.keys(WORKSPACE_VARIANTS).filter(
+        (path) => path !== UI,
+      );
+      await runCodemapIndex(later, { mode: "files", files, quiet: true });
+      const mentionsIn = (db: CodemapDatabase) =>
+        db
+          .query(
+            "SELECT word FROM package_mentions WHERE file_path = 'packages/ui/setup.ts' ORDER BY 1",
+          )
+          .all();
+      expect(mentionsIn(later)).toEqual([]);
+      await runCodemapIndex(later, { mode: "files", files: [UI], quiet: true });
+      expect(mentionsIn(later)).toEqual([
+        { word: "eslint-plugin-react" },
+        { word: "typescript" },
+      ]);
+      expect(indexRows(later)).toEqual(await rebuild());
+    } finally {
+      later.close();
+    }
+  });
 });
 
 describe("an edit", () => {

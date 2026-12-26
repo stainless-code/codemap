@@ -27,6 +27,7 @@ const CUT_RECIPES: ReadonlySet<string> = new Set([
   ...DEAD_CODE_RECIPES,
   "public-api",
   "package-usage",
+  "package-mismatches",
   "importers-of-file",
   "copies-of-file",
 ]);
@@ -111,14 +112,25 @@ export type UnsafeListNotices = (
 
 export function createUnsafeListNotices(root: string): UnsafeListNotices {
   let unfollowed: NamedImport[] | undefined;
-  let unread: { notice: string | undefined } | undefined;
+  let unread: string[] | undefined;
   return (db, recipeId) => {
+    if (recipeId === "package-mismatches") {
+      unread ??= findUnreadFiles();
+      const notice = unreadFilesNotice(
+        unread,
+        "so a package that only they import is listed as not imported",
+      );
+      return notice === undefined ? [] : [notice];
+    }
     if (recipeId === undefined || !DEAD_CODE_RECIPES.has(recipeId)) return [];
     unfollowed ??= findUnfollowedImports(db, root);
-    unread ??= { notice: unreadFilesNotice() };
+    unread ??= findUnreadFiles();
     return [
       unfollowedImportsNotice(unfollowed, recipeId),
-      unread.notice,
+      unreadFilesNotice(
+        unread,
+        "so code that only they use is listed as unused",
+      ),
       oldIgnoreCommentsNotice(db, recipeId),
     ].filter((notice) => notice !== undefined);
   };
@@ -141,8 +153,10 @@ function oldIgnoreCommentsNotice(
   return `Ignore comments with the old name "${old}" have no effect. Write "${recipeId}" in ${first.file_path}${others}.`;
 }
 
-function unreadFilesNotice(): string | undefined {
-  const files = findUnreadFiles();
+function unreadFilesNotice(
+  files: readonly string[],
+  effect: string,
+): string | undefined {
   const counts = UNREAD_KINDS.flatMap((kind) => {
     const n = files.filter((path) => path.endsWith(`.${kind}`)).length;
     return n === 0
@@ -151,7 +165,7 @@ function unreadFilesNotice(): string | undefined {
   });
   if (counts.length === 0) return undefined;
   const verb = files.length === 1 ? "isn't" : "aren't";
-  return `This list is unsafe: ${new Intl.ListFormat("en-GB").format(counts)} ${verb} read, so code that only they use is listed as unused.`;
+  return `This list is unsafe: ${new Intl.ListFormat("en-GB").format(counts)} ${verb} read, ${effect}.`;
 }
 
 export function cutNotice(

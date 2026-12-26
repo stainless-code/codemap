@@ -43,8 +43,25 @@ export const DEFAULT_INCLUDE_PATTERNS = [
   "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
   "**/*.css",
   "**/*.{md,mdx,mdc}",
-  "**/*.{json,yml,yaml}",
+  "**/*.{json,yml,yaml,toml,prisma}",
   "**/*.sh",
+  "**/.*rc",
+  "**/Dockerfile*",
+  "**/Makefile",
+  "**/pre-commit",
+  "**/pre-push",
+  "**/commit-msg",
+  // External: tools keep passwords and tokens in these.
+  "!**/.npmrc",
+  "!**/.netrc",
+  "!**/.pypirc",
+  "!**/.terraformrc",
+  "!**/.curlrc",
+  "!**/.wgetrc",
+  "!**/.envrc",
+  "!**/.*shrc",
+  "!**/credentials.toml",
+  "!**/secrets.toml",
 ] as const;
 
 /** The default patterns also take `B.TS`; own patterns are matched as written. */

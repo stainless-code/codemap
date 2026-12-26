@@ -31,7 +31,7 @@ interface ManifestFile extends Omit<OwnPackage, "name"> {
 type Manifest = ManifestFile | "unreadable" | undefined;
 
 /** The kinds of dependencies, the one that decides last. */
-const DEPENDENCY_FIELDS = [
+export const DEPENDENCY_FIELDS = [
   "peerDependencies",
   "optionalDependencies",
   "devDependencies",

@@ -379,6 +379,16 @@
       "recipe": "package-usage"
     },
     {
+      "id": "package-mismatches",
+      "prompt": "Which packages are declared and never imported, or imported and not declared?",
+      "recipe": "package-mismatches"
+    },
+    {
+      "id": "package-mentions",
+      "prompt": "Which scripts and config files name a declared package?",
+      "sql": "SELECT m.package, m.file_path, m.line_number, m.word, d.kind FROM package_mentions m JOIN declared_packages d ON d.package = m.package ORDER BY 1, 2"
+    },
+    {
       "id": "importers-of-file",
       "prompt": "Who imports ShopButton?",
       "recipe": "importers-of-file",

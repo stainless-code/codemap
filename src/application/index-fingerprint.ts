@@ -6,6 +6,7 @@ import {
   join,
   posix,
   relative,
+  resolve,
   sep,
 } from "node:path";
 
@@ -26,6 +27,7 @@ import { applyPathRemaps } from "../path-containment";
 import { createTsconfigReader } from "../tsconfig";
 import type { GitTree } from "./git-tree";
 import type { CommitArchive, IndexContext } from "./index-engine";
+import { fileState } from "./outer-files";
 
 const META_INDEX_FINGERPRINT = "index_fingerprint";
 const META_TSCONFIG_FILES = "tsconfig_files";
@@ -38,6 +40,7 @@ export const RESOLVER_FILE_NAMES: ReadonlySet<string> = new Set([
 
 export interface ResolverInputs {
   fingerprint: string;
+  installed: string;
   tsconfigFiles: string[];
 }
 
@@ -46,6 +49,7 @@ export interface IndexFingerprint {
   boundaries: string;
   rules: string;
   entryFiles: string;
+  installed: string;
   churn: string;
 }
 
@@ -157,6 +161,7 @@ function installedOwnPackages(
   manifests: readonly ProjectManifest[],
   workspaces: ReadonlySet<string>,
   fromNpm: ReadonlySet<string>,
+  installFolders: readonly InstallFolder[],
   keyOf: (path: string) => string,
 ): string[] {
   if (workspaces.size === 0) return [];
@@ -185,10 +190,8 @@ function installedOwnPackages(
   }
   const found: { name: string; key: string }[] = [];
   const elsewhere = new Set<string>();
-  for (const folder of new Set([".", ...manifests.map((m) => m.folder)])) {
-    const modules = join(root, folder, "node_modules");
-    const installed = new Set(entriesOf(modules));
-    if (installed.size === 0) continue;
+  for (const { folder, path: modules, entries } of installFolders) {
+    const installed = new Set(entries);
     for (const [scope, names] of scopes) {
       if (scope !== "" && !installed.has(scope)) continue;
       const packages =
@@ -216,6 +219,37 @@ function installedOwnPackages(
   return found
     .filter(({ name }) => elsewhere.has(name))
     .map(({ name, key }) => `${name} ${key}`);
+}
+
+interface InstallFolder {
+  folder: string;
+  path: string;
+  state: string;
+  entries: string[];
+}
+
+function findInstallFolders(
+  root: string,
+  folders: readonly string[],
+): InstallFolder[] {
+  return folders.flatMap((folder) => {
+    const path = resolve(root, folder, "node_modules");
+    const state = fileState(path);
+    return state === undefined
+      ? []
+      : [{ folder, path, state, entries: entriesOf(path) }];
+  });
+}
+
+function installedFingerprint(folders: readonly InstallFolder[]): string {
+  const states = folders.map(({ path, state, entries }) => [
+    path,
+    state,
+    ...entries
+      .filter((entry) => entry.startsWith("@"))
+      .map((scope) => fileState(join(path, scope))),
+  ]);
+  return hashContent(JSON.stringify(states));
 }
 
 function entriesOf(folder: string): string[] {
@@ -261,13 +295,15 @@ function discoverManifestPaths(config: ResolvedCodemapConfig): {
  * `resolved_path` stale.
  */
 export function ancestorManifestPaths(root: string): string[] {
-  const manifests: string[] = [];
-  let dir = root;
-  while (dirname(dir) !== dir) {
-    dir = dirname(dir);
-    manifests.push(join(dir, "package.json"), join(dir, "tsconfig.json"));
-  }
-  return manifests;
+  return ancestorFolders(root).flatMap((folder) => [
+    join(folder, "package.json"),
+    join(folder, "tsconfig.json"),
+  ]);
+}
+
+function ancestorFolders(root: string): string[] {
+  const parent = dirname(root);
+  return parent === root ? [] : [parent, ...ancestorFolders(parent)];
 }
 
 export function readResolverInputs(
@@ -313,12 +349,16 @@ export function readResolverInputs(
       hashContent(JSON.stringify(patterns)),
     );
   }
+  const installFolders = findInstallFolders(root, [
+    ...new Set([".", ...parsed.map(({ folder }) => folder)]),
+  ]);
   const npmCopies = npmCopiesOfOwnPackages(parsed);
   const installed = installedOwnPackages(
     root,
     parsed,
     workspaces,
     new Set(npmCopies.map(({ name }) => name)),
+    installFolders,
     keyOf,
   );
   for (const [key, value] of [
@@ -358,13 +398,20 @@ export function readResolverInputs(
       manifests.readable,
     ]),
   );
-  return { fingerprint, tsconfigFiles: tsconfigFiles.sort() };
+  return {
+    fingerprint,
+    installed: installedFingerprint([
+      ...installFolders,
+      ...findInstallFolders(root, ancestorFolders(root)),
+    ]),
+    tsconfigFiles: tsconfigFiles.sort(),
+  };
 }
 
 export function computeIndexFingerprint(
   config: ResolvedCodemapConfig,
   head: string,
-  resolverFingerprint = readResolverInputs(config).fingerprint,
+  { fingerprint, installed }: ResolverInputs = readResolverInputs(config),
   archive?: CommitArchive,
 ): IndexFingerprint {
   const {
@@ -384,13 +431,14 @@ export function computeIndexFingerprint(
         [...excludeDirNames].sort(),
         skipBundledFiles,
         tsconfigPath && pathInProject(tsconfigPath, archive),
-        resolverFingerprint,
+        fingerprint,
         fts5,
       ]),
     ),
     boundaries: hashContent(JSON.stringify(config.boundaries)),
     rules: hashContent(JSON.stringify(config.rules)),
     entryFiles: hashContent(JSON.stringify(config.entryFiles)),
+    installed,
     churn: hashContent(
       JSON.stringify([
         config.churn.halfLifeDays,
@@ -412,12 +460,7 @@ export function readIndexInputs(
   const resolverInputs = readResolverInputs(config, tree, archive);
   return {
     resolverInputs,
-    fingerprint: computeIndexFingerprint(
-      config,
-      head,
-      resolverInputs.fingerprint,
-      archive,
-    ),
+    fingerprint: computeIndexFingerprint(config, head, resolverInputs, archive),
   };
 }
 
@@ -425,19 +468,21 @@ export function readIndexFingerprint(
   db: CodemapDatabase,
 ): IndexFingerprint | undefined {
   const parts = getMeta(db, META_INDEX_FINGERPRINT)?.split(":");
-  if (parts?.length !== 5) return undefined;
-  const [extraction, boundaries, rules, entryFiles, churn] = parts;
-  return { extraction, boundaries, rules, entryFiles, churn };
+  if (parts?.length !== 6) return undefined;
+  const [extraction, boundaries, rules, entryFiles, installed, churn] = parts;
+  return { extraction, boundaries, rules, entryFiles, installed, churn };
 }
 
 export function persistIndexFingerprint(
   db: CodemapDatabase,
-  { extraction, boundaries, rules, entryFiles, churn }: IndexFingerprint,
+  fingerprint: IndexFingerprint,
 ): void {
+  const { extraction, boundaries, rules, entryFiles, installed, churn } =
+    fingerprint;
   setMeta(
     db,
     META_INDEX_FINGERPRINT,
-    [extraction, boundaries, rules, entryFiles, churn].join(":"),
+    [extraction, boundaries, rules, entryFiles, installed, churn].join(":"),
   );
 }
 

@@ -41,6 +41,7 @@ const CURRENT = [
   "migrate-deprecated",
   "migrate-import-source",
   "migrate-jsx-prop",
+  "package-mismatches",
   "package-usage",
   "public-api",
   "rename-preview",

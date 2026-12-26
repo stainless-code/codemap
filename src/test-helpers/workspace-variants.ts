@@ -132,6 +132,20 @@ export const WORKSPACE_VARIANTS: Record<string, string[]> = {
     'import legacy = require("./legacy");\nimport { Service } from "./service";\nimport { Child } from "./child";\nexport const Page = (props: { service: Service }) => { props.service.find(); legacy(); return <Child />; };',
     'import { Page as Other } from "@w/core/main";\nexport function Page() { return <Other title="a" />; }',
   ],
+  "packages/ui/package.json": [
+    '{ "name": "@w/ui", "dependencies": { "eslint": "9" }, "scripts": { "lint": "eslint . && tsc" } }',
+    '{ "name": "@w/ui", "devDependencies": { "eslint": "8", "typescript": "5", "eslint-plugin-react": "7" }, "scripts": { "lint": "tsc" } }',
+    '{ "name": "@w/ui", "peerDependencies": { "typescript": "5" }, "eslintConfig": { "plugins": ["react"] } }',
+    '{ "name": "@w/ui", "dependencies": {',
+  ],
+  "packages/ui/.eslintrc.json": [
+    '{ "plugins": ["react"] }',
+    '{\n  "extends": "typescript"\n}',
+  ],
+  "packages/ui/setup.ts": [
+    'import "typescript";\nexport const plugins = ["eslint-plugin-react"];',
+    'export const plugins = [\n  "eslint",\n];',
+  ],
 };
 
 /** The same steps for the same seed. */

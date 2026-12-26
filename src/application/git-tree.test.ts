@@ -329,6 +329,23 @@ test("includeMatcher agrees with the glob library", () => {
     "README.md",
     "my dir/g.ts",
     "weird (1)+x/f.ts",
+    ".babelrc",
+    ".npmrc",
+    ".netrc",
+    ".pypirc",
+    ".terraformrc",
+    ".envrc",
+    ".bashrc",
+    ".zshrc",
+    ".curlrc",
+    ".wgetrc",
+    ".cargo/credentials.toml",
+    ".streamlit/secrets.toml",
+    ".husky/pre-commit",
+    "api/Dockerfile",
+    "api/dockerfile.dev",
+    "api/not-a-Dockerfile",
+    "api/Cargo.toml",
   );
   const all = globSync(["**/*"], repo, { ignore: [".git/**"] });
   const srcAll = [
@@ -343,6 +360,23 @@ test("includeMatcher agrees with the glob library", () => {
     "src/x.TS",
   ];
   const cases: [string[], string[]][] = [
+    [
+      ["**/.*rc", "!**/.npmrc"],
+      [
+        ".babelrc",
+        ".bashrc",
+        ".curlrc",
+        ".envrc",
+        ".netrc",
+        ".pypirc",
+        ".terraformrc",
+        ".wgetrc",
+        ".zshrc",
+      ],
+    ],
+    [["**/Dockerfile*"], ["api/Dockerfile"]],
+    [["src/*b*"], ["src/b.tsx"]],
+    [["src/.*.ts"], ["src/.hidden.ts"]],
     [
       ["src/**/*.ts"],
       [
@@ -451,7 +485,22 @@ test("includeMatcher agrees with the glob library", () => {
       globSync(include, repo, { ignore: [".git/**"] }).sort(),
     );
   }
-  expect(all.filter(includeMatcher(DEFAULT_INCLUDE_PATTERNS)!).sort()).toEqual(
+  const byDefault = all.filter(includeMatcher(DEFAULT_INCLUDE_PATTERNS)!);
+  expect(byDefault).toEqual(
+    expect.arrayContaining([
+      ".babelrc",
+      ".husky/pre-commit",
+      "api/Dockerfile",
+      "api/dockerfile.dev",
+      "api/Cargo.toml",
+    ]),
+  );
+  const secret =
+    /\.(?:npm|net|pypi|terraform|env|bash|zsh|curl|wget)rc$|\/(?:credentials|secrets)\./;
+  expect(all.filter((path) => secret.test(path))).toHaveLength(11);
+  expect(byDefault.filter((path) => secret.test(path))).toEqual([]);
+  expect(byDefault).not.toContain("api/not-a-Dockerfile");
+  expect(byDefault.sort()).toEqual(
     globSync(DEFAULT_INCLUDE_GLOBS, repo, { ignore: [".git/**"] }).sort(),
   );
   const folded = includeMatcher(["Components/**"], true)!;
