@@ -66,7 +66,7 @@ const ROW_IDENTITIES = {
   clones: "file_path token_length",
   "copies-of-file": "copy_file",
   "deprecated-symbols": "file_path name kind used_in",
-  duplicates: "file_path name kind body_hash",
+  duplicates: "file_path name kind",
   "env-var-audit": "env_var",
   "exported-functions-without-callers": "file_path name",
   "exports-by-coverage": "file_path name",

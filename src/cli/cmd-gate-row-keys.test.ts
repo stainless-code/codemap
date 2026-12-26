@@ -127,16 +127,12 @@ it("duplicates: one more copy is one new row", () => {
   expect(fileNames(rows)).toEqual(["src/a.ts"]);
 });
 
-it("duplicates: a function that becomes a copy of something else is new", () => {
-  const rows = introducedRows(
-    { recipe: "duplicates" },
-    {
-      "src/a.ts": loop("a"),
-      "src/b.ts": loop("b"),
-      "src/pick.ts": loop("pick"),
-      "src/target.ts": branch("target"),
-    },
-    { "src/pick.ts": branch("pick") },
-  );
-  expect(fileNames(rows)).toEqual(["src/pick.ts", "src/target.ts"]);
+it("duplicates: old copies changed in the same way aren't new", () => {
+  expect(
+    introducedRows(
+      { recipe: "duplicates" },
+      { "src/a.ts": loop("a"), "src/b.ts": loop("b") },
+      { "src/a.ts": branch("a"), "src/b.ts": branch("b") },
+    ),
+  ).toEqual([]);
 });

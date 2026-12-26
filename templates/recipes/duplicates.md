@@ -5,7 +5,6 @@ identity:
   - file_path
   - name
   - kind
-  - body_hash
 params:
   - name: min_count
     type: number
