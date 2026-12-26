@@ -12,7 +12,13 @@ const PATH_PARAMS: ReadonlySet<string> = new Set([
   "target",
 ]);
 
+const LIST_LIMITS: ReadonlySet<string> = new Set(["row_limit", "group_limit"]);
+
 const CHANGED_FILES_SEPARATOR = "\u001e";
+
+export function isListLimit(param: string): boolean {
+  return LIST_LIMITS.has(param);
+}
 
 export function recipeParamValuesFromResolved(
   declared: RecipeParam[] | undefined,
@@ -60,6 +66,16 @@ export function mergeParams(
   next: RecipeParamValues,
 ): RecipeParamValues {
   return { ...base, ...next };
+}
+
+export function noLimits(
+  declared: readonly RecipeParam[] = [],
+): RecipeParamValues {
+  return Object.fromEntries(
+    declared.flatMap(({ name, no_limit }) =>
+      no_limit === undefined ? [] : [[name, no_limit]],
+    ),
+  );
 }
 
 export function resolveRecipeParams(opts: {

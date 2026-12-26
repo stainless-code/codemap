@@ -1130,6 +1130,17 @@ export function dropAll(db: CodemapDatabase) {
   `);
 }
 
+export function clearRecordedData(db: CodemapDatabase): void {
+  db.run(`
+    DELETE FROM query_baselines;
+    DELETE FROM coverage;
+    DELETE FROM recipe_recency;
+    DELETE FROM file_churn_ingest;
+    DELETE FROM file_churn;
+    DELETE FROM meta WHERE key LIKE 'churn_%';
+  `);
+}
+
 export function hasIndexedFile(db: CodemapDatabase, path: string): boolean {
   const row = db.query("SELECT 1 FROM files WHERE path = ?").get(path);
   return row !== undefined && row !== null;

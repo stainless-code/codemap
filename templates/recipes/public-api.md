@@ -1,6 +1,9 @@
 ---
 anchor: global
 category: Symbol & reference lookup
+identity:
+  - name
+  - kind
 params:
   - name: entry
     type: string
@@ -10,6 +13,7 @@ params:
     type: number
     required: false
     default: 500
+    no_limit: -1
     description: Maximum rows to return (default 500; -1 for all)
 actions:
   - type: review-public-api

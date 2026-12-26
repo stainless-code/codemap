@@ -89,7 +89,11 @@ function rowsWithFilledInValues({ fill, remove, hasNames }, query) {
   const missingEverywhere = answerAfter([fill(37), remove], query);
   const missingForSome = hasNames
     ? answerAfter([fill(37), `${remove} WHERE ${SOME_NAMES}`], query).filter(
-        (row) => Object.values(row).some((value) => someNames.has(value)),
+        (row) =>
+          Object.entries(row).some(
+            ([column, value]) =>
+              column !== "parent_name" && someNames.has(value),
+          ),
       )
     : [];
   return [...missingEverywhere, ...missingForSome].filter(

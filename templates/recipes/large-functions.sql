@@ -4,6 +4,7 @@ WITH params(min_lines, path_prefix) AS (
 SELECT
   name,
   kind,
+  parent_name,
   file_path,
   line_start,
   line_end,

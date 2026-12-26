@@ -1,6 +1,11 @@
 ---
 anchor: symbol
 category: Symbol & reference lookup
+identity:
+  - file_path
+  - source
+  - imported_name
+  - local_name
 params:
   - name: imported_name
     type: string

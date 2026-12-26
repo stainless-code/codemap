@@ -7,18 +7,18 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-
-import { createCodemap } from "../api";
-import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
-import { handleRequest } from "./http-server";
-import { createMcpServer } from "./mcp-server";
+import { askHttp, askMcp } from "../test-helpers/ask-server";
+import {
+  commitProjectFiles,
+  initGitRepository,
+} from "../test-helpers/git-repo";
+import {
+  installCodemapTestTeardown,
+  resetRuntimeForTest,
+} from "../test-helpers/runtime-reset";
 import { EXPORT_RECIPES } from "./missing-data";
 import { getQueryRecipeSql } from "./query-recipes";
 
@@ -301,6 +301,81 @@ describe("a gate on data that is missing", () => {
   });
 });
 
+describe("an introduced gate on data that the merge base lacks", () => {
+  const FEATURE = "export function a(x: number) { return x ? 1 : 2; }";
+  const COVERAGE = "SF:a.ts\nFN:1,a\nFNDA:0,a\nDA:1,0\nend_of_record";
+  const introduced = { scope: "introduced" };
+
+  function createRepository(files: Record<string, string>, query: object) {
+    const project = createProject(
+      { ".gitignore": ".codemap/index.db*\n.codemap/audit-cache/", ...files },
+      gate(query, introduced),
+    );
+    initGitRepository(project.root);
+    commitProjectFiles(project.root, "base");
+    return project;
+  }
+
+  it.each([
+    ["exports-by-coverage", {}, "coverage"],
+    ["files-by-coverage", {}, "coverage"],
+    ["symbols-by-crap-score", { min_crap: 0 }, "coverage"],
+    ["churn-complexity", {}, "file_churn"],
+  ])(
+    "%s can't run, on the command line, MCP and HTTP",
+    async (recipe, params, table) => {
+      const project = createRepository({ "a.ts": FEATURE }, { recipe, params });
+      project.write({ "lcov.info": COVERAGE });
+      project.run("--full");
+      const loaded = project.run("ingest-coverage", "lcov.info");
+      expect(loaded.status, loaded.stderr).toBe(0);
+      const message = `Gate "Check" scope "introduced": it reads ${table}, which Codemap has for the current code only, so there is nothing to compare with. Use scope "changed" or "all".`;
+
+      const result = project.run("gate", "--base", "HEAD", "--json");
+      expect(result.status).toBe(1);
+      expect(JSON.parse(result.stdout).error).toBe(message);
+      resetRuntimeForTest();
+      expect(await askMcp(project.root, "gate", { base: "HEAD" })).toEqual([
+        JSON.stringify({ error: message }),
+      ]);
+      const http = await askHttp(project.root, "gate", { base: "HEAD" });
+      expect(http.status).toBe(400);
+      expect(JSON.parse(http.body)).toEqual({ error: message });
+    },
+  );
+
+  it("fan-in, which only adds coverage to its rows, counts new rows", () => {
+    const project = createRepository(
+      { "a.ts": FEATURE, "b.ts": 'import { a } from "./a"; a(1);' },
+      { recipe: "fan-in" },
+    );
+    project.write({
+      "c.ts": 'import { a } from "./a"; export const c = a(1);',
+      "d.ts": 'import { c } from "./c"; c;',
+    });
+    const result = project.run("gate", "--base", "HEAD", "--json");
+    expect(result.status, result.stdout).toBe(1);
+    expect(JSON.parse(result.stdout).gates[0]).toMatchObject({
+      count: 1,
+      rows: [{ to_path: "c.ts", fan_in: 1, coverage_pct: null }],
+    });
+  });
+
+  it("names exports that can't be read at the merge base", () => {
+    const project = createRepository(
+      { "lib.js": "module.exports = { run() {} };" },
+      { recipe: "unimported-exports" },
+    );
+    project.write({ "lib.js": "export function run() {}" });
+    const result = project.run("gate", "--base", "HEAD");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'Gate "Check" recipe: the merge base can\'t be compared. 1 file exports with `module.exports`',
+    );
+    expect(result.stderr).toContain('Or use scope "changed" or "all".');
+  });
+});
+
 describe("include patterns that match nothing", () => {
   const project = createProject({ "src/a.ts": "export function a() {}" });
   const MESSAGE =
@@ -564,13 +639,13 @@ describe("over MCP and HTTP", () => {
     ],
     ["decision_surface", { sql: "SELECT * FROM clone_groups" }],
   ])("%s says it once, for %p", async (name, args) => {
-    const content = await askMcp(name, args);
+    const content = await askMcp(project.root, name, args);
     expect(content.filter((text) => text.includes(CLONES_OFF))).toHaveLength(1);
     expect(content.findLast((text) => text.includes(CLONES_OFF))).toStartWith(
       "@codemap/warning\n",
     );
 
-    const { warning, status } = await askHttp(name, args);
+    const { warning, status } = await askHttp(project.root, name, args);
     expect(status).toBe(200);
     expect(warning).toContain(CLONES_OFF);
   });
@@ -581,9 +656,9 @@ describe("over MCP and HTTP", () => {
   ])("save_baseline refuses what was not measured: %p", async (source, why) => {
     const args = { name: "new", ...source };
     const refusal = `codemap: baseline "new" not saved. ${why}`;
-    const [text = ""] = await askMcp("save_baseline", args);
+    const [text = ""] = await askMcp(project.root, "save_baseline", args);
     expect(JSON.parse(text).error).toStartWith(refusal);
-    const { body, status } = await askHttp("save_baseline", args);
+    const { body, status } = await askHttp(project.root, "save_baseline", args);
     expect(status).toBe(400);
     expect(JSON.parse(body).error).toStartWith(refusal);
   });
@@ -595,9 +670,9 @@ describe("over MCP and HTTP", () => {
       [all, 1],
       [none, 0],
     ] as const) {
-      const [text = ""] = await askMcp("save_baseline", args);
+      const [text = ""] = await askMcp(project.root, "save_baseline", args);
       expect(JSON.parse(text)).toMatchObject({ saved: "sizes", row_count });
-      const { body } = await askHttp("save_baseline", args);
+      const { body } = await askHttp(project.root, "save_baseline", args);
       expect(JSON.parse(body)).toMatchObject({ saved: "sizes", row_count });
     }
   });
@@ -652,57 +727,11 @@ describe("over MCP and HTTP", () => {
   ])(
     "%s counts nothing as 0 that wasn't measured, for %j",
     async (name, args, answer) => {
-      const [text = ""] = await askMcp(name, args);
+      const [text = ""] = await askMcp(project.root, name, args);
       expect(JSON.parse(text)).toMatchObject(answer);
-      const { body, status } = await askHttp(name, args);
+      const { body, status } = await askHttp(project.root, name, args);
       expect(status, body).toBe(200);
       expect(JSON.parse(body)).toMatchObject(answer);
     },
   );
-
-  async function askMcp(name: string, args: object): Promise<string[]> {
-    await createCodemap({ root: project.root });
-    const server = createMcpServer({ version: "0", root: project.root });
-    const client = new Client({ name: "test", version: "0" });
-    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-    await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
-    try {
-      const { content } = (await client.callTool({
-        name,
-        arguments: { ...args },
-      })) as { content: { text: string }[] };
-      return content.map(({ text }) => text);
-    } finally {
-      await server.close();
-    }
-  }
-
-  async function askHttp(name: string, args: object) {
-    const http = createServer(
-      (req, res) =>
-        void handleRequest(req, res, {
-          version: "0",
-          root: project.root,
-          host: "127.0.0.1",
-          port: 0,
-          token: undefined,
-        }),
-    );
-    await new Promise<void>((done) => http.listen(0, "127.0.0.1", done));
-    const { port } = http.address() as AddressInfo;
-    try {
-      const response = await fetch(`http://127.0.0.1:${port}/tool/${name}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(args),
-      });
-      return {
-        body: await response.text(),
-        status: response.status,
-        warning: response.headers.get("X-Codemap-Warning"),
-      };
-    } finally {
-      http.close();
-    }
-  }
 });

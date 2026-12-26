@@ -5,27 +5,21 @@ import { resolveMergeBase } from "./audit-cache";
 import { withBaseIndex } from "./audit-engine";
 import { changedSettings } from "./gate-changes";
 import { readBaseSource } from "./gate-source";
-import { findMissingData } from "./missing-data";
+import { findMissingData, whyNoBase } from "./missing-data";
 import { enrichQueryError, measureAlias } from "./query-errors";
 import {
   getQueryRecipeCatalogEntry,
   listQueryRecipeCatalog,
 } from "./query-recipes";
 import type { QueryRecipeCatalogEntry } from "./query-recipes";
-import { resolveRecipeParams } from "./recipe-params";
+import { noLimits, resolveRecipeParams } from "./recipe-params";
 import type {
   RecipeParamValues,
   ResolvedRecipeParamValue,
 } from "./recipe-params";
 import type { RecipeMeasure } from "./recipes-loader";
-import { sqlSources } from "./sql-sources";
 
 const MIN_COMPARED = 20;
-
-const TABLES_WITHOUT_A_BASE: ReadonlySet<string> = new Set([
-  "coverage",
-  "file_churn",
-]);
 
 interface MeasuringRecipe {
   id: string;
@@ -70,11 +64,6 @@ function readMeasuringRecipe(
       `codemap: recipe "${id}" measures nothing, so its rows have no position and no base value. These recipes do: ${measuring.join(", ")}.`,
     );
   }
-  const noLimits = Object.fromEntries(
-    (entry.params ?? []).flatMap(({ name, no_limit }) =>
-      no_limit === undefined ? [] : [[name, no_limit]],
-    ),
-  );
   const values = boundValues(entry, params, root);
   const otherThings = entry.params?.find(
     ({ things }, index) => things !== undefined && values[index] === 1,
@@ -87,7 +76,7 @@ function readMeasuringRecipe(
     listed: withLiterals(entry.sql, values),
     everything: withLiterals(
       entry.sql,
-      boundValues(entry, { ...params, ...noLimits }, root),
+      boundValues(entry, { ...params, ...noLimits(entry.params) }, root),
     ),
   };
 }
@@ -233,12 +222,10 @@ async function readBaseValues(
   ref: string,
   root: string,
 ): Promise<unknown[][]> {
-  const currentOnly = sqlSources(recipe.sql).find(
-    ({ table, isOptional }) => !isOptional && TABLES_WITHOUT_A_BASE.has(table),
-  );
-  if (currentOnly !== undefined) {
+  const reason = whyNoBase(recipe.sql);
+  if (reason !== undefined) {
     throw new Error(
-      `codemap: recipe "${recipe.id}" has no base value: it reads ${currentOnly.table}, which Codemap has for the current code only.`,
+      `codemap: recipe "${recipe.id}" has no base value: ${reason}.`,
     );
   }
   const commit = resolveMergeBase(ref, root);

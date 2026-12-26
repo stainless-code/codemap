@@ -5,8 +5,6 @@ measure:
   column: duplicated_tokens
   things: files with copied code
   path: file_path
-identity:
-  - file_path
 params:
   - name: min_tokens
     type: number

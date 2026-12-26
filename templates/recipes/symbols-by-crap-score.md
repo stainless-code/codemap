@@ -6,6 +6,10 @@ measure:
   things: functions with measured coverage
   path: file_path
   name: name
+identity:
+  - file_path
+  - parent_name
+  - name
 params:
   - name: min_crap
     type: number

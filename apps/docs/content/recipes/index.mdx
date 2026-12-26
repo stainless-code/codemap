@@ -80,7 +80,7 @@ codemap query --recipe large-functions --position --base main --changed-since ma
 - `base_value` is `null` for a thing that wasn't there under the same path and name or wasn't measured there, and when a file has or had two functions of that name.
 - Coverage and Git history exist for the current code only, so recipes that read them refuse `--base`.
 - When the config at the merge base has other settings that decide what is indexed or counted, `--base` is refused and names them. The difference could come from the setting instead of the code.
-- The first run with a new merge base indexes that commit, which takes as long as a full index. After that it is kept, as for `codemap audit --base`.
+- The first run with a new merge base [copies your index and updates the copy](/guides/audit-baselines#the-first-run-with-a-base) to that commit. After that it is kept, as for `codemap audit --base`.
 
 These recipes measure something: `churn-complexity`, `exports-by-coverage`, `fan-in`, `fan-out`, `files-by-coverage`, `files-by-duplicated-tokens`, `files-largest`, `functions-by-cognitive-complexity`, `large-functions` and `symbols-by-crap-score`.
 
@@ -117,6 +117,22 @@ Each parameter says one of two things, or the recipe doesn't load:
 - `changes_value: true`: it changes the measured value or what is measured, so the value you pass counts for the comparison too. If a boolean parameter lists other things when it is true, name them: `things: functions`.
 
 A fixed `WHERE` or `LIMIT` in the SQL always counts, so write a limit on the list as a parameter.
+
+`path` and `name` also say which rows are the same thing for `introduced` gates, `--baseline` and `signal_id`. If your recipe lists several things under one path and name, such as methods of two classes, add an `identity:` block list with the columns that tell them apart, and leave the numbers out. A recipe without `measure:` whose rows hold a reason, a count or another detail needs an `identity:` too; else a changed detail makes the row a new one.
+
+## Recipes that show only the first rows
+
+A project recipe that shows only the first rows by default takes the limit as a parameter `row_limit`, or `group_limit` when it counts groups, and names the value that shows them all:
+
+```yaml
+params:
+  - name: row_limit
+    type: number
+    default: 20
+    no_limit: -1
+```
+
+A [gate](/guides/gates#all-rows-count) uses this value, so it counts all rows. Neither parameter is part of a `signal_id`: a finding keeps its id, however long the list is.
 
 ## Anchors and `--print-plan`
 

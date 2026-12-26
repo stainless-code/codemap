@@ -1,6 +1,9 @@
 ---
 anchor: global
 category: Graphs & types
+identity:
+  - file_path
+  - kind
 params:
   - name: target
     type: string
@@ -10,6 +13,7 @@ params:
     type: number
     required: false
     default: 200
+    no_limit: -1
     description: Maximum rows to return (default 200; -1 for all)
 actions:
   - type: review-importers

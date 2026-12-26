@@ -44,7 +44,7 @@ export function queryRowKey(
   for (const column of columns) {
     if (!Object.hasOwn(row, column)) {
       throw new Error(
-        `Identity column "${column}" is missing from the query result.`,
+        `The query result has no column "${column}", but the recipe's \`identity:\` or \`measure:\` names it.`,
       );
     }
   }

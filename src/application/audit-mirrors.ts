@@ -15,6 +15,7 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { canonicalFsPath } from "../path-containment";
 import type { PathRemap } from "../path-containment";
 import { findGitTop, projectRepoPrefix } from "../repo-paths";
+import type { CommitArchive } from "./index-engine";
 
 export function readEntries(dir: string): Dirent[] | undefined {
   try {
@@ -291,28 +292,32 @@ function makeLink(target: string, dest: string): void {
   symlinkSync(target, dest, process.platform === "win32" ? "junction" : "dir");
 }
 
+export function findArchive(
+  projectRoot: string,
+  archivedProject: string,
+): CommitArchive {
+  const segments = projectPrefixSegments(projectRoot);
+  const up = segments.map(() => "..");
+  return {
+    repositoryTop: canonicalFsPath(join(projectRoot, ...up)),
+    archiveTop: canonicalFsPath(join(archivedProject, ...up)),
+  };
+}
+
 export function mirrorRemaps(
   headProjectRoot: string,
-  snapshotProjectRoot: string,
+  { repositoryTop, archiveTop }: CommitArchive,
 ): PathRemap[] {
-  const top = findGitTop(headProjectRoot);
-  if (top === undefined) return [];
-  const segments = projectPrefixSegments(headProjectRoot);
-  let snapshotTop = snapshotProjectRoot;
-  for (let i = 0; i < segments.length; i++) {
-    snapshotTop = dirname(snapshotTop);
-  }
-  const snapshotTopCanonical = canonicalFsPath(snapshotTop);
   const remaps: PathRemap[] = [];
   for (const levelSegments of mirrorLevelSegments(
-    snapshotTop,
+    archiveTop,
     headProjectRoot,
   )) {
-    const headModules = join(top, ...levelSegments, "node_modules");
+    const headModules = join(repositoryTop, ...levelSegments, "node_modules");
     if (!existsSync(headModules)) continue;
     remaps.push({
       from: canonicalFsPath(headModules),
-      to: join(snapshotTopCanonical, ...levelSegments, "node_modules"),
+      to: join(archiveTop, ...levelSegments, "node_modules"),
     });
   }
   return remaps;

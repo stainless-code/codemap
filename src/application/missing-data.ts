@@ -59,6 +59,21 @@ const SOURCES: readonly {
   },
 ];
 
+const CURRENT_CODE_ONLY_TABLES: ReadonlySet<string> = new Set([
+  "coverage",
+  "file_churn",
+]);
+
+export function whyNoBase(sql: string): string | undefined {
+  const source = sqlSources(sql).find(
+    ({ table, isOptional }) =>
+      !isOptional && CURRENT_CODE_ONLY_TABLES.has(table),
+  );
+  return source === undefined
+    ? undefined
+    : `it reads ${source.table}, which Codemap has for the current code only`;
+}
+
 const COMPLETE_CLONE =
   "complete the clone with `git config --unset remote.origin.partialclonefilter` and `git fetch --refetch`, then run `codemap --full`";
 
