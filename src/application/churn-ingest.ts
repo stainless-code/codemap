@@ -117,8 +117,7 @@ export interface ChurnIngestResult {
 
 interface FileCommits {
   times: number[];
-  lines_added: number | null;
-  lines_removed: number | null;
+  lines: { added: number; removed: number } | null;
 }
 
 interface GitHead {
@@ -189,8 +188,8 @@ function toChurnRows(
       file_path,
       commit_count: times.length,
       ...weighCommits(days, headDay, halfLifeDays),
-      lines_added: commits.lines_added,
-      lines_removed: commits.lines_removed,
+      lines_added: commits.lines?.added ?? null,
+      lines_removed: commits.lines?.removed ?? null,
       last_commit_at: new Date(times.at(-1)! * 1000).toISOString(),
       computed_at,
       commit_days: JSON.stringify(days),
@@ -270,14 +269,18 @@ function parseGitLog(
 
     let commits = byFile.get(filePath);
     if (!commits) {
-      commits = { times: [], lines_added: null, lines_removed: null };
+      commits = { times: [], lines: { added: 0, removed: 0 } };
       byFile.set(filePath, commits);
     }
     commits.times.push(commitTs);
     // External: Git's `--numstat` writes `-` for a file that it treats as binary.
-    if (lines === null || lines.includes("-")) continue;
-    commits.lines_added = (commits.lines_added ?? 0) + Number(lines[0]);
-    commits.lines_removed = (commits.lines_removed ?? 0) + Number(lines[1]);
+    commits.lines =
+      commits.lines === null || lines === null || lines.includes("-")
+        ? null
+        : {
+            added: commits.lines.added + Number(lines[0]),
+            removed: commits.lines.removed + Number(lines[1]),
+          };
   }
   return byFile;
 }

@@ -122,6 +122,17 @@ export function closeDb(db: CodemapDatabase, opts?: { readonly?: boolean }) {
   }
 }
 
+const CREATE_FILE_CHURN_INGEST = `CREATE TABLE IF NOT EXISTS file_churn_ingest (
+      file_path        TEXT PRIMARY KEY,
+      commit_count     INTEGER NOT NULL,
+      weighted_commits REAL NOT NULL,
+      lines_added      INTEGER,
+      lines_removed    INTEGER,
+      last_commit_at   TEXT,
+      churn_trend      TEXT,
+      computed_at      TEXT NOT NULL
+    ) STRICT;`;
+
 export function createTables(db: CodemapDatabase) {
   db.run(`
     CREATE TABLE IF NOT EXISTS files (
@@ -581,16 +592,7 @@ export function createTables(db: CodemapDatabase) {
       PRIMARY KEY (file_path, name, line_start)
     ) STRICT, WITHOUT ROWID;
 
-    CREATE TABLE IF NOT EXISTS file_churn_ingest (
-      file_path        TEXT PRIMARY KEY,
-      commit_count     INTEGER NOT NULL,
-      weighted_commits REAL NOT NULL,
-      lines_added      INTEGER NOT NULL,
-      lines_removed    INTEGER NOT NULL,
-      last_commit_at   TEXT,
-      churn_trend      TEXT,
-      computed_at      TEXT NOT NULL
-    ) STRICT;
+    ${CREATE_FILE_CHURN_INGEST}
 
     CREATE TABLE IF NOT EXISTS recipe_recency (
       recipe_id   TEXT PRIMARY KEY,
@@ -1026,6 +1028,23 @@ export function dropAll(db: CodemapDatabase) {
     DROP TABLE IF EXISTS banned_call_rules;
     DROP TABLE IF EXISTS files;
     DROP TABLE IF EXISTS meta;
+  `);
+  allowIngestedChurnWithoutLines(db);
+}
+
+function allowIngestedChurnWithoutLines(db: CodemapDatabase): void {
+  const needsLines = db
+    .query(
+      `SELECT 1 FROM pragma_table_info('file_churn_ingest')
+       WHERE name = 'lines_added' AND "notnull" = 1`,
+    )
+    .get();
+  if (needsLines == null) return;
+  db.run(`
+    ALTER TABLE file_churn_ingest RENAME TO older_file_churn_ingest;
+    ${CREATE_FILE_CHURN_INGEST}
+    INSERT INTO file_churn_ingest SELECT * FROM older_file_churn_ingest;
+    DROP TABLE older_file_churn_ingest;
   `);
 }
 

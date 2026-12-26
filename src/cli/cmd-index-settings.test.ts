@@ -54,7 +54,10 @@ function codemap(...args: string[]): { out: string; err: string } {
     stderr: "pipe",
   });
   const err = proc.stderr.toString();
-  if (proc.exitCode !== 0) throw new Error(`codemap ${args.join(" ")}: ${err}`);
+  if (proc.exitCode !== 0) {
+    const end = proc.exitCode ?? proc.signalCode;
+    throw new Error(`codemap ${args.join(" ")} ended with ${end}: ${err}`);
+  }
   return { out: proc.stdout.toString(), err };
 }
 
@@ -276,6 +279,51 @@ describe("churn.lines and --with-churn-lines", () => {
       const { row, err } = ask(LINES);
       expect(row).toMatchObject({ commit_count: 2, ...OFF });
       expect(err).toBe("");
+    },
+    LIMIT_MS,
+  );
+
+  it(
+    "give no partial sum for a file that was binary in some commits",
+    () => {
+      write("src/edited.ts", "export const edited = '\0';\n");
+      git("commit", "-qam", "binary");
+      for (const step of ["text", "more"]) {
+        edit();
+        git("commit", "-qam", step);
+      }
+      codemap("--with-churn-lines");
+      expect(ask(LINES).row).toMatchObject({ commit_count: 5, ...OFF });
+    },
+    LIMIT_MS,
+  );
+
+  it(
+    "are not measured when a loaded churn file has none",
+    () => {
+      const FILE_LACKS = "the loaded churn file doesn't have them";
+      const counts = { commit_count: 5, weighted_commits: 4 };
+      write("src/new.ts", "export const fresh = 1;\n");
+      write(
+        "churn.json",
+        JSON.stringify([
+          { file_path: "src/edited.ts", ...counts },
+          { file_path: "src/new.ts", ...counts },
+        ]),
+      );
+      configure({ churn: { file: "churn.json" } });
+      const loaded = ask(LINES);
+      expect(loaded.row).toEqual({ ...counts, ...OFF });
+      expect(loaded.err).toContain(FILE_LACKS);
+
+      configure({});
+      expect(ask(LINES).row).toMatchObject({ commit_count: 2 });
+      codemap("ingest-churn", "churn.json");
+      expect(ask(LINES).err).toContain(TURN_ON);
+      configure({ churn: { lines: true } });
+      const ingested = ask(LINES.replace("edited", "new"));
+      expect(ingested.row).toEqual({ ...counts, ...OFF });
+      expect(ingested.err).toContain(FILE_LACKS);
     },
     LIMIT_MS,
   );

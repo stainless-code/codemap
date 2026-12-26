@@ -58,7 +58,7 @@ codemap ingest-churn churn-metrics.json
 
 `weighted_commits` counts the commits that changed the file. A commit counts less the older it is, in whole days (UTC) before the day of the newest commit (HEAD): half after `churn.halfLifeDays` (default 90). So the same commit gives the same number whenever you run it.
 
-`lines_added` and `lines_removed` are the lines that these commits added to and removed from the file, all together. Codemap counts them only with `"churn": { "lines": true }` in the config, or after `codemap --with-churn-lines`, because a full index takes longer with it. Otherwise they are null (not measured), and a message says so. The ranking doesn't need them.
+`lines_added` and `lines_removed` are the lines that these commits added to and removed from the file, all together. Codemap counts them only with `"churn": { "lines": true }` in the config, or after `codemap --with-churn-lines`, because a full index takes longer with it. Otherwise they are null (not measured), and a message says so. They are also null for a file that Git treats as binary in any of these commits, and when a loaded churn file has none. The ranking doesn't need them.
 
 `churn_complexity_score` = `weighted_commits × complexity`. `churn_complexity_score_normalized` is 0–100 against the highest score among the matching rows, computed before `row_limit` cuts the list.
 

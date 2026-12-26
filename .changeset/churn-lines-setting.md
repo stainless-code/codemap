@@ -8,4 +8,5 @@
 - `churn-complexity` shows them: `lines_added` and `lines_removed` say how many lines the commits of a file added and removed.
 - Without the setting, both columns are `null` (not measured). An answer that has them says so and names the setting.
 - A partial clone never downloads old files for them. With the setting on, the message says what the clone lacks.
-- Files that Git treats as binary, for example a `package-lock.json` with `-diff` in `.gitattributes`, now have rows in `file_churn` with their commits. Before, only partial clones had them.
+- Files that Git treats as binary, for example a `package-lock.json` with `-diff` in `.gitattributes`, now have rows in `file_churn` with their commits, so source files among them can appear in `churn-complexity`. Before, only partial clones had them. Their lines are `null` if Git treats the file as binary in any of the commits, also with the setting on.
+- `churn.file` and `ingest-churn`: rows without `lines_added` and `lines_removed` are stored as `null`, no longer as 0, and an answer that has them says so. Load the file again to replace the zeros of an earlier `ingest-churn`.
