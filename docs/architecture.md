@@ -1002,7 +1002,7 @@ Tokens come from the **existing** `parseSync` AST (`src/extractors/clone-tokens.
 
 ### `package_entries` — What each `package.json` names (derived) (`STRICT`)
 
-Rewritten by `persistPackageEntries` (`src/application/package-entries.ts`) on every index run that changes something. `declared_in` is a `package.json`. `kind` is `package` (one row per manifest, with its name in `package_name`) or `export` (a file that `exports`, `main`, `module` or `types` leads to, in `file_path`; a subpath with `*` has one row for each file, with its real subpath). `is_private` is 1 when the manifest has `"private": true`.
+Rewritten by `persistPackageEntries` (`src/application/package-entries.ts`) on every index run that changes something. `declared_in` is a `package.json`. `kind` is `package` (one row per manifest, with its name in `package_name`) or `export` (a file that `exports`, `main`, `module` or `types` leads to, in `file_path`; a subpath with `*` has one row for each file, with its real subpath). `is_private` is 1 when the manifest has `"private": true` or no `name`: nobody can publish it.
 
 ### `entry_file_globs` — Entry files of the project (config-derived) (`STRICT, WITHOUT ROWID`)
 

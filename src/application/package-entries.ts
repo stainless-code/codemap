@@ -44,7 +44,7 @@ export function persistPackageEntries(db: CodemapDatabase, root: string): void {
     const manifest = readManifest(join(root, manifestPath));
     if (manifest === undefined) continue;
     const name = typeof manifest.name === "string" ? manifest.name : null;
-    const isPrivate = manifest.private === true ? 1 : 0;
+    const isPrivate = manifest.private === true || name === null ? 1 : 0;
     const folder = posix.dirname(manifestPath);
     rows.push([manifestPath, name, isPrivate, "package", null, null]);
     for (const { subpath, target } of declaredEntries(manifest)) {

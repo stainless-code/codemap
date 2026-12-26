@@ -152,6 +152,8 @@ export const direct = 1;`,
 
     project.write(closed({}));
     expect(exportedBy()).toEqual({ ...expected, own: "public package" });
+    project.write(closed({ name: undefined }));
+    expect(exportedBy()).toEqual(expected);
   });
 
   it("lists rows with a known use last, and leaves them out only when asked", () => {

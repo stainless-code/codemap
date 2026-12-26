@@ -4,7 +4,7 @@
 
 **`unimported-exports` says more about each row**, so that you can ask for the rows that matter:
 
-- The new column `exported_by` says that a file which a `package.json` names exports the name, also through a barrel: `public package`, or `private package` when that `package.json` has `"private": true`. Rows of public packages are now listed after the rows that are used in their own file, before entry files.
+- The new column `exported_by` says that a file which a `package.json` names exports the name, also through a barrel: `public package`, or `private package` when that `package.json` has `"private": true` or no `name`. Rows of public packages are now listed after the rows that are used in their own file, before entry files.
 - `is_entry_file` is 1 for `*.stories.*` files, also in `exported-functions-without-callers`.
 - `export * as Radio from "./radio"` counts like a namespace import of `./radio` when something imports `Radio`. Names in `./radio` are no longer listed then.
 - `--params include_known_uses=false` leaves out rows that are used in their own file, exported by a public package or in entry files. By default all rows stay in the list.
