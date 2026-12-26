@@ -1,10 +1,13 @@
 import { isAddedWithoutUseOutside } from "./change-facts";
 import type { ChangeFacts, DeclarationFacts, Measured } from "./change-facts";
+import { isRemoved } from "./change-packages";
+import type { ChangedPackage, PackageFileChange } from "./change-packages";
 import type { CallPlace } from "./change-uses";
 import { fitComment } from "./fit-comment";
 import type { CommentRows } from "./fit-comment";
 import type { LostUse } from "./lost-uses";
 import { code } from "./markdown-code";
+import { importedName } from "./package-mentions";
 
 const COMMAND = "codemap changes --json";
 
@@ -143,8 +146,99 @@ function describeExports(facts: ChangeFacts): string {
     ...firstLines(packages, "other exports of packages"),
     ...firstLines(stillImported, "removed exports that are still imported"),
     ...firstLines(cycles, "new import cycles"),
+    ...firstLines(describePackages(facts), "added and removed packages"),
     ...describeLostUses(facts),
   ].join("\n");
+}
+
+function describePackages({ declared_packages }: ChangeFacts): string[] {
+  const sameFacts = Map.groupBy(declared_packages, describePackage);
+  return [...sameFacts].map(([what, packages]) => {
+    const names = packages.map(({ name }) => name);
+    return `Package${names.length === 1 ? "" : "s"} ${firstOf(names, NAMES_LISTED)} ${what}`;
+  });
+}
+
+function describePackage(changed: ChangedPackage): string {
+  const { package_files, other_package_files: others } = changed;
+  const sameKinds = Map.groupBy(
+    package_files,
+    ({ kinds_before, kinds_now }) => `${kinds_before}>${kinds_now}`,
+  );
+  const steps = [...sameKinds.values()].map((files) =>
+    describeStep(
+      files[0]!,
+      firstOf(
+        files.map(({ file_path }) => file_path),
+        1,
+      ),
+    ),
+  );
+  const elsewhere =
+    others === 0
+      ? ""
+      : `, ${isRemoved(changed) ? "still" : "also"} in ${plural(others, "other")}`;
+  return `${steps.join(", ")}${elsewhere}: ${describeImports(changed)}`;
+}
+
+const KIND_NOTES: ReadonlyMap<string, string> = new Map([
+  ["dependencies", ""],
+  ["devDependencies", " (dev)"],
+  ["optionalDependencies", " (optional)"],
+  ["peerDependencies", " (peer)"],
+]);
+
+function describeStep(
+  { kinds_before, kinds_now }: PackageFileChange,
+  where: string,
+): string {
+  const noteOf = (kinds: readonly string[]): string =>
+    kinds.length === 1
+      ? KIND_NOTES.get(kinds[0]!)!
+      : ` (${kinds.map(code).join(", ")})`;
+  if (kinds_before.length === 0) return `added to ${where}${noteOf(kinds_now)}`;
+  if (kinds_now.length === 0)
+    return `removed from ${where}${noteOf(kinds_before)}`;
+  const gained = kinds_now.filter((kind) => !kinds_before.includes(kind));
+  const lost = kinds_before.filter((kind) => !kinds_now.includes(kind));
+  const listed = (kinds: readonly string[]): string =>
+    kinds.map(code).join(" and ");
+  if (lost.length === 0) return `added to ${listed(gained)} in ${where}`;
+  if (gained.length === 0) return `removed from ${listed(lost)} in ${where}`;
+  return `moved from ${listed(lost)} to ${listed(gained)} in ${where}`;
+}
+
+function describeImports(changed: ChangedPackage): string {
+  const { name, import_files, undeclared_in, possible_uses } = changed;
+  const module = importedName(name);
+  const missing = undeclared_in.length;
+  const named =
+    import_files === 0 && changed.named_in !== null ? changed.named_in : [];
+  const what = module === name ? "" : `${code(module)} `;
+  const parts = [
+    import_files === 0
+      ? "no import found"
+      : `${what}${isRemoved(changed) ? "still " : ""}imported by ${plural(import_files, "file")}`,
+  ];
+  if (missing > 0) {
+    parts[0] += `${missing === import_files ? "" : `, ${missing}`} without a declaration: ${firstOf(undeclared_in, LISTED)}`;
+  }
+  if (named.length > 0) {
+    parts.push(
+      `named in ${firstOf(
+        named.map(({ file_path, line_start }) =>
+          line_start === null ? file_path : placeOf({ file_path, line_start }),
+        ),
+        1,
+      )}`,
+    );
+  }
+  if (possible_uses.length > 0) {
+    parts.push(
+      `may be imported in ${firstOf(possible_uses.map(placeOf), LISTED)}`,
+    );
+  }
+  return parts.join(", ");
 }
 
 function describeLostUses({ lost_last_use }: ChangeFacts): string[] {

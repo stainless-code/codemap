@@ -212,7 +212,7 @@ function missingInclude(db: CodemapDatabase): MissingData | undefined {
   };
 }
 
-function findManifests(db: CodemapDatabase): {
+export function findManifests(db: CodemapDatabase): {
   readable: number;
   broken: string[];
 } {

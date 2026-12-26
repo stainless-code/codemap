@@ -1,25 +1,32 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
+import type { CodemapDatabase } from "../db";
+import { packageNameOfSpecifier } from "../own-packages";
 import { getCodemapConfig, isPathExcluded } from "../runtime";
 import type { CallPlace } from "./change-uses";
 import { collectFiles, listGitFiles } from "./index-engine";
 
 export const UNREAD_KINDS = ["astro", "mdx", "svelte", "vue"] as const;
 
-export function findUnreadFiles(): string[] {
+const STYLE_KINDS = ["css", "less", "sass", "scss"];
+const STYLE_FILE = new RegExp(`\\.(?:${STYLE_KINDS.join("|")})$`);
+
+export function findUnreadFiles(
+  kinds: readonly string[] = UNREAD_KINDS,
+  inGit = listGitFiles(getCodemapConfig().root),
+): string[] {
   const config = getCodemapConfig();
   const { root, excludeDirNames } = config;
-  const inGit = listGitFiles(root);
   const files =
     inGit === undefined
       ? collectFiles({
-          config: { ...config, include: [`**/*.{${UNREAD_KINDS.join(",")}}`] },
+          config: { ...config, include: [`**/*.{${kinds.join(",")}}`] },
         })
       : [...inGit]
           .filter(
             (path) =>
-              UNREAD_KINDS.some((kind) => path.endsWith(`.${kind}`)) &&
+              kinds.some((kind) => path.endsWith(`.${kind}`)) &&
               !isPathExcluded(path, excludeDirNames) &&
               lstatSync(join(root, path), {
                 throwIfNoEntry: false,
@@ -39,28 +46,40 @@ function hasImport(file: string): boolean {
   }
 }
 
-export type SearchUnread = (
-  names: readonly string[],
-  file_path: string,
-) => CallPlace[];
+export interface SoughtText {
+  text: string;
+  readFrom: (line: string) => string[];
+  isInStyles?: boolean;
+}
+
+export type SearchUnread = (wanted: readonly SoughtText[]) => CallPlace[];
 
 export function createUnreadSearch(
   root: string,
-  findBrokenFiles: () => string[],
+  db: CodemapDatabase,
+  changedPaths: ReadonlySet<string>,
 ): SearchUnread {
-  let files: { file_path: string; text: string }[] | undefined;
-  return (names, path) => {
-    files ??= [...findUnreadFiles(), ...findBrokenFiles()].map((file_path) => ({
-      file_path,
-      text: readFileSync(join(root, file_path), "utf8"),
-    }));
-    const wanted = names.map((name) =>
-      name === "default"
-        ? { text: importNameOf(path), readFrom: readImportNames }
-        : { text: name, readFrom: readWords },
-    );
-    return files.flatMap(({ file_path, text }) => {
-      const inText = wanted.filter((name) => text.includes(name.text));
+  let files: string[] | undefined;
+  const texts = new Map<string, string>();
+  const readText = (path: string): string => {
+    const text = texts.get(path) ?? readFileSync(join(root, path), "utf8");
+    texts.set(path, text);
+    return text;
+  };
+  return (wanted) => {
+    files ??= [
+      ...findUnreadFiles(
+        [...UNREAD_KINDS, ...STYLE_KINDS],
+        listGitFiles(root, "tracked")?.union(changedPaths),
+      ),
+      ...findBrokenFiles(db),
+    ];
+    return files.flatMap((file_path) => {
+      const isStyle = STYLE_FILE.test(file_path);
+      const sought = wanted.filter(({ isInStyles }) => !isStyle || isInStyles);
+      if (sought.length === 0) return [];
+      const text = readText(file_path);
+      const inText = sought.filter((name) => text.includes(name.text));
       if (inText.length === 0) return [];
       const index = text
         .split("\n")
@@ -72,13 +91,38 @@ export function createUnreadSearch(
   };
 }
 
+const findBrokenFiles = (db: CodemapDatabase): string[] =>
+  db
+    .query<{ file_path: string }>("SELECT DISTINCT file_path FROM parse_errors")
+    .all()
+    .map(({ file_path }) => file_path);
+
 const importNameOf = (path: string): string =>
   posix.basename(
     path.replace(/\.[cm]?[jt]sx?$/, "").replace(/(?<=.)\/index$/, ""),
   );
 
-const readImportNames = (line: string): string[] =>
-  [...line.matchAll(/(["'])(.+?)\1/g)].map((match) => importNameOf(match[2]!));
+const readStrings = (line: string): string[] =>
+  [...line.matchAll(/(["'])(.+?)\1/g)].map((match) => match[2]!);
 
 const readWords = (line: string): string[] =>
   line.match(/[\p{L}\p{N}_$]+/gu) ?? [];
+
+export const importOfFile = (path: string): SoughtText => ({
+  text: importNameOf(path),
+  readFrom: (line) => readStrings(line).map(importNameOf),
+});
+
+export const importOfPackage = (name: string): SoughtText => ({
+  text: name,
+  readFrom: (line) =>
+    readStrings(line).map((source) =>
+      packageNameOfSpecifier(source.replace(/^~/, "")),
+    ),
+  isInStyles: true,
+});
+
+export const wordInCode = (text: string): SoughtText => ({
+  text,
+  readFrom: readWords,
+});

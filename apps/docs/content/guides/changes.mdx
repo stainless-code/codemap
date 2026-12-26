@@ -53,8 +53,32 @@ Around the list:
 - **`package_names`**: names that a package entry offers now or offered before, also through `export *`.
 - **`removed_exports_in_use`**: names that nothing exports any more, although files outside the change import them.
 - **`import_cycles`**: cycles through a file that was in none before. Cycles of type imports don't count.
+- **`declared_packages`**: packages that a `package.json` gained or lost, or moved to another kind. See [Packages that came or went](#packages-that-came-or-went).
 - **`lost_last_use`**: exports and files that something used at the base commit and nothing uses now, also when the change doesn't touch their file. See [What lost its last use](#what-lost-its-last-use).
 - **`removed_without_use_outside`**: declarations that are gone and that no file outside this change used or imported, tests included. The others are in the list, also when a use is only possible.
+
+## Packages that came or went
+
+```md
+- Package `radix-ui` added to `packages/excalidraw/package.json`: imported by 24 files
+- Packages `@radix-ui/react-popover`, `@radix-ui/react-tabs` removed from `packages/excalidraw/package.json`: no import found
+- Package `points-on-curve` added to `packages/element/package.json`, removed from `packages/excalidraw/package.json`: imported by 3 files, 1 without a declaration: `packages/utils/src/shape.ts`
+```
+
+Each package has one entry, however many `package.json` files change it. In Markdown, packages with the same facts share a line. "Without a declaration" means that no `package.json` above the file declares the package now. Those packages come first.
+
+| JSON | Meaning |
+| --- | --- |
+| `package_files` | The `package.json` files that changed it, with the kinds before and now (`kinds_before`, `kinds_now`), such as `devDependencies`. A move from one kind to another is listed too |
+| `other_package_files` | How many other `package.json` files declare it |
+| `import_files` | How many files import it now, tests included. A file counts for the nearest `package.json` above it that declares the package or did before the change |
+| `undeclared_in` | Those of them without a declaration |
+| `named_in` | Scripts and config files that name it. `null` when no `package.json` declares it any more, because Codemap looks only for declared packages. Markdown shows it when no import was found |
+| `possible_uses` | `.vue`, `.svelte`, `.astro`, `.mdx` and style files, and files that don't parse, that have its name in a string, as an import has |
+
+A package goes by the name that the code imports, also with an `npm:` alias. For `@types/x`, the imports of `x` count. The packages of the project itself and `workspace:` versions aren't listed. Neither is a changed version: the diff shows it.
+
+"No import found" isn't advice to remove a package. Codemap doesn't see a plugin that its tool loads by itself, `import("x").T` in a type, or a name that code puts together.
 
 ## What lost its last use
 
@@ -97,7 +121,7 @@ Markdown names up to three places of use, and up to ten names that lost their la
 
 Read the section `Unknown` (`unknown` in JSON) before you conclude something from a zero:
 
-- files that aren't TypeScript or JavaScript, files outside the index or the project folder, and files that don't parse
+- files that aren't TypeScript or JavaScript, also a `package.json` when `declared_packages` has nothing from it, files outside the index or the project folder, and files that don't parse
 - imports that lead to no file
 - calls of a method on an unknown class, and files that take a whole module without saying what they use of it, given with each declaration
 - users of a package entry outside this repository

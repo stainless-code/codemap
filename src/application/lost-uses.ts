@@ -16,7 +16,7 @@ import { readUses } from "./change-uses";
 import type { CallPlace, Uses } from "./change-uses";
 import { NAMESPACES_SQL, NOT_IMPORT_OR_EXPORT_SQL } from "./module-object-uses";
 import { createExternalImportCheck } from "./resolution-coverage";
-import { createUnreadSearch } from "./unread-files";
+import { importOfFile, wordInCode } from "./unread-files";
 import type { SearchUnread } from "./unread-files";
 
 export interface Users {
@@ -65,6 +65,7 @@ export function findLostUses(
   now: ComparedSide,
   files: readonly ChangedFile[],
   changes: readonly DeclarationChange[],
+  searchUnread: SearchUnread,
 ): LostUse[] {
   const pathNow = new Map(files.map((file) => [file.before, file.after]));
   const movedTo = new Map(
@@ -75,7 +76,7 @@ export function findLostUses(
   const change: Change = {
     before,
     now,
-    searchUnread: createUnreadSearch(now.root, () => readBrokenFiles(now.db)),
+    searchUnread,
     oldPaths: files.flatMap((file) => file.before ?? []),
     newPaths: files.flatMap(({ after }) => after ?? []),
     placeNow: (file_path, name = "") =>
@@ -197,7 +198,7 @@ function findLostFiles({
       line_start: null,
       used_before,
       test_files: used_now.test_files,
-      possible_uses: searchUnread(["default"], file_path),
+      possible_uses: searchUnread([importOfFile(file_path)]),
       package_entries: entriesOf(file_path).map(({ entry }) => entry),
     };
   });
@@ -459,8 +460,11 @@ function findLostExports({
           !isExternal({ file_path, source, resolved_path: null }),
       ),
       ...searchUnread(
-        namesOf(declaration).map(({ name }) => name),
-        declaration.file_path,
+        namesOf(declaration).map(({ name }) =>
+          name === "default"
+            ? importOfFile(declaration.file_path)
+            : wordInCode(name),
+        ),
       ),
     ],
     package_entries: entriesOf(declaration),
@@ -542,12 +546,6 @@ function readImportsOf(
   return (declaration) =>
     importsOf(declaration).map(({ file_path }) => file_path);
 }
-
-const readBrokenFiles = (db: CodemapDatabase): string[] =>
-  db
-    .query<{ file_path: string }>("SELECT DISTINCT file_path FROM parse_errors")
-    .all()
-    .map(({ file_path }) => file_path);
 
 function readFrameworkEntries(
   db: CodemapDatabase,
