@@ -5,6 +5,7 @@ identity:
   - file_path
   - name
   - kind
+  - body_hash
 params:
   - name: min_count
     type: number
@@ -31,7 +32,7 @@ params:
     required: false
     default: 20
     no_limit: -1
-    description: Maximum groups to return (default 20; -1 for all)
+    description: Maximum groups to return, with 10 places each (default 20; -1 for all groups with all places)
 actions:
   - type: review-duplicate-bodies
     auto_fixable: false
@@ -49,4 +50,4 @@ codemap query --recipe duplicates --params min_body_lines=2
 codemap query --recipe duplicates --params include_tests=true
 ```
 
-Unrelated functions can share a group when their control flow has the same shape, and so can a sync and an async function with the same body; `codemap snippet` shows the source. The groups with the most repeated lines come first (the lines of all copies but one). Results cap at `group_limit` groups (default 20) and 10 places per group; `duplicate_count` is the real number of places. If groups are cut, a message names the total. Tests are left out unless `include_tests=true`.
+Unrelated functions can share a group when their control flow has the same shape, and so can a sync and an async function with the same body; `codemap snippet` shows the source. The groups with the most repeated lines come first (the lines of all copies but one). Results cap at `group_limit` groups (default 20) and 10 places per group; `duplicate_count` is the real number of places, and `group_limit=-1` lists all of them. If groups are cut, a message names the total. Tests are left out unless `include_tests=true`.

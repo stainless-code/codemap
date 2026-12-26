@@ -157,7 +157,7 @@ describe("copied code", () => {
     );
     expect(rows.notice).toContain("duplicates shows 20 of 26 groups");
     expect(recipe("duplicates", "group_limit=-1", many)).toHaveLength(
-      10 + 25 * 2,
+      12 + 25 * 2,
     );
   });
 

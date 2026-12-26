@@ -66,7 +66,7 @@ const ROW_IDENTITIES = {
   clones: "file_path token_length",
   "copies-of-file": "copy_file",
   "deprecated-symbols": "file_path name kind used_in",
-  duplicates: "file_path name kind",
+  duplicates: "file_path name kind body_hash",
   "env-var-audit": "env_var",
   "exported-functions-without-callers": "file_path name",
   "exports-by-coverage": "file_path name",
@@ -107,7 +107,7 @@ const ROW_IDENTITIES = {
   "type-descendants": "descendant_file_path descendant_name relation",
   "unimported-exports": "file_path name kind",
   "unused-imports": "file_path source unused_names",
-  "visibility-tags": "file_path name kind visibility signature",
+  "visibility-tags": "file_path name kind visibility",
 };
 
 describe("bundled recipes", () => {
