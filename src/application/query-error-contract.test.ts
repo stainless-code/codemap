@@ -61,6 +61,24 @@ const cases = [
     built: true,
   },
   {
+    name: "removed table jsdoc_tags",
+    sql: "SELECT * FROM jsdoc_tags",
+    hint: "`symbols.doc_comment`",
+    built: true,
+  },
+  {
+    name: "removed table unresolved_calls",
+    sql: "SELECT * FROM unresolved_calls",
+    hint: "callee_resolution_kind = 'unresolved' AND is_method_call = 0",
+    built: true,
+  },
+  {
+    name: "removed table evented_calls, schema-qualified",
+    sql: "SELECT * FROM main.Evented_Calls",
+    hint: "no longer guesses calls",
+    built: true,
+  },
+  {
     name: "multiple statements",
     sql: "SELECT 1; SELECT 2",
     hint: "query_batch",

@@ -111,6 +111,9 @@ Options:
   --churn-since REF
                   Only count git commits after REF for file_churn ingest
                   (overrides config churn.since)
+  --with-churn-lines
+                  Count added and removed lines per file in Git's history
+                  (until churn.lines changes in the config)
   --help, -h      Show this help
 `);
 }
@@ -189,7 +192,8 @@ export function validateIndexModeArgs(rest: string[]): void {
       a === "--full" ||
       a === "--performance" ||
       a === "--with-fts" ||
-      a === "--with-clones"
+      a === "--with-clones" ||
+      a === "--with-churn-lines"
     ) {
       i++;
       continue;
@@ -233,6 +237,7 @@ export function parseBootstrapArgs(argv: string[]) {
   let stateDir: string | undefined;
   let fts5Cli: boolean | undefined;
   let clonesCli: boolean | undefined;
+  let churnLinesCli: boolean | undefined;
   let churnSinceCli: string | undefined;
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
@@ -259,6 +264,11 @@ export function parseBootstrapArgs(argv: string[]) {
       rest.push(a);
       continue;
     }
+    if (a === "--with-churn-lines") {
+      churnLinesCli = true;
+      rest.push(a);
+      continue;
+    }
     if (a === "--churn-since" && argv[i + 1]) {
       churnSinceCli = argv[++i];
       rest.push("--churn-since", churnSinceCli);
@@ -274,6 +284,7 @@ export function parseBootstrapArgs(argv: string[]) {
     stateDir,
     fts5Cli,
     clonesCli,
+    churnLinesCli,
     churnSinceCli,
     rest,
   };

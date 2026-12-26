@@ -1052,15 +1052,6 @@ describe("runCodemapIndex", () => {
           .get();
         expect(row?.callee_resolution_kind).toBe("same-file");
         expect(row?.callee_symbol_id).not.toBeNull();
-        expect(
-          (
-            db
-              .query<{ n: number }>(
-                "SELECT COUNT(*) AS n FROM unresolved_calls WHERE file_path = 'src/consumer.ts' AND callee_name = 'helper'",
-              )
-              .get() as { n: number }
-          ).n,
-        ).toBe(0);
       } finally {
         closeDb(db);
       }

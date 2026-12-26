@@ -51,16 +51,6 @@ export interface ParsedDecorator {
   args_text: string | null;
 }
 
-export interface ParsedJsdocTag {
-  file_path: string;
-  symbol_name: string;
-  symbol_line_start: number;
-  tag: string;
-  name: string | null;
-  type_text: string | null;
-  description: string | null;
-}
-
 function calleeNameFromExpression(
   expr: Expression | null | undefined,
 ): string | null {
@@ -196,64 +186,6 @@ function isLogsOnlyCatch(body: BlockStatement | null | undefined): boolean {
     return false;
   }
   return body.body.length > 0;
-}
-
-export function parseJsDocTags(doc: string): Array<{
-  tag: string;
-  name: string | null;
-  type_text: string | null;
-  description: string | null;
-}> {
-  const out: Array<{
-    tag: string;
-    name: string | null;
-    type_text: string | null;
-    description: string | null;
-  }> = [];
-  for (const rawLine of doc.split("\n")) {
-    const line = rawLine.trim();
-    if (!line.startsWith("@")) continue;
-    let m = /^@param\s+(?:\{([^}]*)\}\s+)?(\S+)\s*(.*)$/.exec(line);
-    if (m) {
-      out.push({
-        tag: "@param",
-        name: m[2] ?? null,
-        type_text: m[1] || null,
-        description: m[3]?.trim() || null,
-      });
-      continue;
-    }
-    m = /^@returns?(?:\s+(?:\{([^}]*)\}\s*)?(.*))?$/.exec(line);
-    if (m) {
-      out.push({
-        tag: "@returns",
-        name: null,
-        type_text: m[1] || null,
-        description: m[2]?.trim() || null,
-      });
-      continue;
-    }
-    m = /^@throws(?:\s+(?:\{([^}]*)\}\s*)?(.*))?$/.exec(line);
-    if (m) {
-      out.push({
-        tag: "@throws",
-        name: null,
-        type_text: m[1] || null,
-        description: m[2]?.trim() || null,
-      });
-      continue;
-    }
-    m = /^@(\w+)(?:\s+(.*))?$/.exec(line);
-    if (m) {
-      out.push({
-        tag: `@${m[1]}`,
-        name: null,
-        type_text: null,
-        description: m[2]?.trim() || null,
-      });
-    }
-  }
-  return out;
 }
 
 export const behavioralExtractor: TierExtractor = {
@@ -410,20 +342,5 @@ export const behavioralExtractor: TierExtractor = {
         }
       },
     });
-  },
-
-  finalize(ctx) {
-    for (const s of ctx.symbols) {
-      if (!s.doc_comment) continue;
-      if (s.kind === "param" || s.kind === "type-param") continue;
-      for (const t of parseJsDocTags(s.doc_comment)) {
-        ctx.jsdocTags.push({
-          file_path: s.file_path,
-          symbol_name: s.name,
-          symbol_line_start: s.line_start,
-          ...t,
-        });
-      }
-    }
   },
 };

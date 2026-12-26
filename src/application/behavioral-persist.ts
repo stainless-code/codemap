@@ -1,5 +1,5 @@
 import type { CodemapDatabase, SymbolRow } from "../db";
-import type { ParsedDecorator, ParsedJsdocTag } from "../extractors/behavioral";
+import type { ParsedDecorator } from "../extractors/behavioral";
 
 const TARGET_SYMBOL_KINDS: Record<ParsedDecorator["target_kind"], string[]> = {
   class: ["class"],
@@ -70,36 +70,6 @@ export function insertDecorators(
         d.column_start,
         d.args_text,
       ],
-    );
-  }
-}
-
-export function insertJsdocTags(
-  db: CodemapDatabase,
-  filePath: string,
-  rows: ParsedJsdocTag[],
-  stored: number | StoredSymbols = 0,
-): void {
-  for (const t of rows) {
-    const sym =
-      typeof stored === "number"
-        ? db
-            .query<{ id: number }>(
-              `SELECT id FROM symbols
-               WHERE id > ? AND file_path = ? AND name = ? AND line_start = ?
-               ORDER BY id ASC LIMIT 1`,
-            )
-            .get(stored, filePath, t.symbol_name, t.symbol_line_start)
-        : firstOf(
-            stored,
-            ({ name, line_start }) =>
-              name === t.symbol_name && line_start === t.symbol_line_start,
-          );
-    if (!sym) continue;
-    db.run(
-      `INSERT INTO jsdoc_tags (symbol_id, tag, name, type_text, description)
-       VALUES (?,?,?,?,?)`,
-      [sym.id, t.tag, t.name, t.type_text, t.description],
     );
   }
 }

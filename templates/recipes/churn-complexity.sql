@@ -10,6 +10,8 @@ base AS (
     s.line_start,
     fc.weighted_commits,
     fc.commit_count,
+    fc.lines_added,
+    fc.lines_removed,
     fc.churn_trend,
     s.complexity,
     ROUND(fc.weighted_commits * s.complexity, 2) AS churn_complexity_score
@@ -29,12 +31,14 @@ file_rows AS (
     NULL AS line_start,
     weighted_commits,
     commit_count,
+    lines_added,
+    lines_removed,
     churn_trend,
     MAX(complexity) AS max_complexity,
     ROUND(AVG(complexity), 1) AS avg_complexity,
     MAX(churn_complexity_score) AS churn_complexity_score
   FROM base
-  GROUP BY file_path, weighted_commits, commit_count, churn_trend
+  GROUP BY file_path, weighted_commits, commit_count, lines_added, lines_removed, churn_trend
 ),
 symbol_rows AS (
   SELECT
@@ -45,6 +49,8 @@ symbol_rows AS (
     line_start,
     weighted_commits,
     commit_count,
+    lines_added,
+    lines_removed,
     churn_trend,
     complexity AS max_complexity,
     complexity AS avg_complexity,

@@ -26,6 +26,7 @@ export interface BootstrapCodemapOpts {
   fts5Cli?: boolean | undefined;
   /** CLI `--with-clones`; `undefined` defers to config `clones.enabled`. */
   clonesCli?: boolean | undefined;
+  churnLinesCli?: boolean | undefined;
   /** CLI `--churn-since <ref>`; overrides config `churn.since`. */
   churnSinceCli?: string | undefined;
   ephemeral?: boolean | undefined;
@@ -61,6 +62,7 @@ export async function bootstrapCodemap(
       configFile: opts.configFile,
       fts5Cli: opts.fts5Cli,
       clonesCli: opts.clonesCli,
+      churnLinesCli: opts.churnLinesCli,
       churnSinceCli: opts.churnSinceCli,
       ephemeral,
     }),

@@ -201,6 +201,121 @@ describe("clones and fts5 in the config", () => {
   );
 });
 
+describe("churn.lines and --with-churn-lines", () => {
+  const LINES =
+    "SELECT commit_count, weighted_commits, lines_added, lines_removed FROM file_churn WHERE file_path = 'src/edited.ts'";
+  const TURN_ON = 'set "churn": { "lines": true }';
+  const ON = { lines_added: 2, lines_removed: 1 };
+  const OFF = { lines_added: null, lines_removed: null };
+  const ask = (...question: string[]) => {
+    const { out, err } = codemap("query", "--json", ...question);
+    expect(err).not.toContain("(full)");
+    return { row: JSON.parse(out)[0] as Record<string, unknown>, err };
+  };
+
+  beforeEach(() => {
+    edit();
+    git("commit", "-qam", "two");
+    codemap("--full");
+  });
+
+  it(
+    "count the lines with the next query, without another full index, and the commits are the same",
+    () => {
+      const commits = { commit_count: 2, weighted_commits: 2 };
+      expect(ask(LINES).row).toEqual({ ...commits, ...OFF });
+      for (const [config, lines] of [
+        [{ churn: { lines: true } }, ON],
+        [{ churn: { lines: false } }, OFF],
+        [{ churn: { lines: true } }, ON],
+        [{}, OFF],
+      ] as const) {
+        configure(config);
+        expect(ask(LINES).row).toEqual({ ...commits, ...lines });
+      }
+    },
+    LIMIT_MS,
+  );
+
+  it(
+    "name the setting to a query that reads the lines, and only to that",
+    () => {
+      expect(ask(LINES).err).toContain(TURN_ON);
+      expect(ask("SELECT commit_count FROM file_churn").err).toBe("");
+      configure({ churn: { lines: true } });
+      expect(ask(LINES).err).not.toContain(TURN_ON);
+    },
+    LIMIT_MS,
+  );
+
+  it(
+    "last from the flag until the config changes the setting",
+    () => {
+      configure({ churn: { lines: false } });
+      codemap("--with-churn-lines");
+      expect(ask(LINES).row).toMatchObject(ON);
+      codemap("--full");
+      edit();
+      git("commit", "-qam", "three");
+      expect(ask(LINES).row).toMatchObject({
+        lines_added: 3,
+        lines_removed: 2,
+      });
+      configure({});
+      expect(ask(LINES).row).toMatchObject(OFF);
+    },
+    LIMIT_MS,
+  );
+
+  it(
+    "count the commits of a file that Git treats as binary either way",
+    () => {
+      write(".gitattributes", "src/edited.ts binary\n");
+      expect(ask(LINES).row).toMatchObject({ commit_count: 2, ...OFF });
+      codemap("--with-churn-lines");
+      const { row, err } = ask(LINES);
+      expect(row).toMatchObject({ commit_count: 2, ...OFF });
+      expect(err).toBe("");
+    },
+    LIMIT_MS,
+  );
+
+  it(
+    "leave the lines of churn.file as they are",
+    () => {
+      write(
+        "churn.json",
+        '[{ "file_path": "src/edited.ts", "commit_count": 5, "weighted_commits": 4, "lines_added": 9, "lines_removed": 8 }]',
+      );
+      configure({ churn: { file: "churn.json" } });
+      const { row, err } = ask(LINES);
+      expect(row).toMatchObject({ lines_added: 9, lines_removed: 8 });
+      expect(err).not.toContain(TURN_ON);
+    },
+    LIMIT_MS,
+  );
+
+  it(
+    "fill churn-complexity, whose ranking and gates work without them",
+    () => {
+      const gates = [
+        { name: "churn", level: "error", recipe: "churn-complexity", max: 9 },
+      ];
+      const recipe = () => ask("--recipe", "churn-complexity");
+      configure({ gates });
+      const off = recipe();
+      expect(off.row).toMatchObject({ file_path: "src/a.ts", ...OFF });
+      expect(off.err).toContain(TURN_ON);
+      codemap("gate");
+      configure({ gates, churn: { lines: true } });
+      const on = recipe();
+      expect(on.row).toEqual({ ...off.row, lines_added: 11, lines_removed: 0 });
+      expect(on.err).not.toContain(TURN_ON);
+    },
+    LIMIT_MS,
+  );
+});
+
 describe("a server that runs meanwhile", () => {
   async function withServer(
     use: (counts: () => Promise<{ clones: number; fts: number }>) => unknown,

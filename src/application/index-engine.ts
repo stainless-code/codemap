@@ -56,11 +56,9 @@ import {
   insertCssKeyframes,
   insertTypeMembers,
   insertTypeHeritage,
-  deleteHeuristicCalls,
   insertCalls,
   insertDynamicImports,
   insertAsyncCalls,
-  insertEventedCalls,
   insertTryCatchRows,
   getAllFileHashes,
   META_CLONES_ENABLED_KEY,
@@ -93,7 +91,6 @@ import { getRuntimeModuleResolver, isStylesheet } from "../resolver";
 import type { ModuleResolver } from "../resolver";
 import {
   getCodemapConfig,
-  getHeuristicCallsEnabled,
   getProjectRoot,
   isEphemeralMode,
   isPathExcluded,
@@ -104,7 +101,7 @@ import {
   parseLaneCount,
 } from "../worker-pool";
 import { answerActions, stderrNotes } from "./answer-notes";
-import { insertDecorators, insertJsdocTags } from "./behavioral-persist";
+import { insertDecorators } from "./behavioral-persist";
 import type { StoredSymbols } from "./behavioral-persist";
 import {
   canHideNames,
@@ -117,7 +114,6 @@ import {
 } from "./bindings-engine";
 import { isBundledFile } from "./bundled-files";
 import { resolveCalls } from "./call-resolver";
-import { synthesizeCallbackCalls } from "./callback-synthesis";
 import {
   cacheCloneTokenStream,
   persistCloneDetection,
@@ -235,11 +231,9 @@ function persistTierSubstrate(
     ParsedFile,
     | "jsxElements"
     | "jsxAttributes"
-    | "eventedCalls"
     | "asyncCalls"
     | "tryCatchRows"
     | "decorators"
-    | "jsdocTags"
   >,
   stored: number | StoredSymbols,
 ) {
@@ -251,12 +245,9 @@ function persistTierSubstrate(
     );
   }
   if (data.asyncCalls?.length) insertAsyncCalls(db, data.asyncCalls);
-  if (data.eventedCalls?.length) insertEventedCalls(db, data.eventedCalls);
   if (data.tryCatchRows?.length) insertTryCatchRows(db, data.tryCatchRows);
   if (data.decorators?.length)
     insertDecorators(db, relPath, data.decorators, stored);
-  if (data.jsdocTags?.length)
-    insertJsdocTags(db, relPath, data.jsdocTags, stored);
 }
 
 export function listGitFiles(root: string): Set<string> | undefined {
@@ -1527,8 +1518,7 @@ export async function indexFiles(
     const seenByName = new Map<string, ReadonlySet<string>>();
     const seenByCalls: string[] = [];
     for (const { path, names, movedNames, typesChanged } of changes) {
-      // The callback edges are matched by name across files.
-      if (names === "all" || config.synthesis.heuristicCalls) {
+      if (names === "all") {
         seenByAll.push(path);
         continue;
       }
@@ -1624,12 +1614,11 @@ export async function indexFiles(
   const resolvesAllCalls = fullRebuild || haveTestGlobalsChanged(db);
   if (resolvesAllCalls || (callResolveScope && callResolveScope.length > 0)) {
     phases?.enter("calls");
-    const callScopePaths = resolvesAllCalls ? undefined : callResolveScope;
-    runCallResolveAndSynthesis(
-      db,
-      callScopePaths,
-      config.synthesis.heuristicCalls,
-    );
+    const filePaths =
+      resolvesAllCalls || callResolveScope!.length > MAX_CALL_SCOPE_FILES
+        ? undefined
+        : callResolveScope;
+    resolveCalls(db, { filePaths });
   }
 
   if (fullRebuild) {
@@ -1709,24 +1698,6 @@ export async function indexFiles(
  * per file, so stay well below.
  */
 const MAX_CALL_SCOPE_FILES = 10_000;
-
-export function runCallResolveAndSynthesis(
-  db: CodemapDatabase,
-  filePaths?: string[],
-  heuristicCalls = getHeuristicCallsEnabled(),
-): void {
-  if (filePaths && filePaths.length > MAX_CALL_SCOPE_FILES) {
-    filePaths = undefined;
-  }
-  if (heuristicCalls) {
-    deleteHeuristicCalls(db, filePaths);
-    resolveCalls(db, filePaths ? { filePaths } : undefined);
-    synthesizeCallbackCalls(db, filePaths ? { filePaths } : undefined);
-  } else {
-    deleteHeuristicCalls(db);
-    resolveCalls(db, filePaths ? { filePaths } : undefined);
-  }
-}
 
 export function deleteFilesFromIndex(
   db: CodemapDatabase,

@@ -67,7 +67,6 @@ CREATE TABLE http_routes (
 ## Dependencies
 
 - [#624](https://github.com/stainless-code/codemap/issues/624) — NestJS routes. A draft query already found nearly all of them from the shipped tables; decide it together with this plan.
-- Synergy with JSX callback-synthesis heuristic `calls` (shipped [#164](https://github.com/stainless-code/codemap/pull/164); [architecture § `calls`](../architecture.md#calls--function-scoped-call-edges-one-row-per-call-strict)) for handler resolution
 
 ---
 

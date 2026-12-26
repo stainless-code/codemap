@@ -38,7 +38,7 @@ Every row has **`line`** (also as **`line_start`** for the SARIF, annotation and
 - `re-export`: `export { x } from "mod"` or `export * from "mod"`. One row per statement, at the line of the `export` keyword.
 - `lazy`: `import("mod")` with a plain string.
 
-Type-only imports count too. `banned-call` reads calls that are written in the code; guessed ones (`provenance = 'heuristic'`) are left out.
+Type-only imports count too. `banned-call` reads calls that are written in the code.
 
 `// codemap-ignore-next-line rule-violations` and `// codemap-ignore-file rule-violations` remove a match of every kind. For a re-export the comment goes above the `export` keyword and covers all names in the braces. For an `import()` over several lines, `line` is the line of the string, so the comment goes right above the string.
 

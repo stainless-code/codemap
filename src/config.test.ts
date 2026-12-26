@@ -261,27 +261,12 @@ describe("resolveCodemapConfig", () => {
     ]);
   });
 
-  it("defaults synthesis.heuristicCalls to false", () => {
-    const r = resolveCodemapConfig(dir, undefined);
-    expect(r.synthesis.heuristicCalls).toBe(false);
-  });
-
-  it("enables synthesis.heuristicCalls when config sets true", () => {
-    const r = resolveCodemapConfig(dir, {
-      synthesis: { heuristicCalls: true },
-    });
-    expect(r.synthesis.heuristicCalls).toBe(true);
-  });
-
-  it("rejects unknown keys under synthesis", () => {
+  it("says that synthesis was removed, next to other unknown keys", () => {
     expect(() =>
-      parseCodemapUserConfig({
-        synthesis: { heuristicCalls: true, extra: true } as {
-          heuristicCalls: boolean;
-          extra: boolean;
-        },
-      }),
-    ).toThrow();
+      parseCodemapUserConfig({ synthesis: { heuristicCalls: true }, bad: 1 }),
+    ).toThrow(
+      /Unrecognized keys: "synthesis", "bad"\. Codemap no longer guesses calls.+Delete "synthesis"$/,
+    );
   });
 
   it("rejects unknown action values", () => {

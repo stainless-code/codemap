@@ -3,7 +3,6 @@ import { describe, expect, it } from "bun:test";
 import {
   createIndexes,
   createTables,
-  getMeta,
   insertCalls,
   insertExports,
   insertFile,
@@ -17,7 +16,6 @@ import { openCodemapDatabase } from "../sqlite-db";
 import {
   calleeBindingName,
   FILE_REFERENCES_SQL,
-  META_UNRESOLVED_CALLS_RESIDUAL as META_KEY,
   resolveCalls,
   scopeLocalIdForLine,
 } from "./call-resolver";
@@ -156,8 +154,7 @@ describe("resolveCalls", () => {
         },
       ]);
 
-      const stats = resolveCalls(db);
-      expect(stats).toEqual({ total: 1, resolved: 1, unresolved: 0 });
+      resolveCalls(db);
       expect(
         db
           .query<{
@@ -170,20 +167,12 @@ describe("resolveCalls", () => {
       ).toMatchObject({
         callee_resolution_kind: "imported",
       });
-      expect(
-        (
-          db.query("SELECT COUNT(*) AS n FROM unresolved_calls").get() as {
-            n: number;
-          }
-        ).n,
-      ).toBe(0);
-      expect(getMeta(db, META_KEY)).toBe("0");
     } finally {
       db.close();
     }
   });
 
-  it("queues unresolved sites when callee has no binding", () => {
+  it("marks a call as unresolved when the callee has no binding", () => {
     const db = freshDb();
     try {
       seedFile(db, "src/a.ts");
@@ -219,78 +208,13 @@ describe("resolveCalls", () => {
         },
       ]);
 
-      const stats = resolveCalls(db);
-      expect(stats).toEqual({ total: 1, resolved: 0, unresolved: 1 });
+      resolveCalls(db);
       const row = db
         .query<{ callee_resolution_kind: string }>(
           "SELECT callee_resolution_kind FROM calls",
         )
         .get();
       expect(row?.callee_resolution_kind).toBe("unresolved");
-      expect(
-        (
-          db
-            .query<{ callee_name: string }>(
-              "SELECT callee_name FROM unresolved_calls",
-            )
-            .get() as { callee_name: string }
-        ).callee_name,
-      ).toBe("missingFn");
-      expect(getMeta(db, META_KEY)).toBe("1");
-    } finally {
-      db.close();
-    }
-  });
-
-  it("sets meta residual from global queue count after scoped pass", () => {
-    const db = freshDb();
-    try {
-      seedFile(db, "src/a.ts");
-      seedFile(db, "src/b.ts");
-      insertScopes(db, [
-        {
-          file_path: "src/a.ts",
-          local_id: 0,
-          kind: "module",
-          parent_local_id: null,
-          line_start: 1,
-          line_end: 10,
-          owner_symbol_name: null,
-        },
-        {
-          file_path: "src/b.ts",
-          local_id: 0,
-          kind: "module",
-          parent_local_id: null,
-          line_start: 1,
-          line_end: 10,
-          owner_symbol_name: null,
-        },
-      ]);
-      insertCalls(db, [
-        {
-          file_path: "src/a.ts",
-          caller_name: "fn",
-          caller_scope: "fn",
-          callee_name: "missingA",
-          line_start: 3,
-          column_start: 0,
-          column_end: 8,
-        },
-        {
-          file_path: "src/b.ts",
-          caller_name: "fn",
-          caller_scope: "fn",
-          callee_name: "missingB",
-          line_start: 3,
-          column_start: 0,
-          column_end: 8,
-        },
-      ]);
-      resolveCalls(db);
-      expect(getMeta(db, META_KEY)).toBe("2");
-      resolveCalls(db, { filePaths: ["src/a.ts"] });
-      expect(getMeta(db, META_KEY)).toBe("2");
     } finally {
       db.close();
     }
@@ -324,34 +248,31 @@ describe("resolveCalls", () => {
           column_end: 8,
         })),
       );
-      const stored = () => [
+      const stored = () =>
         db
           .query(
             "SELECT callee_name, callee_symbol_id, callee_resolution_kind FROM calls ORDER BY id",
           )
-          .all(),
-        db.query("SELECT callee_name FROM unresolved_calls").all(),
-      ];
+          .all();
       resolveCalls(db);
       const before = stored();
       expect(before).toEqual([
-        [
-          {
-            callee_name: "known",
-            callee_symbol_id: expect.any(Number),
-            callee_resolution_kind: "same-file",
-          },
-          {
-            callee_name: "missingFn",
-            callee_symbol_id: null,
-            callee_resolution_kind: "unresolved",
-          },
-        ],
-        [{ callee_name: "missingFn" }],
+        {
+          callee_name: "known",
+          callee_symbol_id: expect.any(Number),
+          callee_resolution_kind: "same-file",
+        },
+        {
+          callee_name: "missingFn",
+          callee_symbol_id: null,
+          callee_resolution_kind: "unresolved",
+        },
       ]);
 
+      insertSymbols(db, [sym("src/a.ts", "missingFn", "function")]);
+      db.run("INSERT INTO call_sources VALUES ('src/b.ts', 'src/a.ts')");
       db.run(
-        "CREATE TRIGGER fail_pass BEFORE INSERT ON unresolved_calls BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+        "CREATE TRIGGER fail_pass BEFORE DELETE ON call_sources BEGIN SELECT RAISE(ABORT, 'stopped'); END",
       );
       expect(() => resolveCalls(db)).toThrow("stopped");
 
@@ -361,7 +282,7 @@ describe("resolveCalls", () => {
     }
   });
 
-  it("skips method calls without queuing false import matches", () => {
+  it("leaves a method call without a known receiver open", () => {
     const db = freshDb();
     try {
       seedFile(db, "src/a.ts");
@@ -407,13 +328,6 @@ describe("resolveCalls", () => {
             .get() as { kind: string | null }
         ).kind,
       ).toBeNull();
-      expect(
-        (
-          db.query("SELECT COUNT(*) AS n FROM unresolved_calls").get() as {
-            n: number;
-          }
-        ).n,
-      ).toBe(0);
     } finally {
       db.close();
     }
@@ -705,30 +619,12 @@ describe("resolveCalls", () => {
       expect(
         (
           db
-            .query<{ n: number }>(
-              "SELECT COUNT(*) AS n FROM unresolved_calls WHERE file_path = 'src/a.ts'",
-            )
-            .get() as { n: number }
-        ).n,
-      ).toBe(1);
-      expect(
-        (
-          db
             .query<{ callee_resolution_kind: string }>(
               "SELECT callee_resolution_kind FROM calls WHERE file_path = 'src/b.ts'",
             )
             .get() as { callee_resolution_kind: string }
         ).callee_resolution_kind,
       ).toBe("unresolved");
-      expect(
-        (
-          db
-            .query<{ n: number }>(
-              "SELECT COUNT(*) AS n FROM unresolved_calls WHERE file_path = 'src/b.ts'",
-            )
-            .get() as { n: number }
-        ).n,
-      ).toBe(1);
     } finally {
       db.close();
     }
@@ -864,8 +760,7 @@ it("disambiguates same-line scopes by the call token's reference (minified layou
         is_method_call: 0,
       },
     ]);
-    const stats = resolveCalls(db);
-    expect(stats).toEqual({ total: 2, resolved: 2, unresolved: 0 });
+    resolveCalls(db);
     const rows = db
       .query<{ id: number; callee_symbol_id: number }>(
         "SELECT id, callee_symbol_id FROM calls ORDER BY id",

@@ -42,7 +42,6 @@ import {
   createComponentDetector,
 } from "./extractors/components";
 import { dynamicImportsExtractor } from "./extractors/dynamic-imports";
-import { eventedCallsExtractor } from "./extractors/evented-calls";
 import { extractVisibility } from "./extractors/jsdoc";
 import { jsxExtractor } from "./extractors/jsx";
 import { markersExtractor } from "./extractors/markers";
@@ -80,11 +79,9 @@ interface ExtractedData {
   dynamicImports: DynamicImportRow[];
   jsxElements: import("./extractors/jsx").ParsedJsxElement[];
   jsxAttributes: import("./extractors/jsx").ParsedJsxAttribute[];
-  eventedCalls: import("./extractors/evented-calls").ParsedEventedCall[];
   asyncCalls: import("./extractors/behavioral").ParsedAsyncCall[];
   tryCatchRows: import("./extractors/behavioral").ParsedTryCatch[];
   decorators: import("./extractors/behavioral").ParsedDecorator[];
-  jsdocTags: import("./extractors/behavioral").ParsedJsdocTag[];
   hasSideEffects: number;
   cloneTokens?: CloneTokenStream;
 }
@@ -142,7 +139,6 @@ const EXTRACTORS_IN_CALL_ORDER: readonly TierExtractor[] = [
   componentsExtractor,
   referencesExtractor,
   jsxExtractor,
-  eventedCallsExtractor,
   dynamicImportsExtractor,
   commonjsRequireExtractor,
   behavioralExtractor,
@@ -212,12 +208,9 @@ export function extractFileData(
   const dynamicImports: DynamicImportRow[] = [];
   const jsxElements: import("./extractors/jsx").ParsedJsxElement[] = [];
   const jsxAttributes: import("./extractors/jsx").ParsedJsxAttribute[] = [];
-  const eventedCalls: import("./extractors/evented-calls").ParsedEventedCall[] =
-    [];
   const asyncCalls: import("./extractors/behavioral").ParsedAsyncCall[] = [];
   const tryCatchRows: import("./extractors/behavioral").ParsedTryCatch[] = [];
   const decorators: import("./extractors/behavioral").ParsedDecorator[] = [];
-  const jsdocTags: import("./extractors/behavioral").ParsedJsdocTag[] = [];
 
   const exportedNames = new Set<string>();
   const defaultExportedNames = new Set<string>();
@@ -302,11 +295,9 @@ export function extractFileData(
     dynamicImports,
     jsxElements,
     jsxAttributes,
-    eventedCalls,
     asyncCalls,
     tryCatchRows,
     decorators,
-    jsdocTags,
     scopes: createScopeTracker(relPath),
     thisClass: createThisClassTracker(),
     complexity: createComplexityTracker(symbols),
@@ -382,11 +373,9 @@ export function extractFileData(
     dynamicImports,
     jsxElements,
     jsxAttributes,
-    eventedCalls,
     asyncCalls,
     tryCatchRows,
     decorators,
-    jsdocTags,
     hasSideEffects: ctx.moduleHasSideEffects ? 1 : 0,
     ...(cloneTokens !== undefined ? { cloneTokens } : {}),
   };

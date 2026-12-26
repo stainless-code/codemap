@@ -58,11 +58,9 @@
     "src/extractors/clone-tokens.ts:CloneTokenStream",
     "src/extractors/jsx.ts:ParsedJsxElement",
     "src/extractors/jsx.ts:ParsedJsxAttribute",
-    "src/extractors/evented-calls.ts:ParsedEventedCall",
     "src/extractors/behavioral.ts:ParsedAsyncCall",
     "src/extractors/behavioral.ts:ParsedTryCatch",
     "src/extractors/behavioral.ts:ParsedDecorator",
-    "src/extractors/behavioral.ts:ParsedJsdocTag",
     "src/sqlite-db.ts:BindValues"
   ],
   "treatWarningsAsErrors": true,
