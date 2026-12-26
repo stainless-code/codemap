@@ -12,6 +12,7 @@ import {
   META_CLONES_ENABLED_KEY,
   META_FTS5_ENABLED_KEY,
   reconcileBoundaryRules,
+  reconcileEntryFileGlobs,
   reconcileRulePacks,
   schemaNeedsRebuild,
   setMeta,
@@ -372,18 +373,15 @@ function reconcileConfigDerivedRules(
   db: CodemapDatabase,
   config: IndexContext["config"],
 ): void {
-  const boundaryRulesTable = db
-    .query(
-      "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'boundary_rules'",
+  const { tables } = db
+    .query<{ tables: number }>(
+      "SELECT COUNT(*) AS tables FROM sqlite_schema WHERE type = 'table' AND name IN ('boundary_rules', 'banned_import_rules', 'banned_call_rules', 'entry_file_globs')",
     )
-    .get();
-  if (boundaryRulesTable) reconcileBoundaryRules(db, config.boundaries);
-  const rulePackTables = db
-    .query<{ n: number }>(
-      "SELECT count(*) AS n FROM sqlite_schema WHERE type = 'table' AND name IN ('banned_import_rules', 'banned_call_rules')",
-    )
-    .get();
-  if (rulePackTables?.n === 2) reconcileRulePacks(db, config.rules);
+    .get()!;
+  if (tables < 4) return;
+  reconcileBoundaryRules(db, config.boundaries);
+  reconcileRulePacks(db, config.rules);
+  reconcileEntryFileGlobs(db, config.entryFiles);
 }
 
 export function runScopedIndexFiles(options: {

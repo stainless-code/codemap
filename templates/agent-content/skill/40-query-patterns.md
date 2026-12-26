@@ -171,10 +171,11 @@ SELECT a.from_path, a.to_path
 FROM dependencies a
 JOIN dependencies b ON a.to_path = b.from_path AND b.to_path = a.from_path;
 
--- Orphan files (no one imports them, excluding test and story files)
+-- Orphan code files (no one imports them, excluding test and story files)
 SELECT f.path FROM files f
 LEFT JOIN dependencies d ON d.to_path = f.path
 WHERE d.from_path IS NULL
+  AND f.language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
   AND f.path NOT LIKE '%.test.%'
   AND f.path NOT LIKE '%.stories.%'
 ORDER BY f.path;

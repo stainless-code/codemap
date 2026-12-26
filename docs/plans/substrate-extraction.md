@@ -37,12 +37,12 @@ Source comments and docs cite these numbers. Don't renumber.
 
 ## Rest of the partly shipped tiers
 
-| Tier              | Open                                                                                                                                                               | Build it when                    |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
-| 4 — Types         | `generic_params`, `type_predicates` as tables. Open question: store type text as written, or normalised?                                                           | a recipe needs them              |
-| 9 — Test suites   | The assertions of a test                                                                                                                                           | a recipe needs it                |
-| 10 — Suppressions | Suppressions of other tools (`eslint-disable`, `@ts-expect-error`) with rule and reason, `suppressions` only has codemap's own; code that only runs in development | a recipe needs it                |
-| 12 — Module graph | `module_graph_facts`, and what the entry points reach                                                                                                              | with [C.9](./c9-plugin-layer.md) |
+| Tier              | Open                                                                                                                                                               | Build it when                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| 4 — Types         | `generic_params`, `type_predicates` as tables. Open question: store type text as written, or normalised?                                                           | a recipe needs them                                               |
+| 9 — Test suites   | The assertions of a test                                                                                                                                           | a recipe needs it                                                 |
+| 10 — Suppressions | Suppressions of other tools (`eslint-disable`, `@ts-expect-error`) with rule and reason, `suppressions` only has codemap's own; code that only runs in development | a recipe needs it                                                 |
+| 12 — Module graph | `module_graph_facts`, and what the entry points reach                                                                                                              | with [#633](https://github.com/stainless-code/codemap/issues/633) |
 
 ---
 

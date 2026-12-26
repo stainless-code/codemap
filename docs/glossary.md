@@ -160,7 +160,7 @@ Strongly-connected components of the import dependency graph computed via Tarjan
 
 ### `re_export_chains` (table)
 
-Materialised re-export resolution. A star barrel exposes names reachable within 10 hops, excluding `default` and names shadowed by local exports. Explicit re-exports take precedence. A name with distinct terminal bindings is omitted, and multiple paths to one binding produce one row. `truncated = 1` flags walks that could not establish a terminal binding. Gives `find-export-sites` its `to_file` / `to_name` / `truncated`. An unindexed star target contributes no known names, so an indexed star target can resolve a name that would be ambiguous if both targets were indexed.
+Materialised re-export resolution. A star barrel exposes names reachable within 10 hops, excluding `default` and names shadowed by local exports. Explicit re-exports take precedence. A name with distinct terminal bindings is omitted, and multiple paths to one binding produce one row. `truncated = 1` flags walks that could not establish a terminal binding. An `export * as X` ends at the whole module, `to_name = '*'`. Gives `find-export-sites` its `to_file` / `to_name` / `truncated`. An unindexed star target contributes no known names, so an indexed star target can resolve a name that would be ambiguous if both targets were indexed.
 
 ### `components` (table)
 
@@ -208,7 +208,7 @@ Statement coverage ingested from Istanbul JSON, LCOV, or V8 runtime (`NODE_V8_CO
 
 Format auto-detected from extension (`.json` → istanbul, `.info` → lcov, directory → probe both, error if ambiguous); `--runtime` opts into V8 directory mode. Each statement counts for the innermost **function or method** that contains its first line; a statement outside every function counts for the file's `<module>` row (`line_start` 0), so a file's rows add up to the report's totals. The statement that creates a function (`const f = () => {}`) counts for the code around it: Istanbul gives its columns, and for LCOV, which has lines only, a function that `FNDA` reports as never called gets no covered lines. Three bundled recipes consume the table at first-class agent surface (no agent ever has to hand-compose the JOIN):
 
-- `exported-functions-without-callers` — exported functions with no found callers and no measured coverage above zero; **`coverage_pct`** is the measured value or null, **`is_entry_file`** marks files a framework loads by place.
+- `exported-functions-without-callers` — exported functions with no found callers and no measured coverage above zero; **`coverage_pct`** is the measured value or null, **`is_entry_file`** marks files that something loads without an import.
 - `files-by-coverage` — files ranked ascending by statement coverage (replaces a deferred `file_coverage` rollup table; aggregates the symbol-level table via index-bounded `GROUP BY`).
 - `exports-by-coverage` — exported functions ordered by measured coverage, lowest first (`coverage_pct` null when the report has no row for the function).
 
@@ -274,6 +274,10 @@ One row per `import()` expression. `source_kind` is `literal` / `template` / `ex
 
 Statically resolvable EventEmitter dispatch substrate: one row per `on` / `addListener` / `once` / `prependListener` registration or `emit` site. `receiver` is the flattened callee path (`bus`, `this.events`); `receiver_key` is its scope-qualified identity (declaring scope / enclosing class) and `receiver_import` the imported binding name when the receiver root _is_ a module import; `event_name` is a resolved string literal or `const` initializer visible from the call site's scope; `handler_name` / `handler_kind` identify the registration handler (`identifier` vs `inline`). Dynamic event names, member-expression handlers, unresolved handler identifiers, and non-path receivers are not recorded. Joins into heuristic `calls` rows under `synthesis.heuristicCalls` — see [the calls schema and synthesis rules](./architecture.md#calls--function-scoped-call-edges-one-row-per-call-strict).
 
+### entry file / `entryFiles` (config) / `framework_entry_files` (view)
+
+A file that something loads without an import. Codemap knows some by built-in rules, such as `app/**/page.tsx`; a project names its own with globs in `entryFiles`. The view `framework_entry_files` holds both, with `rule` = `built-in` or `setting`; the dead-code recipes show it as `is_entry_file` and `entry_rule`. Not a **package entry**: that is a file that a `package.json` names (`package_entries`). See [architecture.md § `entry_file_globs`](./architecture.md#entry_file_globs--entry-files-of-the-project-config-derived-strict-without-rowid).
+
 ### existence test
 
 The 4-criterion gate for whether a doc earns its place — see [README § Existence test](./README.md#existence-test-apply-on-every-doc-touching-pr). Forces deletion of stale docs.
@@ -292,7 +296,7 @@ TS shape for one row of the `exports` table.
 
 ### fan-in
 
-Number of edges _into_ a file in the `dependencies` table — `COUNT(*) FROM dependencies WHERE to_path = ?`. Surfaces as the `fan-in` recipe (top files by inbound edges, i.e. **hubs**). **Not a dead-code detector:** N-file packs with sibling imports can all have non-zero fan-in yet be unreachable from a real entry point ([`plans/c9-plugin-layer.md`](./plans/c9-plugin-layer.md) closed-dead-subgraph caveat).
+Number of edges _into_ a file in the `dependencies` table — `COUNT(*) FROM dependencies WHERE to_path = ?`. Surfaces as the `fan-in` recipe (top files by inbound edges, i.e. **hubs**). **Not a dead-code detector:** N-file packs with sibling imports can all have non-zero fan-in yet be unreachable from a real entry point ([#633](https://github.com/stainless-code/codemap/issues/633)).
 
 ### fan-out
 

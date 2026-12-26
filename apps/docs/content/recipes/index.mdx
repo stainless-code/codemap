@@ -223,7 +223,7 @@ The next name adds its files to the same index. The first recipe that needs the 
 | Id                              | Outcome                                                                              |
 | ------------------------------- | ------------------------------------------------------------------------------------ |
 | `deprecated-symbols`            | What is `@deprecated`, how much it is still used and where (`places=true`)          |
-| `unimported-exports`            | Exports that nothing imports, also not lazily; `used_in_file` tells if only `export` is extra |
+| `unimported-exports`            | Exports that nothing imports, also not lazily; `used_in_file` tells if only `export` is extra, `exported_by` if a package exports the name |
 | `rule-violations`               | Imports and calls that break a `boundaries` or `rules` entry of the config, with line and message |
 | `exported-functions-without-callers` | Exported functions that nobody calls, with their measured coverage (null = not measured) |
 | `unused-imports`                 | One edit row per import line with unused specifiers removed (structural; not a formatter) |
