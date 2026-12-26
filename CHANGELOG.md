@@ -1,5 +1,148 @@
 # @stainless-code/codemap
 
+## 0.15.0
+
+### Minor Changes
+
+- [#701](https://github.com/stainless-code/codemap/pull/701) [`24fb9bd`](https://github.com/stainless-code/codemap/commit/24fb9bd5bce6a58600f175895553021ba2b82557) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - The first run with a new base commit takes about half as long and needs less memory. `gate --base`, `audit --base`, `changes --base` and `query --base` copy the index of your project and update the copy to the base commit, instead of indexing it from nothing. On cal.com (6,108 files) the first `gate --base` takes 4.5 s instead of 10.1 s, and 0.3 GB instead of 1 GB.
+
+  - With `clones` on it takes 7 s instead of 13 s, because copied code is searched in the whole project again. Without an index, as on a fresh runner, it takes 14 s instead of 18 s.
+  - Codemap still indexes the base from nothing when the settings, a `tsconfig.json`, the entries of a `package.json` or the installed versions of your own packages differ there, or when 50 or more files do and they are more than a third of the project.
+  - `audit --base` works with a `databasePath` in the config.
+  - The GitHub Action guide shows how to keep the index in the cache between runs.
+
+- [#714](https://github.com/stainless-code/codemap/pull/714) [`b3b8e9c`](https://github.com/stainless-code/codemap/commit/b3b8e9cdc67c5d896ae071549729582ba2b859ea) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **A full index is faster, because Git counts added and removed lines only when you ask for it.** For these counts Git compares every version of every file. On excalidraw (4,217 commits) a full index takes 3.0 s instead of 4.7 s. Commit counts, `weighted_commits` and `churn_trend` stay the same.
+
+  - Turn the lines on with `"churn": { "lines": true }` in the config, or with `codemap --with-churn-lines`, which lasts until that setting changes. Codemap then reads the Git history again, and nothing else.
+  - `churn-complexity` shows them: `lines_added` and `lines_removed` say how many lines the commits of a file added and removed.
+  - Without the setting, both columns are `null` (not measured). An answer that has them says so and names the setting.
+  - A partial clone never downloads old files for them. With the setting on, the message says what the clone lacks.
+  - Files that Git treats as binary, for example a `package-lock.json` with `-diff` in `.gitattributes`, now have rows in `file_churn` with their commits, so source files among them can appear in `churn-complexity`. Before, only partial clones had them. Their lines are `null` if Git treats the file as binary in any of the commits, also with the setting on.
+  - `churn.file` and `ingest-churn`: rows without `lines_added` and `lines_removed` are stored as `null`, no longer as 0, and an answer that has them says so. Load the file again to replace the zeros of an earlier `ingest-churn`.
+
+- [#701](https://github.com/stainless-code/codemap/pull/701) [`abfa31d`](https://github.com/stainless-code/codemap/commit/abfa31db6da0d9088f301757727d2f6cbebc4c93) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **A project can name the files that something loads without an import**, such as migrations that run by their folder:
+
+  ```json
+  { "entryFiles": ["db/migrations/**", "**/*.credentials.ts"] }
+  ```
+
+  - `unimported-exports` and `exported-functions-without-callers` mark these files with `is_entry_file` = 1 and list them last. Rows are not dropped. The new column `entry_rule` says why a file counts: `built-in` or `setting`.
+  - Your own recipes that read `framework_entry_files` get these files without a change. The view has the new column `rule`.
+  - The patterns are SQLite GLOB, as in `boundaries`. A pattern that matches no indexed file is named in a message.
+  - A change of the setting counts from the next query on, also in a running MCP or HTTP server. `gate --base` takes it from the merge base.
+
+  The index format changed. The next command builds the index again by itself.
+
+- [#709](https://github.com/stainless-code/codemap/pull/709) [`a7aa087`](https://github.com/stainless-code/codemap/commit/a7aa0879d0991a7e4faf3ef7b0f6044b82c6f82e) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - A gate shows the messages of `codemap query`, and a comment always fits on GitHub.
+
+  - A gate says when its list is unsafe, for example because imports of the project's own packages can't be followed or `.vue` files aren't read. Before, only `query` said so, and a gate could fail for code that is used without a word about it. All other messages of `query` are there too, such as missing coverage data. They don't change whether a gate passes. With `--json`, they are the list `warnings` on the gate.
+  - The Markdown of `gate`, `changes` and `pr-comment` stays below the 65,536 characters that GitHub takes. Before, a comment with many failing gates could be refused. Every gate keeps its result. Rows are left out evenly, and each list says how many are missing and which command lists all.
+
+- [#709](https://github.com/stainless-code/codemap/pull/709) [`ac281d4`](https://github.com/stainless-code/codemap/commit/ac281d4173bb6f17963f55b610087fca244fd610) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - A gate counts all rows of a recipe. Before, it counted only the first ones where the recipe shortens its list, such as the first 50 of `unimported-exports`, and didn't say so. **Counts can go up:** a gate that passed because of the shortened list can fail now. Run `codemap gate` once with the new version, and raise `max` where the new count needs it.
+
+  - This goes for all scopes, for both sides of an `introduced` gate, and for the first 50 or 20 groups of `clones` and `duplicates`. You can remove `"row_limit": -1` from your gates. Other parameters, such as `min_lines`, keep their default.
+  - A `row_limit` or `group_limit` that the gate sets itself stays. When it cuts rows, the answer now says how many there are, in every format. With `--json`, it is in `warnings` on the gate.
+  - A project recipe with a `row_limit` takes part when it names the value that shows all rows: `no_limit: -1`. Without it, its default counts, and the gate says when that cuts rows.
+  - **The `signal_id` of recipes with a `row_limit` or `group_limit` changes once.** These two parameters are no longer part of it, so a finding has the same id in a short list, in the whole list and in a gate. Make a saved decision surface again before you compare it with new ids.
+
+- [#701](https://github.com/stainless-code/codemap/pull/701) [`101399d`](https://github.com/stainless-code/codemap/commit/101399d796dec5deef11fc60c79eedb7dbf1ed55) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - `codemap changes` names what a change left without a use, the packages it adds and removes, and better tests:
+
+  ```md
+  - Lost the last use: `helpIcon` `packages/excalidraw/components/icons.tsx:1935` (package export)
+  - Lost the last use outside of tests: file `packages/excalidraw/components/Popover.tsx` (package export)
+  - Package `radix-ui` added to `packages/excalidraw/package.json`: imported by 24 files
+  ```
+
+  - `lost_last_use` lists exports and files that something used at the base commit and nothing uses now, also when the change doesn't touch their file. Each entry says who used it, which tests still do, whether a package exports it or a framework loads it, and where Codemap can't tell.
+  - `declared_packages` lists each package that a `package.json` gained or lost, with the number of files that import it now. It names the files that still import a package without a `package.json` above them that declares it. If no import was found, it says which script or config file names the package.
+  - `unknown` no longer counts a `package.json` whose packages are listed. One with broken JSON is under `not_parsed`.
+  - A test file that the change edits is named before a nearer one when it reaches the declaration through imports. `nearest_test` has `in_change` for that, and `used_in.test_files` starts with the edited tests, no longer with the others.
+  - The Markdown is shorter: "used in 3 files, 1 unchanged" instead of "used in 3 files, 1 outside this change", and "nearest 2 imports away" instead of "nearest test 2 imports away".
+  - MCP, HTTP and the comment on a pull request have the same.
+
+- [#714](https://github.com/stainless-code/codemap/pull/714) [`c15abcc`](https://github.com/stainless-code/codemap/commit/c15abcce2695820bd4d1754f007debb54269b3ac) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **Guessed calls and two tables with doubled content are gone.** No command and no recipe read them, so all answers stay the same.
+
+  | Removed                                                                               | Use now                                                                                  |
+  | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+  | Config `synthesis` with `heuristicCalls`, and `calls` with `provenance = 'heuristic'` | nothing: Codemap no longer guesses calls through JSX and event names                     |
+  | Table `evented_calls`                                                                 | nothing: it only served the guessed calls                                                |
+  | Table `jsdoc_tags`                                                                    | the text in `symbols.doc_comment`                                                        |
+  | Table `unresolved_calls` and `meta.unresolved_calls_residual`                         | `SELECT * FROM calls WHERE callee_resolution_kind = 'unresolved' AND is_method_call = 0` |
+
+  **`synthesis` in your config has no effect any more.** Everything works as before, and a message asks you to delete it. Codemap removes it from `.codemap/config.json` by itself.
+
+  Your own SQL on a removed table fails with a message that names the replacement. `creates` rows (functions that a function builds and returns) stay.
+
+- [#716](https://github.com/stainless-code/codemap/pull/716) [`5babc07`](https://github.com/stainless-code/codemap/commit/5babc0701a6b74a5bc3a4b7401dd0cc2437a9c64) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **The new recipe `package-mismatches` compares `package.json` files with the imports**, in both directions:
+
+  ```bash
+  codemap query --recipe package-mismatches
+  ```
+
+  - `not imported`: a package is declared, and no file imports it. `evidence` says what was looked at: a script or a config file names it (`found_at` says where), another package uses it, it isn't installed, or no mention was found.
+  - `not declared`: a file imports a package that no `package.json` above it declares.
+  - A use counts for the nearest `package.json` that declares the package. `tsc` counts for `typescript`, `x` for `@types/x`, and `react` in an ESLint config for `eslint-plugin-react`.
+  - `--params include_known_uses=false` leaves out packages with a known use. A gate with that and `"scope": "introduced"` finds a package that a pull request adds and doesn't import.
+
+  For your own SQL there are the tables `declared_packages` and `package_mentions` and the view `package_imports`.
+
+  By default Codemap now also indexes `.toml` and `.prisma` files, `Dockerfile*`, `Makefile`, files such as `.babelrc`, and the Git hooks `pre-commit`, `pre-push` and `commit-msg`. These new files are read only for the names of your declared packages: the index stores no comment, value or other word of them. From the config files that were indexed before, `package-mismatches` adds only such names too. Files that often hold credentials stay out: `.npmrc`, `.netrc`, `.pypirc`, `.terraformrc`, `.curlrc`, `.wgetrc`, `.envrc`, shell files such as `.bashrc`, `credentials.toml` and `secrets.toml`. Only with `--with-fts` does the index store the whole text of every indexed file.
+
+- [#712](https://github.com/stainless-code/codemap/pull/712) [`9cc6e61`](https://github.com/stainless-code/codemap/commit/9cc6e61a3abdd15c173ed78adba1cd40601f720f) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - Your agent gets the whole start text of the MCP server. Before, it had 27,000 characters, and Claude Code cut it after the first 4,096, before the part that says which question goes to which tool.
+
+  - The start text has at most 2,000 characters now: what Codemap is good for, which question goes to which tool, the rules against wrong answers, and how to read more. It no longer has a map of your project; the tool `context` has it.
+  - **The resource `codemap://recipes` is a short list** with the id, one sentence and the parameters of each recipe: 13,000 characters instead of 215,000. `codemap://recipes/<id>` has everything about one recipe, SQL included. If you read the long form over MCP or HTTP, read the recipes one by one, or use `codemap recipes --json`, which hasn't changed.
+  - The descriptions of `changes`, `gate` and `verify` say how to read a zero, how to cite a gate finding, and what to do with an outdated citation.
+
+- [#714](https://github.com/stainless-code/codemap/pull/714) [`07e3410`](https://github.com/stainless-code/codemap/commit/07e3410383d7ea8e29646bf737b4021f4b1dfa2f) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **An `introduced` gate counts old code as new far less often**, because the key that says which finding a row is depends less on other code. On 60 merged changes of excalidraw, nest and cal.com, `find-await-in-loop` reported 56 new rows, of which 33 were old code. Now it reports the other 23.
+
+  - **Unnamed functions**: a function added at the top of a file shifted the numbers in `caller_scope`, such as `run.$anon_4`, so every `await` or call below it in an unnamed function counted as gone and new. Keys now leave the number out: `run.$anon`. This goes for `find-await-in-loop`, `find-call-sites`, and your own recipes and SQL with such a column. The rows still show the number.
+  - **`duplicates` in a gate counts all places of a group**, not only the first 10, so an old copy no longer counts as new because another one went away. **Counts can go up**, so run `codemap gate` once and raise `max` where the new count needs it. `codemap query --recipe duplicates` still shows 10 places per group, and all of them with `group_limit=-1`.
+  - **`visibility-tags`**: a changed signature no longer makes the tag of a function a new finding.
+
+  **Some `signal_id` values change once**: all of `visibility-tags`, and those of rows with `$anon_` or `$member_` in a key column, such as `caller_scope`. Make a saved decision surface with such rows again before you compare it with new ids.
+
+- [#718](https://github.com/stainless-code/codemap/pull/718) [`a72afd9`](https://github.com/stainless-code/codemap/commit/a72afd936985d97c5b7ec440bb69d50546f356ba) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **`codemap gate --init` gives you gates to start with.** It shows the gates and what each one asks. With `--write` it adds them to `.codemap/config.json`, where you change or delete any line. Nothing is on by default.
+
+  ```bash
+  codemap gate --init
+  codemap gate --init --write
+  codemap gate --base origin/main
+  ```
+
+  - **New import cycles** (`circular-imports`, `error`): Which files are in an import cycle now and weren't before?
+  - **New complex functions** (`functions-by-cognitive-complexity`, `warning`): Which functions have a cognitive complexity of 25 or more now and hadn't before?
+
+  - Your gates and settings stay as they are, and a gate that you have already is skipped. A `config.ts` or `config.js` is never edited: you see what to add.
+  - `--json` gives the same as data, so that an agent can show it to you before it writes. `codemap skill gates` tells it when to offer this.
+  - On 80 merged changes of cal.com, excalidraw and nest, 2 of 8 rows weren't worth a look. [The guide](https://github.com/stainless-code/codemap/blob/main/apps/docs/content/guides/gates.mdx#start-with-two-gates) says how long the gates take and when to leave one out.
+
+- [#701](https://github.com/stainless-code/codemap/pull/701) [`bdb0d47`](https://github.com/stainless-code/codemap/commit/bdb0d475c7a3e043b1ef80fb9ab8c6a4dce69824) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **`unimported-exports` says more about each row**, so that you can ask for the rows that matter:
+
+  - The new column `exported_by` says that a file which a `package.json` names exports the name, also through a barrel: `public package`, or `private package` when that `package.json` has `"private": true` or no `name`. Rows of public packages are now listed after the rows that are used in their own file, before entry files.
+  - `is_entry_file` is 1 for `*.stories.*` files, also in `exported-functions-without-callers`.
+  - `export * as Radio from "./radio"` counts like a namespace import of `./radio` when something imports `Radio`. Names in `./radio` are no longer listed then.
+  - `--params include_known_uses=false` leaves out rows that are used in their own file, exported by a public package or in entry files. By default all rows stay in the list.
+  - `--params count_test_imports=false` treats imports from test files as no use, to find what only tests use.
+
+  For your own SQL: `package_entries` has the new column `is_private`. In `re_export_chains`, `export * as X from "./f"` now ends at the whole module, with `to_name` = `*`; before, `to_name` was `X`.
+
+- [#714](https://github.com/stainless-code/codemap/pull/714) [`353547c`](https://github.com/stainless-code/codemap/commit/353547ce52c491f121f507493162d85b6b523c88) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - A tool refuses an argument that it doesn't know, over MCP and HTTP. Before, it ignored the argument and answered as if nothing was wrong: with `row_limit` next to `params` instead of inside it, your agent got the first rows and took them for the full list.
+
+  - The error names the argument and the ones the tool has. For a parameter of the recipe it shows the right place: `params: {"row_limit":-1}`. The same goes for the statements of `query_batch`, `codemap query batch`, and the options of `gate()` in the Node API.
+  - If your script sends extra fields to `POST /tool/{name}`, remove them: the answer is a 400 now.
+  - The description of `impact` says that `line_start` is where the caller is defined, and which recipe gives the line of each call. Agents took the one for the other.
+
+### Patch Changes
+
+- [#712](https://github.com/stainless-code/codemap/pull/712) [`fcada3b`](https://github.com/stainless-code/codemap/commit/fcada3b812420ca21b5bbdd8ee3bff8833bf36da) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **A server no longer answers from before an edit.** Over MCP and HTTP, `show`, `snippet`, `impact`, `trace`, `explore`, `node`, `changes` and `audit` could answer from the old index for up to a second after a file was changed, created or deleted, and didn't say so. Now an answer counts everything that was saved before the call.
+
+  - The first answer after an edit comes as soon as the index is updated, without waiting for more changes: about 0.45 s on excalidraw.
+  - While many files change, a call waits only for the changes from before it.
+  - On macOS a call without an edit before it takes 7 to 9 ms longer, and about 50 ms in total when calls follow each other directly, because the system reports changes with a delay.
+
+  What a server guarantees, and what it can't: see "Index lifecycle" in the docs.
+
 ## 0.14.1
 
 ### Patch Changes
