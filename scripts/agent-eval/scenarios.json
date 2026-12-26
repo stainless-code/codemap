@@ -119,6 +119,15 @@
       }
     },
     {
+      "id": "unimported-exports-only-tests",
+      "goldenId": "unimported-exports-only-tests",
+      "traditional": {
+        "globs": ["packages/kit/**/*.ts"],
+        "regex": "export\\s+const|from\\s+['\"]\\./clock",
+        "mode": "files"
+      }
+    },
+    {
       "id": "framework-entry-files",
       "goldenId": "framework-entry-files",
       "traditional": {

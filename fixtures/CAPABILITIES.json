@@ -223,6 +223,23 @@
       ]
     },
     {
+      "id": "kept-exports",
+      "description": "Exports without an importer that a package, Storybook or a test reads",
+      "fixtureFiles": [
+        "packages/kit/package.json",
+        "packages/kit/src/index.ts",
+        "packages/kit/src/Button.stories.ts",
+        "packages/kit/src/parts.ts",
+        "packages/kit/src/clock.test.ts"
+      ],
+      "goldenScenarios": [
+        "unimported-exports-public-api",
+        "unimported-exports-stories",
+        "unimported-exports-export-star-as",
+        "unimported-exports-only-tests"
+      ]
+    },
+    {
       "id": "entry-files",
       "description": "Entry files by built-in rules and by the config's entryFiles",
       "fixtureFiles": [".codemap/config.json", "src/jobs/nightly.ts"],

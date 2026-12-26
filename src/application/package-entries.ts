@@ -6,6 +6,7 @@ import { exportedFiles } from "../own-packages";
 
 interface Manifest {
   name?: unknown;
+  private?: unknown;
   exports?: unknown;
   main?: unknown;
   module?: unknown;
@@ -37,19 +38,20 @@ export function persistPackageEntries(db: CodemapDatabase, root: string): void {
       .all()
       .map(({ path }) => path),
   );
-  const rows: (string | null)[][] = [];
+  const rows: (string | number | null)[][] = [];
   for (const manifestPath of indexed) {
     if (posix.basename(manifestPath) !== "package.json") continue;
     const manifest = readManifest(join(root, manifestPath));
     if (manifest === undefined) continue;
     const name = typeof manifest.name === "string" ? manifest.name : null;
+    const isPrivate = manifest.private === true ? 1 : 0;
     const folder = posix.dirname(manifestPath);
-    rows.push([manifestPath, name, "package", null, null]);
+    rows.push([manifestPath, name, isPrivate, "package", null, null]);
     for (const { subpath, target } of declaredEntries(manifest)) {
       for (const { file, star } of sourcesOf(folder, target, indexed)) {
         const own =
           star === undefined ? subpath : subpath.replaceAll("*", () => star);
-        rows.push([manifestPath, name, "export", own, file]);
+        rows.push([manifestPath, name, isPrivate, "export", own, file]);
       }
     }
   }
@@ -57,7 +59,7 @@ export function persistPackageEntries(db: CodemapDatabase, root: string): void {
     db.run("DELETE FROM package_entries");
     for (const row of rows) {
       db.run(
-        "INSERT INTO package_entries (declared_in, package_name, kind, subpath, file_path) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO package_entries (declared_in, package_name, is_private, kind, subpath, file_path) VALUES (?, ?, ?, ?, ?, ?)",
         row,
       );
     }

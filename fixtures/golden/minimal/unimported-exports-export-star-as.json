@@ -1,0 +1,15 @@
+[
+  {
+    "name": "OldGroup",
+    "kind": "value",
+    "file_path": "packages/kit/src/radio-old.ts",
+    "is_default": 0,
+    "re_export_source": null,
+    "used_in_file": 0,
+    "exported_by": null,
+    "is_entry_file": 0,
+    "entry_rule": null,
+    "reason": "no_direct_import",
+    "evidence_json": "[]"
+  }
+]

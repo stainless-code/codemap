@@ -50,6 +50,7 @@ codemap query --recipe exported-functions-without-callers --params path_prefix=a
 - `page`, `layout` and `route` files below an `app/` folder, and SvelteKit's `+page`, `+layout`, `+server` and `+error` files.
 - In a Next.js app, next to a `next.config.*` or in a package that imports `next`: everything in `pages/` and `src/pages/`, and the other special files in `app/` and `src/app/`, such as `loading` or `sitemap`.
 - Next to an `astro.config.*`: `src/pages/`. Next to a `nuxt.config.*`: `server/api/` and `server/routes/`. Next to a `react-router.config.*` or `remix.config.*`: `app/routes/`.
+- `*.stories.*` files, of which Storybook reads every export.
 
 ## Evidence of use
 

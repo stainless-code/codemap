@@ -2031,7 +2031,9 @@ export function resolveReExportChains(
       STAR_ROUTE_CACHE_LIMITS.totalReachEntries,
   };
   const { localNames, named, starTargets, resolve, getStarRoutes, routeStats } =
-    loadExportGraph(db, false, onWalk, limits);
+    loadExportGraph(db, false, onWalk, limits, {
+      resolveModuleNamespaces: true,
+    });
 
   const out: ReExportChainRow[] = [];
   for (const [file, names] of named) {

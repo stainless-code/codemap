@@ -70,6 +70,8 @@ Scenarios live in **`fixtures/golden/scenarios.json`** (Tier A) or optional **`s
 
 Some bundled recipes add optional **`reason`** (TEXT) and **`evidence_json`** (TEXT, JSON array) columns on each row — factual detection path for agents, not engine verdicts (Moat A — not pass/fail verdicts). Bounded subqueries cap evidence at three hops; list caps append `{"truncated":true}`. `unimported-exports` reasons: `no_direct_import`, `reexport_chain_possible`, `unresolved_import_blind_spot`. Goldens assert these columns when the recipe ships evidence (`rule-violations`, `unimported-exports`).
 
+`unimported-exports` also has one golden for each reason to keep a listed export: `unimported-exports-public-api`, `unimported-exports-stories`, `unimported-exports-export-star-as` (only the module whose `export * as` nobody imports is listed) and `unimported-exports-only-tests` (`count_test_imports=false`). Their code is `fixtures/minimal/packages/kit`.
+
 ### Coverage columns (CRAP / enrichment recipes)
 
 `symbols-by-crap-score` adds **`coverage_pct`** and **`crap_score`** on each row, both from ingested coverage: a symbol without measured coverage is not listed.

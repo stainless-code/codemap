@@ -1,5 +1,15 @@
 [
   {
+    "path": "packages/kit/src/clock.test.ts",
+    "is_barrel": 0,
+    "has_side_effects": 1
+  },
+  {
+    "path": "packages/kit/src/main.ts",
+    "is_barrel": 0,
+    "has_side_effects": 1
+  },
+  {
     "path": "src/__tests__/smoke.test.ts",
     "is_barrel": 0,
     "has_side_effects": 1

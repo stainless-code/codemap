@@ -552,6 +552,39 @@
       "recipe": "unimported-exports"
     },
     {
+      "id": "unimported-exports-public-api",
+      "prompt": "Which exports that nothing imports does a package export?",
+      "recipe": "unimported-exports",
+      "params": {
+        "path_prefix": "packages/kit/src/tokens"
+      }
+    },
+    {
+      "id": "unimported-exports-stories",
+      "prompt": "Are the exports of a story marked?",
+      "recipe": "unimported-exports",
+      "params": {
+        "path_prefix": "packages/kit/src/Button"
+      }
+    },
+    {
+      "id": "unimported-exports-export-star-as",
+      "prompt": "Does an imported `export * as` count like a namespace import?",
+      "recipe": "unimported-exports",
+      "params": {
+        "path_prefix": "packages/kit/src/radio"
+      }
+    },
+    {
+      "id": "unimported-exports-only-tests",
+      "prompt": "Which exports do only tests import?",
+      "recipe": "unimported-exports",
+      "params": {
+        "path_prefix": "packages/kit/src/clock",
+        "count_test_imports": false
+      }
+    },
+    {
       "id": "files-largest",
       "prompt": "Largest indexed files by line_count",
       "recipe": "files-largest"

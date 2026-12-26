@@ -690,6 +690,7 @@ export function createTables(db: CodemapDatabase) {
     CREATE TABLE IF NOT EXISTS package_entries (
       declared_in TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       package_name  TEXT,
+      is_private    INTEGER NOT NULL,
       kind          TEXT NOT NULL CHECK (kind IN ('package','export')),
       subpath       TEXT,
       file_path     TEXT REFERENCES files(path) ON DELETE CASCADE
@@ -794,6 +795,9 @@ built_in(path) AS (
         UNION
         SELECT dir FROM next_apps
       )
+  UNION ALL
+  -- Storybook reads every export of these.
+  SELECT path FROM code_files WHERE name GLOB '*.stories.*' AND name NOT GLOB '*.stories.*.*'
 )
     SELECT path, MIN(rule) AS rule
     FROM (
