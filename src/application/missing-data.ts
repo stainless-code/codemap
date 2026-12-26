@@ -53,6 +53,21 @@ const SOURCES: readonly {
   },
 ];
 
+const CURRENT_CODE_ONLY_TABLES: ReadonlySet<string> = new Set([
+  "coverage",
+  "file_churn",
+]);
+
+export function whyNoBase(sql: string): string | undefined {
+  const source = sqlSources(sql).find(
+    ({ table, isOptional }) =>
+      !isOptional && CURRENT_CODE_ONLY_TABLES.has(table),
+  );
+  return source === undefined
+    ? undefined
+    : `it reads ${source.table}, which Codemap has for the current code only`;
+}
+
 const COMPLETE_CLONE =
   "complete the clone with `git config --unset remote.origin.partialclonefilter` and `git fetch --refetch`, then run `codemap --full`";
 
@@ -129,6 +144,12 @@ export function findMissingData(
       : undefined,
   );
   if (rules !== undefined) missing.push({ message: rules, isBlind: true });
+  if (reported.has("framework_entry_files")) {
+    const unmatched = findUnmatchedEntryFiles(db);
+    if (unmatched !== undefined) {
+      missing.push({ message: unmatched, isBlind: false });
+    }
+  }
   const include = missingInclude(db);
   if (include !== undefined) missing.push(include);
   if (recipeId !== undefined && EXPORT_RECIPES.has(recipeId)) {
@@ -146,6 +167,20 @@ function missingInclude(db: CodemapDatabase): MissingData | undefined {
     message: includeNoMatchMessage(config.include),
     isBlind: true,
   };
+}
+
+function findUnmatchedEntryFiles(db: CodemapDatabase): string | undefined {
+  const globs = db
+    .query<{ glob: string }>(
+      `SELECT glob FROM entry_file_globs g
+       WHERE NOT EXISTS (SELECT 1 FROM files f WHERE f.path GLOB g.glob)
+       ORDER BY glob`,
+    )
+    .all()
+    .map(({ glob }) => `"${glob}"`);
+  if (globs.length === 0) return undefined;
+  const isOne = globs.length === 1;
+  return `The "entryFiles" ${isOne ? "pattern" : "patterns"} ${globs.join(", ")} ${isOne ? "matches" : "match"} no indexed file. Fix or remove ${isOne ? "it" : "them"} in the Codemap config.`;
 }
 
 function noHistoryMessage(db: CodemapDatabase): string {

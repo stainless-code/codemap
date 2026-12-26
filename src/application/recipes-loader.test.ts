@@ -675,10 +675,22 @@ describe("measure", () => {
     expect(load("", "").params).toHaveLength(1);
   });
 
+  it("tells the rows apart by the measured thing, unless the recipe says how", () => {
+    const load = (keys: string) =>
+      extractFrontmatterAndBody(
+        `---\nmeasure:\n  column: size\n  things: things\n  path: file_path\n${keys}---\nbody\n`,
+      ).identity;
+    expect(load("")).toEqual(["file_path"]);
+    expect(load("  name: label\n")).toEqual(["file_path", "label"]);
+    expect(load("  name: label\nidentity:\n  - kind\n")).toEqual(["kind"]);
+  });
+
   it("rejects a measure with a missing or an unknown key", () => {
     for (const block of [
       "  column: size\n  things: things",
       "  column: size\n  things: things\n  path: p\n  nmae: name",
+      '  column: size\n  things: things\n  path: p\n  name: ""',
+      "  column: size\n  things: things\n  path: p\n  name:",
     ]) {
       expect(() =>
         extractFrontmatterAndBody(`---\nmeasure:\n${block}\n---\nbody\n`),

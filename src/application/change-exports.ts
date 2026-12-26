@@ -1,5 +1,6 @@
 import type { CodemapDatabase } from "../db";
 import type { ChangedFile } from "../git-changed";
+import type { Declaration } from "./change-declarations";
 
 export interface PackageNames {
   entry: string;
@@ -76,6 +77,30 @@ function readPackageNames(db: CodemapDatabase): Map<string, Set<string>> {
     else known.add(name);
   }
   return names;
+}
+
+export function readPackageEntries(
+  db: CodemapDatabase,
+  declarations: readonly Pick<Declaration, "ids">[],
+): (declaration: Pick<Declaration, "ids">) => string[] {
+  const entries = Map.groupBy(
+    db
+      .query<{ id: number; entry: string }>(
+        `${OFFERS_SQL}
+         SELECT DISTINCT o.id, ${ENTRY_NAME_SQL} AS entry
+         FROM offers o
+         CROSS JOIN package_entries e ON e.file_path = o.file_path
+         WHERE e.kind = 'export' AND e.package_name IS NOT NULL
+         ORDER BY entry`,
+      )
+      .all(JSON.stringify(declarations.flatMap(({ ids }) => ids))),
+    ({ id }) => id,
+  );
+  return ({ ids }) => [
+    ...new Set(
+      ids.flatMap((id) => (entries.get(id) ?? []).map(({ entry }) => entry)),
+    ),
+  ];
 }
 
 interface NamedImport {

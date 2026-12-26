@@ -5,6 +5,11 @@
     "coverage_pct": 33.33
   },
   {
+    "to_path": "packages/kit/src/clock.ts",
+    "fan_in": 2,
+    "coverage_pct": null
+  },
+  {
     "to_path": "src/api/client.ts",
     "fan_in": 2,
     "coverage_pct": 0
@@ -40,37 +45,32 @@
     "coverage_pct": 50
   },
   {
+    "to_path": "packages/kit/src/parts.ts",
+    "fan_in": 1,
+    "coverage_pct": null
+  },
+  {
+    "to_path": "packages/kit/src/radio-old.ts",
+    "fan_in": 1,
+    "coverage_pct": null
+  },
+  {
+    "to_path": "packages/kit/src/radio.ts",
+    "fan_in": 1,
+    "coverage_pct": null
+  },
+  {
+    "to_path": "packages/kit/src/tokens.ts",
+    "fan_in": 1,
+    "coverage_pct": null
+  },
+  {
     "to_path": "src/api/decorated.ts",
     "fan_in": 1,
     "coverage_pct": null
   },
   {
     "to_path": "src/bench/call-attribution/exports.tsx",
-    "fan_in": 1,
-    "coverage_pct": null
-  },
-  {
-    "to_path": "src/bench/clone-block-a.ts",
-    "fan_in": 1,
-    "coverage_pct": null
-  },
-  {
-    "to_path": "src/bench/homonym-helper-a.ts",
-    "fan_in": 1,
-    "coverage_pct": null
-  },
-  {
-    "to_path": "src/bench/homonym-helper-b.ts",
-    "fan_in": 1,
-    "coverage_pct": null
-  },
-  {
-    "to_path": "src/bench/jsx-synthesis/ChildCard.tsx",
-    "fan_in": 1,
-    "coverage_pct": null
-  },
-  {
-    "to_path": "src/bench/jsx-ui-namespace.ts",
     "fan_in": 1,
     "coverage_pct": null
   }

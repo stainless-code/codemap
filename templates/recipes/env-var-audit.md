@@ -1,6 +1,8 @@
 ---
 anchor: global
 category: Symbol & reference lookup
+identity:
+  - env_var
 actions:
   - type: review-env-var
     description: "The code reads this variable through `process.env` in `uses` places over `files` files."

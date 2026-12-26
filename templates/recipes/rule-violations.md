@@ -1,6 +1,12 @@
 ---
 anchor: global
 category: Usage & boundaries
+identity:
+  - file_path
+  - kind
+  - rule_name
+  - matched_value
+  - matched_via
 params:
   - name: kind
     type: string

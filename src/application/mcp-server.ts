@@ -15,10 +15,9 @@ import {
   initCodemap,
   getCodemapConfig,
 } from "../runtime";
-import { assembleMcpInstructions, listSkillTopics } from "./agent-content";
+import { readMcpInstructions } from "./agent-content";
 import { mcpNotes } from "./answer-notes";
 import { CHANGE_FACTS } from "./change-facts-name";
-import { buildMcpInstructionsCodebaseMapAppendix } from "./context-engine";
 import {
   formatIndexFreshnessMcpBlock,
   jsonPayloadNeedsMcpFreshnessBlock,
@@ -26,7 +25,6 @@ import {
   resolveTransportIndexFreshness,
   warnIndexFreshnessToStderr,
 } from "./index-freshness";
-import { hasUsableIndex } from "./index-guard";
 import {
   isMcpToolEnabled,
   logMcpToolAllowlist,
@@ -37,6 +35,7 @@ import { withToolAnnotations } from "./mcp-tool-annotations";
 import { buildRecipeScope, listQueryRecipeCatalog } from "./query-recipes";
 import {
   decodeEscapes,
+  listFixedResources,
   readResource,
   readResourceGuarded,
 } from "./resource-handlers";
@@ -123,7 +122,6 @@ interface ServerOpts {
   env?: NodeJS.ProcessEnv | undefined;
   watch?: boolean;
   debounceMs?: number;
-  instructions?: string;
 }
 
 function wrapToolResult(r: PreparedToolResult, preserveEnvelope = false) {
@@ -181,7 +179,7 @@ export function createMcpServer(opts: ServerOpts): McpServer {
       version: opts.version,
     },
     {
-      instructions: opts.instructions ?? assembleMcpInstructions(),
+      instructions: readMcpInstructions(),
     },
   );
 
@@ -201,7 +199,7 @@ export function createMcpServer(opts: ServerOpts): McpServer {
       "gate",
       withToolAnnotations("gate", {
         description:
-          "Evaluate gates defined in project config. Builds or refreshes the index as needed (respects autoIndex: false). Accepts an optional git base and output format. JSON matches codemap gate --json.",
+          "Evaluate gates defined in project config. Builds or refreshes the index as needed (respects autoIndex: false). Accepts an optional git base and output format. With `base`, the gates and limits are those of the merge base, so a change can't loosen its own. JSON matches codemap gate --json. To cite a row, make the `decision_surface` before any file changes and check that the row's `evidence_hash` is in it: a later surface can call an outdated finding `valid`.",
         inputSchema: gateArgsSchema,
       }),
       async (args) => wrapToolResult(await withPreparedGate(args), true),
@@ -298,7 +296,7 @@ function registerVerifyTool(server: McpServer): void {
     "verify",
     withToolAnnotations("verify", {
       description:
-        "Check citations against a decision surface from `decision_surface`. Pass the surface inline (`surface`), plus `cite` (`signal_id` values) and/or `text` (scanned for `sig_` tokens, the `--doc` twin). Returns the same report `codemap verify --json` prints: each citation `valid` (row present, evidence unchanged), `stale` (row present, evidence changed) or `unknown` (id not in the surface, row gone, or a broken id in `text`). Stale or unknown citations are a result, not an error; bad input returns a clear error naming `cite`/`text`. Over HTTP, `verify` requests allow up to 16 MiB; every other tool caps at 1 MiB.",
+        "Check citations against a decision surface from `decision_surface`. Pass the surface inline (`surface`), plus `cite` (`signal_id` values) and/or `text` (scanned for `sig_` tokens, the `--doc` twin). Returns the same report `codemap verify --json` prints: each citation `valid` (row present, evidence unchanged), `stale` (row present, evidence changed) or `unknown` (id not in the surface, row gone, or a broken id in `text`). Stale or unknown citations are a result, not an error: make a new surface with the same recipe and params, read the row again, and verify against the new one. Bad input returns a clear error naming `cite`/`text`. Over HTTP, `verify` requests allow up to 16 MiB; every other tool caps at 1 MiB.",
       inputSchema: verifyArgsSchema,
     }),
     async (args) =>
@@ -475,7 +473,7 @@ function registerChangesTool(server: McpServer, opts: ServerOpts): void {
     CHANGE_FACTS,
     withToolAnnotations(CHANGE_FACTS, {
       description:
-        'Facts about a change, from the merge base with `base` to the working tree, for whoever reviews or continues it. For each function, method, class, component and type that was added, changed, removed or moved: where it is used and how many of those files the change doesn\'t touch, lines and cognitive complexity before and after with their position in the project, tests that use it or the nearest one, package entries that export it. Also: exports of packages that came or went, removed exports that are still imported, new import cycles, and what Codemap can\'t know. No judgement. `format`: "markdown" (default, short) or "json" (every place of use). The first call for a base commit builds its index; later calls reuse it.',
+        'Facts about a change, from the merge base with `base` to the working tree, for whoever reviews or continues it. For each function, method, class, component and type that was added, changed, removed or moved: where it is used and how many of those files the change doesn\'t touch, lines and cognitive complexity before and after with their position in the project, tests that use it or the nearest one, package entries that export it. Also: exports of packages that came or went, removed exports that are still imported, new import cycles, and under `Unknown` what Codemap can\'t know: read that before you conclude anything from a zero. No judgement. `format`: "markdown" (default, short) or "json" (every place of use). The first call for a base commit builds its index; later calls reuse it.',
       inputSchema: changesArgsSchema,
     }),
     async (args) => wrapToolResult(await handleChanges(args, opts.root)),
@@ -567,50 +565,13 @@ function registerApplyRowsTool(server: McpServer, opts: ServerOpts): void {
 }
 
 function registerResources(server: McpServer): void {
-  registerStaticResource(
-    server,
-    "recipes",
-    "codemap://recipes",
-    "Recipe catalog for bundled and project-local recipes. Same JSON array as `codemap recipes --json`, including categories, params, examples and SQL.",
-  );
-  registerStaticResource(
-    server,
-    "schema",
-    "codemap://schema",
-    "DDL of every table in the codemap index (default `.codemap/index.db`; cached after first read from sqlite_schema). Tells the agent what tables and columns exist.",
-  );
-  registerStaticResource(
-    server,
-    "skill",
-    "codemap://skill",
-    "Topic index of the codemap skill (same as `codemap skill`): one line per topic with when to fetch it and how. Fetch one topic at `codemap://skill/<topic>` or the full skill at `codemap://skill/full`.",
-  );
-  registerStaticResource(
-    server,
-    "skill-full",
-    "codemap://skill/full",
-    "Full text of the assembled codemap skill (same as `codemap skill --full`).",
-  );
-  for (const topic of listSkillTopics()) {
-    registerStaticResource(
-      server,
-      `skill-${topic.id}`,
-      `codemap://skill/${topic.id}`,
-      `Codemap skill topic \`${topic.id}\`: ${topic.when}`,
-    );
+  for (const { uri, description } of listFixedResources()) {
+    const name = uri.slice("codemap://".length).replace("/", "-");
+    server.registerResource(name, uri, { description }, async () => {
+      const payload = await readResourceGuarded(uri);
+      return resourceResult(uri, payload, name);
+    });
   }
-  registerStaticResource(
-    server,
-    "rule",
-    "codemap://rule",
-    "Full text of the assembled codemap rule (always-on priming for agents in the indexed project).",
-  );
-  registerStaticResource(
-    server,
-    "mcp-instructions",
-    "codemap://mcp-instructions",
-    "MCP initialize tool-selection playbook (operational guidance only; skill topic index in codemap://skill).",
-  );
 
   server.registerResource(
     "recipe",
@@ -667,7 +628,7 @@ function registerResources(server: McpServer): void {
       const payload = await readResourceGuarded(
         `codemap://files/${encodeURIComponent(path)}`,
       );
-      return readTemplateResource(uri.toString(), payload, "file");
+      return resourceResult(uri.toString(), payload, "file");
     },
   );
 
@@ -676,7 +637,7 @@ function registerResources(server: McpServer): void {
     variables: { [key: string]: string | string[] },
   ) => {
     if (String(variables.name).includes("?")) {
-      return readTemplateResource(
+      return resourceResult(
         uri.toString(),
         await readResourceGuarded(uri.toString()),
         "symbol",
@@ -691,7 +652,7 @@ function registerResources(server: McpServer): void {
       inPath !== undefined && inPath.length > 0
         ? `codemap://symbols/${encodeURIComponent(name)}?in=${encodeURIComponent(inPath)}`
         : `codemap://symbols/${encodeURIComponent(name)}`;
-    return readTemplateResource(
+    return resourceResult(
       uri.toString(),
       await readResourceGuarded(resourceUri),
       "symbol",
@@ -716,7 +677,7 @@ function registerResources(server: McpServer): void {
   );
 }
 
-function readTemplateResource(
+function resourceResult(
   uri: string,
   payload: ResourcePayload | undefined,
   label: string,
@@ -735,23 +696,6 @@ function readTemplateResource(
   };
 }
 
-function registerStaticResource(
-  server: McpServer,
-  name: string,
-  uri: string,
-  description: string,
-): void {
-  server.registerResource(name, uri, { description }, async () => {
-    const payload = await readResourceGuarded(uri);
-    if (payload === undefined) {
-      throw new Error(`codemap: internal — resource "${uri}" not registered.`);
-    }
-    return {
-      contents: [{ uri, mimeType: payload.mimeType, text: payload.text }],
-    };
-  });
-}
-
 async function bootstrapForMcp(opts: ServerOpts): Promise<void> {
   const user = await loadUserConfig(opts.root, opts.configFile, {
     stateDir: opts.stateDir,
@@ -766,26 +710,6 @@ async function bootstrapForMcp(opts: ServerOpts): Promise<void> {
 }
 
 const FIRST_RUN_DELAY_MS = 100;
-
-export async function resolveMcpInitializeInstructions(
-  opts: Pick<ServerOpts, "instructions">,
-): Promise<string> {
-  if (opts.instructions !== undefined) return opts.instructions;
-  if (!hasUsableIndex("full")) return assembleMcpInstructions();
-  try {
-    const { openDb, closeDb } = await import("../db");
-    const db = openDb();
-    try {
-      return assembleMcpInstructions(
-        buildMcpInstructionsCodebaseMapAppendix(db),
-      );
-    } finally {
-      closeDb(db, { readonly: true });
-    }
-  } catch {
-    return assembleMcpInstructions();
-  }
-}
 
 export async function runMcpServer(opts: ServerOpts): Promise<void> {
   await bootstrapForMcp(opts);
@@ -814,9 +738,7 @@ export async function runMcpServer(opts: ServerOpts): Promise<void> {
     });
   }
 
-  const instructions = await resolveMcpInitializeInstructions(opts);
-
-  const server = createMcpServer({ ...opts, instructions });
+  const server = createMcpServer(opts);
   const transport = new StdioServerTransport();
 
   startServerIndexing();

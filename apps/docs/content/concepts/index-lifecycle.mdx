@@ -22,7 +22,7 @@ Queries and lookups such as `show` or `impact` update an outdated index before t
 
 After an upgrade that changes the index format, the next command or server call rebuilds the index by itself. With `autoIndex: false`, it asks you to run `codemap --full`.
 
-A change of `fts5` or `clones` in the config takes effect with the next command. `--with-fts` and `--with-clones` last until that setting changes in the config; to end them, set `fts5: false` or `clones: { enabled: false }`, or remove that line if the config says so already. A running server reads the config when it starts, and follows an index that a later command built with another setting.
+A change of `fts5` or `clones` in the config takes effect with the next command. `--with-fts` and `--with-clones` last until that setting changes in the config; to end them, set `fts5: false` or `clones: { enabled: false }`, or remove that line if the config says so already. A running server reads the config when it starts, and follows an index that a later command built with another setting. A change of `entryFiles` it reads by itself, before the next answer. When a `config.ts` imports the globs from another file, save `config.ts` too.
 
 Use `--full` when the index is clearly wrong.
 
@@ -31,6 +31,23 @@ Use `--full` when the index is clearly wrong.
 ## Watcher
 
 `codemap mcp` and `codemap serve` embed a debounced file watcher by default (≈250ms). Standalone: `codemap watch`. Opt out: `--no-watch` or `CODEMAP_WATCH=0`. codemap turns it off on WSL `/mnt/*` mounts; queries still update an outdated index before they answer (see [Modes](#modes)).
+
+### What a server guarantees
+
+An answer over MCP or HTTP counts every edit, new file and deleted file that was saved before the call arrived. This holds with and without the watcher:
+
+- **With the watcher**, `show`, `snippet`, `impact`, `trace`, `explore`, `node`, `changes` and `audit` ask it whether it has seen everything up to now. Changes that it holds go into the index first, without the 250 ms wait. A question while many files change waits only for the changes from before it. If their update takes longer than `watchSyncTimeoutMs`, the call fails with a message to try again, instead of giving an old answer.
+- **When the watcher can't tell**, for example because the system is slow to report, the call checks the files itself, as each command on the command line does.
+- **Queries, recipes, `affected`, `gate`, `verify` and `context`** always check the files themselves.
+
+The question to the watcher takes as long as the system needs to report a change. On macOS that is about 11 ms, and about 50 ms for calls directly after each other.
+
+What a server can't promise:
+
+- A file that a program still writes, or holds open with unsaved changes, counts from the moment it is saved.
+- On a network folder, the system may not report what another computer changes. Start the server with `--no-watch` there, so that each call checks the files.
+- With `autoIndex: false`, only the watcher updates the index. If it can't tell, the answer comes from the index as it is, with a warning when that is outdated. `audit` still updates the index then.
+- `validate` doesn't update the index: it compares it with the files.
 
 After a very large burst of changes the system may not report every one. codemap then checks the whole project and prints one line about it. If the watcher fails, codemap says so once and goes on as with `--no-watch`; restart it to watch again.
 

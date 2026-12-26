@@ -1,6 +1,12 @@
 ---
 anchor: symbol
 category: Symbol & reference lookup
+identity:
+  - file_path
+  - kind
+  - is_write
+  - scope_kind
+  - scope_owner
 params:
   - name: name
     type: string

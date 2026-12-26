@@ -1,6 +1,10 @@
 ---
 anchor: global
 category: Usage & boundaries
+identity:
+  - file_path
+  - name
+  - kind
 params:
   - name: path_prefix
     type: string
@@ -11,45 +15,61 @@ params:
     type: number
     required: false
     default: 50
+    no_limit: -1
     description: Maximum rows to return (default 50; -1 for all)
+  - name: include_known_uses
+    type: boolean
+    required: false
+    default: true
+    description: When false, leave out rows with used_in_file = 1, exported_by = 'public package' or is_entry_file = 1.
+  - name: count_test_imports
+    type: boolean
+    required: false
+    default: true
+    description: When false, an import from a test file is no use, so exports that only tests import are listed too.
 actions:
   - type: review-uses
     auto_fixable: false
-    description: "No import of this export was found. `used_in_file` = 1: its own file uses the name. `is_entry_file` = 1: a framework loads the file by its place and may read the name. `reason` and `evidence_json` say what was looked at."
+    description: "No import of this export was found. `used_in_file` = 1: its own file uses the name. `exported_by`: a file that a `package.json` names exports it, so code outside this repository can use it when the package is public. `is_entry_file` = 1: something loads the file without an import and may read the name; `entry_rule` says whether a built-in rule or the `entryFiles` setting knows that. `reason` and `evidence_json` say what was looked at."
 ---
 
 Exports without a detectable importer, with evidence for reviewing candidates.
 
 For a report, save the surface with `codemap query --surface .codemap/surfaces/review.json --recipe unimported-exports`, put each finding's `[codemap:sig_...]` token next to its claim in the report itself, and check with `codemap verify` (see `codemap skill citations`).
 
-Named imports count by their exported name, including when the consumer uses an alias. Imports through named and star re-exports count when the barrel chain resolves to the original export. A resolved namespace import conservatively counts every export exposed by that module, including through resolved barrel chains, even if the consumer never references a particular member. A lazy import (`import("./module")`) counts the same way, except for types, which it can't load.
+Named imports count by their exported name, including when the consumer uses an alias. Imports through named and star re-exports count when the barrel chain resolves to the original export. A resolved namespace import conservatively counts every export exposed by that module, including through resolved barrel chains, even if the consumer never references a particular member. A lazy import (`import("./module")`) counts the same way, except for types, which it can't load. `export * as Radio from "./radio"` counts as a namespace import of `./radio` once something imports `Radio`.
 
 ## Reading the results
 
 - **`used_in_file`** is 1 when the file itself uses the name outside its declaration. Then only the keyword `export` is extra, not the code.
-- **`is_entry_file`** is 1 when a framework loads the file. Names that the framework reads, such as `metadata` or `GET` in Next.js, are in use.
+- **`exported_by`** says that a file which a `package.json` names in `exports`, `main`, `module` or `types` exports the name, directly or through a barrel. `private package`: that `package.json` has `"private": true` or no `name`, so an export that nothing imports can still be unused. `public package`: it doesn't, so other projects can use the name. When both apply, it says `public package`. Null: no package entry leads to the name. A package that exports `"./*"` makes every file public.
+- **`is_entry_file`** is 1 when a framework, or something that `entryFiles` in the config names, loads the file. Names that the framework reads, such as `metadata` or `GET` in Next.js, are in use.
 - **`no_direct_import`** means the recipe found no resolved importer or matching evidence.
 - **`reexport_chain_possible`** identifies a re-export path in `evidence_json`. A barrel can expose a name without any consumer importing it. Chains that cannot be resolved completely may also leave candidates in the results.
 - **`unresolved_import_blind_spot`** lists unresolved named imports in `evidence_json` when the imported name matches. A different module can export the same name. Unresolved namespace imports supply no name hint.
 
-Rows come in this order: unused everywhere, used in their own file, entry files. Default exports are excluded because frameworks often load them without a visible import.
+Rows come in this order: no known use, used in their own file, exported by a public package, entry files. `include_known_uses=false` lists only the first group. Default exports are excluded because frameworks often load them without a visible import.
 
-If the list is cut at `row_limit`, a message names the total. Other messages say that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install, or when the project has `.vue`, `.svelte`, `.astro` or `.mdx` files whose imports are not read: code that only these use is then listed too. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`.
+If the list is cut at `row_limit`, a message names the total. Other messages say that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install, or when the project has `.vue`, `.svelte`, `.astro` or `.mdx` files whose imports are not read: code that only these use is then listed too. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`, and a gate has them in `warnings`.
 
 Exports that a file sets with `module.exports` or `exports.name` are not known. If the project has such files, a message names them. A gate on this recipe fails when they outnumber the files with ES exports.
 
 ```bash
 codemap query --recipe unimported-exports
 codemap query --recipe unimported-exports --params path_prefix=apps/web/,row_limit=200
+codemap query --recipe unimported-exports --params include_known_uses=false,count_test_imports=false
 ```
+
+What do only tests use? The rows that `count_test_imports=false` adds. They include helpers in test files that other test files import. A test file is one that the view `test_files` lists.
 
 ## Entry files
 
-`is_entry_file` is 1 for a file that a framework finds by its place, so nothing has to import it:
+`is_entry_file` is 1 for a file that something loads without an import. `entry_rule` says how Codemap knows that: `built-in` for the places below, `setting` for a pattern of `entryFiles` in the Codemap config. When both apply, it says `built-in`.
 
 - `page`, `layout` and `route` files below an `app/` folder, and SvelteKit's `+page`, `+layout`, `+server` and `+error` files.
 - In a Next.js app, next to a `next.config.*` or in a package that imports `next`: everything in `pages/` and `src/pages/`, and the other special files in `app/` and `src/app/`, such as `loading` or `sitemap`.
 - Next to an `astro.config.*`: `src/pages/`. Next to a `nuxt.config.*`: `server/api/` and `server/routes/`. Next to a `react-router.config.*` or `remix.config.*`: `app/routes/`.
+- `*.stories.*` files, of which Storybook reads every export.
 
 ## Tuning axes for project-local overrides
 

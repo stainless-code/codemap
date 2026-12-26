@@ -1,8 +1,7 @@
 import { extname } from "node:path";
 
-import type { CodemapDatabase } from "../db";
 import type { ChangedFile } from "../git-changed";
-import type { DeclarationChange } from "./change-declarations";
+import type { ComparedSide, DeclarationChange } from "./change-declarations";
 
 const CODE_FILE = /\.[cm]?[jt]sx?$/;
 
@@ -10,36 +9,39 @@ export const compareText = (a: string, b: string): number =>
   a < b ? -1 : a > b ? 1 : 0;
 
 interface IndexedFile {
-  in_tests: number;
+  in_tests: boolean;
   is_broken: number;
 }
 
 function readIndexedFiles(
-  db: CodemapDatabase,
+  { db, testFiles }: ComparedSide,
   paths: readonly string[],
 ): Map<string, IndexedFile> {
   const rows = db
-    .query<IndexedFile & { path: string }>(
-      `SELECT f.path,
-              f.path IN (SELECT path FROM test_files) AS in_tests,
-              f.path IN (SELECT file_path FROM parse_errors) AS is_broken
+    .query<{ path: string; is_broken: number }>(
+      `SELECT f.path, f.path IN (SELECT file_path FROM parse_errors) AS is_broken
        FROM json_each(?) wanted CROSS JOIN files f ON f.path = wanted.value`,
     )
     .all(JSON.stringify(paths));
-  return new Map(rows.map((row) => [row.path, row]));
+  return new Map(
+    rows.map(({ path, is_broken }) => [
+      path,
+      { in_tests: testFiles.has(path), is_broken },
+    ]),
+  );
 }
 
 export function sortChangedFiles(
-  db: CodemapDatabase,
-  baseDb: CodemapDatabase,
+  now: ComparedSide,
+  before: ComparedSide,
   files: readonly ChangedFile[],
 ) {
   const inBase = readIndexedFiles(
-    baseDb,
-    files.flatMap(({ before }) => before ?? []),
+    before,
+    files.flatMap((file) => file.before ?? []),
   );
   const inNow = readIndexedFiles(
-    db,
+    now,
     files.flatMap(({ after }) => after ?? []),
   );
   const compared: ChangedFile[] = [];
@@ -57,7 +59,7 @@ export function sortChangedFiles(
       const extension = extname(path);
       byExtension.set(extension, (byExtension.get(extension) ?? 0) + 1);
     } else if (indexed === undefined) not_indexed.push(path);
-    else if (indexed.in_tests === 1) tests++;
+    else if (indexed.in_tests) tests++;
     else if (old?.is_broken === 1 || current?.is_broken === 1) {
       not_parsed.push(path);
     } else if (file.before !== undefined && old === undefined) {

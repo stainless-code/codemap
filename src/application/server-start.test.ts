@@ -46,7 +46,6 @@ import {
   readIndexLock,
   reportIndexProgress,
 } from "./index-lock";
-import { resolveMcpInitializeInstructions } from "./mcp-server";
 import * as resolutionCoverage from "./resolution-coverage";
 import { readResourceGuarded } from "./resource-handlers";
 import { runCodemapIndex, runExclusiveIndexOperation } from "./run-index";
@@ -406,16 +405,6 @@ describe("an index another version wrote", () => {
       ok: false,
       error: expect.stringContaining("not complete"),
     });
-  });
-
-  it("gives the general MCP instructions until there is a current one", async () => {
-    init();
-    await writeOldIndex();
-    const general = await resolveMcpInitializeInstructions({});
-    await fullIndex();
-    const mapped = await resolveMcpInitializeInstructions({});
-    expect(mapped.startsWith(general)).toBe(true);
-    expect(mapped.length).toBeGreaterThan(general.length);
   });
 
   it("codemap show and codemap file read the rebuilt one", async () => {

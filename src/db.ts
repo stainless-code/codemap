@@ -11,7 +11,7 @@ import type { CodemapDatabase, BindValues } from "./sqlite-db";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 44;
+export const SCHEMA_VERSION = 45;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -690,10 +690,15 @@ export function createTables(db: CodemapDatabase) {
     CREATE TABLE IF NOT EXISTS package_entries (
       declared_in TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       package_name  TEXT,
+      is_private    INTEGER NOT NULL,
       kind          TEXT NOT NULL CHECK (kind IN ('package','export')),
       subpath       TEXT,
       file_path     TEXT REFERENCES files(path) ON DELETE CASCADE
     ) STRICT;
+
+    CREATE TABLE IF NOT EXISTS entry_file_globs (
+      glob TEXT PRIMARY KEY
+    ) STRICT, WITHOUT ROWID;
 
     CREATE VIEW IF NOT EXISTS framework_entry_files AS
     WITH
@@ -753,7 +758,7 @@ framework_roots AS MATERIALIZED (
   FROM next_apps a
   JOIN framework_folders ff ON ff.config = 'next.config.*'
 ),
-entry_files AS MATERIALIZED (
+built_in(path) AS (
   SELECT path
   FROM code_files
   WHERE name IN (
@@ -769,7 +774,7 @@ entry_files AS MATERIALIZED (
         'route.ts', 'route.js'
       )
     )
-  UNION
+  UNION ALL
   SELECT f.path
   FROM framework_roots fr
   -- The paths in a folder sort between "folder/" and "folder0".
@@ -778,20 +783,31 @@ entry_files AS MATERIALIZED (
   CROSS JOIN code_files f ON f.path = p.path
   WHERE fr.stems IS NULL
     OR instr(fr.stems, ' ' || substr(f.name, 1, instr(f.name, '.') - 1) || ' ') > 0
+  UNION ALL
+  -- Next.js runs these from the root of an app, or from its src folder.
+  SELECT path FROM code_files
+  WHERE substr(name, 1, instr(name, '.') - 1) IN ('instrumentation', 'instrumentation-client')
+    AND CASE
+        WHEN dir = 'src/' OR dir GLOB '*/src/' THEN substr(dir, 1, length(dir) - 4)
+        ELSE dir
+      END IN (
+        SELECT dir FROM code_files WHERE name GLOB 'next.config.*'
+        UNION
+        SELECT dir FROM next_apps
+      )
+  UNION ALL
+  -- Storybook reads every export of these.
+  SELECT path FROM code_files WHERE name GLOB '*.stories.*' AND name NOT GLOB '*.stories.*.*'
 )
-    SELECT path FROM entry_files
-    UNION
-    -- Next.js runs these from the root of an app, or from its src folder.
-    SELECT path FROM code_files
-    WHERE substr(name, 1, instr(name, '.') - 1) IN ('instrumentation', 'instrumentation-client')
-      AND CASE
-          WHEN dir = 'src/' OR dir GLOB '*/src/' THEN substr(dir, 1, length(dir) - 4)
-          ELSE dir
-        END IN (
-          SELECT dir FROM code_files WHERE name GLOB 'next.config.*'
-          UNION
-          SELECT dir FROM next_apps
-        );
+    SELECT path, MIN(rule) AS rule
+    FROM (
+      SELECT path, 'built-in' AS rule FROM built_in
+      UNION ALL
+      SELECT f.path, 'setting'
+      FROM entry_file_globs g
+      JOIN files f ON f.path GLOB g.glob
+    )
+    GROUP BY path;
 
     CREATE VIEW IF NOT EXISTS test_files AS
     SELECT f.path
@@ -1010,6 +1026,7 @@ export function dropAll(db: CodemapDatabase) {
   db.run(`
     DROP VIEW IF EXISTS framework_entry_files;
     DROP VIEW IF EXISTS test_files;
+    DROP TABLE IF EXISTS entry_file_globs;
     DROP TABLE IF EXISTS package_entries;
     DROP TABLE IF EXISTS parse_errors;
     DROP TABLE IF EXISTS jsdoc_tags;
@@ -1164,6 +1181,20 @@ export function reconcileRulePacks(
     db.run("RELEASE SAVEPOINT reconcile_rule_packs");
     throw error;
   }
+}
+
+export function reconcileEntryFileGlobs(
+  db: CodemapDatabase,
+  globs: readonly string[],
+) {
+  db.transaction(() => {
+    db.run("DELETE FROM entry_file_globs");
+    for (const glob of globs) {
+      db.run("INSERT OR IGNORE INTO entry_file_globs (glob) VALUES (?)", [
+        glob,
+      ]);
+    }
+  })();
 }
 
 export function deleteFileData(db: CodemapDatabase, filePath: string) {

@@ -59,15 +59,12 @@ function writeGateConfig(repo: string, autoIndex: boolean): void {
   );
 }
 
-function makeRepo(source: string): string {
+function makeRepo(source: string, config: object = GATE_CONFIG): string {
   root = realpathSync(mkdtempSync(join(tmpdir(), "codemap-gate-transport-")));
   mkdirSync(join(root, ".codemap"), { recursive: true });
   mkdirSync(join(root, "src"), { recursive: true });
   writeFileSync(join(root, ".gitignore"), ".codemap/\n");
-  writeFileSync(
-    join(root, ".codemap", "config.json"),
-    JSON.stringify(GATE_CONFIG),
-  );
+  writeFileSync(join(root, ".codemap", "config.json"), JSON.stringify(config));
   writeFileSync(join(root, "src", "app.ts"), source);
   const git = (...args: string[]) =>
     execFileSync(
@@ -409,6 +406,33 @@ describe("gate transports take their limits from the base", () => {
         settings: [],
       },
       gates: [{ count: 1, max: 0 }],
+    };
+    expect(api).toMatchObject(verdict);
+    expect(mcp).toMatchObject(verdict);
+    expect(http).toMatchObject({ status: 200, json: verdict });
+  }, 120_000);
+
+  it("MCP, HTTP, and API count all rows, and say when a limit cuts them", async () => {
+    const recipe = { recipe: "unimported-exports", level: "note" };
+    const gates = [
+      { ...recipe, name: "all" },
+      { ...recipe, name: "cut", params: { row_limit: 60 } },
+    ];
+    const source = Array.from(
+      { length: 80 },
+      (_, i) => `export const value${i} = ${i};\n`,
+    );
+    const repo = makeRepo(source.join(""), { gates });
+
+    const { api, mcp, http } = await callEach(repo);
+    const verdict = {
+      gates: [
+        { count: 80 },
+        {
+          count: 60,
+          warnings: [expect.stringContaining("shows 60 of 80 rows")],
+        },
+      ],
     };
     expect(api).toMatchObject(verdict);
     expect(mcp).toMatchObject(verdict);

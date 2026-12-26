@@ -149,7 +149,8 @@ function inspectChanges(
     haveFilesChanged(changes) ||
     isConfiguredAnew(db, config) ||
     previous.boundaries !== current.boundaries ||
-    previous.rules !== current.rules;
+    previous.rules !== current.rules ||
+    previous.entryFiles !== current.entryFiles;
   const isChurnBehind = previous.churn !== current.churn;
   const hasMoved = getMeta(db, "last_indexed_commit") !== head;
   if (!isBehind && !(isChurnBehind && (readsChurn || hasMoved))) return {};

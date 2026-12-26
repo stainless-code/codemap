@@ -305,6 +305,129 @@ it("ignores a line shift in introduced scope", () => {
   expect(scopedGate(base)).toMatchObject({ code: 0, count: 0 });
 });
 
+const nested = (name: string, depth: number) =>
+  `export function ${name}(a: number) { ${"if (a) { ".repeat(depth)}${"} ".repeat(depth)}}\n`;
+const twins = (count: number) =>
+  `export function outer() { ${`{ ${nested("twin", 6).slice("export ".length)}} `.repeat(count)}}\n`;
+const method = (owner: string, depth: number) =>
+  `export class ${owner} { ${nested("run", depth).slice("export function ".length)}}\n`;
+const complexityAtBase =
+  nested("simpler", 10) + nested("worse", 6) + nested("crosses", 1) + twins(1);
+const complexityAtHead =
+  nested("simpler", 6) + nested("worse", 10) + nested("crosses", 6) + twins(2);
+const complexityRecipe = "functions-by-cognitive-complexity";
+const namesAndScores = (rows: Record<string, unknown>[]) =>
+  rows.map((row) => [row.name, row.cognitive_complexity]);
+
+const introducedGate = (recipe: string) => ({
+  gates: [{ name: recipe, recipe, scope: "introduced", level: "error" }],
+});
+const newComplexFunctions = introducedGate(complexityRecipe);
+
+it("counts a function that crosses the limit as introduced, not one whose number changed", () => {
+  const base = history(complexityAtHead, {
+    baseSource: complexityAtBase,
+    config: newComplexFunctions,
+  });
+  const gate = scopedGate(base);
+  expect(gate.count).toBe(2);
+  expect(namesAndScores(gate.rows)).toEqual([
+    ["crosses", 21],
+    ["twin", 21],
+  ]);
+});
+
+it("reports the method that crossed the limit, not its namesake in another class", () => {
+  const base = history(method("Old", 6) + method("New", 10), {
+    baseSource: method("Old", 6) + method("New", 1),
+    config: newComplexFunctions,
+  });
+  expect(scopedGate(base)).toMatchObject({
+    count: 1,
+    rows: [{ parent_name: "New", name: "run", cognitive_complexity: 55 }],
+  });
+});
+
+const oldExport = "export function old(a: number) { return a; }\n";
+
+it("counts a new export without an importer, not an old one that its own file now uses", () => {
+  const base = history(`${oldExport}old(1);\nexport const added = 1;\n`, {
+    baseSource: oldExport,
+    config: introducedGate("unimported-exports"),
+  });
+  const { rows } = scopedGate(base);
+  expect(rows).toMatchObject([{ name: "added", used_in_file: 0 }]);
+  expect(rows).toHaveLength(1);
+});
+
+it("counts a new function without a caller, not an old one whose coverage is now measured", () => {
+  const base = history(`${oldExport}export function added() {}\n`, {
+    baseSource: oldExport,
+    config: introducedGate("exported-functions-without-callers"),
+  });
+  const report = join(root, "lcov.info");
+  writeFileSync(report, "SF:entry.ts\nDA:1,0\nDA:2,0\nend_of_record\n");
+  expect(run("ingest-coverage", report).code).toBe(0);
+  const { rows } = scopedGate(base);
+  expect(rows).toMatchObject([{ name: "added", coverage_pct: 0 }]);
+  expect(rows).toHaveLength(1);
+});
+
+it("compares a baseline of a measuring recipe by the function, not by its number", () => {
+  const file = join(root, "entry.ts");
+  const query = (...args: string[]) =>
+    run("query", "--json", "--recipe", complexityRecipe, ...args);
+  writeFileSync(file, complexityAtBase);
+  expect(query("--save-baseline").code).toBe(0);
+  writeFileSync(file, complexityAtHead);
+  const diff = JSON.parse(query("--baseline").out);
+  expect(namesAndScores(diff.added)).toEqual([
+    ["crosses", 21],
+    ["twin", 21],
+  ]);
+  expect(diff.removed).toEqual([]);
+});
+
+it("gives methods of one name in two classes their own SARIF id, whatever their number", () => {
+  setGates({ name: "complex", recipe: complexityRecipe, level: "error" });
+  const readIds = (first: number, second: number) => {
+    writeFileSync(
+      join(root, "entry.ts"),
+      method("First", first) + method("Second", second),
+    );
+    const sarif = JSON.parse(run("gate", "--format", "sarif").out);
+    return sarif.runs[0].results.map(
+      (result: { partialFingerprints: { signal_id: string } }) =>
+        result.partialFingerprints.signal_id,
+    );
+  };
+  const [first, second] = readIds(10, 6);
+  expect(first).toStartWith("sig_");
+  expect(second).toStartWith("sig_");
+  expect(first).not.toBe(second);
+  expect(readIds(6, 10)).toEqual([second, first]);
+});
+
+it("gives the calls of two methods with one name their own row key", () => {
+  writeFileSync(
+    join(root, "entry.ts"),
+    "class A { run() { bar(1); } }\nclass B { run() { bar(2); } }\n",
+  );
+  const rows = JSON.parse(
+    run(
+      "query",
+      "--json",
+      "--with-row-keys",
+      "--recipe",
+      "find-call-sites",
+      "--params",
+      "callee=bar",
+    ).out,
+  ) as { row_key?: string }[];
+  const keys = rows.flatMap(({ row_key }) => row_key ?? []);
+  expect(new Set(keys).size).toBe(2);
+});
+
 it("counts only rows in changed files", () => {
   const base = history("\nexport function findingA() {}\n", {
     config: scopedConfig("changed"),

@@ -4,10 +4,10 @@ import { toProjectPath } from "../repo-paths";
 import { getProjectRoot } from "../runtime";
 import {
   assembleAgentContent,
-  assembleMcpInstructions,
   assembleSkillIndex,
   assembleSkillTopic,
   listSkillTopics,
+  readMcpInstructions,
 } from "./agent-content";
 import { MODULE_ROW } from "./coverage-engine";
 import { withCompleteIndex } from "./index-guard";
@@ -57,7 +57,7 @@ export function readResource(uri: string): ResourcePayload | undefined {
     return readSkillTopic(uri.slice("codemap://skill/".length));
   }
   if (uri === "codemap://rule") return readRule();
-  if (uri === "codemap://mcp-instructions") return readMcpInstructions();
+  if (uri === "codemap://mcp-instructions") return readInstructions();
   if (uri.startsWith("codemap://files/")) {
     const path = decodeURIComponent(uri.slice("codemap://files/".length));
     return readFileResource(path);
@@ -100,12 +100,17 @@ function readFreshResource(
   });
 }
 
-export function listResources(): { uri: string; description: string }[] {
-  const out: { uri: string; description: string }[] = [
+interface ResourceEntry {
+  uri: string;
+  description: string;
+}
+
+export function listFixedResources(): ResourceEntry[] {
+  return [
     {
       uri: "codemap://recipes",
       description:
-        "Recipe catalog for bundled and project-local recipes. Same JSON array as `codemap recipes --json`, including categories, params, examples and SQL.",
+        "Every recipe of this project: id, one sentence, params. One recipe with its SQL and what to know about its rows: `codemap://recipes/<id>`.",
     },
     {
       uri: "codemap://schema",
@@ -129,12 +134,18 @@ export function listResources(): { uri: string; description: string }[] {
     {
       uri: "codemap://rule",
       description:
-        "Full text of the assembled codemap rule (`templates/agent-content/rule/`).",
+        "Full text of the assembled codemap rule (always-on priming for agents in the indexed project).",
     },
     {
       uri: "codemap://mcp-instructions",
-      description: "MCP initialize tool-selection playbook.",
+      description: "The text that the MCP server sends at the start.",
     },
+  ];
+}
+
+export function listResources(): ResourceEntry[] {
+  const out = [
+    ...listFixedResources(),
     {
       uri: "codemap://files/{path}",
       description:
@@ -158,7 +169,18 @@ export function listResources(): { uri: string; description: string }[] {
 function readRecipesCatalog(): ResourcePayload {
   return {
     mimeType: "application/json",
-    text: JSON.stringify(enrichWithRecency(listQueryRecipeCatalog())),
+    text: JSON.stringify(
+      listQueryRecipeCatalog().map(({ id, description, params = [] }) => ({
+        id,
+        description,
+        params: params.map(({ name, type, required, default: value }) => ({
+          name,
+          type,
+          required,
+          default: value,
+        })),
+      })),
+    ),
   };
 }
 
@@ -239,11 +261,11 @@ function readRule(): ResourcePayload {
   return ruleCache;
 }
 
-function readMcpInstructions(): ResourcePayload {
+function readInstructions(): ResourcePayload {
   if (mcpInstructionsCache !== undefined) return mcpInstructionsCache;
   mcpInstructionsCache = {
     mimeType: "text/markdown",
-    text: assembleMcpInstructions(),
+    text: readMcpInstructions(),
   };
   return mcpInstructionsCache;
 }

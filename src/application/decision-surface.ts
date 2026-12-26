@@ -14,7 +14,7 @@ import type { CodemapDatabase } from "../sqlite-db";
 import { hydrateEditRows } from "./edit-rows";
 import { withQueryRows } from "./index-engine";
 import type { QueryBindValue } from "./query-engine";
-import { recipeParamValuesFromResolved } from "./recipe-params";
+import { isListLimit, recipeParamValuesFromResolved } from "./recipe-params";
 import type { ResolvedRecipeParamValue } from "./recipe-params";
 import type { RecipeParam } from "./recipes-loader";
 import {
@@ -168,7 +168,9 @@ export function computeSignalId(opts: {
     stableStringify({
       v: DECISION_SURFACE_VERSION,
       recipe: signalRecipeKey(opts.recipeId, opts.sql),
-      params: opts.params,
+      params: Object.fromEntries(
+        Object.entries(opts.params).filter(([name]) => !isListLimit(name)),
+      ),
       row_key: opts.rowKey,
     }),
   );

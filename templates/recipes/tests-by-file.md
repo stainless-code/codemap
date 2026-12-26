@@ -1,6 +1,9 @@
 ---
 anchor: global
 category: Symbol & reference lookup
+identity:
+  - file_path
+  - framework
 actions:
   - type: review-test-files
     description: "How many suites, tests, skipped, `.only` and todo tests this file declares, and with which framework."

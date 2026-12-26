@@ -6,6 +6,10 @@ measure:
   things: files
   path: file_path
   name: symbol_name
+identity:
+  - file_path
+  - parent_name
+  - symbol_name
 actions:
   - type: review-churn-complexity
     auto_fixable: false
@@ -56,7 +60,7 @@ codemap ingest-churn churn-metrics.json
 
 `churn_complexity_score` = `weighted_commits × complexity`. `churn_complexity_score_normalized` is 0–100 against the highest score among the matching rows, computed before `row_limit` cuts the list.
 
-**Output columns:** shared — `file_path`, `weighted_commits`, `commit_count`, `churn_trend`, `churn_complexity_score`, `churn_complexity_score_normalized`. File grain (`by_symbol=false`, default) — `symbol_name`/`symbol_kind`/`line_start` null; `max_complexity`, `avg_complexity`. Symbol grain (`by_symbol=true`) — `symbol_name`, `symbol_kind`, `line_start`; `max_complexity` = symbol complexity. `churn_trend` is `accelerating`, `stable`, or `cooling`: it compares the weight of the commits from the last 45 days before HEAD (half of `churn.halfLifeDays`) with that of the older ones. It is null below 4 commits.
+**Output columns:** shared — `file_path`, `weighted_commits`, `commit_count`, `churn_trend`, `churn_complexity_score`, `churn_complexity_score_normalized`. File grain (`by_symbol=false`, default) — `symbol_name`/`symbol_kind`/`parent_name`/`line_start` null; `max_complexity`, `avg_complexity`. Symbol grain (`by_symbol=true`) — `symbol_name`, `symbol_kind`, `parent_name` (the class or function around it), `line_start`; `max_complexity` = symbol complexity. `churn_trend` is `accelerating`, `stable`, or `cooling`: it compares the weight of the commits from the last 45 days before HEAD (half of `churn.halfLifeDays`) with that of the older ones. It is null below 4 commits.
 
 **Ingest JSON** (`ingest-churn` / `ingest_churn` / `churn.file`): array of `{file_path, commit_count, weighted_commits, lines_added?, lines_removed?, last_commit_at?, churn_trend?, computed_at?}`. Manual ingest keeps rows for paths the index does not currently list (they apply once indexed); config `churn.file` applies to indexed paths only.
 

@@ -366,9 +366,13 @@ export function extractFrontmatterAndBody(
   const body = afterStart.slice(endMatch.index! + endMatch[0].length);
   const actions = parseActionsFromFrontmatter(fmText);
   const params = parseParamsFromFrontmatter(fmText);
-  const identity = scanFrontmatterBlock(fmText, "identity", (lines, start) =>
-    parseIdentityList(lines, start, source),
-  );
+  const measure = scanFrontmatterBlock(fmText, "measure", (lines, start) => [
+    parseMeasure(lines, start, params, source),
+  ])?.[0];
+  const identity =
+    scanFrontmatterBlock(fmText, "identity", (lines, start) =>
+      parseIdentityList(lines, start, source),
+    ) ?? measuredThingColumns(measure);
   const rawCategory = fmText.match(/^category:[ \t]*([^\r\n]*)/m)?.[1];
   const category =
     rawCategory === undefined ? undefined : parseScalar(rawCategory);
@@ -383,9 +387,7 @@ export function extractFrontmatterAndBody(
     identity,
     anchor,
     plan: parsePlanHintsFromFrontmatter(fmText, params, anchor, source),
-    measure: scanFrontmatterBlock(fmText, "measure", (lines, start) => [
-      parseMeasure(lines, start, params, source),
-    ])?.[0],
+    measure,
     body,
   };
 }
@@ -568,13 +570,19 @@ function parseMeasure(
   const found = new Map<string, string>();
   for (const line of lines.slice(startIdx)) {
     if (/^[A-Za-z_]/.test(line)) break;
-    const [, key, value] = line.match(/^\s+(\w+)\s*:\s*(.+)$/) ?? [];
+    const [, key, value] = line.match(/^\s+(\w+)\s*:\s*(.*)$/) ?? [];
     if (key !== undefined) {
       found.set(key, String(parseScalar(stripYamlComment(value!))));
     }
   }
   const { column, things, path, name, ...unknown } = Object.fromEntries(found);
-  if (!column || !things || !path || Object.keys(unknown).length > 0) {
+  if (
+    !column ||
+    !things ||
+    !path ||
+    name === "" ||
+    Object.keys(unknown).length > 0
+  ) {
     throw new Error(
       `${errorPrefix(source)}measure needs the keys column, things and path, and may have name.`,
     );
@@ -589,6 +597,14 @@ function parseMeasure(
     );
   }
   return { column, things, path, ...(name !== undefined && { name }) };
+}
+
+function measuredThingColumns(
+  measure: RecipeMeasure | undefined,
+): string[] | undefined {
+  if (measure === undefined) return undefined;
+  const { path, name } = measure;
+  return name === undefined ? [path] : [path, name];
 }
 
 function parseBlockList<T>(

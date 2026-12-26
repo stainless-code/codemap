@@ -86,16 +86,16 @@ it("deprecated-symbols looks up unresolved imports by name", () => {
   });
 });
 
-it.each(["unimported-exports", "exported-functions-without-callers"])(
-  "%s looks up the files of a framework folder by path",
-  (recipe) => {
-    withSchema((db) => {
-      expect(tableAccess(db, recipe, 2, "p")).toContain(
-        "SEARCH p USING COVERING INDEX sqlite_autoindex_files_1 (path>? AND path<?)",
-      );
-    });
-  },
-);
+it.each([
+  ["unimported-exports", 4],
+  ["exported-functions-without-callers", 2],
+])("%s looks up the files of a framework folder by path", (recipe, params) => {
+  withSchema((db) => {
+    expect(tableAccess(db, recipe, params, "p")).toContain(
+      "SEARCH p USING COVERING INDEX sqlite_autoindex_files_1 (path>? AND path<?)",
+    );
+  });
+});
 
 it("symbols-by-crap-score looks up the coverage of each function", () => {
   withSchema((db) => {

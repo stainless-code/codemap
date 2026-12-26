@@ -2,7 +2,7 @@ import { closeDb, getQueryBaseline, openReadonlyDb } from "../db";
 import { diffRows } from "../diff-rows";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { answerActions } from "./answer-notes";
-import { hydrateEditRows, isEditRecipe } from "./edit-rows";
+import { hydrateEditRows } from "./edit-rows";
 import type { QueryBindValue } from "./query-engine";
 import { enrichQueryError } from "./query-errors";
 import { getQueryRecipeIdentity } from "./query-recipes";
@@ -45,7 +45,7 @@ export function compareQueryBaseline(opts: {
   summary?: boolean;
   isMeasured: boolean;
   recipeActions?: readonly RecipeAction[];
-  recipeId?: string | null;
+  recipeId?: string;
   root?: string;
   adHoc?: boolean;
 }):
@@ -108,9 +108,9 @@ export function compareQueryBaseline(opts: {
     });
 
     const identity =
-      opts.recipeId && isEditRecipe(opts.recipeId)
-        ? getQueryRecipeIdentity(opts.recipeId)
-        : undefined;
+      opts.recipeId === undefined
+        ? undefined
+        : getQueryRecipeIdentity(opts.recipeId);
     let added: unknown[];
     let removed: unknown[];
     try {

@@ -248,7 +248,7 @@ describe("codemap skill CLI", () => {
     expect(skillHelp.out).toContain("topic index");
   });
 
-  it("the on-disk pointer and MCP instructions point at the topic index", () => {
+  it("the on-disk pointer and the start text point at the topic index", () => {
     const pointer = readFileSync(
       join(repoRoot, "templates/agents/skills/codemap/SKILL.md"),
       "utf8",
@@ -260,8 +260,7 @@ describe("codemap skill CLI", () => {
       join(repoRoot, "templates/agent-content/mcp-instructions.md"),
       "utf8",
     );
-    expect(mcpInstructions).toContain("topic index");
-    expect(mcpInstructions).toContain("codemap://skill/full");
+    expect(mcpInstructions).toContain("`codemap://skill` lists the topics");
   });
 });
 

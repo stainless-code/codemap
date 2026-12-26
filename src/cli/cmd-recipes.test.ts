@@ -144,11 +144,17 @@ describe("codemap recipes", () => {
     expect(result.out).not.toContain("fan-in");
   });
 
-  it("returns an array in the same shape and order as the existing JSON catalog", () => {
+  it("returns every recipe as its MCP resource has it", () => {
     const result = runCli("recipes", "--json");
     expect(result.exitCode).toBe(0);
-    const resource = readResource("codemap://recipes");
-    expect(JSON.parse(result.out)).toEqual(JSON.parse(resource!.text));
+    const list = JSON.parse(readResource("codemap://recipes")!.text) as {
+      id: string;
+    }[];
+    expect(JSON.parse(result.out)).toEqual(
+      list.map(({ id }) =>
+        JSON.parse(readResource(`codemap://recipes/${id}`)!.text),
+      ),
+    );
     expect(
       JSON.parse(runCli("recipes", "FIND-CALL-SITES", "--json").out),
     ).toEqual([
