@@ -38,17 +38,26 @@ jobs:
           echo "Compared with $release." > "$RUNNER_TEMP/report.md"
           bun run measure n8n vscode --check "$release" --runs 2 | tee -a "$RUNNER_TEMP/report.md"
 
-      - name: Open or update the issue
-        if: failure() && steps.compare.outcome == 'failure'
+      - name: Open, update or close the issue
+        if: ${{ !cancelled() && steps.compare.outcome != 'skipped' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OUTCOME: ${{ steps.compare.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           TITLE: Speed check against the last release fails
         run: |
+          issue="$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')"
+          if [ "$OUTCOME" = success ]; then
+            if [ -n "$issue" ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+              gh issue close "$issue" --comment "Nothing is worse than the last release any more: [this run]($RUN_URL)."
+            fi
+            exit 0
+          fi
           sed -i 's/^::error::/- /' "$RUNNER_TEMP/report.md"
-          echo "[This run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)" >> "$RUNNER_TEMP/report.md"
-          issue="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')"
+          echo "[This run]($RUN_URL)" >> "$RUNNER_TEMP/report.md"
           if [ -n "$issue" ]; then
-            gh issue edit "$issue" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/report.md"
+            gh issue edit "$issue" --body-file "$RUNNER_TEMP/report.md"
           else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$RUNNER_TEMP/report.md"
+            gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/report.md"
           fi

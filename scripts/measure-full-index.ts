@@ -30,6 +30,7 @@ import {
   describeWorse,
   isWorse,
   LIMITS_FILE,
+  parseLimits,
 } from "./measure-limits";
 import type { Compared, Limits } from "./measure-limits";
 import {
@@ -157,6 +158,17 @@ function prepareRepository(name: string, everyday: boolean): Repository {
   }
   git("reset", "--quiet", "--hard", pinned.commit);
   return { name, folder, commit: pinned.commit };
+}
+
+function readLimits(): Limits {
+  try {
+    return parseLimits(readFileSync(join(REPO_ROOT, LIMITS_FILE), "utf8"));
+  } catch (error) {
+    console.error(
+      `${LIMITS_FILE}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exit(1);
+  }
 }
 
 function limitsAt(commit: string): Limits | undefined {
@@ -469,7 +481,7 @@ function printComparison(repository: string, compared: Compared[]): void {
       (value) => `${(value / divisor).toFixed(0)} ${unit}`,
     );
     console.log(
-      `| ${[job, what, ...cells, `${percent.toFixed(1)} %`, `${limit} %`].join(" | ")} |`,
+      `| ${[job, what, ...cells, `${Number.isNaN(percent) ? "no value" : `${percent.toFixed(1)} %`}`, `${limit} %`].join(" | ")} |`,
     );
   }
 }
@@ -556,15 +568,13 @@ async function main(): Promise<void> {
     );
   }
   mkdirSync(dirname(out), { recursive: true });
+  const limitsNow = check === undefined ? undefined : readLimits();
   const builds = specs.map(prepareBuild);
   if (check !== undefined) builds.unshift(buildCommit(check));
   const limits =
-    check === undefined
+    check === undefined || limitsNow === undefined
       ? undefined
-      : acceptedSince(
-          limitsAt(check),
-          JSON.parse(readFileSync(join(REPO_ROOT, LIMITS_FILE), "utf8")),
-        );
+      : acceptedSince(limitsAt(check), limitsNow);
   const worse: string[] = [];
   mkdirSync(WORK_DIR, { recursive: true });
   const repositories = names.map((name) => prepareRepository(name, everyday));
@@ -582,12 +592,14 @@ async function main(): Promise<void> {
   for (const repository of repositories) {
     const repositoryRuns: Run[] = [];
     const compare = (): Compared[] => {
+      if (limits === undefined) return [];
       const [before, after] = builds.map(({ name }) =>
         repositoryRuns
           .filter((run) => run.build === name && run.failure === undefined)
           .map((run) => run.jobs ?? {}),
       );
-      return limits === undefined ? [] : compareJobs(before!, after!, limits);
+      const isMeasured = before!.length > 0 && after!.length > 0;
+      return isMeasured ? compareJobs(before!, after!, limits) : [];
     };
     let planned = runs;
     for (let i = 0; i < planned; i++) {

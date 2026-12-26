@@ -68,7 +68,7 @@ Releases use [**Changesets**](https://github.com/changesets/changesets). Repo co
 **Before tagging / publishing:** run **`bun run check`** on the branch that will ship, and compare its speed and memory with the last release:
 
 1. Start [**Speed against the last release**](../.github/workflows/speed.yml) by hand on that branch (`gh workflow run speed.yml --ref <branch>`). It checks the [limited jobs](./benchmark.md#the-check-for-time-and-memory) on n8n and vscode.
-2. On a quiet machine, run the full set on all six repositories, with the version of the last release: `bun run measure --build <version> --build dist/index.mjs` for the full index and `bun run measure --everyday --build <version> --build dist/index.mjs` for [everything else](./benchmark.md#everyday-jobs-on-the-six-repositories): first lookups, searches, clones, updates, gates and the MCP server.
+2. On a quiet machine, run the full set on all six repositories, with the version of the last release: `bun run measure --build <version> --build dist/index.mjs` for the full index and `bun run measure --everyday --build <version> --build dist/index.mjs` for [everything else](./benchmark.md#everyday-jobs-on-the-six-repositories): first lookups, searches, clones, updates, gates and the MCP server. Look also at the time of each phase and at [the budget of clone detection](./benchmark.md#clone-detection-cost): no automatic check covers them.
 
 A job that got worse blocks the release like a bug, unless the slowdown is [accepted](./benchmark.md#limits). After the release, empty the list of accepted slowdowns.
 

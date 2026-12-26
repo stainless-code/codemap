@@ -437,10 +437,10 @@ export function everydayJobs(options: {
       );
     }
     const many = filesToEdit();
-    await updateJob(`Update after ${many.length} edited files`, many, 1);
+    await updateJob("Update after many edited files", many, 1);
     const gate = (name: string, times: number) =>
       cliJob(
-        `${name} \`gate --base\`, ${many.length} edited files`,
+        `${name} \`gate --base\``,
         ["gate", "--base", "HEAD", "--json"],
         (answer) => {
           const { gates } = answer as { gates?: { rows: unknown }[] };

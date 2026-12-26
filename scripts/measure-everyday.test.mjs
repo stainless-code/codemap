@@ -11,6 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { LIMITED_JOBS } from "./measure-limits";
+
 const SCRIPT = join(import.meta.dirname, "measure-full-index.ts");
 const CODEMAP = join(import.meta.dirname, "../src/index.ts");
 const DIST = join(import.meta.dirname, "../dist/index.mjs");
@@ -132,9 +134,9 @@ it("measures every job and leaves the clone clean", () => {
     "MCP: recipe over all files",
     "Update after 1 edited file",
     "First query after a commit",
-    "Update after 5 edited files",
-    "First `gate --base`, 5 edited files",
-    "Second `gate --base`, 5 edited files",
+    "Update after many edited files",
+    "First `gate --base`",
+    "Second `gate --base`",
     "MCP: start to first answer, without an index",
   ]);
   for (const cost of Object.values(run.jobs)) {
@@ -228,16 +230,7 @@ process.exit(status ?? 1);
     );
     expect(runs).toHaveLength(4);
     expect(stdout).toContain("| Full index | peak memory |");
-    expect(Object.keys(runs[0].jobs)).toEqual([
-      "Full index",
-      "CLI: symbol lookup",
-      "CLI: impact",
-      "CLI: recipe over all files",
-      "Update after 1 edited file",
-      "Update after 5 edited files",
-      "First `gate --base`, 5 edited files",
-      "Second `gate --base`, 5 edited files",
-    ]);
+    expect(Object.keys(runs[0].jobs)).toEqual([...LIMITED_JOBS]);
   },
   120_000,
 );

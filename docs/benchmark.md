@@ -342,13 +342,13 @@ bun run measure typescript-eslint --check origin/main --runs 6
 - **Time** is the CPU time of the command and its child processes. The fastest run of each side counts, because other load on the machine only adds time.
 - **Memory** is the peak that the system reports for the process, and the median of the runs counts.
 - **A job that got worse** is measured in as many runs again. Only when it is still over the limit does the check fail.
-- **The result** is one line for each job: how much worse it got, the limit, for a full index the phase that grew most, and what to do when it is wanted.
+- **The result** is one line for each job: how much worse it got, the limit, for a full index the phase that grew most, and what to do when it is wanted. The time of a single phase has no limit: before a release, compare the phases by hand with [`bun run measure`](#full-index-of-six-repositories).
 
-The weekly run opens the issue “Speed check against the last release fails” with the table, or updates it while it is open. Before a release, start it by hand: [packaging.md § Releases](./packaging.md#releases).
+The weekly run opens the issue “Speed check against the last release fails” with the table, updates it while it is open, and closes it after a green run on `main`. Before a release, start it by hand: [packaging.md § Releases](./packaging.md#releases).
 
 ### Limits
 
-All limits are in [`fixtures/benchmark/speed-limits.json`](../fixtures/benchmark/speed-limits.json). To accept a slowdown that is wanted, add an entry in the same pull request. The reason is for the reviewer:
+All limits are in [`fixtures/benchmark/speed-limits.json`](../fixtures/benchmark/speed-limits.json). To accept a slowdown that is wanted, add an entry in the same pull request. The job has the name from the table, and the reason is for the reviewer. The check stops when the file has an unknown key or job, a number that isn't above 0, or no reason.
 
 ```json
 "accepted": [{ "job": "Full index", "cpu_percent": 12, "reason": "#123: a new table for call sites" }]
@@ -394,7 +394,7 @@ Measured on 2026-12-22 with codemap `0.11.7` (PR #489, commit `e02e778797294dade
 | `stainless-code/codemap` |           1.194 |         1.268 |                 18.533 |                          10.8% / 94.6% |
 | `nestjs/nest`            |           1.128 |         1.170 |                  1.496 |                           6.0% / 32.7% |
 
-The budget is **1.4× full-index time and 1.4× database size** versus clones off on the same machine. The everyday jobs measure a full index with clones. On these runs the largest observed ratios were 1.194× time and 1.268× database size. The budget does not cover the time of an incremental run: the clone pass always runs over the whole token cache, so its time grows with the project.
+The budget is **1.4× full-index time and 1.4× database size** versus clones off on the same machine. No automatic check covers it: before a release, compare “Full index with clones” with “Full index” in [the everyday jobs](#everyday-jobs-on-the-six-repositories) by hand, and the size of the index with the loop below. On these runs the largest observed ratios were 1.194× time and 1.268× database size. The budget does not cover the time of an incremental run: the clone pass always runs over the whole token cache, so its time grows with the project.
 
 How to repeat: check out the recorded commit of each repository, then run the loop below from this repository (on macOS; `/usr/bin/time -l` is used for peak RSS). Alternate off/on order by run number; the state directory is fresh for each full run, and its size is the sum of `index.db`, `index.db-wal`, and `index.db-shm`. For peak RSS, run one full index per mode under `/usr/bin/time -l` with a fresh state directory and read `maximum resident set size` (bytes) from stderr. For incremental, first build one off state directory and one on state directory with a full index, then append a comment to one file (`src/index.ts` for codemap, `packages/common/index.ts` for nest) before each run without `--full`, passing `--performance` and (for the on state) `--with-clones`; omitting `--with-clones` upgrades the run to a full rebuild.
 
