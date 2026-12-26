@@ -70,9 +70,6 @@ unresolved_specifiers AS MATERIALIZED (
   WHERE i.resolved_path IS NULL
     AND s.kind = 'named'
 ),
-entry_files AS MATERIALIZED (
-  SELECT path, rule FROM framework_entry_files
-),
 unimported AS (
   -- File-scope suppressions only — `exports` has no line_number column.
   SELECT
@@ -131,7 +128,7 @@ marked AS (
     ef.rule AS entry_rule
   FROM unimported u
   LEFT JOIN package_exports pe ON pe.id = u.id
-  LEFT JOIN entry_files ef ON ef.path = u.file_path
+  LEFT JOIN framework_entry_files ef ON ef.path = u.file_path
 ),
 -- Cut the list before the costly evidence of each row.
 listed AS MATERIALIZED (

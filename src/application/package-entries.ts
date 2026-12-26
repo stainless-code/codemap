@@ -27,7 +27,7 @@ export function insertPackageEntries(
   indexed: ReadonlySet<string>,
 ): void {
   const name = typeof fields.name === "string" ? fields.name : null;
-  const isPrivate = fields.private === true ? 1 : 0;
+  const isPrivate = fields.private === true || name === null ? 1 : 0;
   const insert = (
     kind: "package" | "export",
     subpath: string | null,

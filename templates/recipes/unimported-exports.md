@@ -37,7 +37,7 @@ Named imports count by their exported name, including when the consumer uses an 
 ## Reading the results
 
 - **`used_in_file`** is 1 when the file itself uses the name outside its declaration. Then only the keyword `export` is extra, not the code.
-- **`exported_by`** says that a file which a `package.json` names in `exports`, `main`, `module` or `types` exports the name, directly or through a barrel. `private package`: that `package.json` has `"private": true`, so an export that nothing imports can still be unused. `public package`: it doesn't, so other projects can use the name. When both apply, it says `public package`. Null: no package entry leads to the name. A package that exports `"./*"` makes every file public.
+- **`exported_by`** says that a file which a `package.json` names in `exports`, `main`, `module` or `types` exports the name, directly or through a barrel. `private package`: that `package.json` has `"private": true` or no `name`, so an export that nothing imports can still be unused. `public package`: it doesn't, so other projects can use the name. When both apply, it says `public package`. Null: no package entry leads to the name. A package that exports `"./*"` makes every file public.
 - **`is_entry_file`** is 1 when a framework, or something that `entryFiles` in the config names, loads the file. Names that the framework reads, such as `metadata` or `GET` in Next.js, are in use.
 - **`no_direct_import`** means the recipe found no resolved importer or matching evidence.
 - **`reexport_chain_possible`** identifies a re-export path in `evidence_json`. A barrel can expose a name without any consumer importing it. Chains that cannot be resolved completely may also leave candidates in the results.
