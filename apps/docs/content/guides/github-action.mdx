@@ -69,6 +69,58 @@ The report has the count and the limit of each failed gate, and the gates that t
 
 Error-level violations fail the step by default. Set `fail-on: warning` to fail on warnings as well. Notes appear in SARIF and leave the step passing.
 
+## Keep the index between runs
+
+A runner starts without an index, so every run makes one of the whole project. Keep `.codemap/index.db` in the [cache of GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching) and Codemap only updates it. A run on `main` saves the index, and pull requests start from the newest one:
+
+```yaml
+name: Codemap gates
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/cache/restore@v4
+        with:
+          path: .codemap/index.db
+          key: codemap-${{ github.sha }}
+          restore-keys: codemap-
+      - if: github.event_name == 'pull_request'
+        uses: stainless-code/codemap@main # pin a tag or SHA in production
+        with:
+          mode: gate
+      - if: github.event_name == 'push'
+        run: npx --yes @stainless-code/codemap
+      - if: github.event_name == 'push'
+        uses: actions/cache/save@v4
+        with:
+          path: .codemap/index.db
+          key: codemap-${{ github.sha }}
+```
+
+`gate --base` on [cal.com](https://github.com/calcom/cal.com) (6,108 files), for a pull request with 13 changed files, measured on an Apple M2 Pro with Node 26:
+
+| Index                              | Time | Peak memory |
+| ---------------------------------- | ---: | ----------: |
+| None, the runner starts from empty | 13 s |      1.2 GB |
+| Of `main`, from the cache          |  5 s |      0.6 GB |
+
+A GitHub runner takes longer for both, and it has to download the cache: here 332 MB, about 50 MB compressed.
+
+- The answers are the same with an old cache or none. Codemap compares the content of every file with it, and makes it from nothing when the settings or the stored format differ.
+- Install packages in both runs or in neither, because the index says where imports lead.
+- If `state-dir` or `databasePath` is set, use that path instead. With `working-directory`, put it in front.
+- Leave `.codemap/audit-cache/` out. It holds a copy of the files and the index for each base commit.
+
 ## Facts about a pull request
 
 `mode: changes` runs [`codemap changes`](/guides/changes) from the base commit of the pull request. With `pr-comment: true` it posts the Markdown as a comment:
