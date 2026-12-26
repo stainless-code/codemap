@@ -478,9 +478,367 @@ describe("uses", () => {
     expect(find(facts, "deep").nearest_test).toEqual({
       file_path: "a.test.ts",
       imports: 2,
+      in_change: false,
     });
     expect(find(facts, "alone").nearest_test).toBeNull();
     expect(find(facts, "Size")).not.toHaveProperty("nearest_test");
+  });
+});
+
+describe("tests that the change edits", () => {
+  const lib = (size: number) => `export const deep = ${size};\n`;
+  const testOf = (path: string, name: string, size: number) =>
+    `import { ${name} } from "${path}";\ntest("x", () => expect(${name}).toBe(${size}));\n`;
+
+  it("come before a nearer test when they reach the file, the nearest of them first", async () => {
+    const { root } = createProject(
+      {
+        "deep.ts": lib(1),
+        "middle.ts": 'export { deep as middle } from "./deep";\n',
+        "outer.ts": 'export { middle as outer } from "./middle";\n',
+        "near.test.ts": 'import "./deep";\ntest("x", () => 1);\n',
+        "a.test.ts": 'import "./outer";\ntest("x", () => 1);\n',
+        "b.test.ts": 'import "./middle";\ntest("x", () => 1);\n',
+        "c.test.ts": 'import "./middle";\ntest("x", () => 1);\n',
+        "alone.ts": "export const alone = 1;\n",
+        "alone.test.ts": 'import "./alone";\ntest("x", () => 1);\n',
+      },
+      {
+        "deep.ts": lib(2),
+        "alone.ts": "export const alone = 2;\n",
+        "a.test.ts": 'import "./outer";\ntest("x", () => 2);\n',
+        "b.test.ts": 'import "./middle";\ntest("x", () => 2);\n',
+        "c.test.ts": 'import "./middle";\ntest("x", () => 2);\n',
+      },
+    );
+    const facts = await ask(root);
+    expect(find(facts, "deep").nearest_test).toEqual({
+      file_path: "b.test.ts",
+      imports: 2,
+      in_change: true,
+    });
+    expect(find(facts, "alone").nearest_test).toEqual({
+      file_path: "alone.test.ts",
+      imports: 1,
+      in_change: false,
+    });
+    const text = (await answer(root, {})) as string;
+    expect(text).toContain(
+      "no use in tests found, changed test 2 imports away: `b.test.ts`",
+    );
+    expect(text).toContain(
+      "no use in tests found, nearest 1 import away: `alone.test.ts`",
+    );
+  });
+
+  it("come first among the tests that use the declaration", async () => {
+    const facts = await change(
+      {
+        "deep.ts": lib(1),
+        "a.test.ts": testOf("./deep", "deep", 1),
+        "b.test.ts": testOf("./deep", "deep", 1),
+      },
+      { "deep.ts": lib(2), "b.test.ts": testOf("./deep", "deep", 2) },
+    );
+    expect(find(facts, "deep").used_in.test_files).toEqual([
+      "b.test.ts",
+      "a.test.ts",
+    ]);
+  });
+});
+
+describe("lost its last use", () => {
+  const lostIn = ({ lost_last_use }: ChangeFacts) =>
+    lost_last_use.map(({ name, file_path }) =>
+      name === null ? file_path : `${file_path} ${name}`,
+    );
+
+  const NONE = "export {};\n";
+
+  it("names an export that a change stops using, not one with another use", async () => {
+    const facts = await change(
+      {
+        "lib.ts":
+          "export const gone = 1;\nexport const elsewhere = 1;\nexport const inside = 1;\nexport const own = 1;\nown;\nexport const kept = 1;\nexport const never = 1;\n",
+        "user.ts":
+          'import { gone, elsewhere, inside, own, kept } from "./lib";\nconsole.log(gone, elsewhere, inside, own, kept);\n',
+        "other.ts": 'import { elsewhere } from "./lib";\nelsewhere;\n',
+      },
+      { "user.ts": 'import { kept } from "./lib";\nkept;\n' },
+    );
+    expect(facts.lost_last_use).toEqual([
+      {
+        kind: "const",
+        name: "gone",
+        file_path: "lib.ts",
+        line_start: 1,
+        used_before: { files: ["user.ts"], test_files: [] },
+        test_files: [],
+        possible_uses: [],
+        package_entries: [],
+        is_framework_entry: false,
+      },
+      expect.objectContaining({ name: "inside", line_start: 3 }),
+    ]);
+  });
+
+  it("names an export whose last use was in its own file", async () => {
+    const lib = (use: string) =>
+      `export function steps(n: number): number {\n  return n ? steps(n - 1) : 0;\n}\n${use}export const kept = 1;\n`;
+    const facts = await change(
+      {
+        "lib.ts": lib("steps(1);\n"),
+        "user.ts": 'import { kept } from "./lib";\nkept;\n',
+      },
+      { "lib.ts": lib("") },
+    );
+    expect(lostIn(facts)).toEqual(["lib.ts steps"]);
+  });
+
+  it("tells two modules with the same name apart", async () => {
+    const facts = await change(
+      {
+        "old.ts": "export const run = 1;\nexport const other = run;\n",
+        "one.ts": "export const run = 1;\nexport const more = 1;\n",
+        "two.ts": "export const run = 1;\n",
+        "keep.ts": 'import { more } from "./one";\nmore;\n',
+        "user.ts": 'import { run } from "./one";\nrun;\n',
+      },
+      { "user.ts": 'import { run } from "./two";\nrun;\n' },
+    );
+    expect(lostIn(facts)).toEqual(["one.ts run"]);
+  });
+
+  describe("with uses as a type, through import *, export * as, barrels, import() and require", () => {
+    const lib = {
+      "lib.ts":
+        "export type Shape = 1;\nexport const star = 1;\nexport const nested = 1;\nexport const barrel = 1;\nexport const lazy = 1;\nexport const needed = 1;\nexport default function main() {}\nexport const kept = 1;\n",
+      "keep.ts": 'import { kept } from "./lib";\nkept;\n',
+      "index.ts": 'export * as core from "./lib";\nexport * from "./lib";\n',
+    };
+    const users = {
+      "type.ts":
+        'import type { Shape } from "./lib";\nexport let shape: Shape;\n',
+      "star.ts": 'import * as lib from "./lib";\nlib.star;\n',
+      "nested.ts": 'import { core } from "./index";\ncore.nested;\n',
+      "barrel.ts": 'import { barrel as b } from "./index";\nb;\n',
+      "lazy.ts":
+        'export async function go() {\n  const { lazy } = await import("./lib");\n  lazy;\n}\n',
+      "needed.js": 'const { needed } = require("./lib");\nneeded;\n',
+      "main.ts": 'import run from "./lib";\nrun();\n',
+    };
+    const without = Object.fromEntries(
+      Object.keys(users).map((path) => [path, NONE]),
+    );
+
+    it("names what the change stops using", async () => {
+      expect(lostIn(await change({ ...lib, ...users }, without))).toEqual([
+        "index.ts",
+        "lib.ts Shape",
+        "lib.ts star",
+        "lib.ts nested",
+        "lib.ts barrel",
+        "lib.ts lazy",
+        "lib.ts needed",
+        "lib.ts main",
+      ]);
+    });
+
+    it("names nothing while the same use is left in another file", async () => {
+      const copies = Object.fromEntries(
+        Object.entries(users).map(([path, text]) => [`copy-${path}`, text]),
+      );
+      const facts = await change({ ...lib, ...users, ...copies }, without);
+      expect(lostIn(facts)).toEqual([]);
+    });
+  });
+
+  it("doesn't count a re-export as a use, but an import that is left", async () => {
+    const facts = await change(
+      {
+        "lib.ts": "export const passed = 1;\nexport const imported = 1;\n",
+        "index.ts":
+          'export { passed } from "./lib";\nimport { imported } from "./lib";\n',
+        "user.ts":
+          'import { passed, imported } from "./lib";\nconsole.log(passed, imported);\n',
+      },
+      { "user.ts": NONE },
+    );
+    expect(lostIn(facts)).toEqual(["lib.ts passed"]);
+  });
+
+  it("says when only tests use it now, and when only tests used it", async () => {
+    const { root } = createProject(
+      {
+        "lib.ts":
+          "export const tested = 1;\nexport const forTests = 1;\nexport const kept = 1;\n",
+        "keep.ts": 'import { kept } from "./lib";\nkept;\n',
+        "helper.ts": "export const helper = 1;\n",
+        "user.ts":
+          'import { tested } from "./lib";\nimport "./helper";\ntested;\n',
+        "a.test.ts":
+          'import { tested } from "./lib";\nimport { helper } from "./helper";\ntest("a", () => tested + helper);\n',
+        "b.test.ts":
+          'import { forTests, tested } from "./lib";\ntest("b", () => forTests + tested);\n',
+      },
+      { "user.ts": NONE, "b.test.ts": 'test("b", () => 1);\n' },
+    );
+    const facts = await ask(root);
+    expect(
+      facts.lost_last_use.map(({ name, used_before, test_files }) => ({
+        name,
+        used_before,
+        test_files,
+      })),
+    ).toEqual([
+      {
+        name: null,
+        used_before: { files: ["user.ts"], test_files: ["a.test.ts"] },
+        test_files: ["a.test.ts"],
+      },
+      {
+        name: "tested",
+        used_before: {
+          files: ["user.ts"],
+          test_files: ["a.test.ts", "b.test.ts"],
+        },
+        test_files: ["a.test.ts"],
+      },
+      {
+        name: "forTests",
+        used_before: { files: [], test_files: ["b.test.ts"] },
+        test_files: [],
+      },
+    ]);
+    const text = (await answer(root, {})) as string;
+    expect(text).toContain(
+      "- Lost the last use: `forTests` `lib.ts:2` (only tests used it)\n- Lost the last use outside of tests: file `helper.ts`, `tested` `lib.ts:1`\n",
+    );
+  });
+
+  it("follows what moved, and leaves out what the change deletes", async () => {
+    const steps =
+      "export function steps() {\n  one();\n  two();\n  three();\n}\n";
+    const kept = "export const kept = 1;\n";
+    const { root } = createProject(
+      {
+        "from.ts": `${steps}${steps.replace("steps", "unused")}export const deleted = 1;\n${kept}`,
+        "old-name.ts": "export const inRenamed = 1;\nexport const last = 1;\n",
+        "user.ts":
+          'import { steps, unused, deleted, kept } from "./from";\nimport { inRenamed, last } from "./old-name";\nconsole.log(steps, unused, deleted, kept, inRenamed, last);\n',
+      },
+      {
+        "from.ts": kept,
+        "to.ts": `${steps}${steps.replace("steps", "unused")}`,
+        "user.ts":
+          'import { kept } from "./from";\nimport { steps } from "./to";\nimport { inRenamed } from "./new-name";\nconsole.log(steps, kept, inRenamed);\n',
+      },
+    );
+    gitRun(root, "mv", "old-name.ts", "new-name.ts");
+    expect(lostIn(await ask(root))).toEqual([
+      "new-name.ts last",
+      "to.ts unused",
+    ]);
+  });
+
+  it("names a file that nothing imports any more, without its exports", async () => {
+    const lib = "export const a = 1;\n";
+    const facts = await change(
+      {
+        "alone.ts": lib,
+        "lazy.ts": lib,
+        "style.css": "a {}\n",
+        "passed.ts": lib,
+        "index.ts": 'export * from "./passed";\n',
+        "user.ts":
+          'import { a } from "./alone";\nimport "./style.css";\nimport "./passed";\nimport "./index";\nexport const page = () => import("./lazy");\na;\n',
+        "gone.ts": lib,
+        "gone-user.ts": 'import { a } from "./gone";\na;\n',
+      },
+      { "user.ts": 'import "./index";\n' },
+      ["gone.ts", "gone-user.ts"],
+    );
+    expect(lostIn(facts)).toEqual(["alone.ts", "lazy.ts", "style.css"]);
+    expect(facts.lost_last_use[0]).toMatchObject({
+      kind: "file",
+      name: null,
+      line_start: null,
+      used_before: { files: ["user.ts"], test_files: [] },
+    });
+  });
+
+  it("says what can still use it: a package entry, a framework, and files that aren't read", async () => {
+    const lib = (...names: string[]) =>
+      names.map((name) => `export const ${name} = 1;\n`).join("");
+    const names = [
+      "offered",
+      "inVue",
+      "inBroken",
+      "taken",
+      "unresolved",
+      "Typed",
+      "sure",
+    ];
+    const { root } = createProject(
+      {
+        "lib/package.json": '{"name":"@me/lib","exports":"./index.ts"}',
+        "lib/index.ts": 'export { offered } from "./parts";\n',
+        "lib/parts.ts": lib(...names, "kept"),
+        "lib/Button.ts": "export default function () {}\n",
+        "src/keep.ts": 'import { kept } from "../lib/parts";\nkept;\n',
+        "src/user.ts": `import { ${names.join(", ")} } from "../lib/parts";\nimport "../lib/Button";\nimport "../app/page";\nconsole.log(${names.join(", ")});\n`,
+        "src/View.vue":
+          '<script setup>\nimport { inVue } from "../lib/parts";\nimport B from "../lib/Button";\nconst insure = 1;\n</script>\n',
+        "src/broken.ts":
+          'import * as parts from "../lib/parts";\nparts.inBroken;\nconst = 1;\n',
+        "src/whole.ts":
+          'import * as parts from "../lib/parts";\nconst { taken } = parts;\n',
+        "src/missing.ts":
+          'import { unresolved } from "@/parts";\nunresolved;\n',
+        "src/external.ts": 'import { sure } from "sure";\nsure;\n',
+        "src/type.ts": 'export type T = import("../lib/parts").Typed;\n',
+        "tsconfig.json":
+          '{"compilerOptions":{"paths":{"@/*":["./nowhere/*"]}}}\n',
+        "app/page.tsx": "export const metadata = {};\n",
+      },
+      { "src/user.ts": NONE },
+    );
+    const facts = await ask(root);
+    const rows = Object.fromEntries(
+      facts.lost_last_use.map((row) => [
+        row.name ?? row.file_path,
+        row.possible_uses.map(
+          ({ file_path, line_start }) => `${file_path}:${line_start}`,
+        ),
+      ]),
+    );
+    const whole = "src/whole.ts:2";
+    expect(rows).toEqual({
+      "app/page.tsx": [],
+      "lib/Button.ts": ["src/View.vue:3"],
+      offered: [whole],
+      inVue: ["src/View.vue:2", whole],
+      inBroken: ["src/broken.ts:2", whole],
+      taken: [whole],
+      unresolved: ["src/missing.ts:1", whole],
+      Typed: ["src/type.ts:1", whole],
+      sure: [whole],
+    });
+    const of = (name: string) =>
+      facts.lost_last_use.find((row) => row.name === name);
+    expect(of("offered")!.package_entries).toEqual(["@me/lib"]);
+    expect(of("sure")!.package_entries).toEqual([]);
+    expect(facts.lost_last_use[0]!.is_framework_entry).toBe(true);
+    const lines = ((await answer(root, {})) as string).split("\n");
+    expect(lines).toContain(
+      "- Lost the last use: file `app/page.tsx` (framework entry)",
+    );
+    expect(lines).toContain(
+      "- Lost the last known use, but may be used in: file `lib/Button.ts` (`src/View.vue:3`), `offered` `lib/parts.ts:1` (`src/whole.ts:2`, package export), `inVue` `lib/parts.ts:2` (`src/View.vue:2` +1), `inBroken` `lib/parts.ts:3` (`src/broken.ts:2` +1), `taken` `lib/parts.ts:4` (`src/whole.ts:2`), `unresolved` `lib/parts.ts:5` (`src/missing.ts:1` +1), `Typed` `lib/parts.ts:6` (`src/type.ts:1` +1), `sure` `lib/parts.ts:7` (`src/whole.ts:2`)",
+    );
+    expect(lines).toContain(
+      "- Uses of package exports outside this repository",
+    );
   });
 });
 
@@ -788,7 +1146,8 @@ describe("the answer", () => {
       {
         "lib/package.json": '{"name":"@me/lib","exports":"./price.ts"}',
         "lib/price.ts":
-          "export function price(count: number) {\n  return count * 2;\n}\nexport function tax() {\n  return 1;\n}\nexport const old = 1;\n",
+          'import { round } from "./round";\nexport function price(count: number) {\n  return round(count * 2);\n}\nexport function tax() {\n  return 1;\n}\nexport const old = 1;\n',
+        "lib/round.ts": "export const round = Math.round;\n",
         "cart.ts": 'import { price } from "./lib/price";\nprice(1);\n',
         "shop.ts": 'import { price } from "./lib/price";\nprice(2);\n',
         "price.test.ts":
@@ -825,12 +1184,13 @@ describe("the answer", () => {
 1 file: 1 compared, 0 in tests, 0 not compared.
 
 - Exports of \`@me/lib\`: removed \`old\`
+- Lost the last use: file \`lib/round.ts\`
 
 ### Declarations
 
-2 changed, 1 removed. Order: files outside this change that use it, then difference in lines. A share says how many functions of this project (without tests) have a smaller value.
+2 changed, 1 removed. Order: files outside this change that use it, then difference in lines. (%): functions outside of tests with a smaller value.
 
-- **\`price\`** function \`lib/price.ts:1\`: changed, other signature; used in 2 files, 2 outside this change: \`cart.ts:2\`, \`shop.ts:2\`; lines 3 → 4, cognitive complexity 0 → 1; used in 1 test file: \`price.test.ts\`; exported by \`@me/lib\`
+- **\`price\`** function \`lib/price.ts:1\`: changed, other signature; used in 2 unchanged files: \`cart.ts:2\`, \`shop.ts:2\`; lines 3 → 4, cognitive complexity 0 → 1; used in 1 test file: \`price.test.ts\`; exported by \`@me/lib\`
 
 Removed, and no file outside this change used or imported them, tests included: \`old\`.
 
@@ -904,6 +1264,16 @@ Left out: 1 of 2 declarations. The limit -1 lists all.
           { name, file_path: name, files_outside_change: [name] },
         ],
         import_cycles: [{ kind: "static", files: 2, path: name }],
+        lost_last_use: [null, name].map((lost) => ({
+          kind: "file",
+          name: lost,
+          ...place,
+          used_before: { files: [name], test_files: [] },
+          test_files: [],
+          possible_uses: [place],
+          package_entries: [name],
+          is_framework_entry: false,
+        })),
         list: [
           {
             change: "changed",

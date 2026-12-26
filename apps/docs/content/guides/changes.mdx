@@ -20,9 +20,9 @@ The change starts at the merge base of `--base` and `HEAD` and ends at the worki
 
 ### Declarations
 
-1 changed, 1 removed. Order: files outside this change that use it, then difference in lines. A share says how many functions of this project (without tests) have a smaller value.
+1 changed, 1 removed. Order: files outside this change that use it, then difference in lines. (%): functions outside of tests with a smaller value.
 
-- **`isPlainObject`** function `packages/query-core/src/utils.ts:571`: changed, other signature; used in 1 file, 0 outside this change: `packages/query-core/src/utils.ts:354`; lines 35 → 10 (60.3%), cognitive complexity 6 → 2 (82.6%); used in 2 test files: `packages/query-core/src/__tests__/utils.test-d.tsx` +1
+- **`isPlainObject`** function `packages/query-core/src/utils.ts:571`: changed, other signature; used in 1 changed file: `packages/query-core/src/utils.ts:354`; lines 35 → 10 (60.3%), cognitive complexity 6 → 2 (82.6%); used in 2 test files: `packages/query-core/src/__tests__/utils.test-d.tsx` +1
 
 Removed, and no file outside this change used or imported them, tests included: `hasObjectPrototype`.
 
@@ -44,7 +44,7 @@ One entry per declaration that was added, changed, removed or moved: functions, 
 | Uses | `used_in` | Files that call or name it, without tests, imports and the declaration itself. After `import * as z`, only `z.name` counts, also through files that pass `z` on. `files_outside_change` is how many of them this change doesn't touch. `through` names members of a base class or interface whose uses are counted too |
 | Possible uses | `possible_uses` | Where Codemap can't tell. For a method: calls of that name on an unknown class. For other declarations: files that take the whole module, for example with `import()` in a callback, or by passing on what `import *` gave them |
 | Size | `lines`, `cognitive_complexity` | Before and now. `position_pct` is the [position](/recipes#numbers-with-context) in this project, for functions. The complexity is that of the most complex function in the declaration; `now_function` and `base_function` name it, for example a hook in a plugin |
-| Tests | `used_in.test_files`, `nearest_test` | Test files that use it. Without one, the test file with the shortest chain of imports to its file; `null` when there is none |
+| Tests | `used_in.test_files`, `nearest_test` | Test files that use it, those that this change edits first. Without one, the test file with the shortest chain of imports to its file; `null` when there is none. A test file that this change edits comes before a nearer one (`in_change`) |
 | Coverage | `coverage_pct` | From `codemap ingest-coverage`, else `null` |
 | Exports | `export`, `package_entries` | Whether its file exports it, and the package entries that do. A method has none of its own |
 
@@ -53,7 +53,29 @@ Around the list:
 - **`package_names`**: names that a package entry offers now or offered before, also through `export *`.
 - **`removed_exports_in_use`**: names that nothing exports any more, although files outside the change import them.
 - **`import_cycles`**: cycles through a file that was in none before. Cycles of type imports don't count.
+- **`lost_last_use`**: exports and files that something used at the base commit and nothing uses now, also when the change doesn't touch their file. See [What lost its last use](#what-lost-its-last-use).
 - **`removed_without_use_outside`**: declarations that are gone and that no file outside this change used or imported, tests included. The others are in the list, also when a use is only possible.
+
+## What lost its last use
+
+```md
+- Lost the last use: `helpIcon` `packages/excalidraw/components/icons.tsx:1935` (package export)
+- Lost the last use outside of tests: file `packages/excalidraw/components/Popover.tsx` (package export)
+```
+
+A use of an export is any place that names it, also as a type, in its own file, or as `z.name` after `import * as z`. An import that is left counts too, a re-export doesn't. A use of a file is any import of it, also with `import type`, `import()` or `export … from`. What the change moved is followed to its new place, what it deleted isn't listed. If a file lost its last use, its exports aren't listed again.
+
+It is a fact about this repository, not advice to delete. Each entry says what else is known:
+
+| JSON | Meaning |
+| --- | --- |
+| `used_before` | The files that used it at the base commit. With no `files`, only tests used it |
+| `test_files` | Tests that still use it |
+| `package_entries` | A package exports it, so code outside of this repository can use it |
+| `is_framework_entry` | A framework loads its file, for example a `page.tsx` in Next.js |
+| `possible_uses` | Places where Codemap can't tell: a file that takes the whole module, an import of that name that leads to no file, or the name in a `.vue`, `.svelte`, `.astro` or `.mdx` file or in one that doesn't parse |
+
+A path in a configuration file, in HTML or in a string isn't an import and isn't seen. Neither is `import("./file").Name` as a type for the entry of a file, or a default export without a name.
 
 ## Order and limit
 
@@ -63,7 +85,7 @@ Added declarations without a use outside the change, except in tests, and withou
 
 The list stops at 30 entries, or at `--limit`; `-1` lists all. The last line says how many are missing.
 
-Markdown names up to three places of use. `--json` has all of them.
+Markdown names up to three places of use, and up to ten names that lost their last use. `--json` has all of them.
 
 ## What it can't know
 

@@ -1,6 +1,7 @@
 import { isAddedWithoutUseOutside } from "./change-facts";
 import type { ChangeFacts, DeclarationFacts, Measured } from "./change-facts";
 import type { CallPlace } from "./change-uses";
+import type { LostUse } from "./lost-uses";
 import { code } from "./markdown-code";
 
 const LISTED = 3;
@@ -38,7 +39,7 @@ export function renderChangeFacts(facts: ChangeFacts): string {
         .filter(Boolean)
         .join(
           ", ",
-        )}. Order: files outside this change that use it, then difference in lines. A share says how many functions of this project (without tests) have a smaller value.`,
+        )}. Order: files outside this change that use it, then difference in lines. (%): functions outside of tests with a smaller value.`,
       (groups.get("full") ?? []).map(describeDeclaration).join("\n"),
     );
   }
@@ -127,7 +128,42 @@ function describeExports(facts: ChangeFacts): string {
     ...firstLines(packages, "other exports of packages"),
     ...firstLines(stillImported, "removed exports that are still imported"),
     ...firstLines(cycles, "new import cycles"),
+    ...describeLostUses(facts),
   ].join("\n");
+}
+
+function describeLostUses({ lost_last_use }: ChangeFacts): string[] {
+  const groups = Map.groupBy(lost_last_use, (lost) => {
+    if (lost.possible_uses.length > 0) return "unclear";
+    return lost.test_files.length > 0 ? "tests" : "all";
+  });
+  const describeGroup = (group: "all" | "tests" | "unclear", what: string) => {
+    const rows = groups.get(group) ?? [];
+    const rest = rows.length - NAMES_LISTED;
+    return rows.length === 0
+      ? ""
+      : `- ${what}: ${rows.slice(0, NAMES_LISTED).map(describeLostUse).join(", ")}${rest > 0 ? ` +${rest}` : ""}`;
+  };
+  return [
+    describeGroup("all", "Lost the last use"),
+    describeGroup("tests", "Lost the last use outside of tests"),
+    describeGroup("unclear", "Lost the last known use, but may be used in"),
+  ].filter(Boolean);
+}
+
+function describeLostUse(lost: LostUse): string {
+  const { name, file_path, line_start, used_before, possible_uses } = lost;
+  const what =
+    name === null || line_start === null
+      ? `file ${code(file_path)}`
+      : `${code(name)} ${code(placeOf({ file_path, line_start }))}`;
+  const notes = [
+    possible_uses.length > 0 ? firstOf(possible_uses.map(placeOf), 1) : "",
+    used_before.files.length === 0 ? "only tests used it" : "",
+    lost.package_entries.length > 0 ? "package export" : "",
+    lost.is_framework_entry ? "framework entry" : "",
+  ].filter(Boolean);
+  return notes.length === 0 ? what : `${what} (${notes.join(", ")})`;
 }
 
 function firstLines(lines: readonly string[], what: string): string[] {
@@ -179,12 +215,19 @@ function describeUses(facts: DeclarationFacts): string {
   const parts = [
     places.length === 0
       ? "no use outside of tests found"
-      : `${change === "removed" ? "was used" : "used"} in ${plural(places.length, "file")}, ${files_outside_change} outside this change: ${firstOf(places.map(placeOf), LISTED)}`,
+      : `${change === "removed" ? "was used" : "used"} in ${describeFileCount(places.length, files_outside_change)}: ${firstOf(places.map(placeOf), LISTED)}`,
   ];
   if (through.length > 0) {
     parts.push(`calls of ${firstOf(through, LISTED)} included`);
   }
   return [...parts, ...describePossibleUses(facts)].join(", ");
+}
+
+function describeFileCount(all: number, outside: number): string {
+  if (outside === 0) return plural(all, "changed file");
+  return outside === all
+    ? plural(all, "unchanged file")
+    : `${all} files, ${outside} unchanged`;
 }
 
 function describePossibleUses({
@@ -250,16 +293,20 @@ function describeTests(facts: DeclarationFacts): string {
   } else if (nearest_test === null)
     parts.push("no test reaches its file through imports");
   else if (nearest_test !== undefined) {
-    const { file_path, imports } = nearest_test;
+    const { file_path, imports, in_change } = nearest_test;
     parts.push(
-      `no use in tests found, nearest test ${plural(imports, "import")} away: ${code(file_path)}`,
+      `no use in tests found, ${in_change ? "changed test" : "nearest"} ${plural(imports, "import")} away: ${code(file_path)}`,
     );
   }
   if (coverage_pct !== null) parts.push(`${coverage_pct}% covered`);
   return parts.join(", ");
 }
 
-function describeUnknown({ list, unknown }: ChangeFacts): string {
+function describeUnknown({
+  list,
+  lost_last_use,
+  unknown,
+}: ChangeFacts): string {
   const lines: string[] = [];
   if (unknown.without_code.length > 0) {
     const types = unknown.without_code.map(
@@ -292,7 +339,11 @@ function describeUnknown({ list, unknown }: ChangeFacts): string {
       `Imports that lead to no file: ${firstOf([...new Set(sources)], LISTED)}`,
     );
   }
-  if (list.some(({ package_entries }) => package_entries.length > 0)) {
+  if (
+    [...list, ...lost_last_use].some(
+      ({ package_entries }) => package_entries.length > 0,
+    )
+  ) {
     lines.push("Uses of package exports outside this repository");
   }
   if (!unknown.is_coverage_measured) lines.push("Coverage wasn't measured");

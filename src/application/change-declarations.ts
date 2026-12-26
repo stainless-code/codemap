@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { Node } from "oxc-parser";
+import type { Node, Program } from "oxc-parser";
 
 import type { CodemapDatabase } from "../db";
 import type { ChangedFile } from "../git-changed";
@@ -48,7 +48,19 @@ export interface DeclarationChanges {
 export interface ComparedSide {
   db: CodemapDatabase;
   root: string;
+  testFiles: ReadonlySet<string>;
 }
+
+export const readSide = (db: CodemapDatabase, root: string): ComparedSide => ({
+  db,
+  root,
+  testFiles: new Set(
+    db
+      .query<{ path: string }>("SELECT path FROM test_files")
+      .all()
+      .map(({ path }) => path),
+  ),
+});
 
 const MOVED_SHARE = 0.5;
 
@@ -193,6 +205,10 @@ type Span = [start: number, end: number];
 
 interface ParsedSource {
   codeLines: string[];
+  bodies: () => Bodies;
+}
+
+interface Bodies {
   code: string;
   functionBodies: Span[];
   classBodies: Span[];
@@ -227,7 +243,22 @@ function createSourceReader(root: string): ReadSource {
 }
 
 function parseSource(path: string, text: string): ParsedSource {
-  const { comments, program } = oxcParser().parseSync(path, text);
+  const result = oxcParser().parseSync(path, text);
+  const { comments } = result;
+  let bodies: Bodies | undefined;
+  return {
+    codeLines: replaceSpans(text, comments, "")
+      .split("\n")
+      .map((line) => line.trimEnd()),
+    bodies: () =>
+      (bodies ??= {
+        code: replaceSpans(text, comments, " "),
+        ...findBodies(result.program),
+      }),
+  };
+}
+
+function findBodies(program: Program): Omit<Bodies, "code"> {
   const functionBodies: Span[] = [];
   const classBodies: Span[] = [];
   const constructors: Span[] = [];
@@ -244,15 +275,7 @@ function parseSource(path: string, text: string): ParsedSource {
       constructors.push([start, value.body?.start ?? value.end]);
     },
   }).visit(program);
-  return {
-    codeLines: replaceSpans(text, comments, "")
-      .split("\n")
-      .map((line) => line.trimEnd()),
-    code: replaceSpans(text, comments, " "),
-    functionBodies,
-    classBodies,
-    constructors,
-  };
+  return { functionBodies, classBodies, constructors };
 }
 
 function replaceSpans(
@@ -274,7 +297,7 @@ function signatureOf(
   { kind, ranges }: ReadDeclaration,
   { lines, parsed }: Source,
 ): string {
-  const { code, functionBodies, classBodies, constructors } = parsed();
+  const { code, functionBodies, classBodies, constructors } = parsed().bodies();
   const offsetOf = (line: number): number =>
     lines.slice(0, line).reduce((sum, text) => sum + text.length + 1, 0);
   return ranges
