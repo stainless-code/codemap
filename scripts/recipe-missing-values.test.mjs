@@ -8,7 +8,7 @@ import { isolatedMinimalFixture } from "../src/test-helpers/minimal-fixture.ts";
 import { resolveGoldenQuery } from "./query-golden/resolve-golden-query.ts";
 
 const SCENARIOS = join(import.meta.dir, "../fixtures/golden/scenarios.json");
-const POSITION = /(_id|_line|_column|_start|_end)$/;
+const POSITION = /(_id|_line|_column|_start|_end|^line_number)$/;
 const SOME_NAMES = "name < 'm'";
 
 let db;
