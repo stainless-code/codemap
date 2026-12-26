@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { z } from "zod";
 
-import { lowest, median } from "./measure-process";
+import { lowest, middle } from "./measure-process";
 import type { Cost } from "./measure-process";
 
 export const LIMITS_FILE = "fixtures/benchmark/speed-limits.json";
@@ -77,11 +77,6 @@ const MEASURES = [
   },
 ] as const;
 
-function middle(values: (number | undefined)[]): number | undefined {
-  const known = values.filter((value) => value !== undefined);
-  return known.length === 0 ? undefined : median(known);
-}
-
 export function acceptedSince(
   base: { accepted: unknown[] } | undefined,
   now: Limits,
@@ -98,10 +93,12 @@ function worstPhase(
   before: Cost[],
   after: Cost[],
   measure: "ms" | "peak_memory_bytes",
+  summarize: typeof lowest,
 ): string | undefined {
-  const best = (costs: Cost[], phase: string) =>
-    lowest(costs.map((cost) => cost.phases?.[phase]?.[measure])) ?? 0;
-  const growth = (phase: string) => best(after, phase) - best(before, phase);
+  const costOf = (costs: Cost[], phase: string) =>
+    summarize(costs.map((cost) => cost.phases?.[phase]?.[measure])) ?? 0;
+  const growth = (phase: string) =>
+    costOf(after, phase) - costOf(before, phase);
   return Object.keys(after[0]?.phases ?? {}).sort(
     (a, b) => growth(b) - growth(a),
   )[0];
@@ -130,7 +127,7 @@ export function compareJobs(
         after: now!,
         percent: old! > 0 && now! > 0 ? (now! / old! - 1) * 100 : NaN,
         limit: limits[limit] + accepted,
-        phase: worstPhase(sides[0]!, sides[1]!, phase),
+        phase: worstPhase(sides[0]!, sides[1]!, phase, summarize),
       };
     }),
   );

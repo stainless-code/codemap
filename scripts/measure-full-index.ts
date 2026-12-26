@@ -37,6 +37,7 @@ import {
   failureReason,
   highest,
   median,
+  middle,
   phaseCosts,
   readReport,
   watchMemory,
@@ -377,10 +378,7 @@ const gigabytes = (values: (number | undefined)[]) =>
   spread(values, "GB", 1024 ** 3);
 
 function change(sides: (number | undefined)[][]): string {
-  const [before, after] = sides.map((values) => {
-    const known = values.filter((value) => value !== undefined);
-    return known.length === 0 ? undefined : median(known);
-  });
+  const [before, after] = sides.map(middle);
   if (before === undefined || after === undefined) return "–";
   if (before === 0 && after > 0) return "from 0";
   if (before === 0) return "+0.0%";

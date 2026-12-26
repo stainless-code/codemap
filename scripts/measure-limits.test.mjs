@@ -63,6 +63,20 @@ it("fails for memory alone", () => {
   expect(line).toStartWith("tiny, Full index: 15.0 % more peak memory");
 });
 
+it("names the phase whose memory grew most in the middle run", () => {
+  const phases = (parse, insert) => ({ parse, insert });
+  const [line] = worse(
+    [100, 100, 100].map((mb) => index(100, mb, phases(100, 100))),
+    [
+      index(100, 120, phases(90, 110)),
+      index(100, 120, phases(120, 110)),
+      index(100, 120, phases(150, 110)),
+    ],
+  );
+
+  expect(line).toContain("most in the phase parse");
+});
+
 it("adds an accepted slowdown to the limit of its job until the base has it", () => {
   const entry = { job: "Full index", cpu_percent: 10, reason: "#1" };
   const now = { ...limits, accepted: [entry] };

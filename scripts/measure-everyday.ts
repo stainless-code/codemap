@@ -9,6 +9,7 @@ import {
   failureReason,
   highest,
   lowest,
+  middle,
   phaseCosts,
   readReport,
   watchMemory,
@@ -192,7 +193,7 @@ export function everydayJobs(options: {
       ...costs[0]!,
       ms: Math.min(...costs.map((cost) => cost.ms)),
       cpu_ms: lowest(costs.map((cost) => cost.cpu_ms)),
-      peak_memory_bytes: lowest(costs.map((cost) => cost.peak_memory_bytes)),
+      peak_memory_bytes: middle(costs.map((cost) => cost.peak_memory_bytes)),
     };
   }
 

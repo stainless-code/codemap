@@ -340,7 +340,7 @@ bun run measure typescript-eslint --check origin/main --runs 6
 - **Base:** the commit is built in the temporary folder, with its own dependencies. The two builds take turns, and the one that goes first alternates.
 - **Jobs:** a full index, `show`, `impact`, the recipe `fan-in`, an update after one edited file that many others import, an update after 100 edited files, and the first and the second `gate --base`. They are part of [the everyday jobs](#everyday-jobs-on-the-six-repositories), so their answers are checked too. Short jobs run four times in each run.
 - **Time** is the CPU time of the command and its child processes. The fastest run of each side counts, because other load on the machine only adds time.
-- **Memory** is the peak that the system reports for the process, and the median of the runs counts.
+- **Memory** is the peak that the system reports for the process, and the median counts, of the four calls of a short job and of the runs.
 - **A job that got worse** is measured in as many runs again. Only when it is still over the limit does the check fail.
 - **The result** is one line for each job: how much worse it got, the limit, for a full index the phase that grew most, and what to do when it is wanted. The time of a single phase has no limit: before a release, compare the phases by hand with [`bun run measure`](#full-index-of-six-repositories).
 

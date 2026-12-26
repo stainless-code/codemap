@@ -7,6 +7,10 @@ on:
     - cron: "0 9 * * 1"
   workflow_dispatch:
 
+# Two runs at once could open the issue twice.
+concurrency:
+  group: speed
+
 permissions:
   contents: read
   issues: write
