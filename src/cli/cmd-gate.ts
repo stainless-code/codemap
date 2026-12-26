@@ -65,7 +65,8 @@ Evaluate recipe or SQL gates declared in config.
   --init   Show gates to start with, what each one asks, and which of them the
            config has already. Writes nothing.
   --write  With --init: add them to config.json and keep everything else in it.
-           Exits 1 for a config.ts or config.js, which you edit yourself.
+           Exits 1 if gates are missing in a config.ts or config.js, which
+           you edit yourself.
 
 Without --base, the config and recipes of the working tree count.
 

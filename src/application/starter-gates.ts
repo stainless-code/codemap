@@ -87,12 +87,28 @@ async function readConfig(file: string): Promise<CodemapUserConfig> {
   try {
     return await loadConfigFile(file);
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
     const isNoJson = error instanceof SyntaxError && file.endsWith(".json");
-    throw new Error(
-      `codemap gate --init: ${file} can't be used, so nothing is added. ${isNoJson ? "It isn't plain JSON, where comments aren't allowed: " : ""}${reason}`,
-      { cause: error },
+    throw unusable(
+      file,
+      error,
+      isNoJson ? "It isn't plain JSON, where comments aren't allowed: " : "",
     );
+  }
+}
+
+function unusable(file: string, error: unknown, hint: string): Error {
+  const reason = error instanceof Error ? error.message : String(error);
+  return new Error(
+    `codemap gate --init: ${file} can't be used, so nothing is added. ${hint}${reason}`,
+    { cause: error },
+  );
+}
+
+function readText(file: string): string {
+  try {
+    return readUtf8Strict(file);
+  } catch (error) {
+    throw unusable(file, error, "Save it as UTF-8: ");
   }
 }
 
@@ -115,7 +131,7 @@ function withGates(
   if (!existsSync(file) || Object.keys(config).length === 0) {
     return `${JSON.stringify({ gates }, null, 2)}\n`;
   }
-  const text = readUtf8Strict(file);
+  const text = readText(file);
   if (!config.gates?.length) return setObjectMember(text, ["gates"], gates);
   return gates.reduce(
     (edited, gate) => appendToArray(edited, ["gates"], gate),

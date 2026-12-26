@@ -1,5 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { existsSync, readFileSync, symlinkSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 
 import { STARTER_GATES } from "../application/starter-gates";
@@ -21,7 +27,7 @@ const HINT = "`codemap gate --init` shows gates to start with.";
 type Files = Record<string, string>;
 
 function project(files: Files = {}): string {
-  const root = makeDir("codemap-gate-init-");
+  const root = realpathSync(makeDir("codemap-gate-init-"));
   writeProjectFiles(root, { "src/a.ts": "export const a = 1;\n", ...files });
   return root;
 }
@@ -175,6 +181,21 @@ describe("an existing config", () => {
     expect(err).toContain(join(root, CONFIG));
     expect(err).toContain(reason);
     expect(configOf(root)).toBe(text);
+  });
+
+  it("refuses a file that isn't UTF-8 and leaves it alone", () => {
+    const root = project({ [CONFIG]: "" });
+    const file = join(root, CONFIG);
+    const latin1 = Buffer.from(
+      '{ "excludeDirNames": ["caf\u00e9"] }',
+      "latin1",
+    );
+    writeFileSync(file, latin1);
+    const { code, err } = init(root, "--write");
+    expect(code).toBe(1);
+    expect(err).toContain(`${file} can't be used, so nothing is added.`);
+    expect(err).toContain("UTF-8");
+    expect(readFileSync(file).equals(latin1)).toBe(true);
   });
 
   it("uses the file and the folder that the flags name", () => {
