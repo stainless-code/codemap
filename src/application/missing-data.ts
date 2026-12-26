@@ -74,7 +74,7 @@ const COMPLETE_CLONE =
 export const NO_FILE_LISTS = `This clone lacks the file lists of old commits, so Codemap didn't read the Git history and this answer says nothing about changes. To read it, ${COMPLETE_CLONE}. Or load the history with \`codemap ingest-churn <file>\`.`;
 
 const linesNotMeasured = (reason: string, remedy: string): string =>
-  `Added and removed lines are not measured in this answer (null), because ${reason}. Commit counts and dates are complete. To measure the lines, ${remedy}.`;
+  `Added and removed lines are not measured in this answer (null), because ${reason}. Commit counts and dates are not affected. To measure the lines, ${remedy}.`;
 
 const LINES_ARE_OFF = linesNotMeasured(
   "that is off by default to keep a full index fast",
@@ -84,6 +84,11 @@ const LINES_ARE_OFF = linesNotMeasured(
 const NO_OLD_CONTENTS = linesNotMeasured(
   "this clone lacks the contents of old files",
   COMPLETE_CLONE,
+);
+
+const FILE_LACKS_LINES = linesNotMeasured(
+  "the loaded churn file doesn't have them for every file",
+  "add `lines_added` and `lines_removed` to it and load it again",
 );
 
 const RECIPE_THAT_ONLY_SHOWS_LINES = "churn-complexity";
@@ -211,15 +216,15 @@ function noHistoryMessage(db: CodemapDatabase): string {
 }
 
 function whyNoLines(db: CodemapDatabase): string | undefined {
-  const row = db
-    .query(
-      "SELECT 1 FROM file_churn WHERE source = 'git' AND lines_added IS NULL LIMIT 1",
+  const sources = db
+    .query<{ isGit: number }>(
+      "SELECT DISTINCT source = 'git' AS isGit FROM file_churn WHERE lines_added IS NULL OR lines_removed IS NULL",
     )
-    .get();
-  if (row == null) return undefined;
-  const detail = indexedDetail(db);
+    .all();
+  const detail = sources.some(({ isGit }) => isGit) && indexedDetail(db);
   if (detail === "no-lines") return LINES_ARE_OFF;
-  return detail === "names" ? NO_OLD_CONTENTS : undefined;
+  if (detail === "names") return NO_OLD_CONTENTS;
+  return sources.some(({ isGit }) => !isGit) ? FILE_LACKS_LINES : undefined;
 }
 
 function changedLinesIn(sql: string): "used" | "shown" | undefined {

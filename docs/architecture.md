@@ -623,18 +623,18 @@ In a partial clone the history is never downloaded. `readLocalHistory` (`src/app
 
 Every row records its writer in `source`: `git` (git log), `config` (configured `churn.file`), or `manual` (a gap fill copied from [`file_churn_ingest`](#file_churn_ingest--ingested-churn-user-data-strict)). Every writer passes its source explicitly — no default, so a fixture or config ingest cannot record itself as `git`. One rule governs every refresh: **derived rows win per path, manual rows fill only gaps.** A derived refresh deletes only rows `WHERE source <> 'manual'`, inserts its own rows with `INSERT OR REPLACE` (so a path Git now tracks switches from the hand-ingested value to Git's), then `fillIngestedChurnGaps` (`src/db.ts`) copies preserved rows in with `INSERT OR IGNORE`, tagged `manual`, for indexed paths no derived writer covered. An untracked file in a Git repo therefore keeps the value the user ingested, and a pass whose `git log` failed keeps the existing derived rows instead of wiping them. A full refresh in a checkout that is no longer a Git repository at all (`probe.kind === "not-a-repository"`) is the exception: it deletes every derived row — `source = 'git'` **and** `source = 'config'` — because no later pass could ever reproduce them; an `idle`, deletion-only or scoped pass never does, since it never recomputed every row. `codemap ingest-churn` replaces the preserved set, deletes only `source = 'manual'` rows, and gap-fills, so re-ingested values reach recipes immediately and Git/config rows are never touched.
 
-| Column           | Type    | Description                                                                              |
-| ---------------- | ------- | ---------------------------------------------------------------------------------------- |
-| file_path        | TEXT PK | FK → `files(path)` CASCADE                                                               |
-| commit_count     | INTEGER | Distinct commits touching the file in scope                                              |
-| weighted_commits | REAL    | Commits weighted by their age at HEAD (half-life `churn.halfLifeDays`, default 90 days)  |
-| lines_added      | INTEGER | Sum of added lines. NULL without `churn.lines`, in a partial clone, and for binary files |
-| lines_removed    | INTEGER | Sum of removed lines, NULL as above                                                      |
-| last_commit_at   | TEXT    | ISO timestamp of most recent commit touching the file                                    |
-| churn_trend      | TEXT    | `"accelerating"` \| `"stable"` \| `"cooling"` — nullable in v1                           |
-| computed_at      | TEXT    | ISO timestamp when ingest last ran                                                       |
-| source           | TEXT    | Writer provenance: `"git"` \| `"config"` \| `"manual"` (NOT NULL, CHECK)                 |
-| commit_days      | TEXT    | JSON array with the day of each commit (days since 1970, oldest first), only for `"git"` |
+| Column           | Type    | Description                                                                                                                                                    |
+| ---------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| file_path        | TEXT PK | FK → `files(path)` CASCADE                                                                                                                                     |
+| commit_count     | INTEGER | Distinct commits touching the file in scope                                                                                                                    |
+| weighted_commits | REAL    | Commits weighted by their age at HEAD (half-life `churn.halfLifeDays`, default 90 days)                                                                        |
+| lines_added      | INTEGER | Sum of added lines. NULL without `churn.lines`, in a partial clone, for a file that Git treats as binary in any of the commits, and when `churn.file` has none |
+| lines_removed    | INTEGER | Sum of removed lines, NULL as above                                                                                                                            |
+| last_commit_at   | TEXT    | ISO timestamp of most recent commit touching the file                                                                                                          |
+| churn_trend      | TEXT    | `"accelerating"` \| `"stable"` \| `"cooling"` — nullable in v1                                                                                                 |
+| computed_at      | TEXT    | ISO timestamp when ingest last ran                                                                                                                             |
+| source           | TEXT    | Writer provenance: `"git"` \| `"config"` \| `"manual"` (NOT NULL, CHECK)                                                                                       |
+| commit_days      | TEXT    | JSON array with the day of each commit (days since 1970, oldest first), only for `"git"`                                                                       |
 
 Powers **`churn-complexity`** recipe (`churn_complexity_score`, `churn_complexity_score_normalized`; file or symbol grain via `by_symbol`). Non-git / fixtures: **`codemap ingest-churn`**, MCP/HTTP **`ingest_churn`**, or config **`churn.file`**. Distinct from outcome alias **`most-imported`** → `fan-in`. MCP/HTTP **`ingest_churn`** passes `confineToRoot` into `ingestChurnFromJsonFile` — a payload path outside the project root (relative escape, absolute path, or symlink) is refused before the file is read; CLI and config `churn.file` keep local-trust reads. JSON parse failures report the path only, never the file's bytes.
 
@@ -867,7 +867,7 @@ Bundled recipes consuming the table — `exported-functions-without-callers`, `f
 
 ### `file_churn_ingest` — Ingested churn (user data) (`STRICT`)
 
-Preserved copy of the churn rows ingested by hand: `codemap ingest-churn <file>` (and MCP/HTTP `ingest_churn`). `file_churn` is dropped on every `--full` / `SCHEMA_VERSION` rebuild and re-filled from Git, so manual rows with no Git history (or no configured `churn.file`) had no source to restore them from (#380). This table has **no FK** (so `DROP TABLE files` cannot CASCADE it away) and is **intentionally absent from `dropAll()`**, joining the `query_baselines` / `coverage` user-data precedent.
+Preserved copy of the churn rows ingested by hand: `codemap ingest-churn <file>` (and MCP/HTTP `ingest_churn`). `file_churn` is dropped on every `--full` / `SCHEMA_VERSION` rebuild and re-filled from Git, so manual rows with no Git history (or no configured `churn.file`) had no source to restore them from (#380). This table has **no FK** (so `DROP TABLE files` cannot CASCADE it away) and is **intentionally absent from `dropAll()`** (which only lets the lines of an older table be NULL), joining the `query_baselines` / `coverage` user-data precedent.
 
 `fillIngestedChurnGaps` (`src/db.ts`) is the only writer that copies these rows into `file_churn`, and it can never override: `INSERT OR IGNORE` on the `file_churn` PK means a row appears (tagged `source = 'manual'`) only for a path no derived writer covered. It runs after every derived write — `replaceFileChurn` (full rebuild, config `churn.file`) and `mergeFileChurnForPaths` (incremental scope) call it themselves — and on the passes that write no derived rows (Git unavailable, `git log` failed), where the derived rows already in the table survive untouched. A pass that proves the checkout is not a Git work tree is the exception (see below): it clears them first, because nothing can recompute them. The fill filters to paths in `files`, so a thin or empty pass (narrowed `include` globs, empty checkout, wrong root) hides rows instead of destroying them — **this table is never pruned against the `files` snapshot**, unlike the derived `file_churn` rows. The survival guarantee is about rows, not about a refresh: a manual row survives every rebuild as long as it is in this table, and a `codemap ingest-churn` that omits it replaces the set and removes it — last ingest wins, exactly as before #380.
 
@@ -879,16 +879,16 @@ A full refresh in a checkout that is genuinely not a Git work tree — `git rev-
 
 A `churn.file` that is still configured but no longer loads gets the narrower version of the same rule, and only on a full refresh: `refreshFileChurn` deletes only its own `source = 'config'` rows, then still runs the Git branch — with the broken file excluded from that branch's fallback — because a checkout that is not a Git work tree cannot reproduce its stale `git` rows either, and the pass reports the config failure it started with. A deleted or unreadable config therefore cannot keep scoring stale churn, and preserved manual rows fill the gaps. Three limits keep that from destroying rows a later pass would restore: a scoped (`codemap --files`), incremental, deletion-only or idle pass never clears derived rows, because it never recomputed all of them (`ingestFileChurnFromGit` clears only on `mode === "full"`); a file that loads but shares no path with the current index (a narrowed `include`, a thin or empty index) is not broken, so its rows stay; and a payload whose every path normalizes away is broken rather than empty-after-filtering, so it clears like an unreadable one. Preserved manual rows then fill the gaps.
 
-| Column           | Type    | Description                                            |
-| ---------------- | ------- | ------------------------------------------------------ |
-| file_path        | TEXT PK | Project-relative path; matches `file_churn.file_path`  |
-| commit_count     | INTEGER | Distinct commits touching the file in the ingest       |
-| weighted_commits | REAL    | Recency-weighted commit count from the ingest          |
-| lines_added      | INTEGER | Sum of added lines from the ingest                     |
-| lines_removed    | INTEGER | Sum of removed lines from the ingest                   |
-| last_commit_at   | TEXT    | ISO timestamp of the most recent commit, or NULL       |
-| churn_trend      | TEXT    | `"accelerating"` \| `"stable"` \| `"cooling"`, or NULL |
-| computed_at      | TEXT    | ISO timestamp when the ingest ran                      |
+| Column           | Type    | Description                                               |
+| ---------------- | ------- | --------------------------------------------------------- |
+| file_path        | TEXT PK | Project-relative path; matches `file_churn.file_path`     |
+| commit_count     | INTEGER | Distinct commits touching the file in the ingest          |
+| weighted_commits | REAL    | Recency-weighted commit count from the ingest             |
+| lines_added      | INTEGER | Sum of added lines from the ingest, NULL when it has none |
+| lines_removed    | INTEGER | Sum of removed lines, NULL as above                       |
+| last_commit_at   | TEXT    | ISO timestamp of the most recent commit, or NULL          |
+| churn_trend      | TEXT    | `"accelerating"` \| `"stable"` \| `"cooling"`, or NULL    |
+| computed_at      | TEXT    | ISO timestamp when the ingest ran                         |
 
 ### `recipe_recency` — Per-recipe last-run + run-count (user data) (`STRICT, WITHOUT ROWID`)
 
