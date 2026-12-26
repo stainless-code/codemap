@@ -52,6 +52,32 @@ A `// codemap-ignore-next-line <recipe>` or `// codemap-ignore-file <recipe>` co
 
 `codemap serve`, `codemap mcp`, and the library use the index of your working tree. When settings that decide what a gate counts differ from the merge base, they refuse `base` and name the settings. Run the command line then.
 
+## All rows count
+
+Many recipes show only the first rows, such as 50, unless you pass `row_limit`, or `group_limit` for `clones` and `duplicates`. A gate counts all rows, for an `introduced` gate also at the base. Other parameters, such as `min_lines`, keep their default, because they say what counts.
+
+A limit that you set in the gate's own `params` stays. When it cuts rows, the answer says so:
+
+```text
+pass  Unused exports (error)  50 found, your limit is 60
+  unimported-exports shows 50 of 367 rows. For the rest, raise the parameter row_limit (-1 for all) or pass a folder as path_prefix.
+```
+
+A [project recipe](/recipes#recipes-that-show-only-the-first-rows) names the value that shows all rows. Without it, its default counts, and the answer says when that cuts rows.
+
+## Messages of a gate
+
+A gate shows the same messages as `codemap query` on its recipe or SQL. They don't change whether it passes, but read them before you act on a failure:
+
+```text
+fail  Unused exports (error)  392 found, your limit is 0
+  This list is unsafe: 36 imports of the project's own packages can't be followed to the source, so code that only they use is listed as unused. Top: fastify (18), mongoose (15), fastify/lib/reply.js (1), fastify/lib/symbols.js (1), serve-static (1). If the dependencies aren't installed, install them and run `codemap --full`.
+```
+
+With `--json` they are the list `warnings` of the gate. SARIF, annotations, Markdown and the pull request comment say each message once and name its gates.
+
+When data is missing that the query can't do without, the gate [fails with an error](#gates-that-cant-see-anything) instead.
+
 ## Block introduced circular imports
 
 ```json
@@ -78,7 +104,7 @@ This counts files that are in no cycle at the base, not cycles. Type-only import
     {
       "name": "New complex functions",
       "recipe": "functions-by-cognitive-complexity",
-      "params": { "min_score": 15, "row_limit": -1 },
+      "params": { "min_score": 15 },
       "scope": "introduced",
       "max": 0,
       "level": "warning"
@@ -87,7 +113,7 @@ This counts files that are in no cycle at the base, not cycles. Type-only import
 }
 ```
 
-This counts functions that reach `min_score` now and didn't at the base. The list must be complete on both sides, so keep `"row_limit": -1`: a function that only moves up into the first 50 would look introduced.
+This counts functions that reach `min_score` now and didn't at the base.
 
 A function that was over the limit before isn't introduced, whether its number falls or rises. So this gate doesn't report a function that gets worse. To see what a branch did to the numbers, put them next to those of the base:
 
@@ -120,7 +146,7 @@ Codemap has coverage and Git history for the current code only. An `introduced` 
 }
 ```
 
-The limit counts returned rows. This recipe returns at most 100 rows by default. For a budget of 100 or more, add `"params": { "row_limit": -1 }`. A function without measured coverage is listed with `coverage_pct` null, and caller matching is name-based. Choose a budget after inspecting `codemap query --recipe exported-functions-without-callers --json` on your project.
+A function without measured coverage is listed with `coverage_pct` null, and caller matching is name-based. Choose a budget after inspecting `codemap query --recipe exported-functions-without-callers --json` on your project.
 
 ## Review complex functions in changed files
 
@@ -159,11 +185,11 @@ For a project-specific predicate, run `codemap query '<SQL>' --json` first, then
 
 Choose `all` for a repository budget, `introduced` for rows absent at the merge base, or `changed` for findings in touched files. Set `max` to the largest acceptable row count. A failed gate shows both, as in "23 found, your limit is 20". An exceeded `error` gate makes the completed run exit `1`; exceeded `warning` and `note` gates report `warn` and exit `0`. Invalid config and query errors also exit `1`.
 
-Use `codemap gate --base origin/main --format sarif` for SARIF findings, `--format annotations` for GitHub Actions annotations, or `--format markdown` for a PR summary. These are output modes over your queries. See the [gate CLI reference](/reference/cli#gate) for the result envelope and scope details.
+Use `codemap gate --base origin/main --format sarif` for SARIF findings, `--format annotations` for GitHub Actions annotations, or `--format markdown` for a PR summary. These are output modes over your queries. The Markdown always [fits in a GitHub comment](/guides/github-action#length-of-the-comment). See the [gate CLI reference](/reference/cli#gate) for the result envelope and scope details.
 
 ## Cite gate findings
 
-Every gate row carries `signal_id` and `evidence_hash`, equal to what `codemap query --surface` gives for the same recipe or SQL, the same params (defaults included), and the same row. Copy the id from gate output and check it with a surface for that query.
+Every gate row carries `signal_id` and `evidence_hash`, equal to what `codemap query --surface` gives for the same recipe or SQL, the same params (defaults included, `row_limit` and `group_limit` left out), and the same row. Copy the id from gate output and check it with a surface for that query.
 
 ```bash
 codemap query --recipe <id> --params <name>=<value> --surface surface.json
@@ -173,7 +199,7 @@ codemap verify --surface surface.json --cite <signal_id>
 
 - `gate` refreshes the index like `query`; evidence can still be old with `--no-auto-index` or `autoIndex: false`.
 - Make the surface together with the gate run, before any file changes. An id stays the same when its code is edited, so a surface made later can report an old finding as `valid`. To be sure, check that the gate row's `evidence_hash` is also in the surface, on a row with the same id. If it isn't, the finding is out of date.
-- Use the gate's own recipe and `params`. For a gate with `sql`, use `codemap query --surface surface.json '<SQL>'`.
+- Use the gate's own recipe and `params`. If the recipe has a `row_limit` or `group_limit` that the gate doesn't set, pass -1, for example `--params row_limit=-1`, so that the surface has all rows too. For a gate with `sql`, use `codemap query --surface surface.json '<SQL>'`.
 - A surface covers one query with its `params`. Gates that use the same query and `params` share ids and can share a surface. Make another surface for any other gate, because its ids are `unknown` in this one.
 
 When all the failed gates share one query and `params`, you can check a whole report at once:

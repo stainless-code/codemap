@@ -15,6 +15,7 @@ params:
     type: number
     required: false
     default: 50
+    no_limit: -1
     description: Maximum rows to return (default 50; -1 for all)
   - name: include_known_uses
     type: boolean
@@ -49,7 +50,7 @@ Named imports count by their exported name, including when the consumer uses an 
 
 Rows come in this order: no known use, used in their own file, exported by a public package, entry files. `include_known_uses=false` lists only the first group. Default exports are excluded because frameworks often load them without a visible import.
 
-If the list is cut at `row_limit`, a message names the total. Other messages say that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install, or when the project has `.vue`, `.svelte`, `.astro` or `.mdx` files whose imports are not read: code that only these use is then listed too. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`.
+If the list is cut at `row_limit`, a message names the total. Other messages say that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install, or when the project has `.vue`, `.svelte`, `.astro` or `.mdx` files whose imports are not read: code that only these use is then listed too. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`, and a gate has them in `warnings`.
 
 Exports that a file sets with `module.exports` or `exports.name` are not known. If the project has such files, a message names them. A gate on this recipe fails when they outnumber the files with ES exports.
 

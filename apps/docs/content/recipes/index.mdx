@@ -120,6 +120,20 @@ A fixed `WHERE` or `LIMIT` in the SQL always counts, so write a limit on the lis
 
 `path` and `name` also say which rows are the same thing for `introduced` gates, `--baseline` and `signal_id`. If your recipe lists several things under one path and name, such as methods of two classes, add an `identity:` block list with the columns that tell them apart, and leave the numbers out. A recipe without `measure:` whose rows hold a reason, a count or another detail needs an `identity:` too; else a changed detail makes the row a new one.
 
+## Recipes that show only the first rows
+
+A project recipe that shows only the first rows by default takes the limit as a parameter `row_limit`, or `group_limit` when it counts groups, and names the value that shows them all:
+
+```yaml
+params:
+  - name: row_limit
+    type: number
+    default: 20
+    no_limit: -1
+```
+
+A [gate](/guides/gates#all-rows-count) uses this value, so it counts all rows. Neither parameter is part of a `signal_id`: a finding keeps its id, however long the list is.
+
 ## Anchors and `--print-plan`
 
 Every recipe declares what it is anchored on in `<id>.md` frontmatter:

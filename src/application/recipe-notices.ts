@@ -13,6 +13,8 @@ import type { ImportGraph } from "./package-fallback";
 import type { QueryBindValue } from "./query-engine";
 import { enrichQueryError } from "./query-errors";
 import { getQueryRecipeParams } from "./query-recipes";
+import { isListLimit } from "./recipe-params";
+import type { RecipeParam } from "./recipes-loader";
 import { topSpecifiers } from "./resolution-coverage";
 import { findUnreadFiles, UNREAD_KINDS } from "./unread-files";
 
@@ -41,6 +43,10 @@ export interface AnsweredQuery {
   changedFiles: Set<string> | undefined;
 }
 
+interface RecipeQuery extends AnsweredQuery {
+  params: readonly RecipeParam[] | undefined;
+}
+
 export interface AnswerNotices {
   messages: string[];
   notMeasured: string | undefined;
@@ -52,26 +58,22 @@ export function readAnswerNotices(
 ): AnswerNotices {
   const db = openReadonlyDb();
   try {
-    const missing = findMissingData(db, { sql, recipeId, bindValues });
-    const notices = missing.map(({ message }) => message);
-    const isDeadCode =
-      recipeId !== undefined && DEAD_CODE_RECIPES.has(recipeId);
-    if (
+    const params =
+      recipeId === undefined ? undefined : getQueryRecipeParams(recipeId);
+    const query = { sql, recipeId, params, bindValues };
+    const { messages, notMeasured } = findAnswerNotices(
+      db,
+      query,
+      createUnsafeListNotices(root),
+    );
+    const cut =
       recipeId !== undefined &&
       (CUT_RECIPES.has(recipeId) || GROUP_COLUMNS.has(recipeId))
-    ) {
-      notices.push(
-        ...[
-          isDeadCode ? unfollowedImportsNotice(db, root, recipeId) : undefined,
-          isDeadCode ? unreadFilesNotice() : undefined,
-          isDeadCode ? oldIgnoreCommentsNotice(db, recipeId) : undefined,
-          cutNotice(db, sql, recipeId, bindValues, changedFiles),
-        ].filter((notice) => notice !== undefined),
-      );
-    }
+        ? cutNotice(db, { ...query, recipeId, changedFiles })
+        : undefined;
     return {
-      messages: notices,
-      notMeasured: missing.find(({ isBlind }) => isBlind)?.message,
+      messages: cut === undefined ? messages : [...messages, cut],
+      notMeasured,
     };
   } catch (error) {
     throw new Error(
@@ -85,6 +87,41 @@ export function readAnswerNotices(
   } finally {
     closeDb(db, { readonly: true });
   }
+}
+
+export function findAnswerNotices(
+  db: CodemapDatabase,
+  query: Omit<RecipeQuery, "changedFiles">,
+  unsafeListNotices: UnsafeListNotices,
+): AnswerNotices {
+  const missing = findMissingData(db, query);
+  return {
+    messages: [
+      ...missing.map(({ message }) => message),
+      ...unsafeListNotices(db, query.recipeId),
+    ],
+    notMeasured: missing.find(({ isBlind }) => isBlind)?.message,
+  };
+}
+
+export type UnsafeListNotices = (
+  db: CodemapDatabase,
+  recipeId: string | undefined,
+) => string[];
+
+export function createUnsafeListNotices(root: string): UnsafeListNotices {
+  let unfollowed: NamedImport[] | undefined;
+  let unread: { notice: string | undefined } | undefined;
+  return (db, recipeId) => {
+    if (recipeId === undefined || !DEAD_CODE_RECIPES.has(recipeId)) return [];
+    unfollowed ??= findUnfollowedImports(db, root);
+    unread ??= { notice: unreadFilesNotice() };
+    return [
+      unfollowedImportsNotice(unfollowed, recipeId),
+      unread.notice,
+      oldIgnoreCommentsNotice(db, recipeId),
+    ].filter((notice) => notice !== undefined);
+  };
 }
 
 function oldIgnoreCommentsNotice(
@@ -117,63 +154,94 @@ function unreadFilesNotice(): string | undefined {
   return `This list is unsafe: ${new Intl.ListFormat("en-GB").format(counts)} ${verb} read, so code that only they use is listed as unused.`;
 }
 
-function cutNotice(
+export function cutNotice(
   db: CodemapDatabase,
-  sql: string,
-  recipeId: string,
-  bindValues: readonly QueryBindValue[],
-  changedFiles: Set<string> | undefined,
+  {
+    sql,
+    recipeId,
+    params = [],
+    bindValues,
+    changedFiles,
+  }: RecipeQuery & { recipeId: string },
+  rows?: readonly unknown[],
 ): string | undefined {
-  const group = GROUP_COLUMNS.get(recipeId);
-  const param = group === undefined ? "row_limit" : "group_limit";
-  const unit = group === undefined ? "rows" : "groups";
-  const params = getQueryRecipeParams(recipeId) ?? [];
-  const position = params.findIndex(({ name }) => name === param);
-  const folderHint = params.some(({ name }) => name === "path_prefix")
-    ? " or pass a folder as path_prefix"
-    : "";
-  const limit = bindValues[position];
-  if (typeof limit !== "number" || limit < 0) {
-    return undefined;
-  }
-  const rows = `(${sql.replace(/;\s*$/, "")}\n)`;
-  const countRows = (rowLimit: number): number => {
-    const values = bindValues.with(position, rowLimit);
-    if (changedFiles === undefined) {
-      const counted = group === undefined ? "*" : `DISTINCT ${group}`;
-      return (
-        db
-          .query<{ n: number }>(`SELECT COUNT(${counted}) AS n FROM ${rows}`)
-          .get(...values)?.n ?? 0
-      );
-    }
-    const found = filterRowsByChangedFiles(
-      db.query(`SELECT * FROM ${rows}`).all(...values),
-      changedFiles,
-    );
+  const limits = params.flatMap(({ name, no_limit = -1 }, index) => {
+    const limit = bindValues[index];
+    const noLimit = Number(no_limit);
+    return isListLimit(name) &&
+      typeof limit === "number" &&
+      limit >= 0 &&
+      limit !== noLimit
+      ? [{ name, index, limit, noLimit }]
+      : [];
+  });
+  const [first] = limits;
+  if (first === undefined) return undefined;
+  const group = limits.every(({ name }) => name === "group_limit")
+    ? GROUP_COLUMNS.get(recipeId)
+    : undefined;
+  const countOf = (found: readonly unknown[]): number => {
+    const counted =
+      changedFiles === undefined
+        ? found
+        : filterRowsByChangedFiles([...found], changedFiles);
     return group === undefined
-      ? found.length
-      : new Set(found.map((row) => (row as Record<string, unknown>)[group]))
+      ? counted.length
+      : new Set(counted.map((row) => (row as Record<string, unknown>)[group]))
           .size;
   };
+  const list = `(${sql.replace(/;\s*$/, "")}\n)`;
+  const countWithout = (lifted: typeof limits): number => {
+    const values = lifted.reduce(
+      (all, { index, noLimit }) => all.with(index, noLimit),
+      bindValues,
+    );
+    if (changedFiles !== undefined) {
+      return countOf(db.query(`SELECT * FROM ${list}`).all(...values));
+    }
+    const counted = group === undefined ? "*" : `DISTINCT ${group}`;
+    return (
+      db
+        .query<{ n: number }>(`SELECT COUNT(${counted}) AS n FROM ${list}`)
+        .get(...values)?.n ?? 0
+    );
+  };
+  const isLimitOfCount =
+    limits.length === 1 &&
+    changedFiles === undefined &&
+    (group !== undefined || first.name === "row_limit");
   let total: number;
   let shown: number;
+  let cutting = limits;
   try {
-    total = countRows(-1);
-    shown = changedFiles === undefined ? limit : countRows(limit);
+    total = countWithout(limits);
+    if (rows !== undefined) shown = countOf(rows);
+    else shown = isLimitOfCount ? first.limit : countWithout([]);
+    if (total <= shown) return undefined;
+    if (limits.length > 1) {
+      const alone = limits.filter(
+        (limit) => countWithout(limits.filter((one) => one !== limit)) < total,
+      );
+      if (alone.length > 0) cutting = alone;
+    }
   } catch {
     return undefined;
   }
-  return total > shown
-    ? `${recipeId} shows ${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} ${unit}${changedFiles === undefined ? "" : " in changed files"}. For the rest, raise the parameter ${param} (-1 for all)${folderHint}.`
-    : undefined;
+  const unit = group === undefined ? "rows" : "groups";
+  const where = changedFiles === undefined ? "" : " in changed files";
+  const names = cutting
+    .map(({ name, noLimit }) => `${name} (${noLimit} for all)`)
+    .join(" and ");
+  const folderHint = params.some(({ name }) => name === "path_prefix")
+    ? " or pass a folder as path_prefix"
+    : "";
+  return `${recipeId} shows ${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} ${unit}${where}. For the rest, raise the parameter${cutting.length > 1 ? "s" : ""} ${names}${folderHint}.`;
 }
 
-function unfollowedImportsNotice(
+function findUnfollowedImports(
   db: CodemapDatabase,
   root: string,
-  recipeId: string,
-): string | undefined {
+): NamedImport[] {
   const graph = indexedGraph(db, root);
   const ownPackages = createOwnPackages(root);
   const unfollowedImports = createUnfollowedImports(root, ownPackages, graph);
@@ -185,16 +253,20 @@ function unfollowedImportsNotice(
       packages.set(own.directory, own);
     }
   }
+  return [...packages.values()]
+    .flatMap(unfollowedImports)
+    .filter((entry) => canUseCode(entry, graph));
+}
+
+function unfollowedImportsNotice(
+  unfollowed: readonly NamedImport[],
+  recipeId: string,
+): string | undefined {
   const specifiers = new Map<string, string>();
-  for (const own of packages.values()) {
-    for (const entry of unfollowedImports(own)) {
-      const { file, specifier, isTypeOnly } = entry;
-      if (isTypeOnly && recipeId === "exported-functions-without-callers")
-        continue;
-      if (canUseCode(entry, graph)) {
-        specifiers.set(`${file}\0${specifier}`, specifier);
-      }
-    }
+  for (const { file, specifier, isTypeOnly } of unfollowed) {
+    if (isTypeOnly && recipeId === "exported-functions-without-callers")
+      continue;
+    specifiers.set(`${file}\0${specifier}`, specifier);
   }
   if (specifiers.size === 0) return undefined;
   const top = topSpecifiers([...specifiers.values()])

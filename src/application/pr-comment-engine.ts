@@ -1,3 +1,5 @@
+import { firstRows, fitComment } from "./fit-comment";
+import type { CommentParts } from "./fit-comment";
 import { describeGateCount } from "./gate-changes";
 import type { GateEnvelope } from "./gate-engine";
 import { code } from "./markdown-code";
@@ -46,6 +48,9 @@ interface AuditEnvelope {
   deltas: Record<string, AuditDelta>;
 }
 
+const AUDIT_COMMAND = "codemap audit --json";
+const GATE_COMMAND = "codemap gate --json";
+
 export interface RenderedComment {
   markdown: string;
   findings_count: number;
@@ -64,9 +69,7 @@ export function detectCommentInputShape(
 }
 
 export function renderAuditComment(envelope: AuditEnvelope): RenderedComment {
-  const lines: string[] = [];
-  lines.push("## codemap audit");
-  lines.push("");
+  const lines: CommentParts = ["## codemap audit", ""];
 
   const deltaEntries = Object.entries(envelope.deltas);
   let totalAdded = 0;
@@ -79,7 +82,7 @@ export function renderAuditComment(envelope: AuditEnvelope): RenderedComment {
   if (totalAdded === 0 && totalRemoved === 0) {
     lines.push("✅ No structural drift across audited deltas.");
     return {
-      markdown: lines.join("\n"),
+      markdown: fitComment(lines),
       findings_count: 0,
       kind: "audit",
     };
@@ -105,12 +108,7 @@ export function renderAuditComment(envelope: AuditEnvelope): RenderedComment {
     if (delta.added.length > 0) {
       lines.push(`<details><summary>➕ ${delta.added.length} added</summary>`);
       lines.push("");
-      for (const row of delta.added.slice(0, 50)) {
-        lines.push(`- ${formatRowLine(row)}`);
-      }
-      if (delta.added.length > 50) {
-        lines.push(`- … and ${delta.added.length - 50} more`);
-      }
+      lines.push(firstRows(delta.added, formatRowLine, AUDIT_COMMAND));
       lines.push("");
       lines.push("</details>");
       lines.push("");
@@ -120,12 +118,7 @@ export function renderAuditComment(envelope: AuditEnvelope): RenderedComment {
         `<details><summary>➖ ${delta.removed.length} removed</summary>`,
       );
       lines.push("");
-      for (const row of delta.removed.slice(0, 50)) {
-        lines.push(`- ${formatRowLine(row)}`);
-      }
-      if (delta.removed.length > 50) {
-        lines.push(`- … and ${delta.removed.length - 50} more`);
-      }
+      lines.push(firstRows(delta.removed, formatRowLine, AUDIT_COMMAND));
       lines.push("");
       lines.push("</details>");
       lines.push("");
@@ -133,16 +126,14 @@ export function renderAuditComment(envelope: AuditEnvelope): RenderedComment {
   }
 
   return {
-    markdown: lines.join("\n").trim(),
+    markdown: fitComment(lines, AUDIT_COMMAND),
     findings_count: totalAdded,
     kind: "audit",
   };
 }
 
 export function renderSarifComment(doc: SarifDocument): RenderedComment {
-  const lines: string[] = [];
-  lines.push("## codemap findings");
-  lines.push("");
+  const lines: CommentParts = ["## codemap findings", ""];
 
   const runs = doc.runs ?? [];
   const notices = runs
@@ -153,10 +144,11 @@ export function renderSarifComment(doc: SarifDocument): RenderedComment {
   }
 
   const results = runs.flatMap((run) => run.results ?? []);
-  if (results.length === 0) {
+  const [firstResult] = results;
+  if (firstResult === undefined) {
     lines.push("✅ No findings.");
     return {
-      markdown: lines.join("\n"),
+      markdown: fitComment(lines),
       findings_count: 0,
       kind: "sarif",
     };
@@ -191,22 +183,24 @@ export function renderSarifComment(doc: SarifDocument): RenderedComment {
       `<details><summary>${ruleResults.length} finding${ruleResults.length === 1 ? "" : "s"}</summary>`,
     );
     lines.push("");
-    for (const r of ruleResults.slice(0, 50)) {
-      lines.push(`- ${formatSarifLine(r)}`);
-    }
-    if (ruleResults.length > 50) {
-      lines.push(`- … and ${ruleResults.length - 50} more`);
-    }
+    lines.push(firstRows(ruleResults, formatSarifLine, commandOf(ruleId)));
     lines.push("");
     lines.push("</details>");
     lines.push("");
   }
 
   return {
-    markdown: lines.join("\n").trim(),
+    markdown: fitComment(lines, commandOf(firstResult.ruleId)),
     findings_count: results.length,
     kind: "sarif",
   };
+}
+
+function commandOf(ruleId: string): string | undefined {
+  if (ruleId.startsWith("codemap.gate.")) return GATE_COMMAND;
+  if (ruleId.startsWith("codemap.audit.")) return AUDIT_COMMAND;
+  const [, recipe] = /^codemap\.(?!adhoc$)(.+)$/.exec(ruleId) ?? [];
+  return recipe && `codemap query --recipe ${recipe} --json`;
 }
 
 function describeBase(base: AuditDelta["base"]): string {
@@ -273,7 +267,7 @@ export function renderGateComment(
   orderedGates: GateEnvelope["gates"],
   notices: readonly string[],
 ): string {
-  const lines = ["## codemap gates", "", `Status: ${status}`];
+  const lines: CommentParts = [`## codemap gates\n\nStatus: ${status}`];
   if (notices.length > 0)
     lines.push("", ...notices.map((notice) => `- ${code(notice)}`));
   for (const gate of orderedGates) {
@@ -284,13 +278,12 @@ export function renderGateComment(
       `${gate.status} (${gate.level}): ${describeGateCount(gate)}`,
     );
     if (gate.status === "pass") continue;
-    lines.push("");
-    for (const row of gate.rows.slice(0, 50))
-      lines.push(`- ${formatRowLine(row, true)}`);
-    if (gate.rows.length > 50)
-      lines.push(`- … and ${gate.rows.length - 50} more`);
+    lines.push(
+      "",
+      firstRows(gate.rows, (row) => formatRowLine(row, true), GATE_COMMAND),
+    );
   }
-  return lines.join("\n");
+  return fitComment(lines, GATE_COMMAND);
 }
 
 function sarifPath(uri: string | undefined): string | undefined {
