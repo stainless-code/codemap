@@ -1,6 +1,6 @@
 import { CALLS_AST_ONLY_SQL } from "../db";
 import type { CodemapDatabase } from "../db";
-import type { Declaration } from "./change-declarations";
+import type { ComparedSide, Declaration } from "./change-declarations";
 import { compareText } from "./change-files";
 import { createClassMembers } from "./class-members";
 import { CALLS_ON_UNKNOWN_CLASS_SQL } from "./impact-engine";
@@ -9,6 +9,11 @@ import {
   NOT_IMPORT_OR_EXPORT_SQL,
 } from "./module-object-uses";
 import type { Use } from "./module-object-uses";
+
+type UsedDeclaration = Pick<
+  Declaration,
+  "file_path" | "ids" | "is_member" | "name" | "ranges"
+>;
 
 export interface CallPlace {
   file_path: string;
@@ -29,8 +34,7 @@ export interface FoundUses {
 
 const USES_SQL = `
 WITH wanted(id) AS (SELECT value FROM json_each(?))
-SELECT symbol_id, file_path, line_start,
-       file_path IN (SELECT path FROM test_files) AS in_tests
+SELECT symbol_id, file_path, line_start
 FROM (
   SELECT used.id AS symbol_id, r.file_path, r.line_start
   FROM wanted
@@ -50,15 +54,15 @@ FROM (
 )
 ORDER BY file_path, line_start`;
 
-export function readUses(
-  db: CodemapDatabase,
-  declarations: readonly Declaration[],
+export function readUses<T extends UsedDeclaration>(
+  { db, testFiles }: ComparedSide,
+  declarations: readonly T[],
   changedPaths: ReadonlySet<string>,
-): Map<Declaration, FoundUses> {
+): Map<T, FoundUses> {
   const { replacedBy } = createClassMembers(db);
-  const usedAs = new Map<number, Declaration[]>();
-  const found = new Map<Declaration, FoundUses>();
-  const link = (id: number, declaration: Declaration): void => {
+  const usedAs = new Map<number, T[]>();
+  const found = new Map<T, FoundUses>();
+  const link = (id: number, declaration: T): void => {
     const known = usedAs.get(id);
     if (known === undefined) usedAs.set(id, [declaration]);
     else known.push(declaration);
@@ -85,7 +89,7 @@ export function readUses(
   const ids = [...usedAs.keys()];
   const fromModules = findModuleObjectUses(db, ids);
   const rows = db
-    .query<Use & { in_tests: number }>(USES_SQL)
+    .query<Use>(USES_SQL)
     .all(JSON.stringify(ids), JSON.stringify(fromModules.uses));
   const seen = new Set<string>();
   const firstInFile = ({ symbol_id, file_path, line_start }: Use) =>
@@ -98,10 +102,10 @@ export function readUses(
       return true;
     });
   for (const use of rows) {
-    const { file_path, line_start, in_tests } = use;
+    const { file_path, line_start } = use;
     for (const declaration of firstInFile(use)) {
       const { places, test_files } = found.get(declaration)!.uses;
-      if (in_tests === 1) test_files.push(file_path);
+      if (testFiles.has(file_path)) test_files.push(file_path);
       else places.push({ file_path, line_start });
     }
   }
@@ -133,7 +137,7 @@ export function readUses(
     uses.places = firstThose(uses.places, ({ file_path }) =>
       isOutside(file_path),
     );
-    uses.test_files = firstThose(uses.test_files, isOutside);
+    uses.test_files = firstThose(uses.test_files, (path) => !isOutside(path));
   }
   return found;
 }
@@ -143,11 +147,11 @@ const firstThose = <T>(items: T[], isFirst: (item: T) => boolean): T[] => [
   ...items.filter((item) => !isFirst(item)),
 ];
 
-const memberName = ({ name }: Declaration): string =>
+const memberName = ({ name }: UsedDeclaration): string =>
   name.slice(name.lastIndexOf(".") + 1);
 
 const isInside = (
-  { file_path, ranges }: Declaration,
+  { file_path, ranges }: UsedDeclaration,
   path: string,
   line: number,
 ): boolean =>

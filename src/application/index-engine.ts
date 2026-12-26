@@ -259,7 +259,7 @@ function persistTierSubstrate(
     insertJsdocTags(db, relPath, data.jsdocTags, stored);
 }
 
-function listGitFiles(root: string): Set<string> | undefined {
+export function listGitFiles(root: string): Set<string> | undefined {
   const result = spawnSync(
     "git",
     ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],

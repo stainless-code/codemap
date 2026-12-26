@@ -11,9 +11,7 @@ const LONGEST_PATH = 3;
 
 const IS_PLAIN_SQL = "(t.signature GLOB t.kind || ' *')";
 
-const PATHS_SQL = `
-${OFFERS_SQL},
-own_namespaces(file_path, name, module) AS (
+export const NAMESPACES_SQL = `own_namespaces(file_path, name, module) AS (
   SELECT file_path, name, re_export_resolved_path
   FROM exports
   WHERE is_re_export = 1 AND re_export_imported_name IS NULL AND name != '*'
@@ -31,7 +29,11 @@ namespaces(file_path, name, module) AS MATERIALIZED (
   SELECT r.from_file, r.from_name, n.module
   FROM own_namespaces n
   CROSS JOIN re_export_chains r ON r.to_file = n.file_path AND r.to_name = n.name
-),
+)`;
+
+const PATHS_SQL = `
+${OFFERS_SQL},
+${NAMESPACES_SQL},
 paths(symbol_id, module, name, path, length) AS (
   SELECT id, file_path, name, name, 1 FROM offers
   UNION
@@ -93,11 +95,13 @@ load_targets AS MATERIALIZED (
         AND (d.line_start, d.column_start) > (w.line_start, w.column_start)
         AND (d.line_start, d.column_start) < (l.line_start, l.column_start)
     )
-    AND NOT EXISTS (
-      SELECT 1 FROM "references" r
-      WHERE r.file_path = l.file_path AND r.kind = 'member'
+    AND 'member' IS NOT (
+      SELECT r.kind FROM "references" r
+      WHERE r.file_path = l.file_path
         AND r.line_start BETWEEN l.line_start AND max(l.line_start, t.line_end)
         AND (r.line_start, r.column_start) > (l.line_start, l.column_start)
+      ORDER BY r.line_start, r.column_start
+      LIMIT 1
     )
 ),
 open_loads AS (
