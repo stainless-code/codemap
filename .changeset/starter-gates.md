@@ -15,4 +15,4 @@ codemap gate --base origin/main
 
 - Your gates and settings stay as they are, and a gate that you have already is skipped. A `config.ts` or `config.js` is never edited: you see what to add.
 - `--json` gives the same as data, so that an agent can show it to you before it writes. `codemap skill gates` tells it when to offer this.
-- On 80 merged changes of cal.com, excalidraw and nest, 2 of 8 rows weren't worth a look. [The guide](https://stainless-code.com/codemap/guides/gates#start-with-two-gates) says how long the gates take and when to leave one out.
+- On 80 merged changes of cal.com, excalidraw and nest, 2 of 8 rows weren't worth a look. [The guide](https://github.com/stainless-code/codemap/blob/main/apps/docs/content/guides/gates.mdx#start-with-two-gates) says how long the gates take and when to leave one out.
