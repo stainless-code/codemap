@@ -367,25 +367,30 @@ function breadthFirst<T extends { node: string }>(
   seeds: { nodes: T[]; visited: Iterable<string> },
   opts: Pick<WalkOpts, "depthLimit" | "rowCap">,
   neighbours: (frontier: T[], depth: number) => T[],
-  matchOf: (row: T) => string = (row) => row.node,
+  {
+    matchOf = (row) => row.node,
+    isEnd = () => false,
+  }: { matchOf?: (row: T) => string; isEnd?: (row: T) => boolean } = {},
 ): Array<T & { depth: number }> {
   const visited = new Set(seeds.visited);
   const matches = new Set<string>();
-  const rows: Array<T & { depth: number }> = [];
+  const rows = new Map<string, T & { depth: number }>();
   let frontier = seeds.nodes;
   for (let depth = 0; depth < opts.depthLimit && frontier.length > 0; depth++) {
     const next: T[] = [];
     for (const row of neighbours(frontier, depth)) {
       if (visited.has(row.node)) continue;
-      visited.add(row.node);
-      next.push(row);
-      rows.push({ ...row, depth: depth + 1 });
+      if (!isEnd(row)) {
+        visited.add(row.node);
+        next.push(row);
+      } else if (rows.has(row.node)) continue;
+      rows.set(row.node, { ...row, depth: depth + 1 });
       matches.add(matchOf(row));
-      if (matches.size >= opts.rowCap) return rows;
+      if (matches.size >= opts.rowCap) return [...rows.values()];
     }
     frontier = next;
   }
-  return rows;
+  return [...rows.values()];
 }
 
 const nameInFile = (row: { name: string; file_path: string }): string =>
@@ -431,12 +436,18 @@ interface CallSite {
   creates: number;
 }
 
+const EDGES_FROM_STRONGEST = [
+  "called_by",
+  "called_via_base",
+  "created_by",
+] as const;
+
 interface Caller {
   node: string;
   name: string;
   file_path: string;
   symbolId: number | null;
-  edge: "called_by" | "called_via_base" | "created_by";
+  edge: (typeof EDGES_FROM_STRONGEST)[number];
 }
 
 interface Callee {
@@ -696,7 +707,14 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
             ? "called_via_base"
             : "called_by",
       };
-      if (caller.edge !== "called_by" && callers.has(caller.node)) continue;
+      const known = callers.get(caller.node);
+      if (
+        known !== undefined &&
+        EDGES_FROM_STRONGEST.indexOf(known.edge) <=
+          EDGES_FROM_STRONGEST.indexOf(caller.edge)
+      ) {
+        continue;
+      }
       callers.set(caller.node, caller);
     }
     return [...callers.values()].sort(
@@ -716,12 +734,10 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
     symbolId: null,
     edge: "called_by",
   };
-  const rows = breadthFirst(
-    { nodes: [seed], visited: [] },
-    opts,
-    hop,
-    nameInFile,
-  );
+  const rows = breadthFirst({ nodes: [seed], visited: [] }, opts, hop, {
+    matchOf: nameInFile,
+    isEnd: ({ edge }) => edge === "created_by",
+  });
   const byId = indexById(
     findDefinitions(
       db,
@@ -899,12 +915,10 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
     created: false,
   };
   const visited = [targetName, ...targets.map(definitionNode)];
-  return breadthFirst<Callee>(
-    { nodes: [seed], visited },
-    opts,
-    hop,
-    nameInFile,
-  ).map(({ depth, created, name, file_path, definition }) => ({
+  return breadthFirst<Callee>({ nodes: [seed], visited }, opts, hop, {
+    matchOf: nameInFile,
+    isEnd: ({ created }) => created,
+  }).map(({ depth, created, name, file_path, definition }) => ({
     depth,
     direction: "down",
     edge: created ? "creates" : "calls",
