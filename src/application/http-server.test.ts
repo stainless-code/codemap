@@ -369,6 +369,15 @@ describe("http-server — while the watcher gets ready", () => {
   });
 });
 
+describe("http-server — unknown arguments", () => {
+  it.each([...MCP_TOOL_NAMES])("%s refuses one", async (name) => {
+    serverHandle = await startServer();
+    const r = await postTool(serverHandle.port, name, { not_known: 1 });
+    expect(r.status).toBe(400);
+    expect(r.json.error).toContain('unknown argument "not_known"');
+  });
+});
+
 describe("http-server — POST /tool/query", () => {
   it("rejects ATTACH without creating a file", async () => {
     serverHandle = await startServer();

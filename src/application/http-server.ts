@@ -1,8 +1,7 @@
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { z } from "zod";
-import type { ZodRawShape } from "zod";
+import type { ZodType } from "zod";
 
 import { loadUserConfig, resolveCodemapConfig } from "../config";
 import { configureResolver } from "../resolver";
@@ -674,12 +673,12 @@ async function dispatchTool(
   return writeToolResult(res, result, opts.version);
 }
 
-function validate<T extends ZodRawShape>(
-  shape: T,
+function validate<T>(
+  schema: ZodType<T>,
   value: unknown,
   toolName: string,
-): { ok: true; value: z.infer<z.ZodObject<T>> } | { ok: false; error: string } {
-  const parsed = z.object(shape).safeParse(value);
+): { ok: true; value: T } | { ok: false; error: string } {
+  const parsed = schema.safeParse(value);
   if (parsed.success) return { ok: true, value: parsed.data };
   const issues = parsed.error.issues
     .map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`)

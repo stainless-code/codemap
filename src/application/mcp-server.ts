@@ -5,6 +5,7 @@ import {
   ResourceTemplate,
 } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 
 import { loadUserConfig, resolveCodemapConfig } from "../config";
 import { configureResolver } from "../resolver";
@@ -485,7 +486,7 @@ function registerImpactTool(server: McpServer): void {
     "impact",
     withToolAnnotations("impact", {
       description:
-        "Walk the dependency / calls / imports graph from <target> and return the blast radius. Replaces composing `WITH RECURSIVE` queries by hand. Args: target (symbol name or file path), direction (up|down|both, default both), via (dependencies|calls|imports|all, default all — symbol targets walk calls; file targets walk dependencies+imports; mismatched explicit choices land in skipped_backends), depth (default 3, 0=unbounded but cycle-detected and limit-capped), limit (default 500), in (disambiguate symbol homonyms by defining file — prefix/exact like show), summary (returns target+summary only). Homonym symbols without in union per-defining-file call graphs. Result envelope: {target, direction, via, depth_limit, matches: [{depth, direction, edge, kind, name?, file_path}], summary: {nodes, max_depth_reached, by_kind, terminated_by: 'depth'|'limit'|'exhausted'}, skipped_scope?}.",
+        "Walk the dependency / calls / imports graph from <target> and return the blast radius. Replaces composing `WITH RECURSIVE` queries by hand. Args: target (symbol name or file path), direction (up|down|both, default both), via (dependencies|calls|imports|all, default all — symbol targets walk calls; file targets walk dependencies+imports; mismatched explicit choices land in skipped_backends), depth (default 3, 0=unbounded but cycle-detected and limit-capped), limit (default 500), in (disambiguate symbol homonyms by defining file — prefix/exact like show), summary (returns target+summary only). Homonym symbols without in union per-defining-file call graphs. Result envelope: {target, direction, via, depth_limit, matches: [{depth, direction, edge, kind, name?, file_path, line_start?}], summary: {nodes, max_depth_reached, by_kind, terminated_by: 'depth'|'limit'|'exhausted'}, skipped_scope?}. `line_start` is where the match itself is defined, not where it calls: recipe `find-call-sites` with `params: {callee}` gives the line of each call.",
       inputSchema: impactArgsSchema,
     }),
     async (args) => wrapToolResult(await handleImpact(args)),
@@ -740,6 +741,12 @@ export async function runMcpServer(opts: ServerOpts): Promise<void> {
 
   const server = createMcpServer(opts);
   const transport = new StdioServerTransport();
+  // Gemini CLI adds this to the arguments of every tool: https://github.com/google-gemini/gemini-cli/issues/27403
+  transport.onmessage = (message: JSONRPCMessage) => {
+    if (!("params" in message)) return;
+    const args = message.params?.arguments as Record<string, unknown> | null;
+    delete args?.wait_for_previous;
+  };
 
   startServerIndexing();
   await server.connect(transport);

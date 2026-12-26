@@ -189,6 +189,88 @@ describe("MCP server — initialize instructions", () => {
   });
 });
 
+describe("MCP server — unknown arguments", () => {
+  const callText = async (name: string, args: Record<string, unknown>) => {
+    const { client, server } = await makeClient();
+    try {
+      const { isError, content } = (await client.callTool({
+        name,
+        arguments: args,
+      })) as { isError?: boolean; content: { text: string }[] };
+      return { isError, text: content[0]!.text };
+    } finally {
+      await server.close();
+    }
+  };
+
+  it("refuses one on every tool and names the arguments that the tool has", async () => {
+    const { client, server } = await makeClient();
+    try {
+      const { tools } = await client.listTools();
+      expect(tools.map((tool) => tool.name).sort()).toEqual(
+        [...MCP_TOOL_NAMES].sort(),
+      );
+      for (const { name, inputSchema } of tools) {
+        expect(inputSchema.additionalProperties).toBe(false);
+        const { isError, text } = await callText(name, { not_known: 1 });
+        expect(isError).toBe(true);
+        expect(text).toContain('unknown argument "not_known"');
+        for (const known of Object.keys(inputSchema.properties ?? {})) {
+          expect(text).toContain(known);
+        }
+      }
+    } finally {
+      await server.close();
+    }
+  });
+
+  it.each([
+    ["query_recipe", {}],
+    ["decision_surface", {}],
+    ["apply", { dry_run: true }],
+    ["save_baseline", { name: "b" }],
+  ])("%s says where a recipe parameter belongs", async (name, args) => {
+    const { text } = await callText(name, {
+      recipe: "fan-in",
+      row_limit: -1,
+      ...args,
+    });
+    expect(text).toContain('unknown argument "row_limit"');
+    expect(text).toContain('params: {"row_limit":-1}');
+  });
+
+  it("refuses one inside a statement of query_batch", async () => {
+    const { isError, text } = await callText("query_batch", {
+      statements: [{ sql: "SELECT 1", limit: 5 }],
+    });
+    expect(isError).toBe(true);
+    expect(text).toContain('unknown argument "limit"');
+    expect(text).toContain("statements[0]");
+  });
+
+  it("refuses an unknown delta in `baselines` of audit", async () => {
+    const { isError, text } = await callText("audit", {
+      baselines: { symbols: "x" },
+    });
+    expect(isError).toBe(true);
+    expect(text).toContain('unknown argument "symbols"');
+  });
+
+  it("accepts `_meta`, which clients send next to the arguments", async () => {
+    const { client, server } = await makeClient();
+    try {
+      const result = await client.callTool({
+        name: "query",
+        arguments: { sql: "SELECT 1 AS one" },
+        _meta: { progressToken: "t", "example.com/extra": true },
+      });
+      expect(readJson(result)).toEqual([{ one: 1 }]);
+    } finally {
+      await server.close();
+    }
+  });
+});
+
 describe("MCP server — tool allowlist", () => {
   it("registers only listed tools when CODEMAP_MCP_TOOLS is set", async () => {
     const { client, server } = await makeClient({
