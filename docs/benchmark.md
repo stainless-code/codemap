@@ -374,6 +374,8 @@ The change that six runs of each side show in the eight jobs on typescript-eslin
 
 So the limits are 5 % for time and 8 % for memory. A slowdown of 10 % in a single job can still slip through: 1 of these 96 jobs stayed below the limit.
 
+On n8n and vscode two runs are enough: in four comparisons without a change, CPU time differed by −4.2 % to +2.8 % and memory by −7.9 % to +2.2 %. One comparison took about 25 minutes for each repository.
+
 A comparison with stored numbers would not work: the same full index took between 4.1 s and 9.6 s, depending on the runner that GitHub gives out.
 
 ### Clone detection cost
