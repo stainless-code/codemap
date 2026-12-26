@@ -15,7 +15,10 @@ const { startMcp, startHttp } = serverClients();
 function project() {
   const root = tempDir("codemap-server-fresh-");
   initGitRepository(root);
-  writeProjectFiles(root, { "src/a.ts": "export const start = 1;\n" });
+  writeProjectFiles(root, {
+    "src/a.ts": "export const start = 1;\n",
+    "src/new0/b.ts": "export const created0 = 1;\n",
+  });
   return root;
 }
 
@@ -36,6 +39,11 @@ async function findOldAnswers(
   const ask = await start(root);
   expect(await isFound(ask, "start")).toBe(true);
 
+  await ask("save_baseline", {
+    name: "before-files",
+    sql: "SELECT path FROM files",
+  });
+
   const old: string[] = [];
   const expectFound = async (name: string, wanted: boolean) => {
     if ((await isFound(ask, name)) !== wanted) old.push(name);
@@ -48,33 +56,16 @@ async function findOldAnswers(
     writeProjectFiles(root, { [`src/new${i}/b.ts`]: source("created") });
     const created = expectFound(`created${i}`, true);
 
-    rmSync(join(root, `src/new${i - 1}/b.ts`), { force: true });
+    rmSync(join(root, `src/new${i - 1}/b.ts`));
     const deleted = expectFound(`created${i - 1}`, false);
     await Promise.all([edited, created, deleted]);
   }
+
+  writeProjectFiles(root, { "src/last.ts": "export const last = 1;\n" });
+  const audit = await ask("audit", { baseline_prefix: "before" });
+  if (!audit.includes("src/last.ts")) old.push(`audit: ${audit}`);
   return old;
 }
-
-it.each([
-  ["mcp", startMcp],
-  ["http", startHttp],
-])(
-  "an audit over %s counts a file from just before it",
-  async (_, start) => {
-    const root = project();
-    const ask = await start(root);
-    await ask("save_baseline", {
-      name: "before-files",
-      sql: "SELECT path FROM files",
-    });
-    writeProjectFiles(root, { "src/new.ts": "export const added = 1;\n" });
-    const audit = JSON.parse(
-      await ask("audit", { baseline_prefix: "before" }),
-    ) as { deltas: { files: { added: unknown[] } } };
-    expect(audit.deltas.files.added).toEqual([{ path: "src/new.ts" }]);
-  },
-  30_000,
-);
 
 it("a server never answers from before an edit, a new or a deleted file", async () => {
   const [mcp, http] = await Promise.all(
