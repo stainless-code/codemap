@@ -228,6 +228,12 @@ export const codemapUserConfigSchema = z
       .describe(
         "Declare files a test reads at run time instead of importing, so `codemap affected` selects it when a matching file changes. `test` is a project-relative test path; `globs` are SQLite GLOB patterns (`*` matches `/` too). Used by `affected` only — no `dependencies` rows are written. Default none.",
       ),
+    entryFiles: z
+      .array(z.string().min(1))
+      .optional()
+      .describe(
+        "Files that something loads without an import, for example by their folder: project-relative SQLite GLOB patterns (`*` matches `/` too). They count as entry files in addition to the ones Codemap knows by itself. Default none.",
+      ),
     churn: z
       .object({
         halfLifeDays: z

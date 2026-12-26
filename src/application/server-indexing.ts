@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { CODEMAP_BUILD_OUTPUT_DIR } from "../build-output";
 import { getCodemapConfig } from "../runtime";
+import { followEntryFiles } from "./follow-entry-files";
 import { indexLockPath, isStaleLock, readIndexLock } from "./index-lock";
 import type { IndexRefresh } from "./types";
 
@@ -122,6 +123,7 @@ export async function withinIndexWait<T>(
   });
   const waiting = (async () => {
     await firstRun;
+    await followEntryFiles();
     return expired ? limit : work(wait);
   })();
   try {

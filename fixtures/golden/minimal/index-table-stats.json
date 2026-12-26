@@ -1,9 +1,9 @@
 [
   {
-    "files": 59,
-    "symbols": 180,
+    "files": 60,
+    "symbols": 181,
     "imports": 33,
-    "exports": 83,
+    "exports": 84,
     "components": 6,
     "dependencies": 36,
     "markers": 7,
@@ -13,7 +13,7 @@
     "css_vars": 2,
     "css_classes": 2,
     "css_keyframes": 1,
-    "scopes": 156,
+    "scopes": 158,
     "ref_count": 475,
     "bindings": 389,
     "import_specifiers": 43,
@@ -23,7 +23,7 @@
     "re_export_chains": 7,
     "module_cycles": 2,
     "dynamic_imports": 2,
-    "file_metrics": 50,
+    "file_metrics": 51,
     "unresolved_calls": 1,
     "jsx_elements": 12,
     "async_calls": 1,
@@ -33,7 +33,7 @@
     "jsx_attributes": 10,
     "boundary_rules": 1,
     "suppressions": 1,
-    "file_churn": 59,
+    "file_churn": 60,
     "parse_errors": 0
   }
 ]

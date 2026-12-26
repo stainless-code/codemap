@@ -42,6 +42,9 @@ unresolved_specifiers AS MATERIALIZED (
   WHERE i.resolved_path IS NULL
     AND s.kind = 'named'
 ),
+entry_files AS MATERIALIZED (
+  SELECT path, rule FROM framework_entry_files
+),
 unimported AS (
   -- File-scope suppressions only — `exports` has no line_number column.
   SELECT
@@ -88,8 +91,10 @@ listed AS MATERIALIZED (
             )
         )
     ) AS used_in_file,
-    u.file_path IN (SELECT path FROM framework_entry_files) AS is_entry_file
+    ef.path IS NOT NULL AS is_entry_file,
+    ef.rule AS entry_rule
   FROM unimported u
+  LEFT JOIN entry_files ef ON ef.path = u.file_path
   ORDER BY is_entry_file, used_in_file, u.file_path, u.name
   LIMIT (SELECT row_limit FROM params)
 )
@@ -101,6 +106,7 @@ SELECT
   u.re_export_source,
   u.used_in_file,
   u.is_entry_file,
+  u.entry_rule,
   CASE
     WHEN EXISTS (
       SELECT 1

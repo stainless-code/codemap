@@ -223,6 +223,12 @@
       ]
     },
     {
+      "id": "entry-files",
+      "description": "Entry files by built-in rules and by the config's entryFiles",
+      "fixtureFiles": [".codemap/config.json", "src/jobs/nightly.ts"],
+      "goldenScenarios": ["framework-entry-files", "unimported-exports"]
+    },
+    {
       "id": "fts5",
       "description": "source_fts when fts5 enabled in config",
       "fixtureFiles": [".codemap/config.json"],

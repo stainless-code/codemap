@@ -669,6 +669,11 @@
       "sql": "SELECT name, type_text, is_optional, position FROM function_params WHERE owner_name = 'createClient' AND file_path = 'src/api/client.ts' ORDER BY position"
     },
     {
+      "id": "framework-entry-files",
+      "prompt": "Which files does something load without an import, and which rule says so?",
+      "sql": "SELECT path, rule FROM framework_entry_files ORDER BY path"
+    },
+    {
       "id": "boundary-rules-ui-no-api",
       "prompt": "boundary_rules reconciled from minimal .codemap/config.json",
       "sql": "SELECT name, action, from_glob, to_glob FROM boundary_rules ORDER BY name"

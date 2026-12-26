@@ -119,6 +119,15 @@
       }
     },
     {
+      "id": "framework-entry-files",
+      "goldenId": "framework-entry-files",
+      "traditional": {
+        "globs": ["**/{page,layout,route}.{ts,tsx}", "src/jobs/**/*.ts"],
+        "regex": "export\\s+",
+        "mode": "files"
+      }
+    },
+    {
       "id": "rule-violations-boundary",
       "goldenId": "rule-violations-boundary",
       "traditional": {

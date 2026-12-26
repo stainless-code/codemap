@@ -15,7 +15,7 @@ params:
 actions:
   - type: review-uses
     auto_fixable: false
-    description: "No call or read of this exported function was found. `coverage_pct` 0 means that the measured tests never ran it, null that coverage was not measured for it. `is_entry_file` = 1: a framework loads the file by its place."
+    description: "No call or read of this exported function was found. `coverage_pct` 0 means that the measured tests never ran it, null that coverage was not measured for it. `is_entry_file` = 1: something loads the file without an import; `entry_rule` says whether a built-in rule or the `entryFiles` setting knows that."
 ---
 
 Exported functions with no caller or read in the index and no measured coverage above 0%, such as when looking for dead code.
@@ -45,7 +45,7 @@ codemap query --recipe exported-functions-without-callers --params path_prefix=a
 
 ## Entry files
 
-`is_entry_file` is 1 for a file that a framework finds by its place, so nothing has to import it:
+`is_entry_file` is 1 for a file that something loads without an import. `entry_rule` says how Codemap knows that: `built-in` for the places below, `setting` for a pattern of `entryFiles` in the Codemap config. When both apply, it says `built-in`.
 
 - `page`, `layout` and `route` files below an `app/` folder, and SvelteKit's `+page`, `+layout`, `+server` and `+error` files.
 - In a Next.js app, next to a `next.config.*` or in a package that imports `next`: everything in `pages/` and `src/pages/`, and the other special files in `app/` and `src/app/`, such as `loading` or `sitemap`.

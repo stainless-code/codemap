@@ -15,7 +15,7 @@ params:
 actions:
   - type: review-uses
     auto_fixable: false
-    description: "No import of this export was found. `used_in_file` = 1: its own file uses the name. `is_entry_file` = 1: a framework loads the file by its place and may read the name. `reason` and `evidence_json` say what was looked at."
+    description: "No import of this export was found. `used_in_file` = 1: its own file uses the name. `is_entry_file` = 1: something loads the file without an import and may read the name; `entry_rule` says whether a built-in rule or the `entryFiles` setting knows that. `reason` and `evidence_json` say what was looked at."
 ---
 
 Exports without a detectable importer, with evidence for reviewing candidates.
@@ -27,7 +27,7 @@ Named imports count by their exported name, including when the consumer uses an 
 ## Reading the results
 
 - **`used_in_file`** is 1 when the file itself uses the name outside its declaration. Then only the keyword `export` is extra, not the code.
-- **`is_entry_file`** is 1 when a framework loads the file. Names that the framework reads, such as `metadata` or `GET` in Next.js, are in use.
+- **`is_entry_file`** is 1 when a framework, or something that `entryFiles` in the config names, loads the file. Names that the framework reads, such as `metadata` or `GET` in Next.js, are in use.
 - **`no_direct_import`** means the recipe found no resolved importer or matching evidence.
 - **`reexport_chain_possible`** identifies a re-export path in `evidence_json`. A barrel can expose a name without any consumer importing it. Chains that cannot be resolved completely may also leave candidates in the results.
 - **`unresolved_import_blind_spot`** lists unresolved named imports in `evidence_json` when the imported name matches. A different module can export the same name. Unresolved namespace imports supply no name hint.
@@ -45,7 +45,7 @@ codemap query --recipe unimported-exports --params path_prefix=apps/web/,row_lim
 
 ## Entry files
 
-`is_entry_file` is 1 for a file that a framework finds by its place, so nothing has to import it:
+`is_entry_file` is 1 for a file that something loads without an import. `entry_rule` says how Codemap knows that: `built-in` for the places below, `setting` for a pattern of `entryFiles` in the Codemap config. When both apply, it says `built-in`.
 
 - `page`, `layout` and `route` files below an `app/` folder, and SvelteKit's `+page`, `+layout`, `+server` and `+error` files.
 - In a Next.js app, next to a `next.config.*` or in a package that imports `next`: everything in `pages/` and `src/pages/`, and the other special files in `app/` and `src/app/`, such as `loading` or `sitemap`.

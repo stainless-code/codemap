@@ -14,16 +14,18 @@ lazily_loaded AS (
    AND (s.name = r.to_name OR (s.is_default_export = 1 AND r.to_name = 'default'))
 ),
 entry_files AS MATERIALIZED (
-  SELECT path FROM framework_entry_files
+  SELECT path, rule FROM framework_entry_files
 )
 SELECT
   s.name,
   s.file_path,
   s.line_start,
   c.coverage_pct,
-  s.file_path IN (SELECT path FROM entry_files) AS is_entry_file
+  ef.path IS NOT NULL AS is_entry_file,
+  ef.rule AS entry_rule
 FROM symbols s
 CROSS JOIN params p
+LEFT JOIN entry_files ef ON ef.path = s.file_path
 LEFT JOIN coverage c
   ON  c.file_path  = s.file_path
   AND c.name       = s.name

@@ -187,6 +187,12 @@ export interface ResolvedCodemapConfig {
     readonly globs: readonly string[];
   }>;
   /**
+   * SQLite GLOB patterns of files that something loads without an import.
+   * Reconciled into the `entry_file_globs` table on every index pass; the view
+   * `framework_entry_files` adds the files they match.
+   */
+  readonly entryFiles: readonly string[];
+  /**
    * Reconciled into the `boundary_rules` table on every index pass. The
    * bundled `rule-violations` recipe matches it against every import via
    * SQLite GLOB.
@@ -374,6 +380,7 @@ export function resolveCodemapConfig(
     watchSyncTimeoutMs: user?.watchSyncTimeoutMs ?? 30_000,
     recipeRecency,
     testReads: user?.testReads ?? [],
+    entryFiles: user?.entryFiles ?? [],
     churn: {
       halfLifeDays: churnHalfLifeDays,
       since: churnSince,
@@ -458,10 +465,17 @@ export async function loadUserConfig(
   return file === undefined ? undefined : loadConfigFile(file);
 }
 
+export function fileVersion(file: string): string {
+  const { ctimeMs, size } = statSync(file);
+  return `${ctimeMs}-${size}`;
+}
+
 export async function loadConfigFile(file: string): Promise<CodemapUserConfig> {
   if (file.endsWith(".json"))
     return validateUserConfig(await readJsonFile(file));
-  const { default: exported } = await import(pathToFileURL(file).href);
+  // External: an import stays in the module cache under its URL.
+  const url = `${pathToFileURL(file).href}?${fileVersion(file)}`;
+  const { default: exported } = await import(url);
   return validateExportedConfig(
     file,
     typeof exported === "function" ? await exported() : exported,

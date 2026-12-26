@@ -43,6 +43,7 @@ export interface IndexFingerprint {
   extraction: string;
   boundaries: string;
   rules: string;
+  entryFiles: string;
   churn: string;
 }
 
@@ -365,6 +366,7 @@ export function computeIndexFingerprint(
     ),
     boundaries: hashContent(JSON.stringify(config.boundaries)),
     rules: hashContent(JSON.stringify(config.rules)),
+    entryFiles: hashContent(JSON.stringify(config.entryFiles)),
     churn: hashContent(
       JSON.stringify([
         config.churn.halfLifeDays,
@@ -381,23 +383,19 @@ export function readIndexFingerprint(
   db: CodemapDatabase,
 ): IndexFingerprint | undefined {
   const parts = getMeta(db, META_INDEX_FINGERPRINT)?.split(":");
-  if (parts?.length !== 3 && parts?.length !== 4) return undefined;
-  if (parts.length === 3) {
-    const [extraction, boundaries, churn] = parts;
-    return { extraction, boundaries, rules: "", churn };
-  }
-  const [extraction, boundaries, rules, churn] = parts;
-  return { extraction, boundaries, rules, churn };
+  if (parts?.length !== 5) return undefined;
+  const [extraction, boundaries, rules, entryFiles, churn] = parts;
+  return { extraction, boundaries, rules, entryFiles, churn };
 }
 
 export function persistIndexFingerprint(
   db: CodemapDatabase,
-  { extraction, boundaries, rules, churn }: IndexFingerprint,
+  { extraction, boundaries, rules, entryFiles, churn }: IndexFingerprint,
 ): void {
   setMeta(
     db,
     META_INDEX_FINGERPRINT,
-    [extraction, boundaries, rules, churn].join(":"),
+    [extraction, boundaries, rules, entryFiles, churn].join(":"),
   );
 }
 

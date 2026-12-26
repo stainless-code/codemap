@@ -76,7 +76,7 @@ Some bundled recipes add optional **`reason`** (TEXT) and **`evidence_json`** (T
 
 ### Coverage columns (`exported-functions-without-callers`)
 
-`exported-functions-without-callers` rows carry **`coverage_pct`** — the measured value, or null when no coverage was measured for the function — and **`is_entry_file`** for files a framework loads by place. Rows order by coverage evidence: measured 0, then null, then entry files. Goldens: `exported-functions-without-callers` (post-ingest mix) and `exported-functions-without-callers-no-ingest` (`preSetup: clear-coverage`, `everyRowFieldEquals` on `coverage_pct: null`). The entry-file rules stand in the SQL of both `exported-functions-without-callers` and `unimported-exports`; `src/application/dead-code-recipes.test.ts` checks that they agree.
+`exported-functions-without-callers` rows carry **`coverage_pct`** — the measured value, or null when no coverage was measured for the function — and **`is_entry_file`** for files that something loads without an import. Rows order by coverage evidence: measured 0, then null, then entry files. Goldens: `exported-functions-without-callers` (post-ingest mix) and `exported-functions-without-callers-no-ingest` (`preSetup: clear-coverage`, `everyRowFieldEquals` on `coverage_pct: null`). The entry-file rules stand in the view `framework_entry_files`; `src/application/entry-files.test.ts` tests them and the setting `entryFiles`.
 
 ### Notices
 

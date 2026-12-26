@@ -1,0 +1,6 @@
+[
+  {
+    "path": "src/jobs/nightly.ts",
+    "rule": "setting"
+  }
+]
