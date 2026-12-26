@@ -86,6 +86,6 @@ Cite findings by **`signal_id`** — the stable id every **`decision_surface`** 
 
 ## Recipe ids cited here
 
-`find-symbol-references`, `fan-in`, `call-path`, `type-ancestors`, `type-descendants`, `deprecated-symbols`, `rule-violations`, `unimported-exports`, `exported-functions-without-callers`, `symbols-by-crap-score`, `churn-complexity`. Default call-graph recipes exclude `provenance = 'heuristic'`; with `synthesis.heuristicCalls: true` in config, query `calls` for those rows. Others: list via **`codemap://recipes`** before **`query_recipe`**.
+`find-symbol-references`, `fan-in`, `call-path`, `type-ancestors`, `type-descendants`, `deprecated-symbols`, `rule-violations`, `unimported-exports`, `exported-functions-without-callers`, `symbols-by-crap-score`, `churn-complexity`. Others: list via **`codemap://recipes`** before **`query_recipe`**.
 
 <!-- codemap-mcp-recipe-refs: find-symbol-references, fan-in, call-path, type-ancestors, type-descendants, deprecated-symbols, rule-violations, unimported-exports, exported-functions-without-callers, symbols-by-crap-score, churn-complexity -->

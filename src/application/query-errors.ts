@@ -1,3 +1,4 @@
+import { REMOVED_TABLE_HINTS } from "../renames";
 import type { CodemapDatabase } from "../sqlite-db";
 import { firstSqlKeyword } from "./recipes-loader";
 import { sqlSources, sqlTokens } from "./sql-sources";
@@ -105,6 +106,11 @@ export function enrichQueryError(
     if (!tables.includes("files"))
       return `${message}. Run \`codemap\` to build the index, then re-run your query.`;
     const name = missing[2]!;
+    const instead = REMOVED_TABLE_HINTS.get(
+      name.split(".").at(-1)!.toLowerCase(),
+    );
+    if (missing[1]!.toLowerCase() === "table" && instead !== undefined)
+      return `${message}. This table was removed: ${instead}.`;
     if (
       missing[1]!.toLowerCase() === "table" &&
       ADDITIVE_RULE_TABLES.has(name.split(".").at(-1)!)

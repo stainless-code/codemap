@@ -343,15 +343,15 @@ describe("a call that waits too long", () => {
     init();
     await fullIndex();
     const db = openDb();
-    db.run("DROP TABLE jsdoc_tags");
-    db.run("CREATE VIEW jsdoc_tags AS SELECT 1");
+    db.run("DROP TABLE decorators");
+    db.run("CREATE VIEW decorators AS SELECT 1");
     setMeta(db, "schema_version", "40");
     closeDb(db);
     startServerIndexing();
     const result = await handleShow({ name: "greet" }, root);
     expect(result.ok).toBe(false);
     expect((result as { error: string }).error).toContain(
-      "use DROP VIEW to delete view jsdoc_tags",
+      "use DROP VIEW to delete view decorators",
     );
     expect(schemaVersion()).toBe("40");
   }, 30_000);

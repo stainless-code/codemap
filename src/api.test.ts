@@ -196,12 +196,6 @@ describe("createCodemap", () => {
       sql: "SELECT file_path FROM source_fts WHERE source_fts MATCH 'First'",
     },
     {
-      input: "synthesis.heuristicCalls",
-      config: { synthesis: { heuristicCalls: true } },
-      mode: "full",
-      sql: getQueryRecipeSql("index-summary"),
-    },
-    {
       input: "boundaries",
       config: {
         boundaries: [

@@ -221,10 +221,6 @@ export interface ResolvedCodemapConfig {
     /** Optional JSON churn import when git is unavailable. */
     readonly file: string | null;
   };
-  /** When `heuristicCalls` is true, runs callback-synthesis after `resolveCalls`. */
-  readonly synthesis: {
-    readonly heuristicCalls: boolean;
-  };
   /**
    * When non-empty, `codemap apply --yes <recipe>` requires the recipe id to
    * appear here unless `--force` is passed.
@@ -333,8 +329,6 @@ export function resolveCodemapConfig(
 
   const recipeRecency = user?.recipeRecency !== false;
 
-  const heuristicCalls = user?.synthesis?.heuristicCalls === true;
-
   const churnHalfLifeDays = user?.churn?.halfLifeDays ?? 90;
   const churnFile = user?.churn?.file
     ? resolve(absRoot, user.churn.file)
@@ -389,7 +383,6 @@ export function resolveCodemapConfig(
       since: churnSince,
       file: churnFile,
     },
-    synthesis: { heuristicCalls },
     applyAutoApplyRecipes,
   };
 }

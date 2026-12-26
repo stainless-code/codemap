@@ -1,6 +1,6 @@
 ---
 title: Config
-description: Project config for Codemap — include/exclude globs, boundaries, synthesis, and churn.
+description: Project config for Codemap — include/exclude globs, boundaries, and churn.
 search:
   tags: ["guide", "config"]
 related:
@@ -35,9 +35,6 @@ export default defineConfig({
     },
   ],
   entryFiles: ["db/migrations/**", "**/*.credentials.ts"],
-  synthesis: {
-    heuristicCalls: false,
-  },
 });
 ```
 
@@ -76,7 +73,6 @@ Import resolution depends on every `tsconfig.json` in and above the project (or 
 | `boundaries`       | Which folders must not import which → `codemap boundaries`, `rule-violations` recipe |
 | `rules`            | Declarative banned imports/calls → `rule-violations` recipe            |
 | `entryFiles`       | Globs of files that something loads without an import → `is_entry_file` in the dead-code recipes |
-| `synthesis`        | e.g. `heuristicCalls` for opt-in heuristic call edges                |
 | `testReads`        | Declared reads: `{test, globs}` entries so `affected` selects a test when a matching non-imported file changes |
 | `churn`            | Half-life / `since` / optional precomputed `file`                    |
 | `apply`            | `autoApplyRecipes` allowlist for `codemap apply`                     |

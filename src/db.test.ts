@@ -38,6 +38,7 @@ import {
   upsertSourceFts,
 } from "./db";
 import type { CodemapDatabase, SymbolRow, TestSuiteRow } from "./db";
+import { REMOVED_TABLE_HINTS } from "./renames";
 import { initCodemap } from "./runtime";
 import { openCodemapDatabase } from "./sqlite-db";
 import { installCodemapTestTeardown } from "./test-helpers/runtime-reset";
@@ -818,6 +819,20 @@ describe("SQLite layer (in-memory)", () => {
   });
 });
 
+it("dropAll() drops the removed tables of an older index", () => {
+  const db = openCodemapDatabase(":memory:");
+  try {
+    for (const table of REMOVED_TABLE_HINTS.keys())
+      db.run(`CREATE TABLE ${table} (id INTEGER)`);
+    dropAll(db);
+    expect(
+      db.query("SELECT name FROM sqlite_schema WHERE type = 'table'").all(),
+    ).toEqual([]);
+  } finally {
+    closeDb(db);
+  }
+});
+
 describe("tables that dropAll() keeps", () => {
   it("have the shape of every released index, so another shape needs a migration", () => {
     const db = openCodemapDatabase(":memory:");
@@ -896,15 +911,13 @@ describe("indexing one file again", () => {
   const count = (db: CodemapDatabase, table: string) =>
     db.query<{ n: number }>(`SELECT count(*) AS n FROM ${table}`).get()?.n;
 
-  it("clears the text and the tags of a file whose symbol stays", () => {
+  it("clears the text of a file whose symbol stays", () => {
     withFile((db) => {
       insertSymbols(db, [symbol("kept"), symbol("gone")]);
       insertSourceFts(db, "a.ts", "text");
-      db.run("INSERT INTO jsdoc_tags (symbol_id, tag) VALUES (1, 'param')");
       clearFileData(db, "a.ts", [1]);
       expect(count(db, "symbols")).toBe(1);
       expect(count(db, "source_fts")).toBe(0);
-      expect(count(db, "jsdoc_tags")).toBe(0);
     });
   });
 

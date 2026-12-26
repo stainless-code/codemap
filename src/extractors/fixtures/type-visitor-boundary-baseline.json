@@ -215,11 +215,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "__edge__/decorators.ts": {
@@ -524,7 +522,6 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [
@@ -549,7 +546,6 @@
         "args_text": null
       }
     ],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "__edge__/jsx-namespaced.tsx": {
@@ -700,11 +696,9 @@
         "value_text": "en"
       }
     ],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "__edge__/literal-unions.ts": {
@@ -912,11 +906,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "__edge__/nested-scopes.ts": {
@@ -1718,7 +1710,6 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [
       {
@@ -1746,7 +1737,6 @@
         "args_text": null
       }
     ],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "__edge__/numeric-type-key.ts": {
@@ -1860,11 +1850,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "__edge__/percentage.css": {
@@ -2150,11 +2138,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "packages/kit/src/Button.stories.ts": {
@@ -2255,11 +2241,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "packages/kit/src/clock.test.ts": {
@@ -2389,11 +2373,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 1
   },
   "packages/kit/src/clock.ts": {
@@ -2573,11 +2555,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "packages/kit/src/index.ts": {
@@ -2642,11 +2622,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "packages/kit/src/main.ts": {
@@ -2855,11 +2833,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 1
   },
   "packages/kit/src/parts.ts": {
@@ -2970,11 +2946,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "packages/kit/src/radio-old.ts": {
@@ -3075,11 +3049,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "packages/kit/src/radio.ts": {
@@ -3180,11 +3152,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "packages/kit/src/tokens.ts": {
@@ -3285,11 +3255,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/__tests__/smoke.test.ts": {
@@ -4149,11 +4117,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 1
   },
   "src/api/client.ts": {
@@ -5296,48 +5262,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [
-      {
-        "file_path": "src/api/client.ts",
-        "symbol_name": "createClient",
-        "symbol_line_start": 20,
-        "tag": "@param",
-        "name": "config",
-        "type_text": null,
-        "description": "Client connection settings"
-      },
-      {
-        "file_path": "src/api/client.ts",
-        "symbol_name": "createClient",
-        "symbol_line_start": 20,
-        "tag": "@returns",
-        "name": null,
-        "type_text": null,
-        "description": "A lightweight client handle"
-      },
-      {
-        "file_path": "src/api/client.ts",
-        "symbol_name": "createClient",
-        "symbol_line_start": 20,
-        "tag": "@throws",
-        "name": null,
-        "type_text": "Error",
-        "description": "when config is invalid"
-      },
-      {
-        "file_path": "src/api/client.ts",
-        "symbol_name": "legacyClient",
-        "symbol_line_start": 46,
-        "tag": "@deprecated",
-        "name": null,
-        "type_text": null,
-        "description": "Use `createClient({ baseUrl })` directly. Kept as a fixture for"
-      }
-    ],
     "hasSideEffects": 0
   },
   "src/api/decorated.ts": {
@@ -5529,7 +5456,6 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [
@@ -5544,7 +5470,6 @@
         "args_text": null
       }
     ],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/bench/call-attribution/exports.tsx": {
@@ -5988,11 +5913,9 @@
       }
     ],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/bench/call-attribution/usage.tsx": {
@@ -6677,11 +6600,9 @@
       }
     ],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 1
   },
   "src/bench/clone-block-a.ts": {
@@ -7670,11 +7591,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/bench/clone-block-b.ts": {
@@ -8657,11 +8576,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/bench/clone-under-threshold.ts": {
@@ -9391,11 +9308,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/bench/duplicate-body-a.ts": {
@@ -9573,11 +9488,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/bench/duplicate-body-b.ts": {
@@ -9755,11 +9668,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/bench/homonym-consumer-a.ts": {
@@ -9931,11 +9842,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/bench/homonym-consumer-b.ts": {
@@ -10107,11 +10016,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/bench/homonym-helper-a.ts": {
@@ -10213,11 +10120,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/bench/homonym-helper-b.ts": {
@@ -10319,11 +10224,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/bench/jsx-member-gap.tsx": {
@@ -10526,18 +10429,16 @@
         "value_text": "ok"
       }
     ],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
-  "src/bench/jsx-synthesis/ChildCard.tsx": {
+  "src/bench/jsx-nesting/ChildCard.tsx": {
     "parseErrors": [],
     "symbols": [
       {
-        "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
+        "file_path": "src/bench/jsx-nesting/ChildCard.tsx",
         "name": "ChildCardProps",
         "kind": "interface",
         "line_start": 1,
@@ -10556,7 +10457,7 @@
         "class_scope_id": 1
       },
       {
-        "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
+        "file_path": "src/bench/jsx-nesting/ChildCard.tsx",
         "name": "label",
         "kind": "property",
         "line_start": 2,
@@ -10575,7 +10476,7 @@
         "class_scope_id": 1
       },
       {
-        "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
+        "file_path": "src/bench/jsx-nesting/ChildCard.tsx",
         "name": "ChildCard",
         "kind": "function",
         "line_start": 5,
@@ -10602,7 +10503,7 @@
         "body_hash": "39f23cf5ddfd75de1a8fcfc95828b004126e38010712a90d72a1f73d8b006baf"
       },
       {
-        "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
+        "file_path": "src/bench/jsx-nesting/ChildCard.tsx",
         "name": "props",
         "kind": "param",
         "line_start": 5,
@@ -10625,7 +10526,7 @@
     "importSpecifiers": [],
     "exports": [
       {
-        "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
+        "file_path": "src/bench/jsx-nesting/ChildCard.tsx",
         "name": "ChildCard",
         "kind": "value",
         "is_default": 0,
@@ -10644,7 +10545,7 @@
     ],
     "components": [
       {
-        "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
+        "file_path": "src/bench/jsx-nesting/ChildCard.tsx",
         "name": "ChildCard",
         "props_type": "ChildCardProps",
         "hooks_used": "[]",
@@ -10654,7 +10555,7 @@
     "markers": [],
     "typeMembers": [
       {
-        "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
+        "file_path": "src/bench/jsx-nesting/ChildCard.tsx",
         "symbol_name": "ChildCardProps",
         "name": "label",
         "type": "string",
@@ -10668,7 +10569,7 @@
     "calls": [],
     "scopes": [
       {
-        "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
+        "file_path": "src/bench/jsx-nesting/ChildCard.tsx",
         "local_id": 0,
         "kind": "module",
         "parent_local_id": null,
@@ -10677,7 +10578,7 @@
         "owner_symbol_name": null
       },
       {
-        "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
+        "file_path": "src/bench/jsx-nesting/ChildCard.tsx",
         "local_id": 1,
         "kind": "interface",
         "parent_local_id": 0,
@@ -10686,7 +10587,7 @@
         "owner_symbol_name": "ChildCardProps"
       },
       {
-        "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
+        "file_path": "src/bench/jsx-nesting/ChildCard.tsx",
         "local_id": 2,
         "kind": "function",
         "parent_local_id": 0,
@@ -10697,7 +10598,7 @@
     ],
     "references": [
       {
-        "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
+        "file_path": "src/bench/jsx-nesting/ChildCard.tsx",
         "name": "props",
         "line_start": 5,
         "column_start": 26,
@@ -10711,7 +10612,7 @@
         "is_qualifier": 0
       },
       {
-        "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
+        "file_path": "src/bench/jsx-nesting/ChildCard.tsx",
         "name": "ChildCardProps",
         "line_start": 5,
         "column_start": 33,
@@ -10725,7 +10626,7 @@
         "is_qualifier": 0
       },
       {
-        "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
+        "file_path": "src/bench/jsx-nesting/ChildCard.tsx",
         "name": "label",
         "line_start": 6,
         "column_start": 19,
@@ -10739,7 +10640,7 @@
         "is_qualifier": 0
       },
       {
-        "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
+        "file_path": "src/bench/jsx-nesting/ChildCard.tsx",
         "name": "props",
         "line_start": 6,
         "column_start": 13,
@@ -10754,7 +10655,7 @@
       }
     ],
     "fileMetrics": {
-      "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
+      "file_path": "src/bench/jsx-nesting/ChildCard.tsx",
       "total_lines": 8,
       "code_lines": 6,
       "blank_lines": 2,
@@ -10770,7 +10671,7 @@
     },
     "functionParams": [
       {
-        "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
+        "file_path": "src/bench/jsx-nesting/ChildCard.tsx",
         "owner_name": "ChildCard",
         "owner_kind": "function",
         "position": 0,
@@ -10789,7 +10690,7 @@
     "dynamicImports": [],
     "jsxElements": [
       {
-        "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
+        "file_path": "src/bench/jsx-nesting/ChildCard.tsx",
         "component_name": "p",
         "line_start": 6,
         "line_end": 6,
@@ -10805,18 +10706,16 @@
       }
     ],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
-  "src/bench/jsx-synthesis/PageShell.tsx": {
+  "src/bench/jsx-nesting/PageShell.tsx": {
     "parseErrors": [],
     "symbols": [
       {
-        "file_path": "src/bench/jsx-synthesis/PageShell.tsx",
+        "file_path": "src/bench/jsx-nesting/PageShell.tsx",
         "name": "PageShell",
         "kind": "function",
         "line_start": 3,
@@ -10845,7 +10744,7 @@
     ],
     "imports": [
       {
-        "file_path": "src/bench/jsx-synthesis/PageShell.tsx",
+        "file_path": "src/bench/jsx-nesting/PageShell.tsx",
         "source": "./ChildCard",
         "resolved_path": null,
         "specifiers": "[\"ChildCard\"]",
@@ -10855,7 +10754,7 @@
     ],
     "importSpecifiers": [
       {
-        "file_path": "src/bench/jsx-synthesis/PageShell.tsx",
+        "file_path": "src/bench/jsx-nesting/PageShell.tsx",
         "source": "./ChildCard",
         "line": 1,
         "column_start": 9,
@@ -10871,7 +10770,7 @@
     ],
     "exports": [
       {
-        "file_path": "src/bench/jsx-synthesis/PageShell.tsx",
+        "file_path": "src/bench/jsx-nesting/PageShell.tsx",
         "name": "PageShell",
         "kind": "value",
         "is_default": 0,
@@ -10890,7 +10789,7 @@
     ],
     "components": [
       {
-        "file_path": "src/bench/jsx-synthesis/PageShell.tsx",
+        "file_path": "src/bench/jsx-nesting/PageShell.tsx",
         "name": "PageShell",
         "props_type": null,
         "hooks_used": "[]",
@@ -10903,7 +10802,7 @@
     "calls": [],
     "scopes": [
       {
-        "file_path": "src/bench/jsx-synthesis/PageShell.tsx",
+        "file_path": "src/bench/jsx-nesting/PageShell.tsx",
         "local_id": 0,
         "kind": "module",
         "parent_local_id": null,
@@ -10912,7 +10811,7 @@
         "owner_symbol_name": null
       },
       {
-        "file_path": "src/bench/jsx-synthesis/PageShell.tsx",
+        "file_path": "src/bench/jsx-nesting/PageShell.tsx",
         "local_id": 1,
         "kind": "function",
         "parent_local_id": 0,
@@ -10923,7 +10822,7 @@
     ],
     "references": [
       {
-        "file_path": "src/bench/jsx-synthesis/PageShell.tsx",
+        "file_path": "src/bench/jsx-nesting/PageShell.tsx",
         "name": "ChildCard",
         "line_start": 1,
         "column_start": 9,
@@ -10937,7 +10836,7 @@
         "is_qualifier": 0
       },
       {
-        "file_path": "src/bench/jsx-synthesis/PageShell.tsx",
+        "file_path": "src/bench/jsx-nesting/PageShell.tsx",
         "name": "ChildCard",
         "line_start": 6,
         "column_start": 7,
@@ -10952,7 +10851,7 @@
       }
     ],
     "fileMetrics": {
-      "file_path": "src/bench/jsx-synthesis/PageShell.tsx",
+      "file_path": "src/bench/jsx-nesting/PageShell.tsx",
       "total_lines": 10,
       "code_lines": 8,
       "blank_lines": 2,
@@ -10972,7 +10871,7 @@
     "dynamicImports": [],
     "jsxElements": [
       {
-        "file_path": "src/bench/jsx-synthesis/PageShell.tsx",
+        "file_path": "src/bench/jsx-nesting/PageShell.tsx",
         "component_name": "section",
         "line_start": 5,
         "line_end": 7,
@@ -10987,7 +10886,7 @@
         "_parent_local_id": null
       },
       {
-        "file_path": "src/bench/jsx-synthesis/PageShell.tsx",
+        "file_path": "src/bench/jsx-nesting/PageShell.tsx",
         "component_name": "ChildCard",
         "line_start": 6,
         "line_end": 6,
@@ -11013,11 +10912,9 @@
         "value_text": "bench"
       }
     ],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/bench/jsx-ui-namespace.ts": {
@@ -11195,11 +11092,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/bench/method-call-sites.ts": {
@@ -11403,11 +11298,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/bench/rename-complete/barrel.ts": {
@@ -11472,11 +11365,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/bench/rename-complete/consumer.ts": {
@@ -11782,11 +11673,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 1
   },
   "src/bench/rename-complete/homonym.ts": {
@@ -11968,11 +11857,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/bench/rename-complete/lib.ts": {
@@ -12414,11 +12301,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/bench/rename-complete/same-line.ts": {
@@ -12612,11 +12497,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 1
   },
   "src/bench/stale-multi-helpers.ts": {
@@ -12771,11 +12654,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/bench/stale-multi-import.ts": {
@@ -12972,11 +12853,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 1
   },
   "src/components/shop/ApiBridge.tsx": {
@@ -13148,11 +13027,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/components/shop/index.ts": {
@@ -13356,11 +13233,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/components/shop/ProductCard.tsx": {
@@ -14086,11 +13961,9 @@
         "value_text": "button"
       }
     ],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/components/shop/ShopButton.default.ts": {
@@ -14208,11 +14081,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/components/shop/ShopButton.tsx": {
@@ -14733,11 +14604,9 @@
         "value_text": "!perms.canEdit"
       }
     ],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/consumer.ts": {
@@ -16161,7 +16030,6 @@
     ],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [
       {
         "file_path": "src/consumer.ts",
@@ -16177,7 +16045,6 @@
     ],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 1
   },
   "src/env.ts": {
@@ -16432,11 +16299,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/jobs/nightly.ts": {
@@ -16538,11 +16403,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/lib/alias-blind-spot.ts": {
@@ -16642,11 +16505,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/lib/cache.ts": {
@@ -17559,7 +17420,6 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [
       {
@@ -17576,7 +17436,6 @@
       }
     ],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 1
   },
   "src/lib/cjs-helper.cjs": {
@@ -17689,11 +17548,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 1
   },
   "src/lib/cjs-require.cjs": {
@@ -17856,11 +17713,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 1
   },
   "src/lib/complexity-fixture.ts": {
@@ -19641,7 +19496,6 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [
       {
@@ -19670,7 +19524,6 @@
       }
     ],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/lib/store.ts": {
@@ -20256,11 +20109,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 1
   },
   "src/namespace.ts": {
@@ -20388,11 +20239,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/orphan.ts": {
@@ -20558,11 +20407,9 @@
     ],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/polyfill.ts": {
@@ -20638,11 +20485,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 1
   },
   "src/styles/button.module.css": {
@@ -21059,11 +20904,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/types/hierarchy.ts": {
@@ -21701,11 +21544,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/types/homonym-mammal.ts": {
@@ -21829,11 +21670,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/types/status.ts": {
@@ -21946,11 +21785,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/types/type-cycle.ts": {
@@ -22147,11 +21984,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/usePermissions.ts": {
@@ -22253,11 +22088,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [],
     "hasSideEffects": 0
   },
   "src/utils/date.ts": {
@@ -22770,48 +22603,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [
-      {
-        "file_path": "src/utils/date.ts",
-        "symbol_name": "now",
-        "symbol_line_start": 5,
-        "tag": "@deprecated",
-        "name": null,
-        "type_text": null,
-        "description": "Use `Date.now()` directly. Kept as a fixture for the"
-      },
-      {
-        "file_path": "src/utils/date.ts",
-        "symbol_name": "_epochSeconds",
-        "symbol_line_start": 12,
-        "tag": "@internal",
-        "name": null,
-        "type_text": null,
-        "description": "Implementation helper — fixture for the `visibility-tags` recipe."
-      },
-      {
-        "file_path": "src/utils/date.ts",
-        "symbol_name": "nanoseconds",
-        "symbol_line_start": 19,
-        "tag": "@alpha",
-        "name": null,
-        "type_text": null,
-        "description": "Experimental — fixture for `visibility-tags` four-tag coverage."
-      },
-      {
-        "file_path": "src/utils/date.ts",
-        "symbol_name": "_hiResEpoch",
-        "symbol_line_start": 26,
-        "tag": "@private",
-        "name": null,
-        "type_text": null,
-        "description": "Internal-only utility — fixture for `visibility-tags` four-tag coverage."
-      }
-    ],
     "hasSideEffects": 0
   },
   "src/utils/format.ts": {
@@ -23081,30 +22875,9 @@
     "dynamicImports": [],
     "jsxElements": [],
     "jsxAttributes": [],
-    "eventedCalls": [],
     "asyncCalls": [],
     "tryCatchRows": [],
     "decorators": [],
-    "jsdocTags": [
-      {
-        "file_path": "src/utils/format.ts",
-        "symbol_name": "epochMs",
-        "symbol_line_start": 5,
-        "tag": "@deprecated",
-        "name": null,
-        "type_text": null,
-        "description": "Drift detector for the SARIF / GH-annotations golden output."
-      },
-      {
-        "file_path": "src/utils/format.ts",
-        "symbol_name": "nowIso",
-        "symbol_line_start": 14,
-        "tag": "@beta",
-        "name": null,
-        "type_text": null,
-        "description": "Fixture for the `visibility-tags` recipe — lock-in for the four-tag"
-      }
-    ],
     "hasSideEffects": 0
   }
 }

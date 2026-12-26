@@ -107,11 +107,11 @@ Synchronous Node.js SQLite binding. The Node-side counterpart to `bun:sqlite`. A
 
 Call expressions and constructor calls, one row per call. `caller_name` is the nearest enclosing function, method or class declaration with a name; a call inside an unnamed callback belongs to it, and a call in the body of a class declaration belongs to the class. A function that an object, a class field or an assignment stores under a fixed name (`{ a() {} }`, `a = () => {}`, `exports.a = function () {}`) has that name ([#592](https://github.com/stainless-code/codemap/issues/592)). A variable or class field that holds a function in a call of `memo`, `forwardRef`, `observer`, `useCallback`, `useEvent`, `useStableCallback`, `debounce` or `throttle` (also as `React.memo`, also nested) gives the function its name; a function passed to any other call has none ([#520](https://github.com/stainless-code/codemap/issues/520)). Without a name the caller is `<module>`, also inside unnamed functions at module scope. `caller_scope` is a dot-joined path such as `UserService.run`, with `$anon_<localId>` segments for unnamed scopes, `$member_<localId>.name` for functions stored under a member name, and `<module>` only for calls directly at module top level.
 
-`provenance` is `ast` for extracted calls, `NULL` for legacy AST rows, or `heuristic` for opt-in callback synthesis. `creates` marks a row that is no call: `caller_name` creates the object that holds the function `callee_name`. `impact`, `trace`, `explore` and `node` follow it, so whoever uses `makeStore()` is found for a change in what its `save()` calls. Named import aliases, direct namespace member calls and calls on an object whose class or interface is known can bind to a symbol while preserving `callee_name` as written. Function values and JSX tags provide reference evidence for dead-code recipes. See [the calls schema and resolver](./architecture.md#calls--function-scoped-call-edges-one-row-per-call-strict).
+`provenance` is `ast` for extracted calls or `NULL` for legacy AST rows. `creates` marks a row that is no call: `caller_name` creates the object that holds the function `callee_name`. `impact`, `trace`, `explore` and `node` follow it, so whoever uses `makeStore()` is found for a change in what its `save()` calls. Named import aliases, direct namespace member calls and calls on an object whose class or interface is known can bind to a symbol while preserving `callee_name` as written. Function values and JSX tags provide reference evidence for dead-code recipes. See [the calls schema and resolver](./architecture.md#calls--function-scoped-call-edges-one-row-per-call-strict).
 
 ### `CallRow`
 
-TS shape for one row of the `calls` table. Maps 1:1 to the SQLite columns, including optional **`provenance`** (`'ast'` | `null` | `'creates'` | `'heuristic'`).
+TS shape for one row of the `calls` table. Maps 1:1 to the SQLite columns, including optional **`provenance`** (`'ast'` | `null` | `'creates'`).
 
 ### category
 
@@ -271,10 +271,6 @@ One row per `import()` expression. `source_kind` is `literal` / `template` / `ex
 
 ## E
 
-### `evented_calls` (table)
-
-Statically resolvable EventEmitter dispatch substrate: one row per `on` / `addListener` / `once` / `prependListener` registration or `emit` site. `receiver` is the flattened callee path (`bus`, `this.events`); `receiver_key` is its scope-qualified identity (declaring scope / enclosing class) and `receiver_import` the imported binding name when the receiver root _is_ a module import; `event_name` is a resolved string literal or `const` initializer visible from the call site's scope; `handler_name` / `handler_kind` identify the registration handler (`identifier` vs `inline`). Dynamic event names, member-expression handlers, unresolved handler identifiers, and non-path receivers are not recorded. Joins into heuristic `calls` rows under `synthesis.heuristicCalls` — see [the calls schema and synthesis rules](./architecture.md#calls--function-scoped-call-edges-one-row-per-call-strict).
-
 ### entry file / `entryFiles` (config) / `framework_entry_files` (view)
 
 A file that something loads without an import. Codemap knows some by built-in rules, such as `app/**/page.tsx`; a project names its own with globs in `entryFiles`. The view `framework_entry_files` holds both, with `rule` = `built-in` or `setting`; the dead-code recipes show it as `is_entry_file` and `entry_rule`. Not a **package entry**: that is a file that a `package.json` names (`package_entries`). See [architecture.md § `entry_file_globs`](./architecture.md#entry_file_globs--entry-files-of-the-project-config-derived-strict-without-rowid).
@@ -394,10 +390,6 @@ Public TS shape returned from `Codemap#index()` and `runCodemapIndex()`. Wall-cl
 ---
 
 ## J
-
-### `jsdoc_tags` (table)
-
-Structured JSDoc tags parsed from `symbols.doc_comment` — one row per tag per symbol (`@param`, `@throws`, `@returns`, …). FK `symbol_id` → `symbols(id)`.
 
 ### `jsx_attributes` (table)
 
@@ -705,14 +697,6 @@ TS shape for one row of the `type_members` table.
 ---
 
 ## U
-
-### `unresolved_calls` (table)
-
-Staging queue for call sites that **`resolveCalls`** could not bind after the bindings pass. Rows carry `file_path`, `caller_scope`, `callee_name`, and call-site position; deleted when resolved or when the call row is removed. Bundled recipe: `index-summary` (`calls_unresolved`). See [architecture § `calls` / `unresolved_calls`](./architecture.md#calls--function-scoped-call-edges-one-row-per-call-strict).
-
-### `unresolved_calls_residual`
-
-`meta` key (`meta.unresolved_calls_residual`) — global `COUNT(*)` on `unresolved_calls` after each resolve pass; surfaced by the `index-summary` recipe.
 
 ---
 

@@ -63,7 +63,6 @@ function countedSettings({ tsconfigPath, ...user }: CodemapUserConfig) {
     fts5: config.fts5,
     clones: config.clones,
     churn: config.churn,
-    synthesis: config.synthesis,
     boundaries: config.boundaries,
     rules: config.rules,
     entryFiles: config.entryFiles,

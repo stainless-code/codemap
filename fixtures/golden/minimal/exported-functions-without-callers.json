@@ -113,7 +113,7 @@
   },
   {
     "name": "PageShell",
-    "file_path": "src/bench/jsx-synthesis/PageShell.tsx",
+    "file_path": "src/bench/jsx-nesting/PageShell.tsx",
     "line_start": 3,
     "coverage_pct": null,
     "is_entry_file": 0,

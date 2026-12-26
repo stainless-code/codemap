@@ -49,6 +49,16 @@ describe("ensureStateConfig — self-healing JSON reconciler (D8 + D11)", () => 
     );
   });
 
+  it("says why a removed setting is pruned", async () => {
+    const path = join(stateDir, "config.json");
+    writeFileSync(path, '{ "synthesis": { "heuristicCalls": true } }');
+    const { warnings } = await ensureStateConfig(stateDir);
+    expect(warnings).toEqual([
+      expect.stringMatching(/"synthesis" pruned\. Codemap no longer guesses/),
+    ]);
+    expect(JSON.parse(readFileSync(path, "utf-8"))).toEqual({});
+  });
+
   it("prunes unknown keys with a warning", async () => {
     writeFileSync(
       join(stateDir, "config.json"),

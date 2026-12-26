@@ -70,7 +70,6 @@ call_walk(node, file, symbol, hops_left) AS (
   CROSS JOIN calls c ON c.callee_name = cw.node
   LEFT JOIN symbols r ON r.id = c.callee_symbol_id
   WHERE cw.file IS NULL
-    AND (c.provenance IS NULL OR c.provenance IN ('ast', 'creates'))
     AND (r.id IS NULL OR r.kind NOT IN ('function', 'class') OR r.name = cw.node)
     AND (
       c.callee_resolution_kind IS NOT 'library'
@@ -106,7 +105,6 @@ call_walk(node, file, symbol, hops_left) AS (
   CROSS JOIN params p
   CROSS JOIN calls c ON c.callee_symbol_id = cw.symbol
   WHERE cw.symbol != 0
-    AND (c.provenance IS NULL OR c.provenance IN ('ast', 'creates'))
     AND cw.hops_left + 1 < p.max_depth
   UNION
   SELECT
@@ -176,7 +174,6 @@ call_step(
   CROSS JOIN calls c ON c.callee_name = n.node
   LEFT JOIN symbols r ON r.id = c.callee_symbol_id
   WHERE n.file IS NULL
-    AND (c.provenance IS NULL OR c.provenance IN ('ast', 'creates'))
     AND (r.id IS NULL OR r.kind NOT IN ('function', 'class') OR r.name = n.node)
     AND (
       c.callee_resolution_kind IS NOT 'library'
@@ -203,7 +200,6 @@ call_step(
   FROM call_nearest n
   CROSS JOIN calls c ON c.callee_symbol_id = n.symbol
   WHERE n.symbol != 0
-    AND (c.provenance IS NULL OR c.provenance IN ('ast', 'creates'))
   UNION ALL
   SELECT
     c.id, c.caller_name, c.file_path, COALESCE(c.caller_symbol_id, 0),
