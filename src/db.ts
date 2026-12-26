@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import type { ResolvedCodemapConfig, ResolvedRulePack } from "./config";
 import { pushCall, pushReference, setCaller } from "./packed-rows";
 import type { PackedRows, SymbolIds } from "./packed-rows";
+import { REMOVED_TABLE_HINTS } from "./renames";
 import { getCodemapConfig, getDatabasePath, isEphemeralMode } from "./runtime";
 import { openCodemapDatabase } from "./sqlite-db";
 import type { CodemapDatabase, BindValues } from "./sqlite-db";
@@ -14,9 +15,6 @@ import type { CodemapDatabase, BindValues } from "./sqlite-db";
 export const SCHEMA_VERSION = 45;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
-
-export const CALL_GRAPH_SQL =
-  "(provenance IS NULL OR provenance IN ('ast', 'creates'))";
 
 export const META_FTS5_ENABLED_KEY = "fts5_enabled";
 
@@ -123,6 +121,17 @@ export function closeDb(db: CodemapDatabase, opts?: { readonly?: boolean }) {
     db.close();
   }
 }
+
+const CREATE_FILE_CHURN_INGEST = `CREATE TABLE IF NOT EXISTS file_churn_ingest (
+      file_path        TEXT PRIMARY KEY,
+      commit_count     INTEGER NOT NULL,
+      weighted_commits REAL NOT NULL,
+      lines_added      INTEGER,
+      lines_removed    INTEGER,
+      last_commit_at   TEXT,
+      churn_trend      TEXT,
+      computed_at      TEXT NOT NULL
+    ) STRICT;`;
 
 export function createTables(db: CodemapDatabase) {
   db.run(`
@@ -315,7 +324,7 @@ export function createTables(db: CodemapDatabase) {
         )
       ),
       provenance TEXT CHECK (
-        provenance IS NULL OR provenance IN ('ast', 'heuristic', 'creates')
+        provenance IS NULL OR provenance IN ('ast', 'creates')
       ),
       -- Same file as the call, so both are always replaced together. A foreign
       -- key would need an index.
@@ -329,17 +338,6 @@ export function createTables(db: CodemapDatabase) {
       file_path TEXT NOT NULL,
       PRIMARY KEY (source_path, file_path)
     ) STRICT, WITHOUT ROWID;
-
-    CREATE TABLE IF NOT EXISTS unresolved_calls (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
-      caller_scope TEXT,
-      callee_name TEXT NOT NULL,
-      line_start INTEGER NOT NULL,
-      column_start INTEGER,
-      reference_kind TEXT NOT NULL DEFAULT 'call',
-      created_at TEXT NOT NULL
-    ) STRICT;
 
     CREATE TABLE IF NOT EXISTS type_members (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -533,24 +531,6 @@ export function createTables(db: CodemapDatabase) {
       has_finally INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
-    CREATE TABLE IF NOT EXISTS evented_calls (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
-      method TEXT NOT NULL CHECK (method IN ('on','addListener','once','prependListener','emit')),
-      receiver TEXT NOT NULL,
-      receiver_key TEXT NOT NULL,
-      receiver_import TEXT,
-      event_name TEXT NOT NULL,
-      handler_name TEXT,
-      handler_kind TEXT CHECK (handler_kind IS NULL OR handler_kind IN ('identifier','inline')),
-      caller_name TEXT NOT NULL,
-      caller_scope TEXT NOT NULL,
-      line_start INTEGER NOT NULL,
-      column_start INTEGER NOT NULL,
-      column_end INTEGER NOT NULL,
-      scope_local_id INTEGER NOT NULL DEFAULT 0
-    ) STRICT;
-
     CREATE TABLE IF NOT EXISTS decorators (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
@@ -560,15 +540,6 @@ export function createTables(db: CodemapDatabase) {
       line INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
       args_text TEXT
-    ) STRICT;
-
-    CREATE TABLE IF NOT EXISTS jsdoc_tags (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      symbol_id INTEGER NOT NULL REFERENCES symbols(id) ON DELETE CASCADE,
-      tag TEXT NOT NULL,
-      name TEXT,
-      type_text TEXT,
-      description TEXT
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS import_specifiers (
@@ -621,16 +592,7 @@ export function createTables(db: CodemapDatabase) {
       PRIMARY KEY (file_path, name, line_start)
     ) STRICT, WITHOUT ROWID;
 
-    CREATE TABLE IF NOT EXISTS file_churn_ingest (
-      file_path        TEXT PRIMARY KEY,
-      commit_count     INTEGER NOT NULL,
-      weighted_commits REAL NOT NULL,
-      lines_added      INTEGER NOT NULL,
-      lines_removed    INTEGER NOT NULL,
-      last_commit_at   TEXT,
-      churn_trend      TEXT,
-      computed_at      TEXT NOT NULL
-    ) STRICT;
+    ${CREATE_FILE_CHURN_INGEST}
 
     CREATE TABLE IF NOT EXISTS recipe_recency (
       recipe_id   TEXT PRIMARY KEY,
@@ -954,8 +916,6 @@ export function createBaseIndexes(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_async_calls_file ON async_calls(file_path, line_start);
     CREATE INDEX IF NOT EXISTS idx_async_calls_loop ON async_calls(in_loop) WHERE in_loop = 1;
 
-    CREATE INDEX IF NOT EXISTS idx_evented_calls_event ON evented_calls(event_name, file_path);
-    CREATE INDEX IF NOT EXISTS idx_evented_calls_file ON evented_calls(file_path, line_start);
 
     CREATE INDEX IF NOT EXISTS idx_try_catch_file ON try_catch(file_path, try_line_start);
     CREATE INDEX IF NOT EXISTS idx_try_catch_logs ON try_catch(catch_logs_only) WHERE catch_logs_only = 1;
@@ -963,8 +923,6 @@ export function createBaseIndexes(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_decorators_name ON decorators(name, file_path);
     CREATE INDEX IF NOT EXISTS idx_decorators_target ON decorators(target_symbol_id);
 
-    CREATE INDEX IF NOT EXISTS idx_jsdoc_tags_symbol ON jsdoc_tags(symbol_id);
-    CREATE INDEX IF NOT EXISTS idx_jsdoc_tags_tag ON jsdoc_tags(tag);
 
     CREATE INDEX IF NOT EXISTS idx_re_export_chains_to ON re_export_chains(to_file, to_name);
     CREATE INDEX IF NOT EXISTS idx_re_export_chains_truncated ON re_export_chains(truncated) WHERE truncated = 1;
@@ -989,7 +947,6 @@ export function createBaseIndexes(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_calls_callee ON calls(callee_name, file_path);
     CREATE INDEX IF NOT EXISTS idx_calls_position ON calls(file_path, line_start);
 
-    CREATE INDEX IF NOT EXISTS idx_unresolved_calls_file ON unresolved_calls(file_path, line_start);
 
     CREATE INDEX IF NOT EXISTS idx_recipe_recency_last_run ON recipe_recency(last_run_at);
   `);
@@ -1023,17 +980,17 @@ export function stampSchemaVersion(db: CodemapDatabase): void {
 }
 
 export function dropAll(db: CodemapDatabase) {
+  for (const table of REMOVED_TABLE_HINTS.keys())
+    db.run(`DROP TABLE IF EXISTS ${table}`);
   db.run(`
     DROP VIEW IF EXISTS framework_entry_files;
     DROP VIEW IF EXISTS test_files;
     DROP TABLE IF EXISTS entry_file_globs;
     DROP TABLE IF EXISTS package_entries;
     DROP TABLE IF EXISTS parse_errors;
-    DROP TABLE IF EXISTS jsdoc_tags;
     DROP TABLE IF EXISTS decorators;
     DROP TABLE IF EXISTS try_catch;
     DROP TABLE IF EXISTS async_calls;
-    DROP TABLE IF EXISTS evented_calls;
     DROP TABLE IF EXISTS jsx_attributes;
     DROP TABLE IF EXISTS jsx_elements;
     DROP TABLE IF EXISTS module_cycles;
@@ -1044,7 +1001,6 @@ export function dropAll(db: CodemapDatabase) {
     DROP TABLE IF EXISTS test_suites;
     DROP TABLE IF EXISTS file_metrics;
     DROP TABLE IF EXISTS file_churn;
-    DROP TABLE IF EXISTS unresolved_calls;
     DROP TABLE IF EXISTS call_sources;
     DROP TABLE IF EXISTS bindings;
     DROP TABLE IF EXISTS "references";
@@ -1072,6 +1028,23 @@ export function dropAll(db: CodemapDatabase) {
     DROP TABLE IF EXISTS banned_call_rules;
     DROP TABLE IF EXISTS files;
     DROP TABLE IF EXISTS meta;
+  `);
+  allowIngestedChurnWithoutLines(db);
+}
+
+function allowIngestedChurnWithoutLines(db: CodemapDatabase): void {
+  const needsLines = db
+    .query(
+      `SELECT 1 FROM pragma_table_info('file_churn_ingest')
+       WHERE name = 'lines_added' AND "notnull" = 1`,
+    )
+    .get();
+  if (needsLines == null) return;
+  db.run(`
+    ALTER TABLE file_churn_ingest RENAME TO older_file_churn_ingest;
+    ${CREATE_FILE_CHURN_INGEST}
+    INSERT INTO file_churn_ingest SELECT * FROM older_file_churn_ingest;
+    DROP TABLE older_file_churn_ingest;
   `);
 }
 
@@ -1236,10 +1209,6 @@ export function clearFileData(
   deleteSourceFts(db, filePath);
   for (const sql of clearStatements(db)) db.run(sql, [filePath]);
   const kept = JSON.stringify(keptSymbols);
-  db.run(
-    "DELETE FROM jsdoc_tags WHERE symbol_id IN (SELECT value FROM json_each(?))",
-    [kept],
-  );
   db.run(
     `DELETE FROM symbols WHERE file_path = ?
        AND id NOT IN (SELECT value FROM json_each(?))`,
@@ -1898,7 +1867,7 @@ export interface CallRow {
   is_constructor_call?: number;
   is_optional_chain?: number;
   is_optional_member?: number;
-  provenance?: "ast" | "heuristic" | "creates" | null;
+  provenance?: "ast" | "creates" | null;
   caller_symbol_index?: number;
   this_class?: { scopeId: number; isStatic: boolean } | undefined;
 }
@@ -1928,21 +1897,6 @@ export function insertPackedCalls(
   insertPackedRows(db, filePath, rows, INSERT_CALLS, CALL_VALUES, (v) =>
     setCaller(v, symbolIds),
   );
-}
-
-export function deleteHeuristicCalls(
-  db: CodemapDatabase,
-  filePaths?: readonly string[],
-): void {
-  if (filePaths && filePaths.length > 0) {
-    const placeholders = filePaths.map(() => "?").join(",");
-    db.run(
-      `DELETE FROM calls WHERE provenance = 'heuristic' AND file_path IN (${placeholders})`,
-      [...filePaths],
-    );
-    return;
-  }
-  db.run("DELETE FROM calls WHERE provenance = 'heuristic'");
 }
 
 export function readCallSources(
@@ -2008,51 +1962,6 @@ export function replaceCallSources(
     "(?,?)",
     (row, v) => v.push(row.source_path, row.file_path),
   );
-}
-
-export interface UnresolvedCallRow {
-  file_path: string;
-  caller_scope: string | null;
-  callee_name: string;
-  line_start: number;
-  column_start: number | null;
-  reference_kind: string;
-  created_at: string;
-}
-
-export function insertUnresolvedCalls(
-  db: CodemapDatabase,
-  rows: UnresolvedCallRow[],
-) {
-  batchInsert(
-    db,
-    rows,
-    "INSERT INTO unresolved_calls (file_path, caller_scope, callee_name, line_start, column_start, reference_kind, created_at)",
-    "(?,?,?,?,?,?,?)",
-    (r, v) =>
-      v.push(
-        r.file_path,
-        r.caller_scope,
-        r.callee_name,
-        r.line_start,
-        r.column_start,
-        r.reference_kind,
-        r.created_at,
-      ),
-  );
-}
-
-export function deleteUnresolvedCalls(
-  db: CodemapDatabase,
-  filePaths: readonly string[] | undefined,
-) {
-  if (filePaths === undefined) db.run("DELETE FROM unresolved_calls");
-  else {
-    db.run(
-      "DELETE FROM unresolved_calls WHERE file_path IN (SELECT value FROM json_each(?))",
-      [JSON.stringify(filePaths)],
-    );
-  }
 }
 
 export function updateCallResolutions(
@@ -2135,52 +2044,6 @@ export function insertAsyncCalls(db: CodemapDatabase, rows: AsyncCallRow[]) {
         r.column_start,
         r.in_loop,
         r.in_try,
-        r.scope_local_id,
-      ),
-  );
-}
-
-export interface EventedCallRow {
-  file_path: string;
-  method: "on" | "addListener" | "once" | "prependListener" | "emit";
-  receiver: string;
-  receiver_key: string;
-  receiver_import: string | null;
-  event_name: string;
-  handler_name: string | null;
-  handler_kind: "identifier" | "inline" | null;
-  caller_name: string;
-  caller_scope: string;
-  line_start: number;
-  column_start: number;
-  column_end: number;
-  scope_local_id: number;
-}
-
-export function insertEventedCalls(
-  db: CodemapDatabase,
-  rows: EventedCallRow[],
-) {
-  batchInsert(
-    db,
-    rows,
-    "INSERT INTO evented_calls (file_path, method, receiver, receiver_key, receiver_import, event_name, handler_name, handler_kind, caller_name, caller_scope, line_start, column_start, column_end, scope_local_id)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-    (r, v) =>
-      v.push(
-        r.file_path,
-        r.method,
-        r.receiver,
-        r.receiver_key,
-        r.receiver_import,
-        r.event_name,
-        r.handler_name,
-        r.handler_kind,
-        r.caller_name,
-        r.caller_scope,
-        r.line_start,
-        r.column_start,
-        r.column_end,
         r.scope_local_id,
       ),
   );

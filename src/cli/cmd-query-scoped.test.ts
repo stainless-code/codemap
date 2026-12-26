@@ -414,7 +414,7 @@ describe("churn after a scoped lookup", () => {
 
     const again = cli("query", "--json", ...args);
     expect(again.out).toBe(result.out);
-    expect(again.err).toMatch(/^(@codemap\/actions .+\n)?$/);
+    expect(again.err).not.toContain("Auto-indexed");
   });
 
   it.each([

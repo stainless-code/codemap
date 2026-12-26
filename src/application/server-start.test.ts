@@ -199,6 +199,19 @@ describe("codemap mcp while the first index run is going on", () => {
     }
   }, 60_000);
 
+  it("ignores the field that Gemini CLI adds to the arguments", async () => {
+    const { client } = await startMcp();
+    try {
+      const { isError } = await client.callTool({
+        name: "show",
+        arguments: { name: "greet", wait_for_previous: true },
+      });
+      expect(isError).toBeUndefined();
+    } finally {
+      await client.close();
+    }
+  }, 60_000);
+
   it("stops the running rebuild when the client leaves, and leaves no lock", async () => {
     for (let i = 0; i < 1500; i++) {
       writeFileSync(
@@ -342,15 +355,15 @@ describe("a call that waits too long", () => {
     init();
     await fullIndex();
     const db = openDb();
-    db.run("DROP TABLE jsdoc_tags");
-    db.run("CREATE VIEW jsdoc_tags AS SELECT 1");
+    db.run("DROP TABLE decorators");
+    db.run("CREATE VIEW decorators AS SELECT 1");
     setMeta(db, "schema_version", "40");
     closeDb(db);
     startServerIndexing();
     const result = await handleShow({ name: "greet" }, root);
     expect(result.ok).toBe(false);
     expect((result as { error: string }).error).toContain(
-      "use DROP VIEW to delete view jsdoc_tags",
+      "use DROP VIEW to delete view decorators",
     );
     expect(schemaVersion()).toBe("40");
   }, 30_000);

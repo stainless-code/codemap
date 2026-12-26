@@ -127,6 +127,8 @@ All recipes that measure something work like this. Recipes for files compare by 
 
 The other recipes compare by what they found too, and not by the details next to it. An old export without an importer isn't introduced when its own file starts to use it, and a new copy in a file counts, but not another length of an old one.
 
+For `duplicates`, a finding is a function that has a copy. One more copy is one new row, and the copies that were there before don't count, also when you change them all in the same way. The first copy of a function gives two rows, the copy and the original, so that you see what was copied. A function that was a copy already and becomes a copy of something else isn't introduced.
+
 Codemap has coverage and Git history for the current code only. An `introduced` gate on `exports-by-coverage`, `files-by-coverage`, `symbols-by-crap-score` or `churn-complexity` has nothing to compare with, so it can't run, and the answer says why. Use `changed` or `all` there.
 
 ## Limit exported functions without callers

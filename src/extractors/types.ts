@@ -20,10 +20,8 @@ import type {
 import type {
   ParsedAsyncCall,
   ParsedDecorator,
-  ParsedJsdocTag,
   ParsedTryCatch,
 } from "./behavioral";
-import type { ParsedEventedCall } from "./evented-calls";
 import type { ParsedJsxAttribute, ParsedJsxElement } from "./jsx";
 import type { ThisClassTracker } from "./this-class";
 
@@ -100,11 +98,9 @@ export interface ExtractContext {
 
   readonly jsxElements: ParsedJsxElement[];
   readonly jsxAttributes: ParsedJsxAttribute[];
-  readonly eventedCalls: ParsedEventedCall[];
   readonly asyncCalls: ParsedAsyncCall[];
   readonly tryCatchRows: ParsedTryCatch[];
   readonly decorators: ParsedDecorator[];
-  readonly jsdocTags: ParsedJsdocTag[];
 
   moduleHasSideEffects: boolean;
 

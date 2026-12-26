@@ -30,8 +30,8 @@ names no indexed file (with a partial index: no file of the project) is
 refused with the ingested set untouched — check the paths are
 project-relative.
 JSON must be an array of objects with \`file_path\`, \`commit_count\`,
-\`weighted_commits\`, optional \`lines_added\` / \`lines_removed\` (default
-0), \`last_commit_at\` / \`churn_trend\` (\`accelerating\` | \`stable\` |
+\`weighted_commits\`, optional \`lines_added\` / \`lines_removed\` (not
+measured without them), \`last_commit_at\` / \`churn_trend\` (\`accelerating\` | \`stable\` |
 \`cooling\`) / \`computed_at\` (defaults to current time). Run \`codemap\`
 (index) first — an empty index has nothing to apply the rows to.
 

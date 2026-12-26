@@ -4,8 +4,10 @@ export function projectRow(row: unknown, columns: readonly string[]): unknown {
   return Object.fromEntries(columns.map((column) => [column, source[column]]));
 }
 
+const SCOPE_NUMBER = /(\$anon|\$member)_\d+/g;
+
 export function rowKey(row: unknown, columns: readonly string[]): string {
-  return JSON.stringify(projectRow(row, columns));
+  return JSON.stringify(projectRow(row, columns)).replace(SCOPE_NUMBER, "$1");
 }
 
 const POSITION_COLUMN =

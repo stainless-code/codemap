@@ -85,6 +85,11 @@ function normalizeChurnRows(
   return [...byPath.values()];
 }
 
+function parseLines(value: unknown): number | null {
+  const lines = Number(value ?? NaN);
+  return Number.isFinite(lines) ? lines : null;
+}
+
 export function parseChurnJsonPayload(raw: unknown): FileChurnRow[] {
   if (!Array.isArray(raw)) {
     throw new TypeError("churn JSON must be an array of file_churn rows");
@@ -106,8 +111,8 @@ export function parseChurnJsonPayload(raw: unknown): FileChurnRow[] {
       file_path,
       commit_count: Number(r.commit_count) || 0,
       weighted_commits: Number(r.weighted_commits) || 0,
-      lines_added: Number(r.lines_added) || 0,
-      lines_removed: Number(r.lines_removed) || 0,
+      lines_added: parseLines(r.lines_added),
+      lines_removed: parseLines(r.lines_removed),
       last_commit_at:
         r.last_commit_at === null || r.last_commit_at === undefined
           ? null
@@ -241,6 +246,17 @@ export function ingestChurnFromJsonFile(
     }
     replaceFileChurn(db, kept, "config");
     ingested = kept.length;
+    const headResult = spawnSync("git", ["rev-parse", "HEAD"], {
+      cwd: options.projectRoot,
+      env: gitSpawnEnv(options.projectRoot),
+    });
+    if (headResult.status === 0) {
+      const head = headResult.stdout.toString().trim();
+      if (head) {
+        setMeta(db, META_CHURN_INDEXED_COMMIT, head);
+        setMeta(db, META_CHURN_CONFIG_FINGERPRINT, "json|");
+      }
+    }
   }
   pruneFileChurnOrphans(db);
   const shadowed =
@@ -249,17 +265,6 @@ export function ingestChurnFromJsonFile(
         "SELECT COUNT(*) AS n FROM file_churn_ingest i WHERE EXISTS (SELECT 1 FROM file_churn f WHERE f.file_path = i.file_path AND f.source <> 'manual')",
       )
       .get()?.n ?? 0;
-  const headResult = spawnSync("git", ["rev-parse", "HEAD"], {
-    cwd: options.projectRoot,
-    env: gitSpawnEnv(options.projectRoot),
-  });
-  if (headResult.status === 0) {
-    const head = headResult.stdout.toString().trim();
-    if (head) {
-      setMeta(db, META_CHURN_INDEXED_COMMIT, head);
-      setMeta(db, META_CHURN_CONFIG_FINGERPRINT, "json|");
-    }
-  }
 
   return {
     ok: true,

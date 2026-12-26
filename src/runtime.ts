@@ -81,10 +81,6 @@ export function getRecipeRecencyEnabled(): boolean {
   return getCodemapConfig().recipeRecency;
 }
 
-export function getHeuristicCallsEnabled(): boolean {
-  return getCodemapConfig().synthesis.heuristicCalls;
-}
-
 export function getApplyAutoApplyRecipes(): readonly string[] | undefined {
   return getCodemapConfig().applyAutoApplyRecipes;
 }

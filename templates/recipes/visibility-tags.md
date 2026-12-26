@@ -6,7 +6,6 @@ identity:
   - name
   - kind
   - visibility
-  - signature
 params:
   - name: visibility
     type: string
