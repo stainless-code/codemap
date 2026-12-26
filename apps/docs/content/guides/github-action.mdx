@@ -36,7 +36,12 @@ Default `mode: audit` uses `github.base_ref` when `audit-base` is empty. On non-
 
 ## Run gates on pull requests
 
-Commit your [gate configuration](/guides/gates) and use Codemap 0.14 or later. Older versions take the limits from the pull request itself.
+To start, `codemap gate --init --write` adds [two gates](/guides/gates#start-with-two-gates) to `.codemap/config.json`:
+
+- **New import cycles** (`circular-imports`, `error`): Which files are in an import cycle now and weren't before?
+- **New complex functions** (`functions-by-cognitive-complexity`, `warning`): Which functions have a cognitive complexity of 25 or more now and hadn't before?
+
+Commit this file, or one with [your own gates](/guides/gates), and use Codemap 0.14 or later. Older versions take the limits from the pull request itself.
 
 ```yaml
 name: Codemap gates

@@ -906,6 +906,312 @@ describe("lost its last use", () => {
   });
 });
 
+describe("packages that a change adds and removes", () => {
+  const manifest = (fields: object) => `${JSON.stringify(fields, null, 2)}\n`;
+  const uses = (...names: string[]) =>
+    names.map((name) => `import ${JSON.stringify(name)};\n`).join("");
+  const linesOf = async (root: string) =>
+    ((await answer(root, {})) as string)
+      .split("\n")
+      .filter((line) => line.startsWith("- Package"));
+
+  it("have one entry for each package, with the files that import it now", async () => {
+    const { root } = createProject(
+      {
+        "package.json": manifest({
+          scripts: { lint: "linter ." },
+          dependencies: { old: "1", kept: "1" },
+        }),
+        "a/package.json": manifest({ dependencies: { old: "1" } }),
+        "b/package.json": manifest({ dependencies: { fresh: "1" } }),
+        "a/one.ts": uses("old"),
+        "a/two.ts": uses("old/sub", "kept"),
+        "b/one.ts": uses("fresh"),
+      },
+      {
+        "package.json": manifest({
+          scripts: { lint: "linter ." },
+          dependencies: { kept: "2" },
+          devDependencies: { linter: "1", unused: "1" },
+        }),
+        "a/package.json": manifest({ dependencies: { fresh: "1" } }),
+        "a/one.ts": uses("fresh"),
+      },
+    );
+    const facts = await ask(root);
+    const inRoot = {
+      file_path: "package.json",
+      kinds_before: [],
+      kinds_now: ["devDependencies"],
+    };
+    expect(facts.declared_packages).toEqual([
+      {
+        name: "old",
+        package_files: ["a/package.json", "package.json"].map((file_path) => ({
+          file_path,
+          kinds_before: ["dependencies"],
+          kinds_now: [],
+        })),
+        other_package_files: 0,
+        import_files: 1,
+        undeclared_in: ["a/two.ts"],
+        possible_uses: [],
+        named_in: null,
+      },
+      {
+        name: "fresh",
+        package_files: [
+          {
+            file_path: "a/package.json",
+            kinds_before: [],
+            kinds_now: ["dependencies"],
+          },
+        ],
+        other_package_files: 1,
+        import_files: 1,
+        undeclared_in: [],
+        possible_uses: [],
+        named_in: [],
+      },
+      {
+        name: "linter",
+        package_files: [inRoot],
+        other_package_files: 0,
+        import_files: 0,
+        undeclared_in: [],
+        possible_uses: [],
+        named_in: [{ file_path: "package.json", line_start: 3 }],
+      },
+      {
+        name: "unused",
+        package_files: [inRoot],
+        other_package_files: 0,
+        import_files: 0,
+        undeclared_in: [],
+        possible_uses: [],
+        named_in: [],
+      },
+    ]);
+    expect(await linesOf(root)).toEqual([
+      "- Package `old` removed from `a/package.json` +1: still imported by 1 file without a declaration: `a/two.ts`",
+      "- Package `fresh` added to `a/package.json`, also in 1 other: imported by 1 file",
+      "- Package `linter` added to `package.json` (dev): no import found, named in `package.json:3`",
+      "- Package `unused` added to `package.json` (dev): no import found",
+    ]);
+  });
+
+  it("count an import for the nearest package.json that declares the package or did", async () => {
+    const { root } = createProject(
+      {
+        "package.json": manifest({ dependencies: { shared: "1" } }),
+        "a/package.json": manifest({
+          dependencies: { shared: "1", hoisted: "1" },
+        }),
+        "b/package.json": manifest({ dependencies: { shared: "1" } }),
+        "a/one.ts": uses("shared", "hoisted"),
+        "b/one.ts": uses("shared"),
+        "script.ts": uses("shared"),
+      },
+      {
+        "package.json": manifest({
+          dependencies: { shared: "1", hoisted: "1" },
+        }),
+        "a/package.json": manifest({}),
+      },
+    );
+    expect(await linesOf(root)).toEqual([
+      "- Package `hoisted` removed from `a/package.json`, added to `package.json`: imported by 1 file",
+      "- Package `shared` removed from `a/package.json`, still in 2 others: still imported by 1 file",
+    ]);
+  });
+
+  it("say what moved between kinds, not another version or another order", async () => {
+    const { root } = createProject(
+      {
+        "package.json": manifest({
+          dependencies: { tool: "1", kept: "1", bumped: "1" },
+          devDependencies: { host: "1" },
+        }),
+        "a.ts": uses("tool"),
+      },
+      {
+        "package.json": manifest({
+          dependencies: { bumped: "2", kept: "1" },
+          devDependencies: { host: "1", tool: "1" },
+          peerDependencies: { host: "*" },
+        }),
+      },
+    );
+    expect(await linesOf(root)).toEqual([
+      "- Package `host` added to `peerDependencies` in `package.json`: no import found",
+      "- Package `tool` moved from `dependencies` to `devDependencies` in `package.json`: imported by 1 file",
+    ]);
+  });
+
+  it("aren't listed when their package.json only moved, and follow it otherwise", async () => {
+    const fields = {
+      dependencies: { one: "1", two: "1", three: "1", four: "1" },
+      devDependencies: { five: "1", six: "1" },
+    };
+    const { root } = createProject(
+      { "old/package.json": manifest(fields), "old/a.ts": uses("one") },
+      {},
+    );
+    gitRun(root, "mv", "old", "new");
+    expect((await ask(root)).declared_packages).toEqual([]);
+    const { one: _, ...dependencies } = fields.dependencies;
+    writeProjectFiles(root, {
+      "new/package.json": manifest({ ...fields, dependencies }),
+    });
+    expect(await linesOf(root)).toEqual([
+      "- Package `one` removed from `new/package.json`: still imported by 1 file without a declaration: `new/a.ts`",
+    ]);
+  });
+
+  it("leave out the packages of the project, but not one that became external", async () => {
+    const facts = await change(
+      {
+        "package.json": manifest({ dependencies: { published: "1" } }),
+        "lib/package.json": manifest({ name: "@me/lib" }),
+        "gone/package.json": manifest({ name: "moved-out" }),
+        "app/package.json": manifest({
+          dependencies: { "@me/lib": "workspace:*", "moved-out": "*" },
+        }),
+      },
+      {
+        "package.json": manifest({ dependencies: { "@me/other": "1" } }),
+        "other/package.json": manifest({ name: "@me/other" }),
+        "taken/package.json": manifest({ name: "published" }),
+        "app/package.json": manifest({ dependencies: { "moved-out": "^2" } }),
+      },
+      ["gone/package.json"],
+    );
+    expect(facts.declared_packages).toMatchObject([
+      { name: "moved-out", package_files: [{ file_path: "app/package.json" }] },
+    ]);
+  });
+
+  it("know an alias by the name that the code imports, and @types/x by x", async () => {
+    const { root } = createProject(
+      {
+        "package.json": manifest({
+          dependencies: { typed: "1" },
+          devDependencies: { "@types/typed": "1", "@types/only": "1" },
+        }),
+        "a.ts": `${uses("alias", "typed")}import type { A } from "only";\n`,
+      },
+      {
+        "package.json": manifest({
+          dependencies: { typed: "2", alias: "npm:real@1" },
+        }),
+      },
+    );
+    expect(await linesOf(root)).toEqual([
+      "- Package `@types/only` removed from `package.json` (dev): `only` still imported by 1 file without a declaration: `a.ts`",
+      "- Package `alias` added to `package.json`: imported by 1 file",
+      "- Package `@types/typed` removed from `package.json` (dev): `typed` still imported by 1 file",
+    ]);
+  });
+
+  it("say that no import was found there when another package.json has the package", async () => {
+    const { root } = createProject(
+      {
+        "app/package.json": manifest({ dependencies: { shared: "1" } }),
+        "lib/package.json": manifest({ dependencies: { shared: "1" } }),
+        "lib/a.ts": uses("shared"),
+      },
+      { "app/package.json": manifest({}) },
+    );
+    expect(await linesOf(root)).toEqual([
+      "- Package `shared` removed from `app/package.json`, still in 1 other: no import found there",
+    ]);
+  });
+
+  it("say where a file that isn't read may import them", async () => {
+    const { root } = createProject(
+      {
+        "package.json": manifest({ dependencies: { gone: "1", used: "1" } }),
+        "View.vue": '<script setup>\nimport a from "gone/sub";\n</script>\n',
+        "Text.vue": "<template>gone used</template>\n",
+        "a.ts": uses("used"),
+      },
+      {
+        "package.json": manifest({}),
+        "style.scss": 'a {\n}\n@import "~gone/theme";\n',
+      },
+    );
+    expect(await linesOf(root)).toEqual([
+      "- Package `used` removed from `package.json`: still imported by 1 file without a declaration: `a.ts`",
+      "- Package `gone` removed from `package.json`: no import found, may be imported in `View.vue:2`, `style.scss:3`",
+    ]);
+  });
+
+  it("say where an import may mean a package or the module of Node with that name", async () => {
+    const { root } = createProject(
+      {
+        "package.json": manifest({ dependencies: { buffer: "1" } }),
+        "a.ts": uses("node:buffer", "x"),
+        "b.ts": uses("x", "buffer", "buffer/"),
+      },
+      { "package.json": manifest({}) },
+    );
+    expect(await linesOf(root)).toEqual([
+      "- Package `buffer` removed from `package.json`: no import found, may be imported in `b.ts:2`",
+    ]);
+  });
+
+  it("take their package.json out of the files that weren't compared", async () => {
+    const facts = await change(
+      {
+        "package.json": manifest({}),
+        "bumped/package.json": manifest({ dependencies: { a: "1" } }),
+        "broken/package.json": manifest({ dependencies: { a: "1" } }),
+        "gone/package.json": manifest({ dependencies: { a: "1" } }),
+      },
+      {
+        "package.json": manifest({ dependencies: { b: "1" } }),
+        "bumped/package.json": manifest({ dependencies: { a: "2" } }),
+        "broken/package.json": '{ "dependencies": { \n',
+        "new/package.json": manifest({ dependencies: { c: "1" } }),
+      },
+      ["gone/package.json"],
+    );
+    const names = facts.declared_packages.map(({ name }) => name);
+    expect(names).toEqual(["b", "c", "a"]);
+    expect(facts.files).toMatchObject({ changed: 5, compared: 3 });
+    expect(facts.unknown).toMatchObject({
+      without_code: [{ extension: ".json", files: 1 }],
+      not_parsed: ["broken/package.json"],
+    });
+  });
+
+  it("are none without a package.json", async () => {
+    const { root } = createProject(
+      { "a.ts": uses("x") },
+      { "a.ts": "export {};\n" },
+      ["package.json"],
+    );
+    commitProjectFiles(root, "none", {});
+    writeProjectFiles(root, { "a.ts": uses("x", "y") });
+    expect((await ask(root)).declared_packages).toEqual([]);
+  });
+
+  it("share a line when all facts about them are the same", async () => {
+    const dependencies = Object.fromEntries(
+      Array.from({ length: 14 }, (_, i) => [`p${10 + i}`, "1"]),
+    );
+    const { root } = createProject(
+      { "app/package.json": manifest({ dependencies }), "app.ts": uses("p10") },
+      {},
+      ["app/package.json"],
+    );
+    expect(await linesOf(root)).toEqual([
+      "- Package `p10` removed from `app/package.json`: still imported by 1 file without a declaration: `app.ts`",
+      "- Packages `p11`, `p12`, `p13`, `p14`, `p15`, `p16`, `p17`, `p18`, `p19`, `p20` +3 removed from `app/package.json`: no import found",
+    ]);
+  });
+});
+
 describe("the rest of the project", () => {
   it("compares the names that a package offers, also through export *", async () => {
     const facts = await change(
@@ -1218,6 +1524,7 @@ describe("the answer", () => {
           'import { price } from "./lib/price";\ntest("price", () => price(1));\n',
       },
       {
+        "package.json": '{"dependencies":{"fresh":"1"}}',
         "lib/price.ts":
           "export function price(count: number, rate: number) {\n  if (rate > 1) return count * rate;\n  return count * 2;\n}\nexport function tax() {\n  return 2;\n}\n",
       },
@@ -1245,9 +1552,10 @@ describe("the answer", () => {
   const markdown =
     (): string => `## Changes since \`HEAD\` (${base.slice(0, 8)})
 
-1 file: 1 compared, 0 in tests, 0 not compared.
+2 files: 2 compared, 0 in tests, 0 not compared.
 
 - Exports of \`@me/lib\`: removed \`old\`
+- Package \`fresh\` added to \`package.json\`: no import found
 - Lost the last use: file \`lib/round.ts\`
 
 ### Declarations
@@ -1328,6 +1636,23 @@ Left out: 1 of 2 declarations. The limit -1 lists all.
           { name, file_path: name, files_outside_change: [name] },
         ],
         import_cycles: [{ kind: "static", files: 2, path: name }],
+        declared_packages: [
+          {
+            name,
+            package_files: [
+              {
+                file_path: name,
+                kinds_before: [],
+                kinds_now: ["dependencies"],
+              },
+            ],
+            other_package_files: 1,
+            import_files: 1,
+            undeclared_in: [name],
+            possible_uses: [place],
+            named_in: null,
+          },
+        ],
         lost_last_use: [null, name].map((lost) => ({
           kind: "file",
           name: lost,

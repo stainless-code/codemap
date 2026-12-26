@@ -61,6 +61,7 @@ import {
   findScopedGate,
   formatGateResult,
   gatesToRun,
+  STARTER_GATES_HINT,
   noGatesAtBase,
   GATE_FORMATS,
   requireGateBase,
@@ -1122,12 +1123,13 @@ export async function runPreparedGate(
   const gates = gatesToRun(limits);
   if (base !== undefined && !config.ephemeral) refuseCommittedIndex(config);
   if (gates.length === 0) {
+    const none =
+      base === undefined
+        ? `No gates are configured (looked in ${STATE_CONFIG_BASENAMES.map((basename) => join(config.stateDir, basename)).join(", ")}).`
+        : noGatesAtBase(base.sha);
     const envelope: GateEnvelope = {
       status: "pass",
-      generalWarning:
-        base === undefined
-          ? `No gates are configured (looked in ${STATE_CONFIG_BASENAMES.map((basename) => join(config.stateDir, basename)).join(", ")}).`
-          : noGatesAtBase(base.sha),
+      generalWarning: `${none} ${STARTER_GATES_HINT}`,
       ...(base && { changes: base.changes }),
       gates: [],
     };

@@ -9,7 +9,79 @@ related:
   - /guides/audit-baselines
 ---
 
-Codemap ships no default gates and no built-in policy. You choose the queries, limits, and levels. These presets are examples to copy and adapt, never enabled automatically.
+Codemap ships no default gates and no built-in policy. You choose the queries, limits, and levels. Nothing on this page counts until it is in your config.
+
+## Start with two gates
+
+```bash
+codemap gate --init           # shows the gates and what each one asks, writes nothing
+codemap gate --init --write   # adds them to .codemap/config.json
+codemap gate --base origin/main
+```
+
+- **New import cycles** (`circular-imports`, `error`): Which files are in an import cycle now and weren't before?
+- **New complex functions** (`functions-by-cognitive-complexity`, `warning`): Which functions have a cognitive complexity of 25 or more now and hadn't before?
+
+This is what `--write` adds. It is plain config, so change or delete any line:
+
+```json
+{
+  "gates": [
+    {
+      "name": "New import cycles",
+      "recipe": "circular-imports",
+      "scope": "introduced",
+      "max": 0,
+      "level": "error"
+    },
+    {
+      "name": "New complex functions",
+      "recipe": "functions-by-cognitive-complexity",
+      "params": {
+        "min_score": 25
+      },
+      "scope": "introduced",
+      "max": 0,
+      "level": "warning"
+    }
+  ]
+}
+```
+
+- Your own gates and settings stay as they are. A gate whose name or recipe your config already has is skipped, and the answer says so. A second run changes nothing.
+- A `config.ts` or `config.js` is code, so Codemap doesn't change it and shows what to add. With `--write` it exits with code 1 then, because nothing was written.
+- `--json` gives the same as data: `{config_file, can_write, written, add, skipped}`.
+- The gates count once the config is on the base branch. The pull request that adds them learns what they [find after the merge](#limits-come-from-the-base-branch).
+
+### When to leave one out
+
+- **New import cycles**, when ESLint already runs `import/no-cycle`.
+- **New complex functions**, when Sonar or `eslint-plugin-sonarjs` already checks it. Take another `min_score` when 25 doesn't fit your code.
+
+### What they found in real projects
+
+On 80 merged changes of cal.com, excalidraw and nest, we looked at every row and asked whether a maintainer would want to see it:
+
+| Gate                  | Rows | Not worth a look |
+| --------------------- | ---: | ---------------: |
+| New import cycles     |    0 |                0 |
+| New complex functions |    8 |                2 |
+
+- **The cycle gate never fired.** It is in the set because a missed cycle is serious and gets harder to undo with every change, not because we saw it catch one.
+- **Complexity starts at 25.** At 15, the default of the recipe, there were 21 rows. Of the 19 that two people judged, one found 9 not worth a look.
+- **Three gates are not in the set.** Unused exports (`unimported-exports` without known uses) and `exported-functions-without-callers` found nothing in the 80 changes. `package-mismatches` found one package, and it was a false alarm.
+
+### How long they take
+
+On [cal.com](https://github.com/calcom/cal.com) (6,108 files), for a pull request with 13 changed files, measured on an Apple M2 Pro with Node 26:
+
+| Run                             |  Time |
+| ------------------------------- | ----: |
+| The first one, without an index |  13 s |
+| The next pull request           |   4 s |
+| The same one again              | 0.2 s |
+
+In GitHub Actions every run is a first one, unless you [keep the index between runs](/guides/github-action#keep-the-index-between-runs).
 
 ## Try a preset
 

@@ -54,11 +54,11 @@ codemap gate
 ```
 
 ```text
-No gates are configured (looked in …)
+No gates are configured (looked in …). `codemap gate --init` shows gates to start with.
 Gates: pass
 ```
 
-Codemap has no opinion on how long a function may be, so no finding fails a run until you [write a gate](/guides/gates) or add `--ci` to a command. A gate that fails shows your number: "23 found, your limit is 20".
+Codemap has no opinion on how long a function may be, so no finding fails a run until you [add a gate](/guides/gates) or add `--ci` to a command. A gate that fails shows your number: "23 found, your limit is 20".
 
 Many recipes show only the top of a list. How many rows you get is a parameter, and `row_limit=-1` means all of them where a recipe has it.
 

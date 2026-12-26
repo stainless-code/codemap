@@ -2,6 +2,8 @@ import { extname } from "node:path";
 
 import type { ChangedFile } from "../git-changed";
 import type { ComparedSide, DeclarationChange } from "./change-declarations";
+import { findManifests } from "./missing-data";
+import { isManifest } from "./package-manifests";
 
 const CODE_FILE = /\.[cm]?[jt]sx?$/;
 
@@ -10,7 +12,7 @@ export const compareText = (a: string, b: string): number =>
 
 interface IndexedFile {
   in_tests: boolean;
-  is_broken: number;
+  is_broken: boolean;
 }
 
 function readIndexedFiles(
@@ -23,10 +25,16 @@ function readIndexedFiles(
        FROM json_each(?) wanted CROSS JOIN files f ON f.path = wanted.value`,
     )
     .all(JSON.stringify(paths));
+  const brokenManifests = paths.some(isManifest)
+    ? findManifests(db).broken
+    : [];
   return new Map(
     rows.map(({ path, is_broken }) => [
       path,
-      { in_tests: testFiles.has(path), is_broken },
+      {
+        in_tests: testFiles.has(path) && !isManifest(path),
+        is_broken: is_broken === 1 || brokenManifests.includes(path),
+      },
     ]),
   );
 }
@@ -35,6 +43,7 @@ export function sortChangedFiles(
   now: ComparedSide,
   before: ComparedSide,
   files: readonly ChangedFile[],
+  comparedManifests: ReadonlySet<string>,
 ) {
   const inBase = readIndexedFiles(
     before,
@@ -50,21 +59,25 @@ export function sortChangedFiles(
   const not_parsed: string[] = [];
   const not_in_base_index: string[] = [];
   let tests = 0;
+  const countWithoutCode = (path: string): void => {
+    const extension = extname(path);
+    byExtension.set(extension, (byExtension.get(extension) ?? 0) + 1);
+  };
   for (const file of files) {
     const path = (file.after ?? file.before)!;
     const old = inBase.get(file.before ?? "");
     const current = inNow.get(file.after ?? "");
     const indexed = current ?? old;
-    if (!CODE_FILE.test(path)) {
-      const extension = extname(path);
-      byExtension.set(extension, (byExtension.get(extension) ?? 0) + 1);
-    } else if (indexed === undefined) not_indexed.push(path);
+    if (comparedManifests.has(path)) continue;
+    if (!CODE_FILE.test(path) && !isManifest(path)) countWithoutCode(path);
+    else if (indexed === undefined) not_indexed.push(path);
     else if (indexed.in_tests) tests++;
-    else if (old?.is_broken === 1 || current?.is_broken === 1) {
+    else if (old?.is_broken || current?.is_broken) {
       not_parsed.push(path);
     } else if (file.before !== undefined && old === undefined) {
       not_in_base_index.push(path);
-    } else compared.push(file);
+    } else if (isManifest(path)) countWithoutCode(path);
+    else compared.push(file);
   }
   return {
     compared,

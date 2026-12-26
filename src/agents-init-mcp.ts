@@ -11,8 +11,9 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 
 import {
-  appendToStringArray,
+  appendToArray,
   parseJsonc,
+  readUtf8Strict,
   setObjectMember,
 } from "./agents-init-jsonc";
 import {
@@ -326,17 +327,6 @@ function stableJson(value: unknown): string {
 
 function readJsonFile(path: string): unknown {
   return parseJsonc(readFileSync(path, "utf-8"));
-}
-
-/**
- * Strict UTF-8 read for editing: invalid bytes (a Latin-1 comment, say) refuse
- * the file instead of being silently replaced when written back.
- */
-function readUtf8Strict(path: string): string {
-  const buf = readFileSync(path);
-  const text = new TextDecoder("utf-8", { fatal: true }).decode(buf);
-  const hasBom = buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
-  return hasBom && !text.startsWith("\uFEFF") ? `\uFEFF${text}` : text;
 }
 
 function writeJsonIfChanged(path: string, value: unknown, label: string): void {
@@ -673,7 +663,7 @@ export function upsertClaudeSettingsPermissions(opts: {
     }
   } else {
     try {
-      next = appendToStringArray(
+      next = appendToArray(
         text,
         ["permissions", "allow"],
         CODEMAP_MCP_PERMISSION_ALLOW,

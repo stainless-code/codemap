@@ -30,6 +30,8 @@ import {
   findFilesWithoutChange,
   sortChangedFiles,
 } from "./change-files";
+import { findChangedPackages } from "./change-packages";
+import type { ChangedPackage } from "./change-packages";
 import { readUses } from "./change-uses";
 import type { CallPlace, FoundUses, Uses } from "./change-uses";
 import { findLostUses } from "./lost-uses";
@@ -40,6 +42,7 @@ import { readSnapshot } from "./read-snapshot";
 import { readFunctionPositions } from "./recipe-measure";
 import { createExternalImportCheck } from "./resolution-coverage";
 import { STATE_DIR_DEFAULT } from "./state-dir";
+import { createUnreadSearch } from "./unread-files";
 
 export const DEFAULT_CHANGE_LIMIT = 30;
 
@@ -91,6 +94,7 @@ export interface ChangeFacts {
   package_names: PackageNames[];
   removed_exports_in_use: RemovedExport[];
   import_cycles: ImportCycle[];
+  declared_packages: ChangedPackage[];
   lost_last_use: LostUse[];
   list: DeclarationFacts[];
   left_out: number;
@@ -169,7 +173,19 @@ function describeChange(
   const changedPaths = new Set(
     files.flatMap(({ before, after }) => [before ?? [], after ?? []].flat()),
   );
-  const { compared, tests, ...unread } = sortChangedFiles(now, before, files);
+  const searchUnread = createUnreadSearch(root, db, changedPaths);
+  const packages = findChangedPackages(before, now, files, searchUnread);
+  const comparedManifests = new Set(
+    packages.flatMap(({ package_files }) =>
+      package_files.map(({ file_path }) => file_path),
+    ),
+  );
+  const { compared, tests, ...unread } = sortChangedFiles(
+    now,
+    before,
+    files,
+    comparedManifests,
+  );
   const { changes, only_comments } = compareDeclarations(before, now, compared);
   const ranked = rankChanges(now, before, changes, changedPaths);
   const removedInUse = findRemovedExportsInUse(baseDb, db, changedPaths);
@@ -183,7 +199,7 @@ function describeChange(
     base,
     files: {
       changed: files.length,
-      compared: compared.length,
+      compared: compared.length + comparedManifests.size,
       tests,
       without_changed_declarations: findFilesWithoutChange(compared, changes),
     },
@@ -197,7 +213,8 @@ function describeChange(
     package_names: comparePackageNames(baseDb, db),
     removed_exports_in_use: removedInUse,
     import_cycles: findNewImportCycles(baseDb, db, compared),
-    lost_last_use: findLostUses(before, now, files, changes),
+    declared_packages: packages,
+    lost_last_use: findLostUses(before, now, files, changes, searchUnread),
     list: describeListed(db, root, listed, changedPaths),
     left_out: worthListing.length - listed.length,
     removed_without_use_outside: [...settled].map(

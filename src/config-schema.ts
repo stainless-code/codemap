@@ -413,13 +413,6 @@ function formatCodemapConfigError(error: z.ZodError, config: unknown): string {
     .map((issue) => {
       const path =
         issue.path.length > 0 ? issue.path.map(String).join(".") : "(root)";
-      if (issue.code === "unrecognized_keys" && issue.path.length === 0) {
-        const reasons = issue.keys.flatMap((name) => {
-          const reason = REMOVED_SETTING_REASONS.get(name);
-          return reason ? `. ${reason}. Delete "${name}"` : [];
-        });
-        return `${path}: ${issue.message}${reasons.join("")}`;
-      }
       const [key, index] = issue.path;
       if (
         key === "gates" &&
@@ -448,16 +441,34 @@ function formatCodemapConfigError(error: z.ZodError, config: unknown): string {
 /**
  * Runtime validation for {@link CodemapUserConfig} (from JSON, `defineConfig`, or API).
  *
- * @throws TypeError when the shape is invalid or unknown keys are present.
+ * @throws TypeError when the shape is invalid or unknown keys are present. A setting that was removed only gives a warning.
  */
 export function parseCodemapUserConfig(config: unknown): CodemapUserConfig {
-  const result = codemapUserConfigSchema.safeParse(config);
+  const result = codemapUserConfigSchema.safeParse(
+    withoutRemovedSettings(config),
+  );
   if (!result.success) {
     throw new TypeError(
       `Codemap config: ${formatCodemapConfigError(result.error, config)}`,
     );
   }
   return result.data;
+}
+
+function withoutRemovedSettings(config: unknown): unknown {
+  if (typeof config !== "object" || config === null || Array.isArray(config)) {
+    return config;
+  }
+  const kept = Object.entries(config).filter(([name]) => {
+    const reason = REMOVED_SETTING_REASONS.get(name);
+    if (reason !== undefined) {
+      console.warn(
+        `Codemap config: "${name}" has no effect any more. ${reason}. Delete it.`,
+      );
+    }
+    return reason === undefined;
+  });
+  return Object.fromEntries(kept);
 }
 
 /**

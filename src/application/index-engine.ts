@@ -250,10 +250,18 @@ function persistTierSubstrate(
     insertDecorators(db, relPath, data.decorators, stored);
 }
 
-export function listGitFiles(root: string): Set<string> | undefined {
+export function listGitFiles(
+  root: string,
+  which: "all" | "tracked" = "all",
+): Set<string> | undefined {
   const result = spawnSync(
     "git",
-    ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+    [
+      "ls-files",
+      "--cached",
+      ...(which === "all" ? ["--others", "--exclude-standard"] : []),
+      "-z",
+    ],
     {
       cwd: root,
       encoding: "utf8",
