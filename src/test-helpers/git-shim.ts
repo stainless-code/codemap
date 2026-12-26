@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
 export function replaceGitLog(script: string): () => void {
-  return replaceGit("*--numstat*", script);
+  return replaceGit("*--format=COMMIT*", script);
 }
 
 export function replaceGit(args: string, script: string): () => void {

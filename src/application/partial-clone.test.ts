@@ -17,7 +17,9 @@ import { extractCommitFiles } from "./audit-snapshot";
 const CLI = join(import.meta.dir, "../index.ts");
 const HISTORY =
   "SELECT file_path, commit_count, lines_added, lines_removed, last_commit_at FROM file_churn ORDER BY file_path";
-const NO_LINES = "added and removed lines are not measured";
+const NO_LINES = "Added and removed lines are not measured";
+const NO_CONTENTS = "this clone lacks the contents of old files";
+const TURN_ON = 'set "churn": { "lines": true }';
 const NO_LISTS = "lacks the file lists of old commits";
 const STEPS =
   "complete the clone with `git config --unset remote.origin.partialclonefilter` and `git fetch --refetch`, then run `codemap --full`";
@@ -42,7 +44,9 @@ function row(
   };
 }
 
-function createClone(filter: "blob:none" | "tree:0") {
+const WITH_LINES = JSON.stringify({ churn: { lines: true } });
+
+function createClone(filter: "blob:none" | "tree:0", config = WITH_LINES) {
   const parent = tempDir("partial-clone-");
   const source = join(parent, "source");
   const root = join(parent, "clone");
@@ -61,6 +65,7 @@ function createClone(filter: "blob:none" | "tree:0") {
   commitProjectFiles(source, "side two", { "c.ts": "export const c = 2;\n" });
   gitRun(source, "switch", "-q", "main");
   clonePartially(source, root, filter);
+  writeProjectFiles(root, { ".codemap/config.json": config });
 
   const run = (...args: string[]) => {
     const result = spawnSync(process.execPath, [CLI, "--root", root, ...args], {
@@ -103,8 +108,21 @@ describe("a clone with --filter=blob:none", () => {
       row("b.ts", 1, null, null),
     ]);
     expect(result.stderr).toContain(NO_LINES);
+    expect(result.stderr).toContain(NO_CONTENTS);
     expect(result.stderr).toContain(STEPS);
     expect(countDownloads(root)).toBe(downloads);
+  });
+
+  it("names the setting first when that is off", () => {
+    writeProjectFiles(root, { ".codemap/config.json": "{}" });
+    const result = offline("query", "--json", HISTORY);
+    writeProjectFiles(root, { ".codemap/config.json": WITH_LINES });
+    expect(result.answer()).toEqual([
+      row("a.ts", 2, null, null),
+      row("b.ts", 1, null, null),
+    ]);
+    expect(result.stderr).toContain(TURN_ON);
+    expect(result.stderr).not.toContain(NO_CONTENTS);
   });
 
   it.each([
@@ -119,17 +137,18 @@ describe("a clone with --filter=blob:none", () => {
     expect(stderr.split(NO_LINES)).toHaveLength(isTold ? 2 : 1);
   });
 
-  it("ranks by commits without a message", () => {
+  it("ranks by commits and says that the lines are missing", () => {
     const result = offline("query", "--json", "--recipe", "churn-complexity");
     expect(result.answer()).toMatchObject([
-      { file_path: "a.ts", weighted_commits: 2, churn_complexity_score: 2 },
+      { file_path: "a.ts", churn_complexity_score: 2, lines_added: null },
     ]);
-    expect(result.stderr).not.toContain("This clone lacks");
+    expect(result.stderr).toContain(NO_CONTENTS);
   });
 
   it("fails a gate on lines instead of passing it", () => {
     writeProjectFiles(root, {
       ".codemap/config.json": JSON.stringify({
+        churn: { lines: true },
         gates: [
           {
             name: "Lines",
@@ -140,7 +159,7 @@ describe("a clone with --filter=blob:none", () => {
       }),
     });
     const result = offline("gate");
-    writeProjectFiles(root, { ".codemap/config.json": "{}" });
+    writeProjectFiles(root, { ".codemap/config.json": WITH_LINES });
     expect(result.status).not.toBe(0);
     expect(result.stdout + result.stderr).toContain(NO_LINES);
   });
@@ -176,7 +195,7 @@ describe("a clone with --filter=blob:none", () => {
       row("a.ts", 2, 2, 0),
       row("b.ts", 3, 3, 2),
     ]);
-    expect(result.stderr).not.toContain("This clone lacks");
+    expect(result.stderr).not.toContain(NO_LINES);
   });
 });
 
@@ -238,7 +257,7 @@ it("measures no lines at all once one file lacks old contents", () => {
 describe.each(["blob:none", "tree:0"] as const)(
   "a base commit that Git can't download, with --filter=%s",
   (filter) => {
-    const { offline } = createClone(filter);
+    const { offline } = createClone(filter, "{}");
     beforeAll(() => {
       expect(offline("--full").status).toBe(0);
     });

@@ -693,6 +693,7 @@ async function refreshIndexTables(
         projectRoot: config.root,
         head,
         since: config.churn.since,
+        lines: config.churn.lines,
       });
     }
     beginIndexRebuild(db, config.ephemeral);
@@ -911,6 +912,7 @@ async function refreshIndexTables(
       projectRoot: config.root,
       halfLifeDays: config.churn.halfLifeDays,
       since: config.churn.since,
+      lines: config.churn.lines,
       churnFile: config.churn.file,
       history: await reading.history?.result,
     });

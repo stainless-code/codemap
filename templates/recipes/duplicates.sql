@@ -47,5 +47,5 @@ SELECT
   body_line_count,
   duplicate_count
 FROM places
-WHERE place <= 10
+WHERE place <= 10 OR (SELECT group_limit FROM params) < 0
 ORDER BY repeated_lines DESC, duplicate_count DESC, body_hash, place;

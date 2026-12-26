@@ -9,7 +9,6 @@ const CLI = join(import.meta.dir, "..", "index.ts");
 setDefaultTimeout(60_000);
 
 const FILES: Record<string, string> = {
-  ".codemap/config.json": '{ "synthesis": { "heuristicCalls": true } }\n',
   "src/ui.tsx": `import { motion } from "motion";
 
 export function Tab() {
@@ -145,15 +144,6 @@ describe("JSX tag names", () => {
         (row) => row["file_path"] === "src/ui.tsx" && row["line_start"] === 11,
       ),
     ).toHaveLength(1);
-  });
-
-  it("still sees a member tag as a call of the component", () => {
-    const out = codemap(
-      "query",
-      "--json",
-      "SELECT callee_name FROM calls WHERE provenance = 'heuristic' AND caller_name = 'Page'",
-    );
-    expect(JSON.parse(out.stdout)).toEqual([{ callee_name: "Tab" }]);
   });
 });
 

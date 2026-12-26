@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { DEFAULT_MIN_CLONE_TOKENS } from "./constants";
 import { compileSqliteGlob } from "./glob-match";
+import { REMOVED_SETTING_REASONS } from "./renames";
 
 function testReadsPathIssue(value: string): string | null {
   const trimmed = value.trim();
@@ -250,6 +251,12 @@ export const codemapUserConfigSchema = z
           .describe(
             "Git revision (commit/tag/branch) — only commits after this ref contribute to churn. CLI `--churn-since` overrides.",
           ),
+        lines: z
+          .boolean()
+          .optional()
+          .describe(
+            "Count added and removed lines per file (`file_churn.lines_added` / `lines_removed`, shown by `churn-complexity`). Default `false`, because Git then compares every version of every file. Override at the CLI with `--with-churn-lines` (CLI wins; logs a stderr line on override).",
+          ),
         file: z
           .string()
           .min(1)
@@ -263,18 +270,6 @@ export const codemapUserConfigSchema = z
       .describe(
         "Git churn ingest for `file_churn` (runs after every index pass).",
       ),
-    synthesis: z
-      .object({
-        heuristicCalls: z
-          .boolean()
-          .optional()
-          .describe(
-            "Post-index heuristic `calls` edges: JSX parent→child composition plus EventEmitter handler dispatch (`.on` / `.emit`). Default `false` — AST `calls` row counts unchanged until enabled.",
-          ),
-      })
-      .strict()
-      .optional()
-      .describe("Optional synthesis passes after bindings/call resolve."),
     apply: z
       .object({
         autoApplyRecipes: z
@@ -418,6 +413,13 @@ function formatCodemapConfigError(error: z.ZodError, config: unknown): string {
     .map((issue) => {
       const path =
         issue.path.length > 0 ? issue.path.map(String).join(".") : "(root)";
+      if (issue.code === "unrecognized_keys" && issue.path.length === 0) {
+        const reasons = issue.keys.flatMap((name) => {
+          const reason = REMOVED_SETTING_REASONS.get(name);
+          return reason ? `. ${reason}. Delete "${name}"` : [];
+        });
+        return `${path}: ${issue.message}${reasons.join("")}`;
+      }
       const [key, index] = issue.path;
       if (
         key === "gates" &&

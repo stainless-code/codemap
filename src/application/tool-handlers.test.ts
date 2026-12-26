@@ -11,8 +11,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { z } from "zod";
-
 import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, insertFile, openDb, setMeta } from "../db";
 import { upsertQueryBaseline } from "../db";
@@ -1102,7 +1100,7 @@ describe("handleApplyRows", () => {
         fileHashes: new Map([["src/query.ts", hashContent(source)]]),
       }),
     };
-    const parsed = z.object(applyRowsArgsSchema).parse({
+    const parsed = applyRowsArgsSchema.parse({
       rows: [anchored],
       dry_run: true,
     });

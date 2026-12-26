@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { CodemapUserConfig } from "../config-schema";
+import { REMOVED_SETTING_REASONS } from "../renames";
 import { STATE_CONFIG_BASENAMES, writeToStateDir } from "./state-dir";
 
 export interface EnsureStateConfigResult {
@@ -52,7 +53,10 @@ export async function ensureStateConfig(
     );
     const droppedKeys = Object.keys(result.data).filter((k) => !(k in known));
     for (const k of droppedKeys) {
-      warnings.push(`${path}: unknown key "${k}" pruned`);
+      const reason = REMOVED_SETTING_REASONS.get(k);
+      warnings.push(
+        `${path}: unknown key "${k}" pruned${reason ? `. ${reason}.` : ""}`,
+      );
     }
     const sorted = sortKeys(known);
     const next = `${JSON.stringify(sorted, null, 2)}\n`;

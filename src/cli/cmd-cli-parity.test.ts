@@ -1,7 +1,5 @@
 import { describe, expect, it } from "bun:test";
 
-import { z } from "zod";
-
 import { traceArgsSchema } from "../application/tool-handlers";
 import {
   parseExploreRest,
@@ -143,8 +141,8 @@ describe("parseQueryBatchRest", () => {
 
 describe("composer arg schemas", () => {
   it("traceArgsSchema rejects empty from", () => {
-    expect(
-      z.object(traceArgsSchema).safeParse({ from: "", to: "bar" }).success,
-    ).toBe(false);
+    expect(traceArgsSchema.safeParse({ from: "", to: "bar" }).success).toBe(
+      false,
+    );
   });
 });

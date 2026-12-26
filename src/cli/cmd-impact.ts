@@ -73,13 +73,16 @@ Flags:
 
 Output (JSON, all cases):
   { "target": {...}, "direction": "...", "via": [...], "depth_limit": N,
-    "matches": [ {depth, direction, edge, kind, name?, file_path, ...}, ... ],
+    "matches": [ {depth, direction, edge, kind, name?, file_path, line_start?}, ... ],
     "summary": { "nodes": N, "max_depth_reached": N, "by_kind": {...},
                  "terminated_by": "depth|limit|exhausted" },
     "skipped_backends"?: [ {backend, reason}, ... ],
     "skipped_scope"?: { "reason": "..." },
     "via_base"?: [ {member, file_path, line_start}, ... ],
     "possible_calls"?: { "name": "*.save", "count": N } }
+
+"line_start" is where the match itself is defined. For the line of each call:
+codemap query --recipe find-call-sites --params callee=<name>
 
 For a method: a caller through the interface it implements, or through the base
 method it overrides, has the edge "called_via_base", because the call may run

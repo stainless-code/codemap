@@ -214,7 +214,6 @@ function hopSymbols(
      LEFT JOIN symbols s ON s.id = c.callee_symbol_id
      WHERE c.file_path = ? AND c.line_start = ?
        AND c.caller_name = ? AND c.callee_name = ?
-       AND c.provenance IS NOT 'heuristic'
      ORDER BY c.id`,
   );
   const hops = path.map((hop) =>

@@ -44,6 +44,7 @@ export async function main(): Promise<void> {
     stateDir,
     fts5Cli,
     clonesCli,
+    churnLinesCli,
     churnSinceCli,
     rest,
   } = parseBootstrapArgs(argv);
@@ -798,6 +799,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
     stateDir,
     fts5Cli,
     clonesCli,
+    churnLinesCli,
     churnSinceCli,
     rest,
   });

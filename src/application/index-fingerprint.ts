@@ -374,7 +374,6 @@ export function computeIndexFingerprint(
     skipBundledFiles,
     tsconfigPath,
     fts5,
-    synthesis,
   } = config;
   return {
     extraction: hashContent(
@@ -387,7 +386,6 @@ export function computeIndexFingerprint(
         tsconfigPath && pathInProject(tsconfigPath, archive),
         resolverFingerprint,
         fts5,
-        synthesis.heuristicCalls,
       ]),
     ),
     boundaries: hashContent(JSON.stringify(config.boundaries)),
@@ -397,6 +395,7 @@ export function computeIndexFingerprint(
       JSON.stringify([
         config.churn.halfLifeDays,
         config.churn.since,
+        config.churn.lines,
         config.churn.file,
         fileFingerprint(config.churn.file),
         head,
