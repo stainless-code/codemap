@@ -1,7 +1,11 @@
 import { isAddedWithoutUseOutside } from "./change-facts";
 import type { ChangeFacts, DeclarationFacts, Measured } from "./change-facts";
 import type { CallPlace } from "./change-uses";
+import { fitComment } from "./fit-comment";
+import type { CommentRows } from "./fit-comment";
 import { code } from "./markdown-code";
+
+const COMMAND = "codemap changes --json";
 
 const LISTED = 3;
 
@@ -21,8 +25,7 @@ export function renderChangeFacts(facts: ChangeFacts): string {
     isAddedWithoutUseOutside(listed, listed.used_in) ? "short" : "full",
   );
   const short = groups.get("short") ?? [];
-  const sections = [
-    `## Changes since ${describeBase(base)}`,
+  const sections: (string | CommentRows)[] = [
     describeFiles(facts),
     describeExports(facts),
   ];
@@ -39,13 +42,13 @@ export function renderChangeFacts(facts: ChangeFacts): string {
         .join(
           ", ",
         )}. Order: files outside this change that use it, then difference in lines. A share says how many functions of this project (without tests) have a smaller value.`,
-      (groups.get("full") ?? []).map(describeDeclaration).join("\n"),
+      listOf((groups.get("full") ?? []).map(describeDeclaration)),
     );
   }
   if (short.length > 0) {
     sections.push(
       "### Added, no use outside this change found except in tests, no package entry exports it",
-      short.map(describeAdded).join("\n"),
+      listOf(short.map(describeAdded)),
     );
   }
   if (removed.length > 0) {
@@ -62,8 +65,20 @@ export function renderChangeFacts(facts: ChangeFacts): string {
     );
   }
   sections.push(describeUnknown(facts));
-  return sections.filter(Boolean).join("\n\n");
+  return fitComment(
+    [
+      `## Changes since ${describeBase(base)}`,
+      ...sections.filter(Boolean).flatMap((section) => ["", section]),
+    ],
+    COMMAND,
+  );
 }
+
+const listOf = (lines: string[]): CommentRows => ({
+  lines,
+  total: lines.length,
+  command: COMMAND,
+});
 
 function describeBase({ ref, commit }: ChangeFacts["base"]): string {
   const short = commit.slice(0, 8);

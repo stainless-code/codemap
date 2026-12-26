@@ -38,7 +38,7 @@ Functions that a lazy import (`import("./module")`) can load are left out, also 
 
 Entry files come last. Before them, functions with a measured 0% come first, then those without a measurement. Without any coverage a message says how to load it (`codemap ingest-coverage <coverage-final.json|lcov.info>`, Istanbul or LCOV from any test runner).
 
-If the list is cut at `row_limit`, a message names the total. Another message says that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install (type-only imports aside): code that only these imports use can then be listed too. It also says so when the project has `.vue`, `.svelte`, `.astro` or `.mdx` files whose imports are not read. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`.
+If the list is cut at `row_limit`, a message names the total. Another message says that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install (type-only imports aside): code that only these imports use can then be listed too. It also says so when the project has `.vue`, `.svelte`, `.astro` or `.mdx` files whose imports are not read. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`, and a gate has them in `warnings`.
 
 Exports that a file sets with `module.exports` or `exports.name` are not known. If the project has such files, a message names them. A gate on this recipe fails when they outnumber the files with ES exports.
 

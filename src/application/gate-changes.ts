@@ -27,7 +27,7 @@ export interface GateSettingChange {
 
 /** The new version, tried on the code of this change. It doesn't count yet. */
 export type GateTrial =
-  | { count: number; max: number; warning?: string }
+  | { count: number; max: number; warnings?: string[] }
   | { error: string };
 
 export type GateChange =
@@ -175,9 +175,9 @@ function describeTrial(trial: GateTrial | undefined, hasOldSettings: boolean) {
   const how = hasOldSettings ? " (tried with the old settings)" : "";
   if (trial === undefined) return "It counts after the merge.";
   if ("error" in trial) return `It can't run${how}: ${trial.error}`;
-  const { count, max, warning } = trial;
+  const { count, max, warnings = [] } = trial;
   const counted = `It counts after the merge${how}: ${count} found, limit ${max}.`;
-  return warning === undefined ? counted : `${counted} ${warning}`;
+  return [counted, ...warnings].join(" ");
 }
 
 export function describeGateChanges(

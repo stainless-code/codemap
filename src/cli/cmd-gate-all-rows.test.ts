@@ -17,7 +17,7 @@ type Files = Record<string, string>;
 interface Gate {
   name: string;
   count: number;
-  warning?: string;
+  warnings?: string[];
   rows?: object[];
   actions?: object[];
 }
@@ -96,7 +96,9 @@ it("says in every format that the gate's own row_limit cuts rows", () => {
   const notice = `Gate "g": ${warning}`;
   const as = (format: string) => run(root, "gate", "--format", format).out;
 
-  expect(gateJson(root).gates).toMatchObject([{ count: 70, warning }]);
+  expect(gateJson(root).gates).toMatchObject([
+    { count: 70, warnings: [warning] },
+  ]);
   expect(run(root, "gate").out).toBe(
     `Gates: pass\npass  g (error)  70 found, your limit is 75\n  ${warning}`,
   );
@@ -109,7 +111,7 @@ it("says in every format that the gate's own row_limit cuts rows", () => {
   writeProjectFiles(root, { [CONFIG]: limited(80) });
   const [whole] = gateJson(root).gates;
   expect(whole).toMatchObject({ count: 80, status: "fail" });
-  expect(whole).not.toHaveProperty("warning");
+  expect(whole).not.toHaveProperty("warnings");
 });
 
 const nested = (name: string, depth: number) =>
@@ -139,8 +141,8 @@ describe("an introduced gate", () => {
     const result = answer([...more, 6], [1, ...more.slice(1), 6]);
     expect(countsOf(result)).toEqual({ default: 0, all: 0, "first 50": 1 });
     const [whole, , cut] = result.gates;
-    expect(whole).not.toHaveProperty("warning");
-    expect(cut.warning).toStartWith(
+    expect(whole).not.toHaveProperty("warnings");
+    expect(cut.warnings?.[0]).toStartWith(
       "At the merge base, functions-by-cognitive-complexity shows 50 of 51 rows.",
     );
   });
@@ -148,7 +150,7 @@ describe("an introduced gate", () => {
   it("counts a function that isn't among the first 50", () => {
     const result = answer([...more, 1], [...more, 6]);
     expect(countsOf(result)).toEqual({ default: 1, all: 1, "first 50": 0 });
-    expect(result.gates[2].warning).toStartWith(
+    expect(result.gates[2].warnings?.[0]).toStartWith(
       "functions-by-cognitive-complexity shows 50 of 51 rows.",
     );
   });
@@ -196,11 +198,11 @@ describe("a project recipe", () => {
 
     const { gates, changes } = gateJson(root, "--base", "main");
     expect(gates).toMatchObject([{ name: "names", count: 2 }]);
-    expect(gates[0]).not.toHaveProperty("warning");
+    expect(gates[0]).not.toHaveProperty("warnings");
     expect(changes.gates.map(({ after_merge }: any) => after_merge)).toEqual([
-      { count: 1, max: 5, warning: expect.stringContaining("1 of 2 rows") },
-      { count: 1, max: 5, warning: expect.stringContaining("1 of 2 rows") },
-      { count: 1, max: 5, warning: expect.stringContaining("1 of 2 rows") },
+      { count: 1, max: 5, warnings: [expect.stringContaining("1 of 2 rows")] },
+      { count: 1, max: 5, warnings: [expect.stringContaining("1 of 2 rows")] },
+      { count: 1, max: 5, warnings: [expect.stringContaining("1 of 2 rows")] },
     ]);
   });
 
@@ -211,7 +213,10 @@ describe("a project recipe", () => {
       [CONFIG]: config([gate]),
     });
     expect(gateJson(root).gates).toMatchObject([
-      { count: 1, warning: expect.stringContaining("names shows 1 of 2 rows") },
+      {
+        count: 1,
+        warnings: [expect.stringContaining("names shows 1 of 2 rows")],
+      },
     ]);
   });
 });
@@ -232,10 +237,12 @@ it("counts all rows in changed files, and says how many of them a limit cuts", (
     { count: 50 },
     {
       count: 10,
-      warning: expect.stringContaining("shows 10 of 50 rows in changed files"),
+      warnings: [
+        expect.stringContaining("shows 10 of 50 rows in changed files"),
+      ],
     },
   ]);
-  expect(gates[0]).not.toHaveProperty("warning");
+  expect(gates[0]).not.toHaveProperty("warnings");
 });
 
 it("gives a finding one signal_id, whatever the limit of the list", () => {
@@ -351,7 +358,7 @@ it("counts every row of every bundled recipe that shows only a part by default",
   };
   const cutGates = ({ gates }: { gates: Gate[] }) =>
     gates
-      .filter(({ warning }) => warning !== undefined)
+      .filter(({ warnings }) => warnings !== undefined)
       .map(({ name }) => name);
 
   const whole = answer(() => ({}));

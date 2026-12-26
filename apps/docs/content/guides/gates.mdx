@@ -65,6 +65,19 @@ pass  Unused exports (error)  50 found, your limit is 60
 
 A [project recipe](/recipes#recipes-that-show-only-the-first-rows) names the value that shows all rows. Without it, its default counts, and the answer says when that cuts rows.
 
+## Messages of a gate
+
+A gate shows the same messages as `codemap query` on its recipe or SQL. They don't change whether it passes, but read them before you act on a failure:
+
+```text
+fail  Unused exports (error)  392 found, your limit is 0
+  This list is unsafe: 36 imports of the project's own packages can't be followed to the source, so code that only they use is listed as unused. Top: fastify (18), mongoose (15), fastify/lib/reply.js (1), fastify/lib/symbols.js (1), serve-static (1). If the dependencies aren't installed, install them and run `codemap --full`.
+```
+
+With `--json` they are the list `warnings` of the gate. SARIF, annotations, Markdown and the pull request comment say each message once and name its gates.
+
+When data is missing that the query can't do without, the gate [fails with an error](#gates-that-cant-see-anything) instead.
+
 ## Block introduced circular imports
 
 ```json
@@ -172,7 +185,7 @@ For a project-specific predicate, run `codemap query '<SQL>' --json` first, then
 
 Choose `all` for a repository budget, `introduced` for rows absent at the merge base, or `changed` for findings in touched files. Set `max` to the largest acceptable row count. A failed gate shows both, as in "23 found, your limit is 20". An exceeded `error` gate makes the completed run exit `1`; exceeded `warning` and `note` gates report `warn` and exit `0`. Invalid config and query errors also exit `1`.
 
-Use `codemap gate --base origin/main --format sarif` for SARIF findings, `--format annotations` for GitHub Actions annotations, or `--format markdown` for a PR summary. These are output modes over your queries. See the [gate CLI reference](/reference/cli#gate) for the result envelope and scope details.
+Use `codemap gate --base origin/main --format sarif` for SARIF findings, `--format annotations` for GitHub Actions annotations, or `--format markdown` for a PR summary. These are output modes over your queries. The Markdown always [fits in a GitHub comment](/guides/github-action#length-of-the-comment). See the [gate CLI reference](/reference/cli#gate) for the result envelope and scope details.
 
 ## Cite gate findings
 

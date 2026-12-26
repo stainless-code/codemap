@@ -86,6 +86,18 @@ Error-level violations fail the step by default. Set `fail-on: warning` to fail 
 
 The job needs `pull-requests: write`. Every run posts a new comment.
 
+## Length of the comment
+
+GitHub refuses a comment with more than 65,536 characters. Every Markdown report of Codemap stays below that, so it fits in a job summary too. Codemap leaves out rows, never a result: each gate, audit list or group of findings shows its count and gets the same room for its rows, at most 50 of them. Below its rows it says what is missing:
+
+```text
+- … and 342 more: `codemap gate --json` with the same options lists all
+```
+
+`codemap changes` shows more than 50 declarations when you ask for them with `--limit` and they fit.
+
+With so many gates that not even their names and counts fit, the comment has only the status and the command.
+
 ## Modes
 
 | `mode`    | Behavior                                                                 |

@@ -45,6 +45,10 @@ export interface AnsweredQuery {
   changedFiles: Set<string> | undefined;
 }
 
+interface RecipeQuery extends AnsweredQuery {
+  params: readonly RecipeParam[] | undefined;
+}
+
 export interface AnswerNotices {
   messages: string[];
   notMeasured: string | undefined;
@@ -56,32 +60,22 @@ export function readAnswerNotices(
 ): AnswerNotices {
   const db = openReadonlyDb();
   try {
-    const missing = findMissingData(db, { sql, recipeId, bindValues });
-    const notices = missing.map(({ message }) => message);
-    const isDeadCode =
-      recipeId !== undefined && DEAD_CODE_RECIPES.has(recipeId);
-    if (
+    const params =
+      recipeId === undefined ? undefined : getQueryRecipeParams(recipeId);
+    const query = { sql, recipeId, params, bindValues };
+    const { messages, notMeasured } = findAnswerNotices(
+      db,
+      query,
+      createUnsafeListNotices(root),
+    );
+    const cut =
       recipeId !== undefined &&
       (CUT_RECIPES.has(recipeId) || GROUP_COLUMNS.has(recipeId))
-    ) {
-      notices.push(
-        ...[
-          isDeadCode ? unfollowedImportsNotice(db, root, recipeId) : undefined,
-          isDeadCode ? unreadFilesNotice() : undefined,
-          isDeadCode ? oldIgnoreCommentsNotice(db, recipeId) : undefined,
-          cutNotice(db, {
-            sql,
-            recipeId,
-            params: getQueryRecipeParams(recipeId),
-            bindValues,
-            changedFiles,
-          }),
-        ].filter((notice) => notice !== undefined),
-      );
-    }
+        ? cutNotice(db, { ...query, recipeId, changedFiles })
+        : undefined;
     return {
-      messages: notices,
-      notMeasured: missing.find(({ isBlind }) => isBlind)?.message,
+      messages: cut === undefined ? messages : [...messages, cut],
+      notMeasured,
     };
   } catch (error) {
     throw new Error(
@@ -95,6 +89,41 @@ export function readAnswerNotices(
   } finally {
     closeDb(db, { readonly: true });
   }
+}
+
+export function findAnswerNotices(
+  db: CodemapDatabase,
+  query: Omit<RecipeQuery, "changedFiles">,
+  unsafeListNotices: UnsafeListNotices,
+): AnswerNotices {
+  const missing = findMissingData(db, query);
+  return {
+    messages: [
+      ...missing.map(({ message }) => message),
+      ...unsafeListNotices(db, query.recipeId),
+    ],
+    notMeasured: missing.find(({ isBlind }) => isBlind)?.message,
+  };
+}
+
+export type UnsafeListNotices = (
+  db: CodemapDatabase,
+  recipeId: string | undefined,
+) => string[];
+
+export function createUnsafeListNotices(root: string): UnsafeListNotices {
+  let unfollowed: NamedImport[] | undefined;
+  let unread: { notice: string | undefined } | undefined;
+  return (db, recipeId) => {
+    if (recipeId === undefined || !DEAD_CODE_RECIPES.has(recipeId)) return [];
+    unfollowed ??= findUnfollowedImports(db, root);
+    unread ??= { notice: unreadFilesNotice() };
+    return [
+      unfollowedImportsNotice(unfollowed, recipeId),
+      unread.notice,
+      oldIgnoreCommentsNotice(db, recipeId),
+    ].filter((notice) => notice !== undefined);
+  };
 }
 
 function oldIgnoreCommentsNotice(
@@ -150,7 +179,7 @@ export function cutNotice(
     params = [],
     bindValues,
     changedFiles,
-  }: AnsweredQuery & { recipeId: string; params?: RecipeParam[] | undefined },
+  }: RecipeQuery & { recipeId: string },
 ): string | undefined {
   const position = params.findIndex(({ name }) => isListLimit(name));
   const { name: param, no_limit = -1 } = params[position] ?? {};
@@ -201,11 +230,10 @@ export function cutNotice(
     : undefined;
 }
 
-function unfollowedImportsNotice(
+function findUnfollowedImports(
   db: CodemapDatabase,
   root: string,
-  recipeId: string,
-): string | undefined {
+): NamedImport[] {
   const graph = indexedGraph(db, root);
   const ownPackages = createOwnPackages(root);
   const unfollowedImports = createUnfollowedImports(root, ownPackages, graph);
@@ -217,16 +245,20 @@ function unfollowedImportsNotice(
       packages.set(own.directory, own);
     }
   }
+  return [...packages.values()]
+    .flatMap(unfollowedImports)
+    .filter((entry) => canUseCode(entry, graph));
+}
+
+function unfollowedImportsNotice(
+  unfollowed: readonly NamedImport[],
+  recipeId: string,
+): string | undefined {
   const specifiers = new Map<string, string>();
-  for (const own of packages.values()) {
-    for (const entry of unfollowedImports(own)) {
-      const { file, specifier, isTypeOnly } = entry;
-      if (isTypeOnly && recipeId === "exported-functions-without-callers")
-        continue;
-      if (canUseCode(entry, graph)) {
-        specifiers.set(`${file}\0${specifier}`, specifier);
-      }
-    }
+  for (const { file, specifier, isTypeOnly } of unfollowed) {
+    if (isTypeOnly && recipeId === "exported-functions-without-callers")
+      continue;
+    specifiers.set(`${file}\0${specifier}`, specifier);
   }
   if (specifiers.size === 0) return undefined;
   const top = topSpecifiers([...specifiers.values()])

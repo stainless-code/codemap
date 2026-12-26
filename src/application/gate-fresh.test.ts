@@ -428,7 +428,10 @@ describe("gate transports take their limits from the base", () => {
     const verdict = {
       gates: [
         { count: 80 },
-        { count: 60, warning: expect.stringContaining("shows 60 of 80 rows") },
+        {
+          count: 60,
+          warnings: [expect.stringContaining("shows 60 of 80 rows")],
+        },
       ],
     };
     expect(api).toMatchObject(verdict);

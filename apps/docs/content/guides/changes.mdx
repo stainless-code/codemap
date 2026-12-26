@@ -61,7 +61,7 @@ First come declarations that the most files outside the change use, then those w
 
 Added declarations without a use outside the change, except in tests, and without a package entry come last. Markdown gives them a group of their own with one short line each: name, kind, place, lines, the number of test files that use them, and files where Codemap can't tell. JSON has the same facts for them as for all others.
 
-The list stops at 30 entries, or at `--limit`; `-1` lists all. The last line says how many are missing.
+The list stops at 30 entries, or at `--limit`; `-1` lists all. The last line says how many are missing. Markdown also [stays short enough for a GitHub comment](/guides/github-action#length-of-the-comment) and says below each group how many declarations it leaves out for that; `--limit -1 --json` has all of them.
 
 Markdown names up to three places of use. `--json` has all of them.
 
