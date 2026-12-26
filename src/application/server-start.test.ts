@@ -199,6 +199,19 @@ describe("codemap mcp while the first index run is going on", () => {
     }
   }, 60_000);
 
+  it("ignores the field that Gemini CLI adds to the arguments", async () => {
+    const { client } = await startMcp();
+    try {
+      const { isError } = await client.callTool({
+        name: "show",
+        arguments: { name: "greet", wait_for_previous: true },
+      });
+      expect(isError).toBeUndefined();
+    } finally {
+      await client.close();
+    }
+  }, 60_000);
+
   it("stops the running rebuild when the client leaves, and leaves no lock", async () => {
     for (let i = 0; i < 1500; i++) {
       writeFileSync(

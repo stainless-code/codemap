@@ -1,4 +1,4 @@
-import { z } from "zod";
+import type { z } from "zod";
 
 import {
   exploreArgsSchema,
@@ -196,7 +196,7 @@ export async function runTraceCmd(
 ): Promise<void> {
   try {
     await bootstrapCodemap(opts);
-    const validated = z.object(traceArgsSchema).safeParse({
+    const validated = traceArgsSchema.safeParse({
       from: opts.from,
       to: opts.to,
       max_depth: opts.maxDepth,
@@ -348,7 +348,7 @@ export async function runExploreCmd(
 ): Promise<void> {
   try {
     await bootstrapCodemap(opts);
-    const validated = z.object(exploreArgsSchema).safeParse({
+    const validated = exploreArgsSchema.safeParse({
       names: opts.names,
       depth: opts.depth,
       kind: opts.kindFilter,
@@ -506,7 +506,7 @@ export async function runNodeCmd(
 ): Promise<void> {
   try {
     await bootstrapCodemap(opts);
-    const validated = z.object(nodeArgsSchema).safeParse({
+    const validated = nodeArgsSchema.safeParse({
       name: opts.name,
       kind: opts.kindFilter,
       in: opts.inPath,
