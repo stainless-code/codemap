@@ -32,12 +32,17 @@ import {
   scopeCanBePartial,
 } from "./scoped-index";
 import type { PreparedQueryScope } from "./scoped-index";
-import { withinIndexWait, withOneIndexWait } from "./server-indexing";
+import {
+  isBeforeFirstIndexRun,
+  withinIndexWait,
+  withOneIndexWait,
+} from "./server-indexing";
 import type { IndexWait } from "./server-indexing";
 import type { IndexRefresh } from "./types";
 import {
-  awaitSeenChanges,
+  catchUpWithDisk,
   drainWatchSync,
+  getWatchBatchCount,
   getWatchSyncState,
   isIndexFreshForCall,
 } from "./watcher";
@@ -84,13 +89,8 @@ export async function readFreshLookup<T>(
   if (databasePath === ":memory:") return read(null);
   return withOneIndexWait(async () => {
     if (!needsChurn && isIndexFreshForCall()) {
-      await withinIndexWait(async () => {
-        await awaitSeenChanges();
-        await settleWatcher();
-      });
-      if (isIndexFreshForCall()) {
-        return withCompleteIndex(label, () => read(null));
-      }
+      const watched = await readWatchedIndex(label, () => read(null));
+      if (watched !== undefined) return watched.answer;
     }
     if (autoIndex) {
       return readPreparedQuery(read, { label, scope, readsChurn: needsChurn });
@@ -98,6 +98,33 @@ export async function readFreshLookup<T>(
     return withCompleteIndex(label, async () =>
       read(await readCheckedFreshness(needsChurn)),
     );
+  });
+}
+
+async function readWatchedIndex<T>(
+  label: string,
+  read: () => T | Promise<T>,
+): Promise<{ answer: T } | undefined> {
+  const answer = async () => ({
+    answer: await withCompleteIndex(label, read),
+  });
+  const batches = getWatchBatchCount();
+  const [isCurrent, early] = await Promise.allSettled([
+    isWatchedIndexCurrent(),
+    watcherHasWork() ? undefined : answer(),
+  ]);
+  if (isCurrent.status === "rejected") throw isCurrent.reason;
+  if (!isCurrent.value) return undefined;
+  if (batches !== getWatchBatchCount()) return answer();
+  if (early.status === "rejected") throw early.reason;
+  return early.value ?? answer();
+}
+
+export function isWatchedIndexCurrent(): Promise<boolean> {
+  return withinIndexWait(async () => {
+    if (!isBeforeFirstIndexRun() && !(await catchUpWithDisk())) return false;
+    await settleWatcher();
+    return isIndexFreshForCall();
   });
 }
 
@@ -136,8 +163,7 @@ async function settleWatcher(
   deadline = performance.now() + getCodemapConfig().watchSyncTimeoutMs,
 ): Promise<void> {
   if (!watcherHasWork()) return;
-  await drainWatchSync(deadline - performance.now());
-  if (watcherHasWork()) {
+  if (!(await drainWatchSync(deadline - performance.now()))) {
     throw new Error(
       `Timed out waiting for index sync after ${getCodemapConfig().watchSyncTimeoutMs} ms. Retry after the watcher finishes.`,
     );

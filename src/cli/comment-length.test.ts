@@ -169,6 +169,16 @@ describe("the comment of a gate", () => {
     for (const markdown of gateComments([emoji])) expectFits(markdown);
   });
 
+  it("leaves nothing out when the whole report fits", () => {
+    const gates = numbers(550).map((i) =>
+      failing(`gate ${i}`, "SELECT 'a.ts' AS file_path"),
+    );
+    const [markdown] = gateComments(gates);
+    expectFits(markdown!);
+    expect(markdown).toContain("gate 549");
+    expect(markdown).not.toContain("more");
+  });
+
   it("says so when not even the names of the gates fit", () => {
     const gates = numbers(400).map((i) =>
       failing(`${"long ".repeat(40)}${i}`, "SELECT path FROM files LIMIT 1"),

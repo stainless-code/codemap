@@ -121,7 +121,7 @@ codemap recipes fan-out --json
 
 Browse bundled and project-local recipes by category. A term matches the recipe ID or description without case sensitivity and shows parameters and an example command. Browsing and searching work before indexing.
 
-`--json` returns an array in recipe ID order with the same fields as the MCP and HTTP resource `codemap://recipes`. The entries include category, example, SQL, any declared params, and the planner `anchor` (`symbol` / `file` / `global`). An empty search result returns `[]`.
+`--json` returns an array in recipe ID order with the same fields as the MCP and HTTP resource `codemap://recipes/{id}`. (`codemap://recipes` is a short list: id, one sentence and parameters.) The entries include category, example, SQL, any declared params, and the planner `anchor` (`symbol` / `file` / `global`). An empty search result returns `[]`.
 
 ## Lookups & graphs
 
