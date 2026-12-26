@@ -9,7 +9,7 @@
 | **Point Codemap at another directory** (large app clone, QA target) while hacking in **this** repo — `CODEMAP_*`, `.env`, where `.codemap/index.db` goes | [§ Indexing another project](#indexing-another-project)                           |
 | **Measure SQL vs glob+read+regex** after an index exists — `src/benchmark.ts`, scenarios, fixtures                                                       | [§ The benchmark script](#the-benchmark-script)                                   |
 | **Compare `codemap query` table vs `--json` stdout** (lines/bytes) on an existing index                                                                  | [§ Query stdout (`benchmark:query`)](#query-stdout-table-vs-json-benchmarkquery)  |
-| **Guardrail full-rebuild per-phase walls against a base commit** (local + weekly scheduled)                                                              | [§ Perf baseline (regression guardrail)](#perf-baseline-regression-guardrail)     |
+| **Check that a change makes no job slower**, as every pull request does                                                                                  | [§ The check for time and memory](#the-check-for-time-and-memory)                 |
 | **Measure time and peak memory of a full index** on six repositories, or compare two builds of codemap                                                   | [§ Full index of six repositories](#full-index-of-six-repositories)               |
 | **Measure the everyday jobs** on the same repositories: lookups, updates, the MCP server                                                                 | [§ Everyday jobs on the six repositories](#everyday-jobs-on-the-six-repositories) |
 | **A/B agent eval** — probe, live MCP, and log comparison on fixed probes                                                                                 | [§ Agent eval harness](#agent-eval-harness)                                       |
@@ -200,28 +200,6 @@ The benchmark also measures the cost of keeping the index fresh (3 runs each, sa
 
 **Targeted reindex** (`--files`) is the fastest option when the AI knows which files it modified — it skips git diff and filesystem scanning entirely. Incremental uses DB-sourced `indexedPaths` instead of a full `collectFiles()` glob scan, and passes only changed files to the indexer. Both are fast enough to run after every editing step. Full rebuild is appropriate when switching branches or after a rebase.
 
-## One-file incremental reindex
-
-Run [`scripts/benchmark-incremental.ts`](../scripts/benchmark-incremental.ts) with two built CLI entry points:
-
-```bash
-bun scripts/benchmark-incremental.ts /path/to/before/dist/index.mjs dist/index.mjs
-```
-
-The script generates 2,000 TypeScript files in 500 independent chains. Each chain has a leaf, a named re-export, a star re-export, and a consumer call. Every sample starts with a fresh full index and then edits one leaf. The script checks that the incremental run indexed one file and that the existing consumer's binding points to the moved declaration. It alternates baseline and candidate for five samples each.
-
-For #349, the baseline was `2a08323`, the parent of `8e23821` and a descendant of the #279 implementation. To reproduce phase timings on the baseline, add `performance: wantPerformance,` to the incremental `indexFiles` options next to `existingHashes: diff.existingHashes` in `src/application/run-index.ts` before building. This enables the existing timers. Build both revisions with `bun run build` and use the same Node version for both.
-
-Measured on a 12-core Apple M2 Pro (arm64), macOS 15.8.1, with Node 24.22.3 for the CLI and Bun 1.4.5 for the driver. Values are medians and observed ranges in milliseconds.
-
-| Metric          |        Before |         After |
-| --------------- | ------------: | ------------: |
-| Bindings phase  |       4 (4–4) |       1 (1–1) |
-| Index run total |    32 (31–33) |    27 (26–28) |
-| End-to-end CLI  | 223 (220–250) | 220 (214–243) |
-
-The bindings phase fell by 3 ms and the index run total fell by 5 ms. The bindings timer starts after scope expansion, so the index total also captures the change in scope discovery. The end-to-end ranges overlap. That measurement includes process startup, change discovery, churn ingestion, and reporting.
-
 ## Full index of six repositories
 
 [`scripts/measure-full-index.ts`](../scripts/measure-full-index.ts) makes full indexes of real repositories, from small to huge, and prints the time and peak memory of each phase, the total and the size of the index. It runs a built codemap with Node.
@@ -292,10 +270,11 @@ bun run measure n8n --everyday --build 0.12.0 --build dist/index.mjs   # compare
 One run does these jobs, in this order:
 
 1. **First lookup without an index:** a function by its name, with the recipe `find-call-sites` for its callers and then, again without an index, with `codemap show`.
-2. **On the finished index:** `show`, `impact` (direct callers) and the recipe `fan-in`, which reads the whole repository. First from the command line, then from one running MCP server. The server's time to its first answer counts from the start of its process.
-3. **Updates:** `codemap` after one edited file, a query after that edit was committed, and `codemap` after 200 more edited files.
-4. **A base:** the first `gate --base HEAD` with those 200 edited files, which makes the index of the base commit.
-5. **The MCP server without an index,** from its start to the first right answer.
+2. **A full index,** with clones and then without.
+3. **On the finished index:** `show`, `impact` (direct callers) and the recipe `fan-in`, which reads the whole repository. First from the command line, then from one running MCP server. The server's time to its first answer counts from the start of its process.
+4. **Updates:** `codemap` after one edited file that many others import, a query after that edit was committed, and `codemap` after 100 more edited files.
+5. **A base:** `gate --base HEAD` with those 100 edited files. The first one makes the index of the base commit, the second one uses it again.
+6. **The MCP server without an index,** from its start to the first right answer.
 
 - **Checking for changes:** `query` first looks for changed files, on the command line and in the server. `show` and `impact` answer from the finished index as it is, so their times contain no such check.
 - **Edits** are the same in every run: a small function at the end of the same files. The clone is reset afterwards.
@@ -306,7 +285,7 @@ One run does these jobs, in this order:
 
 ### Codemap 0.12.0, everyday jobs
 
-Version 0.12.0 from npm, measured on 2026-12-23 on the same machine as [the full index](#codemap-0120): Apple M4 Max, Node 24.22.3. Five runs for the first four repositories, three for n8n and vscode; median (lowest–highest). The load average before each run was below 10, and codemap ran with `nice -n 15`.
+Version 0.12.0 from npm, measured on 2026-12-23 on the same machine as [the full index](#codemap-0120): Apple M4 Max, Node 24.22.3. Five runs for the first four repositories, three for n8n and vscode; median (lowest–highest). The load average before each run was below 10, and codemap ran with `nice -n 15`. The jobs were a little different then: 200 edited files instead of 100, no full index and no gate, and the one edited file was the one with the looked-up function.
 
 | Job                                          |          codemap | typescript-eslint |          cal.com |         webpack |              n8n |           vscode |
 | -------------------------------------------- | ---------------: | ----------------: | ---------------: | --------------: | ---------------: | ---------------: |
@@ -344,50 +323,60 @@ Median peak memory of the same runs; 1 GB is 1024³ bytes:
 
 Run it again with `nice -n 15 bun run measure --everyday --max-load 10 --build 0.12.0`.
 
-## Perf baseline (regression guardrail)
+## The check for time and memory
 
-Independent of the consumer-facing scenarios above, the repo carries a **per-phase wall guardrail**. It times the current code against a base commit on the same machine.
+`bun run measure <repository> --check <commit>` compares `dist/index.mjs` with a commit on the same machine and ends with exit code 1 when a job got slower or needs more memory. It runs in two places:
 
-### Mechanism
-
-1. `bun src/index.ts --full --performance` populates [`IndexPerformanceReport`](../src/application/types.ts) with `collect_ms` / `parse_ms` / `insert_ms` / `index_create_ms` / `bindings_ms` / `module_cycles_ms` / `re_export_chains_ms` / `heritage_ms` / `clones_ms` / `total_ms`, **`churn_ms`** (git churn ingest), and the time and peak memory of all other phases.
-2. Setting `CODEMAP_PERFORMANCE_JSON=<path>` as well dumps that report as JSON to `<path>` after the run (no CLI flag added; env-var only). A run with nothing to index writes zeros for the phases that did not run.
-3. [`scripts/check-perf-baseline.ts`](../scripts/check-perf-baseline.ts) (alias `bun run check:perf-baseline`) checks out the commit named in `fixtures/benchmark/perf-baseline.json` into a temporary git worktree and installs its dependencies (through `sfw` when it is on `PATH`). It then indexes that one tree with the base code and with your working copy, `CODEMAP_PERF_RUNS`× each, alternating which goes first. Last, it runs the current code the same number of times with nothing changed, and with clones off and on in fresh state directories. Your own `.codemap/` index is not touched.
-4. It takes the **fastest** run of each side for `collect_ms`, `parse_ms`, `insert_ms`, `index_create_ms`, `bindings_ms`, `churn_ms` and `total_ms`. A phase fails when it is more than 25% **and** more than 10ms slower than the base. `total_ms` also covers work that has no row of its own, such as call resolution.
-5. The clone rows compare **ratios**, not absolute times: `clones_time_ratio` is the median clones-on `total_ms` divided by the median clones-off `total_ms`, and `clones_db_ratio` is the median clones-on database size divided by the median clones-off database size. Each fails above its limit: 1.4× (40% slower or 40% larger), with `CODEMAP_PERF_CLONES_TIME_RATIO_MAX` / `CODEMAP_PERF_CLONES_DB_RATIO_MAX` to override. It also fails when any clones-on run has `clones_ms` 0 (the pass did not run) or when any clones run has no database file (size 0). The ratio uses medians so one stalled run cannot fail it; the absolute phase rows still use the fastest run.
-6. The idle runs (`churn_idle_ms`) have a fixed limit instead: they fail when the fastest one spends more than 50ms in `churn_ms`, which means the idle path reads the git log again.
-7. **Local / scheduled only.** Run it before perf-sensitive PRs; [`.github/workflows/perf-baseline.yml`](../.github/workflows/perf-baseline.yml) runs weekly and on `workflow_dispatch`. It needs the full git history. **Not** on the PR CI path.
-
-### Why this is separate from `src/benchmark.ts`
-
-| Surface                                  | Audience                       | Fixture                                            | Gate?                                         |
-| ---------------------------------------- | ------------------------------ | -------------------------------------------------- | --------------------------------------------- |
-| `bun run benchmark` (`src/benchmark.ts`) | Consumers — speedup claims     | `fixtures/minimal` (or `CODEMAP_BENCHMARK_CONFIG`) | Numbers not perf-gated; job is merge-blocking |
-| `bun run check:perf-baseline`            | Maintainers — regression guard | This repo (self-index)                             | Local + weekly scheduled (not merge-blocking) |
-
-The perf-baseline targets _this_ repo because the bindings/cycles tail is only measurable on a tree with real cross-file edges.
-
-### Tuning knobs
-
-| Env var                              | Default            | Effect                                                 |
-| ------------------------------------ | ------------------ | ------------------------------------------------------ |
-| `CODEMAP_PERF_BASE`                  | the committed base | Any commit, tag or branch to compare against           |
-| `CODEMAP_PERF_RUNS`                  | 5                  | Runs per side; 5 makes 20 full indexes and 5 idle runs |
-| `CODEMAP_PERF_REGRESSION_PCT`        | 25                 | Percent over the base that fails the check             |
-| `CODEMAP_PERF_NOISE_FLOOR_MS`        | 10                 | Slowdowns no larger than this are ignored              |
-| `CODEMAP_PERF_IDLE_CHURN_MAX_MS`     | 50                 | Most `churn_ms` an idle run may spend                  |
-| `CODEMAP_PERF_CLONES_TIME_RATIO_MAX` | 1.4                | Most clones-on/off full-index time ratio               |
-| `CODEMAP_PERF_CLONES_DB_RATIO_MAX`   | 1.4                | Most clones-on/off database size ratio                 |
-
-### Moving the base
-
-The base stays put, so small slowdowns add up until one crosses the limit. After an intentional slowdown (schema bump, dependency upgrade, new indexing pass), merge it, then run this on an up-to-date `main` and commit the changed file:
+| Where                                                                                  | Base             | Repository        |
+| -------------------------------------------------------------------------------------- | ---------------- | ----------------- |
+| Every pull request, job **Time and memory** in [`ci.yml`](../.github/workflows/ci.yml) | the base commit  | typescript-eslint |
+| Every week and by hand, [`speed.yml`](../.github/workflows/speed.yml)                  | the last release | n8n and vscode    |
 
 ```bash
-bun run check:perf-baseline:update
+bun run build
+bun run measure typescript-eslint --check origin/main --runs 6
 ```
 
-It records `HEAD` as the new base and refuses a commit that is not on `origin/main`, because a squash merge would drop it. The base must be able to index itself with `--full --performance`.
+- **Base:** the commit is built in the temporary folder, with its own dependencies. The two builds take turns, and the one that goes first alternates.
+- **Jobs:** a full index, `show`, `impact`, the recipe `fan-in`, an update after one edited file that many others import, an update after 100 edited files, and the first and the second `gate --base`. They are part of [the everyday jobs](#everyday-jobs-on-the-six-repositories), so their answers are checked too. Short jobs run four times in each run.
+- **Time** is the CPU time of the command and its child processes. The fastest run of each side counts, because other load on the machine only adds time.
+- **Memory** is the peak that the system reports for the process, and the median counts, of the four calls of a short job and of the runs.
+- **A job that got worse** is measured in as many runs again. Only when it is still over the limit does the check fail.
+- **The result** is one line for each job: how much worse it got, the limit, for a full index the phase that grew most, and what to do when it is wanted. The time of a single phase has no limit: before a release, compare the phases by hand with [`bun run measure`](#full-index-of-six-repositories).
+
+The weekly run opens the issue “Speed check against the last release fails” with the table, updates it while it is open, and closes it after a green run on `main`. Before a release, start it by hand: [packaging.md § Releases](./packaging.md#releases).
+
+### Limits
+
+All limits are in [`fixtures/benchmark/speed-limits.json`](../fixtures/benchmark/speed-limits.json). To accept a slowdown that is wanted, add an entry in the same pull request. The job has the name from the table, and the reason is for the reviewer. The check stops when the file has an unknown key or job, a number that isn't above 0, or no reason.
+
+```json
+"accepted": [{ "job": "Full index", "cpu_percent": 12, "reason": "#123: a new table for call sites" }]
+```
+
+The number is added to the limit of that job. It counts only against a base that doesn't have the same entry. So it covers this pull request, and the weekly run until the next release, but no later pull request. Empty the list after a release.
+
+### Why these measures
+
+Measured on 2026-12-26 on GitHub's `ubuntu-latest`, always with the same code on both sides:
+
+- **Counted instructions** (`perf stat`) stayed within 0.5 %, but only 3 of 10 runners have the counter.
+- **Wall-clock time** differed by up to 4.2 %, and it also counts waiting for the disk and for other processes.
+- **CPU time and memory**, in the form described above, are what the check uses.
+
+The change that six runs of each side show in the eight jobs on typescript-eslint, lowest to highest:
+
+| Deliberate change | Repeated | CPU time          | Peak memory        |
+| ----------------- | -------: | ----------------- | ------------------ |
+| none              | 10 times | −4.0 % to +2.8 %  | −2.7 % to +1.9 %   |
+| about 10 % slower | 12 times | +3.8 % to +15.3 % |                    |
+| 15 % more memory  | 10 times |                   | +12.5 % to +17.9 % |
+
+So the limits are 5 % for time and 8 % for memory. A slowdown of 10 % in a single job can still slip through: 1 of these 96 jobs stayed below the limit.
+
+On n8n and vscode two runs are enough: in four comparisons without a change, CPU time differed by −4.2 % to +2.8 % and memory by −7.9 % to +2.2 %. One comparison took about 25 minutes for each repository.
+
+A comparison with stored numbers would not work: the same full index took between 4.1 s and 9.6 s, depending on the runner that GitHub gives out.
 
 ### Clone detection cost
 
@@ -405,7 +394,7 @@ Measured on 2026-12-22 with codemap `0.11.7` (PR #489, commit `e02e778797294dade
 | `stainless-code/codemap` |           1.194 |         1.268 |                 18.533 |                          10.8% / 94.6% |
 | `nestjs/nest`            |           1.128 |         1.170 |                  1.496 |                           6.0% / 32.7% |
 
-The budget is **1.4× full-index time and 1.4× database size** versus clones off on the same machine; the weekly perf baseline fails above either. On these runs the largest observed ratios were 1.194× time and 1.268× database size. The budget does not cover the time of an incremental run: the clone pass always runs over the whole token cache, so its time grows with the project.
+The budget is **1.4× full-index time and 1.4× database size** versus clones off on the same machine. No automatic check covers it: before a release, compare “Full index with clones” with “Full index” in [the everyday jobs](#everyday-jobs-on-the-six-repositories) by hand, and the size of the index with the loop below. On these runs the largest observed ratios were 1.194× time and 1.268× database size. The budget does not cover the time of an incremental run: the clone pass always runs over the whole token cache, so its time grows with the project.
 
 How to repeat: check out the recorded commit of each repository, then run the loop below from this repository (on macOS; `/usr/bin/time -l` is used for peak RSS). Alternate off/on order by run number; the state directory is fresh for each full run, and its size is the sum of `index.db`, `index.db-wal`, and `index.db-shm`. For peak RSS, run one full index per mode under `/usr/bin/time -l` with a fresh state directory and read `maximum resident set size` (bytes) from stderr. For incremental, first build one off state directory and one on state directory with a full index, then append a comment to one file (`src/index.ts` for codemap, `packages/common/index.ts` for nest) before each run without `--full`, passing `--performance` and (for the on state) `--with-clones`; omitting `--with-clones` upgrades the run to a full rebuild.
 
@@ -468,12 +457,6 @@ git worktree remove --force "$TMPDIR/codemap-e02e7787"
 rm -rf "$TMPDIR/nest"
 ```
 
-### Why one machine
-
-GitHub's `ubuntu-latest` runners differ too much for a stored timing. On one commit (`dc9f845b`), `total_ms` ran from 3,136 ([run 47935813870](https://github.com/stainless-code/codemap/actions/runs/47935813870)) to 5,876 ([run 50872149943](https://github.com/stainless-code/codemap/actions/runs/50872149943)). Inside one job, three runs can differ by 60% ([run 46523764709](https://github.com/stainless-code/codemap/actions/runs/46523764709): 3,451 to 5,513).
-
-Load only adds time, so the check compares the fastest runs. Resampling the `total_ms` of 13 past jobs, the fastest of five runs crossed the 25% limit by chance about 0.04% of the time, and the median of five about 0.4%. A busy laptop is noisier: close other work or raise `CODEMAP_PERF_RUNS` before trusting a failure.
-
 #### Where the index doesn't help
 
 - **Full-text search by default** — the normal index does not store source text. Use grep/read for raw body searches, or opt in to FTS5 (`--with-fts` / `fts5: true`) when you need body matches joinable with structural tables.
@@ -498,7 +481,7 @@ bun run dev --full
 bun run benchmark
 ```
 
-**CI:** the **Test** job runs `bun run test:agent-eval` after `test:golden` (probe/live scripts accept `--skip-index` when `.codemap/index.db` already exists — see `run-probes.ts`; typically ~1–2 min combined); **Benchmark (fixture)** indexes the same corpus and runs `bun run benchmark`.
+**CI:** the **Test** job runs `bun run test:agent-eval` after `test:golden` (probe/live scripts accept `--skip-index` when `.codemap/index.db` already exists — see `run-probes.ts`; typically ~1–2 min combined).
 
 ### Agent eval harness
 

@@ -231,25 +231,28 @@ jobs:
     if: needs['skip-ci'].outputs.skip != 'true'
     uses: ./.github/workflows/standalone.yml
 
-  benchmark:
-    name: 📊 Benchmark (fixture)
+  speed:
+    name: 📊 Time and memory
     needs: skip-ci
-    if: needs['skip-ci'].outputs.skip != 'true'
+    if: github.event_name == 'pull_request' && needs['skip-ci'].outputs.skip != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - name: Setup
         uses: ./.github/actions/setup
 
-      - name: Index fixture and run benchmark
-        run: |
-          export CODEMAP_ROOT="$GITHUB_WORKSPACE/fixtures/minimal"
-          bun run dev --full
-          bun run benchmark
+      - name: Build
+        run: bun run build
+
+      # GitHub checks out the merge of the pull request: its first parent is the base.
+      - name: Compare with the base commit
+        run: bun run measure typescript-eslint --check HEAD^1 --runs 6
 
   docs:
     name: 📖 Docs site
@@ -372,7 +375,7 @@ jobs:
         docs,
         audit,
         dedupe,
-        benchmark,
+        speed,
         action-smoke,
       ]
     if: always()
@@ -392,7 +395,7 @@ jobs:
             needs.docs.result != 'success' ||
             needs.audit.result != 'success' ||
             needs.dedupe.result != 'success' ||
-            needs.benchmark.result != 'success' ||
+            (github.event_name == 'pull_request' && needs.speed.result != 'success') ||
             needs['action-smoke'].result != 'success'
           )
         run: exit 1
