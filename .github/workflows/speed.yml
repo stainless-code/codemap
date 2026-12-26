@@ -1,0 +1,67 @@
+# Huge repositories, compared with the last release: every week, and by hand before a release.
+# Pull requests have the same check on a smaller repository (ci.yml).
+name: Speed against the last release
+
+on:
+  schedule:
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+
+# Two runs at once could open the issue twice.
+concurrency:
+  group: speed
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  speed:
+    name: 📈 Huge repositories
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+          # The last release is found by its tag.
+          fetch-depth: 0
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Build
+        run: bun run build
+
+      - name: Compare with the last release
+        id: compare
+        run: |
+          set -o pipefail
+          release="$(git describe --tags --abbrev=0 --match '@stainless-code/codemap@*')"
+          echo "Compared with $release." > "$RUNNER_TEMP/report.md"
+          bun run measure n8n vscode --check "$release" --runs 2 | tee -a "$RUNNER_TEMP/report.md"
+
+      - name: Open, update or close the issue
+        if: ${{ !cancelled() && steps.compare.outcome != 'skipped' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OUTCOME: ${{ steps.compare.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: Speed check against the last release fails
+        run: |
+          issue="$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')"
+          if [ "$OUTCOME" = success ]; then
+            if [ -n "$issue" ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+              gh issue close "$issue" --comment "Nothing is worse than the last release any more: [this run]($RUN_URL)."
+            fi
+            exit 0
+          fi
+          sed -i 's/^::error::/- /' "$RUNNER_TEMP/report.md"
+          echo "[This run]($RUN_URL)" >> "$RUNNER_TEMP/report.md"
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --body-file "$RUNNER_TEMP/report.md"
+          else
+            gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/report.md"
+          fi

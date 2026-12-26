@@ -5,7 +5,15 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
-import { failureReason, highest, watchMemory } from "./measure-process";
+import {
+  failureReason,
+  highest,
+  lowest,
+  middle,
+  phaseCosts,
+  readReport,
+  watchMemory,
+} from "./measure-process";
 import type { Cost } from "./measure-process";
 
 export interface KnownAnswers {
@@ -22,7 +30,8 @@ export interface EverydayResult {
   failure?: { reason: string; job: string; detail: string };
 }
 
-const MANY_EDITS = 200;
+const MANY_EDITS = 100;
+const SHORT_JOB_REPEATS = 4;
 const FIRST_ANSWER_LIMIT_MS = 15 * 60_000;
 const RETRY_AFTER_MS = 200;
 const STATE_DIR = ".codemap-measured";
@@ -67,9 +76,12 @@ export function everydayJobs(options: {
   folder: string;
   commit: string;
   known: KnownAnswers;
+  onlyLimited: boolean;
 }) {
-  const { entry, folder, commit, known } = options;
+  const { entry, folder, commit, known, onlyLimited } = options;
+  const repeats = onlyLimited ? SHORT_JOB_REPEATS : 1;
   const stateDir = join(folder, STATE_DIR);
+  const reportPath = `${folder}-performance.json`;
   const jobs: Record<string, Cost> = {};
   const codemap = [entry, "--root", folder, "--state-dir", stateDir];
   let current = "";
@@ -90,6 +102,12 @@ export function everydayJobs(options: {
       throw new JobFailure(`git ${args[0]} failed`, result.stderr);
     }
     return result.stdout;
+  };
+  // Until then, every `git status` reads the files again that are as new as
+  // Git's index: https://git-scm.com/docs/racy-git
+  const letGitSettle = async (): Promise<void> => {
+    await Bun.sleep(1100);
+    git("status", "--porcelain");
   };
   const paths = (output: string) => output.split("\0").filter(Boolean);
 
@@ -123,14 +141,18 @@ export function everydayJobs(options: {
     return found.length > 0 && found.join("\n") === others(callers).join("\n");
   };
 
-  async function runCli(args: string[]): Promise<Cost & { stdout: string }> {
+  async function runCli(
+    args: string[],
+    env: Record<string, string> = {},
+  ): Promise<Cost & { stdout: string }> {
     const start = performance.now();
     const child = Bun.spawn(["node", ...codemap, ...args], {
       cwd: folder,
+      env: { ...process.env, ...env },
       stdout: "pipe",
       stderr: "pipe",
     });
-    const memory = watchMemory(child.pid);
+    const memory = onlyLimited ? undefined : watchMemory(child.pid);
     stopProcess = () => child.kill("SIGKILL");
     try {
       const [stdout, stderr] = await Promise.all([
@@ -146,30 +168,58 @@ export function everydayJobs(options: {
           `${stdout.slice(-1000)}${stderr.slice(-1000)}`,
         );
       }
+      const usage = child.resourceUsage();
       return {
         ms,
-        peak_memory_bytes: highest([
-          memory.peak(),
-          child.resourceUsage()?.maxRSS,
-        ]),
+        cpu_ms: usage && Number(usage.cpuTime.total) / 1000,
+        peak_memory_bytes: highest([memory?.peak(), usage?.maxRSS]),
         stdout,
       };
     } finally {
-      memory.stop();
+      memory?.stop();
       stopProcess = () => {};
     }
   }
 
-  async function job(name: string, run: () => Promise<Cost>): Promise<void> {
+  async function job(
+    name: string,
+    run: () => Promise<Cost>,
+    times = 1,
+  ): Promise<void> {
     current = name;
-    jobs[name] = await run();
+    const costs: Cost[] = [];
+    for (let i = 0; i < times; i++) costs.push(await run());
+    jobs[name] = {
+      ...costs[0]!,
+      ms: Math.min(...costs.map((cost) => cost.ms)),
+      cpu_ms: lowest(costs.map((cost) => cost.cpu_ms)),
+      peak_memory_bytes: middle(costs.map((cost) => cost.peak_memory_bytes)),
+    };
   }
 
-  const cliJob = (name: string, args: string[], isRight: Check) =>
+  const cliJob = (
+    name: string,
+    args: string[],
+    isRight: Check,
+    times = repeats,
+  ) =>
+    job(
+      name,
+      async () => {
+        const { stdout, ...cost } = await runCli(args);
+        assertAnswer(stdout, isRight);
+        return cost;
+      },
+      times,
+    );
+
+  const fullIndexJob = (name: string, ...options: string[]) =>
     job(name, async () => {
-      const { stdout, ...cost } = await runCli(args);
-      assertAnswer(stdout, isRight);
-      return cost;
+      const { stdout: _, ...cost } = await runCli(
+        ["--full", "--performance", ...options],
+        { CODEMAP_PERFORMANCE_JSON: reportPath },
+      );
+      return { ...cost, phases: phaseCosts(readReport(reportPath), cost.ms) };
     });
 
   async function withServer(
@@ -246,54 +296,68 @@ export function everydayJobs(options: {
       (file) =>
         /\.(ts|tsx|js)$/.test(file) &&
         !file.endsWith(".d.ts") &&
-        file !== known.file,
+        file !== known.imported.file,
     );
     const step = Math.max(1, Math.floor(files.length / MANY_EDITS));
     return files.filter((_, i) => i % step === 0).slice(0, MANY_EDITS);
   }
 
-  const updateJob = (name: string, changed: number, isRight: Check) =>
-    job(name, async () => {
-      const { stdout, ...cost } = await runCli([]);
-      const isExpected =
-        stdout.includes(`Incremental: ${changed} changed, 0 deleted`) ||
-        stdout.includes(`${changed} files changed, a full rebuild is faster`);
-      if (!isExpected) {
-        throw new JobFailure("wrong answer", stdout.slice(0, 2000));
-      }
-      const check = await runCli([
-        "query",
-        "--no-auto-index",
-        "--json",
-        EDITED,
-      ]);
-      assertAnswer(check.stdout, isRight);
-      return cost;
-    });
+  const updateJob = (
+    name: string,
+    files: string[],
+    firstId: number,
+    times = 1,
+  ) =>
+    job(
+      name,
+      async () => {
+        for (const [i, file] of files.entries()) edit(file, firstId + i);
+        const { stdout, ...cost } = await runCli([]);
+        const isExpected =
+          stdout.includes(`Incremental: ${files.length} changed, 0 deleted`) ||
+          stdout.includes(
+            `${files.length} files changed, a full rebuild is faster`,
+          );
+        if (!isExpected) {
+          throw new JobFailure("wrong answer", stdout.slice(0, 2000));
+        }
+        const check = await runCli([
+          "query",
+          "--no-auto-index",
+          "--json",
+          EDITED,
+        ]);
+        const edited = [...new Set([known.imported.file, ...files])].sort();
+        assertAnswer(check.stdout, (answer) => {
+          const found = rowsOf(answer).map((row) => String(row.file_path));
+          return [...new Set(found)].sort().join("\n") === edited.join("\n");
+        });
+        return cost;
+      },
+      times,
+    );
 
-  async function runAll(): Promise<void> {
-    const show = ["show", known.symbol, "--json"];
-    const recipe = ["query", "--json", "--recipe"];
-    const impact = { target: known.symbol, direction: "up", depth: 1 };
-    const forget = () => rmSync(stateDir, { recursive: true, force: true });
-
+  async function measureFirstLookups(): Promise<void> {
     await cliJob(
       "First lookup without an index, recipe",
-      [...recipe, "find-call-sites", "--params", `callee=${known.symbol}`],
+      [
+        "query",
+        "--json",
+        "--recipe",
+        "find-call-sites",
+        "--params",
+        `callee=${known.symbol}`,
+      ],
       isImpact,
     );
-    forget();
+    rmSync(stateDir, { recursive: true, force: true });
     await cliJob("First lookup without an index, `show`", show, isLookup);
-    await runCli(["--full"]);
+    await fullIndexJob("Full index with clones", "--with-clones");
+    rmSync(stateDir, { recursive: true, force: true });
+  }
 
-    await cliJob("CLI: symbol lookup", show, isLookup);
-    await cliJob(
-      "CLI: impact",
-      ["impact", known.symbol, "--direction", "up", "--depth", "1", "--json"],
-      isImpact,
-    );
-    await cliJob("CLI: recipe over all files", [...recipe, "fan-in"], isRecipe);
-
+  async function measureServer(): Promise<void> {
+    const impact = { target: known.symbol, direction: "up", depth: 1 };
     await withServer(async (ask) => {
       await job("MCP: start to first answer, with an index", () =>
         ask("show", { name: known.symbol }, isLookup),
@@ -306,9 +370,9 @@ export function everydayJobs(options: {
         ask("query_recipe", { recipe: "fan-in" }, isRecipe),
       );
     });
+  }
 
-    edit(known.file, 0);
-    await updateJob("Update after 1 edited file", 1, isAt(known.file));
+  function commitWithGate(): void {
     writeFileSync(
       join(stateDir, "config.json"),
       JSON.stringify({
@@ -339,34 +403,58 @@ export function everydayJobs(options: {
       "--message",
       "measure",
     );
-    await cliJob(
-      "First query after a commit",
-      ["show", "codemapMeasured0", "--json"],
-      isAt(known.file),
-    );
-    const many = filesToEdit();
-    for (const [i, file] of many.entries()) edit(file, i + 1);
-    await updateJob(
-      `Update after ${many.length} edited files`,
-      many.length,
-      (answer) => {
-        const found = rowsOf(answer).map((row) => String(row.file_path));
-        return (
-          found.sort().join("\n") === [known.file, ...many].sort().join("\n")
-        );
-      },
-    );
-    await cliJob(
-      `First \`gate --base\`, ${many.length} edited files`,
-      ["gate", "--base", "HEAD", "--json"],
-      (answer) => {
-        const { gates } = answer as { gates?: { rows: unknown }[] };
-        const found = rowsOf(gates?.[0]?.rows).map((row) => row.file_path);
-        return found.sort().join("\n") === [...many].sort().join("\n");
-      },
-    );
-    cleanClone();
+  }
 
+  const show = ["show", known.symbol, "--json"];
+
+  async function runAll(): Promise<void> {
+    if (!onlyLimited) await measureFirstLookups();
+    await fullIndexJob("Full index");
+
+    await cliJob("CLI: symbol lookup", show, isLookup);
+    await cliJob(
+      "CLI: impact",
+      ["impact", known.symbol, "--direction", "up", "--depth", "1", "--json"],
+      isImpact,
+    );
+    await cliJob(
+      "CLI: recipe over all files",
+      ["query", "--json", "--recipe", "fan-in"],
+      isRecipe,
+    );
+    if (!onlyLimited) await measureServer();
+
+    const { file } = known.imported;
+    await updateJob("Update after 1 edited file", [file], 0, repeats);
+    commitWithGate();
+    await letGitSettle();
+    if (onlyLimited) {
+      await runCli([]);
+    } else {
+      await cliJob(
+        "First query after a commit",
+        ["show", "codemapMeasured0", "--json"],
+        isAt(file),
+      );
+    }
+    const many = filesToEdit();
+    await updateJob("Update after many edited files", many, 1);
+    const gate = (name: string, times: number) =>
+      cliJob(
+        `${name} \`gate --base\``,
+        ["gate", "--base", "HEAD", "--json"],
+        (answer) => {
+          const { gates } = answer as { gates?: { rows: unknown }[] };
+          const found = rowsOf(gates?.[0]?.rows).map((row) => row.file_path);
+          return found.sort().join("\n") === [...many].sort().join("\n");
+        },
+        times,
+      );
+    await gate("First", 1);
+    await gate("Second", repeats);
+
+    if (onlyLimited) return;
+    cleanClone();
     await withServer((ask) =>
       job("MCP: start to first answer, without an index", () =>
         ask("show", { name: known.symbol }, isLookup),
@@ -376,7 +464,11 @@ export function everydayJobs(options: {
 
   function cleanClone(): void {
     git("reset", "--quiet", "--hard", commit);
-    for (const written of [stateDir, join(folder, ".codemap/audit-cache")]) {
+    for (const written of [
+      stateDir,
+      reportPath,
+      join(folder, ".codemap/audit-cache"),
+    ]) {
       rmSync(written, { recursive: true, force: true });
     }
   }
@@ -393,6 +485,7 @@ export function everydayJobs(options: {
     async run(): Promise<EverydayResult> {
       cleanClone();
       try {
+        await letGitSettle();
         await runAll();
         return { jobs };
       } catch (error) {
