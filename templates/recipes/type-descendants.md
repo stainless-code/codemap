@@ -3,6 +3,10 @@ anchor: symbol
 plan_scope: descendants
 plan_depth_param: max_depth
 category: Graphs & types
+identity:
+  - descendant_file_path
+  - descendant_name
+  - relation
 params:
   - name: symbol_name
     type: string

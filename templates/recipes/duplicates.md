@@ -1,6 +1,10 @@
 ---
 anchor: global
 category: Code shape
+identity:
+  - file_path
+  - name
+  - kind
 params:
   - name: min_count
     type: number

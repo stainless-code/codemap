@@ -1,6 +1,11 @@
 ---
 anchor: global
 category: Code shape
+identity:
+  - file_path
+  - kind
+  - name
+  - status
 actions:
   - type: review-test-status
     description: "`only`: the other tests of the file may not run. `skipped` and `todo`: this test doesn't run. `conditional`: it runs or not, depending on the condition."

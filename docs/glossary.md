@@ -525,7 +525,7 @@ Any SQL run against `.codemap/index.db` — either a **recipe** (saved SQL by id
 
 ### query baseline
 
-A snapshot of a query result set saved by `codemap query --save-baseline[=<name>]` and replayed by `codemap query --baseline[=<name>]` for added/removed diffs. MCP/HTTP twin: optional `baseline` on `query` / `query_recipe` (explicit name string; incompatible with non-`json` `format` and `group_by`). Stored in the `query_baselines` table inside `<state-dir>/index.db` (default `.codemap/index.db`; no parallel JSON files; survives `--full` and `SCHEMA_VERSION` rebuilds because the table is intentionally absent from `dropAll()`). Default name = `--recipe` id; ad-hoc SQL must pass an explicit name. Diff identity is per-row `JSON.stringify` equality — exact match, no fuzzy "changed" category in v1.
+A snapshot of a query result set saved by `codemap query --save-baseline[=<name>]` and replayed by `codemap query --baseline[=<name>]` for added/removed diffs. MCP/HTTP twin: optional `baseline` on `query` / `query_recipe` (explicit name string; incompatible with non-`json` `format` and `group_by`). Stored in the `query_baselines` table inside `<state-dir>/index.db` (default `.codemap/index.db`; no parallel JSON files; survives `--full` and `SCHEMA_VERSION` rebuilds because the table is intentionally absent from `dropAll()`). Default name = `--recipe` id; ad-hoc SQL must pass an explicit name. Rows are compared by the recipe's [row identity](#row-identity) when it has an `identity:` or `measure:` block, otherwise by exact `JSON.stringify` equality. No "changed" category in v1.
 
 ### query recipe
 
@@ -584,7 +584,7 @@ One record in a SQLite table. Each table has a corresponding TS interface (`File
 
 ### row identity
 
-The projection of a query row onto its identity columns, serialized as `row_key` with `codemap query --json --with-row-keys`. Recipes can declare the columns in frontmatter. The default skips line and column positions and integer values in columns named `id` or ending in `_id` (case-insensitive). Multiple rows can share a key by design. For per-occurrence keys, declare an `identity` that uses stable columns to distinguish each occurrence. The introduced gate scope uses these keys as a multiset. Each base occurrence matches one head occurrence with the same key. Any excess head rows count as introduced.
+The projection of a query row onto its identity columns, serialized as `row_key` with `codemap query --json --with-row-keys`. Recipes can declare the columns in frontmatter with `identity:`; without it, a recipe with a `measure:` block uses its `path` and `name` columns. For all other rows, the default skips line and column positions and integer values in columns named `id` or ending in `_id` (case-insensitive). Multiple rows can share a key by design. For per-occurrence keys, declare an `identity` that uses stable columns to distinguish each occurrence. The introduced gate scope uses these keys as a multiset. Each base occurrence matches one head occurrence with the same key. Any excess head rows count as introduced.
 
 ## S
 

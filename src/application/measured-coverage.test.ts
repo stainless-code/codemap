@@ -74,6 +74,7 @@ describe("coverage for some functions", () => {
       {
         name: "never",
         kind: "function",
+        parent_name: null,
         file_path: "src/a.ts",
         line_start: 2,
         line_end: 2,
@@ -84,6 +85,7 @@ describe("coverage for some functions", () => {
       {
         name: "half",
         kind: "function",
+        parent_name: null,
         file_path: "src/a.ts",
         line_start: 1,
         line_end: 1,

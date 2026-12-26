@@ -1,6 +1,9 @@
 ---
 anchor: global
 category: Symbol & reference lookup
+identity:
+  - name
+  - kind
 params:
   - name: entry
     type: string

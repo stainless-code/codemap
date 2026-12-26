@@ -2,6 +2,7 @@
   {
     "name": "labyrinth",
     "kind": "function",
+    "parent_name": null,
     "file_path": "src/lib/complexity-fixture.ts",
     "line_start": 22,
     "line_end": 83,

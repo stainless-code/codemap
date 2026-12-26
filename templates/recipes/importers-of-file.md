@@ -1,6 +1,9 @@
 ---
 anchor: global
 category: Graphs & types
+identity:
+  - file_path
+  - kind
 params:
   - name: target
     type: string

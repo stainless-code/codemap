@@ -118,6 +118,8 @@ Each parameter says one of two things, or the recipe doesn't load:
 
 A fixed `WHERE` or `LIMIT` in the SQL always counts, so write a limit on the list as a parameter.
 
+`path` and `name` also say which rows are the same thing for `introduced` gates, `--baseline` and `signal_id`. If your recipe lists several things under one path and name, such as methods of two classes, add an `identity:` block list with the columns that tell them apart, and leave the numbers out. A recipe without `measure:` whose rows hold a reason, a count or another detail needs an `identity:` too; else a changed detail makes the row a new one.
+
 ## Anchors and `--print-plan`
 
 Every recipe declares what it is anchored on in `<id>.md` frontmatter:
