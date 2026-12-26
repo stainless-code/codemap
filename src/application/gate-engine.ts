@@ -193,9 +193,17 @@ function evaluateGate(
     params: recipe?.params,
     bindValues: bindValues ?? [],
   };
-  const findCut = (db: CodemapDatabase, onlyFiles?: Set<string>) =>
+  const findCut = (
+    db: CodemapDatabase,
+    listed: unknown[],
+    onlyFiles?: Set<string>,
+  ) =>
     recipe &&
-    cutNotice(db, { ...query, recipeId: recipe.id, changedFiles: onlyFiles });
+    cutNotice(
+      db,
+      { ...query, recipeId: recipe.id, changedFiles: onlyFiles },
+      listed,
+    );
   let rows: unknown[] = [];
   let warnings: string[] = [];
   let invalidRows = false;
@@ -221,6 +229,7 @@ function evaluateGate(
         let selected: unknown[] = found;
         let cut = findCut(
           db,
+          found,
           gate.scope === "changed" ? changedFiles : undefined,
         );
         if (introducedBase !== undefined) {
@@ -238,8 +247,10 @@ function evaluateGate(
           selected = diffRows(baseRows, selected, (row) =>
             queryRowKey(row, recipe?.identity),
           ).added;
-          const cutAtBase = findCut(introducedBase);
-          cut ??= cutAtBase && `At the merge base, ${cutAtBase}`;
+          if (cut === undefined) {
+            const cutAtBase = findCut(introducedBase, baseRows);
+            cut = cutAtBase && `At the merge base, ${cutAtBase}`;
+          }
         }
         if (gate.scope === "changed" && changedFiles !== undefined) {
           // Query's changed-file filter preserves rows without paths. Gates require a match.

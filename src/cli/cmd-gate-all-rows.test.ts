@@ -18,8 +18,11 @@ interface Gate {
   name: string;
   count: number;
   warnings?: string[];
-  rows?: object[];
-  actions?: object[];
+}
+interface Answer {
+  error?: string;
+  gates: (Gate & { rows: Record<string, unknown>[]; actions?: object[] })[];
+  changes?: { gates: { after_merge: object }[] };
 }
 
 const numbers = (count: number) => Array.from({ length: count }, (_, i) => i);
@@ -45,16 +48,17 @@ function run(root: string, ...args: string[]) {
   };
 }
 
+function gateAnswer(root: string, ...args: string[]): Answer {
+  const answer: Answer = JSON.parse(run(root, "gate", "--json", ...args).out);
+  expect(answer.error).toBeUndefined();
+  return answer;
+}
+
 function gateJson(root: string, ...args: string[]) {
-  const { error, gates, changes } = JSON.parse(
-    run(root, "gate", "--json", ...args).out,
-  );
-  expect(error).toBeUndefined();
+  const { gates, changes } = gateAnswer(root, ...args);
   return {
     changes,
-    gates: gates.map(
-      ({ rows: _rows, actions: _actions, ...gate }: Gate) => gate,
-    ) as Gate[],
+    gates: gates.map(({ rows: _rows, actions: _actions, ...gate }) => gate),
   };
 }
 
@@ -199,7 +203,7 @@ describe("a project recipe", () => {
     const { gates, changes } = gateJson(root, "--base", "main");
     expect(gates).toMatchObject([{ name: "names", count: 2 }]);
     expect(gates[0]).not.toHaveProperty("warnings");
-    expect(changes.gates.map(({ after_merge }: any) => after_merge)).toEqual([
+    expect(changes?.gates.map(({ after_merge }) => after_merge)).toEqual([
       { count: 1, max: 5, warnings: [expect.stringContaining("1 of 2 rows")] },
       { count: 1, max: 5, warnings: [expect.stringContaining("1 of 2 rows")] },
       { count: 1, max: 5, warnings: [expect.stringContaining("1 of 2 rows")] },
@@ -217,6 +221,79 @@ describe("a project recipe", () => {
         count: 1,
         warnings: [expect.stringContaining("names shows 1 of 2 rows")],
       },
+    ]);
+  });
+});
+
+describe("a limit that isn't the last LIMIT", () => {
+  const source = {
+    "src/a.ts": unusedExports(3),
+    "src/b.ts": unusedExports(3),
+  };
+  const limits = (...names: string[]) =>
+    `---\nparams:\n${names.map((name) => `  - name: ${name}\n    type: number\n    default: 1\n    no_limit: -1\n`).join("")}---\nNames.\n`;
+  const shows = (count: number, limitNames: string) => ({
+    count,
+    warnings: [
+      expect.stringMatching(
+        new RegExp(`^\\S+ shows ${count} of 6 rows\\. .* ${limitNames}\\.$`),
+      ),
+    ],
+  });
+
+  it("names each limit that cuts rows, and only these", () => {
+    const own = (params: object, i: number) => ({
+      name: `g${i}`,
+      recipe: "by-file",
+      level: "note",
+      params,
+    });
+    const root = project({
+      ...source,
+      ".codemap/recipes/by-file.sql": `WITH params(group_limit, row_limit) AS (SELECT ?, ?),
+first_files AS (
+  SELECT DISTINCT file_path FROM exports ORDER BY 1 LIMIT (SELECT group_limit FROM params)
+)
+SELECT file_path, name FROM exports JOIN first_files USING (file_path)
+ORDER BY 1, 2 LIMIT (SELECT row_limit FROM params)`,
+      ".codemap/recipes/by-file.md": limits("group_limit", "row_limit"),
+      [CONFIG]: config(
+        [
+          {},
+          { row_limit: 2 },
+          { group_limit: 1 },
+          { group_limit: 1, row_limit: 2 },
+          { group_limit: 2, row_limit: 2 },
+        ].map(own),
+      ),
+    });
+    const { gates } = gateJson(root);
+    expect(gates).toMatchObject([
+      { count: 6 },
+      shows(2, "parameter row_limit \\(-1 for all\\)"),
+      shows(3, "parameter group_limit \\(-1 for all\\)"),
+      shows(
+        2,
+        "parameters group_limit \\(-1 for all\\) and row_limit \\(-1 for all\\)",
+      ),
+      shows(2, "parameter row_limit \\(-1 for all\\)"),
+    ]);
+    expect(gates[0]).not.toHaveProperty("warnings");
+  });
+
+  it("counts the rows that come out", () => {
+    const recipe = "unimported-exports";
+    const root = project({
+      ...source,
+      [`.codemap/recipes/${recipe}.sql`]: `WITH first_names AS (
+  SELECT DISTINCT name FROM exports ORDER BY 1 LIMIT ?
+)
+SELECT file_path, name FROM exports JOIN first_names USING (name)`,
+      [`.codemap/recipes/${recipe}.md`]: limits("row_limit"),
+      [CONFIG]: config([{ ...deadCode, params: { row_limit: 2 } }]),
+    });
+    expect(gateJson(root).gates).toMatchObject([
+      shows(4, "parameter row_limit \\(-1 for all\\)"),
     ]);
   });
 });
@@ -323,6 +400,11 @@ const QUESTIONS: Record<string, object> = {
   "public-api": { entry: "src/index.ts" },
 };
 
+const GROUPS: Record<string, string> = {
+  clones: "group_id",
+  duplicates: "body_hash",
+};
+
 it("counts every row of every bundled recipe that shows only a part by default", () => {
   const settings = { clones: { enabled: true } };
   const root = project({
@@ -354,18 +436,28 @@ it("counts every row of every bundled recipe that shows only a part by default",
       params: { ...QUESTIONS[id], ...own(limit) },
     }));
     writeProjectFiles(root, { [CONFIG]: config(gates, settings) });
-    return gateJson(root);
+    return gateAnswer(root);
   };
-  const cutGates = ({ gates }: { gates: Gate[] }) =>
-    gates
-      .filter(({ warnings }) => warnings !== undefined)
-      .map(({ name }) => name);
-
   const whole = answer(() => ({}));
   expect(countsOf(whole)).toEqual(
     countsOf(answer(({ name }) => ({ [name]: -1 }))),
   );
-  expect(cutGates(whole)).toEqual([]);
+  expect(whole.gates.filter(({ warnings }) => warnings !== undefined)).toEqual(
+    [],
+  );
   const first = answer((limit) => ({ [limit.name]: limit.default }));
-  expect(cutGates(first)).toEqual(shortened.map(({ id }) => id));
+  const listed = ({ gates }: Answer, id: string): string => {
+    const { rows } = gates.find(({ name }) => name === id)!;
+    const group = GROUPS[id];
+    const things = group === undefined ? rows : rows.map((row) => row[group]);
+    return new Set(things).size.toLocaleString("en-US");
+  };
+  expect(
+    first.gates.map(({ warnings }) => warnings?.[0]?.split(".")[0]),
+  ).toEqual(
+    shortened.map(({ id }) => {
+      const unit = GROUPS[id] === undefined ? "rows" : "groups";
+      return `${id} shows ${listed(first, id)} of ${listed(whole, id)} ${unit}`;
+    }),
+  );
 }, 120_000);

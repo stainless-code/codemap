@@ -180,54 +180,79 @@ export function cutNotice(
     bindValues,
     changedFiles,
   }: RecipeQuery & { recipeId: string },
+  rows?: readonly unknown[],
 ): string | undefined {
-  const position = params.findIndex(({ name }) => isListLimit(name));
-  const { name: param, no_limit = -1 } = params[position] ?? {};
-  const group =
-    param === "group_limit" ? GROUP_COLUMNS.get(recipeId) : undefined;
-  const unit = group === undefined ? "rows" : "groups";
-  const noLimit = Number(no_limit);
-  const isLimitOfCount =
-    changedFiles === undefined &&
-    (group !== undefined || param === "row_limit");
-  const folderHint = params.some(({ name }) => name === "path_prefix")
-    ? " or pass a folder as path_prefix"
-    : "";
-  const limit = bindValues[position];
-  if (typeof limit !== "number" || limit < 0 || limit === noLimit) {
-    return undefined;
-  }
-  const rows = `(${sql.replace(/;\s*$/, "")}\n)`;
-  const countRows = (rowLimit: number): number => {
-    const values = bindValues.with(position, rowLimit);
-    if (changedFiles === undefined) {
-      const counted = group === undefined ? "*" : `DISTINCT ${group}`;
-      return (
-        db
-          .query<{ n: number }>(`SELECT COUNT(${counted}) AS n FROM ${rows}`)
-          .get(...values)?.n ?? 0
-      );
-    }
-    const found = filterRowsByChangedFiles(
-      db.query(`SELECT * FROM ${rows}`).all(...values),
-      changedFiles,
-    );
+  const limits = params.flatMap(({ name, no_limit = -1 }, index) => {
+    const limit = bindValues[index];
+    const noLimit = Number(no_limit);
+    return isListLimit(name) &&
+      typeof limit === "number" &&
+      limit >= 0 &&
+      limit !== noLimit
+      ? [{ name, index, limit, noLimit }]
+      : [];
+  });
+  const [first] = limits;
+  if (first === undefined) return undefined;
+  const group = limits.every(({ name }) => name === "group_limit")
+    ? GROUP_COLUMNS.get(recipeId)
+    : undefined;
+  const countOf = (found: readonly unknown[]): number => {
+    const counted =
+      changedFiles === undefined
+        ? found
+        : filterRowsByChangedFiles([...found], changedFiles);
     return group === undefined
-      ? found.length
-      : new Set(found.map((row) => (row as Record<string, unknown>)[group]))
+      ? counted.length
+      : new Set(counted.map((row) => (row as Record<string, unknown>)[group]))
           .size;
   };
+  const list = `(${sql.replace(/;\s*$/, "")}\n)`;
+  const countWithout = (lifted: typeof limits): number => {
+    const values = lifted.reduce(
+      (all, { index, noLimit }) => all.with(index, noLimit),
+      bindValues,
+    );
+    if (changedFiles !== undefined) {
+      return countOf(db.query(`SELECT * FROM ${list}`).all(...values));
+    }
+    const counted = group === undefined ? "*" : `DISTINCT ${group}`;
+    return (
+      db
+        .query<{ n: number }>(`SELECT COUNT(${counted}) AS n FROM ${list}`)
+        .get(...values)?.n ?? 0
+    );
+  };
+  const isLimitOfCount =
+    limits.length === 1 &&
+    changedFiles === undefined &&
+    (group !== undefined || first.name === "row_limit");
   let total: number;
   let shown: number;
+  let cutting = limits;
   try {
-    total = countRows(noLimit);
-    shown = isLimitOfCount ? limit : countRows(limit);
+    total = countWithout(limits);
+    if (rows !== undefined) shown = countOf(rows);
+    else shown = isLimitOfCount ? first.limit : countWithout([]);
+    if (total <= shown) return undefined;
+    if (limits.length > 1) {
+      const alone = limits.filter(
+        (limit) => countWithout(limits.filter((one) => one !== limit)) < total,
+      );
+      if (alone.length > 0) cutting = alone;
+    }
   } catch {
     return undefined;
   }
-  return total > shown
-    ? `${recipeId} shows ${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} ${unit}${changedFiles === undefined ? "" : " in changed files"}. For the rest, raise the parameter ${param} (${noLimit} for all)${folderHint}.`
-    : undefined;
+  const unit = group === undefined ? "rows" : "groups";
+  const where = changedFiles === undefined ? "" : " in changed files";
+  const names = cutting
+    .map(({ name, noLimit }) => `${name} (${noLimit} for all)`)
+    .join(" and ");
+  const folderHint = params.some(({ name }) => name === "path_prefix")
+    ? " or pass a folder as path_prefix"
+    : "";
+  return `${recipeId} shows ${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} ${unit}${where}. For the rest, raise the parameter${cutting.length > 1 ? "s" : ""} ${names}${folderHint}.`;
 }
 
 function findUnfollowedImports(
