@@ -15,9 +15,11 @@ was rejected) and the "when **not** to use it" anti-pitch — keep both.
 
 ## Do
 
-- **Lead with the pain, then the mechanism.** "Agents burn tokens scanning files
-  to find one symbol…" → then "`codemap query --json` returns the row in one SQL
-  round-trip."
+- **Lead with the pain, then the mechanism.** "You want to change a function and
+  don't know who calls it." → then "`codemap impact <name>` lists the callers."
+- **No claims about saved tokens or cost.** Our own trial found no winner. Every
+  other number needs a line in
+  [`docs/benchmark.md` § Numbers on the website](../../../docs/benchmark.md#numbers-on-the-website).
 - **Concrete before abstract.** Name `codemap query` / `--recipe` / `createCodemap`
   / `defineConfig` before the coinage "predicate-as-API" or "structural index."
 - **CLI-first AND programmatic.** Show the CLI shape first; pair with the library
@@ -57,8 +59,8 @@ was rejected) and the "when **not** to use it" anti-pitch — keep both.
 - Don't claim Codemap owns semantic search, refactoring, or editor ergonomics —
   peers (LSP, embeddings, verdict linters) own those slots; Codemap owns
   structural facts + predicate-as-API. Say when to reach for something else.
-- Don't hype ("blazing-fast", "revolutionary", "AI-powered"). Indexed queries
-  are sub-ms; let the number and the benchmark carry it.
+- Don't hype ("blazing-fast", "revolutionary", "AI-powered"). Give
+  the measured time of a whole command, not of the SQL inside it.
 - Don't treat store/adapter middlewares as competitors — different problem
   space. Codemap's peers are code-index / agent-context tools; the contrast is
   structural-SQL + recipes vs pre-baked graph verbs / embeddings.

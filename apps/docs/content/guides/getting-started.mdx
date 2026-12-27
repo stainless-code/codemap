@@ -11,16 +11,16 @@ related:
   - /recipes
 ---
 
-Agents burn tokens scanning files to find one symbol. A SQLite index (`.codemap/index.db`) answers the same question in one SQL round-trip.
+Codemap reads the structure of your code into a SQLite file, `.codemap/index.db`. Then one command says where a function is defined or who uses it.
 
 Experimental — the API may change between minor releases. Pin your version.
 
 ## Try it first
 
-Run one query on any JavaScript or TypeScript project. Nothing is installed in the project, and nothing is written to it:
+Run one query on any JavaScript or TypeScript project. Nothing is installed in the project, and nothing is written to it. Replace `yourFunction` with a name from your project:
 
 ```bash
-npx @stainless-code/codemap query --ephemeral --recipe find-references --params name=createCodemap
+npx @stainless-code/codemap query --ephemeral --recipe find-references --params name=yourFunction
 ```
 
 `--ephemeral` keeps the index in memory and drops it after the answer. The common name lookups and `unused-imports` with `in_file` index only [the files they need](/recipes#answers-without-a-full-index), and say how many. Any other query first says that it needs the full index, and then indexes the whole project in memory. To ask more than a few questions, install Codemap and keep the index on disk.
@@ -32,6 +32,8 @@ With npm or Bun — the `codemap` command runs on Node `>=22.14.0`. With only Bu
 ```package-install
 npm i -D @stainless-code/codemap
 ```
+
+In that project, the command is then `npx codemap` (`bunx codemap`, `pnpm exec codemap` or `yarn codemap`). The examples on this site write only `codemap`, which works after `npm i -g @stainless-code/codemap`, with Homebrew and with the standalone installer.
 
 Or run the published binary without adding a dependency — same CLI either way:
 
@@ -77,7 +79,7 @@ Every `codemap` started in the project's root folder — CLI, `mcp`, or `serve` 
 
 The pin wins over an explicit `npx @stainless-code/codemap@1.2.3` too: in a pinned project, change or remove `.codemap/version` to run another version. (The GitHub Action's `version` input is the exception — it wins over the pin; see the [GitHub Action guide](/guides/github-action).)
 
-Pinned downloads use Node's `fetch`, which reads `HTTP_PROXY` / `HTTPS_PROXY` (and `NO_PROXY`) only when the process starts with `NODE_USE_ENV_PROXY=1` (Node 22.21+ and the standalone archive's Node 24; Node 20 does not have it, and `ALL_PROXY` is not read). If a proxy setting applies to the download host and the request fails or times out, the error names the proxy setting, shows the underlying network cause, and suggests installing with npm (`npm i -D @stainless-code/codemap@<version>`) or extracting the release archive into the cache folder above.
+Pinned downloads use Node's `fetch`, which reads `HTTP_PROXY` / `HTTPS_PROXY` (and `NO_PROXY`) only when the process starts with `NODE_USE_ENV_PROXY=1` (Node 22.21+ and the standalone archive's Node 24; `ALL_PROXY` is not read). If a proxy setting applies to the download host and the request fails or times out, the error names the proxy setting, shows the underlying network cause, and suggests installing with npm (`npm i -D @stainless-code/codemap@<version>`) or extracting the release archive into the cache folder above.
 
 ## Index once
 
@@ -85,20 +87,20 @@ Pinned downloads use Node's `fetch`, which reads `HTTP_PROXY` / `HTTPS_PROXY` (a
 codemap
 ```
 
-Default is incremental. Use `codemap --full` for a clean rebuild after a schema bump or when the index looks wrong.
+Default is incremental. After an upgrade, Codemap rebuilds the index by itself when it has to. Use `codemap --full` only when the index looks wrong.
 
 ## First query
 
-Ad-hoc SQL:
+Ad-hoc SQL, again with a name from your project:
 
 ```bash
-codemap query --json "SELECT name, kind, file_path, line_start FROM symbols WHERE name = 'createCodemap'"
+codemap query --json "SELECT name, kind, file_path, line_start FROM symbols WHERE name = 'yourFunction'"
 ```
 
-Or a bundled recipe (no SQL to invent):
+Or a command, without SQL:
 
 ```bash
-codemap show createCodemap --json
+codemap show yourFunction --json
 ```
 
 `--json` is what agents and automation want; omit it for `console.table` in a terminal.

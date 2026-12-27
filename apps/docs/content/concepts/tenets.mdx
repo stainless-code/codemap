@@ -5,7 +5,7 @@ search:
   tags: ["concept"]
 ---
 
-Each rule below comes with an example you can run. The answers are from Codemap 0.14 on its own code, shortened to the columns that matter. To get the same ones, [install Codemap](/guides/getting-started#install) 0.14 or later and check out this version:
+Each rule below comes with an example you can run. The answers are from Codemap 0.16 on its own code, shortened to the columns that matter. To get the same ones, [install Codemap](/guides/getting-started#install) 0.16 or later and check out this version:
 
 ```bash
 git clone --depth 1 --branch '@stainless-code/codemap@0.13.1' https://github.com/stainless-code/codemap
@@ -106,12 +106,12 @@ codemap query --recipe index-summary --json
 ```
 
 ```json
-[{ "calls": 56466, "calls_with_target": 19763, "calls_unresolved": 22145 }]
+[{ "calls": 56466, "calls_with_target": 20571, "calls_unresolved": 21337 }]
 ```
 
-- Codemap couldn't resolve 22145 of these 56466 calls. Most are methods called on a value, where you need the type to know the target. Codemap doesn't work out types.
+- Codemap couldn't resolve 21337 of these 56466 calls. Most are methods called on a value, where you need the type to know the target. Codemap doesn't work out types.
 - It reads the structure of TypeScript, JavaScript and CSS. In shell, Markdown, JSON and YAML files it only counts lines and finds notes such as `TODO`. In `.vue`, `.svelte`, `.astro` and `.mdx` files it reads the imports, and nothing else: not the templates, the components or what the scripts declare. It doesn't read other languages.
 - The index has names, places and short parts of the code, such as signatures and doc comments, but no whole files. [`codemap search`](/guides/search) reads the files themselves to find a text.
 - It knows coverage only when you [load a report](/guides/coverage-churn).
 
-For renames, types or many languages, other tools are better. [When to skip](/concepts/when-to-skip) says which, and [Comparison](/concepts/comparison) names similar ones.
+For types, renaming methods or many languages, other tools are better. [When to skip](/concepts/when-to-skip) says which, and [Comparison](/concepts/comparison) names similar ones.

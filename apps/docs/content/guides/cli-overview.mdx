@@ -69,7 +69,7 @@ codemap show runQueryCmd --source     # with its code
 codemap impact handleQuery            # blast radius (callers / dependents)
 codemap changes --base main           # facts about a change, for a review
 codemap affected --json               # changed sources → tests to run
-codemap trace --from createCodemap --to openDatabase
+codemap trace --from handleQuery --to executeQuery
 codemap explore handleQuery executeQuery --depth 1
 ```
 

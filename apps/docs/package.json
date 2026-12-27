@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "audit": "blume audit --fail-on error --skip BLUME_AUDIT_LINK_TO_BROKEN",
-    "build": "bun scripts/copy-installers.ts && blume build",
+    "audit": "bun scripts/check-addresses.ts && blume audit --fail-on error --skip BLUME_AUDIT_LINK_TO_BROKEN",
+    "build": "bun scripts/copy-installers.ts && blume build && bun scripts/write-addresses.ts",
     "check": "blume check",
     "dev": "blume dev",
     "preview": "blume preview",

@@ -3,6 +3,7 @@ import { orama } from "blume/search";
 import { filesystem, githubReleases } from "blume/sources";
 
 import { CURATED_POPULAR } from "./components/curated-popular";
+import { redirects } from "./redirects";
 
 const title = "Codemap";
 /** Custom `.astro` pages have no frontmatter — name OG cards (else humanized segment). */
@@ -36,6 +37,8 @@ export default defineConfig({
   },
 
   lastModified: "git",
+
+  redirects: redirects.map((redirect) => ({ ...redirect, status: 301 })),
 
   content: {
     sources: [

@@ -10,7 +10,7 @@ Codemap is intentionally narrow. Pick the right tool:
 | Need                                         | Reach for                                      | Reach for Codemap when…                                      |
 | -------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------ |
 | Text over several lines, binary files, replacing text | `ripgrep` / IDE search                | A text and the function it is in — [`search`](/guides/search) |
-| In-editor types / rename / hover             | `tsserver` / LSP                               | Read-side blast radius — `show` / `impact`       |
+| In-editor types / hover, renaming a method   | `tsserver` / LSP                               | Who uses it and what a change reaches (`show`, `impact`), and [renaming](/guides/apply#rename-alias) a function, type or variable in every file |
 | Verdict lints (severity, suppressions, autofix) | knip / jscpd / `eslint --fix`              | Predicate-as-API analysis you compose — recipes + `--format sarif`; `apply` runs **your** diff rows, it doesn’t invent fixes |
 | Semantic / embedding search                  | An embedding index                             | Structural facts only — no LLM-in-the-box                    |
 | Whole-file reading                           | Editor / `Read` tool                           | Paths + line ranges + signatures; agent still reads snippets |

@@ -9,6 +9,8 @@ import UseCases from "./_home/UseCases.astro";
 import Footer from "../components/blume/Footer.astro";
 
 const { config } = data;
+// The server sends /codemap to /codemap/. Every other address has no slash at the end.
+const homeUrl = `${config.site}${import.meta.env.BASE_URL.replace(/\/?$/, "/")}`;
 const pageTitle = `${config.title} — Query your codebase.`;
 
 const copyScript = `(()=>{const CHECK='<svg class="size-4" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="M20 6 9 17l-5-5"/></svg>';document.addEventListener("click",async(e)=>{const b=e.target.closest("[data-blume-copy-install]");if(!b){return;}try{await navigator.clipboard.writeText(b.dataset.command);}catch{return;}const o=b.innerHTML;b.innerHTML=CHECK;setTimeout(()=>{b.innerHTML=o;},1500);});})();`;
@@ -17,6 +19,7 @@ const copyScript = `(()=>{const CHECK='<svg class="size-4" fill="none" height="1
 <PageLayout
   analytics={config.analytics}
   banner={config.banner}
+  canonical={homeUrl}
   favicon={config.favicon}
   appleIcon={config.appleIcon}
   fontCssVars={data.fontCssVars}

@@ -129,7 +129,7 @@ Rows without `evidence_hash` behave exactly as before.
 
 ```bash
 codemap apply migrate-import-source \
-  --params from=@old/pkg,to=@new/pkg \
+  --params old_source=@old/pkg,new_source=@new/pkg \
   --yes --until-empty --max-passes 10
 
 codemap apply rename-preview \

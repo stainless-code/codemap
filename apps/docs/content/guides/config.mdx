@@ -23,31 +23,41 @@ Two cases only give a warning: a setting that an earlier version had, and a wron
 
 ## Minimal shape
 
+In `.codemap/config.json`:
+
+```json
+{
+  "include": ["src/**/*.{ts,tsx}", "src/**/*.css"],
+  "boundaries": [
+    {
+      "name": "ui-cant-touch-server",
+      "from_glob": "src/ui/**",
+      "to_glob": "src/server/**"
+    }
+  ],
+  "rules": [
+    {
+      "kind": "banned-call",
+      "name": "no-console-debug",
+      "from": "src/**",
+      "callee": "console.debug"
+    }
+  ],
+  "entryFiles": ["db/migrations/**", "**/*.credentials.ts"]
+}
+```
+
+The same in `.codemap/config.ts` or `config.js` is `export default { … }`, without an import. When `@stainless-code/codemap` is a dependency of the project, `defineConfig` gives you types in the editor. With only a global install, Homebrew or the standalone installer, this import fails:
+
 ```ts
 import { defineConfig } from "@stainless-code/codemap";
 
 export default defineConfig({
   include: ["src/**/*.{ts,tsx}", "src/**/*.css"],
-  boundaries: [
-    {
-      name: "ui-cant-touch-server",
-      from_glob: "src/ui/**",
-      to_glob: "src/server/**",
-    },
-  ],
-  rules: [
-    {
-      kind: "banned-call",
-      name: "no-console-debug",
-      from: "src/**",
-      callee: "console.debug",
-    },
-  ],
-  entryFiles: ["db/migrations/**", "**/*.credentials.ts"],
 });
 ```
 
-JSON works the same (no `defineConfig`). Setting **`include` replaces** the default glob list entirely — it does not merge. A pattern that ends with `/` or names an existing folder means everything in that folder. When the configured patterns match no file, Codemap says so on stderr and treats query and gate answers as blind — a gate fails instead of passing on an empty index.
+Setting **`include` replaces** the default glob list entirely — it does not merge. A pattern that ends with `/` or names an existing folder means everything in that folder. When the configured patterns match no file, Codemap says so on stderr and treats query and gate answers as blind — a gate fails instead of passing on an empty index.
 
 ## Common knobs
 

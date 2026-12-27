@@ -255,7 +255,7 @@ The next name adds its files to the same index. The first recipe that needs the 
 | `unimported-exports`            | Exports that nothing imports, also not lazily; `used_in_file` tells if only `export` is extra, `exported_by` if a package or an entry file exports the name. Re-exports that no import goes through are listed too |
 | `package-mismatches`            | Packages that are declared and not imported, with the place that names them or the package that needs them as a peer, and packages that are imported and not declared |
 | `rule-violations`               | Imports and calls that break a `boundaries` or `rules` entry of the config, with line and message |
-| `exported-functions-without-callers` | Exported functions that nobody calls, with their measured coverage (null = not measured) |
+| `exported-functions-without-callers` | Exported functions without a call or read in the index that no measured test ran, with their coverage (null = not measured) |
 | `unused-imports`                 | One edit row per import line with unused specifiers removed (structural; not a formatter) |
 
 ## Coverage & churn
@@ -284,14 +284,14 @@ Diff-shape rows (`file_path`, `line_start`, `before_pattern`, `after_pattern`) f
 
 | Id                         | Outcome                                                              |
 | -------------------------- | -------------------------------------------------------------------- |
-| `duplicates`               | Symbols whose `body_hash` collides (identical function bodies)       |
+| `duplicates`               | Functions whose bodies have the same structure; names and values may differ |
 | `clones`                   | Copy-pasted token spans grouped across files (opt-in `clones.enabled`) |
 | `files-by-duplicated-tokens`           | Files ranked by duplicated code tokens (opt-in `clones.enabled`)       |
 | `copies-of-file`           | Where else the code of a file is (opt-in `clones.enabled`)             |
 | `large-functions`          | Functions / methods with `body_line_count` ≥ 50                      |
 | `functions-by-cognitive-complexity` | Functions above cognitive-complexity threshold (default 15); `min_nesting` for deeply nested ones |
 | `find-await-in-loop`       | `await` sites inside loop bodies                                     |
-| `find-swallowed-errors`    | `catch` bodies that only log to `console.*`                          |
+| `find-swallowed-errors`    | `catch` blocks that are empty or only log to `console.*`             |
 | `find-console-calls`    | Every `console.*` call site                                          |
 | `find-skipped-tests`       | `describe.skip` / `it.skip` / `.only` / `.todo` sites                |
 | `files-largest`            | Top files by line count                                              |

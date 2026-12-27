@@ -5,7 +5,7 @@ search:
   tags: ["concept"]
 ---
 
-Default `codemap` is **incremental** — re-parse what changed, keep the rest. Agents should treat results as authoritative only when freshness looks clean.
+Default `codemap` is **incremental** — re-parse what changed, keep the rest.
 
 ## Modes
 
@@ -49,7 +49,7 @@ An answer over MCP or HTTP counts every edit, new file and deleted file that was
 - **When the watcher can't tell**, for example because the system is slow to report, the call checks the files itself, as each command on the command line does.
 - **Queries, recipes, `affected`, `gate`, `verify` and `context`** always check the files themselves.
 
-The question to the watcher takes as long as the system needs to report a change. On macOS that is about 11 ms, and about 50 ms for calls directly after each other.
+The question to the watcher takes as long as the system needs to report a change.
 
 What a server can't promise:
 
@@ -72,7 +72,7 @@ Session bootstrap (`codemap context` / MCP `context`) exposes `index_freshness`:
 | `resolution_coverage` | Resolved / external / unresolved import counts + ratio |
 | `warning`       | Single agent-readable line when something is off     |
 
-If `pending_sync`, wait briefly and retry. If `commit_drift` / `warning`, run `codemap` (or rely on watch) before trusting structural queries. Snippet rows may set `stale: true` when disk drifted past indexed line ranges.
+By default there is nothing to do: commands and servers update the index before they answer. With `autoIndex: false`, wait briefly and retry if `pending_sync` is set, and run `codemap` before you trust an answer if `commit_drift` or `warning` is. Snippet rows may set `stale: true` when disk drifted past indexed line ranges.
 
 `resolution_coverage` explains empty graph results: when most local imports fail to resolve, `impact` / `affected` / `trace` carry a `warning` naming the unresolved ratio instead of silently returning nothing. The same snapshot sits at the top level of `codemap context`; the index summary prints the counts and top unresolved specifiers.
 

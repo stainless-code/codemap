@@ -162,6 +162,17 @@ Median peak memory of the same runs; 1 GB is 1024³ bytes:
 
 Run it again with `nice -n 15 bun run measure --everyday --max-load 10 --build 0.12.0`.
 
+## Numbers on the website
+
+Every number on the website and in the README that says how fast or how good Codemap is has a line here. Without a line, it goes.
+
+| Number                                                                                      | Where                                                        | Source                                                                                                                                                                                                                                                                          | Version | Date       |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---------- |
+| A command takes 0.1 to 0.2 seconds on a project of 1,200 files                              | [Why Codemap](../apps/docs/content/concepts/why-codemap.mdx) | This repository at `5bdb50a7`, 1,207 indexed files, index up to date. Five runs each of `show handleQuery` (0.09 s), `impact handleQuery` (0.10–0.14 s), the recipe `fan-in` (0.11–0.18 s) and `find-references` (0.15–0.18 s) with `/usr/bin/time`. Apple M4 Max, Node 24.22.3 | 0.16.0  | 2026-12-27 |
+| 760 lines, 3223 functions, 163 importers, 4200 lines, 56466 calls of which 21337 unresolved | [Tenets](../apps/docs/content/concepts/tenets.mdx)           | The commands on that page, in a clone of the tag `@stainless-code/codemap@0.13.1` without `node_modules`                                                                                                                                                                        | 0.16.0  | 2026-12-27 |
+
+The time of the SQL inside SQLite is below a millisecond for many lookups. Don't quote it: it leaves out the start of the command and the check for changed files.
+
 ## The check for time and memory
 
 `bun run measure <repository> --check <commit>` compares `dist/index.mjs` with a commit on the same machine and ends with exit code 1 when a job got slower, needs more memory or writes a larger index. It runs in two places:

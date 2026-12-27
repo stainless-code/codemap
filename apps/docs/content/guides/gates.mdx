@@ -349,7 +349,7 @@ Every gate row carries `signal_id` and `evidence_hash`, equal to what `codemap q
 
 ```bash
 codemap query --recipe <id> --params <name>=<value> --surface surface.json
-codemap gate --json
+codemap gate --base origin/main --json
 codemap verify --surface surface.json --cite <signal_id>
 ```
 
@@ -361,7 +361,7 @@ codemap verify --surface surface.json --cite <signal_id>
 When all the failed gates share one query and `params`, you can check a whole report at once:
 
 ```bash
-codemap gate --format markdown > gate.md
+codemap gate --base origin/main --format markdown > gate.md
 codemap verify --surface surface.json --doc gate.md
 ```
 

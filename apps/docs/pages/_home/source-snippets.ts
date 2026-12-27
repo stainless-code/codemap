@@ -8,5 +8,5 @@ export interface CliSnippet {
 export const cliSnippet: CliSnippet = {
   id: "find-references",
   lang: "bash",
-  code: "codemap query --recipe find-references --params name=createCodemap",
+  code: "codemap query --recipe find-references --params name=yourFunction",
 };

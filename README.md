@@ -2,7 +2,7 @@
 
 **Query your codebase.** Local codebase intelligence for AI agents — a SQLite index of symbols, imports, calls, and more structural metadata so agents answer “where / what / who” with **SQL** and recipes instead of scanning the tree.
 
-- **Is** a fast, token-efficient way to navigate **structure**.
+- **Answers from the structure** of your code, and says when it knows that a caller may be missing.
 - **Also** finds a text: `codemap search 'Cannot read'` shows every line with it, and the function it is in.
 
 Codemap measures, you decide: the [tenets](https://stainless-code.com/codemap/concepts/tenets) say what it does and doesn't do, with an example for each.
@@ -13,7 +13,7 @@ Codemap measures, you decide: the [tenets](https://stainless-code.com/codemap/co
 
 ## What you get
 
-Structural questions in **one SQL round-trip** instead of 3–5 file reads — symbol definitions, import direction, components, CSS tokens, `@deprecated` symbols, and more. Named patterns ship as recipes (`codemap query --recipe …`); full catalog and schema live in the docs.
+Structural questions answered with **one query** — symbol definitions, import direction, components, CSS tokens, `@deprecated` symbols, and more. Named patterns ship as recipes (`codemap query --recipe …`); full catalog and schema live in the docs.
 
 ---
 
@@ -68,7 +68,7 @@ codemap query --json --recipe find-references --params name=foo
 codemap query --json "SELECT name, file_path FROM symbols WHERE name = 'foo'"
 codemap query --json --ephemeral "SELECT COUNT(*) FROM symbols"  # in-memory, writes nothing
 codemap gate --init                                          # show gates to start with, --write adds them
-codemap gate --json                                          # evaluate configured gates
+codemap gate --base origin/main --json                       # evaluate the gates for your branch
 codemap show foo
 codemap agents install --detect --mcp                        # a skill and an MCP entry for your coding agents
 ```

@@ -5,7 +5,7 @@ search:
   tags: ["concept"]
 ---
 
-Agents discover code by globbing, grepping, and reading files. On medium TypeScript trees that often means 3–5 tool calls and multi-MB context per structural question. AST-backed facts in `.codemap/index.db` make the answer one SQL (or recipe) round-trip.
+Without an index, an agent finds code by listing, searching and reading files. Codemap parses the code once and keeps what it found in `.codemap/index.db`, so one command, recipe or SQL query answers a question about its structure.
 
 For a text instead of a name, [`codemap search`](/guides/search) reads the files and says which function each line is in.
 
@@ -19,7 +19,7 @@ For a text instead of a name, [`codemap search`](/guides/search) reads the files
 | Where does this error come from? | Grep + read to find the function      | `search`                                          |
 | Heaviest import hubs             | Impractical without a graph           | `fan-in`                                          |
 
-Indexed structural queries stay sub-millisecond on typical trees; the real win for agents is **token cost** — rows instead of whole-file reads, compounded across a session.
+The answers come from the structure of the code, not from matching text. When Codemap knows that a caller may be missing, it says so. No code leaves your machine. On a project with 1,200 files, a command takes 0.1 to 0.2 seconds.
 
 What Codemap does and doesn't do, with an example for each rule: [Tenets](/concepts/tenets).
 
@@ -31,6 +31,6 @@ What Codemap does and doesn't do, with an example for each rule: [Tenets](/conce
 | Who decides | The agent (via SQL)       | The tool’s rules         | The tool’s ranking   | The editor                |
 | Best for   | Where / what / who lookups | “Is this dead / banned?” | First-touch priming  | Refactor / hover / types  |
 
-Named peers in the SQLite / agent-context cohort (SQL vs Cypher vs fixed tools vs quality gates): [Comparison](/concepts/comparison).
+Similar tools by name, and when to take one of them: [Comparison](/concepts/comparison).
 
 They don’t compete for the same slot — use Codemap **and** a linter **and** an LSP.

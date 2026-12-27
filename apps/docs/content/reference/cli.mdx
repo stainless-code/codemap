@@ -180,10 +180,10 @@ codemap pr-comment <report>... [--json]
 
 ```bash
 codemap gate --list
-codemap gate --json
 codemap gate --base origin/main --json
-codemap gate --format sarif
-codemap gate --no-auto-index --json
+codemap gate --json                 # only when no gate compares with a base (scope "all")
+codemap gate --base origin/main --format sarif
+codemap gate --base origin/main --no-auto-index --json
 codemap gate --init
 codemap gate --init --write
 ```
