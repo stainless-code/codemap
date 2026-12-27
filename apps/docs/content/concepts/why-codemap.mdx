@@ -7,7 +7,7 @@ search:
 
 Agents discover code by globbing, grepping, and reading files. On medium TypeScript trees that often means 3–5 tool calls and multi-MB context per structural question. AST-backed facts in `.codemap/index.db` make the answer one SQL (or recipe) round-trip.
 
-For a text instead of a name, [`codemap search`](/guides/search) reads the files and says which function each line is in. Opt-in FTS5 (`--with-fts` / `fts5: true`) is for body matches that need to JOIN with `symbols` / `coverage` / `markers`.
+For a text instead of a name, [`codemap search`](/guides/search) reads the files and says which function each line is in.
 
 ## What you get
 

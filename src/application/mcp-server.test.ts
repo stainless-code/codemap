@@ -1922,37 +1922,25 @@ describe("MCP server — show + snippet tools", () => {
     }
   });
 
-  it("show with with_fts and empty source_fts returns warning", async () => {
-    const { client, server } = await makeClient();
-    try {
-      const r = await client.callTool({
-        name: "show",
-        arguments: { query: "secretToken", with_fts: true },
-      });
-      expect(r.isError).not.toBe(true);
-      const json = readJson(r);
-      expect(json.matches).toEqual([]);
-      expect(json.warning).toContain("source_fts is empty");
-    } finally {
-      await server.close();
-    }
-  });
-
-  it("snippet with with_fts and empty source_fts returns warning", async () => {
-    const { client, server } = await makeClient();
-    try {
-      const r = await client.callTool({
-        name: "snippet",
-        arguments: { query: "secretToken", with_fts: true },
-      });
-      expect(r.isError).not.toBe(true);
-      const json = readJson(r);
-      expect(json.matches).toEqual([]);
-      expect(json.warning).toContain("source_fts is empty");
-    } finally {
-      await server.close();
-    }
-  });
+  it.each(["show", "snippet"])(
+    "%s says what replaced with_fts",
+    async (name) => {
+      const { client, server } = await makeClient();
+      try {
+        const r = await client.callTool({
+          name,
+          arguments: { query: "secretToken", with_fts: true },
+        });
+        expect(r.isError).toBe(true);
+        expect(JSON.stringify(r.content)).toContain(
+          "was removed: use `codemap search <text>`, or the tool `search` over MCP and HTTP.",
+        );
+        expect(JSON.stringify(r.content)).not.toContain("unknown argument");
+      } finally {
+        await server.close();
+      }
+    },
+  );
 
   it("show errors when name and query are both passed", async () => {
     const { client, server } = await makeClient();

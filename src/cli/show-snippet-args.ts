@@ -1,11 +1,11 @@
 import { validateShowSnippetLookupArgs } from "../application/show-search-mode";
+import { removedMessage } from "../renames";
 
 export interface ShowSnippetRunArgs {
   name: string | undefined;
   kindFilter: string | undefined;
   inPath: string | undefined;
   query: string | undefined;
-  withFts: boolean;
   printSql: boolean;
   json: boolean;
 }
@@ -29,7 +29,6 @@ export function parseShowSnippetRest(
   let kindFilter: string | undefined;
   let inPath: string | undefined;
   let query: string | undefined;
-  let withFts = false;
   let printSql = false;
 
   for (let i = 1; i < rest.length; i++) {
@@ -37,10 +36,6 @@ export function parseShowSnippetRest(
     if (a === "--help" || a === "-h") return { kind: "help" };
     if (a === "--json") {
       json = true;
-      continue;
-    }
-    if (a === "--with-fts") {
-      withFts = true;
       continue;
     }
     if (a === "--print-sql") {
@@ -92,7 +87,7 @@ export function parseShowSnippetRest(
     if (a.startsWith("-")) {
       return {
         kind: "error",
-        message: `${prefix}: unknown option "${a}". Run \`${prefix} --help\` for usage.`,
+        message: `${prefix}: ${removedMessage(a) ?? `unknown option "${a}".`} Run \`${prefix} --help\` for usage.`,
       };
     }
     if (name !== undefined) {
@@ -130,7 +125,6 @@ export function parseShowSnippetRest(
     kindFilter,
     inPath,
     query,
-    withFts,
     printSql,
     json,
   };

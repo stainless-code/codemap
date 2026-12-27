@@ -71,7 +71,7 @@ it("is byte for byte the same after each command", () => {
 }, 120_000);
 
 const SETTINGS =
-  "The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, fts5, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, testReads, entryFiles, churn, apply, boundaries, rules, $schema.";
+  "The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, testReads, entryFiles, churn, apply, boundaries, rules, $schema.";
 
 it("may name a JSON schema for the editor", () => {
   const root = project({ [JSON_FILE]: '{ "$schema": "./codemap.json" }' });

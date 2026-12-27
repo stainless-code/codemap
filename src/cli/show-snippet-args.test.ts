@@ -12,22 +12,20 @@ describe("parseShowSnippetRest", () => {
     if (r.kind === "error") expect(r.message).toContain("--query");
   });
 
-  it("parses --with-fts for snippet", () => {
-    const r = parseShowSnippetRest(
-      ["snippet", "--query", "name:foo", "--with-fts", "--json"],
-      { verb: "snippet", allowPrintSql: false },
-    );
-    expect(r).toEqual({
-      kind: "run",
-      name: undefined,
-      kindFilter: undefined,
-      inPath: undefined,
-      query: "name:foo",
-      withFts: true,
-      printSql: false,
-      json: true,
-    });
-  });
+  it.each(["show", "snippet"] as const)(
+    "%s says what replaced --with-fts",
+    (verb) => {
+      expect(
+        parseShowSnippetRest([verb, "--query", "foo", "--with-fts"], {
+          verb,
+          allowPrintSql: true,
+        }),
+      ).toEqual({
+        kind: "error",
+        message: `codemap ${verb}: "--with-fts" was removed: use \`codemap search <text>\`, or the tool \`search\` over MCP and HTTP. Run \`codemap ${verb} --help\` for usage.`,
+      });
+    },
+  );
 
   it("delegates kind/in + query conflict to shared validation", () => {
     const r = parseShowSnippetRest(

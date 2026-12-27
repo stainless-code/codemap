@@ -6,12 +6,12 @@ import type { ResolvedCodemapConfig } from "../config";
 import {
   createSchema,
   deleteMeta,
+  eraseOldIndex,
   openDb,
   closeDb,
   EPHEMERAL_NOT_BUILT_MESSAGE,
   getMeta,
   META_CLONES_ENABLED_KEY,
-  META_FTS5_ENABLED_KEY,
   reconcileBoundaryRules,
   reconcileEntryFileGlobs,
   reconcileRulePacks,
@@ -21,6 +21,7 @@ import {
 import type { CodemapDatabase } from "../db";
 import { PackageLoadError } from "../lazy-packages";
 import { beginJoinedTransaction, endJoinedTransaction } from "../sqlite-db";
+import { tidyAuditCache } from "./audit-cache";
 import { isBundledFile } from "./bundled-files";
 import {
   countFileChurn,
@@ -666,18 +667,10 @@ async function refreshIndexTables(
   if (needsSchemaRebuild) {
     mode = "full";
     if (!quiet) console.error("  Index schema changed, rebuilding...");
+    eraseOldIndex(db);
+    tidyAuditCache(config.root);
   } else if (mode !== "full") {
     previous = readIndexFingerprint(db);
-    if (
-      detectToggleChange(
-        db,
-        META_FTS5_ENABLED_KEY,
-        "fts5",
-        config.fts5,
-        "source_fts is consistently populated",
-      )
-    )
-      mode = "full";
     if (
       detectToggleChange(
         db,

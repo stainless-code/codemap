@@ -62,11 +62,11 @@ function codemap(...args: string[]): { out: string; err: string } {
 }
 
 const COUNTS =
-  "SELECT (SELECT COUNT(*) FROM clone_groups) AS clones, (SELECT COUNT(*) > 0 FROM source_fts) AS fts";
+  "SELECT (SELECT COUNT(*) FROM clone_groups) AS clones, (SELECT COUNT(lines_added) > 0 FROM file_churn) AS lines";
 const query = () => {
   const { out, err } = codemap("query", "--json", COUNTS);
   return {
-    ...(JSON.parse(out)[0] as { clones: number; fts: number }),
+    ...(JSON.parse(out)[0] as { clones: number; lines: number }),
     rebuilt: err.includes("Auto-indexed (full)"),
   };
 };
@@ -90,17 +90,17 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-describe("--with-clones and --with-fts", () => {
+describe("--with-clones and --with-churn-lines", () => {
   it(
     "last for the queries and updates after them",
     () => {
-      codemap("--full", "--with-clones", "--with-fts");
-      expect(query()).toEqual({ clones: 1, fts: 1, rebuilt: false });
+      codemap("--full", "--with-clones", "--with-churn-lines");
+      expect(query()).toEqual({ clones: 1, lines: 1, rebuilt: false });
       edit();
-      expect(query()).toEqual({ clones: 1, fts: 1, rebuilt: false });
+      expect(query()).toEqual({ clones: 1, lines: 1, rebuilt: false });
       codemap();
       codemap("--full");
-      expect(query()).toEqual({ clones: 1, fts: 1, rebuilt: false });
+      expect(query()).toEqual({ clones: 1, lines: 1, rebuilt: false });
     },
     LIMIT_MS,
   );
@@ -109,8 +109,8 @@ describe("--with-clones and --with-fts", () => {
     "add to each other",
     () => {
       codemap("--with-clones");
-      codemap("--with-fts");
-      expect(query()).toEqual({ clones: 1, fts: 1, rebuilt: false });
+      codemap("--with-churn-lines");
+      expect(query()).toEqual({ clones: 1, lines: 1, rebuilt: false });
     },
     LIMIT_MS,
   );
@@ -118,13 +118,16 @@ describe("--with-clones and --with-fts", () => {
   it(
     "win against the config until that setting changes",
     () => {
-      configure({ clones: { enabled: false }, fts5: false });
-      codemap("--with-clones", "--with-fts");
-      expect(query()).toEqual({ clones: 1, fts: 1, rebuilt: false });
-      configure({ clones: { enabled: false, minTokens: 50 }, fts5: false });
-      expect(query()).toEqual({ clones: 0, fts: 1, rebuilt: true });
+      configure({ clones: { enabled: false }, churn: { lines: false } });
+      codemap("--with-clones", "--with-churn-lines");
+      expect(query()).toEqual({ clones: 1, lines: 1, rebuilt: false });
+      configure({
+        clones: { enabled: false, minTokens: 50 },
+        churn: { lines: false },
+      });
+      expect(query()).toEqual({ clones: 0, lines: 1, rebuilt: true });
       configure({ clones: { enabled: false, minTokens: 50 } });
-      expect(query()).toEqual({ clones: 0, fts: 0, rebuilt: true });
+      expect(query()).toEqual({ clones: 0, lines: 0, rebuilt: false });
     },
     LIMIT_MS,
   );
@@ -148,9 +151,9 @@ describe("--with-clones and --with-fts", () => {
   it(
     "end when the config says off",
     () => {
-      codemap("--with-clones", "--with-fts");
-      configure({ clones: { enabled: false }, fts5: false });
-      expect(query()).toEqual({ clones: 0, fts: 0, rebuilt: true });
+      codemap("--with-clones", "--with-churn-lines");
+      configure({ clones: { enabled: false }, churn: { lines: false } });
+      expect(query()).toEqual({ clones: 0, lines: 0, rebuilt: true });
     },
     LIMIT_MS,
   );
@@ -168,21 +171,24 @@ describe("--with-clones and --with-fts", () => {
   );
 });
 
-describe("clones and fts5 in the config", () => {
+describe("clones and churn.lines in the config", () => {
   it(
     "take effect with the next query",
     () => {
       codemap("--full");
-      expect(query()).toEqual({ clones: 0, fts: 0, rebuilt: false });
-      configure({ clones: { enabled: true }, fts5: true });
-      expect(query()).toEqual({ clones: 1, fts: 1, rebuilt: true });
-      configure({ clones: { enabled: true, minTokens: 5000 }, fts5: true });
-      expect(query()).toEqual({ clones: 0, fts: 1, rebuilt: true });
+      expect(query()).toEqual({ clones: 0, lines: 0, rebuilt: false });
+      configure({ clones: { enabled: true }, churn: { lines: true } });
+      expect(query()).toEqual({ clones: 1, lines: 1, rebuilt: true });
+      configure({
+        clones: { enabled: true, minTokens: 5000 },
+        churn: { lines: true },
+      });
+      expect(query()).toEqual({ clones: 0, lines: 1, rebuilt: true });
       configure({});
-      expect(query()).toEqual({ clones: 0, fts: 0, rebuilt: true });
+      expect(query()).toEqual({ clones: 0, lines: 0, rebuilt: true });
       expect(query().rebuilt).toBe(false);
       configure({ clones: { minTokens: 50 } });
-      expect(query()).toEqual({ clones: 0, fts: 0, rebuilt: false });
+      expect(query()).toEqual({ clones: 0, lines: 0, rebuilt: false });
     },
     LIMIT_MS,
   );
@@ -196,7 +202,7 @@ describe("clones and fts5 in the config", () => {
         record,
       ]);
       db.close();
-      expect(query()).toMatchObject({ clones: 0, fts: 0 });
+      expect(query()).toMatchObject({ clones: 0, lines: 0 });
       configure({ clones: { enabled: true } });
       expect(query()).toMatchObject({ clones: 1 });
     },
@@ -357,7 +363,7 @@ describe("churn.lines and --with-churn-lines", () => {
 
 describe("a server that runs meanwhile", () => {
   async function withServer(
-    use: (counts: () => Promise<{ clones: number; fts: number }>) => unknown,
+    use: (counts: () => Promise<{ clones: number; lines: number }>) => unknown,
   ): Promise<void> {
     const probe = Bun.serve({ port: 0, fetch: () => new Response() });
     const port = String(probe.port);
@@ -376,7 +382,10 @@ describe("a server that runs meanwhile", () => {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ sql: COUNTS }),
         });
-        const [row] = (await reply.json()) as { clones: number; fts: number }[];
+        const [row] = (await reply.json()) as {
+          clones: number;
+          lines: number;
+        }[];
         return row!;
       });
     } finally {
@@ -389,11 +398,11 @@ describe("a server that runs meanwhile", () => {
     "keeps what a command line run turned on",
     () =>
       withServer(async (counts) => {
-        expect(await counts()).toEqual({ clones: 0, fts: 0 });
-        codemap("--with-clones", "--with-fts");
-        expect(await counts()).toEqual({ clones: 1, fts: 1 });
+        expect(await counts()).toEqual({ clones: 0, lines: 0 });
+        codemap("--with-clones", "--with-churn-lines");
+        expect(await counts()).toEqual({ clones: 1, lines: 1 });
         edit();
-        expect(await counts()).toEqual({ clones: 1, fts: 1 });
+        expect(await counts()).toEqual({ clones: 1, lines: 1 });
         expect(query().rebuilt).toBe(false);
       }),
     LIMIT_MS,
@@ -405,10 +414,10 @@ describe("a server that runs meanwhile", () => {
       withServer(async (counts) => {
         for (const [config, wanted] of [
           [
-            { clones: { enabled: true }, fts5: true },
-            { clones: 1, fts: 1 },
+            { clones: { enabled: true }, churn: { lines: true } },
+            { clones: 1, lines: 1 },
           ],
-          [{}, { clones: 0, fts: 0 }],
+          [{}, { clones: 0, lines: 0 }],
         ] as const) {
           configure(config);
           expect(query()).toMatchObject(wanted);

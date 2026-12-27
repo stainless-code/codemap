@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 
 import { includeNoMatchMessage, isDefaultInclude } from "../config";
-import { getMeta, META_CLONES_ENABLED_KEY, META_FTS5_ENABLED_KEY } from "../db";
+import { getMeta, META_CLONES_ENABLED_KEY } from "../db";
 import type { CodemapDatabase } from "../db";
 import { getChurnFilePath, getCodemapConfig } from "../runtime";
 import { indexedDetail } from "./churn-ingest";
@@ -33,12 +33,6 @@ const SOURCES: readonly {
     isMissing: (db) => getMeta(db, META_CLONES_ENABLED_KEY) !== "1",
     message:
       'Copied-code detection is off, so this answer says nothing about copies. Turn it on with "clones": { "enabled": true } in the Codemap config, then run `codemap`.',
-  },
-  {
-    tables: ["source_fts"],
-    isMissing: (db) => getMeta(db, META_FTS5_ENABLED_KEY) !== "1",
-    message:
-      'Full-text search is off, so this answer says nothing about the text of files. Turn it on with "fts5": true in the Codemap config, then run `codemap`.',
   },
   {
     tables: ["coverage"],

@@ -18,7 +18,7 @@ FROM symbols WHERE name LIKE '%Config%' ORDER BY name;
 
 -- Field-qualified search — CLI: `codemap show --query '…'`; MCP/HTTP `show` / `snippet` with `{query: …}`:
 -- Fast tier (equality index): positional `codemap show hashContent` or lone `name:Token` (no % wildcard, no kind/path/in/free text) → `name = ?`
--- Slow tier (broader scan): `name:` with % as wildcard (`name:Auth%`, `name:%Auth%`); multi-field `kind:… name:… path:…`; free text → name LIKE or source_fts with --with-fts
+-- Slow tier (broader scan): `name:` with % as wildcard (`name:Auth%`, `name:%Auth%`); multi-field `kind:… name:… path:…`; free text → name LIKE
 -- Examples: `codemap show --query 'name:hashContent' --print-sql` (fast); `codemap show --query 'kind:function name:Auth path:src/' --print-sql` (slow)
 SELECT name, kind, file_path, line_start, line_end, signature,
        is_exported, parent_name, visibility
@@ -28,18 +28,7 @@ WHERE kind = 'function'
   AND file_path LIKE 'src/%' ESCAPE '\'
 ORDER BY file_path ASC, line_start ASC;
 
--- Same query with FTS free text, when source_fts is populated
--- (`--with-fts` / fts5: true and re-indexed). `codemap show --query 'Auth'
--- --with-fts --print-sql` prints exactly this only then; while source_fts is
--- empty it prints the name-LIKE query above and warns on stderr that FTS was
--- requested but source_fts is empty:
-SELECT s.name, s.kind, s.file_path, s.line_start, s.line_end, s.signature,
-       s.is_exported, s.parent_name, s.visibility
-FROM symbols s JOIN source_fts fts ON fts.file_path = s.file_path
-WHERE source_fts MATCH '"Auth"'
-ORDER BY s.file_path ASC, s.line_start ASC;
--- Note: FTS matches file bodies via source_fts — every symbol in a matching
--- file is returned, not just symbols whose names contain the free-text token.
+-- A text in the files instead of a name: `codemap search <text>`, no SQL
 
 -- All exported symbols from a file
 SELECT name, kind, signature

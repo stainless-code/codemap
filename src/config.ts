@@ -148,13 +148,6 @@ export interface ResolvedCodemapConfig {
   /** Absolute path of one tsconfig for all files, `"auto"` for the nearest one of each file, or `null` for no aliases. */
   readonly tsconfigPath: string | null;
   /**
-   * FTS5 full-text indexing toggle. `true` populates the `source_fts`
-   * virtual table at index time; `false` (default) leaves it empty.
-   * Resolved from `.codemap/config.ts` `fts5` plus the `--with-fts` CLI
-   * flag; CLI wins.
-   */
-  readonly fts5: boolean;
-  /**
    * Opt-in token-level clone detection. `enabled` gates the whole pipeline:
    * when `false` (default) no file is tokenised and `clone_groups` /
    * `clone_instances` / `clone_token_streams` stay empty. `minTokens` is the
@@ -168,11 +161,10 @@ export interface ResolvedCodemapConfig {
     readonly mode: "strict";
   };
   /**
-   * `fts5`, `clones` and `churn.lines` as the config file has them, without the CLI flags.
+   * `clones` and `churn.lines` as the config file has them, without the CLI flags.
    * `null` where the file doesn't say on or off.
    */
   readonly configured: {
-    readonly fts5: boolean | null;
     readonly clones: {
       readonly enabled: boolean | null;
       readonly minTokens: number;
@@ -251,7 +243,6 @@ export interface ResolveCodemapConfigOpts {
   configFile?: string | undefined;
   overrides?: CodemapUserConfig | undefined;
   stateDir?: string | undefined;
-  fts5Cli?: boolean | undefined;
   clonesCli?: boolean | undefined;
   churnLinesCli?: boolean | undefined;
   churnSinceCli?: string | undefined;
@@ -293,16 +284,6 @@ export function resolveCodemapConfig(
     assertUsableTsconfig(user.tsconfigPath, tsconfigPath);
   } else {
     tsconfigPath = NEAREST_TSCONFIG;
-  }
-
-  let fts5: boolean;
-  if (opts.fts5Cli === true) {
-    fts5 = true;
-    if (user?.fts5 === false) {
-      console.error("[fts5] CLI override: enabled despite config fts5=false");
-    }
-  } else {
-    fts5 = user?.fts5 === true;
   }
 
   let clonesEnabled: boolean;
@@ -386,10 +367,8 @@ export function resolveCodemapConfig(
     excludeTrackedDirNames,
     skipBundledFiles: user?.skipBundledFiles !== false,
     tsconfigPath,
-    fts5,
     clones,
     configured: {
-      fts5: user?.fts5 ?? null,
       clones: { ...clones, enabled: user?.clones?.enabled ?? null },
       churnLines: user?.churn?.lines ?? null,
     },

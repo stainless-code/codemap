@@ -285,7 +285,7 @@ async function populateWorktreeAndUse<T>(
     removeTreeBestEffort(`${indexPath}.lock`);
   }
 
-  evictIfOverLimits(opts.projectRoot, finalPath);
+  tidyAuditCache(opts.projectRoot, finalPath);
 
   const worktreePath = join(finalPath, ...segments);
   return use({
@@ -325,7 +325,10 @@ interface CacheEntryInfo {
   sizeBytes: number;
 }
 
-function evictIfOverLimits(projectRoot: string, protectPath?: string): void {
+export function tidyAuditCache(
+  projectRoot: string,
+  protectPath?: string,
+): void {
   const cacheRoot = auditCacheDir(projectRoot);
   if (!existsSync(cacheRoot)) return;
 

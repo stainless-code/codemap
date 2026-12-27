@@ -535,11 +535,10 @@ describe("index bounds — symlinks out of the project root", () => {
   );
 
   it.skipIf(!symlinkCapable)(
-    "MCP and HTTP do not expose an outside link's symbol or FTS text",
+    "MCP and HTTP do not expose an outside link's symbol or text",
     async () => {
       const root = project("bounds-mcp");
       initRepo(root);
-      writeStateConfig(root, { fts5: true });
       write(root, "inside.js", "export const inside = 1;\n");
       commitAll(root, "init");
       expect((await runCli(root, ["--full"])).exitCode).toBe(0);
@@ -577,14 +576,13 @@ describe("index bounds — symlinks out of the project root", () => {
         expect(snippet.matches ?? []).toEqual([]);
         expect(JSON.stringify(snippet)).not.toContain("TOPSECRET");
 
-        const fts = parse(
+        const search = parse(
           await client.callTool({
-            name: "show",
-            arguments: { query: "TOPSECRET", with_fts: true },
+            name: "search",
+            arguments: { texts: ["TOPSECRET"], format: "json" },
           }),
         );
-        expect(fts.matches ?? []).toEqual([]);
-        expect(JSON.stringify(fts)).not.toContain("TOPSECRET");
+        expect(search).toMatchObject({ hits: [] });
       } finally {
         await server.close();
       }

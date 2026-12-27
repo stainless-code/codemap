@@ -23,7 +23,7 @@ function numbersThatCanBeMissing() {
       `SELECT t.name AS "table", c.name AS "column"
        FROM sqlite_master t JOIN pragma_table_info(t.name) c
        WHERE t.type = 'table' AND c."notnull" = 0 AND c.pk = 0
-         AND c.type IN ('INTEGER', 'REAL') AND t.name NOT LIKE 'source_fts%'`,
+         AND c.type IN ('INTEGER', 'REAL')`,
     )
     .all()
     .filter(({ column }) => !POSITION.test(column))

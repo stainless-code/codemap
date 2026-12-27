@@ -87,7 +87,6 @@ describe("parseSnippetRest", () => {
       kindFilter: undefined,
       inPath: undefined,
       query: undefined,
-      withFts: false,
       json: false,
     });
   });
@@ -105,7 +104,6 @@ describe("parseSnippetRest", () => {
       kindFilter: undefined,
       inPath: undefined,
       query: "kind:function name:run",
-      withFts: false,
       json: true,
     });
   });
@@ -137,7 +135,6 @@ describe("parseSnippetRest", () => {
       kindFilter: "function",
       inPath: "src/cli",
       query: undefined,
-      withFts: false,
       json: true,
     });
   });
@@ -214,18 +211,6 @@ describe("runSnippetCmd — query zero-match JSON envelope", () => {
     );
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.out)).toEqual({ matches: [] });
-  });
-
-  it("returns warning when --with-fts and source_fts empty", async () => {
-    const r = await runCli(
-      ["snippet", "--query", "secretToken", "--with-fts", "--json"],
-      { CODEMAP_ROOT: projectRoot },
-    );
-    expect(r.exitCode).toBe(0);
-    const json = JSON.parse(r.out) as { matches: unknown[]; warning?: string };
-    expect(json.matches).toEqual([]);
-    expect(json.warning).toContain("source_fts is empty");
-    expect(r.err).toContain("source_fts is empty");
   });
 });
 

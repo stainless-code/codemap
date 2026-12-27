@@ -119,7 +119,6 @@ export interface ShowResult {
     files: string[];
     hint: string;
   };
-  warning?: string;
 }
 
 export function buildShowResult(matches: SymbolMatch[]): ShowResult {
@@ -153,7 +152,6 @@ export interface SnippetResult {
     files: string[];
     hint: string;
   };
-  warning?: string;
 }
 
 export function buildSnippetResult(opts: {

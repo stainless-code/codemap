@@ -27,13 +27,12 @@ interface SnippetOpts {
   kind: string | undefined;
   inPath: string | undefined;
   query: string | undefined;
-  withFts: boolean;
   json: boolean;
 }
 
 export function printSnippetCmdHelp(): void {
   console.log(`Usage: codemap snippet <name> [--kind <kind>] [--in <path>] [--json]
-       codemap snippet --query '<field:value …>' [--with-fts] [--json]
+       codemap snippet --query '<field:value …>' [--json]
 
 Look up symbol(s) by exact name and return the source text from disk
 (plus the same metadata \`codemap show\` returns). Same lookup semantics
@@ -44,7 +43,9 @@ Lookup tiers (same as \`codemap show\`):
   Fast (equality index) — positional <name>, or \`name:<Token>\` with no
   % wildcard and no other query fields (same rows as exact <name>).
   Slow (broader scan) — \`name:\` with % as wildcard, multi-field query,
-  free-text tokens (name LIKE or source_fts when --with-fts / fts5: true).
+  free-text tokens (name LIKE).
+
+It looks at names only. To find a text in the files, use codemap search <text>.
 
 Args:
   <name>             Exact symbol name (case-sensitive). Omit when using
@@ -52,16 +53,13 @@ Args:
 
 Flags:
   --query <q>        Field-qualified discovery search (same as show).
-  --with-fts         FTS phrase search for free-text tokens when indexed
-                     (matches file bodies — returns all symbols in matching
-                     files, not symbol-level body hits).
   --kind <kind>      Filter by symbols.kind (exact-name mode only).
   --in <path>        Filter by file scope (exact-name mode only).
   --json             Emit the JSON envelope (always wrapped in {matches}).
   --help, -h         Show this help.
 
-Output (JSON): same {matches, disambiguation?, warning?} as show; each match
-adds source / stale / missing.
+Output (JSON): same {matches, disambiguation?} as show; each match adds
+source / stale / missing.
 
 Examples:
   codemap snippet runQueryCmd
@@ -102,25 +100,17 @@ export async function runSnippetCmd(opts: SnippetOpts): Promise<void> {
       reportQueryFreshness(freshness);
       const db = openDb();
       try {
-        const { matches, warning } = executeShowLookup(db, mode, {
-          withFtsCli: opts.withFts,
-          exactKind: opts.kind,
-        });
-        if (warning !== undefined) {
-          console.error(`codemap snippet: ${warning}`);
-        }
-
+        const matches = executeShowLookup(db, mode, opts.kind);
         const isQuery = mode.kind === "query";
         if (matches.length === 0) {
           if (isQuery) {
             const empty = buildSnippetResult({ db, matches, projectRoot });
-            if (warning !== undefined) empty.warning = warning;
             if (opts.json) {
               console.log(JSON.stringify(empty));
               return;
             }
             console.error(
-              `codemap snippet: no symbols matched --query "${opts.query}". Try \`codemap show --query '${opts.query}' --print-sql\`.`,
+              `codemap snippet: no symbols matched --query "${opts.query}". Try \`codemap show --query '${opts.query}' --print-sql\`, or \`codemap search <text>\` to find a text in the files.`,
             );
             process.exitCode = 1;
             return;
@@ -139,7 +129,6 @@ export async function runSnippetCmd(opts: SnippetOpts): Promise<void> {
         }
 
         const result = buildSnippetResult({ db, matches, projectRoot });
-        if (warning !== undefined) result.warning = warning;
         if (opts.json) {
           console.log(JSON.stringify(result));
           return;

@@ -289,7 +289,6 @@ async function parseOneFile(
   session: ParseWorkerSession,
   relPath: string,
   projectRoot: string,
-  fts5Enabled: boolean,
   clonesEnabled: boolean,
   timeoutEnv: string | undefined,
 ): Promise<PackedFile> {
@@ -300,7 +299,6 @@ async function parseOneFile(
   const input: WorkerInput = {
     files: [relPath],
     projectRoot,
-    fts5Enabled,
     clonesEnabled,
   };
   try {
@@ -320,7 +318,6 @@ async function parseChunkFiles(
   session: ParseWorkerSession,
   files: readonly string[],
   projectRoot: string,
-  fts5Enabled: boolean,
   clonesEnabled: boolean,
   timeoutEnv: string | undefined,
 ): Promise<PackedFile[]> {
@@ -331,7 +328,6 @@ async function parseChunkFiles(
         session,
         files[0]!,
         projectRoot,
-        fts5Enabled,
         clonesEnabled,
         timeoutEnv,
       ),
@@ -342,7 +338,6 @@ async function parseChunkFiles(
   const input: WorkerInput = {
     files: [...files],
     projectRoot,
-    fts5Enabled,
     clonesEnabled,
   };
   try {
@@ -355,7 +350,6 @@ async function parseChunkFiles(
       session,
       files.slice(0, mid),
       projectRoot,
-      fts5Enabled,
       clonesEnabled,
       timeoutEnv,
     );
@@ -363,7 +357,6 @@ async function parseChunkFiles(
       session,
       files.slice(mid),
       projectRoot,
-      fts5Enabled,
       clonesEnabled,
       timeoutEnv,
     );
@@ -426,7 +419,7 @@ export class ParseWorkers {
  */
 export function parseFilesParallel(
   filePaths: string[],
-  config?: Pick<ResolvedCodemapConfig, "root" | "fts5" | "clones">,
+  config?: Pick<ResolvedCodemapConfig, "root" | "clones">,
   workers?: ParseWorkers,
 ): Promise<PackedFile[]> {
   if (workers?.isDisposed) return Promise.reject(workersStopped());
@@ -434,7 +427,6 @@ export function parseFilesParallel(
 
   const {
     root: projectRoot,
-    fts5: fts5Enabled,
     clones: { enabled: clonesEnabled },
   } = config ?? getCodemapConfig();
   const timeoutEnv = process.env.CODEMAP_PARSE_TIMEOUT_MS;
@@ -453,7 +445,7 @@ export function parseFilesParallel(
     const others = filePaths.filter((path) => !isStylesheet(path));
     return Promise.all([
       parseStylesheets(
-        { files: stylesheets, projectRoot, fts5Enabled, clonesEnabled },
+        { files: stylesheets, projectRoot, clonesEnabled },
         {
           workerPath: NODE_WORKER_PATH,
           maxProcesses: WORKER_COUNT,
@@ -478,7 +470,6 @@ export function parseFilesParallel(
           ...parseWorkerInput({
             files: [file],
             projectRoot,
-            fts5Enabled,
             clonesEnabled,
           }).results,
         );
@@ -512,7 +503,6 @@ export function parseFilesParallel(
               lane.session,
               slice,
               projectRoot,
-              fts5Enabled,
               clonesEnabled,
               timeoutEnv,
             )),

@@ -137,12 +137,6 @@ export const codemapUserConfigSchema = z
       .describe(
         "One tsconfig for the import aliases of all files. By default each file uses its nearest `tsconfig.json`. Use `null` to disable.",
       ),
-    fts5: z
-      .boolean()
-      .optional()
-      .describe(
-        "Enable FTS5 full-text indexing of file content into the `source_fts` virtual table. Default `false` — FTS5 grows `.codemap/index.db` ~30–50% on text-heavy projects. Override at the CLI with `--with-fts` (CLI wins; logs a stderr line on override).",
-      ),
     clones: z
       .strictObject({
         enabled: z

@@ -60,7 +60,6 @@ function countedSettings({ tsconfigPath, ...user }: CodemapUserConfig) {
     excludeDirNames: [config.excludeDirNames, config.excludeTrackedDirNames],
     skipBundledFiles: config.skipBundledFiles,
     tsconfigPath,
-    fts5: config.fts5,
     clones: config.clones,
     churn: config.churn,
     boundaries: config.boundaries,

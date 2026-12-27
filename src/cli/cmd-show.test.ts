@@ -116,7 +116,6 @@ describe("parseShowRest", () => {
       kindFilter: undefined,
       inPath: undefined,
       query: undefined,
-      withFts: false,
       printSql: false,
       json: false,
     });
@@ -135,7 +134,6 @@ describe("parseShowRest", () => {
       kindFilter: undefined,
       inPath: undefined,
       query: "kind:function name:Auth",
-      withFts: false,
       printSql: false,
       json: true,
     });
@@ -179,7 +177,6 @@ describe("parseShowRest", () => {
       kindFilter: "function",
       inPath: "src/cli",
       query: undefined,
-      withFts: false,
       printSql: false,
       json: true,
     });
@@ -224,16 +221,6 @@ describe("buildShowResult — disambiguation envelope (Q-2)", () => {
     expect(r).toEqual({ matches: [] });
   });
 
-  it("zero-match query JSON envelope preserves warning", () => {
-    const r = buildShowResult([]);
-    r.warning =
-      "FTS requested (fts5 config or with_fts / --with-fts) but source_fts is empty. Re-index with --with-fts or fts5: true.";
-    expect(r).toEqual({
-      matches: [],
-      warning: r.warning,
-    });
-  });
-
   it("multi-match adds disambiguation with n + by_kind + files + hint", () => {
     const r = buildShowResult([
       match("src/a.ts", "foo", "function"),
@@ -266,18 +253,6 @@ describe("runShowCmd — query zero-match JSON envelope", () => {
     );
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.out)).toEqual({ matches: [] });
-  });
-
-  it("returns warning when --with-fts and source_fts empty", async () => {
-    const r = await runCli(
-      ["show", "--query", "secretToken", "--with-fts", "--json"],
-      { CODEMAP_ROOT: projectRoot },
-    );
-    expect(r.exitCode).toBe(0);
-    const json = JSON.parse(r.out) as { matches: unknown[]; warning?: string };
-    expect(json.matches).toEqual([]);
-    expect(json.warning).toContain("source_fts is empty");
-    expect(r.err).toContain("source_fts is empty");
   });
 
   it("prints generated SQL for --query --print-sql", async () => {

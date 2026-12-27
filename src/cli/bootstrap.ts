@@ -180,7 +180,6 @@ export function validateIndexModeArgs(rest: string[]): void {
     if (
       a === "--full" ||
       a === "--performance" ||
-      a === "--with-fts" ||
       a === "--with-clones" ||
       a === "--with-churn-lines"
     ) {
@@ -207,7 +206,7 @@ export function validateIndexModeArgs(rest: string[]): void {
       continue;
     }
     if (a.startsWith("-")) {
-      console.error(`codemap: unknown option "${a}"`);
+      console.error(`codemap: ${removedMessage(a) ?? `unknown option "${a}"`}`);
       console.error("Run codemap --help for usage.");
       process.exit(1);
     }
@@ -224,7 +223,6 @@ export function parseBootstrapArgs(argv: string[]) {
   let root = envRoot ? resolve(envRoot) : undefined;
   let configFile: string | undefined;
   let stateDir: string | undefined;
-  let fts5Cli: boolean | undefined;
   let clonesCli: boolean | undefined;
   let churnLinesCli: boolean | undefined;
   let churnSinceCli: string | undefined;
@@ -245,11 +243,6 @@ export function parseBootstrapArgs(argv: string[]) {
     }
     if (a === "--state-dir" && argv[i + 1]) {
       stateDir = argv[++i];
-      continue;
-    }
-    if (a === "--with-fts") {
-      fts5Cli = true;
-      rest.push(a);
       continue;
     }
     if (a === "--with-clones") {
@@ -275,7 +268,6 @@ export function parseBootstrapArgs(argv: string[]) {
     root,
     configFile,
     stateDir,
-    fts5Cli,
     clonesCli,
     churnLinesCli,
     churnSinceCli,

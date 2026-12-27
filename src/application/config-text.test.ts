@@ -9,7 +9,7 @@ it("reads literals, defineConfig and satisfies", () => {
     read(`import { defineConfig, type CodemapUserConfig } from "@stainless-code/codemap";
 export default defineConfig({
   gates: [{ name: 'a', "recipe": \`x\`, params: { row_limit: -1, all: true }, level: "note" }],
-  fts5: false,
+  autoIndex: false,
 } satisfies CodemapUserConfig);
 `),
   ).toEqual({
@@ -21,7 +21,7 @@ export default defineConfig({
         level: "note",
       },
     ],
-    fts5: false,
+    autoIndex: false,
   });
 });
 

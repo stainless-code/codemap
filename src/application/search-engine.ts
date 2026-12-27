@@ -3,11 +3,6 @@ import type { ParsedSearchQuery } from "./search-query-parser";
 import type { SymbolMatch } from "./show-engine";
 import { escapeLikeLiteral, looksLikeDirectory } from "./show-engine";
 
-export interface BuildSymbolSearchSqlOpts {
-  parsed: ParsedSearchQuery;
-  withFts?: boolean | undefined;
-}
-
 export interface SymbolSearchSql {
   sql: string;
   params: (string | number)[];
@@ -18,64 +13,39 @@ const SYMBOL_COLUMNS = `name, kind, file_path, line_start, line_end, signature,
                       visibility`;
 
 export function buildSymbolSearchSql(
-  opts: BuildSymbolSearchSqlOpts,
+  parsed: ParsedSearchQuery,
 ): SymbolSearchSql {
-  const useFts = opts.withFts === true && opts.parsed.freeText.length > 0;
-  const alias = useFts ? "s" : undefined;
   const params: (string | number)[] = [];
   const clauses: string[] = [];
 
-  let fromClause = "symbols";
-  if (useFts) {
-    fromClause = "symbols s JOIN source_fts fts ON fts.file_path = s.file_path";
-    clauses.push("source_fts MATCH ?");
-    params.push(formatFtsMatchQuery(opts.parsed.freeText));
+  if (parsed.kind !== undefined) {
+    clauses.push("kind = ?");
+    params.push(parsed.kind);
   }
 
-  const nameColumn = alias !== undefined ? `${alias}.name` : "name";
-  const kindColumn = alias !== undefined ? `${alias}.kind` : "kind";
-  const pathColumn = alias !== undefined ? `${alias}.file_path` : "file_path";
-
-  if (opts.parsed.kind !== undefined) {
-    clauses.push(`${kindColumn} = ?`);
-    params.push(opts.parsed.kind);
-  }
-
-  for (const pattern of opts.parsed.namePatterns) {
-    clauses.push(`${nameColumn} LIKE ? ESCAPE '\\'`);
+  for (const pattern of parsed.namePatterns) {
+    clauses.push("name LIKE ? ESCAPE '\\'");
     params.push(namePatternToLike(pattern));
   }
 
-  if (!useFts) {
-    for (const term of opts.parsed.freeText) {
-      clauses.push(`${nameColumn} LIKE ? ESCAPE '\\'`);
-      params.push(`%${escapeLikeLiteral(term)}%`);
-    }
+  for (const term of parsed.freeText) {
+    clauses.push("name LIKE ? ESCAPE '\\'");
+    params.push(`%${escapeLikeLiteral(term)}%`);
   }
 
-  if (opts.parsed.path !== undefined) {
-    appendPathFilter(pathColumn, opts.parsed.path, clauses, params);
+  if (parsed.path !== undefined) {
+    appendPathFilter(parsed.path, clauses, params);
   }
 
-  if (opts.parsed.inGlob !== undefined) {
-    clauses.push(`${pathColumn} GLOB ?`);
-    params.push(opts.parsed.inGlob);
+  if (parsed.inGlob !== undefined) {
+    clauses.push("file_path GLOB ?");
+    params.push(parsed.inGlob);
   }
 
-  const selectColumns =
-    alias !== undefined
-      ? SYMBOL_COLUMNS.split(",")
-          .map((c) => `${alias}.${c.trim()}`)
-          .join(", ")
-      : SYMBOL_COLUMNS;
-
-  const orderColumn = alias !== undefined ? `${alias}.file_path` : "file_path";
-  const lineColumn = alias !== undefined ? `${alias}.line_start` : "line_start";
-
-  const sql = `SELECT ${selectColumns}
-               FROM ${fromClause}
+  const sql = `SELECT ${SYMBOL_COLUMNS}
+               FROM symbols
                WHERE ${clauses.join(" AND ")}
-               ORDER BY ${orderColumn} ASC, ${lineColumn} ASC`;
+               ORDER BY file_path ASC, line_start ASC`;
 
   return { sql, params };
 }
@@ -88,9 +58,9 @@ function namePatternToLike(pattern: string): string {
 
 export function searchSymbols(
   db: CodemapDatabase,
-  opts: BuildSymbolSearchSqlOpts,
+  parsed: ParsedSearchQuery,
 ): SymbolMatch[] {
-  const built = buildSymbolSearchSql(opts);
+  const built = buildSymbolSearchSql(parsed);
   return db.query<SymbolMatch>(built.sql).all(...built.params);
 }
 
@@ -107,29 +77,17 @@ export function formatSymbolSearchSqlForDisplay(
   return rendered.trim();
 }
 
-export function isSourceFtsPopulated(db: CodemapDatabase): boolean {
-  const row = db.query("SELECT COUNT(*) AS n FROM source_fts").get() as {
-    n: number;
-  };
-  return row.n > 0;
-}
-
 function appendPathFilter(
-  pathColumn: string,
   pathValue: string,
   clauses: string[],
   params: (string | number)[],
 ): void {
   if (looksLikeDirectory(pathValue)) {
     const prefix = pathValue.endsWith("/") ? pathValue : `${pathValue}/`;
-    clauses.push(`${pathColumn} LIKE ? ESCAPE '\\'`);
+    clauses.push("file_path LIKE ? ESCAPE '\\'");
     params.push(`${escapeLikeLiteral(prefix)}%`);
     return;
   }
-  clauses.push(`${pathColumn} = ?`);
+  clauses.push("file_path = ?");
   params.push(pathValue);
-}
-
-export function formatFtsMatchQuery(terms: string[]): string {
-  return terms.map((term) => `"${term.replace(/"/g, '""')}"`).join(" ");
 }

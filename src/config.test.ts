@@ -180,8 +180,12 @@ describe("resolveCodemapConfig", () => {
     const original = console.error;
     console.error = (...args: unknown[]) => errors.push(args.join(" "));
     try {
-      const r = resolveCodemapConfig(dir, { fts5: false }, { fts5Cli: true });
-      expect(r.fts5).toBe(true);
+      const r = resolveCodemapConfig(
+        dir,
+        { clones: { enabled: false } },
+        { clonesCli: true },
+      );
+      expect(r.clones.enabled).toBe(true);
     } finally {
       console.error = original;
     }
@@ -261,13 +265,18 @@ describe("resolveCodemapConfig", () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
       const synthesis = { heuristicCalls: true };
-      expect(parseCodemapUserConfig({ synthesis, fts5: true })).toEqual({
-        fts5: true,
-      });
+      expect(
+        parseCodemapUserConfig({ synthesis, fts5: true, autoIndex: false }),
+      ).toEqual({ autoIndex: false });
       expect(warn.mock.calls).toEqual([
         [
           expect.stringMatching(
             /"synthesis" has no effect any more\. Codemap no longer guesses calls.+Delete it\.$/,
+          ),
+        ],
+        [
+          expect.stringMatching(
+            /"fts5" has no effect any more\. `codemap search <text>` finds a text.+Delete it\.$/,
           ),
         ],
       ]);
@@ -459,9 +468,9 @@ describe("loadUserConfig", () => {
 
   it("names the file when it isn't plain JSON", async () => {
     const file = join(dir, "own.json");
-    writeFileSync(file, '\uFEFF{ "fts5": true }');
-    expect(await loadUserConfig(dir, file)).toEqual({ fts5: true });
-    writeFileSync(file, '{ "fts5": true } // no');
+    writeFileSync(file, '\uFEFF{ "autoIndex": true }');
+    expect(await loadUserConfig(dir, file)).toEqual({ autoIndex: true });
+    writeFileSync(file, '{ "autoIndex": true } // no');
     await expect(loadUserConfig(dir, file)).rejects.toThrow(
       `Codemap config ${file} isn't plain JSON, where comments aren't allowed: `,
     );

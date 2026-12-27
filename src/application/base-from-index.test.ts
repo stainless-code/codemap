@@ -433,10 +433,6 @@ describe("the base index made from the index of the project", () => {
   it.each<[string, () => unknown, CodemapUserConfig?]>([
     ["a setting differs", () => use(root, {}), { excludeDirNames: ["hide"] }],
     [
-      "`--with-fts` was for the project",
-      () => use(root, {}, { fts5Cli: true }),
-    ],
-    [
       "`--with-clones` was for the project",
       () => use(root, {}, { clonesCli: true }),
     ],

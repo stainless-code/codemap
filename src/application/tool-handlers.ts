@@ -16,6 +16,7 @@ import {
 import { getFilesChangedSince } from "../git-changed";
 import type { GroupByMode } from "../group-by";
 import { GROUP_BY_MODES } from "../group-by";
+import { removedMessage } from "../renames";
 import { toProjectPath } from "../repo-paths";
 import { getCodemapConfig, getProjectRoot, isEphemeralMode } from "../runtime";
 import {
@@ -357,6 +358,8 @@ function unknownArgumentsMessage(
   input: Record<string, unknown>,
   known: string[],
 ): string {
+  const removed = unknown.flatMap((key) => removedMessage(key) ?? []);
+  if (removed.length > 0) return removed.join(" ");
   const recipeParams =
     known.includes("params") && typeof input.recipe === "string"
       ? (getQueryRecipeParams(input.recipe) ?? [])
@@ -1556,7 +1559,6 @@ export const showArgsSchema = toolArgs({
   kind: z.string().optional(),
   in: z.string().optional(),
   query: z.string().min(1, "query must be a non-empty string").optional(),
-  with_fts: z.boolean().optional(),
 });
 
 export interface ShowArgs {
@@ -1564,18 +1566,13 @@ export interface ShowArgs {
   kind?: string;
   in?: string;
   query?: string;
-  with_fts?: boolean;
 }
 
 export function handleShow(
   args: ShowArgs,
   root: string,
 ): Promise<PreparedToolResult> {
-  return handleShowLike("codemap show", args, root, (lookup) => {
-    const result = buildShowResult(lookup.matches);
-    if (lookup.warning !== undefined) result.warning = lookup.warning;
-    return result;
-  });
+  return handleShowLike("codemap show", args, root, buildShowResult);
 }
 
 export const snippetArgsSchema = toolArgs({
@@ -1583,7 +1580,6 @@ export const snippetArgsSchema = toolArgs({
   kind: z.string().optional(),
   in: z.string().optional(),
   query: z.string().min(1, "query must be a non-empty string").optional(),
-  with_fts: z.boolean().optional(),
 });
 
 export interface SnippetArgs {
@@ -1591,22 +1587,15 @@ export interface SnippetArgs {
   kind?: string;
   in?: string;
   query?: string;
-  with_fts?: boolean;
 }
 
 export function handleSnippet(
   args: SnippetArgs,
   root: string,
 ): Promise<PreparedToolResult> {
-  return handleShowLike("codemap snippet", args, root, (lookup, db) => {
-    const result = buildSnippetResult({
-      db,
-      matches: lookup.matches,
-      projectRoot: root,
-    });
-    if (lookup.warning !== undefined) result.warning = lookup.warning;
-    return result;
-  });
+  return handleShowLike("codemap snippet", args, root, (matches, db) =>
+    buildSnippetResult({ db, matches, projectRoot: root }),
+  );
 }
 
 const wholeNumber = ({ min, needs }: { min: number; needs: string }) =>
@@ -1666,7 +1655,7 @@ async function handleShowLike<T>(
   args: ShowArgs,
   root: string,
   build: (
-    lookup: ReturnType<typeof executeShowLookup>,
+    matches: ReturnType<typeof executeShowLookup>,
     db: ReturnType<typeof openDb>,
   ) => T,
 ): Promise<PreparedToolResult> {
@@ -1676,11 +1665,7 @@ async function handleShowLike<T>(
   const answer = () => {
     const db = openDb();
     try {
-      const lookup = executeShowLookup(db, mode, {
-        withFtsCli: args.with_fts === true,
-        exactKind: args.kind,
-      });
-      return ok(build(lookup, db));
+      return ok(build(executeShowLookup(db, mode, args.kind), db));
     } finally {
       closeDb(db, { readonly: true });
     }

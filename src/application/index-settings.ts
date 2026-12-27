@@ -10,7 +10,6 @@ const META_CLONES_SETTINGS = "clones_settings";
 interface IndexSettings {
   configured: ResolvedCodemapConfig["configured"];
   loadedAt: number;
-  fts5: boolean;
   clones: ResolvedCodemapConfig["clones"];
   churnLines: boolean;
 }
@@ -18,13 +17,11 @@ interface IndexSettings {
 const settingsOf = ({
   configured,
   loadedAt,
-  fts5,
   clones,
   churn,
 }: ResolvedCodemapConfig): IndexSettings => ({
   configured,
   loadedAt,
-  fts5,
   clones,
   churnLines: churn.lines,
 });
@@ -56,9 +53,8 @@ function chooseSettings(
   own: IndexSettings,
 ): IndexSettings {
   if (stored === undefined) return own;
-  const { configured, fts5, clones, churnLines } = own;
+  const { configured, clones, churnLines } = own;
   const isUnchanged = {
-    fts5: isSame(stored.configured.fts5, configured.fts5),
     clones: isSame(stored.configured.clones, configured.clones),
     churnLines: isSame(stored.configured.churnLines, configured.churnLines),
   };
@@ -70,7 +66,6 @@ function chooseSettings(
   }
   return {
     ...own,
-    fts5: fts5 || (isUnchanged.fts5 && stored.fts5),
     clones: !clones.enabled && isUnchanged.clones ? stored.clones : clones,
     churnLines: churnLines || (isUnchanged.churnLines && stored.churnLines),
   };

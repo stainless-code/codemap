@@ -38,7 +38,6 @@ export async function main(): Promise<void> {
     root,
     configFile,
     stateDir,
-    fts5Cli,
     clonesCli,
     churnLinesCli,
     churnSinceCli,
@@ -164,7 +163,6 @@ export async function main(): Promise<void> {
       kind: parsed.kindFilter,
       inPath: parsed.inPath,
       query: parsed.query,
-      withFts: parsed.withFts,
       printSql: parsed.printSql,
       json: parsed.json,
     });
@@ -201,7 +199,6 @@ export async function main(): Promise<void> {
       kind: parsed.kindFilter,
       inPath: parsed.inPath,
       query: parsed.query,
-      withFts: parsed.withFts,
       json: parsed.json,
     });
     return;
@@ -721,7 +718,6 @@ export async function main(): Promise<void> {
     root,
     configFile,
     stateDir,
-    fts5Cli,
     clonesCli,
     churnLinesCli,
     churnSinceCli,

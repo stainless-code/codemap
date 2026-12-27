@@ -155,15 +155,6 @@
       }
     },
     {
-      "id": "source-fts-row-count",
-      "goldenId": "source-fts-row-count",
-      "traditional": {
-        "globs": ["**/*.{ts,tsx,md,css}"],
-        "regex": ".",
-        "mode": "files"
-      }
-    },
-    {
       "id": "find-skipped-tests",
       "goldenId": "find-skipped-tests",
       "traditional": {

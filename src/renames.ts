@@ -18,15 +18,19 @@ export const RENAMED_COMMANDS: ReadonlyMap<string, string> = new Map([
 const LOAD_CHURN_FILE =
   'set "churn": { "file": "<path>" } in the Codemap config, which reads the same JSON';
 const USE_GIT_APPLY = "use `git apply`";
+const USE_SEARCH =
+  "use `codemap search <text>`, or the tool `search` over MCP and HTTP";
 const NO_VALIDATE =
   "every question updates the index first, and `git status` lists the changed files";
 
 const REMOVED_NAMES: ReadonlyMap<string, string> = new Map([
   ["--diff-input", USE_GIT_APPLY],
+  ["--with-fts", USE_SEARCH],
   ["apply_diff_input", USE_GIT_APPLY],
   ["ingest-churn", LOAD_CHURN_FILE],
   ["ingest_churn", LOAD_CHURN_FILE],
   ["validate", NO_VALIDATE],
+  ["with_fts", USE_SEARCH],
 ]);
 
 export const REMOVED_TABLE_HINTS: ReadonlyMap<string, string> = new Map([
@@ -36,6 +40,7 @@ export const REMOVED_TABLE_HINTS: ReadonlyMap<string, string> = new Map([
     "the rows of the setting `churn.file` are in `file_churn`",
   ],
   ["jsdoc_tags", "read the tags in `symbols.doc_comment`"],
+  ["source_fts", USE_SEARCH],
   [
     "unresolved_calls",
     "use `SELECT * FROM calls WHERE callee_resolution_kind = 'unresolved' AND is_method_call = 0`",
@@ -43,6 +48,10 @@ export const REMOVED_TABLE_HINTS: ReadonlyMap<string, string> = new Map([
 ]);
 
 export const REMOVED_SETTING_REASONS: ReadonlyMap<string, string> = new Map([
+  [
+    "fts5",
+    "`codemap search <text>` finds a text in the files as they are now, so the index no longer stores them",
+  ],
   [
     "synthesis",
     "Codemap no longer guesses calls, because no command and no recipe used them",

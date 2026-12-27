@@ -461,7 +461,6 @@ export function computeIndexFingerprint(
     excludeTrackedDirNames,
     skipBundledFiles,
     tsconfigPath,
-    fts5,
   } = config;
   return {
     extraction: hashContent(
@@ -474,7 +473,6 @@ export function computeIndexFingerprint(
         skipBundledFiles,
         tsconfigPath && pathInProject(tsconfigPath, archive),
         fingerprint,
-        fts5,
       ]),
     ),
     boundaries: hashContent(JSON.stringify(config.boundaries)),
