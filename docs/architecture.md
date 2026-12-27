@@ -945,13 +945,13 @@ Keep both tables tiny by construction — one row per declared rule. `name` is u
 
 Per-file token stream for clone detection, written only when the resolved config has `clones.enabled` (config `clones.enabled: true` or `--with-clones` at index time). Keyed by **`content_hash`** — the same SHA-256 `files.content_hash` — so an unchanged file is never re-tokenised, identical files share one row, and a rename reuses the stream. `mode` is part of the key because a stream is normalised per mode. `tokens` / `lines` are JSON arrays: `tokens[i]` is the normalised token at 1-based `lines[i]`, which is what lets the derived pass map a span back to a line range without the source.
 
-| Column       | Type          | Description                                                                                         |
-| ------------ | ------------- | --------------------------------------------------------------------------------------------------- |
-| content_hash | TEXT PK (1/2) | SHA-256 of the raw file bytes — the same value `files.content_hash` holds.                          |
-| mode         | TEXT PK (2/2) | `strict` today; `renamed` / `loose` are declared in the CHECK constraint so #333 is additive.       |
-| token_count  | INTEGER       | Number of normalised tokens, so `SUM(token_count)` answers "tokens tokenised" without parsing JSON. |
-| tokens       | TEXT          | JSON array of normalised token strings.                                                             |
-| lines        | TEXT          | JSON array of 1-based line numbers, one per token.                                                  |
+| Column       | Type          | Description                                                                                                     |
+| ------------ | ------------- | --------------------------------------------------------------------------------------------------------------- |
+| content_hash | TEXT PK (1/2) | SHA-256 of the raw file bytes — the same value `files.content_hash` holds.                                      |
+| mode         | TEXT PK (2/2) | `strict` today; `renamed` / `loose` are declared in the CHECK constraint so #333 is additive.                   |
+| token_count  | INTEGER       | Number of normalised tokens, so `SUM(token_count)` answers "tokens tokenised" without parsing JSON.             |
+| tokens       | TEXT          | JSON array of normalised token strings. Texts of the code (strings, templates, patterns, JSX) are short hashes. |
+| lines        | TEXT          | JSON array of 1-based line numbers, one per token.                                                              |
 
 Tokens come from the **existing** `parseSync` AST (`src/extractors/clone-tokens.ts`), not a lexer: a second `Visitor` pass over `result.program` emits identifiers, literals, operators and statement kinds, and drops whitespace, punctuation and comments. The pass runs only when `ParseContext.collectCloneTokens` is set, so a default (clones-off) run pays neither a second parse nor a tokenisation walk. `pruneCloneTokenStreams` drops rows whose content hash no indexed file has any more.
 
@@ -1159,7 +1159,7 @@ When an incremental or targeted pass adds or removes files, the indexer retries 
 
 #### Update or new index
 
-An update deletes and writes the rows of the changed files, each in every index of its table. A new index writes all rows in order and builds the indexes at the end. `isNewIndexFaster` (`src/application/new-index-choice.ts`) decides for all three: an update of the project, a copy for a worktree, and a copy for a base. It takes a new index when at least 50 files changed and they hold a tenth of all bytes or more. The sizes come from `files.size`; a file that isn't indexed yet counts with the average.
+An update deletes and writes the rows of the changed files, each in every index of its table. A new index writes all rows in order and builds the indexes at the end. `isNewIndexFaster` (`src/application/new-index-choice.ts`) decides for all three: an update of the project, a copy for a worktree, and a copy for a base. It takes a new index when at least 50 files changed and they hold a large share of all bytes: 40 % up to 2,500 files, then `20 / √files`, which is 25 % of 6,400 files and 10 % of 40,000. The sizes come from `files.size`; a file that isn't indexed yet counts with the average.
 
 The number of files says little, because changed files are larger than the others: 16 % of the files of typescript-eslint were 56 % of the bytes. Measured with real commits, as time of an update divided by time of a new index:
 
@@ -1174,7 +1174,16 @@ The number of files says little, because changed files are larger than the other
 | n8n                       | 1,000         | 0.09           | 0.8                | 0.3          |
 | n8n                       | 2,900         | 0.21           | 3.6                | 0.6          |
 
-The larger the index, the sooner an update loses, because the pages it changes no longer fit into memory. So the largest project sets the limit. So the page cache of an update grows by 1 MB per changed file, up to 256 MB, and fewer pages are written twice.
+With files picked at random and one line added at the top, on a Mac Studio:
+
+| Project (files)           | Share of bytes: 0.12 | 0.25 | 0.40 |
+| ------------------------- | -------------------- | ---- | ---- |
+| codemap (1,200)           | 0.4                  | 0.8  | 1.0  |
+| nest (2,700)              | 0.4                  | 0.7  | 0.9  |
+| typescript-eslint (3,500) | 0.6                  | 0.8  | 1.0  |
+| cal.com (6,100)           | 0.6                  | 1.0  | –    |
+
+The larger the index, the sooner an update loses, because the pages it changes no longer fit into memory. That is why the limit falls with the number of files. The page cache of an update grows by 1 MB per changed file, up to 256 MB, and fewer pages are written twice.
 
 **What an edit costs.** The importers of an edited file are resolved again only as far as they can see the change ([#638](https://github.com/stainless-code/codemap/issues/638)). `planReplacement` (`src/application/file-surface.ts`) compares the old rows of the file with the new ones, without their places: its exports, and everything declared at module level, in namespaces, classes and interfaces. Function bodies don't count, nor does a name that nothing exported leads to.
 

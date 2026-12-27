@@ -350,3 +350,10 @@ describe("read-only driver-error translation", () => {
     expect(out).toContain("no such column");
   });
 });
+
+it("too many values for a recipe's SQL say what each parameter needs", () => {
+  const message = "Too many parameter values were provided";
+  expect(enrichQueryError(message)).toStartWith(
+    `${message}. The SQL needs one \`?\` for each parameter`,
+  );
+});

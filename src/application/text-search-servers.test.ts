@@ -4,12 +4,12 @@ import { join } from "node:path";
 
 import { createCodemap } from "../api";
 import { resolveCodemapConfig } from "../config";
+import { isProcessAlive } from "../process-alive";
 import { askHttp, askMcp } from "../test-helpers/ask-server";
 import { initGitRepository, writeProjectFiles } from "../test-helpers/git-repo";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { serverClients } from "../test-helpers/server-clients";
 import { tempDirs } from "../test-helpers/temp-dirs";
-import { isPidAlive } from "./index-lock";
 import { searchTextInServer } from "./text-search-process";
 
 installCodemapTestTeardown();
@@ -143,7 +143,7 @@ describe.each(["startMcp", "startHttp"] as const)("%s", (start) => {
       const pids = [ask.pid, ...searchesOf(ask.pid).map(Number)];
       process.kill(ask.pid, "SIGTERM");
       await Bun.sleep(2_000);
-      expect(pids.filter(isPidAlive)).toEqual([]);
+      expect(pids.filter(isProcessAlive)).toEqual([]);
       await answer;
     },
     60_000,

@@ -1,7 +1,10 @@
 import type { CodemapDatabase } from "../db";
 
 const ALWAYS_UPDATE_BELOW_FILES = 50;
-const MAX_CHANGED_SHARE = 1 / 10;
+const MAX_CHANGED_SHARE = 0.4;
+
+const breakEvenShare = (files: number): number =>
+  Math.min(MAX_CHANGED_SHARE, 20 / Math.sqrt(files));
 
 export function isNewIndexFaster(
   db: CodemapDatabase,
@@ -20,5 +23,5 @@ export function isNewIndexFaster(
   ]);
   const newFiles = changedPaths.length - changed.files;
   const newBytes = newFiles * (all.bytes / Math.max(all.files, 1));
-  return changed.bytes + newBytes >= all.bytes * MAX_CHANGED_SHARE;
+  return changed.bytes + newBytes >= all.bytes * breakEvenShare(all.files);
 }

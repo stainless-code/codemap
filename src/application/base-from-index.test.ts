@@ -397,7 +397,7 @@ describe("the base index made from the index of the project", () => {
           `export const ${text}${i} = 1;`,
         ]),
       );
-    commit(files("a", 180));
+    commit(files("a", 100));
     commit(files("b", 60));
     commit(files("c", 50));
     await indexProject();

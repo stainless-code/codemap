@@ -29,6 +29,7 @@ import {
   openDb,
   setMeta,
 } from "../db";
+import { isProcessAlive } from "../process-alive";
 import { configureResolver } from "../resolver";
 import {
   getCodemapConfig,
@@ -42,7 +43,6 @@ import { handleRequest } from "./http-server";
 import {
   acquireIndexLock,
   indexLockPath,
-  isPidAlive,
   readIndexLock,
   reportIndexProgress,
 } from "./index-lock";
@@ -225,7 +225,7 @@ describe("codemap mcp while the first index run is going on", () => {
     await waitUntil(() => holder() !== pid);
     const child = holder();
     await client.close();
-    await waitUntil(() => !isPidAlive(child) && !isPidAlive(pid));
+    await waitUntil(() => !isProcessAlive(child) && !isProcessAlive(pid));
     expect(existsSync(lock)).toBe(false);
   }, 60_000);
 
@@ -717,7 +717,7 @@ describe("limits and edge cases of a server", () => {
     const child = holder();
     process.kill(pid, "SIGKILL");
     const killed = performance.now();
-    await waitUntil(() => !isPidAlive(child));
+    await waitUntil(() => !isProcessAlive(child));
     console.error(
       `child outlived the server by ${Math.round(performance.now() - killed)} ms`,
     );

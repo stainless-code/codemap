@@ -14,6 +14,7 @@ import { join } from "node:path";
 
 import { SCHEMA_VERSION } from "../db";
 import { gitSpawnEnv } from "../git-env";
+import { isProcessAlive } from "../process-alive";
 import { findGitTop, projectRepoPrefix } from "../repo-paths";
 import { isEphemeralMode } from "../runtime";
 import {
@@ -27,7 +28,6 @@ import {
   writeMirrorStamp,
 } from "./base-mirrors";
 import { extractCommitFiles } from "./commit-files";
-import { isProcessAlive } from "./session-lifecycle";
 
 const CACHE_DIR_NAME = ".codemap/audit-cache";
 const MAX_CACHE_ENTRIES = 5;

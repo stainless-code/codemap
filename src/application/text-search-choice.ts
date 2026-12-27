@@ -1,3 +1,4 @@
+import { appendRows } from "../append-rows";
 import type { EnclosingSymbol } from "./enclosing-symbols";
 import type {
   FoundFile,
@@ -53,7 +54,7 @@ export function chooseHits(
     room.chars -= kept;
     for (const file of found) {
       if (room.hits <= 0 || room.chars <= 0) break;
-      shown.push(...takeHits(readHits(file), room));
+      appendRows(shown, takeHits(readHits(file), room));
     }
     room.chars = Math.max(0, room.chars) + kept;
   }

@@ -82,6 +82,31 @@ export function member(store: any) { const { next } = store; next(); }
 export function onlyOne(store: any) { const { onSave } = store; onSave(); }
 export function plain(store: any) { const stepTwo = store.pick(); stepTwo(); }
 `,
+  "roles-a.ts": `export const Roles = decorator();
+`,
+  "roles-b.ts": `export const Roles = decorator();
+`,
+  "cats-a.ts": `import { Roles } from "./roles-a";
+export class CatsA { @Roles() create() {} }
+export function cats() { return Roles(); }
+`,
+  "cats-b.ts": `import { Roles } from "./roles-b";
+export class CatsB { @Roles() create() {} }
+export function dogs() { return Roles(); }
+`,
+  "alias.ts": `import * as steps from "./n1";
+export const stepOne = steps.stepOne;
+`,
+  "use-alias.ts": `import { stepOne } from "./alias";
+export function viaAlias() { stepOne(); }
+`,
+  "same-name.ts": `export function reached() {}
+export function first() {
+  const callback = () => reached();
+  return [1].map(callback);
+}
+export function each(callback: () => void) { callback(); }
+`,
   "required.js": `function fromRequire() {
   const {
     load,
@@ -273,5 +298,24 @@ describe("impact: an export = function under another name", () => {
       file_path: string;
     }[];
     expect(files.map((file) => file.file_path)).toEqual(["src/raw.ts"]);
+  });
+});
+
+describe("impact and a value with a shared name", () => {
+  it("keeps constants of one name in two files apart", () => {
+    expect(up("Roles", "src/roles-a.ts")).toEqual([
+      "cats src/cats-a.ts",
+      "create src/cats-a.ts",
+    ]);
+  });
+
+  it("still follows a constant that is another name of the function", () => {
+    expect(up("stepOne", "src/n1.ts")).toContain("viaAlias src/use-alias.ts");
+  });
+
+  it("takes a parameter for no call of the function with its name", () => {
+    expect(up("reached", "src/same-name.ts")).toEqual([
+      "callback src/same-name.ts",
+    ]);
   });
 });

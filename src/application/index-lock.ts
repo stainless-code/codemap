@@ -11,6 +11,7 @@ import {
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { isProcessAlive } from "../process-alive";
 import { writeToStateDir } from "./state-dir";
 
 export const INDEX_LOCK_NAME = "index.lock";
@@ -51,20 +52,11 @@ export function readIndexLock(lockPath: string): IndexLockPayload | null {
   }
 }
 
-export function isPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export function isStaleLock(
   payload: IndexLockPayload,
   opts?: { maxAgeMs?: number; now?: number },
 ): boolean {
-  if (!isPidAlive(payload.pid)) return true;
+  if (!isProcessAlive(payload.pid)) return true;
   const started = Date.parse(payload.started_at);
   if (Number.isNaN(started)) return true;
   const maxAge = opts?.maxAgeMs ?? DEFAULT_LOCK_MAX_AGE_MS;
@@ -179,12 +171,7 @@ export function removeIndexLock(
   const lockPath = indexLockPath(stateDir);
   if (!existsSync(lockPath)) return false;
   const existing = readIndexLock(lockPath);
-  if (
-    !opts?.force &&
-    existing &&
-    !isStaleLock(existing) &&
-    isPidAlive(existing.pid)
-  ) {
+  if (!opts?.force && existing && !isStaleLock(existing)) {
     throw new IndexLockHeldError(
       `Index lock held by live pid ${existing.pid}. Use \`codemap unlock --force\` to remove anyway.`,
     );
