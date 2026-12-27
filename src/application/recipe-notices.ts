@@ -1,4 +1,4 @@
-import { posix } from "node:path";
+import { join, posix, relative } from "node:path";
 
 import { closeDb, openReadonlyDb } from "../db";
 import type { CodemapDatabase } from "../db";
@@ -8,6 +8,8 @@ import { createOwnPackages, isDeclarationFile } from "../own-packages";
 import type { NamedImport, OwnPackage } from "../own-packages";
 import { RENAMED_RECIPES } from "../renames";
 import { isStylesheet } from "../resolver";
+import { getTsconfigPath } from "../runtime";
+import { createTsconfigReader } from "../tsconfig";
 import { findMissingData } from "./missing-data";
 import { createUnfollowedImports, indexedGraph } from "./package-fallback";
 import type { ImportGraph } from "./package-fallback";
@@ -21,6 +23,7 @@ import { isListLimit } from "./recipe-params";
 import type { RecipeParam } from "./recipes-loader";
 import { checkRenameRecipe } from "./rename-recipe";
 import { topSpecifiers } from "./resolution-coverage";
+import { findUnfollowedAliases } from "./unfollowed-aliases";
 import { findFilesLeftOutByInclude, leftOutFilesNotice } from "./unread-files";
 
 const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
@@ -142,7 +145,7 @@ export type UnsafeListNotices = (
 ) => string[];
 
 export function createUnsafeListNotices(root: string): UnsafeListNotices {
-  let unfollowed: NamedImport[] | undefined;
+  let unfollowed: UnfollowedImports | undefined;
   let leftOut: string[] | undefined;
   return (db, recipeId) => {
     if (recipeId === "package-mismatches") {
@@ -268,10 +271,16 @@ export function cutNotice(
   return `${recipeId} shows ${formatCount(shown)} of ${formatCount(total)} ${unit}${where}. For the rest, raise the parameter${cutting.length > 1 ? "s" : ""} ${names}${folderHint}.`;
 }
 
+interface UnfollowedImports {
+  ofPackages: readonly NamedImport[];
+  throughAliases: readonly NamedImport[];
+  missingTsconfigs: readonly string[];
+}
+
 function findUnfollowedImports(
   db: CodemapDatabase,
   root: string,
-): NamedImport[] {
+): UnfollowedImports {
   const graph = indexedGraph(db, root);
   const ownPackages = createOwnPackages(root);
   const unfollowedImports = createUnfollowedImports(root, ownPackages, graph);
@@ -283,27 +292,73 @@ function findUnfollowedImports(
       packages.set(own.directory, own);
     }
   }
-  return [...packages.values()]
-    .flatMap(unfollowedImports)
-    .filter((entry) => canUseCode(entry, graph));
+  const tsconfigs = createTsconfigReader(getTsconfigPath());
+  const throughAliases = findUnfollowedAliases(
+    db,
+    root,
+    graph.unresolvedImports(),
+    tsconfigs,
+  );
+  return {
+    ofPackages: [...packages.values()]
+      .flatMap(unfollowedImports)
+      .filter((entry) => canUseCode(entry, graph)),
+    throughAliases,
+    missingTsconfigs: tsconfigs
+      .missingInputsFor(throughAliases.map(({ file }) => join(root, file)))
+      .map((path) => relative(root, path).replaceAll("\\", "/"))
+      .sort(),
+  };
 }
 
 function unfollowedImportsNotice(
-  unfollowed: readonly NamedImport[],
+  { ofPackages, throughAliases, missingTsconfigs }: UnfollowedImports,
   recipeId: string,
 ): string | undefined {
-  const specifiers = new Map<string, string>();
-  for (const { file, specifier, isTypeOnly } of unfollowed) {
-    if (isTypeOnly && recipeId === "exported-functions-without-callers")
-      continue;
-    specifiers.set(`${file}\0${specifier}`, specifier);
+  const isAsked = ({ isTypeOnly }: NamedImport): boolean =>
+    !isTypeOnly || recipeId !== "exported-functions-without-callers";
+  const packages = new Map(ofPackages.filter(isAsked).map(byPlace));
+  const aliases = new Map(
+    throughAliases
+      .filter(isAsked)
+      .map(byPlace)
+      .filter(([place]) => !packages.has(place)),
+  );
+  const reasons: string[] = [];
+  const steps: string[] = [];
+  if (packages.size > 0) {
+    reasons.push(
+      `${countImports(packages.size)} of the project's own packages`,
+    );
+    steps.push("If the dependencies aren't installed, install them.");
   }
-  if (specifiers.size === 0) return undefined;
-  const top = topSpecifiers([...specifiers.values()])
+  if (aliases.size > 0) {
+    const names = aliases.size === 1 ? "an alias" : "aliases";
+    reasons.push(`${countImports(aliases.size)} through ${names}`);
+    steps.push(aliasStep(missingTsconfigs));
+  }
+  if (reasons.length === 0) return undefined;
+  const top = topSpecifiers([...packages.values(), ...aliases.values()])
     .map(({ specifier, count }) => `${specifier} (${count})`)
     .join(", ");
-  const imports = specifiers.size === 1 ? "import" : "imports";
-  return `This list is unsafe: ${specifiers.size} ${imports} of the project's own packages can't be followed to the source, so code that only they use is listed as unused. Top: ${top}. If the dependencies aren't installed, install them and run \`codemap --full\`.`;
+  return `This list is unsafe: ${reasons.join(" and ")} can't be followed to the source, so code that only they use is listed as unused. Top: ${top}. ${steps.join(" ")} Then run \`codemap --full\`.`;
+}
+
+const byPlace = ({ file, specifier }: NamedImport): [string, string] => [
+  `${file}\0${specifier}`,
+  specifier,
+];
+
+const countImports = (count: number): string =>
+  `${formatCount(count)} ${count === 1 ? "import" : "imports"}`;
+
+function aliasStep([first, ...others]: readonly string[]): string {
+  if (first === undefined) {
+    return "Say in `paths` of the tsconfig or `imports` of the package.json where the aliases lead.";
+  }
+  return others.length === 0
+    ? `The tsconfig needs \`${first}\`, which doesn't exist. Installing the dependencies usually creates it.`
+    : `The tsconfig needs \`${first}\` and ${others.length} more, which don't exist. Installing the dependencies usually creates them.`;
 }
 
 function canUseCode(

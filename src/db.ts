@@ -796,6 +796,12 @@ next_apps AS MATERIALIZED (
     SELECT file_path FROM imports WHERE source GLOB 'next/*'
   ) i
 ),
+-- SvelteKit 3 has no config file of its own.
+kit_apps AS MATERIALIZED (
+  SELECT DISTINCT substr(declared_in, 1, length(declared_in) - length('package.json')) AS dir
+  FROM declared_packages
+  WHERE package = '@sveltejs/kit'
+),
 framework_roots AS MATERIALIZED (
   SELECT c.dir || ff.folder AS folder, ff.stems
   FROM code_files c
@@ -804,6 +810,8 @@ framework_roots AS MATERIALIZED (
   SELECT a.dir || ff.folder, ff.stems
   FROM next_apps a
   JOIN framework_folders ff ON ff.config = 'next.config.*'
+  UNION
+  SELECT dir || 'src/params/', NULL FROM kit_apps
 ),
 built_in(path) AS (
   SELECT path
@@ -833,7 +841,10 @@ built_in(path) AS (
   UNION ALL
   -- Next.js runs these from the root of an app, or from its src folder.
   SELECT path FROM code_files
-  WHERE substr(name, 1, instr(name, '.') - 1) IN ('instrumentation', 'instrumentation-client')
+  WHERE (
+      substr(name, 1, instr(name, '.') - 1) IN ('instrumentation', 'instrumentation-client')
+      OR name IN ('middleware.ts', 'middleware.js', 'proxy.ts', 'proxy.js')
+    )
     AND CASE
         WHEN dir = 'src/' OR dir GLOB '*/src/' THEN substr(dir, 1, length(dir) - 4)
         ELSE dir
@@ -842,6 +853,14 @@ built_in(path) AS (
         UNION
         SELECT dir FROM next_apps
       )
+  UNION ALL
+  SELECT c.path
+  FROM kit_apps k
+  JOIN code_files c ON c.dir = k.dir || 'src/'
+  WHERE c.name IN (
+    'hooks.ts', 'hooks.js', 'hooks.server.ts', 'hooks.server.js',
+    'hooks.client.ts', 'hooks.client.js', 'params.ts', 'params.js'
+  )
   UNION ALL
   -- Storybook reads every export of these.
   SELECT path FROM code_files WHERE name GLOB '*.stories.*' AND name NOT GLOB '*.stories.*.*'

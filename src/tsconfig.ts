@@ -46,6 +46,7 @@ export function createTsconfigReader(
   const projects = new Map<string, Project[]>();
   const conditionsOf = new Map<string, readonly string[]>();
   const applicable = new Map<string, PathMapping[]>();
+  const referenced = new Map<string, PathMapping[]>();
   const nearest = new Map<string, string | undefined>();
   const packageBases = new Map<string, string | undefined>();
   let packageResolver: ResolverFactory | undefined;
@@ -207,7 +208,22 @@ export function createTsconfigReader(
   function mappingsFor(file: string, all = false): PathMapping[] {
     if (setting === null) return [];
     if (setting !== NEAREST_TSCONFIG) return [mappingOf(setting)];
-    return mappingsIn(dirname(file), all);
+    return [...mappingsIn(dirname(file), all), ...referencedMappings(file)];
+  }
+
+  /** External: Nuxt references configs in `.nuxt`, and TypeScript itself never looks for `.vue` files in their `include`. https://nuxt.com/docs/4.x/directory-structure/tsconfig */
+  function referencedMappings(file: string): PathMapping[] {
+    let found = referenced.get(file);
+    if (found === undefined) {
+      const path = nearestTo(dirname(file));
+      if (path === undefined) return [];
+      found = referencesOf(path)
+        .filter((reference) => dirname(reference) !== dirname(path))
+        .filter((reference) => includes(reference, file))
+        .map(mappingOf);
+      referenced.set(file, found);
+    }
+    return found;
   }
 
   function mappingsIn(directory: string, all: boolean): PathMapping[] {
@@ -325,7 +341,11 @@ export function createTsconfigReader(
   function isAlias(file: string, specifier: string): boolean {
     return mappingsFor(file, true).some(({ paths }) => {
       const pattern = matchingPattern(paths, specifier);
-      return pattern !== undefined && pattern !== "*";
+      return (
+        pattern !== undefined &&
+        pattern !== "*" &&
+        !paths[pattern]!.every(isInNodeModules)
+      );
     });
   }
 
@@ -341,6 +361,16 @@ export function createTsconfigReader(
       if (setting === NEAREST_TSCONFIG) pending.push(...referencesOf(path));
     }
     return inputs;
+  }
+
+  function missingInputsFor(files: readonly string[]): string[] {
+    const configs = new Set<string>();
+    for (const file of files) {
+      const path =
+        setting === NEAREST_TSCONFIG ? nearestTo(dirname(file)) : setting;
+      if (path) configs.add(path);
+    }
+    return [...inputsOf([...configs])].filter((input) => !isFile(input));
   }
 
   function sourcesOf(folder: string, output: string): string[] {
@@ -377,6 +407,7 @@ export function createTsconfigReader(
     optionsFor,
     isAlias,
     inputsOf,
+    missingInputsFor,
     sourcesOf,
   };
 }
@@ -555,6 +586,10 @@ function record(value: unknown): Record<string, unknown> {
 
 function strings(values: unknown[]): string[] {
   return values.filter((value) => typeof value === "string");
+}
+
+function isInNodeModules(path: string): boolean {
+  return /[\\/]node_modules[\\/]/.test(path);
 }
 
 function isFile(path: string): boolean {

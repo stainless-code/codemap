@@ -143,7 +143,7 @@ A gate shows the same messages as `codemap query` on its recipe or SQL. They don
 
 ```text
 fail  Unused exports (error)  392 found, your limit is 0
-  This list is unsafe: 36 imports of the project's own packages can't be followed to the source, so code that only they use is listed as unused. Top: fastify (18), mongoose (15), fastify/lib/reply.js (1), fastify/lib/symbols.js (1), serve-static (1). If the dependencies aren't installed, install them and run `codemap --full`.
+  This list is unsafe: 36 imports of the project's own packages can't be followed to the source, so code that only they use is listed as unused. Top: fastify (18), mongoose (15), fastify/lib/reply.js (1), fastify/lib/symbols.js (1), serve-static (1). If the dependencies aren't installed, install them. Then run `codemap --full`.
 ```
 
 With `--json` they are the list `warnings` of the gate. SARIF, annotations, Markdown and the pull request comment say each message once and name its gates.
