@@ -20,6 +20,8 @@ const NODE =
   "was removed: use `explore`, which has the source, callers, callees and neighbouring files.";
 const SNIPPET =
   "was removed: use `codemap show <name> --source`, or the tool `show` with `source: true`.";
+const SEARCH =
+  "was removed: use `codemap search <text>`, or the tool `search` over MCP and HTTP.";
 const SYMBOLS = "was removed: use `show`, which gives the same rows.";
 
 const makeRoot = tempDirs();
@@ -36,6 +38,11 @@ it.each([
   [["node", "foo"], `codemap: "node" ${NODE}`],
   [["snippet", "foo", "--json"], `codemap: "snippet" ${SNIPPET}`],
   [["symbols", "--help"], `codemap: "symbols" ${SYMBOLS}`],
+  [["--with-fts"], `codemap: "--with-fts" ${SEARCH}`],
+  [
+    ["show", "--query", "foo", "--with-fts"],
+    `codemap show: "--with-fts" ${SEARCH}`,
+  ],
 ])("`codemap %p` names what to use instead", (args, message) => {
   const root = makeRoot("codemap-removed-names-");
   const run = Bun.spawnSync(
