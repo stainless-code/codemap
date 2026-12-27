@@ -194,6 +194,13 @@ jobs:
           export CODEMAP_ROOT="$GITHUB_WORKSPACE/fixtures/minimal"
           node dist/index.mjs query --json --recipe churn-complexity
 
+      # better-sqlite3 refuses numbered SQL parameters (`?1`), bun:sqlite takes them.
+      - name: Node smoke (callers of a method)
+        run: |
+          set -euo pipefail
+          export CODEMAP_ROOT="$GITHUB_WORKSPACE/fixtures/minimal"
+          node dist/index.mjs impact ping --in src/bench/method-call-sites.ts --direction up --json
+
   check-pack:
     name: 📦 Pack validation
     needs: skip-ci
