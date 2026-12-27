@@ -16,6 +16,7 @@ import type {
 import { withStep } from "../value-type";
 import type { ValueRoot, ValueType } from "../value-type";
 import { keyInBrackets } from "./member-key";
+import { isPromiseOfTestLoad, pathOfTestLoad } from "./test-loaders";
 import type { ExtractContext } from "./types";
 
 export interface Names {
@@ -167,6 +168,11 @@ export function valueTypeOf(
         : undefined;
     }
     case "CallExpression": {
+      const load = pathOfTestLoad(node);
+      if (load) {
+        const module = { import: load.value };
+        return isPromiseOfTestLoad(node) ? [module, "promise"] : [module];
+      }
       const [argument] = node.arguments;
       if (isPromiseAll(node.callee) && argument?.type === "ArrayExpression") {
         return withStep(settledElements(argument.elements, inner), "promise");

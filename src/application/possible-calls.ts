@@ -258,7 +258,7 @@ const PLACES_SQL = `
     FROM owners o CROSS JOIN holders h ON h.id = o.holder AND h.is_in_objects
     UNION
     SELECT h.id, d.file_path
-    FROM holders h CROSS JOIN dynamic_imports d ON d.source_kind != 'literal'
+    FROM holders h CROSS JOIN dynamic_imports d ON d.source_kind IN ('template', 'expression')
     WHERE NOT h.is_class AND EXISTS (
       SELECT 1 FROM exports e WHERE e.file_path = h.file_path AND e.name = h.name)
     UNION

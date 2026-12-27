@@ -356,7 +356,7 @@ function createGlobLookup(paths: readonly string[]) {
   };
 }
 
-function createAroundLookup(paths: ReadonlySet<string>) {
+export function createAroundLookup(paths: ReadonlySet<string>) {
   const byDepth = new Map<number, Map<string, string[]>>();
   const known = new Map<string, string[]>();
 
@@ -391,7 +391,7 @@ function createAroundLookup(paths: ReadonlySet<string>) {
 
 const isScript = (path: string): boolean =>
   CODE_ENDING.test(path) || hasScriptParts(path);
-const stemOf = (path: string): string => path.replace(CODE_ENDING, "");
+export const stemOf = (path: string): string => path.replace(CODE_ENDING, "");
 const nameOf = (path: string): string => posix.basename(stemOf(path));
 
 function push<T>(map: Map<string, T[]>, key: string, value: T): void {
