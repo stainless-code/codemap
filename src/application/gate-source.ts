@@ -22,7 +22,7 @@ import { RENAMED_RECIPES } from "../renames";
 import { findGitTop } from "../repo-paths";
 import { resolveTemplatesDir } from "../templates-path";
 import { extractCommitFiles } from "./commit-files";
-import { readConfigText } from "./config-text";
+import { readConfigText, readConfigWithoutRunning } from "./config-text";
 import type { GateSource } from "./gate-changes";
 import { missingFilesMessage, runGit } from "./git-tree";
 import { resolveBundledRecipesDir } from "./query-recipes";
@@ -49,15 +49,15 @@ export function loadGateRecipes(
 export async function readHeadSource(
   location: GateSourceLocation,
 ): Promise<GateSource | undefined> {
-  const file = findConfigFile(location);
-  let fromFile: CodemapUserConfig = {};
-  if (file !== undefined) {
-    const exported = readConfigText(file, readFileSync(file, "utf8"));
-    if (exported === undefined) return undefined;
-    fromFile = await checkConfig({ file }, exported);
-  }
+  const fromFile = await readConfigWithoutRunning(location);
+  if (fromFile === undefined) return undefined;
   const config = { ...fromFile, ...location.overrides };
   return { config, recipes: loadGateRecipes(config.gates, location.stateDir) };
+}
+
+export function unusableBaseConfig(sha: string, error: unknown): string {
+  const reason = error instanceof Error ? error.message : String(error);
+  return `the config at the merge base ${sha.slice(0, 10)} can't be used. ${reason}`;
 }
 
 export async function readBaseSource(

@@ -49,6 +49,7 @@ import {
 } from "./decision-surface";
 import type { DecisionSurfaceDocument } from "./decision-surface";
 import { ensureEphemeralIndexInOperation, runExclusive } from "./ephemeral";
+import { withoutRunningConfig } from "./follow-entry-files";
 import {
   assertBaseSnapshotGateAllowed,
   findScopedGate,
@@ -219,9 +220,10 @@ export async function withPreparedGate(
   args: GateArgs,
 ): Promise<PreparedToolResult> {
   try {
-    const { envelope, freshness } = await withOneIndexWait(() =>
-      runPreparedGate(args),
-    );
+    const run = () => withOneIndexWait(() => runPreparedGate(args));
+    const { envelope, freshness } = await (args.base === undefined
+      ? run()
+      : withoutRunningConfig(run));
     const result = gateToolResultFromEnvelope(args.format, envelope);
     return {
       ...result,
@@ -1359,7 +1361,7 @@ export function handleChanges(
   { base = "HEAD", limit = DEFAULT_CHANGE_LIMIT, format }: ChangesArgs,
   root: string,
 ): Promise<PreparedToolResult> {
-  return withOneWait(async () => {
+  const answer = async () => {
     try {
       return await withChangeFacts({ base, limit, root }, (read) =>
         withFreshLookup(`codemap ${CHANGE_FACTS}`, () => {
@@ -1381,7 +1383,8 @@ export function handleChanges(
     } catch (error) {
       return err(error instanceof Error ? error.message : String(error));
     }
-  });
+  };
+  return withoutRunningConfig(() => withOneWait(answer));
 }
 
 export const contextArgsSchema = toolArgs({

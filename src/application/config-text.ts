@@ -1,21 +1,34 @@
-import { parseJsonConfig } from "../config";
+import { readFileSync } from "node:fs";
+
+import { checkConfig, findConfigFile, parseJsonConfig } from "../config";
+import type { CodemapUserConfig, ConfigLocation } from "../config";
 import { isAstNode, parseSource } from "./rename-source";
 import type { AstNode } from "./rename-source";
 
 class NeedsRunning extends Error {}
+
+export async function readConfigWithoutRunning(
+  location: ConfigLocation,
+): Promise<CodemapUserConfig | undefined> {
+  const file = findConfigFile(location);
+  if (file === undefined) return {};
+  const exported = readConfigText(file, readFileSync(file, "utf8"));
+  return exported === undefined ? undefined : checkConfig({ file }, exported);
+}
+
+export function unreadConfigMessage(what: string, whatCounts: string): string {
+  return `Codemap can't tell whether this change alters ${what}: it would have to run the config file for that. ${whatCounts}`;
+}
 
 export function readConfigText(file: string, text: string): unknown {
   if (file.endsWith(".json")) return parseJsonConfig(file, text);
   const source = parseSource(file, text);
   if (source === undefined || source.hasErrors) return undefined;
   const statements = nodesOf(source.program.body);
-  const exported = statements.find(
-    ({ type }) => type === "ExportDefaultDeclaration",
-  );
-  const others = statements.filter((statement) => statement !== exported);
-  if (!others.every(importsCodemap)) return undefined;
+  const exported = statements.filter((statement) => !importsCodemap(statement));
+  if (exported.length !== 1) return undefined;
   try {
-    return valueOf(exported?.declaration);
+    return valueOf(exportedBy(exported[0]!));
   } catch (error) {
     if (error instanceof NeedsRunning) return undefined;
     throw error;
@@ -24,6 +37,23 @@ export function readConfigText(file: string, text: string): unknown {
 
 function nodesOf(value: unknown): AstNode[] {
   return Array.isArray(value) ? value.filter(isAstNode) : [];
+}
+
+function exportedBy({ type, declaration, expression }: AstNode): unknown {
+  if (type === "ExportDefaultDeclaration") return declaration;
+  if (!isAstNode(expression) || expression.type !== "AssignmentExpression") {
+    return undefined;
+  }
+  const { left, operator, right } = expression;
+  const isExport =
+    operator === "=" &&
+    isAstNode(left) &&
+    left.computed === false &&
+    isAstNode(left.object) &&
+    left.object.name === "module" &&
+    isAstNode(left.property) &&
+    left.property.name === "exports";
+  return isExport ? right : undefined;
 }
 
 function importsCodemap({ type, source }: AstNode): boolean {

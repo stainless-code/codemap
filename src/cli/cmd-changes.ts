@@ -1,7 +1,15 @@
-import { DEFAULT_CHANGE_LIMIT } from "../application/change-facts";
+import {
+  DEFAULT_CHANGE_LIMIT,
+  resolveBaseOfChange,
+} from "../application/change-facts";
 import { CHANGE_FACTS } from "../application/change-facts-name";
+import { readConfigWithoutRunning } from "../application/config-text";
+import { readBaseSource, unusableBaseConfig } from "../application/gate-source";
+import { resolveStateDir } from "../application/state-dir";
 import { handleChanges } from "../application/tool-handlers";
+import { canonicalFsPath } from "../path-containment";
 import { getProjectRoot } from "../runtime";
+import type { BootstrapCodemapOpts } from "./bootstrap-codemap";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 import { emitJsonError, emitToolResult } from "./emit-tool-result";
 import { splitFlag } from "./split-flag";
@@ -27,8 +35,11 @@ A class that is new or gone is one entry, with its three most complex methods
 below it and all of them in --json.
 Also exports that packages gained or lost, removed exports that are still
 imported, new import cycles, packages that a package.json gained or lost,
-exports and files that lost their last use, and what Codemap can't know about
-this change.
+exports and files that lost their last use, changed settings of Codemap, and
+what Codemap can't know about this change.
+
+A config.ts or config.js of the working tree never runs: Codemap reads plain
+values from its text. If that isn't enough, the config of the merge base counts.
 
 Order: files outside the change that use the declaration, then the difference
 in lines. Added declarations that nothing outside the change but tests uses and
@@ -94,6 +105,29 @@ export function parseChangesRest(
   return { kind: "run", ...run };
 }
 
+async function bootstrapWithoutRunningConfig(
+  opts: BootstrapCodemapOpts,
+  base = "HEAD",
+): Promise<void> {
+  const root = canonicalFsPath(opts.root);
+  const stateDir = resolveStateDir({ root, cliFlag: opts.stateDir });
+  const location = { root, stateDir, configFile: opts.configFile };
+  const head = await readConfigWithoutRunning(location);
+  if (head !== undefined) {
+    return bootstrapCodemap({ ...opts, userConfig: head });
+  }
+  const sha = resolveBaseOfChange(base, root);
+  try {
+    const { config } = await readBaseSource(sha, location);
+    const userConfig = { ...config, autoIndex: true };
+    await bootstrapCodemap({ ...opts, userConfig });
+  } catch (error) {
+    throw new Error(`${COMMAND}: ${unusableBaseConfig(sha, error)}`, {
+      cause: error,
+    });
+  }
+}
+
 export async function runChangesCmd(
   opts: ChangesRun & {
     root: string;
@@ -103,7 +137,7 @@ export async function runChangesCmd(
 ): Promise<void> {
   const { base, limit, json } = opts;
   try {
-    await bootstrapCodemap(opts);
+    await bootstrapWithoutRunningConfig(opts, base);
     const result = await handleChanges(
       { base, limit, format: json ? "json" : "markdown" },
       getProjectRoot(),

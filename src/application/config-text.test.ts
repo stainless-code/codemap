@@ -25,6 +25,12 @@ export default defineConfig({
   });
 });
 
+it("reads module.exports", () => {
+  expect(read(`module.exports = { autoIndex: false };`)).toEqual({
+    autoIndex: false,
+  });
+});
+
 it.each([
   [`import { gates } from "./g";\nexport default { gates };`],
   [`import { defineConfig } from "./g";\nexport default defineConfig({});`],
@@ -35,6 +41,13 @@ it.each([
   [`export default { get gates() { return []; } };`],
   [`export default {};\nchange();`],
   [`export default { gates: [ };`],
+  [`module.exports = { gates: make() };`],
+  [`module.exports ||= {};`],
+  [`module[exports] = {};`],
+  [`other.exports = {};`],
+  [`module.exports.gates = [];`],
+  [`module.exports = {};\nexport default {};`],
+  [``],
 ])("doesn't guess what this means: %s", (text) => {
   expect(read(text)).toBeUndefined();
 });

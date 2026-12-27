@@ -4,7 +4,7 @@ import type { CodemapDatabase } from "../sqlite-db";
 import { resolveMergeBase } from "./base-cache";
 import { withBaseIndex } from "./base-index";
 import { changedSettings } from "./gate-changes";
-import { readBaseSource } from "./gate-source";
+import { readBaseSource, unusableBaseConfig } from "./gate-source";
 import { fillHitsOfCommit } from "./hits-table";
 import type { RecipeRun } from "./hits-table";
 import { findMissingData, whyNoBase } from "./missing-data";
@@ -271,9 +271,8 @@ async function readSameSettings(sha: string): Promise<CodemapUserConfig> {
     configFile,
     overrides,
   }).catch((error: unknown) => {
-    const reason = error instanceof Error ? error.message : String(error);
     throw new Error(
-      `codemap: no base value: the config at the merge base ${sha.slice(0, 10)} can't be used. ${reason}`,
+      `codemap: no base value: ${unusableBaseConfig(sha, error)}`,
     );
   });
   const changed = changedSettings(base.config, user);

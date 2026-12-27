@@ -1581,6 +1581,7 @@ describe("the rest of the project", () => {
       without_changed_declarations: ["top.ts"],
     });
     expect(facts.unknown).toEqual({
+      settings: null,
       without_code: [
         { extension: ".md", files: 1 },
         { extension: ".py", files: 1 },
@@ -1929,6 +1930,7 @@ Left out: 1 of 2 declarations. The limit -1 lists all.
           moved: 0,
           only_comments: 0,
         },
+        changed_settings: [name],
         package_names: [{ entry: name, added: [name], removed: [name] }],
         removed_exports_in_use: [
           { name, file_path: name, files_outside_change: [name] },
@@ -1994,6 +1996,7 @@ Left out: 1 of 2 declarations. The limit -1 lists all.
         left_out: 0,
         removed_without_use_outside: [{ name, file_path: name }],
         unknown: {
+          settings: name,
           without_code: [{ extension: name, files: 1 }],
           not_indexed: [name],
           not_parsed: [name],
