@@ -537,21 +537,27 @@ function resolveHeritageRow(
   };
 }
 
-export function withBarrels(
+export function loadBarrels(
   db: CodemapDatabase,
-  changedPaths: readonly string[],
-): Set<string> {
-  const scope = new Set(changedPaths);
+): ReadonlyMap<string, readonly string[]> {
   const barrelsByTarget = new Map<string, string[]>();
   for (const r of db
     .query<{ file_path: string; re_export_resolved_path: string }>(
-      "SELECT file_path, re_export_resolved_path FROM exports WHERE is_re_export = 1 AND re_export_resolved_path IS NOT NULL",
+      "SELECT DISTINCT file_path, re_export_resolved_path FROM exports WHERE is_re_export = 1 AND re_export_resolved_path IS NOT NULL",
     )
     .all()) {
     const barrels = barrelsByTarget.get(r.re_export_resolved_path);
     if (barrels) barrels.push(r.file_path);
     else barrelsByTarget.set(r.re_export_resolved_path, [r.file_path]);
   }
+  return barrelsByTarget;
+}
+
+export function withBarrels(
+  barrelsByTarget: ReadonlyMap<string, readonly string[]>,
+  changedPaths: readonly string[],
+): Set<string> {
+  const scope = new Set(changedPaths);
   for (const path of scope) {
     for (const barrel of barrelsByTarget.get(path) ?? []) scope.add(barrel);
   }
@@ -563,7 +569,7 @@ export function expandHeritageResolveScope(
   changedPaths: readonly string[],
 ): string[] {
   if (changedPaths.length === 0) return [];
-  const scope = withBarrels(db, changedPaths);
+  const scope = withBarrels(loadBarrels(db), changedPaths);
 
   const paths = [...scope];
   for (const row of selectIn<{ file_path: string }>(

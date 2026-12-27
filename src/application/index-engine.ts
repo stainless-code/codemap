@@ -138,6 +138,7 @@ import {
   persistTypeHeritageResolution,
   resolveTypeHeritage,
   expandHeritageResolveScope,
+  loadBarrels,
   withBarrels,
 } from "./heritage-resolver";
 import { readMeta } from "./index-coverage";
@@ -1543,6 +1544,7 @@ export async function indexFiles(
     const seenByAll = [...comeOrGone, ...refreshedModulePaths];
     const seenByName = new Map<string, ReadonlySet<string>>();
     const seenByCalls: string[] = [];
+    let barrels: ReturnType<typeof loadBarrels> | undefined;
     for (const change of changes) {
       const { path, names, movedNames, newNames, typesChanged } = change;
       if (names === "all") {
@@ -1554,7 +1556,8 @@ export async function indexFiles(
         seenByCalls.push(path);
       }
       if (newNames.size > 0) {
-        const modules = [...withBarrels(db, [path])];
+        barrels ??= loadBarrels(db);
+        const modules = [...withBarrels(barrels, [path])];
         seenByCalls.push(...filesAskingForNames(db, modules, newNames));
       }
     }
@@ -1640,7 +1643,7 @@ export async function indexFiles(
         ...bindings,
         ...callers,
         ...(calls.length > 0
-          ? filesWithCallsThrough(db, [...withBarrels(db, calls)])
+          ? filesWithCallsThrough(db, [...withBarrels(loadBarrels(db), calls)])
           : []),
       ]),
     ];

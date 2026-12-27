@@ -588,7 +588,7 @@ function beginIndexUpdate(
   changedFiles: number,
   ephemeral?: boolean,
 ): void {
-  const cacheMegabytes = Math.min(16 + changedFiles, 256);
+  const cacheMegabytes = Math.max(16, Math.min(changedFiles / 4, 256));
   db.run(`PRAGMA cache_size = ${-1024 * cacheMegabytes}`);
   if (ephemeral !== true) beginJoinedTransaction(db);
 }
