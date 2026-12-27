@@ -37,7 +37,7 @@ Flags:
                   URLs that resolve outside the project root are skipped
                   and counted (never read). Local use only — no SaaS
                   aggregation.
-  --json          Emit the result envelope on stdout. Default: human text.
+  --json          Print the result as JSON. Default: text.
   --help, -h      Show this help.
 
 Output (JSON):

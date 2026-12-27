@@ -69,7 +69,7 @@ Flags:
                      have moved; [MISSING] one that is gone.
   --kind <kind>      Filter by symbols.kind (exact-name mode only).
   --in <path>        Filter by file scope (exact-name mode only).
-  --json             Emit the JSON envelope (always wrapped in {matches}).
+  --json             Print JSON, always an object with "matches".
   --help, -h         Show this help.
 
 Output (JSON, all cases):

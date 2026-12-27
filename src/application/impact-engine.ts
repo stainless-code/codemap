@@ -1401,8 +1401,10 @@ function walkFileGraph(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
 
 const MAX_NAMED_FILES = 10;
 
-const notDefined = (name: string): ImpactScopeError =>
-  new ImpactScopeError(`No indexed file defines "${name}".`);
+export const notDefined = (...names: string[]): ImpactScopeError =>
+  new ImpactScopeError(
+    `No indexed file defines ${names.map((name) => `"${name}"`).join(" or ")}.`,
+  );
 
 function definingFiles(
   db: CodemapDatabase,

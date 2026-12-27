@@ -44,15 +44,18 @@ function firstZodIssue(error: z.ZodError): string {
 export function printTraceCmdHelp(): void {
   console.log(`Usage: codemap trace --from <symbol> --to <symbol> [--max-depth <N>] [--via calls|dependencies|all] [--budget-chars <N>] [--compact]
 
-Shortest call path between two symbols plus budget-capped snippets. Same
-payload as the MCP \`trace\` tool / HTTP \`POST /tool/trace\`. Always emits JSON.
+Shortest call path between two functions, with their code. A name that isn't in
+the index is an error. When there is no path, "note" says what was looked for.
+Always prints JSON, the same as the MCP tool \`trace\` / HTTP \`POST /tool/trace\`.
 
 Flags:
   --from <symbol>       Start symbol (required).
   --to <symbol>         End symbol (required).
-  --max-depth <N>       BFS cap (non-negative integer).
-  --via <b>             calls | dependencies | all (default all).
-  --budget-chars <N>    Snippet char budget (adaptive 15k/10k/6k when omitted).
+  --max-depth <N>       Longest path to look for, in steps (default 10).
+  --via <b>             calls (default) | dependencies (file imports) | all (calls,
+                        and file imports when no call path exists).
+  --budget-chars <N>    Size limit of the code in characters (default 6000 to 15000,
+                        by project size).
   --compact             Minify JSON (default: pretty-printed).
   --help, -h            Show this help.
 

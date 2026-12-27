@@ -231,7 +231,7 @@ describe("resolution coverage — empty graph warnings", () => {
     const trace = composeTraceResult({
       root,
       from: "isolatedFn",
-      to: "missingFn",
+      to: "entry",
       path: [],
     });
     expect(trace.path).toEqual([]);
@@ -254,7 +254,7 @@ describe("resolution coverage — empty graph warnings", () => {
     const trace = composeTraceResult({
       root,
       from: "isolatedFn",
-      to: "missingFn",
+      to: "entry",
       path: [],
     });
     expect(trace.path).toEqual([]);

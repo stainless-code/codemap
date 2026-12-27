@@ -50,8 +50,8 @@ async function readPathsFromStdin(): Promise<string[]> {
 export function printAffectedCmdHelp(): void {
   console.log(`Usage: codemap affected [--stdin] [--changed-since <ref>] [--params k=v] [--test-glob-only] [--no-auto-index] [--json [--with-summary]] [<path>...]
 
-List test files transitively impacted by changed source files (reverse BFS on
-\`dependencies\`). Output is file paths only — CI composes the runner command.
+List the test files that import a changed file, directly or through other files.
+Output is file paths only — CI composes the runner command.
 With no index yet, a scoped index of the changed files' importer closure answers
 the run; partial coverage is reported on stderr. Pass \`--no-auto-index\` to read
 the existing index only (no scoped index, no refresh — for read-only CI).

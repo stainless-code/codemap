@@ -70,12 +70,12 @@ Tools (19; snake_case — mirrors CLI verbs where a shell twin exists):
   list_baselines       Catalog of saved baselines.
   drop_baseline        Delete a baseline.
   ingest_coverage      Load Istanbul/LCOV/V8 coverage into the index.
-  context              Project bootstrap envelope.
+  context              Overview of the project, for the start of a session.
   show                 A symbol: file:line + signature, with source its code.
-  impact               Blast-radius walker; homonym symbols accept in scope.
+  impact               Callers and callees of a function, imports of a file.
   changes              Facts about a change: uses, size, tests, exports.
-  affected             Reverse-dependency walk to test paths.
-  trace                Shortest call path + budget-capped snippets.
+  affected             Test files that import what changed.
+  trace                Shortest call path between two functions, with code.
   explore              Symbols with their source, callers, callees, files.
   apply                Apply diff rows of a recipe, or your own, to disk
                        (confirmation gated).
@@ -92,8 +92,8 @@ Resources:
   Live read-per-call (no caching — see latest indexed state every read):
     codemap://recipes            Every recipe: id, one sentence, params.
     codemap://recipes/{id}       One recipe with everything, SQL included.
-    codemap://files/{path}       Per-file roll-up (symbols, imports,
-                                 exports, coverage). URI-encode the path.
+    codemap://files/{path}       Symbols, imports, exports and coverage
+                                 of one file. URI-encode the path.
                                  CLI: codemap file <path>.
 
 Output shape matches each tool's CLI JSON payload (always JSON for
