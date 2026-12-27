@@ -43,6 +43,35 @@ async function renameAndList(
 
 const fnLib = "export function fn() { return 1 }\n";
 
+describe("rename-preview as a query", () => {
+  const preview = (params: string) =>
+    project.run([
+      "query",
+      "--json",
+      "-r",
+      "rename-preview",
+      "--params",
+      params,
+    ]);
+
+  it("says why it has no rows, in the words of codemap rename", async () => {
+    await project.index({
+      "store.ts": "export class Store {\n  save() {}\n}\n",
+      "a.ts": fnLib,
+    });
+    const member = await preview("old=save,new=store");
+    expect(JSON.parse(member.out)).toEqual([]);
+    expect(member.err).toContain(
+      "codemap rename: store.ts:2 is a method of Store. codemap can't find every use of a class member, so it does not rename it.",
+    );
+    const unknown = await preview("old=nobody,new=store");
+    expect(unknown.err).toContain('codemap rename: no symbol named "nobody".');
+    const possible = await preview("old=fn,new=go");
+    expect(JSON.parse(possible.out)).toHaveLength(1);
+    expect(possible.err).not.toContain("codemap rename");
+  });
+});
+
 describe("codemap rename refuses", () => {
   for (const [name, message] of [
     ["a-b", '"a-b" is not a valid name'],

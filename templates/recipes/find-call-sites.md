@@ -11,6 +11,17 @@ params:
     type: string
     required: true
     description: Callee name, or its last part (`foo` also finds `obj.foo` and `this.foo`).
+  - name: path_prefix
+    type: string
+    required: false
+    default: ""
+    description: Optional file_path prefix, for example a folder such as apps/web/ (default ""; a literal prefix, not a LIKE pattern)
+  - name: row_limit
+    type: number
+    required: false
+    default: 200
+    no_limit: -1
+    description: Maximum rows to return (default 200; -1 for all)
 actions:
   - type: navigate-to-call-sites
     description: "`file_path`, `line_start` and `column_start` point at the name of the called function."
@@ -30,5 +41,14 @@ Every call is a row. A name also matches the last parts of a longer one, so `ins
 codemap query --recipe find-call-sites --params callee=Date.now
 codemap query --recipe find-call-sites --params callee=this.foo
 ```
+
+A common name has thousands of calls. Ask for one folder, or for all rows:
+
+```bash
+codemap query --recipe find-call-sites --params callee=get,path_prefix=src/api/
+codemap query --recipe find-call-sites --params callee=get,row_limit=-1
+```
+
+If the list is cut at `row_limit`, a message names the total.
 
 `column_start` / `column_end` are byte offsets within `line_start` (0-indexed; the end is one past the last).

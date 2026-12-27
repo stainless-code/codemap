@@ -384,6 +384,7 @@ export const helper${i} = [z${i}, target, helper${(i + 1) % 201}];
 export function work${i}(a: number) { ${"if (a) { ".repeat(6)}${"\n".repeat(50)}${"} ".repeat(6)}}
 function one(a: number) {\n${shapeOf(i)}\n}
 function two(a: number) {\n${shapeOf(i)}\n}
+one(target);
 ${i < 40 ? `function same() ${COPIED}` : ""}
 `;
   }
@@ -396,6 +397,8 @@ const coverage = numbers(201)
 
 const QUESTIONS: Record<string, object> = {
   "copies-of-file": { target: "src/target.ts" },
+  "find-call-sites": { callee: "one" },
+  "find-symbol-references": { name: "target", file_path: "src/target.ts" },
   "importers-of-file": { target: "src/target.ts" },
   "package-usage": { package: "zod" },
   "public-api": { entry: "src/index.ts" },

@@ -12,11 +12,15 @@ import { createUnfollowedImports, indexedGraph } from "./package-fallback";
 import type { ImportGraph } from "./package-fallback";
 import type { QueryBindValue } from "./query-engine";
 import { enrichQueryError } from "./query-errors";
-import { getQueryRecipeParams } from "./query-recipes";
+import {
+  getQueryRecipeCatalogEntry,
+  getQueryRecipeParams,
+} from "./query-recipes";
 import { isListLimit } from "./recipe-params";
 import type { RecipeParam } from "./recipes-loader";
+import { checkRenameRecipe } from "./rename-recipe";
 import { topSpecifiers } from "./resolution-coverage";
-import { findUnreadFiles, UNREAD_KINDS } from "./unread-files";
+import { findUnreadFiles, unreadFilesNotice } from "./unread-files";
 
 const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
   "unimported-exports",
@@ -30,6 +34,8 @@ const CUT_RECIPES: ReadonlySet<string> = new Set([
   "package-mismatches",
   "importers-of-file",
   "copies-of-file",
+  "find-call-sites",
+  "find-symbol-references",
 ]);
 
 const GROUP_COLUMNS: ReadonlyMap<string, string> = new Map([
@@ -72,8 +78,14 @@ export function readAnswerNotices(
       (CUT_RECIPES.has(recipeId) || GROUP_COLUMNS.has(recipeId))
         ? cutNotice(db, { ...query, recipeId, changedFiles })
         : undefined;
+    const refusal =
+      recipeId === undefined
+        ? undefined
+        : renameRefusal(db, recipeId, bindValues, root);
     return {
-      messages: cut === undefined ? messages : [...messages, cut],
+      messages: [...messages, cut, refusal].filter(
+        (message) => message !== undefined,
+      ),
       notMeasured,
     };
   } catch (error) {
@@ -88,6 +100,22 @@ export function readAnswerNotices(
   } finally {
     closeDb(db, { readonly: true });
   }
+}
+
+function renameRefusal(
+  db: CodemapDatabase,
+  recipeId: string,
+  values: readonly QueryBindValue[],
+  root: string,
+): string | undefined {
+  if (
+    recipeId !== "rename-preview" ||
+    getQueryRecipeCatalogEntry(recipeId)?.source !== "bundled"
+  ) {
+    return undefined;
+  }
+  const { check } = checkRenameRecipe(db, values, [], root);
+  return "refusal" in check ? check.refusal : undefined;
 }
 
 export function findAnswerNotices(
@@ -151,21 +179,6 @@ function oldIgnoreCommentsNotice(
   if (first === undefined) return undefined;
   const others = files.length > 1 ? ` and ${files.length - 1} more` : "";
   return `Ignore comments with the old name "${old}" have no effect. Write "${recipeId}" in ${first.file_path}${others}.`;
-}
-
-function unreadFilesNotice(
-  files: readonly string[],
-  effect: string,
-): string | undefined {
-  const counts = UNREAD_KINDS.flatMap((kind) => {
-    const n = files.filter((path) => path.endsWith(`.${kind}`)).length;
-    return n === 0
-      ? []
-      : [`${n.toLocaleString("en-US")} .${kind} ${n === 1 ? "file" : "files"}`];
-  });
-  if (counts.length === 0) return undefined;
-  const verb = files.length === 1 ? "isn't" : "aren't";
-  return `This list is unsafe: ${new Intl.ListFormat("en-GB").format(counts)} ${verb} read, ${effect}.`;
 }
 
 export function cutNotice(

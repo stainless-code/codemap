@@ -66,7 +66,7 @@ import {
   refuseCommittedIndex,
 } from "./gate-limits";
 import type { GateLimits } from "./gate-limits";
-import { findImpact } from "./impact-engine";
+import { findImpact, ImpactScopeError } from "./impact-engine";
 import type { ImpactBackend, ImpactDirection } from "./impact-engine";
 import { PartialIndexError } from "./index-coverage";
 import { getCurrentCommit } from "./index-engine";
@@ -132,6 +132,7 @@ import {
   composeTraceResult,
   executeCallPath,
 } from "./trace-engine";
+import { missingCallsNotice } from "./unread-files";
 import {
   collectInlineCitations,
   validateSurfaceForVerify,
@@ -244,6 +245,7 @@ export function indexErrorStatus(error: unknown): ErrorStatus {
   if (error instanceof IndexBuildingError) return 503;
   if (error instanceof IndexLockHeldError) return 503;
   if (error instanceof PartialIndexError) return 400;
+  if (error instanceof ImpactScopeError) return 400;
   return error instanceof RecipeError ? 404 : 500;
 }
 
@@ -1652,6 +1654,7 @@ export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
         depth: args.depth,
         limit: args.limit,
         inPath,
+        readUnreadFilesNotice: () => missingCallsNotice(getProjectRoot()),
       });
       return ok(
         args.summary === true

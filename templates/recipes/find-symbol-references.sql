@@ -1,6 +1,6 @@
 WITH
-params(name, file_path) AS (
-  SELECT ?, ?
+params(name, file_path, path_prefix, row_limit) AS (
+  SELECT ?, ?, ?, ?
 ),
 uses(
   file_path, line_start, column_start, column_end, kind, is_write,
@@ -53,6 +53,9 @@ SELECT
   sc.kind AS scope_kind,
   sc.owner_symbol_name AS scope_owner
 FROM uses u
+CROSS JOIN params p
 LEFT JOIN scopes sc
   ON sc.file_path = u.file_path AND sc.local_id = u.scope_local_id
-ORDER BY u.file_path, u.line_start, u.column_start;
+WHERE substr(u.file_path, 1, length(p.path_prefix)) = p.path_prefix
+ORDER BY u.file_path, u.line_start, u.column_start
+LIMIT (SELECT row_limit FROM params);
