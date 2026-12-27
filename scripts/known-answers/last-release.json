@@ -1,5 +1,5 @@
 {
-  "version": "0.15.0",
+  "version": "0.16.0",
   "cases": {
     "nest-callers-create-context": {
       "right": 20,
@@ -14,9 +14,9 @@
       "wrong": 0
     },
     "nest-callers-tree-static": {
-      "right": 15,
-      "warned": 0,
-      "silent": 13,
+      "right": 17,
+      "warned": 5,
+      "silent": 6,
       "wrong": 0
     },
     "nest-implements-logger": {
@@ -109,8 +109,18 @@
       "silent": 0,
       "wrong": 0
     },
-    "exc-text-button-list": null,
-    "exc-text-nowhere": null,
+    "exc-text-button-list": {
+      "right": 23,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "exc-text-nowhere": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
     "exc-unused-imports": {
       "right": 3,
       "warned": 0,
@@ -184,9 +194,9 @@
       "wrong": 0
     },
     "med-callers-copy-binary": {
-      "right": 0,
+      "right": 4,
       "warned": 0,
-      "silent": 4,
+      "silent": 0,
       "wrong": 0
     },
     "med-callers-date-parts": {
@@ -209,8 +219,8 @@
     },
     "med-callers-lru-get": {
       "right": 11,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "med-callers-read-history": {
@@ -243,17 +253,22 @@
       "silent": 0,
       "wrong": 0
     },
-    "med-text-setting": null,
+    "med-text-setting": {
+      "right": 21,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
     "cal-callers-apps-status": {
       "right": 6,
-      "warned": 0,
-      "silent": 3,
+      "warned": 1,
+      "silent": 2,
       "wrong": 0
     },
     "cal-callers-get-booking": {
-      "right": 6,
+      "right": 7,
       "warned": 0,
-      "silent": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-callers-get-calendar": {
@@ -264,164 +279,164 @@
     },
     "cal-component-address-input": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-alby-payment-component": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-alby-price-component": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-alby-setup": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-app-settings": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-apple-calendar-setup": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-assignment-warning-dialog": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-base-phone-input": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-booking-calendar-container": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-btcpay-payment-component": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-date-picker-with-range": {
       "right": 0,
-      "warned": 0,
-      "silent": 2,
+      "warned": 1,
+      "silent": 1,
       "wrong": 0
     },
     "cal-component-event-apps-tab": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-event-type-app-card": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-event-type-app-settings-interface": {
       "right": 0,
-      "warned": 0,
-      "silent": 2,
+      "warned": 1,
+      "silent": 1,
       "wrong": 0
     },
     "cal-component-event-type-description": {
       "right": 0,
-      "warned": 0,
-      "silent": 2,
+      "warned": 1,
+      "silent": 1,
       "wrong": 0
     },
     "cal-component-event-webhooks-tab": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-gcal-connect": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-install-app-button": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-managed-event-dialog": {
       "right": 0,
-      "warned": 0,
-      "silent": 2,
+      "warned": 1,
+      "silent": 1,
       "wrong": 0
     },
     "cal-component-multi-email": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-outlook-connect": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-premium-textfield": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-stripe-payment-form": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-timezone-select": {
       "right": 0,
-      "warned": 0,
-      "silent": 10,
+      "warned": 1,
+      "silent": 9,
       "wrong": 0
     },
     "cal-component-troubleshooter": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-component-turnstile-widget": {
       "right": 0,
-      "warned": 0,
-      "silent": 2,
+      "warned": 1,
+      "silent": 1,
       "wrong": 0
     },
     "cal-component-username-textfield": {
       "right": 0,
-      "warned": 0,
-      "silent": 1,
+      "warned": 1,
+      "silent": 0,
       "wrong": 0
     },
     "cal-exports-delete": {
@@ -443,9 +458,9 @@
       "wrong": 0
     },
     "n8n-uses-executions-has": {
-      "right": 20,
+      "right": 24,
       "warned": 0,
-      "silent": 7,
+      "silent": 3,
       "wrong": 0
     }
   }
