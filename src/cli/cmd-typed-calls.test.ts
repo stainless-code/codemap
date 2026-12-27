@@ -552,6 +552,12 @@ describe("a call on an object that was taken out of another one", () => {
         "function over(a: number): Other;",
         "function over(): any { return new Runner(); }",
         "over(1).run();",
+        "class Many {",
+        "  get(a: string): Runner;",
+        "  get(a: number): Other;",
+        "  get(a: any): Runner { return new Runner(); }",
+        "}",
+        "new Many().get(1).run();",
         "function loop() { return loop(); }",
         "loop().run();",
         "const left = right.runner; const right = left.runner;",
@@ -559,7 +565,7 @@ describe("a call on an object that was taken out of another one", () => {
       ].join("\n"),
     });
     const found = targets("open.ts").filter((row) => /\.run >/.test(row));
-    expect(found).toHaveLength(11);
+    expect(found).toHaveLength(12);
     expect(found.filter((row) => !row.endsWith("> ?"))).toEqual([]);
   });
 });
