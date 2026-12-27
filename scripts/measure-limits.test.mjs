@@ -7,15 +7,24 @@ import {
   compareJobs,
   describeWorse,
   isWorse,
+  isWorthRepeating,
   LIMITED_JOBS,
   LIMITS_FILE,
   parseLimits,
 } from "./measure-limits";
 
 const MB = 1024 * 1024;
-const limits = { cpu_percent: 5, memory_percent: 8, accepted: [] };
+const limits = {
+  cpu_percent: 5,
+  memory_percent: 8,
+  index_size_percent: 2,
+  accepted: [],
+};
 const unchanged = Object.fromEntries(
-  LIMITED_JOBS.map((job) => [job, { ms: 1, cpu_ms: 1, peak_memory_bytes: MB }]),
+  LIMITED_JOBS.map((job) => [
+    job,
+    { ms: 1, cpu_ms: 1, peak_memory_bytes: MB, index_bytes: 100 * MB },
+  ]),
 );
 const index = (cpu, mb = 100, phases = { parse: 10, insert: 10 }) => ({
   ...unchanged,
@@ -23,6 +32,7 @@ const index = (cpu, mb = 100, phases = { parse: 10, insert: 10 }) => ({
     ms: cpu,
     cpu_ms: cpu,
     peak_memory_bytes: mb * MB,
+    index_bytes: 100 * MB,
     phases: Object.fromEntries(
       Object.entries(phases).map(([phase, ms]) => [
         phase,
@@ -36,8 +46,20 @@ const worse = (before, after, allowed = limits) =>
     .filter(isWorse)
     .map((job) => describeWorse("tiny", "abc", job));
 
-it("compares the fastest runs, so one disturbed run changes nothing", () => {
-  expect(worse([index(100), index(140)], [index(190), index(104)])).toEqual([]);
+it("compares runs that were made one after the other", () => {
+  const before = [index(100), index(200), index(300)];
+
+  expect(worse(before, [index(104), index(208), index(312)])).toEqual([]);
+  expect(worse(before, [index(106), index(212), index(318)])).toHaveLength(1);
+});
+
+it("takes the median change, so one disturbed run changes nothing", () => {
+  expect(
+    worse(
+      [index(100), index(140), index(100)],
+      [index(104), index(104), index(190)],
+    ),
+  ).toEqual([]);
 });
 
 it("names the job, the growth, the limit, the phase and the way to accept it", () => {
@@ -48,7 +70,7 @@ it("names the job, the growth, the limit, the phase and the way to accept it", (
 
   expect(others).toEqual([]);
   expect(line).toStartWith(
-    "tiny, Full index: 10.0 % more CPU time than abc (limit 5 %), most in the phase insert.",
+    "tiny, Full index: CPU time is 10.0 % above abc (limit 5 %, runs of each build: 1), most in the phase insert.",
   );
   expect(line).toContain('"accepted" in fixtures/benchmark/speed-limits.json.');
 });
@@ -56,11 +78,13 @@ it("names the job, the growth, the limit, the phase and the way to accept it", (
 it("fails for memory alone", () => {
   const [line, ...others] = worse(
     [index(100, 80), index(100, 100), index(100, 101)],
-    [index(100, 115), index(100, 114), index(100, 130)],
+    [index(100, 92), index(100, 115), index(100, 130)],
   );
 
   expect(others).toEqual([]);
-  expect(line).toStartWith("tiny, Full index: 15.0 % more peak memory");
+  expect(line).toStartWith(
+    "tiny, Full index: peak memory is 15.0 % above abc (limit 8 %, runs of each build: 3)",
+  );
 });
 
 it("names the phase whose memory grew most in the middle run", () => {
@@ -75,6 +99,26 @@ it("names the phase whose memory grew most in the middle run", () => {
   );
 
   expect(line).toContain("most in the phase parse");
+});
+
+const stored = (mb) => ({
+  ...unchanged,
+  "Full index": { ...unchanged["Full index"], index_bytes: mb * MB },
+});
+
+it("fails for an index that is 5 % larger, without a repeat", () => {
+  const larger = compareJobs([stored(100)], [stored(105)], limits).filter(
+    isWorse,
+  );
+
+  expect(larger.map((job) => describeWorse("tiny", "abc", job))).toEqual([
+    'tiny, Full index: index size is 5.0 % above abc (limit 2 %, runs of each build: 1). If this is wanted, add it to "accepted" in fixtures/benchmark/speed-limits.json.',
+  ]);
+  expect(larger.some(isWorthRepeating)).toBe(false);
+  const entry = { job: "Full index", index_size_percent: 4, reason: "#1" };
+  expect(
+    worse([stored(100)], [stored(105)], { ...limits, accepted: [entry] }),
+  ).toEqual([]);
 });
 
 it("adds an accepted slowdown to the limit of its job until the base has it", () => {
@@ -132,6 +176,7 @@ it("reads the limits of this repository", () => {
   expect(parseLimits(shipped)).toMatchObject({
     cpu_percent: 5,
     memory_percent: 8,
+    index_size_percent: 2,
   });
 });
 
@@ -147,7 +192,12 @@ it.each([
   [
     "nothing accepted",
     { accepted: [{ ...entry, cpu_percent: undefined }] },
-    "needs cpu_percent or memory_percent",
+    "needs cpu_percent, memory_percent or index_size_percent",
+  ],
+  [
+    "an index size for a job that writes no whole index",
+    { accepted: [{ ...entry, index_size_percent: 3 }] },
+    'index_size_percent belongs to the job "Full index"',
   ],
 ])("refuses a limits file with %s", (_, change, message) => {
   const text = JSON.stringify({ ...JSON.parse(shipped), ...change });

@@ -164,7 +164,7 @@ Run it again with `nice -n 15 bun run measure --everyday --max-load 10 --build 0
 
 ## The check for time and memory
 
-`bun run measure <repository> --check <commit>` compares `dist/index.mjs` with a commit on the same machine and ends with exit code 1 when a job got slower or needs more memory. It runs in two places:
+`bun run measure <repository> --check <commit>` compares `dist/index.mjs` with a commit on the same machine and ends with exit code 1 when a job got slower, needs more memory or writes a larger index. It runs in two places:
 
 | Where                                                                                  | Base             | Repository        |
 | -------------------------------------------------------------------------------------- | ---------------- | ----------------- |
@@ -177,11 +177,13 @@ bun run measure typescript-eslint --check origin/main --runs 6
 ```
 
 - **Base:** the commit is built in the temporary folder, with its own dependencies. The two builds take turns, and the one that goes first alternates.
+- **Change:** each run of the new build is compared with the run of the base next to it, and the median of these changes counts. So neither one disturbed run nor a machine that gets slower over time decides.
 - **Jobs:** a full index, `show`, `impact`, the recipe `fan-in`, an update after one edited file that many others import, an update after 100 edited files, and the first and the second `gate --base`. They are part of [the everyday jobs](#everyday-jobs-on-the-six-repositories), so their answers are checked too. Short jobs run four times in each run.
-- **Time** is the CPU time of the command and its child processes. The fastest run of each side counts, because other load on the machine only adds time.
-- **Memory** is the peak that the system reports for the process, and the median counts, of the four calls of a short job and of the runs.
-- **A job that got worse** is measured in as many runs again. Only when it is still over the limit does the check fail.
-- **The result** is one line for each job: how much worse it got, the limit, for a full index the phase that grew most, and what to do when it is wanted. The time of a single phase has no limit: before a release, compare the phases by hand with [`bun run measure`](#full-index-of-six-repositories).
+- **Time** is the CPU time of the command and its child processes. Of the four calls of a short job, the fastest counts.
+- **Memory** is the peak that the system reports for the process. Of the four calls of a short job, the median counts.
+- **The size of the index** is `index.db` alone after a full index, without `index.db-wal`. It is the same in every run, byte for byte, so nothing repeats it.
+- **A job over its limit** is measured again, only this job, in ten new runs of each build that take turns (`--repeats`). Only the new runs count, whatever they show, and there is no third try. Each build keeps the index of its last run for this, so a short job doesn't wait for a new full index.
+- **The result** is a table with the number of runs behind each value, and one line for each job that got worse: by how much, the limit, for a full index the phase that grew most, and what to do when it is wanted. The time of a single phase has no limit: before a release, compare the phases by hand with [`bun run measure`](#full-index-of-six-repositories).
 
 The weekly run opens the issue “Speed check against the last release fails” with the table, updates it while it is open, and closes it after a green run on `main`. Before a release, start it by hand: [packaging.md § Releases](./packaging.md#releases).
 
@@ -193,6 +195,8 @@ All limits are in [`fixtures/benchmark/speed-limits.json`](../fixtures/benchmark
 "accepted": [{ "job": "Full index", "cpu_percent": 12, "reason": "#123: a new table for call sites" }]
 ```
 
+`memory_percent` and `index_size_percent` work the same way. The size belongs to the job “Full index”.
+
 The number is added to the limit of that job. It counts only against a base that doesn't have the same entry. So it covers this pull request, and the weekly run until the next release, but no later pull request. Empty the list after a release.
 
 ### Why these measures
@@ -201,9 +205,9 @@ Measured on 2026-12-26 on GitHub's `ubuntu-latest`, always with the same code on
 
 - **Counted instructions** (`perf stat`) stayed within 0.5 %, but only 3 of 10 runners have the counter.
 - **Wall-clock time** differed by up to 4.2 %, and it also counts waiting for the disk and for other processes.
-- **CPU time and memory**, in the form described above, are what the check uses.
+- **CPU time and memory**, in the form described above, are what the check uses, next to the size of the index.
 
-The change that six runs of each side show in the eight jobs on typescript-eslint, lowest to highest:
+The change that six runs of each side show in the eight jobs on typescript-eslint, lowest to highest. Here the fastest run of each side was compared, not yet the runs next to each other:
 
 | Deliberate change | Repeated | CPU time          | Peak memory        |
 | ----------------- | -------: | ----------------- | ------------------ |
@@ -211,11 +215,24 @@ The change that six runs of each side show in the eight jobs on typescript-eslin
 | about 10 % slower | 12 times | +3.8 % to +15.3 % |                    |
 | 15 % more memory  | 10 times |                   | +12.5 % to +17.9 % |
 
-So the limits are 5 % for time and 8 % for memory. A slowdown of 10 % in a single job can still slip through: 1 of these 96 jobs stayed below the limit.
+So the limits are 5 % for time and 8 % for memory.
 
-On n8n and vscode two runs are enough: in four comparisons without a change, CPU time differed by −4.2 % to +2.8 % and memory by −7.9 % to +2.2 %. One comparison took about 25 minutes for each repository.
+On n8n and vscode two runs of each build are enough to find a suspect: in four comparisons without a change, CPU time differed by −4.2 % to +2.8 % and memory by −7.9 % to +2.2 %. One comparison took about 25 minutes for each repository.
 
 A comparison with stored numbers would not work: the same full index took between 4.1 s and 9.6 s, depending on the runner that GitHub gives out.
+
+How the repeat decides comes from 56 runs of each side with the same code, measured on 2026-12-27 on an Apple M1 that other work kept busy (load average 17 to 50, 8 cores). They cover the seven jobs after the full index on typescript-eslint. The rule was applied to every row of neighbouring runs in them, and for a slower build the times of one side were multiplied:
+
+| CPU time of one job | Over the limit in 6 runs | Over the limit in 10 new runs | The check fails, 6 runs then 10 | The check fails, 2 runs then 10 |
+| ------------------- | -----------------------: | ----------------------------: | ------------------------------: | ------------------------------: |
+| unchanged           |                      5 % |                         0.3 % |                           0.0 % |                           0.0 % |
+| 6 % slower          |                     60 % |                          70 % |                            41 % |                            41 % |
+| 8 % slower          |                     83 % |                          95 % |                            78 % |                            68 % |
+| 10 % slower         |                     95 % |                        99.7 % |                            94 % |                            85 % |
+
+Comparing the fastest run of each side instead sent 16 % of the unchanged jobs into a repeat, and found 83 % of the 10 % slowdowns in six runs. A slowdown close to the limit is a coin toss with any rule. GitHub's machines are quieter: in seven pull requests of 2026-12-26 and 2026-12-27, no job was over the limit (−3.6 % to +3.0 %).
+
+The size of the index was the same to the byte in eight full indexes of typescript-eslint and in three each of cal.com and webpack. So its limit of 2 % is not there for noise: it only lets small growth pass without an entry.
 
 ### Clone detection cost
 
