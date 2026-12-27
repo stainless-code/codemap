@@ -138,9 +138,6 @@ export function parseApplyRest(rest: string[]):
     }
     if (a === "--max-passes") {
       const next = rest[i + 1];
-      if (next !== undefined && next.startsWith("-")) {
-        continue;
-      }
       if (next === undefined || !/^\d+$/.test(next)) {
         return {
           kind: "error",
@@ -171,7 +168,7 @@ export function parseApplyRest(rest: string[]):
     }
     if (a === "--params") {
       const next = rest[i + 1];
-      if (next === undefined) {
+      if (next === undefined || next.startsWith("-")) {
         return {
           kind: "error",
           message: `codemap apply: "--params" requires a value (k=v[,k=v]).`,

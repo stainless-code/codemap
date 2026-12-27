@@ -11,15 +11,6 @@ const APPLY_BOOLEAN_FLAGS = new Set([
   "--until-empty",
 ]);
 
-function isApplyPassthroughFlag(token: string): boolean {
-  if (APPLY_BOOLEAN_FLAGS.has(token)) return true;
-  if (token === "--params" || token.startsWith("--params=")) return true;
-  if (token === "--max-passes" || token.startsWith("--max-passes="))
-    return true;
-  if (token === "--commit" || token.startsWith("--commit=")) return true;
-  return false;
-}
-
 export function formatParamsCli(params: RecipeParamValues): string {
   return Object.keys(params)
     .sort()
@@ -33,56 +24,6 @@ export type RenameAliasResult =
 
 function renameError(message: string): RenameAliasResult {
   return { kind: "error", message };
-}
-
-function splitPassthrough(tokens: string[]): {
-  positionals: string[];
-  applyTail: string[];
-} {
-  const positionals: string[] = [];
-  const applyTail: string[] = [];
-  let i = 0;
-  while (i < tokens.length) {
-    const a = tokens[i]!;
-    const maxPasses = readFlagOperand("--max-passes", a, tokens, i);
-    if (maxPasses !== null) {
-      const operand =
-        maxPasses.value !== undefined && !maxPasses.value.startsWith("-")
-          ? maxPasses.value
-          : undefined;
-      if (operand !== undefined) {
-        applyTail.push("--max-passes", operand);
-        i = maxPasses.nextIndex;
-      } else {
-        applyTail.push("--max-passes");
-        i++;
-      }
-      continue;
-    }
-    const commit = readFlagOperand("--commit", a, tokens, i);
-    if (commit !== null) {
-      const operand =
-        commit.value !== undefined && !commit.value.startsWith("-")
-          ? commit.value
-          : undefined;
-      if (operand !== undefined) {
-        applyTail.push("--commit", operand);
-        i = commit.nextIndex;
-      } else {
-        applyTail.push("--commit");
-        i++;
-      }
-      continue;
-    }
-    if (isApplyPassthroughFlag(a)) {
-      applyTail.push(a);
-      i++;
-      continue;
-    }
-    positionals.push(a);
-    i++;
-  }
-  return { positionals, applyTail };
 }
 
 function readFlagOperand(
@@ -102,87 +43,26 @@ function readFlagOperand(
   return null;
 }
 
-function stripRedundantBareParams(applyTail: string[]): string[] {
-  const out: string[] = [];
-  let i = 0;
-  while (i < applyTail.length) {
-    const a = applyTail[i]!;
-    if (a === "--params") {
-      const next = applyTail[i + 1];
-      if (next === undefined || next.startsWith("-")) {
-        i++;
-        continue;
-      }
-      out.push(a, next);
-      i += 2;
-      continue;
-    }
-    out.push(a);
-    i++;
-  }
-  return out;
-}
-
-function buildApplyArgv(
-  params: RecipeParamValues | undefined,
-  applyTail: string[],
-): string[] {
-  if (params && Object.keys(params).length > 0) {
-    return [
-      "apply",
-      RENAME_RECIPE_ID,
-      "--params",
-      formatParamsCli(params),
-      ...applyTail,
-    ];
-  }
-  return ["apply", RENAME_RECIPE_ID, ...applyTail];
-}
-
 export function resolveRenameAlias(rest: string[]): RenameAliasResult | null {
   if (rest[0] !== "rename") return null;
 
   const tail = rest.slice(1);
-  if ((tail[0] === "--help" || tail[0] === "-h") && tail.length === 1) {
-    return null;
-  }
-
   let params: RecipeParamValues | undefined;
-  const passthrough: string[] = [];
+  const positionals: string[] = [];
+  const applyTail: string[] = [];
   let i = 0;
 
   while (i < tail.length) {
     const a = tail[i]!;
-    if (a.startsWith("--params=")) {
-      const value = a.slice("--params=".length);
-      if (value === "" || value.startsWith("-")) {
+    const given = readFlagOperand("--params", a, tail, i);
+    if (given !== null) {
+      if (given.value === undefined || given.value.startsWith("-")) {
         return renameError(
           'codemap rename: "--params" requires a value (old=…,new=…).',
         );
       }
-      params = mergeParams(params, parseParamsCli(value));
-      i++;
-      continue;
-    }
-    if (a === "--params") {
-      const next = tail[i + 1];
-      if (next === undefined || next.startsWith("-")) {
-        const bareOnly =
-          next === undefined &&
-          passthrough.length === 0 &&
-          (params === undefined || Object.keys(params).length === 0);
-        if (bareOnly) {
-          return {
-            kind: "rewrite",
-            argv: ["apply", RENAME_RECIPE_ID, "--params"],
-          };
-        }
-        passthrough.push(a);
-        i++;
-        continue;
-      }
-      params = mergeParams(params, parseParamsCli(next));
-      i += 2;
+      params = mergeParams(params, parseParamsCli(given.value));
+      i = given.nextIndex;
       continue;
     }
     const defineIn = readFlagOperand("--define-in", a, tail, i);
@@ -227,11 +107,36 @@ export function resolveRenameAlias(rest: string[]): RenameAliasResult | null {
       i = kind.nextIndex;
       continue;
     }
-    passthrough.push(a);
+    const maxPasses = readFlagOperand("--max-passes", a, tail, i);
+    if (maxPasses !== null) {
+      if (maxPasses.value === undefined || maxPasses.value.startsWith("-")) {
+        return renameError(
+          'codemap rename: "--max-passes" requires a positive integer.',
+        );
+      }
+      applyTail.push("--max-passes", maxPasses.value);
+      i = maxPasses.nextIndex;
+      continue;
+    }
+    const commit = readFlagOperand("--commit", a, tail, i);
+    if (commit !== null) {
+      if (commit.value === undefined || commit.value.startsWith("-")) {
+        return renameError(
+          'codemap rename: "--commit" requires a message string.',
+        );
+      }
+      applyTail.push("--commit", commit.value);
+      i = commit.nextIndex;
+      continue;
+    }
+    if (APPLY_BOOLEAN_FLAGS.has(a)) applyTail.push(a);
+    else if (a.startsWith("-")) {
+      return renameError(
+        `codemap rename: unknown option "${a}". Run \`codemap rename --help\` for usage.`,
+      );
+    } else positionals.push(a);
     i++;
   }
-
-  const { positionals, applyTail } = splitPassthrough(passthrough);
 
   if (positionals.length > 2) {
     return renameError(
@@ -290,10 +195,7 @@ export function resolveRenameAlias(rest: string[]): RenameAliasResult | null {
     );
   }
 
-  if (!hasOldNew) {
-    if (applyTail.includes("--params")) {
-      return { kind: "rewrite", argv: buildApplyArgv(params, applyTail) };
-    }
+  if (params === undefined || !hasOldNew) {
     return renameError(
       "codemap rename: requires <old> and <new> (or pass old=/new= via --params).",
     );
@@ -301,7 +203,13 @@ export function resolveRenameAlias(rest: string[]): RenameAliasResult | null {
 
   return {
     kind: "rewrite",
-    argv: buildApplyArgv(params, stripRedundantBareParams(applyTail)),
+    argv: [
+      "apply",
+      RENAME_RECIPE_ID,
+      "--params",
+      formatParamsCli(params),
+      ...applyTail,
+    ],
   };
 }
 

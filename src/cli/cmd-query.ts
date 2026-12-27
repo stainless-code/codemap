@@ -186,9 +186,14 @@ export function parseQueryRest(rest: string[]):
   let base: string | undefined;
   const texts: string[] = [];
   const search: SearchRequest = { texts };
+  const sqlArguments: string[] = [];
 
   while (i < rest.length) {
     const a = rest[i];
+    if (a === "--") {
+      sqlArguments.push(...rest.slice(i + 1));
+      break;
+    }
     const [flag, inline] = splitFlag(a);
     if (flag === "--text" || flag === "--in") {
       const value = inline ?? rest[i + 1];
@@ -474,7 +479,15 @@ export function parseQueryRest(rest: string[]):
       i += eq !== -1 ? 1 : 2;
       continue;
     }
-    break;
+    const isSqlAfterComment = a.startsWith("--") && a.includes("\n");
+    if (a.startsWith("-") && !isSqlAfterComment) {
+      return {
+        kind: "error",
+        message: `codemap: unknown option "${a}". Run codemap query --help for usage.`,
+      };
+    }
+    sqlArguments.push(a);
+    i++;
   }
 
   if (texts.length === 0 && Object.keys(search).length > 1) {
@@ -612,7 +625,7 @@ export function parseQueryRest(rest: string[]):
           "codemap: --print-plan composes only with --recipe, --params, and --json (it neither runs the query nor writes an index).",
       };
     }
-    if (i < rest.length) {
+    if (sqlArguments.length > 0) {
       return {
         kind: "error",
         message:
@@ -654,7 +667,7 @@ export function parseQueryRest(rest: string[]):
       changedSince !== undefined ||
       groupBy !== undefined ||
       recipeParams !== undefined ||
-      i < rest.length
+      sqlArguments.length > 0
     ) {
       return {
         kind: "error",
@@ -675,7 +688,7 @@ export function parseQueryRest(rest: string[]):
       changedSince !== undefined ||
       groupBy !== undefined ||
       recipeParams !== undefined ||
-      i < rest.length
+      sqlArguments.length > 0
     ) {
       return {
         kind: "error",
@@ -732,7 +745,7 @@ export function parseQueryRest(rest: string[]):
           "codemap: --params can only be used with --recipe, or with --print-sql and --position.",
       };
     }
-    if (i < rest.length) {
+    if (sqlArguments.length > 0) {
       return {
         kind: "error",
         message:
@@ -755,11 +768,10 @@ export function parseQueryRest(rest: string[]):
   }
 
   if (recipeId !== undefined) {
-    if (i < rest.length) {
+    if (sqlArguments.length > 0) {
       return {
         kind: "error",
-        message:
-          "codemap: --recipe does not take a SQL string; remove arguments after the recipe id.",
+        message: `codemap: --recipe does not take a SQL string; remove "${sqlArguments[0]}".`,
       };
     }
     const sql = getQueryRecipeSql(recipeId);
@@ -809,7 +821,13 @@ export function parseQueryRest(rest: string[]):
     };
   }
 
-  const sql = rest.slice(i).join(" ").trim();
+  if (sqlArguments.length > 1) {
+    return {
+      kind: "error",
+      message: `codemap: unexpected argument "${sqlArguments[1]}". Put the whole SQL in quotes: codemap query "<SQL>".`,
+    };
+  }
+  const sql = sqlArguments[0]?.trim();
   if (!sql) {
     return {
       kind: "error",
@@ -957,6 +975,8 @@ export function printQueryCmdHelp(): void {
 
 Read-only SQL against the codemap index. Builds or refreshes the index when needed.
 The CLI does not cap row count — use SQL LIMIT (and ORDER BY) when you need a bounded result set.
+
+Flags go before or after the SQL. What follows a "--" is never a flag.
 
 Flags:
   --no-auto-index         Query the existing index without building or refreshing it. A

@@ -21,7 +21,7 @@ describe("parseQueryRest", () => {
   });
 
   it("parses SQL after query", () => {
-    const r = parseQueryRest(["query", "SELECT", "1"]);
+    const r = parseQueryRest(["query", "SELECT 1"]);
     expect(r).toEqual({
       badgeStyle: "markdown",
       kind: "run",
@@ -39,7 +39,7 @@ describe("parseQueryRest", () => {
   });
 
   it("parses --json and SQL", () => {
-    const r = parseQueryRest(["query", "--json", "SELECT", "1"]);
+    const r = parseQueryRest(["query", "--json", "SELECT 1"]);
     expect(r).toEqual({
       badgeStyle: "markdown",
       kind: "run",
@@ -57,7 +57,7 @@ describe("parseQueryRest", () => {
   });
 
   it("parses --summary and SQL", () => {
-    const r = parseQueryRest(["query", "--summary", "SELECT", "1"]);
+    const r = parseQueryRest(["query", "--summary", "SELECT 1"]);
     expect(r).toEqual({
       badgeStyle: "markdown",
       kind: "run",
@@ -75,7 +75,7 @@ describe("parseQueryRest", () => {
   });
 
   it("parses --json --summary and SQL", () => {
-    const r = parseQueryRest(["query", "--json", "--summary", "SELECT", "1"]);
+    const r = parseQueryRest(["query", "--json", "--summary", "SELECT 1"]);
     expect(r).toEqual({
       badgeStyle: "markdown",
       kind: "run",
@@ -513,8 +513,7 @@ describe("parseQueryRest (continued — these were mis-nested in a prior PR)", (
       "query",
       "--params",
       "kind=function",
-      "SELECT",
-      "1",
+      "SELECT 1",
     ]);
     expect(r.kind).toBe("error");
     if (r.kind === "error")
@@ -603,7 +602,7 @@ describe("parseQueryRest (continued — these were mis-nested in a prior PR)", (
   });
 
   it("errors when extra tokens after recipe", () => {
-    const r = parseQueryRest(["query", "--recipe", "fan-out", "SELECT", "1"]);
+    const r = parseQueryRest(["query", "--recipe", "fan-out", "SELECT 1"]);
     expect(r.kind).toBe("error");
     if (r.kind === "error") expect(r.message).toContain("does not take");
   });
