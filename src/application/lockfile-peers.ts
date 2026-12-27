@@ -15,6 +15,8 @@ const LOCKFILE_READERS: Record<string, (text: string) => PeersByPackage> = {
 };
 export const LOCKFILE_NAMES = Object.keys(LOCKFILE_READERS);
 
+const OPEN_MERGE_CONFLICT = /^<{7} /m;
+
 export function requiredPeersOf(manifest: Record<string, unknown>): string[] {
   const { peerDependencies, peerDependenciesMeta, optionalPeers } = manifest;
   if (!isRecord(peerDependencies)) return [];
@@ -54,7 +56,9 @@ function readLockfileIn(folder: string): PeersByPackage | undefined {
       // External: most folders have no lockfile, and one can vanish while Codemap reads.
       continue;
     }
-    return read(text.replaceAll("\r\n", "\n"));
+    return OPEN_MERGE_CONFLICT.test(text)
+      ? new Map()
+      : read(text.replaceAll("\r\n", "\n"));
   }
   return undefined;
 }

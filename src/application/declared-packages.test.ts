@@ -278,6 +278,8 @@ RUN gh pr list --base "main" --state eslint
     'concurrently "vite" "eslint --watch"',
     "dotenv -e .env -- eslint .",
     "if ! eslint .; then exit 1; fi",
+    "nohup eslint .",
+    "timeout 60 eslint .",
     "echo eslint\nFILES=$(eslint --list)",
   ])("find the command in %j", (script) => {
     const [mention] = mentionsOf({ "check.sh": script });
@@ -786,6 +788,26 @@ describe("required peers", () => {
     expect(evidenceOf(after.rows, "react")).toBe(unchecked);
     expect(evidenceOf(after.rows, "maybe")).toBe(unchecked);
     expect(after.stderr).toContain(`3 declared packages are ${unknownPeers}`);
+  });
+
+  it("are not known from a lockfile with an open merge conflict", () => {
+    const { rows } = project({
+      "pnpm-lock.yaml": `lockfileVersion: '9.0'
+
+packages:
+
+  react@19.0.0: {}
+
+  waku@1.0.0:
+    peerDependencies:
+      maybe: '1'
+<<<<<<< HEAD
+      react: '19'
+=======
+>>>>>>> other
+`,
+    }).list();
+    expect(evidenceOf(rows, "react")).toEndWith("; peers not checked");
   });
 
   it("are not known from a yarn.lock of version 1", () => {

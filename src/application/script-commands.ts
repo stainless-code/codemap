@@ -6,7 +6,7 @@ const YAML_WITH_SCRIPTS =
 const SCRIPT_KEY = /^( *(?:- +)?)(?:run|command|entrypoint):(.*)$/;
 
 const RUNS_THE_NEXT_WORD =
-  "!|RUN|CMD|ENTRYPOINT|npx|bunx|pnpx|npm|pnpm|yarn|bun|node|deno|exec|x|dlx|sudo|time|env|cross-env|cross-env-shell|dotenv|nodemon|xargs|then|do|else|if|while|until";
+  "!|RUN|CMD|ENTRYPOINT|npx|bunx|pnpx|npm|pnpm|yarn|bun|node|deno|exec|x|dlx|sudo|time|env|cross-env|cross-env-shell|dotenv|nodemon|xargs|nohup|nice|watch|command|eval|timeout[ \\t]+\\S+|then|do|else|if|while|until";
 const OPTION = "-\\S+";
 const VARIABLE = `\\w+=(?:"[^"]*"|'[^']*'|[^\\s;&|(\`]*)`;
 const QUOTED_COMMAND = `(?<=[\\s(\\[,])(?<!\\b(?:echo|printf)\\s(?:-\\S+\\s)?)["']`;
