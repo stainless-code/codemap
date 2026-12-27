@@ -101,37 +101,27 @@ export function buildMultiplexedVisitor(
   ctx: ExtractContext,
 ): VisitorObject {
   type Handler = (node: Node) => void;
-  const merged: Record<string, Handler[]> = {};
+  const merged = new Map<string, Handler[]>();
   for (const extractor of extractors) {
-    const scratch: VisitorObject = {};
-    extractor.register(scratch, ctx);
-    for (const [key, fn] of Object.entries(scratch)) {
-      if (typeof fn !== "function") continue;
-      (merged[key] ??= []).push(fn as Handler);
+    const own: Record<string, Handler> = {};
+    extractor.register(own, ctx);
+    for (const key in own) {
+      const handlers = merged.get(key);
+      if (handlers === undefined) merged.set(key, [own[key]!]);
+      else handlers.push(own[key]!);
     }
   }
 
-  const out: VisitorObject = {};
-  for (const [key, fns] of Object.entries(merged)) {
-    if (fns.length === 1) {
-      Object.defineProperty(out, key, {
-        value: fns[0],
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      });
-      continue;
-    }
-    Object.defineProperty(out, key, {
-      enumerable: true,
-      writable: true,
-      configurable: true,
-      value: (node: Node) => {
-        for (const fn of fns) fn(node);
-      },
-    });
+  const visitor: Record<string, Handler> = {};
+  for (const [key, handlers] of merged) {
+    visitor[key] =
+      handlers.length === 1
+        ? handlers[0]!
+        : (node) => {
+            for (const handle of handlers) handle(node);
+          };
   }
-  return out;
+  return visitor;
 }
 
 const EXTRACTORS_IN_CALL_ORDER: readonly TierExtractor[] = [
