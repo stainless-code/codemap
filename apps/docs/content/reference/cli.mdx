@@ -164,7 +164,7 @@ These commands, `codemap context` and `codemap file` build a missing index and u
 
 ```text
 $ codemap impact loosen --direction up
-`loosen` has 6 direct callers (10 calls) in 3 files, 1 of them a test file. codemap knows of no missing one. 14 more callers are behind these, up to 3 steps away, where the walk stops.
+`loosen` has 6 direct callers (10 calls) in 3 files, 1 of them a test file. codemap knows of no missing one. 14 more callers are behind these, up to 3 steps away, where the walk stops. A caller further up need not run `loosen`: a function in between can stop at a condition before it.
 
 Direct callers:
 packages/router/node-router.ts
@@ -180,6 +180,7 @@ The first lines say how many, how sure and where. When several files define the 
 
 **How sure.** `codemap knows of no missing one` is about the direct callers. codemap doesn't see a call through a key that is only known at run time on an object of unknown class (`any[key]()`), or on an object that is passed as an interface its class doesn't name, unless a file uses both. When something else could hide a caller, the answer names it instead: a call such as `workflowService.delete()` on an object whose class codemap can't tell, or a line that passes on the whole module of the function.
 
+- **`Class.method`** picks the method of one class: `codemap impact Cache.get`. `Cache#get` is the same. `show` and `explore` take it too, and `trace` when nothing else has the name of the method. When the class doesn't have the member itself, the answer says that and names what the class extends.
 - **Uses without a call** come after the direct callers, one row for each line with its code: `<Save />`, a function that is passed on (`list.map(save)`), or a component that React's `lazy`, `next/dynamic` or `@loadable/component` loads. The answer counts them on their own. The walk doesn't follow them: for `const Page = lazy(() => import("./page"))`, run `impact` for `Page` to see who shows it. When a function of your project loads the file instead, codemap can't tell what it takes from it, so the answer names the lines under `Not checked`.
 - **An outdated index** is named in the text, and then no list is called complete.
 - **Types, enums and constants** have no callers. The answer says so and counts the lines that use them.
@@ -190,7 +191,7 @@ The first lines say how many, how sure and where. When several files define the 
 
 `codemap trace` ends with an error and exit code 1 when a name isn't in the index, and names it. Between two known names without a path, `path` is empty and `note` says what was looked for: `calls` (the default), `dependencies` (file imports) or `all`, up to `--max-depth` steps (default 10). When only the depth is in the way, `note` gives the one to try. An empty `path` is no proof that there is no way, because codemap can't see every call.
 
-`codemap affected` may build or extend the index: with no usable index it indexes the changed files' importer closure (a scoped index) and reports `coverage: partial` on stderr. Pass `--no-auto-index` for a read-only run (frozen index in CI): it reads the existing index, answers a partial index only when that index covers the run's own plan, refuses with the `codemap --full` hint otherwise, and reports a missing index instead of creating one. With `--json`, `--with-summary` prints `{matches, summary}`, where `summary.terminated_by` says whether `max_depth` cut the walk short. See [Pick tests in CI](/guides/affected#pick-tests-in-ci).
+`codemap affected` may build or extend the index: with no usable index it indexes the changed files' importer closure (a scoped index) and reports `coverage: partial` on stderr. Pass `--no-auto-index` for a read-only run (frozen index in CI): it reads the existing index, answers a partial index only when that index covers the run's own plan, refuses with the `codemap --full` hint otherwise, and reports a missing index instead of creating one. With `--json`, `--with-summary` prints `{answer, actions?, matches, summary}`, where `summary.terminated_by` says whether `max_depth` cut the walk short. See [Pick tests in CI](/guides/affected#pick-tests-in-ci).
 
 ## Resource twins
 

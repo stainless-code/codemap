@@ -10,7 +10,7 @@
 Three uses count that were missing until now, so the exports they take are no longer listed:
 
 - `import("./types").Shape` in a type counts for `Shape`.
-- `vi.importActual("./x")` and `jest.requireActual("./x")` count like `import("./x")`, except inside a mock of `./x` itself.
+- `vi.importActual("./x")` and `jest.requireActual("./x")` count like `import("./x")`, except inside a mock of `./x` itself. `codemap impact` still names what such a mock calls, also through `importOriginal`.
 - ``import(`./langs/${lang}.ts`)`` counts for every file that it can load.
 
 Where code hands on the whole module (`use(x)`, `{ ...x }`, `x[key]`), Codemap can't tell what is used. Then all exports of the module still count as used, except its types, and a message says so with the place: "2 exports are left out that may be unused. The code hands on the whole module as an object, so Codemap can't tell what is used of it: passed.ts (2) in main.ts:4."

@@ -23,6 +23,7 @@ import { answerActions } from "./answer-notes";
 import type { ImpactTermination } from "./impact-engine";
 import { readIndexCoverage } from "./index-coverage";
 import type { IndexCoverage } from "./index-coverage";
+import { count } from "./name-paths";
 import {
   createPackageDependents,
   indexedGraph,
@@ -565,6 +566,7 @@ interface AffectedRunOpts extends TestFilter {
 export function executeAffectedTests(opts: AffectedRunOpts):
   | {
       ok: true;
+      intro: string;
       rows: unknown[];
       warning?: string;
       generalWarning?: string;
@@ -580,9 +582,14 @@ export function executeAffectedTests(opts: AffectedRunOpts):
     testGlobOnly: opts.testGlobOnly,
   });
   if (joinChangedPaths(changedPaths).length === 0) {
-    return assessment.warnings.length === 0
-      ? { ok: true, rows: [] }
-      : { ok: true, rows: [], generalWarning: assessment.warnings.join("; ") };
+    return {
+      ok: true,
+      intro: "No file has changed, so there is no test file to list.",
+      rows: [],
+      ...(assessment.warnings.length > 0 && {
+        generalWarning: assessment.warnings.join("; "),
+      }),
+    };
   }
 
   const runQuery = (
@@ -669,11 +676,74 @@ export function executeAffectedTests(opts: AffectedRunOpts):
   }
   return {
     ok: true,
+    intro: describeAffected(rows as AffectedRow[], {
+      changedPaths,
+      readers: new Set(assessment.selected.map(({ test }) => test)),
+      cutAt: walk.isCut ? depth : undefined,
+    }),
     rows,
     ...answerActions(rows, AFFECTED_TEST_ACTIONS),
     ...(graphWarning !== undefined ? { warning: graphWarning } : {}),
     ...(warnings.length > 0 ? { generalWarning: warnings.join("\n") } : {}),
   };
+}
+
+interface AffectedRow {
+  test_path: string;
+  impact_depth: number;
+  package_fallback?: string;
+}
+
+function describeAffected(
+  rows: readonly AffectedRow[],
+  {
+    changedPaths,
+    readers,
+    cutAt,
+  }: {
+    changedPaths: readonly string[];
+    readers: ReadonlySet<string>;
+    cutAt: number | undefined;
+  },
+): string {
+  const importing = rows.filter(
+    ({ test_path, impact_depth }) =>
+      impact_depth > 0 && !readers.has(test_path),
+  );
+  const changedTests = rows.filter(({ impact_depth }) => impact_depth === 0);
+  const reading = rows.length - importing.length - changedTests.length;
+  const byPackage = importing.filter(
+    ({ package_fallback }) => package_fallback !== undefined,
+  ).length;
+  const [first] = changedPaths;
+  const what =
+    changedPaths.length === 1
+      ? `\`${first}\``
+      : `one of the ${changedPaths.length} changed files`;
+  const isOne = importing.length === 1;
+  const other = changedTests.length > 0 ? "other test file" : "test file";
+  return [
+    changedTests.length > 0
+      ? `${count(changedTests.length, "changed file")} ${changedTests.length === 1 ? "is a test file itself" : "are test files themselves"}.`
+      : "",
+    importing.length === 0
+      ? `No ${other} imports ${what}, directly or through other files.`
+      : `${count(importing.length, other)} ${isOne ? "imports" : "import"} ${what}, directly or through other files.`,
+    byPackage > 0
+      ? `For ${byPackage} of them codemap only knows the package that they import (\`package_fallback\`).`
+      : "",
+    reading > 0
+      ? `The setting \`testReads\` adds ${count(reading, "test file")}.`
+      : "",
+    cutAt === undefined
+      ? ""
+      : `The search stopped at \`max_depth\` ${cutAt}, so there may be more.`,
+    importing.length === 0
+      ? ""
+      : `codemap doesn't know ${isOne ? "whether it runs" : "which of them run"} a certain function. \`impact <function>\` lists the callers of one.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 export function affectedMaxDepth(maxDepth: number | undefined): number {

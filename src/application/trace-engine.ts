@@ -3,9 +3,13 @@ import { closeDb, openDb, openReadonlyDb } from "../db";
 import {
   compareCertainty,
   findWalkedImpact,
+  ImpactScopeError,
   notDefined,
+  resolveTarget,
 } from "./impact-engine";
 import type { ImpactNode } from "./impact-engine";
+import { placeOf } from "./impact-notes";
+import { whyNoMember } from "./member-name";
 import {
   applySourceCharBudget,
   cutToJsonLength,
@@ -124,6 +128,32 @@ interface TraceSearch {
   to: string;
   maxDepth?: number | undefined;
   via?: keyof typeof EDGES_BY_VIA | undefined;
+}
+
+export function readTraceNames({
+  from,
+  to,
+}: Pick<TraceSearch, "from" | "to">): Pick<TraceSearch, "from" | "to"> {
+  const db = openReadonlyDb();
+  try {
+    return { from: traceNameOf(db, from), to: traceNameOf(db, to) };
+  } finally {
+    closeDb(db, { readonly: true });
+  }
+}
+
+function traceNameOf(db: CodemapDatabase, asked: string): string {
+  const { name, member_of, matched_in } = resolveTarget(db, asked);
+  if (member_of === undefined) return asked;
+  const other = findSymbolsByName(db, { name }).find(
+    ({ kind, parent_name, file_path }) =>
+      kind !== "param" &&
+      (parent_name !== member_of || file_path !== matched_in[0]),
+  );
+  if (other === undefined) return name;
+  throw new ImpactScopeError(
+    `trace can't pick \`${asked}\`: it finds functions by \`${name}\` alone, and ${placeOf(other)} has another \`${name}\`. \`impact\` for \`${asked}\` lists its callers and what it calls.`,
+  );
 }
 
 export function executeCallPath(
@@ -283,7 +313,7 @@ function assertKnownNames(db: CodemapDatabase, names: string[]): void {
     )
     .all(JSON.stringify(dedupeNames(names)))
     .map(({ name }) => name);
-  if (unknown.length > 0) throw notDefined(...unknown);
+  if (unknown.length > 0) throw notDefined(db, ...unknown);
 }
 
 function callWayNote(
@@ -673,7 +703,10 @@ export function composeExploreResult(opts: {
       const warnings = [
         ...(undefinedNames.length === 0
           ? []
-          : [`No definition of ${undefinedNames.join(", ")} in ${place}.`]),
+          : [
+              `No definition of ${undefinedNames.join(", ")} in ${place}.`,
+              ...names.flatMap((name) => whyNoMember(db, name) ?? []),
+            ]),
         ...new Set(found.flatMap(({ warning }) => warning ?? [])),
       ];
       return {

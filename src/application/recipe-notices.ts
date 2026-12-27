@@ -34,6 +34,7 @@ import {
   leftOutFilesNotice,
   notCheckedOutNotice,
 } from "./unread-files";
+import { untiedUsesNotice } from "./untied-uses";
 import { readUserSql } from "./user-sql";
 
 const UNREACHED_FILES = "unreached-files";
@@ -149,6 +150,10 @@ export function findAnswerNotices(
       ...unsafeListNotices(db, query.recipeId),
       ...unreachedFolderNotice(db, query),
       ...unclearExportsNotice(db, query),
+      ...(query.recipeId !== undefined &&
+      getQueryRecipeCatalogEntry(query.recipeId)?.source === "bundled"
+        ? untiedUsesNotice(db, query)
+        : []),
       ...(query.recipeId === undefined ? memberCallNotices(db, query.sql) : []),
       ...(query.gaps ?? []),
     ],

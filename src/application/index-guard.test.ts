@@ -554,7 +554,8 @@ describe("MCP transports", () => {
         isError?: boolean;
         content?: Array<{ type?: string; text?: string }>;
       };
-      const first = result.content?.[0];
+      const isList = name === "affected" && result.isError !== true;
+      const first = result.content?.[isList ? 1 : 0];
       return {
         isError: result.isError === true,
         payload: first?.text === undefined ? undefined : JSON.parse(first.text),

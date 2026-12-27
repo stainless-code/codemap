@@ -194,12 +194,27 @@ const CASES: Record<
     'vi.doMock("./lib", async () => { const m = await vi.importActual("./lib"); return { ...m, a: m.a }; });',
     NOTHING,
   ],
+  "a mock that calls the original": [
+    'vi.mock("./lib", async (load) => { const m = await load(); return { a: () => m.a() }; });',
+    NOTHING,
+  ],
+  "a mock that names the module in the type of the original": [
+    `${X}vi.mock("./lib", async (load) => ({ ...(await load<typeof x>()) }));`,
+    NOTHING,
+  ],
   "a mock that names a type of the module": [
     'vi.mock("./lib", () => ({ a: {} as import("./lib").T }));',
     only("T"),
   ],
   "a mock of another module": [
     'vi.mock("./other", async () => ({ ...(await vi.importActual("./lib")) }));',
+    EVERY_VALUE,
+  ],
+  "a mock of another module with the same name for the original": [
+    [
+      'vi.mock("./lib", async () => { const m = await vi.importActual("./lib"); return { ...m }; });',
+      'vi.mock("./other", async () => { const m = await vi.importActual("./lib"); return { ...m }; });',
+    ].join("\n"),
     EVERY_VALUE,
   ],
   "vi.importActual after a mock": [
@@ -216,6 +231,14 @@ const CASES: Record<
   ],
   "vi.importActual that is handed on": [
     'use({ ...(await vi.importActual("./lib")) });',
+    EVERY_VALUE,
+  ],
+  "vi.importActual with the type of an imported module": [
+    `${X}const { a } = await vi.importActual<typeof x>("./lib");`,
+    only("a"),
+  ],
+  "another call with the type of an imported module": [
+    `${X}const { a } = await load<typeof x>("./lib");`,
     EVERY_VALUE,
   ],
   "vi.importMock": ['const { b } = await vi.importMock("./lib");', only("b")],
@@ -376,8 +399,8 @@ busy();`,
     ).notice;
   const say = (subject: string, places: string) =>
     `${subject} left out that may be unused. The code hands on the whole module as an object, so Codemap can't tell what is used of it: ${places}.`;
-  const inUi = "ui/passed.ts (3) in ui/main.ts:4";
-  const inLib = "lib/mocked.ts (1) in lib/mocked.test.ts:2";
+  const inUi = "ui/passed.ts (3: one, idle, busy) in ui/main.ts:4";
+  const inLib = "lib/mocked.ts (1: real) in lib/mocked.test.ts:2";
 
   it("counts the exports that nothing takes by name", () => {
     expect(noticeOf("unimported-exports")).toBe(
@@ -401,12 +424,33 @@ busy();`,
     ).toBeUndefined();
   });
 
+  it("names the exports of one file, however many they are", () => {
+    const names = Array.from({ length: 12 }, (_, n) => `name${n}`);
+    const many = createProject({
+      "ui/big.ts": names.map((name) => `export const ${name} = 1;`).join("\n"),
+      "ui/big.tsx": "export const other = 1;",
+      "main.ts": 'import * as big from "./ui/big";\nuse(big);',
+    });
+    const all = "ui/big.ts (12) in main.ts:2";
+    const each = `ui/big.ts (12: ${names.join(", ")}) in main.ts:2`;
+    const ask = (param: string) =>
+      many("--recipe", "unimported-exports", "--params", param);
+    expect(ask("path_prefix=ui/").notice).toBe(say("12 exports are", all));
+    expect(ask("path_prefix=ui/big.ts").notice).toBe(
+      say("12 exports are", each),
+    );
+    const ofFile = ask("file_path=ui/big.ts");
+    expect(ofFile.notice).toBe(say("12 exports are", each));
+    expect(ofFile.rows).toEqual([]);
+    expect(ask("file_path=ui/big.tsx").rows).toHaveLength(1);
+  });
+
   it("counts each export once, at its first place", () => {
     const many = createProject({
       ...Object.fromEntries(
         ["a", "b", "c", "d", "e"].map((name) => [
           `${name}.ts`,
-          `export const ${name}1 = 1;\nexport const ${name}2 = 2;`,
+          `export const ${name}1 = 1;\nexport const ${name}2 = 2;\nexport const ${name}3 = 3;`,
         ]),
       ),
       "barrel.ts": 'export * from "./a";\nexport * from "./b";',
@@ -416,15 +460,15 @@ busy();`,
     });
     expect(many("--recipe", "unimported-exports").notice).toBe(
       say(
-        "10 exports are",
-        "barrel.ts (4) in main.ts:2, c.ts (2) in main.ts:8, d.ts (2) in main.ts:10 and 2 in 1 more module",
+        "15 exports are",
+        "barrel.ts (6) in main.ts:2, c.ts (3) in main.ts:8, d.ts (3) in main.ts:10 and 3 in 1 more module",
       ),
     );
   });
 
   it("counts only functions without a call for the list of functions", () => {
     expect(noticeOf("exported-functions-without-callers")).toBe(
-      say("1 function is", "ui/passed.ts (1) in ui/main.ts:4"),
+      say("1 function is", "ui/passed.ts (1: idle) in ui/main.ts:4"),
     );
   });
 
@@ -741,5 +785,114 @@ describe("names that only a type, a test or a path with a variable takes", () =>
     writeProjectFiles(root, { "types.d.ts": "declare const v: 1;\n" });
     const lost = run("changes", "--json").lost_last_use as Row[];
     expect(lost.map((row) => row["name"])).toEqual(["T"]);
+  });
+});
+
+describe("impact of what a mock of the same module does", () => {
+  const inMock = (
+    load: string,
+    returned: string,
+    [mock, factory] = ["vi.mock", "async (load) =>"],
+  ) =>
+    `${mock}("./lib", ${factory} { const real = ${load};\nreturn { ${returned} };\n});`;
+  const jest: [string, string] = ["jest.mock", "() =>"];
+  const CALLS = [
+    inMock(
+      'await vi.importActual("./lib")',
+      "...real, NAME: () => real.NAME()",
+    ),
+    inMock(
+      'await vi.importActual<typeof import("./lib")>("./lib")',
+      "NAME: () => real.NAME()",
+    ),
+    inMock('jest.requireActual("./lib")', "NAME: () => real.NAME()", jest),
+    inMock("await load()", "...real, NAME: () => real.NAME()"),
+    inMock(
+      'await load<typeof import("./lib")>()',
+      "...real, NAME: () => real.NAME()",
+    ),
+  ];
+  const MAY = [
+    "\nvi.mock('./lib', mockLib);",
+    "vi.mock('./lib',\n(load) => mockLib(load));",
+    inMock("await load()", "NAME: wrap(real)"),
+    inMock("await vi.importActual('./lib')", "...real, NAME: real[key]"),
+  ];
+  const NONE = [
+    inMock('await vi.importActual("./lib")', "...real, other: 1"),
+    inMock("await load()", "...real, other: 1"),
+    inMock('jest.requireActual("./lib")', "...real, other: 1", jest),
+    'vi.mock("./lib", async (load) => ({ ...(await load()), other: 1 }));',
+    'vi.mock("./lib", async () => ({ ...(await vi.importActual("./lib")) }));',
+    'jest.mock("./lib", () => ({ ...jest.requireActual("./lib") }));',
+    'jest.mock("./lib", mockLib);',
+    'vi.mock("./lib", () => ({ other: 1 }));',
+    'vi.mock("./lib", { spy: true });',
+  ];
+  const OTHER_MOCK = [
+    'vi.mock("./lib", async () => { const real = await vi.importActual("./lib"); return { ...real }; });',
+    'vi.mock("./b", async () => { const real = await vi.importActual("./lib");',
+    "return { ...real }; });",
+  ].join("\n");
+  const ALL = [...CALLS, ...MAY, OTHER_MOCK, ...NONE];
+
+  const root = realpathSync(makeDir("codemap-mocks-"));
+  writeProjectFiles(
+    root,
+    Object.fromEntries(
+      ALL.flatMap((code, i) => [
+        [`${i}/lib.ts`, `export function save${i}() {}\n`],
+        [`${i}/lib.test.ts`, `${code.replaceAll("NAME", `save${i}`)}\n`],
+      ]),
+    ),
+  );
+  const impactOf = (code: string) => {
+    const i = ALL.indexOf(code);
+    const { stdout } = spawnSync(
+      process.execPath,
+      [
+        CLI,
+        "--root",
+        root,
+        "impact",
+        `save${i}`,
+        "--in",
+        `${i}/lib.ts`,
+        "--direction",
+        "up",
+        "--json",
+      ],
+      { encoding: "utf8" },
+    );
+    const { matches, not_checked } = JSON.parse(stdout);
+    return {
+      callers: matches.map((row: Row) => `${row["file_path"]}`),
+      may: not_checked?.module_passed_on,
+      i,
+    };
+  };
+
+  it.each(CALLS)("names the call: %s", (code) => {
+    const { callers, may, i } = impactOf(code);
+    expect(callers).toContain(`${i}/lib.test.ts`);
+    expect(may).toBeUndefined();
+  });
+
+  it.each([...MAY, OTHER_MOCK])("names the place as may: %s", (code) => {
+    const { may, i } = impactOf(code);
+    expect(may).toEqual([
+      {
+        name: `save${i}`,
+        uses: 1,
+        only_tests: true,
+        places: [`${i}/lib.test.ts:${code === OTHER_MOCK ? 3 : 2}`],
+      },
+    ]);
+  });
+
+  it.each(NONE)("has no doubt: %s", (code) => {
+    const { callers, may } = impactOf(code);
+    expect(callers).toEqual([]);
+    expect(may).toBeUndefined();
   });
 });

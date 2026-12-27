@@ -2,7 +2,11 @@ import { posix } from "node:path";
 
 import { changeTempTables, MODULE_OBJECT_USES_DDL } from "../db";
 import type { CodemapDatabase } from "../db";
-import { TEST_LOADERS, TEST_OBJECTS } from "../extractors/test-loaders";
+import {
+  RETURNED_TO_MOCK,
+  TEST_LOADERS,
+  TEST_OBJECTS,
+} from "../extractors/test-loaders";
 import { ENTRY_NAME_SQL, OFFERS_SQL } from "./change-exports";
 import { createAroundLookup, stemOf } from "./file-mentions";
 import { NOT_CLOSING_TAG_SQL, NOT_IMPORT_OR_EXPORT_SQL } from "./reference-sql";
@@ -143,7 +147,7 @@ const LOADS_DEFAULT_SQL = `EXISTS (
       AND (p.source = 'react' OR p.imported_name = 'default')
   )`;
 
-const LOCALS_SQL = `
+const localsSql = (loadsRead: string): string => `
 WITH modules(file_path) AS (SELECT value FROM json_each(?)),
 namespaces(file_path, name) AS (
   SELECT m.file_path, e.name
@@ -203,7 +207,7 @@ loads(module, file_path, line_start, column_start, scope_local_id, source, retur
   SELECT m.file_path, d.file_path, d.line_start, d.column_start, d.scope_local_id, d.source_text,
          d.returned_to
   FROM modules m CROSS JOIN dynamic_imports d ON d.resolved_path = m.file_path
-  WHERE d.source_kind != 'type' AND NOT ${IS_MOCK_SQL}
+  WHERE d.source_kind != 'type' AND NOT ${IS_MOCK_SQL} AND ${loadsRead}
   UNION
   SELECT m.file_path, i.file_path, i.line_number,
          IIF(COUNT(r.id) = 1, MIN(r.column_start), NULL), MIN(r.scope_local_id), NULL, NULL
@@ -236,6 +240,7 @@ load_targets AS MATERIALIZED (
         AND (r.line_start, r.column_start) < (l.line_start, l.column_start)
         AND (r.is_write = 0 OR ${IS_PLAIN_SQL})
         AND r.kind != 'type' AND r.name NOT IN (${TEST_LOAD_NAMES})
+        AND r.taken_members IS NOT '[]'
     )
     AND NOT EXISTS (
       SELECT 1 FROM dynamic_imports d
@@ -294,6 +299,11 @@ UNION
 SELECT i.module, i.taken, i.file_path, i.line_start, NULL, NULL, NULL, NULL
 FROM imported i CROSS JOIN import_only_files f ON f.path = i.file_path`;
 
+const ALL_LOCALS_SQL = localsSql("1");
+const LOCALS_OUTSIDE_MOCKS_SQL = localsSql(
+  `d.returned_to IS NOT '${RETURNED_TO_MOCK}'`,
+);
+
 type Space = "type" | "value";
 
 interface Path {
@@ -324,8 +334,7 @@ const LOCAL_REFERENCES_SQL = `
   SELECT r.id, r.file_path, r.name, r.line_start, r.column_start,
          IIF(r.kind = 'type', 'type', 'value') AS space,
          NOT ${NOT_CLOSING_TAG_SQL} AS is_closing_tag,
-         json_extract(wanted.value, '$[2]') AS local_symbol_id,
-         NULLIF(r.taken_members, '[]') AS taken_members
+         json_extract(wanted.value, '$[2]') AS local_symbol_id, r.taken_members
   FROM json_each(?) wanted
   CROSS JOIN "references" r ON r.name = json_extract(wanted.value, '$[1]')
     AND r.file_path = json_extract(wanted.value, '$[0]') AND r.kind != 'member' AND r.is_write = 0
@@ -410,7 +419,7 @@ export function findModuleObjectUses(
 ): ModuleObjectUses {
   const modules = readWantedNames(db, symbolIds);
   const loads = findLoadsByPattern(db, [...modules.keys()]);
-  const { uses, unclear } = findUses(db, modules, loads);
+  const { uses, unclear } = findUses(db, ALL_LOCALS_SQL, modules, loads);
   const toUse = <Found extends FoundItem<Path>>({ item, ...place }: Found) => ({
     symbol_id: item.symbol_id,
     ...place,
@@ -420,11 +429,12 @@ export function findModuleObjectUses(
 
 function findUses<Item extends { space: Space | null }>(
   db: CodemapDatabase,
+  sql: string,
   modules: ReadonlyMap<string, Names<Item>>,
   loadsByPattern: readonly LoadedModule[],
 ): FoundUses<Item> {
   const wanted = JSON.stringify([...modules.keys()]);
-  const locals = db.query<Local>(LOCALS_SQL).all(wanted);
+  const locals = db.query<Local>(sql).all(wanted);
   const loaded: FoundItem<Item>[] = [];
   const uses: FoundUse<Item>[] = [];
   const unclear: FoundItem<Item>[] = [];
@@ -677,6 +687,7 @@ function fillModuleObjectUses(db: CodemapDatabase): void {
   );
   const { loaded, uses, unclear } = findUses(
     db,
+    LOCALS_OUTSIDE_MOCKS_SQL,
     readAllNames(
       db,
       loads.map(({ module }) => module),

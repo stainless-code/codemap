@@ -185,6 +185,7 @@ describe("executeAffectedTests", () => {
     });
     expect(result).toEqual({
       ok: true,
+      intro: expect.stringContaining("1 test file imports `src/lib/util.ts`"),
       rows: [
         {
           test_path: "src/__tests__/util.test.ts",
@@ -193,9 +194,8 @@ describe("executeAffectedTests", () => {
       ],
       actions: [
         {
-          type: "run-affected-tests",
-          description:
-            "Test file paths only — CI composes the exit policy and runner command.",
+          type: "run-importing-tests",
+          description: expect.any(String),
         },
       ],
     });
@@ -204,6 +204,7 @@ describe("executeAffectedTests", () => {
   it("returns empty rows when no changed paths", () => {
     expect(executeAffectedTests({ root: benchDir, changedPaths: [] })).toEqual({
       ok: true,
+      intro: "No file has changed, so there is no test file to list.",
       rows: [],
     });
   });
@@ -214,7 +215,7 @@ describe("executeAffectedTests", () => {
       changedPaths: ["src/lib/util.ts"],
       maxDepth: 0,
     });
-    expect(result).toEqual({ ok: true, rows: [] });
+    expect(result).toMatchObject({ ok: true, rows: [] });
   });
 
   it("respects test_glob filter", () => {

@@ -305,6 +305,7 @@ export function extractFileData(
     namedFunctions: new WeakMap(),
     fieldValueAfter: new WeakMap(),
     valuesOfThenCallbacks: new WeakMap(),
+    mocks: [],
     moduleHasSideEffects: false,
   };
 

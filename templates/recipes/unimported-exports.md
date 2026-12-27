@@ -28,6 +28,11 @@ params:
     required: false
     default: true
     description: When false, an import from a test file is no use, so exports that only tests import are listed too. Exports of test files are left out.
+  - name: file_path
+    type: string
+    required: false
+    default: ""
+    description: Only the exports of this file (default "" for all files)
 actions:
   - type: review-uses
     auto_fixable: false
@@ -43,7 +48,7 @@ Named imports count by their exported name, including when the consumer uses an 
 After `import * as radio from "./radio"`, only what the code takes from `radio` counts:
 
 - `radio.play`, `radio["play"]`, `const { play } = radio`, `(radio as any).play`, `spyOn(radio, "play")`, `vi.mocked(radio).play` and `{ play } as Partial<typeof radio>` count for `play`.
-- A place that hands on the whole object counts for all its exports except the types: `use(radio)`, `{ ...radio }`, `radio[key]`, `typeof radio` as a type. Codemap can't tell what is used there. A message says how many exports are left out for that reason alone, and names the places.
+- A place that hands on the whole object counts for all its exports except the types: `use(radio)`, `{ ...radio }`, `radio[key]`, `typeof radio` as a type. Codemap can't tell what is used there. A message says how many exports are left out for that reason alone, and names the places. Up to 10 exports, or those of one file, it names one by one.
 - `export { radio }`, or `export * as radio from "./radio"`, counts for what the importers take from it.
 
 The same goes for `await import("./radio")`, `import("./radio").then(…)` and `require("./radio")`. When the loaded module isn't in a variable of its own, as in `lazy(() => import("./radio"))`, it counts as handed on. `vi.mock(import("./radio"))` uses only the path.
@@ -51,7 +56,7 @@ The same goes for `await import("./radio")`, `import("./radio").then(…)` and `
 These count too:
 
 - **In types:** `import("./radio").Station` counts for `Station`, `typeof import("./radio")` for all values.
-- **In tests:** `vi.importActual("./radio")` and `jest.requireActual("./radio")` count like `import()`; `count_test_imports=0` leaves them out. Inside a mock of the same path they count for nothing, and neither does `importOriginal`: `vi.mock("./radio", async (importOriginal) => …)` only hands the exports back to the files that import them.
+- **In tests:** `vi.importActual("./radio")` and `jest.requireActual("./radio")` count like `import()`; `count_test_imports=0` leaves them out. Inside a mock of the same path they count for nothing, and neither does `importOriginal`: `vi.mock("./radio", async (importOriginal) => …)` only hands the exports back to the files that import them. `codemap impact` does name what such a mock calls.
 - **Paths with a variable:** ``import(`./stations/${name}.ts`)`` counts for all values of every file that it can load, also written as `"./stations/" + name + ".ts"`. The same goes for `import(path)` after `const path = "./radio"` in the same file. Only paths that start with `./` or `../` are followed, and a variable stands for one part of the path. Any other path, such as `import(settings.path)`, can load a file that is listed here.
 
 In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports and nothing else, so an import there counts as a use. A name that only a template uses, such as a component that a plugin or Nuxt imports by itself, is not known: its export is listed here.
@@ -77,6 +82,7 @@ Exports that a file sets with `module.exports` or `exports.name` are not known. 
 ```bash
 codemap query --recipe unimported-exports
 codemap query --recipe unimported-exports --params path_prefix=apps/web/,row_limit=200
+codemap query --recipe unimported-exports --params file_path=src/utils.ts
 codemap query --recipe unimported-exports --params include_known_uses=false,count_test_imports=false
 ```
 

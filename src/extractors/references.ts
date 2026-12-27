@@ -23,6 +23,7 @@ import { keyInBrackets, quotedKey, textInBrackets } from "./member-key";
 import type { MemberKey } from "./member-key";
 import { identifierEnd, offsetToLine } from "./offsets";
 import { unwrapTypes } from "./symbols";
+import { testLoadIn, testLoadOf } from "./test-loaders";
 import type { TierExtractor } from "./types";
 import { trackUnindexedNames } from "./unindexed-names";
 import { keyName } from "./value-types";
@@ -84,7 +85,7 @@ function patternKey({ key, computed }: BindingProperty): MemberKey | undefined {
 export const referencesExtractor: TierExtractor = {
   tierId: "references",
   register(visitor, ctx) {
-    const { references, relPath, lineMap, scopes } = ctx;
+    const { references, relPath, lineMap, scopes, mocks } = ctx;
     const writePositions = new Set<number>();
     const suppressedReads = new Set<number>();
     const lookupSpaces = new Map<number, "type" | "value">();
@@ -98,6 +99,7 @@ export const referencesExtractor: TierExtractor = {
     );
     const takenMembers = new Map<number, string>();
     const takenPatterns = new Set<ObjectPattern>();
+    const endOfMockThatLoads = new Map<string, number>();
     const unindexed = trackUnindexedNames(ctx);
 
     // External: oxc represents the entity name of extends/implements as an expression.
@@ -136,7 +138,9 @@ export const referencesExtractor: TierExtractor = {
         markTaken(object, () => keysOf(literal));
       }
     }
-    function markSpy(node: VisitorNode<"CallExpression">): void {
+    function markCall(node: VisitorNode<"CallExpression">): void {
+      const type = objectOfType(node.typeArguments?.params[0]);
+      if (type && testLoadOf(node, mocks)) markTaken(type, () => []);
       const [object, key] = argumentsOf("spyOn", node);
       if (object && key?.type === "Literal") {
         markTaken(object, () => [String(key.value)]);
@@ -297,6 +301,10 @@ export const referencesExtractor: TierExtractor = {
           markPatternWrites(node.id, node.init !== null);
         }
         const { id, init } = node;
+        const mock = init && testLoadIn(init, mocks)?.ownMock;
+        if (mock && id.type === "Identifier") {
+          endOfMockThatLoads.set(id.name, mock.end);
+        }
         if (id.type === "ObjectPattern" && init) {
           markTaken(init, () => keysOf(id));
           if (init.type === "Identifier" && moduleObjects.has(init.name)) {
@@ -305,8 +313,15 @@ export const referencesExtractor: TierExtractor = {
         }
       },
       CallExpression(node: VisitorNode<"CallExpression">) {
-        markSpy(node);
+        markCall(node);
         if (isObjectKeys(node.callee)) markNothingTaken(...node.arguments);
+      },
+      SpreadElement({ argument }: VisitorNode<"SpreadElement">) {
+        if (argument.type !== "Identifier") return;
+        const { name, start } = argument;
+        if (start < (endOfMockThatLoads.get(name) ?? 0)) {
+          takenMembers.set(start, "[]");
+        }
       },
       ...(moduleObjects.size > 0 && {
         TSAsExpression: markTypedLiteral,
