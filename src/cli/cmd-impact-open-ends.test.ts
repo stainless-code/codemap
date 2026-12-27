@@ -35,6 +35,15 @@ export function another(save) { save(); }`,
   "shown.ts": `export function shown() {}
 export class Cart { pay() {} }`,
 
+  "behind-barrel.ts": "export function behind() {}",
+  "barrel.ts": 'export { behind } from "./behind-barrel";',
+
+  "packages/kit/package.json":
+    '{"name":"@acme/kit","exports":{".":"./src/index.ts"}}',
+  "packages/kit/src/index.ts": "export function packed() {}",
+  "packages/app/hands-over.ts": `import { packed } from "@acme/kit";
+export const list = [packed];`,
+
   "handed.ts": `export function tick() {}
 export function start(list) { list.forEach(tick); }`,
   "app.tsx": `export function Badge() { return null; }
@@ -279,6 +288,10 @@ describe("impact says in another word what it could not check", () => {
       join(project.root, "b.svelte"),
       script('import { Cart } from "./shown";\nnew Cart().pay();'),
     );
+    writeFileSync(
+      join(project.root, "C.vue"),
+      script('import { behind } from "./barrel";\nbehind();'),
+    );
     const shown = await up("shown");
     expect(shown.summary.terminated_by).toBe("not_everything_checked");
     expect(shown.answer).toBe("`shown` has no direct caller.");
@@ -291,7 +304,16 @@ describe("impact says in another word what it could not check", () => {
     expect((await up("pay")).not_checked?.in_components).toEqual([
       { name: "pay", first_import: "b.svelte:2", files: 1 },
     ]);
+    expect((await up("behind")).not_checked?.in_components).toEqual([
+      { name: "behind", first_import: "C.vue:2", files: 1 },
+    ]);
     expect((await up("save")).summary.terminated_by).toBe("exhausted");
+  });
+
+  it("names a use behind the package's name, also when the import leads nowhere", async () => {
+    expect((await up("packed")).not_checked?.passed_on).toEqual([
+      { name: "packed", first_use: "packages/app/hands-over.ts:2", uses: 1 },
+    ]);
   });
 });
 

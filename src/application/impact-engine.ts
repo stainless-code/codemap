@@ -1,4 +1,5 @@
 import type { CodemapDatabase } from "../db";
+import type { CallPlace } from "./call-code";
 import { createClassMembers, memberNameOf } from "./class-members";
 import type { Member } from "./class-members";
 import { groupOf } from "./impact-groups";
@@ -45,7 +46,7 @@ export interface ImpactNode {
 
 export interface CallsOfCaller {
   lines: readonly number[];
-  first_column: number;
+  first: CallPlace;
   callee_ids: ReadonlySet<number | null>;
 }
 
@@ -1211,7 +1212,7 @@ function describeCalls(calls: readonly CallSite[]): CallsOfCaller {
   );
   return {
     lines: inOrder.map(({ line_start }) => line_start),
-    first_column: inOrder[0]!.column_start,
+    first: inOrder[0]!,
     callee_ids: new Set(calls.map(({ callee_symbol_id }) => callee_symbol_id)),
   };
 }

@@ -110,7 +110,20 @@ const LINES_OF_CALLS_SQL = `
   FROM json_each(?) wanted CROSS JOIN calls c ON c.callee_symbol_id = wanted.value`;
 
 const IMPORTED_IN_COMPONENTS_SQL = `
-  WITH steps AS MATERIALIZED (SELECT key AS step, value FROM json_each(?)),
+  WITH loaded(file_path) AS MATERIALIZED (
+    SELECT i.resolved_path
+    FROM import_only_files f CROSS JOIN imports i ON i.file_path = f.path
+    WHERE i.resolved_path IS NOT NULL
+  ),
+  steps AS MATERIALIZED (
+    SELECT key AS step, value FROM json_each(?)
+    WHERE value ->> 'file_path' IN (
+      SELECT file_path FROM loaded
+      UNION
+      SELECT r.to_file
+      FROM loaded l CROSS JOIN re_export_chains r ON r.from_file = l.file_path
+    )
+  ),
   imported(step, symbol_id) AS (
     SELECT step, id.value
     FROM steps CROSS JOIN json_each(steps.value, '$.ids') id
@@ -272,6 +285,15 @@ const PLACES_SQL = `
          EXISTS (SELECT 1 FROM test_suites t WHERE t.file_path = c.file_path) AS is_test
   FROM possible p CROSS JOIN calls c ON c.id = p.call_id
   GROUP BY p.step, c.file_path, c.caller_name, c.caller_symbol_id, c.callee_name`;
+
+const IS_NAME_USED_ELSEWHERE_SQL = `
+  SELECT 1 FROM json_each(?) wanted
+  WHERE EXISTS (
+      SELECT 1 FROM "references" r WHERE r.name = wanted.value AND r.kind = 'member')
+    OR EXISTS (
+      SELECT 1 FROM import_specifiers p
+      WHERE p.imported_name = wanted.value AND p.local_name != p.imported_name)
+  LIMIT 1`;
 
 interface PlaceRow {
   step: number;
@@ -503,6 +525,13 @@ function findPlaceRows(
   },
 ): PlaceRow[] {
   const { steps, stepsInObjects, usesOfName, asValue, foundCalls } = open;
+  const hasCalls =
+    foundCalls.length > 0 ||
+    [...usesOfName.values()].some(({ calls }) => calls.length > 0);
+  const names = JSON.stringify(steps.map(({ name }) => name));
+  if (!hasCalls && db.query(IS_NAME_USED_ELSEWHERE_SQL).get(names) == null) {
+    return [];
+  }
   const holderIds = new Map<string, number>();
   const holders: object[] = [];
   const stepRows = steps.map((step, index) => {

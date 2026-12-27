@@ -61,6 +61,13 @@ module_imports(import_id, module, is_resolved) AS (
   CROSS JOIN package_entries e ON e.file_path = m.file_path AND e.kind = 'export'
   CROSS JOIN imports i ON i.source = ${ENTRY_NAME_SQL} AND i.resolved_path IS NULL
 ),
+specifiers AS MATERIALIZED (
+  SELECT i.module, i.is_resolved, s.kind = 'namespace' AS is_namespace,
+         s.imported_name, s.file_path, s.local_name, s.line
+  FROM module_imports i CROSS JOIN import_specifiers s ON s.import_id = i.import_id
+  WHERE i.is_resolved = 0 OR s.kind = 'namespace'
+    OR s.imported_name IN (SELECT value FROM json_each(?))
+),
 loads(module, file_path, line_start, column_start, scope_local_id, source) AS MATERIALIZED (
   SELECT m.file_path, d.file_path, d.line_start, d.column_start, d.scope_local_id, d.source_text
   FROM modules m CROSS JOIN dynamic_imports d ON d.resolved_path = m.file_path
@@ -131,10 +138,9 @@ open_loads AS (
   GROUP BY l.module, l.file_path, l.line_start, l.column_start
   HAVING COUNT(t.taken) = 0 OR COUNT(t.taken) < COUNT(t.symbol_id)
 )
-SELECT i.module, IIF(s.kind = 'namespace', '*', s.imported_name) AS taken, i.is_resolved,
-       s.file_path, s.local_name, NULL AS local_symbol_id, NULL AS line_start
-FROM module_imports i
-CROSS JOIN import_specifiers s ON s.import_id = i.import_id
+SELECT module, IIF(is_namespace, '*', imported_name) AS taken, is_resolved,
+       file_path, local_name, NULL AS local_symbol_id, NULL AS line_start
+FROM specifiers
 UNION
 SELECT module, taken, 1, file_path, local_name, symbol_id, NULL
 FROM load_targets
@@ -143,10 +149,9 @@ UNION
 SELECT module, '*', 1, file_path, NULL, NULL, line_start
 FROM open_loads
 UNION
-SELECT i.module, '*', i.is_resolved, s.file_path, NULL, NULL, s.line
-FROM module_imports i
-CROSS JOIN import_specifiers s ON s.import_id = i.import_id AND s.kind = 'namespace'
-CROSS JOIN import_only_files f ON f.path = s.file_path`;
+SELECT s.module, '*', s.is_resolved, s.file_path, NULL, NULL, s.line
+FROM specifiers s CROSS JOIN import_only_files f ON f.path = s.file_path
+WHERE s.is_namespace`;
 
 type Space = "type" | "value";
 
@@ -240,7 +245,10 @@ export function findModuleObjectUses(
   const modules = readModules(db, symbolIds);
   const locals = db
     .query<Local>(LOCALS_SQL)
-    .all(JSON.stringify([...modules.keys()]));
+    .all(
+      JSON.stringify([...modules.keys()]),
+      JSON.stringify(namesOfObjects(modules)),
+    );
   const uses: Use[] = [];
   const unclear: Use[] = [];
   for (const { module, file_path, line_start } of locals) {
@@ -301,6 +309,13 @@ function readModules(
   }
   return modules;
 }
+
+const namesOfObjects = (modules: ReadonlyMap<string, Names>): string[] =>
+  [...modules.values()].flatMap(({ members }) =>
+    [...members]
+      .filter(([, { below }]) => below.length > 0)
+      .map(([name]) => name),
+  );
 
 function readLocalReferences(
   db: CodemapDatabase,
