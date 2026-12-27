@@ -1,6 +1,6 @@
 import type { CodemapDatabase } from "../db";
 import { closeDb, openDb, openReadonlyDb } from "../db";
-import { findWalkedImpact } from "./impact-engine";
+import { compareCertainty, findWalkedImpact } from "./impact-engine";
 import type { ImpactNode } from "./impact-engine";
 import {
   applySourceCharBudget,
@@ -42,6 +42,7 @@ export interface Neighbour {
   edge: ImpactNode["edge"];
   depth: number;
   via_base?: true;
+  by_name?: true;
   not_followed?: true;
   /** `file`, the kind of the symbol, or absent when no definition is known. */
   kind?: string;
@@ -365,6 +366,7 @@ function interleave<T>(lists: readonly T[][]): T[] {
 const EDGE_ORDER: readonly Neighbour["edge"][] = [
   "called_by",
   "called_via_base",
+  "called_by_name",
   "created_by",
   "calls",
   "creates",
@@ -374,7 +376,7 @@ const EDGE_ORDER: readonly Neighbour["edge"][] = [
 
 const byDepthAndEdge = (a: Neighbour, b: Neighbour): number =>
   Number(a.kind === "file") - Number(b.kind === "file") ||
-  Number(a.via_base ?? false) - Number(b.via_base ?? false) ||
+  compareCertainty(a, b) ||
   a.depth - b.depth ||
   EDGE_ORDER.indexOf(a.edge) - EDGE_ORDER.indexOf(b.edge);
 
@@ -436,11 +438,12 @@ function findNeighbourhood(
   const toNeighbours = (direction: "up" | "down"): Neighbour[] =>
     matches
       .filter((match) => match.direction === direction)
-      .map(({ name, edge, depth, via_base, not_followed, ...at }) => ({
+      .map(({ name, edge, depth, via_base, by_name, not_followed, ...at }) => ({
         ...(name === undefined ? {} : { name }),
         edge,
         depth,
         ...(via_base && { via_base }),
+        ...(by_name && { by_name }),
         ...(not_followed && { not_followed }),
         ...((at.symbolId === undefined
           ? undefined

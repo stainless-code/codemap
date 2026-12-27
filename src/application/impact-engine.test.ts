@@ -105,7 +105,7 @@ describe("findImpact — symbol target via calls graph", () => {
     const r = findImpact(db, { target: "d", direction: "up" });
     const names = r.matches.map((m) => m.name).sort();
     expect(names).toEqual(["a", "b", "c"]);
-    for (const m of r.matches) expect(m.edge).toBe("called_by");
+    for (const m of r.matches) expect(m.edge).toBe("called_by_name");
   });
 
   it("direction=both unions up + down", () => {

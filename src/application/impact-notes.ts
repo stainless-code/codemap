@@ -20,6 +20,15 @@ export const NOT_CHECKED_NOTE =
 export const SKIPPED_BASES_NOTE =
   "Callers that call an interface or a base class are left out (`skip_via_base`).";
 
+export function byNameNote(rows: readonly ImpactNode[]): string | undefined {
+  const [first, ...others] = rows.filter(({ by_name }) => by_name);
+  if (first === undefined) return undefined;
+  const { name, file_path } = first;
+  return others.length === 0
+    ? `\`${name}\` in ${file_path} is found by a name only (\`by_name\`). It may call something else.`
+    : `\`${name}\` in ${file_path} and ${others.length} more are found by a name only (\`by_name\`). They may call something else.`;
+}
+
 export function unfollowedWarning(rows: readonly ImpactNode[]): string | null {
   const [first, ...others] = rows.filter(({ not_followed }) => not_followed);
   if (first === undefined) return null;

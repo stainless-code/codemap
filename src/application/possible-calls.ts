@@ -2,6 +2,8 @@ import type { CodemapDatabase } from "../db";
 import { findModuleObjectUses } from "./module-object-uses";
 import type { Use } from "./module-object-uses";
 import { NOT_IMPORT_OR_EXPORT_SQL } from "./reference-sql";
+import { findCallsThroughUnnamedInterfaces } from "./unnamed-interfaces";
+import type { StepCall } from "./unnamed-interfaces";
 
 const MAX_PLACES = 10;
 const MAX_CHARS_OF_MORE_PLACES = 4500;
@@ -15,6 +17,7 @@ export interface WalkStep {
   name: string;
   holder?: string | undefined;
   file_path: string;
+  is_in_namespace: boolean;
   may_replace_others: boolean;
 }
 
@@ -46,6 +49,7 @@ export interface NotChecked {
 
 export interface OpenCalls {
   steps: readonly WalkStep[];
+  namedBaseMembers: ReadonlySet<number>;
   unknownBareCalls: ReadonlyMap<number, string>;
   isCaller: (
     call: Pick<PlaceRow, "file_path" | "caller_name" | "caller_symbol_id">,
@@ -121,12 +125,17 @@ const USES_OF_NAME_SQL = `
           OR wanted.value AND ${IS_OF_REPLACEABLE_MEMBER_SQL})
       LIMIT ${MAX_COUNTED_USES + 1}
     )
-  ) AS call_ids
+  ) AS call_ids,
+  EXISTS (
+    SELECT 1 FROM symbols m CROSS JOIN symbols i ON i.name = m.parent_name
+      AND i.kind = 'interface' AND i.file_path = m.file_path
+    WHERE m.name = wanted.key AND m.kind IN ('method', 'property')
+  ) AS is_in_interface
   FROM json_each(?) wanted`;
 
 const PLACES_SQL = `
   WITH RECURSIVE
-  params(holders, steps, passed_on, calls) AS MATERIALIZED (SELECT ?, ?, ?, ?),
+  params(holders, steps, passed_on, calls, through_interfaces) AS MATERIALIZED (SELECT ?, ?, ?, ?, ?),
   holders(id, name, file_path, is_class, is_in_objects) AS MATERIALIZED (
     SELECT key, value ->> 'name', value ->> 'file_path', value ->> 'is_class',
            value ->> 'is_in_objects'
@@ -197,6 +206,9 @@ const PLACES_SQL = `
         OR instr(c.callee_name, '.') = 0)
   ),
   possible(step, call_id) AS (
+    SELECT value ->> 'step', value ->> 'call_id'
+    FROM params CROSS JOIN json_each(params.through_interfaces)
+    UNION
     SELECT a.step, a.call_id
     FROM candidates a CROSS JOIN steps s ON s.id = a.step AND s.has_few_uses
     UNION
@@ -276,7 +288,7 @@ function isNamedLikeHolder(calleeName: string, { holder }: WalkStep): boolean {
 
 export function findPossibleCalls(
   db: CodemapDatabase,
-  { steps, unknownBareCalls, isCaller, creators }: OpenCalls,
+  { steps, namedBaseMembers, unknownBareCalls, isCaller, creators }: OpenCalls,
   { isListCut }: FindPossibleCallsOptions,
 ): { possible_calls?: PossibleCalls; not_checked?: NotChecked } {
   const passedOn = db.query<PassedOnRow>(PASSED_ON_SQL).all(
@@ -288,20 +300,38 @@ export function findPossibleCalls(
   );
   const asValue = passedOn.filter(({ is_jsx }) => is_jsx === 0);
   const stepsInObjects = new Set(asValue.map(({ step }) => step));
-  steps.forEach(({ holder }, step) => {
-    if (holder !== undefined) stepsInObjects.add(step);
+  steps.forEach(({ holder, is_in_namespace }, step) => {
+    if (holder !== undefined || is_in_namespace) stepsInObjects.add(step);
   });
   const usesOfName = findUsesOfNames(
     db,
     [...stepsInObjects].map((step) => steps[step]!),
     unknownBareCalls,
   );
+  const throughInterfaces = findCallsThroughUnnamedInterfaces(
+    db,
+    steps.flatMap(({ name, holder, ids, may_replace_others }, step) =>
+      holder !== undefined &&
+      !may_replace_others &&
+      usesOfName.get(name)!.is_in_interface
+        ? [{ step, ids }]
+        : [],
+    ),
+    namedBaseMembers,
+  );
   const rows = findPlaceRows(db, {
     steps,
     stepsInObjects,
     usesOfName,
     asValue,
+    throughInterfaces,
   });
+  for (const { step, call_id } of throughInterfaces) {
+    const known = usesOfName.get(steps[step]!.name)!;
+    if (known.calls.includes(call_id)) continue;
+    known.calls.push(call_id);
+    known.uses += 1;
+  }
   const { possible_calls, placedCalls } = rankPlaces(
     rows,
     steps,
@@ -360,7 +390,10 @@ function findUsesThroughModule(
   });
 }
 
-type UsesOfNames = Map<string, { uses: number; calls: number[] }>;
+type UsesOfNames = Map<
+  string,
+  { uses: number; calls: number[]; is_in_interface: boolean }
+>;
 
 function findUsesOfNames(
   db: CodemapDatabase,
@@ -372,19 +405,22 @@ function findUsesOfNames(
   for (const { name, may_replace_others } of steps) {
     wanted.set(name, may_replace_others || wanted.get(name) === true);
   }
-  for (const { name, call_ids } of db
-    .query<{ name: string; call_ids: string }>(USES_OF_NAME_SQL)
+  for (const { name, call_ids, is_in_interface } of db
+    .query<{ name: string; call_ids: string; is_in_interface: number }>(
+      USES_OF_NAME_SQL,
+    )
     .all(JSON.stringify(Object.fromEntries(wanted)))) {
     const ids = JSON.parse(call_ids) as (number | null)[];
     found.set(name, {
       uses: ids.length,
       calls: ids.filter((id) => id !== null),
+      is_in_interface: is_in_interface === 1,
     });
   }
   for (const [id, name] of unknownBareCalls) {
     let known = found.get(name);
     if (known === undefined) {
-      known = { uses: 0, calls: [] };
+      known = { uses: 0, calls: [], is_in_interface: false };
       found.set(name, known);
     }
     known.calls.push(id);
@@ -400,9 +436,11 @@ function findPlaceRows(
     stepsInObjects: ReadonlySet<number>;
     usesOfName: UsesOfNames;
     asValue: readonly PassedOnRow[];
+    throughInterfaces: readonly StepCall[];
   },
 ): PlaceRow[] {
-  const { steps, stepsInObjects, usesOfName, asValue } = open;
+  const { steps, stepsInObjects, usesOfName, asValue, throughInterfaces } =
+    open;
   const holderIds = new Map<string, number>();
   const holders: object[] = [];
   const stepRows = steps.map((step, index) => {
@@ -443,6 +481,7 @@ function findPlaceRows(
         [...usesOfName].map(([name, { calls }]) => [name, calls]),
       ),
     ),
+    JSON.stringify(throughInterfaces),
   );
 }
 
