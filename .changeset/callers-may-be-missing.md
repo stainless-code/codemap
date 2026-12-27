@@ -15,7 +15,7 @@
 
 Compared with the TypeScript compiler on 280 random functions and methods of MobX, Ky, Outline and Vite: no list said `exhausted` with a caller missing, and 470 of 494 missing callers are named.
 
-Two ways to call a function still go unseen: through a key (`x["run"]()`), and an object that is passed as an interface its class doesn't name.
+Some calls still go unseen: through a key (`x["run"]()`), on a module with a computed name (`import(name)`), and on an object that is passed as an interface its class doesn't name.
 
 - `possible_calls` has a new shape: `{places, more_places?, places_left_out?}` instead of `{name, count}`.
 - **A name that no file has is an error,** not an empty list.
