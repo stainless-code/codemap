@@ -35,6 +35,10 @@
   --cm-well-shadow:
     inset 0 3px 6px rgb(0 0 0 / 0.28), inset 0 -1px 0 rgb(255 255 255 / 0.8),
     0 1px 0 rgb(255 255 255 / 0.9);
+  /* One dark in both themes: the lights of the wall are made for it. */
+  --cm-screen: #0b0b0a;
+  --cm-screen-shadow:
+    inset 0 2px 6px rgb(0 0 0 / 0.6), 0 1px 0 rgb(255 255 255 / 0.8);
   --gutter: 1rem;
 
   --blume-muted: #e1e1dd;
@@ -81,6 +85,8 @@
   --cm-well-shadow:
     inset 0 3px 6px rgb(0 0 0 / 0.6), inset 0 -1px 0 rgb(255 255 255 / 0.06),
     0 1px 0 rgb(255 255 255 / 0.08);
+  --cm-screen-shadow:
+    inset 0 2px 6px rgb(0 0 0 / 0.7), 0 1px 0 rgb(255 255 255 / 0.08);
 
   --blume-muted: #232322;
   --blume-border: #333331;
@@ -198,6 +204,130 @@ body {
 @media (max-width: 47rem) {
   .prose h1 {
     font-size: 2.25rem;
+  }
+}
+
+/* The wall on every page: the question stands on paper, the answer lights up on the
+   screen. First the place: a lit dot, as on the pressed key. */
+[data-blume-nav-drawer] nav a,
+blume-toc a {
+  position: relative;
+}
+
+[data-blume-nav-drawer] nav a {
+  --dot: 0.625rem;
+  padding-inline-start: 1.625rem;
+}
+
+[data-blume-nav-drawer] nav a:is(:hover, [aria-current]) {
+  background: none;
+}
+
+blume-toc ul {
+  --dot: -1rem;
+  padding-inline-start: 1rem;
+}
+
+details blume-toc ul {
+  --dot: -0.5rem;
+  padding-inline-start: 1.25rem;
+}
+
+:is([data-blume-nav-drawer] nav, blume-toc) a::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  inset-inline-start: var(--dot);
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  translate: 0 -50%;
+}
+
+@media (hover: hover) {
+  :is([data-blume-nav-drawer] nav, blume-toc) a:hover::before {
+    background: color-mix(in srgb, var(--cm-blue) 45%, transparent);
+  }
+}
+
+:is([data-blume-nav-drawer] nav, blume-toc) a[aria-current]::before {
+  background: var(--cm-blue);
+  box-shadow:
+    0 0 0 3px rgb(59 108 246 / 0.22),
+    0 0 12px var(--cm-blue);
+}
+
+/* Then the answer. Every `text` block is something Codemap printed, and so is JSON, SQL
+   or Markdown ("md", or "Markdown" once the page's script ran) right after a command.
+   Other answers have the title "Answer". On printed paper they are plates like the rest. */
+@media screen {
+  .prose
+    pre:is(
+      [data-language="text" i],
+      [data-language="bash" i]
+        + :is(
+          [data-language="json" i],
+          [data-language="sql" i],
+          [data-language^="m" i]
+        ),
+      [data-title="Answer"]
+    ) {
+    --blume-border: #4a4a47;
+    --blume-accent: #7397fa;
+    padding-top: 1.125rem;
+    border: 0;
+    background: var(--cm-screen) !important;
+    box-shadow: var(--cm-screen-shadow);
+    color: #ededea !important;
+
+    &::before,
+    &::after {
+      content: none;
+    }
+
+    & span {
+      color: var(--shiki-dark, inherit);
+    }
+
+    & > code {
+      padding-inline-end: 3.5rem;
+    }
+
+    & > [data-blume-copy] {
+      background: #232322;
+      color: #a3a39e;
+    }
+
+    & > [data-blume-copy]:hover {
+      color: #ededea;
+    }
+  }
+
+  .prose pre[data-language="bash" i]:has(+ pre) {
+    margin-bottom: 0.75rem;
+  }
+
+  .prose pre[data-language="bash" i] + pre {
+    margin-top: 0.75rem;
+  }
+}
+
+/* As in a terminal, a long line goes on in the next one, here with an indent. */
+.prose
+  pre:is(
+    [data-language="text" i],
+    [data-language="bash" i] + [data-language^="m" i]
+  ) {
+  & > code {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  & .line {
+    display: inline-block;
+    width: 100%;
+    padding-inline-start: 4ch;
+    text-indent: -4ch;
   }
 }
 

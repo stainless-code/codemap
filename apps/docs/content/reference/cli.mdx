@@ -326,7 +326,7 @@ In a monorepo, a test often imports another package by its name. Codemap follows
 
 When it can't find the source, it takes the package as a whole: if any file in it is affected, the importing file is too. A test that only this rule finds has `package_fallback`, with the import that couldn't be followed:
 
-```json
+```json title="Answer"
 {
   "test_path": "packages/app/src/main.test.ts",
   "impact_depth": 2,
