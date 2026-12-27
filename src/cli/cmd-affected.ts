@@ -51,7 +51,8 @@ export function printAffectedCmdHelp(): void {
   console.log(`Usage: codemap affected [--stdin] [--changed-since <ref>] [--params k=v] [--test-glob-only] [--no-auto-index] [--json [--with-summary]] [<path>...]
 
 List the test files that import a changed file, directly or through other files.
-Output is file paths only — CI composes the runner command.
+Which of them run a certain function, codemap doesn't know: \`codemap impact\`
+lists the callers of one. stdout has only the list, stderr says what it is.
 With no index yet, a scoped index of the changed files' importer closure answers
 the run; partial coverage is reported on stderr. Pass \`--no-auto-index\` to read
 the existing index only (no scoped index, no refresh — for read-only CI).
@@ -87,9 +88,9 @@ Flags:
                         build or nowhere: the test counts as dependent on that
                         package as a whole, or on its entry files if all are
                         TypeScript. Actions come once, on stderr.
-  --with-summary        With --json, emit {actions?, matches, summary}
-                        instead: the same rows, plus {tests, max_depth_reached, terminated_by,
-                        coverage}. terminated_by is "depth" when max_depth left
+  --with-summary        With --json, emit {answer, actions?, matches, summary}
+                        instead: what the list is in words, the same rows, and
+                        {tests, max_depth_reached, terminated_by, coverage}. terminated_by is "depth" when max_depth left
                         files unvisited, "unresolved" when an import could
                         not be checked against a deleted file or a package.json
                         could not be read, else "exhausted".

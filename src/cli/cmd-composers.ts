@@ -45,7 +45,8 @@ export function printTraceCmdHelp(): void {
   console.log(`Usage: codemap trace --from <symbol> --to <symbol> [--max-depth <N>] [--via calls|dependencies|all] [--budget-chars <N>] [--compact]
 
 Shortest call path between two functions, with their code. A name that isn't in
-the index is an error. When there is no path, "note" says what was looked for.
+the index is an error. Class.method works when nothing else has the name of the
+method. When there is no path, "note" says what was looked for.
 Always prints JSON, the same as the MCP tool \`trace\` / HTTP \`POST /tool/trace\`.
 
 Flags:
@@ -227,7 +228,7 @@ One or more symbols with their source, callers, callees and neighbouring files.
 Finds the same callers and callees as codemap impact. Same payload as the MCP \`explore\` tool / HTTP \`POST /tool/explore\`. Always emits JSON.
 
 Args:
-  <name>...             One or more symbol names (required).
+  <name>...             One or more symbol names, also Class.method (required).
 
 Flags:
   --in <path>           Only definitions in this file or folder.

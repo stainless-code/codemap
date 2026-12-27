@@ -14,6 +14,17 @@ codemap affected src/lib/cache.ts --json
 codemap affected --changed-since origin/main --json
 ```
 
+The list is about imports. The answer says so first:
+
+```text
+$ codemap affected src/lib/cache.ts
+2 test files import `src/lib/cache.ts`, directly or through other files. codemap doesn't know which of them run a certain function. `impact <function>` lists the callers of one.
+src/lib/cache.test.ts	(depth 1)
+src/app.test.ts	(depth 3)
+```
+
+The sentence goes to stderr, so a script that reads stdout gets only the list.
+
 Paths handed in (positional, `--stdin`, or the MCP/HTTP `paths` list) may be relative to the current folder (on the command line), project-relative, repository-relative as `git diff --name-only` prints them (also for deleted and renamed files), or absolute inside the project. When the project is a folder in its repository — a package of a monorepo — repository-relative paths have the folder stripped. Paths of other packages are ignored. If the current folder and the project both have a path, a positional one means the current folder, and one from `--stdin` the project.
 
 ## Pick tests in CI
@@ -44,6 +55,7 @@ What `"exhausted"` doesn't cover:
 
 ```json
 {
+  "answer": "No test file imports `src/lib/cache.ts`, directly or through other files. The search stopped at `max_depth` 4, so there may be more.",
   "matches": [],
   "summary": {
     "tests": 0,
@@ -56,6 +68,7 @@ What `"exhausted"` doesn't cover:
 
 | Field               | Meaning                                                                                   |
 | ------------------- | ----------------------------------------------------------------------------------------- |
+| `answer`            | What the list is, in words                                                                |
 | `tests`             | Number of rows in `matches`                                                               |
 | `max_depth_reached` | Deepest hop the walk reached, counting every file, not only tests                         |
 | `terminated_by`     | `"depth"` when `max_depth` left files unvisited, `"unresolved"` when an import could not be checked against a deleted file, or a `package.json` could not be read, else `"exhausted"` |
@@ -64,7 +77,7 @@ What `"exhausted"` doesn't cover:
 
 When `matches` has rows, the object also has the recipe's `actions`, once. Without `--with-summary` they are a line on stderr: see [Actions](/recipes#actions).
 
-Over MCP the summary is the last content block, prefixed `@codemap/affected_summary`. Over HTTP it is the `X-Codemap-Affected-Summary` header. Both always send it; the row array stays the same. With `autoIndex: false`, MCP and HTTP refuse a run the partial index does not cover instead of building one.
+Over MCP the sentence is the first content block, the array the second, and the summary the last, prefixed `@codemap/affected_summary`. Over HTTP the array is the body, and the other two are the headers `X-Codemap-Answer` and `X-Codemap-Affected-Summary`. With `autoIndex: false`, MCP and HTTP refuse a run the partial index does not cover instead of building one.
 
 ## Packages that export a build
 

@@ -190,13 +190,14 @@ describe("MCP resolution coverage — unresolvable fixture", () => {
         name: "affected",
         arguments: { paths: ["src/isolated.ts"] },
       });
-      expect(readJson(result)).toEqual([]);
-      const blocks = textBlocks(result);
-      expect(blocks).toHaveLength(4);
-      expect(blocks[1]).toStartWith("@codemap/index_freshness\n");
-      expect(blocks[2]).toStartWith("@codemap/graph_warning\n");
-      expect(blocks[2]).toContain("unresolved");
-      expect(blocks[3]).toStartWith("@codemap/affected_summary\n");
+      const [intro, list, ...blocks] = textBlocks(result);
+      expect(intro).toStartWith("No ");
+      expect(JSON.parse(list!)).toEqual([]);
+      expect(blocks).toHaveLength(3);
+      expect(blocks[0]).toStartWith("@codemap/index_freshness\n");
+      expect(blocks[1]).toStartWith("@codemap/graph_warning\n");
+      expect(blocks[1]).toContain("unresolved");
+      expect(blocks[2]).toStartWith("@codemap/affected_summary\n");
     } finally {
       await server.close();
     }
@@ -275,7 +276,7 @@ describe("transport surfaces — healthy fixture", () => {
         name: "affected",
         arguments: { paths: ["src/isolated.ts"] },
       });
-      expect(readJson(affected)).toEqual([]);
+      expect(JSON.parse(textBlocks(affected)[1]!)).toEqual([]);
       expect(
         textBlocks(affected).some((block) =>
           block.startsWith("@codemap/graph_warning\n"),

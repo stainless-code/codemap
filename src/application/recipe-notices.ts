@@ -93,10 +93,6 @@ export function readAnswerNotices(
       query,
       createUnsafeListNotices(root),
     );
-    const untied =
-      getQueryRecipeCatalogEntry(recipeId ?? "")?.source === "bundled"
-        ? untiedUsesNotice(db, query)
-        : [];
     const cut =
       recipeId !== undefined &&
       (CUT_RECIPES.has(recipeId) || group !== undefined)
@@ -107,7 +103,7 @@ export function readAnswerNotices(
         ? undefined
         : renameRefusal(db, recipeId, bindValues, root);
     return {
-      messages: [...messages, ...untied, cut, refusal].filter(
+      messages: [...messages, cut, refusal].filter(
         (message) => message !== undefined,
       ),
       notMeasured,
@@ -154,6 +150,9 @@ export function findAnswerNotices(
       ...unsafeListNotices(db, query.recipeId),
       ...unreachedFolderNotice(db, query),
       ...unclearExportsNotice(db, query),
+      ...(getQueryRecipeCatalogEntry(query.recipeId ?? "")?.source === "bundled"
+        ? untiedUsesNotice(db, query)
+        : []),
       ...(query.recipeId === undefined ? memberCallNotices(db, query.sql) : []),
       ...(query.gaps ?? []),
     ],

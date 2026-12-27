@@ -48,7 +48,7 @@ Named imports count by their exported name, including when the consumer uses an 
 After `import * as radio from "./radio"`, only what the code takes from `radio` counts:
 
 - `radio.play`, `radio["play"]`, `const { play } = radio`, `(radio as any).play`, `spyOn(radio, "play")`, `vi.mocked(radio).play` and `{ play } as Partial<typeof radio>` count for `play`.
-- A place that hands on the whole object counts for all its exports except the types: `use(radio)`, `{ ...radio }`, `radio[key]`, `typeof radio` as a type. Codemap can't tell what is used there. A message says how many exports are left out for that reason alone, and names the places.
+- A place that hands on the whole object counts for all its exports except the types: `use(radio)`, `{ ...radio }`, `radio[key]`, `typeof radio` as a type. Codemap can't tell what is used there. A message says how many exports are left out for that reason alone, and names the places. Up to 10 exports, or those of one file, it names one by one.
 - `export { radio }`, or `export * as radio from "./radio"`, counts for what the importers take from it.
 
 The same goes for `await import("./radio")`, `import("./radio").then(…)` and `require("./radio")`. When the loaded module isn't in a variable of its own, as in `lazy(() => import("./radio"))`, it counts as handed on. `vi.mock(import("./radio"))` uses only the path.
@@ -82,6 +82,7 @@ Exports that a file sets with `module.exports` or `exports.name` are not known. 
 ```bash
 codemap query --recipe unimported-exports
 codemap query --recipe unimported-exports --params path_prefix=apps/web/,row_limit=200
+codemap query --recipe unimported-exports --params file_path=src/utils.ts
 codemap query --recipe unimported-exports --params include_known_uses=false,count_test_imports=false
 ```
 

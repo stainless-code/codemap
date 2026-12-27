@@ -59,8 +59,8 @@ Field-qualified search (--query):
   Free text          Unqualified tokens → slow tier: names that contain each.
 
 Args:
-  <name>             Exact symbol name (case-sensitive). Omit when using
-                     --query.
+  <name>             Exact symbol name (case-sensitive), also Class.method.
+                     Omit when using --query.
 
 Flags:
   --query <q>        Field-qualified discovery search (see above).

@@ -180,7 +180,7 @@ describe("MCP server — initialize instructions", () => {
     try {
       const text = client.getInstructions()!;
       expect(text).toContain(
-        "The recipes named here show the first rows. `params: {row_limit: -1}` gives all.",
+        "The recipes named here show the first rows. `params: {row_limit: -1}` gives all. Pass `path_prefix` with it.",
       );
       const named = listQueryRecipeCatalog().filter(({ id }) =>
         text.includes(`\`${id}\``),
