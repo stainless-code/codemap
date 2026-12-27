@@ -56,6 +56,7 @@ function withSummary(root: string, ...args: string[]) {
   const r = codemap(root, "affected", ...args, "--json", "--with-summary");
   if (r.exitCode !== 0) throw new Error(r.out + r.err);
   return JSON.parse(r.out) as {
+    answer: string;
     matches: Array<{ test_path: string; impact_depth: number }>;
     summary: Summary;
   };
@@ -262,6 +263,56 @@ describe("affected --with-summary on a scoped index", () => {
   );
 });
 
+describe("affected says what its list is", () => {
+  const DOUBT_ONE =
+    "codemap doesn't know whether it runs a certain function. `impact <function>` lists the callers of one.";
+  const DOUBT =
+    "codemap doesn't know which of them run a certain function. `impact <function>` lists the callers of one.";
+  const answers = (root: string, ...args: string[]) =>
+    withSummary(root, ...args).answer;
+
+  it("before the list, in the terminal and with --json", () => {
+    const root = indexed(CHAIN);
+    const sentence = `1 test file imports \`src/a.ts\`, directly or through other files. ${DOUBT_ONE}`;
+    expect(codemap(root, "affected", "src/a.ts")).toMatchObject({
+      out: "test/c.test.ts\t(depth 3)\n",
+      err: `${sentence}\n`,
+    });
+    const { err } = codemap(root, "affected", "src/a.ts", "--json");
+    expect(err.split("\n")[0]).toBe(sentence);
+    expect(answers(root, "src/a.ts")).toBe(sentence);
+  });
+
+  it("for changed tests, a cut search, other links than imports and no test", () => {
+    const root = indexed({
+      "src/a.ts": "export const a = 1;\n",
+      "src/b.ts": 'import { a } from "./a";\nexport const b = a;\n',
+      "src/alone.ts": "export const alone = 1;\n",
+      "test/a.test.ts": 'import { a } from "../src/a";\na;\n',
+      "test/b.test.ts": 'import { b } from "../src/b";\nb;\n',
+      "test/reads.test.ts": "test('x', () => {});\n",
+      ".codemap/config.json": JSON.stringify({
+        testReads: [{ test: "test/reads.test.ts", globs: ["src/b.ts"] }],
+      }),
+    });
+    expect(answers(root, "src/a.ts")).toBe(
+      `2 test files import \`src/a.ts\`, directly or through other files. ${DOUBT}`,
+    );
+    expect(answers(root, "src/a.ts", "test/b.test.ts")).toBe(
+      `1 changed file is a test file itself. 1 other test file imports one of the 2 changed files, directly or through other files. ${DOUBT_ONE}`,
+    );
+    expect(answers(root, "src/a.ts", "--params", "max_depth=1")).toBe(
+      `1 test file imports \`src/a.ts\`, directly or through other files. The search stopped at \`max_depth\` 1, so there may be more. ${DOUBT_ONE}`,
+    );
+    expect(answers(root, "src/b.ts")).toContain(
+      "The setting `testReads` adds 1 test file.",
+    );
+    expect(answers(root, "src/alone.ts")).toBe(
+      "No test file imports `src/alone.ts`, directly or through other files.",
+    );
+  });
+});
+
 describe("affected --with-summary usage", () => {
   it("an empty change set is complete and creates no index", () => {
     const root = repo(CHAIN);
@@ -280,6 +331,7 @@ describe("affected --with-summary usage", () => {
       { stdin: Buffer.from("") },
     );
     expect(JSON.parse(r.stdout.toString())).toEqual({
+      answer: "No file has changed, so there is no test file to list.",
       matches: [],
       summary: {
         tests: 0,
@@ -352,6 +404,7 @@ describe("affected summary over MCP and HTTP", () => {
       return {
         body: await r.text(),
         summary: r.headers.get("x-codemap-affected-summary"),
+        answer: r.headers.get("x-codemap-answer"),
       };
     } finally {
       server.close();
@@ -372,10 +425,12 @@ describe("affected summary over MCP and HTTP", () => {
 
       expect(cli.summary.terminated_by).toBe(terminatedBy);
       expect(rows).toBe(JSON.stringify(cli.matches));
-      expect(mcp[0]).toBe(rows);
+      expect(mcp[0]).toBe(cli.answer);
+      expect(http.answer).toBe(cli.answer);
+      expect(mcp[1]).toBe(rows);
       expect(http.body.trim()).toBe(rows);
 
-      expect(mcp[1]).toStartWith("@codemap/index_freshness\n");
+      expect(mcp[2]).toStartWith("@codemap/index_freshness\n");
       const [prefix, summary] = mcp.at(-1)!.split("\n");
       expect(prefix).toBe("@codemap/affected_summary");
       expect(JSON.parse(summary!)).toEqual(cli.summary);
@@ -400,9 +455,13 @@ describe("affected summary over MCP and HTTP", () => {
     ]);
     expect(cli.summary.terminated_by).toBe("exhausted");
 
+    expect(cli.answer).toContain(
+      "For 1 of them codemap only knows the package",
+    );
+
     const mcp = await mcpBlocks({ paths }, workspace);
     const http = await httpAffected({ paths }, workspace);
-    expect(JSON.parse(mcp[0]!)).toEqual(cli.matches);
+    expect(JSON.parse(mcp[1]!)).toEqual(cli.matches);
     expect(JSON.parse(http.body)).toEqual(cli.matches);
     expect(JSON.parse(mcp.at(-1)!.split("\n")[1]!)).toEqual(cli.summary);
     expect(JSON.parse(http.summary!)).toEqual(cli.summary);

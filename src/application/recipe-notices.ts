@@ -34,6 +34,7 @@ import {
   leftOutFilesNotice,
   notCheckedOutNotice,
 } from "./unread-files";
+import { untiedUsesNotice } from "./untied-uses";
 import { readUserSql } from "./user-sql";
 
 const UNREACHED_FILES = "unreached-files";
@@ -92,6 +93,10 @@ export function readAnswerNotices(
       query,
       createUnsafeListNotices(root),
     );
+    const untied =
+      getQueryRecipeCatalogEntry(recipeId ?? "")?.source === "bundled"
+        ? untiedUsesNotice(db, query)
+        : [];
     const cut =
       recipeId !== undefined &&
       (CUT_RECIPES.has(recipeId) || group !== undefined)
@@ -102,7 +107,7 @@ export function readAnswerNotices(
         ? undefined
         : renameRefusal(db, recipeId, bindValues, root);
     return {
-      messages: [...messages, cut, refusal].filter(
+      messages: [...messages, ...untied, cut, refusal].filter(
         (message) => message !== undefined,
       ),
       notMeasured,

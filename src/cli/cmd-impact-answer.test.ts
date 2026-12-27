@@ -154,7 +154,7 @@ beforeAll(async () => {
 
 afterAll(() => project.remove());
 
-const SAVE = `\`save\` has 4 direct callers (5 calls) in 4 files, 1 of them a test file. codemap knows of no missing one. 1 more caller is behind these, up to 2 steps away.
+const SAVE = `\`save\` has 4 direct callers (5 calls) in 4 files, 1 of them a test file. codemap knows of no missing one. 1 more caller is behind these, up to 2 steps away. A caller further up need not run \`save\`: a function in between can stop at a condition before it.
 
 Direct callers:
 lib/near.ts

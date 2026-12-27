@@ -137,6 +137,9 @@ function wrapToolResult(r: PreparedToolResult, preserveEnvelope = false) {
       ? r.payload
       : mergeIndexFreshnessIntoJsonPayload(r.payload, freshness);
     const content: Array<{ type: "text"; text: string }> = [
+      ...(r.intro === undefined
+        ? []
+        : [{ type: "text" as const, text: r.intro }]),
       { type: "text", text: JSON.stringify(payload) },
     ];
     if (

@@ -139,6 +139,7 @@ import { IndexBuildingError, withOneIndexWait } from "./server-indexing";
 import { buildShowResult, withSource } from "./show-engine";
 import {
   executeShowLookup,
+  noMatchNote,
   resolveShowLookupMode,
   exactLookupScope,
 } from "./show-search-mode";
@@ -151,6 +152,7 @@ import {
   composeExploreResult,
   composeTraceResult,
   executeCallPath,
+  readTraceNames,
 } from "./trace-engine";
 import { missingCallsNotice } from "./unread-files";
 import {
@@ -353,18 +355,64 @@ function tryGetGitRefSafe(): string | null {
   }
 }
 
-function toolArgs<Shape extends z.ZodRawShape>(shape: Shape) {
-  return z.strictObject(shape, {
+type OtherNames<Shape> = Partial<
+  Record<Extract<keyof Shape, string>, readonly string[]>
+>;
+
+function toolArgs<Shape extends z.ZodRawShape>(
+  shape: Shape,
+  otherNames: OtherNames<Shape> = {},
+) {
+  const schema = z.strictObject(shape, {
     error: (issue) =>
       issue.code === "unrecognized_keys"
         ? unknownArgumentsMessage(
             issue.keys as string[],
             issue.input as Record<string, unknown>,
-            Object.keys(shape),
+            Object.entries(shape).map(([name, type]) =>
+              (type as z.ZodType).safeParse(undefined).success
+                ? name
+                : `${name} (required)`,
+            ),
           )
         : undefined,
   });
+  const internals = schema._zod;
+  const { run } = internals;
+  internals.run = (payload, context) => {
+    payload.value = withDocumentedNames(payload.value, otherNames);
+    const result = run(payload, context);
+    if (!(result instanceof Promise)) result.issues.sort(byUnknownArgument);
+    return result;
+  };
+  return schema;
 }
+
+function withDocumentedNames<Shape>(
+  args: unknown,
+  otherNames: OtherNames<Shape>,
+): unknown {
+  if (typeof args !== "object" || args === null || Array.isArray(args)) {
+    return args;
+  }
+  const renamed = { ...args } as Record<string, unknown>;
+  for (const [name, others] of Object.entries<readonly string[] | undefined>(
+    otherNames,
+  )) {
+    const other = others?.find((key) => key in renamed);
+    if (other === undefined || name in renamed) continue;
+    renamed[name] = renamed[other];
+    delete renamed[other];
+  }
+  return renamed;
+}
+
+const byUnknownArgument = (
+  a: { code?: string | undefined },
+  b: { code?: string | undefined },
+): number =>
+  Number(b.code === "unrecognized_keys") -
+  Number(a.code === "unrecognized_keys");
 
 function unknownArgumentsMessage(
   unknown: string[],
@@ -1579,13 +1627,16 @@ export function handleDropBaseline(args: DropBaselineArgs): ToolResult {
   }
 }
 
-export const showArgsSchema = toolArgs({
-  name: z.string().min(1, "name must be a non-empty string").optional(),
-  kind: z.string().optional(),
-  in: z.string().optional(),
-  query: z.string().min(1, "query must be a non-empty string").optional(),
-  source: z.boolean().optional(),
-});
+export const showArgsSchema = toolArgs(
+  {
+    name: z.string().min(1, "name must be a non-empty string").optional(),
+    kind: z.string().optional(),
+    in: z.string().optional(),
+    query: z.string().min(1, "query must be a non-empty string").optional(),
+    source: z.boolean().optional(),
+  },
+  { name: ["symbol"] },
+);
 
 export interface ShowArgs {
   name?: string;
@@ -1606,11 +1657,12 @@ export async function handleShow(
     const db = openDb();
     try {
       const matches = executeShowLookup(db, mode, args.kind);
-      return ok(
-        buildShowResult(
+      return ok({
+        ...buildShowResult(
           args.source === true ? withSource(db, matches, root) : matches,
         ),
-      );
+        ...noMatchNote(db, mode, matches),
+      });
     } finally {
       closeDb(db, { readonly: true });
     }
@@ -1748,17 +1800,20 @@ async function answerAffected(
   }
 }
 
-export const impactArgsSchema = toolArgs({
-  target: z.string().min(1, "target must be a non-empty string"),
-  direction: z.enum(["up", "down", "both"]).optional(),
-  via: z.enum(["dependencies", "calls", "imports", "all"]).optional(),
-  depth: z.number().int().nonnegative().optional(),
-  limit: z.number().int().positive().optional(),
-  in: z.string().min(1).optional(),
-  skip_via_base: z.boolean().optional(),
-  summary: z.boolean().optional(),
-  format: z.enum(["text", "json"]).optional(),
-});
+export const impactArgsSchema = toolArgs(
+  {
+    target: z.string().min(1, "target must be a non-empty string"),
+    direction: z.enum(["up", "down", "both"]).optional(),
+    via: z.enum(["dependencies", "calls", "imports", "all"]).optional(),
+    depth: z.number().int().nonnegative().optional(),
+    limit: z.number().int().positive().optional(),
+    in: z.string().min(1).optional(),
+    skip_via_base: z.boolean().optional(),
+    summary: z.boolean().optional(),
+    format: z.enum(["text", "json"]).optional(),
+  },
+  { target: ["name", "symbol"] },
+);
 
 export function handleImpact(
   args: z.infer<typeof impactArgsSchema>,
@@ -1813,10 +1868,11 @@ export function handleTrace(
   root: string,
 ): Promise<PreparedToolResult> {
   return withFreshLookup("codemap trace", () => {
+    const { from, to } = readTraceNames(args);
     const pathResult = executeCallPath({
       root,
-      from: args.from,
-      to: args.to,
+      from,
+      to,
       maxDepth: args.max_depth,
       via: args.via,
     });
@@ -1828,15 +1884,15 @@ export function handleTrace(
     }
     const payload = composeTraceResult({
       root,
-      from: args.from,
-      to: args.to,
+      from,
+      to,
       maxDepth: args.max_depth,
       via: args.via,
       path: pathResult.rows,
       budgetChars: args.budget_chars,
     });
     tryRecordRecipeRun("call-path");
-    return ok(payload);
+    return ok({ ...payload, from: args.from, to: args.to });
   });
 }
 

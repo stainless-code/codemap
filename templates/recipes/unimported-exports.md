@@ -28,6 +28,11 @@ params:
     required: false
     default: true
     description: When false, an import from a test file is no use, so exports that only tests import are listed too. Exports of test files are left out.
+  - name: file_path
+    type: string
+    required: false
+    default: ""
+    description: Only the exports of this file (default "" for all files)
 actions:
   - type: review-uses
     auto_fixable: false

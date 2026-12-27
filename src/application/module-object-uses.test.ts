@@ -376,8 +376,8 @@ busy();`,
     ).notice;
   const say = (subject: string, places: string) =>
     `${subject} left out that may be unused. The code hands on the whole module as an object, so Codemap can't tell what is used of it: ${places}.`;
-  const inUi = "ui/passed.ts (3) in ui/main.ts:4";
-  const inLib = "lib/mocked.ts (1) in lib/mocked.test.ts:2";
+  const inUi = "ui/passed.ts (3: one, idle, busy) in ui/main.ts:4";
+  const inLib = "lib/mocked.ts (1: real) in lib/mocked.test.ts:2";
 
   it("counts the exports that nothing takes by name", () => {
     expect(noticeOf("unimported-exports")).toBe(
@@ -401,12 +401,33 @@ busy();`,
     ).toBeUndefined();
   });
 
+  it("names the exports of one file, however many they are", () => {
+    const names = Array.from({ length: 12 }, (_, n) => `name${n}`);
+    const many = createProject({
+      "ui/big.ts": names.map((name) => `export const ${name} = 1;`).join("\n"),
+      "ui/big.tsx": "export const other = 1;",
+      "main.ts": 'import * as big from "./ui/big";\nuse(big);',
+    });
+    const all = "ui/big.ts (12) in main.ts:2";
+    const each = `ui/big.ts (12: ${names.join(", ")}) in main.ts:2`;
+    const ask = (param: string) =>
+      many("--recipe", "unimported-exports", "--params", param);
+    expect(ask("path_prefix=ui/").notice).toBe(say("12 exports are", all));
+    expect(ask("path_prefix=ui/big.ts").notice).toBe(
+      say("12 exports are", each),
+    );
+    const ofFile = ask("file_path=ui/big.ts");
+    expect(ofFile.notice).toBe(say("12 exports are", each));
+    expect(ofFile.rows).toEqual([]);
+    expect(ask("file_path=ui/big.tsx").rows).toHaveLength(1);
+  });
+
   it("counts each export once, at its first place", () => {
     const many = createProject({
       ...Object.fromEntries(
         ["a", "b", "c", "d", "e"].map((name) => [
           `${name}.ts`,
-          `export const ${name}1 = 1;\nexport const ${name}2 = 2;`,
+          `export const ${name}1 = 1;\nexport const ${name}2 = 2;\nexport const ${name}3 = 3;`,
         ]),
       ),
       "barrel.ts": 'export * from "./a";\nexport * from "./b";',
@@ -416,15 +437,15 @@ busy();`,
     });
     expect(many("--recipe", "unimported-exports").notice).toBe(
       say(
-        "10 exports are",
-        "barrel.ts (4) in main.ts:2, c.ts (2) in main.ts:8, d.ts (2) in main.ts:10 and 2 in 1 more module",
+        "15 exports are",
+        "barrel.ts (6) in main.ts:2, c.ts (3) in main.ts:8, d.ts (3) in main.ts:10 and 3 in 1 more module",
       ),
     );
   });
 
   it("counts only functions without a call for the list of functions", () => {
     expect(noticeOf("exported-functions-without-callers")).toBe(
-      say("1 function is", "ui/passed.ts (1) in ui/main.ts:4"),
+      say("1 function is", "ui/passed.ts (1: idle) in ui/main.ts:4"),
     );
   });
 

@@ -8,6 +8,7 @@ import type { ShowResult } from "../application/show-engine";
 import {
   exactLookupScope,
   executeShowLookup,
+  noMatchNote,
   formatShowSearchSqlForQuery,
   resolveShowLookupMode,
   validateShowLookupArgs,
@@ -167,7 +168,9 @@ function exactNameEmptyMessage(
   name: string,
   kind: string | undefined,
   inPath: string | undefined,
+  whyNoMember: string | undefined,
 ): string {
+  if (whyNoMember !== undefined) return `codemap show: ${whyNoMember}`;
   const filters = [
     ...(kind === undefined ? [] : [`kind = "${kind}"`]),
     ...(inPath === undefined ? [] : [`in = "${inPath}"`]),
@@ -214,7 +217,12 @@ export async function runShowCmd(opts: ShowOpts): Promise<void> {
           emptyMessage:
             mode.kind === "query"
               ? `codemap show: no symbols matched --query "${opts.query}". Try --print-sql to inspect the generated SQL, or \`codemap search <text>\` to find a text in the files.`
-              : exactNameEmptyMessage(mode.name, opts.kind, mode.inPath),
+              : exactNameEmptyMessage(
+                  mode.name,
+                  opts.kind,
+                  mode.inPath,
+                  noMatchNote(db, mode, matches).note,
+                ),
         });
       } finally {
         closeDb(db, { readonly: true });

@@ -351,9 +351,10 @@ function runRecipeAndPrintRows(
   }
 
   const rows = result.rows;
-  const { actions, ...warnings } = result;
+  const { actions, intro, ...warnings } = result;
   const isList = opts.json && opts.withSummary !== true;
-  for (const line of stderrNotes(isList ? result : warnings)) {
+  const notes = opts.json ? warnings : { intro, ...warnings };
+  for (const line of stderrNotes(isList ? result : notes)) {
     console.error(line);
   }
 
@@ -361,6 +362,7 @@ function runRecipeAndPrintRows(
     const payload =
       opts.withSummary === true
         ? {
+            answer: intro,
             ...(actions === undefined ? {} : { actions }),
             matches: rows,
             summary: summarizeAffected({
@@ -372,15 +374,6 @@ function runRecipeAndPrintRows(
           }
         : rows;
     console.log(JSON.stringify(payload));
-    return;
-  }
-
-  if (rows.length === 0) {
-    console.log(
-      opts.changedPaths.length === 0
-        ? "(no changed files — no affected tests)"
-        : "(no affected test files)",
-    );
     return;
   }
 

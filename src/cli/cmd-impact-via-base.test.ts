@@ -504,7 +504,7 @@ describe("skip_via_base", () => {
     rows: CERTAIN_CALLERS_OF_ARCHIVE,
     terminated_by: "not_everything_checked",
     answer:
-      "`archive` has 2 direct callers in 2 files. 3 more callers are behind these, up to 4 steps away.",
+      "`archive` has 2 direct callers in 2 files. 3 more callers are behind these, up to 4 steps away. A caller further up need not run `archive`: a function in between can stop at a condition before it.",
     note: "Callers that call an interface or a base class are left out (`skip_via_base`).",
   };
 
