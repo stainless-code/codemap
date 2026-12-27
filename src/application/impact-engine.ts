@@ -7,6 +7,7 @@ import {
   placeOf,
   unfollowedWarning,
 } from "./impact-notes";
+import { splitMemberName, whyNoMember } from "./member-name";
 import type {
   OpenCalls,
   UnknownBareCalls,
@@ -74,8 +75,12 @@ export interface BaseMember {
 export interface ImpactTarget {
   kind: ImpactTargetKind;
   name: string;
+  member_of?: string;
   matched_in: string[];
 }
+
+export const labelOf = ({ name, member_of }: ImpactTarget): string =>
+  member_of === undefined ? name : `${member_of}.${name}`;
 
 export type ImpactTermination =
   | "depth"
@@ -173,7 +178,7 @@ export function walkImpact(
     for (const backend of backends) {
       const walkOpts: WalkOpts = {
         target,
-        scoped: opts.files !== undefined,
+        scoped: opts.files !== undefined || target.member_of !== undefined,
         direction: dir,
         backend,
         depthLimit,
@@ -263,6 +268,22 @@ export function resolveTarget(db: CodemapDatabase, raw: string): ImpactTarget {
       "SELECT DISTINCT file_path FROM symbols WHERE name = ? ORDER BY file_path ASC",
     )
     .all(raw) as Array<{ file_path: string }>;
+  const member = symFiles.length === 0 ? splitMemberName(raw) : undefined;
+  if (member !== undefined) {
+    const files = db
+      .query<{ file_path: string }>(
+        "SELECT DISTINCT file_path FROM symbols WHERE name = ? AND parent_name = ? ORDER BY file_path",
+      )
+      .all(member.name, member.holder);
+    if (files.length > 0) {
+      return {
+        kind: "symbol",
+        name: member.name,
+        member_of: member.holder,
+        matched_in: files.map(({ file_path }) => file_path),
+      };
+    }
+  }
   return {
     kind: "symbol",
     name: raw,
@@ -382,6 +403,16 @@ function breadthFirst<T extends { node: string }>(
   }
   return [...rows.values()];
 }
+
+const isTargetIn = ({
+  member_of,
+  matched_in,
+}: ImpactTarget): ((definition: Definition) => boolean) => {
+  const files = new Set(matched_in);
+  return ({ file_path, parent_name }) =>
+    files.has(file_path) &&
+    (member_of === undefined || parent_name === member_of);
+};
 
 const nameInFile = (row: { name: string; file_path: string }): string =>
   `${row.name}\0${row.file_path}`;
@@ -624,30 +655,24 @@ function findCallSites(
 }
 
 function createUnknownValueCheck(db: CodemapDatabase) {
-  const find = db.query<{ is_from_object: number; is_unknown: number }>(
-    `SELECT ${IS_FROM_OBJECT_SQL} AS is_from_object, ${UNKNOWN_VALUE_SQL} AS is_unknown
-     FROM symbols s WHERE s.id = ?`,
-  );
-  const known = new Map<
-    number,
-    { isFromObject: boolean; isUnknown: boolean }
-  >();
-  const valueOf = ({ callee_symbol_id: id, callee_kind }: CallSite) => {
-    if (id === null || isDefinition(callee_kind)) return undefined;
-    let value = known.get(id);
-    if (value === undefined) {
-      const row = find.get(id);
-      value = {
-        isFromObject: row?.is_from_object === 1,
-        isUnknown: row?.is_unknown === 1,
-      };
-      known.set(id, value);
-    }
-    return value;
+  const createCheck = (condition: string) => {
+    const find = db.query(
+      `SELECT 1 FROM symbols s WHERE s.id = ? AND ${condition}`,
+    );
+    const known = new Map<number, boolean>();
+    return ({ callee_symbol_id: id, callee_kind }: CallSite): boolean => {
+      if (id === null || isDefinition(callee_kind)) return false;
+      let holds = known.get(id);
+      if (holds === undefined) {
+        holds = find.get(id) != null;
+        known.set(id, holds);
+      }
+      return holds;
+    };
   };
   return {
-    isUnknownValue: (call: CallSite) => valueOf(call)?.isUnknown === true,
-    isFromObject: (call: CallSite) => valueOf(call)?.isFromObject === true,
+    isUnknownValue: createCheck(UNKNOWN_VALUE_SQL),
+    isFromObject: createCheck(IS_FROM_OBJECT_SQL),
   };
 }
 
@@ -876,9 +901,7 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
   const { name: targetName, matched_in } = opts.target;
   const targetFiles = new Set(matched_in);
   const namesakes = findDefinitions(db, [targetName]).get(targetName) ?? [];
-  const inTargetFiles = namesakes.filter((definition) =>
-    targetFiles.has(definition.file_path),
-  );
+  const inTargetFiles = namesakes.filter(isTargetIn(opts.target));
   const required = new Set(
     findCallSites(db, "callee_name", [targetName])
       .filter(isLibraryCall)
@@ -999,7 +1022,7 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
         if (isCallOfUnknownValue(call)) {
           unknownBareCalls.set(call.id, {
             name: call.callee_name,
-            isFromObject: isFromObject(call),
+            isFromObject: call.callee_kind !== "param" && isFromObject(call),
           });
         }
         continue;
@@ -1303,7 +1326,8 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
   const targetFiles = new Set(matched_in);
   const targets = (
     findDefinitions(db, [targetName]).get(targetName) ?? []
-  ).filter((definition) => targetFiles.has(definition.file_path));
+  ).filter(isTargetIn(opts.target));
+  const targetIds = new Set(targets.map(({ id }) => id));
 
   const { isUnknownValue } = createUnknownValueCheck(db);
   const callsOf = (frontier: Callee[]): CallSite[] => {
@@ -1343,7 +1367,11 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
     const calls =
       depth === 0
         ? findCallSites(db, "caller_name", [targetName]).filter(
-            (call) => targetFiles.size === 0 || targetFiles.has(call.file_path),
+            (call) =>
+              (targetFiles.size === 0 || targetFiles.has(call.file_path)) &&
+              (opts.target.member_of === undefined ||
+                call.caller_symbol_id === null ||
+                targetIds.has(call.caller_symbol_id)),
           )
         : callsOf(frontier);
     calls.sort(
@@ -1493,10 +1521,23 @@ function walkFileGraph(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
 
 const MAX_NAMED_FILES = 10;
 
-export const notDefined = (...names: string[]): ImpactScopeError =>
-  new ImpactScopeError(
-    `No indexed file defines ${names.map((name) => `"${name}"`).join(" or ")}.`,
+export function notDefined(
+  db: CodemapDatabase,
+  ...names: string[]
+): ImpactScopeError {
+  const noMember = names.flatMap((name) => whyNoMember(db, name) ?? []);
+  const others = names.filter((name) => whyNoMember(db, name) === undefined);
+  return new ImpactScopeError(
+    [
+      ...noMember,
+      ...(others.length === 0
+        ? []
+        : [
+            `No indexed file defines ${others.map((name) => `"${name}"`).join(" or ")}.`,
+          ]),
+    ].join(" "),
   );
+}
 
 export function definingFiles(
   db: CodemapDatabase,
@@ -1505,8 +1546,9 @@ export function definingFiles(
 ): string[] | undefined {
   const target = resolveTarget(db, rawTarget);
   if (target.kind === "file") return undefined;
-  const { name, matched_in } = target;
-  if (matched_in.length === 0) throw notDefined(name);
+  const { matched_in } = target;
+  const name = labelOf(target);
+  if (matched_in.length === 0) throw notDefined(db, name);
   const prefix = inPath.endsWith("/") ? inPath : `${inPath}/`;
   const inScope = matched_in.filter((file) =>
     looksLikeDirectory(inPath) ? file.startsWith(prefix) : file === inPath,

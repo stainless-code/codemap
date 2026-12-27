@@ -7,6 +7,12 @@
 - **One `import * as x` made every export of that file count as used.** Now `unimported-exports` looks at what the code takes: `x.save`, `x["save"]`, `const { save } = x` or `vi.spyOn(x, "save")` count for `save` alone. The same goes for `await import("./x")`, `require("./x")` and `export * as x`.
 - **An unused import `RED` counted as used because of `Kind.RED`.** `unused-imports` now lists it.
 
+Three uses count that were missing until now, so the exports they take are no longer listed:
+
+- `import("./types").Shape` in a type counts for `Shape`.
+- `vi.importActual("./x")` and `jest.requireActual("./x")` count like `import("./x")`, except inside a mock of `./x` itself. `codemap impact` still names what such a mock calls, also through `importOriginal`.
+- ``import(`./langs/${lang}.ts`)`` counts for every file that it can load.
+
 Where code hands on the whole module (`use(x)`, `{ ...x }`, `x[key]`), Codemap can't tell what is used. Then all exports of the module still count as used, except its types, and a message says so with the place: "2 exports are left out that may be unused. The code hands on the whole module as an object, so Codemap can't tell what is used of it: passed.ts (2) in main.ts:4."
 
 **What changes for you:**

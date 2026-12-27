@@ -92,6 +92,11 @@ export function beside() {}`,
   "alone/load.tsx": `import { lazy } from "react";
 export const LazyPanel = lazy(() => import("./panel"));`,
 
+  "picked/panel.tsx": `export function Panel() { return null; }
+export default function Whole() { return null; }`,
+  "picked/load.tsx": `import loadable from "@loadable/component";
+export const Lazy = loadable(() => import("./panel"), { resolveComponent: (m) => m.Panel });`,
+
   "names/total.ts": `export function total() {}
 export const handlers = [total];`,
   "names/local.ts": `export function local(items) {
@@ -296,6 +301,28 @@ describe("a default export that loads on demand", () => {
     expect(rows.map(({ name }) => name)).toEqual(["beside"]);
   });
 
+  it("isn't the only one that loadable can pick", async () => {
+    for (const name of ["Panel", "Whole"]) {
+      expect((await ask(name)).not_checked?.module_passed_on).toEqual([
+        { name, uses: 1, places: ["picked/load.tsx:2"] },
+      ]);
+    }
+    for (const recipe of [
+      "unimported-exports",
+      "exported-functions-without-callers",
+    ]) {
+      const { out } = await project.run([
+        "query",
+        "--json",
+        "--recipe",
+        recipe,
+        "--params",
+        "path_prefix=picked/panel",
+      ]);
+      expect(JSON.parse(out)).toEqual([]);
+    }
+  });
+
   it("stays a place to look at when something else takes the module", async () => {
     const { note, not_checked } = await ask("Tab");
     expect(not_checked).toEqual({
@@ -312,11 +339,11 @@ describe("a default export that loads on demand", () => {
       ],
     });
     expect(note).toBe(
-      "No missing caller was found, but the whole module of `Tab` is passed on in 9 lines, first lazy/next.tsx:4 (`not_checked`).",
+      "No missing caller was found, but the whole module or object with `Tab` is passed on in 9 lines, first lazy/next.tsx:4 (`not_checked`).",
     );
     const { out } = await project.run(["impact", "Tab"]);
     expect(out).toContain(
-      "Tab: its whole module passed on 9x: lazy/next.tsx:4, lazy/own-lazy.tsx:2,",
+      "Tab: its whole module or object passed on 9x: lazy/next.tsx:4, lazy/own-lazy.tsx:2,",
     );
   });
 

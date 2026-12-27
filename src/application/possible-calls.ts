@@ -1,5 +1,5 @@
 import type { CodemapDatabase } from "../db";
-import { findCallsThroughKeys } from "./calls-through-keys";
+import { findCallsThroughKeys, KNOWN_KEY_SQL } from "./calls-through-keys";
 import { placeOf } from "./impact-notes";
 import { findModuleObjectUses } from "./module-object-uses";
 import type { NamedUse, Use } from "./module-object-uses";
@@ -108,9 +108,10 @@ export const CALLS_ON_UNKNOWN_CLASS_SQL = `
     AND c.callee_symbol_id IS NULL AND c.provenance = 'ast'`;
 
 const PASSED_ON_SQL = `
+  WITH steps AS MATERIALIZED (SELECT key, value FROM json_each(?))
   SELECT step.key AS step, r.file_path, r.line_start, r.kind = 'jsx' AS is_jsx,
          MIN(r.column_start) AS column_start, r.name, id.value AS symbol_id
-  FROM json_each(?) step
+  FROM steps step
   CROSS JOIN json_each(step.value, '$.ids') id
   CROSS JOIN bindings b ON b.resolved_symbol_id = id.value
   CROSS JOIN "references" r ON r.id = b.reference_id
@@ -132,33 +133,78 @@ const PASSED_ON_SQL = `
     AND ${NOT_IMPORT_OR_EXPORT_SQL}
     AND ${NOT_CLOSING_TAG_SQL}
   GROUP BY step.key, r.file_path, r.line_start, id.value
-  ORDER BY step.key, r.file_path, r.line_start`;
+  UNION ALL
+  -- \`exports.save = function () {}\`: an import of it isn't followed.
+  SELECT step.key, s.file_path, s.name_line, 0, s.name_column_start, s.name, s.id
+  FROM steps step
+  CROSS JOIN json_each(step.value, '$.unnamed_ids') id
+  CROSS JOIN symbols s ON s.id = id.value
+  CROSS JOIN "references" e ON e.file_path = s.file_path AND e.line_start = s.name_line
+    AND e.column_end + 1 = s.name_column_start AND e.name = 'exports'
+  ORDER BY 1, 2, 3`;
 
 const CALLED_REFERENCES_SQL = `
-  SELECT r.id
+  SELECT r.id, c.id AS call_id, c.callee_symbol_id
   FROM json_each(?) wanted
   CROSS JOIN "references" r ON r.id = wanted.value
   CROSS JOIN calls c ON c.file_path = r.file_path AND c.line_start = r.line_start
     AND c.column_start = r.column_start`;
+
+const OBJECTS_AROUND_SQL = `
+  SELECT step.value ->> 'step' AS step, object.id
+  FROM json_each(?) step
+  CROSS JOIN json_each(step.value, '$.ids') id
+  CROSS JOIN symbols s ON s.id = id.value
+  CROSS JOIN scopes own ON own.file_path = s.file_path AND own.local_id = s.scope_local_id
+  CROSS JOIN symbols object ON object.file_path = s.file_path
+    AND object.kind IN ('const', 'let', 'var', 'namespace')
+    AND object.line_start <= s.line_start AND object.line_end >= s.line_end
+    AND object.scope_local_id = own.parent_local_id
+    -- In \`const app = create({ save() {} })\` the function isn't in \`app\`.
+    AND json_type(object.value_type) IS NOT 'array'`;
+
+const OBJECTS_PASSED_ON_SQL = `
+  WITH uses(object, reference_id) AS (
+    SELECT value, b.reference_id
+    FROM json_each(?) CROSS JOIN bindings b ON b.resolved_symbol_id = value
+    UNION
+    SELECT value ->> 'symbol_id', value ->> 'id' FROM json_each(?)
+  )
+  SELECT DISTINCT u.object, r.file_path, r.line_start
+  FROM uses u
+  CROSS JOIN "references" r ON r.id = u.reference_id
+  WHERE r.kind IN ('value', 'member') AND r.is_write = 0 AND r.taken_members IS NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM "references" next
+      WHERE next.file_path = r.file_path AND next.line_start = r.line_start
+        AND next.column_start = r.column_end + 1 + next.is_optional_member)
+    AND ${NOT_IMPORT_OR_EXPORT_SQL}`;
 
 const LINES_OF_CALLS_SQL = `
   SELECT DISTINCT c.callee_symbol_id AS symbol_id, c.file_path, c.line_start
   FROM json_each(?) wanted CROSS JOIN calls c ON c.callee_symbol_id = wanted.value`;
 
 const IMPORTED_IN_COMPONENTS_SQL = `
-  WITH loaded(file_path) AS MATERIALIZED (
-    SELECT i.resolved_path
-    FROM import_only_files f CROSS JOIN imports i ON i.file_path = f.path
-    WHERE i.resolved_path IS NOT NULL
+  WITH wanted AS MATERIALIZED (SELECT key AS step, value FROM json_each(?)),
+  files(file_path) AS (SELECT DISTINCT value ->> 'file_path' FROM wanted),
+  offered(file_path, module) AS (
+    SELECT file_path, file_path FROM files
+    UNION
+    SELECT r.to_file, r.from_file
+    FROM files f CROSS JOIN re_export_chains r ON r.to_file = f.file_path
+  ),
+  loaded(module) AS MATERIALIZED (
+    SELECT o.module
+    FROM (SELECT DISTINCT module FROM offered) o
+    WHERE EXISTS (
+      SELECT 1 FROM imports i
+      CROSS JOIN import_only_files f ON f.path = i.file_path
+      WHERE i.resolved_path = o.module)
   ),
   steps AS MATERIALIZED (
-    SELECT key AS step, value FROM json_each(?)
+    SELECT step, value FROM wanted
     WHERE value ->> 'file_path' IN (
-      SELECT file_path FROM loaded
-      UNION
-      SELECT r.to_file
-      FROM loaded l CROSS JOIN re_export_chains r ON r.from_file = l.file_path
-    )
+      SELECT o.file_path FROM offered o WHERE o.module IN (SELECT module FROM loaded))
   ),
   imported(step, symbol_id) AS (
     SELECT step, id.value
@@ -200,6 +246,38 @@ const USES_OF_NAME_SQL = `
   ) AS call_ids
   FROM json_each(?) wanted`;
 
+const CALLS_THROUGH_OPEN_KEYS_SQL = `
+  WITH steps(id, file_path) AS MATERIALIZED (
+    SELECT value ->> 'step', value ->> 'file_path' FROM json_each(?)
+  ),
+  key_calls(id, file_path) AS MATERIALIZED (
+    SELECT c.id, c.file_path FROM calls c
+    WHERE c.callee_resolution_kind = 'key' AND ${KNOWN_KEY_SQL} IS NULL
+      AND (c.receiver_symbol_id IS NULL OR EXISTS (
+        SELECT 1 FROM symbols object
+        WHERE object.id = c.receiver_symbol_id
+          AND json_type(object.value_type) = 'array'))
+  ),
+  open_keys(call_id, module) AS MATERIALIZED (
+    SELECT id, file_path FROM key_calls
+    UNION
+    SELECT c.id, d.to_path
+    FROM key_calls c CROSS JOIN dependencies d ON d.from_path = c.file_path
+  ),
+  offered(file_path, module) AS MATERIALIZED (
+    SELECT file_path, file_path FROM steps
+    UNION
+    SELECT r.to_file, r.from_file
+    FROM (SELECT DISTINCT file_path FROM steps) s
+    CROSS JOIN re_export_chains r ON r.to_file = s.file_path
+    WHERE EXISTS (SELECT 1 FROM key_calls)
+  )
+  SELECT s.id AS step, k.call_id
+  FROM steps s
+  CROSS JOIN offered o ON o.file_path = s.file_path
+  CROSS JOIN open_keys k ON k.module = o.module
+  GROUP BY s.id, k.call_id`;
+
 const PLACES_SQL = `
   WITH RECURSIVE
   params(holders, steps, passed_on, calls, found_calls) AS MATERIALIZED (SELECT ?, ?, ?, ?, ?),
@@ -229,6 +307,26 @@ const PLACES_SQL = `
     FROM owners o
     CROSS JOIN re_export_chains r ON r.to_file = o.file_path AND r.to_name = o.name
   ),
+  candidates(step, call_id, file_path, object) AS MATERIALIZED (
+    SELECT s.id, c.id, c.file_path,
+           rtrim(substr(c.callee_name, 1, instr(c.callee_name, '.') - 1), '()')
+    FROM params CROSS JOIN json_each(params.calls) named
+    CROSS JOIN steps s ON s.name = named.key
+    CROSS JOIN json_each(named.value) call
+    CROSS JOIN calls c ON c.id = call.value
+      AND (c.callee_symbol_id IS NULL OR s.may_replace_others
+        OR instr(c.callee_name, '.') = 0)
+  ),
+  asked(holder, file_path) AS MATERIALIZED (
+    SELECT s.holder, a.file_path
+    FROM candidates a CROSS JOIN steps s ON s.id = a.step AND s.is_in_objects
+    UNION
+    SELECT s.holder, i.resolved_path
+    FROM candidates a CROSS JOIN steps s ON s.id = a.step AND s.is_in_objects
+    CROSS JOIN import_specifiers p ON p.local_name = a.object
+      AND p.file_path = a.file_path AND p.is_type_only = 0
+    CROSS JOIN imports i ON i.id = p.import_id
+  ),
   knows(holder, file_path) AS MATERIALIZED (
     SELECT m.holder, d.file_path
     FROM modules m CROSS JOIN dynamic_imports d ON d.resolved_path = m.file_path
@@ -253,12 +351,19 @@ const PLACES_SQL = `
     FROM owners o
     CROSS JOIN holders h ON h.id = o.holder AND h.is_in_objects
     CROSS JOIN import_specifiers p ON p.imported_name = o.name
+    WHERE o.holder IN (SELECT holder FROM steps WHERE NOT is_listed)
+    UNION
+    SELECT a.holder, a.file_path
+    FROM asked a
+    CROSS JOIN owners o ON o.holder = a.holder
+    CROSS JOIN import_specifiers p ON p.imported_name = o.name AND p.file_path = a.file_path
     UNION
     SELECT o.holder, o.file_path
     FROM owners o CROSS JOIN holders h ON h.id = o.holder AND h.is_in_objects
     UNION
     SELECT h.id, d.file_path
-    FROM holders h CROSS JOIN dynamic_imports d ON d.source_kind != 'literal'
+    FROM holders h CROSS JOIN (
+      SELECT DISTINCT file_path FROM dynamic_imports WHERE source_kind IN ('template', 'expression')) d
     WHERE NOT h.is_class AND EXISTS (
       SELECT 1 FROM exports e WHERE e.file_path = h.file_path AND e.name = h.name)
     UNION
@@ -266,16 +371,6 @@ const PLACES_SQL = `
     UNION
     SELECT value ->> 'holder', i.file_path
     FROM params CROSS JOIN json_each(params.passed_on) CROSS JOIN imports i ON i.resolved_path = value ->> 'file_path'
-  ),
-  candidates(step, call_id, file_path, object) AS MATERIALIZED (
-    SELECT s.id, c.id, c.file_path,
-           rtrim(substr(c.callee_name, 1, instr(c.callee_name, '.') - 1), '()')
-    FROM params CROSS JOIN json_each(params.calls) named
-    CROSS JOIN steps s ON s.name = named.key
-    CROSS JOIN json_each(named.value) call
-    CROSS JOIN calls c ON c.id = call.value
-      AND (c.callee_symbol_id IS NULL OR s.may_replace_others
-        OR instr(c.callee_name, '.') = 0)
   ),
   possible(step, call_id) AS (
     SELECT value ->> 'step', value ->> 'call_id'
@@ -323,6 +418,21 @@ const PLACES_SQL = `
   FROM possible p CROSS JOIN calls c ON c.id = p.call_id
   GROUP BY p.step, c.file_path, c.caller_name, c.caller_symbol_id, c.callee_name`;
 
+const PASSED_ON_FROM_OBJECT_SQL = `
+  SELECT s.name, COUNT(DISTINCT r.id) AS uses
+  FROM json_each(?) wanted
+  CROSS JOIN symbols s ON s.name = wanted.value AND s.signature = s.name
+    AND s.kind IN ('const', 'let', 'var', 'param')
+    AND s.id NOT IN (SELECT value FROM json_each(?))
+  CROSS JOIN bindings b ON b.resolved_symbol_id = s.id
+  CROSS JOIN "references" r ON r.id = b.reference_id AND r.kind = 'value' AND r.is_write = 0
+  WHERE (r.line_start, r.column_start) != (s.name_line, s.name_column_start)
+    AND NOT EXISTS (
+      SELECT 1 FROM calls c
+      WHERE c.file_path = r.file_path AND c.line_start = r.line_start
+        AND c.column_start = r.column_start)
+  GROUP BY s.name`;
+
 const IS_NAME_USED_ELSEWHERE_SQL = `
   SELECT 1 FROM json_each(?) wanted
   WHERE EXISTS (
@@ -366,6 +476,9 @@ interface RankedCaller extends PossibleCallPlace {
   rank: Rank;
 }
 
+const isInObject = ({ holder, is_in_namespace }: WalkStep): boolean =>
+  holder !== undefined || is_in_namespace;
+
 const labelOf = ({ holder, name }: WalkStep): string =>
   holder ? `${holder}.${name}` : name;
 
@@ -395,13 +508,14 @@ export function findPossibleCalls(
     JSON.stringify(
       steps.map(({ holder, ids }) => ({
         ids: holder === undefined ? ids : [],
+        unnamed_ids: holder === "" ? ids : [],
       })),
     ),
   );
   const asValue = passedOn.filter(({ is_jsx }) => is_jsx === 0);
   const stepsInObjects = new Set(asValue.map(({ step }) => step));
-  steps.forEach(({ holder, is_in_namespace }, step) => {
-    if (holder !== undefined || is_in_namespace) stepsInObjects.add(step);
+  steps.forEach((step, index) => {
+    if (isInObject(step)) stepsInObjects.add(index);
   });
   const throughModule = findUsesThroughModule(
     db,
@@ -418,25 +532,32 @@ export function findPossibleCalls(
   const members = steps.flatMap((step, index) =>
     step.holder === undefined ? [] : [{ ...step, step: index }],
   );
+  const stepsOfObjects = steps
+    .map((step, index) => ({ ...step, step: index }))
+    .filter(isInObject);
   const foundCalls = [
     ...findCallsThroughUnnamedInterfaces(
       db,
       members.filter(({ may_replace_others }) => !may_replace_others),
       namedBaseMembers,
     ),
-    ...findCallsThroughKeys(db, members),
+    ...findCallsThroughKeys(db, stepsOfObjects),
     ...findFewCallsFromObjects(steps, usesOfName, unknownBareCalls),
+    ...throughModule.openCalls,
   ];
   const rows = findPlaceRows(db, {
     steps,
     stepsInObjects,
     usesOfName,
     asValue,
-    foundCalls,
+    foundCalls: [
+      ...foundCalls,
+      ...findCallsThroughOpenKeys(db, stepsOfObjects),
+    ],
   });
   for (const { step, call_id } of foundCalls) {
-    const known = usesOfName.get(steps[step]!.name)!;
-    if (known.calls.includes(call_id)) continue;
+    const known = usesOfName.get(steps[step]!.name);
+    if (known === undefined || known.calls.includes(call_id)) continue;
     known.calls.push(call_id);
     known.uses += 1;
   }
@@ -452,7 +573,17 @@ export function findPossibleCalls(
   );
   const firstOf = createFirstOf(steps);
   const not_checked: NotChecked = {
-    ...firstOf("same_name", listOtherUses(usesOfName, placedCalls)),
+    ...firstOf(
+      "same_name",
+      listOtherUses(
+        usesOfName,
+        placedCalls,
+        countPassedOnFromObject(
+          db,
+          steps.filter(({ is_target }) => is_target),
+        ),
+      ),
+    ),
     ...firstOf(
       "passed_on",
       groupPassedOn(db, ofOthers, steps).map(describePassedOn),
@@ -502,6 +633,18 @@ const createFirstOf = (steps: readonly WalkStep[]) => {
   });
 };
 
+function findCallsThroughOpenKeys(
+  db: CodemapDatabase,
+  steps: readonly (WalkStep & { step: number })[],
+): StepCall[] {
+  if (steps.length === 0) return [];
+  return db
+    .query<StepCall>(CALLS_THROUGH_OPEN_KEYS_SQL)
+    .all(
+      JSON.stringify(steps.map(({ step, file_path }) => ({ step, file_path }))),
+    );
+}
+
 function findFewCallsFromObjects(
   steps: readonly WalkStep[],
   usesOfName: UsesOfNames,
@@ -518,9 +661,16 @@ function findFewCallsFromObjects(
   );
 }
 
+interface CalledReference {
+  id: number | undefined;
+  call_id: number;
+  callee_symbol_id: number | null;
+}
+
 interface UsesThroughModule {
   uses: StepUseWithoutCall[];
   unclear: StepUse[];
+  openCalls: StepCall[];
   references: number[];
 }
 
@@ -538,9 +688,16 @@ function findUsesThroughModule(
     ),
   );
   const symbolIds = [...stepOf.keys()];
-  const found = findModuleObjectUses(db, symbolIds);
-  if (found.uses.length + found.unclear.length === 0) {
-    return { uses: [], unclear: [], references: [] };
+  const objects = findObjectsAround(db, steps, isAsked);
+  const all = findModuleObjectUses(db, [...symbolIds, ...objects.keys()]);
+  const objectsPassedOn = findObjectsPassedOn(db, objects, all.uses);
+  const isOfStep = ({ symbol_id }: Use) => stepOf.has(symbol_id);
+  const found = {
+    uses: all.uses.filter(isOfStep),
+    unclear: all.unclear.filter(isOfStep),
+  };
+  if (found.uses.length + found.unclear.length + objectsPassedOn.length === 0) {
+    return { uses: [], unclear: [], openCalls: [], references: [] };
   }
   const withStep = <Place extends Use>(place: Place) => ({
     ...place,
@@ -549,28 +706,77 @@ function findUsesThroughModule(
   const lineOf = ({ step, file_path, line_start }: StepUse): string =>
     `${step} ${line_start} ${file_path}`;
   const references = found.uses.flatMap(({ id }) => id ?? []);
-  const called = new Set(
+  const callAt = new Map(
     db
-      .query<{ id: number | undefined }>(CALLED_REFERENCES_SQL)
+      .query<CalledReference>(CALLED_REFERENCES_SQL)
       .all(JSON.stringify(references))
-      .map(({ id }) => id),
+      .map((call) => [call.id, call]),
   );
   const calls = db
     .query<Use>(LINES_OF_CALLS_SQL)
     .all(JSON.stringify(symbolIds));
   const linesOfCalls = new Set(calls.map(withStep).map(lineOf));
   const uses = found.uses
-    .filter(({ id, is_closing_tag }) => !called.has(id) && !is_closing_tag)
+    .filter(({ id, is_closing_tag }) => !callAt.has(id) && !is_closing_tag)
     .map(withStep)
     .filter((use) => use.id !== undefined || !linesOfCalls.has(lineOf(use)));
   const seen = new Set([
     ...linesOfCalls,
     ...[...knownUses, ...uses].map(lineOf),
   ]);
-  const unclear = found.unclear
-    .map(withStep)
-    .filter((place) => !seen.has(lineOf(place)));
-  return { uses, unclear, references };
+  const unclear = [...found.unclear.map(withStep), ...objectsPassedOn].filter(
+    (place) => !seen.has(lineOf(place)),
+  );
+  const openCalls = found.uses.map(withStep).flatMap((use) => {
+    const call = callAt.get(use.id);
+    return call === undefined || call.callee_symbol_id === use.symbol_id
+      ? []
+      : { step: use.step, call_id: call.call_id };
+  });
+  return { uses, unclear, openCalls, references };
+}
+
+function findObjectsAround(
+  db: CodemapDatabase,
+  steps: readonly WalkStep[],
+  isAsked: (step: WalkStep) => boolean,
+): Map<number, number[]> {
+  const inObjects = steps.flatMap((walkStep, step) =>
+    (walkStep.holder === "" || walkStep.is_in_namespace) && isAsked(walkStep)
+      ? { step, ids: walkStep.ids }
+      : [],
+  );
+  const found = new Map<number, number[]>();
+  if (inObjects.length === 0) return found;
+  for (const { id, step } of db
+    .query<{ id: number; step: number }>(OBJECTS_AROUND_SQL)
+    .all(JSON.stringify(inObjects))) {
+    found.set(id, [...(found.get(id) ?? []), step]);
+  }
+  return found;
+}
+
+function findObjectsPassedOn(
+  db: CodemapDatabase,
+  stepsOfObject: ReadonlyMap<number, readonly number[]>,
+  usesThroughModule: readonly NamedUse[],
+): StepUse[] {
+  if (stepsOfObject.size === 0) return [];
+  return db
+    .query<Omit<StepUse, "step"> & { object: number }>(OBJECTS_PASSED_ON_SQL)
+    .all(
+      JSON.stringify([...stepsOfObject.keys()]),
+      JSON.stringify(
+        usesThroughModule.flatMap(({ symbol_id, id }) =>
+          id !== undefined && stepsOfObject.has(symbol_id)
+            ? { symbol_id, id }
+            : [],
+        ),
+      ),
+    )
+    .flatMap(({ object, ...place }) =>
+      stepsOfObject.get(object)!.map((step) => ({ step, ...place })),
+    );
 }
 
 type UsesOfNames = Map<string, { uses: number; calls: number[] }>;
@@ -778,15 +984,33 @@ function compareRanks(a: Rank, b: Rank): number {
   return a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3];
 }
 
+const countPassedOnFromObject = (
+  db: CodemapDatabase,
+  targets: readonly WalkStep[],
+): ReadonlyMap<string, number> =>
+  new Map(
+    db
+      .query<{ name: string; uses: number }>(PASSED_ON_FROM_OBJECT_SQL)
+      .all(
+        JSON.stringify([
+          ...new Set(targets.filter(isInObject).map(({ name }) => name)),
+        ]),
+        JSON.stringify(targets.flatMap(({ ids }) => ids)),
+      )
+      .map(({ name, uses }) => [name, uses]),
+  );
+
 function listOtherUses(
   usesOfName: UsesOfNames,
   placedCalls: ReadonlyMap<string, number>,
+  passedOn: ReadonlyMap<string, number>,
 ) {
   return [...usesOfName].flatMap(([name, { uses }]) => {
     if (uses > MAX_COUNTED_USES) {
       return { name, uses: MAX_COUNTED_USES, more_uses: true as const };
     }
-    const others = uses - (placedCalls.get(name) ?? 0);
+    const others =
+      uses - (placedCalls.get(name) ?? 0) + (passedOn.get(name) ?? 0);
     return others > 0 ? { name, uses: others } : [];
   });
 }

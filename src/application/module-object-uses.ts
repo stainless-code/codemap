@@ -1,6 +1,14 @@
+import { posix } from "node:path";
+
 import { changeTempTables, MODULE_OBJECT_USES_DDL } from "../db";
 import type { CodemapDatabase } from "../db";
+import {
+  RETURNED_TO_MOCK,
+  TEST_LOADERS,
+  TEST_OBJECTS,
+} from "../extractors/test-loaders";
 import { ENTRY_NAME_SQL, OFFERS_SQL } from "./change-exports";
+import { createAroundLookup, stemOf } from "./file-mentions";
 import { NOT_CLOSING_TAG_SQL, NOT_IMPORT_OR_EXPORT_SQL } from "./reference-sql";
 import { readsTable } from "./sql-sources";
 
@@ -28,6 +36,10 @@ const LONGEST_PATH = 3;
 
 const IS_PLAIN_SQL = "(t.signature GLOB t.kind || ' *')";
 
+const TEST_LOAD_NAMES = [...TEST_OBJECTS, ...TEST_LOADERS]
+  .map((name) => `'${name}'`)
+  .join();
+
 const takenByStepSql = (step: number): string =>
   `CASE WHEN json_type(t.value_type, '$[${step}]') IS NULL THEN '*'
                 WHEN json_extract(t.value_type, '$[${step}]') GLOB '.*'
@@ -47,12 +59,12 @@ const IS_MOCK_SQL = `EXISTS (
       AND c.column_end + length('(import(') = d.column_start
   )`;
 
-export const NAMESPACES_SQL = `own_namespaces(file_path, name, module) AS (
-  SELECT file_path, name, re_export_resolved_path
+export const NAMESPACES_SQL = `own_namespaces(file_path, name, local_name, module) AS (
+  SELECT file_path, name, name, re_export_resolved_path
   FROM exports
   WHERE is_re_export = 1 AND re_export_imported_name IS NULL AND name != '*'
   UNION
-  SELECT e.file_path, e.name, i.resolved_path
+  SELECT e.file_path, e.name, s.local_name, i.resolved_path
   FROM import_specifiers s
   CROSS JOIN imports i ON i.id = s.import_id AND i.resolved_path IS NOT NULL
   CROSS JOIN exports e ON e.file_path = s.file_path AND e.is_re_export = 0
@@ -60,20 +72,61 @@ export const NAMESPACES_SQL = `own_namespaces(file_path, name, module) AS (
   WHERE s.kind = 'namespace'
 ),
 namespaces(file_path, name, module) AS MATERIALIZED (
-  SELECT * FROM own_namespaces
+  SELECT file_path, name, module FROM own_namespaces
   UNION
   SELECT r.from_file, r.from_name, n.module
   FROM own_namespaces n
-  CROSS JOIN re_export_chains r ON r.to_file = n.file_path AND r.to_name = n.name
+  CROSS JOIN re_export_chains r ON r.to_file = n.file_path
+    AND r.to_name IN (n.name, n.local_name)
   UNION
   SELECT from_file, from_name, to_file
   FROM re_export_chains
   WHERE to_name = '*' AND from_name != '*'
 )`;
 
+const IS_NAMESPACE_CHAIN_SQL = "r.to_name = '*' AND r.from_name != '*'";
+
+const EXPORTS_OF_SPECIFIER_SQL = `CROSS JOIN exports e ON e.file_path = s.file_path
+    AND e.is_re_export = 0 AND COALESCE(e.re_export_imported_name, e.name) = s.local_name`;
+
+const EXPORTED_AS_NAMESPACE_SQL = `CROSS JOIN whole_imports s ON s.module = n.file_path
+  ${EXPORTS_OF_SPECIFIER_SQL}`;
+
+const isAnyImportedWholeSql = (files: string): string => `EXISTS (
+    SELECT 1 FROM ${files} f
+    CROSS JOIN imports i ON i.resolved_path = f.file_path
+    CROSS JOIN import_specifiers s ON s.import_id = i.id AND s.kind = 'namespace')`;
+
 const PATHS_SQL = `
 ${OFFERS_SQL},
-${NAMESPACES_SQL},
+whole_imports(module, file_path, local_name) AS MATERIALIZED (
+  SELECT i.resolved_path, s.file_path, s.local_name
+  FROM import_specifiers s
+  CROSS JOIN imports i ON i.id = s.import_id AND i.resolved_path IS NOT NULL
+  WHERE s.kind = 'namespace' AND (${isAnyImportedWholeSql("offers")} OR EXISTS (
+    SELECT 1 FROM offers f
+    CROSS JOIN re_export_chains r ON r.to_file = f.file_path AND ${IS_NAMESPACE_CHAIN_SQL}))
+),
+namespaces(file_path, name, module, length) AS (
+  SELECT DISTINCT file_path, NULL, NULL, 1 FROM offers
+  UNION
+  SELECT e.file_path, e.name, n.file_path, n.length + 1
+  FROM namespaces n
+  ${EXPORTED_AS_NAMESPACE_SQL}
+  WHERE n.length < ${LONGEST_PATH}
+  UNION
+  SELECT r.from_file, r.from_name, n.file_path, n.length + 1
+  FROM namespaces n
+  ${EXPORTED_AS_NAMESPACE_SQL}
+  CROSS JOIN re_export_chains r ON r.to_file = e.file_path
+    AND r.to_name IN (e.name, s.local_name)
+  WHERE n.length < ${LONGEST_PATH}
+  UNION
+  SELECT r.from_file, r.from_name, n.file_path, n.length + 1
+  FROM namespaces n
+  CROSS JOIN re_export_chains r ON r.to_file = n.file_path AND ${IS_NAMESPACE_CHAIN_SQL}
+  WHERE n.length < ${LONGEST_PATH}
+),
 paths(symbol_id, module, name, path, length) AS (
   SELECT id, file_path, name, name, 1 FROM offers
   UNION
@@ -87,69 +140,77 @@ SELECT p.symbol_id, p.module, p.path,
 FROM paths p CROSS JOIN symbols s ON s.id = p.symbol_id`;
 
 const LOADS_DEFAULT_SQL = `EXISTS (
-    SELECT 1 FROM scopes own
-    CROSS JOIN calls c ON c.file_path = own.file_path
-      AND c.scope_local_id = own.parent_local_id
-      AND (c.line_start, c.column_start) < (l.line_start, l.column_start)
-    CROSS JOIN import_specifiers p ON p.file_path = c.file_path
-      AND c.callee_name = p.local_name
+    SELECT 1 FROM import_specifiers p
+    WHERE p.file_path = l.file_path AND l.returned_to = p.local_name
         || IIF(p.source = 'react' AND p.imported_name IS NOT 'lazy', '.lazy', '')
-    WHERE own.file_path = l.file_path AND own.local_id = l.scope_local_id
       AND p.source IN ('react', 'next/dynamic', '@loadable/component')
       AND (p.source = 'react' OR p.imported_name = 'default')
-      AND NOT EXISTS (
-        SELECT 1 FROM "references" r
-        WHERE r.file_path = l.file_path AND r.kind != 'type'
-          AND r.line_start BETWEEN c.line_start AND l.line_start
-          AND (r.line_start, r.column_start) > (c.line_start, c.column_start)
-          AND (r.line_start, r.column_start) < (l.line_start, l.column_start)
-      )
-      AND NOT EXISTS (
-        SELECT 1 FROM dynamic_imports d
-        WHERE d.file_path = l.file_path
-          AND (d.line_start, d.column_start) != (l.line_start, l.column_start)
-          AND (d.scope_local_id = l.scope_local_id
-            OR (d.line_start, d.column_start) > (c.line_start, c.column_start)
-              AND (d.line_start, d.column_start) < (l.line_start, l.column_start))
-      )
-  )
-  AND 'member' IS NOT (
-    SELECT r.kind FROM "references" r
-    WHERE r.file_path = l.file_path AND r.line_start >= l.line_start
-      AND (r.line_start, r.column_start) > (l.line_start, l.column_start)
-    ORDER BY r.line_start, r.column_start
-    LIMIT 1
   )`;
 
-const LOCALS_SQL = `
-WITH ${NAMESPACES_SQL},
-modules(file_path) AS (SELECT value FROM json_each(?)),
+const localsSql = (loadsRead: string): string => `
+WITH modules(file_path) AS (SELECT value FROM json_each(?)),
+namespaces(file_path, name) AS (
+  SELECT m.file_path, e.name
+  FROM modules m
+  CROSS JOIN import_specifiers s ON s.kind = 'namespace' AND s.file_path = m.file_path
+  ${EXPORTS_OF_SPECIFIER_SQL}
+  UNION
+  SELECT r.from_file, r.from_name
+  FROM (
+    SELECT DISTINCT r.from_file, r.to_file
+    FROM modules m CROSS JOIN re_export_chains r ON r.from_file = m.file_path
+  ) behind
+  CROSS JOIN import_specifiers s ON s.kind = 'namespace' AND s.file_path = behind.to_file
+  ${EXPORTS_OF_SPECIFIER_SQL}
+  CROSS JOIN re_export_chains r ON r.to_file = behind.to_file
+    AND r.to_name IN (e.name, s.local_name) AND r.from_file = behind.from_file
+  UNION
+  SELECT r.from_file, r.from_name
+  FROM modules m
+  CROSS JOIN re_export_chains r ON r.from_file = m.file_path AND ${IS_NAMESPACE_CHAIN_SQL}
+),
+not_leading_there(file_path, import_id) AS MATERIALIZED (
+  SELECT e.file_path, i.id
+  FROM package_entries e
+  CROSS JOIN imports i ON i.source = ${ENTRY_NAME_SQL}
+  WHERE e.kind = 'export' AND e.file_path IN (SELECT file_path FROM modules)
+    AND NOT EXISTS (
+      SELECT 1 FROM imports there
+      WHERE there.resolved_path = e.file_path AND there.file_path = i.file_path)
+),
 imported(module, taken, file_path, line_start, local_name) AS MATERIALIZED (
   SELECT i.resolved_path, '*', s.file_path, s.line, s.local_name
   FROM import_specifiers s
   CROSS JOIN imports i ON i.id = s.import_id
-  WHERE s.kind = 'namespace' AND i.resolved_path IN (SELECT file_path FROM modules)
+  WHERE s.kind = 'namespace' AND ${isAnyImportedWholeSql("modules")}
+    AND i.resolved_path IN (SELECT file_path FROM modules)
   UNION
   SELECT i.resolved_path, s.imported_name, s.file_path, s.line, s.local_name
   FROM namespaces n
   CROSS JOIN import_specifiers s ON s.imported_name = n.name AND s.kind != 'namespace'
   CROSS JOIN imports i ON i.id = s.import_id AND i.resolved_path = n.file_path
-  WHERE n.file_path IN (SELECT file_path FROM modules)
+  WHERE n.name != 'default'
+  UNION
+  SELECT i.resolved_path, s.imported_name, s.file_path, s.line, s.local_name
+  FROM namespaces n
+  CROSS JOIN imports i ON i.resolved_path = n.file_path
+  CROSS JOIN import_specifiers s ON s.import_id = i.id AND s.imported_name = n.name
+  WHERE n.name = 'default'
   UNION
   SELECT e.file_path, IIF(s.kind = 'namespace', '*', s.imported_name),
          s.file_path, s.line, s.local_name
-  FROM package_entries e
-  CROSS JOIN imports i ON i.source = ${ENTRY_NAME_SQL} AND i.resolved_path IS NULL
+  FROM not_leading_there e
+  CROSS JOIN imports i ON i.id = e.import_id AND i.resolved_path IS NULL
   CROSS JOIN import_specifiers s ON s.import_id = i.id
-  WHERE e.kind = 'export' AND e.file_path IN (SELECT file_path FROM modules)
 ),
-loads(module, file_path, line_start, column_start, scope_local_id, source) AS MATERIALIZED (
-  SELECT m.file_path, d.file_path, d.line_start, d.column_start, d.scope_local_id, d.source_text
+loads(module, file_path, line_start, column_start, scope_local_id, source, returned_to) AS MATERIALIZED (
+  SELECT m.file_path, d.file_path, d.line_start, d.column_start, d.scope_local_id, d.source_text,
+         d.returned_to
   FROM modules m CROSS JOIN dynamic_imports d ON d.resolved_path = m.file_path
-  WHERE NOT ${IS_MOCK_SQL}
+  WHERE d.source_kind != 'type' AND NOT ${IS_MOCK_SQL} AND ${loadsRead}
   UNION
   SELECT m.file_path, i.file_path, i.line_number,
-         IIF(COUNT(r.id) = 1, MIN(r.column_start), NULL), MIN(r.scope_local_id), NULL
+         IIF(COUNT(r.id) = 1, MIN(r.column_start), NULL), MIN(r.scope_local_id), NULL, NULL
   FROM modules m
   CROSS JOIN imports i ON i.resolved_path = m.file_path AND i.kind = 'require'
   LEFT JOIN "references" r ON r.file_path = i.file_path
@@ -178,6 +239,8 @@ load_targets AS MATERIALIZED (
         AND (r.line_start, r.column_start) > (w.line_start, w.column_start)
         AND (r.line_start, r.column_start) < (l.line_start, l.column_start)
         AND (r.is_write = 0 OR ${IS_PLAIN_SQL})
+        AND r.kind != 'type' AND r.name NOT IN (${TEST_LOAD_NAMES})
+        AND r.taken_members IS NOT '[]'
     )
     AND NOT EXISTS (
       SELECT 1 FROM dynamic_imports d
@@ -228,17 +291,18 @@ SELECT module, IIF(is_default, 'default', '*'), file_path, line_start, NULL, NUL
        IIF(is_default, source, NULL), column_start + 1
 FROM (SELECT l.*, ${LOADS_DEFAULT_SQL} AS is_default FROM open_loads l)
 UNION
+SELECT m.file_path, d.type_taken, d.file_path, d.line_start, NULL, NULL,
+       d.source_text, d.column_start
+FROM modules m CROSS JOIN dynamic_imports d ON d.resolved_path = m.file_path
+WHERE d.source_kind = 'type'
+UNION
 SELECT i.module, i.taken, i.file_path, i.line_start, NULL, NULL, NULL, NULL
 FROM imported i CROSS JOIN import_only_files f ON f.path = i.file_path`;
 
-const NAMES_BESIDE_MOCKS_SQL = `
-SELECT m.value AS module, r.name, r.file_path, MIN(r.line_start) AS line_start
-FROM json_each(?) m
-CROSS JOIN dynamic_imports d ON d.resolved_path = m.value
-CROSS JOIN "references" r ON r.file_path = d.file_path
-  AND (r.kind = 'member' OR r.is_shorthand = 1)
-WHERE ${IS_MOCK_SQL}
-GROUP BY m.value, r.name, r.file_path`;
+const ALL_LOCALS_SQL = localsSql("1");
+const LOCALS_OUTSIDE_MOCKS_SQL = localsSql(
+  `d.returned_to IS NOT '${RETURNED_TO_MOCK}'`,
+);
 
 type Space = "type" | "value";
 
@@ -353,7 +417,9 @@ export function findModuleObjectUses(
   db: CodemapDatabase,
   symbolIds: readonly number[],
 ): ModuleObjectUses {
-  const { uses, unclear } = findUses(db, readWantedNames(db, symbolIds));
+  const modules = readWantedNames(db, symbolIds);
+  const loads = findLoadsByPattern(db, [...modules.keys()]);
+  const { uses, unclear } = findUses(db, ALL_LOCALS_SQL, modules, loads);
   const toUse = <Found extends FoundItem<Path>>({ item, ...place }: Found) => ({
     symbol_id: item.symbol_id,
     ...place,
@@ -363,10 +429,12 @@ export function findModuleObjectUses(
 
 function findUses<Item extends { space: Space | null }>(
   db: CodemapDatabase,
+  sql: string,
   modules: ReadonlyMap<string, Names<Item>>,
+  loadsByPattern: readonly LoadedModule[],
 ): FoundUses<Item> {
   const wanted = JSON.stringify([...modules.keys()]);
-  const locals = db.query<Local>(LOCALS_SQL).all(wanted);
+  const locals = db.query<Local>(sql).all(wanted);
   const loaded: FoundItem<Item>[] = [];
   const uses: FoundUse<Item>[] = [];
   const unclear: FoundItem<Item>[] = [];
@@ -380,7 +448,7 @@ function findUses<Item extends { space: Space | null }>(
     if (local.local_name !== null) continue;
     const { default_source: name, column_start } = local;
     if (name !== null) {
-      for (const item of names?.ends ?? []) {
+      for (const item of endsAlong(modules.get(module)!, taken.split("."))) {
         uses.push({ item, file_path, line_start, column_start, name });
       }
     }
@@ -388,11 +456,9 @@ function findUses<Item extends { space: Space | null }>(
       if (item.space !== "type") unclear.push({ item, file_path, line_start });
     }
   }
-  for (const { module, name, ...place } of db
-    .query<Place & { module: string; name: string }>(NAMES_BESIDE_MOCKS_SQL)
-    .all(wanted)) {
-    for (const item of modules.get(module)!.member(name)?.ends ?? []) {
-      unclear.push({ item, ...place });
+  for (const { module, ...place } of loadsByPattern) {
+    for (const item of modules.get(module)!.below) {
+      if (item.space !== "type") unclear.push({ item, ...place });
     }
   }
   let objects = readLocalReferences(db, modules, locals);
@@ -407,7 +473,8 @@ function findUses<Item extends { space: Space | null }>(
           .filter((item) => item.space === null || item.space === space)
           .map((item) => ({ item, ...named }));
       uses.push(...at(names.ends, { ...place, id, is_closing_tag }));
-      if (object.taken_members !== null) {
+      const member = members.get(object.id);
+      if (member === undefined && object.taken_members !== null) {
         for (const name of JSON.parse(object.taken_members) as string[]) {
           const taken = names.member(name);
           uses.push(...at(taken?.ends ?? [], place));
@@ -415,7 +482,6 @@ function findUses<Item extends { space: Space | null }>(
         }
         return [];
       }
-      const member = members.get(object.id);
       if (member === undefined) {
         unclear.push(...at(names.below, place));
         return [];
@@ -439,14 +505,73 @@ function findUses<Item extends { space: Space | null }>(
   return { loaded, uses, unclear };
 }
 
+interface LoadedModule extends Place {
+  module: string;
+}
+
+const PATTERNS_SQL = `
+  WITH loads AS (
+    SELECT file_path, line_start, source_kind = 'template' AS is_template,
+           trim(source_text, '\`') AS text
+    FROM dynamic_imports
+    WHERE source_kind IN ('template', 'expression')
+  )
+  SELECT l.file_path, l.line_start,
+         COALESCE(s.value || IIF(l.is_template, substr(l.text, instr(l.text, '}') + 1), ''), l.text) AS pattern
+  FROM loads l
+  LEFT JOIN symbols s ON s.file_path = l.file_path AND s.kind = 'const'
+    AND s.name = CASE
+      WHEN NOT l.is_template THEN l.text
+      WHEN l.text GLOB '\${*' THEN substr(l.text, 3, instr(l.text, '}') - 3)
+    END
+  WHERE pattern GLOB '.*'`;
+
+function findLoadsByPattern(
+  db: CodemapDatabase,
+  paths: readonly string[],
+): LoadedModule[] {
+  const patterns = db.query<Place & { pattern: string }>(PATTERNS_SQL).all();
+  if (patterns.length === 0) return [];
+  const filesAround = createAroundLookup(new Set(paths));
+  const filesOfStem = Map.groupBy(paths, stemOf);
+  return patterns.flatMap(({ pattern, ...place }) => {
+    const [start, end] = pattern.split(/\$\{.*\}/s);
+    const folder = posix.dirname(place.file_path);
+    const path = posix.join(folder, start!);
+    const found =
+      end === undefined
+        ? [path, `${path}/index`].flatMap(
+            (each) => filesOfStem.get(stemOf(each)) ?? [],
+          )
+        : filesAround(path, stemOf(end));
+    return found.map((module) => ({ module, ...place }));
+  });
+}
+
 const namesTaken = <Item>(
   modules: ReadonlyMap<string, Names<Item>>,
   module: string,
   taken: string,
 ): Names<Item> | undefined => {
   const all = modules.get(module)!;
-  return taken === ANY_EXPORT ? all : all.member(taken);
+  return taken === ANY_EXPORT
+    ? all
+    : taken
+        .split(".")
+        .reduce<Names<Item> | undefined>(
+          (names, name) => names?.member(name),
+          all,
+        );
 };
+
+function endsAlong<Item>(
+  names: Names<Item>,
+  [name, ...others]: readonly string[],
+): Item[] {
+  const next =
+    name === undefined || name === ANY_EXPORT ? undefined : names.member(name);
+  return next === undefined ? [] : [...next.ends, ...endsAlong(next, others)];
+}
 
 function readWantedNames(
   db: CodemapDatabase,
@@ -555,7 +680,20 @@ export function ensureModuleObjectUses(db: CodemapDatabase, sql: string): void {
 }
 
 function fillModuleObjectUses(db: CodemapDatabase): void {
-  const { loaded, uses, unclear } = findUses(db, readAllNames(db));
+  const paths = db.query<{ path: string }>("SELECT path FROM files").all();
+  const loads = findLoadsByPattern(
+    db,
+    paths.map(({ path }) => path),
+  );
+  const { loaded, uses, unclear } = findUses(
+    db,
+    LOCALS_OUTSIDE_MOCKS_SQL,
+    readAllNames(
+      db,
+      loads.map(({ module }) => module),
+    ),
+    loads,
+  );
   db.run(MODULE_OBJECT_USES_DDL);
   db.run(
     `INSERT INTO temp.${TABLE}
@@ -576,9 +714,12 @@ function fillModuleObjectUses(db: CodemapDatabase): void {
   );
 }
 
-function readAllNames(db: CodemapDatabase): Map<string, Names<ModuleExport>> {
+function readAllNames(
+  db: CodemapDatabase,
+  loadedByPattern: readonly string[],
+): Map<string, Names<ModuleExport>> {
   const inside = new Map<string, Map<string, string[]>>();
-  const modules = new Set<string>();
+  const modules = new Set(loadedByPattern);
   for (const { module, file_path, name } of db
     .query<{ module: string; file_path: string | null; name: string }>(
       MODULES_SQL,

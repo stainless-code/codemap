@@ -1066,20 +1066,21 @@ async function refreshIndexTables(
       : fetchTableStats(db)
     : undefined;
   phases?.enter("other");
+  const isUpdatedLater = !isExtractedCommit;
   db.transaction(() => {
     // A targeted run cannot certify discovery or extraction of legacy rows.
     if (result.mode === "incremental")
       setMeta(db, "last_indexed_commit", commit);
     if (result.mode !== "files")
       setMeta(db, META_FILES_LISTED_AT, String(listedAt));
-    if (importsChanged) {
+    if (isUpdatedLater && importsChanged) {
       const known = importFolders?.known ?? new Map();
       persistImportFolders(db, config.root, context.resolver, known, {
         resolvedFiles,
         removedFiles,
         readAt: listedAt,
       });
-    } else if (importFolders?.isStale) {
+    } else if (isUpdatedLater && importFolders?.isStale) {
       storeImportFolders(db, importFolders.known);
     }
     // Every run that wrote rows records what it extracted from, a scoped

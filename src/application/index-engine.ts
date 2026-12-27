@@ -572,7 +572,7 @@ function persistDynamicImports(
 ): DynamicImportRow[] {
   if (!rows?.length) return [];
   for (const row of rows) {
-    if (row.source_kind === "literal" && row.source_text) {
+    if (/^(literal|type)$/.test(row.source_kind) && row.source_text) {
       row.resolved_path = resolver.resolveModuleSpecifier(
         absPath,
         row.source_text,
@@ -907,7 +907,7 @@ function refreshUnchangedModuleEdges(
     },
     {
       candidates: `SELECT id, file_path, source_text AS source, resolved_path, 'import' AS kind FROM dynamic_imports
-                   WHERE source_kind = 'literal' AND source_text <> ''`,
+                   WHERE source_kind IN ('literal', 'type') AND source_text <> ''`,
       update: "UPDATE dynamic_imports SET resolved_path = ? WHERE id = ?",
       resolve: resolver.resolveModuleSpecifier,
     },

@@ -1,3 +1,4 @@
+import { labelOf } from "./impact-engine";
 import type { WalkedImpact, WalkedNode } from "./impact-engine";
 import { groupOf } from "./impact-groups";
 import type { DirectRows } from "./impact-groups";
@@ -21,7 +22,7 @@ export interface Reach {
 }
 
 export function describeReach(reach: Reach): string {
-  const { walk, noFunction } = reach;
+  const { walk, direct, noFunction } = reach;
   const { target, direction, skipped_backends = [] } = walk;
   const [skipped] = skipped_backends;
   if (skipped !== undefined) return `Nothing to follow: ${skipped.reason}.`;
@@ -34,7 +35,7 @@ export function describeReach(reach: Reach): string {
           ...(isFile
             ? describeImporters(reach)
             : noFunction
-              ? describeNoFunction(target.name, noFunction)
+              ? describeNoFunction(labelOf(target), noFunction, direct.uses)
               : describeCallers(reach)),
           ...describeUses(reach),
           ...describeSubtypes(reach),
@@ -45,7 +46,8 @@ export function describeReach(reach: Reach): string {
 }
 
 function describeDefinitions({ walk, direct, fileOfTarget }: Reach): string[] {
-  const { name, matched_in } = walk.target;
+  const { matched_in } = walk.target;
+  const name = labelOf(walk.target);
   if (matched_in.length < 2) return [];
   const callers = new Map(matched_in.map((file) => [file, 0]));
   for (const { calls } of direct.certain ?? []) {
@@ -78,7 +80,7 @@ function describeDefinitions({ walk, direct, fileOfTarget }: Reach): string[] {
 
 function describeCallers(reach: Reach): string[] {
   const { walk, direct, tests, isRecursive, isSure, fileOfTarget } = reach;
-  const { name } = walk.target;
+  const name = labelOf(walk.target);
   const { certain = [], via_base = [], by_name = [] } = direct;
   const calls = certain.reduce(
     (sum, row) => sum + (row.calls?.lines.length ?? 1),
@@ -112,10 +114,12 @@ function describeCallers(reach: Reach): string[] {
 function describeNoFunction(
   name: string,
   { what, mayHoldFunction, uses }: NoFunction,
+  usesWithoutCall: Reach["direct"]["uses"] = [],
 ): string[] {
   if (mayHoldFunction) {
+    const isUsed = uses.length + usesWithoutCall.length > 0;
     return [
-      `\`${name}\` is ${what}, and codemap knows of no ${uses.length === 0 ? "use" : "call"} of it.`,
+      `\`${name}\` is ${what}, and codemap knows of no ${isUsed ? "call" : "use"} of it.`,
     ];
   }
   const files = new Set(uses.map(({ file_path }) => file_path)).size;
@@ -212,6 +216,11 @@ function describeBehind({ walk, rows }: Reach): string[] {
       : "";
   return [
     `${isOpen ? "At least " : ""}${count(behind.length, `more ${what}`)} ${behind.length === 1 ? "is" : "are"} behind these, up to ${steps} steps away${end}.`,
+    ...(target.kind === "file"
+      ? []
+      : [
+          `codemap doesn't know whether a caller further up runs \`${labelOf(target)}\`, because it reads no conditions.`,
+        ]),
   ];
 }
 
@@ -223,7 +232,7 @@ function describeNext({ walk, direct }: Reach): string[] {
   const what = count(next, isFile ? "file" : "function");
   if (direction === "down") {
     return [
-      `\`${target.name}\` ${verb} ${next === 0 ? "nothing in the index" : what}.`,
+      `\`${labelOf(target)}\` ${verb} ${next === 0 ? "nothing in the index" : what}.`,
     ];
   }
   return next === 0 ? [] : [`It ${verb} ${what}.`];

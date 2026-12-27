@@ -172,7 +172,7 @@ describe("recipe actions on the command line", () => {
     expect(list.json()).toEqual([
       { test_path: "test/a.test.ts", impact_depth: 1 },
     ]);
-    expect(list.actions[0][0].type).toBe("run-affected-tests");
+    expect(list.actions[0][0].type).toBe("run-importing-tests");
 
     const full = run("affected", "src/a.ts", "--json", "--with-summary");
     expect(full.json().matches).toEqual(list.json());

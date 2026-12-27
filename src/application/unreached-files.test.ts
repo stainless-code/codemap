@@ -254,11 +254,56 @@ describe("a name in another file", () => {
       { "ui/Card.vue": '<script setup>load("./card-data.ts")</script>\n' },
       "ui/card-data.ts",
     ],
+    [
+      "a command after ! in a workflow",
+      { "ci.yml": "run: if ! node scripts/check.mjs; then exit 1; fi\n" },
+      "scripts/check.mjs",
+    ],
+    [
+      "a command after ! in a quoted script",
+      { "package.json": '{"scripts":{"go":"! ./run.ts"}}' },
+      "run.ts",
+    ],
+    ["a YAML tag", { "a.yml": "file: !include ./run.ts\n" }, "run.ts"],
+    ["a YAML tag alone", { "a.yml": "file: !./run.ts\n" }, "run.ts"],
+    [
+      "a file after !! and a loader",
+      { "app/page.ts": 'require("!!raw-loader!./text.ts");\n' },
+      "app/text.ts",
+    ],
+    [
+      "a file after a loader",
+      { "app/page.ts": 'require("style-loader!./text.ts");\n' },
+      "app/text.ts",
+    ],
+    [
+      "a file after ! and a loader",
+      { "app/page.ts": 'require("!other-loader?a!./text.ts");\n' },
+      "app/text.ts",
+    ],
+    [
+      "a loader of the project after !",
+      { "app/page.ts": 'require("!./load.ts?a!other");\n' },
+      "app/load.ts",
+    ],
   ];
 
   it.each(reaching)("counts: %s", (_, files, named) => {
     const paths = pathsFor({ ...files, ...emptyFiles([named, "lost.ts"]) });
     expect(paths).toEqual(["lost.ts"]);
+  });
+
+  it.each<[string, Files]>([
+    ["files of a package.json", { "package.json": '{"files":["!./run.ts"]}' }],
+    ["a config", { "a.config.js": "x(['src', '!run.ts']);\n" }],
+    ["a quoted text in YAML", { "a.yml": 'paths:\n  - "!**/lib/run.ts"\n' }],
+    ["a path with a variable", { "a.config.js": "x(`!./lib/${name}.ts`);\n" }],
+  ])("doesn't count a path after ! in %s", (_, files) => {
+    const paths = pathsFor({
+      ...files,
+      ...emptyFiles(["run.ts", "lib/run.ts"]),
+    });
+    expect(paths).toEqual(expect.arrayContaining(["lib/run.ts", "run.ts"]));
   });
 
   it("leads on to what the named file imports", () => {

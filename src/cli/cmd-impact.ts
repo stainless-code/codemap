@@ -51,7 +51,7 @@ code of its call, each use without a call, and the steps behind the callers by
 name.
 
 Args:
-  <target>            Symbol name (exact, case-sensitive) OR file path, from
+  <target>            Symbol name (exact, case-sensitive), Class.method, OR file path, from
                       the current folder or the project (auto-detected by '/' or by matching an
                       indexed files.path row). Symbol homonyms (same name in
                       multiple files): unscoped walks union per-defining-file
@@ -158,9 +158,9 @@ about the whole list:
   not_everything_checked  No such call was found. "not_checked" says what else
                           could hide one: the same name on unknown objects or
                           on an interface that an object may stand in for, a
-                          function or its whole module passed on without a
-                          call, a function or class that creates an object
-                          with a function of the list, a .vue, .svelte,
+                          function, its whole module or its object passed on
+                          without a call, a function or class that creates an
+                          object with a function of the list, a .vue, .svelte,
                           .astro or .mdx file that imports one. codemap reads no calls in these files. The
                           note says so when --skip-via-base left callers out.
   depth                   The walk stopped at --depth.

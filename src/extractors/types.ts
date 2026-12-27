@@ -24,6 +24,7 @@ import type {
   ParsedTryCatch,
 } from "./behavioral";
 import type { ParsedJsxAttribute, ParsedJsxElement } from "./jsx";
+import type { Mock } from "./test-loaders";
 import type { ThisClassTracker } from "./this-class";
 
 export interface ComponentDetector {
@@ -115,6 +116,7 @@ export interface ExtractContext {
   readonly namedFunctions: WeakMap<object, NamedFunction>;
   readonly fieldValueAfter: WeakMap<object, number>;
   readonly valuesOfThenCallbacks: WeakMap<readonly ParamPattern[], ValueType>;
+  readonly mocks: Mock[];
 }
 
 export interface NamedFunction {

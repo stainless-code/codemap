@@ -10,8 +10,11 @@ const UNITS: ReadonlyMap<string | undefined, string> = new Map([
 ]);
 
 const MAX_MODULES = 3;
+const FEW_NAMES = 10;
 
 interface UnclearExport {
+  name: string;
+  defined_in: string;
   symbol_id: number;
   module: string;
   file_path: string;
@@ -19,7 +22,7 @@ interface UnclearExport {
 }
 
 const UNCLEAR_EXPORTS_SQL = `
-WITH params(path_prefix, only_functions, without_tests) AS (SELECT ?, ?, ?),
+WITH params(path_prefix, file_path, only_functions, without_tests) AS (SELECT ?, ?, ?, ?),
 whole AS MATERIALIZED (
   SELECT u.module, u.file_path, u.line_start
   FROM module_object_uses u CROSS JOIN params p
@@ -35,7 +38,7 @@ offered(module, path, name) AS (
   FROM re_export_chains
   WHERE from_file IN (SELECT module FROM whole) AND from_name != 'default'
 )
-SELECT s.id AS symbol_id, w.module, w.file_path, w.line_start
+SELECT s.id AS symbol_id, s.name, s.file_path AS defined_in, w.module, w.file_path, w.line_start
 FROM offered o
 CROSS JOIN params p
 CROSS JOIN symbols s ON s.name = o.name AND s.file_path = o.path AND s.scope_local_id = 0
@@ -45,6 +48,7 @@ WHERE s.is_exported = 1 AND s.kind NOT IN ('interface', 'type')
     s.kind = 'function' AND NOT EXISTS (SELECT 1 FROM calls c WHERE c.callee_symbol_id = s.id)
   ))
   AND substr(s.file_path, 1, length(p.path_prefix)) = p.path_prefix
+  AND p.file_path IN ('', s.file_path)
   AND NOT EXISTS (
     SELECT 1 FROM (
       SELECT e.file_path, e.name FROM exports e
@@ -63,7 +67,7 @@ WHERE s.is_exported = 1 AND s.kind NOT IN ('interface', 'type')
       SELECT 1 FROM module_object_uses u WHERE u.module = o.file_path AND u.name = o.name
     )
   )
-ORDER BY w.file_path, w.line_start`;
+ORDER BY w.file_path, w.line_start, w.module, s.file_path, s.line_start`;
 
 export function unclearExportsNotice(
   db: CodemapDatabase,
@@ -81,24 +85,36 @@ export function unclearExportsNotice(
   if (unit === undefined) return [];
   const valueOf = (wanted: string): QueryBindValue | undefined =>
     bindValues[params.findIndex(({ name }) => name === wanted)];
-  const unclear = readUserSql<UnclearExport>(db, UNCLEAR_EXPORTS_SQL, [
-    valueOf("path_prefix") ?? "",
+  const prefix = valueOf("path_prefix") ?? "";
+  const offers = readUserSql<UnclearExport>(db, UNCLEAR_EXPORTS_SQL, [
+    prefix,
+    valueOf("file_path") ?? "",
     Number(unit === "function"),
     Number(valueOf("count_test_imports") === 0),
   ]);
-  if (unclear.length === 0) return [];
-  const count = (rows: readonly UnclearExport[]): number =>
-    new Set(rows.map(({ symbol_id }) => symbol_id)).size;
+  if (offers.length === 0) return [];
+  const unclear = [
+    ...Map.groupBy(offers, ({ symbol_id }) => symbol_id).values(),
+  ].map(([first]) => first!);
   const modules = [...Map.groupBy(unclear, ({ module }) => module)].sort(
-    ([, a], [, b]) => count(b) - count(a),
+    ([, a], [, b]) => b.length - a.length,
   );
-  const places = modules.slice(0, MAX_MODULES).map(([module, rows]) => {
+  const total = unclear.length;
+  const isFile =
+    Boolean(valueOf("file_path")) ||
+    unclear.every(({ defined_in }) => defined_in === prefix);
+  const areNamed = isFile || total <= FEW_NAMES;
+  const shown = areNamed ? modules : modules.slice(0, MAX_MODULES);
+  const places = shown.map(([module, rows]) => {
     const { file_path, line_start } = rows[0]!;
-    return `${module} (${formatCount(count(rows))}) in ${file_path}:${line_start}`;
+    const names = areNamed
+      ? `: ${rows.map(({ name }) => name).join(", ")}`
+      : "";
+    return `${module} (${formatCount(rows.length)}${names}) in ${file_path}:${line_start}`;
   });
-  const more = modules.length - places.length;
-  const total = count(unclear);
+  const inOthers = total - shown.flatMap(([, rows]) => rows).length;
+  const others = modules.length - shown.length;
   return [
-    `${formatCount(total)} ${total === 1 ? `${unit} is` : `${unit}s are`} left out that may be unused. The code hands on the whole module as an object, so Codemap can't tell what is used of it: ${places.join(", ")}${more > 0 ? ` and ${formatCount(more)} more` : ""}.`,
+    `${formatCount(total)} ${total === 1 ? `${unit} is` : `${unit}s are`} left out that may be unused. The code hands on the whole module as an object, so Codemap can't tell what is used of it: ${places.join(", ")}${others > 0 ? ` and ${formatCount(inOthers)} in ${formatCount(others)} more ${others === 1 ? "module" : "modules"}` : ""}.`,
   ];
 }

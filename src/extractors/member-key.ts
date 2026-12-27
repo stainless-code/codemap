@@ -12,10 +12,13 @@ export function textInBrackets(node: MemberExpression): string | undefined {
   return node.computed ? stringText(node.property as Expression) : undefined;
 }
 
-export function keyInBrackets(node: MemberExpression): MemberKey | undefined {
-  const name = textInBrackets(node);
-  const start = node.property.start + 1;
-  const end = node.property.end - 1;
+export const keyInBrackets = (node: MemberExpression): MemberKey | undefined =>
+  node.computed ? quotedKey(node.property as Expression) : undefined;
+
+export function quotedKey(node: Expression): MemberKey | undefined {
+  const name = stringText(node);
+  const start = node.start + 1;
+  const end = node.end - 1;
   const isSameInSource = name?.length === end - start;
   return name && isSameInSource && !NOT_IN_A_PATH.test(name)
     ? { name, start, end }

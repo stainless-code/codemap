@@ -116,6 +116,30 @@ it("reads the name in a computed key, but not in a plain one", () => {
   expect(references.map(({ name }) => name)).toEqual(["f", "computed"]);
 });
 
+it.each<[string, string[]]>([
+  ["const { stop: end } = job;", ["stop"]],
+  ["({ stop: end } = job);", ["stop"]],
+  ["for (const { stop: end = null } of jobs) end();", ["stop"]],
+  ["function run({ job: { stop: end } }) {}", ["job", "stop"]],
+  ['const { "stop": end, ["go"]: start } = job;', ["stop", "go"]],
+  ["const { stop, [key]: other, ...rest } = job;", []],
+  ['import * as job from "./job";\nconst { stop: end } = job;', []],
+])(
+  "reads the member that a pattern takes under a new name: %s",
+  (code, keys) => {
+    const lines = code.split("\n");
+    expect(
+      extractFileData("/x.ts", code, "x.ts")
+        .references.filter(({ kind }) => kind === "member")
+        .map((row) => [
+          row.name,
+          lines[row.line_start - 1]!.slice(row.column_start, row.column_end),
+          row.is_write,
+        ]),
+    ).toEqual(keys.map((key) => [key, key, 0]));
+  },
+);
+
 describe("a property in brackets", () => {
   const members = (code: string) =>
     extractFileData("/x.ts", code, "x.ts")
@@ -132,7 +156,13 @@ describe("a property in brackets", () => {
     ["x[`run`];", [["run", "run", "read"]]],
     ['x?.["run"];', [["run", "run", "read", "optional"]]],
     ['x["run"] = 1;', [["run", "run", "write"]]],
-    ['({ a: x["run"] } = y);', [["run", "run", "write"]]],
+    [
+      '({ a: x["run"] } = y);',
+      [
+        ["a", "a", "read"],
+        ["run", "run", "write"],
+      ],
+    ],
     [
       'delete x["run"];',
       [
@@ -144,5 +174,31 @@ describe("a property in brackets", () => {
     ['x["a.b"]; x["#run"]; x[""]; x["\\x61"]; x[0]; x[k]; x[`a${k}`];', []],
   ])("%s", (code, expected) => {
     expect(members(code)).toEqual(expected);
+  });
+});
+
+describe("what the code takes out of an object in another way than x.name", () => {
+  it.each<[string, string | undefined]>([
+    ["const { a, b: c } = x;", '["a","b"]'],
+    ['x["a"];', '["a"]'],
+    ["x\n  .a;", '["a"]'],
+    ["(x as any).a;", '["a"]'],
+    ['spyOn(x, "a");', '["a"]'],
+    ["type T = typeof x;", "[]"],
+    ['typeof x === "object";', "[]"],
+    ["Object.keys(x);", "[]"],
+    ["for (const key in x) {}", "[]"],
+    ['"a" in x;', "[]"],
+    ["export { x as y };", "[]"],
+    ["x.a;", undefined],
+    ["x[key];", undefined],
+    ["const { a, ...others } = x;", undefined],
+    ["use(x);", undefined],
+    ["use({ ...x });", undefined],
+    ["Object.values(x);", undefined],
+  ])("%s", (code, taken) => {
+    const { references } = extractFileData("/x.ts", code, "x.ts");
+    const [object] = references.filter(({ name }) => name === "x");
+    expect(object?.taken_members).toBe(taken);
   });
 });

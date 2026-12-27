@@ -175,7 +175,7 @@ function describeNotChecked({
     ),
     ...module_passed_on.map(
       ({ name, uses, places, more_uses }) =>
-        `${name}: its whole module passed on ${uses}x: ${places.join(", ")}${more_uses === undefined ? "" : ` and ${more_uses} more`}`,
+        `${name}: its whole module or object passed on ${uses}x: ${places.join(", ")}${more_uses === undefined ? "" : ` and ${more_uses} more`}`,
     ),
     ...creators.map(
       ({ name, file_path, line_start }) =>

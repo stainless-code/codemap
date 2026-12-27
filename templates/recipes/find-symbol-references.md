@@ -44,6 +44,8 @@ codemap query --recipe find-symbol-references \
   --params name=extractFileData,file_path=src/parser.ts
 ```
 
+A message says why a list is empty, for example how many uses of a property are on objects whose class Codemap doesn't know. For a member of a class it also says so when the list has rows but can miss uses.
+
 If the list is cut at `row_limit`, a message names the total. `path_prefix=src/api/` lists the uses in one folder.
 
 Workflow for app-wide rename:
