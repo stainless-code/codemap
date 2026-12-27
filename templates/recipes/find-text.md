@@ -63,4 +63,4 @@ For other columns, or to join with coverage or Git history, search in your own S
 codemap query --text localStorage "SELECT file_path, line_start, symbol_name, text FROM hits"
 ```
 
-A project recipe works the same way: read `hits` in the SQL and declare a parameter `text`. Parameters named `regex`, `ignore_case`, `whole_word` and `in` set the options of the search.
+A project recipe works the same way: read `hits` in the SQL and declare a parameter `text`. As in every recipe, each parameter needs a `?` in the SQL, in the same order: `WITH params(text) AS (SELECT ?) SELECT file_path, line_start FROM hits`. Parameters named `regex`, `ignore_case`, `whole_word` and `in` set the options of the search.

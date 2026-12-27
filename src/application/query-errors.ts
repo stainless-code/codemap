@@ -40,6 +40,9 @@ function unknownMeasureColumn(message: string): string | undefined {
 const HITS_HINT =
   "`hits` has the places of a text search, for one query only. Add `--text <text>` before the SQL, or `texts` to the tool `query`. A recipe declares the parameter `text`.";
 
+const PLACEHOLDER_HINT =
+  "The SQL needs one `?` for each parameter of the recipe, in the same order, also for a parameter that only fills `hits`. For example: `WITH params(text) AS (SELECT ?) SELECT * FROM hits`.";
+
 const READ_ONLY_HINT =
   "Ad-hoc SQL is read-only: this statement would write to the index. Use a SELECT, WITH ... SELECT, VALUES, EXPLAIN or a read-only PRAGMA instead.";
 
@@ -58,6 +61,8 @@ export function enrichQueryError(
   }
   if (/more than one statement/i.test(message))
     return `${message}. ${batchHint}`;
+  if (/^too (many|few) parameter values/i.test(message))
+    return `${message}. ${PLACEHOLDER_HINT}`;
   const measure = unknownMeasureColumn(message);
   if (measure !== undefined) return measure;
   const missing = /^no such (table|column):\s*(.+)$/i.exec(message);

@@ -8,6 +8,7 @@ import type {
   VisitorObject,
 } from "oxc-parser";
 
+import { appendRows } from "../append-rows";
 import { offsetToLine } from "./offsets";
 import type { TierExtractor } from "./types";
 
@@ -157,7 +158,7 @@ function bodyHasThrow(
     for (const key of Object.keys(value)) {
       const val: unknown = Reflect.get(value, key);
       if (val && typeof val === "object") {
-        if (Array.isArray(val)) stack.push(...val);
+        if (Array.isArray(val)) appendRows(stack, val);
         else if ("type" in val && typeof val.type === "string") stack.push(val);
       }
     }
