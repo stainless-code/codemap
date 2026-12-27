@@ -3,6 +3,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { resolveCodemapConfig } from "../config";
+import { createTables } from "../db";
 import { configureResolver } from "../resolver";
 import { initCodemap } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
@@ -15,6 +16,7 @@ import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { tempDirs } from "../test-helpers/temp-dirs";
 import { runtimeIndexContext } from "./index-engine";
 import { inspectIndex } from "./index-inspection";
+import { isNewIndexFaster } from "./new-index-choice";
 import { runCodemapIndex } from "./run-index";
 
 installCodemapTestTeardown();
@@ -62,7 +64,7 @@ async function modeAfter(
 }
 
 describe("after many files changed, codemap", () => {
-  it("updates when the changed files hold less than a tenth", async () => {
+  it("updates when the changed files hold a small share of the bytes", async () => {
     const before = { ...files("small", 60, 100), ...files("large", 20, 4000) };
     const change = () => writeProjectFiles(root, files("small", 60, 100, "b"));
     expect(await modeAfter(before, change)).toBe("incremental");
@@ -70,10 +72,10 @@ describe("after many files changed, codemap", () => {
 
   it("makes a new index when they hold more, however few files that is", async () => {
     const before = {
-      ...files("large", 50, 1000),
+      ...files("large", 50, 2000),
       ...files("small", 1000, 100),
     };
-    const change = () => writeProjectFiles(root, files("large", 50, 1000, "b"));
+    const change = () => writeProjectFiles(root, files("large", 50, 2000, "b"));
     expect(await modeAfter(before, change)).toBe("full");
   });
 
@@ -83,14 +85,32 @@ describe("after many files changed, codemap", () => {
   });
 
   it("counts deleted files with their size, and new ones with the average", async () => {
-    const before = { ...files("old", 25, 100), ...files("kept", 475, 100) };
+    const before = { ...files("old", 40, 100), ...files("kept", 110, 100) };
     const swap = (count: number) => () => {
       rmSync(join(root, "old"), { recursive: true });
       writeProjectFiles(root, files("new", count, 100));
     };
-    expect(await modeAfter(before, swap(24))).toBe("incremental");
+    expect(await modeAfter(before, swap(19))).toBe("incremental");
     writeProjectFiles(root, before);
     rmSync(join(root, "new"), { recursive: true });
-    expect(await modeAfter(before, swap(25))).toBe("full");
+    expect(await modeAfter(before, swap(20))).toBe("full");
   });
+});
+
+it.each([
+  [1_000, 400],
+  [10_000, 2_000],
+  [40_000, 4_000],
+])("of %d files, %d changed ones are worth a new index", (count, limit) => {
+  const paths = Array.from({ length: count }, (_, i) => `${i}.ts`);
+  const db = openCodemapDatabase(":memory:");
+  createTables(db);
+  db.run(
+    `INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
+     SELECT value, '', 100, 1, 'ts', 0, 0 FROM json_each(?)`,
+    [JSON.stringify(paths)],
+  );
+  expect(isNewIndexFaster(db, paths.slice(1, limit))).toBe(false);
+  expect(isNewIndexFaster(db, paths.slice(0, limit))).toBe(true);
+  db.close();
 });
