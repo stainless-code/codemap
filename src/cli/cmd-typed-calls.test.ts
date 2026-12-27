@@ -248,15 +248,6 @@ describe("impact", () => {
       "called_via_base byConst",
     ]);
   });
-
-  it("says how many calls it can't tie to a definition", () => {
-    const { possible_calls } = impact("save", "store.ts");
-    expect(possible_calls).toEqual({ name: "*.save", count: 5 });
-    expect(codemap("impact", "save", "--direction", "up")).toContain(
-      "5 calls of *.save() could not be tied to a definition",
-    );
-    expect(impact("turn", "engine.ts").possible_calls).toBeUndefined();
-  });
 });
 
 describe("trace", () => {

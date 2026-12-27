@@ -4,6 +4,7 @@ import type {
   ImpactDirection,
   ImpactResult,
 } from "../application/impact-engine";
+import type { PossibleCalls } from "../application/possible-calls";
 import {
   readFreshLookup,
   reportQueryFreshness,
@@ -64,30 +65,41 @@ Flags:
                       explicit choices land in skipped_backends.
   --limit <N>         Cap total result rows. Default 500. Truncation reports
                       \`terminated_by: "limit"\` in summary.
-  --in <path>         Disambiguate symbol homonyms by defining file (prefix or
-                      exact — same rules as \`codemap show --in\`).
+  --in <path>         The definition in this file or folder, when several files
+                      define the name. A plain file name is enough when one of
+                      them has it. Without a match, the error names the files.
   --summary           Return only target + summary (skip per-node matches).
   --json              Emit the JSON envelope. Required for --summary
                       consumption in CI.
   --help, -h          Show this help.
 
 Output (JSON, all cases):
-  { "target": {...}, "direction": "...", "via": [...], "depth_limit": N,
+  { "warning"?: "Callers may be missing from this list. ...",
+    "target": {...}, "direction": "...", "via": [...], "depth_limit": N,
     "matches": [ {depth, direction, edge, kind, name?, file_path, line_start?}, ... ],
     "summary": { "nodes": N, "max_depth_reached": N, "by_kind": {...},
-                 "terminated_by": "depth|limit|exhausted" },
+                 "terminated_by": "depth|limit|callers_may_be_missing|exhausted" },
     "skipped_backends"?: [ {backend, reason}, ... ],
-    "skipped_scope"?: { "reason": "..." },
     "via_base"?: [ {member, file_path, line_start}, ... ],
-    "possible_calls"?: { "name": "*.save", "count": N } }
+    "possible_calls"?: {
+      "places": [ {caller_name, callee_name, file_path, line_start, calls, may_call}, ... ],
+      "more_places"?: N,
+      "steps": [ {name, file_path, calls, more_calls?, places}, ... ], "more_steps"?: N } }
 
 "line_start" is where the match itself is defined. For the line of each call:
 codemap query --recipe find-call-sites --params callee=<name>
 
 For a method: a caller through the interface it implements, or through the base
 method it overrides, has the edge "called_via_base", because the call may run
-another class. "possible_calls" counts the calls of that name whose class
-codemap can't tell, so no callers doesn't mean unused when it is there.
+another class.
+
+"exhausted" means that no call was left out. Passing a function on without a
+call is no caller: recipe find-symbol-references has all uses.
+"callers_may_be_missing" means that calls have the name of a function of the
+list, and codemap can't tell what they call. "possible_calls" has them: "places"
+are those in files that import the function, its class or its file, code before
+tests, 30 at most. "steps" counts the calls of each function in the whole
+project, up to 100. Read the places before you take the list for complete.
 
 A scoped (partial) index covers only the files earlier scoped runs needed; the
 walk needs edges for the whole tree, so impact refuses and asks for a complete
@@ -324,12 +336,6 @@ function renderTerminal(result: ImpactResult, summaryOnly: boolean): void {
       console.error(`# skipped backend "${s.backend}": ${s.reason}`);
     }
   }
-  if (result.skipped_scope !== undefined) {
-    console.error(`# skipped scope: ${result.skipped_scope.reason}`);
-  }
-  if (result.warning !== undefined) {
-    console.error(`# warning: ${result.warning}`);
-  }
   if (!summaryOnly) {
     for (const m of result.matches) {
       const label =
@@ -338,13 +344,27 @@ function renderTerminal(result: ImpactResult, summaryOnly: boolean): void {
     }
   }
   if (result.possible_calls !== undefined) {
-    const { name, count } = result.possible_calls;
-    console.log(
-      `# ${count} ${count === 1 ? "call" : "calls"} of ${name}() could not be tied to a definition`,
-    );
+    renderPossibleCalls(result.possible_calls);
   }
   console.log(
     `# nodes=${summary.nodes} max_depth=${summary.max_depth_reached} terminated_by=${summary.terminated_by}`,
+  );
+  if (result.warning !== undefined) console.log(`# ${result.warning}`);
+}
+
+function renderPossibleCalls(possible: PossibleCalls): void {
+  const { places, more_places, steps, more_steps } = possible;
+  if (places.length > 0) console.log("# possible_calls");
+  for (const place of places) {
+    const { caller_name, callee_name, file_path, line_start, may_call } = place;
+    console.log(
+      `  ${file_path}:${line_start} ${caller_name}: ${callee_name}() may call ${may_call.join(", ")}`,
+    );
+  }
+  if (more_places !== undefined)
+    console.log(`  and ${more_places} more places`);
+  console.log(
+    `# calls of that name on an unknown object: ${steps.map(({ name, calls, more_calls }) => `${name} ${calls}${more_calls ? "+" : ""}`).join(", ")}${more_steps === undefined ? "" : ` and ${more_steps} more functions`}`,
   );
 }
 

@@ -1,5 +1,7 @@
 import type { CodemapDatabase } from "../db";
 import { createClassMembers, memberNameOf } from "./class-members";
+import { findPossibleCalls, missingCallersWarning } from "./possible-calls";
+import type { PossibleCalls, WalkStep } from "./possible-calls";
 import { readSnapshot } from "./read-snapshot";
 import {
   graphEmptyWarning,
@@ -42,7 +44,11 @@ export interface ImpactTarget {
   matched_in: string[];
 }
 
-export type ImpactTermination = "depth" | "limit" | "exhausted" | "cycle";
+export type ImpactTermination =
+  | "depth"
+  | "limit"
+  | "callers_may_be_missing"
+  | "exhausted";
 
 export interface ImpactSummary {
   nodes: number;
@@ -52,6 +58,7 @@ export interface ImpactSummary {
 }
 
 export interface ImpactResult<Node extends ImpactNode = ImpactNode> {
+  warning?: string;
   target: ImpactTarget;
   direction: ImpactDirection;
   via: Array<"dependencies" | "calls" | "imports">;
@@ -62,15 +69,9 @@ export interface ImpactResult<Node extends ImpactNode = ImpactNode> {
     backend: "dependencies" | "calls" | "imports";
     reason: string;
   }>;
-  skipped_scope?: { reason: string };
   /** Members of a base class or interface that the target overrides or implements. */
   via_base?: { member: string; file_path: string; line_start: number }[];
-  /**
-   * For a class or interface member: calls with the same last name (`*.save`)
-   * whose class isn't known.
-   */
-  possible_calls?: { name: string; count: number };
-  warning?: string;
+  possible_calls?: PossibleCalls;
 }
 
 export interface FindImpactOpts {
@@ -86,18 +87,47 @@ const DEFAULT_DEPTH = 3;
 const DEFAULT_LIMIT = 500;
 const UNBOUNDED_DEPTH_SENTINEL = 1_000_000;
 
+export class ImpactScopeError extends Error {}
+
 export function findImpact(
   db: CodemapDatabase,
-  opts: FindImpactOpts,
+  { inPath, ...opts }: FindImpactOpts,
 ): ImpactResult {
-  const result = findWalkedImpact(db, opts);
-  return {
-    ...result,
-    matches: result.matches.map(({ symbolId: _symbolId, ...node }) => node),
-  };
+  return readSnapshot(db, () => {
+    const files = inPath ? definingFiles(db, opts.target, inPath) : undefined;
+    const { result, callers } = walkImpact(db, { ...opts, files });
+    const matches = result.matches.map(
+      ({ symbolId: _symbolId, ...node }) => node,
+    );
+    if (callers === undefined) return { ...result, matches };
+
+    const possibleCalls = findPossibleCalls(db, callers);
+    const warning = missingCallersWarning(
+      possibleCalls,
+      callers.objectCreators,
+    );
+    const { summary } = result;
+    return {
+      ...(warning !== undefined && {
+        warning: [warning, result.warning].filter(Boolean).join(" "),
+      }),
+      ...result,
+      matches,
+      summary: {
+        ...summary,
+        terminated_by:
+          warning !== undefined && summary.terminated_by === "exhausted"
+            ? "callers_may_be_missing"
+            : summary.terminated_by,
+      },
+      ...findReplacedMembers(db, result.target),
+      ...(possibleCalls !== undefined && { possible_calls: possibleCalls }),
+    };
+  });
 }
 
-interface WalkedImpactOpts extends FindImpactOpts {
+interface WalkedImpactOpts extends Omit<FindImpactOpts, "inPath"> {
+  /** Only the definitions in these files. */
   files?: readonly string[] | undefined;
 }
 
@@ -105,13 +135,13 @@ export function findWalkedImpact(
   db: CodemapDatabase,
   opts: WalkedImpactOpts,
 ): ImpactResult<WalkedNode> {
-  return readSnapshot(db, () => answerImpact(db, opts));
+  return readSnapshot(db, () => walkImpact(db, opts).result);
 }
 
-function answerImpact(
+function walkImpact(
   db: CodemapDatabase,
   opts: WalkedImpactOpts,
-): ImpactResult<WalkedNode> {
+): { result: ImpactResult<WalkedNode>; callers: CallerWalk | undefined } {
   const direction: ImpactDirection = opts.direction ?? "both";
   const viaOpt: ImpactBackend = opts.via ?? "all";
   const depthRaw = opts.depth ?? DEFAULT_DEPTH;
@@ -120,34 +150,7 @@ function answerImpact(
 
   let target = resolveTarget(db, opts.target);
   const { backends, skipped } = resolveBackends(viaOpt, target.kind);
-
-  if (
-    opts.inPath !== undefined &&
-    opts.inPath.length > 0 &&
-    target.kind === "symbol" &&
-    target.matched_in.length > 0
-  ) {
-    const scoped = filterMatchedInByInPath(target.matched_in, opts.inPath);
-    if (scoped.length === 0) {
-      const empty = emptyImpactResult({
-        target: { ...target, matched_in: scoped },
-        direction,
-        backends,
-        depthRaw,
-        depthLimit,
-        limit,
-        skipped,
-        skippedScope: {
-          reason: `inPath "${opts.inPath}" does not match any defining file for symbol "${target.name}"`,
-        },
-      });
-      const warning = graphEmptyWarning(readResolutionCoverage(db));
-      if (warning !== null) empty.warning = warning;
-      return empty;
-    }
-    target = { ...target, matched_in: scoped };
-  }
-  if (opts.files !== undefined) {
+  if (opts.files !== undefined && target.kind === "symbol") {
     const files = new Set(opts.files);
     target = {
       ...target,
@@ -160,21 +163,25 @@ function answerImpact(
   const allNodes: WalkedNode[] = [];
   let maxDepth = 0;
   let depthCapped = false;
-
-  const scoped =
-    opts.files !== undefined ||
-    (opts.inPath !== undefined && opts.inPath.length > 0);
+  let callers: CallerWalk | undefined;
 
   for (const dir of directions) {
     for (const backend of backends) {
-      const rows = walk(db, {
+      const walkOpts: WalkOpts = {
         target,
-        scoped,
+        scoped: opts.files !== undefined,
         direction: dir,
         backend,
         depthLimit,
         rowCap: limit + 1,
-      });
+      };
+      let rows: WalkedNode[];
+      if (backend !== "calls") rows = walkFileGraph(db, walkOpts);
+      else if (dir === "down") rows = walkCallees(db, walkOpts);
+      else {
+        callers = walkCallers(db, walkOpts);
+        rows = callers.nodes;
+      }
       for (const r of rows) {
         if (r.depth > maxDepth) maxDepth = r.depth;
         if (r.depth >= depthLimit) depthCapped = true;
@@ -219,27 +226,17 @@ function answerImpact(
     },
   };
   if (skipped.length > 0) result.skipped_backends = skipped;
-  if (directions.includes("up") && backends.includes("calls")) {
-    Object.assign(result, describeMember(db, target));
-  }
   if (matches.length === 0) {
     const warning = graphEmptyWarning(readResolutionCoverage(db));
     if (warning !== null) result.warning = warning;
   }
-  return result;
+  return { result, callers };
 }
 
-export const CALLS_ON_UNKNOWN_CLASS_SQL = `
-  FROM json_each(?) wanted
-  CROSS JOIN "references" r ON r.name = wanted.value AND r.kind = 'member'
-  CROSS JOIN calls c ON c.file_path = r.file_path
-    AND c.line_start = r.line_start AND c.column_start = r.column_start
-  WHERE c.callee_symbol_id IS NULL AND c.provenance = 'ast'`;
-
-function describeMember(
+function findReplacedMembers(
   db: CodemapDatabase,
   target: ImpactTarget,
-): Pick<ImpactResult, "via_base" | "possible_calls"> {
+): Pick<ImpactResult, "via_base"> {
   const files = new Set(target.matched_in);
   const members = (
     findDefinitions(db, [target.name]).get(target.name) ?? []
@@ -252,22 +249,13 @@ function describeMember(
       .flatMap(({ file_path, id }) => replacedBy(file_path, id))
       .map((base) => [base.id, base]),
   );
-  const { count } = db
-    .query<{ count: number }>(
-      `SELECT COUNT(DISTINCT c.id) AS count ${CALLS_ON_UNKNOWN_CLASS_SQL}`,
-    )
-    .get(JSON.stringify([target.name]))!;
+  if (bases.size === 0) return {};
   return {
-    ...(bases.size > 0 && {
-      via_base: [...bases.values()].map((base) => ({
-        member: `${base.parent_name}.${base.name}`,
-        file_path: base.file_path,
-        line_start: base.line_start,
-      })),
-    }),
-    ...(count > 0 && {
-      possible_calls: { name: `*.${target.name}`, count },
-    }),
+    via_base: [...bases.values()].map((base) => ({
+      member: `${base.parent_name}.${base.name}`,
+      file_path: base.file_path,
+      line_start: base.line_start,
+    })),
   };
 }
 
@@ -356,13 +344,6 @@ interface WalkOpts {
   rowCap: number;
 }
 
-function walk(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
-  if (opts.backend !== "calls") return walkFileGraph(db, opts);
-  return opts.direction === "up"
-    ? walkCallers(db, opts)
-    : walkCallees(db, opts);
-}
-
 function breadthFirst<T extends { node: string }>(
   seeds: { nodes: T[]; visited: Iterable<string> },
   opts: Pick<WalkOpts, "depthLimit" | "rowCap">,
@@ -424,6 +405,7 @@ const DEFINITION_SQL = `s.id, s.file_path, s.name, s.parent_name, ${KIND_SQL} AS
               ) AS is_member`;
 
 interface CallSite {
+  id: number;
   file_path: string;
   line_start: number;
   caller_name: string;
@@ -555,7 +537,7 @@ function findCallSites(
 ): CallSite[] {
   return db
     .query<CallSite>(
-      `SELECT c.file_path, c.line_start, c.caller_name, c.caller_symbol_id, c.callee_name,
+      `SELECT c.id, c.file_path, c.line_start, c.caller_name, c.caller_symbol_id, c.callee_name,
               c.callee_symbol_id, c.callee_resolution_kind,
               COALESCE(c.provenance = 'creates', 0) AS creates,
               ${KIND_SQL} AS callee_kind,
@@ -610,7 +592,32 @@ function isShared(definitions: Definition[]): boolean {
   return places.size > 1;
 }
 
-function walkCallers(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
+interface CallerWalk {
+  nodes: WalkedNode[];
+  steps: WalkStep[];
+  unknownBareCalls: Map<CallSite["id"], CallSite["callee_name"]>;
+  isCaller: (
+    call: Pick<CallSite, "file_path" | "caller_name" | "caller_symbol_id">,
+  ) => boolean;
+  objectCreators: number;
+}
+
+const callerNode = ({
+  file_path,
+  caller_symbol_id,
+  caller_name,
+}: Pick<CallSite, "file_path" | "caller_name" | "caller_symbol_id">): string =>
+  `${file_path}\0${caller_symbol_id ?? caller_name}`;
+
+const stepOf = (definition: Definition): WalkStep => ({
+  name: definition.name,
+  owner: isMemberKind(definition.kind)
+    ? (definition.parent_name ?? undefined)
+    : undefined,
+  file_path: definition.file_path,
+});
+
+function walkCallers(db: CodemapDatabase, opts: WalkOpts): CallerWalk {
   const { name: targetName, matched_in } = opts.target;
   const targetFiles = new Set(matched_in);
   const namesakes = findDefinitions(db, [targetName]).get(targetName) ?? [];
@@ -629,6 +636,16 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
   const targetIds = new Set(targets.map((definition) => definition.id));
   const isDefined = namesakes.some(isOwn);
   const { replacedBy } = createClassMembers(db);
+  const unknownBareCalls: CallerWalk["unknownBareCalls"] = new Map();
+  const callsByName = new Map<string, CallSite[]>();
+  const findCallsNamed = (names: ReadonlySet<string>): CallSite[] => {
+    const newNames = [...names].filter((name) => !callsByName.has(name));
+    for (const name of newNames) callsByName.set(name, []);
+    for (const call of findCallSites(db, "callee_name", newNames)) {
+      callsByName.get(call.callee_name)!.push(call);
+    }
+    return [...names].flatMap((name) => callsByName.get(name)!);
+  };
   const hop = (frontier: Caller[], depth: number): Caller[] => {
     const ids = new Set<number>();
     const members: Definition[] = [];
@@ -674,7 +691,7 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
         .map((base) => base.id),
     );
     const calls = [
-      ...findCallSites(db, "callee_name", names),
+      ...findCallsNamed(names),
       ...findCallSites(db, "callee_symbol_id", ids),
       ...findCallSites(db, "callee_symbol_id", baseIds),
     ];
@@ -693,11 +710,18 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
           (anywhere.has(call.callee_name) ||
             inFile.has(`${call.callee_name}\0${call.file_path}`) ||
             (isUnfollowedImport(call) && importable.has(call.callee_name))));
-      if (!isCalled) continue;
+      if (!isCalled) {
+        if (
+          call.callee_is_value ||
+          call.callee_resolution_kind === "unresolved"
+        )
+          unknownBareCalls.set(call.id, call.callee_name);
+        continue;
+      }
       const { caller_name: name, caller_symbol_id: symbolId, file_path } = call;
       if (symbolId !== null && targetIds.has(symbolId)) continue;
       const caller: Caller = {
-        node: `${file_path}\0${symbolId ?? name}`,
+        node: callerNode(call),
         name,
         file_path,
         symbolId,
@@ -744,7 +768,7 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
       rows.map((row) => row.name),
     ),
   );
-  return rows.map((row) => {
+  const nodes = rows.map((row) => {
     const node: WalkedNode = {
       depth: row.depth,
       direction: "up",
@@ -760,6 +784,29 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
     }
     return node;
   });
+
+  const callers = rows.filter(({ edge }) => edge !== "created_by");
+  const callerNodes = new Set(callers.map(({ node }) => node));
+  return {
+    nodes,
+    steps: [
+      ...targets.map(stepOf),
+      ...callers.flatMap(({ symbolId, depth }) => {
+        const definition = byId.get(symbolId);
+        return definition !== undefined && depth < opts.depthLimit
+          ? [stepOf(definition)]
+          : [];
+      }),
+    ],
+    unknownBareCalls,
+    isCaller: (call) =>
+      callerNodes.has(callerNode(call)) ||
+      (call.caller_symbol_id !== null && targetIds.has(call.caller_symbol_id)),
+    objectCreators: rows.filter(
+      ({ edge, symbolId }) =>
+        edge === "created_by" && byId.get(symbolId)?.kind !== "class",
+    ).length,
+  };
 }
 
 function definitionNode(definition: Definition): string {
@@ -973,44 +1020,35 @@ function walkFileGraph(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
   }));
 }
 
-function filterMatchedInByInPath(
-  matchedIn: string[],
+const MAX_NAMED_FILES = 10;
+
+function definingFiles(
+  db: CodemapDatabase,
+  rawTarget: string,
   inPath: string,
-): string[] {
-  if (looksLikeDirectory(inPath)) {
-    const prefix = inPath.endsWith("/") ? inPath : `${inPath}/`;
-    return matchedIn.filter((filePath) => filePath.startsWith(prefix));
+): string[] | undefined {
+  const target = resolveTarget(db, rawTarget);
+  if (target.kind === "file") return undefined;
+  const { name, matched_in } = target;
+  if (matched_in.length === 0) {
+    throw new ImpactScopeError(`No indexed file defines "${name}".`);
   }
-  return matchedIn.filter((filePath) => filePath === inPath);
+  const prefix = inPath.endsWith("/") ? inPath : `${inPath}/`;
+  const inScope = matched_in.filter((file) =>
+    looksLikeDirectory(inPath) ? file.startsWith(prefix) : file === inPath,
+  );
+  if (inScope.length > 0) return inScope;
+
+  const withFileName = matched_in.filter((file) => file.endsWith(`/${inPath}`));
+  if (withFileName.length === 1) return withFileName;
+  throw new ImpactScopeError(
+    withFileName.length === 0
+      ? `No file "${inPath}" defines "${name}". Use the path of a file that does: ${listFiles(matched_in)}.`
+      : `${withFileName.length} files called "${inPath}" define "${name}". Use the path of the one you mean: ${listFiles(withFileName)}.`,
+  );
 }
 
-function emptyImpactResult(opts: {
-  target: ImpactTarget;
-  direction: ImpactDirection;
-  backends: Array<"dependencies" | "calls" | "imports">;
-  depthRaw: number;
-  depthLimit: number;
-  limit: number;
-  skipped: Array<{
-    backend: "dependencies" | "calls" | "imports";
-    reason: string;
-  }>;
-  skippedScope: { reason: string };
-}): ImpactResult {
-  const result: ImpactResult = {
-    target: opts.target,
-    direction: opts.direction,
-    via: opts.backends,
-    depth_limit: opts.depthRaw,
-    matches: [],
-    summary: {
-      nodes: 0,
-      max_depth_reached: 0,
-      by_kind: {},
-      terminated_by: "exhausted",
-    },
-    skipped_scope: opts.skippedScope,
-  };
-  if (opts.skipped.length > 0) result.skipped_backends = opts.skipped;
-  return result;
+function listFiles(files: readonly string[]): string {
+  const more = files.length - MAX_NAMED_FILES;
+  return `${files.slice(0, MAX_NAMED_FILES).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
 }

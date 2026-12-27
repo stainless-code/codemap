@@ -372,7 +372,7 @@ describe("impact", () => {
     expect(cut.summary.terminated_by).toBe("limit");
     expect(
       impact("red", "--direction", "up", "--limit", "2").summary.terminated_by,
-    ).toBe("exhausted");
+    ).toBe("callers_may_be_missing");
   });
 });
 

@@ -76,7 +76,7 @@ import {
   refuseCommittedIndex,
 } from "./gate-limits";
 import type { GateLimits } from "./gate-limits";
-import { findImpact } from "./impact-engine";
+import { findImpact, ImpactScopeError } from "./impact-engine";
 import type { ImpactBackend, ImpactDirection } from "./impact-engine";
 import { PartialIndexError } from "./index-coverage";
 import { getCurrentCommit } from "./index-engine";
@@ -262,6 +262,7 @@ export function indexErrorStatus(error: unknown): ErrorStatus {
   if (error instanceof IndexBuildingError) return 503;
   if (error instanceof IndexLockHeldError) return 503;
   if (error instanceof PartialIndexError) return 400;
+  if (error instanceof ImpactScopeError) return 400;
   return error instanceof RecipeError ? 404 : 500;
 }
 

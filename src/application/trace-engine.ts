@@ -391,7 +391,6 @@ function findNeighbourhood(
   opts: {
     name: string;
     depth: number;
-    inPath?: string | undefined;
     /** Only the definitions in these files. */
     files?: readonly string[] | undefined;
   },
@@ -410,7 +409,6 @@ function findNeighbourhood(
     via: "calls",
     depth: opts.depth,
     limit: MAX_WALKED_NODES,
-    inPath: opts.inPath,
     files: opts.files,
   });
   const definitions = new Map(
@@ -686,9 +684,8 @@ export function composeNodeResult(opts: {
         {
           name: opts.name,
           depth: 1,
-          inPath: opts.inPath,
           files:
-            opts.kind === undefined
+            opts.kind === undefined && !opts.inPath
               ? undefined
               : [...new Set(matches.map(({ file_path }) => file_path))],
         },
