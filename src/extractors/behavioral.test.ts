@@ -103,6 +103,14 @@ class C {
   });
 });
 
+it("records decorators of parameters", () => {
+  const src = "class A { m(@dec x: number) {} }";
+  const { decorators } = extractFileData("/proj/x.ts", src, "x.ts");
+  expect(
+    decorators.map(({ name, target_kind }) => [name, target_kind]),
+  ).toEqual([["dec", "parameter"]]);
+});
+
 describe("decorator target_line_start", () => {
   it("matches the symbol start line for multi-line class and member targets", () => {
     const src = `function dec(..._a: unknown[]) {}

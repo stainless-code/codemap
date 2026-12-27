@@ -37,6 +37,15 @@ it("names the one type that can be left when a value may be missing", () => {
   ]);
 });
 
+it("keeps unions and intersections apart", () => {
+  const src = "function f(x: A & B): C | D { return x; }";
+  const { symbols } = extractFileData("/proj/x.ts", src, "x.ts");
+  expect(symbols.map(({ signature }) => signature)).toEqual([
+    "f(x): C | D",
+    "x: A & B",
+  ]);
+});
+
 it("leaves out a type made only of literals", () => {
   const src = `function text(): "ok" | false { return "ok"; }
 function count(): 0 | -1 { return 0; }`;

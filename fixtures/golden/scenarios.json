@@ -644,7 +644,7 @@
     {
       "id": "jsx-attributes-product-card",
       "prompt": "JSX attribute substrate on ProductCard",
-      "sql": "SELECT a.name, a.value_kind FROM jsx_attributes a JOIN jsx_elements e ON e.id = a.element_id WHERE e.file_path = 'src/components/shop/ProductCard.tsx' ORDER BY a.name"
+      "sql": "SELECT a.name, a.value_kind, a.value_text FROM jsx_attributes a JOIN jsx_elements e ON e.id = a.element_id WHERE e.file_path = 'src/components/shop/ProductCard.tsx' ORDER BY a.name"
     },
     {
       "id": "meta-fts5-enabled",
