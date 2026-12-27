@@ -65,7 +65,7 @@ Right answers of 3, and the median of the characters:
 
 **One answer was corrected after the run.** In `excalidraw-state-entry` all 9 sessions also named `TopErrorBoundary#componentDidCatch`, which copies every storage entry, and `#errorSplash`, which clears them. Both are true and were missing here, so they are now allowed. Before that each arm had 27 right answers and 6 wrong claims.
 
-**Limit 1 holds by its letter, limit 2 says it is noise.** Arm a has as many right answers as b and reads fewer characters. But it leads in 5 of 10 tasks, not 8, and without `nest-duplicate-route` the sums are 323,891 and 330,890. If the runs of each task are shuffled between a and b, a gap of this size comes up in 13 % of the cases. So the trial doesn't show that `search` should be the first way to find text.
+**Limit 1 holds by its letter, limit 2 says it is noise.** Arm a has as many right answers as b and reads fewer characters. But it leads in 5 of 10 tasks, not 8, and without `nest-duplicate-route` the sums are 323,891 and 330,890. If the runs of each task are shuffled between a and b, a gap of this size comes up in 13 % of the cases. So the trial doesn't show that `search` should be the first way to find text, and the texts of arm a were not adopted. The agent texts now say: `search` when you need the function around the hit next, your own search for the lines alone.
 
 What the logs say about `search`:
 

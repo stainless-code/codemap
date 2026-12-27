@@ -101,7 +101,7 @@ If the question matches any of these, use the index instead of grepping:
 
 - Reading implementation details you need to edit.
 - Reviewing logic, control flow, or business rules.
-- Searching for patterns the index doesn't capture (string literals inside function bodies, inline conditions, etc.).
+- Finding the lines that contain a text, such as a string, a comment or a condition. Use `codemap search '<text>'` when you need the function around the hit next, for example for `codemap impact`.
 
 ## Keeping the index fresh
 
