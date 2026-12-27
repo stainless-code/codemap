@@ -13,6 +13,7 @@ import { z } from "zod";
 import { codemapUserConfigSchema } from "../../../src/config-schema";
 import { header, sidebar } from "../navigation";
 import { facts, places } from "../pages/_home/content";
+import { data, opening, wall } from "../pages/_home/opening";
 import { questions } from "../pages/_home/questions";
 import {
   commandProblems,
@@ -152,6 +153,45 @@ function checkNavigation(): void {
   }
 }
 
+/** The lists of the wall belong together: one entry per function, one count per file. */
+function checkWall(): void {
+  const dots = data.perFile.reduce((sum, count) => sum + count, 0);
+  const { tests, changes, unused, error } = data.answers;
+  const lit = [
+    ...tests.dots,
+    ...changes.changedDots,
+    ...changes.addedDots,
+    ...unused.dots,
+    ...error.dots,
+  ];
+  const callers = [
+    ...wall.edges.flatMap((edges) => edges.map(({ from }) => from)),
+    ...Object.values(data.distances).flatMap((list) =>
+      list.map(([from]) => from),
+    ),
+  ];
+  const isIn = (end: number) => (place: number) => place >= 0 && place < end;
+  const rules: [boolean, string][] = [
+    [data.files.length === data.perFile.length, "one count per file"],
+    [wall.names.length === dots, "one name per function"],
+    [/^[0-3]+$/.test(data.flags), "only the flags 0 to 3"],
+    [data.flags.length === dots, "one flag per function"],
+    [wall.edges.length === dots, "one list of callers per function"],
+    [
+      callers.every(isIn(dots + data.files.length)),
+      "only callers that are a function or a file of the wall",
+    ],
+    [lit.every(isIn(dots)), "only lit dots that are on the wall"],
+    [opening.callers.size > 0, "callers for the first answer"],
+  ];
+  report(
+    "/",
+    rules
+      .filter(([holds]) => !holds)
+      .map(([, rule]) => `wall-data.json doesn't have ${rule}`),
+  );
+}
+
 function checkUnique(field: "title" | "description"): void {
   const seen = new Map<string, string>();
   for (const page of pages) {
@@ -223,6 +263,7 @@ const next = versionOfDeploy();
 const guides = sidebar.find((group) => group.label === "Guides")!.items;
 
 checkNavigation();
+checkWall();
 checkUnique("title");
 checkUnique("description");
 checkSettings();

@@ -4,12 +4,15 @@ import { contentHref } from "blume/components/content/base-href.ts";
 
 import Footer from "../components/blume/Footer.astro";
 import PageLayout from "../components/blume/PageLayout.astro";
+import { number } from "./_home/callers.ts";
 import { facts, places } from "./_home/content.ts";
+import { opening, start, wall } from "./_home/opening.ts";
 import Wall from "./_home/Wall.astro";
 
 const { config } = data;
 // The server sends /codemap to /codemap/. Every other address has no slash at the end.
 const homeUrl = `${config.site}${import.meta.env.BASE_URL.replace(/\/?$/, "/")}`;
+const headline = ["Who uses this?", "What breaks if I change it?"];
 const title = "Codemap: who uses this code, and what breaks if I change it";
 ---
 
@@ -23,7 +26,7 @@ const title = "Codemap: who uses this code, and what breaks if I change it";
   logo={config.logo}
   navigation={data.navigation}
   ogImage="/home.png"
-  ogImageAlt="Who uses this? What breaks if I change it? Below, a wall of dots, one for each function of excalidraw. The 1,230 callers of pointFrom are lit."
+  ogImageAlt={`${headline.join(" ")} Below, a wall of dots, one for each function and class of excalidraw, and the answer: ${number(opening.callers.size)} callers of ${wall.names[start]}.`}
   ogImageSize={{ width: 1200, height: 630 }}
   page={{ description: config.description, route: "/", title }}
   searchEnabled={config.search.enabled}
@@ -34,10 +37,10 @@ const title = "Codemap: who uses this code, and what breaks if I change it";
 >
   <section class="hero">
     <div class="intro">
-      <h1>Who uses this? <span>What breaks if I change it?</span></h1>
+      <h1>{headline[0]} <span>{headline[1]}</span></h1>
       <p>
         Codemap reads your code and then answers. This is a real project,
-        excalidraw: each dot is a function, a method or a class.
+        excalidraw: each dot is a function or a class.
         <span class="dots">{" Press one."}</span>
       </p>
     </div>
@@ -140,6 +143,10 @@ const title = "Codemap: who uses this code, and what breaks if I change it";
   h1 span {
     display: block;
     color: var(--cm-ghost);
+  }
+
+  .intro:has(+ :global(.wall:not([data-live]))) .dots {
+    display: none;
   }
 
   .intro p {

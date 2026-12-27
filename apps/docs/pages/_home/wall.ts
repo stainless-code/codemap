@@ -171,20 +171,21 @@ function createBoard(canvas: HTMLCanvasElement, zones: [string, number[]][]) {
       const color = light?.color ?? OFF;
       if (next[dot] === color) continue;
       next[dot] = color;
-      flipsAt[dot] = now + (light?.delay ?? Math.random() * 160);
+      flipsAt[dot] = isStill ? 0 : now + (light?.delay ?? Math.random() * 160);
       flipping.add(dot);
     }
     frame ||= requestAnimationFrame(step);
   }
 
   layOut();
-  new ResizeObserver(layOut).observe(canvas);
+  const observer = new ResizeObserver(layOut);
+  observer.observe(canvas);
   void document.fonts.ready.then(drawAll);
 
   return {
     isStill,
     show,
-    isLit: (dot: number) => next[dot] !== OFF,
+    release: () => observer.disconnect(),
     /** The dot under a point of the window. */
     find({ clientX, clientY }: PointerEvent | MouseEvent): number | undefined {
       const box = canvas.getBoundingClientRect();
@@ -223,22 +224,28 @@ function createBoard(canvas: HTMLCanvasElement, zones: [string, number[]][]) {
   };
 }
 
-export async function startWall(panel: HTMLElement): Promise<void> {
+type Key = keyof typeof questions;
+/** A key, or a name from the field. */
+type Question = Key | { name: string };
+
+/** Puts the board into the panel. The result answers one question after the other. */
+function createAnswers(
+  panel: HTMLElement,
+  data: WallData,
+): (question: Question) => void {
   const find = <T extends HTMLElement>(selector: string): T =>
     panel.querySelector<T>(selector)!;
-  const data = (await (await fetch(panel.dataset.src!)).json()) as WallData;
   const wall = readWall(data);
   const canvas = find<HTMLCanvasElement>("canvas");
   const board = createBoard(canvas, zonesOf(wall.files, wall.fileOf));
   const tip = find("[data-tip]");
-  const form = find<HTMLFormElement>("[data-find]");
-  const status = find("[data-status]");
+  const input = find<HTMLInputElement>("[data-find] input");
   const keys = [...panel.querySelectorAll<HTMLElement>("[data-key]")];
   const answers = [...panel.querySelectorAll<HTMLElement>("[data-answer]")];
   let distances = new Map<number, number>();
   let opening = 0;
 
-  function open(key: keyof typeof questions): void {
+  function open(key: Key): void {
     clearTimeout(opening);
     for (const button of keys) {
       button.setAttribute("aria-pressed", String(button.dataset.key === key));
@@ -247,13 +254,15 @@ export async function startWall(panel: HTMLElement): Promise<void> {
       answer.toggleAttribute("data-active", answer.dataset.answer === key);
     }
   }
-  /** Reads the open answer to a screen reader, in one piece. */
-  function announce(): void {
-    const answer = find("[data-active]");
-    const [value, text] = ["[data-number]", "[data-text]"].map((part) =>
-      answer.querySelector(part)!.textContent.trim().replace(/\s+/g, " "),
+  /** Reads the open question and its answer to a screen reader, in one piece. */
+  function announce(note = ""): void {
+    const parts = ["[data-question]", "[data-number]", "[data-text]"].map(
+      (part) => find(`[data-active] ${part}`).textContent,
     );
-    status.textContent = `${value} ${text}`;
+    find("[data-status]").textContent = [...parts, note]
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
   }
 
   function lightCallers(dot: number): ReturnType<typeof wall.ask> {
@@ -272,7 +281,7 @@ export async function startWall(panel: HTMLElement): Promise<void> {
     board.show(lights);
     return answer;
   }
-  function askCallers(dot: number): void {
+  function askCallers(dot: number, closestTo?: string): void {
     open("uses");
     const answer = lightCallers(dot);
     const [before, name, after] = callersText(wall, dot, answer);
@@ -281,18 +290,23 @@ export async function startWall(panel: HTMLElement): Promise<void> {
     find("[data-active] [data-number]").textContent = number(
       answer.callers.size,
     );
-    find("[data-active] [data-text]").replaceChildren(before, bold, after);
+    find("[data-active] [data-text]").replaceChildren(
+      before,
+      bold,
+      after,
+      closestTo ? ` This is the closest match to “${closestTo}”.` : "",
+    );
     find("[data-active] [data-command]").textContent = callersCommand(
       wall,
       dot,
       answer.callers.size,
     );
-    announce();
+    announce(`It is in ${wall.files[wall.fileOf[dot]!]}.`);
   }
 
   const start = Number(panel.dataset.start);
   const { tests, changes, unused, error } = data.answers;
-  const ask: Record<keyof typeof questions, () => void> = {
+  const lightAnswer: Record<Key, () => void> = {
     uses: () => askCallers(start),
     tests: () => board.show(board.sweep(tests.dots, BLUES[3]!)),
     changes: () =>
@@ -305,16 +319,6 @@ export async function startWall(panel: HTMLElement): Promise<void> {
     unused: () => board.show(board.sweep(unused.dots, BLUES[1]!)),
     error: () => board.show(board.sweep(error.dots, WHITE)),
   };
-  for (const button of keys) {
-    const key = button.dataset.key as keyof typeof questions;
-    button.addEventListener("click", () => {
-      distances = new Map();
-      open(key);
-      ask[key]();
-      announce();
-    });
-  }
-
   const hideTip = (): void => {
     tip.hidden = true;
   };
@@ -344,51 +348,34 @@ export async function startWall(panel: HTMLElement): Promise<void> {
   const byCallers = [...wall.names.keys()].sort(
     (a, b) => wall.edges[b]!.length - wall.edges[a]!.length,
   );
-  /** The name as typed, else a name that starts with it, else one that has it inside. */
+  /** The name as typed, else one that starts with it, else one that has it inside. */
   function dotNamed(text: string): number | undefined {
     const typed = text.toLowerCase();
-    const tests = [
-      (label: string, name: string) => label === text || name === text,
-      (label: string, name: string) => label === typed || name === typed,
-      (label: string, name: string) =>
-        label.startsWith(typed) || name.startsWith(typed),
-      (label: string) => label.includes(typed),
+    const matches: ((label: string, name: string) => boolean)[] = [
+      (label) => label === text,
+      (_, name) => name === text,
+      (label, name) =>
+        label.toLowerCase().startsWith(typed) ||
+        name.toLowerCase().startsWith(typed),
+      (label) => label.toLowerCase().includes(typed),
     ];
-    for (const [i, test] of tests.entries()) {
+    for (const isMatch of matches) {
       const found = byCallers.find((dot) =>
-        i === 0
-          ? test(wall.labels[dot]!, wall.names[dot]!)
-          : test(
-              wall.labels[dot]!.toLowerCase(),
-              wall.names[dot]!.toLowerCase(),
-            ),
+        isMatch(wall.labels[dot]!, wall.names[dot]!),
       );
       if (found !== undefined) return found;
     }
     return undefined;
   }
-  const input = form.querySelector("input")!;
-  const askTyped = (): void => {
-    const text = input.value.trim();
-    if (text === "") return;
+  function askName(text: string): void {
     const dot = dotNamed(text);
-    input.setCustomValidity(
-      dot === undefined ? "excalidraw has no function with this name" : "",
-    );
-    if (dot === undefined) input.reportValidity();
-    else askCallers(dot);
-  };
-  form.noValidate = true;
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    askTyped();
-  });
-  input.addEventListener("input", (event) => {
-    input.setCustomValidity("");
-    // A name that is picked from the list comes as one replacement, not as typing.
-    const { inputType } = event as InputEvent;
-    if (!inputType || inputType === "insertReplacementText") askTyped();
-  });
+    if (dot === undefined) {
+      input.setCustomValidity("excalidraw has no function with this name");
+      input.reportValidity();
+    } else {
+      askCallers(dot, wall.labels[dot] === text ? undefined : text);
+    }
+  }
   const names = new Set(
     byCallers.slice(0, 500).map((dot) => wall.labels[dot]!),
   );
@@ -401,5 +388,64 @@ export async function startWall(panel: HTMLElement): Promise<void> {
   } else {
     board.show(board.mark());
     opening = window.setTimeout(() => lightCallers(start), OPENING);
+  }
+  // The site changes pages without a reload, so nothing else stops these.
+  document.addEventListener(
+    "astro:before-swap",
+    () => {
+      clearTimeout(opening);
+      board.release();
+    },
+    { once: true },
+  );
+
+  return (question) => {
+    if (typeof question === "object") return askName(question.name);
+    distances = new Map();
+    open(question);
+    lightAnswer[question]();
+    if (question !== "uses") announce();
+  };
+}
+
+export async function startWall(panel: HTMLElement): Promise<void> {
+  let answer: ((question: Question) => void) | undefined;
+  let asked: Question | undefined;
+  /** Before the data is there, the last question waits for it. */
+  const ask = (question: Question): void => {
+    asked = question;
+    answer?.(question);
+  };
+  for (const button of panel.querySelectorAll<HTMLElement>("[data-key]")) {
+    button.addEventListener("click", () => ask(button.dataset.key as Key));
+  }
+  const form = panel.querySelector("form")!;
+  const input = form.querySelector("input")!;
+  const askTyped = (): void => {
+    const name = input.value.trim();
+    if (name !== "") ask({ name });
+  };
+  form.noValidate = true;
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    askTyped();
+  });
+  input.addEventListener("input", (event) => {
+    input.setCustomValidity("");
+    // A name that is picked from the list comes as one replacement, not as typing.
+    const { inputType } = event as InputEvent;
+    if (!inputType || inputType === "insertReplacementText") askTyped();
+  });
+
+  try {
+    const response = await fetch(panel.dataset.src!);
+    if (!response.ok) throw new Error(`${response.url}: ${response.status}`);
+    const data = (await response.json()) as WallData;
+    if (!panel.isConnected) return;
+    answer = createAnswers(panel, data);
+    if (asked) answer(asked);
+  } catch (error) {
+    console.error(error);
+    delete panel.dataset.live;
   }
 }

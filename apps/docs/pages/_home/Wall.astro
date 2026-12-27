@@ -1,23 +1,18 @@
 ---
 /**
  * The wall: every function of a real project is a dot, and five keys ask Codemap about it.
- * All five answers are in the HTML, so the panel says the same without scripts.
+ * All five answers are in the HTML. Without scripts, or when the data doesn't arrive, the
+ * panel lists them below a picture. `data-live` is on the panel while it can answer.
  */
 import { contentHref } from "blume/components/content/base-href.ts";
 import { withBase } from "blume/components/islands/base-path.ts";
 
-import type { WallData } from "./callers.ts";
-import { callersCommand, callersText, number, readWall } from "./callers.ts";
+import { callersCommand, callersText, number } from "./callers.ts";
+import { data, opening, start, wall } from "./opening.ts";
 import { questions } from "./questions.ts";
-import wallData from "./wall-data.json";
 import dataUrl from "./wall-data.json?url";
 
-const data = wallData as unknown as WallData;
-const wall = readWall(data);
 const { tests, changes, unused, error } = data.answers;
-
-const start = wall.names.indexOf(questions.uses.name);
-const opening = wall.ask(start);
 const [before, name, after] = callersText(wall, start, opening);
 
 const answers = [
@@ -69,20 +64,22 @@ const answers = [
 ---
 
 <div class="wall" data-wall data-src={dataUrl} data-start={start}>
+  <script data-astro-rerun is:inline>
+    document.querySelector("[data-wall]").dataset.live = "";
+  </script>
   <i class="screw"></i><i class="screw"></i><i class="screw"></i><i class="screw"></i>
   <div class="screen">
-    <noscript>
-      <img
-        alt={`A wall of dots. The callers of ${name} are lit.`}
-        class="picture"
-        height="892"
-        src={withBase("/wall.png")}
-        width="2480"
-      />
-    </noscript>
+    <img
+      alt={`A wall of dots. The callers of ${name} are lit.`}
+      class="picture"
+      height="892"
+      loading="lazy"
+      src={withBase("/wall.png")}
+      width="2480"
+    />
     <div class="board" data-board>
       <canvas
-        aria-label={`${number(wall.count)} dots, one for each function, method and class of excalidraw. The dots in the answer are lit.`}
+        aria-label={`${number(wall.count)} dots, one for each function and class of excalidraw. The dots in the answer are lit.`}
         role="img"></canvas>
       <p aria-hidden="true" class="tip" data-tip hidden></p>
     </div>
@@ -95,7 +92,7 @@ const answers = [
               data-active={i === 0 ? "" : undefined}
               data-answer={key}
             >
-              <h2>{label}</h2>
+              <h2 data-question>{label}</h2>
               <p class="number" data-number>
                 {number(value)}
               </p>
@@ -155,22 +152,6 @@ const answers = [
   </p>
 </div>
 
-<noscript>
-  <style is:inline>
-    .wall .answer.answer {
-      visibility: visible;
-      grid-area: auto;
-    }
-    .wall .answer.answer h2 {
-      display: block !important;
-    }
-    .dots,
-    .wall :is(.board, .keys, form) {
-      display: none;
-    }
-  </style>
-</noscript>
-
 <style>
   .wall {
     position: relative;
@@ -227,6 +208,11 @@ const answers = [
     padding-top: 0.875rem;
   }
 
+  .wall[data-live] .picture,
+  .wall:not([data-live]) :is(.board, .keys, form, .dots) {
+    display: none;
+  }
+
   .picture {
     width: 100%;
     height: auto;
@@ -272,26 +258,40 @@ const answers = [
     min-height: 6.5rem;
   }
 
-  /* `visibility`, not `display`: the longest answer sets the height for all. */
   .answer {
-    grid-area: 1 / 1;
+    position: relative;
     display: grid;
     grid-template-columns: 11rem 1fr;
     align-items: center;
     gap: 0.25rem 1.25rem;
   }
 
-  .answer:not([data-active]) {
+  /* `visibility`, not `display`: the longest answer sets the height for all. */
+  .wall[data-live] .answer {
+    grid-area: 1 / 1;
+  }
+
+  .wall[data-live] .answer:not([data-active]) {
     visibility: hidden;
   }
 
   .answer h2 {
-    display: none;
     grid-column: 1 / -1;
     margin: 1rem 0 0;
     font-size: 1rem;
     font-weight: 700;
     letter-spacing: -0.015em;
+  }
+
+  /* The pressed key shows the question already. */
+  .wall[data-live] .answer h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .number {

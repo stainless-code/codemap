@@ -4,12 +4,17 @@
  *   bun apps/docs/scripts/wall-data.ts <clone> <codemap>
  *
  * `<clone>` is a clone of excalidraw at the commit that the page shows, and `<codemap>`
- * the program of the release that answers. It asks `codemap impact` twice for every name
+ * the path to the program of the release that answers. The ports 7971 to 7976 have to be
+ * free. It asks `codemap impact` twice for every name
  * on the wall, for the direct and for all callers, so it takes 10 to 20 minutes. It writes
  * the file only when the page gets each of these answers right.
  *
- * `public/home.png` (shared links) and `public/wall.png` (without JavaScript) are pictures
- * of the first answer. When it changes, take them again.
+ * After a new run, check what doesn't come from the file:
+ *
+ * - `public/home.png` (shared links) and `public/wall.png` (without JavaScript) are pictures
+ *   of the first answer.
+ * - The text for `home.png` in `pages/index.astro` describes that picture.
+ * - `docs/benchmark.md`, "Numbers on the website", names the numbers of the wall.
  */
 import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
