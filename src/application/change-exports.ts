@@ -1,4 +1,5 @@
 import type { CodemapDatabase } from "../db";
+import { movedPaths } from "../git-changed";
 import type { ChangedFile } from "../git-changed";
 import type { Declaration } from "./change-declarations";
 
@@ -231,17 +232,14 @@ export function findNewImportCycles(
   db: CodemapDatabase,
   files: readonly ChangedFile[],
 ): ImportCycle[] {
-  const pathNow = new Map(files.map(({ before, after }) => [before, after]));
+  const moved = movedPaths(files);
   const before = new Set(
     baseDb
-      .query<{ file_path: string; kind: string }>(
-        "SELECT file_path, kind FROM module_cycles WHERE kind != 'type'",
+      .query<{ file_path: string }>(
+        "SELECT file_path FROM module_cycles WHERE kind != 'type'",
       )
       .all()
-      .map(
-        ({ file_path, kind }) =>
-          `${kind}\0${pathNow.get(file_path) ?? file_path}`,
-      ),
+      .map(({ file_path }) => moved.get(file_path) ?? file_path),
   );
   const cycles = new Map<number, ImportCycle>();
   for (const row of db
@@ -257,7 +255,7 @@ export function findNewImportCycles(
     )
     .all()) {
     const { cycle_id, file_path, kind, cycle_size, path } = row;
-    if (cycles.has(cycle_id) || before.has(`${kind}\0${file_path}`)) continue;
+    if (cycles.has(cycle_id) || before.has(file_path)) continue;
     cycles.set(cycle_id, { kind, files: cycle_size, path });
   }
   return [...cycles.values()];

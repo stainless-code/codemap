@@ -13,6 +13,7 @@ import type { QueryBindValue } from "./query-engine";
 import { getQueryRecipeParams } from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
 import type { RecipeParam } from "./recipes-loader";
+import { isRowIdentity } from "./row-identity";
 
 /**
  * Contract: [`.agents`/architecture → decision surface](../../docs/architecture.md#decision-surface-signal-ids-and-evidence-hashes).
@@ -268,15 +269,10 @@ export function validateSurfaceForVerify(
   }
   if (
     surface.recipe.identity !== undefined &&
-    surface.recipe.identity !== null
+    surface.recipe.identity !== null &&
+    !isRowIdentity(surface.recipe.identity)
   ) {
-    const identity = surface.recipe.identity as unknown;
-    if (
-      !Array.isArray(identity) ||
-      !identity.every((name) => typeof name === "string")
-    ) {
-      return "codemap verify: decision surface `recipe.identity` must be null or an array of column names.";
-    }
+    return 'codemap verify: decision surface `recipe.identity` must be null, an array of column names, or {"except": "<column>"}.';
   }
   if (!Array.isArray(surface.rows)) {
     return "codemap verify: decision surface has no `rows` array.";

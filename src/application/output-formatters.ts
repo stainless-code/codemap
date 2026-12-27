@@ -16,7 +16,11 @@ import {
 } from "../path-containment";
 import { CODEMAP_VERSION } from "../version";
 import { describeGateCount } from "./gate-changes";
-import { getQueryRecipeCatalogEntry } from "./query-recipes";
+import {
+  getQueryRecipeCatalogEntry,
+  getQueryRecipeGroup,
+} from "./query-recipes";
+import { countFindings } from "./row-groups";
 
 const LOCATION_COLUMNS = ["file_path", "path", "to_path", "from_path"] as const;
 
@@ -362,12 +366,14 @@ export type BadgeStyle = "markdown" | "json";
 
 interface BadgeOpts {
   rows: Record<string, unknown>[];
+  recipeId: string | undefined;
   isMeasured: boolean;
 }
 
 /** External: [shields.io endpoint badge](https://shields.io/badges/endpoint-badge), which ignores `count`. */
-function buildBadge({ rows, isMeasured }: BadgeOpts) {
-  const count = isMeasured ? rows.length : null;
+function buildBadge({ rows, recipeId, isMeasured }: BadgeOpts) {
+  const group = getQueryRecipeGroup(recipeId);
+  const count = isMeasured ? countFindings(rows, group).count : null;
   return {
     schemaVersion: 1,
     label: "codemap",
@@ -390,13 +396,13 @@ export function formatGateSarif(
   gates: GateFindingGroup[],
   notices: readonly string[],
 ): string {
-  const rules = gates.map(({ name, level, count, max }) => ({
-    id: `codemap.gate.${name}`,
-    name,
-    shortDescription: { text: name },
-    fullDescription: { text: `${name}: ${describeGateCount({ count, max })}` },
-    properties: { count, max },
-    defaultConfiguration: { level },
+  const rules = gates.map((gate) => ({
+    id: `codemap.gate.${gate.name}`,
+    name: gate.name,
+    shortDescription: { text: gate.name },
+    fullDescription: { text: `${gate.name}: ${describeGateCount(gate)}` },
+    properties: { count: gate.count, max: gate.max },
+    defaultConfiguration: { level: gate.level },
   }));
 
   const results = gates.flatMap(({ name, level, rows }) =>
@@ -422,6 +428,7 @@ interface GateFindingGroup {
   name: string;
   level: GateConfig["level"];
   count: number;
+  counted?: string;
   max: number;
   rows: Record<string, unknown>[];
 }

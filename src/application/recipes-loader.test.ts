@@ -699,6 +699,54 @@ describe("measure", () => {
   });
 });
 
+describe("group", () => {
+  const load = (block: string) =>
+    extractFrontmatterAndBody(`---\ngroup:\n${block}\n---\nbody\n`, {
+      id: "mine",
+      path: "mine.md",
+    }).group;
+
+  it("reads which rows are one finding, and its name", () => {
+    expect(
+      load("  column: cycle_id # the same in a cycle\n  noun: cycle"),
+    ).toEqual({
+      column: "cycle_id",
+      noun: "cycle",
+    });
+  });
+
+  it("rejects a missing or an unknown key", () => {
+    for (const block of [
+      "  column: cycle_id",
+      "  noun: cycle",
+      "  column: cycle_id\n  noun: cycle\n  things: cycles",
+    ]) {
+      expect(() => load(block)).toThrow(
+        'Recipe "mine" at mine.md: group needs the keys column and noun.',
+      );
+    }
+  });
+
+  it.each([
+    ["group", "group needs the keys column and noun"],
+    ["measure", "measure needs the keys column, things and path"],
+  ])("rejects %s with a value on the same line", (key, message) => {
+    for (const block of ["letter", "letter\n  column: letter"]) {
+      expect(() =>
+        extractFrontmatterAndBody(`---\n${key}: ${block}\n---\nbody\n`),
+      ).toThrow(message);
+    }
+  });
+
+  it("allows a comment after the key", () => {
+    expect(
+      extractFrontmatterAndBody(
+        "---\ngroup: # one per letter\n  column: letter\n  noun: letter\n---\nbody\n",
+      ).group,
+    ).toEqual({ column: "letter", noun: "letter" });
+  });
+});
+
 describe("extractFrontmatterAndBody — planner hints", () => {
   const params = [
     "params:",

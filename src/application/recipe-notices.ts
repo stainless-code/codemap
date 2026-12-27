@@ -15,12 +15,14 @@ import type { QueryBindValue } from "./query-engine";
 import { enrichQueryError } from "./query-errors";
 import {
   getQueryRecipeCatalogEntry,
+  getQueryRecipeGroup,
   getQueryRecipeParams,
 } from "./query-recipes";
 import { isListLimit } from "./recipe-params";
-import type { RecipeParam } from "./recipes-loader";
+import type { RecipeGroup, RecipeParam } from "./recipes-loader";
 import { checkRenameRecipe } from "./rename-recipe";
 import { topSpecifiers } from "./resolution-coverage";
+import { countFindings, countFindingsSql } from "./row-groups";
 import { findFilesLeftOutByInclude, leftOutFilesNotice } from "./unread-files";
 
 const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
@@ -39,11 +41,6 @@ const CUT_RECIPES: ReadonlySet<string> = new Set([
   "find-symbol-references",
 ]);
 
-const GROUP_COLUMNS: ReadonlyMap<string, string> = new Map([
-  ["clones", "group_id"],
-  ["duplicates", "body_hash"],
-]);
-
 export interface AnsweredQuery {
   sql: string;
   recipeId: string | undefined;
@@ -54,6 +51,11 @@ export interface AnsweredQuery {
 
 interface RecipeQuery extends AnsweredQuery {
   params: readonly RecipeParam[] | undefined;
+}
+
+interface ListQuery extends RecipeQuery {
+  recipeId: string;
+  group: RecipeGroup | undefined;
 }
 
 export interface AnswerNotices {
@@ -69,6 +71,7 @@ export function readAnswerNotices(
   try {
     const params =
       recipeId === undefined ? undefined : getQueryRecipeParams(recipeId);
+    const group = getQueryRecipeGroup(recipeId);
     const query = { sql, recipeId, params, bindValues, gaps };
     const { messages, notMeasured } = findAnswerNotices(
       db,
@@ -77,8 +80,8 @@ export function readAnswerNotices(
     );
     const cut =
       recipeId !== undefined &&
-      (CUT_RECIPES.has(recipeId) || GROUP_COLUMNS.has(recipeId))
-        ? cutNotice(db, { ...query, recipeId, changedFiles })
+      (CUT_RECIPES.has(recipeId) || group !== undefined)
+        ? cutNotice(db, { ...query, recipeId, group, changedFiles })
         : undefined;
     const refusal =
       recipeId === undefined
@@ -192,7 +195,8 @@ export function cutNotice(
     params = [],
     bindValues,
     changedFiles,
-  }: RecipeQuery & { recipeId: string },
+    group: rowGroup,
+  }: ListQuery,
   rows?: readonly unknown[],
 ): string | undefined {
   const limits = params.flatMap(({ name, no_limit = -1 }, index) => {
@@ -208,17 +212,14 @@ export function cutNotice(
   const [first] = limits;
   if (first === undefined) return undefined;
   const group = limits.every(({ name }) => name === "group_limit")
-    ? GROUP_COLUMNS.get(recipeId)
+    ? rowGroup
     : undefined;
   const countOf = (found: readonly unknown[]): number => {
     const counted =
       changedFiles === undefined
         ? found
         : filterRowsByChangedFiles([...found], changedFiles);
-    return group === undefined
-      ? counted.length
-      : new Set(counted.map((row) => (row as Record<string, unknown>)[group]))
-          .size;
+    return countFindings(counted, group).count;
   };
   const list = `(${sql.replace(/;\s*$/, "")}\n)`;
   const countWithout = (lifted: typeof limits): number => {
@@ -229,10 +230,11 @@ export function cutNotice(
     if (changedFiles !== undefined) {
       return countOf(db.query(`SELECT * FROM ${list}`).all(...values));
     }
-    const counted = group === undefined ? "*" : `DISTINCT ${group}`;
     return (
       db
-        .query<{ n: number }>(`SELECT COUNT(${counted}) AS n FROM ${list}`)
+        .query<{ n: number }>(
+          `SELECT ${countFindingsSql("listed", group)} AS n FROM ${list} listed`,
+        )
         .get(...values)?.n ?? 0
     );
   };
@@ -257,7 +259,7 @@ export function cutNotice(
   } catch {
     return undefined;
   }
-  const unit = group === undefined ? "rows" : "groups";
+  const unit = group === undefined ? "rows" : `${group.noun}s`;
   const where = changedFiles === undefined ? "" : " in changed files";
   const names = cutting
     .map(({ name, noLimit }) => `${name} (${noLimit} for all)`)

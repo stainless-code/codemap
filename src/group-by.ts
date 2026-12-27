@@ -26,6 +26,7 @@ export function groupRowsBy(
   rows: unknown[],
   bucketize: Bucketizer,
   noBucketLabel = "<no-owner>",
+  countRows = (list: readonly unknown[]): number => list.length,
 ): GroupedRow[] {
   const buckets = new Map<string, unknown[]>();
   for (const row of rows) {
@@ -45,7 +46,7 @@ export function groupRowsBy(
   }
 
   return [...buckets.entries()]
-    .map(([key, list]) => ({ key, count: list.length, rows: list }))
+    .map(([key, list]) => ({ key, count: countRows(list), rows: list }))
     .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
 }
 

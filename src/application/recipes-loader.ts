@@ -1,6 +1,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+import type { RowIdentity } from "./row-identity";
+
 /**
  * One agent-facing follow-up for the rows of a recipe's result. An answer
  * carries it once: `{{row.name}}` in a command names the column that the caller
@@ -35,6 +37,11 @@ export interface RecipeMeasure {
   things: string;
   path: string;
   name?: string;
+}
+
+export interface RecipeGroup {
+  column: string;
+  noun: string;
 }
 
 export type RecipeAnchor = "symbol" | "file" | "global";
@@ -106,10 +113,11 @@ export interface LoadedRecipe {
   actions: RecipeAction[] | undefined;
   params: RecipeParam[] | undefined;
   category?: string;
-  identity?: string[];
+  identity?: RowIdentity;
   anchor?: RecipeAnchor;
   plan?: RecipePlanHints;
   measure?: RecipeMeasure;
+  group?: RecipeGroup;
   source: "bundled" | "project";
   shadows: boolean;
 }
@@ -207,7 +215,17 @@ function readRecipe(
 
   const mdPath = join(dir, `${id}.md`);
   const md = existsSync(mdPath) ? readFileSync(mdPath, "utf8") : undefined;
-  const { actions, params, category, identity, anchor, plan, measure, body } =
+  const {
+    actions,
+    params,
+    category,
+    identity,
+    anchor,
+    plan,
+    measure,
+    group,
+    body,
+  } =
     md !== undefined
       ? extractFrontmatterAndBody(md, { id, path: mdPath })
       : { ...NO_FRONTMATTER, body: undefined };
@@ -225,6 +243,7 @@ function readRecipe(
     ...(anchor !== undefined && { anchor }),
     ...(plan !== undefined && { plan }),
     ...(measure !== undefined && { measure }),
+    ...(group !== undefined && { group }),
     source,
     shadows: false,
   };
@@ -333,10 +352,11 @@ interface RecipeFrontmatter {
   actions: RecipeAction[] | undefined;
   params: RecipeParam[] | undefined;
   category: string | undefined;
-  identity: string[] | undefined;
+  identity: RowIdentity | undefined;
   anchor: RecipeAnchor | undefined;
   plan: RecipePlanHints | undefined;
   measure: RecipeMeasure | undefined;
+  group: RecipeGroup | undefined;
 }
 
 const NO_FRONTMATTER: RecipeFrontmatter = {
@@ -347,6 +367,7 @@ const NO_FRONTMATTER: RecipeFrontmatter = {
   anchor: undefined,
   plan: undefined,
   measure: undefined,
+  group: undefined,
 };
 
 export function extractFrontmatterAndBody(
@@ -366,13 +387,14 @@ export function extractFrontmatterAndBody(
   const body = afterStart.slice(endMatch.index! + endMatch[0].length);
   const actions = parseActionsFromFrontmatter(fmText);
   const params = parseParamsFromFrontmatter(fmText);
-  const measure = scanFrontmatterBlock(fmText, "measure", (lines, start) => [
-    parseMeasure(lines, start, params, source),
-  ])?.[0];
+  const measure = parseMeasure(fmText, params, source);
+  const group = parseGroup(fmText, source);
   const identity =
     scanFrontmatterBlock(fmText, "identity", (lines, start) =>
       parseIdentityList(lines, start, source),
-    ) ?? measuredThingColumns(measure);
+    ) ??
+    measuredThingColumns(measure) ??
+    (group && { except: group.column });
   const rawCategory = fmText.match(/^category:[ \t]*([^\r\n]*)/m)?.[1];
   const category =
     rawCategory === undefined ? undefined : parseScalar(rawCategory);
@@ -388,6 +410,7 @@ export function extractFrontmatterAndBody(
     anchor,
     plan: parsePlanHintsFromFrontmatter(fmText, params, anchor, source),
     measure,
+    group,
     body,
   };
 }
@@ -561,21 +584,49 @@ function parseIdentityList(
   return columns;
 }
 
-function parseMeasure(
-  lines: string[],
-  startIdx: number,
-  params: readonly RecipeParam[] | undefined,
-  source: RecipeFile | undefined,
-): RecipeMeasure {
+function readKeys(
+  fm: string,
+  block: string,
+): Record<string, string> | undefined {
+  const lines = fm.split(/\r?\n/);
+  const start = lines.findIndex((line) => line.startsWith(`${block}:`));
+  if (start === -1) return undefined;
+  const sameLine = stripYamlComment(lines[start]!.slice(block.length + 1));
+  if (sameLine !== "") return {};
   const found = new Map<string, string>();
-  for (const line of lines.slice(startIdx)) {
+  for (const line of lines.slice(start + 1)) {
     if (/^[A-Za-z_]/.test(line)) break;
     const [, key, value] = line.match(/^\s+(\w+)\s*:\s*(.*)$/) ?? [];
     if (key !== undefined) {
       found.set(key, String(parseScalar(stripYamlComment(value!))));
     }
   }
-  const { column, things, path, name, ...unknown } = Object.fromEntries(found);
+  return Object.fromEntries(found);
+}
+
+function parseGroup(
+  fm: string,
+  source: RecipeFile | undefined,
+): RecipeGroup | undefined {
+  const keys = readKeys(fm, "group");
+  if (keys === undefined) return undefined;
+  const { column, noun, ...unknown } = keys;
+  if (!column || !noun || Object.keys(unknown).length > 0) {
+    throw new Error(
+      `${errorPrefix(source)}group needs the keys column and noun.`,
+    );
+  }
+  return { column, noun };
+}
+
+function parseMeasure(
+  fm: string,
+  params: readonly RecipeParam[] | undefined,
+  source: RecipeFile | undefined,
+): RecipeMeasure | undefined {
+  const keys = readKeys(fm, "measure");
+  if (keys === undefined) return undefined;
+  const { column, things, path, name, ...unknown } = keys;
   if (
     !column ||
     !things ||

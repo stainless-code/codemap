@@ -42,6 +42,7 @@ import type { PreparedQueryOptions } from "../application/query-freshness";
 import {
   buildRecipeScope,
   getQueryRecipeActionsRendered,
+  getQueryRecipeGroup,
   getQueryRecipeIdentity,
   getQueryRecipeParams,
   getQueryRecipeSql,
@@ -60,6 +61,7 @@ import type {
 import { tryRecordRecipeRun } from "../application/recipe-recency";
 import { assertAdHocSqlAllowed } from "../application/recipes-loader";
 import type { RecipeAction } from "../application/recipes-loader";
+import { countFindings } from "../application/row-groups";
 import { withRowKey } from "../application/row-identity";
 import { readsChurn } from "../application/scoped-index";
 import type { SearchRequest } from "../application/text-search";
@@ -1019,7 +1021,8 @@ Flags:
                           SQL, --changed-since and every output format; refuses --ephemeral,
                           --summary, --group-by, the baseline verbs and the --print-* inspection
                           flags. Re-running on an unchanged index rewrites the same bytes.
-  --summary               Print only the row count (no rows). With --json: {"count": N}. Without: count: N.
+  --summary               Print only the count (no rows). With --json: {"count": N}. Without: count: N.
+                          Recipes with several rows for one finding count findings: count: 2 cycles, 7 rows.
                           When Codemap doesn't have what the query needs (say, no coverage is
                           loaded), every count is null, in text "not measured".
                           With --group-by, output collapses to {"group_by": "<mode>", "groups": [{key, count}]}.
@@ -1688,7 +1691,13 @@ function runGroupedQuery(opts: {
     return;
   }
 
-  const grouped = groupRowsBy(rows, bucketize.fn, bucketize.noBucketLabel);
+  const group = getQueryRecipeGroup(opts.recipeId);
+  const grouped = groupRowsBy(
+    rows,
+    bucketize.fn,
+    bucketize.noBucketLabel,
+    (found) => countFindings(found, group).count,
+  );
   const counts = grouped.map(({ key, count }) => ({
     key,
     count: opts.summary && !opts.isMeasured ? null : count,

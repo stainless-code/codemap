@@ -53,7 +53,7 @@ Set `pr-comment: "false"` to turn the comment off.
 
 To start, `codemap gate --init --write` adds [two gates](/guides/gates#start-with-two-gates) to `.codemap/config.json`:
 
-- **New import cycles** (`circular-imports`, `error`): Which files are in an import cycle now and weren't before?
+- **New import cycles** (`circular-imports`, `error`): Which import cycles are new, or have a file that was in none before?
 - **New complex functions** (`functions-by-cognitive-complexity`, `warning`): Which functions have a cognitive complexity of 25 or more now and hadn't before?
 
 Commit this file, or one with [your own gates](/guides/gates).

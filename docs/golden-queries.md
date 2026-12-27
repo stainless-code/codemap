@@ -85,7 +85,7 @@ Some bundled recipes add optional **`reason`** (TEXT) and **`evidence_json`** (T
 
 - **Missing data** ([`missing-data.ts`](../src/application/missing-data.ts)), for recipes and ad-hoc SQL: `clones` is off, no coverage, no churn, no rules of the asked kind in the config. The tables after `FROM` / `JOIN` decide what a query needs; a table that an outer join (`LEFT`, `RIGHT`, `FULL`) can leave out is optional: ad-hoc SQL gets no message then, a recipe gets one but doesn't count as blind. A recipe about exports belongs in `EXPORT_RECIPES`, so that it names files with `module.exports`.
 - **Dead-code recipes**: `row_limit` cut the list, or imports of own packages can't be followed.
-- **Copied code** (`clones`, `duplicates`): `group_limit` cut the list. The column that names a group is in `GROUP_COLUMNS`.
+- **Copied code** (`clones`, `duplicates`): `group_limit` cut the list. The `group:` block of the recipe names the column.
 
 A gate throws, and `query --ci` exits 1, when the answer is blind (`isBlind`).
 

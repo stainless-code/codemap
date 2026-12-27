@@ -153,7 +153,7 @@ describe("the starter gates", () => {
       "src/a.ts": `import "./b";\nexport function a(n: number) { ${nested} }\n`,
       "src/b.ts": 'import "./a";\n',
     });
-    const counts = [2, 1];
+    const counts = [1, 1];
 
     const tried = gate("--base", start).changes.gates;
     expect(tried).toEqual(
