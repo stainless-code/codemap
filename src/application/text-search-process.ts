@@ -58,8 +58,10 @@ export async function searchTextInServer(
   else await new Promise<void>((start) => waiting.push(start));
   try {
     signal.throwIfAborted();
-    const maxLines = MAX_SERVER_LINES;
-    return await searchInChild({ config, request, maxLines }, signal);
+    return await searchInChild(
+      { config, request, maxLines: MAX_SERVER_LINES },
+      signal,
+    );
   } finally {
     const startNext = waiting.shift();
     if (startNext) startNext();

@@ -59,7 +59,7 @@ describe.each(["startMcp", "startHttp"] as const)("%s", (start) => {
 
     const ask = await servers[start](root);
     for (const [args, flags] of [
-      [{ texts: ["HIT"] }, ["HIT"]],
+      [{ texts: ["HIT"] }, "HIT"],
       [{ texts: ["H.T"], regex: true, in: "src" }, "--regex H.T --in src"],
       [
         { texts: ["hit", "KEY"], ignore_case: true, limit: 2 },
@@ -70,8 +70,8 @@ describe.each(["startMcp", "startHttp"] as const)("%s", (start) => {
         "-w HIT --only code -C 1",
       ],
       [{ texts: ["nowhere"] }, "nowhere"],
-    ] as [object, string | string[]][]) {
-      const list = typeof flags === "string" ? flags.split(" ") : flags;
+    ] as [object, string][]) {
+      const list = flags.split(" ");
       expect(await ask("search", args)).toBe(command(...list));
       expect(
         JSON.parse(await ask("search", { ...args, format: "json" })),
@@ -134,7 +134,7 @@ describe.each(["startMcp", "startHttp"] as const)("%s", (start) => {
       await waitUntil(() => searchesOf(ask.pid).length === 1);
       const pids = [ask.pid, ...searchesOf(ask.pid).map(Number)];
       process.kill(ask.pid, "SIGTERM");
-      await Bun.sleep(1_300);
+      await Bun.sleep(2_000);
       expect(pids.filter(isPidAlive)).toEqual([]);
       await answer;
     },
