@@ -53,15 +53,11 @@ Every text file of the project is searched for names of the files that no import
 
 Code and commands that load files by a pattern or a folder count too:
 
-- `import.meta.glob` and `globEager` of Vite, with one or several patterns, `!`, `base` and an alias such as `@/pages/**/*.tsx`, and `require.context` of webpack with its folder and expression: exactly the files that fit.
+- `import.meta.glob` and `globEager` of Vite, with one or several patterns, `!` and an alias such as `@/pages/**/*.tsx`, and `require.context` of webpack with its folder and expression: exactly the files that fit. With a variable in the pattern, all files below its fixed start count.
 - `import()` and `require()` of a path with variables: `` `./locales/${language}/${part}.ts` `` or `"./parts/" + name`. Each variable is one name, so `` `./${name}` `` means every file directly in that folder, and the `index` file of each folder in it.
-- Paths from the folder of the file or from the working folder: `join(__dirname, "setups", name, "setup.mjs")`, `new URL("./work.ts", import.meta.url)`, also over a `const` or an object of paths in the same file.
-- A folder or pattern that code reads with `readdir`, `glob`, `fast-glob`, `globby` or `Bun.Glob`, if the same file also imports or starts a file by a variable.
-- Settings that name files to load: `entities`, `migrations`, `subscribers`, `seeds`, `seeders`, `factories`, `entry` and `entryPoints` in code, and `dir` of `@fastify/autoload`.
-- Commands: `node jobs/nightly` runs `jobs/nightly/index.js`, `tsx jobs/*.ts` runs every file that fits. The same for `bun`, `deno`, `ts-node`, `nodemon`, `esbuild`, `tsup` and similar ones.
-- `handler` in a config or in code, with the path and the name of an export: `handler: src/jobs/clean.run` in `serverless.yml`.
-
-With a variable in a glob pattern, all files below its fixed start count. A pattern or folder that means the whole package, such as `**/*.ts`, names no file in particular and counts for nothing; one that spans several packages counts only for files that belong to none of them.
+- `join` and `resolve` of a path that starts at `__dirname` or `import.meta.dirname` and has a folder and a variable: `join(__dirname, "setups", name, "setup.mjs")`, also over a `const` or an object of paths in the same file.
+- Commands in a `package.json`, `project.json`, `deno.json`, YAML or TOML file, shell script, `Dockerfile`, `Makefile`, `Procfile` or `justfile`: `node jobs/nightly` runs `jobs/nightly/index.js`, `tsx jobs/*.ts` every file that fits. The same for `bun`, `deno`, `ts-node`, `nodemon`, `esbuild` and `tsup`. A pattern without a folder at the start, such as `**/*.ts`, counts for nothing.
+- `handler` in the same files, with a path and the name of an export: `handler: src/jobs/clean.run` in `serverless.yml`.
 
 - A name in an unreached file reaches nothing.
 - A comment, also one after code, or a document (`.md`, `.mdx`, `.txt`, `.rst`, ignore files, `CODEOWNERS`) loads nothing. The file stays in the list, with the place in `named_in`. Where it isn't certain that a text is a comment, it counts as a use. So does a comment that loads a file, such as `/** @type {import("./a").A} */`.
@@ -69,11 +65,20 @@ With a variable in a glob pattern, all files below its fixed start count. A patt
 
 ## What it can't know
 
-- A path or pattern that comes from a parameter, another file or a setting that isn't named above, and a folder that a framework or a plugin reads by itself, such as the `dirs` of a Vite plugin: name the files in `entryFiles`.
-- A folder that one file reads when another file loads what is in it, or when code only reads the texts.
+For files in these places, use `entryFiles`:
+
+- A path or pattern that comes from a parameter, another file or the working folder, and a folder that a framework or a plugin reads by itself, such as the `dirs` of a Vite plugin.
+- A folder or pattern that code reads and then loads: `readdir`, `glob`, `fast-glob`, `Bun.Glob`, `requireAll`, `requireDir`.
+- Folders and patterns in settings: `entities` and `migrations` of an ORM, `entry` of a build tool, `dir` of `@fastify/autoload`.
+- `import.meta.webpackContext`, the option `base` of `import.meta.glob`, and `jiti` or `tsImport` with a variable.
+- A path of fixed parts, such as `join(__dirname, "jobs", "work.js")`, when several files in the package have that name.
+- A command in code that names a folder, such as `spawn("node", ["jobs/nightly"])`, and a `handler` in code, such as an `sst.config.ts`.
 - A folder in a command that runs somewhere else, such as `cd packages/api && node jobs/nightly`. With the name of a file, `node jobs/nightly/index.js`, it is known.
 - A `handler` whose path starts in a folder that another key names, such as `CodeUri` in a template of AWS SAM.
-- `files` and `include` of a tsconfig or a `package.json`, and the patterns of linters, test tools and Knip, say what is checked or published, not what is used. Patterns there don't count, but a file that is named does.
+
+Other limits:
+
+- `files` and `include` of a tsconfig or a `package.json`, and the patterns of linters and test tools, say what is checked or published, not what is used. Patterns there don't count, but a file that is named does.
 - A string that names a folder and means the `index` file in it, such as `@site/src/components/Home`. An import of the folder is known.
 - A script that people start by hand is listed when only a comment or nothing names it.
 - Names count only as they are written: not with spaces, in other capital letters, through a linked folder, or with an alias that fits two files.

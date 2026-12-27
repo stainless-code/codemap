@@ -7,7 +7,7 @@ const CODE = /\.[cm]?[jt]sx?$/;
 const LOADS_A_FILE =
   /^\*[^]*(?:\bimport\(|@import\b)|^\/\s*<reference\b|@(?:jest|vitest)-environment\b/;
 const MARKUP = /\.(?:x?html?|svg|xml)$/;
-const HEADER_COMMENT = /\s*(\/\/[^\n]*|\/\*[^]*?\*\/)/gy;
+const HEADER_COMMENT = /\s*(?:\/\/[^\n]*|\/\*[^]*?\*\/)/gy;
 const HTML_COMMENT = /<!--[^]*?-->/g;
 const BLOCK_COMMENT = /(?<=^|\s)\/\*\*?\s[^]*?\*\//gm;
 const COMMENTED_LINE = /^\s*(?:\/\/|#(?!!))/;
@@ -25,7 +25,24 @@ export function createCommentCheck(
   path: string,
   text: string,
 ): (index: number) => boolean {
-  if (CODE.test(path)) return createCodeCheck(path, text);
+  const header = CODE.test(path) ? findSpans(text, HEADER_COMMENT) : [];
+  const headerEnd = header.at(-1)?.end ?? 0;
+  const notes = header.filter(
+    ({ start, end }) =>
+      !LOADS_A_FILE.test(text.slice(start, end).trim().slice(2)),
+  );
+  let isComment: ((index: number) => boolean) | undefined;
+  return (index) => {
+    if (index < headerEnd) return isInside(notes, index);
+    isComment ??= createFullCheck(path, text);
+    return isComment(index);
+  };
+}
+
+function createFullCheck(
+  path: string,
+  text: string,
+): (index: number) => boolean {
   const spans = findComments(path, text);
   const isRead = spans !== undefined;
   const comments =
@@ -33,39 +50,13 @@ export function createCommentCheck(
   return (index) => {
     if (isInside(comments, index)) return true;
     if (isRead) return false;
-    const line = lineBefore(text, index);
+    const line = text.slice(text.lastIndexOf("\n", index - 1) + 1, index);
     return COMMENTED_LINE.test(line) || COMMENT_AFTER_CODE.test(line);
-  };
-}
-
-function createCodeCheck(path: string, text: string) {
-  const firstBlock = text.indexOf("/*");
-  const header = [...text.matchAll(HEADER_COMMENT)];
-  const last = header.at(-1);
-  const headerEnd = last === undefined ? 0 : last.index + last[0].length;
-  const inHeader = header
-    .filter(({ 1: comment = "" }) => !LOADS_A_FILE.test(comment.slice(2)))
-    .map(({ 0: match, index }) => ({
-      start: index,
-      end: index + match.length,
-    }));
-  let comments: Span[] | undefined;
-  return (index: number): boolean => {
-    if (index < headerEnd) return isInside(inHeader, index);
-    const isAfterMark =
-      (firstBlock !== -1 && firstBlock < index) ||
-      lineBefore(text, index + 1).includes("//");
-    if (!isAfterMark) return false;
-    comments ??= findComments(path, text) ?? [];
-    return isInside(comments, index);
   };
 }
 
 const isInside = (spans: readonly Span[], index: number): boolean =>
   spans.some(({ start, end }) => start <= index && index < end);
-
-const lineBefore = (text: string, index: number): string =>
-  text.slice(text.lastIndexOf("\n", index - 1) + 1, index);
 
 function findComments(path: string, text: string): Span[] | undefined {
   const script = readScript(path, text);

@@ -1,324 +1,248 @@
+import { posix } from "node:path";
+
 import type {
-  Argument,
   CallExpression,
   Expression,
   ImportExpression,
-  NewExpression,
   Node,
-  Program,
 } from "oxc-parser";
 
 import { oxcParser } from "../lazy-packages";
 import { parseScript } from "../parse-script";
 import { readScript } from "./comments";
-import {
-  isGlob,
-  lookUpContext,
-  lookUpFolder,
-  lookUpGlob,
-  lookUpGlobs,
-  lookUpPath,
-} from "./file-lookups";
-import type { LookupsInOrder, Home } from "./file-lookups";
-import {
-  createPathText,
-  isJoin,
-  nameOf,
-  VARIABLE,
-  withFolder,
-} from "./path-text";
-import type { PathText } from "./path-text";
 
-export interface PatternPlace {
+export interface PatternUse {
   index: number;
-  lookups: LookupsInOrder;
+  places: string[][];
+  isNamed?: (path: string) => boolean;
 }
 
 interface Call {
-  index: number;
+  node: CallExpression | ImportExpression;
   name: string;
-  args: readonly Argument[];
-  node: CallExpression | NewExpression | ImportExpression;
+  args: readonly Node[];
 }
 
-interface Setting {
-  index: number;
-  name: string;
-  value: Node;
-}
+const VARIABLE = "\0";
+const ENDING = ".{ts,tsx,js,jsx,mts,mjs,cts,cjs}";
 
-const CODE_ENDING = /\.[cm]?[jt]sx?$/;
-const SETTING =
-  "entities|entitiesTs|migrations|subscribers|seeds|seeders|factories|entry|entryPoints";
-const FOLDER_LOADER =
-  "requireAll|requireDir|requireDirectory|loadFiles|loadFilesSync";
-const RUNNER =
-  "node|nodemon|bun|deno|tsx|ts-node(?:-esm|-dev|-script)?|babel-node|swc-node|vite-node|jiti|zx|esbuild|tsup|tsdown";
+const COMMAND =
+  /(?<![\w.-])(?:node|nodemon|bun|deno|tsx|ts-node|esbuild|tsup)[ \t"',[]+([^\n`&|;<>]*)/g;
+const HANDLER = /\bhandler["']?:\s*["']?([\w@./-]+)\.\w+/gi;
 
-const PLAIN_NAME = String.raw`\s*(?:\/\*[^*]*\*\/\s*)?(?:["'][^"'\n]*["']\s*[),]|\))`;
-const LOADER = String.raw`(?:import|require)(?=\((?!${PLAIN_NAME}))|require\.context|fork|Worker|jiti|tsImport|${FOLDER_LOADER}|(?:spawn|execFile)(?:Sync)?(?=\(\s*(?:process\.|["'\`](?:${RUNNER})["'\`]))|cwd(?=\(\)\s*(?:,\s*["'\`]|[}+]))|dirname(?=\(__filename)`;
-const AFTER_LOADER = String.raw`(?<=\b(?:${LOADER})\()`;
-const COMMAND_TEXT = String.raw`\s*["'\`](?:${RUNNER})(?:["'],\s*\[?\s*["']|[ \t][^"'\`\n]*\/)`;
-const PATH_SETTING = String.raw`(?<=\b(?:handler|${SETTING})["']?\s*:)\s*(?:[[{][^\]}]{0,300}?)?["'\`][^"'\`\n]*\/`;
+const LOADS_A_VARIABLE =
+  /\((?:(?<=\brequire\.context\()|(?<=\b(?:import|require)\()\s*(?:\/\*[^*]*\*\/\s*)?(?:`[^`]*\$|["'][^"'\n]*["']\s*\+))/;
+const JOINS_A_VARIABLE =
+  /\b(?:join|resolve)\([^()]*,\s*(?:[\w.]+\s*[,)+]|`[^`]*\$)/;
+const USED_META = /import\.meta\.(?:glob|dirname)/;
 
-// External: JavaScriptCore finds one character much faster than one of many words, so these start with one.
-const LOADER_CALL = new RegExp(String.raw`\(${AFTER_LOADER}`);
-const LOADER_SETTING = new RegExp(`:${PATH_SETTING}`);
-const ANY_CALL = new RegExp(
-  String.raw`\((?:${AFTER_LOADER}|(?=${COMMAND_TEXT}))`,
-);
-const ANY_SETTING = new RegExp(`:(?:${PATH_SETTING}|${COMMAND_TEXT})`);
-const HANDLER =
-  /:(?<=\b[Hh]andler["']?:)[ \t]*["']?([\w@./-]*[\w@-])\.\w+["']?(?=[\s,}]|$)/g;
-const IS_PATH = /^[^\s:()]+$/;
-const USED_META = /import\.meta\.(?:glob|webpackContext|url|dir|filename|path)/;
-const LOADED_SETTING = new RegExp(`^(?:${SETTING})$`);
-const LOADS_FOLDER = new RegExp(`^(?:${FOLDER_LOADER})$`);
-const LOADS_MODULE = /^(?:import|require(?:\.resolve)?|jiti|tsImport)$/;
-const STARTS_FILE = /^(?:(?:\w+\.)?fork|Worker)$/;
-const STARTS_PROCESS = /^(?:\w+\.)?(?:execFile|spawn)(?:Sync)?$/;
-const READS_FOLDER = /(?:^|\.)(?:opendir|readdir)(?:Sync)?$/;
-const READS_GLOB =
-  /(?:^|\.)(?:fg|fastGlob|glob|globby|globbySync|globSync)(?:\.\w+)?$/;
-const SCANS_GLOB = /\.scan(?:Sync)?$/;
-const CONFIG_OF_A_CHECKER = /(?:^|\/)\.?knip\.[^/]*$/;
-const IS_RUNNER = new RegExp(`^(?:${RUNNER})$`);
-const COMMAND = new RegExp(
-  String.raw`(?<![\w.-])(?:${RUNNER})(?:["'],\s*\[?\s*["']([^"'\n]*)["']|[ \t]+(?:\\?["'])?([^\n"'\`&|;<>]*))`,
-  "g",
-);
-
-export const mayLoadFiles = (code: string): boolean =>
-  code.includes("__dirname") ||
-  code.includes("child_process") ||
-  (code.includes("import.meta.") && USED_META.test(code)) ||
-  ANY_CALL.test(code) ||
-  ANY_SETTING.test(code);
-
-const mayLoadByPattern = (code: string): boolean =>
-  code.includes("__dirname") ||
-  USED_META.test(code) ||
-  LOADER_CALL.test(code) ||
-  LOADER_SETTING.test(code);
-
-export function* findInText(
-  text: string,
-  home: Home,
-  isPathOnly: boolean,
-): Generator<PatternPlace> {
-  for (const { 1: argument, 2: rest = "", index } of text.matchAll(COMMAND)) {
-    for (const word of (argument ?? rest).split(/[\s\\]+/)) {
-      if (word.startsWith("-") || !IS_PATH.test(word)) continue;
-      if (isPathOnly && !word.includes("/")) continue;
-      const lookUp = isGlob(word) ? lookUpGlob : lookUpPath;
-      yield { index, lookups: lookUp(word, home, "process") };
+export function* findCommandWords(text: string) {
+  for (const { 1: rest = "", index } of text.matchAll(COMMAND)) {
+    for (const part of rest.split(/\s+/)) {
+      const word = /^["'\\[]*([\w./*{@][^"'\\]*)/.exec(part)?.[1];
+      if (word !== undefined) yield { index, word };
     }
   }
-  for (const { 1: path = "", index } of text.matchAll(HANDLER)) {
-    if (isPathOnly && !path.includes("/")) continue;
-    yield { index, lookups: lookUpPath(path, home, "process") };
-  }
 }
 
-export function findInCode(
+export const findHandlers = (text: string) =>
+  [...text.matchAll(HANDLER)].map(({ 1: word = "", index }) => ({
+    index,
+    word,
+  }));
+
+const mayUsePatterns = (code: string): boolean =>
+  (code.includes("import.meta.") && USED_META.test(code)) ||
+  (code.includes("__dirname") && JOINS_A_VARIABLE.test(code)) ||
+  LOADS_A_VARIABLE.test(code);
+
+export function findPatterns(
   path: string,
-  source: string,
-  home: Home,
-): PatternPlace[] {
-  if (CONFIG_OF_A_CHECKER.test(path) || !mayLoadByPattern(source)) return [];
-  const script = readScript(path, source);
+  text: string,
+  packageFolder: string,
+): PatternUse[] {
+  const script = mayUsePatterns(text) ? readScript(path, text) : undefined;
   if (script === undefined) return [];
-  const { program, errors } = parseScript("a", script.code, {
-    lang: script.lang,
-  });
-  if (errors.length > 0) return [];
-  const { calls, settings, constants } = collect(program);
-  const read = createPathText(constants);
-  const isLoader = calls.some((call) => loadsAnyFile(call, read));
-  const isAutoloader = source.includes("autoload");
-  return [
-    ...calls.flatMap((call) =>
-      [
-        ...findLoaded(call, read, home),
-        ...(isLoader ? findRead(call, read, home) : []),
-      ].map((lookups) => ({ index: call.index, lookups })),
-    ),
-    ...settings
-      .filter(
-        ({ name }) =>
-          LOADED_SETTING.test(name) || (isAutoloader && name === "dir"),
-      )
-      .flatMap(({ index, value }) =>
-        findInSetting(value, read, home).map((lookups) => ({ index, lookups })),
-      ),
-  ];
-}
-
-function collect(program: Program) {
+  const { program } = parseScript("a", script.code, { lang: script.lang });
   const calls: Call[] = [];
-  const settings: Setting[] = [];
   const constants = new Map<string, Expression | null>();
-  const onCall = (node: CallExpression | NewExpression): void => {
-    const { start: index, arguments: args } = node;
-    calls.push({ index, name: nameOf(node.callee), args, node });
-  };
   new (oxcParser().Visitor)({
-    CallExpression: onCall,
-    NewExpression: onCall,
+    CallExpression: (node) => {
+      calls.push({ node, name: nameOf(node.callee), args: node.arguments });
+    },
     ImportExpression: (node) => {
-      const { start: index, source } = node;
-      calls.push({ index, name: "import", args: [source], node });
+      calls.push({ node, name: "import", args: [node.source] });
     },
-    Property: ({ start: index, key, value }) => {
-      const name = key.type === "Literal" ? String(key.value) : nameOf(key);
-      settings.push({ index, name, value });
-    },
-    VariableDeclaration: ({ kind, declarations }) => {
-      for (const { id, init } of declarations) {
-        if (id.type !== "Identifier") continue;
-        const isOnlyOne = kind === "const" && !constants.has(id.name);
-        constants.set(id.name, isOnlyOne ? init : null);
-      }
+    VariableDeclarator: ({ id, init }) => {
+      if (id.type !== "Identifier") return;
+      constants.set(id.name, constants.has(id.name) ? null : init);
     },
   }).visit(program);
-  return { calls, settings, constants };
-}
-
-function loadsAnyFile({ name, args: [first] }: Call, read: PathText): boolean {
-  if (first === undefined) return false;
-  const text = read.text(first);
-  if (LOADS_MODULE.test(name) || STARTS_FILE.test(name)) {
-    return text === undefined || text.includes(VARIABLE);
-  }
-  return (
-    STARTS_PROCESS.test(name) &&
-    (nameOf(first) === "process.execPath" ||
-      (text !== undefined && IS_RUNNER.test(text)))
+  const reader = createReader(constants);
+  const folder = posix.dirname(path);
+  const toPlaces = (glob: string) => placesOf(glob, folder, packageFolder);
+  return calls.flatMap((call) =>
+    readCall(call, reader, toPlaces, folder).map((use) => ({
+      index: call.node.start,
+      ...use,
+    })),
   );
 }
 
-function findLoaded(
-  { name, args, node }: Call,
-  read: PathText,
-  home: Home,
-): LookupsInOrder[] {
-  const [first, second, third] = args;
-  if (name.startsWith("import.meta.glob")) {
-    const base = read.text(read.option(second, "base"));
-    const texts = read.texts(first);
-    return lookUpGlobs(
-      base === undefined ? texts : texts.map((text) => inBase(base, text)),
-      home,
-    );
+function readCall(
+  { node, name, args: [first, second, third] }: Call,
+  { textOf, valueOf }: ReturnType<typeof createReader>,
+  toPlaces: (glob: string) => string[],
+  folder: string,
+): Omit<PatternUse, "index">[] {
+  if (first === undefined) return [];
+  if (/^import\.meta\.glob(?:Eager)?$/.test(name)) {
+    const list = valueOf(first);
+    const items = list?.type === "ArrayExpression" ? list.elements : [first];
+    const globs = items.map((item) => belowVariable(textOf(item)));
+    const excluded = globs
+      .filter((glob) => glob.startsWith("!"))
+      .flatMap((glob) => toPlaces(glob.slice(1)).map((place) => `!${place}`));
+    return globs.map((glob) => ({
+      places: toPlaces(glob).map((place) => [place, ...excluded]),
+    }));
   }
   if (name === "require.context") {
-    return findInContext(first, second, third, read, home);
-  }
-  if (name === "import.meta.webpackContext") {
-    const isDeep = read.option(second, "recursive");
-    return findInContext(
-      first,
-      isDeep,
-      read.option(second, "regExp"),
-      read,
-      home,
+    const text = textOf(first);
+    const isDeep = !(second?.type === "Literal" && second.value === false);
+    const names = third?.type === "Literal" ? third.value : undefined;
+    const start = posix.join(
+      text.startsWith(".")
+        ? posix.join("/", folder, text)
+        : text.replace(/^[^/]*/, ""),
+      "/",
     );
+    const nameIn = (path: string) =>
+      `./${path.slice(path.indexOf(start) + start.length)}`;
+    return [
+      {
+        places: toPlaces(asGlob(text)).map((place) => [
+          `${place}/${isDeep ? "**" : "*"}`,
+        ]),
+        isNamed: (path) =>
+          !(names instanceof RegExp) || nameIn(`/${path}`).search(names) !== -1,
+      },
+    ];
   }
-  if (LOADS_FOLDER.test(name)) {
-    return args
-      .flatMap((arg) => read.texts(arg))
-      .map((text) =>
-        isGlob(text)
-          ? lookUpGlob(text, home, "process")
-          : lookUpFolder(text, home),
-      );
+  if (first.type !== "Literal" && /^(?:import|require)$/.test(name)) {
+    return [{ places: toPlaces(asGlob(textOf(first))).map(withEndings) }];
   }
-  if (LOADS_MODULE.test(name)) {
-    const text = first?.type === "Literal" ? undefined : read.text(first);
-    return text === undefined ? [] : [lookUpPath(text, home, "module")];
-  }
-  if (STARTS_FILE.test(name)) {
-    const text = read.text(first);
-    return text === undefined ? [] : [lookUpPath(text, home, "process")];
-  }
-  if (isJoin(name) || name === "URL") {
-    const text = read.text(node);
-    if (text === undefined) return [];
-    if (text.includes(VARIABLE) && !CODE_ENDING.test(text)) return [];
-    return [lookUpPath(text, home, "process")];
-  }
-  return [];
+  const joined = isJoin(name) ? textOf(node) : "";
+  return /^\.[^]*\w/.test(joined)
+    ? [{ places: toPlaces(asGlob(joined)).map(withEndings) }]
+    : [];
 }
 
-function findInContext(
-  folder: Node | undefined,
-  isDeep: Node | undefined,
-  names: Node | undefined,
-  read: PathText,
-  home: Home,
-): LookupsInOrder[] {
-  const text = read.text(folder);
-  if (text === undefined) return [];
-  const deep = read.valueOf(isDeep);
-  const pattern = read.valueOf(names);
-  return [
-    lookUpContext(
-      text,
-      home,
-      !(deep?.type === "Literal" && deep.value === false),
-      pattern?.type === "Literal" && pattern.value instanceof RegExp
-        ? new RegExp(pattern.value.source, pattern.value.flags.replace("g", ""))
-        : undefined,
-    ),
-  ];
+function createReader(constants: ReadonlyMap<string, Expression | null>) {
+  function valueOf(node: Node | null | undefined, depth = 0): Node | undefined {
+    if (node == null || depth > 9) return undefined;
+    if (node.type === "Identifier") {
+      return valueOf(constants.get(node.name), depth + 1);
+    }
+    if (node.type !== "MemberExpression") return node;
+    const object = valueOf(node.object, depth + 1);
+    if (object?.type !== "ObjectExpression") return undefined;
+    for (const one of object.properties) {
+      if (one.type === "Property" && nameOf(one.key) === nameOf(node.property))
+        return valueOf(one.value, depth + 1);
+    }
+    return undefined;
+  }
+
+  function textOf(from: Node | null | undefined, depth = 0): string {
+    if (from == null || depth > 9) return VARIABLE;
+    if (/^(?:__dirname|import\.meta\.dirname)$/.test(nameOf(from))) return ".";
+    const node = valueOf(from);
+    const read = (part: Node | undefined) => textOf(part, depth + 1);
+    switch (node?.type) {
+      case "Literal": {
+        return typeof node.value === "string" ? node.value : VARIABLE;
+      }
+      case "TemplateLiteral": {
+        const { quasis, expressions } = node;
+        return quasis
+          .map(
+            ({ value }, i) =>
+              value.cooked +
+              (i < expressions.length ? read(expressions[i]) : ""),
+          )
+          .join("");
+      }
+      case "BinaryExpression": {
+        return node.operator === "+"
+          ? read(node.left) + read(node.right)
+          : VARIABLE;
+      }
+      case "CallExpression": {
+        return isJoin(nameOf(node.callee))
+          ? node.arguments.map(read).join("/")
+          : VARIABLE;
+      }
+      default: {
+        return VARIABLE;
+      }
+    }
+  }
+
+  return { textOf, valueOf };
 }
 
-function findRead(
-  { name, args: [first, second], node }: Call,
-  read: PathText,
-  home: Home,
-): LookupsInOrder[] {
-  if (READS_FOLDER.test(name)) {
-    const text = read.text(first);
-    return text === undefined ? [] : [lookUpFolder(text, home)];
+function nameOf(node: Node): string {
+  switch (node.type) {
+    case "Identifier": {
+      return node.name;
+    }
+    case "MetaProperty": {
+      return "import.meta";
+    }
+    case "MemberExpression": {
+      return `${nameOf(node.object)}.${node.computed ? "?" : nameOf(node.property)}`;
+    }
+    default: {
+      return "?";
+    }
   }
-  if (isJoin(name)) {
-    const text = read.text(node);
-    return text?.includes(VARIABLE) ? [lookUpPath(text, home, "process")] : [];
-  }
-  const base = read.text(read.option(second, "cwd"));
-  if (SCANS_GLOB.test(name) && node.type === "CallExpression") {
-    const glob =
-      node.callee.type === "MemberExpression"
-        ? read.text(node.callee.object)
-        : undefined;
-    const folder = read.text(first) ?? read.text(read.option(first, "cwd"));
-    return glob === undefined
-      ? []
-      : [lookUpGlob(inBase(folder, glob), home, "process")];
-  }
-  if (!READS_GLOB.test(name) || node.type !== "CallExpression") return [];
-  return read
-    .texts(first)
-    .map((text) => lookUpGlob(inBase(base, text), home, "process"));
 }
 
-function findInSetting(
-  value: Node,
-  read: PathText,
-  home: Home,
-): LookupsInOrder[] {
-  return read.texts(value).flatMap((text) => {
-    if (!text.includes("/")) return [];
-    if (isGlob(text)) return [lookUpGlob(text, home, "process")];
-    if (CODE_ENDING.test(text)) return [];
-    return [lookUpFolder(text, home)];
-  });
+const isJoin = (name: string): boolean =>
+  /(?:^|\.)(?:join|resolve)$/.test(name);
+
+function belowVariable(glob: string): string {
+  const variable = glob.indexOf(VARIABLE);
+  if (variable === -1) return glob;
+  const start = glob.slice(0, glob.lastIndexOf("/", variable) + 1);
+  return /^[^!]/.test(start) ? `${start}**` : "";
 }
 
-const inBase = (folder: string | undefined, glob: string): string => {
-  if (folder === undefined) return glob;
-  return glob.startsWith("!")
-    ? `!${withFolder(folder, glob.slice(1))}`
-    : withFolder(folder, glob);
+const escapeGlob = (text: string): string =>
+  text.replace(/[()[\]{}!*?+@|\\]/g, "\\$&");
+
+const asGlob = (text: string): string =>
+  escapeGlob(text).replaceAll(VARIABLE, "*").replace(/\*+/g, "*");
+
+const withEndings = (glob: string): string[] => {
+  if (/\.[cm]?tsx?$/.test(glob)) return [glob];
+  const start = glob.replace(/\.[cm]?jsx?$/, "");
+  return [start + ENDING, `${start}/index${ENDING}`];
 };
+
+function placesOf(
+  glob: string,
+  folder: string,
+  packageFolder: string,
+): string[] {
+  const inPackage = escapeGlob(packageFolder);
+  if (glob.startsWith(".")) return [posix.join(escapeGlob(folder), glob)];
+  if (glob.startsWith("/")) return [posix.join(inPackage, glob), glob.slice(1)];
+  if (glob.startsWith("**")) return [glob];
+  const aliased = /^\\?[@~#$][^/]*(\/.+)$/.exec(glob)?.[1];
+  if (aliased === undefined) return [];
+  return ["src", "", "**"].map((start) =>
+    posix.join(inPackage, start, aliased),
+  );
+}

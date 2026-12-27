@@ -83,11 +83,6 @@ describe("import.meta.glob", () => {
       ["src/client/views/a.ts"],
     ],
     [
-      "a base",
-      'import.meta.glob("./*.ts", { base: "./pages" });',
-      ["src/pages/home.ts"],
-    ],
-    [
       "a folder with brackets",
       'import.meta.glob("./pages/\\\\[id\\\\]/*.ts");',
       ["src/pages/[id]/a.ts"],
@@ -110,6 +105,15 @@ describe("import.meta.glob", () => {
     expect(listed({ ...files, "src/App.vue": script })).toEqual([
       "src/lost.ts",
     ]);
+  });
+
+  it("from the root of the package that holds the code", () => {
+    const files = {
+      "apps/web/package.json": '{ "main": "src/main.ts" }',
+      "apps/web/src/main.ts": 'import.meta.glob("/pages/*.ts");\n',
+      ...emptyFiles(["apps/web/pages/a.ts", "pages/b.ts"]),
+    };
+    expect(listed(files)).toEqual(["pages/b.ts"]);
   });
 
   it("from an unreached file, with the place in named_in", () => {
@@ -143,6 +147,18 @@ describe("require.context", () => {
       ["src/parts/deep/one.ts", "src/parts/two.ts"],
     ],
     [
+      "without an expression",
+      'require.context("./parts", false);',
+      ["src/parts/one.ts"],
+      ["src/parts/deep/one.ts"],
+    ],
+    [
+      "its own folder",
+      String.raw`require.context(".", true, /^\.\/o\w*\.ts$/);`,
+      ["src/one.ts"],
+      ["src/two.ts", "src/o/one.ts"],
+    ],
+    [
       "only a folder",
       'require.context("../parts");',
       ["parts/one.ts", "parts/deep/two.js"],
@@ -164,12 +180,6 @@ describe("require.context", () => {
       ["src/client/parts/one.ts"],
       ["src/client/parts/two.ts"],
     ],
-    [
-      "webpackContext",
-      String.raw`import.meta.webpackContext("./parts", { recursive: false, regExp: /\.ts$/ });`,
-      ["src/parts/one.ts"],
-      ["src/parts/deep/one.ts", "src/parts/one.js"],
-    ],
   ]);
 });
 
@@ -177,7 +187,7 @@ describe("an import with a variable", () => {
   check([
     [
       "after a comment",
-      'import(/* webpackChunkName: "x" */ `./langs/${lang}`);',
+      'import(/* webpackChunkName: "x" */ "./langs/" + lang);',
       ["src/langs/de.ts"],
     ],
     [
@@ -191,6 +201,11 @@ describe("an import with a variable", () => {
       "import(`@/langs/${lang}`);\nimport(`#web/parts/${name}.js`);",
       ["src/langs/de.ts", "src/client/parts/one.ts"],
       ["old/langs/de.ts"],
+    ],
+    [
+      "a name with two meanings",
+      'const f = () => { const l = "de"; import("./langs/" + l); };\nconst g = () => { const l = "en"; };',
+      ["src/langs/de.ts", "src/langs/en.ts"],
     ],
     [
       "two variables",
@@ -216,12 +231,6 @@ describe("an import with a variable", () => {
 describe("a joined path", () => {
   check([
     [
-      "from the folder of the file",
-      'spawn("node", [join(__dirname, "jobs", "work.js")]);\nfork(resolve(import.meta.dirname, "../run/two"));',
-      ["src/jobs/work.js", "run/two.ts"],
-      ["old/work.js"],
-    ],
-    [
       "with URL",
       'new Worker(fileURLToPath(new URL("jobs/one", import.meta.url)));\nnew Worker(new URL("./two.ts", import.meta.url));',
       ["src/jobs/one.ts", "src/two.ts"],
@@ -238,21 +247,22 @@ describe("a joined path", () => {
       ["src/setups/a/other.mjs"],
     ],
     [
-      "from the working folder",
-      'run(path.join(process.cwd(), "tools", "go"));',
-      ["tools/go.ts"],
-    ],
-    [
-      "with the name of the file itself",
-      'run(join(dirname(__filename), "jobs", "go"));',
-      ["src/jobs/go.ts"],
-      ["jobs/go.ts"],
-    ],
-    [
       "with a variable and a file name",
       'run(path.join(__dirname, "setups", name, "setup.mjs"));',
       ["src/setups/a/setup.mjs"],
       ["src/setups/a/other.mjs"],
+    ],
+    [
+      "with an end that isn't fixed",
+      'const at = (name) => join(__dirname, "servers", name);\nfork(at(process.argv[2]));',
+      ["src/servers/one.ts", "src/servers/two/index.js"],
+      ["src/servers/two/other.js"],
+    ],
+    [
+      "that names no folder",
+      "read(join(__dirname, file));",
+      [],
+      ["src/one.ts"],
     ],
     [
       "a folder that is only read",
@@ -263,85 +273,12 @@ describe("a joined path", () => {
   ]);
 });
 
-describe("code that reads a folder and loads what it finds", () => {
-  check([
-    [
-      "readdir",
-      'const dir = path.join(__dirname, "plugins");\nfor (const file of fs.readdirSync(dir)) require(path.join(dir, file));',
-      ["src/plugins/one.js"],
-    ],
-    [
-      "readdir, and a process for each file",
-      'for (const file of readdirSync("jobs")) spawn(process.execPath, [file]);',
-      ["jobs/one.js"],
-    ],
-    [
-      "a process with the name of the program",
-      'for (const file of readdirSync("jobs")) spawnSync("node", [file]);',
-      ["jobs/one.js"],
-    ],
-    [
-      "glob, seen from the package",
-      'const files = await glob("migrations/*.ts");\nfor (const file of files) await import(pathToFileURL(file).href);',
-      ["migrations/one.ts"],
-      ["migrations/deep/two.ts"],
-    ],
-    [
-      "glob with cwd",
-      'const files = fg.sync("*.ts", { cwd: join(__dirname, "parts") });\nfiles.map((file) => import(file));',
-      ["src/parts/one.ts"],
-      ["src/two.ts"],
-    ],
-    [
-      "Glob of Bun",
-      'const glob = new Bun.Glob("**/*.ts");\nfor (const file of glob.scanSync(import.meta.dir + "/parts")) await import(file);',
-      ["src/parts/deep/one.ts"],
-      ["src/two.ts"],
-    ],
-    [
-      "the built files of a source",
-      'const files = globSync("dist/jobs/*.js");\nfiles.map((file) => new Worker(file));',
-      ["src/jobs/one.ts"],
-    ],
-    [
-      "a joined path with a variable",
-      'const pathOf = (name) => join(__dirname, "servers", name);\nfork(pathOf(process.argv[2]));',
-      ["src/servers/one.ts", "src/servers/two/index.js"],
-      ["src/servers/two/other.js"],
-    ],
-    [
-      "autoload of Fastify",
-      'import autoLoad from "@fastify/autoload";\napp.register(autoLoad, { dir: join(__dirname, "plugins") });',
-      ["src/plugins/deep/one.ts"],
-      ["src/plug/one.ts"],
-    ],
-    [
-      "a setting for a database",
-      'new DataSource({ entities: [__dirname + "/**/*.entity{.ts,.js}"], migrations: ["dist/db/moves/*.js"], subscribers: [Sub] });',
-      ["src/a/user.entity.ts", "src/db/moves/one.ts"],
-      ["src/a/user.ts"],
-    ],
-    [
-      "a setting that names a folder",
-      'export default { migrations: { directory: "./moves" } };',
-      ["moves/one.ts"],
-    ],
-    [
-      "the entry files of a build",
-      'build({ entryPoints: ["src/entries/*.ts"] });',
-      ["src/entries/one.ts"],
-      ["src/entries/deep/one.ts"],
-    ],
-  ]);
-});
-
 describe("a handler: a path and the name of an export", () => {
   const lost = "src/jobs/lost.ts";
   it.each([
     ["serverless.yml", "functions:\n  a:\n    handler: src/jobs/clean.run\n"],
     ["template.yaml", "      Handler: 'src/jobs/clean.run'\n"],
-    ["infra/fn.json", '{ "handler": "src/jobs/clean.run" }'],
-    ["infra.config.ts", 'new Fn({ handler: "src/jobs/clean.run" });\n'],
+    ["project.json", '{ "handler": "src/jobs/clean.run" }'],
   ])("in %s", (path, text) => {
     const files = { ...emptyFiles(["src/jobs/clean.ts", lost]), [path]: text };
     expect(listed(files)).toEqual([lost]);
@@ -357,63 +294,22 @@ describe("a handler: a path and the name of an export", () => {
   });
 });
 
-describe("code that loads the files of its own folder", () => {
+describe("a file in a folder with brackets", () => {
   check(
     [
       [
-        "its own folder",
-        "fs.readdirSync(__dirname).forEach((file) => load(file));\nconst load = (file) => import(file);",
-        ["src/lib/one.js"],
-        ["old/one.js"],
-      ],
-      [
-        "an import with nothing fixed after the folder",
-        "import(`./${name}`);",
-        ["src/lib/one.ts", "src/lib/two/index.ts"],
-        ["src/lib/two/other.ts", "one.ts"],
+        "a variable with nothing fixed after the folder",
+        'import(`./${name}`);\nimport.meta.glob("./parts/*.ts");',
+        [
+          "src/(app)/[id]/one.ts",
+          "src/(app)/[id]/two/index.ts",
+          "src/(app)/[id]/parts/a.ts",
+        ],
+        ["src/(app)/[id]/two/other.ts", "src/app/[id]/one.ts"],
       ],
     ],
-    "src/lib/index.js",
+    "src/(app)/[id]/index.js",
   );
-});
-
-describe("a pattern or folder that means the whole project", () => {
-  const load = "import(await next());";
-  const packages = (code: string, name = "tools/run.ts"): Files => ({
-    ...app(code, name),
-    "packages/a/package.json": "{}",
-    "tools/used.ts": "",
-    "packages/a/src/lost.ts": "",
-    "src/lost.ts": "",
-  });
-  const lost = ["packages/a/src/lost.ts", "src/lost.ts"];
-
-  it.each([
-    ["a setting", 'export default { entry: ["**/*.{ts,js}"] };'],
-    ["code that reads a pattern", `glob("**/*.ts");${load}`],
-    ["code that reads the root", `readdirSync(process.cwd());${load}`],
-    ["code above its folder", `readdirSync(join(__dirname, ".."));${load}`],
-    ["code that reads packages", `readdirSync("packages");${load}`],
-    ["a pattern over packages", `glob("packages/*/**/*.ts");${load}`],
-  ])("%s", (_, code) => {
-    expect(listed(packages(code))).toEqual([...lost, "tools/used.ts"].sort());
-  });
-
-  it("still counts a named kind of file, and files beside the code", () => {
-    const files = {
-      ...packages(`glob("**/*.job.ts");readdirSync(__dirname);${load}`),
-      "packages/a/src/one.job.ts": "",
-    };
-    expect(listed(files)).toEqual(lost);
-  });
-
-  it("the config of a tool that checks for unused files", () => {
-    const files = {
-      ...packages("export {};"),
-      "knip.config.ts": 'export default { entry: ["src/**/*.ts"] };\n',
-    };
-    expect(listed(files)).toContain("src/lost.ts");
-  });
 });
 
 describe("a command with a folder", () => {
@@ -450,6 +346,8 @@ describe("a command with a folder", () => {
       ["jobs/nightly/index.js"],
     ],
     ["a checker", "eslint src/**/*.ts", []],
+    ["a pattern for the whole project", "deno check **/*.ts", []],
+    ["a pattern in an option", "node run.js --filter='./src/**'", []],
   ];
 
   it.each(commands)("%s", (_, go, reached, others = []) => {
@@ -459,40 +357,14 @@ describe("a command with a folder", () => {
     expect(listed(files)).toEqual(lost);
   });
 
-  it("in a Dockerfile and in code", () => {
+  it("in a Dockerfile, but not in a document", () => {
     const files = {
       Dockerfile: 'CMD ["node", "jobs/one"]\n',
-      ...app('spawn("node", ["./jobs/two"]);\nfork("../jobs/three");'),
-      ...emptyFiles([
-        "jobs/one/index.js",
-        "src/jobs/two/index.js",
-        "jobs/three/index.js",
-        "src/lost.ts",
-      ]),
+      "README.md": "Run node jobs/two\n",
+      ...emptyFiles(["jobs/one/index.js", "jobs/two/index.js"]),
     };
-    expect(listed(files)).toEqual(["src/lost.ts"]);
+    expect(listed(files)).toEqual(["jobs/two/index.js"]);
   });
-});
-
-it("reads a command inside a longer text, and a plain word only in a script", () => {
-  const files = {
-    ...app(
-      'import { execSync } from "node:child_process";\nexecSync("cross-env A=1 node jobs/one && node server");\nnew Fn({ handler: "clean.run" });',
-    ),
-    "README.md": "Start it with node server and node jobs/two\n",
-    ...emptyFiles([
-      "jobs/one/index.js",
-      "jobs/two/index.js",
-      "server/index.js",
-      "clean.ts",
-    ]),
-  };
-  const rows = query(files, "--recipe", "unreached-files");
-  expect(rows).toMatchObject([
-    { file_path: "clean.ts", named_in: null },
-    { file_path: "server/index.js", named_in: null },
-    { file_path: "jobs/two/index.js", named_in: "README.md:1" },
-  ]);
 });
 
 it("puts only files of unlinked_files into file_mentions", () => {

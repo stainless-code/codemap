@@ -8,8 +8,8 @@ import { globPaths } from "../glob-sync";
 import { toProjectPath } from "../repo-paths";
 import { hasScriptParts } from "../script-parts";
 import { createCommentCheck } from "./comments";
-import type { LookupsInOrder } from "./file-lookups";
-import { findInCode, findInText, mayLoadFiles } from "./file-patterns";
+import { findCommandWords, findHandlers, findPatterns } from "./file-patterns";
+import type { PatternUse } from "./file-patterns";
 import { readsTable } from "./sql-sources";
 import { createFileReader, listSearchFiles } from "./text-search-files";
 
@@ -19,7 +19,8 @@ const VIEW = "unlinked_files";
 const CODE_ENDING = /(?:\.d)?\.[cm]?[jt]sx?$/;
 const DOCUMENT =
   /(?:\.(?:mdc?|mdx|rst|txt)|(?:^|\/)(?:CODEOWNERS|\.\w+ignore))$/i;
-const WITHOUT_COMMANDS = /\.(?:css|less|lock|s[ac]ss|svg)$|[-.]lock\.\w+$/;
+const HAS_COMMANDS =
+  /(?:^|\/)(?:(?:package|project|deno)\.json|(?:Docker|Make|Proc)file[^/]*|justfile)$|(?:\.sh|\.toml|(?<!lock)\.ya?ml)$/;
 const RECORD_OF_A_TOOL =
   /\.(?:map|snap|tsbuildinfo)$|(?:baseline|suppressions)[^/]*\.json$/;
 const BUILD_FOLDER = /^(?:build|cjs|dist|esm|lib|out)\//;
@@ -80,7 +81,6 @@ type NameLookup = ReturnType<typeof createNameLookup>;
 interface Place {
   index: number;
   paths: readonly string[];
-  isFirstPlaceEnough: boolean;
 }
 
 function findFileMentions(
@@ -111,7 +111,7 @@ function findFileMentions(
     return toMentions(text, namedIn, [
       ...findNames(text, namedIn, names),
       ...(isScript(namedIn) ? findNamesWithVariable(text, namedIn, names) : []),
-      ...findPatterns(text, namedIn, names),
+      ...findLoads(text, namedIn, names),
     ]);
   });
 }
@@ -122,34 +122,23 @@ function toMentions(text: string, namedIn: string, places: Place[]): Mention[] {
     ? () => true
     : createCommentCheck(namedIn, text);
   const lineAt = createLineCounter(text);
-  const notes = createPlaceFilter();
-  const uses = createPlaceFilter();
+  const listed = new Set<string>();
+  const isNew = (key: string) => !listed.has(key) && listed.add(key);
+  const seen = { notes: new Set<Place["paths"]>(), uses: new Set() };
   return places
     .sort((a, b) => a.index - b.index)
-    .flatMap((place) => {
-      const isNote = isComment(place.index);
-      const line = lineAt(place.index);
-      return (isNote ? notes : uses)(place, line)
-        .filter((path) => path !== namedIn)
+    .flatMap(({ index, paths }) => {
+      const isNote = isComment(index);
+      const found = isNote ? seen.notes : seen.uses;
+      if (found.has(paths)) return [];
+      found.add(paths);
+      const line = lineAt(index);
+      return paths
+        .filter(
+          (path) => path !== namedIn && isNew(`${line} ${isNote} ${path}`),
+        )
         .map((path): Mention => [path, namedIn, line, isNote ? 1 : 0]);
     });
-}
-
-function createPlaceFilter() {
-  const lines = new Map<string, number>();
-  const groups = new Set<readonly string[]>();
-  return (
-    { paths, isFirstPlaceEnough }: Place,
-    line: number,
-  ): readonly string[] => {
-    if (groups.has(paths)) return [];
-    if (isFirstPlaceEnough) groups.add(paths);
-    const found = paths.filter((path) =>
-      isFirstPlaceEnough ? !lines.has(path) : lines.get(path) !== line,
-    );
-    for (const path of found) lines.set(path, line);
-    return found;
-  };
 }
 
 function* findNames(
@@ -161,7 +150,7 @@ function* findNames(
     if (!match.startsWith(".") && !names.isSought(match.slice(1))) continue;
     const path = pathBefore(text, index + match.length);
     const paths = names.filesNamed(withoutPunctuation(path), namedIn);
-    if (paths.length > 0) yield { index, paths, isFirstPlaceEnough: false };
+    if (paths.length > 0) yield { index, paths };
   }
 }
 
@@ -176,28 +165,27 @@ function* findNamesWithVariable(
     if (!/^[^/]+\//.test(start)) continue;
     if (!CODE_ENDING.test(end) && !(isRelative && /\w\//.test(start))) continue;
     const paths = names.filesBetween(start, end, namedIn);
-    if (paths.length > 0) yield { index, paths, isFirstPlaceEnough: true };
+    if (paths.length > 0) yield { index, paths };
   }
 }
 
-function* findPatterns(
+function* findLoads(
   text: string,
   namedIn: string,
   names: NameLookup,
 ): Generator<Place> {
-  const isCode = isScript(namedIn);
-  if (isCode ? !mayLoadFiles(text) : WITHOUT_COMMANDS.test(namedIn)) return;
-  const home = {
-    folder: posix.dirname(namedIn),
-    packageFolder: names.packageOf(namedIn),
-    packageOf: names.packageOf,
-  };
-  for (const { index, lookups } of [
-    ...findInText(text, home, isCode || DOCUMENT.test(namedIn)),
-    ...(isCode ? findInCode(namedIn, text, home) : []),
-  ]) {
-    const paths = names.filesOf(lookups);
-    if (paths.length > 0) yield { index, paths, isFirstPlaceEnough: true };
+  if (HAS_COMMANDS.test(namedIn)) {
+    for (const { index, word } of findCommandWords(text)) {
+      yield { index, paths: names.filesRunBy(word, namedIn) };
+    }
+    for (const { index, word } of findHandlers(text)) {
+      yield { index, paths: names.filesNamed(`./${word}`, namedIn) };
+    }
+  }
+  if (!isScript(namedIn)) return;
+  const home = names.packageOf(namedIn);
+  for (const use of findPatterns(namedIn, text, home)) {
+    yield { index: use.index, paths: names.filesFitting(use) };
   }
 }
 
@@ -232,7 +220,6 @@ function createNameLookup(db: CodemapDatabase) {
       .map(({ path }) => path);
   const unlinked = new Set(readPaths(`SELECT path FROM ${VIEW}`));
   const sought = new Set([...unlinked].map(nameOf));
-  const firstLetters = new Set([...sought].map((name) => name[0]));
   const byStem = new Map<string, string[]>();
   const byName = new Map<string, { path: string; stem: string }[]>();
   const files = readPaths("SELECT path FROM files");
@@ -306,42 +293,44 @@ function createNameLookup(db: CodemapDatabase) {
     return [];
   }
 
-  const filesByGlob = createGlobLookup(unlinked);
-  const fileAt = (path: string): string[] => {
-    const file = at(path);
-    return file.length > 0 ? file : at(posix.join(path, "index"));
-  };
+  const filesByGlob = createGlobLookup([...unlinked]);
+
+  function filesFitting({ places, isNamed }: Omit<PatternUse, "index">) {
+    for (const globs of places) {
+      const found = filesByGlob(globs);
+      if (found.length > 0) return isNamed ? found.filter(isNamed) : found;
+    }
+    return [];
+  }
+
+  function filesNamed(name: string, namedIn: string): string[] {
+    const found = resolve(name, namedIn).filter(
+      (path) => unlinked.has(path) && path !== namedIn,
+    );
+    if (found.length === 0) return [];
+    const isImport = importedFrom.get(namedIn, name, namedIn, name) != null;
+    return isImport ? [] : found;
+  }
 
   return {
     isEmpty: unlinked.size === 0,
     packageOf,
-    filesOf(lookups: LookupsInOrder): readonly string[] {
-      for (const lookup of lookups) {
-        if ("path" in lookup) {
-          const files = fileAt(lookup.path);
-          if (files.length === 0) continue;
-          return files.filter((path) => unlinked.has(path));
-        }
-        const { matches } = lookup;
-        const files =
-          "pattern" in lookup
-            ? [...unlinked].filter((path) => lookup.pattern.test(path))
-            : filesByGlob(lookup.globs);
-        if (files.length === 0) continue;
-        return matches === undefined ? files : files.filter(matches);
+    filesFitting,
+    filesNamed,
+    filesRunBy(word: string, namedIn: string): string[] {
+      if (/[*{]/.test(word)) {
+        if (!/^[\w./-]*\w\//.test(word)) return [];
+        const folders = [packageOf(namedIn), ".", posix.dirname(namedIn)];
+        const places = folders.map((folder) => [posix.join(folder, word)]);
+        return filesFitting({ places });
       }
-      return [];
+      const file = filesNamed(`./${word}`, namedIn);
+      return file.length > 0
+        ? file
+        : filesNamed(`./${posix.join(word, "index")}`, namedIn);
     },
     isSought: (name: string): boolean =>
-      firstLetters.has(name[0]) && sought.has(stemOf(withoutPunctuation(name))),
-    filesNamed(name: string, namedIn: string): string[] {
-      const found = resolve(name, namedIn).filter(
-        (path) => unlinked.has(path) && path !== namedIn,
-      );
-      if (found.length === 0) return [];
-      const isImport = importedFrom.get(namedIn, name, namedIn, name) != null;
-      return isImport ? [] : found;
-    },
+      sought.has(stemOf(withoutPunctuation(name))),
     filesBetween(start: string, end: string, namedIn: string): string[] {
       for (const folder of [posix.dirname(namedIn), packageOf(namedIn), "."]) {
         const found = filesAround(posix.join(folder, start), stemOf(end));
@@ -352,20 +341,17 @@ function createNameLookup(db: CodemapDatabase) {
   };
 }
 
-function createGlobLookup(paths: ReadonlySet<string>) {
-  const all = [...paths];
+function createGlobLookup(paths: readonly string[]) {
   const known = new Map<string, string[]>();
   return (globs: readonly string[]): string[] => {
     const key = globs.join("\n");
-    let found = known.get(key);
-    if (found === undefined) {
-      const start = /^(?:[^()[\]{}!*?+@|\\]|\\.)*/
-        .exec(globs[0]!)![0]
-        .replace(/\\(.)/g, "$1");
-      const isPossible = all.some((path) => path.startsWith(start));
-      found = isPossible ? globPaths(globs, all) : [];
-      known.set(key, found);
-    }
+    const start = globs[0]!.replace(/[\\*?{[(][^]*$/, "");
+    const found =
+      known.get(key) ??
+      (paths.some((path) => path.startsWith(start))
+        ? globPaths(globs, paths)
+        : []);
+    known.set(key, found);
     return found;
   };
 }
