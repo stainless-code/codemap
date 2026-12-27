@@ -164,22 +164,12 @@ describe("resolveRenameAlias", () => {
     ]);
   });
 
-  it("does not treat a following flag as --commit operand", () => {
-    const argv = rewrite(["rename", "a", "b", "--commit", "--dry-run"]);
-    expect(argv).toEqual([
-      "apply",
-      "rename-preview",
-      "--params",
-      "new=b,old=a",
-      "--commit",
-      "--dry-run",
-    ]);
-    const parsed = parseApplyRest(argv!);
-    expect(parsed.kind).toBe("run");
-    if (parsed.kind === "run") {
-      expect(parsed.dryRun).toBe(true);
-      expect(parsed.commitMessage).toBeUndefined();
-    }
+  it("refuses --commit without a message", () => {
+    const argv = rewrite(["rename", "a", "b", "--commit", "--yes"]);
+    expect(parseApplyRest(argv!)).toEqual({
+      kind: "error",
+      message: 'codemap apply: "--commit" requires a message string.',
+    });
   });
 
   it("rejects empty old/new in --params", () => {

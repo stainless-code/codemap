@@ -359,7 +359,7 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
       [["--until-empty", "--max-passes", "2"], "--until-empty, --max-passes"],
       [["--max-passes", "10"], "--max-passes"],
       [["--commit", "rename"], "--commit"],
-      [["--max-passes", "--commit"], "--max-passes, --commit"],
+      [["--max-passes", "--commit", "rename"], "--max-passes, --commit"],
     ])("refuses --rows together with %p", (args, names) => {
       expect(
         parseApplyRest(["apply", "--rows", "-", ...args, "--yes"]),
