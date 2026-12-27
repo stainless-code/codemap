@@ -36,7 +36,7 @@ codemap agents uninstall
 - **`install`** without flags writes one file to `.agents/skills` and names each tool set up here that doesn't read it. Run it again to update.
 - **`--detect`** writes to `.agents/skills`, and for each tool that is set up in the project. **`--agent <ids>`** writes only for the named tools. **`--dir <folder>`** writes only into that skills folder; it is the only way to a folder outside the project.
 - **`--mcp`** adds the MCP entry for the tools of `--detect` or `--agent`. An entry in a TOML file is shown, never written.
-- **`status`** shows each file as up to date, out of date, changed or missing, and the command that writes it again. It exits 1 unless everything is there and up to date.
+- **`status`** shows each file as up to date, out of date, changed or missing, the command that writes it again, and the version of Codemap that wrote last. It also names what an old `agents init` left, and what has no receipt. It exits 1 unless everything is there and up to date. An MCP entry that was never Codemap's is named and doesn't count.
 - **`uninstall`** removes what the receipt names, and what `agents init` of 0.12 to 0.15 wrote. It exits 1 when something stays.
 
 Nothing asks a question, so all of it runs in scripts.
@@ -62,6 +62,8 @@ Nothing asks a question, so all of it runs in scripts.
   }
 }
 ```
+
+A file and its receipt change together: when one of the two writes fails, both stay as they were. When the receipt is lost, `install` writes it again for each part that is exactly what it would write. It can't know any more whether the `mcpServers` map in a file of yours was there before, so that map stays, empty.
 
 Only names from the table of tools are followed. A receipt that names another file can't make Codemap touch it.
 
@@ -203,7 +205,9 @@ Every skill section file declares YAML frontmatter `topic:` (lowercase id; `full
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **`src/cli/cmd-agents.ts`**                | Flags, help and output lines. Lazy-loaded from **`src/cli/main.ts`**.                                                                                                                                  |
 | **`src/application/agents-tools.ts`**      | The table of tools. A new tool is a new row.                                                                                                                                                           |
-| **`src/application/agents-setup.ts`**      | `installAgents`, `agentsStatus`, `uninstallAgents`, the receipt and the MCP command.                                                                                                                   |
+| **`src/application/agents-setup.ts`**      | `installAgents`, `agentsStatus`, `uninstallAgents` and the MCP command.                                                                                                                                |
+| **`src/application/agents-receipt.ts`**    | The receipt.                                                                                                                                                                                           |
+| **`src/application/agents-files.ts`**      | Writes several files or none of them, and removes empty folders.                                                                                                                                       |
 | **`src/application/agents-parts.ts`**      | What Codemap puts into one file: all of it, one MCP entry or one marked section.                                                                                                                       |
 | **`src/application/agents-old-setup.ts`**  | Finds what `agents init` of 0.12 to 0.15 wrote, by the hashes of its texts.                                                                                                                            |
 | **`src/jsonc.ts`**                         | Reads JSON with comments, and edits one member without changing any other byte.                                                                                                                        |

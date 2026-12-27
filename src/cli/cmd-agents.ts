@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { reasonOf } from "../application/agents-files";
 import {
   findOldSetup,
   findOldUserWideFile,
@@ -12,7 +13,6 @@ import {
   installAgents,
   mcpEntries,
   mcpSnippets,
-  reasonOf,
   uninstallAgents,
 } from "../application/agents-setup";
 import type { AgentFile, McpSnippet } from "../application/agents-setup";
@@ -44,7 +44,8 @@ install    Writes the skill to ${SHARED_SKILLS}, which most tools read.
   --mcp          Also the MCP server, for the tools of --detect or --agent.
   --print        With --mcp: show the MCP entries and write nothing.
 
-status     Shows each file, and whether it is up to date or changed by hand.
+status     Shows each file, whether it is up to date or changed by hand, and
+           which version of Codemap wrote last.
            Exits 1 unless everything is there and up to date.
 
 uninstall  Removes what install wrote, and what the old \`agents init\` wrote.
@@ -157,6 +158,17 @@ function printUnreached(tools: readonly AgentTool[]): void {
   }
 }
 
+function printWithoutMcp(tools: readonly AgentTool[]): void {
+  if (tools.length === 0) {
+    console.log(
+      "No tool is set up here, so there is no MCP entry. Name the tool with --agent.",
+    );
+  }
+  for (const { id } of tools.filter(({ mcp }) => mcp === undefined)) {
+    console.log(`${id} gets no MCP entry: Codemap knows no MCP config for it.`);
+  }
+}
+
 async function install(root: string, args: string[]): Promise<boolean> {
   const { named, detect, mcp, print, dir } = parseInstallFlags(args);
   if (dir !== undefined) return installInto(root, dir);
@@ -165,6 +177,7 @@ async function install(root: string, args: string[]): Promise<boolean> {
   const entryFor = mcp ? await mcpEntries(root) : undefined;
   if (print && entryFor !== undefined) {
     printSnippets(mcpSnippets(tools, entryFor));
+    printWithoutMcp(tools);
     return true;
   }
   refuseOverOldSetup(root);
@@ -172,6 +185,7 @@ async function install(root: string, args: string[]): Promise<boolean> {
   const files = installAgents({ root, tools, includeShared, entryFor });
   printFiles(files);
   if (tools.length === 0) printUnreached(detected);
+  if (mcp) printWithoutMcp(tools);
   const shown = tools.filter((tool) => tool.mcp?.format === "toml");
   if (entryFor !== undefined && shown.length > 0) {
     console.log("\nCodemap doesn't edit this file. Add the entry yourself:");
@@ -185,25 +199,38 @@ function dirOption(args: string[]): string | undefined {
   return parseDir(values.dir);
 }
 
+function describeOld({ path, note }: OldFile): AgentFile {
+  return note === undefined
+    ? {
+        state: "old way",
+        path,
+        note: "from `codemap agents init`. Remove it with `codemap agents uninstall`",
+      }
+    : { state: "kept", path, note };
+}
+
 async function status(root: string, args: string[]): Promise<boolean> {
   const dir = dirOption(args);
-  const files = await agentsStatus(root, dir);
-  const old = dir === undefined ? removable(findOldSetup(root)) : [];
-  printFiles(files);
-  printFiles(
-    old.map(({ path }) => ({
-      state: "old way",
-      path,
-      note: "from `codemap agents init`. Remove it with `codemap agents uninstall`",
-    })),
+  const { files, versions } = await agentsStatus(root, dir);
+  const named = new Set(files.map(({ path }) => path));
+  const old = (dir === undefined ? findOldSetup(root) : []).filter(
+    ({ path }) => !named.has(path),
   );
-  if (files.length + old.length === 0) {
+  const oursBefore = old.filter(({ isNeverOurs }) => !isNeverOurs);
+  printFiles([...files, ...old.map(describeOld)]);
+  if (files.length + oursBefore.length === 0) {
     console.log(
       "Nothing is installed here. Start with: codemap agents install",
     );
     return false;
   }
-  return old.length === 0 && files.every(({ state }) => state === "up to date");
+  if (versions.length > 0) {
+    console.log(`Last written by Codemap ${versions.join(" and ")}`);
+  }
+  return (
+    oursBefore.length === 0 &&
+    files.every(({ state }) => state === "up to date")
+  );
 }
 
 function removeOldSetup(root: string): AgentFile[] {

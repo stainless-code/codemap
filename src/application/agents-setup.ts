@@ -1,14 +1,5 @@
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
 
 import { resolveCodemapCliInvocation } from "../codemap-invocation";
 import { readUtf8Strict } from "../jsonc";
@@ -19,21 +10,18 @@ import {
 } from "../path-containment";
 import { resolveTemplatesDir } from "../templates-path";
 import { CODEMAP_VERSION } from "../version";
+import { readIfThere, reasonOf } from "./agents-files";
+import { isOldTemplate } from "./agents-old-setup";
 import { hashPart, mcpEntryPart, sectionPart, wholeFile } from "./agents-parts";
-import type { Created, McpEntry, Part } from "./agents-parts";
+import type { McpEntry, Part } from "./agents-parts";
+import { Receipt } from "./agents-receipt";
+import type { Written } from "./agents-receipt";
 import { AGENT_TOOLS, SHARED_SKILLS } from "./agents-tools";
 import type { AgentTool } from "./agents-tools";
 
 const SKILL_FILE = "SKILL.md";
-const RECEIPT_FILE = ".codemap-managed";
 const POINTER_LINE =
   "To find where code is defined, who uses it or what a change touches, run `codemap skill` and use the topic that fits.";
-
-interface Receipt {
-  tool: "codemap";
-  version: string;
-  wrote: Record<string, { sha256: string; created?: Created }>;
-}
 
 export type AgentFileState =
   | "wrote"
@@ -43,6 +31,7 @@ export type AgentFileState =
   | "changed"
   | "missing"
   | "old way"
+  | "no receipt"
   | "removed"
   | "kept";
 
@@ -55,6 +44,7 @@ export interface AgentFile {
 interface Place {
   skills: string;
   boundary: string;
+  receipt: Receipt;
   tools: AgentTool[];
 }
 
@@ -108,14 +98,21 @@ export function detectAgentTools(root: string): AgentTool[] {
 }
 
 function placesIn(root: string, dir?: string): Place[] {
-  if (dir !== undefined) return [{ skills: dir, boundary: dir, tools: [] }];
+  if (dir !== undefined) {
+    const receipt = new Receipt(dir, dir);
+    return [{ skills: dir, boundary: dir, receipt, tools: [] }];
+  }
   const places = new Map<string, Place>();
   for (const tool of AGENT_TOOLS) {
     const skills = join(root, tool.skills);
     const real = canonicalFsPath(skills);
-    const place = places.get(real) ?? { skills, boundary: root, tools: [] };
-    place.tools.push(tool);
-    places.set(real, place);
+    const place = places.get(real);
+    if (place !== undefined) {
+      place.tools.push(tool);
+      continue;
+    }
+    const receipt = new Receipt(skills, root);
+    places.set(real, { skills, boundary: root, receipt, tools: [tool] });
   }
   return [...places.values()];
 }
@@ -170,73 +167,10 @@ export function displayPath(root: string, file: string): string {
     : file;
 }
 
-function readIfThere(file: string): string | undefined {
-  return existsSync(file) ? readUtf8Strict(file) : undefined;
-}
-
 const LEADS_OUT = "a link on the way leads out of the project";
 
 function leadsOut({ boundary }: Place, file: string): boolean {
   return pathTraversesSymlinkOutsideRoot(boundary, file);
-}
-
-function receiptOf({ skills }: Place): string {
-  return join(skills, "codemap", RECEIPT_FILE);
-}
-
-function parseReceipt(text: string): Receipt | undefined {
-  try {
-    const receipt = JSON.parse(text) as Partial<Receipt> | null;
-    const isReceipt =
-      typeof receipt?.wrote === "object" && receipt.wrote !== null;
-    return isReceipt ? (receipt as Receipt) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function readReceipt(place: Place): Receipt | undefined {
-  const file = receiptOf(place);
-  const text = leadsOut(place, file) ? undefined : readIfThere(file);
-  if (text === undefined) return undefined;
-  const receipt = parseReceipt(text);
-  if (receipt !== undefined) return receipt;
-  throw new Error(
-    `codemap: ${file} can't be read. Delete that folder and run \`codemap agents install\` again.`,
-  );
-}
-
-function writeReceipt(place: Place, wrote: Receipt["wrote"]): void {
-  const file = receiptOf(place);
-  const receipt: Receipt = { tool: "codemap", version: CODEMAP_VERSION, wrote };
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, `${JSON.stringify(receipt, null, 2)}\n`);
-}
-
-export function removeEmptyFolders(boundary: string, file: string): void {
-  let folder = dirname(file);
-  while (
-    folder !== boundary &&
-    isWithinProjectRoot(boundary, folder) &&
-    lstatSync(folder).isDirectory() &&
-    readdirSync(folder).length === 0
-  ) {
-    rmdirSync(folder);
-    folder = dirname(folder);
-  }
-}
-
-export function writeRest(
-  boundary: string,
-  file: string,
-  rest: string | undefined,
-): void {
-  if (rest !== undefined) {
-    writeFileSync(file, rest);
-    return;
-  }
-  rmSync(file);
-  removeEmptyFolders(boundary, file);
 }
 
 type PartState =
@@ -247,10 +181,7 @@ type PartState =
   | "changed"
   | "foreign";
 
-function stateOf(
-  part: Part,
-  wrote: Receipt["wrote"][string] | undefined,
-): PartState {
+function stateOf(part: Part, wrote: Written | undefined): PartState {
   const text = readIfThere(part.file);
   const found = text === undefined ? undefined : part.find(text);
   if (found === undefined) return wrote === undefined ? "absent" : "missing";
@@ -260,42 +191,64 @@ function stateOf(
   return hash === wrote.sha256 ? "out of date" : "changed";
 }
 
-export function reasonOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+function receiptFor(
+  places: readonly Place[],
+  place: Place,
+  { name }: NamedPart,
+): Receipt {
+  if (name === SKILL_FILE) return place.receipt;
+  const holder = places.find(({ receipt }) => receipt.written(name));
+  return (holder ?? place).receipt;
+}
+
+function recordAgain(
+  part: NamedPart,
+  receipt: Receipt,
+  before: Written | undefined,
+): void {
+  const fresh = part.put(undefined);
+  const text = readUtf8Strict(part.file);
+  const isAlone = hashPart(text) === hashPart(fresh.text);
+  const created = before ? before.created : isAlone ? fresh.created : undefined;
+  receipt.record(part.name, {
+    sha256: hashPart(part.wanted),
+    ...(created === undefined ? {} : { created }),
+  });
 }
 
 function installPart(
   place: Place,
+  receipt: Receipt,
   part: NamedPart,
-  wrote: Receipt["wrote"],
   path: string,
 ): AgentFile {
-  if (leadsOut(place, receiptOf(place)) || leadsOut(place, part.file)) {
+  if (receipt.leadsOut || leadsOut(place, part.file)) {
     return { state: "kept", path, note: LEADS_OUT };
   }
-  const before = wrote[part.name];
+  const before = receipt.written(part.name);
   const state = stateOf(part, before);
-  if (state === "up to date") return { state, path };
   if (state === "changed") {
     const note = `it was changed since Codemap wrote it. To get a new one, delete ${part.name === SKILL_FILE ? "it" : "Codemap's part of it"} and run this again`;
     return { state: "kept", path, note };
   }
   if (state === "foreign") {
-    return {
-      state: "kept",
-      path,
-      note: "there is one without a receipt from Codemap",
-    };
+    const note = "there is one without a receipt from Codemap";
+    return { state: "kept", path, note };
+  }
+  const sha256 = hashPart(part.wanted);
+  if (state === "up to date") {
+    if (before?.sha256 === sha256) return { state, path };
+    recordAgain(part, receipt, before);
+    const note = "its receipt was missing and is written again";
+    return { state, path, note: before ? undefined : note };
   }
   const { text, created } = part.put(readIfThere(part.file));
   const keep = state === "out of date" ? before?.created : created;
-  wrote[part.name] = {
-    sha256: hashPart(part.wanted),
-    ...(keep === undefined ? {} : { created: keep }),
-  };
-  writeReceipt(place, wrote);
-  mkdirSync(dirname(part.file), { recursive: true });
-  writeFileSync(part.file, text);
+  receipt.record(
+    part.name,
+    { sha256, ...(keep === undefined ? {} : { created: keep }) },
+    { file: part.file, content: text },
+  );
   return { state: state === "out of date" ? "updated" : "wrote", path };
 }
 
@@ -310,17 +263,18 @@ export interface InstallOptions {
 export function installAgents(options: InstallOptions): AgentFile[] {
   const { root, tools, includeShared, dir, entryFor } = options;
   const files: AgentFile[] = [];
-  for (const place of placesIn(root, dir)) {
+  const places = placesIn(root, dir);
+  for (const place of places) {
     const isShared = place.tools.some((tool) => tool.skills === SHARED_SKILLS);
     const chosen = place.tools.filter((tool) => tools.includes(tool));
     const isAsked = dir !== undefined || (includeShared && isShared);
     if (!isAsked && chosen.length === 0) continue;
-    const wrote = readReceipt(place)?.wrote ?? {};
     for (const part of partsOf({ ...place, tools: chosen }, root, entryFor)) {
       const path = displayPath(root, part.file);
       if (files.some((file) => file.path === path)) continue;
       try {
-        files.push(installPart(place, part, wrote, path));
+        const receipt = receiptFor(places, place, part);
+        files.push(installPart(place, receipt, part, path));
       } catch (error) {
         files.push({ state: "kept", path, note: reasonOf(error) });
       }
@@ -331,27 +285,28 @@ export function installAgents(options: InstallOptions): AgentFile[] {
 
 interface Installed {
   place: Place;
-  receipt: Receipt;
   parts: NamedPart[];
 }
 
-async function installedIn(root: string, dir?: string): Promise<Installed[]> {
+async function lookIn(root: string, dir?: string): Promise<Installed[]> {
   const entryFor = await mcpEntries(root);
-  return placesIn(root, dir).flatMap((place) => {
-    const receipt = readReceipt(place);
-    if (receipt === undefined) return [];
-    return [{ place, receipt, parts: partsOf(place, root, entryFor) }];
-  });
+  const places = placesIn(root, dir);
+  return places.map((place) => ({
+    place,
+    parts: partsOf(place, root, entryFor),
+  }));
 }
 
 function forEachWritten(
-  { place, receipt, parts }: Installed,
+  { place, parts }: Installed,
   root: string,
-  visit: (part: NamedPart, path: string) => AgentFile[],
+  visit: (part: NamedPart, written: Written, path: string) => AgentFile[],
 ): AgentFile[] {
-  return Object.keys(receipt.wrote).flatMap((name) => {
+  const { receipt } = place;
+  return receipt.names.flatMap((name) => {
     const part = parts.find((candidate) => candidate.name === name);
-    if (part === undefined) {
+    const written = receipt.written(name);
+    if (part === undefined || written === undefined) {
       const note = `this version of Codemap doesn't know it. ${CODEMAP_VERSION} runs, ${receipt.version} wrote it`;
       return [{ state: "kept", path: name, note }];
     }
@@ -360,11 +315,46 @@ function forEachWritten(
       return [{ state: "kept", path, note: LEADS_OUT }];
     }
     try {
-      return visit(part, path);
+      return visit(part, written, path);
     } catch (error) {
       return [{ state: "kept", path, note: reasonOf(error) }];
     }
   });
+}
+
+function whyUnrecorded(place: Place, part: NamedPart): string | undefined {
+  if (place.receipt.leadsOut || leadsOut(place, part.file)) return undefined;
+  try {
+    const state = stateOf(part, undefined);
+    if (state === "up to date") {
+      return `it has no receipt. \`${part.command}\` writes one`;
+    }
+    const isOurPlace = part.name === SKILL_FILE && state === "foreign";
+    if (!isOurPlace || isOldTemplate(readUtf8Strict(part.file))) {
+      return undefined;
+    }
+    return `it has no receipt and isn't the text of this version. If it isn't yours, delete it and run \`${part.command}\``;
+  } catch {
+    return undefined;
+  }
+}
+
+function unrecorded(
+  installed: readonly Installed[],
+  root: string,
+  state: "no receipt" | "kept",
+): AgentFile[] {
+  const places = installed.map(({ place }) => place);
+  const files = new Map<string, AgentFile>();
+  for (const { place, parts } of installed) {
+    for (const part of parts) {
+      const path = displayPath(root, part.file);
+      if (receiptFor(places, place, part).written(part.name)) continue;
+      const note = files.has(path) ? undefined : whyUnrecorded(place, part);
+      if (note !== undefined) files.set(path, { state, path, note });
+    }
+  }
+  return [...files.values()];
 }
 
 function noteOf(state: PartState, { command }: NamedPart): string | undefined {
@@ -373,44 +363,55 @@ function noteOf(state: PartState, { command }: NamedPart): string | undefined {
   return `write it again with \`${command}\``;
 }
 
+export interface AgentsStatus {
+  files: AgentFile[];
+  versions: string[];
+}
+
 export async function agentsStatus(
   root: string,
   dir?: string,
-): Promise<AgentFile[]> {
-  const installed = await installedIn(root, dir);
-  return installed.flatMap((entry) =>
-    forEachWritten(entry, root, (part, path) => {
-      const state = stateOf(part, entry.receipt.wrote[part.name]);
+): Promise<AgentsStatus> {
+  const installed = await lookIn(root, dir);
+  const files = installed.flatMap((entry) =>
+    forEachWritten(entry, root, (part, written, path) => {
+      const state = stateOf(part, written);
       return [
         { state: state as AgentFileState, path, note: noteOf(state, part) },
       ];
     }),
   );
+  const versions = installed.flatMap(
+    ({ place }) => place.receipt.version ?? [],
+  );
+  return {
+    files: [...files, ...unrecorded(installed, root, "no receipt")],
+    versions: [...new Set(versions)],
+  };
 }
 
 export async function uninstallAgents(
   root: string,
   dir?: string,
 ): Promise<AgentFile[]> {
-  const installed = await installedIn(root, dir);
-  return installed.flatMap((entry) => {
-    const { place, receipt } = entry;
-    const { wrote } = receipt;
-    const files = forEachWritten(entry, root, (part, path) => {
-      const state = stateOf(part, wrote[part.name]);
+  const installed = await lookIn(root, dir);
+  const withoutReceipt = unrecorded(installed, root, "kept");
+  const files = installed.flatMap((entry) =>
+    forEachWritten(entry, root, (part, written, path) => {
+      const { receipt } = entry.place;
+      const state = stateOf(part, written);
       if (state === "changed") {
         const note = "it was changed since Codemap wrote it";
         return [{ state: "kept", path, note }];
       }
-      const { created } = wrote[part.name]!;
-      delete wrote[part.name];
-      if (state === "missing") return [];
-      const rest = part.cut(readUtf8Strict(part.file), created);
-      writeRest(place.boundary, part.file, rest);
+      if (state === "missing") {
+        receipt.forget(part.name);
+        return [];
+      }
+      const content = part.cut(readUtf8Strict(part.file), written.created);
+      receipt.forget(part.name, { file: part.file, content });
       return [{ state: "removed", path }];
-    });
-    if (Object.keys(wrote).length > 0) writeReceipt(place, wrote);
-    else writeRest(place.boundary, receiptOf(place), undefined);
-    return files;
-  });
+    }),
+  );
+  return [...files, ...withoutReceipt];
 }

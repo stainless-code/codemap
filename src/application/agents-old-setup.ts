@@ -14,21 +14,28 @@ import {
   pathTraversesSymlinkOutsideRoot,
 } from "../path-containment";
 import {
+  reasonOf,
+  removeEmptyFolders,
+  writeAllOrNothing,
+} from "./agents-files";
+import {
   cutSection,
   findSection,
   hashPart,
   isEmptyValue,
   memberAt,
 } from "./agents-parts";
-import { reasonOf, removeEmptyFolders, writeRest } from "./agents-setup";
 
 // External: these are the files and texts that the released versions 0.12 to
 // 0.15 of `codemap agents init` wrote, the same ones in each version.
 export interface OldFile {
   path: string;
   note?: string;
+  isNeverOurs?: boolean;
   remove?: () => void;
 }
+
+type Found = Omit<OldFile, "path"> | undefined;
 
 const RULE = ".agents/rules/codemap.md";
 const RULE_HASH =
@@ -76,7 +83,7 @@ const OLD_COMMAND =
 const CLAUDE_SETTINGS = ".claude/settings.json";
 const CLAUDE_PERMISSION = "mcp__codemap__*";
 
-const CHANGED = "it was changed since `agents init` wrote it";
+const CHANGED = { note: "it was changed since `agents init` wrote it" };
 
 function isOldEntry(entry: unknown): boolean {
   if (typeof entry !== "object" || entry === null) return false;
@@ -115,6 +122,20 @@ function cutMember(
   return rest;
 }
 
+export function isOldTemplate(text: string): boolean {
+  return text.includes(TEMPLATE_MARKER);
+}
+
+function whyKept(entry: unknown): Found {
+  const { args } = (entry ?? {}) as { args?: unknown };
+  return Array.isArray(args) && args.includes("--watch")
+    ? CHANGED
+    : {
+        note: "its codemap entry isn't one that Codemap wrote",
+        isNeverOurs: true,
+      };
+}
+
 class OldSetup {
   readonly files: OldFile[] = [];
 
@@ -122,28 +143,28 @@ class OldSetup {
 
   private visit(
     path: string,
-    look: (text: string, file: string) => (() => void) | string | undefined,
+    look: (text: string, file: string) => Found,
   ): void {
     const file = join(this.root, path);
     if (pathTraversesSymlinkOutsideRoot(this.root, file)) return;
     if (!existsSync(file)) return;
     try {
       const found = look(readUtf8Strict(file), file);
-      if (typeof found === "string") this.files.push({ path, note: found });
-      else if (found) this.files.push({ path, remove: found });
+      if (found !== undefined) this.files.push({ path, ...found });
     } catch (error) {
       const isNamed = readFileSync(file, "latin1").includes("codemap");
       if (isNamed) this.files.push({ path, note: reasonOf(error) });
     }
   }
 
-  private write(file: string, rest: string | undefined): () => void {
-    return () => writeRest(this.root, file, rest);
+  private write(file: string, content: string | undefined): Found {
+    const remove = () => writeAllOrNothing(this.root, [{ file, content }]);
+    return { remove };
   }
 
   template(path: string, hash: string): void {
     this.visit(path, (text, file) => {
-      if (!text.includes(TEMPLATE_MARKER)) return undefined;
+      if (!isOldTemplate(text)) return undefined;
       return hashPart(text) === hash ? this.write(file, undefined) : CHANGED;
     });
   }
@@ -192,8 +213,7 @@ class OldSetup {
     this.visit(path, (text, file) => {
       const entry = memberAt(text, [map, "codemap"]);
       if (entry === undefined) return undefined;
-      if (!isOldEntry(entry))
-        return "its codemap entry isn't one that Codemap wrote";
+      if (!isOldEntry(entry)) return whyKept(entry);
       const fresh = { [map]: { codemap: entry } };
       return this.write(file, cutMember(text, [map, "codemap"], fresh));
     });

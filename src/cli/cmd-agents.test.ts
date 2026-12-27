@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -16,6 +17,7 @@ import { writeProjectFiles } from "../test-helpers/git-repo";
 import { tempDirs } from "../test-helpers/temp-dirs";
 import { treeFiles } from "../test-helpers/tree-files";
 import { canCreateSymlinks } from "../test/symlink-capable";
+import { CODEMAP_VERSION } from "../version";
 
 type Files = Record<string, string>;
 
@@ -181,6 +183,26 @@ describe("codemap agents install", () => {
     expect(treeFiles(root)).toEqual({});
   });
 
+  it.each([[["--mcp"]], [["--mcp", "--print"]]])(
+    "says that agents-md gets no MCP entry with %j",
+    (flags) => {
+      const { code, out } = agents(
+        project(),
+        "install",
+        "--agent",
+        "agents-md",
+        ...flags,
+      );
+      expect(code).toBe(0);
+      expect(out).toContain("agents-md gets no MCP entry");
+    },
+  );
+
+  it("says that --detect --mcp found no tool", () => {
+    const { out } = agents(project(), "install", "--detect", "--mcp");
+    expect(out).toContain("No tool is set up here");
+  });
+
   it("leaves alone what it didn't write", () => {
     const files = {
       [SHARED]: "my own codemap skill\n",
@@ -263,7 +285,7 @@ describe("codemap agents status", () => {
     agents(root, "install", "--agent", "claude-code,agents-md", "--mcp");
     expect(agents(root, "status")).toMatchObject({
       code: 0,
-      out: `  up to date   ${CLAUDE}\n  up to date   .mcp.json\n  up to date   ${SHARED}\n  up to date   AGENTS.md\n`,
+      out: `  up to date   ${CLAUDE}\n  up to date   .mcp.json\n  up to date   ${SHARED}\n  up to date   AGENTS.md\nLast written by Codemap ${CODEMAP_VERSION}\n`,
     });
     return root;
   }
@@ -347,6 +369,22 @@ describe("codemap agents status", () => {
     expect(agents(root, "status").code).toBe(0);
     expect(agents(root, "uninstall").code).toBe(0);
     expect(Object.keys(treeFiles(root))).toEqual(["package.json"]);
+  });
+
+  it("says which version wrote the files", () => {
+    const root = installed();
+    const receipt = join(dirname(CLAUDE), RECEIPT);
+    change(root, receipt, (text) =>
+      text.replace(/"version": "[^"]*"/, '"version": "0.1.2"'),
+    );
+    expect(agents(root, "status").out).toEndWith(
+      `\nLast written by Codemap 0.1.2 and ${CODEMAP_VERSION}\n`,
+    );
+    change(root, CLAUDE, () => "Mine.\n");
+    agents(root, "uninstall");
+    expect(agents(root, "status").out).toEndWith(
+      "\nLast written by Codemap 0.1.2\n",
+    );
   });
 
   it("says when nothing is installed, and exits 1", () => {
@@ -460,6 +498,160 @@ describe("codemap agents uninstall", () => {
       out: "Nothing to remove.\n",
     });
   });
+});
+
+describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "a write that fails",
+  () => {
+    const SKILLS = dirname(SHARED);
+    const receiptFile = join(SKILLS, RECEIPT);
+
+    function readOnly(root: string, path: string, run: () => void): void {
+      const mode = path === SKILLS ? 0o555 : 0o444;
+      chmodSync(join(root, path), mode);
+      run();
+      chmodSync(join(root, path), mode | 0o200);
+    }
+
+    function withOldSkill(): string {
+      const root = project();
+      agents(root, "install");
+      const old = "the skill of an older version\n";
+      const receipt = JSON.parse(read(root, receiptFile));
+      receipt.wrote["SKILL.md"].sha256 = new Bun.CryptoHasher("sha256")
+        .update(old)
+        .digest("hex");
+      writeProjectFiles(root, {
+        [SHARED]: old,
+        [receiptFile]: JSON.stringify(receipt),
+      });
+      return root;
+    }
+
+    it.each([SHARED, receiptFile])(
+      "of %s during an update leaves both files as they were",
+      (path) => {
+        const root = withOldSkill();
+        const before = treeFiles(root);
+        readOnly(root, path, () => {
+          const { code, out } = agents(root, "install");
+          expect(code).toBe(1);
+          expect(out).toContain(`kept         ${SHARED}: EACCES`);
+          expect(treeFiles(root)).toEqual(before);
+        });
+        expect(agents(root, "install").out).toContain(`updated      ${SHARED}`);
+        expect(agents(root, "uninstall").code).toBe(0);
+        expect(treeFiles(root)).toEqual({});
+      },
+    );
+
+    it("isn't in the receipt that the next part writes", () => {
+      const root = project({ "AGENTS.md": "Mine.\n" });
+      readOnly(root, "AGENTS.md", () => {
+        const { code } = agents(root, "install", "--agent", "agents-md");
+        expect(code).toBe(1);
+      });
+      expect(Object.keys(JSON.parse(read(root, receiptFile)).wrote)).toEqual([
+        "SKILL.md",
+      ]);
+      expect(read(root, "AGENTS.md")).toBe("Mine.\n");
+    });
+
+    it("during a first install leaves nothing behind", () => {
+      const root = project({ "keep.txt": "" });
+      chmodSync(root, 0o555);
+      expect(agents(root, "install").code).toBe(1);
+      chmodSync(root, 0o755);
+      expect(treeFiles(root)).toEqual({ "keep.txt": "" });
+    });
+
+    it.each([SKILLS, "AGENTS.md"])(
+      "of %s during uninstall keeps the receipt, so it works later",
+      (path) => {
+        const root = project({ "AGENTS.md": "Mine.\n" });
+        agents(root, "install", "--agent", "agents-md");
+        readOnly(root, path, () => {
+          expect(agents(root, "uninstall").code).toBe(1);
+        });
+        expect(agents(root, "uninstall").code).toBe(0);
+        expect(treeFiles(root)).toEqual({ "AGENTS.md": "Mine.\n" });
+      },
+    );
+  },
+);
+
+describe("a lost receipt", () => {
+  const all = ["install", "--agent", "claude-code,agents-md", "--mcp"];
+  const claudeReceipt = join(dirname(CLAUDE), RECEIPT);
+  const sharedReceipt = join(dirname(SHARED), RECEIPT);
+
+  it("is named by status and uninstall, with the command that helps", () => {
+    const root = project();
+    agents(root, ...all);
+    rmSync(join(root, claudeReceipt));
+    rmSync(join(root, sharedReceipt));
+    const before = treeFiles(root);
+    const status = agents(root, "status");
+    const uninstall = agents(root, "uninstall");
+    expect([status.code, uninstall.code]).toEqual([1, 1]);
+    for (const [path, command] of [
+      [SHARED, "codemap agents install"],
+      [CLAUDE, "codemap agents install --agent claude-code"],
+      [".mcp.json", "codemap agents install --agent claude-code --mcp"],
+      ["AGENTS.md", "codemap agents install --agent agents-md"],
+    ]) {
+      const note = `${path}: it has no receipt. \`${command}\` writes one`;
+      expect(status.out).toContain(`  no receipt   ${note}`);
+      expect(uninstall.out).toContain(`  kept         ${note}`);
+    }
+    expect(treeFiles(root)).toEqual(before);
+  });
+
+  it("comes back with install, and uninstall removes everything", () => {
+    const root = project({ "GEMINI.md": "Mine.\n" });
+    agents(root, ...all);
+    rmSync(join(root, claudeReceipt));
+    rmSync(join(root, sharedReceipt));
+    const { code, out } = agents(root, ...all);
+    expect(code).toBe(0);
+    expect(out).toContain(`up to date   ${CLAUDE}: its receipt was missing`);
+    expect(agents(root, "status").code).toBe(0);
+    expect(agents(root, "uninstall").code).toBe(0);
+    expect(treeFiles(root)).toEqual({ "GEMINI.md": "Mine.\n" });
+  });
+
+  it("doesn't cost a person the file that Codemap's entry was put into", () => {
+    const root = project({ ".mcp.json": "{ }" });
+    agents(root, "install", "--agent", "claude-code", "--mcp");
+    rmSync(join(root, claudeReceipt));
+    agents(root, "install", "--agent", "claude-code", "--mcp");
+    expect(agents(root, "uninstall").code).toBe(0);
+    expect(JSON.parse(read(root, ".mcp.json"))).toEqual({ mcpServers: {} });
+  });
+
+  it("is named beside a skill that isn't the current text", () => {
+    const root = project({ [SHARED]: "older or somebody else's\n" });
+    for (const command of ["status", "uninstall"]) {
+      const { code, out } = agents(root, command);
+      expect(code).toBe(1);
+      expect(out).toContain(`${SHARED}: it has no receipt`);
+      expect(out).toContain("delete it");
+    }
+    expect(Object.keys(treeFiles(root))).toEqual([SHARED]);
+  });
+});
+
+it("one receipt holds the entry that two tools share, whoever comes later", () => {
+  const files = { "package.json": "{}", ".mcp.json": '{"own": 1}' };
+  const root = project(files);
+  agents(root, "install", "--agent", "copilot", "--mcp");
+  agents(root, "install", "--agent", "claude-code", "--mcp");
+  rmSync(join(root, "package.json"));
+  const { out } = agents(root, "install", "--agent", "claude-code", "--mcp");
+  expect(out).toContain("updated      .mcp.json\n");
+  expect(agents(root, "status").code).toBe(0);
+  expect(agents(root, "uninstall").code).toBe(0);
+  expect(treeFiles(root)).toEqual({ ".mcp.json": files[".mcp.json"] });
 });
 
 describe.skipIf(!canCreateSymlinks())("links", () => {
@@ -598,11 +790,19 @@ describe("a project that `agents init` of 0.12 to 0.15 set up", () => {
       ),
     };
     writeProjectFiles(root, edited);
+    const status = agents(root, "status");
     const { code, out } = agents(root, "uninstall");
     expect(code).toBe(1);
     for (const path of Object.keys(edited)) {
-      expect(out).toContain(`kept         ${path}: `);
+      const [line] = out.match(
+        new RegExp(`^  kept +${RegExp.escape(path)}: .*$`, "m"),
+      )!;
+      expect(status.out).toContain(`${line}\n`);
     }
+    const again = agents(root, "status");
+    expect(again.code).toBe(1);
+    expect(again.out).toContain("  kept         .agents/rules/codemap.md: ");
+    expect(again.out).not.toContain("Nothing is installed here");
     expect(filesOf(root)).toMatchObject(edited);
     expect(existsSync(join(root, ".claude/settings.json"))).toBe(true);
     expect(existsSync(join(root, "GEMINI.md"))).toBe(false);
@@ -611,6 +811,31 @@ describe("a project that `agents init` of 0.12 to 0.15 set up", () => {
     }
     agents(root, "install");
     expect(read(root, SHARED)).toBe(starter);
+    const beside = agents(root, "status");
+    expect(beside.code).toBe(1);
+    expect(beside.out).toContain("  kept         .agents/rules/codemap.md: ");
+  });
+
+  it("counts for status when only a changed MCP entry is left", () => {
+    const root = oldProject("new project");
+    const changed = read(root, ".mcp.json").replace("latest", "next");
+    writeProjectFiles(root, { ".mcp.json": changed });
+    agents(root, "uninstall");
+    agents(root, "install");
+    const { code, out } = agents(root, "status");
+    expect(code).toBe(1);
+    expect(out).toContain("  kept         .mcp.json: it was changed since");
+  });
+
+  it("isn't confused with an MCP entry of the person's own", () => {
+    const own = '{"mcpServers": {"codemap": {"command": "mine", "args": []}}}';
+    const root = project({ ".cursor/mcp.json": own });
+    agents(root, "install");
+    const { code, out } = agents(root, "status");
+    expect(code).toBe(0);
+    expect(out).toContain(
+      "  kept         .cursor/mcp.json: its codemap entry isn't one that Codemap wrote\n",
+    );
   });
 
   it
