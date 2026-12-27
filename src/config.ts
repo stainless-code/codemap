@@ -461,7 +461,7 @@ export async function loadUserConfig(
   opts: { stateDir?: string | undefined } = {},
 ): Promise<CodemapUserConfig | undefined> {
   const file = findConfigFile({
-    stateDir: opts.stateDir ?? resolveStateDir({ root }),
+    stateDir: canonicalFsPath(opts.stateDir ?? resolveStateDir({ root })),
     configFile,
   });
   return file === undefined ? undefined : loadConfigFile(file);
