@@ -67,6 +67,12 @@ const cases = [
     built: true,
   },
   {
+    name: "removed table file_churn_ingest",
+    sql: "SELECT * FROM file_churn_ingest",
+    hint: "the setting `churn.file`",
+    built: true,
+  },
+  {
     name: "removed table unresolved_calls",
     sql: "SELECT * FROM unresolved_calls",
     hint: "callee_resolution_kind = 'unresolved' AND is_method_call = 0",
