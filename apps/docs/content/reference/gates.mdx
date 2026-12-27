@@ -42,7 +42,7 @@ codemap gate --init
 codemap gate --init --write
 ```
 
-- **`--init`** skips a gate whose name or recipe the config already has, and leaves everything else as it is. It never changes a `config.ts` or `config.js`: it shows what to add, and with `--write` it ends with exit code 1. With `--json` it prints `{config_file, can_write, written, add, skipped}`.
+- **`--init`** skips a gate whose name or recipe the config already has, and leaves everything else as it is. It never changes a `config.ts` or `config.js`: it shows what to add. With `--write` it then ends with exit code 1, or 0 when both gates are there already. With `--json` it prints `{config_file, can_write, written, add, skipped}`.
 - **The index** is built or updated first. `--no-auto-index` leaves it as it is, and warns when it is old. When an update fails, there is no result, only the reason and exit code 1.
 - **Git history:** `--base` needs the commit where the branch started. In a shallow clone, fetch enough history for it.
 
@@ -139,14 +139,24 @@ Without `--base`, the config and the recipes of your working tree count.
 
 ### A config that is code
 
-Codemap never runs a `config.ts` or `config.js` of the pull request. It reads the new limits from the text of the file, which works for plain values in `export default { … }`, with or without `defineConfig`. For a value from a variable, an import or a function, the answer says that it can't tell what changed.
+`codemap gate --base` never runs a `config.ts` or `config.js` of the pull request. It reads the new limits from the text of the file, which works for plain values in `export default { … }`, with or without `defineConfig`. For a value from a variable, an import or a function, the answer says that it can't tell what changed.
 
-The version at the merge base does run, on a copy of that commit. It can import files of your repository, the modules of Node and `@stainless-code/codemap`, but no other installed package.
+All other commands run the config of the checkout, also `codemap changes`, `codemap query` and `codemap gate` without `--base`. [What follows from that](#pull-requests-you-dont-trust).
+
+With `--base`, the version at the merge base does run, on a copy of that commit. It can import files of your repository, the modules of Node and `@stainless-code/codemap`, but no other installed package.
 
 ### Pull requests you don't trust
 
-- **Set the version** of Codemap in the workflow. Otherwise it comes from the checkout, from `.codemap/version` or `package.json`, and the pull request can change it.
-- **Run it with `npx`,** not `bunx`. `bunx` reads the `bunfig.toml` of the checkout, which can start code.
+**Running Codemap on a pull request needs the same trust as running its tests.** The pull request can bring a `.codemap/config.ts`, which wins over your `config.json`, and `codemap changes` runs it. The GitHub Action starts with that command. It can also bring a `node_modules` with another Codemap, or an `.npmrc` or `bunfig.toml` that says where to download it.
+
+So give the job nothing to steal:
+
+- **Use the event `pull_request`.** For a pull request from a fork, GitHub then gives a token that can only read, and no secrets. Never use `pull_request_target` with a checkout of the pull request.
+- **Set `persist-credentials: false`** for `actions/checkout`, so that no token stays in the checkout.
+- **Run less of it:** with `mode: gate` and `version`, the Action runs no config of the pull request and doesn't take the version from it. The points about `node_modules` and `.npmrc` remain.
+
+Two more things to know:
+
 - **Look for new ignore comments.** `// codemap-ignore-next-line <recipe>` and `// codemap-ignore-file <recipe>` are code, so they count at once. SQL of your own doesn't read them.
 - **The state directory** and the config have to be inside the repository, and Git must not track what Codemap writes, such as `.codemap/index.db`. Otherwise the run fails.
 
@@ -193,8 +203,8 @@ In your own SQL, a table after `LEFT JOIN` may be empty. `exported-functions-wit
 ```
 
 - **JSON:** `counted` is there when several rows are one finding. `warnings` has the messages, and `actions` says what the recipe suggests for its rows.
-- **`changes`** is there with `--base`. Each entry of `gates` has `name` and `change` (`added`, `removed` or `changed`), the changed `settings` as `{setting, from, to}`, and `after_merge` with the count or an `error`. `settings` names the other settings that differ. When a config can't be read without running it, `changes` is `{unread}` with the reason.
-- **SARIF 2.1.0** has the findings of each failed gate, with its level, its count and its limit.
+- **`changes`** is there with `--base`. Each entry of `gates` has `name` and `change` (`added`, `removed` or `changed`), the changed `settings` as `{setting, from, to}`, and `after_merge` with the count or an `error`. `settings` names the other settings that differ. `sql`, `message` and `recipe_file`, the project recipe behind the gate, come without `from` and `to`. When a config can't be read without running it, `changes` is `{unread}` with the reason.
+- **SARIF 2.1.0** has the findings of each failed gate, with its level, its count and its limit. What the pull request does to the gates is in `toolConfigurationNotifications`.
 - **Annotations** are the lines that GitHub shows in a pull request.
 - **Markdown** lists the failed gates first and always [fits in a GitHub comment](/reference/github-action#length-of-the-comment).
 

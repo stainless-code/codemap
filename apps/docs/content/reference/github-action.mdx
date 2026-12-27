@@ -34,10 +34,10 @@ All of them are optional.
 | `version` | The Codemap version to run. Default: [the one of the project](#which-codemap-it-runs) |
 | `working-directory` | A folder of a monorepo. Default: the root of the repository |
 | `state-dir` | Another folder than `.codemap` |
-| `package-manager` | `npm`, `pnpm`, `yarn`, `yarn@berry` or `bun`. Default: what the project uses |
+| `package-manager` | `npm`, `pnpm`, `yarn`, `yarn@berry` or `bun`. It decides what starts Codemap, for example `npx` or `bunx`. Default: what the project uses |
 | `token` | For the comment and the upload. Default: `github.token` |
 | `output-path` | Where the report goes, absolute or from the working directory. Default: `codemap.sarif`, or a temporary file for Markdown |
-| `upload-sarif` | `"false"` turns off the upload to Code Scanning. Private repositories need GitHub Advanced Security for it |
+| `upload-sarif` | Default: `"true"`. Uploads the report to Code Scanning in the modes `gate`, `recipe` and `command`, when `format` is `sarif`. A private repository needs GitHub Code Security for it, which was a part of Advanced Security |
 
 These are for `mode: recipe`, and `group-by` also for `command`:
 
@@ -50,7 +50,14 @@ These are for `mode: recipe`, and `group-by` also for `command`:
 | `baseline` | The name of a [saved list](/reference/cli#saved-lists) to compare with |
 | `group-by` | `owner`, `directory` or `package` |
 
-`command` takes everything after `codemap`, for example `gate --base origin/main --format annotations`. When it is set, `mode` and `recipe` have no effect.
+`command` takes everything after `codemap`. When it is set, `mode` and `recipe` have no effect. Set `format` to the same as in the command, because the Action doesn't read it from there:
+
+```yaml
+- uses: stainless-code/codemap@v0
+  with:
+    command: gate --base origin/main --format annotations
+    format: annotations
+```
 
 ## Outputs
 
@@ -69,21 +76,21 @@ With another commit, such as `ref: ${{ github.event.pull_request.head.sha }}`, i
 
 Without a pull request and without `base`, `pull-request` and `changes` do nothing, and `gate` fails.
 
-`fetch-depth: 2` is enough for the default checkout. Keep `0` when you set `base`, or when a gate uses the Git history, such as `churn-complexity`: with less history it counts too few commits.
+`fetch-depth: 2` is enough for the default checkout. Keep `0` when you set `ref` or `base`, or when a gate uses the Git history, such as `churn-complexity`: with less history it counts too few commits.
 
 ## Which Codemap it runs
 
 The first of these that is there:
 
 1. the input `version`
-2. the file `.codemap/version` of the project, below `working-directory`
+2. the file `version` in `state-dir`, by default `.codemap/version` below `working-directory`
 3. the installed `@stainless-code/codemap`
-4. its version in `package.json`, when it is a full one such as `0.16.0`, also with `^` or `~`
-5. the latest release
+4. its version in `package.json`, when it is one full version such as `0.16.0`, `^0.16.0` or `0.17.0-rc.1`
+5. the latest release, also for `0.x`, `>=0.16.0`, `next`, `workspace:` or a Git address in `package.json`
 
-The log says which one it took. A `.codemap/version` with something else than a version fails the step.
+The log says which one it took. A `version` file with something else than one exact version fails the step.
 
-All but the first come from the checkout, so a pull request can change them. Set `version` when that matters.
+All but the first come from the checkout, so a pull request can change them. [What else it can change](/reference/gates#pull-requests-you-dont-trust).
 
 ## The comment
 
@@ -91,8 +98,9 @@ All but the first come from the checkout, so a pull request can change them. Set
 - **An old comment is updated,** also when a later push leaves nothing to say.
 - **Several pushes at once** end with one comment, that of the latest run.
 - **You can delete it.** The next run with something to say writes a new one.
-- **The summary of the run** always has the report.
-- **In other modes,** `pr-comment: "true"` works with SARIF, and with the JSON of `codemap changes` or `codemap gate`.
+- **The summary of the run** has the same report, also when the comment can't be written.
+- **The check** fails when a gate says so, and when Codemap can't run at all.
+- **In the modes `gate`, `recipe` and `command`,** comment and summary come only with `pr-comment: "true"`. This works with SARIF, and with the JSON of `codemap changes` or `codemap gate`.
 
 ### Length of the comment
 
@@ -108,7 +116,7 @@ With so many gates that their names and counts don't fit, the comment has only t
 
 ### Code Scanning
 
-`mode: gate` uploads what the gates find, also when one fails. It writes no comment:
+`mode: gate` uploads what the gates find, also when one fails. It writes a comment only with `pr-comment: "true"`:
 
 ```yaml
 name: Codemap gates
@@ -133,7 +141,7 @@ Each folder has its own category, so one job can upload the findings of several 
 
 ### Annotations
 
-These need no Code Scanning and no permission:
+These need no Code Scanning and no permission. Set `format: annotations`:
 
 ```yaml
 - uses: stainless-code/codemap@v0
@@ -143,7 +151,7 @@ These need no Code Scanning and no permission:
     format: annotations
 ```
 
-GitHub shows [at most 10 of each level per step](https://github.com/actions/toolkit/blob/main/docs/problem-matchers.md#limitations). The log has all of them. With `command`, set `format: annotations` as well.
+GitHub shows [at most 10 of each level per step](https://github.com/actions/toolkit/blob/main/docs/problem-matchers.md#limitations). The log has all of them.
 
 ## Several folders
 

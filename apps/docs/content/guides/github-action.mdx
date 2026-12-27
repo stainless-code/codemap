@@ -56,9 +56,9 @@ Unknown
 - Coverage wasn't measured
 ```
 
-One function changed. `App.tsx` uses it and isn't part of the pull request, so a reviewer may want to look there. 98.4% of the functions in the project have fewer lines. [What a branch changes](/guides/changes) explains the rest, and prints the same facts on your machine.
+One function changed. `App.tsx` uses it and isn't part of the pull request, so a reviewer may want to look there. 98.4% of the functions outside of tests have fewer lines. [What a branch changes](/guides/changes) explains the rest, and prints the same facts on your machine.
 
-The comment lists facts. It never fails the check. For that, [add a gate](/guides/gates): its result then stands at the top of the same comment.
+The comment lists facts, and these never fail the check. For that, [add a gate](/guides/gates): its result then stands at the top of the same comment.
 
 ## When there is no comment
 
@@ -73,9 +73,10 @@ The comment lists facts. It never fails the check. For that, [add a gate](/guide
 | Decide yourself when the Action changes | Replace `v0`, which moves with each release, with the full commit SHA of one release |
 | Always run the same Codemap | Set `version: "0.16.0"` |
 | Check one folder of a monorepo | Set `working-directory: apps/web`. For more folders, [repeat the step](/reference/github-action#several-folders) |
-| Download less history | `fetch-depth: 2` is enough, unless you set `base` or a gate reads the Git history |
+| Download less history | `fetch-depth: 2` is enough, unless you set `ref` or `base`, or a gate reads the Git history |
 | Have no comment, only the summary | Set `pr-comment: "false"` |
 | See findings at their lines in the diff | Use [Code Scanning or annotations](/reference/github-action#findings-at-their-lines) |
+| Take pull requests from people you don't know | Read [what they can bring with them](/reference/gates#pull-requests-you-dont-trust) |
 | Index a large project faster | [Keep the index between runs](/reference/github-action#keep-the-index-between-runs) |
 
 The settings go below `with:`:

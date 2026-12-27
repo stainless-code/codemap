@@ -53,11 +53,11 @@ it.each(presets)(
   "evaluates documented gate preset %# against isolated minimal fixture",
   (preset) => {
     const root = mkdtempSync(join(tmpdir(), "codemap-gate-preset-"));
-    function command(argv: string[], exitCodes: (number | null)[] = [0]) {
+    function command(argv: string[], exitCode = 0) {
       // Inherited GIT_* (e.g. from a pre-commit hook) would point git at the caller's repo.
       const result = Bun.spawnSync(argv, { cwd: root, env: gitSpawnEnv() });
       expect(result.stderr.toString()).not.toContain("fatal:");
-      expect(exitCodes).toContain(result.exitCode);
+      expect(result.exitCode).toBe(exitCode);
       return result.stdout.toString();
     }
     try {
@@ -97,7 +97,10 @@ it.each(presets)(
       ];
       command([...cli, "--full"]);
       const result = JSON.parse(
-        command([...cli, "gate", "--base", base, "--json"], [0, 1]),
+        command(
+          [...cli, "gate", "--base", base, "--json"],
+          preset.gates?.[0]?.level === "error" ? 1 : 0,
+        ),
       );
       expect(result.error).toBeUndefined();
       expect(result.gates).toHaveLength(1);
