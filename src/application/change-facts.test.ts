@@ -522,6 +522,8 @@ describe("uses", () => {
           'export async function go() {\n  const { load } = await import("./other");\n  const lib = await import("./lib");\n  load();\n  lib.other();\n}\n',
         "other.ts": "export function load() {}\n",
         "lazy.ts": 'export const page = lazy(() => import("./lib"));\n',
+        "react-lazy.ts":
+          'import { lazy } from "react";\nexport const page = lazy(() => import("./lib"));\n',
         "renamed.ts":
           'export async function go() {\n  const { load: run } = await import("./lib");\n  run();\n}\n',
         "member.js": 'const main = require("./lib").default;\nmain();\n',
@@ -540,7 +542,7 @@ describe("uses", () => {
     });
     expect(placesOf(find(facts, "Size")).possible).toEqual([]);
     expect(placesOf(find(facts, "main"))).toEqual({
-      certain: ["whole.ts:5"],
+      certain: ["react-lazy.ts:2", "whole.ts:5"],
       possible: ["lazy.ts:1", "member.js:1"],
     });
   });

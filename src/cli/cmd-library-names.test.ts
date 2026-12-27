@@ -125,7 +125,8 @@ describe.each([
       direction,
       ...args,
     )
-      .matches.map((m) => `${m.depth} ${m.name}`)
+      .matches.filter(({ edge }) => edge !== "used_by")
+      .map((m) => `${m.depth} ${m.name}`)
       .toSorted();
   const callers = (target: string, ...args: string[]) =>
     walk(target, "up", ...args);

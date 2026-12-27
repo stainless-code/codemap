@@ -79,14 +79,22 @@ export function readCodemap(stdout: string, unit: Unit): Reply {
     ? reply
     : (reply.matches ?? reply.hits ?? reply.lost_last_use);
   if (rows === undefined) throw new Error(`no list in ${stdout.slice(0, 200)}`);
+  const { without_call = [], listed = [] } = Object.groupBy(
+    rows.filter(isUse),
+    ({ edge }) =>
+      unit === "functions" && edge === "used_by" ? "without_call" : "listed",
+  );
   const givenOnce = new Map(
-    rows.filter(isUse).map((row) => {
+    listed.map((row) => {
       const item = itemOf(row, unit);
       const line = unit === "functions" ? row.line_start : "";
       return [`${item} ${line}`, item];
     }),
   );
-  const places = placesIn([reply.possible_calls, reply.not_checked], unit);
+  const places = placesIn(
+    [reply.possible_calls, reply.not_checked, without_call],
+    unit,
+  );
   return {
     given: [...givenOnce.values()],
     places: [...new Map(places.map((place) => [place.join(), place])).values()],

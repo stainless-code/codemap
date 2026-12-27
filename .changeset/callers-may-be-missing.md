@@ -5,7 +5,7 @@
 **`impact` says how far you can trust its list.** `terminated_by: "exhausted"` stood under lists that left callers out. Now it means that codemap knows of no missing call, and there are two other words:
 
 - **`callers_may_be_missing`**: calls may lead to a function of the list, and codemap can't tell. `possible_calls` names the places to read, code before tests, for every function of the walk. The answer names the first ones in its second sentence when they may call the function itself.
-- **`not_everything_checked`**: no such call was found, and `not_checked` says what could still hide one. The function is passed on without a call or used through its whole module (`<Dialog.Root />`, `lazy(() => import("./page"))`), the same name is used on unknown objects elsewhere, a function or class creates an object that holds it, or a `.vue`, `.svelte`, `.astro` or `.mdx` file imports it, where codemap reads no calls.
+- **`not_everything_checked`**: no such call was found, and `not_checked` says what could still hide one. The function is used without a call, its whole module is passed on, the same name is used on unknown objects elsewhere, a function or class creates an object that holds it, or a `.vue`, `.svelte`, `.astro` or `.mdx` file imports it, where codemap reads no calls.
 
 ```text
 2 more places may call it, codemap can't tell: `workflowService.delete` in src/project.service.ts:269, `service.delete` in src/admin.ts:12. Look at them.
