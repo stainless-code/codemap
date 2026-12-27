@@ -146,7 +146,7 @@ const clickScript = `(()=>{const dr=()=>{const h=document.querySelector("[data-b
           ) : (
             <a
               aria-current={tab === activeTab && route !== "/" ? "page" : undefined}
-              class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-medium text-muted-foreground text-sm transition-colors hover:bg-muted hover:text-foreground aria-[current=page]:text-foreground"
+              class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-medium font-mono text-[0.8125rem] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground aria-[current=page]:text-foreground"
               href={withMountedBase(tab.href ?? tab.path)}
             >
               {tab.icon && (
@@ -244,6 +244,11 @@ const clickScript = `(()=>{const dr=()=>{const h=document.querySelector("[data-b
 {transparent && <script is:inline set:html={transparentScript} />}
 
 <style is:global>
+  [data-blume-header] a:has(.logo-svg) {
+    font-size: 1.125rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+  }
   [data-blume-tooltip] {
     position: relative;
   }

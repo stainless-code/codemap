@@ -12,7 +12,8 @@ import { z } from "zod";
 
 import { codemapUserConfigSchema } from "../../../src/config-schema";
 import { header, sidebar } from "../navigation";
-import { questions, facts, limits, places } from "../pages/_home/content";
+import { facts, places } from "../pages/_home/content";
+import { questions } from "../pages/_home/questions";
 import {
   commandProblems,
   fieldProblems,
@@ -137,7 +138,7 @@ function checkNavigation(): void {
       report(route, ["is in navigation.ts more than once"]);
     }
   }
-  const home = [...questions, ...facts, ...limits, ...places].map(
+  const home = [...Object.values(questions), ...facts, ...places].map(
     ({ href }) => href.split("#")[0]!,
   );
   for (const { route } of pages) {

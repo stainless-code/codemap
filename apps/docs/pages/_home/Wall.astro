@@ -1,0 +1,497 @@
+---
+/**
+ * The wall: every function of a real project is a dot, and five keys ask Codemap about it.
+ * All five answers are in the HTML, so the panel says the same without scripts.
+ */
+import { contentHref } from "blume/components/content/base-href.ts";
+import { withBase } from "blume/components/islands/base-path.ts";
+
+import type { WallData } from "./callers.ts";
+import { callersCommand, callersText, number, readWall } from "./callers.ts";
+import { questions } from "./questions.ts";
+import wallData from "./wall-data.json";
+import dataUrl from "./wall-data.json?url";
+
+const data = wallData as unknown as WallData;
+const wall = readWall(data);
+const { tests, changes, unused, error } = data.answers;
+
+const start = wall.names.indexOf(questions.uses.name);
+const opening = wall.ask(start);
+const [before, name, after] = callersText(wall, start, opening);
+
+const answers = [
+  {
+    dots: undefined,
+    key: "uses",
+    ...questions.uses,
+    command: callersCommand(wall, start, opening.callers.size),
+    number: opening.callers.size,
+    text: [before, name, after],
+  },
+  {
+    key: "tests",
+    ...questions.tests,
+    number: tests.files,
+    text: [
+      `of ${number(tests.of)} test files reach `,
+      "Collab.tsx",
+      " through their imports.",
+    ],
+    dots: "The lit dots are the functions in them.",
+  },
+  {
+    key: "changes",
+    ...questions.changes,
+    number: changes.changed,
+    text: [
+      `declarations changed in the last commit, ${changes.added} are new and ${changes.removed} are gone.`,
+    ],
+    dots: "White dots changed, blue dots are new. Types and constants have no dot.",
+  },
+  {
+    key: "unused",
+    ...questions.unused,
+    number: unused.exports,
+    text: [
+      "exports with no import found.",
+    ],
+    dots: "The lit dots are the functions among them, the others are types and values.",
+  },
+  {
+    dots: undefined,
+    key: "error",
+    ...questions.error,
+    number: error.dots.length,
+    text: ["function shows it: ", error.name, `, in line ${error.line}.`],
+  },
+];
+---
+
+<div class="wall" data-wall data-src={dataUrl} data-start={start}>
+  <i class="screw"></i><i class="screw"></i><i class="screw"></i><i class="screw"></i>
+  <div class="screen">
+    <noscript>
+      <img
+        alt={`A wall of dots. The callers of ${name} are lit.`}
+        class="picture"
+        height="892"
+        src={withBase("/wall.png")}
+        width="2480"
+      />
+    </noscript>
+    <div class="board" data-board>
+      <canvas
+        aria-label={`${number(wall.count)} dots, one for each function, method and class of excalidraw. The dots in the answer are lit.`}
+        role="img"></canvas>
+      <p aria-hidden="true" class="tip" data-tip hidden></p>
+    </div>
+    <div class="read">
+      <div class="answers">
+        {
+          answers.map(({ key, label, href, command, number: value, text, dots }, i) => (
+            <div
+              class="answer"
+              data-active={i === 0 ? "" : undefined}
+              data-answer={key}
+            >
+              <h2>{label}</h2>
+              <p class="number" data-number>
+                {number(value)}
+              </p>
+              <div>
+                <p class="text" data-text>
+                  {text[0]}
+                  {text[1] && <b>{text[1]}</b>}
+                  {text[2]}
+                  {dots && <span class="dots">{` ${dots}`}</span>}
+                </p>
+                <p class="ask">
+                  <code data-command>{command}</code>
+                  <a href={contentHref(href)}>
+                    Guide<span class="sr-only">: {label}</span>
+                  </a>
+                </p>
+              </div>
+            </div>
+          ))
+        }
+      </div>
+      <form data-find>
+        <input
+          aria-label="Name of a function in excalidraw"
+          autocapitalize="off"
+          autocomplete="off"
+          enterkeyhint="search"
+          list="wall-names"
+          name="name"
+          placeholder="or type a name"
+          spellcheck="false"
+        />
+        <button type="submit">Ask</button>
+        <datalist id="wall-names"></datalist>
+      </form>
+      <p class="sr-only" data-status role="status"></p>
+    </div>
+  </div>
+  <div aria-label="Questions" class="keys" role="group">
+    {
+      answers.map(({ key, label }, i) => (
+        <button
+          aria-pressed={i === 0 ? "true" : "false"}
+          class="cm-key"
+          data-key={key}
+          type="button"
+        >
+          <i class="light" />
+          {label}
+        </button>
+      ))
+    }
+  </div>
+  <p class="engraving">
+    <span>SC-01 IDX</span>
+    <span>excalidraw {data.commit}, Codemap {data.codemap}</span>
+  </p>
+</div>
+
+<noscript>
+  <style is:inline>
+    .wall .answer.answer {
+      visibility: visible;
+      grid-area: auto;
+    }
+    .wall .answer.answer h2 {
+      display: block !important;
+    }
+    .dots,
+    .wall :is(.board, .keys, form) {
+      display: none;
+    }
+  </style>
+</noscript>
+
+<style>
+  .wall {
+    position: relative;
+    z-index: 1;
+    padding: 1.375rem 1.375rem 0.875rem;
+    border-radius: 1.875rem;
+    background: var(--cm-steel);
+    box-shadow: var(--cm-steel-shadow);
+  }
+
+  .screw {
+    position: absolute;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--cm-screw);
+    box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.3);
+  }
+
+  .screw:nth-of-type(-n + 2) {
+    top: 0.75rem;
+  }
+
+  .screw:nth-of-type(n + 3) {
+    bottom: 0.75rem;
+  }
+
+  .screw:nth-of-type(odd) {
+    left: 0.75rem;
+  }
+
+  .screw:nth-of-type(even) {
+    right: 0.75rem;
+  }
+
+  /* The screen is dark in both themes, so its colours are fixed. */
+  .screen {
+    border-radius: 1rem;
+    background: #0b0b0a;
+    box-shadow:
+      inset 0 2px 6px rgb(0 0 0 / 0.7),
+      0 1px 0 rgb(255 255 255 / 0.12);
+    color: #ededea;
+  }
+
+  .screen :focus-visible {
+    outline-color: #7397fa;
+  }
+
+  .board {
+    position: relative;
+    height: clamp(20rem, 46svh, 36rem);
+    margin-inline: 1.125rem;
+    padding-top: 0.875rem;
+  }
+
+  .picture {
+    width: 100%;
+    height: auto;
+    padding: 0.875rem 1.125rem 0;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+    font: 500 11px var(--blume-font-mono);
+    touch-action: manipulation;
+  }
+
+  .tip {
+    position: absolute;
+    z-index: 2;
+    max-width: 100%;
+    margin: 0;
+    padding: 0.375rem 0.625rem;
+    border-radius: 0.375rem;
+    background: #ededea;
+    color: #111111;
+    font: 500 0.75rem / 1.4 var(--blume-font-mono);
+    overflow-wrap: anywhere;
+    pointer-events: none;
+    white-space: pre-line;
+  }
+
+  .read {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem 1.5rem;
+    margin-top: 0.875rem;
+    padding: 0.875rem 1.25rem 1.125rem;
+    border-top: 1px solid #232322;
+  }
+
+  .answers {
+    display: grid;
+    flex: 1;
+    min-height: 6.5rem;
+  }
+
+  /* `visibility`, not `display`: the longest answer sets the height for all. */
+  .answer {
+    grid-area: 1 / 1;
+    display: grid;
+    grid-template-columns: 11rem 1fr;
+    align-items: center;
+    gap: 0.25rem 1.25rem;
+  }
+
+  .answer:not([data-active]) {
+    visibility: hidden;
+  }
+
+  .answer h2 {
+    display: none;
+    grid-column: 1 / -1;
+    margin: 1rem 0 0;
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+  }
+
+  .number {
+    margin: 0;
+    font-size: 4.25rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.05em;
+    line-height: 1;
+  }
+
+  .text {
+    margin: 0;
+    font-size: 1.0625rem;
+    line-height: 1.4;
+    text-wrap: pretty;
+  }
+
+  .ask {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 1.25rem;
+    margin: 0.25rem 0 0;
+    color: #a3a39e;
+    font: 0.8125rem / 1.6 var(--blume-font-mono);
+  }
+
+  .ask code {
+    font: inherit;
+    overflow-wrap: anywhere;
+  }
+
+  .ask code::before {
+    content: "$ " / "";
+    color: #7397fa;
+  }
+
+  .ask a {
+    color: #ededea;
+    text-decoration: underline;
+    text-decoration-color: #5e5e5a;
+    text-underline-offset: 0.3em;
+  }
+
+  .ask a:hover {
+    text-decoration-color: currentColor;
+  }
+
+  form {
+    display: flex;
+    flex: none;
+    width: 18rem;
+    border-radius: 0.625rem;
+    background: #1c1c1b;
+    box-shadow: inset 0 0 0 1px #757571;
+    font: 0.875rem var(--blume-font-mono);
+  }
+
+  form input {
+    flex: 1;
+    padding: 0.75rem 0 0.75rem 0.875rem;
+    border-radius: inherit;
+    background: none;
+    outline-offset: -2px;
+  }
+
+  form input::placeholder {
+    color: #a3a39e;
+    opacity: 1;
+  }
+
+  form button {
+    padding-inline: 0.875rem;
+    border-radius: inherit;
+    font-weight: 700;
+  }
+
+  .keys {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0.75rem;
+    margin-top: 1rem;
+  }
+
+  .keys button {
+    display: grid;
+    grid-template-columns: 0.5rem 1fr;
+    gap: 0.625rem;
+    min-height: 4rem;
+    padding: 0.8125rem 0.875rem;
+    font-size: 1rem;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    line-height: 1.2;
+    text-align: start;
+  }
+
+  .light {
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-top: 0.375rem;
+    border-radius: 50%;
+    background: var(--cm-key-edge);
+    box-shadow: inset 0 1px 1px rgb(0 0 0 / 0.3);
+  }
+
+  [aria-pressed="true"] .light {
+    background: var(--cm-blue);
+    box-shadow:
+      0 0 0 3px rgb(59 108 246 / 0.22),
+      0 0 12px var(--cm-blue);
+  }
+
+  .engraving {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: 0.875rem 0 0;
+    padding-inline: 0.375rem;
+    color: var(--cm-label-strong);
+    font: 0.6875rem / 1.5 var(--blume-font-mono);
+    white-space: nowrap;
+  }
+
+  @media (max-width: 72rem) {
+    .read {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    form {
+      width: auto;
+    }
+
+    .keys {
+      grid-template-columns: repeat(6, 1fr);
+    }
+
+    .keys button {
+      grid-column: span 2;
+      min-height: 3.25rem;
+    }
+
+    .keys button:nth-child(n + 4) {
+      grid-column: span 3;
+    }
+  }
+
+  @media (max-width: 47rem) {
+    .wall {
+      padding: 0.75rem 0.75rem 0.625rem;
+      border-radius: 1.375rem;
+    }
+
+    .screw {
+      display: none;
+    }
+
+    .board {
+      height: 24rem;
+      margin-inline: 0.625rem;
+    }
+
+    .read {
+      padding: 0.75rem 0.875rem 0.875rem;
+    }
+
+    .answer {
+      grid-template-columns: 1fr;
+      align-content: start;
+    }
+
+    .number {
+      font-size: 3.25rem;
+    }
+
+    .keys {
+      gap: 0.625rem;
+      margin-top: 0.75rem;
+    }
+
+    .keys button,
+    .keys button:nth-child(n + 4) {
+      grid-column: 1 / -1;
+      min-height: 3rem;
+      align-items: center;
+    }
+
+    .light {
+      margin-top: 0;
+    }
+  }
+</style>
+
+<script>
+  import { startWall } from "./wall.ts";
+
+  document.addEventListener("astro:page-load", () => {
+    const panel = document.querySelector<HTMLElement>("[data-wall]");
+    if (panel) void startWall(panel);
+  });
+</script>

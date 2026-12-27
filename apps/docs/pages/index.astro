@@ -1,55 +1,313 @@
 ---
-import PageLayout from "../components/blume/PageLayout.astro";
 import data from "blume:data";
-import Cards from "./_home/Cards.astro";
-import { limits, places } from "./_home/content.ts";
-import Hero from "./_home/Hero.astro";
-import Questions from "./_home/Questions.astro";
-import Try from "./_home/Try.astro";
+import { contentHref } from "blume/components/content/base-href.ts";
+
 import Footer from "../components/blume/Footer.astro";
+import PageLayout from "../components/blume/PageLayout.astro";
+import { facts, places } from "./_home/content.ts";
+import Wall from "./_home/Wall.astro";
 
 const { config } = data;
 // The server sends /codemap to /codemap/. Every other address has no slash at the end.
 const homeUrl = `${config.site}${import.meta.env.BASE_URL.replace(/\/?$/, "/")}`;
-const pageTitle =
-  "Codemap: who uses this code, and what breaks if I change it";
-
-const copyScript = `(()=>{const CHECK='<svg class="size-4" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="M20 6 9 17l-5-5"/></svg>';document.addEventListener("click",async(e)=>{const b=e.target.closest("[data-copy-command]");if(!b){return;}try{await navigator.clipboard.writeText(b.dataset.command);}catch{return;}const o=b.innerHTML;b.innerHTML=CHECK;setTimeout(()=>{b.innerHTML=o;},1500);});})();`;
+const title = "Codemap: who uses this code, and what breaks if I change it";
 ---
 
 <PageLayout
   analytics={config.analytics}
+  appleIcon={config.appleIcon}
   banner={config.banner}
   canonical={homeUrl}
   favicon={config.favicon}
-  appleIcon={config.appleIcon}
   fontCssVars={data.fontCssVars}
   logo={config.logo}
   navigation={data.navigation}
-  ogEnabled={config.og.enabled}
-  page={{ description: config.description, route: "/", title: pageTitle }}
+  ogImage="/home.png"
+  ogImageAlt="Who uses this? What breaks if I change it? Below, a wall of dots, one for each function of excalidraw. The 1,230 callers of pointFrom are lit."
+  ogImageSize={{ width: 1200, height: 630 }}
+  page={{ description: config.description, route: "/", title }}
   searchEnabled={config.search.enabled}
   site={{ description: config.description, title: config.title }}
   siteUrl={config.site}
   themeMode={config.theme.mode}
   x={config.x}
 >
-  <Hero />
-  <Questions />
-  <Cards cards={places} title="Where you use it" />
-  <Cards cards={limits} title="What to know before you start" />
-  <Try />
-  <script is:inline set:html={copyScript} />
-  <Footer
-    navigation={data.navigation}
-    site={{ description: config.description, title: config.title }}
-    slot="footer"
-    ui={data.ui}
-  />
+  <section class="hero">
+    <div class="intro">
+      <h1>Who uses this? <span>What breaks if I change it?</span></h1>
+      <p>
+        Codemap reads your code and then answers. This is a real project,
+        excalidraw: each dot is a function, a method or a class.
+        <span class="dots">{" Press one."}</span>
+      </p>
+    </div>
+    <Wall />
+    <span aria-hidden="true" class="wordmark">Codemap</span>
+  </section>
+
+  <div class="sheet">
+    <h2>Ask it where you work</h2>
+    <ul class="places">
+      {
+        places.map(({ title: place, href, command }) => (
+          <li>
+            <h3>
+              <a href={contentHref(href)}>{place}</a>
+            </h3>
+            <button
+              aria-label={`Copy: ${command}`}
+              class="cm-key"
+              data-copy={command}
+              type="button"
+            >
+              <code>{command}</code>
+              <span data-copy-state>copy</span>
+            </button>
+          </li>
+        ))
+      }
+    </ul>
+    <p class="sr-only" data-copy-status role="status"></p>
+    <dl>
+      {
+        facts.map(({ title: fact, text, href, link }) => (
+          <div>
+            <dt>{fact}</dt>
+            <dd>
+              {text} <a href={contentHref(href)}>{link}</a>
+            </dd>
+          </div>
+        ))
+      }
+    </dl>
+  </div>
+  <Footer slot="footer" />
 </PageLayout>
 
 <style>
-  :global(header[data-blume-header]) {
-    padding-inline: max(1.5rem, calc((100vw - 72.5rem) / 2));
+  /* 24px graph paper with a line every 120px. Only here: the pages with text are plain. */
+  :global(body:has(.hero)) {
+    background-image:
+      linear-gradient(var(--cm-grid-major) 1px, transparent 1px),
+      linear-gradient(90deg, var(--cm-grid-major) 1px, transparent 1px),
+      linear-gradient(var(--cm-grid-minor) 1px, transparent 1px),
+      linear-gradient(90deg, var(--cm-grid-minor) 1px, transparent 1px);
+    background-attachment: scroll;
+    background-position: 0 0;
+    background-repeat: repeat;
+    background-size:
+      120px 120px,
+      120px 120px,
+      24px 24px,
+      24px 24px;
+  }
+
+  .hero {
+    padding: 1.375rem var(--gutter) 0;
+    overflow-x: clip;
+  }
+
+  :global(body:has(.hero)) {
+    --gutter: clamp(0.75rem, 3vw, 2.5rem);
+  }
+
+  :global(body:has(.hero) header[data-blume-header]) {
+    padding-inline: max(var(--gutter), calc(50vw - 48rem));
+  }
+
+  .intro {
+    display: grid;
+    grid-template-columns: 1fr 20rem;
+    align-items: end;
+    gap: 1rem 2.5rem;
+    margin-bottom: 1.625rem;
+  }
+
+  .intro,
+  .hero > :global(.wall) {
+    max-width: 96rem;
+    margin-inline: auto;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: clamp(2.375rem, 5vw, 5rem);
+    font-weight: 800;
+    letter-spacing: -0.05em;
+    line-height: 0.95;
+  }
+
+  h1 span {
+    display: block;
+    color: var(--cm-ghost);
+  }
+
+  .intro p {
+    margin: 0;
+    color: var(--cm-label-strong);
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+
+  .wordmark {
+    display: block;
+    height: 0.7em;
+    margin-top: max(-5vw, -5rem);
+    overflow: hidden;
+    color: var(--cm-wordmark);
+    font-size: min(21.5vw, 21.5rem);
+    font-weight: 900;
+    letter-spacing: -0.065em;
+    line-height: 0.74;
+    text-align: center;
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  .sheet,
+  :global(body:has(.hero) footer) {
+    width: min(100% - 2 * var(--gutter), 77.5rem);
+    margin-inline: auto;
+  }
+
+  .sheet {
+    padding-block: 6rem 5.5rem;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: clamp(2rem, 4.2vw, 3.5rem);
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    line-height: 1;
+  }
+
+  .places {
+    margin: 2rem 0 0;
+    padding: 0;
+    border-bottom: 1px solid var(--cm-rule);
+    list-style: none;
+  }
+
+  .places li {
+    display: grid;
+    grid-template-columns: 17rem 1fr;
+    align-items: center;
+    gap: 0.5rem 2rem;
+    padding-block: 1.25rem;
+    border-top: 1px solid var(--cm-rule);
+  }
+
+  h3 {
+    margin: 0;
+    font-size: 1.375rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+  }
+
+  .sheet a {
+    text-decoration: underline;
+    text-decoration-color: var(--cm-ghost);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.25em;
+  }
+
+  .sheet a:hover {
+    text-decoration-color: currentColor;
+  }
+
+  .places button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 3rem;
+    padding: 0.875rem 1.125rem;
+    font: 0.875rem / 1.45 var(--blume-font-mono);
+    text-align: start;
+  }
+
+  .places code {
+    font: inherit;
+    overflow-wrap: anywhere;
+  }
+
+  .places button span {
+    flex: none;
+    color: var(--cm-label-strong);
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2.25rem 3rem;
+    margin: 5.5rem 0 0;
+  }
+
+  dt {
+    font-size: 1.1875rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  dd {
+    max-width: 34rem;
+    margin: 0.375rem 0 0;
+    color: var(--cm-label-strong);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  @media (max-width: 62rem) {
+    .intro {
+      grid-template-columns: 1fr;
+    }
+
+    .intro p {
+      max-width: 34rem;
+    }
+  }
+
+  @media (max-width: 47rem) {
+    .hero {
+      padding-top: 0.5rem;
+    }
+
+    .intro {
+      padding-inline: 0.25rem;
+    }
+
+    .wordmark {
+      margin-top: 1.5rem;
+    }
+
+    .sheet {
+      padding-block: 4rem;
+    }
+
+    .places li,
+    dl {
+      grid-template-columns: 1fr;
+    }
   }
 </style>
+
+<script>
+  document.addEventListener("astro:page-load", () => {
+    const status = document.querySelector("[data-copy-status]");
+    for (const button of document.querySelectorAll<HTMLElement>("[data-copy]")) {
+      const state = button.querySelector("[data-copy-state]")!;
+      const say = (text: string): void => {
+        state.textContent = text;
+        if (status) status.textContent = text;
+        setTimeout(() => (state.textContent = "copy"), 1500);
+      };
+      button.addEventListener("click", () => {
+        navigator.clipboard.writeText(button.dataset.copy!).then(
+          () => say("copied"),
+          () => say("couldn't copy"),
+        );
+      });
+    }
+  });
+</script>

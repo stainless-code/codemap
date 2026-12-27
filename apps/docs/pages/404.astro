@@ -37,7 +37,7 @@ const popular = CURATED_POPULAR.map(({ route, label }) => ({
     class="mx-auto flex min-h-[70vh] max-w-2xl flex-col items-center justify-center gap-8 px-6 py-24 text-center"
   >
     <p
-      class="font-bold text-7xl text-muted-foreground tracking-tight sm:text-8xl"
+      class="font-black text-7xl text-muted-foreground tracking-tighter sm:text-8xl"
     >
       404
     </p>
@@ -51,13 +51,13 @@ const popular = CURATED_POPULAR.map(({ route, label }) => ({
     </div>
     <div class="flex flex-wrap items-center justify-center gap-3">
       <a
-        class="rounded-blume bg-accent px-4 py-2 text-accent-foreground text-sm font-medium transition-opacity hover:opacity-90"
+        class="rounded-xl bg-accent px-4 py-2.5 font-semibold text-accent-foreground text-sm transition-opacity hover:opacity-90"
         href={withBase("/")}
       >
         Back to home
       </a>
       <a
-        class="rounded-blume border border-border px-4 py-2 text-foreground text-sm font-medium transition-colors hover:border-foreground"
+        class="cm-key px-4 py-2.5 font-semibold text-sm"
         href={contentHref("/start/quickstart")}
       >
         Quickstart

@@ -26,6 +26,8 @@ Without an install, run \`npx @stainless-code/codemap\` in place of \`codemap\`.
 - \`codemap query --recipe unimported-exports\`: exports that nothing imports
 - \`codemap agents install --detect --mcp\`: a skill and the MCP server for the coding agents of a project
 
+On the home page, ${site}/codemap/, you can see these answers for a real project, excalidraw.
+
 The release notes are not in this file. They are at ${site}/codemap/changelog, and most commands in the notes before 0.12 are gone.`;
 
 export default defineConfig({
@@ -80,16 +82,16 @@ export default defineConfig({
     sidebar: { display: "flat", items: sidebar },
   },
 
-  // Accent + zinc backgrounds; full token map in theme.css.
+  // The full list of colors is in theme.css.
   theme: {
-    accent: { light: "#1d4ed8", dark: "#60a5fa" },
-    background: { light: "#fafafa", dark: "#18181b" },
-    radius: "sm",
+    accent: { light: "#2a55d6", dark: "#7397fa" },
+    background: { light: "#ededea", dark: "#111110" },
+    radius: "md",
     mode: "system",
     fonts: {
-      display: "inter-tight",
-      body: "inter",
-      mono: "geist-mono",
+      display: { name: "Inter Tight", weights: ["400..900"] },
+      body: { name: "Inter Tight", weights: ["400..900"] },
+      mono: "jetbrains-mono",
     },
   },
   search: {
@@ -105,7 +107,10 @@ export default defineConfig({
     externalLinks: true,
     code: {
       icons: true,
-      theme: { light: "github-light", dark: "github-dark" },
+      theme: {
+        light: "github-light-high-contrast",
+        dark: "github-dark-default",
+      },
     },
   },
 
@@ -121,10 +126,18 @@ export default defineConfig({
   seo: {
     og: {
       enabled: true,
-      titles: {
-        "/": "Codemap: who uses this? What breaks if I change it?",
-        "/404": "Page not found",
+      fonts: [
+        { name: "Inter Tight", weight: [400, 600] },
+        { name: "JetBrains Mono", weight: 400 },
+      ],
+      palette: {
+        accent: "#3b6cf6",
+        background: "#0b0b0a",
+        border: "#333331",
+        foreground: "#ededea",
+        muted: "#a3a39e",
       },
+      titles: { "/404": "Page not found" },
     },
     rss: { enabled: true, types: ["changelog"] },
     sitemap: true,
