@@ -10,6 +10,7 @@ import type {
   TSSignature,
   ExportNamedDeclaration,
   TSGlobalDeclaration,
+  TSInterfaceDeclaration,
   TSModuleDeclaration,
   TSTypeName,
   Program,
@@ -194,7 +195,10 @@ function registerSymbolHandlers(
   const overloadDocs = new Map<string, string | null>();
   const overloadKey = (name: string) =>
     `${scopes.declarationScopeId()} ${name}`;
-  const interfaces = new WeakMap<object, SymbolRow>();
+  const interfaces = new WeakMap<
+    object,
+    { owner: SymbolRow; declaration: TSInterfaceDeclaration }
+  >();
   const moduleContexts: {
     scopeCount: number;
     restoreScope: (() => void) | undefined;
@@ -577,15 +581,17 @@ function registerSymbolHandlers(
         value_type: constructedByInterface(node),
       };
       symbols.push(child);
-      interfaces.set(node.body, child);
+      interfaces.set(node.body, { owner: child, declaration: node });
       extractObjectMembers(node.body?.body, name, ctx, jsDocComments);
-      recordInterfaceHeritage(ctx, child, node);
     },
 
     TSInterfaceBody(node: VisitorNode<"TSInterfaceBody">) {
-      const owner = interfaces.get(node);
-      if (owner === undefined) return;
-      owner.class_scope_id = scopes.declarationScopeId();
+      const found = interfaces.get(node);
+      if (found === undefined) return;
+      const { owner, declaration } = found;
+      const class_scope_id = scopes.declarationScopeId();
+      owner.class_scope_id = class_scope_id;
+      recordInterfaceHeritage(ctx, { ...owner, class_scope_id }, declaration);
       for (const member of node.body) {
         const row = interfaceMemberRow(ctx, jsDocComments, member, owner);
         if (row) symbols.push(row);
@@ -760,11 +766,20 @@ function registerSymbolHandlers(
     ClassExpression(node: VisitorNode<"ClassExpression">) {
       const owner =
         classHolders.get(node) ?? node.id?.name ?? scopes.innermostScopeName();
-      scopes.push(
-        "",
-        "class",
-        offsetToLine(lineMap, node.start),
-        offsetToLine(lineMap, node.end),
+      const lineStart = offsetToLine(lineMap, node.start);
+      const scope_local_id = scopes.declarationScopeId();
+      scopes.push("", "class", lineStart, offsetToLine(lineMap, node.end));
+      recordClassHeritage(
+        ctx,
+        {
+          file_path: relPath,
+          name: owner ?? "(anonymous)",
+          kind: "class",
+          line_start: lineStart,
+          scope_local_id,
+          class_scope_id: scopes.declarationScopeId(),
+        },
+        node,
       );
       extractClassMembers(
         node.body.body.filter(
@@ -838,7 +853,6 @@ function registerSymbolHandlers(
       };
       const symbolIndex = symbols.length;
       symbols.push(child);
-      recordClassHeritage(ctx, child, node);
       scopes.push(
         name,
         "class",
@@ -849,6 +863,11 @@ function registerSymbolHandlers(
       ctx.nodesWithPushedScope.add(node);
       const classScopeLocalId = scopes.declarationScopeId();
       child.class_scope_id = classScopeLocalId;
+      recordClassHeritage(
+        ctx,
+        { ...child, class_scope_id: classScopeLocalId },
+        node,
+      );
       pushTypeParams(node.typeParameters, classScopeLocalId, name, ctx);
       extractClassMembers(
         node.body?.body,

@@ -232,7 +232,10 @@ const baseCalls = (command) =>
     .split("\n")
     .filter((name) => name === command).length;
 
-describe.skipIf(!existsSync(DIST))("a job over its limit", () => {
+// External: Windows counts CPU time in steps of 15.6 ms, and the check runs only on Linux.
+const canMeasure = existsSync(DIST) && process.platform !== "win32";
+
+describe.skipIf(!canMeasure)("a job over its limit", () => {
   it("fails the check when it is over the limit in the repeat too", () => {
     installHeavyBase("true");
 

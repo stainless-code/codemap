@@ -13,6 +13,7 @@ export interface WalkStep {
   name: string;
   holder?: string | undefined;
   file_path: string;
+  may_replace_others: boolean;
 }
 
 export interface PossibleCallPlace {
@@ -44,7 +45,9 @@ export interface NotChecked {
 export interface OpenCalls {
   steps: readonly WalkStep[];
   unknownBareCalls: ReadonlyMap<number, string>;
-  isCaller: (call: PlaceRow) => boolean;
+  isCaller: (
+    call: Pick<PlaceRow, "file_path" | "caller_name" | "caller_symbol_id">,
+  ) => boolean;
   creators: NonNullable<NotChecked["creators"]>;
 }
 
@@ -90,14 +93,22 @@ const IMPORTED_IN_COMPONENTS_SQL = `
   GROUP BY step, file_path
   ORDER BY step, file_path`;
 
+const IS_OF_REPLACEABLE_MEMBER_SQL = `EXISTS (
+          SELECT 1 FROM symbols m
+          CROSS JOIN symbols own ON own.name = m.parent_name
+            AND own.file_path = m.file_path AND own.class_scope_id = m.class_scope_id
+          WHERE m.id = c.callee_symbol_id AND (own.kind = 'interface' OR EXISTS (
+            SELECT 1 FROM type_heritage h WHERE h.base_symbol_id = own.id)))`;
+
 const USES_OF_NAME_SQL = `
-  SELECT wanted.value AS name, (
+  SELECT wanted.key AS name, (
     SELECT json_group_array(call_id) FROM (
       SELECT c.id AS call_id FROM "references" r
       LEFT JOIN calls c ON c.file_path = r.file_path
         AND c.line_start = r.line_start AND c.column_start = r.column_start
-      WHERE r.name = wanted.value AND r.kind = 'member' AND r.is_write = 0
-        AND c.callee_symbol_id IS NULL
+      WHERE r.name = wanted.key AND r.kind = 'member' AND r.is_write = 0
+        AND (c.callee_symbol_id IS NULL
+          OR wanted.value AND ${IS_OF_REPLACEABLE_MEMBER_SQL})
       LIMIT ${MAX_COUNTED_USES + 1}
     )
   ) AS call_ids
@@ -111,9 +122,9 @@ const PLACES_SQL = `
            value ->> 'is_in_objects'
     FROM params CROSS JOIN json_each(params.holders)
   ),
-  steps(id, name, holder, is_in_objects, has_few_uses, is_listed) AS MATERIALIZED (
+  steps(id, name, holder, is_in_objects, has_few_uses, is_listed, may_replace_others) AS MATERIALIZED (
     SELECT key, value ->> 'name', value ->> 'holder', h.is_in_objects,
-           value ->> 'has_few_uses', value ->> 'is_listed'
+           value ->> 'has_few_uses', value ->> 'is_listed', value ->> 'may_replace_others'
     FROM params CROSS JOIN json_each(params.steps) CROSS JOIN holders h ON h.id = value ->> 'holder'
   ),
   owners(holder, name, file_path) AS (
@@ -172,6 +183,8 @@ const PLACES_SQL = `
     CROSS JOIN steps s ON s.name = named.key
     CROSS JOIN json_each(named.value) call
     CROSS JOIN calls c ON c.id = call.value
+      AND (c.callee_symbol_id IS NULL OR s.may_replace_others
+        OR instr(c.callee_name, '.') = 0)
   ),
   possible(step, call_id) AS (
     SELECT a.step, a.call_id
@@ -269,7 +282,7 @@ export function findPossibleCalls(
   });
   const usesOfName = findUsesOfNames(
     db,
-    [...stepsInObjects].map((step) => steps[step]!.name),
+    [...stepsInObjects].map((step) => steps[step]!),
     unknownBareCalls,
   );
   const rows = findPlaceRows(db, {
@@ -310,20 +323,23 @@ type UsesOfNames = Map<string, { uses: number; calls: number[] }>;
 
 function findUsesOfNames(
   db: CodemapDatabase,
-  names: readonly string[],
+  steps: readonly WalkStep[],
   unknownBareCalls: ReadonlyMap<number, string>,
 ): UsesOfNames {
   const found: UsesOfNames = new Map();
+  const wanted = new Map<string, boolean>();
+  for (const { name, may_replace_others } of steps) {
+    wanted.set(name, may_replace_others || wanted.get(name) === true);
+  }
   for (const { name, call_ids } of db
     .query<{ name: string; call_ids: string }>(USES_OF_NAME_SQL)
-    .all(JSON.stringify([...new Set(names)]))) {
+    .all(JSON.stringify(Object.fromEntries(wanted)))) {
     const ids = JSON.parse(call_ids) as (number | null)[];
     found.set(name, {
       uses: ids.length,
       calls: ids.filter((id) => id !== null),
     });
   }
-  const inObjects = new Set(names);
   for (const [id, name] of unknownBareCalls) {
     let known = found.get(name);
     if (known === undefined) {
@@ -331,7 +347,7 @@ function findUsesOfNames(
       found.set(name, known);
     }
     known.calls.push(id);
-    if (inObjects.has(name)) known.uses += 1;
+    if (wanted.has(name)) known.uses += 1;
   }
   return found;
 }
@@ -349,7 +365,7 @@ function findPlaceRows(
   const holderIds = new Map<string, number>();
   const holders: object[] = [];
   const stepRows = steps.map((step, index) => {
-    const { holder, name, file_path } = step;
+    const { holder, name, file_path, may_replace_others } = step;
     const isClass = holder !== undefined;
     const key = `${isClass} ${holder ?? name}\0${file_path}`;
     let id = holderIds.get(key);
@@ -369,6 +385,7 @@ function findPlaceRows(
       holder: id,
       has_few_uses: Number(stepsInObjects.has(index) && uses <= FEW_USES),
       is_listed: Number(stepsInObjects.has(index) && uses <= MAX_COUNTED_USES),
+      may_replace_others: Number(may_replace_others),
     };
   });
   return db.query<PlaceRow>(PLACES_SQL).all(
@@ -418,7 +435,7 @@ function rankPlaces(
     if (isNew) {
       placedCalls.set(step.name, (placedCalls.get(step.name) ?? 0) + calls);
     }
-    if (isCaller({ step: 0, ...row })) continue;
+    if (isCaller(row)) continue;
     const known = callers.get(caller);
     if (known === undefined) {
       callers.set(caller, {

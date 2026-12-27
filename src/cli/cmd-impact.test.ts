@@ -22,6 +22,7 @@ describe("parseImpactRest — happy paths", () => {
       depth: 3,
       limit: 500,
       inPath: undefined,
+      skipViaBase: false,
       summary: false,
       json: false,
     });
@@ -50,6 +51,7 @@ describe("parseImpactRest — happy paths", () => {
       depth: 5,
       limit: 100,
       inPath: undefined,
+      skipViaBase: false,
       summary: true,
       json: true,
     });
@@ -72,6 +74,7 @@ describe("parseImpactRest — happy paths", () => {
       depth: 3,
       limit: 500,
       inPath: "src/a.ts",
+      skipViaBase: false,
       summary: false,
       json: false,
     });

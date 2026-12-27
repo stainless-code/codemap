@@ -40,6 +40,10 @@ export function start(list) { list.forEach(tick); }`,
   "app.tsx": `export function Badge() { return null; }
 export const App = () => <Badge />;`,
 
+  "mask.ts": `export function mask() {}
+export function hide(list) { list.forEach(mask); }`,
+  "masked.ts": "export function masked(mask) { mask(); }",
+
   "module.ts": "export function pick() {}",
   "takes-module.ts": `import * as mod from "./module";
 export function viaObject() { const own = wrap(mod); own.pick(); }`,
@@ -106,6 +110,13 @@ describe("impact names the place", () => {
       "callers_may_be_missing",
       "taken.ts taken zap",
       "taken.ts given zap",
+    ]);
+  });
+
+  it("where a parameter with the name of a passed function is called", async () => {
+    expect(await placesOf("mask")).toEqual([
+      "callers_may_be_missing",
+      "masked.ts masked mask",
     ]);
   });
 

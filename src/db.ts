@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 48;
+export const SCHEMA_VERSION = 49;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -361,7 +361,8 @@ export function createTables(db: CodemapDatabase) {
       caller_symbol_id INTEGER,
       this_class_scope_id INTEGER,
       this_is_static INTEGER NOT NULL DEFAULT 0,
-      receiver_type TEXT
+      receiver_type TEXT,
+      receiver_symbol_id INTEGER
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS call_sources (
@@ -389,6 +390,7 @@ export function createTables(db: CodemapDatabase) {
       child_kind TEXT NOT NULL,
       child_line_start INTEGER NOT NULL,
       child_scope_local_id INTEGER NOT NULL DEFAULT 0,
+      child_class_scope_id INTEGER NOT NULL DEFAULT 0,
       relation TEXT NOT NULL CHECK (relation IN ('extends', 'implements')),
       base_simple_name TEXT NOT NULL,
       base_qualified_name TEXT,
@@ -2084,14 +2086,21 @@ export function updateCallResolutions(
     id: number;
     callee_symbol_id: number | null;
     callee_resolution_kind: string | null;
+    receiver_symbol_id: number | null;
   }[],
 ) {
   batchInsert(
     db,
     calls,
-    "UPDATE calls SET callee_symbol_id = target.column2, callee_resolution_kind = target.column3 FROM (",
-    "(?,?,?)",
-    (c, v) => v.push(c.id, c.callee_symbol_id, c.callee_resolution_kind),
+    "UPDATE calls SET callee_symbol_id = target.column2, callee_resolution_kind = target.column3, receiver_symbol_id = target.column4 FROM (",
+    "(?,?,?,?)",
+    (c, v) =>
+      v.push(
+        c.id,
+        c.callee_symbol_id,
+        c.callee_resolution_kind,
+        c.receiver_symbol_id,
+      ),
     ") AS target WHERE calls.id = target.column1",
   );
 }
@@ -2746,6 +2755,7 @@ export interface TypeHeritageRow {
   child_kind: string;
   child_line_start: number;
   child_scope_local_id?: number;
+  child_class_scope_id?: number;
   relation: "extends" | "implements";
   base_simple_name: string;
   base_qualified_name: string | null;
@@ -2767,11 +2777,11 @@ export function insertTypeHeritage(
     db,
     rows,
     `INSERT INTO type_heritage (
-      child_file_path, child_name, child_kind, child_line_start, child_scope_local_id, relation,
+      child_file_path, child_name, child_kind, child_line_start, child_scope_local_id, child_class_scope_id, relation,
       base_simple_name, base_qualified_name, base_file_path, base_symbol_id,
       resolution_kind, type_args
     )`,
-    "(?,?,?,?,?,?,?,?,?,?,?,?)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.child_file_path,
@@ -2779,6 +2789,7 @@ export function insertTypeHeritage(
         r.child_kind,
         r.child_line_start,
         r.child_scope_local_id ?? 0,
+        r.child_class_scope_id ?? 0,
         r.relation,
         r.base_simple_name,
         r.base_qualified_name,

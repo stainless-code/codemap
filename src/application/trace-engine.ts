@@ -41,6 +41,8 @@ export interface Neighbour {
   name?: string;
   edge: ImpactNode["edge"];
   depth: number;
+  via_base?: true;
+  not_followed?: true;
   /** `file`, the kind of the symbol, or absent when no definition is known. */
   kind?: string;
   /** Where it is defined, else where the call is. */
@@ -258,6 +260,25 @@ export interface TraceComposeResult {
    * is high enough to explain it. Omitted for non-empty paths and healthy graphs.
    */
   warning?: string;
+  note?: string;
+}
+
+function baseCallsNote(
+  db: CodemapDatabase,
+  from: string,
+  to: string,
+): string | undefined {
+  const { matches } = findWalkedImpact(db, {
+    target: to,
+    direction: "up",
+    depth: 0,
+    limit: Number.MAX_SAFE_INTEGER,
+  });
+  const callers = matches.filter(({ name }) => name === from);
+  if (callers.length === 0 || callers.some(({ via_base }) => !via_base)) {
+    return undefined;
+  }
+  return `\`${from}\` reaches \`${to}\` only through a call of an interface or a base class, which trace doesn't follow. impact for \`${to}\` with direction up does, and marks these callers with \`via_base\`.`;
 }
 
 export function composeTraceResult(opts: {
@@ -301,6 +322,10 @@ export function composeTraceResult(opts: {
       opts.path.length === 0
         ? graphEmptyWarning(readResolutionCoverage(db))
         : null;
+    const note =
+      opts.path.length === 0
+        ? baseCallsNote(db, opts.from, opts.to)
+        : undefined;
     return {
       from: opts.from,
       to: opts.to,
@@ -315,6 +340,7 @@ export function composeTraceResult(opts: {
         ? { snippets_skipped_reason: snippetsSkippedReason }
         : {}),
       ...(warning !== null ? { warning } : {}),
+      ...(note !== undefined && { note }),
     };
   } finally {
     closeDb(db, { readonly: true });
@@ -348,6 +374,7 @@ const EDGE_ORDER: readonly Neighbour["edge"][] = [
 
 const byDepthAndEdge = (a: Neighbour, b: Neighbour): number =>
   Number(a.kind === "file") - Number(b.kind === "file") ||
+  Number(a.via_base ?? false) - Number(b.via_base ?? false) ||
   a.depth - b.depth ||
   EDGE_ORDER.indexOf(a.edge) - EDGE_ORDER.indexOf(b.edge);
 
@@ -409,14 +436,16 @@ function findNeighbourhood(
   const toNeighbours = (direction: "up" | "down"): Neighbour[] =>
     matches
       .filter((match) => match.direction === direction)
-      .map(({ name, edge, depth, file_path, symbolId }) => ({
+      .map(({ name, edge, depth, via_base, not_followed, ...at }) => ({
         ...(name === undefined ? {} : { name }),
         edge,
         depth,
-        ...((symbolId === undefined
+        ...(via_base && { via_base }),
+        ...(not_followed && { not_followed }),
+        ...((at.symbolId === undefined
           ? undefined
-          : definitions.get(symbolId)) ?? {
-          file_path,
+          : definitions.get(at.symbolId)) ?? {
+          file_path: at.file_path,
         }),
       }));
   const files = target.kind === "symbol" ? target.matched_in : [];
