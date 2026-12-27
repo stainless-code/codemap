@@ -11,17 +11,22 @@ import type {
 } from "oxc-parser";
 
 import type { SymbolRow } from "../db";
+import { elementOf, withStep } from "../value-type";
+import type { ValueType } from "../value-type";
 import type { JsDocEntry } from "./jsdoc";
 import { findJsDoc } from "./jsdoc";
 import { identifierEnd, offsetToLine } from "./offsets";
-import { stringifyTypeNode, valueTypeName } from "./type-stringify";
+import { stringifyTypeNode } from "./type-stringify";
 import type { ExtractContext } from "./types";
+import { annotatedType, keyName, namesHere, valueTypeOf } from "./value-types";
+import type { Names } from "./value-types";
 
 interface PatternBinding {
   id: BindingIdentifier;
   typeAnnotation: TSType | null;
   isRest: boolean;
   isOptional: boolean;
+  path: readonly (string | number)[] | null;
 }
 
 type Pattern =
@@ -36,6 +41,7 @@ function hasOptionalMarker(pattern: Pattern): boolean {
 
 export function* walkPattern(
   p: Pattern | null | undefined,
+  path: PatternBinding["path"] = [],
 ): Generator<PatternBinding> {
   if (!p) return;
   if (p.type === "Identifier") {
@@ -44,40 +50,72 @@ export function* walkPattern(
       typeAnnotation: p.typeAnnotation?.typeAnnotation ?? null,
       isRest: false,
       isOptional: hasOptionalMarker(p),
+      path,
     };
     return;
   }
   if (p.type === "AssignmentPattern") {
-    yield* walkPattern(p.left);
+    yield* walkPattern(p.left, path?.length === 0 ? path : null);
     return;
   }
   if (p.type === "RestElement") {
-    for (const inner of walkPattern(p.argument)) {
+    for (const inner of walkPattern(p.argument, null)) {
       yield { ...inner, isRest: true };
     }
     return;
   }
   if (p.type === "ObjectPattern") {
     for (const prop of p.properties ?? []) {
-      if (prop.type === "RestElement") {
-        for (const inner of walkPattern(prop.argument)) {
-          yield { ...inner, isRest: true };
-        }
-      } else {
-        yield* walkPattern(prop.value);
+      if (prop.type === "RestElement") yield* walkPattern(prop, null);
+      else {
+        const name = keyName(prop.key, prop.computed);
+        yield* walkPattern(
+          prop.value,
+          name === undefined ? null : path && [...path, name],
+        );
       }
     }
     return;
   }
   if (p.type === "ArrayPattern") {
-    for (const el of p.elements ?? []) {
-      yield* walkPattern(el);
+    for (const [index, el] of (p.elements ?? []).entries()) {
+      yield* walkPattern(el, path && [...path, index]);
     }
     return;
   }
   if (p.type === "TSParameterProperty" && p.parameter) {
-    yield* walkPattern(p.parameter);
+    yield* walkPattern(p.parameter, path);
   }
+}
+
+export function patternType(
+  pattern: Pattern,
+  names: Names,
+  init?: ValueType,
+): ValueType | undefined {
+  if (pattern.type === "TSParameterProperty") {
+    return patternType(pattern.parameter, names, init);
+  }
+  if (pattern.type === "AssignmentPattern") {
+    return patternType(pattern.left, names, valueTypeOf(pattern.right, names));
+  }
+  const annotation =
+    "typeAnnotation" in pattern && pattern.typeAnnotation?.typeAnnotation;
+  return annotation ? annotatedType(annotation, names) : init;
+}
+
+export function bindingType(
+  { path }: PatternBinding,
+  type: ValueType | undefined,
+): ValueType | undefined {
+  if (path === null) return undefined;
+  return path.reduce<ValueType | undefined>(
+    (from, key) =>
+      typeof key === "string"
+        ? withStep(from, `.${key}`)
+        : elementOf(from, key),
+    type,
+  );
 }
 
 export function pushTypeParams(
@@ -144,15 +182,6 @@ function writtenType(
     .trim();
 }
 
-function defaultOf(param: ParamPattern | undefined): Expression | undefined {
-  const pattern =
-    param?.type === "TSParameterProperty" ? param.parameter : param;
-  return pattern?.type === "AssignmentPattern" &&
-    pattern.left.type === "Identifier"
-    ? pattern.right
-    : undefined;
-}
-
 export function pushParams(
   params: ParamPattern[] | undefined,
   scopeLocalId: number,
@@ -164,6 +193,7 @@ export function pushParams(
 ) {
   if (!params?.length) return;
   const { symbols, functionParams, relPath, lineMap } = ctx;
+  const names = namesHere(ctx);
   for (let i = 0; i < params.length; i++) {
     const p = params[i];
     const defaultText =
@@ -175,6 +205,7 @@ export function pushParams(
       p && "decorators" in p && !named?.type.endsWith("Pattern")
         ? p.decorators?.[0]
         : undefined;
+    const type = p && patternType(p, names);
     for (const parsed of walkPattern(p)) {
       const { id, typeAnnotation, isRest, isOptional } = parsed;
       const lineStart = offsetToLine(lineMap, id.start);
@@ -210,9 +241,7 @@ export function pushParams(
           p?.type === "TSParameterProperty"
             ? ctx.thisClass.current()?.scopeId
             : undefined,
-        type_name: isRest
-          ? undefined
-          : valueTypeName(typeAnnotation, defaultOf(p)),
+        value_type: bindingType(parsed, type),
       });
       if (parentName) {
         functionParams.push({
@@ -242,12 +271,19 @@ export function pushDestructuredVars(
   parentName: string | null,
   varKind: string,
   ctx: ExtractContext,
+  init?: Expression | null,
   exportFlags?: (
     name: string,
   ) => Pick<SymbolRow, "is_exported" | "is_default_export">,
 ) {
   if (!pattern) return;
   const { symbols, relPath, lineMap } = ctx;
+  const names = namesHere(ctx);
+  const type = patternType(
+    pattern,
+    names,
+    init ? valueTypeOf(init, names) : undefined,
+  );
   for (const parsed of walkPattern(pattern)) {
     const { id, typeAnnotation, isRest } = parsed;
     const lineStart = offsetToLine(lineMap, id.start);
@@ -275,6 +311,7 @@ export function pushDestructuredVars(
       name_column_start: id.start - lineStartOffset,
       name_column_end: identifierEnd(id) - lineStartOffset,
       scope_local_id: scopeLocalId,
+      value_type: bindingType(parsed, type),
     });
   }
 }

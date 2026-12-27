@@ -42,6 +42,7 @@ import {
   createComponentDetector,
 } from "./extractors/components";
 import { dynamicImportsExtractor } from "./extractors/dynamic-imports";
+import { functionResultsExtractor } from "./extractors/function-results";
 import { extractVisibility } from "./extractors/jsdoc";
 import { jsxExtractor } from "./extractors/jsx";
 import { markersExtractor } from "./extractors/markers";
@@ -132,6 +133,7 @@ export function buildMultiplexedVisitor(
 const EXTRACTORS_IN_CALL_ORDER: readonly TierExtractor[] = [
   symbolsExtractor,
   thisClassExtractor,
+  functionResultsExtractor,
   scopesExtractor,
   complexityExtractor,
   bodyHashExtractor,

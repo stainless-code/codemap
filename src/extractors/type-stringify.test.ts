@@ -29,7 +29,7 @@ it("names the one type that can be left when a value may be missing", () => {
   expect(
     symbols
       .filter(({ kind }) => kind === "property")
-      .map(({ name, type_name }) => [name, type_name]),
+      .map(({ name, value_type }) => [name, value_type]),
   ).toEqual([
     ["a", "Store"],
     ["b", "Store"],

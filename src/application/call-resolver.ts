@@ -14,7 +14,7 @@ import {
 } from "./bindings-engine";
 import type { BindingIndexContext } from "./bindings-engine";
 import { createMemberCalls } from "./member-calls";
-import type { MemberCalls } from "./member-calls";
+import type { MemberCalls, MemberTarget } from "./member-calls";
 import { createExternalImportCheck } from "./resolution-coverage";
 import { createTestGlobalCheck } from "./test-globals";
 
@@ -29,6 +29,7 @@ interface CallRowDb {
   is_method_call: number;
   this_class_scope_id: number | null;
   this_is_static: number;
+  receiver_type: string | null;
   callee_symbol_id: number | null;
   callee_resolution_kind: string | null;
 }
@@ -312,6 +313,13 @@ function createLibraryNames(
   };
 }
 
+function leadTo(call: CallRowDb, { id, file_path }: MemberTarget): CallTarget {
+  return {
+    symbolId: id,
+    kind: file_path === call.file_path ? "same-file" : "imported",
+  };
+}
+
 function resolveOneCall(
   ctx: BindingIndexContext,
   db: CodemapDatabase,
@@ -326,14 +334,8 @@ function resolveOneCall(
     const [receiver, member, ...rest] = call.callee_name.split(".");
     if (!receiver || !member) return UNKNOWN;
     const resolveMember = () => {
-      const target = memberCalls.resolve(call, () =>
-        scopeLookup.localIdFor(call),
-      );
-      if (!target) return UNKNOWN;
-      return {
-        symbolId: target.id,
-        kind: target.file_path === call.file_path ? "same-file" : "imported",
-      };
+      const target = memberCalls.resolve(call, scopeLookup.localIdFor(call));
+      return target ? leadTo(call, target) : UNKNOWN;
     };
     if (rest.length || receiver === "this" || receiver === "super") {
       return resolveMember();
@@ -460,7 +462,7 @@ function resolveCallsInTransaction(
     : undefined;
   const ctx = loadBindingIndexContext(db, contextFiles);
 
-  let sql = `SELECT id, file_path, caller_scope, callee_name, line_start, column_start, column_end, is_method_call, this_class_scope_id, this_is_static, callee_symbol_id, callee_resolution_kind FROM calls WHERE ${CALLS_AST_ONLY_SQL}`;
+  let sql = `SELECT id, file_path, caller_scope, callee_name, line_start, column_start, column_end, is_method_call, this_class_scope_id, this_is_static, receiver_type, callee_symbol_id, callee_resolution_kind FROM calls WHERE ${CALLS_AST_ONLY_SQL}`;
   const params: string[] = [];
   if (filePaths?.length) {
     const placeholders = filePaths.map(() => "?").join(",");

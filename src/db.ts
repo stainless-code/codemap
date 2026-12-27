@@ -7,12 +7,13 @@ import { REMOVED_TABLE_HINTS } from "./renames";
 import { getCodemapConfig, getDatabasePath, isEphemeralMode } from "./runtime";
 import { openCodemapDatabase } from "./sqlite-db";
 import type { CodemapDatabase, BindValues } from "./sqlite-db";
+import type { ValueType } from "./value-type";
 
 /**
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 45;
+export const SCHEMA_VERSION = 46;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -184,7 +185,7 @@ export function createTables(db: CodemapDatabase) {
       is_generator INTEGER NOT NULL DEFAULT 0,
       body_hash TEXT,
       class_scope_id INTEGER,
-      type_name TEXT
+      value_type TEXT
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS file_metrics (
@@ -330,7 +331,8 @@ export function createTables(db: CodemapDatabase) {
       -- key would need an index.
       caller_symbol_id INTEGER,
       this_class_scope_id INTEGER,
-      this_is_static INTEGER NOT NULL DEFAULT 0
+      this_is_static INTEGER NOT NULL DEFAULT 0,
+      receiver_type TEXT
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS call_sources (
@@ -1370,7 +1372,7 @@ export interface SymbolRow {
   name_column_end?: number;
   scope_local_id?: number;
   class_scope_id?: number | null;
-  type_name?: string | null | undefined;
+  value_type?: ValueType | null | undefined;
   body_line_count?: number | null;
   param_count?: number | null;
   nesting_depth?: number | null;
@@ -1513,7 +1515,7 @@ export function firstSymbolIdAfter(
 }
 
 const SYMBOL_COLUMNS =
-  "file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_line, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash, class_scope_id, type_name";
+  "file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_line, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash, class_scope_id, value_type";
 
 const SYMBOL_VALUES = SYMBOL_COLUMNS.split(", ")
   .map(() => "?")
@@ -1548,7 +1550,7 @@ function pushSymbol(s: SymbolRow, v: BindValues): void {
     s.is_generator ?? 0,
     s.body_hash ?? null,
     s.class_scope_id ?? null,
-    s.type_name ?? null,
+    s.value_type == null ? null : JSON.stringify(s.value_type),
   );
 }
 
@@ -1947,11 +1949,12 @@ export interface CallRow {
   provenance?: "ast" | "creates" | null;
   caller_symbol_index?: number;
   this_class?: { scopeId: number; isStatic: boolean } | undefined;
+  receiver_type?: ValueType | undefined;
 }
 
 const INSERT_CALLS =
-  "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, is_optional_member, provenance, this_class_scope_id, this_is_static, caller_symbol_id)";
-const CALL_VALUES = "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+  "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, is_optional_member, provenance, this_class_scope_id, this_is_static, receiver_type, caller_symbol_id)";
+const CALL_VALUES = "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
 
 export function insertCalls(
   db: CodemapDatabase,

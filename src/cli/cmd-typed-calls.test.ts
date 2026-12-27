@@ -180,11 +180,11 @@ describe("calls on an object", () => {
       "8 s.missing > ?",
       "8 s.list.push > ?",
       "8 list.pop > ?",
-      "8 a.save > ?",
+      "8 a.save > store.ts:2",
       "8 any.save > ?",
       "10 s.save > ?",
       "11 s.save > ?",
-      "12 s.save > ?",
+      "12 s.save > store.ts:2",
       "12 s.save > store.ts:2",
     ]);
   });
@@ -197,6 +197,8 @@ describe("impact", () => {
       "1 called_by byConst use.ts",
       "1 called_by byParam use.ts",
       "1 called_by guarded use.ts",
+      "1 called_by inner use.ts",
+      "1 called_by open use.ts",
     ]);
     expect(callers("turn", "engine.ts")).toEqual(["1 called_by chain use.ts"]);
   });
@@ -219,6 +221,8 @@ describe("impact", () => {
       "1 called_via_base byConst use.ts",
       "1 called_via_base byParam use.ts",
       "1 called_via_base guarded use.ts",
+      "1 called_via_base inner use.ts",
+      "1 called_via_base open use.ts",
     ]);
     const { via_base } = impact("save", "override.ts");
     expect(via_base).toEqual([
@@ -320,6 +324,142 @@ describe("a call on a new object", () => {
     expect(callers("start", "engine.ts")).toContain(
       "1 called_by deeper created.ts",
     );
+  });
+});
+
+const RUNNER: Record<string, string> = {
+  "runner.ts": [
+    "export class Runner {",
+    "  run() {}",
+    "  stop() {}",
+    "}",
+    "export function helper() {}",
+    "export default class Main { boot() {} }",
+  ].join("\n"),
+};
+
+describe("a call on an object that was taken out of another one", () => {
+  it("leads to the class when the type of the object is known", () => {
+    write({
+      ...RUNNER,
+      "taken.ts": [
+        'import Main, { helper, Runner } from "./runner";',
+        "interface Services { runner: Runner; more: { spare?: Runner | null } }",
+        "type Alias = { runner: Runner };",
+        "async function services() {",
+        "  const main = new Main();",
+        "  return { runner: new Runner(), main, helper, made: new Main() };",
+        "}",
+        "declare function annotated(): Promise<Services>;",
+        "export async function byResult() {",
+        "  const { runner, main: renamed, made } = await services();",
+        "  runner.run(); renamed.boot(); made.boot();",
+        "  (await services()).helper();",
+        "  const { more: { spare } } = await annotated();",
+        "  spare?.stop();",
+        "}",
+        "export function byAnnotation(s: Services, { runner }: Alias) {",
+        "  const { runner: mine } = s;",
+        "  mine.run(); s.more.spare?.run(); runner.stop();",
+        "}",
+        "const fixed = { runner: new Runner(), deep: { runner: new Runner() } } as const;",
+        "fixed.runner.run(); fixed.deep.runner.stop();",
+        "(fixed as any as Alias).runner.run();",
+      ].join("\n"),
+    });
+    expect(
+      targets("taken.ts").filter((row) => /run|stop|boot|helper/.test(row)),
+    ).toEqual([
+      "11 runner.run > runner.ts:2",
+      "11 renamed.boot > runner.ts:6",
+      "11 made.boot > runner.ts:6",
+      "12 *.helper > runner.ts:5",
+      "14 spare.stop > runner.ts:3",
+      "18 mine.run > runner.ts:2",
+      "18 s.more.spare.run > runner.ts:2",
+      "18 runner.stop > runner.ts:3",
+      "21 fixed.runner.run > runner.ts:2",
+      "21 fixed.deep.runner.stop > runner.ts:3",
+      "22 *.runner.run > runner.ts:2",
+    ]);
+  });
+
+  it("leads nowhere when the type can be another one", () => {
+    write({
+      ...RUNNER,
+      "open.ts": [
+        'import { Runner } from "./runner";',
+        "class Other { run() {} }",
+        "const extra: any = {};",
+        "function either(a: boolean) {",
+        "  if (a) return { runner: new Runner() };",
+        "  return { runner: new Other() };",
+        "}",
+        "either(true).runner.run();",
+        "function spread() { return { runner: new Runner(), ...extra }; }",
+        "spread().runner.run();",
+        "function* many() { return { runner: new Runner() }; }",
+        "many().runner.run();",
+        "function own<Runner>(): Runner { return null as any; }",
+        "own().run();",
+        "function twice() {",
+        "  { const r = new Runner(); r.stop(); }",
+        "  { const r = new Other(); return r; }",
+        "}",
+        "twice().run();",
+        "function given(runner: string) { return { runner }; }",
+        "const runner = new Runner();",
+        "given(runner.toString()).runner.run();",
+        "const { runner: fallback = new Other(), ...rest } = { runner: new Runner() };",
+        "fallback.run(); rest.runner.run();",
+        "function over(a: string): Runner;",
+        "function over(a: number): Other;",
+        "function over(): any { return new Runner(); }",
+        "over(1).run();",
+        "function loop() { return loop(); }",
+        "loop().run();",
+        "const left = right.runner; const right = left.runner;",
+        "left.run();",
+      ].join("\n"),
+    });
+    const found = targets("open.ts").filter((row) => /\.run >/.test(row));
+    expect(found).toHaveLength(11);
+    expect(found.filter((row) => !row.endsWith("> ?"))).toEqual([]);
+  });
+});
+
+describe("a method that returns such an object", () => {
+  it("has its type for the callers", () => {
+    write({
+      ...RUNNER,
+      "methods.ts": [
+        'import { Runner } from "./runner";',
+        "export class Users {",
+        "  private async runner() {",
+        "    const runner = new Runner();",
+        "    return runner;",
+        "  }",
+        "  #spare = this.runner();",
+        "  async remove() {",
+        "    (await this.runner()).stop();",
+        "    (await this.#spare).run();",
+        "    this.runner().run();",
+        "  }",
+        "  chain() { return this; }",
+        "  again(): this { return this; }",
+        "}",
+        "export class More extends Users { own() {} }",
+        "new More().chain().again().own();",
+      ].join("\n"),
+    });
+    expect(
+      targets("methods.ts").filter((row) => /run >|stop|own/.test(row)),
+    ).toEqual([
+      "9 *.stop > runner.ts:3",
+      "10 *.run > runner.ts:2",
+      "11 runner().run > ?",
+      "17 again().own > methods.ts:16",
+    ]);
   });
 });
 

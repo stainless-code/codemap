@@ -9,6 +9,7 @@ import { buildJsDocIndex } from "./jsdoc";
 import { offsetToLine } from "./offsets";
 import { pushParams } from "./params";
 import type { TierExtractor } from "./types";
+import { namesHere, valueTypeOf } from "./value-types";
 
 type VisitorNode<K extends keyof VisitorObject> = Parameters<
   NonNullable<VisitorObject[K]>
@@ -54,17 +55,21 @@ function receiverName(node: Expression): string {
   return "*";
 }
 
+const NAMED_ROOTS = new Set(["Identifier", "ThisExpression", "Super"]);
+
 function calleeFromNode(expression: Expression): {
   calleeName: string | null;
   tokenStart: number | undefined;
   tokenEnd: number | undefined;
   isMethodCall: boolean;
+  receiverNotInName?: Expression | undefined;
 } {
   const callee = unwrap(expression);
   let calleeName: string | null = null;
   let tokenStart: number | undefined;
   let tokenEnd: number | undefined;
   let isMethodCall = false;
+  let receiverNotInName: Expression | undefined;
 
   if (callee?.type === "Identifier") {
     calleeName = callee.name;
@@ -78,21 +83,31 @@ function calleeFromNode(expression: Expression): {
     isMethodCall = true;
     const segments: string[] = [callee.property.name];
     let cursor = unwrap(callee.object);
+    let isInName = true;
     while (
       cursor.type === "MemberExpression" &&
       !cursor.computed &&
       cursor.property?.name
     ) {
       segments.unshift(cursor.property.name);
+      isInName &&= cursor.property.type !== "PrivateIdentifier";
       cursor = unwrap(cursor.object);
     }
+    isInName &&= NAMED_ROOTS.has(cursor.type);
+    if (!isInName) receiverNotInName = callee.object;
     segments.unshift(receiverName(cursor));
     calleeName = segments.join(".");
     tokenStart = callee.property.start;
     tokenEnd = callee.property.end;
   }
 
-  return { calleeName, tokenStart, tokenEnd, isMethodCall };
+  return {
+    calleeName,
+    tokenStart,
+    tokenEnd,
+    isMethodCall,
+    receiverNotInName,
+  };
 }
 
 function isOptionalChain(
@@ -122,8 +137,13 @@ export const callsExtractor: TierExtractor = {
       args: readonly { type?: string }[] | undefined,
       isConstructorCall: boolean,
     ) => {
-      const { calleeName, tokenStart, tokenEnd, isMethodCall } =
-        calleeFromNode(callee);
+      const {
+        calleeName,
+        tokenStart,
+        tokenEnd,
+        isMethodCall,
+        receiverNotInName,
+      } = calleeFromNode(callee);
       if (calleeName && tokenStart !== undefined && tokenEnd !== undefined) {
         const caller = scopes.currentCallerName();
         const callerScope = scopes.scopePath() || "<module>";
@@ -147,6 +167,8 @@ export const callsExtractor: TierExtractor = {
           this_class: /^(this|super)\./.test(calleeName)
             ? ctx.thisClass.current()
             : undefined,
+          receiver_type:
+            receiverNotInName && valueTypeOf(receiverNotInName, namesHere(ctx)),
         });
       }
     };

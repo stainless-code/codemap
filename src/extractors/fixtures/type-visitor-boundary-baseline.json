@@ -285,7 +285,7 @@
         "name_column_start": 31,
         "name_column_end": 39,
         "scope_local_id": 1,
-        "type_name": "ClassMethodDecoratorContext"
+        "value_type": "ClassMethodDecoratorContext"
       },
       {
         "file_path": "__edge__/decorators.ts",
@@ -1156,7 +1156,7 @@
         "name_column_start": 48,
         "name_column_end": 59,
         "scope_local_id": 7,
-        "type_name": "PropertyDescriptor"
+        "value_type": "PropertyDescriptor"
       }
     ],
     "imports": [],
@@ -2399,7 +2399,8 @@
         "name_column_end": 16,
         "scope_local_id": 0,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "value_type": ["Date", ".now"]
       },
       {
         "file_path": "packages/kit/src/clock.ts",
@@ -3388,7 +3389,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "receiver_type": ["expect", []]
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -3448,7 +3450,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "receiver_type": ["expect", []]
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -3523,7 +3526,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "receiver_type": ["expect", []]
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -3583,7 +3587,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "receiver_type": ["expect", []]
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -4261,6 +4266,10 @@
         "return_type": null,
         "is_async": 0,
         "is_generator": 0,
+        "value_type": {
+          "config": "ClientConfig",
+          "transport": ["setupTransport", []]
+        },
         "complexity": 2,
         "nesting_depth": 0,
         "cognitive_complexity": 0,
@@ -4283,7 +4292,7 @@
         "name_column_start": 29,
         "name_column_end": 35,
         "scope_local_id": 3,
-        "type_name": "ClientConfig"
+        "value_type": "ClientConfig"
       },
       {
         "file_path": "src/api/client.ts",
@@ -4303,7 +4312,8 @@
         "name_column_end": 17,
         "scope_local_id": 3,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "value_type": ["setupTransport", []]
       },
       {
         "file_path": "src/api/client.ts",
@@ -4327,6 +4337,7 @@
         "return_type": "Transport",
         "is_async": 0,
         "is_generator": 0,
+        "value_type": "Transport",
         "complexity": 1,
         "nesting_depth": 0,
         "cognitive_complexity": 0,
@@ -4368,7 +4379,8 @@
         "name_column_end": 17,
         "scope_local_id": 4,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "value_type": ["openSocket", [["baseUrl"]]]
       },
       {
         "file_path": "src/api/client.ts",
@@ -4388,7 +4400,8 @@
         "name_column_end": 19,
         "scope_local_id": 4,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "value_type": ["handshake", [["socketUrl"]]]
       },
       {
         "file_path": "src/api/client.ts",
@@ -4502,6 +4515,7 @@
         "return_type": null,
         "is_async": 0,
         "is_generator": 0,
+        "value_type": ["createClient", []],
         "complexity": 1,
         "nesting_depth": 0,
         "cognitive_complexity": 0,
@@ -6804,7 +6818,8 @@
         "name_column_end": 12,
         "scope_local_id": 3,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "value_type": ["orders", ".filter", [], ".map", [], ".filter", []]
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -7022,7 +7037,8 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 7
+        "caller_symbol_index": 7,
+        "receiver_type": ["orders", ".filter", [], ".map", []]
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -7038,7 +7054,8 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 7
+        "caller_symbol_index": 7,
+        "receiver_type": ["orders", ".filter", []]
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -7680,7 +7697,8 @@
         "name_column_end": 12,
         "scope_local_id": 1,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "value_type": ["orders", ".filter", [], ".map", [], ".filter", []]
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -7869,7 +7887,8 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 0
+        "caller_symbol_index": 0,
+        "receiver_type": ["orders", ".filter", [], ".map", []]
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -7885,7 +7904,8 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 0
+        "caller_symbol_index": 0,
+        "receiver_type": ["orders", ".filter", []]
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -8647,7 +8667,8 @@
         "name_column_end": 18,
         "scope_local_id": 1,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "value_type": ["value", ".toString", [], ".trim", []]
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -8712,7 +8733,8 @@
         "name_column_end": 18,
         "scope_local_id": 2,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "value_type": ["value", ".toString", [], ".trim", []]
       }
     ],
     "imports": [],
@@ -8772,7 +8794,8 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 0
+        "caller_symbol_index": 0,
+        "receiver_type": ["value", ".toString", []]
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -8852,7 +8875,8 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 3
+        "caller_symbol_index": 3,
+        "receiver_type": ["value", ".toString", []]
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -10519,7 +10543,7 @@
         "name_column_start": 26,
         "name_column_end": 31,
         "scope_local_id": 2,
-        "type_name": "ChildCardProps"
+        "value_type": "ChildCardProps"
       }
     ],
     "imports": [],
@@ -11391,7 +11415,8 @@
         "name_column_end": 17,
         "scope_local_id": 0,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "value_type": ["Lib", ".renameMe", []]
       },
       {
         "file_path": "src/bench/rename-complete/consumer.ts",
@@ -11411,7 +11436,8 @@
         "name_column_end": 18,
         "scope_local_id": 0,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "value_type": ["Hom", ".renameMe", []]
       }
     ],
     "imports": [
@@ -12327,7 +12353,8 @@
         "name_column_end": 16,
         "scope_local_id": 0,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "value_type": ["sameLineTarget", []]
       }
     ],
     "imports": [
@@ -12680,7 +12707,8 @@
         "name_column_end": 26,
         "scope_local_id": 0,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "value_type": ["keepMe", []]
       }
     ],
     "imports": [
@@ -13342,7 +13370,7 @@
         "name_column_start": 28,
         "name_column_end": 33,
         "scope_local_id": 2,
-        "type_name": "ProductCardProps"
+        "value_type": "ProductCardProps"
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -13362,7 +13390,8 @@
         "name_column_end": 13,
         "scope_local_id": 2,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "value_type": ["usePermissions", []]
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -13382,7 +13411,8 @@
         "name_column_end": 26,
         "scope_local_id": 2,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "value_type": ["now", []]
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -14179,7 +14209,8 @@
         "name_column_end": 13,
         "scope_local_id": 2,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "value_type": ["usePermissions", []]
       },
       {
         "file_path": "src/components/shop/ShopButton.tsx",
@@ -14199,7 +14230,8 @@
         "name_column_end": 14,
         "scope_local_id": 2,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "value_type": ["now", []]
       }
     ],
     "imports": [
@@ -14723,7 +14755,7 @@
         "scope_local_id": 3,
         "body_line_count": null,
         "param_count": null,
-        "type_name": "ClientConfig"
+        "value_type": "ClientConfig"
       },
       {
         "file_path": "src/consumer.ts",
@@ -14766,6 +14798,7 @@
         "return_type": null,
         "is_async": 0,
         "is_generator": 0,
+        "value_type": ["now", []],
         "scope_local_id": 4,
         "complexity": 1,
         "nesting_depth": 0,
@@ -16068,7 +16101,8 @@
         "name_column_end": 26,
         "scope_local_id": 0,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "value_type": ["process", ".env", ".CODEMAP_FIXTURE_API_KEY"]
       },
       {
         "file_path": "src/env.ts",
@@ -16532,7 +16566,7 @@
         "scope_local_id": 0,
         "body_line_count": null,
         "param_count": null,
-        "type_name": "Map"
+        "value_type": "Map"
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -16597,7 +16631,8 @@
         "name_column_end": 15,
         "scope_local_id": 1,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "value_type": ["read", [["key"]]]
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -17572,7 +17607,8 @@
         "visibility": null,
         "name_column_start": 16,
         "name_column_end": 25,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "value_type": ["require", [], ".helper"]
       }
     ],
     "imports": [
@@ -17829,7 +17865,8 @@
         "name_column_end": 9,
         "scope_local_id": 2,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "value_type": ["seed"]
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -19548,7 +19585,7 @@
         "scope_local_id": 0,
         "body_line_count": null,
         "param_count": null,
-        "type_name": "Map"
+        "value_type": "Map"
       },
       {
         "file_path": "src/lib/store.ts",
@@ -22748,7 +22785,8 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 1
+        "caller_symbol_index": 1,
+        "receiver_type": ["Date", "new"]
       },
       {
         "file_path": "src/utils/format.ts",

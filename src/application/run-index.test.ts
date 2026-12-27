@@ -1165,8 +1165,7 @@ describe("runCodemapIndex", () => {
       for (const [file, source] of Object.entries({
         "old.ts": "export const value = 1;",
         "new.ts": "export const value = 2;",
-        "importer.ts":
-          'import { value } from "./old"; export const used = value;',
+        "importer.ts": 'import { value } from "./old"; console.log(value);',
       })) {
         writeFileSync(join(projectRoot, file), source);
       }
@@ -1195,7 +1194,7 @@ describe("runCodemapIndex", () => {
         await runCodemapIndex(db, { mode: "full", quiet: true });
         writeFileSync(
           join(projectRoot, "importer.ts"),
-          'import { value } from "./new"; export const used = value;',
+          'import { value } from "./new"; console.log(value);',
         );
         writeFileSync(join(projectRoot, "new.ts"), "export const value = 3;");
         await runCodemapIndex(db, {

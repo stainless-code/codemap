@@ -106,6 +106,7 @@ import type { StoredSymbols } from "./behavioral-persist";
 import {
   canHideNames,
   createBindingResolveScope,
+  filesAskingForNames,
   filesImportingNames,
   persistBindings,
   persistReExportChains,
@@ -1529,7 +1530,8 @@ export async function indexFiles(
     const seenByAll = [...comeOrGone, ...refreshedModulePaths];
     const seenByName = new Map<string, ReadonlySet<string>>();
     const seenByCalls: string[] = [];
-    for (const { path, names, movedNames, typesChanged } of changes) {
+    for (const change of changes) {
+      const { path, names, movedNames, newNames, typesChanged } = change;
       if (names === "all") {
         seenByAll.push(path);
         continue;
@@ -1537,6 +1539,9 @@ export async function indexFiles(
       seenByName.set(path, names);
       if (typesChanged || canHideNames(db, path, movedNames)) {
         seenByCalls.push(path);
+      } else if (newNames.size > 0) {
+        const modules = [...withBarrels(db, [path])];
+        seenByCalls.push(...filesAskingForNames(db, modules, newNames));
       }
     }
     const expand = (paths: readonly string[]): string[] =>

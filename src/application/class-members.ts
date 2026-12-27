@@ -12,16 +12,17 @@ interface MemberSymbol {
   class_scope_id: number | null;
   signature: string;
   parent_name: string | null;
-  type_name: string | null;
+  value_type: string | null;
 }
 
 export type TypedSymbol = Pick<
   MemberSymbol,
-  "id" | "file_path" | "scope_local_id" | "type_name"
+  "id" | "file_path" | "scope_local_id" | "value_type"
 >;
 
 export interface Member extends TypedSymbol {
   name: string;
+  kind: string;
   parent_name: string | null;
   line_start: number;
 }
@@ -108,9 +109,9 @@ export function createClassMembers(
 ): ClassMembers {
   const symbolsOfFile = db.query<MemberSymbol>(
     `SELECT id, file_path, name, kind, line_start, name_column_start, name_column_end,
-            scope_local_id, class_scope_id, signature, parent_name, type_name
+            scope_local_id, class_scope_id, signature, parent_name, value_type
      FROM symbols
-     WHERE file_path = ? AND (class_scope_id IS NOT NULL OR type_name IS NOT NULL)
+     WHERE file_path = ? AND (class_scope_id IS NOT NULL OR value_type IS NOT NULL)
      ORDER BY id`,
   );
   const heritageOf = db.query<Heritage>(
@@ -141,9 +142,9 @@ export function createClassMembers(
         id,
         file_path: path,
         scope_local_id,
-        type_name: symbol.type_name,
+        value_type: symbol.value_type,
       };
-      if (symbol.type_name !== null) loaded.typed.set(id, typed);
+      if (symbol.value_type !== null) loaded.typed.set(id, typed);
       if (class_scope_id === null) continue;
       const owner = { file_path: path, class_scope_id };
       if (kind === "class" || kind === "interface") {
@@ -161,10 +162,14 @@ export function createClassMembers(
       loaded.named.set(id, { owner, member });
       const key = memberKey(class_scope_id, member);
       // The last overload has the body. A setter is never what is called.
-      if (kind !== "setter" || !loaded.members.has(key)) {
+      const before = loaded.members.get(key);
+      if (kind !== "setter" || before === undefined) {
+        const isOverload = kind === "method" && before?.kind === "method";
         loaded.members.set(key, {
           ...typed,
+          ...(isOverload && { value_type: null }),
           name,
+          kind,
           parent_name: symbol.parent_name,
           line_start: symbol.line_start,
         });
