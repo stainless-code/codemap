@@ -1224,6 +1224,22 @@ describe("packages that a change adds and removes", () => {
     ]);
   });
 
+  it("take `bun` as built in when its types stay", async () => {
+    const { root } = createProject(
+      {
+        "package.json": manifest({
+          dependencies: { bun: "1" },
+          devDependencies: { "@types/bun": "1" },
+        }),
+        "a.ts": 'import { SQL } from "bun";\n',
+      },
+      { "package.json": manifest({ devDependencies: { "@types/bun": "1" } }) },
+    );
+    expect(await linesOf(root)).toEqual([
+      "- Package `bun` removed from `package.json`: still imported by 1 file",
+    ]);
+  });
+
   it("say that no import was found there when another package.json has the package", async () => {
     const { root } = createProject(
       {

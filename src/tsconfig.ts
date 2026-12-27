@@ -569,7 +569,7 @@ function realPath(path: string): string {
   }
 }
 
-function stripJsonCommentsAndTrailingCommas(text: string): string {
+export function stripJsonCommentsAndTrailingCommas(text: string): string {
   let out = "";
   let inString = false;
   for (let i = 0; i < text.length; i++) {
