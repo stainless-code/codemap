@@ -59,8 +59,7 @@ export function createSymbolLookup(
   const readIndexed = db && createIndexReader(db);
   return (path, text) => {
     if (!hasFunctions(path)) return () => null;
-    const symbols =
-      readIndexed?.(path, hashContent(text)) ?? parseSymbols(root, path, text);
+    const symbols = readIndexed?.(path, text) ?? parseSymbols(root, path, text);
     return symbols.isBroken ? undefined : findIn(toContainers(symbols, text));
   };
 }
@@ -71,7 +70,7 @@ export function hasFunctions(path: string): boolean {
 
 function createIndexReader(
   db: CodemapDatabase,
-): (path: string, hash: string) => FileSymbols | undefined {
+): (path: string, text: string) => FileSymbols | undefined {
   const findFile = db.query<{ isBroken: number }>(
     `SELECT EXISTS (SELECT 1 FROM parse_errors WHERE file_path = path) AS isBroken
      FROM files WHERE path = ? AND content_hash = ?`,
@@ -88,17 +87,21 @@ function createIndexReader(
     `SELECT owner_symbol_name, line_start, line_end FROM scopes
      WHERE file_path = ? AND kind = 'function' AND owner_symbol_name IS NOT NULL`,
   );
-  const readFile = (path: string, hash: string): FileSymbols | undefined => {
+  const readFile = (path: string, hash: string, hasFunctionWord: boolean) => {
     const file = findFile.get(path, hash);
     if (!file) return undefined;
     return {
       symbols: findSymbols.all(path),
       tests: findTests.all(path),
-      functionScopes: findScopes.all(path),
+      functionScopes: hasFunctionWord ? findScopes.all(path) : [],
       isBroken: file.isBroken === 1,
     };
   };
-  return (path, hash) => readSnapshot(db, () => readFile(path, hash));
+  return (path, text) => {
+    const hash = hashContent(text);
+    const hasFunctionWord = text.includes("function");
+    return readSnapshot(db, () => readFile(path, hash, hasFunctionWord));
+  };
 }
 
 function parseSymbols(root: string, path: string, source: string): FileSymbols {
@@ -155,6 +158,7 @@ function findUnindexed(
   indexed: readonly Container[],
   text: string,
 ): Container[] {
+  if (scopes.length === 0) return [];
   const known = new Set(
     indexed.flatMap(({ name, role, line_start, line_end }) => {
       const range = `${line_start} ${line_end}`;
@@ -202,31 +206,34 @@ function findIn(containers: readonly Container[]): FindEnclosing {
         line.number <= one.line_end &&
         (one.line_start < line.number || isBegun(one, line.text, column)),
     );
-    const chosen = findInnermost(around);
-    if (chosen === undefined) return null;
-    if (!chosen.isUnindexed) return describe(chosen, around);
-    const indexed = around.filter(({ isUnindexed }) => !isUnindexed);
-    const known = findInnermost(indexed);
+    const innermost = findInnermost(around);
+    if (innermost === undefined) return null;
+    if (!innermost.chosen.isUnindexed) return describe(innermost);
+    const indexed = findInnermost(
+      around.filter(({ isUnindexed }) => !isUnindexed),
+    );
     return {
-      ...describe(chosen, around),
-      indexed_as: known ? describe(known, indexed) : null,
+      ...describe(innermost),
+      indexed_as: indexed ? describe(indexed) : null,
     };
   };
 }
 
-function findInnermost(around: readonly Container[]): Container | undefined {
-  const kept = keepOneOnLine(around);
-  return kept.findLast(({ role }) => role !== "other") ?? kept.at(-1);
+interface Innermost {
+  chosen: Container;
+  outer: Container[];
 }
 
-function describe(
-  chosen: Container,
-  around: readonly Container[],
-): EnclosingSymbol {
-  const { name, kind, line_start, line_end } = chosen;
+function findInnermost(around: readonly Container[]): Innermost | undefined {
   const kept = keepOneOnLine(around);
-  const inside = nameOuter(kept.slice(0, kept.indexOf(chosen)));
-  return { name, inside, kind, line_start, line_end };
+  const inner = kept.findLastIndex(({ role }) => role !== "other");
+  const chosen = kept.at(inner);
+  return chosen && { chosen, outer: kept.slice(0, kept.indexOf(chosen)) };
+}
+
+function describe({ chosen, outer }: Innermost): EnclosingSymbol {
+  const { name, kind, line_start, line_end } = chosen;
+  return { name, inside: nameOuter(outer), kind, line_start, line_end };
 }
 
 const DECLARATION_START =
