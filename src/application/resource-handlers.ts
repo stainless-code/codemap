@@ -105,7 +105,7 @@ export function listFixedResources(): ResourceEntry[] {
     {
       uri: "codemap://schema",
       description:
-        "DDL of every table in the codemap index (default `.codemap/index.db`; cached after first read from sqlite_schema), and of the temporary table `hits`.",
+        "DDL of every table and view in the codemap index (default `.codemap/index.db`; cached after first read from sqlite_schema), and of the temporary table `hits`.",
     },
     {
       uri: "codemap://skill",
@@ -191,7 +191,7 @@ export interface SchemaCatalogRow {
 function loadSchemaCatalogRows(db: CodemapDatabase): SchemaCatalogRow[] {
   const rows = db
     .query(
-      "SELECT name, sql FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+      "SELECT name, sql FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY name",
     )
     .all() as { name: string; sql: string | null }[];
   return [

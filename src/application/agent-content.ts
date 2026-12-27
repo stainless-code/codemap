@@ -219,7 +219,7 @@ function renderSchemaSection(): string {
     createTables(db);
     rows = db
       .query(
-        "SELECT name, sql FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        "SELECT name, sql FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY name",
       )
       .all() as { name: string; sql: string | null }[];
   } finally {
@@ -230,7 +230,7 @@ function renderSchemaSection(): string {
   lines.push("## Schema reference (auto-generated)");
   lines.push("");
   lines.push(
-    "Every table in `.codemap/index.db`, and last the temporary table `hits`. Sourced from the live `createTables()` DDL in `src/db.ts`; rendered at assembly time (`codemap skill --full` / `codemap skill <topic>` every call; MCP/HTTP skill resources memoize per server process).",
+    "Every table and view in `.codemap/index.db`, and last the temporary table `hits`. Sourced from the live `createTables()` DDL in `src/db.ts`; rendered at assembly time (`codemap skill --full` / `codemap skill <topic>` every call; MCP/HTTP skill resources memoize per server process).",
   );
   lines.push("");
   for (const r of rows) {
