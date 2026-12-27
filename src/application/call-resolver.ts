@@ -29,6 +29,7 @@ interface CallRowDb {
   is_method_call: number;
   this_class_scope_id: number | null;
   this_is_static: number;
+  scope_local_id: number;
   receiver_type: string | null;
   callee_symbol_id: number | null;
   callee_resolution_kind: string | null;
@@ -50,22 +51,6 @@ export function calleeBindingName(calleeName: string): string {
   return parts[parts.length - 1] ?? calleeName;
 }
 
-export function scopeLocalIdForLine(
-  db: CodemapDatabase,
-  filePath: string,
-  lineStart: number,
-): number {
-  const row = db
-    .query<{ local_id: number }>(
-      `SELECT local_id FROM scopes
-       WHERE file_path = ? AND line_start <= ? AND line_end >= ?
-       ORDER BY (line_end - line_start) ASC, local_id DESC
-       LIMIT 1`,
-    )
-    .get(filePath, lineStart, lineStart);
-  return row?.local_id ?? 0;
-}
-
 function isCallResolved(
   result: Pick<BindingRow, "resolved_symbol_id" | "resolution_kind">,
 ): boolean {
@@ -77,87 +62,6 @@ function isCallResolved(
     kind === "re-exported" ||
     kind === "same-file"
   );
-}
-
-interface ScopeSpanRow {
-  local_id: number;
-  line_start: number;
-  line_end: number;
-}
-
-export const FILE_REFERENCES_SQL = `SELECT line_start, column_start, kind, scope_local_id FROM "references"
-         WHERE file_path = ? AND is_write = 0 AND kind IN ('value', 'member') ORDER BY rowid`;
-
-/**
- * Scope lookup with a single-entry cache: calls arrive grouped by file
- * (insertion order), so one file's references and scopes serve every
- * call in it and are dropped when the file changes. This replaces a
- * database round-trip per call, which scanned the file's references
- * each time — quadratic on a minified file with tens of thousands of
- * calls on one line (#491).
- */
-class CallScopeLookup {
-  private filePath: string | undefined;
-  private refsByToken = new Map<string, number>();
-  private spans: ScopeSpanRow[] = [];
-
-  constructor(private readonly db: CodemapDatabase) {}
-
-  localIdFor(call: CallRowDb): number {
-    if (call.file_path !== this.filePath) this.load(call.file_path);
-    const kind = call.is_method_call ? "member" : "value";
-    const hit = this.refsByToken.get(
-      `${call.line_start}:${call.column_start}:${kind}`,
-    );
-    if (hit !== undefined) return hit;
-    // Fallback mirrors scopeLocalIdForLine: innermost containing scope.
-    let best: ScopeSpanRow | undefined;
-    for (const span of this.spans) {
-      if (
-        span.line_start > call.line_start ||
-        span.line_end < call.line_start
-      ) {
-        continue;
-      }
-      const spanLen = span.line_end - span.line_start;
-      if (best === undefined) {
-        best = span;
-        continue;
-      }
-      const bestLen = best.line_end - best.line_start;
-      if (
-        spanLen < bestLen ||
-        (spanLen === bestLen && span.local_id > best.local_id)
-      ) {
-        best = span;
-      }
-    }
-    return best?.local_id ?? 0;
-  }
-
-  private load(filePath: string): void {
-    this.filePath = filePath;
-    this.refsByToken = new Map();
-    for (const ref of this.db
-      .query<{
-        line_start: number;
-        column_start: number;
-        kind: string;
-        scope_local_id: number;
-      }>(FILE_REFERENCES_SQL)
-      .all(filePath)) {
-      const key = `${ref.line_start}:${ref.column_start}:${ref.kind}`;
-      // First row wins, as the old per-call `.get()` returned the scan's first.
-      if (!this.refsByToken.has(key)) {
-        this.refsByToken.set(key, ref.scope_local_id);
-      }
-    }
-    this.spans = this.db
-      .query<ScopeSpanRow>(
-        "SELECT local_id, line_start, line_end FROM scopes WHERE file_path = ?",
-      )
-      .all(filePath);
-  }
 }
 
 type ModuleNames = Map<string, { line: number; target: string }[]>;
@@ -330,7 +234,6 @@ function resolveOneCall(
   ctx: BindingIndexContext,
   db: CodemapDatabase,
   call: CallRowDb,
-  scopeLookup: CallScopeLookup,
   memberCalls: MemberCalls,
   moduleNames: ModuleNames,
   isLibraryName: LibraryNames,
@@ -340,7 +243,7 @@ function resolveOneCall(
     const [receiver, member, ...rest] = call.callee_name.split(".");
     if (!receiver || !member) return UNKNOWN;
     const resolveMember = () => {
-      const target = memberCalls.resolve(call, scopeLookup.localIdFor(call));
+      const target = memberCalls.resolve(call, call.scope_local_id);
       return target ? leadTo(call, target) : UNKNOWN;
     };
     if (rest.length || receiver === "this" || receiver === "super") {
@@ -360,7 +263,7 @@ function resolveOneCall(
       const binding = resolveNameAtSite(ctx, {
         file_path: call.file_path,
         name: receiver,
-        scope_local_id: scopeLookup.localIdFor(call),
+        scope_local_id: call.scope_local_id,
       });
       const target =
         imported.resolved_path === undefined
@@ -376,7 +279,7 @@ function resolveOneCall(
     const binding = resolveNameAtSite(ctx, {
       file_path: call.file_path,
       name: receiver,
-      scope_local_id: scopeLookup.localIdFor(call),
+      scope_local_id: call.scope_local_id,
     });
     const required = requireTarget(
       ctx,
@@ -419,7 +322,7 @@ function resolveOneCall(
   const result = resolveNameAtSite(ctx, {
     file_path: call.file_path,
     name: bindingName,
-    scope_local_id: scopeLookup.localIdFor(call),
+    scope_local_id: call.scope_local_id,
     kind: "value",
   });
 
@@ -446,10 +349,12 @@ function resolveOneCall(
   };
 }
 
-export function resolveCalls(
-  db: CodemapDatabase,
-  options?: { filePaths?: readonly string[] },
-): void {
+export interface CallScope {
+  filePaths?: readonly string[] | undefined;
+  wholeIndex?: BindingIndexContext | undefined;
+}
+
+export function resolveCalls(db: CodemapDatabase, options?: CallScope): void {
   // One commit for the whole pass.
   db.transaction(() => resolveCallsInTransaction(db, options))();
 }
@@ -478,15 +383,17 @@ function resolveCreatedMembers(
 
 function resolveCallsInTransaction(
   db: CodemapDatabase,
-  options?: { filePaths?: readonly string[] },
+  options?: CallScope,
 ): void {
   const filePaths = options?.filePaths;
   const contextFiles = filePaths?.length
     ? [...new Set([...filePaths, ...readCallSources(db, filePaths)])]
     : undefined;
-  const ctx = loadBindingIndexContext(db, contextFiles);
+  const ctx =
+    (contextFiles ? undefined : options?.wholeIndex) ??
+    loadBindingIndexContext(db, contextFiles);
 
-  let sql = `SELECT id, file_path, caller_scope, callee_name, line_start, column_start, column_end, is_method_call, this_class_scope_id, this_is_static, receiver_type, callee_symbol_id, callee_resolution_kind, receiver_symbol_id FROM calls WHERE ${CALLS_AST_ONLY_SQL}`;
+  let sql = `SELECT id, file_path, caller_scope, callee_name, line_start, column_start, column_end, is_method_call, this_class_scope_id, this_is_static, scope_local_id, receiver_type, callee_symbol_id, callee_resolution_kind, receiver_symbol_id FROM calls WHERE ${CALLS_AST_ONLY_SQL}`;
   const params: string[] = [];
   if (filePaths?.length) {
     const placeholders = filePaths.map(() => "?").join(",");
@@ -499,7 +406,6 @@ function resolveCallsInTransaction(
 
   const changed: CallRowDb[] = [];
 
-  const scopeLookup = new CallScopeLookup(db);
   const memberCalls = createMemberCalls(
     db,
     ctx,
@@ -513,7 +419,6 @@ function resolveCallsInTransaction(
       ctx,
       db,
       call,
-      scopeLookup,
       memberCalls,
       moduleNames,
       isLibraryName,

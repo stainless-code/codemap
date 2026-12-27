@@ -333,7 +333,7 @@ describe("rebuildBindings", () => {
 
       for (const pageRows of [1, 2, 3, 6, 7, 100]) {
         const { db, statements } = recordingDb(inner);
-        rebuildBindings(db, pageRows);
+        rebuildBindings(db, undefined, pageRows);
         expect(stored()).toEqual(expected);
         const reads = statements.filter(({ sql }) =>
           sql.includes('FROM "references"'),

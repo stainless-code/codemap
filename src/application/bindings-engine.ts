@@ -2124,9 +2124,9 @@ const BINDING_PAGE_ROWS = 50_000;
 
 export function rebuildBindings(
   db: CodemapDatabase,
+  ctx = loadBindingIndexContext(db),
   pageRows = BINDING_PAGE_ROWS,
 ): void {
-  const ctx = loadBindingIndexContext(db);
   const page = db.query<ReferenceSite>(
     `${REFERENCE_SITES_SQL} AND id > ? ORDER BY id LIMIT ?`,
   );

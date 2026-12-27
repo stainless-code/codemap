@@ -1,24 +1,17 @@
 import { describe, expect, it } from "bun:test";
 
 import {
-  createIndexes,
   createTables,
   insertCalls,
   insertExports,
   insertFile,
   insertImportsWithSpecifiers,
-  insertReferences,
   insertScopes,
   insertSymbols,
 } from "../db";
 import type { SymbolRow } from "../db";
 import { openCodemapDatabase } from "../sqlite-db";
-import {
-  calleeBindingName,
-  FILE_REFERENCES_SQL,
-  resolveCalls,
-  scopeLocalIdForLine,
-} from "./call-resolver";
+import { calleeBindingName, resolveCalls } from "./call-resolver";
 
 function freshDb() {
   const db = openCodemapDatabase(":memory:");
@@ -242,6 +235,7 @@ describe("resolveCalls", () => {
           file_path: "src/a.ts",
           caller_name: "fn",
           caller_scope: "fn",
+          scope_local_id: 0,
           callee_name,
           line_start: 4 + i,
           column_start: 0,
@@ -631,53 +625,7 @@ describe("resolveCalls", () => {
   });
 });
 
-describe("scopeLocalIdForLine", () => {
-  it("picks the innermost scope containing the line", () => {
-    const db = freshDb();
-    try {
-      seedFile(db, "src/a.ts");
-      insertScopes(db, [
-        {
-          file_path: "src/a.ts",
-          local_id: 0,
-          kind: "module",
-          parent_local_id: null,
-          line_start: 1,
-          line_end: 20,
-          owner_symbol_name: null,
-        },
-        {
-          file_path: "src/a.ts",
-          local_id: 2,
-          kind: "function",
-          parent_local_id: 0,
-          line_start: 5,
-          line_end: 15,
-          owner_symbol_name: "inner",
-        },
-      ]);
-      expect(scopeLocalIdForLine(db, "src/a.ts", 10)).toBe(2);
-      expect(scopeLocalIdForLine(db, "src/a.ts", 1)).toBe(0);
-    } finally {
-      db.close();
-    }
-  });
-});
-
-it("reads a file's references by file on a database without statistics", () => {
-  const db = freshDb();
-  try {
-    createIndexes(db);
-    const plan = db
-      .query<{ detail: string }>(`EXPLAIN QUERY PLAN ${FILE_REFERENCES_SQL}`)
-      .all("a.ts");
-    expect(plan[0]!.detail).toContain("idx_references_file (file_path=?");
-  } finally {
-    db.close();
-  }
-});
-
-it("disambiguates same-line scopes by the call token's reference (minified layout)", () => {
+it("resolves a call in its own scope when several are on one line", () => {
   const db = freshDb();
   try {
     seedFile(db, "src/min.ts");
@@ -716,33 +664,12 @@ it("disambiguates same-line scopes by the call token's reference (minified layou
       sym("src/min.ts", "helper", "function", { scope_local_id: 1 }),
       sym("src/min.ts", "helper", "function", { scope_local_id: 2 }),
     ]);
-    insertReferences(db, [
-      {
-        file_path: "src/min.ts",
-        name: "helper",
-        line_start: 1,
-        column_start: 20,
-        column_end: 26,
-        kind: "value",
-        scope_local_id: 1,
-        is_write: 0,
-      },
-      {
-        file_path: "src/min.ts",
-        name: "helper",
-        line_start: 1,
-        column_start: 60,
-        column_end: 66,
-        kind: "value",
-        scope_local_id: 2,
-        is_write: 0,
-      },
-    ]);
     insertCalls(db, [
       {
         file_path: "src/min.ts",
         caller_name: "first",
         caller_scope: "first",
+        scope_local_id: 1,
         callee_name: "helper",
         line_start: 1,
         column_start: 20,
@@ -753,6 +680,7 @@ it("disambiguates same-line scopes by the call token's reference (minified layou
         file_path: "src/min.ts",
         caller_name: "second",
         caller_scope: "second",
+        scope_local_id: 2,
         callee_name: "helper",
         line_start: 1,
         column_start: 60,
