@@ -150,7 +150,8 @@ export function findAnswerNotices(
       ...unsafeListNotices(db, query.recipeId),
       ...unreachedFolderNotice(db, query),
       ...unclearExportsNotice(db, query),
-      ...(getQueryRecipeCatalogEntry(query.recipeId ?? "")?.source === "bundled"
+      ...(query.recipeId !== undefined &&
+      getQueryRecipeCatalogEntry(query.recipeId)?.source === "bundled"
         ? untiedUsesNotice(db, query)
         : []),
       ...(query.recipeId === undefined ? memberCallNotices(db, query.sql) : []),
