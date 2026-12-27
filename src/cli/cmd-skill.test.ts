@@ -190,7 +190,7 @@ describe("codemap skill CLI", () => {
       "**Suppressions (opt-in):**",
       "**CLI shortcuts:**",
       "**Output flags**",
-      "**Audit (`codemap audit`)**",
+      "**Saved baselines:**",
       "**MCP server (`codemap mcp",
       "**HTTP server (`codemap serve",
       "**Watch mode (`codemap watch",

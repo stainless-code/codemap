@@ -6,6 +6,7 @@ import type { ResolvedCodemapConfig } from "../config";
 import { closeDb, schemaNeedsRebuild } from "../db";
 import type { CodemapDatabase } from "../db";
 import { createDiskSpelling } from "../disk-spelling";
+import { formatCount } from "../format-count";
 import { indexablePathStat } from "../path-containment";
 import { openCodemapDatabase } from "../sqlite-db";
 import { isBundledFile } from "./bundled-files";
@@ -169,7 +170,7 @@ function assertAnswerFits(
   const hits = Math.min(asked, found);
   const lines = hits * (1 + 2 * context);
   if (lines <= maxLines) return;
-  const [many, most] = [lines, maxLines].map((n) => n.toLocaleString("en-US"));
+  const [many, most] = [lines, maxLines].map(formatCount);
   throw new Error(
     `${many} lines are too many for one answer, at most ${most}. Set a lower "limit" or "context", or narrow with "in" or "only".`,
   );

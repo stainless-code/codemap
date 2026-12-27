@@ -786,9 +786,9 @@ describe("index bounds — --files coverage", () => {
   }, 120_000);
 });
 
-describe("index bounds — audit concurrency and print-plan", () => {
-  it("runs two concurrent audit --base commands on a cold cache", async () => {
-    const root = project("bounds-audit");
+describe("index bounds — two base indexes at once and print-plan", () => {
+  it("runs two concurrent changes --base commands on a cold cache", async () => {
+    const root = project("bounds-base");
     initRepo(root);
     write(root, "a.js", "export const a = 1;\n");
     commitAll(root, "one");
@@ -803,18 +803,15 @@ describe("index bounds — audit concurrency and print-plan", () => {
     });
 
     const [first, second] = await Promise.all([
-      runCli(root, ["audit", "--base", "HEAD~2", "--json"]),
-      runCli(root, ["audit", "--base", "HEAD~2", "--json"]),
+      runCli(root, ["changes", "--base", "HEAD~2", "--json"]),
+      runCli(root, ["changes", "--base", "HEAD~2", "--json"]),
     ]);
     for (const result of [first, second]) {
       expect(result.exitCode).toBe(0);
       expect(result.err).not.toContain("Index already running");
-      const payload = json(result) as {
-        error?: string;
-        deltas?: { files?: unknown };
-      };
-      expect(payload.error).toBeUndefined();
-      expect(payload.deltas?.files).toBeDefined();
+      expect(json(result)).toMatchObject({
+        declarations: { changed: 0, added: 2, removed: 0 },
+      });
     }
   }, 120_000);
 

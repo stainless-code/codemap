@@ -34,9 +34,6 @@ Context (project snapshot envelope for any agent):
 Facts about a change (what it touches, who uses that, size, tests):
   codemap ${CHANGE_FACTS} [--base <ref>] [--limit N] [--json]
 
-Audit (structural drift — baseline snapshots or git ref):
-  codemap audit [--baseline <prefix>] [--base <ref>] [--json] [--ci] ...
-
 Verify (check citations against a decision surface and the current index):
   codemap verify --surface <file> --cite <signal_id> | --doc <path> [--json]
 
@@ -49,11 +46,11 @@ Agents:
   codemap skill [<topic>|--full]             # topic index (default), one topic, or full markdown
   codemap rule                               # live full rule markdown
 
-PR comment renderer (audit/SARIF → markdown summary):
-  codemap pr-comment <file> [--shape audit|sarif] [--json]   # - for stdin
+PR comment (reports of changes, gate and query → one Markdown comment):
+  codemap pr-comment <report>... [--json]   # - for stdin
 
 MCP server (Model Context Protocol — for agent hosts):
-  codemap mcp                                        # stdio JSON-RPC (23 tools; watcher default-ON)
+  codemap mcp                                        # stdio JSON-RPC (22 tools; watcher default-ON)
   # CLI parity: query batch, trace, explore, node, file, schema, symbols, context --include-snippets
 
 HTTP server (for non-MCP consumers — CI scripts, curl, IDE plugins):
@@ -151,7 +148,6 @@ export function validateIndexModeArgs(rest: string[]): void {
   }
   if (rest[0] === "query") return;
   if (rest[0] === "context") return;
-  if (rest[0] === "audit") return;
   if (rest[0] === "verify") return;
   if (rest[0] === "gate") return;
   if (rest[0] === "mcp") return;

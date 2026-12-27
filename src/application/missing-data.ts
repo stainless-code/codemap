@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { includeNoMatchMessage, isDefaultInclude } from "../config";
 import { getMeta, META_CLONES_ENABLED_KEY } from "../db";
 import type { CodemapDatabase } from "../db";
+import { formatCount } from "../format-count";
 import { getChurnFilePath, getCodemapConfig } from "../runtime";
 import { indexedDetail } from "./churn-ingest";
 import type { QueryBindValue } from "./query-engine";
@@ -242,12 +243,12 @@ function uninstalledPackagesMessages(db: CodemapDatabase): string[] {
   const messages: string[] = [];
   if (missing > 0) {
     messages.push(
-      `${missing.toLocaleString("en-US")} of ${declared.toLocaleString("en-US")} declared packages aren't installed, so their commands aren't known. A script that runs such a command is not counted as a use, unless the command has the name of the package. Install them, then ask again.`,
+      `${formatCount(missing)} of ${formatCount(declared)} declared packages aren't installed, so their commands aren't known. A script that runs such a command is not counted as a use, unless the command has the name of the package. Install them, then ask again.`,
     );
   }
   if (unknownPeers > 0) {
     messages.push(
-      `${unknownPeers.toLocaleString("en-US")} declared ${unknownPeers === 1 ? "package is" : "packages are"} neither installed nor in a lockfile that says which peers they need, so the list can name a package that one of them needs. Such rows say "peers not checked". Install the packages, then ask again.`,
+      `${formatCount(unknownPeers)} declared ${unknownPeers === 1 ? "package is" : "packages are"} neither installed nor in a lockfile that says which peers they need, so the list can name a package that one of them needs. Such rows say "peers not checked". Install the packages, then ask again.`,
     );
   }
   return messages;

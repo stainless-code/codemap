@@ -59,7 +59,6 @@ import {
 import {
   withAnyIndex,
   handleAffected,
-  handleAudit,
   handleContext,
   handleDropBaseline,
   handleExplore,
@@ -390,20 +389,20 @@ describe("an index another version wrote", () => {
     expect(schemaVersion()).not.toBe("40");
   });
 
-  it.each([
-    ...readers,
-    ["audit", () => handleAudit({ no_index: true })] as const,
-  ])("%s refuses it with automatic indexing off", async (_, read) => {
-    init({ autoIndex: false });
-    await writeOldIndex();
-    const reply = await read().catch((error: Error) => ({
-      error: error.message,
-    }));
-    expect(reply).toMatchObject({
-      error: expect.stringContaining("codemap --full"),
-    });
-    expect(schemaVersion()).toBe("40");
-  });
+  it.each(readers)(
+    "%s refuses it with automatic indexing off",
+    async (_, read) => {
+      init({ autoIndex: false });
+      await writeOldIndex();
+      const reply = await read().catch((error: Error) => ({
+        error: error.message,
+      }));
+      expect(reply).toMatchObject({
+        error: expect.stringContaining("codemap --full"),
+      });
+      expect(schemaVersion()).toBe("40");
+    },
+  );
 
   it("refuses to answer from tables a first run has not filled yet", async () => {
     init({ autoIndex: false });
@@ -636,17 +635,17 @@ describe("limits and edge cases of a server", () => {
     });
   });
 
-  it.each([
-    ["affected", () => handleAffected({ paths: ["src/a.ts"] }, root)],
-    ["audit", () => handleAudit({ baseline_prefix: "x" })],
-  ] as const)("%s waits for one limit, not for two", async (_, read) => {
+  it("affected waits for one limit, not for two", async () => {
     init();
     await fullIndex();
     startServerIndexing(600);
     holdIndexLock();
     setFirstIndexRun(Bun.sleep(450));
     const started = performance.now();
-    expect(await read()).toMatchObject({ ok: false, status: 503 });
+    expect(await handleAffected({ paths: ["src/a.ts"] }, root)).toMatchObject({
+      ok: false,
+      status: 503,
+    });
     expect(performance.now() - started).toBeLessThan(850);
     await stopServerIndexing();
   });

@@ -2,6 +2,7 @@ import { posix } from "node:path";
 
 import { closeDb, openReadonlyDb } from "../db";
 import type { CodemapDatabase } from "../db";
+import { formatCount } from "../format-count";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { createOwnPackages, isDeclarationFile } from "../own-packages";
 import type { NamedImport, OwnPackage } from "../own-packages";
@@ -262,7 +263,7 @@ export function cutNotice(
   const folderHint = params.some(({ name }) => name === "path_prefix")
     ? " or pass a folder as path_prefix"
     : "";
-  return `${recipeId} shows ${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} ${unit}${where}. For the rest, raise the parameter${cutting.length > 1 ? "s" : ""} ${names}${folderHint}.`;
+  return `${recipeId} shows ${formatCount(shown)} of ${formatCount(total)} ${unit}${where}. For the rest, raise the parameter${cutting.length > 1 ? "s" : ""} ${names}${folderHint}.`;
 }
 
 function findUnfollowedImports(

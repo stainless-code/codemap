@@ -1,3 +1,4 @@
+import { formatCount } from "../format-count";
 import type { EnclosingSymbol } from "./enclosing-symbols";
 import type {
   SearchCount,
@@ -70,7 +71,7 @@ const isInFunction = ({ section, symbol }: SearchHit): boolean =>
   section === "code" && symbol !== null && FUNCTION_KINDS.has(symbol.kind);
 
 function count(amount: number, one: string): string {
-  return `${amount.toLocaleString("en-US")} ${one}${amount === 1 ? "" : "s"}`;
+  return `${formatCount(amount)} ${one}${amount === 1 ? "" : "s"}`;
 }
 
 const linesInFiles = ({ lines, files }: SearchCount): string =>
@@ -119,8 +120,7 @@ function describeNothing(result: SearchResult, request: SearchRequest): string {
 function describeOthers(sections: readonly SearchSectionCount[]): string[] {
   if (sections.length === 0) return [];
   const others = sections.map(
-    (one) =>
-      `${SECTION_NAMES[one.section]} ${one.lines.toLocaleString("en-US")}`,
+    (one) => `${SECTION_NAMES[one.section]} ${formatCount(one.lines)}`,
   );
   return [`Lines elsewhere: ${others.join(", ")}.`];
 }
@@ -267,10 +267,8 @@ function formatText(hit: SearchHit, style: SearchStyle): string {
 function describeNotShown({ not_shown }: SearchSectionCount): string[] {
   const { lines, folders } = not_shown;
   if (lines === 0) return [];
-  const named = folders.map(
-    (one) => `${one.folder} ${one.lines.toLocaleString("en-US")}`,
-  );
+  const named = folders.map((one) => `${one.folder} ${formatCount(one.lines)}`);
   const rest = lines - folders.reduce((sum, one) => sum + one.lines, 0);
-  if (rest > 0) named.push(`other folders ${rest.toLocaleString("en-US")}`);
+  if (rest > 0) named.push(`other folders ${formatCount(rest)}`);
   return [`  not shown: ${linesInFiles(not_shown)}: ${named.join(", ")}`];
 }

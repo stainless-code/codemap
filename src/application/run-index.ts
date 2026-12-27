@@ -22,7 +22,7 @@ import {
 import type { CodemapDatabase } from "../db";
 import { PackageLoadError } from "../lazy-packages";
 import { beginJoinedTransaction, endJoinedTransaction } from "../sqlite-db";
-import { tidyAuditCache } from "./audit-cache";
+import { tidyBaseCache } from "./base-cache";
 import { isBundledFile } from "./bundled-files";
 import {
   countFileChurn,
@@ -217,7 +217,7 @@ export interface RunIndexOptions {
   performance?: boolean;
   /**
    * Explicit sha for `meta.last_indexed_commit` — skips `git rev-parse HEAD`.
-   * Audit-cache reindex uses this: the cache dir has no `.git` so the shell-out
+   * The base index uses this: its folder has no `.git` so the shell-out
    * would emit `fatal: not a git repository` and stamp an empty string.
    */
   commit?: string;
@@ -591,7 +591,7 @@ async function runCodemapIndexBody(
 
 function removeOldIndex(db: CodemapDatabase, { root }: { root: string }): void {
   eraseOldIndex(db);
-  tidyAuditCache(root);
+  tidyBaseCache(root);
 }
 
 function listGitFilesOrLeaveErrorToCollect(

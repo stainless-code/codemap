@@ -8,7 +8,7 @@ import type {
 import { gitSpawnEnv } from "../git-env";
 import { canonicalFsPath, isWithinProjectRoot } from "../path-containment";
 import { findGitTop } from "../repo-paths";
-import { auditCacheDir, resolveMergeBase } from "./audit-cache";
+import { baseCacheDir, resolveMergeBase } from "./base-cache";
 import { changedSettings, compareGates, newGates } from "./gate-changes";
 import type { GateChanges } from "./gate-changes";
 import { loadGateRecipes, readBaseSource, readHeadSource } from "./gate-source";
@@ -44,9 +44,7 @@ export async function readBaseLimits(
 ): Promise<Required<GateLimits>> {
   const resolved = resolveMergeBase(ref, location.root);
   if ("error" in resolved) {
-    throw new GatePreflightError(
-      `codemap gate: ${resolved.error.replace(/^codemap audit: /, "")}`,
-    );
+    throw new GatePreflightError(`codemap gate: ${resolved.error}`);
   }
   const { sha } = resolved;
   const base = await readBaseSource(sha, location).catch((error: unknown) => {
@@ -107,7 +105,7 @@ export function refuseCommittedIndex({
   databasePath,
 }: ResolvedCodemapConfig): void {
   const top = findGitTop(root) ?? root;
-  const paths = [databasePath, `${databasePath}-wal`, auditCacheDir(root)]
+  const paths = [databasePath, `${databasePath}-wal`, baseCacheDir(root)]
     .flatMap((path) => [path, canonicalFsPath(path)])
     .filter((path) => isWithinProjectRoot(top, path));
   const { status, stdout, stderr } = spawnSync(

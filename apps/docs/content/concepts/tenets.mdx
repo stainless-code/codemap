@@ -45,7 +45,7 @@ LIMIT ?
 
 If you disagree with a definition, copy the SQL and change it. `codemap recipes files-largest --json` has the description too. All of them are in the [recipe catalog](/recipes).
 
-Commands that aren't recipes, such as `impact`, `affected` and `audit`, have no SQL to print. They read the same index, and `codemap schema` lists its tables.
+Commands that aren't recipes, such as `impact`, `affected` and `changes`, have no SQL to print. They read the same index, and `codemap schema` lists its tables.
 
 ## Limits are yours
 
@@ -95,7 +95,7 @@ This is what does use the network:
 - Installing Codemap downloads it.
 - If your project [pins a version](/guides/getting-started#pin-a-version-for-the-project) that you don't have yet, Codemap downloads that version from GitHub once.
 - In a partial clone, Git fetches the file contents you don't have yet from your remote, for the commit you are on and for older ones.
-- The [GitHub Action](/guides/github-action) runs on GitHub. It downloads Node, a package-manager detector and Codemap. It uploads its findings to Code Scanning unless you set `upload-sarif: "false"`, and comments on the pull request if you set `pr-comment: "true"`.
+- The [GitHub Action](/guides/github-action) runs on GitHub. It downloads Node, a package-manager detector and Codemap. It comments on the pull request unless you set `pr-comment: "false"`. With `mode: gate`, `recipe` or `command` it uploads its findings to Code Scanning unless you set `upload-sarif: "false"`.
 - `codemap serve` answers only your own machine, unless you give it another `--host`.
 - An agent that asks Codemap gets the rows, and usually sends them to its model provider.
 

@@ -214,7 +214,7 @@ describe("http-server — health + tools catalog", () => {
       }[];
     };
     expect(body.tools.map((t) => t.name)).toContain("query");
-    expect(body.tools.map((t) => t.name)).toContain("audit");
+    expect(body.tools.map((t) => t.name)).toContain("changes");
     expect(body.tools.map((t) => t.name)).toContain("affected");
     expect(body.tools.map((t) => t.name)).toContain("trace");
     const query = body.tools.find((t) => t.name === "query");
@@ -1319,40 +1319,17 @@ describe("http-server — Zod input validation at HTTP boundary", () => {
     expect(r.json.error).toContain("name");
   });
 
-  it("audit rejects base + baseline_prefix combo (mutually exclusive)", async () => {
-    serverHandle = await startServer();
-    const r = await postTool(serverHandle.port, "audit", {
-      base: "origin/main",
-      baseline_prefix: "v1",
-      no_index: true,
-    });
-    expect(r.status).toBe(400);
-    expect(r.json.error).toContain("mutually exclusive");
-  });
-
-  it("audit --base in non-git project errors cleanly", async () => {
-    serverHandle = await startServer();
-    const r = await postTool(serverHandle.port, "audit", {
-      base: "HEAD~1",
-      no_index: true,
-    });
-    expect(r.status).toBe(400);
-    expect(r.json.error).toContain("requires a git repository");
-  });
-
-  it("audit --base works when the project is a folder in a repository", async () => {
+  it("changes compares with a base when the project is a folder in a repository", async () => {
     const { repo, project } = subfolderProject();
     try {
       serverHandle = await startServer({ root: project });
-      const r = await postTool(serverHandle.port, "audit", {
+      const r = await postTool(serverHandle.port, "changes", {
         base: "HEAD~1",
-        no_index: true,
+        format: "json",
       });
-      expect(r.json.error).toBeUndefined();
-      expect(r.json.deltas.files.added).toEqual([
-        { path: "src/b.ts", attribution: "introduced" },
-      ]);
-      expect(r.json.deltas.files.removed).toEqual([]);
+      expect(r.json).toMatchObject({
+        files: { changed: 1, without_changed_declarations: ["src/b.ts"] },
+      });
     } finally {
       await serverHandle?.close();
       serverHandle = undefined;

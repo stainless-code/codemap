@@ -239,19 +239,13 @@ describe("deprecated-symbols", () => {
     ]);
   });
 
-  it("saves a baseline that audit finds unchanged", () => {
-    codemap(
-      "query",
-      "--save-baseline=before",
-      "--recipe",
-      "deprecated-symbols",
+  it("saves a baseline that a second run finds unchanged", () => {
+    const recipe = ["--recipe", "deprecated-symbols"];
+    codemap("query", "--save-baseline=before", ...recipe);
+    const compared = JSON.parse(
+      codemap("query", "--baseline=before", "--json", ...recipe),
     );
-    const audit = JSON.parse(
-      codemap("audit", "--deprecated-baseline", "before", "--json"),
-    ) as {
-      deltas: { deprecated: { added: unknown[]; removed: unknown[] } };
-    };
-    expect(audit.deltas.deprecated).toMatchObject({ added: [], removed: [] });
+    expect(compared).toMatchObject({ added: [], removed: [] });
   });
 
   it("is what the deprecated command runs", () => {

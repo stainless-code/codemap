@@ -41,7 +41,13 @@ function agents(root: string, ...args: string[]) {
     {
       cwd: root,
       stdin: "ignore",
-      env: { ...process.env, CODEMAP_ROOT: "", HOME: home, USERPROFILE: home },
+      env: {
+        ...process.env,
+        CODEMAP_ROOT: "",
+        HOME: home,
+        USERPROFILE: home,
+        BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
+      },
     },
   );
   return { code: exitCode, out: `${stdout}`, err: `${stderr}` };

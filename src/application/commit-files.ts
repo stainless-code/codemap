@@ -3,7 +3,7 @@ import { sep } from "node:path";
 import { missingFilesMessage, readLocalHistory, runGit } from "./git-tree";
 
 // External: git-lfs run by checkout would download pointer targets an
-// audit never reads; `lfs.skipSmudge` passes a real git-lfs's pointers
+// index never reads; `lfs.skipSmudge` passes a real git-lfs's pointers
 // through (the `GIT_LFS_SKIP_SMUDGE` env var instead makes its process
 // filter re-clean them), the `cat` override covers a missing git-lfs, and
 // `filter.lfs.process` stays put because an empty value makes it fail.
@@ -28,9 +28,9 @@ export function extractCommitFiles(opts: {
 }): string | null {
   const failed = (stage: string, stderr: string): string => {
     const missing = missingFilesMessage(opts.sha.slice(0, 10), stderr);
-    if (missing !== undefined) return `codemap audit: ${missing}`;
+    if (missing !== undefined) return missing;
     const reason = stderr.trim();
-    return `codemap audit: git ${stage} failed for sha ${opts.sha}${
+    return `git ${stage} failed for sha ${opts.sha}${
       reason ? ` (${reason})` : ""
     }.`;
   };

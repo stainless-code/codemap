@@ -25,12 +25,8 @@ import {
   seededRandom,
   WORKSPACE_VARIANTS,
 } from "../test-helpers/workspace-variants";
-import { _wipeCacheForTests } from "./audit-cache";
-import {
-  makeWorktreeReindex,
-  runAuditFromRef,
-  withBaseIndex,
-} from "./audit-engine";
+import { _wipeCacheForTests } from "./base-cache";
+import { withBaseIndex } from "./base-index";
 import * as indexInspection from "./index-inspection";
 import { runCodemapIndex } from "./run-index";
 
@@ -320,7 +316,7 @@ describe("the base index made from the index of the project", () => {
           const { writeSync } = await import("node:fs");
           const { Database } = await import("bun:sqlite");
           const { bootstrapCodemap } = await import(${module("cli/bootstrap-codemap.ts")});
-          const { withBaseIndex } = await import(${module("application/audit-engine.ts")});
+          const { withBaseIndex } = await import(${module("application/base-index.ts")});
           await bootstrapCodemap({ root: ${JSON.stringify(root)} });
           const run = Database.prototype.run;
           Database.prototype.run = function (sql, ...params) {
@@ -396,7 +392,7 @@ describe("the base index made from the index of the project", () => {
     ]);
   });
 
-  it("serves `audit --base` too, with a `databasePath` in the config of the base", async () => {
+  it("has the files of the base with a `databasePath` in the config of the base", async () => {
     commit({
       "a.ts": "export const a = 1;",
       ".codemap/config.json": '{ "databasePath": "own/index.db" }',
@@ -405,20 +401,17 @@ describe("the base index made from the index of the project", () => {
     commit({ "b.ts": "export const b = 1;" });
     use(root, { databasePath: "own/index.db" });
     await indexProject();
-    const db = openCodemapDatabase();
-    try {
-      const envelope = await runAuditFromRef({
-        db,
-        ref: "HEAD~1",
-        projectRoot: root,
-        reindex: makeWorktreeReindex(),
-      });
-      expect(envelope).toMatchObject({
-        deltas: { files: { added: [{ path: "b.ts" }], removed: [] } },
-      });
-    } finally {
-      db.close();
-    }
+    const paths = (db: CodemapDatabase) =>
+      db.query("SELECT path FROM files WHERE path LIKE '%.ts'").all();
+    expect(
+      await withBaseIndex(
+        {
+          sha: gitRun(root, "rev-parse", "HEAD~1"),
+          userConfig: { databasePath: "own/index.db" },
+        },
+        paths,
+      ),
+    ).toEqual([{ path: "a.ts" }]);
   });
 
   it("doesn't start from an index that was committed", async () => {

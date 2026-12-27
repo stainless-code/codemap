@@ -11,7 +11,7 @@ import { tempDirs } from "../test-helpers/temp-dirs";
 
 const makeDir = tempDirs();
 const CLI = join(import.meta.dir, "..", "index.ts");
-const GITHUB_LIMIT = 65_536;
+const LIMIT = 65_536 - 512;
 
 const numbers = (count: number) => Array.from({ length: count }, (_, i) => i);
 
@@ -40,7 +40,7 @@ function comment(document: object): string {
 }
 
 function expectFits(markdown: string): void {
-  expect([...markdown].length).toBeLessThanOrEqual(GITHUB_LIMIT);
+  expect([...markdown].length).toBeLessThanOrEqual(LIMIT);
   const html = Bun.markdown.html(markdown);
   expect(html.replace(/<code>[^<]*<\/code>/g, "")).not.toContain("`");
   expect(markdown.split("<details>")).toHaveLength(
@@ -106,7 +106,7 @@ describe("the comment of a gate", () => {
     const comments = gateComments([...manyGates, passing]);
     for (const markdown of comments) {
       expectFits(markdown);
-      expect(markdown.length).toBeGreaterThan(GITHUB_LIMIT - 3000);
+      expect(markdown.length).toBeGreaterThan(LIMIT - 3000);
       const sections = sectionsOf(markdown).filter(({ left }) => left > 0);
       expect(sections).toHaveLength(11);
       for (const [i, { head, rows, left, command }] of sections.entries()) {
@@ -159,8 +159,8 @@ describe("the comment of a gate", () => {
     );
     for (const markdown of gateComments(wide)) {
       expectFits(markdown);
-      expect(markdown.length).toBeGreaterThan(GITHUB_LIMIT - 5000);
-      expect(Buffer.byteLength(markdown)).toBeGreaterThan(2 * GITHUB_LIMIT);
+      expect(markdown.length).toBeGreaterThan(LIMIT - 5000);
+      expect(Buffer.byteLength(markdown)).toBeGreaterThan(2 * LIMIT);
     }
     const emoji = failing(
       "🔥",
@@ -201,29 +201,11 @@ describe("the comment of a gate", () => {
   });
 });
 
-const rowsFor = (name: string) =>
-  numbers(70).map((i) => ({ file_path: `${FOLDER}${name}/${i}`.repeat(4) }));
-
-it("fits the comment of an audit", () => {
-  const delta = {
-    base: { source: "ref", ref: "main", sha: "0123456789" },
-    added: rowsFor("added"),
-    removed: rowsFor("removed"),
-  };
-  const deltas = { files: delta, dependencies: delta, deprecated: delta };
-  const markdown = comment({ head: {}, deltas });
-  expectFits(markdown);
-  expect(markdown).toContain("**deprecated**: +70 / -70");
-  const left = markdown.match(/and \d+ more: `codemap audit --json`/g);
-  expect(left).toHaveLength(6);
-  expect(markdown.length).toBeGreaterThan(GITHUB_LIMIT - 3000);
-});
-
 it("names the command that fits the report", () => {
   const results = (ruleId: string) =>
     numbers(60).map((i) => ({ ruleId, message: { text: `finding ${i}` } }));
   const ids = [
-    "codemap.audit.files-added",
+    "codemap.gate.new-files",
     "codemap.fan-in",
     "codemap.adhoc",
     "other.rule",
@@ -233,7 +215,7 @@ it("names the command that fits the report", () => {
     runs: [{ tool: { driver: {} }, results: ids.flatMap(results) }],
   });
   expect(sectionsOf(markdown).map(({ command }) => command)).toEqual([
-    "codemap audit --json",
+    "codemap gate --json",
     "codemap query --recipe fan-in --json",
     undefined,
     undefined,
@@ -255,7 +237,7 @@ it("fits the comment about a change", () => {
   });
   const markdown = run(root, "changes", "--limit", "-1");
   expectFits(markdown);
-  expect(markdown.length).toBeGreaterThan(GITHUB_LIMIT - 3000);
+  expect(markdown.length).toBeGreaterThan(LIMIT - 3000);
   expect(markdown).toContain("400 changed, 400 added");
   const sections = sectionsOf(markdown);
   for (const { rows, left, command } of sections.slice(0, 2)) {

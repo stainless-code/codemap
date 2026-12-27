@@ -27,6 +27,10 @@ const REMOVED_NAMES: ReadonlyMap<string, string> = new Map([
   ["--diff-input", USE_GIT_APPLY],
   ["--with-fts", USE_SEARCH],
   ["apply_diff_input", USE_GIT_APPLY],
+  [
+    "audit",
+    "use `changes` for what a change touched, `gate` for limits, and `query` with a saved baseline to compare rows",
+  ],
   ["ingest-churn", LOAD_CHURN_FILE],
   ["ingest_churn", LOAD_CHURN_FILE],
   ["validate", NO_VALIDATE],

@@ -67,9 +67,6 @@ export function isDefaultInclude(include: readonly string[]): boolean {
 export const DEFAULT_EXCLUDE_DIR_NAMES = [
   "node_modules",
   ".git",
-  // Audit worktrees materialised by `codemap audit --base <ref>`. Each
-  // entry under .codemap/audit-cache/<sha>/ is a snapshot of the whole
-  // project — indexing them would duplicate every row N× per snapshot.
   "audit-cache",
   "dist",
   "build",
@@ -460,13 +457,13 @@ export function findConfigFile({
 export async function loadUserConfig(
   root: string,
   configFile?: string,
-  opts: { stateDir?: string | undefined; baseCommit?: string | undefined } = {},
+  opts: { stateDir?: string | undefined } = {},
 ): Promise<CodemapUserConfig | undefined> {
   const file = findConfigFile({
     stateDir: opts.stateDir ?? resolveStateDir({ root }),
     configFile,
   });
-  return file === undefined ? undefined : loadConfigFile(file, opts.baseCommit);
+  return file === undefined ? undefined : loadConfigFile(file);
 }
 
 export function fileVersion(file: string): string {
