@@ -448,7 +448,6 @@ interface Definition {
   scope_local_id: number;
   is_member: number;
   is_in_namespace: number;
-  is_from_object: number;
   name_column_start: number;
   name_column_end: number;
   signature: string;
@@ -482,8 +481,7 @@ const DEFINITION_SQL = `s.id, s.file_path, s.name, s.parent_name, ${KIND_SQL} AS
                 SELECT 1 FROM scopes own
                 WHERE own.file_path = s.file_path
                   AND own.local_id = s.scope_local_id AND own.kind = 'namespace'
-              ) AS is_in_namespace,
-              ${IS_FROM_OBJECT_SQL} AS is_from_object`;
+              ) AS is_in_namespace`;
 
 interface CallSite {
   id: number;
@@ -556,6 +554,20 @@ function findDefinitionsById(
        CROSS JOIN symbols s ON s.id = wanted.value`,
     )
     .all(JSON.stringify(ids));
+}
+
+function findIdsFromObject(
+  db: CodemapDatabase,
+  definitions: readonly Definition[],
+): number[] {
+  return db
+    .query<{ id: number }>(
+      `SELECT s.id FROM json_each(?) wanted
+       CROSS JOIN symbols s ON s.id = wanted.value
+       WHERE ${IS_FROM_OBJECT_SQL}`,
+    )
+    .all(JSON.stringify(definitions.map(({ id }) => id)))
+    .map(({ id }) => id);
 }
 
 function remember<Key, Row>(
@@ -880,9 +892,9 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
   const own = inTargetFiles.filter(isOwn);
   const targets = own.length > 0 ? own : inTargetFiles;
   const targetIds = new Set(targets.map((definition) => definition.id));
-  const fromObject = targets.filter(({ is_from_object }) => is_from_object);
+  const fromObject = targets.length > 1 ? findIdsFromObject(db, targets) : [];
   const idsFromObject = new Set(
-    fromObject.length === targets.length ? [] : fromObject.map(({ id }) => id),
+    fromObject.length === targets.length ? [] : fromObject,
   );
   const isDefined = namesakes.some(isOwn);
   const { isUnknownValue, isFromObject } = createUnknownValueCheck(db);
