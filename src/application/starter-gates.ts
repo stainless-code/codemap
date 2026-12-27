@@ -1,15 +1,13 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import {
-  appendToArray,
-  readUtf8Strict,
-  setObjectMember,
-} from "../agents-init-jsonc";
-import { assertNoOutsideSymlink } from "../agents-init-mcp";
 import { findConfigFile, loadConfigFile } from "../config";
 import type { CodemapUserConfig, ConfigLocation, GateConfig } from "../config";
-import { isWithinProjectRoot } from "../path-containment";
+import { addItem, readUtf8Strict, setMember } from "../jsonc";
+import {
+  isWithinProjectRoot,
+  pathTraversesSymlinkOutsideRoot,
+} from "../path-containment";
 import { writeToStateDir } from "./state-dir";
 
 export interface StarterGate {
@@ -69,7 +67,9 @@ export async function initStarterGates(
   if (written) {
     const isInRoot = isWithinProjectRoot(location.root, file);
     const boundary = isInRoot ? location.root : dirname(file);
-    assertNoOutsideSymlink(file, boundary, "the config file");
+    if (pathTraversesSymlinkOutsideRoot(boundary, file)) {
+      throw unusable(file, `a link on the way leads outside ${boundary}`, "");
+    }
     const text = withGates(
       file,
       config,
@@ -87,16 +87,11 @@ async function readConfig(file: string): Promise<CodemapUserConfig> {
   try {
     return await loadConfigFile(file);
   } catch (error) {
-    const isNoJson = error instanceof SyntaxError && file.endsWith(".json");
-    throw unusable(
-      file,
-      error,
-      isNoJson ? "It isn't plain JSON, where comments aren't allowed: " : "",
-    );
+    throw unusable(file, error);
   }
 }
 
-function unusable(file: string, error: unknown, hint: string): Error {
+function unusable(file: string, error: unknown, hint = ""): Error {
   const reason = error instanceof Error ? error.message : String(error);
   return new Error(
     `codemap gate --init: ${file} can't be used, so nothing is added. ${hint}${reason}`,
@@ -132,9 +127,6 @@ function withGates(
     return `${JSON.stringify({ gates }, null, 2)}\n`;
   }
   const text = readText(file);
-  if (!config.gates?.length) return setObjectMember(text, ["gates"], gates);
-  return gates.reduce(
-    (edited, gate) => appendToArray(edited, ["gates"], gate),
-    text,
-  );
+  if (!config.gates?.length) return setMember(text, ["gates"], gates);
+  return gates.reduce((edited, gate) => addItem(edited, ["gates"], gate), text);
 }

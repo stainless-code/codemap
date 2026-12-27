@@ -175,6 +175,25 @@ describe("MCP server — initialize instructions", () => {
     }
   });
 
+  it("promises row_limit only for recipes that take it", async () => {
+    const { client, server } = await makeClient();
+    try {
+      const text = client.getInstructions()!;
+      expect(text).toContain(
+        "The recipes named here show the first rows. `params: {row_limit: -1}` gives all.",
+      );
+      const named = listQueryRecipeCatalog().filter(({ id }) =>
+        text.includes(`\`${id}\``),
+      );
+      expect(named.map(({ id }) => id)).toContain("find-symbol-references");
+      const limitOf = ({ params }: (typeof named)[number]) =>
+        params?.find(({ name }) => name === "row_limit")?.no_limit;
+      expect(named.filter((recipe) => limitOf(recipe) !== -1)).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
+
   it("keeps every tool description below the shortest documented cut", async () => {
     const { client, server } = await makeClient();
     try {
@@ -246,14 +265,6 @@ describe("MCP server — unknown arguments", () => {
     expect(isError).toBe(true);
     expect(text).toContain('unknown argument "limit"');
     expect(text).toContain("statements[0]");
-  });
-
-  it("refuses an unknown delta in `baselines` of audit", async () => {
-    const { isError, text } = await callText("audit", {
-      baselines: { symbols: "x" },
-    });
-    expect(isError).toBe(true);
-    expect(text).toContain('unknown argument "symbols"');
   });
 
   it("accepts `_meta`, which clients send next to the arguments", async () => {
@@ -830,160 +841,31 @@ describe("MCP server — query_recipe tool", () => {
   });
 });
 
-describe("MCP server — audit / context tools", () => {
-  it("lists audit and context in tools/list", async () => {
+describe("MCP server — changes / context tools", () => {
+  it("lists changes and context in tools/list", async () => {
     const { client, server } = await makeClient();
     try {
       const tools = await client.listTools();
       const names = tools.tools.map((t) => t.name);
-      expect(names).toContain("audit");
+      expect(names).toContain("changes");
       expect(names).toContain("context");
     } finally {
       await server.close();
     }
   });
 
-  it("audit skips its incremental-index prelude when watcher is active (Tracer 4)", async () => {
-    const { _markWatchActiveForTests, _resetWatchStateForTests } =
-      await import("./watcher");
-    let server: Awaited<ReturnType<typeof makeClient>>["server"] | undefined;
-    try {
-      // Mark + makeClient + everything else INSIDE the guard so a
-      // throw doesn't leak the singleton flag into sibling tests
-      _markWatchActiveForTests();
-      const made = await makeClient();
-      server = made.server;
-      const db = openDb();
-      try {
-        upsertQueryBaseline(db, {
-          name: "watch-skip-files",
-          recipe_id: null,
-          sql: "SELECT path FROM files",
-          rows_json: "[]",
-          row_count: 0,
-          git_ref: null,
-          created_at: 0,
-        });
-      } finally {
-        closeDb(db);
-      }
-      const r = await made.client.callTool({
-        name: "audit",
-        arguments: { baseline_prefix: "watch-skip" },
-      });
-      expect((r as { isError?: boolean }).isError).toBeUndefined();
-      const json = readJson(r);
-      expect(json.deltas).toBeDefined();
-    } finally {
-      if (server !== undefined) await server.close();
-      _resetWatchStateForTests();
-    }
-  });
-
-  it("audit returns isError when no baseline slot resolves", async () => {
-    const { client, server } = await makeClient();
-    try {
-      const r = await client.callTool({
-        name: "audit",
-        arguments: { baseline_prefix: "nonexistent", no_index: true },
-      });
-      expect((r as { isError?: boolean }).isError).toBe(true);
-      expect(readJson(r)).toMatchObject({
-        error: expect.stringContaining("baseline"),
-      });
-    } finally {
-      await server.close();
-    }
-  });
-
-  it("audit returns {head, deltas} envelope for a real baseline (no_index)", async () => {
-    const db = openDb();
-    try {
-      upsertQueryBaseline(db, {
-        name: "snap-files",
-        recipe_id: null,
-        sql: "SELECT path FROM files ORDER BY path",
-        rows_json: JSON.stringify([
-          { path: "docs/c.md" },
-          { path: "src/a.ts" },
-          { path: "src/b.ts" },
-        ]),
-        row_count: 3,
-        git_ref: null,
-        created_at: 1,
-      });
-    } finally {
-      closeDb(db);
-    }
-
-    const { client, server } = await makeClient();
-    try {
-      const r = await client.callTool({
-        name: "audit",
-        arguments: { baseline_prefix: "snap", no_index: true },
-      });
-      const json = readJson(r) as {
-        head: unknown;
-        deltas: Record<string, { added: unknown[]; removed: unknown[] }>;
-      };
-      const filesDelta = json.deltas.files;
-      expect(filesDelta).toBeDefined();
-      expect(filesDelta.added).toEqual([]);
-      expect(filesDelta.removed).toEqual([]);
-    } finally {
-      await server.close();
-    }
-  });
-
-  it("audit rejects base + baseline_prefix as mutually exclusive", async () => {
-    const { client, server } = await makeClient();
-    try {
-      const r = await client.callTool({
-        name: "audit",
-        arguments: {
-          base: "origin/main",
-          baseline_prefix: "v1",
-          no_index: true,
-        },
-      });
-      expect((r as { isError?: boolean }).isError).toBe(true);
-      const json = readJson(r);
-      expect(json.error).toContain("mutually exclusive");
-    } finally {
-      await server.close();
-    }
-  });
-
-  it("audit returns the {error: ...} envelope when --base used in non-git project", async () => {
-    const { client, server } = await makeClient();
-    try {
-      const r = await client.callTool({
-        name: "audit",
-        arguments: { base: "HEAD~1", no_index: true },
-      });
-      expect((r as { isError?: boolean }).isError).toBe(true);
-      const json = readJson(r);
-      expect(json.error).toContain("requires a git repository");
-    } finally {
-      await server.close();
-    }
-  });
-
-  it("audit --base works when the project is a folder in a repository", async () => {
+  it("changes compares with a base when the project is a folder in a repository", async () => {
     const { repo, project } = subfolderProject();
     try {
       const { client, server } = await makeClient(undefined, project);
       try {
         const r = await client.callTool({
-          name: "audit",
-          arguments: { base: "HEAD~1", no_index: true },
+          name: "changes",
+          arguments: { base: "HEAD~1", format: "json" },
         });
-        const json = readJson(r);
-        expect(json.error).toBeUndefined();
-        expect(json.deltas.files.added).toEqual([
-          { path: "src/b.ts", attribution: "introduced" },
-        ]);
-        expect(json.deltas.files.removed).toEqual([]);
+        expect(readJson(r)).toMatchObject({
+          files: { changed: 1, without_changed_declarations: ["src/b.ts"] },
+        });
       } finally {
         await server.close();
       }
@@ -1443,7 +1325,11 @@ describe("MCP server — resources", () => {
       ).toEqual({
         id: "find-call-sites",
         description: expect.any(String),
-        params: [{ name: "callee", type: "string", required: true }],
+        params: [
+          { name: "callee", type: "string", required: true },
+          { name: "path_prefix", type: "string", required: false, default: "" },
+          { name: "row_limit", type: "number", required: false, default: 200 },
+        ],
       });
     } finally {
       await server.close();
@@ -2163,32 +2049,6 @@ describe("MCP server — impact tool", () => {
       expect(json.matches.map((m: { name: string }) => m.name)).toEqual([
         "onlyA",
       ]);
-    } finally {
-      await server.close();
-    }
-  });
-
-  it("impact in mismatch returns skipped_scope", async () => {
-    const db = openDb();
-    try {
-      db.run(
-        `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export)
-         VALUES ('src/a.ts', 'dup', 'function', 1, 1, 'function dup()', 0, 0),
-                ('src/b.ts', 'dup', 'function', 1, 1, 'function dup()', 0, 0)`,
-      );
-    } finally {
-      closeDb(db);
-    }
-
-    const { client, server } = await makeClient();
-    try {
-      const r = await client.callTool({
-        name: "impact",
-        arguments: { target: "dup", in: "src/z.ts" },
-      });
-      const json = readJson(r);
-      expect(json.matches).toEqual([]);
-      expect(json.skipped_scope?.reason).toContain("src/z.ts");
     } finally {
       await server.close();
     }

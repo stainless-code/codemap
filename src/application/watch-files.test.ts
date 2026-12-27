@@ -92,6 +92,7 @@ async function start(
   watching = runWatchLoop({
     root,
     excludeDirNames: getExcludeDirNames(),
+    excludeTrackedDirNames: getCodemapConfig().excludeTrackedDirNames,
     include: getCodemapConfig().include,
     debounceMs: 100,
     onPrime: createPrimeIndex({ quiet: true }),
@@ -121,6 +122,14 @@ async function settled(): Promise<void> {
       seen = batches.length;
     }
   }
+}
+
+// External: macOS reports the root folder itself under its own name. Windows can
+// report a change without a name: then the whole project ("") is checked.
+function needlessChanges(): string[] {
+  const harmless = [basename(root)];
+  if (process.platform === "win32") harmless.push("");
+  return batches.flat().filter((path) => !harmless.includes(path));
 }
 
 function indexed(): Record<string, string> {
@@ -276,13 +285,7 @@ describe("changes that need no work", () => {
     git("add", "src");
     write("README.txt", "1");
     await settled();
-    // macOS reports the root folder itself under its own name. Windows can lose
-    // events in a burst like this: then the whole project ("") is checked.
-    const harmless = [basename(root)];
-    if (process.platform === "win32") harmless.push("");
-    expect(batches.flat().filter((path) => !harmless.includes(path))).toEqual(
-      [],
-    );
+    expect(needlessChanges()).toEqual([]);
     expect(indexed()).toMatchObject(START);
     const ignored = /^(?:node_modules|generated)\//;
     expect(Object.keys(indexed()).filter((path) => ignored.test(path))).toEqual(
@@ -398,6 +401,53 @@ describe("files that Git ignores", () => {
       ),
     ).toEqual({ ...START, "generated/kept.ts": "changed" });
   }, 20_000);
+
+  it("are found in a folder called build once Git tracks them", async () => {
+    write("src/build/b.ts", "export const built = 1;\n");
+    repository();
+    write("src/build/out.ts", "export const out = 1;\n");
+    await start();
+    const all = { ...START, "src/build/b.ts": "built" };
+    expect(indexed()).toEqual(all);
+
+    const edited = { ...all, "src/build/b.ts": "edited" };
+    expect(
+      await after(() => write("src/build/b.ts", "export const edited = 1;\n")),
+    ).toEqual(edited);
+
+    batches = [];
+    expect(
+      await after(() => {
+        write("src/build/new.ts", "export const fresh = 1;\n");
+        write("dist/first.ts", "export const first = 1;\n");
+      }),
+    ).toEqual(edited);
+    expect(batches).toEqual([]);
+
+    const added = {
+      ...edited,
+      "dist/first.ts": "first",
+      "src/build/new.ts": "fresh",
+    };
+    expect(
+      await after(() => git("add", "src/build/new.ts", "dist/first.ts")),
+    ).toEqual(added);
+    batches = [];
+    git("commit", "-qm", "two");
+    await settled();
+    expect(needlessChanges()).toEqual([]);
+    expect(
+      await after(() => write("dist/first.ts", "export const second = 1;\n")),
+    ).toEqual({ ...added, "dist/first.ts": "second" });
+
+    expect(
+      await after(() => git("rm", "-q", "--cached", "src/build/b.ts")),
+    ).toEqual({
+      ...START,
+      "dist/first.ts": "second",
+      "src/build/new.ts": "fresh",
+    });
+  }, 30_000);
 
   it("start no run of their own, however many change", async () => {
     repository();

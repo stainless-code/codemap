@@ -58,7 +58,6 @@ import {
   withAnyIndex,
   applyArgsSchema,
   applyRowsArgsSchema,
-  auditArgsSchema,
   changesArgsSchema,
   gateArgsSchema,
   contextArgsSchema,
@@ -69,7 +68,6 @@ import {
   dropBaselineArgsSchema,
   handleApply,
   handleApplyRows,
-  handleAudit,
   handleChanges,
   handleAffected,
   handleContext,
@@ -89,6 +87,7 @@ import {
   handleQueryBatch,
   answerPreparedRecipe,
   handleSaveBaseline,
+  handleSearch,
   handleShow,
   handleSnippet,
   impactArgsSchema,
@@ -98,6 +97,7 @@ import {
   queryBatchArgsSchema,
   queryRecipeArgsSchema,
   saveBaselineArgsSchema,
+  searchArgsSchema,
   showArgsSchema,
   snippetArgsSchema,
 } from "./tool-handlers";
@@ -188,7 +188,6 @@ export function createMcpServer(opts: ServerOpts): McpServer {
   maybeRegister("query", () => registerQueryTool(server, opts));
   maybeRegister("query_batch", () => registerQueryBatchTool(server, opts));
   maybeRegister("query_recipe", () => registerQueryRecipeTool(server, opts));
-  maybeRegister("audit", () => registerAuditTool(server));
   maybeRegister("gate", () => {
     server.registerTool(
       "gate",
@@ -221,6 +220,7 @@ export function createMcpServer(opts: ServerOpts): McpServer {
     registerDecisionSurfaceTool(server, opts),
   );
   maybeRegister("verify", () => registerVerifyTool(server));
+  maybeRegister("search", () => registerSearchTool(server));
   registerResources(server);
   logMcpToolAllowlist(allowlistResolved, registered);
 
@@ -309,18 +309,6 @@ function registerQueryBatchTool(server: McpServer, opts: ServerOpts): void {
   );
 }
 
-function registerAuditTool(server: McpServer): void {
-  server.registerTool(
-    "audit",
-    withToolAnnotations("audit", {
-      description:
-        "Structural-drift audit. Composes per-delta snapshots (files / dependencies / deprecated) into a {head, deltas} envelope. Two **primary** snapshot sources are mutually exclusive: (1) `base: <ref>` — materialises a git committish (origin/main, HEAD~5, sha, tag) via `git read-tree` + `git checkout-index` to a sha-keyed cache under `.codemap/audit-cache/` (plain tree, no `.git` artifact — `git clean -xdf` and `rm -rf` both sweep it), reindexes into a cached `.codemap/index.db` at that sha, diffs against current. Each `added` row carries `attribution: introduced | inherited` (branch-new vs pre-existing at merge base). Cache hit on second run against same sha is sub-100ms. Requires a git repository — non-git projects get `{error: 'codemap audit: --base requires a git repository.'}`. (2) `baseline_prefix` — auto-resolves <prefix>-{files,dependencies,deprecated} from `query_baselines`. Plus optional **per-delta overrides** via `baselines: {<deltaKey>: <name>}` that compose with either primary source. `summary: true` collapses each delta to {added: N, removed: N, added_introduced?, added_inherited?} (`added_*` only with `base`). `no_index` controls the head-side incremental-index prelude (default re-indexes; watch-active default is no-op since the watcher keeps the index fresh; pass `no_index: false` to force).",
-      inputSchema: auditArgsSchema,
-    }),
-    async (args) => wrapToolResult(await handleAudit(args)),
-  );
-}
-
 function registerContextTool(server: McpServer): void {
   server.registerTool(
     "context",
@@ -353,7 +341,7 @@ function registerListBaselinesTool(server: McpServer): void {
     "list_baselines",
     withToolAnnotations("list_baselines", {
       description:
-        "List all saved baselines (no rows_json payload — use the audit tool with a baseline_prefix to compare against current). Returns the same array `codemap query --baselines --json` prints.",
+        "List all saved baselines (no rows_json payload — pass `baseline` to query or query_recipe to compare with the current rows). Returns the same array `codemap query --baselines --json` prints.",
       inputSchema: listBaselinesArgsSchema,
     }),
     async () =>
@@ -405,6 +393,19 @@ function registerShowTool(server: McpServer, opts: ServerOpts): void {
   );
 }
 
+function registerSearchTool(server: McpServer): void {
+  server.registerTool(
+    "search",
+    withToolAnnotations("search", {
+      description:
+        'Find every line that contains a text, in any file of the project, and the function each line is in. For an error message, a setting, an environment variable, a storage key, a CSS class, a comment. Reads the files as they are now, also `.env`, `.vue`, `.html`, `.md`. Not for a name: `show` finds where it is defined, `impact` who calls it. Several `texts` find the lines with any of them; `regex: true` makes them JavaScript regular expressions. `in` takes a folder, a file or a pattern such as `*.vue`. The answer is a short text, code first, with the full number in its first line; `limit: -1` shows all lines, at most 10,000, `format: "json"` gives rows.',
+      inputSchema: searchArgsSchema,
+    }),
+    async (args, { signal }) =>
+      wrapToolResult(await handleSearch(args, signal)),
+  );
+}
+
 function registerSnippetTool(server: McpServer, opts: ServerOpts): void {
   server.registerTool(
     "snippet",
@@ -446,7 +447,7 @@ function registerImpactTool(server: McpServer): void {
     "impact",
     withToolAnnotations("impact", {
       description:
-        "Walk the dependency / calls / imports graph from <target> and return the blast radius. Replaces composing `WITH RECURSIVE` queries by hand. Args: target (symbol name or file path), direction (up|down|both, default both), via (dependencies|calls|imports|all, default all — symbol targets walk calls; file targets walk dependencies+imports; mismatched explicit choices land in skipped_backends), depth (default 3, 0=unbounded but cycle-detected and limit-capped), limit (default 500), in (disambiguate symbol homonyms by defining file — prefix/exact like show), summary (returns target+summary only). Homonym symbols without in union per-defining-file call graphs. Result envelope: {target, direction, via, depth_limit, matches: [{depth, direction, edge, kind, name?, file_path, line_start?}], summary: {nodes, max_depth_reached, by_kind, terminated_by: 'depth'|'limit'|'exhausted'}, skipped_scope?}. `line_start` is where the match itself is defined, not where it calls: recipe `find-call-sites` with `params: {callee}` gives the line of each call.",
+        "Walk the dependency / calls / imports graph from <target> and return the blast radius. Replaces composing `WITH RECURSIVE` queries by hand. Args: target (symbol name or file path), direction (up|down|both, default both), via (dependencies|calls|imports|all, default all — symbol targets walk calls; file targets walk dependencies+imports; mismatched explicit choices land in skipped_backends), depth (default 3, 0=unbounded but cycle-detected and limit-capped), limit (default 500), in (file or folder of the definition, when several files define the name; a plain file name is enough when one of them has it; no match is an error that names the files), summary (leaves `matches` out). Homonym symbols without in union per-defining-file call graphs. Result envelope: {target, direction, via, depth_limit, matches: [{depth, direction, edge, kind, name?, file_path, line_start?}], summary: {nodes, max_depth_reached, by_kind, terminated_by: 'depth'|'limit'|'callers_may_be_missing'|'not_everything_checked'|'exhausted'}, warning?, note?, possible_calls?, not_checked?}. Only `exhausted` means that nothing was left out. `callers_may_be_missing`: read the places in `possible_calls`, codemap can't tell what they call. `not_everything_checked`: no such call was found, `not_checked` says what could hide one. `line_start` is where the match itself is defined, not where it calls: recipe `find-call-sites` with `params: {callee}` gives the line of each call.",
       inputSchema: impactArgsSchema,
     }),
     async (args) => wrapToolResult(await handleImpact(args)),
@@ -670,6 +671,7 @@ export async function runMcpServer(opts: ServerOpts): Promise<void> {
     watchSession = createManagedWatchSession({
       root: getProjectRoot(),
       excludeDirNames: getExcludeDirNames(),
+      excludeTrackedDirNames: getCodemapConfig().excludeTrackedDirNames,
       include: getCodemapConfig().include,
       recipesWatchPrefix: resolveRecipesWatchPrefix(getProjectRoot()),
       debounceMs: opts.debounceMs ?? DEFAULT_DEBOUNCE_MS,

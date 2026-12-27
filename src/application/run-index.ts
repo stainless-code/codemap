@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { includeNoMatchMessage, isDefaultInclude } from "../config";
+import type { ResolvedCodemapConfig } from "../config";
 import {
   createSchema,
   deleteMeta,
@@ -37,6 +38,7 @@ import {
 } from "./index-coverage";
 import {
   collectFiles,
+  listGitFiles,
   fetchTableStats,
   getChangedFiles,
   isRebuildFaster,
@@ -53,9 +55,10 @@ import {
 import type { IndexContext } from "./index-engine";
 import {
   persistIndexFingerprint,
-  persistTsconfigFiles,
+  persistResolverFiles,
   readIndexFingerprint,
   readIndexInputs,
+  readTrackedManifests,
 } from "./index-fingerprint";
 import { inspectIndex, needsFullRebuild } from "./index-inspection";
 import type { IndexCheck, IndexSnapshot } from "./index-inspection";
@@ -212,7 +215,7 @@ export interface RunIndexOptions {
   performance?: boolean;
   /**
    * Explicit sha for `meta.last_indexed_commit` — skips `git rev-parse HEAD`.
-   * Audit-cache reindex uses this: the cache dir has no `.git` so the shell-out
+   * The base index uses this: its folder has no `.git` so the shell-out
    * would emit `fatal: not a git repository` and stamp an empty string.
    */
   commit?: string;
@@ -580,12 +583,23 @@ async function runCodemapIndexBody(
   }
 }
 
+function listGitFilesOrLeaveErrorToCollect(
+  config: ResolvedCodemapConfig,
+): ReturnType<typeof listGitFiles> | undefined {
+  try {
+    return listGitFiles(config);
+  } catch {
+    return undefined;
+  }
+}
+
 function collectForRebuild(
   context: IndexContext,
   quiet: boolean,
   bundled: string[],
+  gitFiles?: ReadonlySet<string> | null,
 ): string[] {
-  const files = collectFiles({ ...context, bundled });
+  const files = collectFiles({ ...context, bundled, gitFiles });
   if (
     !quiet &&
     files.length === 0 &&
@@ -629,18 +643,30 @@ async function refreshIndexTables(
   }
   const commit = options.commit ?? tree?.head ?? getCurrentCommit(config.root);
   const head = context.archive ? "" : commit;
+  const isFull = mode === "full" || needsSchemaRebuild;
+  if (!isFull) createSchema(db);
+  let gitFiles: ReturnType<typeof listGitFilesOrLeaveErrorToCollect>;
+  if (isFull && !tree && !context.archive) {
+    phases?.enter("collect");
+    gitFiles = listGitFilesOrLeaveErrorToCollect(config);
+    phases?.enter("other");
+  }
   // The resolver and the persisted fingerprint must describe the same inputs,
   // in that order: snapshot first, then let the shared resolver rebuild its
   // factories from that snapshot.
   const { resolverInputs, fingerprint } =
-    snapshot ?? readIndexInputs(context, head, tree);
+    snapshot ??
+    readIndexInputs(
+      context,
+      head,
+      tree ?? { files: isFull ? (gitFiles ?? []) : readTrackedManifests(db) },
+    );
   context.resolver.syncResolverInputs(resolverInputs.fingerprint);
   let previous: ReturnType<typeof readIndexFingerprint>;
   if (needsSchemaRebuild) {
     mode = "full";
     if (!quiet) console.error("  Index schema changed, rebuilding...");
   } else if (mode !== "full") {
-    createSchema(db);
     previous = readIndexFingerprint(db);
     if (
       detectToggleChange(
@@ -704,7 +730,7 @@ async function refreshIndexTables(
       churnMode = "full";
       if (!quiet) console.log("  Full rebuild requested...");
       phases?.enter("collect");
-      const files = collectForRebuild(context, quiet, leftOut);
+      const files = collectForRebuild(context, quiet, leftOut, gitFiles);
       if (options.mode === "files") {
         const discovered = new Set(files);
         for (const path of options.files ?? []) {
@@ -963,7 +989,7 @@ async function refreshIndexTables(
       previous !== undefined
     ) {
       persistIndexFingerprint(db, { ...fingerprint, churn });
-      persistTsconfigFiles(db, resolverInputs);
+      persistResolverFiles(db, resolverInputs);
     }
     persistIndexSettings(db, config);
     persistClonesSettings(db, config, result.mode === "full");

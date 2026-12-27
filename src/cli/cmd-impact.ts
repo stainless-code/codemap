@@ -4,10 +4,12 @@ import type {
   ImpactDirection,
   ImpactResult,
 } from "../application/impact-engine";
+import type { NotChecked, PossibleCalls } from "../application/possible-calls";
 import {
   readFreshLookup,
   reportQueryFreshness,
 } from "../application/query-freshness";
+import { missingCallsNotice } from "../application/unread-files";
 import { closeDb, openReadonlyDb } from "../db";
 import { toProjectPath } from "../repo-paths";
 import { getProjectRoot } from "../runtime";
@@ -64,30 +66,49 @@ Flags:
                       explicit choices land in skipped_backends.
   --limit <N>         Cap total result rows. Default 500. Truncation reports
                       \`terminated_by: "limit"\` in summary.
-  --in <path>         Disambiguate symbol homonyms by defining file (prefix or
-                      exact — same rules as \`codemap show --in\`).
+  --in <path>         The definition in this file or folder, when several files
+                      define the name. A plain file name is enough when one of
+                      them has it. Without a match, the error names the files.
   --summary           Return only target + summary (skip per-node matches).
   --json              Emit the JSON envelope. Required for --summary
                       consumption in CI.
   --help, -h          Show this help.
 
 Output (JSON, all cases):
-  { "target": {...}, "direction": "...", "via": [...], "depth_limit": N,
+  { "warning"?: "Callers may be missing from this list. ...",
+    "note"?: "No missing call was found, but ...",
+    "target": {...}, "direction": "...", "via": [...], "depth_limit": N,
     "matches": [ {depth, direction, edge, kind, name?, file_path, line_start?}, ... ],
     "summary": { "nodes": N, "max_depth_reached": N, "by_kind": {...},
-                 "terminated_by": "depth|limit|exhausted" },
+                 "terminated_by": "depth|limit|callers_may_be_missing|
+                                   not_everything_checked|exhausted" },
     "skipped_backends"?: [ {backend, reason}, ... ],
-    "skipped_scope"?: { "reason": "..." },
     "via_base"?: [ {member, file_path, line_start}, ... ],
-    "possible_calls"?: { "name": "*.save", "count": N } }
+    "possible_calls"?: {
+      "places": [ {caller_name, callee_name, file_path, line_start, calls, may_call}, ... ],
+      "more_places"?: [ "src/a.ts:12,45", ... ], "places_left_out"?: N },
+    "not_checked"?: {
+      "same_name"?: [ {name, uses, more_uses?}, ... ],
+      "passed_on"?: [ {name, first_use, uses}, ... ],
+      "creators"?: [ {name, file_path, line_start}, ... ] } }
 
 "line_start" is where the match itself is defined. For the line of each call:
 codemap query --recipe find-call-sites --params callee=<name>
 
 For a method: a caller through the interface it implements, or through the base
 method it overrides, has the edge "called_via_base", because the call may run
-another class. "possible_calls" counts the calls of that name whose class
-codemap can't tell, so no callers doesn't mean unused when it is there.
+another class.
+
+"terminated_by" says how far to trust the list:
+  exhausted               Nothing was left out.
+  callers_may_be_missing  Look at "possible_calls": calls that may lead to a
+                          function of the list, where codemap can't tell.
+                          Code comes before tests.
+  not_everything_checked  No such call was found. "not_checked" says what else
+                          could hide one: the same name on unknown objects, a
+                          function passed on without a call, a function or
+                          class that creates an object with a function of the
+                          list. The note names files that codemap doesn't read.
 
 A scoped (partial) index covers only the files earlier scoped runs needed; the
 walk needs edges for the whole tree, so impact refuses and asks for a complete
@@ -97,7 +118,7 @@ Examples:
   codemap impact handleQuery
   codemap impact dup --in src/a.ts --via calls
   codemap impact src/db.ts --direction up
-  codemap impact handleAudit --depth 1 --via calls
+  codemap impact handleGate --depth 1 --via calls
   codemap impact runWatchLoop --json --summary
 `);
 }
@@ -197,7 +218,7 @@ export function parseImpactRest(rest: string[]):
     }
     if (a === "--in") {
       const next = rest[i + 1];
-      if (next === undefined || next.startsWith("-")) {
+      if (!next || next.startsWith("-")) {
         return {
           kind: "error",
           message: `codemap impact: "--in" requires a path prefix or file path.`,
@@ -289,6 +310,7 @@ export async function runImpactCmd(opts: ImpactOpts): Promise<void> {
             depth: opts.depth,
             limit: opts.limit,
             inPath,
+            readUnreadFilesNotice: () => missingCallsNotice(getProjectRoot()),
           });
         } finally {
           closeDb(db, { readonly: true });
@@ -316,6 +338,9 @@ function renderTerminal(result: ImpactResult, summaryOnly: boolean): void {
   console.log(
     `# impact ${target.kind}:${target.name} direction=${direction} via=${via.join("+") || "(none)"} depth=${depth_limit}`,
   );
+  for (const line of [result.warning, result.note]) {
+    if (line !== undefined) console.log(`# ${line}`);
+  }
   if (target.kind === "symbol" && target.matched_in.length === 0) {
     console.error(`# no symbol named "${target.name}" found in symbols table.`);
   }
@@ -323,12 +348,6 @@ function renderTerminal(result: ImpactResult, summaryOnly: boolean): void {
     for (const s of result.skipped_backends) {
       console.error(`# skipped backend "${s.backend}": ${s.reason}`);
     }
-  }
-  if (result.skipped_scope !== undefined) {
-    console.error(`# skipped scope: ${result.skipped_scope.reason}`);
-  }
-  if (result.warning !== undefined) {
-    console.error(`# warning: ${result.warning}`);
   }
   if (!summaryOnly) {
     for (const m of result.matches) {
@@ -338,14 +357,54 @@ function renderTerminal(result: ImpactResult, summaryOnly: boolean): void {
     }
   }
   if (result.possible_calls !== undefined) {
-    const { name, count } = result.possible_calls;
-    console.log(
-      `# ${count} ${count === 1 ? "call" : "calls"} of ${name}() could not be tied to a definition`,
-    );
+    renderPossibleCalls(result.possible_calls);
   }
+  if (result.not_checked !== undefined) renderNotChecked(result.not_checked);
   console.log(
     `# nodes=${summary.nodes} max_depth=${summary.max_depth_reached} terminated_by=${summary.terminated_by}`,
   );
+}
+
+function renderNotChecked(notChecked: NotChecked): void {
+  const { same_name = [], passed_on = [], creators = [] } = notChecked;
+  console.log("# not_checked");
+  for (const { name, uses, more_uses } of same_name) {
+    console.log(
+      `  ${name}: ${uses}${more_uses ? "+" : ""} uses of this name on objects codemap doesn't know`,
+    );
+  }
+  for (const { name, first_use, uses } of passed_on) {
+    console.log(
+      `  ${name}: used without a call ${uses}x, first in ${first_use}`,
+    );
+  }
+  for (const { name, file_path, line_start } of creators) {
+    console.log(
+      `  ${name} (${file_path}:${line_start}) creates an object with a function of the list: run impact for it`,
+    );
+  }
+  const {
+    more_same_name = 0,
+    more_passed_on = 0,
+    more_creators = 0,
+  } = notChecked;
+  const more = more_same_name + more_passed_on + more_creators;
+  if (more > 0) console.log(`  and ${more} more`);
+}
+
+function renderPossibleCalls(possible: PossibleCalls): void {
+  const { places, more_places = [], places_left_out } = possible;
+  console.log("# possible_calls");
+  for (const place of places) {
+    const { caller_name, callee_name, file_path, line_start, may_call } = place;
+    console.log(
+      `  ${file_path}:${line_start} ${caller_name}: ${callee_name}() may call ${may_call.join(", ")}`,
+    );
+  }
+  for (const place of more_places) console.log(`  ${place}`);
+  if (places_left_out !== undefined) {
+    console.log(`  and ${places_left_out} more`);
+  }
 }
 
 function emitErrorMaybeJson(message: string, json: boolean): void {

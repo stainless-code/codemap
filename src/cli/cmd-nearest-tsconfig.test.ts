@@ -233,17 +233,31 @@ it("finds the tests of a changed and of a deleted file through an app's alias", 
   expect(affected()).toEqual(["apps/web/src/page.test.ts"]);
 }, 60_000);
 
-it("compares an app's aliases on both sides of an audit", () => {
-  const root = project(twoApps);
+it("resolves an app's aliases at a base too", () => {
+  const root = project({
+    ...twoApps,
+    ".gitignore": ".codemap/index.*\n.codemap/audit-cache/\n",
+    ".codemap/config.json": JSON.stringify({
+      gates: [
+        {
+          name: "new dependencies",
+          sql: "SELECT from_path, to_path FROM dependencies",
+          scope: "introduced",
+          level: "warning",
+        },
+      ],
+    }),
+  });
   write(root, "apps/web/src/extra.ts", USE);
   commit(root);
-  const audit = JSON.parse(
-    codemap(root, "audit", "--base", "HEAD~1", "--json").out,
-  ) as { deltas: { dependencies: { added: object[]; removed: object[] } } };
-  expect(audit.deltas.dependencies).toMatchObject({
-    added: [
-      { from_path: "apps/web/src/extra.ts", to_path: "apps/web/src/util.ts" },
-    ],
-    removed: [],
-  });
+  const { gates } = JSON.parse(
+    codemap(root, "gate", "--base", "HEAD~1", "--json").out,
+  ) as { gates: { rows: object[] }[] };
+  expect(gates).toMatchObject([
+    {
+      rows: [
+        { from_path: "apps/web/src/extra.ts", to_path: "apps/web/src/util.ts" },
+      ],
+    },
+  ]);
 }, 60_000);

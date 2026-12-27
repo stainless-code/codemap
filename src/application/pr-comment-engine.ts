@@ -1,6 +1,12 @@
+import type { ChangeFacts } from "./change-facts";
+import {
+  CHANGES_COMMAND,
+  describeChanges,
+  isWithoutFacts,
+} from "./change-facts-markdown";
 import { firstRows, fitComment } from "./fit-comment";
 import type { CommentParts } from "./fit-comment";
-import { describeGateCount } from "./gate-changes";
+import { describeGateCount, describeGateNotices } from "./gate-changes";
 import type { GateEnvelope } from "./gate-engine";
 import { code } from "./markdown-code";
 import { signalIdSuffix } from "./output-formatters";
@@ -37,183 +43,131 @@ interface SarifDocument {
   }>;
 }
 
-interface AuditDelta {
-  base: { source: string; ref?: string; sha?: string; name?: string };
-  added: Record<string, unknown>[];
-  removed: Record<string, unknown>[];
-}
-
-interface AuditEnvelope {
-  head: { sha?: string; commit?: string };
-  deltas: Record<string, AuditDelta>;
-}
-
-const AUDIT_COMMAND = "codemap audit --json";
 const GATE_COMMAND = "codemap gate --json";
+
+interface CommentSection {
+  parts: CommentParts;
+  command: string | undefined;
+  isEmpty: boolean;
+}
 
 export interface RenderedComment {
   markdown: string;
-  findings_count: number;
-  kind: "audit" | "sarif" | "empty";
+  is_empty: boolean;
 }
 
-export function detectCommentInputShape(
-  obj: unknown,
-): "audit" | "sarif" | "empty" | "unknown" {
-  if (typeof obj !== "object" || obj === null) return "unknown";
-  const o = obj as Record<string, unknown>;
-  if (Array.isArray(o["runs"])) return "sarif";
-  if (typeof o["deltas"] === "object" && o["deltas"] !== null) return "audit";
-  if (Object.keys(o).length === 0) return "empty";
-  return "unknown";
-}
-
-export function renderAuditComment(envelope: AuditEnvelope): RenderedComment {
-  const lines: CommentParts = ["## codemap audit", ""];
-
-  const deltaEntries = Object.entries(envelope.deltas);
-  let totalAdded = 0;
-  let totalRemoved = 0;
-  for (const [, delta] of deltaEntries) {
-    totalAdded += delta.added.length;
-    totalRemoved += delta.removed.length;
-  }
-
-  if (totalAdded === 0 && totalRemoved === 0) {
-    lines.push("✅ No structural drift across audited deltas.");
-    return {
-      markdown: fitComment(lines),
-      findings_count: 0,
-      kind: "audit",
-    };
-  }
-
-  const summaryParts = deltaEntries
-    .map(([key, delta]) => {
-      const a = delta.added.length;
-      const r = delta.removed.length;
-      if (a === 0 && r === 0) return null;
-      return `**${key}**: +${a} / -${r}`;
-    })
-    .filter((s): s is string => s !== null);
-  lines.push(summaryParts.join(" · "));
-  lines.push("");
-
-  for (const [key, delta] of deltaEntries) {
-    if (delta.added.length === 0 && delta.removed.length === 0) continue;
-    lines.push(`### ${key}`);
-    lines.push("");
-    lines.push(`Baseline: ${describeBase(delta.base)}`);
-    lines.push("");
-    if (delta.added.length > 0) {
-      lines.push(`<details><summary>➕ ${delta.added.length} added</summary>`);
-      lines.push("");
-      lines.push(firstRows(delta.added, formatRowLine, AUDIT_COMMAND));
-      lines.push("");
-      lines.push("</details>");
-      lines.push("");
-    }
-    if (delta.removed.length > 0) {
-      lines.push(
-        `<details><summary>➖ ${delta.removed.length} removed</summary>`,
-      );
-      lines.push("");
-      lines.push(firstRows(delta.removed, formatRowLine, AUDIT_COMMAND));
-      lines.push("");
-      lines.push("</details>");
-      lines.push("");
-    }
-  }
-
+export function renderReports(reports: readonly unknown[]): RenderedComment {
+  const withGates = reports.filter((report) => !isWithoutGates(report));
+  const [first, ...others] = (withGates.length > 0 ? withGates : reports).map(
+    describeReport,
+  );
+  if (first === undefined) throw new Error("no report to render.");
+  const parts: CommentParts = [
+    ...first.parts,
+    ...others.flatMap((section) => ["", ...section.parts]),
+  ];
   return {
-    markdown: fitComment(lines, AUDIT_COMMAND),
-    findings_count: totalAdded,
-    kind: "audit",
+    markdown: fitComment(parts, first.command),
+    is_empty: [first, ...others].every(({ isEmpty }) => isEmpty),
   };
 }
 
-export function renderSarifComment(doc: SarifDocument): RenderedComment {
-  const lines: CommentParts = ["## codemap findings", ""];
+const hasKey = <Key extends string>(
+  report: unknown,
+  key: Key,
+): report is Record<Key, unknown> =>
+  typeof report === "object" && report !== null && key in report;
 
-  const runs = doc.runs ?? [];
+const isGateReport = (report: unknown): report is GateEnvelope =>
+  hasKey(report, "gates") && Array.isArray(report.gates);
+
+function isWithoutGates(report: unknown): boolean {
+  if (!isGateReport(report) || report.gates.length > 0) return false;
+  const { changes } = report;
+  return changes === undefined || "unread" in changes
+    ? true
+    : changes.gates.length === 0;
+}
+
+function describeReport(report: unknown): CommentSection {
+  if (isGateReport(report)) return describeGates(report);
+  if (hasKey(report, "runs") && Array.isArray(report.runs))
+    return describeSarif(report as unknown as SarifDocument);
+  if (hasKey(report, "declarations") && hasKey(report, "lost_last_use")) {
+    const facts = report as unknown as ChangeFacts;
+    return {
+      parts: describeChanges(facts),
+      command: CHANGES_COMMAND,
+      isEmpty: isWithoutFacts(facts),
+    };
+  }
+  if (hasKey(report, "error") && typeof report.error === "string") {
+    return {
+      parts: [`## codemap could not finish\n\n${code(report.error)}`],
+      command: undefined,
+      isEmpty: false,
+    };
+  }
+  throw new Error(
+    "a report must be the output of `codemap changes --json`, `codemap gate --json`, or a command with `--format sarif`.",
+  );
+}
+
+function describeSarif(doc: SarifDocument): CommentSection {
+  const parts: CommentParts = ["## codemap findings", ""];
+
+  const { runs } = doc;
   const notices = runs
     .flatMap((run) => run.invocations ?? [])
     .flatMap((run) => run.toolConfigurationNotifications ?? []);
   if (notices.length > 0) {
-    lines.push(...notices.map(({ message }) => `- ${code(message.text)}`), "");
+    parts.push(...notices.map(({ message }) => `- ${code(message.text)}`), "");
   }
 
   const results = runs.flatMap((run) => run.results ?? []);
   const [firstResult] = results;
   if (firstResult === undefined) {
-    lines.push("✅ No findings.");
-    return {
-      markdown: fitComment(lines),
-      findings_count: 0,
-      kind: "sarif",
-    };
+    parts.push("✅ No findings.");
+    return { parts, command: undefined, isEmpty: notices.length === 0 };
   }
 
-  const byRule = new Map<string, SarifResult[]>();
-  for (const r of results) {
-    const list = byRule.get(r.ruleId) ?? [];
-    list.push(r);
-    byRule.set(r.ruleId, list);
-  }
-
+  const byRule = Map.groupBy(results, ({ ruleId }) => ruleId);
   const gateCounts = new Map(
     runs
       .flatMap((run) => run.tool?.driver?.rules ?? [])
       .filter(({ id }) => id.startsWith("codemap.gate."))
       .map(({ id, fullDescription }) => [id, fullDescription?.text]),
   );
-  const summaryParts: string[] = [];
-  for (const [ruleId, ruleResults] of byRule) {
-    summaryParts.push(`${code(ruleId)}: ${ruleResults.length}`);
-  }
-  lines.push(summaryParts.join(" · "));
-  lines.push("");
+  parts.push(
+    [...byRule]
+      .map(([ruleId, ruleResults]) => `${code(ruleId)}: ${ruleResults.length}`)
+      .join(" · "),
+    "",
+  );
 
   for (const [ruleId, ruleResults] of byRule) {
-    lines.push(`### ${code(ruleId)} (${ruleResults.length})`);
-    lines.push("");
+    parts.push(`### ${code(ruleId)} (${ruleResults.length})`, "");
     const count = gateCounts.get(ruleId);
-    if (count !== undefined) lines.push(code(count), "");
-    lines.push(
+    if (count !== undefined) parts.push(code(count), "");
+    parts.push(
       `<details><summary>${ruleResults.length} finding${ruleResults.length === 1 ? "" : "s"}</summary>`,
+      "",
+      firstRows(ruleResults, formatSarifLine, commandOf(ruleId)),
+      "",
+      "</details>",
+      "",
     );
-    lines.push("");
-    lines.push(firstRows(ruleResults, formatSarifLine, commandOf(ruleId)));
-    lines.push("");
-    lines.push("</details>");
-    lines.push("");
   }
-
-  return {
-    markdown: fitComment(lines, commandOf(firstResult.ruleId)),
-    findings_count: results.length,
-    kind: "sarif",
-  };
+  return { parts, command: commandOf(firstResult.ruleId), isEmpty: false };
 }
 
 function commandOf(ruleId: string): string | undefined {
   if (ruleId.startsWith("codemap.gate.")) return GATE_COMMAND;
-  if (ruleId.startsWith("codemap.audit.")) return AUDIT_COMMAND;
   const [, recipe] = /^codemap\.(?!adhoc$)(.+)$/.exec(ruleId) ?? [];
   return recipe && `codemap query --recipe ${recipe} --json`;
 }
 
-function describeBase(base: AuditDelta["base"]): string {
-  if (base.source === "ref") {
-    return `${code(base.ref ?? "(unknown ref)")} (${(base.sha ?? "").slice(0, 8)})`;
-  }
-  if (base.source === "baseline") {
-    return `saved baseline ${code(base.name ?? "(unknown)")}`;
-  }
-  return code(base.source);
-}
-
-function formatRowLine(row: Record<string, unknown>, isGate = false): string {
+function formatGateRow(row: Record<string, unknown>): string {
   const text = (column: string): string | undefined =>
     row[column] == null ? undefined : String(row[column]);
   const path = text("file_path") ?? text("path") ?? text("to_path");
@@ -221,7 +175,7 @@ function formatRowLine(row: Record<string, unknown>, isGate = false): string {
   const name = text("name");
   const kind = text("kind");
   const lineStart = row["line_start"];
-  const suffix = isGate ? codeSuffix(signalIdSuffix(row)) : "";
+  const suffix = codeSuffix(signalIdSuffix(row));
   if (fromPath !== undefined && path !== undefined) {
     return `${code(fromPath)} → ${code(path)}${suffix}`;
   }
@@ -262,28 +216,37 @@ function formatSarifLine(r: SarifResult): string {
 const codeSuffix = (text: string): string =>
   text === "" ? "" : ` ${code(text.trim())}`;
 
-export function renderGateComment(
-  status: GateEnvelope["status"],
-  orderedGates: GateEnvelope["gates"],
-  notices: readonly string[],
-): string {
-  const lines: CommentParts = [`## codemap gates\n\nStatus: ${status}`];
+function describeGates(result: GateEnvelope): CommentSection {
+  const { status, gates, changes } = result;
+  const notices = describeGateNotices(result);
+  const parts: CommentParts = [`## codemap gates\n\nStatus: ${status}`];
   if (notices.length > 0)
-    lines.push("", ...notices.map((notice) => `- ${code(notice)}`));
-  for (const gate of orderedGates) {
-    lines.push(
+    parts.push("", ...notices.map((notice) => `- ${code(notice)}`));
+  const failed = gates.filter((gate) => gate.status === "fail");
+  const passed = gates.filter((gate) => gate.status === "pass");
+  for (const gate of [...failed, ...passed]) {
+    parts.push(
       "",
       `### ${code(gate.name)}`,
       "",
       `${gate.status} (${gate.level}): ${describeGateCount(gate)}`,
     );
     if (gate.status === "pass") continue;
-    lines.push(
-      "",
-      firstRows(gate.rows, (row) => formatRowLine(row, true), GATE_COMMAND),
-    );
+    parts.push("", firstRows(gate.rows, formatGateRow, GATE_COMMAND));
   }
-  return fitComment(lines, GATE_COMMAND);
+  const isChanged =
+    changes !== undefined &&
+    "gates" in changes &&
+    changes.gates.length + changes.settings.length > 0;
+  return {
+    parts,
+    command: GATE_COMMAND,
+    isEmpty: failed.length === 0 && !isChanged,
+  };
+}
+
+export function renderGateComment(result: GateEnvelope): string {
+  return fitComment(describeGates(result).parts, GATE_COMMAND);
 }
 
 function sarifPath(uri: string | undefined): string | undefined {

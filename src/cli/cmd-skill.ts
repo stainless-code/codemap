@@ -82,10 +82,9 @@ export function printAgentContentCmdHelp(kind: AgentContentKind): void {
     console.log(`Usage: codemap skill [<topic> | --full]
 
 Prints the codemap skill bundled with the installed codemap package
-(source: templates/agent-content/skill/*.md assembled). Pointer files
-written by \`codemap agents init\` direct agents to the topic index so
-upgrading codemap auto-refreshes the served content — no \`agents init\`
-re-run needed.
+(source: templates/agent-content/skill/*.md assembled). The skill file
+that \`codemap agents install\` writes sends agents here, so they always
+get the text of the installed version.
 
 With no arguments, prints the topic index: one line per topic with when
 to reach for it and how to fetch it.
@@ -105,9 +104,7 @@ Examples:
   console.log(`Usage: codemap ${verb}
 
 Prints the full ${kind} markdown bundled with the installed codemap
-package (source: ${source}). Pointer files written by
-\`codemap agents init\` redirect agents here so upgrading codemap
-auto-refreshes the served content — no \`agents init\` re-run needed.
+package (source: ${source}).
 
 Examples:
   codemap ${verb}

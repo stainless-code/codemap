@@ -28,7 +28,7 @@ codemap recipes --json               # canonical list of every bundled + project
 
 **Dead-code evidence:** `exported-functions-without-callers` rows carry **`coverage_pct`** (0 = the measured tests never ran it, null = not measured) and **`is_entry_file`** (something loads the file without an import: a framework, or what `entryFiles` in the config names). This recipe and `unimported-exports` add a message when the list is cut, or unsafe because it can name code that is in use (stderr, MCP `@codemap/warning`, HTTP `X-Codemap-Warning`).
 
-**Audit attribution:** `codemap audit --base <ref>` (and MCP/HTTP `audit` with `base`) tags each `added` row with **`attribution: introduced | inherited`** — branch-new vs pre-existing at merge base. Filter actionable PR deltas with `jq '.deltas.deprecated.added[] | select(.attribution == "introduced")'`.
+**Limits for a pull request:** `codemap gate --base <ref> --json` lists the rows of a gate with `"scope": "introduced"` that weren't there at the merge base.
 
 ## Trigger patterns
 
@@ -115,12 +115,10 @@ codemap --full                                       # after rebase, branch swit
 
 ## Full reference
 
-This rule covers priming. For the full CLI / recipes / schema DDL / MCP + HTTP / audit / apply / baseline reference, fetch the skill:
+This rule covers priming. For the full CLI / recipes / schema DDL / MCP + HTTP / gates / apply / baseline reference, fetch the skill:
 
 - **CLI:** `codemap skill` → topic index; `codemap skill <topic>` → one topic; `codemap skill --full` → full markdown
 - **MCP:** read resource `codemap://skill` → topic index (`codemap://skill/<topic>` per topic, `codemap://skill/full` for the full skill)
 - **HTTP:** `GET /resources/{encoded-uri}` against `codemap serve`
 
-This rule itself is also served live: **`codemap rule`** / **`codemap://rule`** / the HTTP equivalent. The on-disk `.agents/rules/codemap.md` and `.agents/skills/codemap/SKILL.md` are thin pointers — `bun update @stainless-code/codemap` auto-refreshes the served content without re-running `agents init`.
-
-<!-- codemap-pointer-version: 2 -->
+This rule itself is also served live: **`codemap rule`** / **`codemap://rule`** / the HTTP equivalent. The skill file that `codemap agents install` writes only points here, so `bun update @stainless-code/codemap` refreshes the served content without running it again.

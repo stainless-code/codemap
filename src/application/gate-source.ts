@@ -12,28 +12,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import {
-  basename,
-  dirname,
-  join,
-  posix,
-  relative,
-  resolve,
-  sep,
-} from "node:path";
+import { basename, dirname, join, posix, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { resolveAgentsTemplateDir } from "../agents-template-path";
-import {
-  findConfigFile,
-  loadConfigFile,
-  validateExportedConfig,
-} from "../config";
+import { checkConfig, findConfigFile, loadConfigFile } from "../config";
 import type { CodemapUserConfig, ConfigLocation, GateConfig } from "../config";
 import { canonicalFsPath, isWithinProjectRoot } from "../path-containment";
 import { RENAMED_RECIPES } from "../renames";
 import { findGitTop } from "../repo-paths";
-import { extractCommitFiles } from "./audit-snapshot";
+import { resolveTemplatesDir } from "../templates-path";
+import { extractCommitFiles } from "./commit-files";
 import { readConfigText } from "./config-text";
 import type { GateSource } from "./gate-changes";
 import { missingFilesMessage, runGit } from "./git-tree";
@@ -62,11 +50,12 @@ export async function readHeadSource(
   location: GateSourceLocation,
 ): Promise<GateSource | undefined> {
   const file = findConfigFile(location);
-  const fromFile =
-    file === undefined
-      ? {}
-      : await readConfigText(file, readFileSync(file, "utf8"));
-  if (fromFile === undefined) return undefined;
+  let fromFile: CodemapUserConfig = {};
+  if (file !== undefined) {
+    const exported = readConfigText(file, readFileSync(file, "utf8"));
+    if (exported === undefined) return undefined;
+    fromFile = await checkConfig({ file }, exported);
+  }
   const config = { ...fromFile, ...location.overrides };
   return { config, recipes: loadGateRecipes(config.gates, location.stateDir) };
 }
@@ -91,7 +80,7 @@ export async function readBaseSource(
       destRoot: copy,
       indexPath: join(scratch, "index"),
     });
-    if (error !== null) throw new Error(error.replace(/^codemap audit: /, ""));
+    if (error !== null) throw new Error(error);
   };
 
   try {
@@ -102,7 +91,7 @@ export async function readBaseSource(
     const needsWholeCommit = fromFile === undefined;
     if (needsWholeCommit) {
       extract("");
-      fromFile = await loadConfigFromCopy(scratch, {
+      fromFile = await loadConfigFromCopy(scratch, sha, {
         root: join(copy, relative(top, location.root)),
         stateDir: join(copy, stateDir),
         configFile: configFile && join(copy, configFile),
@@ -176,19 +165,29 @@ async function readCommittedConfig(
   const committed = new Set(entries.map(([, path]) => path));
   const file = candidates.find((path) => committed.has(path));
   if (file === undefined) return {};
-  return readConfigText(file, git("cat-file", "blob", `${sha}:${file}`));
+  const exported = readConfigText(
+    file,
+    git("cat-file", "blob", `${sha}:${file}`),
+  );
+  return exported === undefined
+    ? undefined
+    : checkConfig({ file, baseCommit: sha }, exported);
 }
 
 async function loadConfigFromCopy(
   scratch: string,
+  sha: string,
   copy: ConfigLocation & { root: string },
 ): Promise<CodemapUserConfig> {
   refuseLinksOut(join(scratch, "base"), copy);
   const file = findConfigFile(copy);
   if (file === undefined) return {};
-  if (file.endsWith(".json")) return loadConfigFile(file);
+  if (file.endsWith(".json")) return loadConfigFile(file, sha);
   linkOwnPackage(scratch);
-  return validateExportedConfig(file, runConfigFile(file, scratch, copy.root));
+  return checkConfig(
+    { file, baseCommit: sha },
+    runConfigFile(file, scratch, copy.root),
+  );
 }
 
 function refuseLinksOut(
@@ -216,11 +215,7 @@ const OWN_PACKAGE = "@stainless-code/codemap";
 function linkOwnPackage(dir: string): void {
   const link = join(dir, "node_modules", ...OWN_PACKAGE.split("/"));
   mkdirSync(dirname(link), { recursive: true });
-  symlinkSync(
-    resolve(resolveAgentsTemplateDir(), "..", ".."),
-    link,
-    "junction",
-  );
+  symlinkSync(dirname(resolveTemplatesDir()), link, "junction");
 }
 
 function runConfigFile(file: string, scratch: string, cwd: string): unknown {

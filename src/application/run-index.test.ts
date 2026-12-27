@@ -38,7 +38,7 @@ import {
 import { replaceGitLog } from "../test-helpers/git-shim";
 import { tempDirs } from "../test-helpers/temp-dirs";
 import * as workerPool from "../worker-pool";
-import { makeWorktreeReindex, runAuditFromRef } from "./audit-engine";
+import { withBaseIndex } from "./base-index";
 import * as bindingsEngine from "./bindings-engine";
 import { upsertCoverageRows } from "./coverage-engine";
 import * as indexEngine from "./index-engine";
@@ -604,7 +604,7 @@ describe("runCodemapIndex", () => {
       },
     );
 
-    test("cold audit --base keeps the live runtime while indexing the ignored cache", async () => {
+    test("a cold base index keeps the live runtime while indexing the ignored cache", async () => {
       writeFileSync(join(projectRoot, ".gitignore"), ".codemap/audit-cache/\n");
       writeFileSync(join(projectRoot, "base.ts"), "export const x = 1;");
       writeFileSync(
@@ -629,30 +629,28 @@ describe("runCodemapIndex", () => {
             return parseFiles(...args);
           },
         );
-        const pendingAudit = runAuditFromRef({
-          db,
-          ref: base,
-          projectRoot,
-          reindex: makeWorktreeReindex(),
-        });
+        const pendingBase = withBaseIndex(
+          { sha: base, userConfig: {} },
+          (baseDb) => ({
+            files: baseDb.query("SELECT path FROM files ORDER BY path").all(),
+            dependencies: baseDb
+              .query("SELECT from_path, to_path FROM dependencies")
+              .all(),
+          }),
+        );
         try {
-          await Promise.race([parsing.promise, pendingAudit]);
+          await Promise.race([parsing.promise, pendingBase]);
           expect(spy).toHaveBeenCalled();
           expect(getProjectRoot()).toBe(liveConfig.root);
           expect(getCodemapConfig()).toBe(liveConfig);
         } finally {
           resume.resolve();
           spy.mockRestore();
-          await pendingAudit.catch(() => {});
+          await pendingBase.catch(() => {});
         }
-        const audit = await pendingAudit;
-        expect(audit).toMatchObject({
-          deltas: {
-            files: { removed: [{ path: "base.ts" }, { path: "consumer.ts" }] },
-            dependencies: {
-              removed: [{ from_path: "consumer.ts", to_path: "base.ts" }],
-            },
-          },
+        expect(await pendingBase).toEqual({
+          files: [{ path: "base.ts" }, { path: "consumer.ts" }],
+          dependencies: [{ from_path: "consumer.ts", to_path: "base.ts" }],
         });
       } finally {
         closeDb(db);

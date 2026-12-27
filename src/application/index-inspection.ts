@@ -14,7 +14,11 @@ import type {
   IndexContext,
   IndexedFilesLook,
 } from "./index-engine";
-import { readIndexFingerprint, readIndexInputs } from "./index-fingerprint";
+import {
+  readIndexFingerprint,
+  readIndexInputs,
+  readTrackedManifests,
+} from "./index-fingerprint";
 import type { IndexFingerprint, ResolverInputs } from "./index-fingerprint";
 import {
   haveClonesSettingsChanged,
@@ -124,7 +128,7 @@ function inspectInputs(
   const { resolverInputs, fingerprint: current } = readIndexInputs(
     context,
     head,
-    tree,
+    tree ?? { files: readTrackedManifests(db) },
   );
   if (previous?.extraction !== current.extraction) return undefined;
   return { previous, current, resolverInputs, head };

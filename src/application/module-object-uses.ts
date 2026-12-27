@@ -1,5 +1,6 @@
 import type { CodemapDatabase } from "../db";
 import { ENTRY_NAME_SQL, OFFERS_SQL } from "./change-exports";
+import { NOT_IMPORT_OR_EXPORT_SQL } from "./reference-sql";
 
 export interface Use {
   symbol_id: number;
@@ -142,19 +143,6 @@ interface Local {
   local_symbol_id: number | null;
   line_start: number | null;
 }
-
-export const NOT_IMPORT_OR_EXPORT_SQL = `NOT EXISTS (
-      SELECT 1 FROM import_specifiers i
-      WHERE i.file_path = r.file_path
-        AND (i.line = r.line_start AND i.column_start = r.column_start
-          OR i.imported_line = r.line_start AND i.imported_column = r.column_start)
-    )
-    AND NOT EXISTS (
-      SELECT 1 FROM exports e
-      WHERE e.file_path = r.file_path
-        AND (e.local_line = r.line_start AND e.local_column = r.column_start
-          OR e.line_start = r.line_start AND e.column_start = r.column_start)
-    )`;
 
 const LOCAL_REFERENCES_SQL = `
   SELECT r.id, r.file_path, r.name, r.line_start, IIF(r.kind = 'type', 'type', 'value') AS space,

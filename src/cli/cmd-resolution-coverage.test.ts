@@ -130,8 +130,7 @@ describe("CLI resolution coverage — unresolvable fixture", () => {
     });
     expect(r.exitCode).toBe(0);
     expect(r.out).toContain("# impact symbol:isolatedFn");
-    expect(r.err).toContain("warning:");
-    expect(r.err).toContain("10 of 12");
+    expect(r.out.split("\n")[1]).toContain("10 of 12");
   }, 60_000);
 
   it("affected keeps the array contract and warns on stderr", async () => {

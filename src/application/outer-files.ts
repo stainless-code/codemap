@@ -23,19 +23,19 @@ export type OuterFiles = ReturnType<typeof createOuterFiles>;
 
 export function createOuterFiles(
   always: readonly string[],
-  onChange: () => void,
+  onChange: (changed: readonly string[]) => void,
 ) {
   let states = new Map(always.map((path) => [path, fileState(path)]));
 
   const look = (): void => {
-    let hasChanged = false;
+    const changed: string[] = [];
     for (const [path, before] of states) {
       const now = fileState(path);
       if (now === before) continue;
       states.set(path, now);
-      hasChanged = true;
+      changed.push(path);
     }
-    if (hasChanged) onChange();
+    if (changed.length > 0) onChange(changed);
   };
 
   const timer = setInterval(look, POLL_MS);

@@ -48,7 +48,7 @@ ensure_tmp() {
     TMP="$(mktemp -d "${TMPDIR:-/tmp}/codemap-install.XXXXXX")" || die "cannot create a temp dir"
   fi
 }
-next_step() { echo "Next: open a new shell, go to your project and run: codemap agents init"; }
+next_step() { echo "Next: open a new shell, go to your project and run: codemap agents install"; }
 usage() {
   cat <<EOF
 usage: install.sh [ARCHIVE] [--no-modify-path] [--uninstall] [--help]

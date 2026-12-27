@@ -16,7 +16,6 @@ import {
   detectLocationColumn,
   escapeAnnotationData,
   escapeAnnotationProperty,
-  formatAuditSarif,
   formatBadge,
   formatBadgeJson,
   formatCodeClimate,
@@ -158,8 +157,9 @@ describe("buildMessageText", () => {
     ).toBe("extra=v");
   });
 
-  it("falls back to (no message) when nothing usable", () => {
-    expect(buildMessageText({ file_path: "a.ts" })).toBe("(no message)");
+  it("falls back to the paths, then to (no message)", () => {
+    expect(buildMessageText({ file_path: "a.ts" })).toBe("a.ts");
+    expect(buildMessageText({})).toBe("(no message)");
   });
 
   it("skips null / undefined extras", () => {
@@ -1139,95 +1139,41 @@ describe("formatDiff / formatDiffJson", () => {
   });
 });
 
-describe("formatAuditSarif", () => {
-  it("emits one rule per delta key + one result per added row", () => {
-    const sarif = JSON.parse(
-      formatAuditSarif([
-        { key: "files", added: [{ path: "src/new.ts" }] },
-        {
-          key: "dependencies",
-          added: [{ from_path: "src/a.ts", to_path: "src/b.ts" }],
-        },
-        {
-          key: "deprecated",
-          added: [{ name: "oldFn", kind: "function", file_path: "src/x.ts" }],
-        },
-      ]),
-    );
-    expect(sarif.version).toBe("2.1.0");
-    const run = sarif.runs[0];
-    expect(run.tool.driver.name).toBe("codemap");
-    const ruleIds = run.tool.driver.rules.map((r: { id: string }) => r.id);
-    expect(ruleIds).toEqual([
-      "codemap.audit.files-added",
-      "codemap.audit.dependencies-added",
-      "codemap.audit.deprecated-added",
+describe("formatGateSarif", () => {
+  const resultsOf = (rows: Record<string, unknown>[]) =>
+    JSON.parse(
+      formatGateSarif(
+        [{ name: "new", level: "error", count: rows.length, max: 0, rows }],
+        [],
+      ),
+    ).runs[0].results;
+
+  it("says the path of a row with nothing else", () => {
+    const [file, dependency] = resultsOf([
+      { path: "src/new.ts" },
+      { from_path: "src/a.ts", to_path: "src/b.ts" },
     ]);
-    expect(run.results).toHaveLength(3);
-    expect(
-      run.results.every((r: { level: string }) => r.level === "warning"),
-    ).toBe(true);
-    expect(
-      run.results[0].locations[0].physicalLocation.artifactLocation.uri,
-    ).toBe("src/new.ts");
-    expect(
-      run.results[1].locations[0].physicalLocation.artifactLocation.uri,
-    ).toBe("src/b.ts");
-    expect(
-      run.results[2].locations[0].physicalLocation.artifactLocation.uri,
-    ).toBe("src/x.ts");
+    expect(file.message.text).toBe("new: src/new.ts");
+    expect(file.locations[0].physicalLocation.artifactLocation.uri).toBe(
+      "src/new.ts",
+    );
+    expect(dependency.message.text).toBe("new: src/a.ts → src/b.ts");
   });
 
-  it("keeps every rule registered when all deltas are empty", () => {
-    const sarif = JSON.parse(
-      formatAuditSarif([
-        { key: "files", added: [] },
-        { key: "dependencies", added: [] },
-      ]),
-    );
-    expect(sarif.runs[0].results).toEqual([]);
-    expect(sarif.runs[0].tool.driver.rules).toHaveLength(2);
-  });
-
-  it("omits locations field for rows without a location column", () => {
-    const sarif = JSON.parse(
-      formatAuditSarif([
-        { key: "files", added: [{ unrelated_column: "foo", count: 5 }] },
-      ]),
-    );
-    const result = sarif.runs[0].results[0];
-    expect(result.ruleId).toBe("codemap.audit.files-added");
+  it("has no location for a row without a path", () => {
+    const [result] = resultsOf([{ unrelated_column: "foo", count: 5 }]);
     expect(result.locations).toBeUndefined();
     expect(result.message.text).toContain("count=5");
   });
 
-  it("falls back to 'new <key>: <uri>' message for location-only rows (e.g. files-added)", () => {
-    const sarif = JSON.parse(
-      formatAuditSarif([{ key: "files", added: [{ path: "src/new.ts" }] }]),
-    );
-    expect(sarif.runs[0].results[0].message.text).toBe("new files: src/new.ts");
-  });
-
-  it("includes line_start / line_end region when present", () => {
-    const sarif = JSON.parse(
-      formatAuditSarif([
-        {
-          key: "deprecated",
-          added: [
-            {
-              name: "oldFn",
-              file_path: "src/x.ts",
-              line_start: 12,
-              line_end: 18,
-            },
-          ],
-        },
-      ]),
-    );
-    const region =
-      sarif.runs[0].results[0].locations[0].physicalLocation.region;
-    expect(region.startLine).toBe(12);
-    expect(region.endLine).toBe(18);
+  it("has the lines of a row", () => {
+    const [result] = resultsOf([
+      { name: "oldFn", file_path: "src/x.ts", line_start: 12, line_end: 18 },
+    ]);
+    expect(result.locations[0].physicalLocation.region).toMatchObject({
+      startLine: 12,
+      endLine: 18,
+    });
   });
 });
 
@@ -1276,10 +1222,6 @@ describe("gate signal ids in output formatters", () => {
     expect(formatAnnotations({ rows: [row] })).toBe(
       `::notice file=a.ts,line=5::${message}`,
     );
-    const audit = JSON.parse(formatAuditSarif([{ key: "files", added: [row] }]))
-      .runs[0].results[0];
-    expect(audit.message.text).toBe(message);
-    expect(audit.partialFingerprints).toBeUndefined();
   });
 
   it("puts both ids in partialFingerprints for formatGateSarif only when present", () => {

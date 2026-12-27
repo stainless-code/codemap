@@ -59,7 +59,6 @@ import {
 } from "./server-indexing";
 import {
   handleAffected,
-  handleAudit,
   handleContext,
   handleExplore,
   handleGate,
@@ -183,7 +182,6 @@ describe("index guard — every whole-index reader", () => {
     { name: "trace", read: () => handleTrace({ from: "a", to: "b" }, root) },
     { name: "explore", read: () => handleExplore({ names: ["a"] }, root) },
     { name: "node", read: () => handleNode({ name: "a" }, root) },
-    { name: "audit", read: () => handleAudit({ no_index: true }) },
     { name: "context", read: () => handleContext({}) },
     { name: "impact", read: () => handleImpact({ target: "a" }) },
     {
@@ -278,7 +276,7 @@ describe("index guard — the bypass", () => {
     init({ autoIndex: true });
     await writeScopedIndex();
     await expect(
-      withCompleteIndex("codemap audit", () => "answered", {
+      withCompleteIndex("codemap gate", () => "answered", {
         allowUpgrade: false,
       }),
     ).rejects.toThrow(/partial/i);
@@ -315,7 +313,7 @@ describe("index guard — the bypass", () => {
     startServerIndexing(50);
     try {
       const answer = () => Bun.sleep(150).then(() => "late");
-      expect(await withCompleteIndex("codemap audit", answer)).toBe("late");
+      expect(await withCompleteIndex("codemap gate", answer)).toBe("late");
     } finally {
       _resetServerIndexingForTests();
     }
