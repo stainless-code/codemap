@@ -8,7 +8,7 @@ import { mayBeTooDeep, parseScript } from "./parse-script";
 const messagesOf = (file: string, text: string) =>
   parseScript(file, text).errors.map(({ message }) => message);
 
-const LEVELS = 100_000;
+const LEVELS = 1_000_000;
 
 describe("parseScript", () => {
   it.each([
