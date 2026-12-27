@@ -12,7 +12,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { join, posix } from "node:path";
 
 import type { CodemapUserConfig } from "../config";
 import { SCHEMA_VERSION } from "../db";
@@ -33,7 +33,12 @@ import {
   projectPrefixSegments,
   writeMirrorStamp,
 } from "./base-mirrors";
-import { isWriteForbidden, readCommit, writeCommitFiles } from "./commit-files";
+import {
+  createFolderMaker,
+  readCommit,
+  writeCommitFiles,
+  writeEmptyFiles,
+} from "./commit-files";
 import { count, namePaths } from "./name-paths";
 
 const CACHE_DIR_NAME = ".codemap/audit-cache";
@@ -164,10 +169,11 @@ export function lookupCacheEntry(
   if (!existsSync(dbPath)) return undefined;
   if (!mirrorStampMatches(entryRoot, opts.projectRoot)) return undefined;
   const unwritten = readUnwritten(entryRoot);
-  const [first] = unwritten;
-  if (first !== undefined && !isWriteForbidden(join(worktreePath, first))) {
-    return undefined;
-  }
+  const stillForbidden = writeEmptyFiles(
+    unwritten.map((path) => ({ path })),
+    worktreePath,
+  );
+  if (stillForbidden.length < unwritten.length) return undefined;
   return {
     worktreePath,
     dbPath,
@@ -338,7 +344,7 @@ function writeSnapshot(
   const mirrorError = materializeMirrors(destRoot, top, levels, manifestIndex);
   if (mirrorError !== null) throw new Error(mirrorError);
   const remapPrefixes = mirrorRemaps(top, destRoot, levelSegments);
-  files.writeNamedFiles(remapPrefixes);
+  files.writeFilesNamedByOthers(remapPrefixes);
   return {
     levelSegments,
     stamp,
@@ -370,6 +376,7 @@ export function writeWholeCommit({
     const stat = lstatSync(join(baseRoot, path), { throwIfNoEntry: false });
     return stat === undefined || (stat.isFile() && stat.size === 0);
   });
+  mkdirSync(tmpPath);
   try {
     const unwritten = new Set(
       writeCommitFiles(
@@ -378,11 +385,13 @@ export function writeWholeCommit({
         tmpPath,
       ),
     );
+    const makeFolder = createFolderMaker(baseRoot);
     for (const [path, file] of missing) {
-      if (unwritten.has(file)) continue;
-      const target = join(baseRoot, path);
-      mkdirSync(dirname(target), { recursive: true });
-      renameSync(join(tmpPath, file.path), target);
+      const source = join(tmpPath, file.path);
+      const isWritten = lstatSync(source, { throwIfNoEntry: false });
+      if (isWritten && makeFolder(posix.dirname(path))) {
+        renameSync(source, join(baseRoot, path));
+      }
     }
     if (unwritten.size === 0) writeFileSync(marker, "");
     return {

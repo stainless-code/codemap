@@ -362,15 +362,49 @@ function pickIncluded(
   return paths.filter((path) => matches.has(path));
 }
 
+// External: a glob library reads from the folder that a pattern starts with, which a disk that ignores case finds in any spelling.
+function startFolderOf(pattern: string): string[] {
+  const parts = pattern.replace(/^\.\//, "").split("/").slice(0, -1);
+  const end = parts.findIndex((part) => /(?<!\\)[*?[\]{}()|]/.test(part));
+  return parts
+    .slice(0, end < 0 ? undefined : end)
+    .map((part) => part.replace(/\\(.)/g, "$1"));
+}
+
+function spellAs(folder: readonly string[], path: string): string {
+  const parts = path.split("/");
+  const start = parts.slice(0, folder.length).join("/");
+  return parts.length > folder.length &&
+    foldPath(start) === foldPath(folder.join("/"))
+    ? [...folder, ...parts.slice(folder.length)].join("/")
+    : path;
+}
+
 export function pickFilesToRead(
   settings: FileSettings,
   paths: string[],
 ): string[] {
-  return pickIncluded(settings, paths).filter(
-    (path) =>
-      !isPathExcluded(path, settings.excludeTrackedDirNames) &&
-      !isBundledByName(settings, path),
-  );
+  const starts = settings.include
+    .filter((pattern) => !pattern.startsWith("!"))
+    .map((pattern) => startFolderOf(pattern).join("/"));
+  const picked = new Set<string>();
+  for (const start of new Set(["", ...starts])) {
+    const folder = start.split("/").filter(Boolean);
+    const spelled = paths.map((path) => spellAs(folder, path));
+    const isSpelledSo = spelled.every((path, index) => path === paths[index]);
+    if (isSpelledSo && start !== "") continue;
+    const included = new Set(pickIncluded(settings, spelled));
+    for (const [index, path] of spelled.entries()) {
+      if (
+        included.has(path) &&
+        !isPathExcluded(path, settings.excludeTrackedDirNames) &&
+        !isBundledByName(settings, path)
+      ) {
+        picked.add(paths[index]!);
+      }
+    }
+  }
+  return [...picked];
 }
 
 function keepGitFiles(

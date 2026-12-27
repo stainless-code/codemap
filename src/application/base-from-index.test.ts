@@ -169,9 +169,10 @@ describe("the base index made from the index of the project", () => {
   it("has the rows of an index of the whole commit", async () => {
     commit({
       ...WORKSPACE_FILES,
-      "tsconfig.json": '{ "extends": "./.config/paths.json" }',
-      ".config/paths.json":
-        '{ "compilerOptions": { "paths": { "@/*": ["../app/*"] } } }',
+      "tsconfig.json": '{ "extends": "./.config/paths.jsonc" }',
+      ".config/paths.jsonc":
+        '{ "compilerOptions": { "paths": { "@/*": ["../app/*"], "@h/*": ["../.hidden/*"] } } }',
+      ".hidden/shape.svg": "<svg/>",
       "app/logo.png": "png",
       "app/theme.scss": "$a: 1;",
       ".assets/icon.svg": "<svg/>",
@@ -180,6 +181,7 @@ describe("the base index made from the index of the project", () => {
       "app/looks.ts": [
         'import logo from "./logo.png";',
         'import "@/theme.scss";',
+        'import "@h/shape.svg";',
         'import icon from "../.assets/icon.svg";',
         'import shapes from "@/../.assets/shapes/index.graphql";',
         'import gone from "./gone.png";',

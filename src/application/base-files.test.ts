@@ -5,8 +5,10 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 
@@ -14,10 +16,12 @@ import type { CodemapUserConfig } from "../config";
 import {
   commitProjectFiles,
   deterministicGitEnv,
+  gitRun,
   initGitRepository,
   writeProjectFiles,
 } from "../test-helpers/git-repo";
 import { tempDirs } from "../test-helpers/temp-dirs";
+import { populateWorktree, writeWholeCommit } from "./base-cache";
 import { createBaseFiles } from "./base-files";
 import { readCommit } from "./commit-files";
 
@@ -64,7 +68,7 @@ function writeBase(
     withAllFiles,
   });
   base.writeKnownFiles();
-  base.writeNamedFiles([]);
+  base.writeFilesNamedByOthers([]);
   const stateOf = (path: string): State => {
     const stat = lstatSync(join(destRoot, path), { throwIfNoEntry: false });
     if (stat === undefined) return "absent";
@@ -110,6 +114,7 @@ describe("the files that an index reads", () => {
       "src/logo.svg": ["<svg/>", "empty"],
       "src/photo.png": ["png", "empty"],
       "notes.txt": ["text", "empty"],
+      ".vscode/logo.png": ["png", "empty"],
       "vendor/jquery.min.js": ["var a;", "empty"],
     });
   });
@@ -229,12 +234,13 @@ describe("the tsconfig files", () => {
 
 describe("a link in the commit", () => {
   it.skipIf(process.platform === "win32")(
-    "stays a link, and its target can be read when the link is read",
+    "stays a link, and its target can be read",
     () => {
       const { destRoot } = expectStates(
         {
           "configs/ts.json": ["{}", "contents"],
-          "assets/logo.png": ["png", "empty"],
+          "assets/logo.png": ["png", "contents"],
+          "assets/other.png": ["png", "empty"],
         },
         {
           userConfig: { include: ["**/*.ts"] },
@@ -251,32 +257,6 @@ describe("a link in the commit", () => {
       expect(lstatSync(join(destRoot, "logo.png")).isSymbolicLink()).toBe(true);
     },
   );
-});
-
-describe("a file in a hidden folder that an index can only look for", () => {
-  it("is left out when nothing names the folder", () => {
-    expectStates({
-      "src/a.ts": ["export {};", "contents"],
-      ".vscode/logo.png": ["png", "absent"],
-      "app/.idea/icon.svg": ["<svg/>", "absent"],
-      "README.md": ["Settings are in .vscode", "contents"],
-    });
-  });
-
-  it.each([
-    ["an import", "src/a.ts", 'import "../.assets/logo.png";'],
-    ["another spelling", "src/a.ts", 'import "../.Assets/logo.png";'],
-    ["a file with a large extension", "src/a.TS", 'import "../.assets/a.svg"'],
-    ["a component", "src/A.vue", '<script>import "../.assets/a.svg"</script>'],
-    ["a manifest", "package.json", '{"files":[".assets"]}'],
-    ["code in the folder", ".assets/a.ts", 'import "./logo.png";'],
-  ])("is there when %s names it", (_, path, content) => {
-    expectStates({
-      [path]: [content, "contents"],
-      ".assets/logo.png": ["png", "empty"],
-      ".other/logo.png": ["png", "absent"],
-    });
-  });
 });
 
 const canForbid = process.platform !== "win32" && process.getuid?.() !== 0;
@@ -307,30 +287,69 @@ describe.skipIf(!canForbid)("a folder that the system forbids", () => {
     );
     expect(forbidden).toEqual([
       ".vscode/deep/tasks.json",
+      ".vscode/logo.png",
       ".vscode/settings.json",
     ]);
   });
+});
 
-  it("is named for a file that can only be looked for, when code asks for it", () => {
-    const { forbidden } = expectStates(
-      {
-        "a.ts": ['import "./.vscode/logo.png";', "contents"],
-        ".vscode/logo.png": ["png", "absent"],
+describe("a commit with names that differ only in case", () => {
+  function commitTree(entries: [mode: string, path: string, text: string][]) {
+    const root = makeFolder("base-names-");
+    initGitRepository(root);
+    writeProjectFiles(root, { blob: "" });
+    for (const [mode, path, text] of entries) {
+      writeFileSync(join(root, "blob"), text);
+      const blob = gitRun(root, "hash-object", "-w", "blob");
+      const info = `${mode},${blob},${path}`;
+      gitRun(root, "update-index", "--add", "--cacheinfo", info);
+    }
+    gitRun(root, "commit", "-q", "-m", "names", "--no-gpg-sign");
+    return { root, sha: gitRun(root, "rev-parse", "HEAD") };
+  }
+
+  async function writeAll(root: string, sha: string) {
+    const entry = await populateWorktree({
+      projectRoot: root,
+      sha,
+      reindex: async (path) => {
+        mkdirSync(join(path, ".codemap"), { recursive: true });
       },
-      { prepare: lock(".vscode") },
-    );
-    expect(forbidden).toEqual([".vscode/logo.png"]);
+    });
+    if ("error" in entry) throw new Error(entry.error);
+    const baseRoot = entry.worktreePath;
+    const all = writeWholeCommit({ projectRoot: root, sha, baseRoot });
+    return { baseRoot, all };
+  }
+
+  it("never writes through a link out of the cache", async () => {
+    const outside = makeFolder("base-outside-");
+    const { root, sha } = commitTree([
+      ["100644", "Tsconfig.json/x.txt", "text"],
+      ["100644", "Tsconfig.json/deep/y.txt", "text"],
+      ["100644", "a.ts", "export {};"],
+      ["120000", "tsconfig.json", outside],
+    ]);
+    const { all } = await writeAll(root, sha);
+    expect(all.unwritten).toEqual([]);
+    expect(readdirSync(outside)).toEqual([]);
+  });
+
+  it("writes one of two files that the disk takes for the same", async () => {
+    const { root, sha } = commitTree([
+      ["100644", "NOTES.txt", "text"],
+      ["100644", "notes.txt", "text"],
+    ]);
+    const { baseRoot, all } = await writeAll(root, sha);
+    expect(all).toEqual({ paths: ["NOTES.txt", "notes.txt"], unwritten: [] });
+    expect(readFileSync(join(baseRoot, "notes.txt"), "utf8")).toBe("text");
   });
 });
 
 describe.skipIf(!existsSync("/usr/bin/sandbox-exec"))(
-  "a comparison in a sandbox that forbids .vscode",
+  "a comparison in a sandbox",
   () => {
-    const RULES =
-      '(version 1)(allow default)(deny file-write* (regex #"/\\.vscode(/|$)"))';
-    const WARNING =
-      "Warning: the system doesn't allow writing 1 file of the base commit, so the comparison leaves it out: .vscode/settings.json.";
-
+    const EDITORS = [".idea", ".vscode"];
     const FILES_GATE = {
       name: "files",
       sql: "SELECT path AS file_path FROM files",
@@ -351,61 +370,82 @@ describe.skipIf(!existsSync("/usr/bin/sandbox-exec"))(
       before = "",
     ) {
       const root = makeFolder("base-sandbox-");
+      const configWith = (list: object[]) => ({
+        [configFile]: `${before}${JSON.stringify({ gates: list })}`,
+      });
       initGitRepository(root);
       commitProjectFiles(root, "base", {
         ".gitignore": ".codemap/*\n!.codemap/config.*\n",
         "a.ts": "export const a = 1;\n",
-        ".vscode/settings.json": '{ "a": 1 }\n',
+        ".idea/notes.txt": "needle\n",
         ".vscode/logo.png": "png",
+        ".vscode/settings.json": '{ "a": 1 }\n',
         "notes.txt": "needle\n",
-        [configFile]: `${before}${JSON.stringify({ gates })}`,
+        ...configWith(gates),
       });
       writeProjectFiles(root, { "a.ts": "export const a = 2;\n" });
-      const command = [process.execPath, CLI, "--root", root];
-      return (isSandboxed: boolean, ...args: string[]) => {
-        const [program, ...rest] = [
-          ...(isSandboxed ? ["sandbox-exec", "-p", RULES] : []),
-          ...command,
-          ...args,
-        ];
-        return spawnSync(program!, rest, {
-          cwd: root,
-          encoding: "utf8",
-          env: deterministicGitEnv(),
-        });
+      const run = (forbidden: string[], command: string) => {
+        const rules = forbidden.map(
+          (name) => `(deny file-write* (regex #"/\\${name}(/|$)"))`,
+        );
+        const profile = `(version 1)(allow default)${rules.join("")}`;
+        const { status, stdout, stderr } = spawnSync(
+          "sandbox-exec",
+          ["-p", profile, process.execPath, CLI].concat([
+            "--root",
+            root,
+            command,
+            "--base",
+            "HEAD",
+          ]),
+          { cwd: root, encoding: "utf8", env: deterministicGitEnv() },
+        );
+        expect(status, stdout + stderr).toBe(0);
+        return /doesn't allow writing .* out: (.*)\. A sandbox/.exec(
+          stderr,
+        )?.[1];
       };
+      const useGates = (list: object[]) =>
+        writeProjectFiles(root, configWith(list));
+      return { run, useGates };
     }
 
-    it("goes on without the file, says so each time, and has it once it can be written", () => {
-      const run = project([FILES_GATE]);
-      for (const turn of ["first", "from the cache"]) {
-        const changes = run(true, "changes", "--base", "HEAD");
-        expect(changes.status, `${turn}: ${changes.stderr}`).toBe(0);
-        expect(changes.stderr).toContain(WARNING);
-        expect(changes.stderr).not.toContain("logo.png");
+    it("goes on without the files, and names them each time", () => {
+      const { run } = project([FILES_GATE]);
+      for (const _ of ["first", "from the cache"]) {
+        expect(run(EDITORS, "changes")).toBe(
+          ".idea/notes.txt, .vscode/logo.png, .vscode/settings.json",
+        );
       }
-      const outside = run(false, "changes", "--base", "HEAD");
-      expect(outside.status).toBe(0);
-      expect(outside.stderr).not.toContain("doesn't allow writing");
+    });
+
+    it("has each file as soon as that one can be written", () => {
+      const { run } = project([FILES_GATE]);
+      run(EDITORS, "changes");
+      expect(run([".idea"], "changes")).toBe(".idea/notes.txt");
+      expect(run([], "changes")).toBeUndefined();
     });
 
     it.each([
       [".codemap/config.json", ""],
       [".codemap/config.js", "export default "],
     ])(
-      "has no gate in %s that counts the missing file as new",
+      "has no gate in %s that counts a missing file as new",
       (configFile, before) => {
-        const run = project([FILES_GATE, TEXT_GATE], configFile, before);
-        for (const isSandboxed of [true, false]) {
-          const gate = run(isSandboxed, "gate", "--base", "HEAD");
-          expect(gate.status, gate.stdout + gate.stderr).toBe(0);
-          expect(
-            gate.stderr.includes(
-              "leaves them out: .vscode/logo.png, .vscode/settings.json.",
-            ),
-          ).toBe(isSandboxed);
-        }
+        const gates = [FILES_GATE, TEXT_GATE];
+        const { run } = project(gates, configFile, before);
+        expect(run(EDITORS, "gate")).toContain(".vscode/settings.json");
+        expect(run([], "gate")).toBeUndefined();
       },
     );
+
+    it("searches a file that was forbidden once it can be written", () => {
+      const { run, useGates } = project([TEXT_GATE]);
+      useGates([]);
+      expect(run([], "changes")).toBeUndefined();
+      useGates([TEXT_GATE]);
+      expect(run([".idea"], "gate")).toBe(".idea/notes.txt");
+      expect(run([], "gate")).toBeUndefined();
+    });
   },
 );

@@ -1,5 +1,5 @@
 import { lstatSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, posix, sep } from "node:path";
+import { join, posix, sep } from "node:path";
 
 import { missingFilesMessage, readLocalHistory, runGit } from "./git-tree";
 
@@ -122,9 +122,7 @@ export function writeCommitFiles(
         lstatSync(join(destRoot, path), { throwIfNoEntry: false }) ===
         undefined,
     );
-    const forbidden = new Set(
-      missing.filter(({ path }) => isWriteForbidden(join(destRoot, path))),
-    );
+    const forbidden = new Set(writeEmptyFiles(missing, destRoot));
     const { status, stderr } =
       forbidden.size === 0
         ? checkout
@@ -139,31 +137,43 @@ export function writeCommitFiles(
 
 const FORBIDDEN: ReadonlySet<unknown> = new Set(["EPERM", "EACCES", "EROFS"]);
 
-function createEmptyFile(path: string): "created" | "exists" | "forbidden" {
-  try {
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, "", { flag: "wx" });
-    return "created";
-  } catch (error) {
-    const { code } = error as NodeJS.ErrnoException;
-    if (FORBIDDEN.has(code)) return "forbidden";
-    // External: a commit can hold names that are one name on a disk that ignores case.
-    if (code === "EEXIST" || code === "ENOTDIR") return "exists";
-    throw error;
-  }
+export function createFolderMaker(root: string): (folder: string) => boolean {
+  const known = new Map([[".", true]]);
+  const make = (folder: string): boolean => {
+    let isFolder = known.get(folder);
+    if (isFolder === undefined) {
+      isFolder = make(posix.dirname(folder)) && makeFolder(join(root, folder));
+      known.set(folder, isFolder);
+    }
+    return isFolder;
+  };
+  return make;
 }
 
-export function isWriteForbidden(path: string): boolean {
-  const result = createEmptyFile(path);
-  if (result === "created") rmSync(path);
-  return result === "forbidden";
+function makeFolder(path: string): boolean {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (stat !== undefined) return stat.isDirectory();
+  mkdirSync(path);
+  return true;
 }
 
-export function writeEmptyFiles(
-  files: readonly CommitFile[],
-  destRoot: string,
-): ForbiddenFiles {
-  return files.filter(
-    ({ path }) => createEmptyFile(join(destRoot, path)) === "forbidden",
-  );
+export function writeEmptyFiles<T extends Pick<CommitFile, "path">>(
+  files: readonly T[],
+  root: string,
+): T[] {
+  const makeFolderOf = createFolderMaker(root);
+  return files.filter(({ path }) => {
+    try {
+      // External: on a disk that ignores case, a link and a folder of a commit can have one name.
+      if (makeFolderOf(posix.dirname(path))) {
+        writeFileSync(join(root, path), "", { flag: "wx" });
+      }
+      return false;
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      if (code === "EEXIST") return false;
+      if (FORBIDDEN.has(code)) return true;
+      throw error;
+    }
+  });
 }
