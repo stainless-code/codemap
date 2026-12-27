@@ -14,6 +14,7 @@ import { join } from "node:path";
 import {
   filterRowsByChangedFiles,
   getFilesChangedSince,
+  joinRespelled,
   PATH_COLUMNS,
 } from "./git-changed";
 import { groupRowsBy } from "./group-by";
@@ -347,5 +348,54 @@ describe("getFilesChangedSince", () => {
       git(["status", "--porcelain"]);
       expect(readIndex()).not.toBe(before);
     });
+  });
+});
+
+describe("joinRespelled, for a disk that ignores case or Unicode form", () => {
+  const nfc = "src/caf\u00e9.ts";
+  const nfd = nfc.normalize("NFD");
+
+  it.each([
+    ["a file", "src/bad.ts", "src/Bad.ts"],
+    ["a folder", "src/Old/bad.ts", "src/old/bad.ts"],
+    ["another Unicode form", nfc, nfd],
+    ["another Unicode form and case", nfd, "src/CAF\u00c9.ts"],
+  ])("pairs %s that Git doesn't list", (_, before, after) => {
+    const same = "src/same.ts";
+    expect(joinRespelled([], [before, same], [after, same])).toEqual([
+      { before, after },
+    ]);
+  });
+
+  it("joins what Git lists as one file gone and one added", () => {
+    const [before, after] = ["src/bad.ts", "src/Bad.ts"];
+    const other = { before: "x.ts", after: "x.ts" };
+    expect(
+      joinRespelled(
+        [{ after }, other, { before }],
+        [before, "x.ts"],
+        [after, "x.ts"],
+      ),
+    ).toEqual([other, { before, after }]);
+  });
+
+  it("pairs nothing when there is more than one candidate", () => {
+    expect(joinRespelled([], ["a.ts"], ["A.ts", "A.TS"])).toEqual([]);
+    expect(joinRespelled([], ["a.ts", "A.ts"], ["A.TS"])).toEqual([]);
+  });
+
+  it("pairs nothing when the path is still there or was there", () => {
+    expect(joinRespelled([], ["a.ts"], ["a.ts", "A.ts"])).toEqual([]);
+    expect(joinRespelled([], ["a.ts", "A.ts"], ["A.ts"])).toEqual([]);
+  });
+
+  it("keeps what Git calls renamed", () => {
+    const files = [
+      { before: "a.ts", after: "b.ts" },
+      { before: "c.ts", after: "D.ts" },
+    ];
+    expect(
+      joinRespelled(files, ["a.ts", "c.ts", "d.ts"], ["A.ts", "b.ts", "D.ts"]),
+    ).toEqual(files);
   });
 });

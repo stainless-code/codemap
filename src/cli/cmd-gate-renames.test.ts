@@ -67,6 +67,9 @@ function found(root: string): string[] {
   );
 }
 
+const changes = (root: string) =>
+  JSON.parse(runCli(root, "changes", "--json", "--base", "base"));
+
 const commit = (root: string) => commitProjectFiles(root, "change");
 const states: [string, (root: string) => void][] = [
   ["untracked", () => {}],
@@ -135,6 +138,24 @@ it("counts what Git doesn't call a rename as new", () => {
   expect(found(root)).toEqual(["src/other.ts: old"]);
 });
 
+it("replaces the old path only in columns that hold a path", () => {
+  const root = project({ "src/a.ts": code("a", "src/a.ts") });
+  move(root, "src/a.ts", "src/b.ts");
+  expect(found(root)).toEqual([]);
+  writeProjectFiles(root, { "src/b.ts": code("a", "src/b.ts") });
+  expect(found(root)).toEqual(["src/b.ts: src/b.ts"]);
+});
+
+it("follows a file out of a folder that only has the name of Codemap's", () => {
+  const root = project({ "src/.codemap/bad.ts": code("a", "old") });
+  move(root, "src/.codemap/bad.ts", "src/.codemap/bad2.ts");
+  expect(found(root)).toEqual([]);
+  writeProjectFiles(root, {
+    "src/.codemap/bad2.ts": code("a", "old", "new"),
+  });
+  expect(found(root)).toEqual(["src/.codemap/bad2.ts: new"]);
+});
+
 it("counts the findings of a copy as new", () => {
   const root = project({ "src/a.ts": code("a", "old") });
   copyFileSync(join(root, "src/a.ts"), join(root, "src/copy.ts"));
@@ -152,11 +173,37 @@ it("follows a file whose name changes only its case", () => {
   expect(found(root)).toEqual([]);
 });
 
-describe("a path that both commits have", () => {
-  it("shows findings that are new under it, when two files swap their names", () => {
+it.each([
+  ["case", "src/bad.ts", "src/Bad.ts"],
+  ["the case of a folder", "src/Old/bad.ts", "src/old/bad.ts"],
+  ["Unicode form", "src/caf\u00e9.ts", "src/cafe\u0301.ts"],
+])("follows a rename without Git that changes only %s", (_, from, to) => {
+  const root = project({ [from]: code("a", "old") });
+  const isFolder = dirname(from) !== dirname(to);
+  const [old, now] = isFolder ? [dirname(from), dirname(to)] : [from, to];
+  move(root, old, "tmp");
+  move(root, "tmp", now);
+  expect(found(root)).toEqual([]);
+  const { files, declarations } = changes(root);
+  expect([files.changed, declarations.moved]).toEqual([1, 0]);
+
+  writeProjectFiles(root, { [to]: code("a", "old", "new") });
+  expect(found(root)).toEqual([`${to}: new`]);
+  commit(root);
+  expect(found(root)).toEqual([`${to}: new`]);
+});
+
+describe("a new path that existed in the base, where Git sees no rename", () => {
+  // External: Git never splits a changed file of less than 400 bytes.
+  const [longA, longB] = ["a", "b"].map((name) => name.repeat(50)) as [
+    string,
+    string,
+  ];
+
+  it("counts the findings that are new under it when two files swap their names", () => {
     const root = project({
-      "src/a.ts": code("a", "of a", "of both"),
-      "src/b.ts": code("b", "of b", "of both"),
+      "src/a.ts": code(longA, "of a", "of both"),
+      "src/b.ts": code(longB, "of b", "of both"),
     });
     move(root, "src/a.ts", "src/tmp.ts");
     move(root, "src/b.ts", "src/a.ts");
@@ -165,14 +212,14 @@ describe("a path that both commits have", () => {
     expect(found(root)).toEqual(["src/a.ts: of b", "src/b.ts: of a"]);
   });
 
-  it("never hides a new finding, when a file replaces another", () => {
+  it("counts one more equal finding when a file replaces another", () => {
     const root = project({
-      "src/a.ts": code("a", "same"),
-      "src/b.ts": code("b", "same"),
+      "src/a.ts": code(longA, "same"),
+      "src/b.ts": code(longB, "same"),
     });
     gitRun(root, "rm", "-q", "src/b.ts");
     move(root, "src/a.ts", "src/b.ts");
-    writeProjectFiles(root, { "src/b.ts": code("a", "same", "same") });
+    writeProjectFiles(root, { "src/b.ts": code(longA, "same", "same") });
     commit(root);
     expect(found(root)).toEqual(["src/b.ts: same"]);
   });
@@ -276,9 +323,7 @@ it.each(states)("`changes` sees the same file, %s", (_, finish) => {
   const root = project({ "src/bad.ts": code("a") });
   move(root, "src/bad.ts", "src/bad2.ts");
   finish(root);
-  const { files, declarations } = JSON.parse(
-    runCli(root, "changes", "--json", "--base", "base"),
-  );
+  const { files, declarations } = changes(root);
   expect(files).toMatchObject({
     changed: 1,
     without_changed_declarations: ["src/bad2.ts"],
@@ -292,9 +337,7 @@ describe("untracked files next to a rename", () => {
     move(root, "src/bad.ts", "src/bad2.ts");
     return root;
   };
-  const changed = (root: string): number =>
-    JSON.parse(runCli(root, "changes", "--json", "--base", "base")).files
-      .changed;
+  const changed = (root: string): number => changes(root).files.changed;
 
   it("can be a repository of its own", () => {
     const root = renamed();
@@ -335,4 +378,23 @@ describe("untracked files next to a rename", () => {
     setTime(".git/index");
     expect(changed(root)).toBe(2);
   });
+});
+
+it("follows both files of an import in `call-path`", () => {
+  const root = project(
+    {
+      "src/a.ts": `import "./b";\n${code("a")}export function start() {}\n`,
+      "src/b.ts": `${code("b")}export function end() {}\n`,
+    },
+    {
+      gate: {
+        recipe: "call-path",
+        params: { from: "start", to: "end", via: "dependencies" },
+      },
+    },
+  );
+  expect(found(root)).toEqual([]);
+  move(root, "src/a.ts", "lib/a.ts");
+  move(root, "src/b.ts", "lib/b.ts");
+  expect(found(root)).toEqual([]);
 });

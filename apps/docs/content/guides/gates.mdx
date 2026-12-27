@@ -161,14 +161,16 @@ With scope `all`, a cycle that splits in two counts as two. A [project recipe](/
 
 ## A renamed file keeps its findings
 
-With `scope: "introduced"`, the findings of a renamed file stay old, committed or not, and also when a whole folder moves. A finding that is new in the renamed file counts. Codemap takes the renames from Git, which calls a file renamed when at least half of its content is the same.
+With `scope: "introduced"`, the findings of a renamed file stay old, committed or not, and also when a whole folder moves. A finding that is new in the renamed file counts. Codemap takes the renames from Git, which calls a file renamed when at least half of its content is the same. On a disk that ignores case, such as on macOS and Windows, Git misses a rename that changes only the case. Codemap follows it there too.
 
 These count as new:
 
 - **Findings of a copy**, because the first file is still there.
 - **What Git doesn't call a rename**: a file that changed too much, two files that swap their names, or a file that replaces another one. Under a name that the base has too, only the findings that this name had there are old.
 - **A finding that comes from the new place**, such as an import that a [boundary](/guides/config) forbids in the new folder.
-- **A finding whose text has the old path in it.** Codemap follows a path that is the whole value of a column, not one inside a longer text. An import like `"./old-name"` is such a text for `unused-imports`.
+- **A finding whose text has the old path in it**, such as a comment or the `"./old-name"` of an unused import.
+
+In your own SQL and recipes, Codemap follows the old path in the columns `path`, `file_path`, `from_path`, `to_path`, and `resolved_path`, when it is the whole value. With another column name, such as `SELECT file_path AS file`, the findings of a renamed file count as new.
 
 ## Messages of a gate
 

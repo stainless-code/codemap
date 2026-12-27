@@ -1,4 +1,5 @@
 import { diffRows } from "../diff-rows";
+import { PATH_COLUMNS } from "../git-changed";
 import type { LoadedRecipe, RecipeGroup } from "./recipes-loader";
 import { queryRowKey } from "./row-identity";
 
@@ -43,10 +44,23 @@ export function countFindingsSql(
   return `COUNT(DISTINCT ${column}) + COUNT(*) - COUNT(${column})`;
 }
 
+const PATH_COLUMNS_OF_RECIPE: Readonly<Record<string, readonly string[]>> = {
+  "call-path": ["caller_name", "callee_name"],
+  "copies-of-file": ["copy_file"],
+  "rule-violations": ["matched_value"],
+  "type-ancestors": ["ancestor_file_path"],
+  "type-descendants": ["descendant_file_path"],
+};
+
+export const pathColumnsOf = (recipeId: string | undefined): string[] => [
+  ...PATH_COLUMNS,
+  ...(PATH_COLUMNS_OF_RECIPE[recipeId ?? ""] ?? []),
+];
+
 export function findIntroducedRows(
   baseRows: readonly unknown[],
   rows: readonly unknown[],
-  recipe: Pick<LoadedRecipe, "identity" | "group"> | undefined,
+  recipe: Pick<LoadedRecipe, "id" | "identity" | "group"> | undefined,
   readMovedFiles: () => ReadonlyMap<string, string>,
 ): unknown[] {
   const keyOf = (row: unknown) => queryRowKey(row, recipe?.identity);
@@ -63,18 +77,20 @@ export function findIntroducedRows(
   if (added.length === 0 || removed.length === 0) return added;
   const moved = readMovedFiles();
   if (moved.size === 0) return added;
-  return compare(baseRows.map((row) => withPathsNow(row, moved))).added;
+  const columns = pathColumnsOf(recipe?.id);
+  return compare(baseRows.map((row) => withPathsNow(row, columns, moved)))
+    .added;
 }
 
 function withPathsNow(
   row: unknown,
-  moved: ReadonlyMap<unknown, string>,
+  columns: readonly string[],
+  moved: ReadonlyMap<string, string>,
 ): unknown {
   if (typeof row !== "object" || row === null) return row;
-  return Object.fromEntries(
-    Object.entries(row).map(([column, value]) => [
-      column,
-      moved.get(value) ?? value,
-    ]),
-  );
+  const paths = columns.flatMap((column) => {
+    const path = moved.get(String(Reflect.get(row, column)));
+    return path === undefined ? [] : [[column, path]];
+  });
+  return { ...row, ...Object.fromEntries(paths) };
 }

@@ -321,16 +321,39 @@ describe("what counts as a change", () => {
     );
   });
 
-  it("doesn't count the state folders of Codemap, also below the root", async () => {
+  it("doesn't count its state folder, nor that of a project below the root", async () => {
     const facts = await change(
       { "app/.codemap/config.json": "{}\n", "a.ts": "export const a = 1;\n" },
       {
         "app/.codemap/config.json": '{"autoIndex":true}\n',
+        "app/.codemap/recipes/one.sql": "SELECT 1\n",
         ".codemap/recipes/one.sql": "SELECT 1\n",
+        ".codemap/notes.md": "own\n",
         "a.ts": "export const a = 2;\n",
       },
     );
     expect(facts.files.changed).toBe(1);
+  });
+
+  it("follows a renamed file, not its copy in the cache of a project below the root", async () => {
+    const source = "export function kept() {\n  return 1;\n}\n";
+    const facts = await change(
+      { "app/a.ts": source },
+      { "app/b.ts": source, "app/.codemap/audit-cache/base/a.ts": source },
+      ["app/a.ts"],
+    );
+    expect(facts.files).toMatchObject({
+      changed: 1,
+      without_changed_declarations: ["app/b.ts"],
+    });
+  });
+
+  it("counts other files in a folder that only has the name of the state folder", async () => {
+    const facts = await change(
+      { "src/.codemap/a.ts": "export const a = 1;\n" },
+      { "src/.codemap/a.ts": "export const a = 2;\n" },
+    );
+    expect(summary(facts)).toEqual(["changed a"]);
   });
 
   it("reads both sides with the settings of the working tree", async () => {

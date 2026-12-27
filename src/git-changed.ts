@@ -15,8 +15,8 @@ import {
   missingFilesMessage,
   runGit,
 } from "./application/git-tree";
-import { STATE_DIR_DEFAULT } from "./application/state-dir";
-import { createDiskSpelling } from "./disk-spelling";
+import { isStateOfNestedProject } from "./application/state-dir";
+import { createDiskSpelling, foldPath } from "./disk-spelling";
 import { gitSpawnEnv } from "./git-env";
 import { isInFolder } from "./own-packages";
 import { projectRepoPrefix, toProjectPath } from "./repo-paths";
@@ -168,7 +168,7 @@ export function readFilesChangedToWorkingTree(
 ): { files: ChangedFile[]; outside_project: number } {
   const stateDir = toProjectPath(root, getStateDir());
   const isState = (path: string): boolean =>
-    isInFolder(stateDir, path) || `/${path}`.includes(`/${STATE_DIR_DEFAULT}/`);
+    isInFolder(stateDir, path) || isStateOfNestedProject(path);
   const untracked = readGitPaths(root, [
     "ls-files",
     "--others",
@@ -203,7 +203,8 @@ export function readFilesChangedToWorkingTree(
       ? path.slice(prefix.length + 1)
       : undefined;
   };
-  const spell = createDiskSpelling(root) ?? ((path: string) => path);
+  const diskSpelling = createDiskSpelling(root);
+  const spell = diskSpelling ?? ((path: string) => path);
   const repositories = untracked.filter((path) => path.endsWith("/"));
   const files: ChangedFile[] = repositories.map((path) => ({
     after: spell(path),
@@ -221,7 +222,59 @@ export function readFilesChangedToWorkingTree(
     if (path === undefined) outside++;
     else if (!isState(path)) files.push(file);
   }
-  return { files, outside_project: outside };
+  if (diskSpelling === undefined) return { files, outside_project: outside };
+
+  const inBase = ["ls-tree", "-r", "--name-only", "-z", commit];
+  const listed = [
+    "ls-files",
+    "--cached",
+    "--others",
+    "--exclude-standard",
+    "-z",
+  ];
+  const list = (args: string[]) =>
+    readGitPaths(root, args).filter((path) => !isState(path));
+  return {
+    files: joinRespelled(files, list(inBase), list(listed).map(diskSpelling)),
+    outside_project: outside,
+  };
+}
+
+/**
+ * External: on a disk that ignores case or Unicode form, Git doesn't notice a
+ * rename that changes nothing else.
+ */
+export function joinRespelled(
+  files: readonly ChangedFile[],
+  inBase: readonly string[],
+  onDisk: readonly string[],
+): ChangedFile[] {
+  const moved = movedPaths(files);
+  const gone = groupByFold(inBase, [...onDisk, ...moved.keys()]);
+  const added = groupByFold(onDisk, [...inBase, ...moved.values()]);
+  const respelled = new Map<string | undefined, string>();
+  for (const [folded, before] of gone) {
+    const after = added.get(folded) ?? [];
+    if (before.length === 1 && after.length === 1) {
+      respelled.set(before[0], after[0]!);
+    }
+  }
+  const namesNow = new Set<string | undefined>(respelled.values());
+  return [
+    ...files.filter(
+      ({ before, after }) => !respelled.has(before) && !namesNow.has(after),
+    ),
+    ...[...respelled].map(([before, after]) => ({ before, after })),
+  ];
+}
+
+function groupByFold(
+  paths: readonly string[],
+  except: readonly string[],
+): Map<string, string[]> {
+  const known = new Set(except);
+  const rest = [...new Set(paths)].filter((path) => !known.has(path));
+  return Map.groupBy(rest, foldPath);
 }
 
 export const PATH_COLUMNS = [

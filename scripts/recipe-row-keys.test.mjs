@@ -9,6 +9,7 @@ import {
   getQueryRecipeParams,
 } from "../src/application/query-recipes.ts";
 import { isListLimit, noLimits } from "../src/application/recipe-params.ts";
+import { pathColumnsOf } from "../src/application/row-groups.ts";
 import { queryRowKey } from "../src/application/row-identity.ts";
 import { closeDb, openDb } from "../src/db.ts";
 import { diffRows } from "../src/diff-rows.ts";
@@ -83,12 +84,16 @@ function isNewCode(row) {
 describe("a finding in code that didn't change", () => {
   let before;
   let after;
+  let paths;
 
   beforeAll(async () => {
     const codemap = await createCodemap({ root });
     await codemap.index({ mode: "full", quiet: true });
     runGoldenSetup([...setup, churn], root);
     before = await readFindings();
+    paths = new Set(
+      codemap.query("SELECT path FROM files").map(({ path }) => path),
+    );
 
     const original = readFileSync(
       join(root, "src/bench/duplicate-body-a.ts"),
@@ -117,5 +122,17 @@ describe("a finding in code that didn't change", () => {
         removed: [],
       });
     });
+  });
+
+  it.each(compared)("%s follows a renamed file in its keys", (recipe) => {
+    const identity = getQueryRecipeIdentity(recipe);
+    const rows = before.get(recipe).flat();
+    const withPath = rows.flatMap((row) =>
+      Object.keys(JSON.parse(queryRowKey(row, identity))).filter((column) =>
+        paths.has(row[column]),
+      ),
+    );
+    const followed = pathColumnsOf(recipe);
+    expect(withPath.filter((column) => !followed.includes(column))).toEqual([]);
   });
 });
