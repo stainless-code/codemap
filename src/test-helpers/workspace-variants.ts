@@ -46,6 +46,7 @@ export const WORKSPACE_VARIANTS: Record<string, string[]> = {
     'import { Base as Store0 } from "./base";\nimport * as parts from "./engine";\nexport class Store extends Store0 { engine = new parts.Engine(); load() {} }',
     'import type { Engine } from "./engine";\nexport class Store { constructor(readonly engine: Engine) {} load() { this.engine.part.turn(); } }',
     'import { Engine } from "./types";\nimport { Base } from "./base";\nexport class Store extends Base { engine!: Engine; load() {} save() { super.save(); } }',
+    'import { Base } from "./base";\nimport type { Reader } from "./types";\nexport const Store = class extends Base implements Reader { load() { this.save(); } read() {} };',
   ],
   "packages/core/src/types.ts": [
     'export interface Reader { read(): void }\nexport interface Users extends Reader { find(id: number): void; find(id: string): void }\nexport type { Engine } from "./engine";',

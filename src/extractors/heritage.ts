@@ -19,7 +19,7 @@ type HeritageContext = Pick<ExtractContext, "typeHeritage">;
 type HeritageChild = Pick<
   SymbolRow,
   "file_path" | "name" | "kind" | "line_start" | "scope_local_id"
->;
+> & { class_scope_id: number };
 type HeritageReference = Expression | TSQualifiedName | TSTypeReference;
 type HeritageNode =
   | TSInterfaceHeritage
@@ -168,6 +168,7 @@ function recordHeritageBase(
     child_kind: child.kind,
     child_line_start: child.line_start,
     child_scope_local_id: child.scope_local_id,
+    child_class_scope_id: child.class_scope_id,
   };
   const expr = unwrapExpression(heritageNode.expression);
   if (isRecoveredDummyExpression(expr, heritageNode)) return;

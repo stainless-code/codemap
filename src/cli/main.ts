@@ -262,6 +262,7 @@ export async function main(): Promise<void> {
       depth: parsed.depth,
       limit: parsed.limit,
       inPath: parsed.inPath,
+      skipViaBase: parsed.skipViaBase,
       summary: parsed.summary,
       json: parsed.json,
     });

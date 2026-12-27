@@ -69,8 +69,8 @@ export function indexRows(db: CodemapDatabase): Record<string, string[]> {
         .all(table)
         .map((key) => [key.from, key.table]),
     );
-    if (columns.includes("caller_symbol_id")) {
-      targets.set("caller_symbol_id", "symbols");
+    for (const column of ["caller_symbol_id", "receiver_symbol_id"]) {
+      if (columns.includes(column)) targets.set(column, "symbols");
     }
     return db
       .query<Record<string, unknown>>(

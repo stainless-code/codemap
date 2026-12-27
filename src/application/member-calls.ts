@@ -25,6 +25,7 @@ interface MemberCall {
 export interface MemberTarget {
   id: number;
   file_path: string;
+  receiverId?: number | undefined;
 }
 
 export interface MemberCalls {
@@ -307,13 +308,21 @@ export function createMemberCalls(
         const name = call.callee_name.slice(
           call.callee_name.lastIndexOf(".") + 1,
         );
-        return (
+        const target =
           receiver &&
           functionIn(
             receiver,
             name,
             isPrivateName(name, call.column_start, call.column_end),
-          )
+          );
+        return (
+          target && {
+            ...target,
+            receiverId:
+              "owner" in receiver
+                ? classMembers.symbolIdOf(receiver.owner)
+                : undefined,
+          }
         );
       }),
     loadedExport: (variable) =>

@@ -1,4 +1,7 @@
+import type { ImpactNode } from "./impact-engine";
 import type { PossibleCalls } from "./possible-calls";
+
+export const MAX_CLASSES_PER_BASE_MEMBER = 5;
 
 export function missingCallersWarning({
   places,
@@ -13,3 +16,14 @@ export function missingCallersWarning({
 
 export const NOT_CHECKED_NOTE =
   "No missing call was found, but codemap couldn't check everything: see `not_checked`.";
+
+export const SKIPPED_BASES_NOTE =
+  "Callers that call an interface or a base class are left out (`skip_via_base`).";
+
+export function unfollowedWarning(rows: readonly ImpactNode[]): string | null {
+  const [first, ...others] = rows.filter(({ not_followed }) => not_followed);
+  if (first === undefined) return null;
+  const { name, file_path } = first;
+  const more = others.length === 0 ? "" : `, and ${others.length} more like it`;
+  return `The walk ends at \`${name}\` in ${file_path}${more}, see \`not_followed\`: more than ${MAX_CLASSES_PER_BASE_MEMBER} classes implement what it calls, so the call says little about this one. For the callers behind such a row, run impact for it.`;
+}
