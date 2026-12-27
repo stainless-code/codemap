@@ -261,7 +261,7 @@ This counts lines with the text that are new since the merge base, whose files a
 
 `code_only` leaves out tests and files such as Markdown or JSON, so also the config file that has the text in its gate. More parameters are `in` (search only in this folder or pattern), `regex`, `ignore_case` and `whole_word`. A folder in `in` or `outside` is relative to the project root.
 
-What wasn't searched, such as binary files, is in the messages of the gate.
+What wasn't searched, such as binary files, is in the messages of the gate. An `in` without files, such as a folder that the pull request deletes, counts as zero lines, and a message says so.
 
 ## Limit exported functions without callers
 

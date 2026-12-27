@@ -125,6 +125,27 @@ it("searches a folder that the base doesn't have", () => {
   });
 });
 
+it("finds nothing in a folder that the change deletes, and checks the other gates", () => {
+  const root = project(
+    textGate("pages", { text: "getItem", in: "src/data" }),
+    storage,
+  );
+  gitRun(root, "rm", "-rq", "src/data");
+  writeProjectFiles(root, { "src/new.ts": "localStorage.key(0);\n" });
+  const { code, found, warnings } = gateAtBase(root);
+  expect([code, found]).toEqual([1, [["pages"], ["storage", "src/new.ts:1"]]]);
+  expect(warnings).toContain('No text file in "src/data".');
+
+  const asked = [
+    ["--text", "getItem", "--in", "src/data", "SELECT * FROM hits"],
+    ["--recipe", "find-text", "--params", "text=getItem,in=src/data"],
+  ];
+  for (const args of asked) {
+    const { code, answer } = codemap(root, "query", "--json", ...args);
+    expect([code, answer.error]).toEqual([1, 'No files in "src/data".']);
+  }
+});
+
 it("searches the base of a project in a folder of the repository", () => {
   const repository = makeDir("codemap-gate-text-");
   initGitRepository(repository);

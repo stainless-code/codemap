@@ -1,8 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
+import { createCodemap } from "../api";
 import { askHttp, askMcp } from "../test-helpers/ask-server";
+import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { tempDirs } from "../test-helpers/temp-dirs";
 import { writeTextProject } from "../test-helpers/text-project";
+
+installCodemapTestTeardown();
 
 const makeDir = tempDirs();
 const GAPS =
@@ -99,4 +103,26 @@ describe("over MCP and HTTP", () => {
     const [next = ""] = await askMcp(root, "query", { sql: PLACES });
     expect(JSON.parse(next).error).toContain("Add `--text <text>`");
   });
+});
+
+it("an index in memory can still be written after a text search", async () => {
+  const codemap = await createCodemap({ root, ephemeral: true });
+  await codemap.index();
+  const ask = async (tool: string, args: object) =>
+    parse((await askHttp(root, tool, args)).body);
+
+  const params = { text: "localStorage", outside: "src/data" };
+  const recipe = { recipe: "find-text", params, name: "text" };
+  expect(await ask("save_baseline", recipe)).toMatchObject({ row_count: 5 });
+
+  const texts = ["localStorage"];
+  const failing = { sql: "SELECT nothing FROM hits", texts };
+  expect((await ask("query", failing)).error).toContain("nothing");
+  const writing = {
+    sql: "WITH p AS (SELECT file_path FROM hits) DELETE FROM files WHERE path IN p",
+    texts,
+  };
+  expect((await ask("query", writing)).error).toContain("read-only");
+  const plain = { sql: "SELECT path FROM files", name: "plain" };
+  expect(await ask("save_baseline", plain)).toMatchObject({ row_count: 4 });
 });

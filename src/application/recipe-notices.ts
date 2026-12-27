@@ -7,7 +7,6 @@ import { createOwnPackages, isDeclarationFile } from "../own-packages";
 import type { NamedImport, OwnPackage } from "../own-packages";
 import { RENAMED_RECIPES } from "../renames";
 import { isStylesheet } from "../resolver";
-import type { Hits } from "./hits-table";
 import { findMissingData } from "./missing-data";
 import { createUnfollowedImports, indexedGraph } from "./package-fallback";
 import type { ImportGraph } from "./package-fallback";
@@ -49,7 +48,7 @@ export interface AnsweredQuery {
   recipeId: string | undefined;
   bindValues: readonly QueryBindValue[];
   changedFiles: Set<string> | undefined;
-  hits?: Hits | undefined;
+  gaps?: readonly string[] | undefined;
 }
 
 interface RecipeQuery extends AnsweredQuery {
@@ -62,14 +61,14 @@ export interface AnswerNotices {
 }
 
 export function readAnswerNotices(
-  { sql, recipeId, bindValues, changedFiles, hits }: AnsweredQuery,
+  { sql, recipeId, bindValues, changedFiles, gaps }: AnsweredQuery,
   root: string,
 ): AnswerNotices {
   const db = openReadonlyDb();
   try {
     const params =
       recipeId === undefined ? undefined : getQueryRecipeParams(recipeId);
-    const query = { sql, recipeId, params, bindValues, hits };
+    const query = { sql, recipeId, params, bindValues, gaps };
     const { messages, notMeasured } = findAnswerNotices(
       db,
       query,
@@ -130,7 +129,7 @@ export function findAnswerNotices(
     messages: [
       ...missing.map(({ message }) => message),
       ...unsafeListNotices(db, query.recipeId),
-      ...(query.hits?.gaps ?? []),
+      ...(query.gaps ?? []),
     ],
     notMeasured: missing.find(({ isBlind }) => isBlind)?.message,
   };

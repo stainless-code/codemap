@@ -2,10 +2,12 @@ import { resolveCodemapConfig } from "../config";
 import type { CodemapUserConfig } from "../config";
 import { HITS_DDL, shareReadonlyDb } from "../db";
 import type { CodemapDatabase } from "../db";
-import { getCodemapConfig } from "../runtime";
-import { runGit } from "./git-tree";
+import { getCodemapConfig, isPathExcluded } from "../runtime";
+import { includeMatcher, runGit } from "./git-tree";
+import { count, namePaths } from "./name-paths";
 import type { QueryBindValue } from "./query-engine";
 import type { RecipeParam } from "./recipes-loader";
+import { searchForCaller } from "./server-call";
 import { sqlSources } from "./sql-sources";
 import type { SearchHit, SearchRequest } from "./text-search";
 
@@ -14,6 +16,8 @@ const TABLE = "hits";
 export interface Hits {
   places: SearchHit[];
   gaps: string[];
+  hashes: ReadonlyMap<string, string>;
+  belongsInIndex: (path: string) => boolean;
 }
 
 const PLACES_PER_INSERT = 1_000;
@@ -36,14 +40,27 @@ async function findHits(
   request: SearchRequest,
   config = getCodemapConfig(),
 ): Promise<Hits> {
-  const { searchText } = await import("./text-search-process");
+  const { inPath, allowNoFiles } = request;
   const { describeGaps } = await import("./text-search-format");
-  const result = await searchText(config, {
+  const result = await searchForCaller(config, {
     ...request,
     limit: -1,
     asRows: true,
   });
-  return { places: result.hits, gaps: describeGaps(result) };
+  const isIncluded = includeMatcher(config.include);
+  return {
+    places: result.hits,
+    gaps: [
+      ...(allowNoFiles && inPath && result.searched_files === 0
+        ? [`No text file in "${inPath}".`]
+        : []),
+      ...describeGaps(result),
+    ],
+    hashes: result.hashes ?? new Map(),
+    belongsInIndex: (path) =>
+      isIncluded?.(path) === true &&
+      !isPathExcluded(path, config.excludeDirNames),
+  };
 }
 
 export async function findHitsForSql(
@@ -86,9 +103,10 @@ function searchOfRecipe({
 
 export async function findHitsOfRecipe(
   run: RecipeRun,
+  options?: Pick<SearchRequest, "allowNoFiles">,
 ): Promise<Hits | undefined> {
   const request = searchOfRecipe(run);
-  return request && findHits(request);
+  return request && findHits({ ...request, ...options });
 }
 
 export interface UnpackedCommit {
@@ -106,11 +124,10 @@ export async function fillHitsOfCommit(
   const request = searchOfRecipe(run);
   if (request === undefined) return [];
   const hits = await findHits(
-    { ...request, files: listCommitFiles(sha) },
+    { ...request, files: listCommitFiles(sha), allowNoFiles: true },
     { ...resolveCodemapConfig(root, userConfig), databasePath },
   );
-  fillHits(db, hits);
-  return hits.gaps;
+  return changeTempTables(db, () => fillHits(db, hits));
 }
 
 function listCommitFiles(sha: string): string[] {
@@ -125,41 +142,75 @@ function listCommitFiles(sha: string): string[] {
   return stdout.split("\0").filter(Boolean);
 }
 
-function fillHits(db: CodemapDatabase, { places }: Hits): void {
+function changeTempTables<T>(db: CodemapDatabase, change: () => T): T {
+  const before = db
+    .query<{ query_only: number }>("PRAGMA query_only")
+    .get()?.query_only;
   db.run("PRAGMA query_only = 0");
   try {
-    db.run(`DROP TABLE IF EXISTS temp.${TABLE}`);
-    db.run(HITS_DDL);
-    for (let from = 0; from < places.length; from += PLACES_PER_INSERT) {
-      const rows = places
-        .slice(from, from + PLACES_PER_INSERT)
-        .map(({ symbol, ...hit }) => [
-          hit.file_path,
-          hit.line_start,
-          hit.column_start,
-          hit.text,
-          hit.section,
-          symbol?.name,
-          symbol?.kind,
-          symbol?.line_start,
-          symbol?.line_end,
-        ]);
-      db.run(INSERT_PLACES, [JSON.stringify(rows)]);
-    }
+    return change();
   } finally {
-    db.run("PRAGMA query_only = 1");
+    db.run(`PRAGMA query_only = ${before}`);
   }
 }
 
-export function withHits<T>(hits: Hits | undefined, readSync: () => T): T {
-  if (hits === undefined) return readSync();
+function fillHits(db: CodemapDatabase, hits: Hits): Hits["gaps"] {
+  db.run(`DROP TABLE IF EXISTS temp.${TABLE}`);
+  db.run(HITS_DDL);
+  const outdated = findOutdatedFiles(db, hits);
+  const { places } = hits;
+  for (let from = 0; from < places.length; from += PLACES_PER_INSERT) {
+    const rows = places
+      .slice(from, from + PLACES_PER_INSERT)
+      .map(({ symbol, ...hit }) => [
+        hit.file_path,
+        hit.line_start,
+        hit.column_start,
+        hit.text,
+        hit.section,
+        symbol?.name,
+        outdated.has(hit.file_path) ? null : symbol?.kind,
+        symbol?.line_start,
+        symbol?.line_end,
+      ]);
+    db.run(INSERT_PLACES, [JSON.stringify(rows)]);
+  }
+  const newer = [...outdated].filter(
+    ([path, isIndexed]) => isIndexed || hits.belongsInIndex(path),
+  );
+  if (newer.length === 0) return hits.gaps;
+  const paths = newer.map(([path]) => path);
+  return [
+    ...hits.gaps,
+    `${count(newer.length, "file")} ${newer.length === 1 ? "is" : "are"} newer than the index, so \`symbol_id\` is NULL there (${namePaths(paths)}). \`codemap\` updates the index.`,
+  ];
+}
+
+function findOutdatedFiles(
+  db: CodemapDatabase,
+  { hashes }: Hits,
+): Map<string, boolean> {
+  const rows = db
+    .query<{ path: string; isIndexed: number }>(
+      `SELECT one.value ->> 0 AS path, f.path IS NOT NULL AS isIndexed
+       FROM json_each(?) one LEFT JOIN files f ON f.path = one.value ->> 0
+       WHERE f.content_hash IS NOT one.value ->> 1
+       ORDER BY 1`,
+    )
+    .all(JSON.stringify([...hashes]));
+  return new Map(rows.map(({ path, isIndexed }) => [path, isIndexed === 1]));
+}
+
+export function withHits<T>(
+  hits: Hits | undefined,
+  readSync: (gaps: readonly string[]) => T,
+): T {
+  if (hits === undefined) return readSync([]);
   return shareReadonlyDb((db) => {
-    fillHits(db, hits);
     try {
-      return readSync();
+      return readSync(changeTempTables(db, () => fillHits(db, hits)));
     } finally {
-      db.run("PRAGMA query_only = 0");
-      db.run(`DROP TABLE temp.${TABLE}`);
+      changeTempTables(db, () => db.run(`DROP TABLE IF EXISTS temp.${TABLE}`));
     }
   });
 }

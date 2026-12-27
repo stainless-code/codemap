@@ -51,7 +51,11 @@ export function isCode(path: string): boolean {
 
 export function listSearchFiles(
   config: ResolvedCodemapConfig,
-  { inPath, files: given }: Pick<SearchRequest, "inPath" | "files">,
+  {
+    inPath,
+    files: given,
+    allowNoFiles,
+  }: Pick<SearchRequest, "inPath" | "files" | "allowNoFiles">,
 ): string[] {
   const { root } = config;
   const isGenerated = createGeneratedCheck(config);
@@ -62,7 +66,7 @@ export function listSearchFiles(
   const files = [...listed].filter((path) => !isGenerated(path)).sort();
   if (inPath === undefined) return files;
   const wanted = keepFilesIn(root, files, toProjectPath(root, inPath));
-  if (wanted.length === 0 && given === undefined) {
+  if (wanted.length === 0 && !allowNoFiles) {
     throw new Error(`No files in "${inPath}".`);
   }
   return wanted;

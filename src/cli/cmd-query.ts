@@ -14,7 +14,6 @@ import {
   findHitsOfRecipe,
   withHits,
 } from "../application/hits-table";
-import type { Hits } from "../application/hits-table";
 import {
   getCurrentCommit,
   printQueryResult,
@@ -1331,17 +1330,17 @@ export async function runQueryCmd(opts: {
               params: getQueryRecipeParams(opts.recipeId),
               bindValues: bindValues.values,
             });
-      withHits(hits, () => printWithNotices(hits));
+      withHits(hits, printWithNotices);
     };
 
-    const printWithNotices = (hits: Hits | undefined): void => {
+    const printWithNotices = (gaps: readonly string[]): void => {
       const { messages, notMeasured } = readAnswerNotices(
         {
           sql: opts.sql,
           recipeId: opts.recipeId,
           bindValues: bindValues.values,
           changedFiles,
-          hits,
+          gaps,
         },
         getProjectRoot(),
       );

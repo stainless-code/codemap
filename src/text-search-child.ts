@@ -45,13 +45,13 @@ function stopAtSlowFile(): (path: string | undefined) => void {
 endWithParent(Number(process.argv[2]));
 
 process.once("message", (input: SearchChildInput) => {
-  const { config, request, tooSlow, maxLines } = input;
+  const { config, request, tooSlow, limits } = input;
   let reply: SearchChildReply;
   try {
     const onMatching = request.regex ? stopAtSlowFile() : undefined;
     reply = {
       ok: true,
-      result: searchFiles(config, request, { tooSlow, onMatching, maxLines }),
+      result: searchFiles(config, request, { tooSlow, onMatching, limits }),
     };
   } catch (error) {
     reply = {

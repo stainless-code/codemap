@@ -108,6 +108,10 @@ let sharedReadonlyDb: CodemapDatabase | undefined;
 
 export function shareReadonlyDb<T>(read: (db: CodemapDatabase) => T): T {
   const db = openReadonlyDb();
+  if (isEphemeralDatabase(db)) {
+    closeDb(db, { readonly: true });
+    return read(db);
+  }
   sharedReadonlyDb = db;
   try {
     return read(db);

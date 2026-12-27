@@ -206,14 +206,13 @@ async function evaluateGate(
   let warnings: string[] = [];
   let invalidRows = false;
   try {
-    const hits = await findHitsOfRecipe(run);
-    const query = { ...run, recipeId: recipe?.id, hits };
+    const hits = await findHitsOfRecipe(run, { allowNoFiles: true });
     const baseGaps =
       introducedCommit === undefined
         ? []
         : await fillHitsOfCommit(run, introducedCommit);
     // One snapshot: an index commit in between would pair rows with the wrong hashes.
-    const evaluated = withHits(hits, () =>
+    const evaluated = withHits(hits, (gaps) =>
       withQueryRows(
         sql,
         bindValues,
@@ -225,6 +224,7 @@ async function evaluateGate(
           rows: unknown[];
           warnings: string[];
         } => {
+          const query = { ...run, recipeId: recipe?.id, gaps };
           const { messages, notMeasured } = findAnswerNotices(
             db,
             query,

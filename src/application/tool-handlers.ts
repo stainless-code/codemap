@@ -120,11 +120,8 @@ import { tryRecordRecipeRun } from "./recipe-recency";
 import { runExclusiveIndexOperation } from "./run-index";
 import { hasIndexAt, readsChurn } from "./scoped-index";
 import type { PreparedQueryScope } from "./scoped-index";
-import {
-  IndexBuildingError,
-  serverStopSignal,
-  withOneIndexWait,
-} from "./server-indexing";
+import { searchForCaller } from "./server-call";
+import { IndexBuildingError, withOneIndexWait } from "./server-indexing";
 import { buildShowResult, buildSnippetResult } from "./show-engine";
 import {
   executeShowLookup,
@@ -136,7 +133,6 @@ import type { SearchRequest } from "./text-search";
 import { SEARCH_ARGS } from "./text-search-args";
 import { SECTIONS } from "./text-search-choice";
 import { formatSearchResult } from "./text-search-format";
-import { searchTextInServer } from "./text-search-process";
 import {
   composeExploreResult,
   composeNodeResult,
@@ -462,8 +458,8 @@ export async function handleQuery(
   };
   return answerWithHits(
     () => findHitsForSql(sql, request),
-    (hits) =>
-      withNotices({ sql, hits }, root, (isMeasured) =>
+    (gaps) =>
+      withNotices({ sql, gaps }, root, (isMeasured) =>
         answerQuery(args, root, isMeasured),
       ),
   );
@@ -471,7 +467,7 @@ export async function handleQuery(
 
 async function answerWithHits(
   find: () => Promise<Hits | undefined>,
-  answer: (hits: Hits | undefined) => ToolResult,
+  answer: (gaps: readonly string[]) => ToolResult,
 ): Promise<ToolResult> {
   let hits: Hits | undefined;
   try {
@@ -479,13 +475,13 @@ async function answerWithHits(
   } catch (error) {
     return err(error instanceof Error ? error.message : String(error));
   }
-  return withHits(hits, () => answer(hits));
+  return withHits(hits, answer);
 }
 
 function answerRecipeWithHits(
   { recipe, params: provided }: NoticeArgs,
   root: string,
-  answer: (hits: Hits | undefined) => ToolResult,
+  answer: (gaps: readonly string[]) => ToolResult,
 ): Promise<ToolResult> {
   return answerWithHits(async () => {
     const sql = recipe == null ? undefined : getQueryRecipeSql(recipe);
@@ -657,8 +653,8 @@ export function handleQueryRecipe(
   root: string,
   query?: MeasureQuery,
 ): Promise<ToolResult> {
-  return answerRecipeWithHits(args, root, (hits) =>
-    withNotices({ ...args, hits }, root, (isMeasured) =>
+  return answerRecipeWithHits(args, root, (gaps) =>
+    withNotices({ ...args, gaps }, root, (isMeasured) =>
       answerQueryRecipe(args, root, query, isMeasured),
     ),
   );
@@ -669,11 +665,11 @@ interface NoticeArgs {
   sql?: string | undefined;
   params?: RecipeParamValues | undefined;
   changed_since?: string | undefined;
-  hits?: Hits | undefined;
+  gaps?: readonly string[] | undefined;
 }
 
 function readNotices(
-  { recipe, sql: ownSql, params, changed_since, hits }: NoticeArgs,
+  { recipe, sql: ownSql, params, changed_since, gaps }: NoticeArgs,
   root: string,
 ): AnswerNotices | undefined {
   const sql = recipe === undefined ? ownSql : getQueryRecipeSql(recipe);
@@ -687,7 +683,7 @@ function readNotices(
   if (sql === undefined || !resolved.ok) return undefined;
   if (changedFiles !== undefined && "error" in changedFiles) return undefined;
   return readAnswerNotices(
-    { sql, recipeId: recipe, bindValues: resolved.values, changedFiles, hits },
+    { sql, recipeId: recipe, bindValues: resolved.values, changedFiles, gaps },
     root,
   );
 }
@@ -930,8 +926,8 @@ export function handleDecisionSurface(
   args: DecisionSurfaceArgs,
   root: string,
 ): Promise<ToolResult> {
-  return answerRecipeWithHits(args, root, (hits) =>
-    withNotices({ ...args, hits }, root, () =>
+  return answerRecipeWithHits(args, root, (gaps) =>
+    withNotices({ ...args, gaps }, root, () =>
       answerDecisionSurface(args, root),
     ),
   );
@@ -1621,7 +1617,6 @@ export const searchArgsSchema = toolArgs({
 
 export async function handleSearch(
   args: z.infer<typeof searchArgsSchema>,
-  callSignal: AbortSignal,
 ): Promise<PreparedToolResult> {
   const { format, in: inPath, ignore_case, whole_word, ...same } = args;
   const request: SearchRequest = {
@@ -1630,16 +1625,8 @@ export async function handleSearch(
     ignoreCase: ignore_case,
     wholeWord: whole_word,
   };
-  const stopSignal = serverStopSignal();
-  const signal = stopSignal
-    ? AbortSignal.any([callSignal, stopSignal])
-    : callSignal;
   try {
-    const result = await searchTextInServer(
-      getCodemapConfig(),
-      request,
-      signal,
-    );
+    const result = await searchForCaller(getCodemapConfig(), request);
     const answer: ToolResult =
       format === "json"
         ? ok(result)

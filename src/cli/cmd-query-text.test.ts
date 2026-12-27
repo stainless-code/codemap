@@ -200,6 +200,50 @@ class B {
   });
 });
 
+describe("an index that is older than the files", () => {
+  const JOINED =
+    "SELECT h.file_path, h.symbol_name, s.name FROM hits h LEFT JOIN symbols s ON s.id = h.symbol_id WHERE h.file_path = 'src/data/store.ts'";
+  const ask = (root: string) => {
+    const args = ["--no-auto-index", "--text", "getItem", JOINED];
+    const { out, err } = query(root, ...args);
+    return { rows: JSON.parse(out).map(Object.values), err };
+  };
+  const STORE = "src/data/store.ts";
+  const MOVED =
+    "\n\nexport class Store {\n  read() {\n    getItem();\n  }\n}\n";
+
+  it("leaves the id out, and says in how many files", () => {
+    const root = project();
+    codemap(root);
+    expect(ask(root)).toEqual({
+      rows: [[STORE, "read", "read"]],
+      err: `${BINARY}\n`,
+    });
+
+    writeProjectFiles(root, { [STORE]: MOVED });
+    const { rows, err } = ask(root);
+    expect(rows).toEqual([[STORE, "read", null]]);
+    expect(err).toContain(
+      "1 file is newer than the index, so `symbol_id` is NULL there (src/data/store.ts). `codemap` updates the index.",
+    );
+  });
+
+  it("counts new files, but none that the index never has", () => {
+    const config = JSON.stringify({ include: ["src/**/*.ts"] });
+    const root = project({ ".codemap/config.json": config });
+    codemap(root);
+    writeProjectFiles(root, {
+      [STORE]: MOVED,
+      "src/new.ts": "getItem();\n",
+      "other/not-included.ts": "getItem();\n",
+      "src/dist/excluded.ts": "getItem();\n",
+    });
+    expect(ask(root).err).toContain(
+      "2 files are newer than the index, so `symbol_id` is NULL there (src/data/store.ts, src/new.ts).",
+    );
+  });
+});
+
 it.skipIf(!existsSync(PACKAGE) || Bun.which("node") === null)(
   "Node gives the same rows",
   () => {
