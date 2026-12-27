@@ -73,7 +73,7 @@ export default defineConfig({
 });
 ```
 
-Codemap never changes such a file. It adds to a `config.json` only with `codemap gate --init --write`.
+Codemap never changes such a file. `codemap gate --init --write` then only shows the gates, and you copy them. It writes them only into a `config.json`, and nothing else changes that file.
 
 ## Which files are read
 
@@ -98,7 +98,7 @@ If your repository contains built files in `dist`, name that folder in `excludeD
 
 Every folder with one of these names is left out then, also when Git tracks its files. The list replaces the default one. Folders that Git ignores stay out anyway, so you only name the others.
 
-[`codemap search`](/reference/cli#search) doesn't use the settings for files. It still finds a text in `dist`.
+[`codemap search`](/reference/cli#search) doesn't use the settings for files. It still finds a text in this `dist`, because Git tracks it.
 
 What it reads in each kind of file is in [Languages and limits](/start/languages-and-limits).
 
@@ -114,7 +114,7 @@ A change of a `tsconfig.json`, or of the parts of a `package.json` that decide w
 
 ## Files that something loads without an import
 
-A framework or tool loads some files by their name or folder. Codemap knows those of Next.js, SvelteKit, Astro, Nuxt, React Router, Remix and Storybook. Name yours:
+A framework or tool loads some files by their name or folder. Codemap knows those of Next.js, SvelteKit, Astro, Nuxt, React Router, Remix, Docusaurus and Storybook. Name yours:
 
 ```json
 { "entryFiles": ["db/migrations/**", "**/*.credentials.ts"] }
@@ -208,7 +208,7 @@ Without Git, name a JSON file with one object per file:
 ]
 ```
 
-Only `file_path` is required. `churn-complexity` sorts by `weighted_commits`, which is 0 without a value. `churn_trend` is `accelerating`, `stable` or `cooling`. The file takes the place of Git, so a file that it doesn't name has no history.
+Only `file_path` is required. `churn-complexity` sorts by `weighted_commits`, which is 0 without a value. `churn_trend` is `accelerating`, `stable`, `cooling` or `null`. The file takes the place of Git, so a file that it doesn't name has no history.
 
 You can write it from a complete clone of the same project:
 
@@ -242,7 +242,8 @@ An option of the command wins over a variable.
 | `CODEMAP_WORKER_RECYCLE_EVERY` | A worker is replaced after so many files, to free memory. Default: 250 |
 | `CODEMAP_DOWNLOAD_URL` | Where to download a [pinned version](/reference/install#pin-a-version). Default: the releases on GitHub |
 | `CODEMAP_DOWNLOAD_TIMEOUT_MS` | Longest time for that download. Default: 300000 |
-| `XDG_CACHE_HOME` | Where the downloads stay. Default: `~/.cache` |
+| `XDG_CACHE_HOME` | The folder for [what Codemap keeps outside of the project](/reference/install#outside-of-the-project). Default: `~/.cache`. On Windows it is always `%LOCALAPPDATA%` |
+| `NODE_DISABLE_COMPILE_CACHE` | `1`: keep no compiled code there |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | [A proxy for the download](/reference/install#behind-a-proxy). Node reads them only with `NODE_USE_ENV_PROXY=1` |
 
 The token of `codemap serve` has no variable. Use [`--token`](/reference/cli#serve).

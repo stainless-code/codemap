@@ -12,7 +12,7 @@ related:
   - /reference/mcp
 ---
 
-**You don't have to run anything after an edit.** Each command first looks which files changed, reads only those, and then answers. If there is no index yet, it makes one. The index is the file `.codemap/index.db`.
+**You don't have to run anything after an edit.** A command that asks about your code first looks which files changed, reads only those, and then answers. If there is no index yet, it makes one. Only `codemap search` needs none, because it reads the files themselves. The index is the file `.codemap/index.db`.
 
 After you installed other packages, run `codemap --full`. Codemap doesn't watch `node_modules`. The same command helps if an answer is clearly wrong.
 
@@ -59,9 +59,9 @@ Codemap can't read their functions and imports, so these are missing in every an
 
 ## Without automatic updates
 
-`"autoIndex": false` in the [settings](/reference/config), or `--no-auto-index` for one command, answers from the index as it is. That is for a CI job that builds the index once, for example.
+`"autoIndex": false` in the [settings](/reference/config), or `--no-auto-index` with `query`, `affected`, `gate` or `verify`, answers from the index as it is. That is for a CI job that builds the index once, for example.
 
-- **No index:** the command ends with `There is no index. Run codemap --full.` Do that, or take the setting out.
+- **No index:** the command says "There is no index" and names `codemap --full`. Run that, or take the setting out.
 - **An old index:** run `codemap` before you trust an answer. Commands such as `show` and `impact` warn you. `query` does so only when the index is from another commit, not for edits that you haven't committed.
 - **A running server** still follows your edits, but never makes a new index.
 
@@ -75,6 +75,7 @@ Codemap can't read their functions and imports, so these are missing in every an
 | --- | --- |
 | `pending_sync` | `true` while an update is waiting or running |
 | `commit_drift` | `true` when the index is from another commit than the one you are on |
-| `coverage` | `full`, or `partial` when only some files are in the index |
-| `resolution_coverage` | How many imports lead to a file. With few, lists of users have gaps |
+| `coverage.coverage` | `full`, or `partial` when only some files are in the index |
+| `coverage.indexed_files` | How many files are in the index, of `coverage.include_set_files` |
+| `resolution_coverage.unresolved_ratio` | The part of your own imports that lead to no file in the index, from 0 to 1. With many, lists of users have gaps |
 | `warning` | One sentence when something is off, else `null` |

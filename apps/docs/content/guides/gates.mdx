@@ -119,6 +119,6 @@ To see what a gate would count, ask its question first, for example `codemap que
 - **A pull request can't change its own gates.** They [come from the base branch](/reference/gates#limits-come-from-the-base-branch). When a pull request adds or changes one, the answer says what it will find after the merge.
 - **What was there before doesn't count** with `introduced`. A function that was over the limit and gets worse isn't new either.
 - **A renamed file can look new.** In 0.16.0, its old findings can count as introduced.
-- **A gate that can't run fails,** for example when it needs coverage and none is loaded. While a pull request adds it, the answer only says so.
+- **A gate that can't run stops the check,** and no other gate counts. That happens for example when it needs coverage and none is loaded. While a pull request adds it, the answer only says so.
 
 All settings, the counting rules and the formats are in [Gate settings](/reference/gates).

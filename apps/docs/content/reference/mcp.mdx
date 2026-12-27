@@ -22,7 +22,16 @@ A program that speaks HTTP gets the same tools from [`codemap serve`](#over-http
 
 ## Tools
 
-The arguments are the options of the command with the same name, written with `_`.
+Most arguments are the options of the command with the same name, written with `_`. These have another name:
+
+| Argument | Option |
+| --- | --- |
+| `intent` of `context` | `--for` |
+| `ignore_case`, `whole_word`, `context` of `search` | `-i`, `-w`, `-C` |
+| `include_codebase_map: false` of `context` | `--no-codebase-map` |
+| `commit_message` of `apply` | `--commit` |
+| `text` of `verify` | `--doc`, but the text itself and not a path |
+| `surface` of `verify` | `--surface`, but the content and not a path |
 
 {/* generated: tools */}
 
@@ -79,7 +88,7 @@ Only `apply` changes your files, and it needs `yes: true`. The tools for saved l
 { "texts": ["Cannot read", "Cannot find"], "only": "code", "in": "packages/core" }
 ```
 
-It needs no index. An answer of more than 10,000 lines is refused.
+It needs no index. Without `limit`, the answer is short and says how much is missing. One with more than 10,000 lines is refused, for example with `"limit": -1`.
 
 With `texts`, `query` searches the files too, and your SQL reads every line from the table [`hits`](/reference/cli#the-table-hits):
 
@@ -212,11 +221,11 @@ A web page can't use it: requests with a foreign `Origin` or `Host` are refused.
 
 | Status | Meaning |
 | --- | --- |
-| 200 | An answer. It can be empty, as `{"matches": []}` for a name that doesn't exist |
-| 400 | Something in the request is wrong, for example the SQL or an argument |
+| 200 | An answer. It can be empty, as `{"matches": []}` when `show` doesn't find the name |
+| 400 | Something in the request is wrong, for example the SQL, an argument, or a name that `impact` doesn't find |
 | 401 | The token is missing or wrong |
 | 403 | The request came from a web page |
-| 404 | No such tool, recipe, saved list or route |
+| 404 | No such tool, recipe, saved list, resource or route |
 | 500 | An error in Codemap |
 | 503 | [The index is being built](/concepts/index-lifecycle#the-first-question-of-a-server). Try again after the seconds in `Retry-After` |
 

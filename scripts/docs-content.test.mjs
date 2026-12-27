@@ -2,10 +2,12 @@ import { describe, expect, it } from "bun:test";
 
 import {
   commandProblems,
+  fieldProblems,
   guideWords,
   headProblems,
   linksIn,
   nextVersion,
+  optionProblems,
   proseProblems,
   referenceProblems,
   runnerProblems,
@@ -209,6 +211,63 @@ describe("the page of all commands", () => {
     expect(problems(complete.replace("codemap deprecated", ""))).toHaveLength(
       1,
     );
+  });
+});
+
+describe("options that no command has", () => {
+  const table = (cell) =>
+    `\`codemap deprecated\`\n\n## codemap\n--full --with-clones\n\n## impact\n\n| Option | Meaning |\n| --- | --- |\n| \`--depth <N>\` | Steps |\n| ${cell} | Text |\n`;
+  const reference = {
+    help: "  --full  Text",
+    commands: new Map([
+      ["impact", "  --depth <N>  Text"],
+      ["deprecated", ""],
+    ]),
+    recipes: [],
+  };
+
+  it("finds one in the table of a command", () => {
+    const problems = (cell) =>
+      referenceProblems(page({ body: table(cell) }), reference);
+    expect(problems("`--depth 0`")).toEqual([]);
+    expect(problems("`--frobnicate <N>`")).toEqual([
+      "impact has no --frobnicate",
+    ]);
+    expect(problems("`--full`")).toEqual(["impact has no --full"]);
+  });
+
+  it("finds one in the text of any page, and leaves those of Git alone", () => {
+    const problems = (body) => optionProblems(page({ body }), reference);
+    expect(problems("Use `--depth 1`, or `git clone --filter=x`.")).toEqual([]);
+    expect(problems("Use `--frobnicate`.")).toEqual([
+      "no command has --frobnicate",
+    ]);
+  });
+});
+
+describe("fields of a JSON answer", () => {
+  const answers = [{ summary: { tests: 1, coverage: { coverage: "full" } } }];
+  const problems = (field, text) =>
+    fieldProblems(
+      page({
+        body: `## affected\n\n| Field | Meaning |\n| --- | --- |\n| \`${field}\` | ${text} |\n`,
+      }),
+      { heading: "affected", at: ["summary"], answers },
+    );
+
+  it("accepts fields that an answer has", () => {
+    expect(problems("tests", "How many")).toEqual([]);
+    expect(problems("coverage.coverage", "`full` or `partial`")).toEqual([]);
+    expect(problems("coverage", "`coverage` is `full`")).toEqual([]);
+  });
+
+  it("finds a field that no answer has, and an object told as a value", () => {
+    expect(problems("test_count", "How many")).toEqual([
+      "no answer has the field test_count (affected)",
+    ]);
+    expect(problems("coverage", "`full` or `partial`")).toEqual([
+      "coverage is an object with coverage, and the text names none of them (affected)",
+    ]);
   });
 });
 

@@ -53,7 +53,7 @@ codemap gate --init --write
 | Every gate is within its limit: `pass` | 0 |
 | Only gates with `warning` or `note` are over their limit: `warn` | 0 |
 | A gate with `error` is over its limit: `fail` | 1 |
-| A gate can't run, whatever its level | 1 |
+| [A gate can't run](#gates-that-cant-see-anything), whatever its level | 1 |
 | The config is invalid, `--base` is missing or unknown | 1 |
 
 In the GitHub Action, `fail-on: warning` also fails the check for a `warning`.
@@ -141,7 +141,7 @@ Without `--base`, the config and the recipes of your working tree count.
 
 `codemap gate --base` never runs a `config.ts` or `config.js` of the pull request. It reads the new limits from the text of the file, which works for plain values in `export default { … }`, with or without `defineConfig`. For a value from a variable, an import or a function, the answer says that it can't tell what changed.
 
-All other commands run the config of the checkout, also `codemap changes`, `codemap query` and `codemap gate` without `--base`. [What follows from that](#pull-requests-you-dont-trust).
+The other commands that read your code run the config of the checkout: `codemap changes`, `codemap query`, `codemap search` and the rest, also `codemap gate` without `--base`. [What follows from that](#pull-requests-you-dont-trust).
 
 With `--base`, the version at the merge base does run, on a copy of that commit. It can import files of your repository, the modules of Node and `@stainless-code/codemap`, but no other installed package.
 
@@ -171,7 +171,7 @@ fail  Unused exports (error)  392 found, your limit is 0
 
 ## Gates that can't see anything
 
-A gate fails, whatever its `level`, when Codemap doesn't have what the question needs:
+When one gate can't run, the whole run stops, whatever its `level`. You get the reason and exit code 1, and no result for the other gates. With `--json`, the answer is only `{"error": "…"}`, without `status` and `gates`. That happens when Codemap doesn't have what the question needs:
 
 - `clones` is asked, and the detection of copied code is off.
 - No coverage is loaded, or there is no Git history.
@@ -202,7 +202,7 @@ In your own SQL, a table after `LEFT JOIN` may be empty. `exported-functions-wit
 }
 ```
 
-- **JSON:** `counted` is there when several rows are one finding. `warnings` has the messages, and `actions` says what the recipe suggests for its rows.
+- **JSON:** `counted` is there when several rows are one finding. `warnings` has the messages, and `actions` says what the recipe suggests for its rows. Without any gate, `status` is `pass` too, and `generalWarning` says why.
 - **`changes`** is there with `--base`. Each entry of `gates` has `name` and `change` (`added`, `removed` or `changed`), the changed `settings` as `{setting, from, to}`, and `after_merge` with the count or an `error`. `settings` names the other settings that differ. `sql`, `message` and `recipe_file`, the project recipe behind the gate, come without `from` and `to`. When a config can't be read without running it, `changes` is `{unread}` with the reason.
 - **SARIF 2.1.0** has the findings of each failed gate, with its level, its count and its limit. What the pull request does to the gates is in `toolConfigurationNotifications`.
 - **Annotations** are the lines that GitHub shows in a pull request.

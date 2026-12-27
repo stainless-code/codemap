@@ -62,7 +62,16 @@ In a subfolder, Codemap doesn't see the pin and runs its own version, without a 
 - **The GitHub Action** has its own setting `version`, which wins over the pin.
 - **Only versions from 0.12 on** can be pinned. For an older one you get an error that says how to install it.
 
-The downloads are in `~/.cache/codemap/versions`, on Windows in `%LOCALAPPDATA%\codemap\versions`, with a folder per system and version. Codemap doesn't delete old ones. You can.
+### Outside of the project
+
+Codemap keeps two things in `~/.cache/codemap`, on Windows in `%LOCALAPPDATA%\codemap`:
+
+- **`versions`:** the downloaded versions, with a folder per system and version.
+- **`compiled`:** its own code in the form that Node starts faster, about 1 MB for each version. `NODE_DISABLE_COMPILE_CACHE=1` turns this off.
+
+Codemap deletes nothing there. You can, at any time.
+
+In a container without a home folder, a pinned version can't be downloaded. Codemap then says which variable to set: `HOME` or `XDG_CACHE_HOME`.
 
 ## Behind a proxy
 
@@ -109,4 +118,4 @@ The scripts also take out what they added to your PATH. If you chose another fol
 curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_INSTALL=/your/folder sh -s -- --uninstall
 ```
 
-The downloads of pinned versions stay. Delete `~/.cache/codemap`, on Windows `%LOCALAPPDATA%\codemap`.
+At the end, delete the folder [outside of the project](#outside-of-the-project): `~/.cache/codemap`, on Windows `%LOCALAPPDATA%\codemap`.

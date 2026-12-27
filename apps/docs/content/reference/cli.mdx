@@ -26,7 +26,7 @@ related:
 
 These options work with every command: `--root <dir>` for another project folder, `--config <file>`, `--state-dir <dir>` for another folder than `.codemap`, and `--help`. `codemap version` prints the version.
 
-The exit code is 0 when a command did its work, also when it found nothing, and 1 after an error. The sections name what differs.
+The exit code is 0 when a command did its work, and 1 after an error. An empty list is no error. A name or file that `show`, `impact` or `file` doesn't know is one. The sections name what else differs.
 
 ## codemap
 
@@ -82,7 +82,7 @@ Who uses a function, class or file, and what it uses itself. Guide: [Who uses th
 | `--direction <d>` | `up` for what uses it, `down` for what it uses, `both` (default) |
 | `--depth <N>` | How many steps to follow. Default: 3, and 0 for no limit |
 | `--in <path>` | The definition in this file or folder, when several have the name |
-| `--via <way>` | `calls`, `imports`, `dependencies` or `all`. Default: calls for a name, files for a path |
+| `--via <way>` | `calls`, `imports`, `dependencies` or `all`. Default: `calls` for a name, `dependencies` and `imports` for a file |
 | `--skip-via-base` | Leave out callers that only call an interface or a base class |
 | `--limit <N>` | At most N rows. Default: 500 |
 | `--summary` | Only the numbers |
@@ -92,12 +92,12 @@ Who uses a function, class or file, and what it uses itself. Guide: [Who uses th
 
 ### Is the list complete? \{#lookups--graphs\}
 
-`terminated_by` says how far to trust it:
+`summary.terminated_by` says how far to trust it:
 
 | Value | Meaning |
 | --- | --- |
 | `exhausted` | Codemap knows of no missing call |
-| `callers_may_be_missing` | `possible_calls` lists places to look at, such as `workflowService.delete()` on an object whose class Codemap can't tell |
+| `callers_may_be_missing` | `possible_calls.places` lists places to look at, such as `workflowService.delete()` on an object whose class Codemap can't tell |
 | `not_everything_checked` | No such call was found. `not_checked` says what could still hide one, for example a function that is passed on without a call |
 | `depth`, `limit` | The list ended at `--depth` or `--limit` |
 
@@ -123,8 +123,8 @@ Where something is defined, with its parameters. The name has to be exact. If no
 | Option | Meaning |
 | --- | --- |
 | `--source` | Also the code. `[STALE]` means that the file changed since it was read, `[MISSING]` that it is gone |
-| `--kind <kind>` | Only `function`, `class`, `const` and so on |
-| `--in <path>` | Only in this file or folder |
+| `--kind <kind>` | Only `function`, `class`, `const` and so on. Not with `--query`: write `kind:` there |
+| `--in <path>` | Only in this file or folder. Not with `--query`: write `path:` there |
 | `--query <q>` | Search by parts, see below |
 | `--print-sql` | With `--query`: print the SQL and stop |
 | `--json` | JSON: `matches`, and `disambiguation` when there are several |
@@ -153,7 +153,7 @@ Every line with one of the texts, and the function it is in. Guide: [Find a text
 
 It never builds or updates an index. An index makes it faster, and counts only for files that haven't changed since. A text that starts with `-` goes after `--`, as in `codemap search -- --with-tests`. The exit code is 0, also when nothing was found, and 1 after an error.
 
-- **The answer stays short.** Up to 50 hits are all shown. Of more, you see up to 50 in code, 10 in tests and 10 in other files, and 3 per function. Without `--limit`, it has fewer than 10,000 characters. Lines that aren't shown are counted per folder.
+- **The answer stays short.** Up to 50 hits are all shown. Of more, you see up to 50 in code, 10 in tests and 10 in other files, and 3 per function. With `--only`, it is up to 50 in that section. Without `--limit`, it has fewer than 10,000 characters. Lines that aren't shown are counted per folder.
 - **Tests** are files in a folder such as `test` or `__tests__`, or with a name such as `a.spec.ts`. With an index, it is every file with a test in it.
 - **`a > b` as the name of a function** means that `b` is inside `a` and has no entry in the index. Use `a` for `codemap impact`. `<module>` is the top level of a file.
 - **Generated files,** such as minified code, are named without their lines.
@@ -165,15 +165,15 @@ It never builds or updates an index. An index makes it faster, and counts only f
 | --- | --- |
 | `lines`, `files` | How many there are in all |
 | `shown` | Number of `hits` |
-| `sections` | The numbers of `code`, `tests` and `other`, and in `not_shown` what is missing, per folder |
+| `sections` | A list with one object per `section` (`code`, `tests`, `other`): `lines`, `files`, and in `not_shown` what is missing |
 | `hits` | `file_path`, `line_start`, `column_start` and `column_end` (from 0, the end isn't included), `text`, `section` and `symbol` |
 | `hits[].symbol` | `name`, `kind`, `inside` (what is around it, or `null`), `line_start`, `line_end`. `null` outside of a function |
-| `hits[].symbol.indexed_as` | Only for a function without an entry in the index: the one around it that has an entry, or `null` |
-| `hits[].cut` | Only on a long line: where `text` starts in it, and its length |
-| `hits[].before`, `after` | The lines around it, with `-C` |
-| `hits[].more_in_symbol` | More lines of the same function that aren't shown |
+| `hits[].symbol.indexed_as` | Only for a function without an entry in the index: the one around it that has an entry, with `name`, `kind` and its lines, or `null` |
+| `hits[].cut` | Only on a long line: `column_start` says where `text` starts in it, `line_length` how long it is |
+| `hits[].before`, `hits[].after` | The lines around it, with `-C` |
+| `hits[].more_in_symbol` | Lines of the same function that aren't shown: how many (`lines`) and the `first_lines` |
 | `searched_files` | Number of text files that were read |
-| `any_case` | Only without a hit: the numbers when the case doesn't count |
+| `any_case` | Only without a hit: `lines` and `files` when the case doesn't count |
 | `left_out` | `binary` (a number), and the paths in `repositories`, `links`, `pipes`, `generated`, `too_big`, `unreadable`, `not_utf8`, `too_slow` |
 | `unparsed` | Files with a syntax error, whose functions are unknown |
 | `languages_without_functions` | Endings of code files in `hits` whose functions are unknown, such as `.vue` |
@@ -271,7 +271,7 @@ Without a path, `--stdin` or `--changed-since`, it takes what you haven't commit
 | `tests` | Number of rows in `matches` |
 | `max_depth_reached` | The longest way that was followed, counting every file |
 | `terminated_by` | `exhausted`: every import was followed. `depth`: `max_depth` left files unvisited. `unresolved`: an import couldn't be checked against a deleted file, or a `package.json` couldn't be read |
-| `coverage` | How much of the project is in the index. Without an index, Codemap reads only the changed files and what imports them, and this says `partial` |
+| `coverage.coverage` | `full`, or `partial` when only some files are in the index. Without an index, Codemap reads only the changed files and what imports them |
 | `warnings` | Only when a path or an entry of `testReads` leads nowhere |
 
 Over MCP the summary is the last content block, with `@codemap/affected_summary` in front. Over HTTP it is the header `X-Codemap-Affected-Summary`.
@@ -323,16 +323,18 @@ What a branch changed, who uses it, how big it is, and which tests reach it. Gui
 
 The change starts where the branch left `--base` and ends with the files on your disk. There is one entry for each function, class, component, type and constant at the top level of a file, and for each method. Declarations in test files aren't listed.
 
+With `--json`, the entries are in `list`. `left_out` says how many `--limit` cut off.
+
 | Fact | JSON | Meaning |
 | --- | --- | --- |
-| Changed | `change` | `added`, `changed`, `removed` or `moved`. Comments and blank lines alone are only counted, in `only_comments` |
+| Changed | `change` | `added`, `changed`, `removed` or `moved`. Comments and blank lines alone are only counted, in `declarations.only_comments` |
 | Moved | `moved_from` | Same name and kind in another file, with at least half of its lines, or in a file that Git calls renamed |
 | Renamed | `renamed_from` | Only for a class with methods. A function with another name is one removed and one added |
 | Other signature | `signature_changed` | Parameters, return type, type parameters or base class differ |
-| Uses | `used_in` | Files that call or name it, without tests and imports. `files_outside_change` counts those that the change doesn't touch. `through` names the base class or interface whose uses count too |
-| Possible uses | `possible_uses` | Calls of that name on an unknown class, or files that take the whole module |
-| Size | `lines`, `cognitive_complexity` | Before and now. `position_pct` is the [part of all functions](#numbers-with-context) with a smaller value |
-| Tests | `used_in.test_files`, `nearest_test` | Tests that use it, or else the test with the shortest way of imports to its file |
+| Uses | `used_in` | `places` has each place that calls or names it, with `file_path` and `line_start`, without tests and imports. `files_outside_change` counts the files that the change doesn't touch. `through` names the base class or interface whose uses count too |
+| Possible uses | `possible_uses` | Calls of that name on an unknown class, or files that take the whole module. `count` says how many, and `first` has some of the places |
+| Size | `lines`, `cognitive_complexity` | `base` and `now`. `position_pct` is the [part of the functions](#numbers-with-context) outside of tests with a smaller value |
+| Tests | `used_in.test_files`, `nearest_test` | Tests that use it, or else the test with the shortest way of imports to its file: its `file_path`, and how many `imports` away it is |
 | Coverage | `coverage_pct` | From a [coverage report](/guides/coverage-churn), else `null` |
 | Exports | `export`, `package_entries` | Whether its file exports it, and which entries of a package do |
 
@@ -350,7 +352,7 @@ Beside the list, JSON has:
 | `import_cycles` | New import cycles. Type imports don't count |
 | `declared_packages` | Packages that a `package.json` gained or lost |
 | `lost_last_use` | Exports and files that something used before and nothing uses now |
-| `unknown` | What Codemap couldn't look at |
+| `unknown` | What Codemap couldn't look at, such as `unresolved_imports`, files that are `not_parsed`, or coverage (`is_coverage_measured`) |
 
 ### Packages that came or went
 
@@ -440,7 +442,7 @@ Runs your SQL on [the tables](/concepts/schema-overview), or one of the [recipes
 | `--no-auto-index` | Read the index as it is, and build none |
 | `--surface <file>` | [Rows that a review can cite](#verify) |
 | `--with-row-keys` | Add `row_key`, which says [what makes a row the same](/reference/own-recipes#which-rows-are-the-same) |
-| `--print-sql <id>` | Print the SQL of a recipe and stop |
+| `--print-sql <id>` | Print the SQL of a recipe and stop. With `--position`, that of the whole calculation |
 | `--print-plan` | Name the files that the recipe needs, and stop |
 
 Messages go to stderr, so stdout has only the rows.
@@ -509,7 +511,7 @@ Index coverage: partial — 3 of 5210 files indexed (scoped to usePermissions).
 
 These are `codemap show <name>`, `codemap affected`, the recipe `unused-imports` with `in_file`, and `find-references`, `find-call-sites`, `find-import-sites` without `module`, and `find-jsx-usages`. The rows are the same as with a full index.
 
-The first question that needs the whole project builds the full index. `--print-plan` names the files without reading them, or says `full`.
+The first question that needs the whole project builds the full index. `--print-plan` names these files without building an index, or says `full`.
 
 ### Several queries at once
 
@@ -518,7 +520,7 @@ echo '{"statements":["SELECT 1","SELECT COUNT(*) AS n FROM symbols"]}' | codemap
 codemap query batch --file queries.json --summary
 ```
 
-A statement can also be an object with `sql`, `summary`, `changed_since` and `group_by`. For all of them at once, use the options `--summary` or `--no-summary`, `--changed-since`, `--group-by` and `--compact`.
+The queries come from `--stdin` or `--file`, one of them is required. A statement can also be an object with `sql`, `summary`, `changed_since` and `group_by`. For all of them at once, use the options `--summary` or `--no-summary`, `--changed-since`, `--group-by`, `--no-auto-index` and `--compact`.
 
 ### Saved lists
 
@@ -614,11 +616,15 @@ An id is `sig_` and 32 characters. Copy it whole: Codemap reports most broken on
 
 ### The file of `--surface`
 
-It is JSON with `version`, `recipe`, `params`, `param_order`, `index`, `row_count` and `rows`. Each row has:
+It is JSON with `version`, `recipe`, `params`, `param_order`, `index`, `row_count` and `rows`. Each entry of `rows` has:
 
-- **`signal_id`:** made of the recipe, its parameters and [what makes the row the same](/reference/own-recipes#which-rows-are-the-same). It stays the same when only the line moves.
-- **`evidence_hash`:** made of the row's values and the content of the files it names. It changes with every edit of these files.
-- **`files`:** those files, each with its hash.
+| Field | Meaning |
+| --- | --- |
+| `row` | The row itself, with the columns of the recipe, such as `path` |
+| `signal_id` | Made of the recipe, its parameters and [what makes the row the same](/reference/own-recipes#which-rows-are-the-same). It stays the same when only the line moves |
+| `evidence_hash` | Made of the row's values and the content of the files it names. It changes with every edit of these files |
+| `row_key` | What makes the row the same, as text |
+| `files` | The files it names, each with `path` and `content_hash` |
 
 With the same index, the same command writes the same bytes. Keep the file in `.codemap/surfaces/` or outside of the project. It doesn't go together with `--ephemeral`, `--summary`, `--group-by` and saved lists.
 
@@ -671,7 +677,7 @@ codemap ingest-coverage coverage/coverage-final.json
 
 Loads a coverage report into the index. The index has to exist. Guide: [Find complex code that no test reaches](/guides/coverage-churn).
 
-It reads Istanbul JSON (`coverage-final.json`), LCOV (`lcov.info`), a folder with one of them, and with `--runtime` a folder of `NODE_V8_COVERAGE`. `--json` prints how many files and functions it loaded. `unmatched_files` counts files of the report that aren't in the index. When none belongs to the project, nothing is loaded.
+It reads Istanbul JSON (`coverage-final.json`), LCOV (`lcov.info`), a folder with one of them, and with `--runtime` a folder of `NODE_V8_COVERAGE`. `--json` prints in `ingested` how many `files` and `symbols` it loaded. `skipped.unmatched_files` counts files of the report that aren't in the index. When none belongs to the project, nothing is loaded.
 
 ## agents
 

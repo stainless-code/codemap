@@ -50,7 +50,7 @@ These are for `mode: recipe`, and `group-by` also for `command`:
 | `baseline` | The name of a [saved list](/reference/cli#saved-lists) to compare with |
 | `group-by` | `owner`, `directory` or `package` |
 
-`command` takes everything after `codemap`. When it is set, `mode` and `recipe` have no effect. Set `format` to the same as in the command, because the Action doesn't read it from there:
+`command` takes everything after `codemap`. When it is set, `mode`, `recipe`, `params`, `baseline`, `base` and `changed-since` have no effect. Set `format` to the same as in the command, because the Action doesn't read it from there:
 
 ```yaml
 - uses: stainless-code/codemap@v0

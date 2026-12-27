@@ -35,7 +35,7 @@ const { rows } = await codemap.queryAsync(
 | Call | What it does |
 | --- | --- |
 | `queryAsync(sql)` | Updates the index and runs your SQL. Gives `{ rows, index_freshness }` |
-| `query(sql)` | Runs your SQL on the index as it is, and gives the rows at once |
+| `query(sql)` | Runs your SQL on the index as it is, and returns the list of rows itself, not `{ rows }` |
 | `index({ mode })` | Updates the index: `"incremental"` (default), `"full"`, or `"files"` with `files: ["src/a.ts"]`. `quiet: true` prints nothing |
 | `gate({ base })` | Checks your [gates](/reference/gates), and gives the same as `codemap gate --json`. With `format: "markdown"`, `"sarif"` or `"annotations"` it gives a text |
 | `close()`, `closeAsync()` | Throw away an index in memory |

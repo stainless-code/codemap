@@ -15,12 +15,14 @@ import { header, sidebar } from "../navigation";
 import { questions, facts, limits, places } from "../pages/_home/content";
 import {
   commandProblems,
+  fieldProblems,
   GENERATED_PAGE,
   GUIDE_WORDS,
   guideWords,
   headProblems,
   linksIn,
   nextVersion,
+  optionProblems,
   proseProblems,
   referenceProblems,
   runnerProblems,
@@ -28,6 +30,7 @@ import {
 } from "./content-rules";
 import type { Cli, Page } from "./content-rules";
 import { withGeneratedParts } from "./generated";
+import { readAnswers } from "./real-answers";
 
 /** Set by Codemap itself, or only for our own measurements. */
 const INTERNAL_VARIABLES = new Set([
@@ -214,7 +217,7 @@ function checkSettings(): void {
   }
 }
 
-const cli = await readCli();
+const [cli, answers] = await Promise.all([readCli(), readAnswers()]);
 const next = versionOfDeploy();
 const guides = sidebar.find((group) => group.label === "Guides")!.items;
 
@@ -222,6 +225,16 @@ checkNavigation();
 checkUnique("title");
 checkUnique("description");
 checkSettings();
+for (const [route, described] of [
+  ["/reference/cli", answers.cli],
+  ["/concepts/index-lifecycle", answers.lifecycle],
+] as const) {
+  const page = pages.find((candidate) => candidate.route === route)!;
+  report(
+    route,
+    described.flatMap((table) => fieldProblems(page, table)),
+  );
+}
 report(
   "/reference/cli",
   referenceProblems(
@@ -234,6 +247,7 @@ for (const page of pages) {
     ...headProblems(page),
     ...proseProblems(page),
     ...commandProblems(page, cli),
+    ...optionProblems(page, cli),
     ...runnerProblems(page),
     ...versionProblems(page, next),
     ...(withGeneratedParts(page.body) === page.body

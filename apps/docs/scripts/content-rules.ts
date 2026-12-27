@@ -261,7 +261,7 @@ const NOT_IN_HELP: Record<string, string[]> = {
 const optionsIn = (text: string): string[] =>
   [...text.matchAll(/(?<![\w-])--?[a-z][\w-]*/gi)].map(([option]) => option);
 
-/** Every command has a heading, and below it every option of its help and no other. */
+/** Every command has a heading, and the tables below it have exactly the options of its help. */
 export function referenceProblems(page: Page, cli: Cli): string[] {
   const sections = new Map(
     page.body
@@ -269,36 +269,136 @@ export function referenceProblems(page: Page, cli: Cli): string[] {
       .slice(1)
       .map((text) => [text.slice(0, text.indexOf("\n")), text]),
   );
-  return [["codemap", cli.help] as const, ...cli.commands].flatMap(
-    ([name, help]) => {
-      if (PASS_ON_TO_QUERY.has(name) || name === "version") {
-        return page.body.includes(`\`codemap ${name}\``)
-          ? []
-          : [`doesn't name the command ${name}`];
-      }
-      const text = sections.get(name.split(" ")[0]!);
-      if (text === undefined) return [`no heading for the command ${name}`];
-      const known = [
-        ...[...help.matchAll(/^ {2}(-.*?)(?: {2,}|$)/gm)].flatMap((match) =>
-          optionsIn(match[1]!),
-        ),
-        ...(NOT_IN_HELP[name] ?? []),
-      ].filter((option) => !GLOBAL_OPTIONS.has(option));
-      const missing = known.filter((option) => !mentions(text, option));
-      const inHelp = (NOT_IN_HELP[name] ?? []).filter((option) =>
-        mentions(help, option),
-      );
-      return [
-        ...[...new Set(missing)].map(
-          (option) => `${name} doesn't name ${option}`,
-        ),
-        ...inHelp.map(
+  const commands = [["codemap", cli.help] as const, ...cli.commands];
+  const missing = commands.flatMap(([name, help]) => {
+    if (PASS_ON_TO_QUERY.has(name) || name === "version") {
+      return page.body.includes(`\`codemap ${name}\``)
+        ? []
+        : [`doesn't name the command ${name}`];
+    }
+    const text = sections.get(name.split(" ")[0]!);
+    if (text === undefined) return [`no heading for the command ${name}`];
+    const forgotten = NOT_IN_HELP[name] ?? [];
+    const options = [
+      ...[...help.matchAll(/^ {2}(-.*?)(?: {2,}|$)/gm)].flatMap((match) =>
+        optionsIn(match[1]!),
+      ),
+      ...forgotten,
+    ];
+    return [
+      ...[...new Set(options)]
+        .filter(
+          (option) => !GLOBAL_OPTIONS.has(option) && !mentions(text, option),
+        )
+        .map((option) => `${name} doesn't name ${option}`),
+      ...forgotten
+        .filter((option) => mentions(help, option))
+        .map(
           (option) =>
             `the help of ${name} names ${option} now: take it out of NOT_IN_HELP`,
         ),
-      ];
-    },
-  );
+    ];
+  });
+  const invented = [...sections].flatMap(([title, text]) => {
+    const own = commands.filter(([name]) => name.split(" ")[0] === title);
+    if (own.length === 0) return [];
+    const known = own
+      .map(([name, help]) => `${help} ${NOT_IN_HELP[name]?.join(" ") ?? ""}`)
+      .join(" ");
+    return [...text.matchAll(/^\| (.*?) \|/gm)]
+      .flatMap(([, cell]) => [...cell!.matchAll(/`(-[^`]*)`/g)])
+      .flatMap(([, code]) => optionsIn(code!))
+      .filter((option) => !mentions(known, option))
+      .map((option) => `${title} has no ${option}`);
+  });
+  return [...missing, ...invented];
+}
+
+/** `git clone --filter` */
+const OF_OTHER_PROGRAMS = new Set(["--filter"]);
+
+/** An option in the text that no command has. */
+export function optionProblems(page: Page, cli: Cli): string[] {
+  const known = [
+    cli.help,
+    ...cli.commands.values(),
+    ...Object.values(NOT_IN_HELP).flat(),
+  ].join("\n");
+  return page.body
+    .replace(FENCE, "")
+    .replace(GENERATED, "")
+    .split("`")
+    .filter((code, index) => index % 2 === 1 && code.startsWith("-"))
+    .flatMap(optionsIn)
+    .filter(
+      (option) => !OF_OTHER_PROGRAMS.has(option) && !mentions(known, option),
+    )
+    .map((option) => `no command has ${option}`);
+}
+
+/** One table that describes a JSON answer, and where in the answer its fields are. */
+export interface Described {
+  heading: string;
+  at: string[];
+  answers: unknown[];
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function valuesAt(value: unknown, path: string[]): unknown[] {
+  if (Array.isArray(value))
+    return value.flatMap((item) => valuesAt(item, path));
+  if (path.length === 0) return [value];
+  const [name, ...rest] = path as [string, ...string[]];
+  if (!isObject(value) || !(name in value)) return [];
+  const inner = value[name];
+  return rest.length === 0 ? [inner] : valuesAt(inner, rest);
+}
+
+/** Fields that no real answer has, and objects whose own fields the text leaves out. */
+export function fieldProblems(
+  page: Page,
+  { heading, at, answers }: Described,
+): string[] {
+  const section = page.body
+    .split(/^##+ /m)
+    .find((text) => text.startsWith(`${heading}\n`));
+  const rows = [
+    ...(section ?? "").matchAll(
+      /^\|[^\n]*\b(?:JSON|Field)\b[^\n]*\n\| ---[^\n]*\n((?:\|[^\n]*\n)+)/gm,
+    ),
+  ].flatMap(([table, body]) => {
+    const column = table
+      .split("\n")[0]!
+      .split(" | ")
+      .findIndex((cell) => /JSON|Field/.test(cell));
+    return body!
+      .trim()
+      .split("\n")
+      .map((row) => ({ row, cell: row.split(" | ")[column]! }));
+  });
+  if (rows.length === 0) return [`no table of fields under "${heading}"`];
+  return rows.flatMap(({ row, cell }) => {
+    const names = [...cell.matchAll(/`([^`]+)`/g)].map(([, name]) => name!);
+    return names.flatMap((name) => {
+      const path = name.replaceAll("[]", "").split(".");
+      const found = at.flatMap((start) =>
+        answers.flatMap((answer) =>
+          valuesAt(answer, [...start.split(".").filter(Boolean), ...path]),
+        ),
+      );
+      if (found.length === 0)
+        return [`no answer has the field ${name} (${heading})`];
+      const inner = found.filter(isObject).flatMap(Object.keys);
+      return inner.length > 0 &&
+        !inner.some((key) => row.replace(cell, "").includes(`\`${key}\``))
+        ? [
+            `${name} is an object with ${[...new Set(inner)].join(", ")}, and the text names none of them (${heading})`,
+          ]
+        : [];
+    });
+  });
 }
 
 /** After an install into the project, the shell finds `npx codemap` and not `codemap`. */
