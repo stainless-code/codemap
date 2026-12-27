@@ -2,11 +2,9 @@
 "@stainless-code/codemap": minor
 ---
 
-**After a large `git pull`, an update is never much slower than a new index.** In n8n (36,000 files) an update after 1,000 changed files took over 8 minutes on a laptop, while a new index takes 3. Now it takes 1:40.
+**After a large `git pull`, codemap makes a new index when that is faster.** In n8n (38,000 files) an update after 3,000 changed files took 10 minutes on a laptop. Now the same command makes a new index, in less than 4.
 
-- Codemap makes a new index when the changed files hold a tenth of all bytes or more, and always updates fewer than 50 files. Before, it waited for a third of all files. The copy for a new worktree and the base of a gate follow the same rule.
-- Deleting JSX elements no longer looks through all of them: 3,000 changed files in cal.com took 393 billion processor instructions, now 270.
-- Counting commits per file takes 1 s instead of 15 s after 500 changed files in cal.com.
-- A changed type reaches only the calls that go through it, not every file that imports from the same `index.ts`.
+- The measure is the size of the changed files: from a tenth of all bytes on, codemap makes a new index. Fewer than 50 files are always updated. Before, it waited for a third of the number of files. The copy for a new worktree and the base of a gate follow the same rule.
+- Updates that stay updates are faster too: 5 s instead of 8 s after 100 changed files in cal.com. Codemap no longer looks through all JSX elements for each deleted one, asks Git for the history in one go, and follows a changed type only to the calls that go through it.
 
 The next command builds the index again by itself.
