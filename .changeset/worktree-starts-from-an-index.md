@@ -2,7 +2,7 @@
 "@stainless-code/codemap": minor
 ---
 
-**A new Git worktree starts from an index that exists.** The first command copies the index of another worktree and updates what differs. In a new worktree of n8n (36,000 files) on the same commit it takes 8 s instead of almost 3 minutes, on a laptop that was also doing other work.
+**A new Git worktree starts from an index that exists.** The first command copies the index of another worktree and updates what differs. In a new worktree of n8n (38,000 files) on the same commit it takes 13 s instead of 2 minutes and 19 s on a laptop.
 
 - The result has the same rows as a full index, also when the worktrees differ in files, `package.json`, `tsconfig.json` or installed packages.
 - Saved baselines and coverage stay in the worktree where they were recorded.
