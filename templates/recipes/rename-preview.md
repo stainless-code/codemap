@@ -77,7 +77,7 @@ Several rows may land on one line (`fn(fn(x))`; an import specifier can share a 
 
 ## What `codemap rename` refuses
 
-These stop the run with an error and change nothing. The same holds for `codemap apply rename-preview`, MCP and HTTP. `codemap query --recipe rename-preview` only returns rows and does not check. `codemap apply --rows` and its MCP and HTTP twin write exactly the rows they get, without these checks.
+These stop the run with an error and change nothing. The same holds for `codemap apply rename-preview`, MCP and HTTP. `codemap query --recipe rename-preview` returns the rows it finds, and a message with the reason when one of these holds. `codemap apply --rows` and its MCP and HTTP twin write exactly the rows they get, without these checks.
 
 - A new name that is not valid, is a reserved word, or already means something else in the same scope, in an edited file, in a barrel that exports the symbol, or in another TypeScript file without imports and exports. A type and a value may share a name.
 - An old name, `define_in` file or `kind` that does not exist, and a path outside the project.

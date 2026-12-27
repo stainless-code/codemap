@@ -161,7 +161,11 @@ describe("codemap recipes", () => {
       expect.objectContaining({
         id: "find-call-sites",
         category: expect.any(String),
-        params: [expect.objectContaining({ name: "callee" })],
+        params: [
+          expect.objectContaining({ name: "callee" }),
+          expect.objectContaining({ name: "path_prefix" }),
+          expect.objectContaining({ name: "row_limit" }),
+        ],
         example: expect.stringContaining("--params callee="),
       }),
     ]);

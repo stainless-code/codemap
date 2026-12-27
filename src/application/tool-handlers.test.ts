@@ -1315,6 +1315,10 @@ describe("partial-index refusals", () => {
   });
 
   it("answers a whole-index read after upgrading the partial index when auto-index is on", async () => {
+    writeFileSync(
+      join(projectRoot, "src/query.ts"),
+      "export function runQuery() {}\n",
+    );
     markPartial(["src/query.ts"]);
     const result = await handleImpact({ target: "runQuery" });
     expect(result.ok).toBe(true);
