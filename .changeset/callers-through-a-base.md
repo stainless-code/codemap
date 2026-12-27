@@ -2,7 +2,7 @@
 "@stainless-code/codemap": minor
 ---
 
-**`impact` says which callers are certain.** A caller that calls an interface or a base class may run another class. Only the call itself said so, and not the callers behind it. Now each of these rows has `via_base: true`:
+**`impact` says which callers go through an interface or a base class.** A caller that calls an interface or a base class may run another class. Only the call itself said so, and not the callers behind it. Now each of these rows has `via_base: true`:
 
 ```text
 $ codemap impact archive --in src/flow.ts --direction up
@@ -11,7 +11,7 @@ $ codemap impact archive --in src/flow.ts --direction up
   [2] up called_by removeProject (src/project.ts) (via base)
 ```
 
-- **Rows without the mark are certain.** They come first, also when `--limit` cuts, and a caller that is reachable both ways is one of them.
+- **Rows without the mark come first,** also when `--limit` cuts, and a caller that is reachable both ways is one of them.
 - **A member that many classes implement ends the walk.** With more than 5 classes outside tests, its callers are listed with `not_followed: true`, and the answer says `callers_may_be_missing`. Run `impact` for such a caller to go on.
 - **`--skip-via-base` (`skip_via_base` on MCP and HTTP)** leaves these callers out.
 - **More of them are found, and fewer that can't happen.** In nest, 295 calls of `app.close()` now lead to `NestApplicationContext.close`, which only a subclass ties to the interface. A call on an object of another branch of classes isn't listed any more: compared with the TypeScript compiler, 7 of 864 such callers of 300 methods in nest can't happen (271 of 1,129 before), and in TypeORM none of 813 (24 of 835).

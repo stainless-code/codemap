@@ -102,7 +102,7 @@ codemap query --recipe find-call-sites --params callee=<name>
 
 "via_base": true marks a caller that is only reachable through a call of an
 interface or a base class. That call has the edge "called_via_base" and may run
-another class. Certain callers have no mark and come first. "base_members" names
+another class. The other callers have no mark and come first. "base_members" names
 the interface or base members that the target stands in for. When more than 5
 classes implement such a member, its callers are listed with "not_followed": true
 and the walk ends there: run impact for the caller to go on.
