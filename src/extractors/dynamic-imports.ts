@@ -3,15 +3,20 @@ import type {
   Expression,
   FunctionBody,
   PrivateIdentifier,
-  Span,
   TSImportType,
   TSType,
   VisitorObject,
 } from "oxc-parser";
 
-import type { DynamicImportRow } from "../db";
+import type { DynamicImportRow, SymbolRow } from "../db";
 import { offsetToLine } from "./offsets";
-import { pathOfMock, pathOfTestLoad } from "./test-loaders";
+import {
+  findOwnMock,
+  mockOf,
+  RETURNED_TO_MOCK,
+  testLoadIn,
+  testLoadOf,
+} from "./test-loaders";
 import type { TierExtractor } from "./types";
 
 type VisitorNode<K extends keyof VisitorObject> = Parameters<
@@ -53,16 +58,16 @@ function templateOf(
 
 function classifySource(
   source: string,
-  node: VisitorNode<"ImportExpression">,
+  src: Argument | undefined,
 ): {
   source_kind: "literal" | "template" | "expression";
   source_text: string;
 } {
-  const src = node.source;
   if (src?.type === "Literal" && typeof src.value === "string") {
     return { source_kind: "literal", source_text: src.value };
   }
-  const template = src && templateOf(src, source);
+  const template =
+    src && src.type !== "SpreadElement" ? templateOf(src, source) : undefined;
   if (template !== undefined) {
     return { source_kind: "template", source_text: `\`${template}\`` };
   }
@@ -114,11 +119,23 @@ function isAsyncFnNode(node: AsyncFunctionNode): boolean {
   return Boolean(node?.async);
 }
 
+const KINDS_OF_OWN_REQUIRE = ["const", "function", "let", "param", "var"];
+
+const isOwnRequire = ({ name, kind, value_type }: SymbolRow): boolean =>
+  name === "require" &&
+  KINDS_OF_OWN_REQUIRE.includes(kind) &&
+  value_type?.[0] !== "createRequire";
+
 export const dynamicImportsExtractor: TierExtractor = {
   tierId: "dynamic-imports",
   register(visitor, ctx) {
-    const { dynamicImports, relPath, lineMap, source, scopes } = ctx;
+    const { dynamicImports, relPath, lineMap, source, scopes, mocks } = ctx;
     let asyncDepth = 0;
+    const isRequire = ({ callee }: VisitorNode<"CallExpression">): boolean =>
+      callee.type === "Identifier" &&
+      callee.name === "require" &&
+      !ctx.symbols.some(isOwnRequire) &&
+      !ctx.importSpecifiers.some(({ local_name }) => local_name === "require");
     const returnedTo = new Map<number, string>();
 
     const enterAsync = (node: AsyncFunctionNode) => {
@@ -128,9 +145,7 @@ export const dynamicImportsExtractor: TierExtractor = {
       if (isAsyncFnNode(node)) asyncDepth--;
     };
 
-    const mocks: { path: string; end: number }[] = [];
-    const isHandedBackByMock = (path: string, { start }: Span): boolean =>
-      mocks.some((mock) => mock.path === path && start < mock.end);
+    const spreadInOwnMock = new Set<number>();
     const typesTaken = new Map<number, string | undefined>();
     const addLoad = (
       start: number,
@@ -168,25 +183,46 @@ export const dynamicImportsExtractor: TierExtractor = {
 
       CallExpression(node: VisitorNode<"CallExpression">) {
         const [callback, options] = node.arguments;
+        if (callback && options === undefined && isRequire(node)) {
+          const path = classifySource(source, callback);
+          if (path.source_kind !== "literal") addLoad(callback.start, path);
+          return;
+        }
         const returned = returnedImport(callback);
         if (returned !== undefined && !mayPickAnExport(options)) {
           const { start, end } = node.callee;
           returnedTo.set(returned, source.slice(start, end));
         }
-        const load = pathOfTestLoad(node);
+        const load = testLoadOf(node, mocks);
         const wholeType = wholeImport(node.typeArguments?.params[0]);
         if (load && wholeType) typesTaken.set(wholeType.start, undefined);
-        const mocked = pathOfMock(node);
-        if (mocked !== undefined) mocks.push({ path: mocked, end: node.end });
-        if (!load || isHandedBackByMock(load.value, load)) return;
+        const mock = mockOf(node);
+        if (mock) mocks.push(mock);
+        if (load?.ownMock) load.ownMock.unreadLoader = undefined;
+        if (!load || spreadInOwnMock.has(load.start)) return;
         addLoad(load.start, {
           source_kind: "literal",
-          source_text: load.value,
+          source_text: load.path,
+          returned_to: load.ownMock ? RETURNED_TO_MOCK : null,
         });
+      },
+      SpreadElement({ argument }: VisitorNode<"SpreadElement">) {
+        const load = testLoadIn(argument, mocks);
+        if (load?.ownMock) spreadInOwnMock.add(load.start);
+      },
+      "Program:exit"() {
+        for (const { path, unreadLoader } of mocks) {
+          if (unreadLoader === undefined) continue;
+          addLoad(unreadLoader, {
+            source_kind: "literal",
+            source_text: path,
+            returned_to: RETURNED_TO_MOCK,
+          });
+        }
       },
       ImportExpression(node: VisitorNode<"ImportExpression">) {
         addLoad(node.source?.start ?? node.start, {
-          ...classifySource(source, node),
+          ...classifySource(source, node.source),
           returned_to: returnedTo.get(node.start) ?? null,
         });
       },
@@ -210,8 +246,8 @@ export const dynamicImportsExtractor: TierExtractor = {
                 .replaceAll(/\s/g, "")
             : "*";
         const { value: path } = node.source;
-        const isInOwnMock = taken === "*" && isHandedBackByMock(path, node);
-        if (taken === undefined || isInOwnMock) return;
+        if (taken === undefined) return;
+        if (taken === "*" && findOwnMock(mocks, path, node.start)) return;
         addLoad(node.start, {
           source_kind: "type",
           source_text: path,

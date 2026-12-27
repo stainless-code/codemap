@@ -16,23 +16,26 @@ import type {
 import { withStep } from "../value-type";
 import type { ValueRoot, ValueType } from "../value-type";
 import { keyInBrackets } from "./member-key";
-import { isPromiseOfTestLoad, pathOfTestLoad } from "./test-loaders";
+import { testLoadOf } from "./test-loaders";
+import type { Mock } from "./test-loaders";
 import type { ExtractContext } from "./types";
 
 export interface Names {
   self?: ValueRoot | undefined;
   onlyInsideFunction?: ReadonlyMap<string, () => ValueType | undefined>;
+  mocks?: readonly Mock[];
 }
 
 export const MEMBER_NAMES: Names = { self: "this" };
 
-export function namesHere({ thisClass }: ExtractContext): Names {
+export function namesHere({ thisClass, mocks }: ExtractContext): Names {
   const current = thisClass.current();
   return {
     self: current && {
       this: current.scopeId,
       ...(current.isStatic && { isStatic: true }),
     },
+    mocks,
   };
 }
 
@@ -168,10 +171,10 @@ export function valueTypeOf(
         : undefined;
     }
     case "CallExpression": {
-      const load = pathOfTestLoad(node);
+      const load = testLoadOf(node, names.mocks ?? []);
       if (load) {
-        const module = { import: load.value };
-        return isPromiseOfTestLoad(node) ? [module, "promise"] : [module];
+        const module = { import: load.path };
+        return load.isPromise ? [module, "promise"] : [module];
       }
       const [argument] = node.arguments;
       if (isPromiseAll(node.callee) && argument?.type === "ArrayExpression") {

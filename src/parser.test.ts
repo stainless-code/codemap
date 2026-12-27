@@ -677,6 +677,47 @@ describe("extractFileData", () => {
       },
     );
 
+    it.each([
+      ["require(path);", ["expression", "path"]],
+      ["require(`./${name}`);", ["template", "`./${name}`"]],
+      ['require("./" + name);', ["template", "`./${name}`"]],
+      [
+        "const require = createRequire(import.meta.url); require(path);",
+        ["expression", "path"],
+      ],
+      ["class Box { require() {} } require(path);", ["expression", "path"]],
+      ['require("./x");', []],
+      ["require(path, done);", []],
+      ["require.resolve(path);", []],
+      ["define((require) => { require(path); });", []],
+      ['import { require } from "./own"; require(path);', []],
+      ["function require() {} require(path);", []],
+    ])("records a require of a path from elsewhere: %s", (code, expected) => {
+      const { dynamicImports } = extractFileData("/proj/x.ts", code, "x.ts");
+      expect(
+        dynamicImports.flatMap((r) => [r.source_kind, r.source_text]),
+      ).toEqual(expected);
+    });
+
+    it.each<
+      [code: string, rows: [column: number, returned_to: string | null][]]
+    >([
+      ['vi.importActual("./x");', [[16, null]]],
+      ['vi.mock("./x", () => vi.importActual("./x"));', [[37, "vi.mock"]]],
+      ['jest.mock("./x", () => jest.requireActual("./x"));', [[42, "vi.mock"]]],
+      ['vi.mock("./y", () => vi.importActual("./x"));', [[37, null]]],
+      ['vi.mock("./x", (load) => load());', [[25, "vi.mock"]]],
+      ['vi.mock("./x", (load) => wrap(load));', [[16, "vi.mock"]]],
+      ['vi.mock("./x", wrap);', [[15, "vi.mock"]]],
+      ['vi.mock("./x", async (load) => ({ ...(await load()) }));', []],
+      ['vi.mock("./x", () => ({}));\nload();', []],
+    ])("marks what a mock of the same path loads: %s", (code, rows) => {
+      const { dynamicImports } = extractFileData("/proj/x.ts", code, "x.ts");
+      expect(
+        dynamicImports.map((r) => [r.column_start, r.returned_to]),
+      ).toEqual(rows);
+    });
+
     it("records a joined path like a template", () => {
       const sourceOf = (path: string) =>
         extractFileData("/proj/x.ts", `import(${path});`, "x.ts")
