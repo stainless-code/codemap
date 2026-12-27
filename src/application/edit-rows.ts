@@ -1,4 +1,6 @@
+import { findImportNamesByRow } from "../css-parser";
 import type { CodemapDatabase } from "../db";
+import { buildLineMap, offsetToLine } from "../extractors/offsets";
 import { hashContent } from "../hash";
 import { readUtf8WithinProjectRoot } from "../path-containment";
 import { getProjectRoot } from "../runtime";
@@ -429,12 +431,15 @@ function staleImportRows(
 interface SourcePlace {
   line: number;
   column: number;
+  escapedName?: string;
+  isUnquotedUrl?: boolean;
 }
 
 function findImportSources(
   filePath: string,
   text: string,
 ): Map<string, SourcePlace[]> {
+  if (/\.css$/i.test(filePath)) return findStylesheetSources(text);
   const places = new Map<string, SourcePlace[]>();
   const kind = scriptPartKind(filePath);
   const script = kind && readScriptCode(kind, text);
@@ -466,28 +471,36 @@ function findImportSources(
     ) {
       add(node, node.arguments[0]);
     }
+    if (
+      node.type === "TSImportEqualsDeclaration" &&
+      isAstNode(node.moduleReference)
+    ) {
+      add(node, node.moduleReference.expression);
+    }
     childNodes(node).forEach(visit);
   };
   visit(source.program);
   return places;
 }
 
-function findStylesheetSource(
-  text: string,
-  line: number,
-  name: string,
-): SourcePlace | undefined {
-  const content = lineAt(text, line)?.text ?? "";
-  const quoted = ['"', "'"].flatMap((quote) =>
-    content.split(`${quote}${name}${quote}`).length === 2
-      ? [content.indexOf(`${quote}${name}${quote}`) + 1]
-      : [],
+function findStylesheetSources(text: string): Map<string, SourcePlace[]> {
+  const lineMap = buildLineMap(text);
+  const names = [...findImportNamesByRow(text)];
+  return new Map(
+    names.map(([row, found]) => [
+      row,
+      found.map(({ start, escapedName, isQuoted }) => {
+        const line = offsetToLine(lineMap, start);
+        const column = start - lineMap[line - 1]!;
+        return { line, column, escapedName, isUnquotedUrl: !isQuoted };
+      }),
+    ]),
   );
-  const [column] = quoted;
-  return quoted.length === 1 && column !== undefined
-    ? { line, column }
-    : undefined;
 }
+
+/** External: these characters end an unquoted `url()`. https://www.w3.org/TR/css-syntax-3/#consume-url-token */
+const escapeCssUrl = (name: string): string =>
+  name.replace(/[\s"'()\\]/g, "\\$&");
 
 export function hydrateEditRows<T>(
   rows: T[],
@@ -579,10 +592,12 @@ export function hydrateEditRows<T>(
         row.location_kind === "export_source"
           ? (found?.splice(0) ?? [])
           : [found?.shift()];
-      for (const place of places.length > 0 ? places : [undefined]) {
-        const at = place ?? findStylesheetSource(file.source, lineStart, name);
+      for (const at of places.length > 0 ? places : [undefined]) {
+        const newName = String(row.after_pattern);
         out.push({
           ...row,
+          before_pattern: at?.escapedName ?? name,
+          after_pattern: at?.isUnquotedUrl ? escapeCssUrl(newName) : newName,
           line_start: at?.line ?? lineStart,
           line_end: at?.line ?? lineStart,
           // Column 0 never holds a module name, so apply refuses the row.
