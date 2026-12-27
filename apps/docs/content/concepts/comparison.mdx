@@ -1,52 +1,45 @@
 ---
 title: Comparison
-description: Where Codemap fits among code-index and agent-context tools — by product category, not a feature scorecard.
+description: When to take Codemap, when knip, fallow, Serena or another code tool fits better, and what each one reads, changes and sends out.
 search:
   tags: ["concept", "comparison"]
 ---
 
-An agent needs “who imports this?” or “which tests are affected?” — some tools answer with SQL, some with Cypher, some with fixed MCP verbs, some with a quality-gate binary. They are not the same product. This page sorts peers by **what they’re trying to be**, then scores the axes Codemap targets.
+**Use Codemap** when you want to ask your own questions about the structure of your code. Today it reads TypeScript, JavaScript and CSS. [Who imports this file?](/reference/cli) [Which tests does this change reach?](/guides/affected) [Which functions got longer?](/guides/changes) You ask with [SQL, recipes](/recipes) or commands. Codemap answers with facts that anyone can reproduce, and you or your agent decide what they mean.
 
-Static linters, LSP servers, and whole-repo embeddings sit in other slots. See [When to skip](/concepts/when-to-skip).
+**Use something else** for one of these jobs:
 
-## Four kinds of “code intelligence”
+- **Clean up unused code.** [knip](https://github.com/webpro-nl/knip) and [fallow](https://github.com/fallow-rs/fallow) find unused files, exports and dependencies. Both can remove exports and dependencies for you, and knip also deletes files if you allow it. Codemap lists exports and packages that nothing imports. It has no recipe for unused files and removes nothing by itself.
+- **Work in many languages, or search by meaning.** [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp) and [Auryn](https://github.com/FalkorDB/Auryn), which was called code-graph before, read Python, Go, Java and more. Both compute embeddings on your machine and can show the graph in your browser. Codemap has no embeddings, and draws only small Mermaid charts.
+- **Hand an agent the code in one call.** [codegraph](https://github.com/colbymchenry/codegraph) returns the source of the symbols an agent names, and how they call each other. [codedb](https://github.com/justrach/codedb) starts from a task in plain words.
+- **Follow types, or rename a method.** [Serena](https://github.com/oraios/serena) gives agents a language server. Codemap doesn't work out types, and [`codemap rename`](/guides/apply#rename-alias) refuses class members.
 
-| Category                     | Exemplars                                  | Compare on                                        |
-| ---------------------------- | ------------------------------------------ | ------------------------------------------------- |
-| Queryable structural index   | Codemap                                    | SQL + recipes, apply, CI formats, freshness       |
-| Polyglot knowledge graph     | codebase-memory-mcp                        | Language breadth, embeddings, Cypher, cross-repo  |
-| Quality-gate analyzer        | fallow                                     | Dead-code depth, CI verdicts, framework rules     |
-| Fixed-tool / visual explorer | codegraph · codedb · code-graph (FalkorDB) | MCP context packs · snapshot search · 3D/GraphRAG |
+You can use several of them side by side. Codemap also [finds text](/guides/search) and names the function around it. For text over several lines, or help in your editor, see [When to skip](/concepts/when-to-skip).
 
-## What Codemap targets (and what it delegates)
+## What differs
 
-Codemap owns **structural facts you can `SELECT`**, not semantic ranking or editor UX. Embeddings, hover/rename, and verdict autofix stay with peers in those categories. [`codemap search`](/guides/search) finds a text by its letters, not by its meaning.
+| Tool | Reads | You ask with | Changes your code | In CI | Sends out by default |
+| --- | --- | --- | --- | --- | --- |
+| **Codemap** | TypeScript, JavaScript, CSS, and imports in Vue, Svelte, Astro, MDX | SQL, recipes, commands | Renames, and edits you give it | [Your own gates](/guides/gates), SARIF, pull request comment, [affected tests](/guides/affected) | Nothing |
+| **knip** | TypeScript, JavaScript, and imports in Vue, Svelte, Astro, MDX | One command | Removes unused code | Can fail on findings, SARIF | Nothing |
+| **fallow** | TypeScript, JavaScript, CSS, Vue, Svelte, Astro, MDX | Commands, fixed agent tools | Removes unused code | Can fail on findings, SARIF, pull request comment, affected tests | Nothing |
+| **codebase-memory-mcp** | 165 languages and formats | A read-only subset of Cypher, fixed agent tools | No | Affected tests for C and C++, experimental | Nothing |
+| **Auryn** | 18 languages, SQL databases | Cypher (read-only), fixed agent tools | No | Affected tests, from recorded coverage | Nothing |
+| **codegraph** | More than 20 languages | One agent tool, commands | No | Affected tests, fails on import cycles | Usage statistics |
+| **codedb** | More than 20 languages, some without details | Fixed agent tools, commands | No | Nothing we found | Your task text, and code snippets until you build its local index. Usage statistics |
+| **Serena** | More than 40 languages | Fixed agent tools | Renames and edits symbols | Nothing we found | Usage statistics |
 
-Cells below were checked against peer source (tool registries / store DDL), not README claims alone. Last verified: 2026-07-20.
+"Fixed agent tools" means that an agent picks from a list of questions and can't write its own query. The last column leaves out downloads and updates. You can turn off everything it lists, and codedb says it doesn't store what it receives. An agent also sends the answers it gets to its model provider, whichever tool you take.
 
-| Capability                     | Codemap                 | CBM                       | fallow                      | codegraph                        | codedb                           | code-graph                      |
-| ------------------------------ | ----------------------- | ------------------------- | --------------------------- | -------------------------------- | -------------------------------- | ------------------------------- |
-| **Category**                   | Queryable index         | Polyglot knowledge graph  | Quality-gate analyzer       | Fixed-tool explorer              | Fixed-tool explorer              | Visual / GraphRAG               |
-| Persistent embedded store      | ✅ SQLite               | ✅ SQLite (+ `.zst` art.) | 🟡 analysis cache (not SQL) | ✅ SQLite                        | 🟡 custom snapshot (not SQL)     | 🟡 FalkorDB or embedded lite    |
-| Ad-hoc query language          | ✅ SQL + recipes        | 🟡 Cypher + fixed tools   | ❌ fixed tools / flags      | ❌ fixed tools (explore default) | ❌ fixed MCP + query pipeline    | ❌ fixed MCP (Cypher internal)  |
-| Apply / edit from index        | ✅ recipe · rows · diff | ❌                        | 🟡 removal-oriented `fix`  | ❌                               | 🟡 fallback `edit`               | ❌                              |
-| CI formats (SARIF / badge / …) | ✅                      | ❌                        | ✅ broad (incl. PR/review)  | ❌                               | ❌                               | ❌                              |
-| Agent init / install wiring    | ✅                      | ✅                        | ✅                          | ✅                               | ✅                               | 🟡 template init                |
-| Index freshness / watch        | ✅                      | ✅ git-poll               | 🟡 re-analyze watch         | ✅                               | ✅                               | ❌ no continuous watcher        |
-| Language breadth               | 🟡 JS/TS/CSS + text     | ✅ 163 grammars           | 🟡 JS/TS/web (oxc)          | ✅ WASM tree-sitter polyglot     | ✅ Zig-native polyglot           | 🟡 few langs (JS yes, TS no)    |
-| Embeddings / semantic search   | ❌                      | ✅ on-device vectors      | ❌                          | ❌ FTS/structural                | ❌ trigram/word indexes          | ❌ (GraphRAG chat ≠ index emb.) |
-| Visual graph UI                | 🟡 mermaid              | ✅ 3D                     | ❌                          | ❌                               | ❌                               | ✅ 3D                           |
-| Local, no phone-home           | ✅                      | ✅                        | ✅ opt-in off               | 🟡 **default-on** telemetry      | 🟡 **default-on** (opt-out flag) | ✅                              |
+## When an answer isn't complete
 
-Text means Markdown, JSON, YAML and shell files. In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports only.
+No tool here sees every call. When Codemap can't tell where a call leads, `codemap impact` says that callers may be missing and lists the places to read. `codemap affected --json --with-summary` says when it stopped early or couldn't follow an import. codebase-memory-mcp, codegraph and fallow have warnings of this kind too.
 
-Legend: ✅ full · 🟡 partial · ❌ none. **CBM** = codebase-memory-mcp. **codegraph** defines eight MCP tools; default `ListTools` is `explore` only unless the allowlist is widened. Engine / agent / CI axes only — not a full quality-gate scorecard for fallow.
+## What we measured
 
-**Differentiator:** SQL + named recipes as the query API, a general apply engine over explicit diff rows, and CI format breadth — on an embedded SQLite index with CLI / MCP / HTTP parity. Peers that win languages, embeddings, or context-packing usually do not ship that combination.
+### Finding a text
 
-## Text search, side by side
-
-Asked on 27 December 2026: 20 questions on [excalidraw](https://github.com/excalidraw/excalidraw) and [nest](https://github.com/nestjs/nest) at fixed commits, such as "where does this error come from?". The table counts the 19 texts with fewer than 10,000 hits. Each tool was asked in its shortest output form, and the right places are the ones that `git grep` finds.
+We asked 20 questions on [excalidraw](https://github.com/excalidraw/excalidraw) and [nest](https://github.com/nestjs/nest), such as "where does this error come from?", on 27 December 2026. The table counts the 19 texts with fewer than 10,000 hits.
 
 | Tool | Right places printed, of 425 | Wrong | Characters | Median time | Names the function |
 | --- | --- | --- | --- | --- | --- |
@@ -57,23 +50,18 @@ Asked on 27 December 2026: 20 questions on [excalidraw](https://github.com/excal
 | `rg --hidden -g '!.git'` | 425 | 0 | 37,627 | 22 ms | no |
 | Serena `search_for_pattern` | 425 | 0 | 42,617 | 601 ms | no |
 
-- **`rg` is about seven times faster** and has more options: text over several lines, replacing, sorting, binary files. If you only need the lines, use it.
-- **`codemap search` is shorter because it cuts.** Of many hits it prints a choice, and the first line always has the full number. With all places it is longer than `rg`, because it also prints the function around each one.
-- **`rg` skips hidden files** unless you ask for them. The five missing places are in `.env` files and `.github`.
-- **Serena** searches with Python regular expressions, also over several lines, needs no index for it, and knows many more languages. Its time is without the start of the server.
+`rg` is about seven times faster. If you only need the lines, use it. Codemap prints a choice of many hits, always with the full number, and names the function around each one. `rg` leaves out hidden files unless you ask for them. Serena's time is without the start of its server.
 
-Not in the table: CodeGraph 1.6.7 matches names and indexed words, not the text of the source, and says so. GitNexus 1.6.12 has no search over source text; a release candidate does.
-
-Versions: Codemap built from source after 0.15.0, Git 2.54.0, ripgrep 16.0.0, Serena 2.1.0, Node 26.15.1, on an Apple M1. To repeat it, in a clone of Codemap with `rg` and `uvx` installed:
+This was Codemap built from source after 0.15.0, Git 2.54.0, ripgrep 16.0.0 and Serena 2.1.0 on an Apple M1. To repeat it, run this in a clone of Codemap, with `rg` and `uvx` installed:
 
 ```bash
 bun install && bun run build
 bun scripts/search-questions.ts --repositories /tmp/search-questions
 ```
 
-### With real agents
+### Agents at work
 
-Ten tasks on excalidraw, nest and [vite](https://github.com/vitejs/vite), such as "which function throws this error, who calls it, and which tests check the text?". Each was run three times per set-up with Claude Sonnet 5.6 in Claude Code 2.1.358, on 27 December 2026. Every set-up had the normal tools too.
+Claude Sonnet 5.6 solved ten tasks on excalidraw, nest and [vite](https://github.com/vitejs/vite), each three times per set-up. One was "which function throws this error, who calls it, and which tests check the text?" Every set-up had the normal tools too.
 
 | | With Codemap and `search` | Only the normal tools | With CodeGraph 1.6.7 |
 | --- | --- | --- | --- |
@@ -84,36 +72,17 @@ Ten tasks on excalidraw, nest and [vite](https://github.com/vitejs/vite), such a
 | Seconds, median | 11 | 12 | 12 |
 | Cost, all | $1.76 | $1.74 | $2.33 |
 
-**No winner between Codemap and the normal tools.** The agents with Codemap read less in five of the ten tasks and more in the other five, and one task makes nearly the whole difference in the sum. The tasks were easy enough that everybody got them right. CodeGraph sends whole functions with the question, so its agents read more. It is made for questions about how code works, which these tasks were not.
+Codemap and the normal tools came out even. The tasks were easy enough that everybody got them right. CodeGraph sends whole functions with the question, so its agents read more. It is made for questions about how code works, and these tasks were not of that kind. [The tasks, answers and rules](https://github.com/stainless-code/codemap/blob/main/scripts/agent-eval/search-trial.md) are in our repository.
 
-The tasks, the right answers, the rules and the script are in [`scripts/agent-eval/search-trial.md`](https://github.com/stainless-code/codemap/blob/main/scripts/agent-eval/search-trial.md).
+## How we chose
 
-## By design, not missing
+Each tool is here because it does one of the four jobs above, reads TypeScript, and had a release in the three months before we checked. We stopped at two for each job, to keep the table short. [GitNexus](https://github.com/abhigyanpatwari/GitNexus), [Codanna](https://github.com/bartolli/codanna), [code-review-graph](https://github.com/tirth8205/code-review-graph) and others do similar work.
 
-- **No embeddings in the box** — the agent host owns meaning ([Out of scope](/reference/roadmap#out-of-scope)). Reach for a knowledge-graph peer when you need cosine search across many languages.
-- **No verdict engine as a primitive** — SARIF / annotations are output modes of recipes; `codemap apply` runs rows you provide.
-- **No mandatory graph server** — FalkorDB-style hosting is a different install story; Codemap stays local-first.
-- **JS/TS/CSS depth over polyglot breadth (v1)** — honest ceiling; see [When to skip](/concepts/when-to-skip).
-
-## When to pick which
-
-| You want…                                                              | Reach for                                                                                   |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| SQL queries, apply, and CI gates on a JS/TS/CSS tree                   | **Codemap** (`@stainless-code/codemap`)                                                     |
-| 163 languages, on-device embeddings, Cypher over a SQLite graph        | [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp)                      |
-| Deep JS/TS quality gates (dead code, dupes, security candidates) in CI | [fallow](https://github.com/fallow-rs/fallow)                                               |
-| Single-call / explore-style MCP context packing                        | [codegraph](https://github.com/colbymchenry/codegraph) (default tool: `explore`)            |
-| Zig-native MCP context engine (trigram + snapshot; edit as fallback)   | [codedb](https://github.com/justrach/codedb)                                                |
-| Interactive 3D graph + HTTP GraphRAG over a multi-lang repo            | [code-graph](https://github.com/FalkorDB/code-graph)                                        |
-| Text over several lines, LSP rename, or knip-style autofix             | Those tools — [When to skip](/concepts/when-to-skip)                                        |
+We make Codemap, so check us. On 27 December 2026 we read the source code of each tool in its latest version. That was knip 6.58.0, fallow 4.0.1, codebase-memory-mcp 0.13.0, Auryn 1.11.0, codegraph 1.6.7, codedb 0.2.5868 and Serena 2.1.0, next to Codemap 0.16.0. We ran only the tools in [What we measured](#what-we-measured). The first table says what each tool is built to do, not how well it does it. If a cell is wrong, [open an issue](https://github.com/stainless-code/codemap/issues).
 
 ## Same name, different product
 
-Other GitHub projects are also called “codemap.” They are **not** this package:
+- [AZidan/codemap](https://github.com/AZidan/codemap) is a Python tool that finds the line range of a symbol, so that an agent reads less of a file.
+- [JordanCoin/codemap](https://github.com/JordanCoin/codemap) is a Go tool that shows agents the files of a project and what depends on them. Its Homebrew formula is also called `codemap`.
 
-- **[AZidan/codemap](https://github.com/AZidan/codemap)** — Python symbol → line-range indexer (JSON under `.codemap/`); CLI only; cheaper full-file reads, not SQL.
-- **[JordanCoin/codemap](https://github.com/JordanCoin/codemap)** — Go project-brain / tree / handoff CLI (+ MCP); often installed as Homebrew/Scoop **`codemap`**. Session priming, not a queryable structural SQLite schema.
-
-Install this one as **`@stainless-code/codemap`**. Positioning without peer names: [Why Codemap](/concepts/why-codemap).
-
-Cells re-checked against peer source on 2026-07-20. Re-verify before treating them as everlasting.
+This one is `@stainless-code/codemap` on npm and `stainless-code/tap/codemap` on Homebrew.
