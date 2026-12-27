@@ -29,6 +29,7 @@ const require = createRequire(import.meta.url);
  */
 export const DEFAULT_INCLUDE_PATTERNS = [
   "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
+  "**/*.{vue,svelte,astro}",
   "**/*.css",
   "**/*.{md,mdx,mdc}",
   "**/*.{json,yml,yaml,toml,prisma}",

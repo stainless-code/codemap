@@ -14,6 +14,7 @@ import {
 } from "../path-containment";
 import { getRuntimeModuleResolver, importerKind } from "../resolver";
 import { getCodemapConfig, getTsconfigPath } from "../runtime";
+import { hasScriptParts } from "../script-parts";
 import type { CodemapDatabase } from "../sqlite-db";
 import { openCodemapDatabase } from "../sqlite-db";
 import { createTsconfigReader, mappedTargets } from "../tsconfig";
@@ -1167,13 +1168,16 @@ const SPECIFIER_PATTERN = new RegExp(
   "g",
 );
 
+const SCRIPT_SRC_PATTERN =
+  /<(script)\s(?:[^>]*\s)?src\s*=\s*["']?([^"'\s>]+)/gi;
+
 function importSpecifiers(source: string): ScannedImport[] {
-  return [...source.matchAll(SPECIFIER_PATTERN)].map(
-    ([, keyword, specifier = ""]) => ({
+  return [SPECIFIER_PATTERN, SCRIPT_SRC_PATTERN]
+    .flatMap((pattern) => [...source.matchAll(pattern)])
+    .map(([, keyword, specifier = ""]) => ({
       specifier,
       kind: keyword === "require" ? "require" : "import",
-    }),
-  );
+    }));
 }
 
 function addResolverNeighbours(
@@ -1660,8 +1664,9 @@ export function createGonePathMatcher(
       const importerExt = extname(importer).toLowerCase();
       if (
         !explained &&
-        importerExt !== ".json" &&
-        SOURCE_EXTENSIONS.includes(importerExt) &&
+        (hasScriptParts(importer) ||
+          (importerExt !== ".json" &&
+            SOURCE_EXTENSIONS.includes(importerExt))) &&
         !isExplainedNoise(specifier)
       ) {
         const onDisk = candidates.some((candidate) =>

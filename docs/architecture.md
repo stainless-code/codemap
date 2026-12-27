@@ -1013,6 +1013,10 @@ A server reads its config at the start. Only `entryFiles` it reads again before 
 
 The second shared view is `test_files`.
 
+### `import_only_files` / `import_only_uses` — Files of which only the imports are read (views)
+
+`import_only_files` lists the `.vue`, `.svelte`, `.astro` and `.mdx` files (see [Script parts](#script-parts)). They have rows in `imports`, `import_specifiers`, `dynamic_imports`, `dependencies` and `markers`, and `exports` rows for `export … from`, but none in `symbols`, `"references"`, `bindings` and `calls`. The rule for everything that asks for uses: **an import in such a file counts as a use.** `import_only_uses` holds it, with one row per imported symbol, also through barrels; `is_whole_module` = 1 for `import * as`, where the names are unknown. It answers quickly for given symbols, so join it to them (`FROM targets t CROSS JOIN import_only_uses u ON u.symbol_id = t.id`); reading all of it takes seconds in a large project. A recipe that concludes something from a missing reference has to read one of the two views, and one that edits uses has to leave these files alone.
+
 ### `clone_groups` / `clone_instances` — Clone detection (derived) (`STRICT`)
 
 Recomputed from `clone_token_streams` by `persistCloneDetection` (`src/application/clone-detection.ts`) on **every** index pass while `clones.enabled` is on — full or incremental — so recipes never read a half-updated clone snapshot ([No split-brain incremental index](./roadmap.md#floors-v1-product-shape)). Empty when the toggle is off: no tokenisation, no rows.
@@ -1102,9 +1106,24 @@ Where the manifest names a build, `own-source.ts` looks for the source, also whe
 
 **Coverage.** `computeResolutionCoverage` joins `imports.resolved_path` to `files.path` because the resolver records the path before checking the indexed set. The snapshot is persisted to `meta.resolution_coverage` after indexing, printed in the CLI summary (ending with one line: `Indexed <files> in <duration> · <size> database · <percent>% of local imports resolved`; quiet runs suppress progress logs, including the summary), and returned in `context.resolution_coverage` and `index_freshness.resolution_coverage`. Readers recompute snapshots that predate the `not_indexed` fields from the existing index rows. See [Resolution coverage](glossary.md#resolution-coverage--resolution_coverage) for the categories and warning threshold.
 
+### Script parts
+
+`script-parts.ts` finds the code in `.vue`, `.svelte`, `.astro` and `.mdx` files without a parser for these languages. It returns that code with spaces in place of everything else, so every line and column is the one of the file, and `parser.ts` reads it with one extractor (`dynamic-imports`). Kept are static imports, `export … from` and `import()` with a plain string.
+
+| Kind      | Code                                                                                                           | Language            |
+| --------- | -------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `.vue`    | Each `<script>` at the top level. Other blocks are skipped to their end                                        | `lang`, else JS     |
+| `.svelte` | The same                                                                                                       | `lang`, else JS     |
+| `.astro`  | The frontmatter, and each `<script>` without attributes or with only `src`: the others Astro leaves alone      | TypeScript          |
+| `.mdx`    | Blocks that start with `import` or `export` at the start of a line, outside of paragraphs, fences and comments | JavaScript with JSX |
+
+`<script src="./x.ts">` becomes an `import "./x.ts"` in the same place. URLs and paths that start with `/` don't count. Astro ends the frontmatter at the first `---` outside of strings and comments, Codemap at the first line that starts with `---`; a page with such a line in a string is reported as a file that doesn't parse.
+
+Measured against `@vue/compiler-sfc`, `svelte/compiler`, `@astrojs/compiler` and `@mdx-js/mdx` in ten public projects (about 7,000 files with 29,364 imports, also with CRLF): all found, none invented.
+
 ### Generic text files
 
-Files without a specialized parser (`.md`, `.mdc`, `.mdx`, `.json`, `.yaml`, `.toml`, `.prisma`, `.sh`, `.txt`, and files without a known extension such as `Dockerfile`) get:
+Files without a specialized parser (`.md`, `.mdc`, `.json`, `.yaml`, `.toml`, `.prisma`, `.sh`, `.txt`, and files without a known extension such as `Dockerfile`) get:
 
 - Basic `files` table entry (path, size, line count, language, hash)
 - Marker extraction (`TODO`/`FIXME`/`HACK`/`NOTE`) via regex. Not for `.toml`, `.prisma`, `.*rc`, `Dockerfile*`, `Makefile` and Git hooks (`isOnlyReadForPackageNames` in `parse-worker-core.ts`): they are indexed only for the names of declared packages, and a comment there can hold a token. They get no suppressions either
@@ -1417,20 +1436,20 @@ During full rebuild the tables are empty (just created), so the per-file `delete
 
 ## Supported File Types
 
-| Extension(s)                                 | Language    | Parser         | What's extracted                                     |
-| -------------------------------------------- | ----------- | -------------- | ---------------------------------------------------- |
-| `.ts`, `.tsx`, `.mts`, `.cts`                | ts/tsx      | `oxc-parser`   | Symbols, imports, exports, components, deps, markers |
-| `.js`, `.jsx`, `.mjs`, `.cjs`                | js/jsx      | `oxc-parser`   | Same as TS (parser handles JS fine)                  |
-| `.css`                                       | css         | `lightningcss` | Variables, classes, keyframes, imports, markers      |
-| `.md`                                        | md          | regex          | Markers only                                         |
-| `.mdx`                                       | mdx         | regex          | Markers only                                         |
-| `.mdc`                                       | mdc         | regex          | Markers only                                         |
-| `.json`                                      | json        | regex          | Markers only                                         |
-| `.yml`, `.yaml`                              | yaml        | regex          | Markers only                                         |
-| `.toml`, `.prisma`                           | toml/prisma | regex          | Names of declared packages, no markers               |
-| `Dockerfile*`, `Makefile`, `.*rc`, Git hooks | text        | regex          | Names of declared packages, no markers               |
-| `.sh`                                        | sh          | regex          | Markers only                                         |
-| `.txt`                                       | txt         | regex          | Markers only                                         |
+| Extension(s)                                 | Language             | Parser         | What's extracted                                                                |
+| -------------------------------------------- | -------------------- | -------------- | ------------------------------------------------------------------------------- |
+| `.ts`, `.tsx`, `.mts`, `.cts`                | ts/tsx               | `oxc-parser`   | Symbols, imports, exports, components, deps, markers                            |
+| `.js`, `.jsx`, `.mjs`, `.cjs`                | js/jsx               | `oxc-parser`   | Same as TS (parser handles JS fine)                                             |
+| `.css`                                       | css                  | `lightningcss` | Variables, classes, keyframes, imports, markers                                 |
+| `.md`                                        | md                   | regex          | Markers only                                                                    |
+| `.vue`, `.svelte`, `.astro`, `.mdx`          | vue/svelte/astro/mdx | `oxc-parser`   | Imports and `export … from` of the [script parts](#script-parts), deps, markers |
+| `.mdc`                                       | mdc                  | regex          | Markers only                                                                    |
+| `.json`                                      | json                 | regex          | Markers only                                                                    |
+| `.yml`, `.yaml`                              | yaml                 | regex          | Markers only                                                                    |
+| `.toml`, `.prisma`                           | toml/prisma          | regex          | Names of declared packages, no markers                                          |
+| `Dockerfile*`, `Makefile`, `.*rc`, Git hooks | text                 | regex          | Names of declared packages, no markers                                          |
+| `.sh`                                        | sh                   | regex          | Markers only                                                                    |
+| `.txt`                                       | txt                  | regex          | Markers only                                                                    |
 
 CommonJS files get import edges from static `require("<string>")` calls (the `commonjs-require` extractor); non-literal `require(expr)` is skipped because the target cannot be resolved statically.
 
@@ -1444,7 +1463,7 @@ The table is additive and uses `CREATE TABLE IF NOT EXISTS`; it does not change 
 
 The `meta` table stores `schema_version`. The canonical version is `SCHEMA_VERSION` in `db.ts` (exported). `createSchema()` persists `String(SCHEMA_VERSION)` after building tables and indexes; index runs call that schema bootstrap before indexing.
 
-**When to bump.** Only when a change FORCES a rebuild — i.e. an existing `.codemap/index.db` from the previous version would be incorrect or incompatible with the new code (a new or dropped column on an existing table, type change, breaking constraint shift, table rename), or the same files now give other rows (v42: imports of declaration files, v43: `customConditions`, v44: churn weights at HEAD), or older indexes lack what the code relies on (v44: `meta.tsconfig_files`). Purely additive tables / columns / indexes that land via `CREATE … IF NOT EXISTS` on next boot DON'T need a bump — that's the `query_baselines` / `coverage` / `recipe_recency` precedent (each landed without a bump and existing DBs picked them up automatically). Bumping triggers `dropAll()` and a full reindex; doing it for additive changes burns ~85ms (per `benchmark.md`) for zero migration benefit. See also [`.agents/lessons.md`](../.agents/lessons.md) "changesets bump policy (pre-v1)" — a `SCHEMA_VERSION` bump always rides with a `minor` changeset; additive tables ride patch.
+**When to bump.** Only when a change FORCES a rebuild — i.e. an existing `.codemap/index.db` from the previous version would be incorrect or incompatible with the new code (a new or dropped column on an existing table, type change, breaking constraint shift, table rename), or the same files now give other rows (v42: imports of declaration files, v43: `customConditions`, v44: churn weights at HEAD, v46: imports of `.vue`, `.svelte`, `.astro` and `.mdx` files), or older indexes lack what the code relies on (v44: `meta.tsconfig_files`). Purely additive tables / columns / indexes that land via `CREATE … IF NOT EXISTS` on next boot DON'T need a bump — that's the `query_baselines` / `coverage` / `recipe_recency` precedent (each landed without a bump and existing DBs picked them up automatically). Bumping triggers `dropAll()` and a full reindex; doing it for additive changes burns ~85ms (per `benchmark.md`) for zero migration benefit. See also [`.agents/lessons.md`](../.agents/lessons.md) "changesets bump policy (pre-v1)" — a `SCHEMA_VERSION` bump always rides with a `minor` changeset; additive tables ride patch.
 
 When `SCHEMA_VERSION` changes, the indexer auto-detects the mismatch and triggers a full rebuild — no manual intervention needed.
 

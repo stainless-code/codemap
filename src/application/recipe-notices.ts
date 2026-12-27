@@ -21,7 +21,7 @@ import { isListLimit } from "./recipe-params";
 import type { RecipeParam } from "./recipes-loader";
 import { checkRenameRecipe } from "./rename-recipe";
 import { topSpecifiers } from "./resolution-coverage";
-import { findUnreadFiles, unreadFilesNotice } from "./unread-files";
+import { findFilesLeftOutByInclude, leftOutFilesNotice } from "./unread-files";
 
 const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
   "unimported-exports",
@@ -141,23 +141,23 @@ export type UnsafeListNotices = (
 
 export function createUnsafeListNotices(root: string): UnsafeListNotices {
   let unfollowed: NamedImport[] | undefined;
-  let unread: string[] | undefined;
+  let leftOut: string[] | undefined;
   return (db, recipeId) => {
     if (recipeId === "package-mismatches") {
-      unread ??= findUnreadFiles();
-      const notice = unreadFilesNotice(
-        unread,
+      leftOut ??= findFilesLeftOutByInclude(db);
+      const notice = leftOutFilesNotice(
+        leftOut,
         "so a package that only they import is listed as not imported",
       );
       return notice === undefined ? [] : [notice];
     }
     if (recipeId === undefined || !DEAD_CODE_RECIPES.has(recipeId)) return [];
     unfollowed ??= findUnfollowedImports(db, root);
-    unread ??= findUnreadFiles();
+    leftOut ??= findFilesLeftOutByInclude(db);
     return [
       unfollowedImportsNotice(unfollowed, recipeId),
-      unreadFilesNotice(
-        unread,
+      leftOutFilesNotice(
+        leftOut,
         "so code that only they use is listed as unused",
       ),
       oldIgnoreCommentsNotice(db, recipeId),

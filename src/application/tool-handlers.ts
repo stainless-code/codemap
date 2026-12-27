@@ -1676,7 +1676,7 @@ export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
         depth: args.depth,
         limit: args.limit,
         inPath,
-        readUnreadFilesNotice: () => missingCallsNotice(getProjectRoot()),
+        readUnreadFilesNotice: missingCallsNotice,
       });
       return ok(
         args.summary === true

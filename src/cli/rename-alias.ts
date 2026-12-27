@@ -320,8 +320,9 @@ valid or already used there, when the old name is unknown, for class members
 and exported members of a namespace, and when the file with the definition has
 a syntax error. Uses that are left
 alone (dynamic imports, nested namespaces, JSDoc types, …) are listed by file
-and line, and so are the lines with the name in .vue, .svelte and .mdx files,
-which codemap does not read. Comments, strings and obj[name] are not checked.
+and line, and so are the lines with the name in .vue, .svelte, .astro and .mdx
+files, which codemap does not edit. Comments, strings and obj[name] are not
+checked.
 
 Apply flags pass through: --dry-run, --yes, --force, --json, --until-empty,
 --max-passes N, --commit "<msg>".

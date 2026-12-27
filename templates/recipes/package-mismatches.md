@@ -71,7 +71,7 @@ An import, a script or a config file counts for the nearest `package.json` above
 - A command that code starts, for example `spawn("biome")`, and a path into `node_modules` in code outside of config files.
 - `import("x").T` in a type, `/// <reference types="x" />`, and `require.resolve("x")` outside of config files.
 - A plugin or an optional peer dependency that another package loads without a config that names it.
-- Files that aren't indexed. Messages name `.vue`, `.svelte`, `.astro` and `.mdx` files, packages that aren't installed, and a `package.json` that can't be read. The command line prints them to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`, and a gate has them in `warnings`.
+- Files that aren't indexed. Messages name `.vue`, `.svelte`, `.astro` and `.mdx` files that `include` in the Codemap config leaves out, packages that aren't installed, and a `package.json` that can't be read. The command line prints them to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`, and a gate has them in `warnings`.
 
 Config files are indexed files next to a `package.json`, at the root, below a folder that starts with a dot, or with a name that starts with a dot or contains `config`, and every `Dockerfile`, `Makefile` and `.sh` file. In CSS files only `@plugin` counts. In YAML files below `.github/` and in Compose files, only what stands in `run`, `command` and `entrypoint` counts as a script; other words are possible mentions. Comments that start with `#`, Markdown and lock files don't count.
 

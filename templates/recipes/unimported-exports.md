@@ -40,6 +40,8 @@ For a report, save the surface with `codemap query --surface .codemap/surfaces/r
 
 Named imports count by their exported name, including when the consumer uses an alias. Imports through named and star re-exports count when the barrel chain resolves to the original export. A resolved namespace import conservatively counts every export exposed by that module, including through resolved barrel chains, even if the consumer never references a particular member. A lazy import (`import("./module")`) counts the same way, except for types, which it can't load. `export * as Radio from "./radio"` counts as a namespace import of `./radio` once something imports `Radio`.
 
+In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports and nothing else, so an import there counts as a use. A name that only a template uses, such as a component that a plugin or Nuxt imports by itself, is not known: its export is listed here.
+
 ## Reading the results
 
 - **`used_in_file`** is 1 when the file itself uses the name outside its declaration. Then only the keyword `export` is extra, not the code.
@@ -52,7 +54,7 @@ Named imports count by their exported name, including when the consumer uses an 
 
 Rows come in this order: no known use, used in their own file, exported by a public package or an entry file, own exports of entry files. `include_known_uses=false` lists only the first group. Default exports are excluded because frameworks often load them without a visible import.
 
-If the list is cut at `row_limit`, a message names the total. Other messages say that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install, or when the project has `.vue`, `.svelte`, `.astro` or `.mdx` files whose imports are not read: code that only these use is then listed too. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`, and a gate has them in `warnings`.
+If the list is cut at `row_limit`, a message names the total. Other messages say that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install, or when `include` in the Codemap config leaves out `.vue`, `.svelte`, `.astro` or `.mdx` files: code that only these use is then listed too. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`, and a gate has them in `warnings`.
 
 Exports that a file sets with `module.exports` or `exports.name` are not known. If the project has such files, a message names them. A gate on this recipe fails when they outnumber the files with ES exports.
 
