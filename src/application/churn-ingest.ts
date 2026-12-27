@@ -233,6 +233,19 @@ function weighAgain(
   })();
 }
 
+function* linesOf(log: string): Generator<string> {
+  let start = 0;
+  for (
+    let end = log.indexOf("\n");
+    end !== -1;
+    end = log.indexOf("\n", start)
+  ) {
+    yield log.slice(start, end);
+    start = end + 1;
+  }
+  yield log.slice(start);
+}
+
 function parseGitLog(
   stdout: string,
   options: {
@@ -245,7 +258,7 @@ function parseGitLog(
   const byFile = new Map<string, FileCommits>();
   let commitTs = 0;
 
-  for (const line of stdout.split("\n")) {
+  for (const line of linesOf(stdout)) {
     if (line.startsWith("COMMIT ")) {
       const parts = line.split(" ");
       commitTs = Number(parts[2] ?? 0);
@@ -372,10 +385,23 @@ function optionalRuntimeChurnFile(): string | null {
 
 /**
  * External: Git compares every changed file of every commit with every path, so
- * with more paths than this the whole history is faster. Counting lines reads the
+ * with more paths than this their folders are faster. Counting lines reads the
  * files too.
  */
 const MAX_SCOPED_LOG_PATHS = { names: 30, lines: 200 };
+const MAX_SCOPED_LOG_FOLDERS = 10;
+
+function foldersOf(paths: string[]): string[] | undefined {
+  const parts = paths.map((path) => path.split("/"));
+  const longest = parts.reduce((most, { length }) => Math.max(most, length), 0);
+  for (let depth = longest - 1; depth > 0; depth--) {
+    const folders = new Set(
+      parts.map((names) => names.slice(0, depth).join("/")),
+    );
+    if (folders.size <= MAX_SCOPED_LOG_FOLDERS) return [...folders];
+  }
+  return undefined;
+}
 
 function runChangesLog(
   gitRootRaw: string,
@@ -386,10 +412,14 @@ function runChangesLog(
 ): GitLog {
   const maxPaths =
     MAX_SCOPED_LOG_PATHS[detail === "contents" ? "lines" : "names"];
+  const scopes =
+    scopePaths !== undefined && scopePaths.length > maxPaths
+      ? foldersOf(scopePaths)
+      : scopePaths;
   const pathspecs =
-    scopePaths === undefined || scopePaths.length > maxPaths
+    scopes === undefined
       ? [projectPathspec(projectPrefix)]
-      : scopePaths.flatMap((path) => {
+      : scopes.flatMap((path) => {
           const gitPath = indexedToGitPath(path, projectPrefix);
           if (!ignoresCase) return [`:(literal)${gitPath}`];
           // External: Git can hold an accent in another form than the disk.
@@ -548,7 +578,7 @@ function pathsOfNewCommits(
       : foldPath;
   const indexed = new Map(names.map(({ path }) => [fold(path), path]));
   const touched = new Set<string>();
-  for (const line of log.stdout.split("\n")) {
+  for (const line of linesOf(log.stdout)) {
     const path = line && indexedPathFromGit(line, projectPrefix);
     const spelled = path && indexed.get(fold(path));
     if (spelled) touched.add(spelled);

@@ -558,6 +558,62 @@ describe("refreshFileChurn", () => {
     60_000,
   );
 
+  it("asks Git for the folders of many files, and counts only the files", () => {
+    const paths = ["root.ts"];
+    for (let i = 0; i < 48; i++) {
+      paths.push(`src/p${i % 3}/q${i % 12}/f${i}.ts`);
+    }
+    const others = ["src/p0/other.ts", "src/p9/other.ts"];
+    for (const path of [...paths, ...others]) {
+      mkdirSync(join(projectRoot, path, ".."), { recursive: true });
+      writeFileSync(join(projectRoot, path), "export const a = 1;\n");
+    }
+    commitAll("one");
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      for (const path of [...paths, ...others]) {
+        insertFile(db, {
+          path,
+          content_hash: path,
+          size: 10,
+          line_count: 1,
+          language: "typescript",
+          last_modified: 1,
+          indexed_at: 1,
+        });
+      }
+      const asked = join(projectRoot, "asked");
+      const restore = replaceGitLog(
+        `tee '${asked}' | '${Bun.which("git")}' "$@"; exit`,
+      );
+      ingestFileChurnFromGit(db, {
+        projectRoot,
+        scopePaths: paths,
+        quiet: true,
+      });
+      restore();
+      expect(
+        db
+          .query<{ file_path: string }>("SELECT file_path FROM file_churn")
+          .all()
+          .map((row) => row.file_path)
+          .sort(),
+      ).toEqual([...paths].sort());
+      if (process.platform !== "win32") {
+        const [, ...asksGitFor] = readFileSync(asked, "utf8")
+          .trim()
+          .split("\n");
+        expect(
+          asksGitFor.map((path) => path.replace(/^:\([^)]*\)/, "")).sort(),
+        ).toEqual(["root.ts", "src/p0", "src/p1", "src/p2"]);
+      }
+    } finally {
+      closeDb(db);
+    }
+  });
+
   describe("after new commits", () => {
     const paths = ["src/a.ts", "src/b.ts", "src/new.ts", "src/[id]/c.ts"];
     const write = (path: string, content: string) => {
