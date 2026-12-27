@@ -1,5 +1,5 @@
 import { fork } from "node:child_process";
-import type { ChildProcess, ForkOptions } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { statSync } from "node:fs";
 import { extname, join } from "node:path";
 
@@ -7,6 +7,7 @@ import {
   MAX_PARSE_TIMEOUT_MS,
   computeParseTimeoutMs,
 } from "./application/parse-timeout";
+import { LIMITED_PROCESS } from "./limited-process";
 import { parseWorkerInput } from "./parse-worker-core";
 import type { WorkerInput } from "./parse-worker-core";
 import type { ParsedFile } from "./parsed-types";
@@ -17,23 +18,6 @@ import type { ParsedFile } from "./parsed-types";
  * stylesheets are parsed in child processes.
  */
 export const CSS_PROCESS_READY = "ready";
-
-/**
- * `-c 0`: a crash makes Linux dump the memory of the process, which takes half
- * a minute for Bun. `-t`: seconds of CPU time, so a child stuck in native code
- * ends even if codemap was killed.
- */
-const LIMITED_PROCESS: ForkOptions =
-  process.platform === "win32"
-    ? { execArgv: [] }
-    : {
-        execPath: "/bin/sh",
-        execArgv: [
-          "-c",
-          'ulimit -c 0; ulimit -t 600 2>/dev/null; exec "$0" "$@"',
-          process.execPath,
-        ],
-      };
 
 const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 const running = new Set<ChildProcess>();

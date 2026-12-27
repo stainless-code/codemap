@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 
 import { getAdapterForExtension } from "../adapters/builtin";
-import { oxcParser } from "../lazy-packages";
+import { parseScript } from "../parse-script";
 import { extractFileData } from "../parser";
 import { getRuntimeModuleResolver } from "../resolver";
 import { hasScriptParts } from "../script-parts";
@@ -163,7 +163,7 @@ function parseImports(file: string, source: string): ScannedImport[] {
       ...code.matchAll(/@import\s+(?:url\(\s*)?["']([^"'\n]+)["']/gi),
     ].map(([, specifier = ""]) => asImport(specifier));
   }
-  const { module, errors } = oxcParser().parseSync(file, source);
+  const { module, errors } = parseScript(file, source);
   // Only the full extraction sees `require`, and it knows how to read JSX in a
   // `.js` file.
   if (errors.length > 0 || /\brequire\b/.test(source)) {

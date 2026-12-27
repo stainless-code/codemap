@@ -1,4 +1,4 @@
-import { oxcParser } from "./lazy-packages";
+import { parseScript } from "./parse-script";
 import type { ScriptLang } from "./parser";
 
 export const SCRIPT_PART_KINDS = ["astro", "mdx", "svelte", "vue"] as const;
@@ -228,4 +228,4 @@ function readMdxCode(source: string, start: number): string {
 }
 
 const isComplete = (code: string): boolean =>
-  oxcParser().parseSync("block.jsx", code, { lang: "jsx" }).errors.length === 0;
+  parseScript("block.jsx", code, { lang: "jsx" }).errors.length === 0;
