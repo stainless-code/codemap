@@ -174,6 +174,24 @@ export const isWorse = (compared: Compared): boolean =>
 export const isWorthRepeating = (compared: Compared): boolean =>
   compared.percent > compared.limit && compared.what !== "index size";
 
+const MOST_BY_CHANCE = 3;
+
+export function jobsToRepeat(first: readonly Compared[]): LimitedJob[] {
+  const jobs = new Set(first.filter(isWorthRepeating).map(({ job }) => job));
+  return jobs.size > MOST_BY_CHANCE ? [] : [...jobs];
+}
+
+export const withRepeats = (
+  first: readonly Compared[],
+  repeats: readonly Compared[],
+): Compared[] =>
+  first.map(
+    (compared) =>
+      repeats.find(
+        ({ job, what }) => job === compared.job && what === compared.what,
+      ) ?? compared,
+  );
+
 export function describeWorse(
   repository: string,
   base: string,

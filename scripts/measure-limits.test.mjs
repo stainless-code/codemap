@@ -8,9 +8,11 @@ import {
   describeWorse,
   isWorse,
   isWorthRepeating,
+  jobsToRepeat,
   LIMITED_JOBS,
   LIMITS_FILE,
   parseLimits,
+  withRepeats,
 } from "./measure-limits";
 
 const MB = 1024 * 1024;
@@ -119,6 +121,39 @@ it("fails for an index that is 5 % larger, without a repeat", () => {
   expect(
     worse([stored(100)], [stored(105)], { ...limits, accepted: [entry] }),
   ).toEqual([]);
+});
+
+const slower = (...jobs) => ({
+  ...unchanged,
+  ...Object.fromEntries(
+    jobs.map((job) => [job, { ...unchanged[job], cpu_ms: 2 }]),
+  ),
+});
+const compareWith = (after, ...jobs) =>
+  compareJobs([unchanged], [after], limits, ...jobs);
+
+it("counts time and memory of a repeated job, whatever was over the limit first", () => {
+  const job = "CLI: impact";
+  const first = compareWith(slower(job));
+  expect(jobsToRepeat(first)).toEqual([job]);
+
+  const heavier = { ...unchanged[job], peak_memory_bytes: 2 * MB };
+  const repeat = compareWith({ ...unchanged, [job]: heavier }, [job]);
+  expect(
+    withRepeats(first, repeat)
+      .filter(isWorse)
+      .map((compared) => [compared.job, compared.what]),
+  ).toEqual([[job, "peak memory"]]);
+});
+
+it("repeats nothing when more than three jobs are over the limit", () => {
+  const { length } = jobsToRepeat(
+    compareWith(slower(...LIMITED_JOBS.slice(0, 3))),
+  );
+  expect(length).toBe(3);
+  const first = compareWith(slower(...LIMITED_JOBS.slice(0, 4)));
+  expect(jobsToRepeat(first)).toEqual([]);
+  expect(withRepeats(first, []).filter(isWorse)).toHaveLength(4);
 });
 
 it("adds an accepted slowdown to the limit of its job until the base has it", () => {

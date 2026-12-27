@@ -30,6 +30,8 @@ import {
   describeWorse,
   isWorse,
   isWorthRepeating,
+  jobsToRepeat,
+  withRepeats,
   LIMITS_FILE,
   parseLimits,
 } from "./measure-limits";
@@ -493,21 +495,6 @@ function compareRuns(
   return compareJobs(before!, after!, limits, jobs);
 }
 
-async function repeatWorse(
-  first: Compared[],
-  measureAgain: (job: LimitedJob) => Promise<Compared[]>,
-): Promise<Compared[]> {
-  const repeats: Compared[] = [];
-  const jobs = first.filter(isWorthRepeating).map(({ job }) => job);
-  for (const job of new Set(jobs)) repeats.push(...(await measureAgain(job)));
-  return first.map((compared) => {
-    if (!isWorthRepeating(compared)) return compared;
-    return repeats.find(
-      ({ job, what }) => job === compared.job && what === compared.what,
-    )!;
-  });
-}
-
 const percentText = (percent: number) =>
   Number.isNaN(percent) ? "no value" : `${percent.toFixed(1)} %`;
 
@@ -531,7 +518,7 @@ function printComparison(
   }
   for (const [i, { job, what, runs, percent }] of first.entries()) {
     const again = compared[i]!;
-    if (again === first[i]) continue;
+    if (again === first[i] || !isWorthRepeating(first[i]!)) continue;
     console.log(
       `\n${job}, ${what}: over the limit with ${percentText(percent)} in ${runs} runs of each build, so it was measured again. Only the ${again.runs} new runs count: ${percentText(again.percent)}.`,
     );
@@ -692,15 +679,17 @@ async function main(): Promise<void> {
     printFailures(firstRuns);
     if (firstRuns.some((run) => run.failure !== undefined)) continue;
     const first = compareRuns(firstRuns, builds, limits);
-    const compared = await repeatWorse(first, async (job) => {
+    const repeated: Compared[] = [];
+    for (const job of jobsToRepeat(first)) {
       const again = await measureInTurns(
         `${repository.name}, ${job} again`,
         repeats,
         (build) => measure(build, job),
       );
       printFailures(again);
-      return compareRuns(again, builds, limits, [job]);
-    });
+      repeated.push(...compareRuns(again, builds, limits, [job]));
+    }
+    const compared = withRepeats(first, repeated);
     printComparison(repository.name, compared, first);
     for (const job of compared.filter(isWorse)) {
       worse.push(describeWorse(repository.name, builds[0]!.name, job));
