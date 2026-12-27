@@ -16,6 +16,7 @@ import {
   readPreparedQuery,
   reportQueryFreshness,
 } from "../application/query-freshness";
+import { resolveStateDir } from "../application/state-dir";
 import { getCodemapConfig, getProjectRoot } from "../runtime";
 import type { TypedPaths } from "../typed-paths";
 import { bootstrapCodemap } from "./bootstrap-codemap";
@@ -260,6 +261,7 @@ export function parseAffectedRest(rest: string[]):
 
 async function resolveChangedPaths(opts: {
   root: string;
+  stateDir: string | undefined;
   stdin: boolean;
   changedSince: string | undefined;
   positionalPaths: string[];
@@ -279,6 +281,7 @@ async function resolveChangedPaths(opts: {
   return resolveAffectedChangedPaths({
     root: opts.root,
     changedSince: opts.changedSince,
+    stateDir: resolveStateDir({ root: opts.root, cliFlag: opts.stateDir }),
   });
 }
 
@@ -405,6 +408,7 @@ export async function runAffectedFromParsed(opts: {
 }): Promise<void> {
   const pathsResult = await resolveChangedPaths({
     root: opts.root,
+    stateDir: opts.stateDir,
     stdin: opts.parsed.stdin,
     changedSince: opts.parsed.changedSince,
     positionalPaths: opts.parsed.positionalPaths,

@@ -108,7 +108,7 @@ function findFileMentions(
     { ...config, excludeDirNames },
     { files: given },
   );
-  return files.flatMap((namedIn) => {
+  const mentions = files.flatMap((namedIn) => {
     if (RECORD_OF_A_TOOL.test(namedIn) || namedIn.startsWith(ownFolder)) {
       return [];
     }
@@ -125,6 +125,30 @@ function findFileMentions(
         : findUsesInConfig(text, namedIn, names)),
     ]);
   });
+  return [...mentions, ...findUnresolvedImportsOfFolders(db, names)];
+}
+
+function findUnresolvedImportsOfFolders(
+  db: CodemapDatabase,
+  names: NameLookup,
+): Mention[] {
+  return db
+    .query<{ source: string; named_in: string; line: number }>(
+      `SELECT source, file_path AS named_in, line_number AS line FROM imports
+       WHERE resolved_path IS NULL AND source LIKE '%/%/%' AND source NOT LIKE '.%'
+       UNION
+       SELECT re_export_source, file_path, line_start FROM exports
+       WHERE re_export_resolved_path IS NULL AND re_export_source LIKE '%/%/%' AND re_export_source NOT LIKE '.%'
+       UNION
+       SELECT source_text, file_path, line_start FROM dynamic_imports
+       WHERE source_kind = 'literal' AND resolved_path IS NULL AND source_text LIKE '%/%/%' AND source_text NOT LIKE '.%'`,
+    )
+    .all()
+    .flatMap(({ source, named_in, line }) =>
+      names
+        .filesNamed(`${source}/index`, named_in)
+        .map((path): Mention => [path, named_in, line, 0]),
+    );
 }
 
 function toMentions(text: string, namedIn: string, places: Place[]): Mention[] {
