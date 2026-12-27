@@ -1,7 +1,7 @@
 import { extname, join } from "node:path";
 
 import { getAdapterForExtension } from "../adapters/builtin";
-import type { CodemapDatabase, SymbolRow, TestSuiteRow } from "../db";
+import type { CodemapDatabase, ScopeRow, SymbolRow, TestSuiteRow } from "../db";
 import { hashContent } from "../hash";
 import { readSnapshot } from "./read-snapshot";
 
@@ -11,6 +11,7 @@ export interface EnclosingSymbol {
   kind: string;
   line_start: number;
   line_end: number;
+  indexed_as?: EnclosingSymbol | null;
 }
 
 type FindEnclosing = (
@@ -33,14 +34,21 @@ type DeclaredTest = Pick<
   "name" | "kind" | "line_start" | "line_end"
 >;
 
-interface Container extends Omit<EnclosingSymbol, "inside"> {
+type NamedScope = Pick<
+  ScopeRow,
+  "owner_symbol_name" | "line_start" | "line_end"
+>;
+
+interface Container extends Omit<EnclosingSymbol, "inside" | "indexed_as"> {
   column: number;
   role: "function" | "test" | "other";
+  isUnindexed?: true;
 }
 
 interface FileSymbols {
   symbols: DeclaredSymbol[];
   tests: DeclaredTest[];
+  functionScopes: NamedScope[];
   isBroken: boolean;
 }
 
@@ -53,7 +61,7 @@ export function createSymbolLookup(
     if (!hasFunctions(path)) return () => null;
     const symbols =
       readIndexed?.(path, hashContent(text)) ?? parseSymbols(root, path, text);
-    return symbols.isBroken ? undefined : findIn(toContainers(symbols));
+    return symbols.isBroken ? undefined : findIn(toContainers(symbols, text));
   };
 }
 
@@ -76,12 +84,17 @@ function createIndexReader(
   const findTests = db.query<DeclaredTest>(
     "SELECT name, kind, line_start, line_end FROM test_suites WHERE file_path = ?",
   );
+  const findScopes = db.query<NamedScope>(
+    `SELECT owner_symbol_name, line_start, line_end FROM scopes
+     WHERE file_path = ? AND kind = 'function' AND owner_symbol_name IS NOT NULL`,
+  );
   const readFile = (path: string, hash: string): FileSymbols | undefined => {
     const file = findFile.get(path, hash);
     if (!file) return undefined;
     return {
       symbols: findSymbols.all(path),
       tests: findTests.all(path),
+      functionScopes: findScopes.all(path),
       isBroken: file.isBroken === 1,
     };
   };
@@ -97,6 +110,9 @@ function parseSymbols(root: string, path: string, source: string): FileSymbols {
   return {
     symbols: parsed.symbols ?? [],
     tests: parsed.testSuites ?? [],
+    functionScopes: (parsed.scopes ?? []).filter(
+      (scope) => scope.kind === "function" && scope.owner_symbol_name,
+    ),
     isBroken: (parsed.parseErrors?.length ?? 0) > 0,
   };
 }
@@ -112,19 +128,20 @@ function roleOf(symbol: DeclaredSymbol): Container["role"] | undefined {
   return isShown ? "other" : undefined;
 }
 
-function toContainers({ symbols, tests }: FileSymbols): Container[] {
-  const containers: Container[] = tests.map((test) => ({
+function toContainers(file: FileSymbols, text: string): Container[] {
+  const containers: Container[] = file.tests.map((test) => ({
     ...test,
     column: 0,
     role: "test",
   }));
-  for (const symbol of symbols) {
+  for (const symbol of file.symbols) {
     const role = roleOf(symbol);
     if (role === undefined) continue;
     const { name, kind, line_start, line_end, name_column_start } = symbol;
     const column = name_column_start ?? 0;
     containers.push({ name, kind, line_start, line_end, column, role });
   }
+  containers.push(...findUnindexed(file.functionScopes, containers, text));
   return containers.sort(
     (a, b) =>
       a.line_start - b.line_start ||
@@ -133,29 +150,83 @@ function toContainers({ symbols, tests }: FileSymbols): Container[] {
   );
 }
 
-function findIn(containers: readonly Container[]): FindEnclosing {
-  return (line, column) => {
-    const around = keepOneOnLine(
-      containers.filter(
-        (one) =>
-          one.line_start <= line.number &&
-          line.number <= one.line_end &&
-          (one.line_start < line.number || isBegun(one, line.text, column)),
-      ),
-    );
-    const inner = around.findLastIndex(({ role }) => role !== "other");
-    const chosen = around[inner] ?? around.at(-1);
-    if (chosen === undefined) return null;
-    const { name, kind, line_start, line_end } = chosen;
-    const outer = around.slice(0, around.indexOf(chosen));
+function findUnindexed(
+  scopes: readonly NamedScope[],
+  indexed: readonly Container[],
+  text: string,
+): Container[] {
+  const known = new Set(
+    indexed.flatMap(({ name, role, line_start, line_end }) => {
+      const range = `${line_start} ${line_end}`;
+      if (role === "test") return [range];
+      return role === "function" ? [`${range} ${name}`] : [];
+    }),
+  );
+  const unindexed = scopes.filter(
+    ({ owner_symbol_name, line_start, line_end }) => {
+      const range = `${line_start} ${line_end}`;
+      return !known.has(range) && !known.has(`${range} ${owner_symbol_name}`);
+    },
+  );
+  if (unindexed.length === 0) return [];
+  const lines = text.split("\n");
+  return unindexed.map(({ owner_symbol_name, line_start, line_end }) => {
+    const name = owner_symbol_name!;
     return {
       name,
-      inside: nameOuter(outer),
-      kind,
+      kind: "function",
       line_start,
       line_end,
+      column: findFunctionStart(lines[line_start - 1] ?? "", name),
+      role: "function",
+      isUnindexed: true,
+    };
+  });
+}
+
+const NOT_ON_THIS_LINE = Infinity;
+
+function findFunctionStart(line: string, name: string): number {
+  const starts = line.matchAll(
+    /(?:\basync\s+)?\bfunction\b[\s*]*(?<name>[^\s(<]+)/g,
+  );
+  const start = starts.find(({ groups }) => groups!.name === name);
+  return start?.index ?? NOT_ON_THIS_LINE;
+}
+
+function findIn(containers: readonly Container[]): FindEnclosing {
+  return (line, column) => {
+    const around = containers.filter(
+      (one) =>
+        one.line_start <= line.number &&
+        line.number <= one.line_end &&
+        (one.line_start < line.number || isBegun(one, line.text, column)),
+    );
+    const chosen = findInnermost(around);
+    if (chosen === undefined) return null;
+    if (!chosen.isUnindexed) return describe(chosen, around);
+    const indexed = around.filter(({ isUnindexed }) => !isUnindexed);
+    const known = findInnermost(indexed);
+    return {
+      ...describe(chosen, around),
+      indexed_as: known ? describe(known, indexed) : null,
     };
   };
+}
+
+function findInnermost(around: readonly Container[]): Container | undefined {
+  const kept = keepOneOnLine(around);
+  return kept.findLast(({ role }) => role !== "other") ?? kept.at(-1);
+}
+
+function describe(
+  chosen: Container,
+  around: readonly Container[],
+): EnclosingSymbol {
+  const { name, kind, line_start, line_end } = chosen;
+  const kept = keepOneOnLine(around);
+  const inside = nameOuter(kept.slice(0, kept.indexOf(chosen)));
+  return { name, inside, kind, line_start, line_end };
 }
 
 const DECLARATION_START =
@@ -165,7 +236,7 @@ function isBegun({ column }: Container, text: string, at: number): boolean {
   return at >= column || DECLARATION_START.test(text.slice(0, column));
 }
 
-function keepOneOnLine(around: Container[]): Container[] {
+function keepOneOnLine(around: readonly Container[]): Container[] {
   const last = around.findLast((one) => one.line_start === one.line_end);
   return around.filter((one) => one === last || one.line_start < one.line_end);
 }

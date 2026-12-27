@@ -10,12 +10,16 @@ import { createSymbolLookup } from "./enclosing-symbols";
 
 const tempDir = tempDirs();
 
-function nameAt(text: string, wanted: string, path = "src/a.tsx") {
+function symbolAt(text: string, wanted: string, path = "src/a.tsx") {
   const lines = text.split("\n");
   const index = lines.findIndex((line) => line.includes(wanted));
   const line = { number: index + 1, text: lines[index]! };
   const find = createSymbolLookup("/project", undefined)(path, text);
-  const symbol = find?.(line, line.text.indexOf(wanted));
+  return find?.(line, line.text.indexOf(wanted));
+}
+
+function nameAt(text: string, wanted: string, path?: string) {
+  const symbol = symbolAt(text, wanted, path);
   return symbol && [symbol.name, symbol.inside];
 }
 
@@ -84,9 +88,34 @@ test.each([
     ["Box", null],
   ],
   [
-    "in a named callback, which the index doesn't know",
+    "in a function that is passed on",
     "function save() {\n  setTimeout(function later() {\n    HIT;\n  });\n}",
+    ["later", "save"],
+  ],
+  [
+    "in a function that is returned",
+    "class Store {\n  save() {\n    return async function* later<T>() {\n      HIT;\n    };\n  }\n}",
+    ["later", "Store.save"],
+  ],
+  [
+    "in a function that a module exports",
+    "module.exports = function save() {\n  HIT;\n};",
     ["save", null],
+  ],
+  [
+    "in an arrow function inside a returned function",
+    "function save() {\n  return function later() {\n    const write = () => {\n      HIT;\n    };\n  };\n}",
+    ["write", "save > later"],
+  ],
+  [
+    "in a function with its own name, held by a variable",
+    "const save = function later() {\n  HIT;\n};",
+    ["save", null],
+  ],
+  [
+    "in a function with its own name, behind a call that gives it back",
+    "export const Page = memo(function Inner() {\n  HIT;\n});",
+    ["Page", null],
   ],
 ])("a hit %s", (_place, text, name) => {
   expect(nameAt(text, "HIT") ?? null).toEqual(name);
@@ -94,6 +123,78 @@ test.each([
 
 test("a hit in a test has the name of the test, not of the groups around it", () => {
   const text = `describe("store", () => {\n  it("saves", () => {\n    HIT;\n  });\n});`;
+  expect(nameAt(text, "HIT", "src/a.test.ts")).toEqual(["saves", null]);
+});
+
+test("a function without an entry in the index comes with the entry around it", () => {
+  const text = `class Store {
+  save() {
+    return function later() {
+      ONE;
+    };
+  }
+}
+const client = create(async function load() {
+  TWO;
+});
+app.get("/", function list() {
+  THREE;
+});`;
+  expect(symbolAt(text, "ONE")).toEqual({
+    name: "later",
+    inside: "Store.save",
+    kind: "function",
+    line_start: 3,
+    line_end: 5,
+    indexed_as: {
+      name: "save",
+      inside: "Store",
+      kind: "method",
+      line_start: 2,
+      line_end: 6,
+    },
+  });
+  expect(symbolAt(text, "TWO")).toEqual({
+    name: "load",
+    inside: "client",
+    kind: "function",
+    line_start: 8,
+    line_end: 10,
+    indexed_as: {
+      name: "client",
+      inside: null,
+      kind: "const",
+      line_start: 8,
+      line_end: 10,
+    },
+  });
+  expect(symbolAt(text, "THREE")).toEqual({
+    name: "list",
+    inside: null,
+    kind: "function",
+    line_start: 11,
+    line_end: 13,
+    indexed_as: null,
+  });
+  expect(symbolAt(text, "save")).not.toHaveProperty("indexed_as");
+});
+
+test("a function that is passed on begins at its first word", () => {
+  const text = `function start() {
+  app.get("/users", async function list$(req) {
+    return req;
+  }, function
+  failed() {
+  });
+}`;
+  expect(nameAt(text, "/users")).toEqual(["start", null]);
+  expect(nameAt(text, "async")).toEqual(["list$", "start"]);
+  expect(nameAt(text, "}, function")).toEqual(["list$", "start"]);
+  expect(nameAt(text, "failed")).toEqual(["failed", "start"]);
+});
+
+test("the callback of a test has the name of the test, also when it has its own", () => {
+  const text = `it("saves", async function saving() {\n  HIT;\n});`;
   expect(nameAt(text, "HIT", "src/a.test.ts")).toEqual(["saves", null]);
 });
 

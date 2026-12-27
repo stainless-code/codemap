@@ -105,6 +105,41 @@ test("a line that names its function itself needs no heading", () => {
   ]);
 });
 
+test("a function that impact doesn't know stands behind the name to ask for", () => {
+  const later = {
+    name: "later",
+    inside: "Store.save",
+    kind: "function",
+    line_start: 4,
+    line_end: 6,
+    indexed_as: save,
+  };
+  const list = { ...later, name: "list", inside: null, indexed_as: null };
+  const result = found([
+    hit(5, "HIT", { symbol: later }),
+    hit(8, "each(function one() { HIT })", {
+      symbol: { ...later, name: "one", line_start: 8, line_end: 8 },
+    }),
+    hit(20, "get(function list(HIT) {", {
+      symbol: { ...list, line_start: 20, line_end: 22 },
+    }),
+    hit(30, "get(function one() { HIT })", {
+      symbol: { ...list, name: "one", line_start: 30, line_end: 30 },
+    }),
+  ]);
+  expect(formatSearchResult(result, request).split("\n").slice(3)).toEqual([
+    "  save > later  4-6  in Store",
+    "    5: HIT",
+    "  save  3-9  in Store",
+    "    8: each(function one() { HIT })",
+    "  <module> > list  20-22",
+    "    20: get(function list(HIT) {",
+    "  30: get(function one() { HIT })",
+    "",
+    'Callers: codemap impact <name> --in <file>. Of "a > b" take a: b has no entry in the index.',
+  ]);
+});
+
 test("a choice says how many lines there are, what is missing and how to get it", () => {
   const more_in_symbol = { lines: 7, first_lines: [6, 7, 8, 9, 10] };
   const result = found([hit(5, "HIT", { symbol: save, more_in_symbol })], {

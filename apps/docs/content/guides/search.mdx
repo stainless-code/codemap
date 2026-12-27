@@ -38,6 +38,19 @@ Callers: codemap impact <name> --in <file>
 
 `605-961` are the lines of the function, and `Collab` is the class around it. `codemap impact startCollaboration --in <file>` takes the name as it stands there. When the hit is on the first line of the function, the range stands in front of that line instead.
 
+Some functions have a name but no entry in the index: those that are returned, passed on or exported as a value. They stand behind the name that does:
+
+```text
+packages/vite/src/node/server/middlewares/transform.ts
+  transformMiddleware > viteTransformMiddleware  143-364
+    169: return next(e)
+    360: return next(e)
+
+Callers: codemap impact <name> --in <file>. Of "a > b" take a: b has no entry in the index.
+```
+
+The line is in `viteTransformMiddleware`. `transformMiddleware` returns that function, and `codemap impact` counts its calls there. With nothing around it, the first name is `<module>`, the top level of the file.
+
 It reads the files as they are now, so a file you have just edited is right. It needs no index and writes nothing. An index makes it faster, and only counts for files that haven't changed since.
 
 ## Ask for less, or for more
@@ -92,7 +105,7 @@ codemap query --text localStorage "
 | `text` | The whole line |
 | `section` | `code`, `tests` or `other` |
 | `symbol_name` | The innermost function, class or test around the line, or `NULL` |
-| `symbol_id` | The `id` of that function or class in `symbols`. `NULL` for a test, in files that aren't indexed, and in files that are newer than the index |
+| `symbol_id` | The `id` of that function or class in `symbols`, or of the one around it when it has no row there. `NULL` for a test, in files that aren't indexed, and in files that are newer than the index |
 
 - `--regex`, `-i`, `-w`, `--in` and several `--text` work as above. The rest is SQL: `WHERE section = 'code'`, `LIMIT 20`.
 - The table exists for this one query and is never stored. Without `--text` there is no table `hits`, and the error says so.
@@ -126,7 +139,7 @@ Not searched: 294 binary files, 1 repository (libs/other), 1 link out of the pro
 
 Generated files that contain the text, such as minified code, are named without their lines. If nothing was found, it says how many lines would match in any case.
 
-Functions and tests are known for JavaScript and TypeScript. In other files you get the line alone, and for code such as `.vue` or `.py` the answer says that functions are unknown there. A file with a syntax error says so. A function with a computed name, such as `[Symbol.iterator]`, or a named callback has no name in the index: you see the class or function around it.
+Functions and tests are known for JavaScript and TypeScript. In other files you get the line alone, and for code such as `.vue` or `.py` the answer says that functions are unknown there. A file with a syntax error says so. Of a callback without a name, or a function with a computed name such as `[Symbol.iterator]`, you see the class or function around it. The same goes for a function that is assigned to a plain variable (`done = () => {…}`) or stands in front of an `as`.
 
 "Tests" are files in a folder such as `test` or `__tests__`, or with a name such as `a.spec.ts`. With an index, it is every file with a test in it.
 
@@ -140,6 +153,7 @@ Functions and tests are known for JavaScript and TypeScript. In other files you 
 | `shown` | Number of `hits` |
 | `sections` | The numbers of `code`, `tests` and `other`, and in `not_shown` what is missing, per folder |
 | `hits` | `file_path`, `line_start`, `column_start`, `column_end` (from 0, the end is not included), `text`, `section`, and `symbol` with `name`, `kind`, `inside` (the class, object or function around it, or `null`), `line_start`, `line_end`, or `null` |
+| `hits[].symbol.indexed_as` | Only for a function without an entry in the index: the symbol around it that has one, with the same fields, or `null` |
 | `hits[].cut` | Only on a long line: where `text` starts in it, and its length |
 | `hits[].before`, `after` | The lines around it, with `-C` |
 | `hits[].more_in_symbol` | More lines of the same function that aren't shown |

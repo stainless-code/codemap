@@ -58,7 +58,7 @@ export interface ScopeTracker {
     lineEnd?: number,
     isMember?: boolean,
   ): void;
-  pop(): void;
+  pop(nameForRowOnly?: string): void;
   enterModuleRoot(): () => void;
   innermostScopeName(): string | null;
   scopePath(): string;

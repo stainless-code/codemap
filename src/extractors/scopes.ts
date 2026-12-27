@@ -73,8 +73,11 @@ export function createScopeTracker(filePath: string): ScopeTracker {
         owner_symbol_name: name || null,
       });
     },
-    pop() {
-      stack.pop();
+    pop(nameForRowOnly) {
+      const closed = stack.pop();
+      if (closed && nameForRowOnly) {
+        recorded[closed.localId]!.owner_symbol_name = nameForRowOnly;
+      }
       scopeStr = stack.map((s) => s.segment).join(".");
     },
     enterModuleRoot() {
