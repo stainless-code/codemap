@@ -25,7 +25,15 @@ function exitOnParseError(
   process.exit(exitCode);
 }
 
+function surviveClosedPipe(): void {
+  // External: when a reader such as `head` stops early, the next write emits an error, and one without a listener ends the process.
+  process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.code !== "EPIPE") throw error;
+  });
+}
+
 export async function main(): Promise<void> {
+  surviveClosedPipe();
   const nodeProblem = unsupportedNodeMessage(
     process.versions.node ?? "",
     process.versions.bun !== undefined || typeof Bun !== "undefined",
