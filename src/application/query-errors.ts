@@ -1,5 +1,5 @@
 import { didYouMean } from "../did-you-mean";
-import { REMOVED_TABLE_HINTS } from "../renames";
+import { REMOVED_COLUMN_HINTS, REMOVED_TABLE_HINTS } from "../renames";
 import type { CodemapDatabase } from "../sqlite-db";
 import { firstSqlKeyword } from "./recipes-loader";
 import { sqlSources, sqlTokens } from "./sql-sources";
@@ -93,6 +93,13 @@ export function enrichQueryError(
       return `${message}.${didYouMean(name, tables)} Use \`codemap schema\` to list tables.`;
     const column = name.split(".").at(-1)!;
     const referenced = new Set(sqlSources(sql).map(({ table }) => table));
+    for (const table of referenced) {
+      const replacement = REMOVED_COLUMN_HINTS.get(
+        `${table}.${column.toLowerCase()}`,
+      );
+      if (replacement !== undefined)
+        return `${message}. This column was removed: ${replacement}.`;
+    }
     const sourceTables = tables.filter((table) =>
       referenced.has(table.toLowerCase()),
     );
