@@ -12,7 +12,7 @@ import type { CodemapDatabase, BindValues } from "./sqlite-db";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 45;
+export const SCHEMA_VERSION = 46;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -666,6 +666,7 @@ export function createTables(db: CodemapDatabase) {
       imported_as TEXT NOT NULL,
       short_name  TEXT,
       commands    TEXT,
+      required_peers TEXT,
       PRIMARY KEY (declared_in, package, kind)
     ) STRICT, WITHOUT ROWID;
 
@@ -674,6 +675,7 @@ export function createTables(db: CodemapDatabase) {
       package     TEXT NOT NULL,
       line_number INTEGER,
       word        TEXT NOT NULL,
+      is_possible INTEGER NOT NULL,
       PRIMARY KEY (file_path, package)
     ) STRICT, WITHOUT ROWID;
 
@@ -1459,6 +1461,7 @@ export interface PackageMention {
   package: string;
   line: number | null;
   word: string;
+  isPossible: boolean;
 }
 
 export function insertPackageMentions(
@@ -1469,10 +1472,16 @@ export function insertPackageMentions(
   batchInsert(
     db,
     mentions,
-    "INSERT INTO package_mentions (file_path, package, line_number, word)",
-    "(?,?,?,?)",
+    "INSERT INTO package_mentions (file_path, package, line_number, word, is_possible)",
+    "(?,?,?,?,?)",
     (mention, out) =>
-      out.push(filePath, mention.package, mention.line, mention.word),
+      out.push(
+        filePath,
+        mention.package,
+        mention.line,
+        mention.word,
+        mention.isPossible ? 1 : 0,
+      ),
   );
 }
 

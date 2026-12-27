@@ -967,33 +967,38 @@ Written by `persistPackages` (`src/application/declared-packages.ts`): for a cha
 
 One row for each entry of `dependencies`, `devDependencies`, `peerDependencies` and `optionalDependencies`, with the primary key `(declared_in, package, kind)`. Overrides and catalogs declare nothing.
 
-| Column      | Type         | Description                                                                                                                         |
-| ----------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| declared_in | TEXT FK      | The `package.json`                                                                                                                  |
-| package     | TEXT         | The name as written. For `"react": "npm:preact@10"` that is `react`, the name that code imports                                     |
-| kind        | TEXT         | The field                                                                                                                           |
-| version     | TEXT         | As written, also `workspace:*` and `catalog:`. Of a URL only the scheme and the host, because a token can stand anywhere else in it |
-| imported_as | TEXT         | `x` for `@types/x`, else the same as `package`                                                                                      |
-| short_name  | TEXT \| NULL | How a config of its tool can write it: `eslint:react` for `eslint-plugin-react`                                                     |
-| commands    | TEXT \| NULL | JSON list of the commands that the installed package has. NULL: it is not installed, so not known                                   |
+| Column         | Type         | Description                                                                                                                         |
+| -------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| declared_in    | TEXT FK      | The `package.json`                                                                                                                  |
+| package        | TEXT         | The name as written. For `"react": "npm:preact@10"` that is `react`, the name that code imports                                     |
+| kind           | TEXT         | The field                                                                                                                           |
+| version        | TEXT         | As written, also `workspace:*` and `catalog:`. Of a URL only the scheme and the host, because a token can stand anywhere else in it |
+| imported_as    | TEXT         | `x` for `@types/x`, `bun` for `bun-types`, else the same as `package`                                                               |
+| short_name     | TEXT \| NULL | How a config of its tool can write it: `eslint:react` for `eslint-plugin-react`                                                     |
+| commands       | TEXT \| NULL | JSON list of the commands that the installed package has. NULL: it is not installed, so not known                                   |
+| required_peers | TEXT \| NULL | JSON list of the packages in the same `package.json` that this one needs as peers, without optional ones. NULL: not known           |
 
-`commands` comes from `bin` of the package in the nearest `node_modules`, also above the project. An install changes no file of the project, so the index fingerprint has the part `installed`, from the state of these folders. When only that part moved, `refreshInstalledCommands` reads the commands again, without a rebuild.
+`commands` comes from `bin` of the package in the nearest `node_modules`, also above the project. An install changes no file of the project, so the index fingerprint has the part `installed`, from the state of these folders. When only that part moved, `refreshInstalledPackages` reads both columns again, without a rebuild.
+
+`required_peers` comes from the same installed `package.json`, else from the project's own package with that name, else from the nearest lockfile (`src/application/lockfile-peers.ts`: pnpm, npm, Bun's `bun.lock`, Yarn from version 2). A lockfile is read only when a package is not installed, and its state is part of `installed`. When it has several versions of a package, the peers of all count. Only names that the same `package.json` declares are stored, so nothing else of a lockfile gets into the index.
 
 ### `package_mentions` — Scripts and config files that name a declared package (`STRICT, WITHOUT ROWID`)
 
-One row for each declared package that a config file names, with the first place. Written by `src/application/package-mentions.ts` and `declared-packages.ts`. **Only names of declared packages are stored, never another word or a value of the file**, because a config file can hold passwords.
+One row for each declared package that a config file names, with the first place, a certain one before a possible one. Written by `src/application/package-mentions.ts` and `declared-packages.ts`. **Only names of declared packages are stored, never another word or a value of the file**, because a config file can hold passwords.
 
-| Column      | Type            | Description                                                                                |
-| ----------- | --------------- | ------------------------------------------------------------------------------------------ |
-| file_path   | TEXT FK         | The file, primary key together with `package`                                              |
-| package     | TEXT            | A `package` of `declared_packages`                                                         |
-| line_number | INTEGER \| NULL | The first line. NULL when only the name of the file says it: `turbo.json`                  |
-| word        | TEXT            | What stands there: the package, its `imported_as`, its `short_name` or one of its commands |
+| Column      | Type            | Description                                                                                      |
+| ----------- | --------------- | ------------------------------------------------------------------------------------------------ |
+| file_path   | TEXT FK         | The file, primary key together with `package`                                                    |
+| package     | TEXT            | A `package` of `declared_packages`                                                               |
+| line_number | INTEGER \| NULL | The first line. NULL when only the name of the file says it: `turbo.json`                        |
+| word        | TEXT            | What stands there: the package, its `imported_as`, its `short_name` or one of its commands       |
+| is_possible | INTEGER         | 1 when the word stands in a script, but not as a command of the package: `add` in `apk add curl` |
 
 A changed config file is read again. When a package gets a name that it didn't have before (a new dependency, an install that brings a command), all config files are read again, because the index doesn't know what else stands in them. A package that is no longer declared only loses its rows.
 
-- **Config files** are files next to a `package.json` or at the root, files below a dot folder, names that start with a dot or contain `config`, `Dockerfile*`, `Makefile`, `.sh` and `.css` files. Not Markdown, text and lock files.
-- **`package.json`**: every word of a script, and the first two words of each string in the fields of tools (`jest`, `eslintConfig`, …). Fields that declare or describe packages don't count.
+- **Config files** are files next to a `package.json` or at the root, files below a dot folder, names that start with a dot or contain `config`, `Dockerfile*`, `Makefile`, `.sh` and `.css` files. Not Markdown, text and lock files, and not `pnpm-workspace.yaml` and `.yarnrc.yml`: a catalog declares packages and uses none.
+- **Scripts** (`script-commands.ts`) are `Dockerfile*`, `Makefile`, `.sh`, Git hooks in `.husky/`, the `scripts` of a `package.json`, and in YAML below `.github/` and in Compose files what stands in `run`, `command` and `entrypoint`. A word is certain when it stands where a command stands and the package has that command or isn't installed: at the start, after `;`, `&&`, `|`, `$(`, `--`, `exec` or an opening quote, also behind variables, options and what runs the next word (`npx`, `pnpm`, `cross-env`, `sudo`). Every other word there is possible, because `--plugin x` names a package and `echo x` doesn't. A word right after `/` is a path on the machine and doesn't count.
+- **`package.json`** outside of `scripts`: the first two words of each string in the fields of tools (`jest`, `eslintConfig`, …). Fields that declare or describe packages don't count.
 - **JSON and code with a config name**: the first two words of each string, and the keys. **Other code** next to a `package.json`: strings without a space. **CSS**: only `@plugin "x"`. **Everything else**: all words outside `#` comments.
 - A path is cut to its package: `./node_modules/x/run.js` and `x/run` give `x`. In a config of a tool, a word also counts with the tool: `react` in `.eslintrc.json` is `eslint:react`.
 

@@ -258,7 +258,7 @@ Data Definition Language — the `CREATE TABLE` / `CREATE INDEX` strings in `src
 
 ### declared package / mention (`declared_packages`, `package_mentions`)
 
-A **declared package** is an entry of `dependencies`, `devDependencies`, `peerDependencies` or `optionalDependencies` in a `package.json`. A **mention** is the first place where a script or a config file names it: by its name, by one of its commands (`tsc` of `typescript`), or in the short form that its tool allows (`react` for `eslint-plugin-react`). An import is not a mention; the view `package_imports` has those. A use counts for the nearest `package.json` above it that declares the package. See [architecture.md § `declared_packages`](./architecture.md#declared_packages--the-packages-that-each-packagejson-declares-strict-without-rowid).
+A **declared package** is an entry of `dependencies`, `devDependencies`, `peerDependencies` or `optionalDependencies` in a `package.json`. A **mention** is the first place where a script or a config file names it: by its name, by one of its commands (`tsc` of `typescript`), or in the short form that its tool allows (`react` for `eslint-plugin-react`). A mention is **possible** (`is_possible`) when the word stands in a script, but not where a command stands: `add` in `apk add curl`. A **required peer** is a package that another one of the same `package.json` needs beside itself, not marked optional (`required_peers`). An import is not a mention; the view `package_imports` has those. A use counts for the nearest `package.json` above it that declares the package. See [architecture.md § `declared_packages`](./architecture.md#declared_packages--the-packages-that-each-packagejson-declares-strict-without-rowid).
 
 ### `dependencies` (table)
 
