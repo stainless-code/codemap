@@ -105,6 +105,15 @@ describe("the script parts of .vue and .svelte files", () => {
     ).toEqual(["5 ./a", "6 ./b"]);
   });
 
+  it("don't run into each other", () => {
+    const parsed = read(
+      "A.svelte",
+      '<script module>const a = 1</script><script>import "./b"</script>',
+    );
+    expect(parsed.imports).toMatchObject([{ source: "./b" }]);
+    expect(parsed.parseErrors).toEqual([]);
+  });
+
   it("count `src` as an import when it is a path or a package", () => {
     expect(
       importsIn(
@@ -221,10 +230,9 @@ describe("the script parts of .mdx files", () => {
     expect(parsed.parseErrors).toEqual([]);
   });
 
-  it("end where the code can't go on", () => {
-    expect(
-      read("a.mdx", 'import "./a"', "", "import {", "", "Some words.")
-        .parseErrors,
-    ).toHaveLength(1);
+  it("say that a block doesn't parse", () => {
+    const parsed = read("a.mdx", 'import "./a"', "", "import {", "", "Words.");
+    expect(parsed.imports?.[0]?.source).toBe("./a");
+    expect(parsed.parseErrors).toHaveLength(1);
   });
 });

@@ -18,9 +18,7 @@ export function findFilesLeftOutByInclude(db: CodemapDatabase): string[] {
   if (isDefaultInclude(config.include)) return [];
   const indexed = db.query("SELECT 1 FROM files WHERE path = ?");
   return listFilesOfKinds(SCRIPT_PART_KINDS, listGitFiles(config)).filter(
-    (path) =>
-      !indexed.get(path) &&
-      (!path.endsWith(".mdx") || hasImport(join(config.root, path))),
+    (path) => !indexed.get(path),
   );
 }
 
@@ -30,19 +28,24 @@ function listFilesOfKinds(
 ): string[] {
   const config = getCodemapConfig();
   const { root, excludeTrackedDirNames } = config;
-  if (inGit === null) {
-    return collectFiles({
-      config: { ...config, include: [`**/*.{${kinds.join(",")}}`] },
-    });
-  }
-  return [...inGit]
-    .filter(
-      (path) =>
-        kinds.some((kind) => path.endsWith(`.${kind}`)) &&
-        !isPathExcluded(path, excludeTrackedDirNames) &&
-        lstatSync(join(root, path), { throwIfNoEntry: false })?.isFile(),
-    )
-    .sort();
+  const files =
+    inGit === null
+      ? collectFiles({
+          config: { ...config, include: [`**/*.{${kinds.join(",")}}`] },
+        })
+      : [...inGit]
+          .filter(
+            (path) =>
+              kinds.some((kind) => path.endsWith(`.${kind}`)) &&
+              !isPathExcluded(path, excludeTrackedDirNames) &&
+              lstatSync(join(root, path), {
+                throwIfNoEntry: false,
+              })?.isFile(),
+          )
+          .sort();
+  return files.filter(
+    (path) => !path.endsWith(".mdx") || hasImport(join(root, path)),
+  );
 }
 
 function hasImport(file: string): boolean {
@@ -67,8 +70,7 @@ export function createUnreadSearch(
   db: CodemapDatabase,
   changedPaths: ReadonlySet<string>,
 ): SearchUnread {
-  let files: Set<string> | undefined;
-  let readImports: ReadonlySet<string> | undefined;
+  let unread: { files: Set<string>; withKnownImports: Set<string> } | undefined;
   const texts = new Map<string, string>();
   const readText = (path: string): string => {
     const text = texts.get(path) ?? readFileSync(join(root, path), "utf8");
@@ -76,25 +78,28 @@ export function createUnreadSearch(
     return text;
   };
   return (wanted) => {
-    files ??= new Set([
-      ...listFilesOfKinds(
-        [...SCRIPT_PART_KINDS, ...STYLE_KINDS],
-        listTrackedOrChanged(root, changedPaths) ??
-          listGitFiles(getCodemapConfig()),
+    unread ??= {
+      files: new Set([
+        ...listFilesOfKinds(
+          [...SCRIPT_PART_KINDS, ...STYLE_KINDS],
+          listTrackedOrChanged(root, changedPaths) ??
+            listGitFiles(getCodemapConfig()),
+        ),
+        ...readPaths(db, "SELECT DISTINCT file_path AS path FROM parse_errors"),
+      ]),
+      withKnownImports: new Set(
+        readPaths(
+          db,
+          `SELECT path FROM import_only_files
+           WHERE path NOT IN (SELECT file_path FROM parse_errors)`,
+        ),
       ),
-      ...readPaths(db, "SELECT DISTINCT file_path AS path FROM parse_errors"),
-    ]);
-    readImports ??= new Set(
-      readPaths(
-        db,
-        `SELECT path FROM import_only_files
-         WHERE path NOT IN (SELECT file_path FROM parse_errors)`,
-      ),
-    );
+    };
+    const { files, withKnownImports } = unread;
     return [...files].flatMap((file_path) => {
       const isStyle = STYLE_FILE.test(file_path);
       const sought = wanted.filter(({ isImport, isInStyles }) =>
-        isStyle ? isInStyles : !isImport || !readImports!.has(file_path),
+        isStyle ? isInStyles : !isImport || !withKnownImports.has(file_path),
       );
       if (sought.length === 0) return [];
       const text = readText(file_path);

@@ -461,6 +461,7 @@ import "#alias";
         scripts: { build: "tsc" },
         dependencies: versions("typescript", "prettier"),
       }),
+      "App.vue": "<template>prettier</template>",
       "broken/package.json": '{ "dependencies": {',
       ...installed({ prettier: undefined }),
     });

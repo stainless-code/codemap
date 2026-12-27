@@ -78,6 +78,28 @@ describe("an import in a component file", () => {
     expect(run("affected", "src/deep.ts").stdout).toContain("tests/a.test.ts");
   });
 
+  it("leads `affected` to a test before there is an index", () => {
+    const files = {
+      "packages/kit/package.json": '{"name":"@me/kit","exports":"./dist/a.js"}',
+      "packages/kit/src/other.ts": "export const other = 1;\n",
+      "package.json": '{"workspaces":["packages/*"]}',
+      "src/setup.ts": "export default {};\n",
+      "src/A.vue": "<script src=./setup.ts></script>\n",
+      "src/B.vue": '<script>import "@me/kit";</script>\n',
+      "tests/a.test.ts": 'import "../src/A.vue";\ntest("a", () => {});\n',
+      "tests/b.test.ts": 'import "../src/B.vue";\ntest("b", () => {});\n',
+    };
+    for (const [changed, test] of [
+      ["src/setup.ts", "tests/a.test.ts"],
+      ["packages/kit/src/other.ts", "tests/b.test.ts"],
+    ] as const) {
+      const { run } = createProject(files);
+      expect(run("affected", changed).stdout).toContain(test);
+      run("--full");
+      expect(run("affected", changed).stdout).toContain(test);
+    }
+  });
+
   it("counts as a use of what it names", () => {
     const { names, query } = createProject({
       "lib.ts": LIB,
@@ -262,4 +284,8 @@ it("only an `include` that leaves out component files makes a list unsafe", () =
   expect(ofPackages).toContain(
     "1 .mdx file and 1 .vue file aren't read, so a package that only they import is listed as not imported.",
   );
+  write({ ".codemap/config.json": '{"include":["**/*.{ts,json,vue}"]}' });
+  for (const message of messages()) {
+    expect(message).toContain("This list is unsafe: 1 .mdx file isn't read");
+  }
 });

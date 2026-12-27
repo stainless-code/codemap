@@ -5,6 +5,7 @@ import { pushCall, pushReference, setCaller } from "./packed-rows";
 import type { PackedRows, SymbolIds } from "./packed-rows";
 import { REMOVED_TABLE_HINTS } from "./renames";
 import { getCodemapConfig, getDatabasePath, isEphemeralMode } from "./runtime";
+import { SCRIPT_PART_KINDS } from "./script-parts";
 import { openCodemapDatabase } from "./sqlite-db";
 import type { CodemapDatabase, BindValues } from "./sqlite-db";
 
@@ -837,7 +838,7 @@ built_in(path) AS (
       OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path);
 
     CREATE VIEW IF NOT EXISTS import_only_files AS
-    SELECT path FROM files WHERE language IN ('astro', 'mdx', 'svelte', 'vue');
+    SELECT path FROM files WHERE language IN (${SCRIPT_PART_KINDS.map((kind) => `'${kind}'`).join()});
 
     CREATE VIEW IF NOT EXISTS import_only_uses AS
     WITH offers(symbol_id, file_path, name) AS (

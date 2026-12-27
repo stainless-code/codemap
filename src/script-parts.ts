@@ -5,6 +5,14 @@ export const SCRIPT_PART_KINDS = ["astro", "mdx", "svelte", "vue"] as const;
 
 export type ScriptPartKind = (typeof SCRIPT_PART_KINDS)[number];
 
+const SCRIPT_PART_FILE = new RegExp(
+  `\\.(?:${SCRIPT_PART_KINDS.join("|")})$`,
+  "i",
+);
+
+export const hasScriptParts = (path: string): boolean =>
+  SCRIPT_PART_FILE.test(path);
+
 export interface ScriptCode {
   code: string;
   lang: ScriptLang;
@@ -203,12 +211,9 @@ function readMdxCode(source: string, start: number): string {
   let text: string;
   do {
     text = source.slice(start, blankLines.exec(source)?.index);
-  } while (start + text.length < source.length && isIncomplete(text));
+  } while (start + text.length < source.length && !isComplete(text));
   return text;
 }
 
-function isIncomplete(code: string): boolean {
-  return oxcParser()
-    .parseSync("block.jsx", code, { lang: "jsx" })
-    .errors.some(({ labels }) => labels.some(({ end }) => end >= code.length));
-}
+const isComplete = (code: string): boolean =>
+  oxcParser().parseSync("block.jsx", code, { lang: "jsx" }).errors.length === 0;
