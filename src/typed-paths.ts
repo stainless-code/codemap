@@ -29,17 +29,20 @@ export function createTypedPaths(root: string, here = process.cwd()) {
     return missing;
   }
 
-  function inProject(typed: string): string {
+  function choose(typed: string, whenEqual: "here" | "project"): string {
     const path = fromHere(typed);
     if (path === undefined) return typed;
     const missing = partsMissing(path);
-    if (missing === 0) return path;
-    if (STARTS_WITH_PATTERN.test(typed)) return typed;
+    if (missing > 0 && STARTS_WITH_PATTERN.test(typed)) return typed;
     const unmoved = toProjectPath(root, typed);
-    return isInProject(unmoved) && partsMissing(unmoved) < missing
-      ? typed
-      : path;
+    if (!isInProject(unmoved)) return path;
+    const missingUnmoved = partsMissing(unmoved);
+    if (missing === missingUnmoved) return whenEqual === "here" ? path : typed;
+    return missing < missingUnmoved ? path : typed;
   }
+
+  const inProject = (typed: string) => choose(typed, "here");
+  const inProjectFromGit = (listed: string) => choose(listed, "project");
 
   function inProjectIfFile(typed: string): string {
     const path = fromHere(typed);
@@ -54,7 +57,7 @@ export function createTypedPaths(root: string, here = process.cwd()) {
     return existsSync(path) ? path : typed;
   }
 
-  return { inProject, inProjectIfFile, toOpen };
+  return { inProject, inProjectFromGit, inProjectIfFile, toOpen };
 }
 
 function isInProject(path: string): boolean {

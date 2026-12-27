@@ -64,8 +64,10 @@ Path sources (first match wins):
 
 Paths may be relative to the current folder, project-relative,
 repository-relative (as \`git diff --name-only\` prints them, also for
-deleted files), or absolute inside the project. Paths of other packages
-are ignored.
+deleted files), or absolute inside the project. If the current folder and
+the project both have one, an argument means the one of the current folder,
+and a line of --stdin the one of the project. Paths of other packages are
+ignored.
 
 Flags:
   --params key=value    Pass recipe params (repeatable). Supported: test_glob,
@@ -263,16 +265,14 @@ async function resolveChangedPaths(opts: {
   typed: TypedPaths;
 }): Promise<{ ok: true; paths: string[] } | { ok: false; error: string }> {
   if (opts.positionalPaths.length > 0 || opts.stdin) {
+    const { inProject, inProjectFromGit } = opts.typed;
     const paths =
       opts.positionalPaths.length > 0
-        ? opts.positionalPaths
-        : await readPathsFromStdin();
+        ? opts.positionalPaths.map(inProject)
+        : (await readPathsFromStdin()).map(inProjectFromGit);
     return {
       ok: true,
-      paths: projectRelativeChangedPaths(
-        opts.root,
-        paths.map(opts.typed.inProject),
-      ),
+      paths: projectRelativeChangedPaths(opts.root, paths),
     };
   }
   return resolveAffectedChangedPaths({

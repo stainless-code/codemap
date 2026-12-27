@@ -101,9 +101,10 @@ Paths in answers count from the project.
 Environment: CODEMAP_ROOT (same as --root), CODEMAP_STATE_DIR (same as --state-dir)
 
 Options:
-  --root DIR      Project folder. Default: the nearest folder, from the current one
-                  up to the root of the Git repository, with an index or a config
-                  in .codemap/, else the root of the repository
+  --root DIR      Project folder. Default: from the current one up to the root of the
+                  Git repository, the nearest folder with a config in .codemap/,
+                  else the topmost one with an index, else the root of the
+                  repository
   --full          Full rebuild
   --state-dir DIR State directory for codemap-managed files (default .codemap/ under root)
   --performance   Print time and peak memory of each phase, and the 10 slowest

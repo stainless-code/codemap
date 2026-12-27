@@ -25,13 +25,15 @@ codemap unlock                  # clear stale index.lock
 ### Which folder is the project
 
 1. The folder of `--root`, else the one of `CODEMAP_ROOT`.
-2. Else the nearest folder, from the current one up to the root of its Git repository, whose `.codemap/` has an index or a config. With a relative `--state-dir`, that folder counts instead of `.codemap/`; an absolute one doesn't tell which project it belongs to, so this step is left out.
+2. Else, from the current folder up to the root of its Git repository, the nearest folder whose `.codemap/` has a config, or else the topmost one whose `.codemap/` has an index. With a relative `--state-dir`, that folder counts instead of `.codemap/`; an absolute one doesn't tell which project it belongs to, so this step is left out.
 3. Else the root of the Git repository, if Git tracks files in the current folder.
 4. Else the current folder.
 
+To make a package a project of its own, give it a config, for example `.codemap/config.json` with `{}`. An index left behind in a subfolder is no longer used when a folder above has one, and you can delete it.
+
 A worktree, a submodule and a repository inside a repository have a root of their own. When the project is a folder above, one line on stderr names it. Add `--root .` to use the current folder instead.
 
-Paths in answers count from the project. Paths you type count from the current folder, as with Git. When only the project has such a path, Codemap takes that one, so you can paste a path from an answer. If both have it, the one from the current folder wins.
+Paths in answers count from the project. Paths you type count from the current folder, as with Git. When only the project has such a path, Codemap takes that one, so you can paste a path from an answer. If both have it, the one from the current folder wins, except in `codemap affected --stdin`: such a list comes from `git diff --name-only`, which prints from the root of the repository, so the one of the project wins.
 
 ## query
 

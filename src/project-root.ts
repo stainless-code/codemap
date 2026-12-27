@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import {
   resolveStateDir,
@@ -34,22 +34,34 @@ function findProjectAround(
 ): string | undefined {
   const top = findGitTop(here);
   if (top === undefined || top === here) return undefined;
-  for (let folder = here; ; folder = dirname(folder)) {
-    if (holdsProject(folder, stateDir)) return folder;
-    if (folder === top) break;
-  }
-  return hasTrackedFiles(here) ? top : undefined;
+  const stateDirOf = (root: string) =>
+    resolveStateDir({
+      root,
+      cliFlag: stateDir,
+      env: process.env.CODEMAP_STATE_DIR,
+    });
+  const isSharedByAll = stateDirOf(here) === stateDirOf(top);
+  return (
+    (isSharedByAll ? undefined : findStateAround(here, top, stateDirOf)) ??
+    (hasTrackedFiles(here) ? top : undefined)
+  );
 }
 
-function holdsProject(folder: string, stateDir: string | undefined): boolean {
-  if (stateDir !== undefined && isAbsolute(stateDir)) return false;
-  const state = resolveStateDir({ root: folder, cliFlag: stateDir });
-  return (
-    existsSync(state) &&
-    [STATE_DB_NAME, ...STATE_CONFIG_BASENAMES].some((name) =>
-      existsSync(join(state, name)),
-    )
-  );
+function findStateAround(
+  here: string,
+  top: string,
+  stateDirOf: (folder: string) => string,
+): string | undefined {
+  let topmostIndexed: string | undefined;
+  for (let folder = here; ; folder = dirname(folder)) {
+    const stateDir = stateDirOf(folder);
+    const holds = (name: string) => existsSync(join(stateDir, name));
+    if (existsSync(stateDir)) {
+      if (STATE_CONFIG_BASENAMES.some(holds)) return folder;
+      if (holds(STATE_DB_NAME)) topmostIndexed = folder;
+    }
+    if (folder === top) return topmostIndexed;
+  }
 }
 
 function hasTrackedFiles(folder: string): boolean {

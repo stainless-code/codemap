@@ -164,21 +164,56 @@ describe("which folder is the project", () => {
     TIMEOUT,
   );
 
+  const DEEP = { ...EXAMPLE, "packages/x/src/deep/a.ts": "" };
+
   test.each([
     ["an index", ".codemap/index.db", ""],
     ["a config", ".codemap/config.json", "{}"],
   ])(
-    "a subfolder whose .codemap has %s is a project of its own",
+    "a package with a config is the project, below a folder with %s",
     (_, file, text) => {
       const root = repository({
-        ...EXAMPLE,
-        ".codemap/config.json": "{}",
-        [`packages/x/${file}`]: text,
-        "packages/x/src/deep/a.ts": "export const a = 1;\n",
+        ...DEEP,
+        [file]: text,
+        "packages/x/.codemap/config.json": "{}",
       });
       const x = join(root, "packages/x");
       expect(rootSeenFrom(join(x, "src/deep"))).toBe(x);
       expect(rootSeenFrom(join(root, "packages"))).toBe(root);
+    },
+    TIMEOUT,
+  );
+
+  test(
+    "a package indexed alone is the project",
+    () => {
+      const x = join(repository(DEEP), "packages/x");
+      run(x, ["--root", "."]);
+      expect(rootSeenFrom(x)).toBe(x);
+      expect(rootSeenFrom(join(x, "src/deep"))).toBe(x);
+    },
+    TIMEOUT,
+  );
+
+  test.each(["an index", "a config"])(
+    "an index left behind in a subfolder is not used below %s",
+    (above) => {
+      const root = repository(DEEP);
+      const x = join(root, "packages/x");
+      run(x, ["--root", "."]);
+      if (above === "an index") run(root, []);
+      else writeProjectFiles(root, { ".codemap/config.json": "{}" });
+
+      const { stdout } = run(x, [
+        "query",
+        "--json",
+        "-r",
+        "find-call-sites",
+        "--params",
+        "callee=two",
+      ]);
+      expect(callerFiles(JSON.parse(stdout))).toEqual(["one.ts"]);
+      expect(rootSeenFrom(join(x, "src/deep"))).toBe(root);
     },
     TIMEOUT,
   );
@@ -214,6 +249,8 @@ describe("which folder is the project", () => {
         expect(indexesIn(elsewhere)).toHaveLength(indexes);
         expect(rootSeenFrom(x, ["--state-dir", elsewhere])).toBe(root);
       }
+      writeProjectFiles(elsewhere, { "config.json": "{}" });
+      expect(rootSeenFrom(x, ["--state-dir", elsewhere])).toBe(root);
     },
     TIMEOUT,
   );
@@ -278,11 +315,17 @@ describe("which folder is the project", () => {
       const script = `import { createCodemap } from ${api};
         console.log((await createCodemap()).root);`;
       writeProjectFiles(root, { "packages/x/ask.ts": script });
-      const { stdout } = Bun.spawnSync([process.execPath, "ask.ts"], {
-        cwd: join(root, "packages/x"),
-        env: { ...deterministicGitEnv(), CODEMAP_ROOT: "" },
-      });
-      expect(stdout.toString().trim()).toBe(root);
+      const ask = (env: Record<string, string>) =>
+        Bun.spawnSync([process.execPath, "ask.ts"], {
+          cwd: join(root, "packages/x"),
+          env: { ...deterministicGitEnv(), CODEMAP_ROOT: "", ...env },
+        })
+          .stdout.toString()
+          .trim();
+      expect(ask({})).toBe(root);
+
+      writeProjectFiles(root, { "packages/.state/config.json": "{}" });
+      expect(ask({ CODEMAP_STATE_DIR: ".state" })).toBe(join(root, "packages"));
     },
     TIMEOUT,
   );
@@ -443,15 +486,23 @@ describe("paths typed in a subfolder", () => {
     "affected reads arguments and a pipe, also deleted files",
     () => {
       const { root, x } = setUp();
-      const tests = (args: string[], stdin?: string) =>
-        json(x, ["affected", "--json", ...args], { stdin }).map(
+      const tests = (args: string[], stdin?: string, cwd = x) =>
+        json(cwd, ["affected", "--json", ...args], { stdin }).map(
           ({ test_path }: { test_path: string }) => test_path,
         );
       const inX = ["packages/x/src/a.test.ts"];
       expect(tests(["src/a.ts"])).toEqual(inX);
       expect(tests(["packages/x/src/a.ts"])).toEqual(inX);
       expect(tests(["../../src/a.ts"])).toEqual(["src/a.test.ts"]);
-      expect(tests(["--stdin"], "src/a.ts\n")).toEqual(inX);
+
+      const inRoot = ["src/a.test.ts"];
+      writeProjectFiles(root, { "src/a.ts": "export function same() {}\n" });
+      const changed = gitRun(root, "diff", "--name-only");
+      expect(changed).toBe("src/a.ts");
+      expect(tests(["--stdin"], changed)).toEqual(inRoot);
+      expect(tests(["--stdin"], "packages/x/src/a.ts\n")).toEqual(inX);
+      expect(tests(["--stdin"], "a.ts\n", join(x, "src"))).toEqual(inX);
+      gitRun(root, "checkout", "-q", "src/a.ts");
 
       gitRun(root, "rm", "-q", "packages/x/src/gone.ts");
       const gone = ["packages/x/src/gone.test.ts"];
