@@ -484,6 +484,7 @@ export function everydayJobs(options: {
         },
         times,
       );
+    removeBaseCopies();
     await gate("First", 1);
     await gate("Second", repeats);
 
@@ -509,12 +510,16 @@ export function everydayJobs(options: {
 
   function cleanClone(): void {
     resetFiles();
-    for (const written of [
-      stateDir,
-      reportPath,
-      join(folder, ".codemap/audit-cache"),
-    ]) {
+    removeBaseCopies();
+    for (const written of [stateDir, reportPath]) {
       rmSync(written, { recursive: true, force: true });
+    }
+  }
+
+  function removeBaseCopies(): void {
+    // External: 0.16.0 keeps them in `.codemap`, whatever the state folder is.
+    for (const holder of [stateDir, join(folder, ".codemap")]) {
+      rmSync(join(holder, "audit-cache"), { recursive: true, force: true });
     }
   }
 

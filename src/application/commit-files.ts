@@ -18,7 +18,7 @@ const CHECKOUT_OPTIONS = [
   "-c",
   "core.longpaths=true",
   "-c",
-  "checkout.workers=0",
+  "checkout.workers=2",
 ];
 
 export interface CommitFile {
