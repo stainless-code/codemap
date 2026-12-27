@@ -3,6 +3,8 @@
  * on it.
  */
 
+import { createHash } from "node:crypto";
+
 import { DEFAULT_MIN_CLONE_TOKENS } from "../constants";
 import {
   deleteCloneDetection,
@@ -377,13 +379,24 @@ export interface CloneDetectionStats {
   instances: number;
 }
 
+const TEXT_TOKEN = /^(?:lit:(?:s|re|jsx)|tpl):/;
+
+function hashText(token: string): string {
+  const kind = TEXT_TOKEN.exec(token)?.[0];
+  return kind === undefined
+    ? token
+    : kind +
+        createHash("sha256").update(token).digest("base64url").slice(0, 11);
+}
+
 export function cacheCloneTokenStream(
   db: CodemapDatabase,
   contentHash: string,
   mode: CloneMode,
   stream: { tokens: readonly string[]; lines: readonly number[] },
 ): void {
-  upsertCloneTokenStream(db, contentHash, mode, stream.tokens, stream.lines);
+  const tokens = stream.tokens.map(hashText);
+  upsertCloneTokenStream(db, contentHash, mode, tokens, stream.lines);
 }
 
 export function persistCloneDetection(

@@ -162,6 +162,28 @@ describe("clone detection is opt-in", () => {
     }
   });
 
+  it("keeps no text of the code in the index", async () => {
+    const secrets = ["quoted-4711", "template-4711", "regex-4711", "jsx-4711"];
+    const [quoted, template, regex, jsx] = secrets;
+    const root = makeRoot({
+      "a.tsx": `export function f(x) {\n  g("${quoted}", \`${template} \${x}\`, /${regex}/);\n  return <p>${jsx}</p>;\n}\n`,
+    });
+    const { db, close } = await indexRoot(root, {
+      include: ["**/*.tsx"],
+      clones: { enabled: true },
+    });
+    try {
+      const { tokens } = db
+        .query<{ tokens: string }>("SELECT tokens FROM clone_token_streams")
+        .get()!;
+      expect(secrets.filter((secret) => tokens.includes(secret))).toEqual([]);
+      expect(tokens).toContain("id:g");
+    } finally {
+      close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("ends a span at the last line of a multi-line template token (#413)", async () => {
     const root = makeRoot({
       "a.ts": templateFile("renderA"),

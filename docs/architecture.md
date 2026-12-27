@@ -945,13 +945,13 @@ Keep both tables tiny by construction — one row per declared rule. `name` is u
 
 Per-file token stream for clone detection, written only when the resolved config has `clones.enabled` (config `clones.enabled: true` or `--with-clones` at index time). Keyed by **`content_hash`** — the same SHA-256 `files.content_hash` — so an unchanged file is never re-tokenised, identical files share one row, and a rename reuses the stream. `mode` is part of the key because a stream is normalised per mode. `tokens` / `lines` are JSON arrays: `tokens[i]` is the normalised token at 1-based `lines[i]`, which is what lets the derived pass map a span back to a line range without the source.
 
-| Column       | Type          | Description                                                                                         |
-| ------------ | ------------- | --------------------------------------------------------------------------------------------------- |
-| content_hash | TEXT PK (1/2) | SHA-256 of the raw file bytes — the same value `files.content_hash` holds.                          |
-| mode         | TEXT PK (2/2) | `strict` today; `renamed` / `loose` are declared in the CHECK constraint so #333 is additive.       |
-| token_count  | INTEGER       | Number of normalised tokens, so `SUM(token_count)` answers "tokens tokenised" without parsing JSON. |
-| tokens       | TEXT          | JSON array of normalised token strings.                                                             |
-| lines        | TEXT          | JSON array of 1-based line numbers, one per token.                                                  |
+| Column       | Type          | Description                                                                                                     |
+| ------------ | ------------- | --------------------------------------------------------------------------------------------------------------- |
+| content_hash | TEXT PK (1/2) | SHA-256 of the raw file bytes — the same value `files.content_hash` holds.                                      |
+| mode         | TEXT PK (2/2) | `strict` today; `renamed` / `loose` are declared in the CHECK constraint so #333 is additive.                   |
+| token_count  | INTEGER       | Number of normalised tokens, so `SUM(token_count)` answers "tokens tokenised" without parsing JSON.             |
+| tokens       | TEXT          | JSON array of normalised token strings. Texts of the code (strings, templates, patterns, JSX) are short hashes. |
+| lines        | TEXT          | JSON array of 1-based line numbers, one per token.                                                              |
 
 Tokens come from the **existing** `parseSync` AST (`src/extractors/clone-tokens.ts`), not a lexer: a second `Visitor` pass over `result.program` emits identifiers, literals, operators and statement kinds, and drops whitespace, punctuation and comments. The pass runs only when `ParseContext.collectCloneTokens` is set, so a default (clones-off) run pays neither a second parse nor a tokenisation walk. `pruneCloneTokenStreams` drops rows whose content hash no indexed file has any more.
 
