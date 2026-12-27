@@ -8,7 +8,12 @@ import { globPaths } from "../glob-sync";
 import { toProjectPath } from "../repo-paths";
 import { hasScriptParts } from "../script-parts";
 import { createCommentCheck } from "./comments";
-import { findCommandWords, findHandlers, findPatterns } from "./file-patterns";
+import {
+  findCommandWords,
+  findHandlers,
+  findPatterns,
+  mayUsePatterns,
+} from "./file-patterns";
 import type { PatternUse } from "./file-patterns";
 import { readsTable } from "./sql-sources";
 import { createFileReader, listSearchFiles } from "./text-search-files";
@@ -110,8 +115,12 @@ function findFileMentions(
     const text = file.bytes.toString("utf8");
     return toMentions(text, namedIn, [
       ...findNames(text, namedIn, names),
-      ...(isScript(namedIn) ? findNamesWithVariable(text, namedIn, names) : []),
-      ...findLoads(text, namedIn, names),
+      ...(isScript(namedIn)
+        ? [
+            ...findNamesWithVariable(text, namedIn, names),
+            ...findUsesByPattern(text, namedIn, names),
+          ]
+        : findUsesInConfig(text, namedIn, names)),
     ]);
   });
 }
@@ -169,23 +178,29 @@ function* findNamesWithVariable(
   }
 }
 
-function* findLoads(
+function* findUsesByPattern(
   text: string,
   namedIn: string,
   names: NameLookup,
 ): Generator<Place> {
-  if (HAS_COMMANDS.test(namedIn)) {
-    for (const { index, word } of findCommandWords(text)) {
-      yield { index, paths: names.filesRunBy(word, namedIn) };
-    }
-    for (const { index, word } of findHandlers(text)) {
-      yield { index, paths: names.filesNamed(`./${word}`, namedIn) };
-    }
-  }
-  if (!isScript(namedIn)) return;
+  if (!mayUsePatterns(text)) return;
   const home = names.packageOf(namedIn);
   for (const use of findPatterns(namedIn, text, home)) {
     yield { index: use.index, paths: names.filesFitting(use) };
+  }
+}
+
+function* findUsesInConfig(
+  text: string,
+  namedIn: string,
+  names: NameLookup,
+): Generator<Place> {
+  if (!HAS_COMMANDS.test(namedIn)) return;
+  for (const { index, word } of findCommandWords(text)) {
+    yield { index, paths: names.filesRunBy(word, namedIn) };
+  }
+  for (const { index, word } of findHandlers(text)) {
+    yield { index, paths: names.filesNamed(`./${word}`, namedIn) };
   }
 }
 

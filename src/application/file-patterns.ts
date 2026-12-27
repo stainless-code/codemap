@@ -51,7 +51,7 @@ export const findHandlers = (text: string) =>
     word,
   }));
 
-const mayUsePatterns = (code: string): boolean =>
+export const mayUsePatterns = (code: string): boolean =>
   (code.includes("import.meta.") && USED_META.test(code)) ||
   (code.includes("__dirname") && JOINS_A_VARIABLE.test(code)) ||
   LOADS_A_VARIABLE.test(code);
@@ -61,7 +61,7 @@ export function findPatterns(
   text: string,
   packageFolder: string,
 ): PatternUse[] {
-  const script = mayUsePatterns(text) ? readScript(path, text) : undefined;
+  const script = readScript(path, text);
   if (script === undefined) return [];
   const { program } = parseScript("a", script.code, { lang: script.lang });
   const calls: Call[] = [];
