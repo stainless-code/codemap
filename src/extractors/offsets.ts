@@ -1,17 +1,23 @@
 export function buildLineMap(source: string): number[] {
   const offsets = [0];
-  for (let i = 0; i < source.length; i++) {
-    if (source.charCodeAt(i) === 10) {
-      offsets.push(i + 1);
-    }
+  for (
+    let i = source.indexOf("\n");
+    i !== -1;
+    i = source.indexOf("\n", i + 1)
+  ) {
+    offsets.push(i + 1);
   }
   return offsets;
 }
 
 export function countLines(source: string): number {
   let lineCount = 1;
-  for (let i = 0; i < source.length; i++) {
-    if (source.charCodeAt(i) === 10) lineCount++;
+  for (
+    let i = source.indexOf("\n");
+    i !== -1;
+    i = source.indexOf("\n", i + 1)
+  ) {
+    lineCount++;
   }
   return lineCount;
 }

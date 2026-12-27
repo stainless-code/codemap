@@ -6,6 +6,7 @@ import type { Node, Program } from "oxc-parser";
 import type { CodemapDatabase } from "../db";
 import type { ChangedFile } from "../git-changed";
 import { oxcParser } from "../lazy-packages";
+import { parseScript } from "../parse-script";
 import { memberNameOf } from "./class-members";
 
 export interface ComplexFunction {
@@ -250,7 +251,7 @@ function createSourceReader(root: string): ReadSource {
 }
 
 function parseSource(path: string, text: string): ParsedSource {
-  const result = oxcParser().parseSync(path, text);
+  const result = parseScript(path, text);
   const { comments } = result;
   let bodies: Bodies | undefined;
   return {
