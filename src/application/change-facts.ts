@@ -260,8 +260,6 @@ export const isAddedWithoutUseOutside = (
   files_outside_change === 0 &&
   package_entries.length === 0;
 
-const isDirect = ({ through }: Uses): boolean => through.length === 0;
-
 function findSettled(
   baseDb: CodemapDatabase,
   ranked: readonly RankedChange[],
@@ -279,14 +277,10 @@ function findSettled(
       ({ declaration, uses, possible_uses, methods = [] }) =>
         !declaration.ids.some((id) => stillImported.has(id)) &&
         [
-          ...[
-            uses,
-            ...methods.map((method) => method.uses).filter(isDirect),
-          ].flatMap(({ test_files, places }) => [
-            ...test_files,
-            ...places.map(({ file_path }) => file_path),
-          ]),
+          ...uses.test_files,
+          ...uses.places.map(({ file_path }) => file_path),
           ...possible_uses.map(({ file_path }) => file_path),
+          ...methods.flatMap(({ used_directly_in }) => [...used_directly_in]),
         ].every((path) => changedPaths.has(path)),
     ),
   );
@@ -384,6 +378,13 @@ function describeListed(
   const positionOf = readFunctionPositions(db);
   const nearestTest = createNearestTest(db, root, changedPaths);
   const coverageOf = readCoverage(db, withMethods(listed));
+  const mostComplexOf = (
+    side: Declaration | undefined,
+    { name }: Declaration,
+  ): string | null => {
+    const local = side?.most_complex?.name ?? null;
+    return local === side?.name ? name : local;
+  };
 
   const describe = ({
     change,
@@ -423,8 +424,8 @@ function describeListed(
           "cognitive_complexity",
           after?.most_complex?.cognitive_complexity ?? null,
         ),
-        base_function: before?.most_complex?.name ?? null,
-        now_function: after?.most_complex?.name ?? null,
+        base_function: mostComplexOf(before, declaration),
+        now_function: mostComplexOf(after, declaration),
       },
       used_in: uses,
       possible_uses: {

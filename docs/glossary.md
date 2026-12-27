@@ -135,7 +135,7 @@ Facts about a **change**: everything between the merge base with `--base <ref>` 
 
 - **changed**: other code. Comments and blank lines don't count (`only_comments`).
 - **moved**: the same name and kind went from one file to another with at least half of its lines. A file that Git calls renamed is the same file.
-- **renamed**: a class with methods that has another name and at least half of its lines (`renamed_from`). A function with another name is removed and added.
+- **renamed**: a class with methods that has another name and at least half of its lines, ten or more (`renamed_from`). Its methods keep their own names. A function with another name is removed and added.
 - **a class that is new or gone**: one entry with its methods in `methods`, the most complex first. It takes one place of the limit; the counts include the methods.
 - **outside the change**: files that don't differ from the merge base. `files_outside_change` counts those that use the declaration, without tests.
 - **cognitive complexity**: the highest one of a function in the declaration, which can be a local function or an object method. `now_function` names it. That keeps the position comparable with single functions.

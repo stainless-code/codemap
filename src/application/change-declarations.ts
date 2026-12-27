@@ -67,6 +67,8 @@ export const readSide = (db: CodemapDatabase, root: string): ComparedSide => ({
 
 const SHARE_OF_SAME_LINES = 0.5;
 
+const SAME_LINES_OF_RENAMED = 10;
+
 const FIRST_LINE_WITH_NAME = 1;
 
 const DECLARATION_SQL = `(
@@ -216,6 +218,7 @@ interface Bodies {
   code: string;
   functionBodies: Span[];
   classBodies: Span[];
+  classNames: Span[];
   constructors: Span[];
 }
 
@@ -265,6 +268,7 @@ function parseSource(path: string, text: string): ParsedSource {
 function findBodies(program: Program): Omit<Bodies, "code"> {
   const functionBodies: Span[] = [];
   const classBodies: Span[] = [];
+  const classNames: Span[] = [];
   const constructors: Span[] = [];
   const onFunction = ({ body }: { body: Node | null }): void => {
     if (body !== null) functionBodies.push([body.start, body.end]);
@@ -273,13 +277,16 @@ function findBodies(program: Program): Omit<Bodies, "code"> {
     FunctionDeclaration: onFunction,
     FunctionExpression: onFunction,
     ArrowFunctionExpression: onFunction,
+    ClassDeclaration: ({ id }) => {
+      if (id !== null) classNames.push([id.start, id.end]);
+    },
     ClassBody: ({ start, end }) => classBodies.push([start, end]),
     MethodDefinition: ({ kind, start, value }) => {
       if (kind !== "constructor") return;
       constructors.push([start, value.body?.start ?? value.end]);
     },
   }).visit(program);
-  return { functionBodies, classBodies, constructors };
+  return { functionBodies, classBodies, classNames, constructors };
 }
 
 function replaceSpans(
@@ -301,7 +308,8 @@ function signatureOf(
   { kind, ranges }: ReadDeclaration,
   { lines, parsed }: Source,
 ): string {
-  const { code, functionBodies, classBodies, constructors } = parsed().bodies();
+  const { code, functionBodies, classBodies, classNames, constructors } =
+    parsed().bodies();
   const offsetOf = (line: number): number =>
     lines.slice(0, line).reduce((sum, text) => sum + text.length + 1, 0);
   return ranges
@@ -314,8 +322,10 @@ function signatureOf(
       const [body] = inside(isClass ? classBodies : functionBodies).sort(
         (a, b) => b[1] - b[0] - (a[1] - a[0]),
       );
+      const [name] = isClass ? inside(classNames) : [];
       return [
-        code.slice(start, body?.[0] ?? end),
+        code.slice(start, name?.[0] ?? start) +
+          code.slice(name?.[1] ?? start, body?.[0] ?? end),
         ...(isClass ? inside(constructors) : []).map((span) =>
           code.slice(...span),
         ),
@@ -397,7 +407,8 @@ export function compareDeclarations(
         before: old,
         after: current,
         moved_from: old.file_path === current.file_path ? null : old.file_path,
-        renamed_from: old.name === current.name ? null : old.name,
+        renamed_from:
+          old.name_in_owner === current.name_in_owner ? null : old.name,
         signature_changed:
           (current.is_function ||
             current.kind === "class" ||
@@ -439,11 +450,11 @@ export function compareDeclarations(
     declarations: readonly ReadDeclaration[],
   ): ReadDeclaration[] =>
     declarations.filter((declaration) => !paired.has(declaration));
-  for (const keyOf of [nameAndKind, classWithMethods]) {
+  for (const rule of [SAME_NAME, OTHER_NAME]) {
     const pairs = findPairs(
       withoutPair(removed),
       withoutPair(added),
-      keyOf,
+      rule,
       readBase,
       readNow,
     );
@@ -473,60 +484,91 @@ const describeWhole = (
   }),
 });
 
-type PairKey = (declaration: ReadDeclaration) => string | undefined;
+interface PairRule {
+  keyOf: (declaration: ReadDeclaration) => string | undefined;
+  sameLines: number;
+}
 
-const nameAndKind: PairKey = ({ name, key }) => `${name}\0${key}`;
+const SAME_NAME: PairRule = {
+  keyOf: ({ name, key }) => `${name}\0${key}`,
+  sameLines: 0,
+};
 
-const classWithMethods: PairKey = ({ kind, members }) =>
-  kind === "class" && members.length > 0 ? kind : undefined;
+const OTHER_NAME: PairRule = {
+  keyOf: ({ kind, members }) =>
+    kind === "class" && members.length > 0 ? kind : undefined,
+  sameLines: SAME_LINES_OF_RENAMED,
+};
 
 function findPairs(
   removed: readonly ReadDeclaration[],
   added: readonly ReadDeclaration[],
-  keyOf: PairKey,
+  { keyOf, sameLines }: PairRule,
   readBase: ReadSource,
   readNow: ReadSource,
 ): [ReadDeclaration, ReadDeclaration][] {
   const candidates = Map.groupBy(added, keyOf);
   candidates.delete(undefined);
+  const contents = new Map<ReadDeclaration, Content>();
+  const contentOf = (
+    declaration: ReadDeclaration,
+    read: ReadSource,
+  ): Content => {
+    let content = contents.get(declaration);
+    if (content === undefined) {
+      content = toContent(
+        linesOf(declaration, read(declaration.file_path).lines),
+      );
+      contents.set(declaration, content);
+    }
+    return content;
+  };
   const pairs = removed.flatMap((old) =>
-    (candidates.get(keyOf(old)) ?? []).map((current) => ({
-      old,
-      current,
-      share: shareOfSameLines(
-        linesOf(old, readBase(old.file_path).lines),
-        linesOf(current, readNow(current.file_path).lines),
-      ),
-    })),
+    (candidates.get(keyOf(old)) ?? []).flatMap((current) => {
+      const share = shareOfSameLines(
+        contentOf(old, readBase),
+        contentOf(current, readNow),
+        sameLines,
+      );
+      return share === 0 ? [] : { old, current, share };
+    }),
   );
   pairs.sort((a, b) => b.share - a.share);
   const used = new Set<ReadDeclaration>();
   const chosen: [ReadDeclaration, ReadDeclaration][] = [];
-  for (const { old, current, share } of pairs) {
-    if (share < SHARE_OF_SAME_LINES || used.has(old) || used.has(current))
-      continue;
+  for (const { old, current } of pairs) {
+    if (used.has(old) || used.has(current)) continue;
     used.add(old).add(current);
     chosen.push([old, current]);
   }
   return chosen;
 }
 
-function shareOfSameLines(a: readonly string[], b: readonly string[]): number {
-  const [inA, inB] = [a, b].map((lines) =>
-    lines
-      .slice(FIRST_LINE_WITH_NAME)
-      .map((line) => line.trim())
-      .filter((line) => /\w/.test(line)),
-  ) as [string[], string[]];
-  if (inA.length === 0 || inB.length === 0) return isSame(a, b) ? 1 : 0;
+interface Content {
+  lines: readonly string[];
+  size: number;
+  counts: Map<string, number>;
+}
+
+function toContent(lines: readonly string[]): Content {
   const counts = new Map<string, number>();
-  for (const line of inA) counts.set(line, (counts.get(line) ?? 0) + 1);
-  let shared = 0;
-  for (const line of inB) {
-    const left = counts.get(line) ?? 0;
-    if (left === 0) continue;
-    counts.set(line, left - 1);
-    shared++;
+  const inside = lines
+    .slice(FIRST_LINE_WITH_NAME)
+    .map((line) => line.trim())
+    .filter((line) => /\w/.test(line));
+  for (const line of inside) counts.set(line, (counts.get(line) ?? 0) + 1);
+  return { lines, size: inside.length, counts };
+}
+
+function shareOfSameLines(a: Content, b: Content, sameLines: number): number {
+  if (a.size === 0 || b.size === 0) return isSame(a.lines, b.lines) ? 1 : 0;
+  const larger = Math.max(a.size, b.size);
+  const needed = Math.max(larger * SHARE_OF_SAME_LINES, sameLines);
+  if (Math.min(a.size, b.size) < needed) return 0;
+  let shared = b.size;
+  for (const [line, count] of b.counts) {
+    shared -= Math.max(0, count - (a.counts.get(line) ?? 0));
+    if (shared < needed) return 0;
   }
-  return shared / Math.max(inA.length, inB.length);
+  return shared / larger;
 }

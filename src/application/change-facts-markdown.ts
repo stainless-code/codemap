@@ -387,14 +387,14 @@ const hasComplexity = ({
 }: DeclarationFacts): boolean => (base ?? 0) > 0 || (now ?? 0) > 0;
 
 function describeSize(facts: DeclarationFacts): string {
-  const { name, renamed_from, lines, cognitive_complexity: complexity } = facts;
+  const { name, lines, cognitive_complexity: complexity } = facts;
   const parts = [
     describeMeasured("lines", lines, `${lines.base}`, `${lines.now}`),
   ];
   if (hasComplexity(facts)) {
     const { base_function, now_function } = complexity;
     const inFunction = (value: number | null, local: string | null): string =>
-      local === null || local === name || local === renamed_from
+      local === null || local === name
         ? `${value}`
         : `${value} in ${code(local)}`;
     parts.push(

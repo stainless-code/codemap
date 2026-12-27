@@ -217,9 +217,58 @@ describe("what counts as a change", () => {
         ["added", "NewName.retry", null, null],
         ["changed", "NewName", "OldName", null],
         ["changed", "Provider", "Helper", "old-file.ts"],
-        ["changed", "Provider.find", "Helper.find", "old-file.ts"],
+        ["changed", "Provider.find", null, "old-file.ts"],
       ]);
       expect(facts.removed_without_use_outside).toEqual([]);
+    });
+
+    it("has another signature only when more than its name differs", async () => {
+      const facts = await change(
+        {
+          "a.ts": classOf("OldName", ...methods),
+          "b.ts": classOf("OldChild", ...methods),
+        },
+        {
+          "a.ts": classOf("NewName", ...methods),
+          "b.ts": classOf("NewChild extends NewName", ...methods),
+        },
+      );
+      expect(find(facts, "NewName").signature_changed).toBe(false);
+      expect(find(facts, "NewChild").signature_changed).toBe(true);
+    });
+
+    it("names the size of a method before its class got another name without the old class", async () => {
+      const branch = (size: number) =>
+        classOf(
+          "Reader",
+          ...methods,
+          `  pick() {\n    if (a) return ${size};\n    return 0;\n  }\n`,
+        );
+      const { root } = createProject(
+        { "a.ts": branch(1).replace("Reader", "OldReader") },
+        { "a.ts": branch(2).replace("if (a)", "if (a && b)") },
+      );
+      expect(await answer(root, {})).toMatch(
+        /\*\*`Reader\.pick`\*\* method `a\.ts:17`: changed; .*cognitive complexity 1 → 2;/,
+      );
+    });
+
+    it("isn't taken for a gone class that only shares a short method", async () => {
+      const facts = await change(
+        {
+          "alpha.ts":
+            "export class Alpha {\n  render() {\n    return 1;\n  }\n}\n",
+        },
+        {
+          "beta.ts":
+            "export class Beta {\n  render() {\n    return 1;\n  }\n}\n",
+        },
+        ["alpha.ts"],
+      );
+      expect(summary(facts)).toEqual(["added Beta"]);
+      expect(facts.removed_without_use_outside).toEqual([
+        { name: "Alpha", file_path: "alpha.ts", methods: ["Alpha.render"] },
+      ]);
     });
 
     it("is new next to one that is gone when they share less than half of their lines", async () => {
@@ -1651,12 +1700,30 @@ ${nested}}
         "made.ts":
           'import { Gone } from "./gone";\nexport const made = new Gone();\n',
         "user.ts": 'import { made } from "./made";\nmade.stop();\n',
+        "called.ts": job("Called"),
+        "tested.ts": job("Tested"),
+        "jobs.ts":
+          'import { Called } from "./called";\nimport { Tested } from "./tested";\nexport const called = new Called();\nexport const tested = new Tested();\n',
+        "both.ts":
+          'import type { Job } from "./job";\nimport { called } from "./jobs";\nexport const both = (job: Job) => job.run();\ncalled.run();\n',
+        "tested.test.ts":
+          'import { tested } from "./jobs";\ntest("run", () => tested.run());\n',
       },
-      { "made.ts": "export const made = 1;\n" },
-      ["cleanup.ts", "gone.ts"],
+      {
+        "made.ts": "export const made = 1;\n",
+        "jobs.ts": "export const called = 1;\nexport const tested = 1;\n",
+      },
+      ["cleanup.ts", "gone.ts", "called.ts", "tested.ts"],
     );
     const facts = await ask(root);
-    expect(summary(facts)).toEqual(["changed made", "removed Gone"]);
+    expect(summary(facts).sort()).toEqual([
+      "changed called",
+      "changed made",
+      "changed tested",
+      "removed Called",
+      "removed Gone",
+      "removed Tested",
+    ]);
     expect(facts.removed_without_use_outside).toEqual([
       { name: "Cleanup", file_path: "cleanup.ts", methods: ["Cleanup.run"] },
     ]);
