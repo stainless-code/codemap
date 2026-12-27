@@ -17,7 +17,7 @@ Hand-rolling joins across `symbols`, `calls`, and `dependencies` is slow. Recipe
 | ----------------------------------------------------------- | ------------------------------------------------ |
 | [fan-in](#graphs--types) | Top files by how many others depend on them |
 
-A definition by name is `codemap show <name>`; the tests to run after a change are [`codemap affected`](/guides/affected).
+A definition by name is `codemap show <name>`; the tests to run after a change are [`codemap affected`](/guides/tests-to-run).
 
 ## Catalog truth
 
@@ -30,7 +30,7 @@ codemap query --print-sql <id>
 
 Search by a fragment of the ID or description, then copy an example command and replace its sample parameter values with values from your project. Use `codemap query --print-sql <id>` to inspect a recipe's SQL.
 
-CI presentation (`--format sarif` / `codeclimate` / `badge`): [Formats](/reference/formats). Diff-shape rows → [Apply](/guides/apply). Coverage / churn unlock: [Coverage & churn](/guides/coverage-churn).
+CI presentation (`--format sarif` / `codeclimate` / `badge`): [Formats](/reference/formats). Diff-shape rows → [Apply](/reference/apply). Coverage / churn unlock: [Coverage & churn](/guides/coverage-churn).
 
 Project recipes live in `.codemap/recipes/` by default ([Config](/guides/config)). Add a `category:` label to the companion Markdown frontmatter to group a recipe. Without a label, it appears under **Project recipes**. The companion Markdown can also declare params, [actions](#actions), and an anchor. On an ID collision, the project recipe takes precedence.
 
@@ -82,7 +82,7 @@ codemap query --recipe large-functions --position --base main --changed-since ma
 - `base_value` is `null` for a thing that wasn't there under the same path and name or wasn't measured there, and when a file has or had two functions of that name.
 - Coverage and Git history exist for the current code only, so recipes that read them refuse `--base`.
 - When the config at the merge base has other settings that decide what is indexed or counted, `--base` is refused and names them. The difference could come from the setting instead of the code.
-- The first run with a new merge base [copies your index and updates the copy](/guides/baselines#the-first-run-with-a-base) to that commit. After that it is kept, as for `codemap gate --base`.
+- The first run with a new merge base [copies your index and updates the copy](/reference/cli#the-index-of-a-base-commit) to that commit. After that it is kept, as for `codemap gate --base`.
 
 These recipes measure something: `churn-complexity`, `exports-by-coverage`, `fan-in`, `fan-out`, `files-by-coverage`, `files-by-duplicated-tokens`, `files-largest`, `functions-by-cognitive-complexity`, `large-functions` and `symbols-by-crap-score`.
 
@@ -273,7 +273,7 @@ Needs coverage and/or churn data in the index — see [Coverage & churn](/guides
 
 ## Apply / migrate
 
-Diff-shape rows (`file_path`, `line_start`, `before_pattern`, `after_pattern`) feed `codemap apply`. Workflow: [Apply](/guides/apply). Preview with `--format diff` / `diff-json`.
+Diff-shape rows (`file_path`, `line_start`, `before_pattern`, `after_pattern`) feed `codemap apply`. Workflow: [Apply](/reference/apply). Preview with `--format diff` / `diff-json`.
 
 | Id                     | Outcome                                                                      |
 | ---------------------- | ---------------------------------------------------------------------------- |

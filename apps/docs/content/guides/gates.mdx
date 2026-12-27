@@ -8,7 +8,7 @@ search:
 related:
   - /reference/cli
   - /guides/config
-  - /guides/baselines
+  - /guides/changes
 ---
 
 Codemap ships no default gates and no built-in policy. You choose the queries, limits, and levels. Nothing on this page counts until it is in your config.
@@ -221,7 +221,7 @@ For other lists, change the name and one line:
 
 - A dependency is an import from one file of the project to another. For packages, use `SELECT DISTINCT file_path, package FROM package_imports`.
 - `deprecated-symbols` lists what is marked `@deprecated`. With `places`, it lists each place that uses it.
-- These gates count what came. For what is gone, use `codemap changes` or a [saved baseline](/guides/baselines).
+- These gates count what came. For what is gone, use `codemap changes` or a [saved list](/guides/changes#without-a-commit).
 
 ## Report functions that became too complex
 

@@ -20,10 +20,10 @@ codemap impact mutateElement --in packages/element/src/mutateElement.ts --direct
 
 | Question | Command |
 | --- | --- |
-| Who uses this, and what breaks if I change it? | [`codemap impact <name>`](/reference/cli#lookups--graphs) |
-| Which tests do I run for my change? | [`codemap affected --changed-since main`](/guides/affected) |
+| Who uses this, and what breaks if I change it? | [`codemap impact <name>`](/guides/who-uses-this) |
+| Which tests do I run for my change? | [`codemap affected --changed-since main`](/guides/tests-to-run) |
 | What did this branch change, and who uses that? | [`codemap changes --base main`](/guides/changes) |
-| Which exports does nobody import? | [`codemap query --recipe unimported-exports`](/recipes#usage--boundaries) |
+| Which exports does nobody import? | [`codemap query --recipe unimported-exports`](/guides/unused-code) |
 | Which function shows this error message? | [`codemap search 'Failed to fetch'`](/guides/search) |
 
 You can ask in the terminal. Your [coding agent](/agents) can ask the same questions, and a [check on pull requests](/guides/gates) can fail on the answers. If your question isn't in the list, you can write it [in SQL](/concepts/schema-overview).
@@ -42,7 +42,7 @@ Your first question reads the project once and saves what it found in one file, 
 
 **It doesn't work out types,** so it can miss a caller. When it knows that one may be missing, it says so and lists the places to look at.
 
-**It changes your code only when you ask,** for example to [rename a function](/guides/apply#rename-alias).
+**It changes your code only when you ask,** for example to [rename a function](/guides/rename).
 
 ## What it costs
 

@@ -1,0 +1,88 @@
+---
+title: Find unused exports, functions, imports and packages
+description: List the code that nothing uses, tell real leftovers from public API, check a row before you delete it, and keep new ones out.
+sidebar:
+  label: Unused code
+search:
+  boost: 2
+  keywords: ["dead code", "unused exports", "unused imports", "unused dependencies", "knip", "clean up"]
+related:
+  - /guides/who-uses-this
+  - /guides/gates
+---
+
+Start with the exports that nobody imports:
+
+```bash
+codemap query --recipe unimported-exports
+```
+
+In [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`, the first rows are these, shortened to four columns:
+
+| `name` | `file_path` | `used_in_file` | `exported_by` |
+| --- | --- | --- | --- |
+| `debounce` | `examples/with-script-in-browser/utils.ts` | 0 | |
+| `EncryptedData` | `excalidraw-app/data/index.ts` | 0 | |
+| `libraryItems` | `dev-docs/src/initialData.js` | 1 | |
+| `DrawingSurface` | `packages/sloppy/src/core.ts` | 0 | public package |
+
+- **`used_in_file` is 0:** nothing uses it, not even its own file. Look at these first.
+- **`used_in_file` is 1:** the file needs the code. Only the word `export` is too much.
+- **`exported_by` says "public package":** other projects can import it from your package.
+
+To see only the first kind, without an importer, a use or a way out of the project:
+
+```bash
+codemap query --recipe unimported-exports --params include_known_uses=false
+```
+
+For excalidraw, that leaves 6 of 259 rows.
+
+## Before you delete
+
+A row is a place to look at, not a proof.
+
+1. **Read the messages below the list.** They say when the list is unsafe, for example because imports of your own packages couldn't be followed. Installing the dependencies often helps.
+2. **Search for the name:** `codemap search EncryptedData`. This also finds it in strings, templates and settings.
+3. **Think of what loads files by itself:** a framework, a migration tool, a plugin. Codemap knows some frameworks. Name the others in `.codemap/config.json`, and their rows go to the end of the list:
+
+```json
+{ "entryFiles": ["db/migrations/**"] }
+```
+
+## Other leftovers
+
+```bash
+codemap query --recipe exported-functions-without-callers   # exported functions that nothing calls
+codemap query --recipe unused-imports                       # imported names that the file doesn't use
+codemap query --recipe package-mismatches                   # packages that nothing imports, or that nobody declared
+```
+
+Codemap can take out unused imports for you. Look at the list first, then run:
+
+```bash
+codemap apply unused-imports --dry-run
+codemap apply unused-imports --yes --force
+```
+
+There is no recipe for unused files or for functions that aren't exported. [knip](/compare) finds files, and it can delete what it finds.
+
+## Keep new ones out
+
+This gate fails a pull request that adds an unused export. Old ones don't count. Put it into `.codemap/config.json`:
+
+```json
+{
+  "gates": [
+    {
+      "name": "New unused exports",
+      "recipe": "unimported-exports",
+      "scope": "introduced",
+      "max": 0,
+      "level": "error"
+    }
+  ]
+}
+```
+
+Then run `codemap gate --base origin/main` in CI, or use the [GitHub Action](/guides/github-action). Gates count from the moment they are on the base branch, so the pull request that adds this one isn't checked by it. [More about gates](/guides/gates).

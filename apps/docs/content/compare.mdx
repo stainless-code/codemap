@@ -11,14 +11,14 @@ search:
   keywords: ["alternatives", "comparison", "vs", "knip", "fallow", "serena", "codegraph", "ripgrep"]
 ---
 
-**Use Codemap** when you want to ask your own questions about the structure of your code. Today it reads TypeScript, JavaScript and CSS. [Who imports this file?](/reference/cli) [Which tests does this change reach?](/guides/affected) [Which functions got longer?](/guides/changes) You ask with [SQL, recipes](/recipes) or commands. Codemap answers with facts that anyone can reproduce, and you or your agent decide what they mean.
+**Use Codemap** when you want to ask your own questions about the structure of your code. Today it reads TypeScript, JavaScript and CSS. [Who imports this file?](/reference/cli) [Which tests does this change reach?](/guides/tests-to-run) [Which functions got longer?](/guides/changes) You ask with [SQL, recipes](/recipes) or commands. Codemap answers with facts that anyone can reproduce, and you or your agent decide what they mean.
 
 **Use something else** for one of these jobs:
 
 - **Clean up unused code.** [knip](https://github.com/webpro-nl/knip) and [fallow](https://github.com/fallow-rs/fallow) find unused files, exports and dependencies. Both can remove exports and dependencies for you, and knip also deletes files if you allow it. Codemap lists exports and packages that nothing imports. It has no recipe for unused files and removes nothing by itself.
 - **Work in many languages, or search by meaning.** [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp) and [Auryn](https://github.com/FalkorDB/Auryn), which was called code-graph before, read Python, Go, Java and more. Both compute embeddings on your machine and can show the graph in your browser. Codemap has no embeddings, and draws only small Mermaid charts.
 - **Hand an agent the code in one call.** [codegraph](https://github.com/colbymchenry/codegraph) returns the source of the symbols an agent names, and how they call each other. [codedb](https://github.com/justrach/codedb) starts from a task in plain words.
-- **Follow types, or rename a method.** [Serena](https://github.com/oraios/serena) gives agents a language server. Codemap doesn't work out types, and [`codemap rename`](/guides/apply#rename-alias) refuses class members.
+- **Follow types, or rename a method.** [Serena](https://github.com/oraios/serena) gives agents a language server. Codemap doesn't work out types, and [`codemap rename`](/guides/rename) refuses class members.
 
 You can use several of them side by side. Codemap also [finds text](/guides/search) and names the function around it. For text over several lines, or help in your editor, see [Languages and limits](/start/languages-and-limits#when-another-tool-is-better).
 
@@ -26,7 +26,7 @@ You can use several of them side by side. Codemap also [finds text](/guides/sear
 
 | Tool | Reads | You ask with | Changes your code | In CI | Sends out by default |
 | --- | --- | --- | --- | --- | --- |
-| **Codemap** | TypeScript, JavaScript, CSS, and imports in Vue, Svelte, Astro, MDX | SQL, recipes, commands | Renames, and edits you give it | [Your own gates](/guides/gates), SARIF, pull request comment, [affected tests](/guides/affected) | Nothing |
+| **Codemap** | TypeScript, JavaScript, CSS, and imports in Vue, Svelte, Astro, MDX | SQL, recipes, commands | Renames, and edits you give it | [Your own gates](/guides/gates), SARIF, pull request comment, [affected tests](/guides/tests-to-run) | Nothing |
 | **knip** | TypeScript, JavaScript, and imports in Vue, Svelte, Astro, MDX | One command | Removes unused code | Can fail on findings, SARIF | Nothing |
 | **fallow** | TypeScript, JavaScript, CSS, Vue, Svelte, Astro, MDX | Commands, fixed agent tools | Removes unused code | Can fail on findings, SARIF, pull request comment, affected tests | Nothing |
 | **codebase-memory-mcp** | 165 languages and formats | A read-only subset of Cypher, fixed agent tools | No | Affected tests for C and C++, experimental | Nothing |

@@ -1,0 +1,115 @@
+---
+title: Who uses this, and what breaks if I change it?
+description: Find every caller of a function, see how far a change reaches, and how two functions are connected. One command for each question.
+sidebar:
+  label: Who uses this?
+search:
+  boost: 3
+  keywords: ["callers", "references", "usages", "impact", "show", "trace", "explore", "call graph", "refactor", "depends on"]
+related:
+  - /guides/tests-to-run
+  - /guides/rename
+---
+
+Ask for the function that you want to change:
+
+```bash
+codemap impact bumpVersion --direction up --depth 1
+```
+
+```text
+  [1] up called_by duplicateElement (packages/element/src/duplicate.ts)
+  [1] up called_by reconcileDuplicatedElements (packages/element/src/duplicate.ts)
+  [1] up called_by convertElementType (packages/excalidraw/components/ConvertElementTypePopup.tsx)
+  …
+# nodes=8 max_depth=1 terminated_by=depth
+```
+
+Eight functions call it, and three are shown here. `--direction up` means "who calls this", and `--depth 1` stops at the direct callers. The examples are from [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`.
+
+## How far does it go?
+
+`--depth 2` adds the callers of the callers. That makes 36 functions here. If you change what `bumpVersion` returns, these are the places to think about. Without `--depth`, Codemap goes three steps.
+
+To see what a function calls itself, use `--direction down`.
+
+## Where exactly?
+
+```bash
+codemap query --recipe find-call-sites --params callee=bumpVersion   # the line of each call
+codemap query --recipe find-references --params name=bumpVersion     # every use, also imports
+```
+
+## Several things have this name
+
+```bash
+codemap show mutateElement
+```
+
+```text
+packages/element/src/Scene.ts:422-458
+  mutateElement<TElement extends Mutable<ExcalidrawElement>>(element, updates, options) (in Scene)
+
+packages/element/src/mutateElement.ts:40-150
+  mutateElement<TElement extends Mutable<ExcalidrawElement>>(element, elementsMap, updates, options)
+…
+# 4 matches — Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.
+```
+
+Say which one you mean:
+
+```bash
+codemap impact mutateElement --in packages/element/src/mutateElement.ts --direction up --depth 1
+```
+
+`codemap show <name> --source` also prints the code.
+
+## Who imports this file?
+
+`impact` takes a path too:
+
+```bash
+codemap impact packages/element/src/fractionalIndex.ts --direction up --depth 1
+```
+
+## How does one function reach the other?
+
+```bash
+codemap trace --from initializeScene --to bumpVersion
+```
+
+The answer is JSON. This is its `path`, shortened:
+
+```json
+[
+  { "caller_name": "initializeScene", "callee_name": "bumpElementVersions",
+    "file_path": "excalidraw-app/App.tsx", "line_start": 269 },
+  { "caller_name": "bumpElementVersions", "callee_name": "bumpVersion",
+    "file_path": "packages/excalidraw/data/restore.ts", "line_start": 1222 }
+]
+```
+
+It is the shortest way, and there can be others. The answer also has the code of each function on the way.
+
+`codemap explore bumpVersion` gives you the function, its callers and what it calls, all with their code. It is made for agents and prints a lot.
+
+## When a caller may be missing
+
+Codemap doesn't work out types. In `app.save()`, it can't always know what `app` is. Then it says so, and lists the places to read:
+
+```text
+$ codemap impact onMagicframeToolSelect --direction up --depth 1
+# Callers may be missing from this list. […]
+  [1] up created_by App (packages/excalidraw/components/App.tsx)
+# possible_calls
+  packages/excalidraw/components/MobileToolbar.tsx:362 MobileToolbar: app.onMagicframeToolSelect() may call App.onMagicframeToolSelect
+```
+
+Read these places before you decide that nobody uses it. Two more things can hide a caller, and Codemap lists them under `not_checked`:
+
+- The function is passed on without a call, as in `onClick={save}`.
+- A `.vue`, `.svelte`, `.astro` or `.mdx` file imports it. Codemap doesn't read the calls there.
+
+It can't see a call through a computed name, such as `api["save"]()`, or a caller in another repository.
+
+[What each ending of the list means](/reference/cli#lookups--graphs).
