@@ -386,7 +386,10 @@ function hashText(token: string): string {
   return kind === undefined
     ? token
     : kind +
-        createHash("sha256").update(token).digest("base64url").slice(0, 11);
+        createHash("sha256")
+          .update(token, "utf16le")
+          .digest("base64url")
+          .slice(0, 11);
 }
 
 export function cacheCloneTokenStream(
