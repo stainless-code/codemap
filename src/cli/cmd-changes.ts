@@ -22,6 +22,8 @@ of a file that was added, changed, removed or moved:
   - test files that use it, or the nearest one that imports its file
   - coverage, if \`codemap ingest-coverage\` measured it
   - package entries that export it
+A class that is new or gone is one entry, with its three most complex methods
+below it and all of them in --json.
 Also exports that packages gained or lost, removed exports that are still
 imported, new import cycles, packages that a package.json gained or lost,
 exports and files that lost their last use, and what Codemap can't know about
@@ -37,7 +39,7 @@ Flags:
                  The first run for a base commit builds its index under
                  .codemap/audit-cache/; later runs reuse it.
   --limit <N>    Declarations to list (default ${DEFAULT_CHANGE_LIMIT}, -1 for all). The last line says
-                 how many are missing.
+                 how many are missing, methods of new classes included.
   --json         JSON with every place of use, instead of Markdown.
   --help, -h     Show this help.
 

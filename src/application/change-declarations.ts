@@ -29,6 +29,7 @@ export interface Declaration {
 
 interface ReadDeclaration extends Declaration {
   key: string;
+  name_in_owner: string;
   members: ReadDeclaration[];
 }
 
@@ -37,7 +38,9 @@ export interface DeclarationChange {
   before?: Declaration;
   after?: Declaration;
   moved_from: string | null;
+  renamed_from: string | null;
   signature_changed: boolean;
+  methods?: DeclarationChange[];
 }
 
 export interface DeclarationChanges {
@@ -62,7 +65,7 @@ export const readSide = (db: CodemapDatabase, root: string): ComparedSide => ({
   ),
 });
 
-const MOVED_SHARE = 0.5;
+const SHARE_OF_SAME_LINES = 0.5;
 
 const FIRST_LINE_WITH_NAME = 1;
 
@@ -171,6 +174,7 @@ function toDeclaration(
     is_member: isMember,
     ranges: [[row.line_start, row.line_end]],
     key: `${row.kind}\0${isMember && isStatic}\0${name}`,
+    name_in_owner: name,
     members: [],
   };
   addFunction(declaration, { ...row, name: declaration.name });
@@ -393,6 +397,7 @@ export function compareDeclarations(
         before: old,
         after: current,
         moved_from: old.file_path === current.file_path ? null : old.file_path,
+        renamed_from: old.name === current.name ? null : old.name,
         signature_changed:
           (current.is_function ||
             current.kind === "class" ||
@@ -411,7 +416,7 @@ export function compareDeclarations(
     const oldLeft = new Set(olds);
     let currentLeft = currents;
     const byKindAndName = ({ key }: ReadDeclaration) => key;
-    const byName = ({ name }: ReadDeclaration) => name;
+    const byName = ({ name_in_owner }: ReadDeclaration) => name_in_owner;
     for (const keyOf of [byKindAndName, byName]) {
       const byKey = new Map([...oldLeft].map((old) => [keyOf(old), old]));
       currentLeft = currentLeft.filter((current) => {
@@ -429,31 +434,63 @@ export function compareDeclarations(
     compareLists(inBase.get(before) ?? [], inNow.get(after) ?? []);
   }
 
-  const moved = new Set<ReadDeclaration>();
-  for (const [old, current] of findMoves(removed, added, readBase, readNow)) {
-    moved.add(old).add(current);
-    comparePair(old, current, true);
+  const paired = new Set<ReadDeclaration>();
+  const withoutPair = (
+    declarations: readonly ReadDeclaration[],
+  ): ReadDeclaration[] =>
+    declarations.filter((declaration) => !paired.has(declaration));
+  for (const keyOf of [nameAndKind, classWithMethods]) {
+    const pairs = findPairs(
+      withoutPair(removed),
+      withoutPair(added),
+      keyOf,
+      readBase,
+      readNow,
+    );
+    for (const [old, current] of pairs) {
+      paired.add(old).add(current);
+      comparePair(old, current, true);
+    }
   }
-  const one = { moved_from: null, signature_changed: false };
-  for (const before of removed) {
-    if (!moved.has(before)) changes.push({ change: "removed", before, ...one });
-  }
-  for (const after of added) {
-    if (!moved.has(after)) changes.push({ change: "added", after, ...one });
-  }
+  changes.push(
+    ...withoutPair(removed).map((old) => describeWhole("removed", old)),
+    ...withoutPair(added).map((current) => describeWhole("added", current)),
+  );
   return { changes, only_comments: onlyComments };
 }
 
-function findMoves(
+const describeWhole = (
+  change: "added" | "removed",
+  declaration: ReadDeclaration,
+): DeclarationChange => ({
+  change,
+  [change === "added" ? "after" : "before"]: declaration,
+  moved_from: null,
+  renamed_from: null,
+  signature_changed: false,
+  ...(declaration.kind === "class" && {
+    methods: declaration.members.map((member) => describeWhole(change, member)),
+  }),
+});
+
+type PairKey = (declaration: ReadDeclaration) => string | undefined;
+
+const nameAndKind: PairKey = ({ name, key }) => `${name}\0${key}`;
+
+const classWithMethods: PairKey = ({ kind, members }) =>
+  kind === "class" && members.length > 0 ? kind : undefined;
+
+function findPairs(
   removed: readonly ReadDeclaration[],
   added: readonly ReadDeclaration[],
+  keyOf: PairKey,
   readBase: ReadSource,
   readNow: ReadSource,
 ): [ReadDeclaration, ReadDeclaration][] {
-  const sameName = ({ name, key }: ReadDeclaration) => `${name}\0${key}`;
-  const candidates = Map.groupBy(added, sameName);
+  const candidates = Map.groupBy(added, keyOf);
+  candidates.delete(undefined);
   const pairs = removed.flatMap((old) =>
-    (candidates.get(sameName(old)) ?? []).map((current) => ({
+    (candidates.get(keyOf(old)) ?? []).map((current) => ({
       old,
       current,
       share: shareOfSameLines(
@@ -464,13 +501,14 @@ function findMoves(
   );
   pairs.sort((a, b) => b.share - a.share);
   const used = new Set<ReadDeclaration>();
-  const moves: [ReadDeclaration, ReadDeclaration][] = [];
+  const chosen: [ReadDeclaration, ReadDeclaration][] = [];
   for (const { old, current, share } of pairs) {
-    if (share < MOVED_SHARE || used.has(old) || used.has(current)) continue;
+    if (share < SHARE_OF_SAME_LINES || used.has(old) || used.has(current))
+      continue;
     used.add(old).add(current);
-    moves.push([old, current]);
+    chosen.push([old, current]);
   }
-  return moves;
+  return chosen;
 }
 
 function shareOfSameLines(a: readonly string[], b: readonly string[]): number {

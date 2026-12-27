@@ -66,6 +66,7 @@ export interface DeclarationFacts {
   line_start: number;
   kind_before: string | null;
   moved_from: string | null;
+  renamed_from: string | null;
   signature_changed: boolean;
   export: "added" | "kept" | "none" | "removed";
   package_entries: string[];
@@ -78,6 +79,7 @@ export interface DeclarationFacts {
   possible_uses: { count: number; first: CallPlace[] };
   nearest_test?: NearestTest | null;
   coverage_pct: number | null;
+  methods?: DeclarationFacts[];
 }
 
 export interface ChangeFacts {
@@ -98,7 +100,11 @@ export interface ChangeFacts {
   lost_last_use: LostUse[];
   list: DeclarationFacts[];
   left_out: number;
-  removed_without_use_outside: { name: string; file_path: string }[];
+  removed_without_use_outside: {
+    name: string;
+    file_path: string;
+    methods?: string[];
+  }[];
   unknown: {
     without_code: { extension: string; files: number }[];
     not_indexed: string[];
@@ -192,8 +198,9 @@ function describeChange(
   const settled = findSettled(baseDb, ranked, removedInUse, changedPaths);
   const worthListing = ranked.filter((change) => !settled.has(change));
   const listed = limit < 0 ? worthListing : worthListing.slice(0, limit);
+  const allChanges = withMethods(changes);
   const count = (kind: DeclarationChange["change"]): number =>
-    changes.filter(({ change }) => change === kind).length;
+    allChanges.filter(({ change }) => change === kind).length;
 
   return {
     base,
@@ -216,9 +223,15 @@ function describeChange(
     declared_packages: packages,
     lost_last_use: findLostUses(before, now, files, changes, searchUnread),
     list: describeListed(db, root, listed, changedPaths),
-    left_out: worthListing.length - listed.length,
+    left_out: withMethods(worthListing.slice(listed.length)).length,
     removed_without_use_outside: [...settled].map(
-      ({ declaration: { name, file_path } }) => ({ name, file_path }),
+      ({ declaration: { name, file_path }, methods }) => ({
+        name,
+        file_path,
+        ...(methods && {
+          methods: methods.map(({ declaration }) => declaration.name),
+        }),
+      }),
     ),
     unknown: {
       ...unread,
@@ -232,7 +245,12 @@ function describeChange(
 interface RankedChange extends DeclarationChange, FoundUses {
   declaration: Declaration;
   package_entries: string[];
+  methods?: RankedChange[];
 }
+
+export const withMethods = <T extends { methods?: T[] }>(
+  changes: readonly T[],
+): T[] => changes.flatMap((change) => [change, ...(change.methods ?? [])]);
 
 export const isAddedWithoutUseOutside = (
   { change, package_entries }: Pick<RankedChange, "change" | "package_entries">,
@@ -241,6 +259,8 @@ export const isAddedWithoutUseOutside = (
   change === "added" &&
   files_outside_change === 0 &&
   package_entries.length === 0;
+
+const isDirect = ({ through }: Uses): boolean => through.length === 0;
 
 function findSettled(
   baseDb: CodemapDatabase,
@@ -256,11 +276,16 @@ function findSettled(
   );
   return new Set(
     removed.filter(
-      ({ declaration, uses, possible_uses }) =>
+      ({ declaration, uses, possible_uses, methods = [] }) =>
         !declaration.ids.some((id) => stillImported.has(id)) &&
         [
-          ...uses.test_files,
-          ...uses.places.map(({ file_path }) => file_path),
+          ...[
+            uses,
+            ...methods.map((method) => method.uses).filter(isDirect),
+          ].flatMap(({ test_files, places }) => [
+            ...test_files,
+            ...places.map(({ file_path }) => file_path),
+          ]),
           ...possible_uses.map(({ file_path }) => file_path),
         ].every((path) => changedPaths.has(path)),
     ),
@@ -273,28 +298,45 @@ function rankChanges(
   changes: readonly DeclarationChange[],
   changedPaths: ReadonlySet<string>,
 ): RankedChange[] {
-  const ranked = changes.map((change) => ({
-    ...change,
-    declaration: (change.after ?? change.before)!,
-  }));
   const [gone, present] = [true, false].map((isGone) =>
-    ranked
+    withMethods(changes)
       .filter(({ change }) => (change === "removed") === isGone)
-      .map(({ declaration }) => declaration),
+      .map(declarationOf),
   ) as [Declaration[], Declaration[]];
   const uses = new Map([
     ...readUses(base, gone, changedPaths),
     ...readUses(now, present, changedPaths),
   ]);
   const entriesOf = readPackageEntries(now.db, present);
-  return ranked
-    .map((change) => ({
-      ...change,
-      ...uses.get(change.declaration)!,
+  const rank = (change: DeclarationChange): RankedChange => {
+    const declaration = declarationOf(change);
+    const { methods, ...rest } = change;
+    return {
+      ...rest,
+      ...uses.get(declaration)!,
+      declaration,
       package_entries:
         change.after === undefined ? [] : entriesOf(change.after),
-    }))
-    .sort(byUsesThenSize);
+      ...(methods && { methods: methods.map(rank).sort(byComplexityThenSize) }),
+    };
+  };
+  return changes.map(rank).sort(byUsesThenSize);
+}
+
+const declarationOf = ({ before, after }: DeclarationChange): Declaration =>
+  (after ?? before)!;
+
+function byComplexityThenSize(
+  { declaration: a }: RankedChange,
+  { declaration: b }: RankedChange,
+): number {
+  const complexity = ({ most_complex }: Declaration): number =>
+    most_complex?.cognitive_complexity ?? 0;
+  return (
+    complexity(b) - complexity(a) ||
+    b.lines - a.lines ||
+    a.line_start - b.line_start
+  );
 }
 
 function byUsesThenSize(a: RankedChange, b: RankedChange): number {
@@ -341,9 +383,17 @@ function describeListed(
 ): DeclarationFacts[] {
   const positionOf = readFunctionPositions(db);
   const nearestTest = createNearestTest(db, root, changedPaths);
-  const coverageOf = readCoverage(db, listed);
+  const coverageOf = readCoverage(db, withMethods(listed));
 
-  return listed.map(({ change, before, after, declaration, uses, ...rest }) => {
+  const describe = ({
+    change,
+    before,
+    after,
+    declaration,
+    uses,
+    methods,
+    ...rest
+  }: RankedChange): DeclarationFacts => {
     const needsNearestTest =
       after !== undefined &&
       uses.test_files.length === 0 &&
@@ -356,6 +406,7 @@ function describeListed(
       line_start: declaration.line_start,
       kind_before: before?.kind ?? null,
       moved_from: rest.moved_from,
+      renamed_from: rest.renamed_from,
       signature_changed: rest.signature_changed,
       export: describeExport(before, after),
       package_entries: rest.package_entries,
@@ -384,8 +435,10 @@ function describeListed(
       },
       ...(needsNearestTest && { nearest_test: nearestTest(after.file_path) }),
       coverage_pct: after === undefined ? null : coverageOf(after),
+      ...(methods && { methods: methods.map(describe) }),
     };
-  });
+  };
+  return listed.map(describe);
 }
 
 function describeExport(
