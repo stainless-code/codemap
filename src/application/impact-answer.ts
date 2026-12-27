@@ -1,5 +1,6 @@
 import type { CodemapDatabase } from "../db";
-import { cutLine } from "./cut-line";
+import { createCallReader } from "./call-code";
+import type { LeftOut } from "./call-code";
 import { FOLDERS_NAMED, groupByFolder } from "./folder-counts";
 import {
   compareCertainty,
@@ -36,7 +37,6 @@ import {
   graphEmptyWarning,
   readResolutionCoverage,
 } from "./resolution-coverage";
-import { createSourceReader } from "./show-engine";
 import { findUnresolvedSubtypes } from "./subtypes";
 import { readNoFunction } from "./target-kind";
 import type { NoFunction } from "./target-kind";
@@ -45,7 +45,6 @@ import { findTestFiles } from "./test-files";
 const DEFAULT_SHOWN = 50;
 const WALKED_AT_LEAST = 500;
 const FEW_ROWS = 10;
-const CALL_CHARS = 100;
 const LINES_NAMED = 5;
 
 export interface ImpactMatch extends ImpactNode {
@@ -376,42 +375,32 @@ function withCalls(
   db: CodemapDatabase,
   rows: readonly WalkedNode[],
   root: string | undefined,
-): { matches: ImpactMatch[]; leftOut: Map<string, "changed" | "gone"> } {
-  const readLine =
-    root === undefined ? undefined : createSourceReader(db, root);
-  const leftOut = new Map<string, "changed" | "gone">();
+): { matches: ImpactMatch[]; leftOut: Map<string, LeftOut> } {
+  const callers = rows.filter(
+    ({ depth, calls }) => depth === 1 && calls !== undefined,
+  );
+  const readCall =
+    root === undefined || callers.length === 0
+      ? undefined
+      : createCallReader(
+          db,
+          root,
+          callers.map(({ file_path }) => file_path),
+        );
+  const leftOut = new Map<string, LeftOut>();
   const matches = rows.map(({ symbolId: _symbolId, calls, ...node }) => {
     if (calls === undefined || node.depth > 1) return node;
-    const { lines, first_column } = calls;
-    const line_start = lines[0]!;
+    const { lines, first } = calls;
     const match: ImpactMatch = {
       ...node,
       call_lines: [...new Set(lines)].slice(0, LINES_NAMED),
       ...(lines.length > 1 && { calls: lines.length }),
     };
-    const code = readLine?.({
-      file_path: node.file_path,
-      line_start,
-      line_end: line_start,
-    });
-    if (code === undefined) return match;
-    if (code.stale || code.source === undefined) {
-      leftOut.set(node.file_path, code.missing ? "gone" : "changed");
-      return match;
-    }
-    return { ...match, call: shorten(code.source, first_column) };
+    const read = readCall?.(first);
+    if (read === undefined) return match;
+    if ("code" in read) return { ...match, call: read.code };
+    leftOut.set(node.file_path, read.leftOut);
+    return match;
   });
   return { matches, leftOut };
-}
-
-function shorten(source: string, column: number): string {
-  const line = source.trimStart();
-  const { text, cut } = cutLine(
-    line.trimEnd(),
-    column - (source.length - line.length),
-    CALL_CHARS,
-  );
-  if (cut === undefined) return text;
-  const isCutAtEnd = cut.column_start + text.length < cut.line_length;
-  return `${cut.column_start > 0 ? "…" : ""}${text}${isCutAtEnd ? "…" : ""}`;
 }
