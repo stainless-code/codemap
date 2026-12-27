@@ -20,6 +20,23 @@ export function unused() {}`,
 export function reads(c: C) { return c.size + used; }
 export function saves(c: C) { c.save(); }
 export function guesses(any) { any.save(); }`,
+  "src/d.ts": `export class D {
+  close() {}
+  open() {}
+}
+export function inHere(d: D) { const { open } = d; open(); }`,
+  "src/taken.ts": `import type { D } from "./d";
+export function closes(d: D) { d.close(); }
+export function takes(d: D) {
+  const { close } = d;
+  close();
+}`,
+  "src/only.ts": "export class Only { flush() {} }",
+  "src/flushes.ts": `import type { Only } from "./only";
+export function flushes(only: Only) {
+  const { flush } = only;
+  flush();
+}`,
 };
 
 let project: ReturnType<typeof createRenameProject>;
@@ -71,6 +88,30 @@ describe("find-symbol-references", () => {
       rows: 1,
       notice:
         "This list can miss uses of `save`. 1 more place may call it, codemap can't tell: `any.save` in src/use.ts:4. Look at it.",
+    });
+  });
+
+  it("names a call through a variable taken out of the object", async () => {
+    const place = (at: string) =>
+      `1 place uses something with that name that codemap can't resolve, so it may be something else: ${at}. Look at it.`;
+    expect(await ask({ name: "close", file_path: "src/d.ts" })).toEqual({
+      rows: 1,
+      notice: `This list can miss uses of \`close\`. ${place("src/taken.ts:5")}`,
+    });
+    expect(await ask({ name: "flush", file_path: "src/only.ts" })).toEqual({
+      rows: 0,
+      notice: `Codemap can't tie any use to \`flush\` of src/only.ts. ${place("src/flushes.ts:4")}`,
+    });
+    const elsewhere = { file_path: "src/only.ts", path_prefix: "lib/" };
+    expect((await ask({ name: "flush", ...elsewhere })).notice).not.toContain(
+      "src/flushes.ts",
+    );
+  });
+
+  it("doesn't warn of a place that is in the list", async () => {
+    expect(await ask({ name: "open", file_path: "src/d.ts" })).toEqual({
+      rows: 2,
+      notice: "",
     });
   });
 

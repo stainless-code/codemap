@@ -7,7 +7,7 @@ export const AFFECTED_TEST_ACTIONS = [
   {
     type: "run-importing-tests",
     description:
-      "Run these test files to check the change. Each is there because of its imports, so it need not run a certain function of the changed file.",
+      "Run these test files to check the change. The list comes from imports and `testReads`, so codemap doesn't know which of them run a certain function.",
   },
 ];
 

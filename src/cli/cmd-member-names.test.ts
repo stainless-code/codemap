@@ -166,7 +166,7 @@ describe("`Class.method` as a name", () => {
 
 describe("the sentence about callers further up", () => {
   const SENTENCE =
-    "A caller further up need not run `Cache.get`: a function in between can stop at a condition before it.";
+    "codemap doesn't know whether a caller further up runs `Cache.get`, because it reads no conditions.";
 
   it("is there only with callers of callers", async () => {
     const all = await project.run(["impact", "Cache.get"]);

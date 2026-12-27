@@ -164,7 +164,7 @@ These commands, `codemap context` and `codemap file` build a missing index and u
 
 ```text
 $ codemap impact loosen --direction up
-`loosen` has 6 direct callers (10 calls) in 3 files, 1 of them a test file. codemap knows of no missing one. 14 more callers are behind these, up to 3 steps away, where the walk stops. A caller further up need not run `loosen`: a function in between can stop at a condition before it.
+`loosen` has 6 direct callers (10 calls) in 3 files, 1 of them a test file. codemap knows of no missing one. 14 more callers are behind these, up to 3 steps away, where the walk stops. codemap doesn't know whether a caller further up runs `loosen`, because it reads no conditions.
 
 Direct callers:
 packages/router/node-router.ts

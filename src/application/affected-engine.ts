@@ -630,17 +630,6 @@ export function executeAffectedTests(opts: AffectedRunOpts):
     rows = mergeAffectedRows(rows, extra.rows, 1);
   }
 
-  if (assessment.selected.length > 0 && depth >= 1) {
-    rows = mergeAffectedRows(
-      rows,
-      assessment.selected.map((link) => ({
-        test_path: link.test,
-        impact_depth: 1,
-      })),
-      0,
-    );
-  }
-
   const walk = walkAffected(
     {
       ...opts,
@@ -660,6 +649,17 @@ export function executeAffectedTests(opts: AffectedRunOpts):
     })),
     0,
   );
+  const linked = rows as AffectedRow[];
+  if (assessment.selected.length > 0 && depth >= 1) {
+    rows = mergeAffectedRows(
+      linked,
+      assessment.selected.map((link) => ({
+        test_path: link.test,
+        impact_depth: 1,
+      })),
+      0,
+    );
+  }
 
   const warnings = openEndWarnings(scan, walk);
   if (assessment.warnings.length > 0) {
@@ -676,9 +676,10 @@ export function executeAffectedTests(opts: AffectedRunOpts):
   }
   return {
     ok: true,
-    intro: describeAffected(rows as AffectedRow[], {
+    intro: describeAffected(linked, {
       changedPaths,
-      readers: new Set(assessment.selected.map(({ test }) => test)),
+      addedByReads: rows.length - linked.length,
+      filter: opts,
       cutAt: walk.isCut ? depth : undefined,
     }),
     rows,
@@ -695,23 +696,21 @@ interface AffectedRow {
 }
 
 function describeAffected(
-  rows: readonly AffectedRow[],
+  linked: readonly AffectedRow[],
   {
     changedPaths,
-    readers,
+    addedByReads,
+    filter: { testGlob, testGlobOnly },
     cutAt,
   }: {
     changedPaths: readonly string[];
-    readers: ReadonlySet<string>;
+    addedByReads: number;
+    filter: TestFilter;
     cutAt: number | undefined;
   },
 ): string {
-  const importing = rows.filter(
-    ({ test_path, impact_depth }) =>
-      impact_depth > 0 && !readers.has(test_path),
-  );
-  const changedTests = rows.filter(({ impact_depth }) => impact_depth === 0);
-  const reading = rows.length - importing.length - changedTests.length;
+  const importing = linked.filter(({ impact_depth }) => impact_depth > 0);
+  const changedTests = linked.filter(({ impact_depth }) => impact_depth === 0);
   const byPackage = importing.filter(
     ({ package_fallback }) => package_fallback !== undefined,
   ).length;
@@ -722,18 +721,22 @@ function describeAffected(
       : `one of the ${changedPaths.length} changed files`;
   const isOne = importing.length === 1;
   const other = changedTests.length > 0 ? "other test file" : "test file";
+  const counted =
+    testGlob === undefined
+      ? ""
+      : `Counting only files that match \`${testGlob}\`${testGlobOnly ? "" : " or in which codemap finds a test"}, `;
   return [
     changedTests.length > 0
       ? `${count(changedTests.length, "changed file")} ${changedTests.length === 1 ? "is a test file itself" : "are test files themselves"}.`
       : "",
     importing.length === 0
-      ? `No ${other} imports ${what}, directly or through other files.`
-      : `${count(importing.length, other)} ${isOne ? "imports" : "import"} ${what}, directly or through other files.`,
+      ? `${counted}${counted ? "no" : "No"} ${other} imports ${what}, directly or through other files.`
+      : `${counted}${count(importing.length, other)} ${isOne ? "imports" : "import"} ${what}, directly or through other files.`,
     byPackage > 0
       ? `For ${byPackage} of them codemap only knows the package that they import (\`package_fallback\`).`
       : "",
-    reading > 0
-      ? `The setting \`testReads\` adds ${count(reading, "test file")}.`
+    addedByReads > 0
+      ? `The setting \`testReads\` adds ${count(addedByReads, "test file")}.`
       : "",
     cutAt === undefined
       ? ""

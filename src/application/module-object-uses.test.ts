@@ -470,6 +470,14 @@ busy();`,
     expect(noticeOf("exported-functions-without-callers")).toBe(
       say("1 function is", "ui/passed.ts (1: idle) in ui/main.ts:4"),
     );
+    const one = createProject({
+      "ui/a.ts": "export function a() {}",
+      "ui/a.tsx": "export function b() {}",
+    });
+    const recipe = ["--recipe", "exported-functions-without-callers"];
+    expect(one(...recipe, "--params", "file_path=ui/a.ts").rows).toEqual([
+      expect.objectContaining({ name: "a" }),
+    ]);
   });
 
   it("says nothing with other recipes", () => {
