@@ -359,7 +359,7 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
       [["--until-empty", "--max-passes", "2"], "--until-empty, --max-passes"],
       [["--max-passes", "10"], "--max-passes"],
       [["--commit", "rename"], "--commit"],
-      [["--max-passes", "--commit", "rename"], "--max-passes, --commit"],
+      [["--max-passes", "2", "--commit", "rename"], "--max-passes, --commit"],
     ])("refuses --rows together with %p", (args, names) => {
       expect(
         parseApplyRest(["apply", "--rows", "-", ...args, "--yes"]),
@@ -368,9 +368,35 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
         message: `codemap apply: --rows can't be combined with ${names}. Run \`codemap apply --help\` for usage.`,
       });
     });
+
+    it.each(["--params", "--max-passes", "--commit"])(
+      "refuses %s without its value",
+      (flag) => {
+        for (const value of [[], [""]]) {
+          expect(
+            parseApplyRest([
+              "apply",
+              "rename-preview",
+              flag,
+              ...value,
+              "--yes",
+            ]),
+          ).toEqual({
+            kind: "error",
+            message: expect.stringContaining(`"${flag}" requires`),
+          });
+        }
+      },
+    );
   });
 
   describe("--help", () => {
+    it("shows the help of rename also after its names", async () => {
+      const r = await runCli(["rename", "a", "b", "--yes", "--help"]);
+      expect(r.exitCode).toBe(0);
+      expect(r.out).toStartWith("Usage:\n  codemap rename <old> <new>");
+    });
+
     it("prints usage without bootstrapping", async () => {
       const r = await runCli(["apply", "--help"]);
       expect(r.exitCode).toBe(0);

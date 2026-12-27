@@ -38,7 +38,7 @@ function unknownMeasureColumn(message: string): string | undefined {
 }
 
 const HITS_HINT =
-  "`hits` has the places of a text search, for one query only. Add `--text <text>` before the SQL, or `texts` to the tool `query`. A recipe declares the parameter `text`.";
+  "`hits` has the places of a text search, for one query only. Add `--text <text>`, or `texts` to the tool `query`. A recipe declares the parameter `text`.";
 
 const PLACEHOLDER_HINT =
   "The SQL needs one `?` for each parameter of the recipe, in the same order, also for a parameter that only fills `hits`. For example: `WITH params(text) AS (SELECT ?) SELECT * FROM hits`.";

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "bun:test";
 
-import { parseApplyRest } from "./cmd-apply.js";
 import { formatParamsCli, resolveRenameAlias } from "./rename-alias.js";
 
 function rewrite(rest: string[]): string[] | undefined {
@@ -97,19 +96,14 @@ describe("resolveRenameAlias", () => {
     expect(resolveRenameAlias(["apply", "rename-preview"])).toBeNull();
   });
 
-  it("returns null when help is requested", () => {
-    expect(resolveRenameAlias(["rename", "--help"])).toBeNull();
-    expect(resolveRenameAlias(["rename", "-h"])).toBeNull();
-  });
-
-  it("does not treat a symbol named --help as help when it is not first", () => {
-    expect(rewrite(["rename", "--help", "Bar", "--dry-run"])).toEqual([
-      "apply",
-      "rename-preview",
-      "--params",
-      "new=Bar,old=--help",
-      "--dry-run",
-    ]);
+  it.each([
+    ["old", ["--nonsense", "worker"]],
+    ["new", ["helper", "--nonsense"]],
+    ["neither", ["helper", "worker", "--nonsense"]],
+  ])("refuses an unknown option where %s stands", (_, args) => {
+    expect(renameError(["rename", ...args])).toBe(
+      'codemap rename: unknown option "--nonsense". Run `codemap rename --help` for usage.',
+    );
   });
 
   it("accepts equals-form --params", () => {
@@ -164,69 +158,25 @@ describe("resolveRenameAlias", () => {
     ]);
   });
 
-  it("refuses --commit without a message", () => {
-    const argv = rewrite(["rename", "a", "b", "--commit", "--yes"]);
-    expect(parseApplyRest(argv!)).toEqual({
-      kind: "error",
-      message: 'codemap apply: "--commit" requires a message string.',
-    });
-  });
-
   it("rejects empty old/new in --params", () => {
     expect(renameError(["rename", "--params", "old=,new=bar"])).toContain(
       "must be non-empty",
     );
   });
 
-  it("preserves missing --params operand for downstream apply parser", () => {
-    expect(rewrite(["rename", "--params"])).toEqual([
-      "apply",
-      "rename-preview",
-      "--params",
-    ]);
-  });
-
-  it("drops redundant bare --params when old/new are already bound", () => {
-    expect(
-      rewrite(["rename", "--params", "old=foo,new=bar", "--params"]),
-    ).toEqual(["apply", "rename-preview", "--params", "new=bar,old=foo"]);
-    expect(rewrite(["rename", "helper", "worker", "--params"])).toEqual([
-      "apply",
-      "rename-preview",
-      "--params",
-      "new=worker,old=helper",
-    ]);
-    expect(
-      rewrite(["rename", "helper", "worker", "--params", "--dry-run"]),
-    ).toEqual([
-      "apply",
-      "rename-preview",
-      "--params",
-      "new=worker,old=helper",
-      "--dry-run",
-    ]);
-  });
-
-  it("delegates incomplete old/new with bare --params in apply tail", () => {
-    expect(rewrite(["rename", "--dry-run", "--params"])).toEqual([
-      "apply",
-      "rename-preview",
-      "--dry-run",
-      "--params",
-    ]);
-  });
-
-  it("does not treat a following flag as --params operand", () => {
-    expect(
-      rewrite(["rename", "helper", "worker", "--params", "--dry-run"]),
-    ).toEqual([
-      "apply",
-      "rename-preview",
-      "--params",
-      "new=worker,old=helper",
-      "--dry-run",
-    ]);
-  });
+  it.each(["--params", "--max-passes", "--commit"])(
+    "refuses %s without its value",
+    (flag) => {
+      const message = `codemap rename: "${flag}" requires`;
+      expect(renameError(["rename", "a", "b", flag])).toContain(message);
+      expect(renameError(["rename", "a", "b", flag, "--yes"])).toContain(
+        message,
+      );
+      expect(renameError(["rename", "a", "b", flag, "", "--yes"])).toContain(
+        message,
+      );
+    },
+  );
 
   it("errors on missing --define-in operand", () => {
     expect(renameError(["rename", "a", "b", "--define-in"])).toContain(

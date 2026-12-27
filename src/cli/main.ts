@@ -73,7 +73,7 @@ export async function main(): Promise<void> {
   if (rest[0] === "rename") {
     const { printRenameAliasHelp, resolveRenameAlias } =
       await import("./rename-alias.js");
-    if ((rest[1] === "--help" || rest[1] === "-h") && rest.length === 2) {
+    if (rest.includes("--help") || rest.includes("-h")) {
       printRenameAliasHelp();
       return;
     }
