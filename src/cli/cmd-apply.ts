@@ -156,7 +156,7 @@ export function parseApplyRest(rest: string[]):
     }
     if (a === "--commit") {
       const next = rest[i + 1];
-      if (next === undefined || next.startsWith("-")) {
+      if (!next || next.startsWith("-")) {
         return {
           kind: "error",
           message: `codemap apply: "--commit" requires a message string.`,
@@ -168,7 +168,7 @@ export function parseApplyRest(rest: string[]):
     }
     if (a === "--params") {
       const next = rest[i + 1];
-      if (next === undefined || next.startsWith("-")) {
+      if (!next || next.startsWith("-")) {
         return {
           kind: "error",
           message: `codemap apply: "--params" requires a value (k=v[,k=v]).`,

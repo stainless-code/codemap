@@ -353,68 +353,29 @@ export function parseQueryRest(rest: string[]):
       i += eq !== -1 ? 1 : 2;
       continue;
     }
-    if (a === "--save-baseline" || a.startsWith("--save-baseline=")) {
-      const eq = a.indexOf("=");
-      if (eq !== -1) {
-        const v = a.slice(eq + 1);
-        if (!v) {
-          return {
-            kind: "error",
-            message:
-              'codemap: "--save-baseline=<name>" requires a non-empty name. Drop the "=" to use the recipe id as the default name.',
-          };
-        }
-        saveBaseline = v;
-        i++;
-        continue;
-      }
+    if (flag === "--save-baseline" || flag === "--baseline") {
       const next = rest[i + 1];
-      if (next === "") {
+      const isNextTheName =
+        inline === undefined &&
+        next !== undefined &&
+        !next.startsWith("-") &&
+        !/\s/.test(next);
+      const name = inline ?? (isNextTheName ? next : true);
+      if (name === "") {
         return {
           kind: "error",
-          message:
-            'codemap: "--save-baseline=<name>" requires a non-empty name. Drop the "=" to use the recipe id as the default name.',
+          message: `codemap: "${flag}=<name>" requires a non-empty name. Drop the "=" to use the recipe id as the default name.`,
         };
       }
-      if (next !== undefined && !next.startsWith("-")) {
-        saveBaseline = next;
-        i += 2;
-        continue;
-      }
-      saveBaseline = true;
-      i++;
-      continue;
-    }
-    if (a === "--baseline" || a.startsWith("--baseline=")) {
-      const eq = a.indexOf("=");
-      if (eq !== -1) {
-        const v = a.slice(eq + 1);
-        if (!v) {
-          return {
-            kind: "error",
-            message:
-              'codemap: "--baseline=<name>" requires a non-empty name. Drop the "=" to use the recipe id as the default name.',
-          };
-        }
-        baseline = v;
-        i++;
-        continue;
-      }
-      const next = rest[i + 1];
-      if (next === "") {
+      if (name !== true && /\s/.test(name)) {
         return {
           kind: "error",
-          message:
-            'codemap: "--baseline=<name>" requires a non-empty name. Drop the "=" to use the recipe id as the default name.',
+          message: `codemap: "${a}" has a space in the name of the baseline. Use a name without spaces.`,
         };
       }
-      if (next !== undefined && !next.startsWith("-")) {
-        baseline = next;
-        i += 2;
-        continue;
-      }
-      baseline = true;
-      i++;
+      if (flag === "--save-baseline") saveBaseline = name;
+      else baseline = name;
+      i += isNextTheName ? 2 : 1;
       continue;
     }
     if (a === "--baselines") {
@@ -483,7 +444,9 @@ export function parseQueryRest(rest: string[]):
     if (a.startsWith("-") && !isSqlAfterComment) {
       return {
         kind: "error",
-        message: `codemap: unknown option "${a}". Run codemap query --help for usage.`,
+        message: /\s/.test(a)
+          ? `codemap: unknown option "${a}". To pass it as SQL: codemap query -- "<SQL>". The SQL after a "--" comment starts on a new line.`
+          : `codemap: unknown option "${a}". Run codemap query --help for usage.`,
       };
     }
     sqlArguments.push(a);

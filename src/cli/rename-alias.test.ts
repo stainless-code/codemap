@@ -172,6 +172,9 @@ describe("resolveRenameAlias", () => {
       expect(renameError(["rename", "a", "b", flag, "--yes"])).toContain(
         message,
       );
+      expect(renameError(["rename", "a", "b", flag, "", "--yes"])).toContain(
+        message,
+      );
     },
   );
 

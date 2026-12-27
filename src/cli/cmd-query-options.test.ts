@@ -27,6 +27,10 @@ const OPTIONS: [options: string[], sql: string][] = [
   [["--surface", ".codemap/audit-cache/surface.json"], SQL],
   [["--save-baseline", "files"], SQL],
   [["--baseline=files"], SQL],
+  [["--save-baseline"], SQL],
+  [["--baseline"], SQL],
+  [["--recipe", "fan-in", "--save-baseline"], SQL],
+  [["--recipe", "fan-in", "--baseline"], SQL],
   [["--text", "localStorage"], HITS],
   [["--text", "LOCALSTORAGE", "-i"], HITS],
   [["--text", "local\\w+", "--regex", "-w"], HITS],
@@ -112,6 +116,35 @@ test.each([
     expect(stdout).toBe("");
     expect(status).toBe(1);
   }
+});
+
+test.each(["--save-baseline", "--baseline"])(
+  "%s doesn't take the SQL for its name",
+  (flag) => {
+    expect(parseQueryRest(["query", flag, SQL])).toEqual({
+      kind: "error",
+      message: expect.stringContaining(`"${flag}" needs an explicit name`),
+    });
+    expect(parseQueryRest(["query", "-r", "fan-in", flag, SQL])).toEqual({
+      kind: "error",
+      message: `codemap: --recipe does not take a SQL string; remove "${SQL}".`,
+    });
+  },
+);
+
+test.each(["--save-baseline=a b", "--baseline=a b"])("refuses %p", (option) => {
+  expect(parseQueryRest(["query", option, SQL])).toEqual({
+    kind: "error",
+    message: `codemap: "${option}" has a space in the name of the baseline. Use a name without spaces.`,
+  });
+});
+
+test("an unknown option with a space in it says how to pass SQL", () => {
+  expect(parseQueryRest(["query", "-- all files SELECT 1"])).toEqual({
+    kind: "error",
+    message:
+      'codemap: unknown option "-- all files SELECT 1". To pass it as SQL: codemap query -- "<SQL>". The SQL after a "--" comment starts on a new line.',
+  });
 });
 
 test("SQL without quotes names the first word that is too much", () => {

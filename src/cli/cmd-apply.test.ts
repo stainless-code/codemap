@@ -372,12 +372,20 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
     it.each(["--params", "--max-passes", "--commit"])(
       "refuses %s without its value",
       (flag) => {
-        expect(
-          parseApplyRest(["apply", "rename-preview", flag, "--yes"]),
-        ).toEqual({
-          kind: "error",
-          message: expect.stringContaining(`"${flag}" requires`),
-        });
+        for (const value of [[], [""]]) {
+          expect(
+            parseApplyRest([
+              "apply",
+              "rename-preview",
+              flag,
+              ...value,
+              "--yes",
+            ]),
+          ).toEqual({
+            kind: "error",
+            message: expect.stringContaining(`"${flag}" requires`),
+          });
+        }
       },
     );
   });

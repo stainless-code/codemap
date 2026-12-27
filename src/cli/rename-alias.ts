@@ -33,12 +33,12 @@ function readFlagOperand(
   index: number,
 ): { value: string | undefined; nextIndex: number } | null {
   if (token === flag) {
-    return { value: tail[index + 1], nextIndex: index + 2 };
+    return { value: tail[index + 1] || undefined, nextIndex: index + 2 };
   }
   const prefix = `${flag}=`;
   if (token.startsWith(prefix)) {
-    const value = token.slice(prefix.length);
-    return { value: value === "" ? undefined : value, nextIndex: index + 1 };
+    const value = token.slice(prefix.length) || undefined;
+    return { value, nextIndex: index + 1 };
   }
   return null;
 }
