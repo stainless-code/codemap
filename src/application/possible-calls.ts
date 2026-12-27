@@ -333,7 +333,7 @@ const PLACES_SQL = `
     UNION
     SELECT h.id, d.file_path
     FROM holders h CROSS JOIN (
-      SELECT DISTINCT file_path FROM dynamic_imports WHERE source_kind != 'literal') d
+      SELECT DISTINCT file_path FROM dynamic_imports WHERE source_kind IN ('template', 'expression')) d
     WHERE NOT h.is_class AND EXISTS (
       SELECT 1 FROM exports e WHERE e.file_path = h.file_path AND e.name = h.name)
     UNION

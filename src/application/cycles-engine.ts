@@ -70,6 +70,7 @@ function readImportGraph(db: CodemapDatabase): {
          SELECT 1 FROM dynamic_imports lazy
          WHERE lazy.file_path = link.from_path
            AND lazy.resolved_path = link.to_path
+           AND lazy.source_kind != 'type'
        ) AS is_lazy
        FROM (
          SELECT file_path AS from_path, resolved_path AS to_path FROM imports

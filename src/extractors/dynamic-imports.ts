@@ -2,10 +2,14 @@ import type {
   Argument,
   Expression,
   FunctionBody,
+  TSImportType,
+  TSType,
   VisitorObject,
 } from "oxc-parser";
 
+import type { DynamicImportRow } from "../db";
 import { offsetToLine } from "./offsets";
+import { originalOfMock, pathOfTestLoad } from "./test-loaders";
 import type { TierExtractor } from "./types";
 
 type VisitorNode<K extends keyof VisitorObject> = Parameters<
@@ -70,6 +74,14 @@ const mayPickAnExport = (options: Argument | undefined): boolean =>
           option.key.name === "resolveComponent"),
     ));
 
+function importOfTypeof(type: TSType | undefined): TSImportType | undefined {
+  return type?.type === "TSTypeQuery" &&
+    type.exprName.type === "TSImportType" &&
+    !type.exprName.qualifier
+    ? type.exprName
+    : undefined;
+}
+
 function isAsyncFnNode(node: AsyncFunctionNode): boolean {
   return Boolean(node?.async);
 }
@@ -88,6 +100,27 @@ export const dynamicImportsExtractor: TierExtractor = {
       if (isAsyncFnNode(node)) asyncDepth--;
     };
 
+    const typesTaken = new Map<number, string | undefined>();
+    const addLoad = (
+      start: number,
+      load: Pick<DynamicImportRow, "source_kind" | "source_text"> &
+        Partial<Pick<DynamicImportRow, "returned_to" | "type_taken">>,
+    ) => {
+      const lineStart = offsetToLine(lineMap, start);
+      const lineStartOffset = lineMap[lineStart - 1] ?? 0;
+      dynamicImports.push({
+        file_path: relPath,
+        line_start: lineStart,
+        column_start: start - lineStartOffset,
+        returned_to: null,
+        type_taken: null,
+        ...load,
+        resolved_path: null,
+        in_async_fn: asyncDepth > 0 ? 1 : 0,
+        scope_local_id: scopes.declarationScopeId(),
+      });
+    };
+
     Object.assign(visitor, {
       FunctionDeclaration: enterAsync,
       "FunctionDeclaration:exit": exitAsync,
@@ -102,31 +135,51 @@ export const dynamicImportsExtractor: TierExtractor = {
         exitAsync(node.value);
       },
 
-      CallExpression({
-        callee,
-        arguments: args,
-      }: VisitorNode<"CallExpression">) {
-        const [callback, options] = args;
-        const loaded = returnedImport(callback);
-        if (loaded !== undefined && !mayPickAnExport(options)) {
-          returnedTo.set(loaded, source.slice(callee.start, callee.end));
+      CallExpression(node: VisitorNode<"CallExpression">) {
+        const [callback, options] = node.arguments;
+        const returned = returnedImport(callback);
+        if (returned !== undefined && !mayPickAnExport(options)) {
+          const { start, end } = node.callee;
+          returnedTo.set(returned, source.slice(start, end));
         }
+        const load = pathOfTestLoad(node);
+        const wholeType = importOfTypeof(node.typeArguments?.params[0]);
+        if (load && wholeType) typesTaken.set(wholeType.start, undefined);
+        const { path = load?.value, start = load?.start } =
+          originalOfMock(node) ?? {};
+        if (path === undefined || start === undefined) return;
+        addLoad(start, { source_kind: "literal", source_text: path });
       },
       ImportExpression(node: VisitorNode<"ImportExpression">) {
-        const tokenStart = node.source?.start ?? node.start;
-        const lineStart = offsetToLine(lineMap, tokenStart);
-        const lineStartOffset = lineMap[lineStart - 1] ?? 0;
-        const { source_kind, source_text } = classifySource(source, node);
-        dynamicImports.push({
-          file_path: relPath,
-          line_start: lineStart,
-          column_start: tokenStart - lineStartOffset,
-          source_kind,
-          source_text,
-          resolved_path: null,
-          in_async_fn: asyncDepth > 0 ? 1 : 0,
-          scope_local_id: scopes.declarationScopeId(),
+        addLoad(node.source?.start ?? node.start, {
+          ...classifySource(source, node),
           returned_to: returnedTo.get(node.start) ?? null,
+        });
+      },
+      TSIndexedAccessType(node: VisitorNode<"TSIndexedAccessType">) {
+        const module = importOfTypeof(node.objectType);
+        const { indexType } = node;
+        if (
+          module &&
+          indexType.type === "TSLiteralType" &&
+          indexType.literal.type === "Literal"
+        ) {
+          typesTaken.set(module.start, String(indexType.literal.value));
+        }
+      },
+      TSImportType(node: VisitorNode<"TSImportType">) {
+        const taken = typesTaken.has(node.start)
+          ? typesTaken.get(node.start)
+          : node.qualifier
+            ? source
+                .slice(node.qualifier.start, node.qualifier.end)
+                .replaceAll(/\s/g, "")
+            : "*";
+        if (taken === undefined) return;
+        addLoad(node.start, {
+          source_kind: "type",
+          source_text: node.source.value,
+          type_taken: taken,
         });
       },
     });
