@@ -47,6 +47,7 @@ export function createTsconfigReader(
   const conditionsOf = new Map<string, readonly string[]>();
   const applicable = new Map<string, PathMapping[]>();
   const referenced = new Map<string, PathMapping[]>();
+  const inclusions = new Map<string, (file: string) => boolean>();
   const nearest = new Map<string, string | undefined>();
   const packageBases = new Map<string, string | undefined>();
   let packageResolver: ResolverFactory | undefined;
@@ -302,24 +303,12 @@ export function createTsconfigReader(
   }
 
   function includes(config: string, file: string): boolean {
-    const { files, include, exclude, options } = mergedOf(config);
-    const directory = dirname(config);
-    const fill = (target: string): string =>
-      resolve(target.replace("${configDir}", () => directory));
-    if (files?.some((target) => fill(target) === file)) return true;
-    if (files !== undefined && include === undefined) return false;
-    const allowJs = options.allowJs ?? options.checkJs;
-    if (/\.[cm]?jsx?$/i.test(file) && allowJs !== true) return false;
-    const path = file.replaceAll("\\", "/");
-    const matches = (patterns: string[], isExclude: boolean): boolean =>
-      patterns.some((pattern) =>
-        filePattern(fill(pattern), isExclude)?.test(path),
-      );
-    const outputs = strings(OUTPUT_OPTIONS.map((key) => options[key]));
-    return (
-      matches(include ?? [join(directory, "**/*")], false) &&
-      !matches(exclude ?? outputs, true)
-    );
+    let isIncluded = inclusions.get(config);
+    if (isIncluded === undefined) {
+      isIncluded = createInclusion(mergedOf(config), dirname(config));
+      inclusions.set(config, isIncluded);
+    }
+    return isIncluded(file);
   }
 
   function optionsFor(file: string): Readonly<Record<string, unknown>> {
@@ -420,6 +409,29 @@ const OUTPUT_OPTIONS = ["outDir", "declarationDir"] as const;
 
 const NOT_A_PACKAGE_FOLDER =
   "(?!(?:node_modules|bower_components|jspm_packages)(?:/|$))";
+
+function createInclusion(
+  { files, include, exclude, options }: MergedTsconfig,
+  directory: string,
+): (file: string) => boolean {
+  const fill = (target: string): string =>
+    resolve(target.replace("${configDir}", () => directory));
+  const compile = (patterns: string[], isExclude: boolean): RegExp[] =>
+    patterns.flatMap((pattern) => filePattern(fill(pattern), isExclude) ?? []);
+  const listed = new Set(files?.map(fill));
+  const byDefault = files === undefined ? [join(directory, "**/*")] : [];
+  const included = compile(include ?? byDefault, false);
+  const outputs = strings(OUTPUT_OPTIONS.map((key) => options[key]));
+  const excluded = compile(exclude ?? outputs, true);
+  const allowJs = (options.allowJs ?? options.checkJs) === true;
+  return (file) => {
+    if (listed.has(file)) return true;
+    if (!allowJs && /\.[cm]?jsx?$/i.test(file)) return false;
+    const path = file.replaceAll("\\", "/");
+    const isIn = (pattern: RegExp): boolean => pattern.test(path);
+    return included.some(isIn) && !excluded.some(isIn);
+  };
+}
 
 /**
  * External: TypeScript treats a folder `include` pattern as everything in it,
