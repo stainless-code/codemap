@@ -29,7 +29,7 @@ Combines two evidence axes:
 1. **Structural**: The exported function has no matching AST call or bound value or JSX read. Calls match by resolved symbol ID or by callee spelling; a call of a library's function or a test framework's global (`calls.callee_resolution_kind = 'library'`) doesn't count by its spelling. Functions without a body, such as `declare function`, are left out.
 2. **Runtime**: measured coverage of 0%, or none measured. A function that the tests ran is left out.
 
-Functions that a lazy import (`import("./module")`) can load are left out, also through a barrel.
+Functions that code can take from a whole module are left out too, also through a barrel: after `import * as api`, `import("./api")` or `require("./api")`, what the code takes by name, and every function of the module when it hands on the object (`use(api)`, `{ ...api }`, `api[key]`). A message says how many functions without a known call are left out for that last reason alone, and names the places.
 
 | `coverage_pct` | Meaning                                                                          |
 | -------------- | -------------------------------------------------------------------------------- |

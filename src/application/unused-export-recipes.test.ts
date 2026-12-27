@@ -59,6 +59,7 @@ type Used = [N.ViaNamespace, Alias, Star, Named, B.ViaBarrelNamespace];`,
     });
     expect(placesOf(project.list())).toEqual([
       "homonym.ts ViaAlias",
+      "namespace.ts AlsoInNamespace",
       "origin.ts Unused",
     ]);
   });
@@ -84,9 +85,12 @@ import("./lazy-barrel").then(use);`,
     });
     expect(placesOf(project.list())).toEqual([
       "barrel.ts Other",
+      "direct.ts Direct",
       "lazy.ts Erased",
       "other.ts Other",
+      "outer.ts passed",
       "passed.ts kept",
+      "passed.ts passed",
     ]);
     expect(
       project.query(

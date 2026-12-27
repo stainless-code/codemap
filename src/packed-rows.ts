@@ -38,6 +38,7 @@ export function pushReference(r: ReferenceRow, v: BindValues): void {
     r.is_shorthand ?? 0,
     r.unindexed_scope_local_id ?? null,
     r.is_qualifier ?? 0,
+    r.taken_members ?? null,
   );
 }
 

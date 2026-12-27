@@ -120,14 +120,6 @@
     "entry_rule": null
   },
   {
-    "name": "UiPanel",
-    "file_path": "src/bench/jsx-ui-namespace.ts",
-    "line_start": 1,
-    "coverage_pct": null,
-    "is_entry_file": 0,
-    "entry_rule": null
-  },
-  {
     "name": "dropMe",
     "file_path": "src/bench/stale-multi-helpers.ts",
     "line_start": 5,

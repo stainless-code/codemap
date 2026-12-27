@@ -147,3 +147,7 @@ function plainName(token: string): string {
   const inner = /^(["'`]|\[)([\s\S]*)(?:\1|\])$/.exec(token);
   return (inner?.[2] ?? token).toLowerCase();
 }
+
+export const readsTable = (sql: string, name: string): boolean =>
+  sql.toLowerCase().includes(name) &&
+  sqlSources(sql).some(({ table }) => table === name);

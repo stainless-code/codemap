@@ -13,6 +13,7 @@ import {
   closeDb,
   createTables,
   FILE_MENTIONS_DDL,
+  MODULE_OBJECT_USES_DDL,
   HITS_DDL,
   openDb,
 } from "../db";
@@ -143,6 +144,7 @@ describe("bundled recipes", () => {
     const index = new Database(getDatabasePath(), { readonly: true });
     index.run(HITS_DDL);
     index.run(FILE_MENTIONS_DDL);
+    index.run(MODULE_OBJECT_USES_DDL);
     try {
       const missing = listQueryRecipeIds().flatMap((id) => {
         const { columnNames } = index.query(getQueryRecipeSql(id) ?? "");

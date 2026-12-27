@@ -2,6 +2,7 @@ import {
   closeDb,
   FILE_MENTIONS_DDL,
   HITS_DDL,
+  MODULE_OBJECT_USES_DDL,
   indexedFileLookup,
   openDb,
 } from "../db";
@@ -111,7 +112,7 @@ export function listFixedResources(): ResourceEntry[] {
     {
       uri: "codemap://schema",
       description:
-        "DDL of every table and view in the codemap index (default `.codemap/index.db`; cached after first read from sqlite_schema), and of the temporary tables `hits` and `file_mentions`.",
+        "DDL of every table and view in the codemap index (default `.codemap/index.db`; cached after first read from sqlite_schema), and of the temporary tables `hits`, `file_mentions` and `module_object_uses`.",
     },
     {
       uri: "codemap://skill",
@@ -206,6 +207,7 @@ function loadSchemaCatalogRows(db: CodemapDatabase): SchemaCatalogRow[] {
       .map((r) => ({ name: r.name, ddl: r.sql! })),
     { name: "hits", ddl: HITS_DDL },
     { name: "file_mentions", ddl: FILE_MENTIONS_DDL },
+    { name: "module_object_uses", ddl: MODULE_OBJECT_USES_DDL },
   ];
 }
 
