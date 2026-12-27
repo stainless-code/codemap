@@ -13,6 +13,8 @@ Skill content is served live by the installed `codemap` CLI as a topic index, so
 - **MCP:** read resource `codemap://skill` → topic index (`codemap://skill/<topic>` per topic, `codemap://skill/full` for the full skill)
 - **HTTP:** `GET /resources/{encoded-uri}` against `codemap serve`
 
+In a report, review or PR comment, put `[codemap:<signal_id>]` next to every finding, so that readers can check it. `codemap query --recipe <id> --surface <file>` saves the rows with their ids, `codemap verify --surface <file> --doc <report>` checks the text. More: `codemap skill citations`.
+
 If `codemap` prints a pointer-protocol warning on startup, re-run `codemap agents init --force` to refresh this template.
 
 <!-- codemap-pointer-version: 2 -->

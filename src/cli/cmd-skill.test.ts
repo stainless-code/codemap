@@ -262,6 +262,21 @@ describe("codemap skill CLI", () => {
     );
     expect(mcpInstructions).toContain("`codemap://skill` lists the topics");
   });
+
+  it("the on-disk pointer says how a report cites its findings", () => {
+    const pointer = readFileSync(
+      join(repoRoot, "templates/agents/skills/codemap/SKILL.md"),
+      "utf8",
+    );
+    expect(pointer).toContain(
+      "put `[codemap:<signal_id>]` next to every finding",
+    );
+    expect(pointer).toContain("`codemap query --recipe <id> --surface <file>`");
+    expect(pointer).toContain(
+      "`codemap verify --surface <file> --doc <report>`",
+    );
+    expect(pointer).toContain("`codemap skill citations`");
+  });
 });
 
 describe("checkConsumerPointers (staleness detection)", () => {
