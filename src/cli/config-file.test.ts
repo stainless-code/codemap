@@ -72,7 +72,19 @@ it("is byte for byte the same after each command", () => {
 }, 120_000);
 
 const SETTINGS =
-  "The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, fts5, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, testReads, entryFiles, churn, apply, boundaries, rules.";
+  "The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, fts5, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, testReads, entryFiles, churn, apply, boundaries, rules, $schema.";
+
+it("may name a JSON schema for the editor", () => {
+  const root = project({ [JSON_FILE]: '{ "$schema": "./codemap.json" }' });
+  expect(run(root, "query", "SELECT 1").code).toBe(0);
+});
+
+it("warns once about a removed setting that the base commit has too", () => {
+  const root = project({ [JSON_FILE]: '{ "synthesis": {} }' });
+  const { code, err } = run(root, "audit", "--base", "HEAD");
+  expect(code).toBe(0);
+  expect(err.match(/"synthesis" has no effect/g)).toHaveLength(1);
+});
 
 describe("a key that isn't a setting", () => {
   it.each([

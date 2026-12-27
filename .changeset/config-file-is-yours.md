@@ -10,7 +10,7 @@
 Codemap config /app/.codemap/config.json: "gate" is not a setting. Did you mean `gates`? Correct the name or delete it. The settings are gates, root, …
 ```
 
-- **If you see this after the update,** correct the name in the file that the message names, or delete the key. Codemap never used it. This includes keys of your own, such as `$schema` or a note.
+- **If you see this after the update,** correct the name in the file that the message names, or delete the key. Codemap never used it. This includes notes of your own. `$schema` is allowed, for your editor.
 - A setting that Codemap removed, such as `synthesis`, still only gives a warning. Codemap doesn't delete it from the file any more, so delete it yourself.
 - With `--base`, a wrong key in the config of the base commit only gives a warning. A pull request that corrects it passes.
 - `defineConfig` only gives types now, and Codemap checks the config when it loads the file. To check an object yourself, use `parseCodemapUserConfig`.

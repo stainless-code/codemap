@@ -403,6 +403,12 @@ export const codemapUserConfigSchema = z
       .describe(
         "Declarative rule packs. Each entry is reconciled into `banned_import_rules` / `banned_call_rules` at index time and matched against every import and call by the bundled `rule-violations` recipe. Rows are predicates, not verdicts.",
       ),
+    $schema: z
+      .string()
+      .optional()
+      .describe(
+        "Address of a JSON schema, for your editor. Codemap ignores it.",
+      ),
   })
   .strict();
 
@@ -514,10 +520,9 @@ function withoutRemovedSettings(
   }
   const kept = Object.entries(config).filter(([key]) => {
     const reason = REMOVED_SETTING_REASONS.get(key);
-    if (reason !== undefined) {
-      const advice = source.baseCommit === undefined ? " Delete it." : "";
+    if (reason !== undefined && source.baseCommit === undefined) {
       console.warn(
-        `${describeSource(source)}: "${key}" has no effect any more. ${reason}.${advice}`,
+        `${describeSource(source)}: "${key}" has no effect any more. ${reason}. Delete it.`,
       );
     }
     return reason === undefined;
