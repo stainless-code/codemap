@@ -17,7 +17,7 @@ params:
 actions:
   - type: review-copies
     auto_fixable: false
-    description: "The same code is in `copy_file`. Open both spans with `codemap snippet`."
+    description: "The same code is in `copy_file`. Compare the two places."
 ---
 
 Where else the code of a file is, such as before a fix.

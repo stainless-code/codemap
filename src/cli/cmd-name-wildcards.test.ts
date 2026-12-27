@@ -98,10 +98,10 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-describe.each(["show", "snippet"])("`%%` in `name:`, %s", (tool) => {
+describe("`%` in `name:`", () => {
   it("is a wildcard on the command line", () => {
     for (const [query, expected] of CASES) {
-      const found = names(codemap(tool, "--query", query, "--json"));
+      const found = names(codemap("show", "--query", query, "--json"));
       expect({ query, found }).toEqual({ query, found: expected });
     }
   }, 60_000);
@@ -109,10 +109,10 @@ describe.each(["show", "snippet"])("`%%` in `name:`, %s", (tool) => {
   it("is a wildcard over MCP and HTTP", async () => {
     for (const [query, expected] of CASES) {
       const { content } = await client.callTool({
-        name: tool,
+        name: "show",
         arguments: { query },
       });
-      const reply = await fetch(`${url}/tool/${tool}`, {
+      const reply = await fetch(`${url}/tool/show`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ query }),

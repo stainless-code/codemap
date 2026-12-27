@@ -45,7 +45,7 @@ Use `--full` when the index is clearly wrong.
 
 An answer over MCP or HTTP counts every edit, new file and deleted file that was saved before the call arrived. This holds with and without the watcher:
 
-- **With the watcher**, `show`, `snippet`, `impact`, `trace`, `explore`, `node` and `changes` ask it whether it has seen everything up to now. Changes that it holds go into the index first, without the 250 ms wait. A question while many files change waits only for the changes from before it. If their update takes longer than `watchSyncTimeoutMs`, the call fails with a message to try again, instead of giving an old answer.
+- **With the watcher**, `show`, `impact`, `trace`, `explore` and `changes` ask it whether it has seen everything up to now. Changes that it holds go into the index first, without the 250 ms wait. A question while many files change waits only for the changes from before it. If their update takes longer than `watchSyncTimeoutMs`, the call fails with a message to try again, instead of giving an old answer.
 - **When the watcher can't tell**, for example because the system is slow to report, the call checks the files itself, as each command on the command line does.
 - **Queries, recipes, `affected`, `gate`, `verify` and `context`** always check the files themselves.
 

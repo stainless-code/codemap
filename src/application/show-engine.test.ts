@@ -1,17 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import { createIndexes, createTables } from "../db";
 import type { CodemapDatabase } from "../db";
 import { hashContent } from "../hash";
 import { openCodemapDatabase } from "../sqlite-db";
 import {
+  createSourceReader,
   escapeLikeLiteral,
   findSymbolsByName,
   getIndexedContentHash,
-  readSymbolSource,
+  withSource,
 } from "./show-engine";
 import type { SymbolMatch } from "./show-engine";
 
@@ -224,7 +225,7 @@ describe("escapeLikeLiteral", () => {
   });
 });
 
-describe("readSymbolSource — line slicing + stale detection (Q-6)", () => {
+describe("withSource", () => {
   let projectRoot: string;
 
   function makeMatch(
@@ -257,69 +258,62 @@ describe("readSymbolSource — line slicing + stale detection (Q-6)", () => {
     rmSync(projectRoot, { recursive: true, force: true });
   });
 
-  it("slices lines 1-indexed inclusive", () => {
-    const text = "line 1\nline 2\nline 3\nline 4\nline 5\n";
-    writeFileSync(join(projectRoot, "src/x.ts"), text);
-    const r = readSymbolSource({
-      match: makeMatch("src/x.ts", 2, 4),
-      projectRoot,
-    });
-    expect(r.source).toBe("line 2\nline 3\nline 4");
-    expect(r.stale).toBe(false);
-    expect(r.missing).toBe(false);
+  function indexed(file: string, text: string): void {
+    writeFileSync(join(projectRoot, file), text);
+    db.run(
+      "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at) VALUES (?, ?, 1, 1, 'ts', 1, 1)",
+      [file, hashContent(text)],
+    );
+  }
+
+  it("adds the lines of each match, counted from 1", () => {
+    indexed("src/x.ts", "line 1\nline 2\nline 3\nline 4\n");
+    const matches = [makeMatch("src/x.ts", 2, 3), makeMatch("src/x.ts", 4, 9)];
+    expect(withSource(db, matches, projectRoot)).toEqual([
+      {
+        ...matches[0]!,
+        source: "line 2\nline 3",
+        stale: false,
+        missing: false,
+      },
+      { ...matches[1]!, source: "line 4\n", stale: false, missing: false },
+    ]);
   });
 
-  it("flags missing file with stale: true + missing: true", () => {
-    const r = readSymbolSource({
-      match: makeMatch("src/nope.ts", 1, 5),
-      projectRoot,
-    });
-    expect(r.source).toBeUndefined();
-    expect(r.missing).toBe(true);
-    expect(r.stale).toBe(true);
-  });
-
-  it("returns stale: false when content_hash matches indexed value", () => {
-    const text = "fresh content\n";
-    writeFileSync(join(projectRoot, "src/x.ts"), text);
-    const r = readSymbolSource({
-      match: makeMatch("src/x.ts", 1, 1),
-      projectRoot,
-      indexedContentHash: hashContent(text),
-    });
-    expect(r.stale).toBe(false);
-    expect(r.source).toBe("fresh content");
-  });
-
-  it("returns stale: true when content has changed since index", () => {
-    writeFileSync(join(projectRoot, "src/x.ts"), "old\n");
-    const oldHash = hashContent("old\n");
+  it("says that a file changed since it was indexed", () => {
+    indexed("src/x.ts", "old\n");
     writeFileSync(join(projectRoot, "src/x.ts"), "modified\n");
-    const r = readSymbolSource({
-      match: makeMatch("src/x.ts", 1, 1),
-      projectRoot,
-      indexedContentHash: oldHash,
-    });
-    expect(r.stale).toBe(true);
-    expect(r.source).toBe("modified");
+    const [match] = withSource(db, [makeMatch("src/x.ts", 1, 1)], projectRoot);
+    expect(match).toMatchObject({ source: "modified", stale: true });
   });
 
-  it("clamps line_end past EOF instead of throwing", () => {
-    writeFileSync(join(projectRoot, "src/x.ts"), "only line\n");
-    const r = readSymbolSource({
-      match: makeMatch("src/x.ts", 1, 999),
-      projectRoot,
-    });
-    expect(r.source).toBe("only line\n");
+  it("gives no source for a missing file or one outside the project", () => {
+    const outside = mkdtempSync(join(tmpdir(), "show-engine-outside-"));
+    try {
+      writeFileSync(join(outside, "x.ts"), "secret\n");
+      const files = [
+        "src/nope.ts",
+        relative(projectRoot, join(outside, "x.ts")),
+      ];
+      for (const file of files) {
+        const [match] = withSource(db, [makeMatch(file, 1, 1)], projectRoot);
+        expect(match).toMatchObject({
+          source: undefined,
+          stale: true,
+          missing: true,
+        });
+      }
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
-  it("indexedContentHash undefined → never marks stale", () => {
-    writeFileSync(join(projectRoot, "src/x.ts"), "anything\n");
-    const r = readSymbolSource({
-      match: makeMatch("src/x.ts", 1, 1),
-      projectRoot,
-    });
-    expect(r.stale).toBe(false);
+  it("reads a file once for all its symbols", () => {
+    indexed("src/x.ts", "one\ntwo\n");
+    const read = createSourceReader(db, projectRoot);
+    expect(read(makeMatch("src/x.ts", 1, 1)).source).toBe("one");
+    rmSync(join(projectRoot, "src/x.ts"));
+    expect(read(makeMatch("src/x.ts", 2, 2)).source).toBe("two");
   });
 });
 

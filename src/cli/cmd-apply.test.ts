@@ -23,6 +23,7 @@ import { join } from "node:path";
 
 import { gitSpawnEnv } from "../git-env";
 import { writeRenameMarkerRecipe } from "../test-helpers/project-recipe";
+import { parseApplyRest } from "./cmd-apply";
 
 const repoRoot = join(import.meta.dir, "..", "..");
 const indexTs = join(repoRoot, "src", "index.ts");
@@ -351,13 +352,21 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
       expect(r.err).toContain("unknown option");
     });
 
-    it("rejects --params with --rows", async () => {
-      const r = await runCli(
-        ["apply", "--rows", "-", "--params", "old=a,new=b", "--yes"],
-        { CODEMAP_ROOT: projectRoot },
-      );
-      expect(r.exitCode).toBe(1);
-      expect(r.err).toContain("--params can only be used with <recipe-id>");
+    it.each([
+      [["rename-preview"], "<recipe-id>"],
+      [["--params", "old=a,new=b"], "--params"],
+      [["--force"], "--force"],
+      [["--until-empty", "--max-passes", "2"], "--until-empty, --max-passes"],
+      [["--max-passes", "10"], "--max-passes"],
+      [["--commit", "rename"], "--commit"],
+      [["--max-passes", "--commit"], "--max-passes, --commit"],
+    ])("refuses --rows together with %p", (args, names) => {
+      expect(
+        parseApplyRest(["apply", "--rows", "-", ...args, "--yes"]),
+      ).toEqual({
+        kind: "error",
+        message: `codemap apply: --rows can't be combined with ${names}. Run \`codemap apply --help\` for usage.`,
+      });
     });
   });
 
@@ -2138,28 +2147,29 @@ export function staleOne(): number { return 2; }
       expect(staged).toContain("src/helper.ts");
     });
 
-    it("refuses --commit for a ./-spelled --rows path over a dirty file", async () => {
-      await dirtyHelperAndReindex(false);
-      const rowsPath = join(projectRoot, "rows.json");
-      writeFileSync(
-        rowsPath,
-        JSON.stringify([
-          {
-            file_path: "./src/helper.ts",
-            line_start: 1,
-            before_pattern: "helper",
-            after_pattern: "worker",
-          },
-        ]),
-        "utf8",
+    function writeHelperRecipe(files: string[]): void {
+      const recipes = join(projectRoot, ".codemap", "recipes");
+      mkdirSync(recipes, { recursive: true });
+      const rows = files.map(
+        (file) =>
+          `SELECT '${file}' AS file_path, 1 AS line_start, 'helper' AS before_pattern, 'worker' AS after_pattern`,
       );
+      writeFileSync(
+        join(recipes, "helper-to-worker.sql"),
+        `${rows.join(" UNION ALL ")}\n`,
+      );
+    }
+
+    it("refuses --commit for a ./-spelled path over a dirty file", async () => {
+      await dirtyHelperAndReindex(false);
+      writeHelperRecipe(["./src/helper.ts"]);
       const before = readFile("src/helper.ts");
 
       const r = await runCli(
         [
           "apply",
-          "--rows",
-          rowsPath,
+          "helper-to-worker",
+          "--force",
           "--yes",
           "--commit",
           "codemap: rename helper to worker",
@@ -2269,32 +2279,14 @@ export function staleOne(): number { return 2; }
       );
       const reidx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
       expect(reidx.exitCode).toBe(0);
-      const rowsPath = join(projectRoot, "rows.json");
-      writeFileSync(
-        rowsPath,
-        JSON.stringify([
-          {
-            file_path: bracketed,
-            line_start: 1,
-            before_pattern: "helper",
-            after_pattern: "worker",
-          },
-          {
-            file_path: sibling,
-            line_start: 1,
-            before_pattern: "helper",
-            after_pattern: "worker",
-          },
-        ]),
-        "utf8",
-      );
+      writeHelperRecipe([bracketed, sibling]);
       const siblingBefore = readFile(sibling);
 
       const r = await runCli(
         [
           "apply",
-          "--rows",
-          rowsPath,
+          "helper-to-worker",
+          "--force",
           "--yes",
           "--commit",
           "codemap: rename helper to worker",
@@ -2306,46 +2298,6 @@ export function staleOne(): number { return 2; }
       expect(r.exitCode).toBe(1);
       expect(JSON.parse(r.out).error).toContain(bracketed);
       expect(readFile(sibling)).toBe(siblingBefore);
-    });
-
-    it("refuses --commit for surface-envelope rows over a dirty file", async () => {
-      await dirtyHelperAndReindex(false);
-      const surfacePath = join(projectRoot, "surface.json");
-      const query = await runCli(
-        [
-          "query",
-          "--recipe",
-          "rename-preview",
-          "--params",
-          "old=helper,new=worker",
-          "--surface",
-          surfacePath,
-          "--json",
-        ],
-        { CODEMAP_ROOT: projectRoot },
-      );
-      expect(query.exitCode).toBe(0);
-      const surface = JSON.parse(readFileSync(surfacePath, "utf8"));
-      const rowsPath = join(projectRoot, "anchored-rows.json");
-      writeFileSync(rowsPath, JSON.stringify(surface.rows), "utf8");
-      const before = readFile("src/helper.ts");
-
-      const r = await runCli(
-        [
-          "apply",
-          "--rows",
-          rowsPath,
-          "--yes",
-          "--commit",
-          "codemap: rename helper to worker",
-          "--json",
-        ],
-        { CODEMAP_ROOT: projectRoot },
-      );
-
-      expect(r.exitCode).toBe(1);
-      expect(JSON.parse(r.out).error).toContain("src/helper.ts");
-      expect(readFile("src/helper.ts")).toBe(before);
     });
 
     it("stops --until-empty --commit when a later pass reaches a dirty file", async () => {

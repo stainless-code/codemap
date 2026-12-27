@@ -46,6 +46,7 @@ import {
   readIndexLock,
   reportIndexProgress,
 } from "./index-lock";
+import { MCP_TOOL_NAMES } from "./mcp-tool-allowlist";
 import * as resolutionCoverage from "./resolution-coverage";
 import { readResourceGuarded } from "./resource-handlers";
 import { runCodemapIndex, runExclusiveIndexOperation } from "./run-index";
@@ -66,10 +67,8 @@ import {
   handleImpact,
   handleIngestCoverage,
   handleListBaselines,
-  handleNode,
   handleSaveBaseline,
   handleShow,
-  handleSnippet,
   handleTrace,
   withPreparedGate,
   withPreparedQuery,
@@ -177,7 +176,9 @@ describe("codemap mcp while the first index run is going on", () => {
     const { client } = await startMcp();
     try {
       expect(client.getInstructions()).toContain("codemap");
-      expect((await client.listTools()).tools.length).toBeGreaterThan(20);
+      expect((await client.listTools()).tools).toHaveLength(
+        MCP_TOOL_NAMES.length,
+      );
       const rule = await client.readResource({ uri: "codemap://rule" });
       expect(rule.contents).toHaveLength(1);
 
@@ -329,14 +330,14 @@ describe("a call that waits too long", () => {
       for (const path of ["/health", "/tools", "/resources"]) {
         expect((await fetch(url + path)).status).toBe(200);
       }
-      const symbol = encodeURIComponent("codemap://symbols/greet");
+      const file = encodeURIComponent("codemap://files/src%2Fa.ts");
       const calls = [
         await fetch(`${url}/tool/show`, {
           method: "POST",
           body: JSON.stringify({ name: "greet" }),
         }),
         await fetch(`${url}/tool/context`, { method: "POST", body: "{}" }),
-        await fetch(`${url}/resources/${symbol}`),
+        await fetch(`${url}/resources/${file}`),
       ];
       for (const reply of calls) {
         expect(reply.status).toBe(503);
@@ -370,16 +371,17 @@ describe("an index another version wrote", () => {
   const readers: Array<[string, () => Promise<unknown>]> = [
     ["gate", () => handleGate({})],
     ["show", () => handleShow({ name: "greet" }, root)],
-    ["snippet", () => handleSnippet({ name: "greet" }, root)],
+    [
+      "show with source",
+      () => handleShow({ name: "greet", source: true }, root),
+    ],
     ["trace", () => handleTrace({ from: "greet", to: "greet" }, root)],
     ["explore", () => handleExplore({ names: ["greet"] }, root)],
-    ["node", () => handleNode({ name: "greet" }, root)],
     ["impact", () => handleImpact({ target: "greet" })],
     ["context", () => handleContext({})],
     ["affected", () => handleAffected({ paths: ["src/a.ts"] }, root)],
     ["schema", () => readResourceGuarded("codemap://schema")],
     ["file", () => readResourceGuarded("codemap://files/src%2Fa.ts")],
-    ["symbol", () => readResourceGuarded("codemap://symbols/greet")],
   ];
 
   it.each(readers)("%s rebuilds it before it answers", async (_, read) => {

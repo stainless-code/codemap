@@ -22,6 +22,7 @@ const NO_VALIDATE =
   "every question updates the index first, and `git status` lists the changed files";
 
 const REMOVED_NAMES: ReadonlyMap<string, string> = new Map([
+  ["apply_rows", "use `apply` with the argument `rows`"],
   ["--diff-input", USE_GIT_APPLY],
   ["apply_diff_input", USE_GIT_APPLY],
   [
@@ -30,6 +31,15 @@ const REMOVED_NAMES: ReadonlyMap<string, string> = new Map([
   ],
   ["ingest-churn", LOAD_CHURN_FILE],
   ["ingest_churn", LOAD_CHURN_FILE],
+  [
+    "node",
+    "use `explore`, which has the source, callers, callees and neighbouring files",
+  ],
+  [
+    "snippet",
+    "use `codemap show <name> --source`, or the tool `show` with `source: true`",
+  ],
+  ["symbols", "use `show`, which gives the same rows"],
   ["validate", NO_VALIDATE],
 ]);
 

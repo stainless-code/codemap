@@ -3,9 +3,7 @@ import type { z } from "zod";
 import {
   exploreArgsSchema,
   handleExplore,
-  handleNode,
   handleTrace,
-  nodeArgsSchema,
   traceArgsSchema,
 } from "../application/tool-handlers";
 import { getProjectRoot } from "../runtime";
@@ -220,15 +218,16 @@ export async function runTraceCmd(
 }
 
 export function printExploreCmdHelp(): void {
-  console.log(`Usage: codemap explore <name>... [--depth <N>] [--kind <k>] [--budget-chars <N>] [--compact]
+  console.log(`Usage: codemap explore <name>... [--in <path>] [--depth <N>] [--kind <k>] [--budget-chars <N>] [--compact]
 
-Callers, callees and neighbouring files of several symbols, with source.
+One or more symbols with their source, callers, callees and neighbouring files.
 Finds the same callers and callees as codemap impact. Same payload as the MCP \`explore\` tool / HTTP \`POST /tool/explore\`. Always emits JSON.
 
 Args:
   <name>...             One or more symbol names (required).
 
 Flags:
+  --in <path>           Only definitions in this file or folder.
   --depth <N>           How many calls to follow (default 1; 0 = unbounded).
   --kind <k>            Only neighbours of this kind (function, file, …).
   --budget-chars <N>    Size limit of the answer in characters (default 18000 to
@@ -238,7 +237,7 @@ Flags:
 
 Examples:
   codemap explore handleQuery executeQuery
-  codemap explore foo --depth 2 --kind function --compact
+  codemap explore foo --in src/db.ts --depth 2 --kind function --compact
 `);
 }
 
@@ -248,6 +247,7 @@ export function parseExploreRest(rest: string[]):
   | {
       kind: "run";
       names: string[];
+      inPath: string | undefined;
       depth: number | undefined;
       kindFilter: string | undefined;
       budgetChars: number | undefined;
@@ -258,6 +258,7 @@ export function parseExploreRest(rest: string[]):
   }
 
   const names: string[] = [];
+  let inPath: string | undefined;
   let depth: number | undefined;
   let kindFilter: string | undefined;
   let budgetChars: number | undefined;
@@ -287,6 +288,18 @@ export function parseExploreRest(rest: string[]):
         };
       }
       depth = n;
+      i++;
+      continue;
+    }
+    if (a === "--in") {
+      const v = rest[i + 1];
+      if (v === undefined || v.startsWith("--")) {
+        return {
+          kind: "error",
+          message: 'codemap explore: "--in" requires a path.',
+        };
+      }
+      inPath = v;
       i++;
       continue;
     }
@@ -330,6 +343,7 @@ export function parseExploreRest(rest: string[]):
   return {
     kind: "run",
     names,
+    inPath,
     depth,
     kindFilter,
     budgetChars,
@@ -340,6 +354,7 @@ export function parseExploreRest(rest: string[]):
 export async function runExploreCmd(
   opts: ComposerBootstrapOpts & {
     names: string[];
+    inPath: string | undefined;
     depth: number | undefined;
     kindFilter: string | undefined;
     budgetChars: number | undefined;
@@ -350,6 +365,7 @@ export async function runExploreCmd(
     await bootstrapCodemap(opts);
     const validated = exploreArgsSchema.safeParse({
       names: opts.names,
+      in: opts.inPath,
       depth: opts.depth,
       kind: opts.kindFilter,
       budget_chars: opts.budgetChars,
@@ -363,165 +379,6 @@ export async function runExploreCmd(
     }
     const root = getProjectRoot();
     const result = await handleExplore(validated.data, root);
-    emitToolResult(result, { json: true, pretty: !opts.compact });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    emitToolResult({ ok: false, error: msg }, { json: true });
-  }
-}
-
-export function printNodeCmdHelp(): void {
-  console.log(`Usage: codemap node <name> [--kind <k>] [--in <path>] [--include-snippets] [--budget-chars <N>] [--compact]
-
-One symbol: its definition, direct callers and callees (as in codemap impact)
-and the files around it. Same payload as the MCP \`node\` tool / HTTP \`POST /tool/node\`. Always emits JSON.
-
-Args:
-  <name>                Symbol name (required).
-
-Flags:
-  --kind <k>            Disambiguate by kind.
-  --in <path>           Disambiguate by file path prefix.
-  --include-snippets    Attach source, as far as the size limit allows.
-  --budget-chars <N>    Size limit of the answer in characters (default 18000 to
-                        45000, by project size). A cut answer says so.
-  --compact             Minify JSON.
-  --help, -h            Show this help.
-
-Examples:
-  codemap node handleQuery
-  codemap node foo --in src/db.ts --include-snippets --compact
-`);
-}
-
-export function parseNodeRest(rest: string[]):
-  | { kind: "help" }
-  | { kind: "error"; message: string }
-  | {
-      kind: "run";
-      name: string;
-      kindFilter: string | undefined;
-      inPath: string | undefined;
-      includeSnippets: boolean;
-      budgetChars: number | undefined;
-      compact: boolean;
-    } {
-  if (rest[0] !== "node") {
-    throw new Error("parseNodeRest: expected node");
-  }
-
-  let name: string | undefined;
-  let kindFilter: string | undefined;
-  let inPath: string | undefined;
-  let includeSnippets = false;
-  let budgetChars: number | undefined;
-  let compact = false;
-
-  for (let i = 1; i < rest.length; i++) {
-    const a = rest[i]!;
-    if (a === "--help" || a === "-h") return { kind: "help" };
-    if (a === "--compact") {
-      compact = true;
-      continue;
-    }
-    if (a === "--include-snippets") {
-      includeSnippets = true;
-      continue;
-    }
-    if (a === "--kind") {
-      const v = rest[i + 1];
-      if (v === undefined || v.startsWith("--")) {
-        return {
-          kind: "error",
-          message: 'codemap node: "--kind" requires a value.',
-        };
-      }
-      kindFilter = v;
-      i++;
-      continue;
-    }
-    if (a === "--in") {
-      const v = rest[i + 1];
-      if (v === undefined || v.startsWith("--")) {
-        return {
-          kind: "error",
-          message: 'codemap node: "--in" requires a path prefix.',
-        };
-      }
-      inPath = v;
-      i++;
-      continue;
-    }
-    if (a === "--budget-chars") {
-      const v = rest[i + 1];
-      const parsed = parsePositiveIntFlag("--budget-chars", v, "node");
-      if (!parsed.ok) return { kind: "error", message: parsed.message };
-      budgetChars = parsed.n;
-      i++;
-      continue;
-    }
-    if (a.startsWith("-")) {
-      return {
-        kind: "error",
-        message: `codemap node: unknown option "${a}". Run codemap node --help for usage.`,
-      };
-    }
-    if (name !== undefined) {
-      return {
-        kind: "error",
-        message: `codemap node: unexpected extra argument "${a}". Pass exactly one symbol name.`,
-      };
-    }
-    name = a;
-  }
-
-  if (name === undefined) {
-    return {
-      kind: "error",
-      message:
-        "codemap node: missing <name>. Run codemap node --help for usage.",
-    };
-  }
-
-  return {
-    kind: "run",
-    name,
-    kindFilter,
-    inPath,
-    includeSnippets,
-    budgetChars,
-    compact,
-  };
-}
-
-export async function runNodeCmd(
-  opts: ComposerBootstrapOpts & {
-    name: string;
-    kindFilter: string | undefined;
-    inPath: string | undefined;
-    includeSnippets: boolean;
-    budgetChars: number | undefined;
-    compact: boolean;
-  },
-): Promise<void> {
-  try {
-    await bootstrapCodemap(opts);
-    const validated = nodeArgsSchema.safeParse({
-      name: opts.name,
-      kind: opts.kindFilter,
-      in: opts.inPath,
-      include_snippets: opts.includeSnippets,
-      budget_chars: opts.budgetChars,
-    });
-    if (!validated.success) {
-      emitToolResult(
-        { ok: false, error: firstZodIssue(validated.error) },
-        { json: true },
-      );
-      return;
-    }
-    const root = getProjectRoot();
-    const result = await handleNode(validated.data, root);
     emitToolResult(result, { json: true, pretty: !opts.compact });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

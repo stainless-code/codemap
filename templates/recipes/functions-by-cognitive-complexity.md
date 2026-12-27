@@ -32,7 +32,7 @@ params:
 actions:
   - type: review-cognitive-complexity
     auto_fixable: false
-    description: "`cognitive_complexity` counts branches, and nested ones more. `complexity` counts the branches alone, `nesting_depth` the deepest level. Read the function with `codemap snippet`."
+    description: "`cognitive_complexity` counts branches, and nested ones more. `complexity` counts the branches alone, `nesting_depth` the deepest level. Read the function with `codemap show <name> --source`."
 ---
 
 Functions that branch and nest a lot, by cognitive complexity, highest first; from 15 up, top 50 by default.

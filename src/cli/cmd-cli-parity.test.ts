@@ -1,18 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
 import { traceArgsSchema } from "../application/tool-handlers";
-import {
-  parseExploreRest,
-  parseNodeRest,
-  parseTraceRest,
-} from "./cmd-composers";
+import { parseExploreRest, parseTraceRest } from "./cmd-composers";
 import { parseContextRest } from "./cmd-context";
 import { parseQueryBatchRest } from "./cmd-query-batch";
-import {
-  parseFileRest,
-  parseSchemaRest,
-  parseSymbolsRest,
-} from "./cmd-resource";
+import { parseFileRest, parseSchemaRest } from "./cmd-resource";
 
 describe("parseContextRest — include-snippets", () => {
   it("parses --include-snippets", () => {
@@ -65,29 +57,22 @@ describe("parseExploreRest", () => {
   });
 
   it("parses positional names", () => {
-    expect(parseExploreRest(["explore", "foo", "bar", "--depth", "1"])).toEqual(
-      {
-        kind: "run",
-        names: ["foo", "bar"],
-        depth: 1,
-        kindFilter: undefined,
-        budgetChars: undefined,
-        compact: false,
-      },
-    );
-  });
-});
-
-describe("parseNodeRest", () => {
-  it("parses include-snippets", () => {
     expect(
-      parseNodeRest(["node", "foo", "--in", "src/a.ts", "--include-snippets"]),
+      parseExploreRest([
+        "explore",
+        "foo",
+        "bar",
+        "--depth",
+        "1",
+        "--in",
+        "src/a.ts",
+      ]),
     ).toEqual({
       kind: "run",
-      name: "foo",
+      names: ["foo", "bar"],
+      depth: 1,
       kindFilter: undefined,
       inPath: "src/a.ts",
-      includeSnippets: true,
       budgetChars: undefined,
       compact: false,
     });
@@ -109,19 +94,6 @@ describe("parseSchemaRest", () => {
     expect(parseSchemaRest(["schema"])).toEqual({
       kind: "run",
       compact: false,
-    });
-  });
-});
-
-describe("parseSymbolsRest", () => {
-  it("parses name and --in", () => {
-    expect(
-      parseSymbolsRest(["symbols", "foo", "--in", "src/a.ts", "--compact"]),
-    ).toEqual({
-      kind: "run",
-      name: "foo",
-      inPath: "src/a.ts",
-      compact: true,
     });
   });
 });
