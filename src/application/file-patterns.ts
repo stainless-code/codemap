@@ -57,6 +57,18 @@ export const mayUsePatterns = (code: string): boolean =>
   LOADS_A_VARIABLE.test(code);
 
 export function findPatterns(
+  ...file: Parameters<typeof readPatterns>
+): PatternUse[] {
+  try {
+    return readPatterns(...file);
+  } catch (error) {
+    // External: V8 and JavaScriptCore throw a RangeError when code nests too deep to walk.
+    if (error instanceof RangeError) return [];
+    throw error;
+  }
+}
+
+function readPatterns(
   path: string,
   text: string,
   packageFolder: string,

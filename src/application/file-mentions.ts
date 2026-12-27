@@ -42,6 +42,8 @@ const NAMES = new RegExp(
 const VARIABLE = /\$\{[^{}`]*\}([\w./-]*)(?=`)/g;
 const IN_PATH = new RegExp(String.raw`${IN_NAME}|[/()]`);
 const LONGEST_PATH = 400;
+const AFTER_QUOTED_MARK = /["'`]![^\s"'`!]*$/;
+const BEFORE_MARK = /^[^\s"'`]*!/;
 const BIGGEST_FILE = 1_000_000;
 const MENTIONS_PER_INSERT = 10_000;
 
@@ -159,7 +161,8 @@ function* findNames(
     if (!match.startsWith(".") && !names.isSought(match.slice(1))) continue;
     const path = pathBefore(text, index + match.length);
     const paths = names.filesNamed(withoutPunctuation(path), namedIn);
-    if (paths.length > 0) yield { index, paths };
+    if (paths.length === 0 || isExcluded(text, index + match.length)) continue;
+    yield { index, paths };
   }
 }
 
@@ -174,7 +177,8 @@ function* findNamesWithVariable(
     if (!/^[^/]+\//.test(start)) continue;
     if (!CODE_ENDING.test(end) && !(isRelative && /\w\//.test(start))) continue;
     const paths = names.filesBetween(start, end, namedIn);
-    if (paths.length > 0) yield { index, paths };
+    if (paths.length === 0 || isExcluded(text, index)) continue;
+    yield { index, paths };
   }
 }
 
@@ -210,6 +214,10 @@ function pathBefore(text: string, end: number): string {
   while (start > earliest && IN_PATH.test(text[start - 1]!)) start--;
   return text.slice(start, end).replace(/^[([]+(?![^/]*[)\]])/, "");
 }
+
+const isExcluded = (text: string, end: number): boolean =>
+  AFTER_QUOTED_MARK.test(text.slice(Math.max(0, end - LONGEST_PATH), end)) &&
+  !BEFORE_MARK.test(text.slice(end, end + LONGEST_PATH));
 
 const withoutPunctuation = (name: string): string =>
   name.replace(name.includes("[") ? /\.+$/ : /[.\]]+$/, "");
