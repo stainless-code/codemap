@@ -48,10 +48,15 @@ export interface NotChecked {
   more_in_components?: number;
 }
 
+export type UnknownBareCalls = Map<
+  number,
+  { name: string; isFromObject: boolean }
+>;
+
 export interface OpenCalls {
   steps: readonly WalkStep[];
   namedBaseMembers: ReadonlySet<number>;
-  unknownBareCalls: ReadonlyMap<number, string>;
+  unknownBareCalls: UnknownBareCalls;
   isCaller: (
     call: Pick<PlaceRow, "file_path" | "caller_name" | "caller_symbol_id">,
   ) => boolean;
@@ -319,6 +324,7 @@ export function findPossibleCalls(
       namedBaseMembers,
     ),
     ...findCallsThroughKeys(db, members),
+    ...findFewCallsFromObjects(steps, usesOfName, unknownBareCalls),
   ];
   const rows = findPlaceRows(db, {
     steps,
@@ -370,6 +376,22 @@ const firstOf = <Key extends string, Item>(
   }),
 });
 
+function findFewCallsFromObjects(
+  steps: readonly WalkStep[],
+  usesOfName: UsesOfNames,
+  unknownBareCalls: UnknownBareCalls,
+): StepCall[] {
+  const calls = Map.groupBy(
+    [...unknownBareCalls].filter(([, { isFromObject }]) => isFromObject),
+    ([, { name }]) => name,
+  );
+  return steps.flatMap(({ name }, step) =>
+    (usesOfName.get(name)?.uses ?? 0) > FEW_USES
+      ? []
+      : (calls.get(name) ?? []).map(([call_id]) => ({ step, call_id })),
+  );
+}
+
 function findUsesThroughModule(
   db: CodemapDatabase,
   steps: readonly WalkStep[],
@@ -401,7 +423,7 @@ type UsesOfNames = Map<string, { uses: number; calls: number[] }>;
 function findUsesOfNames(
   db: CodemapDatabase,
   steps: readonly WalkStep[],
-  unknownBareCalls: ReadonlyMap<number, string>,
+  unknownBareCalls: UnknownBareCalls,
 ): UsesOfNames {
   const found: UsesOfNames = new Map();
   const wanted = new Map<string, boolean>();
@@ -417,14 +439,14 @@ function findUsesOfNames(
       calls: ids.filter((id) => id !== null),
     });
   }
-  for (const [id, name] of unknownBareCalls) {
+  for (const [id, { name, isFromObject }] of unknownBareCalls) {
     let known = found.get(name);
     if (known === undefined) {
       known = { uses: 0, calls: [] };
       found.set(name, known);
     }
     known.calls.push(id);
-    if (wanted.has(name)) known.uses += 1;
+    if (isFromObject || wanted.has(name)) known.uses += 1;
   }
   return found;
 }

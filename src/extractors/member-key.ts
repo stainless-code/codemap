@@ -1,4 +1,6 @@
-import type { MemberExpression, Span } from "oxc-parser";
+import type { Expression, MemberExpression, Span } from "oxc-parser";
+
+import { stringText } from "./type-stringify";
 
 export interface MemberKey extends Span {
   name: string;
@@ -6,22 +8,12 @@ export interface MemberKey extends Span {
 
 const NOT_IN_A_PATH = /^#|[.[\]\r\n]/;
 
-function writtenInBrackets({
-  computed,
-  property,
-}: MemberExpression): string | undefined {
-  if (!computed) return undefined;
-  if (property.type === "Literal" && typeof property.value === "string") {
-    return property.value;
-  }
-  return property.type === "TemplateLiteral" &&
-    property.expressions.length === 0
-    ? (property.quasis[0]?.value.cooked ?? undefined)
-    : undefined;
+export function textInBrackets(node: MemberExpression): string | undefined {
+  return node.computed ? stringText(node.property as Expression) : undefined;
 }
 
 export function keyInBrackets(node: MemberExpression): MemberKey | undefined {
-  const name = writtenInBrackets(node);
+  const name = textInBrackets(node);
   const start = node.property.start + 1;
   const end = node.property.end - 1;
   const isSameInSource = name?.length === end - start;
@@ -30,17 +22,31 @@ export function keyInBrackets(node: MemberExpression): MemberKey | undefined {
     : undefined;
 }
 
-export function hasOpenKey(node: MemberExpression): boolean {
+export function isOpenKey(node: MemberExpression): boolean {
   const { computed, property } = node;
-  if (!computed || keyInBrackets(node) !== undefined) return false;
-  if (property.type === "Literal") {
-    return (
-      typeof property.value === "string" && !property.value.startsWith("#")
-    );
-  }
-  return !(
-    property.type === "MemberExpression" &&
-    property.object.type === "Identifier" &&
-    property.object.name === "Symbol"
+  return (
+    computed &&
+    property.type !== "Literal" &&
+    textInBrackets(node) === undefined &&
+    !(
+      property.type === "MemberExpression" &&
+      property.object.type === "Identifier" &&
+      property.object.name === "Symbol"
+    )
   );
+}
+
+export function writtenKey(node: MemberExpression): string | undefined {
+  const text = textInBrackets(node);
+  if (text !== undefined) {
+    return text.startsWith("#") ? undefined : JSON.stringify(text);
+  }
+  if (!isOpenKey(node)) return undefined;
+  const { property } = node;
+  if (property.type === "Identifier") return property.name;
+  return property.type === "MemberExpression" &&
+    !property.computed &&
+    property.object.type === "Identifier"
+    ? `${property.object.name}.${property.property.name}`
+    : "*";
 }

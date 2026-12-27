@@ -32,6 +32,43 @@ export function begin(job: Job) { job.start(); }`,
 const { begin } = useJobs();
 export function schedule() { begin(); }`,
 
+  "alias/hooks.ts": `export function save() {}
+export function load() {}
+export function keep() {}
+export function late() {}
+export function chained() {}
+export function own() {}`,
+  "alias/use.ts": `import { makeHooks } from "some-package";
+const hooks = makeHooks();
+const save = hooks.save;
+export function viaProperty() { save(); }
+const load = hooks["load"];
+export function viaKey() { load(); }
+export function viaLocal() { const keep = hooks.keep; keep(); }
+let late;
+export function start() { late = hooks.late; }
+export function viaAssignment() { late(); }
+const chained = makeHooks()?.all[0].chained.bind(hooks) ?? stop;
+export function viaChain() { chained(); }`,
+  "alias/own.ts": `const own = wrap(() => { hooks.own(); });
+export function viaOwn() { own(); }`,
+  "alias/filled.ts": `const filled = (exports["filled"] = function () { return filled(); });
+export function viaFilled() { filled(); }`,
+
+  "twins/first.ts": "export function twin() {} export function shared() {}",
+  "twins/second.ts": "export function twin() {} export function shared() {}",
+  "twins/use.ts": `import { makeHooks } from "some-package";
+export function viaAlias() { const twin = makeHooks().twin; twin(); }
+export function viaPattern() { const { twin } = makeHooks(); twin(); }
+export function viaParameter(shared) { shared(); }`,
+  "twins/many.ts": Array.from(
+    { length: 6 },
+    (_, n) =>
+      `export function many${n}(hooks) { const { crowd } = hooks; crowd(); }`,
+  ).join("\n"),
+  "twins/crowd.ts": "export function crowd() {}",
+  "twins/crowd-too.ts": "export function crowd() {}",
+
   "alone.ts": `export function alone() {}
 export function callsAlone() { alone(); }`,
 };
@@ -113,7 +150,7 @@ describe("callers that only have the name in common with the target", () => {
       "up",
     ]);
     expect(out.split("\n").slice(1, 6)).toEqual([
-      "# `onChange` in form.ts and 3 more are found by a name only (`by_name`). They may call something else.",
+      "# `onChange` in form.ts is found by a name only and may call something else (`by_name`). 3 callers behind it have the mark too.",
       "  [1] up called_by sure (store.ts)",
       "  [2] up called_by behindSure (store.ts)",
       "  [2] up called_by mixed (sure-too.ts)",
@@ -121,7 +158,7 @@ describe("callers that only have the name in common with the target", () => {
     ]);
     const { note, summary } = await impact("begin");
     expect(note).toBe(
-      "`schedule` in scheduler.ts is found by a name only (`by_name`). It may call something else.",
+      "`schedule` in scheduler.ts is found by a name only and may call something else (`by_name`).",
     );
     expect(summary.terminated_by).toBe("exhausted");
   });
@@ -150,5 +187,60 @@ describe("callers that only have the name in common with the target", () => {
     expect(rows(JSON.parse(http.body) as ImpactResult)).toEqual(
       CALLERS_OF_SET_DAYS,
     );
+  });
+});
+
+describe("a function under a local name that comes from an object", () => {
+  it.each([
+    ["save", "viaProperty"],
+    ["load", "viaKey"],
+    ["keep", "viaLocal"],
+    ["late", "viaAssignment"],
+    ["chained", "viaChain"],
+  ])("%s has the caller %s, by name", async (target, caller) => {
+    expect(rows(await impact(target, "--in", "alias/hooks.ts"))).toEqual([
+      `1 called_by_name ${caller} by name`,
+    ]);
+    expect(rows(await impact(target))).toEqual([
+      `1 called_by_name ${caller} by name`,
+    ]);
+  });
+
+  it("isn't found when only the function in the value uses the name", async () => {
+    const { matches } = await impact("own", "--in", "alias/hooks.ts");
+    expect(matches).toEqual([]);
+  });
+
+  it("is certain when the value itself is the function", async () => {
+    const { matches } = await impact("filled");
+    expect(matches.map(({ name, by_name }) => [name, by_name])).toContainEqual([
+      "viaFilled",
+      undefined,
+    ]);
+  });
+
+  it("is a place to look at when several functions have the name", async () => {
+    const { summary, possible_calls } = await impact(
+      "twin",
+      "--in",
+      "twins/first.ts",
+    );
+    expect(summary.terminated_by).toBe("callers_may_be_missing");
+    expect(
+      possible_calls?.places.map(({ caller_name }) => caller_name),
+    ).toEqual(["viaAlias", "viaPattern"]);
+    const shared = await impact("shared", "--in", "twins/first.ts");
+    expect(shared.summary.terminated_by).toBe("exhausted");
+  });
+
+  it("is counted when there are many such calls", async () => {
+    const { summary, possible_calls, not_checked } = await impact(
+      "crowd",
+      "--in",
+      "twins/crowd.ts",
+    );
+    expect(summary.terminated_by).toBe("not_everything_checked");
+    expect(possible_calls).toBeUndefined();
+    expect(not_checked).toEqual({ same_name: [{ name: "crowd", uses: 6 }] });
   });
 });

@@ -7,12 +7,14 @@ import {
 } from "../value-type";
 import type { ValuePath, ValueRoot, ValueStep, ValueType } from "../value-type";
 import type { BindingIndexContext } from "./bindings-engine";
+import { KNOWN_KEY_SQL } from "./calls-through-keys";
 import { createClassMembers, isPrivateName } from "./class-members";
 import type { Member, Owner, TypedSymbol } from "./class-members";
 import { createNameLookup } from "./name-lookup";
 import type { Declaration, Place } from "./name-lookup";
 
 interface MemberCall {
+  id: number;
   file_path: string;
   callee_name: string;
   column_start: number;
@@ -308,15 +310,16 @@ export function createMemberCalls(
   const idOfClass = (value: Value): number | undefined =>
     "owner" in value ? classMembers.symbolIdOf(value.owner) : undefined;
 
-  const constantValue = db.query<{ value: string | null }>(
-    "SELECT value FROM symbols WHERE id = ? AND kind = 'const'",
+  const knownKey = db.query<{ key: string | number | null }>(
+    `SELECT ${KNOWN_KEY_SQL} AS key FROM calls c WHERE c.id = ?`,
   );
-  const constantKey = (call: MemberCall, scope: number): string | undefined => {
-    const { file_path, callee_name } = call;
-    const key = callee_name.slice(callee_name.lastIndexOf("[") + 1, -1);
-    const found = names.declaration({ file_path, scope }, key, "value");
-    const constant = found && names.onlyDeclaration(found);
-    return (constant && constantValue.get(constant.id)?.value) ?? undefined;
+  const keyOf = (call: MemberCall): string | undefined => {
+    const { id, file_path, callee_name } = call;
+    const [root] = callee_name
+      .slice(callee_name.indexOf("[") + 1, -1)
+      .split(".");
+    names.noteRead(file_path, root);
+    return knownKey.get(id)?.key?.toString();
   };
 
   const objectVariable = (
@@ -336,7 +339,7 @@ export function createMemberCalls(
       names.readFor(call.file_path, () => {
         const receiver =
           call.receiver_type === null ? undefined : receiverOf(call, scope);
-        const key = constantKey(call, scope);
+        const key = keyOf(call);
         const target =
           receiver && key !== undefined
             ? functionIn(receiver, key, false)

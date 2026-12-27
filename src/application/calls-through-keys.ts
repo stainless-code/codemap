@@ -1,17 +1,37 @@
 import type { CodemapDatabase } from "../db";
 import type { ClassMemberStep, StepCall } from "./unnamed-interfaces";
 
+const WRITTEN_KEY_SQL =
+  "substr(c.callee_name, instr(c.callee_name, '[') + 1, length(c.callee_name) - instr(c.callee_name, '[') - 1)";
+
+export const KNOWN_KEY_SQL = `CASE WHEN ${WRITTEN_KEY_SQL} GLOB '"*'
+  THEN json_extract(${WRITTEN_KEY_SQL}, '$')
+  ELSE (
+    SELECT CASE
+      WHEN named.kind = 'const' AND r.name = ${WRITTEN_KEY_SQL} AND NOT EXISTS (
+        SELECT 1 FROM symbols other
+        WHERE other.name = named.name AND other.file_path = named.file_path
+          AND other.scope_local_id = named.scope_local_id
+          AND other.kind IN ('const', 'let', 'var', 'param')
+          AND (other.kind != 'const' OR other.value IS NOT named.value))
+        THEN named.value
+      WHEN named.kind = 'enum' THEN (
+        SELECT member.value ->> 'value' FROM json_each(named.members) member
+        WHERE r.name || '.' || (member.value ->> 'name') = ${WRITTEN_KEY_SQL})
+      END
+    FROM "references" r
+    CROSS JOIN bindings b ON b.reference_id = r.id
+    CROSS JOIN symbols named ON named.id = b.resolved_symbol_id
+    WHERE r.file_path = c.file_path AND r.line_start = c.line_start
+      AND r.column_start = c.column_start AND r.kind = 'value') END`;
+
 const CALLS_THROUGH_KEYS_SQL = `
 WITH RECURSIVE
 key_calls AS MATERIALIZED (
   SELECT c.id, object.id AS object_id, object.kind IN ('class', 'interface') AS has_class,
-         object.file_path, object.line_start, object.line_end, constant.value AS key
+         object.file_path, object.line_start, object.line_end, ${KNOWN_KEY_SQL} AS key
   FROM calls c
   LEFT JOIN symbols object ON object.id = c.receiver_symbol_id
-  LEFT JOIN "references" r ON r.file_path = c.file_path AND r.line_start = c.line_start
-    AND r.column_start = c.column_start AND r.column_end = c.column_end AND r.kind = 'value'
-  LEFT JOIN bindings b ON b.reference_id = r.id
-  LEFT JOIN symbols constant ON constant.id = b.resolved_symbol_id AND constant.kind = 'const'
   WHERE c.callee_resolution_kind = 'key'
 ),
 objects AS MATERIALIZED (
@@ -53,7 +73,7 @@ WHERE CASE
   WHEN k.key != m.name THEN 0
   WHEN k.has_class THEN EXISTS (
     SELECT 1 FROM related r WHERE r.object_id = k.object_id AND r.id = m.holder_id)
-  ELSE k.key = m.name OR m.class_scope_id IS NULL AND m.file_path = k.file_path
+  ELSE k.key IS NOT NULL OR m.class_scope_id IS NULL AND m.file_path = k.file_path
     AND m.line_start BETWEEN k.line_start AND k.line_end
 END`;
 

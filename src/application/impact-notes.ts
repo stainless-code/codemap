@@ -21,12 +21,20 @@ export const SKIPPED_BASES_NOTE =
   "Callers that call an interface or a base class are left out (`skip_via_base`).";
 
 export function byNameNote(rows: readonly ImpactNode[]): string | undefined {
-  const [first, ...others] = rows.filter(({ by_name }) => by_name);
+  const marked = rows.filter(({ by_name }) => by_name);
+  const [first, ...others] = marked.filter(
+    ({ edge }) => edge === "called_by_name",
+  );
   if (first === undefined) return undefined;
   const { name, file_path } = first;
-  return others.length === 0
-    ? `\`${name}\` in ${file_path} is found by a name only (\`by_name\`). It may call something else.`
-    : `\`${name}\` in ${file_path} and ${others.length} more are found by a name only (\`by_name\`). They may call something else.`;
+  const more = others.length === 0 ? " is" : ` and ${others.length} more are`;
+  const behind = marked.length - others.length - 1;
+  const them = others.length === 0 ? "it" : "them";
+  const rest =
+    behind === 0
+      ? ""
+      : ` ${behind === 1 ? "1 caller" : `${behind} callers`} behind ${them} ${behind === 1 ? "has" : "have"} the mark too.`;
+  return `\`${name}\` in ${file_path}${more} found by a name only and may call something else (\`by_name\`).${rest}`;
 }
 
 export function unfollowedWarning(rows: readonly ImpactNode[]): string | null {

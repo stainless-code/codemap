@@ -14,6 +14,7 @@ import type {
   NotChecked,
   OpenCalls,
   PossibleCalls,
+  UnknownBareCalls,
   WalkStep,
 } from "./possible-calls";
 import { readSnapshot } from "./read-snapshot";
@@ -447,10 +448,24 @@ interface Definition {
   scope_local_id: number;
   is_member: number;
   is_in_namespace: number;
+  is_from_object: number;
   name_column_start: number;
   name_column_end: number;
   signature: string;
 }
+
+const IS_FROM_OBJECT_SQL = `(s.kind IN ('const', 'let', 'var') AND (
+  -- The signature of a destructured name has no 'const'.
+  s.signature NOT LIKE s.kind || ' %'
+  OR EXISTS (
+    SELECT 1 FROM "references" m
+    WHERE m.name = s.name AND m.file_path = s.file_path AND m.kind = 'member'
+      AND m.is_write = 0 AND (m.scope_local_id = s.scope_local_id
+          AND m.line_start BETWEEN s.line_start AND s.line_end
+        OR (m.scope_local_id, m.line_start) IN (
+          SELECT w.scope_local_id, w.line_start
+          FROM bindings b CROSS JOIN "references" w ON w.id = b.reference_id
+          WHERE b.resolved_symbol_id = s.id AND w.is_write = 1)))))`;
 
 const KIND_SQL = `CASE WHEN s.kind = 'param' AND s.class_scope_id IS NOT NULL
                 THEN 'property' ELSE s.kind END`;
@@ -467,7 +482,8 @@ const DEFINITION_SQL = `s.id, s.file_path, s.name, s.parent_name, ${KIND_SQL} AS
                 SELECT 1 FROM scopes own
                 WHERE own.file_path = s.file_path
                   AND own.local_id = s.scope_local_id AND own.kind = 'namespace'
-              ) AS is_in_namespace`;
+              ) AS is_in_namespace,
+              ${IS_FROM_OBJECT_SQL} AS is_from_object`;
 
 interface CallSite {
   id: number;
@@ -580,8 +596,7 @@ const offersName = (module: string): string =>
  */
 const UNKNOWN_VALUE_SQL = `s.kind IN ('param', 'const', 'let', 'var')
   AND (s.kind = 'param'
-    -- The signature of a destructured name has no 'const'.
-    OR s.signature LIKE s.kind || ' %'
+    OR NOT ${IS_FROM_OBJECT_SQL}
     OR (SELECT COUNT(*) FROM symbols o WHERE o.name = s.name
           AND o.kind IN ('function', 'method', 'class')
           -- An abstract method has no body to go on from.
@@ -632,21 +647,31 @@ function findCallSites(
     .all(JSON.stringify(wanted));
 }
 
-function createUnknownValueCheck(
-  db: CodemapDatabase,
-): (call: CallSite) => boolean {
-  const find = db.query(
-    `SELECT 1 FROM symbols s WHERE s.id = ? AND ${UNKNOWN_VALUE_SQL}`,
+function createUnknownValueCheck(db: CodemapDatabase) {
+  const find = db.query<{ is_from_object: number; is_unknown: number }>(
+    `SELECT ${IS_FROM_OBJECT_SQL} AS is_from_object, ${UNKNOWN_VALUE_SQL} AS is_unknown
+     FROM symbols s WHERE s.id = ?`,
   );
-  const known = new Map<number, boolean>();
-  return ({ callee_symbol_id: id, callee_kind }) => {
-    if (id === null || isDefinition(callee_kind)) return false;
-    let isUnknown = known.get(id);
-    if (isUnknown === undefined) {
-      isUnknown = find.get(id) != null;
-      known.set(id, isUnknown);
+  const known = new Map<
+    number,
+    { isFromObject: boolean; isUnknown: boolean }
+  >();
+  const valueOf = ({ callee_symbol_id: id, callee_kind }: CallSite) => {
+    if (id === null || isDefinition(callee_kind)) return undefined;
+    let value = known.get(id);
+    if (value === undefined) {
+      const row = find.get(id);
+      value = {
+        isFromObject: row?.is_from_object === 1,
+        isUnknown: row?.is_unknown === 1,
+      };
+      known.set(id, value);
     }
-    return isUnknown;
+    return value;
+  };
+  return {
+    isUnknownValue: (call: CallSite) => valueOf(call)?.isUnknown === true,
+    isFromObject: (call: CallSite) => valueOf(call)?.isFromObject === true,
   };
 }
 
@@ -666,10 +691,6 @@ function isMemberKind(kind: string | null): boolean {
     kind === "property"
   );
 }
-
-const isUnpackedName = ({ kind, signature }: Definition): boolean =>
-  (kind === "const" || kind === "let" || kind === "var") &&
-  !signature.startsWith(`${kind} `);
 
 function isUnfollowedImport(call: CallSite): boolean {
   const kind = call.callee_resolution_kind;
@@ -846,12 +867,13 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
   const own = inTargetFiles.filter(isOwn);
   const targets = own.length > 0 ? own : inTargetFiles;
   const targetIds = new Set(targets.map((definition) => definition.id));
-  const unpackedIds = targets.every(isUnpackedName)
-    ? new Set<number>()
-    : new Set(targets.filter(isUnpackedName).map(({ id }) => id));
+  const fromObject = targets.filter(({ is_from_object }) => is_from_object);
+  const idsFromObject = new Set(
+    fromObject.length === targets.length ? [] : fromObject.map(({ id }) => id),
+  );
   const isDefined = namesakes.some(isOwn);
-  const isUnknownValue = createUnknownValueCheck(db);
-  const unknownBareCalls = new Map<number, string>();
+  const { isUnknownValue, isFromObject } = createUnknownValueCheck(db);
+  const unknownBareCalls: UnknownBareCalls = new Map();
   const callsNamed = remember(
     (names: readonly string[]) => findCallSites(db, "callee_name", names),
     (call) => call.callee_name,
@@ -940,7 +962,10 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
           !isUnknownValue(call));
       if (!isCalled) {
         if (isCallOfUnknownValue(call)) {
-          unknownBareCalls.set(call.id, call.callee_name);
+          unknownBareCalls.set(call.id, {
+            name: call.callee_name,
+            isFromObject: isFromObject(call),
+          });
         }
         continue;
       }
@@ -955,7 +980,7 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
           ? "created_by"
           : isViaBase
             ? "called_via_base"
-            : isOnlyAName || (isResolved && !unpackedIds.has(id))
+            : isOnlyAName || (isResolved && !idsFromObject.has(id))
               ? "called_by"
               : "same_name",
       };
@@ -1170,7 +1195,7 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
     findDefinitions(db, [targetName]).get(targetName) ?? []
   ).filter((definition) => targetFiles.has(definition.file_path));
 
-  const isUnknownValue = createUnknownValueCheck(db);
+  const { isUnknownValue } = createUnknownValueCheck(db);
   const callsOf = (frontier: Callee[]): CallSite[] => {
     const byName = new Set<string>();
     const names = new Set<string>();

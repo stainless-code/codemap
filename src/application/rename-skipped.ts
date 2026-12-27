@@ -1,4 +1,8 @@
+import type { Expression, MemberExpression } from "oxc-parser";
+
 import type { CodemapDatabase } from "../db";
+import { isOpenKey } from "../extractors/member-key";
+import { stringText } from "../extractors/type-stringify";
 import type { ApplyInputRow, SkippedUseRow } from "./apply-engine";
 import type { RenameExports } from "./rename-exports";
 import { moduleObjectFiles, namespaceExportNames } from "./rename-modules";
@@ -44,19 +48,12 @@ function nodes(value: unknown): AstNode[] {
 
 function textOf(value: unknown): string | undefined {
   const at = node(value);
-  if (at?.type === "Literal" && typeof at.value === "string") return at.value;
-  if (at?.type === "TemplateLiteral" && nodes(at.expressions).length === 0) {
-    const [text] = nodes(at.quasis);
-    return (text?.value as { cooked?: string } | undefined)?.cooked;
-  }
-  return typeof at?.name === "string" ? at.name : undefined;
+  if (typeof at?.name === "string") return at.name;
+  return at && stringText(at as unknown as Expression);
 }
 
-const isOpenKey = ({ computed, property }: AstNode): boolean =>
-  computed === true &&
-  node(property)?.type !== "Literal" &&
-  (node(property)?.type !== "TemplateLiteral" ||
-    textOf(property) === undefined);
+const hasOpenKey = (at: AstNode): boolean =>
+  isOpenKey(at as unknown as MemberExpression);
 
 interface BoundName {
   name: string;
@@ -181,7 +178,7 @@ function moduleUses(
       }
       case "MemberExpression":
       case "JSXMemberExpression": {
-        const name = isOpenKey(at) ? undefined : textOf(at.property);
+        const name = hasOpenKey(at) ? undefined : textOf(at.property);
         const of = evaluate(at.object);
         return of && name !== undefined ? member(of, name) : undefined;
       }
@@ -363,7 +360,7 @@ function moduleUses(
       }
       case "MemberExpression": {
         const property = node(at.property);
-        if (isOpenKey(at)) report(evaluate(at.object), property);
+        if (hasOpenKey(at)) report(evaluate(at.object), property);
         else if (textOf(property) === oldName) {
           const of = evaluate(at.object);
           report(of, property);

@@ -6,7 +6,7 @@ import type {
 } from "oxc-parser";
 
 import { buildJsDocIndex } from "./jsdoc";
-import { hasOpenKey, keyInBrackets } from "./member-key";
+import { keyInBrackets, writtenKey } from "./member-key";
 import { offsetToLine } from "./offsets";
 import { pushParams } from "./params";
 import type { TierExtractor } from "./types";
@@ -100,14 +100,15 @@ function calleeFromNode(expression: Expression): {
     const { computed, property } = callee;
     const key = computed ? keyInBrackets(callee) : property;
     const { path, isInName } = pathTo(callee.object);
+    const written = writtenKey(callee);
     isMethodCall = true;
     if (key?.name) {
       calleeName = `${path}.${key.name}`;
       tokenStart = key.start;
       tokenEnd = key.end;
       if (!isInName) receiverNotInName = callee.object;
-    } else if (hasOpenKey(callee)) {
-      calleeName = `${path}[${property.type === "Identifier" ? property.name : "*"}]`;
+    } else if (written) {
+      calleeName = `${path}[${written}]`;
       tokenStart = property.start;
       tokenEnd = property.end;
       receiverNotInName = callee.object;
