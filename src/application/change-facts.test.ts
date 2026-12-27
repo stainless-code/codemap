@@ -505,16 +505,43 @@ describe("uses", () => {
     expect(placesOf(find(facts, "load"))).toEqual({
       certain: [
         "names.ts:3",
+        "renamed.ts:3",
         "require-whole.js:2",
         "require.js:2",
         "whole.ts:4",
       ],
-      possible: ["lazy.ts:1", "member.js:1", "renamed.ts:2"],
+      possible: ["lazy.ts:1", "member.js:1"],
     });
     expect(placesOf(find(facts, "Size")).possible).toEqual([]);
     expect(placesOf(find(facts, "main"))).toEqual({
       certain: ["whole.ts:5"],
-      possible: ["lazy.ts:1", "member.js:1", "renamed.ts:2"],
+      possible: ["lazy.ts:1", "member.js:1"],
+    });
+  });
+
+  it("finds what the callback of import().then() takes", async () => {
+    const lib = (size: number) =>
+      `export function load() {\n  return ${size};\n}\nexport default function main() {\n  return ${size};\n}\n`;
+    const facts = await change(
+      {
+        "lib.ts": lib(1),
+        "other.ts": "export function load() {}\n",
+        "member.ts": 'import("./lib").then((m) => m.load());\n',
+        "names.ts":
+          'import("./lib").then(({ load, default: start }) => {\n  load();\n  start();\n});\n',
+        "rest.ts": 'import("./lib").then(({ load, ...rest }) => rest);\n',
+        "two.ts":
+          'import("./lib");\nimport("./other").then((m) => m.load());\n',
+      },
+      { "lib.ts": lib(2) },
+    );
+    expect(placesOf(find(facts, "load"))).toEqual({
+      certain: ["member.ts:1", "names.ts:2"],
+      possible: ["rest.ts:1", "two.ts:1"],
+    });
+    expect(placesOf(find(facts, "main"))).toEqual({
+      certain: ["names.ts:3"],
+      possible: ["rest.ts:1", "two.ts:1"],
     });
   });
 

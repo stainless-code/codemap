@@ -57,6 +57,7 @@ export function pushCall(c: CallRow, v: BindValues): void {
     c.provenance ?? null,
     c.this_class?.scopeId ?? null,
     c.this_class?.isStatic ? 1 : 0,
+    c.receiver_type === undefined ? null : JSON.stringify(c.receiver_type),
     c.caller_symbol_index ?? null,
   );
 }

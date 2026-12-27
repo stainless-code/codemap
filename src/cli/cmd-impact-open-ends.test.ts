@@ -40,7 +40,7 @@ export const App = () => <Badge />;`,
 
   "module.ts": "export function pick() {}",
   "takes-module.ts": `import * as mod from "./module";
-export function viaObject() { const own = mod; own.pick(); }`,
+export function viaObject() { const own = wrap(mod); own.pick(); }`,
   "loads-module.ts": `export async function viaImport() { const m = await import("./module"); wrap(m).pick(); }`,
 
   "packed.ts": "export function pack() {}",

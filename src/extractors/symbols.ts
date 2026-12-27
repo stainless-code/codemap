@@ -22,7 +22,12 @@ import { recordClassHeritage, recordInterfaceHeritage } from "./heritage";
 import { buildJsDocIndex, findJsDoc } from "./jsdoc";
 import type { JsDocEntry } from "./jsdoc";
 import { identifierEnd, offsetToLine } from "./offsets";
-import { pushDestructuredVars, pushParams, pushTypeParams } from "./params";
+import {
+  patternType,
+  pushDestructuredVars,
+  pushParams,
+  pushTypeParams,
+} from "./params";
 import {
   buildFunctionSignature,
   functionShapeColumns,
@@ -30,10 +35,17 @@ import {
   extractLiteralValue,
   stringifyTypeNode,
   stringifyTypeParams,
-  typeNameOf,
-  valueTypeName,
 } from "./type-stringify";
 import type { ExtractContext, TierExtractor } from "./types";
+import {
+  aliasedType,
+  annotatedResult,
+  annotatedType,
+  constructedByInterface,
+  MEMBER_NAMES,
+  namesHere,
+  valueTypeOf,
+} from "./value-types";
 
 type VisitorNode<K extends keyof VisitorObject> = Parameters<
   NonNullable<VisitorObject[K]>
@@ -386,6 +398,7 @@ function registerSymbolHandlers(
 
     VariableDeclaration(node: VisitorNode<"VariableDeclaration">) {
       const varKind = node.kind;
+      const names = namesHere(ctx);
       for (const decl of node.declarations) {
         const name = decl.id.type === "Identifier" ? decl.id.name : null;
         if (!name) {
@@ -399,6 +412,7 @@ function registerSymbolHandlers(
               scopes.innermostScopeName(),
               varKind,
               ctx,
+              decl.init,
               (binding) => exportFlags(node, binding),
             );
           }
@@ -434,9 +448,10 @@ function registerSymbolHandlers(
           ...(fn
             ? functionShapeColumns(fn)
             : {
-                type_name: valueTypeName(
-                  decl.id.typeAnnotation?.typeAnnotation,
-                  init,
+                value_type: patternType(
+                  decl.id,
+                  names,
+                  init ? valueTypeOf(init, names) : undefined,
                 ),
               }),
         });
@@ -508,6 +523,7 @@ function registerSymbolHandlers(
         visibility: null,
         ...nameTokenColumns(node.id, lineStart, lineMap),
         scope_local_id: scopes.declarationScopeId(),
+        value_type: aliasedType(node),
       });
       const body = node.typeAnnotation;
       const parts = body?.type === "TSIntersectionType" ? body.types : [body];
@@ -558,6 +574,7 @@ function registerSymbolHandlers(
         visibility: null,
         ...nameTokenColumns(node.id, interfaceLineStart, lineMap),
         scope_local_id: scopes.declarationScopeId(),
+        value_type: constructedByInterface(node),
       };
       symbols.push(child);
       interfaces.set(node.body, child);
@@ -932,10 +949,6 @@ function extractClassMembers(
           : methodLineEnd - methodLineStart + 1,
         param_count: fn?.params?.length ?? 0,
         ...functionShapeColumns(fn),
-        type_name:
-          kind === "getter"
-            ? typeNameOf(fn?.returnType?.typeAnnotation)
-            : undefined,
       });
       if (fn?.type === "FunctionExpression") {
         complexity.markArrowSymbol(fn, symbolIndex);
@@ -1001,10 +1014,9 @@ function interfaceMemberRow(
     ...nameTokenColumns(keyWithoutQuotes(member.key), lineStart, lineMap),
     scope_local_id: owner.class_scope_id ?? 0,
     class_scope_id: owner.class_scope_id,
-    type_name:
-      isMethodSignature && member.kind !== "get"
-        ? undefined
-        : typeNameOf(annotation),
+    value_type: isMethodSignature
+      ? annotatedResult(member)
+      : annotatedType(annotation, MEMBER_NAMES),
     ...(isMethodSignature && {
       param_count: member.params.length,
       return_type: type,
@@ -1041,7 +1053,11 @@ function classFieldRow(
     members: null,
     doc_comment: findJsDoc(jsDocComments, field.start, source),
     value: extractLiteralValue(field.value),
-    type_name: valueTypeName(annotation, field.value),
+    value_type: annotation
+      ? annotatedType(annotation, MEMBER_NAMES)
+      : field.value
+        ? valueTypeOf(field.value, MEMBER_NAMES)
+        : undefined,
     parent_name: parentName,
     visibility: null,
     ...nameTokenColumns(keyWithoutQuotes(field.key), lineStart, lineMap),
