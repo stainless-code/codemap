@@ -65,7 +65,7 @@ function survivesTrial(...input: [string, string, ParserOptions]): boolean {
     timeout: computeParseTimeoutMs(input[1].length),
     windowsHide: true,
   });
-  return status === 0 || stdout !== TRIAL_STARTED;
+  return status === 0 || !String(stdout).endsWith(TRIAL_STARTED);
 }
 
 export function mayBeTooDeep(text: string): boolean {
