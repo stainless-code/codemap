@@ -15,7 +15,7 @@ export const example = {
 export const facts = [
   {
     label: "Languages",
-    text: "Today: TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads the imports. It finds a text in every file.",
+    text: "Today: TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads the imports. Its text search works in every file.",
     href: "/start/languages-and-limits",
     link: "Languages and limits",
   },

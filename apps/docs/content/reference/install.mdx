@@ -83,6 +83,8 @@ First in each project, as long as you still have the command:
 codemap agents uninstall     # the skill and the MCP entry
 ```
 
+If you put the skill into another folder with `--dir`, name that folder again: `codemap agents uninstall --dir ~/.claude/skills`. An entry that you copied into `.codex/config.toml`, and a workflow with the GitHub Action, you delete yourself.
+
 Then delete the folder `.codemap` in the project. If you wrote settings or recipes, they are in this folder too.
 
 Now the program itself:
@@ -95,7 +97,7 @@ Now the program itself:
 | Script on macOS or Linux | `curl -fsSL https://stainless-code.com/codemap/install.sh \| sh -s -- --uninstall` |
 | Script on Windows | `& ([scriptblock]::Create((irm https://stainless-code.com/codemap/install.ps1))) -Uninstall` |
 
-If you chose another folder with `CODEMAP_INSTALL`, name it again when you uninstall:
+The scripts also take out what they added to your PATH. If you chose another folder with `CODEMAP_INSTALL`, name it again when you uninstall:
 
 ```bash
 curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_INSTALL=/your/folder sh -s -- --uninstall

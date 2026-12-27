@@ -55,7 +55,7 @@ irm https://stainless-code.com/codemap/install.ps1 | iex
 The other pages write only `codemap`. If you installed it in one project, write `npx codemap` instead. All the ways to install it, with a proxy or in another folder, are in [Install, pin, remove](/reference/install).
 
 :::note
-Take the whole name. The npm package `codemap` and the Homebrew formula `codemap` without `stainless-code` are other projects.
+Take the whole name. The npm package `codemap` and the Homebrew formula `codemap` without `stainless-code` are other projects. So `npx codemap` is right only in a project where you installed Codemap. Everywhere else, write `npx @stainless-code/codemap`.
 :::
 
 ## Ask your first question
@@ -119,6 +119,6 @@ With Homebrew, run `brew uninstall codemap`. After the script on macOS or Linux:
 curl -fsSL https://stainless-code.com/codemap/install.sh | sh -s -- --uninstall
 ```
 
-On Windows, and for versions that a pin downloaded, see [Remove Codemap](/reference/install#remove-codemap).
+It also takes the line out of your shell settings that put Codemap on the PATH. For Windows, and for versions that a pin downloaded, see [Remove Codemap](/reference/install#remove-codemap).
 
 Codemap is young. The API may change between minor releases, so pin your version.
