@@ -1,18 +1,23 @@
 ---
 name: codemap
-description: Query codebase structure via SQLite instead of scanning files. Use when exploring code, finding where symbols are defined, tracing who imports what, listing components / hooks / CSS variables / deprecated symbols, walking dependency or call graphs, or auditing structural changes on a PR.
+description: Answers questions about the structure of this code base from an index, without searching file by file. Use it to find where something is defined, who imports, calls or uses it, what a change touches, which tests cover it, or to list components, hooks, CSS variables, import cycles, copied code and exports nobody imports.
 ---
 
-<!-- codemap-init:managed -->
+# Codemap
 
-# Codemap skill
+Codemap keeps an index of this project: symbols, imports, exports, calls, references, components and CSS. One command answers what would take many searches, and the answer names the file and the line.
 
-Skill content is served live by the installed `codemap` CLI as a topic index, so version bumps carry today's reference automatically — no `agents init` re-run needed.
+## Start here
 
-- **CLI:** `codemap skill` → topic index; `codemap skill <topic>` → one topic; `codemap skill --full` → full markdown
-- **MCP:** read resource `codemap://skill` → topic index (`codemap://skill/<topic>` per topic, `codemap://skill/full` for the full skill)
-- **HTTP:** `GET /resources/{encoded-uri}` against `codemap serve`
+1. Run `codemap skill`. It lists the topics, each with the question it is for.
+2. Run `codemap skill <topic>` for the one that fits, then ask your question the way it shows.
 
-If `codemap` prints a pointer-protocol warning on startup, re-run `codemap agents init --force` to refresh this template.
+The text comes from the installed Codemap, so it matches the commands you have.
 
-<!-- codemap-pointer-version: 2 -->
+If the shell doesn't know `codemap`, run it as `npx @stainless-code/codemap`, `pnpm exec codemap`, `yarn codemap` or `bunx @stainless-code/codemap`, whichever fits the project.
+
+## When to use something else
+
+- Search the files for text in strings, comments, docs and config. The index holds structure.
+- Read the file before you change it.
+- An answer can say that something was not looked at. That is not the same as "there is none".

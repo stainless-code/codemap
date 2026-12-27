@@ -1,6 +1,6 @@
 ---
 title: Agents & MCP
-description: Wire Codemap into Cursor and other agents via templates, MCP, and HTTP.
+description: Wire Codemap into Cursor and other agents with a skill, MCP, and HTTP.
 search:
   tags: ["guide", "agents", "mcp"]
   boost: 2
@@ -11,23 +11,49 @@ related:
   - /guides/programmatic
 ---
 
-`codemap agents init` drops thin pointer files into `.agents/`; the skill and rule are served live from the installed package version. The skill comes as layers: `codemap skill` prints a topic index, `codemap skill <topic>` prints one topic, and `codemap skill --full` prints the full document. Updating `@stainless-code/codemap` refreshes what agents see — no re-init unless the pointer shape itself changes.
+`codemap agents install` writes one small skill into your project. It tells your agent when Codemap helps and to run `codemap skill`, which prints the text of the version you have. Update the package, and your agent reads the new text.
 
-## Scaffold
+## Install
 
 ```bash
-codemap agents init
-codemap agents init --force
-codemap agents init --mcp                  # set up .agents/ and print MCP config
-codemap agents init --mcp --write          # write MCP config
-codemap agents init --interactive          # -i; TTY multiselect
-codemap agents init --agent cursor --mcp --write
-codemap agents init --mcp --write --mcp-invocation global  # call a global codemap on PATH
+codemap agents install                  # the skill, into .agents/skills
+codemap agents install --detect         # also for each tool set up in this project
+codemap agents install --detect --mcp   # and their MCP entries
+codemap agents status                   # what is there, and is it up to date?
+codemap agents uninstall                # take it all out again
 ```
 
-A bare run writes only `.agents/` (plus codemap state under `.codemap/`). `--force` refreshes only bundled template paths under `.agents/` (and IDE mirrors marked `<!-- codemap-init:managed -->`). Your other rules stay.
+Most tools read `.agents/skills`: Cursor, GitHub Copilot, Codex, Gemini CLI, OpenCode, Zed, goose, Qwen Code and Devin Desktop. Claude Code reads only `.claude/skills`, so it needs `--detect` or `--agent claude-code`.
 
-`--mcp --write --mcp-invocation global` writes `command: "codemap"` for every tool instead of package-manager resolution; `auto` (default) keeps today's detection and never picks global on its own, so a committed config still starts on machines without a global install. The flag without `--write` only prints. If no `codemap` is on PATH, init warns that these configs need one: install it globally (`npm install -g @stainless-code/codemap` or `brew install stainless-code/tap/codemap`).
+| `--agent`     | Skill                                         | MCP entry                               |
+| ------------- | --------------------------------------------- | --------------------------------------- |
+| `claude-code` | `.claude/skills`                              | `.mcp.json`                             |
+| `cursor`      | `.agents/skills`                              | `.cursor/mcp.json`                      |
+| `copilot`     | `.agents/skills`                              | `.mcp.json`                             |
+| `gemini`      | `.agents/skills`                              | `.gemini/settings.json`                 |
+| `codex`       | `.agents/skills`                              | `.codex/config.toml`, shown not written |
+| `agents-md`   | `.agents/skills`, and one line in `AGENTS.md` | none                                    |
+
+- **Only some tools:** `--agent claude-code,cursor`.
+- **Another tool, or all your projects:** name its skills folder, for example `--dir ~/.claude/skills`. Without `--dir`, nothing outside the project changes.
+- **In scripts and CI:** nothing asks a question, and `status` exits 1 when something is missing, changed or out of date.
+
+### Your own files stay
+
+Codemap keeps files and entries it didn't write, and tells you their names. That is also true for its own files once you change them. In a file with other content, only Codemap's part changes. `uninstall` gives you the file back byte for byte.
+
+A small receipt beside the skill, `.codemap-managed`, says what Codemap wrote. Commit it together with the skill.
+
+### Coming from `codemap agents init`
+
+`agents init` is gone. In each project where you ran it:
+
+```bash
+codemap agents uninstall   # removes what agents init of 0.12 to 0.15 wrote
+codemap agents install --detect --mcp
+```
+
+What you changed since stays, and `uninstall` names it.
 
 ## Live content (CLI + MCP + HTTP)
 
@@ -39,30 +65,21 @@ A bare run writes only `.agents/` (plus codemap state under `.codemap/`). `--for
 
 Also useful: `codemap://schema`, `codemap://recipes`, `codemap://mcp-instructions`.
 
-## MCP wiring
+## MCP entry
 
 ```bash
-codemap agents init --mcp          # print the config first
-codemap agents init --mcp --write  # write it
+codemap agents install --detect --mcp --print   # look first, writes nothing
+codemap agents install --detect --mcp           # write it
 ```
 
-Writes PM-aware spawn for the project’s package manager. Which codemap it runs:
+The entry starts the Codemap of your project:
 
 - **Installed** (`@stainless-code/codemap` is in `node_modules` in the project folder or above, or a Yarn PnP project declares it): the local copy, via `npx codemap`, `pnpm exec codemap`, `yarn exec codemap` or `bunx codemap`.
 - **Declared in `package.json` but not installed:** that version, via `npx`, `pnpm dlx`, `yarn dlx` or `bunx`. It must be a full `x.y.z` version (pre-releases included), with or without a leading `^` or `~`.
-- **Anything else:** `@stainless-code/codemap@latest`. This includes `workspace:`, `file:`, git, URLs, `1.x`, ranges such as `>=1.2.0`, and tags such as `next`.
+- **Any other `package.json`:** `@stainless-code/codemap@latest`. This includes `workspace:`, `file:`, git, URLs, `1.x`, ranges such as `>=1.2.0`, and tags such as `next`.
+- **No `package.json`:** the `codemap` on your PATH.
 
-Merge is idempotent and byte-preserving: only the `codemap` entry changes (an entry already equal to what codemap writes is left completely untouched), so foreign servers, comments, indentation and line endings survive. A `codemap` entry codemap did not write is kept as it is (the run still exits 0) unless you pass `--force`, which replaces it too; while your own entry stands, the matching Claude permission is skipped. Configs that reach outside the project through a link are never written through. `agents init --mcp` does not read or freeze a project pin into the generated config: it uses the same package-manager/local/detected command as without a pin. If the project pins a version in `.codemap/version` (see [Getting started](/guides/getting-started)), the `codemap` that config starts follows the pin, downloading that version once if needed; a project-local `node_modules` install runs itself.
-
-| Target            | Typical files written                                      |
-| ----------------- | ---------------------------------------------------------- |
-| Cursor            | `.cursor/mcp.json`                                         |
-| Claude Code       | `.mcp.json` + `.claude/settings.json`                      |
-| VS Code / Copilot | `.vscode/mcp.json`                                         |
-| Continue / Cline / Gemini | project MCP JSON under each tool’s path |
-| Windsurf          | user-global Cascade MCP config (when Windsurf is selected) |
-
-Optional IDE mirrors for rules/skills: Cursor, Windsurf, Continue, Cline, plus root pointers (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.github/copilot-instructions.md`).
+If the project pins a version in `.codemap/version` (see [Getting started](/guides/getting-started)), the pin isn't written into the entry. The `codemap` that the entry starts follows the pin, and downloads that version once if needed; a project-local `node_modules` install runs itself.
 
 ## Session start
 

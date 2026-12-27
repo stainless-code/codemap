@@ -1,297 +1,280 @@
 import { resolve } from "node:path";
+import { parseArgs } from "node:util";
 
-import type { AgentsInitLinkMode } from "../agents-init";
-import { runAgentsInit } from "../agents-init";
-import type { AgentsInitTarget } from "../agents-init-targets";
 import {
-  AGENTS_INIT_SYMLINK_TARGETS,
-  parseAgentsInitTargets,
-  targetsNeedLinkMode,
-} from "../agents-init-targets";
-import type { CodemapInvocationMode } from "../codemap-invocation";
+  findOldSetup,
+  findOldUserWideFile,
+} from "../application/agents-old-setup";
+import type { OldFile } from "../application/agents-old-setup";
+import {
+  agentsStatus,
+  detectAgentTools,
+  installAgents,
+  mcpEntries,
+  mcpSnippets,
+  reasonOf,
+  uninstallAgents,
+} from "../application/agents-setup";
+import type { AgentFile, McpSnippet } from "../application/agents-setup";
+import { AGENT_TOOLS, SHARED_SKILLS } from "../application/agents-tools";
+import type { AgentTool } from "../application/agents-tools";
 
-function reportAgentsInitError(err: unknown): boolean {
-  const message =
-    err instanceof Error
-      ? err.message
-      : typeof err === "string"
-        ? err
-        : String(err);
-  console.error(
-    message.startsWith("codemap:") ? message : `Codemap: ${message}`,
-  );
-  return false;
-}
+class UsageError extends Error {}
 
-export type ParseAgentsInitRestResult =
-  | {
-      kind: "run";
-      force: boolean;
-      interactive: boolean;
-      mcp?: boolean;
-      write: boolean;
-      targets?: AgentsInitTarget[];
-      dir?: string;
-      all: boolean;
-      detect: boolean;
-      linkMode?: AgentsInitLinkMode;
-      mcpInvocation?: CodemapInvocationMode;
-    }
-  | { kind: "error"; message: string };
-
-const INIT_FLAGS_NO_VALUE = new Set([
-  "--force",
-  "--interactive",
-  "-i",
-  "--mcp",
-  "--write",
-  "--all",
-  "--detect",
-  "--help",
-  "-h",
-]);
-
-function consumeInitFlagValue(
-  rest: string[],
-  i: number,
-  flagName: string,
-): string | { error: string } {
-  const next = rest[i + 1];
-  if (next === undefined || next.startsWith("-")) {
-    return { error: `codemap: ${flagName} requires a value` };
-  }
-  return next;
-}
-
-export function parseAgentsInitRest(
-  initRest: string[],
-): ParseAgentsInitRestResult {
-  const agentsRaw: string[] = [];
-  let linkMode: AgentsInitLinkMode | undefined;
-  let dir: string | undefined;
-  let force = false;
-  let interactive = false;
-  let mcp: boolean | undefined;
-  let write = false;
-  let all = false;
-  let detect = false;
-  let mcpInvocation: CodemapInvocationMode | undefined;
-
-  for (let i = 0; i < initRest.length; i++) {
-    const a = initRest[i];
-    if (a === "--targets" || a.startsWith("--targets=")) {
-      return {
-        kind: "error",
-        message:
-          "codemap: --targets was removed. Use --agent, with the same ids.",
-      };
-    }
-    if (a === "--agent" || a === "--dir") {
-      const value = consumeInitFlagValue(initRest, i, a);
-      if (typeof value === "object" && "error" in value) {
-        return { kind: "error", message: value.error };
-      }
-      if (a === "--agent") agentsRaw.push(value);
-      else if (value.trim() === "") {
-        return { kind: "error", message: "codemap: --dir requires a value" };
-      } else dir = value;
-      i++;
-      continue;
-    }
-    if (a.startsWith("--agent=") || a.startsWith("--dir=")) {
-      const eq = a.indexOf("=");
-      const name = a.slice(0, eq);
-      const value = a.slice(eq + 1).trim();
-      if (value.length === 0) {
-        return {
-          kind: "error",
-          message:
-            name === "--dir"
-              ? "codemap: --dir requires a value"
-              : "codemap: --agent requires at least one agent id",
-        };
-      }
-      if (name === "--agent") agentsRaw.push(value);
-      else dir = a.slice(eq + 1);
-      continue;
-    }
-    if (a === "--mcp-invocation" || a.startsWith("--mcp-invocation=")) {
-      const value =
-        a === "--mcp-invocation"
-          ? consumeInitFlagValue(initRest, i, "--mcp-invocation")
-          : a.slice("--mcp-invocation=".length);
-      if (typeof value === "object" && "error" in value) {
-        return { kind: "error", message: value.error };
-      }
-      if (value !== "global" && value !== "auto") {
-        return {
-          kind: "error",
-          message: `codemap: --mcp-invocation must be global or auto (got ${JSON.stringify(value)})`,
-        };
-      }
-      mcpInvocation = value;
-      if (a === "--mcp-invocation") i++;
-      continue;
-    }
-    if (a === "--link-mode") {
-      const value = consumeInitFlagValue(initRest, i, "--link-mode");
-      if (typeof value === "object" && "error" in value) {
-        return { kind: "error", message: value.error };
-      }
-      if (value !== "symlink" && value !== "copy") {
-        return {
-          kind: "error",
-          message: `codemap: --link-mode must be symlink or copy (got ${JSON.stringify(value)})`,
-        };
-      }
-      linkMode = value;
-      i++;
-      continue;
-    }
-    if (INIT_FLAGS_NO_VALUE.has(a)) {
-      if (a === "--force") force = true;
-      else if (a === "--interactive" || a === "-i") interactive = true;
-      else if (a === "--mcp") mcp = true;
-      else if (a === "--write") write = true;
-      else if (a === "--all") all = true;
-      else if (a === "--detect") detect = true;
-      continue;
-    }
-    if (a.startsWith("-")) {
-      return { kind: "error", message: `codemap: unknown option "${a}"` };
-    }
-    return { kind: "error", message: `codemap: unexpected argument "${a}"` };
-  }
-
-  const combo = (message: string): ParseAgentsInitRestResult => ({
-    kind: "error",
-    message,
+function printHelp(): void {
+  const rows = AGENT_TOOLS.map(({ id, skills, pointer, mcp }) => {
+    const mcpFile = mcp === undefined ? "" : `, MCP: ${mcp.file}`;
+    const also = pointer === undefined ? "" : ` and a line in ${pointer}`;
+    const shown = mcp?.format === "toml" ? " (shown, not written)" : "";
+    return `  ${id.padEnd(12)} ${skills}${also}${mcpFile}${shown}`;
   });
+  console.log(`Usage: codemap agents install [--detect] [--agent <ids>] [--mcp [--print]]
+       codemap agents install --dir <folder>
+       codemap agents status [--dir <folder>]
+       codemap agents uninstall [--dir <folder>]
 
-  if (interactive && write) {
-    return combo(
-      "codemap: --write cannot be combined with --interactive (the prompt asks about MCP config).",
-    );
-  }
-  if (write) mcp = true;
-  if (mcpInvocation !== undefined && !interactive) mcp = true;
+Tells coding agents about Codemap with one small skill. It says when to use
+Codemap and to run \`codemap skill\`, which prints the text of your version.
 
-  if (all && agentsRaw.length > 0) {
-    return combo("codemap: --all cannot be combined with --agent.");
-  }
-  if (interactive && all) {
-    return combo("codemap: --all cannot be combined with --interactive.");
-  }
-  if (detect && agentsRaw.length > 0) {
-    return combo("codemap: --detect cannot be combined with --agent.");
-  }
-  if (detect && all) {
-    return combo("codemap: --detect cannot be combined with --all.");
-  }
-  if (detect && interactive) {
-    return combo("codemap: --detect cannot be combined with --interactive.");
-  }
-  if (interactive && mcp === true) {
-    return combo(
-      "codemap: --mcp cannot be combined with --interactive (the prompt asks about MCP config).",
-    );
-  }
+install    Writes the skill to ${SHARED_SKILLS}, which most tools read.
+  --detect       Also for each tool that is set up in this project.
+  --agent <ids>  Only for these tools, separated by commas or repeated.
+  --dir <folder> Only into this skills folder. Use it for other tools, and for
+                 the skills folder of your user account.
+  --mcp          Also the MCP server, for the tools of --detect or --agent.
+  --print        With --mcp: show the MCP entries and write nothing.
 
-  if (interactive && agentsRaw.length > 0) {
-    return combo(
-      "codemap: --agent cannot be combined with --interactive. Use one selection mechanism per run.",
-    );
-  }
+status     Shows each file, and whether it is up to date or changed by hand.
+           Exits 1 unless everything is there and up to date.
 
-  let targets: AgentsInitTarget[] | undefined;
-  if (agentsRaw.length > 0) {
-    try {
-      targets = parseAgentsInitTargets(agentsRaw);
-    } catch (err) {
-      return combo(err instanceof Error ? err.message : String(err));
-    }
-  }
+uninstall  Removes what install wrote, and what the old \`agents init\` wrote.
+           A file you changed stays and is named, and the exit code is 1.
 
-  if (
-    linkMode !== undefined &&
-    !all &&
-    !detect &&
-    !targetsNeedLinkMode(targets ?? [])
-  ) {
-    const mirrorIds = AGENTS_INIT_SYMLINK_TARGETS.join(", ");
-    return combo(
-      targets === undefined
-        ? `codemap: --link-mode is only valid with --agent and one of ${mirrorIds}, or with --all or --detect`
-        : `codemap: --link-mode has no effect on ${targets.join(", ")}: only ${mirrorIds} get copies or links of the rules`,
-    );
-  }
+Tools:
+${rows.join("\n")}
 
-  return {
-    kind: "run",
-    force,
-    interactive,
-    mcp,
-    write,
-    targets,
-    dir,
-    all,
-    detect,
-    linkMode,
-    mcpInvocation,
-  };
+Files that Codemap didn't write are never touched, and nothing asks questions.`);
 }
 
-export interface RunAgentsInitCmdOptions {
-  projectRoot: string;
-  force: boolean;
-  interactive: boolean;
-  mcp?: boolean;
-  write?: boolean;
-  targets?: AgentsInitTarget[];
-  dir?: string;
-  all?: boolean;
-  detect?: boolean;
-  linkMode?: AgentsInitLinkMode;
-  mcpInvocation?: CodemapInvocationMode;
-}
-
-export async function runAgentsInitCmd(
-  opts: RunAgentsInitCmdOptions,
-): Promise<boolean> {
-  try {
-    if (opts.interactive) {
-      if (!process.stdin.isTTY || !process.stdout.isTTY) {
-        console.error(
-          "codemap: --interactive requires an interactive terminal (TTY).",
-        );
-        process.exit(1);
-      }
-      const { runAgentsInitInteractive } =
-        await import("../agents-init-interactive.js");
-      return await runAgentsInitInteractive({
-        projectRoot:
-          opts.dir !== undefined && opts.dir !== ""
-            ? resolve(process.cwd(), opts.dir)
-            : opts.projectRoot,
-        force: opts.force,
-        mcp: opts.mcp,
-        mcpInvocation: opts.mcpInvocation,
-      });
-    }
-    const mcpRequested = opts.mcp === true || opts.write === true;
-    return await runAgentsInit({
-      projectRoot: opts.projectRoot,
-      force: opts.force,
-      mcp: mcpRequested ? true : undefined,
-      mcpWrite: mcpRequested ? opts.write === true : undefined,
-      targets: opts.targets,
-      dir: opts.dir,
-      all: opts.all,
-      detect: opts.detect,
-      linkMode: opts.linkMode,
-      mcpInvocation: opts.mcpInvocation,
+function parseAgentIds(values: readonly string[]): AgentTool[] {
+  return values
+    .flatMap((value) => value.split(","))
+    .map((part) => {
+      const tool = AGENT_TOOLS.find(({ id }) => id === part.trim());
+      if (tool !== undefined) return tool;
+      const ids = AGENT_TOOLS.map(({ id }) => id).join(", ");
+      throw new UsageError(
+        `unknown agent "${part.trim()}". Known: ${ids}. For another tool, name its skills folder with --dir.`,
+      );
     });
-  } catch (err) {
-    return reportAgentsInitError(err);
+}
+
+function parseDir(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  if (value === "" || value.startsWith("~")) {
+    throw new UsageError(
+      `--dir needs the path of a skills folder. Got "${value}", which your shell didn't fill in.`,
+    );
+  }
+  return resolve(value);
+}
+
+function printFiles(files: readonly AgentFile[]): void {
+  for (const { state, path, note } of files) {
+    const why = note === undefined ? "" : `: ${note}`;
+    console.log(`  ${state.padEnd(11)}  ${path}${why}`);
+  }
+}
+
+function printSnippets(snippets: readonly McpSnippet[]): void {
+  for (const { file, text } of snippets) console.log(`\n${file}\n\n${text}`);
+}
+
+function removable(old: readonly OldFile[]): OldFile[] {
+  return old.filter(({ remove }) => remove !== undefined);
+}
+
+interface InstallFlags {
+  named: AgentTool[];
+  detect: boolean;
+  mcp: boolean;
+  print: boolean;
+  dir?: string;
+}
+
+function parseInstallFlags(args: string[]): InstallFlags {
+  const { values } = parseArgs({
+    args,
+    options: {
+      agent: { type: "string", multiple: true },
+      detect: { type: "boolean" },
+      dir: { type: "string" },
+      mcp: { type: "boolean" },
+      print: { type: "boolean" },
+    },
+  });
+  const { mcp = false, print = false, detect = false } = values;
+  const dir = parseDir(values.dir);
+  const named = parseAgentIds(values.agent ?? []);
+  if (dir !== undefined && (detect || mcp || named.length > 0)) {
+    throw new UsageError(
+      "--dir goes alone, without --detect, --agent or --mcp.",
+    );
+  }
+  if (print && !mcp) throw new UsageError("--print goes with --mcp.");
+  if (mcp && !detect && named.length === 0) {
+    throw new UsageError(
+      "--mcp needs to know the tools. Add --detect for the ones set up here, or --agent <ids>.",
+    );
+  }
+  return { named, detect, mcp, print, dir };
+}
+
+function refuseOverOldSetup(root: string): void {
+  if (removable(findOldSetup(root)).length === 0) return;
+  throw new UsageError(
+    "the old `codemap agents init` set this project up. Run `codemap agents uninstall` first, then this again.",
+  );
+}
+
+function installInto(root: string, dir: string): boolean {
+  const files = installAgents({ root, tools: [], includeShared: false, dir });
+  printFiles(files);
+  console.log(`Check it with: codemap agents status --dir ${dir}`);
+  return isAllDone(files);
+}
+
+function isAllDone(files: readonly AgentFile[]): boolean {
+  return files.every(({ state }) => state !== "kept");
+}
+
+function printUnreached(tools: readonly AgentTool[]): void {
+  for (const { id, name, skills } of tools) {
+    if (skills === SHARED_SKILLS) continue;
+    console.log(
+      `${name} is set up here too, but reads ${skills} instead. Add it with: codemap agents install --agent ${id}`,
+    );
+  }
+}
+
+async function install(root: string, args: string[]): Promise<boolean> {
+  const { named, detect, mcp, print, dir } = parseInstallFlags(args);
+  if (dir !== undefined) return installInto(root, dir);
+  const detected = detectAgentTools(root);
+  const tools = [...new Set([...named, ...(detect ? detected : [])])];
+  const entryFor = mcp ? await mcpEntries(root) : undefined;
+  if (print && entryFor !== undefined) {
+    printSnippets(mcpSnippets(tools, entryFor));
+    return true;
+  }
+  refuseOverOldSetup(root);
+  const includeShared = detect || named.length === 0;
+  const files = installAgents({ root, tools, includeShared, entryFor });
+  printFiles(files);
+  if (tools.length === 0) printUnreached(detected);
+  const shown = tools.filter((tool) => tool.mcp?.format === "toml");
+  if (entryFor !== undefined && shown.length > 0) {
+    console.log("\nCodemap doesn't edit this file. Add the entry yourself:");
+    printSnippets(mcpSnippets(shown, entryFor));
+  }
+  return isAllDone(files);
+}
+
+function dirOption(args: string[]): string | undefined {
+  const { values } = parseArgs({ args, options: { dir: { type: "string" } } });
+  return parseDir(values.dir);
+}
+
+async function status(root: string, args: string[]): Promise<boolean> {
+  const dir = dirOption(args);
+  const files = await agentsStatus(root, dir);
+  const old = dir === undefined ? removable(findOldSetup(root)) : [];
+  printFiles(files);
+  printFiles(
+    old.map(({ path }) => ({
+      state: "old way",
+      path,
+      note: "from `codemap agents init`. Remove it with `codemap agents uninstall`",
+    })),
+  );
+  if (files.length + old.length === 0) {
+    console.log(
+      "Nothing is installed here. Start with: codemap agents install",
+    );
+    return false;
+  }
+  return old.length === 0 && files.every(({ state }) => state === "up to date");
+}
+
+function removeOldSetup(root: string): AgentFile[] {
+  return findOldSetup(root).map(({ path, note, remove }) => {
+    if (remove === undefined) return { state: "kept", path, note };
+    try {
+      remove();
+      return { state: "removed", path };
+    } catch (error) {
+      return { state: "kept", path, note: reasonOf(error) };
+    }
+  });
+}
+
+async function uninstall(root: string, args: string[]): Promise<boolean> {
+  const dir = dirOption(args);
+  const files = await uninstallAgents(root, dir);
+  if (dir === undefined) {
+    const named = new Set(files.map(({ path }) => path));
+    files.push(...removeOldSetup(root).filter(({ path }) => !named.has(path)));
+  }
+  printFiles(files);
+  if (files.length === 0) console.log("Nothing to remove.");
+  const userWide = dir === undefined ? findOldUserWideFile() : undefined;
+  if (userWide !== undefined) {
+    console.log(
+      `${userWide} has a codemap entry from \`agents init\`. It counts for all your projects, so remove it yourself when no project needs it.`,
+    );
+  }
+  return isAllDone(files);
+}
+
+const COMMANDS: Readonly<
+  Record<string, (root: string, args: string[]) => Promise<boolean>>
+> = { install, status, uninstall };
+
+function isUsageError(error: unknown): error is Error {
+  return (
+    error instanceof UsageError ||
+    (error instanceof TypeError &&
+      "code" in error &&
+      String(error.code).startsWith("ERR_PARSE_ARGS_"))
+  );
+}
+
+export async function runAgentsCmd(
+  root: string,
+  [name, ...args]: string[],
+): Promise<boolean> {
+  const wantsHelp = [name, ...args].some((a) => a === "--help" || a === "-h");
+  if (name === undefined || wantsHelp) {
+    printHelp();
+    return true;
+  }
+  const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
+  try {
+    if (name === "init") {
+      throw new UsageError(
+        "`agents init` is gone. Use `codemap agents install`, and `codemap agents uninstall` first where `init` ran before.",
+      );
+    }
+    if (command === undefined) {
+      throw new UsageError(`unknown command "agents ${name}".`);
+    }
+    return await command(resolve(root), args);
+  } catch (error) {
+    const prefix = reasonOf(error).startsWith("codemap") ? "" : "codemap: ";
+    console.error(prefix + reasonOf(error));
+    if (isUsageError(error)) {
+      console.error("Run `codemap agents --help` for usage.");
+    }
+    return false;
   }
 }

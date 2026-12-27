@@ -1,105 +1,116 @@
-# Agent templates and `codemap agents init`
+# Coding agents: `codemap agents install`
 
 **Doc index:** [README.md](./README.md). **Package layout:** [packaging.md](./packaging.md) (`templates/` on npm). **CLI layering:** [architecture.md § Key Files](./architecture.md#key-files).
 
 ## What it does
 
-The published package ships two parallel directories under `templates/`:
+One small skill file tells an agent when Codemap helps and to run `codemap skill`. The long text comes from the installed Codemap, so a package update refreshes it and the file on disk stays the same.
 
-| Directory                      | Role                                                                                                                                             | Lifecycle                                                                    |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| **`templates/agents/`**        | Consumer-disk targets — what **`codemap agents init`** copies into **`<project>/.agents/`**                                                      | Stable across releases; only changes when the pointer protocol shape changes |
-| **`templates/agent-content/`** | Server-side source served by **`codemap skill`** (index, topic, `--full`) / **`codemap rule`** / **`codemap://skill...`** / **`codemap://rule`** | Updates every release as recipes / schema / narrative evolve                 |
+| Source in `templates/` | Role                                                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| **`starter-skill.md`** | What `codemap agents install` writes into the project                                                                          |
+| **`agent-content/`**   | What **`codemap skill`** (index, topic, `--full`), **`codemap rule`**, **`codemap://skill...`** and **`codemap://rule`** serve |
 
-The split exists so consumers can `bun update @stainless-code/codemap` and pick up today's reference content automatically — **the file on their disk is a thin pointer that always fetches live**. No `agents init --force` needed unless the pointer shape itself changes.
+**Maintenance:**
 
-This repo also has [`.agents/`](../.agents/) for Codemap development (CLI from source); after the v1 pointer rewrite it mirrors `templates/agents/` (pointers, not fat content). Drift between the two should be zero — both regenerate from the same templates via `bun src/index.ts agents init --force`.
+- **Code, schema, recipe changes** flow into the served skill by themselves, through the `*.gen.md` renderers in `src/application/agent-content.ts`.
+- **Hand-written text** lives once, in the topic file under `templates/agent-content/skill/*.md`. Each file's frontmatter declares its `topic` id and its `when` line for the index; a new topic needs only a new file that declares both.
+- **A change of `starter-skill.md`** makes `codemap agents status` report every installed copy as out of date, so change it only when the way to call Codemap changes.
 
-**Maintenance discipline (post-pointer-protocol):**
+This repository has the skill in [`.agents/`](../.agents/) too, written by `bun src/index.ts agents install`. Its rule `.agents/rules/codemap.md` and its MCP entries, which run from source, are its own.
 
-- **Code, schema, recipe changes** → auto-flow into the served skill via `*.gen.md` renderers in `src/application/agent-content.ts`. No template edit required.
-- **Hand-written narrative changes** → edit the relevant topic section under `templates/agent-content/skill/*.md` directly. Each section file's frontmatter declares its `topic` id and one-line `when` index text; adding a topic needs only a new section file declaring both. Single source of truth.
-- **Pointer template shape changes** (frontmatter schema, fetch instructions, marker comments) → edit `templates/agents/{rules/codemap,skills/codemap/SKILL}.md` AND bump `EXPECTED_POINTER_VERSION` in `src/application/agent-content.ts` so consumers see the staleness nag and re-run `agents init --force`.
+**Query examples** in the served rule and skill lead with **`codemap query --json`** (agents and automation). Omit **`--json`** when you want **`console.table`** in a terminal, see [README.md § CLI](../README.md#cli).
 
-**Query examples** in the bundled **codemap** rule and skill lead with **`codemap query --json`** (agents and automation). Omit **`--json`** when you want **`console.table`** in a terminal — see [README.md § CLI](../README.md#cli).
+## Commands
 
 ```bash
-codemap agents init
-codemap agents init --force
-codemap agents init --interactive   # or -i; requires a TTY
-codemap agents init --mcp             # print MCP config (writes no MCP files; still sets up .agents/)
-codemap agents init --mcp --write     # write MCP config (default project-local targets; Windsurf only when you name it, or with --all)
-codemap agents init --agent cursor --mcp --write   # exact scope: Cursor rules + Cursor MCP only
-codemap agents init --detect --mcp --write          # only hosts that already have a setup in this project
-codemap agents init --agent cursor,copilot         # non-interactive: subset of integrations (no MCP)
-codemap agents init --agent copilot                # Copilot instructions only (no MCP)
-codemap agents init --agent windsurf --link-mode copy  # rule mirrors as copies (sandboxes / Windows)
+codemap agents install                          # the skill, into .agents/skills
+codemap agents install --detect --mcp           # also for each tool set up here, with its MCP entry
+codemap agents install --agent claude-code,cursor
+codemap agents install --dir ~/.claude/skills   # one skills folder, here the one of the user account
+codemap agents install --detect --mcp --print   # show the MCP entries, write nothing
+codemap agents status
+codemap agents uninstall
 ```
 
-- **`--force`** — if **`.agents/`** already exists, delete only the **same file paths** that ship in **`templates/agents`** (under **`rules/`** and **`skills/`**), then copy those files from the template. Any **other** files next to them (your custom rules, extra skill dirs, notes at **`.agents/`** root, etc.) are **not** removed. IDE mirrors (`.cursor/rules`, `.windsurf/rules`, …) sync **only bundled rule paths** (today `rules/codemap.md`) — not your whole **`.agents/`** tree and not skills. Cursor loads skills from **`.agents/skills/`** natively. **`--force`** overwrites an existing IDE mirror **only** when it has **`<!-- codemap-init:managed -->`** (see [§ IDE mirror provenance](#ide-mirror-provenance-codemap-initmanaged)). Pointer files (`CLAUDE.md`, …): **`--force`** refreshes the `codemap-pointer` section only; your prose outside the markers is kept. Use **`--interactive`**, not a bare **`interactive`** argument (unknown tokens are rejected).
-- **`--interactive`** — multiselect which tools to wire (see below); choose **symlink** vs **copy** for integrations that mirror **bundled** **`.agents/rules`** paths. Uses [**@clack/prompts**](https://github.com/bombshell-dev/clack); **non-TTY** runs exit with an error. Mutually exclusive with **`--agent`**, **`--all`** and **`--mcp` / `--write`** (the prompt asks about MCP config).
-- **`--agent`** — only these agents: `cursor`, `copilot` (or `vscode`), `claude-md` (or `claude-code`), `windsurf`, `continue`, `cline`, `agents-md`, `gemini-md` (or `gemini`). Repeatable and comma-separated; an unknown id exits 1 and lists the valid ids. With **`--mcp --write`**, only their MCP configs are written (e.g. `cursor` alone → `.cursor/mcp.json`, not the root `.mcp.json`). Default **`--link-mode`** is **symlink**. Mutually exclusive with **`--all`** and **`--interactive`**.
-- **`--dir <path>`** — initialize exactly this directory (relative to the current directory) instead of the project root.
-- **`--all`** — every integration and, with **`--mcp`**, every MCP target (including the user-global Windsurf MCP config). **`--agent windsurf`** selects that user-global config too. Without **`--all`** or **`--agent windsurf`**, a non-interactive run writes nothing outside the project. Mutually exclusive with **`--agent`**, **`--detect`** and **`--interactive`**.
-- **`--detect`** — wire only hosts that already have a setup in the project: a config folder with something in it (`.cursor/`, `.vscode/`, `.continue/`, `.cline/` or `.clinerules/`, `.windsurf/`, `.claude/`, `.gemini/`), a non-empty `.mcp.json` (Claude Code), or a non-empty instruction file (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.github/copilot-instructions.md`). A single `.clinerules` file is named and skipped, because codemap adds its rule to a `.clinerules/` folder. An empty folder does not count, and neither do files codemap itself wrote (its rule mirrors and pointer-only instruction files). The run names each host it found and the path that proves it; with **`--mcp`** it prints (or with **`--write`**, writes) MCP config only for those hosts. It never looks at the home directory, so the user-global Windsurf MCP config is never detected. When it finds no host, it says so and does what a bare run does. Mutually exclusive with **`--agent`**, **`--all`** and **`--interactive`**; combines with **`--mcp`**, **`--write`**, **`--dir`** and **`--force`**.
-- **`--mcp`** — print the PM-aware MCP config (all project-local defaults, or the subset for `--agent` / `--detect`); writes no MCP files, still sets up **`.agents/`**. **`--mcp --write`** writes it, and **`--write`** alone means both. A bare run with neither flag writes only **`.agents/`** plus codemap's own **`.codemap/`** state.
-- **`--link-mode`** — `symlink` or `copy`; only valid when a rule-mirror integration is selected via **`--agent`** (or **`--all`** / **`--detect`**).
-- **`--mcp-invocation global|auto`** — `codemap agents init --mcp --write --mcp-invocation global` writes MCP configs that call a global `codemap` on PATH (`command: "codemap"` on every platform) instead of package-manager resolution; `auto` (default) keeps the detection below. The flag alone only prints (it implies **`--mcp`**); **`--write`** writes. **`--interactive`** also accepts it for the MCP step and writes only after the prompt is confirmed. With `global` and no `codemap` on PATH, init warns that these configs need one and names the exact installs (`npm install -g @stainless-code/codemap` or `brew install stainless-code/tap/codemap`).
+- **`install`** without flags writes one file to `.agents/skills` and names each tool set up here that doesn't read it. Run it again to update.
+- **`--detect`** writes to `.agents/skills`, and for each tool that is set up in the project. **`--agent <ids>`** writes only for the named tools. **`--dir <folder>`** writes only into that skills folder; it is the only way to a folder outside the project.
+- **`--mcp`** adds the MCP entry for the tools of `--detect` or `--agent`. An entry in a TOML file is shown, never written.
+- **`status`** shows each file as up to date, out of date, changed or missing, and the command that writes it again. It exits 1 unless everything is there and up to date.
+- **`uninstall`** removes what the receipt names, and what `agents init` of 0.12 to 0.15 wrote. It exits 1 when something stays.
 
-## Git and `.gitignore`
+Nothing asks a question, so all of it runs in scripts.
+
+### Rules for other people's files
+
+- A file, section or MCP entry that Codemap didn't write is kept and named. So is one that changed since Codemap wrote it.
+- In a file with other content only Codemap's part changes. Every other byte stays: comments, indents, line ends, a byte order mark. `uninstall` gives back the file as it was.
+- Nothing is read or written through a link that leads out of the project.
+- `uninstall` also removes the folders it leaves empty.
+
+### Receipt
+
+`<skills folder>/codemap/.codemap-managed` is JSON. For each file it holds the SHA-256 of Codemap's own part, with line ends evened out, because Git may change them on checkout. `created` says that the whole file, or the `mcpServers` map in it, wasn't there before.
+
+```json
+{
+  "tool": "codemap",
+  "version": "0.16.0",
+  "wrote": {
+    "SKILL.md": { "sha256": "…", "created": "file" },
+    ".mcp.json": { "sha256": "…", "created": "map" }
+  }
+}
+```
+
+Only names from the table of tools are followed. A receipt that names another file can't make Codemap touch it.
+
+## Tools
+
+One row per tool in `AGENT_TOOLS` (`src/application/agents-tools.ts`). Read in the tools' own docs on 27 December 2026:
+
+| `--agent`     | Skill goes to                                 | `--detect` looks for              | MCP entry                               | Docs                                                            |
+| ------------- | --------------------------------------------- | --------------------------------- | --------------------------------------- | --------------------------------------------------------------- |
+| `claude-code` | `.claude/skills`; it doesn't read `.agents/`  | `.claude`, `CLAUDE.md`            | `.mcp.json`                             | [skills][claude-skills], [memory][claude-memory], [MCP][cc-mcp] |
+| `cursor`      | `.agents/skills`                              | `.cursor`                         | `.cursor/mcp.json`                      | [skills][cursor-skills], [MCP][cursor-mcp]                      |
+| `copilot`     | `.agents/skills`                              | `.github/copilot-instructions.md` | `.mcp.json`                             | [skills][copilot-skills], [MCP][copilot-mcp]                    |
+| `gemini`      | `.agents/skills`                              | `.gemini`, `GEMINI.md`            | `.gemini/settings.json`                 | [skills][gemini-skills], [MCP][gemini-mcp]                      |
+| `codex`       | `.agents/skills`                              | `.codex`                          | `.codex/config.toml`, shown not written | [skills][codex-skills], [MCP][codex-mcp]                        |
+| `agents-md`   | `.agents/skills`, and one line in `AGENTS.md` | never                             | none                                    | [agents.md](https://agents.md), for tools that read no skills   |
+
+[OpenCode](https://opencode.ai/docs/skills), [Zed](https://zed.dev/docs/ai/skills), [goose](https://block.github.io/goose/docs/guides/context-engineering/using-skills), [Qwen Code](https://github.com/QwenLM/qwen-code/blob/main/docs/users/features/skills.md) and [Devin Desktop](https://docs.devin.ai/desktop/devin-local/customizations), once Windsurf, read `.agents/skills` as well, so a plain `install` reaches them. For any other tool, name its skills folder with `--dir`.
+
+[claude-skills]: https://code.claude.com/docs/en/skills
+[claude-memory]: https://code.claude.com/docs/en/memory
+[cursor-skills]: https://cursor.com/docs/skills
+[copilot-skills]: https://docs.github.com/en/copilot/concepts/agents/about-agent-skills
+[copilot-mcp]: https://code.visualstudio.com/docs/copilot/reference/mcp-configuration
+[gemini-skills]: https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/skills.md
+[codex-skills]: https://developers.openai.com/codex/skills
+[codex-mcp]: https://developers.openai.com/codex/mcp
+
+## MCP entry
+
+The entry runs `codemap mcp` through the package manager of the project (`src/codemap-invocation.ts`):
+
+| Project                                                                                                            | Command                                                                   |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| Codemap is in `node_modules` from the project folder upwards, or a Yarn PnP project declares it                    | `npx codemap`, `pnpm exec codemap`, `yarn exec codemap` or `bunx codemap` |
+| `package.json` declares a full version, pre-releases included, optionally with a leading `^` or `~`                | that version, through `npx`, `pnpm dlx`, `yarn dlx` or `bunx`             |
+| `package.json` declares it in another way (`workspace:`, `file:`, git, a URL, a wider range, a tag), or not at all | `@stainless-code/codemap@latest`                                          |
+| No `package.json`                                                                                                  | `codemap`, from PATH                                                      |
+
+A project pin (`.codemap/version`) isn't written into the entry. The `codemap` that the entry starts follows it.
+
+## `.gitignore` of the state folder
 
 Codemap maintains its own self-managed **`<state-dir>/.gitignore`** (default `.codemap/.gitignore`) — a blacklist of generated artifacts (`index.db` + WAL/SHM, `audit-cache/` entry in the canonical list) reconciled to canonical on every codemap boot via `ensureStateGitignore` (`src/application/state-dir.ts`). **`audit --base` cache** physically lives at `<projectRoot>/.codemap/audit-cache/` (hardcoded; does not follow `--state-dir`). Project-tracked sources (`recipes/`, `config.{ts,js,json}`) default to tracked.
 
-The user's root **`.gitignore`** is no longer touched by `codemap agents init`. Future codemap versions can add new generated artifacts to the canonical blacklist; every consumer's project repairs itself on the next `codemap` invocation. **The setup logic IS the migration** — `ensureStateGitignore` reconciles on every boot (`src/application/state-dir.ts`).
-
-## Optional IDE / tool wiring
-
-All integrations reuse the **same** bundled content under **`.agents/`**. Symlink-style rows use one **link mode** for the whole run (**symlink** or **copy**) when any of them is selected.
-
-| Integration                           | What gets created                                                                             | Notes                                                                                                                                              |
-| ------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Cursor**                            | **`.cursor/rules`** → bundled **`.agents/rules`** paths; skills stay in **`.agents/skills/`** | Per-file symlink or copy of **bundled** rule paths only (not your whole **`.agents/`** tree). Cursor loads skills from `.agents/skills/` natively. |
-| **Windsurf**                          | **`.windsurf/rules`** → bundled **`.agents/rules`** paths                                     | Bundled rules only.                                                                                                                                |
-| **Continue**                          | **`.continue/rules`** → bundled **`.agents/rules`** paths                                     | [Continue rules](https://docs.continue.dev/customize/rules).                                                                                       |
-| **Cline**                             | **`.clinerules`** → bundled **`.agents/rules`** paths                                         | Per-file symlink or copy (bundled paths only).                                                                                                     |
-| **GitHub Copilot**                    | **`.github/copilot-instructions.md`**                                                         | Pointer + link to [GitHub Docs](https://docs.github.com/copilot/customizing-copilot/adding-custom-instructions-for-github-copilot).                |
-| **Claude Code**                       | **`CLAUDE.md`**                                                                               | Root onboarding pointer.                                                                                                                           |
-| **Zed / JetBrains / Aider (generic)** | **`AGENTS.md`**                                                                               | Many tools read root **`AGENTS.md`**; JetBrains/Aider have no single mandated path — this file is the shared hook.                                 |
-| **Gemini**                            | **`GEMINI.md`**                                                                               | For integrations that load **`GEMINI.md`**.                                                                                                        |
-
-## Index lock and parse errors
-
-Concurrent indexers (CLI, MCP, HTTP, `watch`) coordinate via **`<state-dir>/index.lock`**. If indexing fails with “Index already running” after a crash, run **`codemap unlock`**. Per-file parse failures append to **`<state-dir>/errors.log`**.
-
-## Pointer files
-
-Root / Copilot **pointer** files (**`CLAUDE.md`**, **`AGENTS.md`**, **`GEMINI.md`**, **`.github/copilot-instructions.md`**) use a **managed section** between **`<!-- codemap-pointer:begin -->`** and **`<!-- codemap-pointer:end -->`** (HTML comments — usually hidden in rendered Markdown):
-
-| Situation                                             | Behavior                                                                                                      |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| File missing                                          | Write that section (with markers).                                                                            |
-| File exists, section present                          | **Replace only** that section — idempotent re-runs, no duplicate blocks; template updates fix **stale** text. |
-| File exists with other content (e.g. your team intro) | **Append** the managed section **once**.                                                                      |
-| **`--force`**                                         | Refresh the **managed pointer section** only; user content outside markers is preserved.                      |
-
-Append alone would duplicate on every run — markers + replace are what prevent duplicates and staleness.
-
-## IDE mirror provenance (`codemap-init:managed`)
-
-Bundled templates ship **`<!-- codemap-init:managed -->`**. **Copy mode** writes that marker into IDE mirror files; **symlink mode** inherits it from the **`.agents/`** target (init checks marker content through the link).
-
-| Surface                                                                         | `--force` overwrite policy                                                                                                                                  |
-| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`.agents/`** bundled paths (`rules/codemap.md`, `skills/codemap/SKILL.md`, …) | Always refreshed — path whitelist only; marker not required.                                                                                                |
-| **IDE mirrors** (`.cursor/`, `.windsurf/`, …)                                   | Only when the dest file has **`codemap-init:managed`**. Other files at those paths are never overwritten: delete the file and run init again to replace it. |
-
-**Pointer files** (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.github/copilot-instructions.md`) belong to you. Init replaces only the section between its `codemap-pointer` markers, where it stands, and appends one when there is none. Everything else stays byte for byte; a file that is not UTF-8 is left alone.
-
-Cursor no longer writes **`.cursor/skills/`**. Leftover Codemap-managed skill mirrors from an older init still register as duplicates until you delete those files (keep any skill dirs you authored yourself). Init does not garbage-collect that directory.
+The user's root **`.gitignore`** is never touched by `codemap agents`. Future codemap versions can add new generated artifacts to the canonical blacklist; every consumer's project repairs itself on the next `codemap` invocation. **The setup logic IS the migration** — `ensureStateGitignore` reconciles on every boot (`src/application/state-dir.ts`).
 
 ## Live fetch surface (CLI + MCP + HTTP)
 
-Once `agents init` has written the pointer templates, the consumer's disk holds ~18-line SKILL + ~25-line rule. The skill is served in layers: a topic index by default, one topic on request, and the full document on request. The rule is served as one document:
+The skill is served in layers: a topic index by default, one topic on request, and the full document on request. The rule is served as one document:
 
 | Surface                | Skill                                                                                | Rule                                                    |
 | ---------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------- |
@@ -108,8 +119,6 @@ Once `agents init` has written the pointer templates, the consumer's disk holds 
 | HTTP (`codemap serve`) | `GET /resources/{encoded uri}` against the same URIs                                 | `GET /resources/{encoded uri}` against `codemap://rule` |
 
 All three transports resolve to the same `assembleSkillIndex`, `assembleSkillTopic`, `assembleAgentContent("skill")` (full), and `assembleAgentContent("rule")` functions in `src/application/agent-content.ts` — there is no MCP-only or HTTP-only path for skill/rule content. `codemap://skill` matches the `codemap skill` default (index); every topic is its own listed resource (`codemap://skill/<topic>`) derived from `listSkillTopics()`; `codemap://skill/full` is the complete document. The MCP and HTTP paths share a lazy per-process cache via `readResource()` in `src/application/resource-handlers.ts` for schema/skill/rule/mcp-instructions; recipes, files, and symbols read live every call. The CLI re-assembles every call (cheap — markdown read + concat).
-
-Old consumer pointer files that only say `codemap skill` now receive the index; its first lines tell the agent how to fetch `<topic>` and `--full`.
 
 ## MCP server instructions
 
@@ -161,26 +170,6 @@ Example: `CODEMAP_MCP_TOOLS=query,context,show codemap mcp --no-watch`
 
 **Agent eval live arms** — see [benchmark § Agent eval harness](./benchmark.md#agent-eval-harness) for `AGENT_EVAL_MODE=live`, log comparison, and the minimal eval subset (`query`, `query_recipe`).
 
-## MCP wiring via `agents init`
-
-**`codemap agents init --mcp`** prints the MCP config and writes no MCP files; **`--mcp --write`** (or the interactive prompt) writes it, without duplicating skill/rule markdown. Registry source of truth: **`src/agents-init-mcp-registry.ts`** (`AGENTS_INIT_MCP_REGISTRY`).
-
-| Target             | Files written                                                                                                                                                             |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cursor             | `.cursor/mcp.json` — PM-resolved spawn + `mcp --root ${workspaceFolder}` (e.g. `npx codemap`, `pnpm exec codemap`, `yarn exec codemap`, `bunx codemap`)                   |
-| Claude Code        | `.mcp.json` + `.claude/settings.json` — `permissions.allow` includes `mcp__codemap__*`                                                                                    |
-| VS Code / Copilot  | `.vscode/mcp.json` — `servers.codemap` with `type: stdio` + `mcp --root ${workspaceFolder}` (PM-resolved spawn, same tail as Cursor)                                      |
-| Continue           | `.continue/mcpServers/codemap-mcp.json` (JSON `mcpServers`; also accepted from Cursor/Cline exports)                                                                      |
-| Gemini CLI         | `.gemini/settings.json` — top-level `mcpServers.codemap`                                                                                                                  |
-| Cline              | `.cline/mcp.json` ([Cline CLI reference](https://docs.cline.bot/cli/cli-reference); global IDE settings may also use `~/.cline/data/settings/cline_mcp_settings.json`)    |
-| Windsurf (Cascade) | `~/.codeium/windsurf/mcp_config.json` ([Windsurf docs](https://docs.windsurf.com/windsurf/cascade/mcp) — user-global only; written when Windsurf integration is selected) |
-
-With **`--mcp --write`** and no **`--agent`** filter, all **project-local** rows above are written except **Windsurf**, which has no documented workspace MCP path and is user-global only — it is written only with **`--all`** or **`--agent windsurf`**. With **`--detect`**, only the detected hosts' rows are printed or written, and never the user-global Windsurf row.
-
-Merge is idempotent: foreign MCP servers and existing settings keys are preserved; only the `codemap` server entry and permission pattern are upserted. **`command` / spawn args are resolved from the project.** The local PM runner is used (e.g. `pnpm exec codemap`, `yarn exec codemap`, `bunx codemap`) when `@stainless-code/codemap` is installed: in `node_modules` from the project folder upwards, or a Yarn PnP project (`.pnp.cjs` / `.pnp.js`) declares it. Otherwise PM dlx runs the version from the nearest `package.json` that declares it (`dependencies`, `devDependencies` or `optionalDependencies`) — a full `x.y.z`, pre-releases included, optionally with a leading `^` or `~`. Anything else runs `@stainless-code/codemap@latest`: nothing declared, `workspace:`, `file:`, git, URLs, `1.x`, ranges with spaces or `<>*|`, and tags such as `next`. A package named just `codemap` is unrelated and ignored. Yarn classic may fall back to `npx` per `package-manager-detector`; Bun uses **`bunx`**, not `bun x`. Init logs the chosen invocation (`MCP CLI: …`). **`auto` never picks the global command on its own:** a committed config must start on a teammate's machine that may have no global install (and global installs drift in version), while the package-manager form works wherever Node tooling is present — choose `global` explicitly where you control the machines and want no per-launch package-manager wait or network fetch.
-
-**Side-effect-only re-runs:** When `.agents/` already exists, `codemap agents init --mcp --write` (plain `--mcp` only prints), or **`--interactive`** target wiring (or any explicit integration targets) still apply without `--force`. Template refresh still requires `--force`. Edits to existing JSON files are byte-preserving: only the `codemap` entry (and the Claude permission pattern) changes, so indentation, line endings, comments, trailing commas, a byte-order mark and long numbers elsewhere in the file survive. A file that really cannot be parsed, or whose `mcpServers` / `servers` **shape** is invalid, is named, the entry to add by hand is printed, the other tools are still written, and the run exits 1 — init never wipes or resets those maps, even with **`--force`**. The one exception: with **`--force`**, an invalid `permissions.allow` in `.claude/settings.json` (not an array, or holding non-strings) is replaced by its valid entries plus codemap's permission — a non-array becomes just codemap's permission. A `codemap` entry that codemap did not write (another command, its own `env`, extra flags, your own `disabled` setting) is kept as it is without **`--force`**; the output shows what codemap would write, and the summary lists the file under `kept:`. **`--force`** replaces your entry too. While your entry stands in `.mcp.json` (kept, or the file could not be written), the `mcp__codemap__*` permission in `.claude/settings.json` is skipped and the output says so, so it never pre-approves tools of a server codemap did not write. Keeping your entry is not a failure — the run still exits 0; only real failures (unreadable file, link outside the project, no write access) exit 1. A config or instruction file whose real path lands outside the project (or outside the home folder for user-global configs) — through the file's own link, a linked folder on its path, or a chain of links — is not written through; links that stay inside keep working. A refused instruction file (for example `CLAUDE.md` linking outside) is named as failed, the remaining targets still run, and the run exits 1. Foreign MCP servers in a valid map are always preserved on merge. Re-runs upsert the codemap server entry in place (e.g. add `--root ${workspaceFolder}` on VS Code when an older `.vscode/mcp.json` omitted it). Cursor and VS Code get explicit `--root` because host docs do not guarantee stdio spawn `cwd` equals the workspace folder.
-
 ## Section assembler and `*.gen.md`
 
 `templates/agent-content/<kind>/` is a directory of section files concatenated in lexical name order (joined with a blank line). A numeric prefix (`00-`, `10-`, …) controls section order so renumbering is a file-rename, never a code edit.
@@ -208,51 +197,33 @@ Current skill section layout (each file is one topic; `topic` and `when` are str
 
 Every skill section file declares YAML frontmatter `topic:` (lowercase id; `full` reserved) and `when:` (one-line index text saying when to reach for it). `codemap skill` / `codemap://skill` renders the index from those declarations; `codemap skill <topic>` / `codemap://skill/<topic>` renders one file's body; `--full` / `codemap://skill/full` concatenates all bodies in lexical order. Adding a topic needs one new section file declaring both fields — no code change. Adding a new generated section: write a renderer, register it in `RENDERERS`, drop a placeholder `XX-name.gen.md` declaring `topic` and `when` in the kind directory (the placeholder body is the offline-fallback prose). No assembler change.
 
-## Pointer protocol and staleness detection
-
-Every consumer-disk template carries an HTML-comment stamp:
-
-```markdown
-<!-- codemap-pointer-version: 2 -->
-```
-
-On every codemap invocation the runtime scans `<root>/.agents/{skills/codemap/SKILL,rules/codemap}.md` once and prints a single stderr nag when:
-
-- Stamp present and `< EXPECTED_POINTER_VERSION` → "v<got>, expected v<current>".
-- Stamp absent → silent (assumed user-managed override).
-
-Cure: `codemap agents init --force` rewrites the bundled paths to current pointers. Should fire roughly once a year — only bump `EXPECTED_POINTER_VERSION` when the **shape** of the pointer file changes (frontmatter schema, fetch URI list, marker comments), not when the served content changes.
-
-Warning goes to stderr only so `codemap skill > file.md` stays clean.
-
 ## Implementation (for contributors)
 
-| Source                                     | Role                                                                                                                                                                                                                                                                                  |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`src/agents-template-path.ts`**          | **`resolveAgentsTemplateDir()`** — leaf bundled `templates/agents/` resolver; shared by init and `application/*` live-fetch without import cycles.                                                                                                                                    |
-| **`src/agents-init-targets.ts`**           | **`AgentsInitTarget`** + symlink-style integration ids — shared by init and MCP registry without import cycles.                                                                                                                                                                       |
-| **`src/agents-init.ts`**                   | **`runAgentsInit`**, **`upsertCodemapPointerFile`**, **`listRegularFilesRecursive`**, **`applyAgentsInitTargets`** (per-file **`copyFileSync`** / **`symlinkFilesGranular`**), **`ensureGitignoreCodemapPattern`** (writes `<state-dir>/.gitignore`), **`targetsNeedLinkMode`**.      |
-| **`src/agents-init-mcp-registry.ts`**      | **`AGENTS_INIT_MCP_REGISTRY`** — paths, formats, defaults, docs URLs (source of truth for the MCP table below).                                                                                                                                                                       |
-| **`src/codemap-invocation.ts`**            | PM-aware codemap CLI spawn resolution (`resolveCodemapCliInvocation`, `buildCodemapMcpSpawn`); shared with `scripts/codemap-invocation.mjs`.                                                                                                                                          |
-| **`src/agents-init-mcp.ts`**               | **`applyAgentsInitMcp`**, per-file MCP upserts + post-write verify; **`--mcp`** side effect.                                                                                                                                                                                          |
-| **`src/agents-init-jsonc.ts`**             | Byte-preserving JSONC member edits (`setObjectMember`, `appendToArray`) and tolerant `parseJsonc` for MCP/settings configs.                                                                                                                                                           |
-| **`src/agents-init-interactive.ts`**       | **`@clack/prompts`** flow; calls **`runAgentsInit`**.                                                                                                                                                                                                                                 |
-| **`src/cli/cmd-agents.ts`**                | Lazy-loaded from **`src/cli/main.ts`**.                                                                                                                                                                                                                                               |
-| **`src/cli/cmd-skill.ts`**                 | `codemap skill` / `codemap rule` verbs — `skill` prints the topic index by default, one topic for `<topic>`, or the full document for `--full`; `rule` prints the full rule.                                                                                                          |
-| **`src/application/agent-content.ts`**     | `assembleAgentContent`, `assembleSkillIndex`, `assembleSkillTopic`, `listSkillTopics` (section frontmatter declares `topic` + `when`), `RENDERERS` map, `renderRecipesSection`, `renderSchemaSection`, `checkConsumerPointers`, `maybeWarnStalePointers`, `EXPECTED_POINTER_VERSION`. |
-| **`src/application/resource-handlers.ts`** | `readSkill` (index) / `readSkillFull` / `readSkillTopic` / `readRule` (MCP + HTTP resource handlers; delegate to `agent-content.ts`).                                                                                                                                                 |
+| Source                                     | Role                                                                                                                                                                                                   |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **`src/cli/cmd-agents.ts`**                | Flags, help and output lines. Lazy-loaded from **`src/cli/main.ts`**.                                                                                                                                  |
+| **`src/application/agents-tools.ts`**      | The table of tools. A new tool is a new row.                                                                                                                                                           |
+| **`src/application/agents-setup.ts`**      | `installAgents`, `agentsStatus`, `uninstallAgents`, the receipt and the MCP command.                                                                                                                   |
+| **`src/application/agents-parts.ts`**      | What Codemap puts into one file: all of it, one MCP entry or one marked section.                                                                                                                       |
+| **`src/application/agents-old-setup.ts`**  | Finds what `agents init` of 0.12 to 0.15 wrote, by the hashes of its texts.                                                                                                                            |
+| **`src/jsonc.ts`**                         | Reads JSON with comments, and edits one member without changing any other byte.                                                                                                                        |
+| **`src/codemap-invocation.ts`**            | Which command starts codemap in a project (`resolveCodemapCliInvocation`); shared with `scripts/codemap-invocation.mjs`.                                                                               |
+| **`src/templates-path.ts`**                | **`resolveTemplatesDir()`**, where the bundled `templates/` are.                                                                                                                                       |
+| **`src/cli/cmd-skill.ts`**                 | `codemap skill` / `codemap rule` verbs: `skill` prints the topic index by default, one topic for `<topic>`, or the full document for `--full`; `rule` prints the full rule.                            |
+| **`src/application/agent-content.ts`**     | `assembleAgentContent`, `assembleSkillIndex`, `assembleSkillTopic`, `listSkillTopics` (section frontmatter declares `topic` + `when`), `RENDERERS` map, `renderRecipesSection`, `renderSchemaSection`. |
+| **`src/application/resource-handlers.ts`** | `readSkill` (index) / `readSkillFull` / `readSkillTopic` / `readRule` (MCP + HTTP resource handlers; delegate to `agent-content.ts`).                                                                  |
 
-Do **not** duplicate long IDE matrices, **`--force`** / pointer behavior, **`codemap-pointer`** details, section assembler shape, or pointer-version semantics in **README.md** or **packaging.md** — link **here** instead.
+Do **not** duplicate the table of tools, the receipt or the section assembler in **README.md** or **packaging.md** — link **here** instead.
 
 ## Shipped agent & indexing milestones
 
 Maintainer inventory — contracts live in [architecture.md](./architecture.md), [golden-queries.md](./golden-queries.md), and [glossary.md](./glossary.md); not duplicated on [roadmap.md](./roadmap.md).
 
-**Wave 1–2** ([#126](https://github.com/stainless-code/codemap/pull/126)–[#138](https://github.com/stainless-code/codemap/pull/138)): MCP instructions, allowlist, WSL watch, trace/explore/node, `agents init --mcp`, affected tests, index lock/`unlock`, parse-worker hardening, field-qualified search.
+**Wave 1–2** ([#126](https://github.com/stainless-code/codemap/pull/126)–[#138](https://github.com/stainless-code/codemap/pull/138)): MCP instructions, allowlist, WSL watch, trace/explore/node, MCP entries for agents, affected tests, index lock/`unlock`, parse-worker hardening, field-qualified search.
 
 **Agent eval** ([#139](https://github.com/stainless-code/codemap/pull/139) probe + [#144](https://github.com/stainless-code/codemap/pull/144) live MCP arms + log comparison): see [benchmark § Agent eval harness](./benchmark.md#agent-eval-harness).
 
-**Warm-path / bootstrap** — `index_freshness` on `context` / tool metadata / HTTP headers ([#149](https://github.com/stainless-code/codemap/pull/149)); `start_here` composer ([#151](https://github.com/stainless-code/codemap/pull/151)); adaptive output budgets ([#152](https://github.com/stainless-code/codemap/pull/152)); MCP session lifecycle ([#153](https://github.com/stainless-code/codemap/pull/153); **no MCP idle timeout** — [architecture § Session lifecycle](./architecture.md#session-lifecycle-wiring)); PM-aware MCP spawn ([#154](https://github.com/stainless-code/codemap/pull/154)); safer init re-runs ([#155](https://github.com/stainless-code/codemap/pull/155)); VS Code workspace root in MCP ([#156](https://github.com/stainless-code/codemap/pull/156)); `agents init --agent` ([#158](https://github.com/stainless-code/codemap/pull/158)).
+**Warm-path / bootstrap** — `index_freshness` on `context` / tool metadata / HTTP headers ([#149](https://github.com/stainless-code/codemap/pull/149)); `start_here` composer ([#151](https://github.com/stainless-code/codemap/pull/151)); adaptive output budgets ([#152](https://github.com/stainless-code/codemap/pull/152)); MCP session lifecycle ([#153](https://github.com/stainless-code/codemap/pull/153); **no MCP idle timeout** — [architecture § Session lifecycle](./architecture.md#session-lifecycle-wiring)); PM-aware MCP spawn ([#154](https://github.com/stainless-code/codemap/pull/154)); VS Code workspace root in MCP ([#156](https://github.com/stainless-code/codemap/pull/156)).
 
 ## Related
 

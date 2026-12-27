@@ -9,7 +9,7 @@ Every doc in this repo lives in one of **two surface tiers** (codemap is small e
 | Tier                                 | Substrate                          | Examples today                                                                                                                                                                                              | Governance shape                                                                                                                                                                                                                                                       |
 | ------------------------------------ | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Tier B** — repo-wide cross-cutting | `docs/` at repo root               | `docs/architecture.md`, `docs/glossary.md`, `docs/roadmap.md`, `docs/plans/`, `docs/research/`, `docs/agents.md`, `docs/benchmark.md`, `docs/golden-queries.md`, `docs/packaging.md`, `docs/why-codemap.md` | Single `docs/README.md` carrying the **canonical numbered Rules** + ownership table + lifecycle prescription; cross-cutting reference docs at the root; `plans/`, `research/`, and (when needed) `audits/` substrate folders                                           |
-| **Tier 0** — per-tooling-area        | `.agents/`, `.cursor/`, `scripts/` | `.agents/rules/`, `.agents/skills/`, `.cursor/rules/` (`.mdc` symlinks), `templates/agents/` (bundled for `codemap agents init`)                                                                            | Implicit governance via [`agents-first-convention`](../../rules/agents-first-convention.md) + [`agents-tier-system`](../../rules/agents-tier-system.md); no per-area `README.md` needed; the rules + skills are themselves the docs and earn their place per § 2 below |
+| **Tier 0** — per-tooling-area        | `.agents/`, `.cursor/`, `scripts/` | `.agents/rules/`, `.agents/skills/`, `.cursor/rules/` (`.mdc` symlinks), `templates/starter-skill.md` (for `codemap agents install`)                                                                        | Implicit governance via [`agents-first-convention`](../../rules/agents-first-convention.md) + [`agents-tier-system`](../../rules/agents-tier-system.md); no per-area `README.md` needed; the rules + skills are themselves the docs and earn their place per § 2 below |
 
 The same shared spine applies to both. The differences are what subset each tier needs.
 
@@ -175,7 +175,7 @@ When present, the repo-root `docs/README.md` documents:
 
 ### Tier 0 — per-tooling-area
 
-`.agents/`, `.cursor/`, `scripts/`, `templates/agents/` — no per-area `README.md` needed (with the exception of `templates/agents/README.md`, which exists because the bundled templates ship to npm consumers and the README explains the consumer-vs-maintainer distinction). Governance lives in the rules + skills themselves:
+`.agents/`, `.cursor/`, `scripts/` — no per-area `README.md` needed. Governance lives in the rules + skills themselves:
 
 - File-layout discipline → [`agents-first-convention`](../../rules/agents-first-convention.md) (`.agents/` is source of truth; rules also get `.cursor/rules/*.mdc` symlinks)
 - Tier system for rules → [`agents-tier-system`](../../rules/agents-tier-system.md)
@@ -221,7 +221,7 @@ Shipped agent templates under `templates/agent-content/**` follow the same consu
 | Layer               | Audience                                                                                                     | What belongs                                                                     |
 | ------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
 | **Served live**     | npm consumers via `codemap skill` / `codemap rule`, MCP `codemap://skill` / `codemap://rule`, HTTP resources | User-visible commands, recipes, query patterns — what to run and what it returns |
-| **Bundled copy**    | `templates/agents/**` copied by `codemap agents init`                                                        | Project-local agent wiring the consumer installs                                 |
+| **Installed copy**  | `templates/starter-skill.md` written by `codemap agents install`                                             | Project-local agent wiring the consumer installs                                 |
 | **Maintainer-only** | Never leak into served shards                                                                                | Module paths under `src/`, CI wiring, dual-file sync, dogfood paths              |
 
 When lifting durable policy from a closed plan or audit into agent-content, verify parity across CLI help, MCP tool descriptions, served shards, root README, and changeset bodies — not just one surface.

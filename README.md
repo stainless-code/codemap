@@ -70,7 +70,7 @@ codemap query --json --ephemeral "SELECT COUNT(*) FROM symbols"  # in-memory, wr
 codemap gate --init                                          # show gates to start with, --write adds them
 codemap gate --json                                          # evaluate configured gates
 codemap show foo
-codemap agents init --mcp --write                            # agent templates + MCP config
+codemap agents install --detect --mcp                        # a skill and an MCP entry for your coding agents
 ```
 
 Full command reference, recipes, MCP/HTTP, config, and the GitHub Action: **[docs site](https://stainless-code.com/codemap)**.

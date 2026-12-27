@@ -1,11 +1,5 @@
-import {
-  accessSync,
-  constants,
-  existsSync,
-  readFileSync,
-  statSync,
-} from "node:fs";
-import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { resolveCommand } from "package-manager-detector/commands";
 import { detect } from "package-manager-detector/detect";
@@ -22,10 +16,7 @@ export const CODEMAP_PUBLISHED_NAME = "@stainless-code/codemap";
 export type CodemapInstallMethod =
   | "project-installed"
   | "dlx-pinned"
-  | "dlx-latest"
-  | "global";
-
-export type CodemapInvocationMode = "auto" | "global";
+  | "dlx-latest";
 
 export type CodemapVersionSource =
   | "version-input"
@@ -41,7 +32,6 @@ export interface ResolvedCodemapInvocation {
   agent: string;
   versionSource?: CodemapVersionSource;
   pinPath?: string;
-  globalFound?: boolean;
   installedVia?: "node_modules" | "pnp";
 }
 
@@ -177,57 +167,6 @@ function normalizeDetectedAgent(
   return agent;
 }
 
-function isInsideNodeModulesBin(absDir: string): boolean {
-  const segments = absDir.split(sep);
-  const segEq = (a: string, b: string): boolean =>
-    process.platform === "win32"
-      ? a.toLowerCase() === b.toLowerCase()
-      : a === b;
-  for (let i = 0; i + 1 < segments.length; i++) {
-    if (segEq(segments[i], "node_modules") && segEq(segments[i + 1], ".bin")) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function hasGlobalCodemapOnPath(): boolean {
-  const names =
-    process.platform === "win32"
-      ? ["codemap.exe", "codemap.cmd", "codemap.bat"]
-      : ["codemap"];
-  // Yarn 2+ puts its binary folder on PATH — a wrapper there is not a global
-  // install.
-  const berryRaw = (process.env.BERRY_BIN_FOLDER ?? "").replace(/^"|"$/g, "");
-  const berryAbs = berryRaw === "" ? undefined : resolve(berryRaw);
-  const samePath = (a: string, b: string): boolean =>
-    process.platform === "win32"
-      ? a.toLowerCase() === b.toLowerCase()
-      : a === b;
-  for (const rawDir of (process.env.PATH ?? "").split(delimiter)) {
-    const dir = rawDir.replace(/^"|"$/g, "");
-    if (dir === "" || !isAbsolute(dir)) continue;
-    const absDir = resolve(dir);
-    if (berryAbs !== undefined && samePath(absDir, berryAbs)) continue;
-    if (isInsideNodeModulesBin(absDir)) continue;
-    for (const name of names) {
-      const candidate = join(absDir, name);
-      try {
-        if (!statSync(candidate).isFile()) continue;
-        // "Found" means it can run: executable bit off Windows; on Windows only
-        // the .exe/.cmd/.bat names count.
-        if (process.platform !== "win32") {
-          accessSync(candidate, constants.X_OK);
-        }
-        return true;
-      } catch {
-        continue;
-      }
-    }
-  }
-  return false;
-}
-
 export async function resolveCodemapCliInvocation(opts: {
   projectRoot: string;
   packageManager?: string | undefined;
@@ -235,7 +174,6 @@ export async function resolveCodemapCliInvocation(opts: {
   stateDir?: string | undefined;
   /** Only the Action's resolver reads `<state-dir>/version`; init leaves pin handling to the started codemap. */
   honorProjectPin?: boolean | undefined;
-  invocation?: CodemapInvocationMode | undefined;
 }): Promise<ResolvedCodemapInvocation> {
   const projectRoot = opts.projectRoot;
   const versionInput = (opts.version ?? "").trim();
@@ -246,15 +184,6 @@ export async function resolveCodemapCliInvocation(opts: {
     throw new Error(
       `package-manager "${agent}" not recognised. Expected one of: ${[...VALID_AGENTS].join(", ")}.`,
     );
-  }
-  if (opts.invocation === "global") {
-    return {
-      command: "codemap",
-      args: [],
-      installMethod: "global",
-      agent: "global",
-      globalFound: hasGlobalCodemapOnPath(),
-    };
   }
 
   const pinPath =
@@ -329,30 +258,4 @@ export async function resolveCodemapCliInvocation(opts: {
       : {}),
     ...(installedVia === undefined ? {} : { installedVia }),
   };
-}
-
-function codemapMcpTailArgs(
-  includeWorkspaceRoot: boolean | undefined,
-): string[] {
-  const args = ["mcp"];
-  if (includeWorkspaceRoot === true) {
-    args.push("--root", "${workspaceFolder}");
-  }
-  return args;
-}
-
-export function buildCodemapMcpSpawn(
-  invocation: Pick<ResolvedCodemapInvocation, "command" | "args">,
-  includeWorkspaceRoot: boolean | undefined,
-): { command: string; args: string[] } {
-  return {
-    command: invocation.command,
-    args: [...invocation.args, ...codemapMcpTailArgs(includeWorkspaceRoot)],
-  };
-}
-
-export function formatCodemapExec(
-  invocation: Pick<ResolvedCodemapInvocation, "command" | "args">,
-): string {
-  return [invocation.command, ...invocation.args].join(" ");
 }

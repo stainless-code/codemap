@@ -1,9 +1,9 @@
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { resolveAgentsTemplateDir } from "../agents-template-path";
 import { RENAMED_RECIPES, renamedMessage } from "../renames";
 import { getProjectRoot, getStateDir } from "../runtime";
+import { resolveTemplatesDir } from "../templates-path";
 import { renderRecipeActionCommands } from "./apply-command-template";
 import { closestQueryNames } from "./query-errors";
 import {
@@ -48,7 +48,7 @@ export interface QueryRecipeCatalogEntry {
 }
 
 export function resolveBundledRecipesDir(): string {
-  return join(resolveAgentsTemplateDir(), "..", "recipes");
+  return join(resolveTemplatesDir(), "recipes");
 }
 
 export function resolveProjectRecipesDir(

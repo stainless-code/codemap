@@ -512,9 +512,9 @@ Operational signals worth auditing: `console.*` calls, `debugger` statements, `t
 
 Markdown PR-summary renderer. `codemap pr-comment <input>` (or `-` for stdin) reads a `codemap audit --json` envelope or a `codemap query --format sarif` doc and emits a markdown comment suitable for `gh pr comment <PR> -F -`. Auto-detects shape via `runs[]` (SARIF) vs `deltas` (audit); `--shape audit|sarif` overrides. Audit-mode groups by delta with collapsed `<details>` for added + removed rows; SARIF-mode groups by `ruleId`. Lists >50 entries collapse to `… and N more` with the command that lists all, and shorter ones when the comment would exceed GitHub's 65,536 characters. `--json` envelope `{markdown, findings_count, kind}` is the structured form action.yml consumers read. Targets the surfaces SARIF → Code Scanning doesn't cover (private repos without GHAS, aggregate audit deltas without `file:line` anchors, bot-context seeding). v1.0 ships the (b) summary-comment shape; (c) inline-review comments deferred per Q4 of [`plans/github-marketplace-action.md`](./plans/github-marketplace-action.md). Engine: `application/pr-comment-engine.ts` (pure transport-agnostic).
 
-### pointer file
+### receipt
 
-A managed root-level file (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.github/copilot-instructions.md`) with a `<!-- codemap-pointer:begin -->` / `<!-- codemap-pointer:end -->` section. Written by `codemap agents init`. See [agents.md § Pointer files](./agents.md#pointer-files).
+The file `.codemap-managed` beside the installed skill. It names what `codemap agents install` wrote, with a hash of each part, so `agents status` finds changes and `agents uninstall` removes only Codemap's own text. See [agents.md § Receipt](./agents.md#receipt).
 
 ---
 
@@ -647,6 +647,10 @@ The number of rows, for a README or CI log. CLI: `codemap query --format badge` 
 
 A `.agents/skills/<name>/SKILL.md` file with YAML frontmatter. Longer than a rule; describes a complete agent workflow. Distinct from a **rule** (shorter, normative). The bundled codemap skill is served in layers: `codemap skill` / `codemap://skill` print a **topic index** (one line per topic saying when to reach for it and how to fetch it), `codemap skill <topic>` / `codemap://skill/<topic>` print one topic, and `codemap skill --full` / `codemap://skill/full` print the complete document. How topics are assembled: [`agents.md` § Section assembler](./agents.md#section-assembler-and-genmd).
 
+### starter skill
+
+The small `SKILL.md` that `codemap agents install` writes into a project. It says when Codemap helps and to run `codemap skill`, which serves the long text of the installed version. Source: `templates/starter-skill.md`. See [agents.md](./agents.md).
+
 ### `STRICT`
 
 SQLite per-table option enforcing column types at insert time. Every Codemap table uses `STRICT`.
@@ -674,10 +678,6 @@ Test metadata — describe / it / test / suite / context blocks with skip/only/t
 ### targeted reindex
 
 Index mode that re-parses only the explicit file paths passed to `--files`. Skips git diff and the full glob. See `targetedReindex` in `src/application/index-engine.ts`.
-
-### `templates/agents`
-
-The `templates/agents/` directory shipped with the npm package. Source for `codemap agents init`, which copies (or symlinks, in interactive mode) the bundled rules and skills into the consumer's `.agents/`.
 
 ### tinyglobby
 
