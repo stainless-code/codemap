@@ -54,7 +54,9 @@ In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports and no
 
 Rows come in this order: no known use, used in their own file, exported by a public package or an entry file, own exports of entry files. `include_known_uses=false` lists only the first group. Default exports are excluded because frameworks often load them without a visible import.
 
-If the list is cut at `row_limit`, a message names the total. Other messages say that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install, or when `include` in the Codemap config leaves out `.vue`, `.svelte`, `.astro` or `.mdx` files: code that only these use is then listed too. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`, and a gate has them in `warnings`.
+If the list is cut at `row_limit`, a message names the total. Other messages say that the list is unsafe when imports of the project's own packages, or through an alias such as `$lib/…`, `~/…` or `@/…`, can't be followed to their source, for example before an install, or when `include` in the Codemap config leaves out `.vue`, `.svelte`, `.astro` or `.mdx` files: code that only these use is then listed too. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`, and a gate has them in `warnings`.
+
+An alias counts when a code file of the project has the path behind it, so a missing generated file, an image or a module that a framework makes up gives no message. When a `tsconfig.json` needs a file that doesn't exist yet, such as `.svelte-kit/tsconfig.json` or `.nuxt/tsconfig.app.json`, the message names it.
 
 Exports that a file sets with `module.exports` or `exports.name` are not known. If the project has such files, a message names them. A gate on this recipe fails when they outnumber the files with ES exports.
 
@@ -71,7 +73,8 @@ What do only tests use? The rows that `count_test_imports=false` adds. What test
 `is_entry_file` is 1 for a file that something loads without an import. `entry_rule` says how Codemap knows that: `built-in` for the places below, `setting` for a pattern of `entryFiles` in the Codemap config. When both apply, it says `built-in`. What such a file re-exports counts too: the original export has `exported_by` = `entry file`, so a schema that a tool reads through `db/index.ts` needs only that file in `entryFiles`.
 
 - `page`, `layout` and `route` files below an `app/` folder, and SvelteKit's `+page`, `+layout`, `+server` and `+error` files.
-- In a Next.js app, next to a `next.config.*` or in a package that imports `next`: everything in `pages/` and `src/pages/`, and the other special files in `app/` and `src/app/`, such as `loading` or `sitemap`.
+- In a Next.js app, next to a `next.config.*` or in a package that imports `next`: everything in `pages/` and `src/pages/`, and the other special files in `app/` and `src/app/`, such as `loading` or `sitemap`; also `middleware`, `proxy` and `instrumentation` in its folder or in `src/`.
+- In a package that declares `@sveltejs/kit`: `src/hooks`, `src/hooks.server`, `src/hooks.client`, `src/params` and everything in `src/params/`.
 - Next to an `astro.config.*`: `src/pages/`. Next to a `nuxt.config.*`: `server/api/` and `server/routes/`. Next to a `react-router.config.*` or `remix.config.*`: `app/routes/`.
 - `*.stories.*` files, of which Storybook reads every export.
 

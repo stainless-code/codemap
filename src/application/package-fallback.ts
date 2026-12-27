@@ -245,7 +245,12 @@ function entryTargets(ownPackage: OwnPackage, subpath: string): string[] {
   return exportedFiles(entry).map((target) => target.replaceAll("*", rest));
 }
 
-export function indexedGraph(db: CodemapDatabase, root: string): ImportGraph {
+interface IndexedGraph extends ImportGraph {
+  unresolvedImports(): NamedImport[];
+}
+
+export function indexedGraph(db: CodemapDatabase, root: string): IndexedGraph {
+  let imports: IndexedImport[] | undefined;
   let byPackage: Map<string, IndexedImport[]> | undefined;
   const indexed = indexedFileLookup(db);
   const suites = db.query("SELECT 1 FROM test_suites WHERE file_path = ?");
@@ -256,7 +261,7 @@ export function indexedGraph(db: CodemapDatabase, root: string): ImportGraph {
   return {
     importersOf: (targets) => targets.flatMap((target) => edges.all(target)),
     importsOfPackage(name) {
-      byPackage ??= groupByPackage(indexedImports(db));
+      byPackage ??= groupByPackage((imports ??= indexedImports(db)));
       return (byPackage.get(name) ?? []).map((entry) => ({
         ...entry,
         isTypeOnly: entry.isTypeOnly === 1,
@@ -266,6 +271,10 @@ export function indexedGraph(db: CodemapDatabase, root: string): ImportGraph {
             : entry.resolvedPath,
       }));
     },
+    unresolvedImports: () =>
+      (imports ??= indexedImports(db))
+        .filter(({ resolvedPath }) => resolvedPath === null)
+        .map((entry) => ({ ...entry, isTypeOnly: entry.isTypeOnly === 1 })),
     isProjectFile: (path) => indexed.has(path),
     hasTestSuite: (file) => Boolean(suites.get(file)),
   };
