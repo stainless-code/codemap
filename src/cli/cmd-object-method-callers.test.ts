@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { ImpactResult } from "../application/impact-engine";
+import type { ImpactResult } from "../application/impact-answer";
 import type { CallPathHop } from "../application/trace-engine";
 
 const indexTs = join(import.meta.dir, "..", "index.ts");
@@ -255,9 +255,9 @@ describe("impact", () => {
 
   it("doesn't take the function that creates an object for a caller", () => {
     expect(matches("send", "up", "--depth", "0")).toEqual([
-      "1 called_by later src/publish.ts:8",
       "1 called_by publish src/publish.ts:3",
       "1 called_by report src/publish.ts:7",
+      "1 called_by later src/publish.ts:8",
       "2 called_by announce src/publish.ts:6",
       "2 called_by makeAndCall src/publish.ts:8",
       "2 created_by toTarget src/publish.ts:2",
@@ -267,8 +267,8 @@ describe("impact", () => {
 
   it("keeps a caller that also creates an object, at the depth of the call", () => {
     expect(matches("wire", "up", "--depth", "0")).toEqual([
-      "1 called_by hold src/wire.ts:4",
       "1 called_by inner src/wire.ts:2",
+      "1 called_by hold src/wire.ts:4",
       "2 called_by middle src/wire.ts:3",
       "3 called_by outer src/wire.ts:4",
       "4 called_by top src/wire.ts:5",
@@ -277,8 +277,8 @@ describe("impact", () => {
 
   it("goes on for a creator that calls through a base class", () => {
     expect(matches("drop", "up")).toEqual([
-      "1 called_by kept src/drop.ts:4",
       "1 called_by load src/drop.ts:3",
+      "1 called_by kept src/drop.ts:4",
       "2 called_via_base mixed src/drop.ts:4",
       "3 called_by usesMixed src/drop.ts:5",
     ]);
@@ -352,7 +352,7 @@ describe("impact", () => {
       "1 creates go src/twins.ts:4",
     ]);
     const cut = impact("both", "--direction", "down", "--limit", "1").summary;
-    expect(cut).toMatchObject({ nodes: 1, terminated_by: "limit" });
+    expect(cut).toMatchObject({ nodes: 2, terminated_by: "exhausted" });
     const all = impact("both", "--direction", "down", "--limit", "2").summary;
     expect(all).toMatchObject({ nodes: 2, terminated_by: "exhausted" });
     write({ "twins.ts": FILES["twins.ts"]! });
@@ -366,13 +366,10 @@ describe("impact", () => {
     ]);
   });
 
-  it("says so when --limit cuts the walk at a method", () => {
+  it("counts the caller behind a method that --limit leaves out", () => {
     const cut = impact("red", "--direction", "up", "--limit", "1");
     expect(cut.matches.map((m) => m.name)).toEqual(["run"]);
-    expect(cut.summary.terminated_by).toBe("limit");
-    expect(
-      impact("red", "--direction", "up", "--limit", "2").summary.terminated_by,
-    ).toBe("exhausted");
+    expect(cut.summary).toMatchObject({ nodes: 2, terminated_by: "exhausted" });
   });
 });
 

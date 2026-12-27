@@ -2,10 +2,11 @@ import type { ChangeFacts } from "./change-facts";
 import {
   CHANGES_COMMAND,
   describeChanges,
+  describeCycle,
   isWithoutFacts,
 } from "./change-facts-markdown";
 import { firstRows, fitComment } from "./fit-comment";
-import type { CommentParts } from "./fit-comment";
+import type { CommentParts, CommentRows } from "./fit-comment";
 import { describeGateCount, describeGateNotices } from "./gate-changes";
 import type { GateEnvelope } from "./gate-engine";
 import { code } from "./markdown-code";
@@ -59,9 +60,9 @@ export interface RenderedComment {
 
 export function renderReports(reports: readonly unknown[]): RenderedComment {
   const withGates = reports.filter((report) => !isWithoutGates(report));
-  const [first, ...others] = (withGates.length > 0 ? withGates : reports).map(
-    describeReport,
-  );
+  const [first, ...others] = (withGates.length > 0 ? withGates : reports)
+    .toSorted((a, b) => Number(hasFailedGate(b)) - Number(hasFailedGate(a)))
+    .map(describeReport);
   if (first === undefined) throw new Error("no report to render.");
   const parts: CommentParts = [
     ...first.parts,
@@ -81,6 +82,12 @@ const hasKey = <Key extends string>(
 
 const isGateReport = (report: unknown): report is GateEnvelope =>
   hasKey(report, "gates") && Array.isArray(report.gates);
+
+const isFailed = ({ status }: GateEnvelope["gates"][number]): boolean =>
+  status === "fail";
+
+const hasFailedGate = (report: unknown): boolean =>
+  isGateReport(report) && report.gates.some(isFailed);
 
 function isWithoutGates(report: unknown): boolean {
   if (!isGateReport(report) || report.gates.length > 0) return false;
@@ -219,24 +226,25 @@ function formatSarifLine(r: SarifResult): string {
 const codeSuffix = (text: string): string =>
   text === "" ? "" : ` ${code(text.trim())}`;
 
+type ReportedGate = GateEnvelope["gates"][number];
+
 function describeGates(result: GateEnvelope): CommentSection {
   const { status, gates, changes } = result;
+  const failed = gates.filter(isFailed);
+  const passed = gates.filter((gate) => !isFailed(gate));
   const notices = describeGateNotices(result);
-  const parts: CommentParts = [`## codemap gates\n\nStatus: ${status}`];
-  if (notices.length > 0)
-    parts.push("", ...notices.map((notice) => `- ${code(notice)}`));
-  const failed = gates.filter((gate) => gate.status === "fail");
-  const passed = gates.filter((gate) => gate.status === "pass");
-  for (const gate of [...failed, ...passed]) {
-    parts.push(
+  const parts: CommentParts = [
+    `## codemap gates\n\nStatus: ${status}`,
+    ...failed.flatMap((gate) => [
+      ...describeGate(gate),
       "",
-      `### ${code(gate.name)}`,
-      "",
-      `${gate.status} (${gate.level}): ${describeGateCount(gate)}`,
-    );
-    if (gate.status === "pass") continue;
-    parts.push("", firstRows(gate.rows, formatGateRow, GATE_COMMAND));
-  }
+      gateRows(gate.rows),
+    ]),
+    ...(notices.length > 0
+      ? ["", ...notices.map((notice) => `- ${code(notice)}`)]
+      : []),
+    ...passed.flatMap(describeGate),
+  ];
   const isChanged =
     changes !== undefined &&
     "gates" in changes &&
@@ -247,6 +255,44 @@ function describeGates(result: GateEnvelope): CommentSection {
     isEmpty: failed.length === 0 && !isChanged,
   };
 }
+
+const describeGate = (gate: ReportedGate): string[] => [
+  "",
+  `### ${code(gate.name)}`,
+  "",
+  `${gate.status} (${gate.level}): ${describeGateCount(gate)}`,
+  ...(isFailed(gate) && gate.message !== undefined
+    ? ["", code(gate.message)]
+    : []),
+];
+
+function gateRows(rows: ReportedGate["rows"]): CommentRows {
+  if (rows.length === 0 || !rows.every(isCycleRow)) {
+    return firstRows(rows, formatGateRow, GATE_COMMAND);
+  }
+  const cycles = Map.groupBy(rows, ({ cycle_id }) => cycle_id);
+  return firstRows(
+    [...cycles.values()].map(([row]) => row!),
+    formatCycle,
+    GATE_COMMAND,
+  );
+}
+
+interface CycleRow {
+  [column: string]: unknown;
+  cycle_id: number;
+  cycle_size: number;
+  kind: string;
+  path: string;
+}
+
+const isCycleRow = (row: Record<string, unknown>): row is CycleRow =>
+  typeof row["cycle_id"] === "number" &&
+  typeof row["cycle_size"] === "number" &&
+  typeof row["path"] === "string";
+
+const formatCycle = (row: CycleRow): string =>
+  `${describeCycle({ kind: row.kind, files: row.cycle_size, path: row.path })}${codeSuffix(signalIdSuffix(row))}`;
 
 export function renderGateComment(result: GateEnvelope): string {
   return fitComment(describeGates(result).parts, GATE_COMMAND);

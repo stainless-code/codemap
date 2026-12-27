@@ -96,7 +96,8 @@ WHERE parent_name = 'UserService' ORDER BY name;
 SELECT name, kind, signature FROM symbols
 WHERE scope_local_id = 0 AND file_path LIKE '%utils%';
 
--- Who calls function X? (fan-in)
+-- Who calls function X? (fan-in) `impact` also finds calls under another name.
+-- The callee_name of a method has the object in it: callee_name GLOB '*.save'.
 -- 'library' marks calls of a package's function or a test framework's global with that name.
 SELECT DISTINCT caller_name, file_path FROM calls
 WHERE callee_name = 'fetchUser'

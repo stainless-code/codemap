@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { ImpactResult } from "../application/impact-engine";
+import type { ImpactResult } from "../application/impact-answer";
 import { askHttp, askMcp } from "../test-helpers/ask-server";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 
@@ -204,30 +204,33 @@ describe("impact: calls that may lead to a function of the walk", () => {
     expect(ping.possible_calls?.more_places).toEqual([
       "pings.ts:12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33",
     ]);
-    expect(ping.possible_calls?.places_left_out).toBeUndefined();
+    expect(ping.possible_calls).toMatchObject({ total: 32, direct: 32 });
     expect(ping.not_checked).toEqual({
       same_name: [{ name: "ping", uses: 100, more_uses: true }],
     });
     const wide = up("reach").possible_calls;
     expect(wide?.places).toHaveLength(10);
     expect(wide?.more_places).toHaveLength(67);
-    expect(wide?.places_left_out).toBe(23);
+    expect(wide?.total).toBe(100);
   });
 
   it("comes first in the terminal and over MCP", async () => {
     const lines = run("impact", "remove", "--direction", "up").stdout;
     const warning =
-      "Callers may be missing from this list. codemap can't tell what `orderService.clear` calls in account.ts:5, and 3 more like it. Read these places in `possible_calls`. Where one calls a function of the list, run impact for the function around it too.";
-    expect(lines.split("\n")[1]).toBe(`# ${warning}`);
+      "Further up, callers may be missing: 4 places may call a function that leads here (`possible_calls`).";
+    expect(lines.split("\n")[1]).toBe(warning);
     expect(lines).toContain(
       "account.ts:5 closeAccount: orderService.clear() may call OrderService.clear",
     );
-    expect(lines).toContain("terminated_by=callers_may_be_missing");
     const [answer] = await askMcp(root, "impact", {
       target: "remove",
       direction: "up",
     });
-    expect(answer).toStartWith(`{"warning":${JSON.stringify(warning)}`);
+    expect(answer?.split("\n")[1]).toBe(warning);
+    const direct = run("impact", "ping", "--direction", "up").stdout;
+    expect(direct.split("\n")[1]).toStartWith(
+      "32 more places may call it, codemap can't tell: ",
+    );
   });
 });
 

@@ -129,7 +129,7 @@ describe("CLI resolution coverage — unresolvable fixture", () => {
       env: envFor(brokenRoot),
     });
     expect(r.exitCode).toBe(0);
-    expect(r.out).toContain("# impact symbol:isolatedFn");
+    expect(r.out).toStartWith("`isolatedFn` has no direct caller.\nGraph");
     expect(r.out.split("\n")[1]).toContain("10 of 12");
   }, 60_000);
 

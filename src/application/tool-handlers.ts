@@ -71,8 +71,9 @@ import {
 import type { GateLimits } from "./gate-limits";
 import { findHitsForSql, findHitsOfRecipe, withHits } from "./hits-table";
 import type { Hits } from "./hits-table";
-import { findImpact, ImpactScopeError } from "./impact-engine";
-import type { ImpactBackend, ImpactDirection } from "./impact-engine";
+import { findImpact } from "./impact-answer";
+import { ImpactScopeError } from "./impact-engine";
+import { formatImpact } from "./impact-text";
 import { PartialIndexError } from "./index-coverage";
 import { getCurrentCommit } from "./index-engine";
 import type { IndexFreshness } from "./index-freshness";
@@ -1722,20 +1723,12 @@ export const impactArgsSchema = toolArgs({
   in: z.string().min(1).optional(),
   skip_via_base: z.boolean().optional(),
   summary: z.boolean().optional(),
+  format: z.enum(["text", "json"]).optional(),
 });
 
-export interface ImpactArgs {
-  target: string;
-  direction?: ImpactDirection;
-  via?: ImpactBackend;
-  depth?: number;
-  limit?: number;
-  in?: string;
-  skip_via_base?: boolean;
-  summary?: boolean;
-}
-
-export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
+export function handleImpact(
+  args: z.infer<typeof impactArgsSchema>,
+): Promise<PreparedToolResult> {
   return withFreshLookup("codemap impact", () => {
     const db = openReadonlyDb();
     try {
@@ -1751,13 +1744,14 @@ export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
         limit: args.limit,
         inPath,
         skipViaBase: args.skip_via_base,
+        root: getProjectRoot(),
         readUnreadFilesNotice: missingCallsNotice,
       });
-      return ok(
-        args.summary === true
-          ? { ...result, matches: [] as typeof result.matches }
-          : result,
-      );
+      const answer =
+        args.summary === true ? { ...result, matches: [] } : result;
+      return args.format === "json"
+        ? ok(answer)
+        : { ok: true, format: "text", payload: formatImpact(answer) };
     } finally {
       closeDb(db, { readonly: true });
     }

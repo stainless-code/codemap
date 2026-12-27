@@ -164,7 +164,7 @@ describe("MCP resolution coverage — unresolvable fixture", () => {
       const impact = readJson(
         await client.callTool({
           name: "impact",
-          arguments: { target: "isolatedFn" },
+          arguments: { target: "isolatedFn", format: "json" },
         }),
       );
       expect(impact.matches).toEqual([]);
@@ -222,7 +222,10 @@ describe("HTTP resolution coverage — unresolvable fixture", () => {
   }, 60_000);
 
   it("impact carries the warning inside the JSON envelope", async () => {
-    const r = await postTool(port, "impact", { target: "isolatedFn" });
+    const r = await postTool(port, "impact", {
+      target: "isolatedFn",
+      format: "json",
+    });
     expect(r.json.matches).toEqual([]);
     expect(r.json.warning).toContain("unresolved");
   }, 60_000);

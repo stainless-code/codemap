@@ -11,6 +11,7 @@ import { hashContent } from "../hash";
 import { indexablePathStat } from "../path-containment";
 import { openCodemapDatabase } from "../sqlite-db";
 import { isBundledFile } from "./bundled-files";
+import { cutEnd, cutLine } from "./cut-line";
 import { createSymbolLookup, hasFunctions } from "./enclosing-symbols";
 import type { EnclosingSymbol } from "./enclosing-symbols";
 import {
@@ -343,13 +344,13 @@ function createHitReader(
         line_start: index + 1,
         column_start: match.start,
         column_end: match.end,
-        ...(asRows ? { text: line } : cutLine(line, match.start)),
+        ...(asRows ? { text: line } : cutLine(line, match.start, LINE_CHARS)),
         section: file.section,
         symbol:
           symbolAt?.({ number: index + 1, text: line }, match.start) ?? null,
         ...(context > 0 && {
-          before: lines.slice(Math.max(0, index - context), index).map(cutEnd),
-          after: lines.slice(index + 1, index + 1 + context).map(cutEnd),
+          before: lines.slice(Math.max(0, index - context), index).map(shorten),
+          after: lines.slice(index + 1, index + 1 + context).map(shorten),
         }),
       });
     }
@@ -364,30 +365,5 @@ function createHitReader(
 }
 
 const LINE_CHARS = 130;
-const CHARS_BEFORE_HIT = 40;
 
-function cutLine(line: string, at: number): Pick<SearchHit, "text" | "cut"> {
-  if (line.trim().length <= LINE_CHARS) return { text: line };
-  let start = Math.max(
-    0,
-    Math.min(at - CHARS_BEFORE_HIT, line.length - LINE_CHARS),
-  );
-  if (isInsideCharacter(line, start)) start++;
-  return {
-    text: line.slice(start, endWithin(line, start + LINE_CHARS)),
-    cut: { column_start: start, line_length: line.length },
-  };
-}
-
-function cutEnd(line: string): string {
-  return line.length <= LINE_CHARS
-    ? line
-    : `${line.slice(0, endWithin(line, LINE_CHARS))}…`;
-}
-
-const endWithin = (line: string, end: number): number =>
-  isInsideCharacter(line, end) ? end - 1 : end;
-
-function isInsideCharacter(line: string, at: number): boolean {
-  return at > 0 && (line.codePointAt(at - 1) ?? 0) > 0xffff;
-}
+const shorten = (line: string): string => cutEnd(line, LINE_CHARS);

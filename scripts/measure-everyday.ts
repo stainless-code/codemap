@@ -379,7 +379,13 @@ export function everydayJobs(options: {
   }
 
   async function measureServer(): Promise<void> {
-    const impact = { target: known.symbol, direction: "up", depth: 1 };
+    const impact = {
+      target: known.symbol,
+      direction: "up",
+      depth: 1,
+      limit: 1_000,
+      format: "json",
+    };
     await withServer(async (ask) => {
       await job("MCP: start to first answer, with an index", () =>
         ask("show", { name: known.symbol }, isLookup),

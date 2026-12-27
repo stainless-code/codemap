@@ -1806,7 +1806,7 @@ describe("MCP server — impact tool", () => {
     try {
       const r = await client.callTool({
         name: "impact",
-        arguments: { target: "a", direction: "down", depth: 1 },
+        arguments: { format: "json", target: "a", direction: "down", depth: 1 },
       });
       const json = readJson(r);
       expect(json.target).toMatchObject({ kind: "symbol", name: "a" });
@@ -1826,7 +1826,7 @@ describe("MCP server — impact tool", () => {
     try {
       const r = await client.callTool({
         name: "impact",
-        arguments: { target: "src/a.ts", direction: "down" },
+        arguments: { format: "json", target: "src/a.ts", direction: "down" },
       });
       const json = readJson(r);
       expect(json.target.kind).toBe("file");
@@ -1844,7 +1844,12 @@ describe("MCP server — impact tool", () => {
     try {
       const r = await client.callTool({
         name: "impact",
-        arguments: { target: "a", direction: "down", summary: true },
+        arguments: {
+          format: "json",
+          target: "a",
+          direction: "down",
+          summary: true,
+        },
       });
       const json = readJson(r);
       expect(json.matches).toEqual([]);
@@ -1879,6 +1884,7 @@ describe("MCP server — impact tool", () => {
       const r = await client.callTool({
         name: "impact",
         arguments: {
+          format: "json",
           target: "dup",
           direction: "down",
           via: "calls",
@@ -1900,7 +1906,7 @@ describe("MCP server — impact tool", () => {
     try {
       const r = await client.callTool({
         name: "impact",
-        arguments: { target: "a", depth: 1.5 },
+        arguments: { format: "json", target: "a", depth: 1.5 },
       });
       expect((r as { isError?: boolean }).isError).toBe(true);
     } finally {

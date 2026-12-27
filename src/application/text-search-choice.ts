@@ -1,5 +1,6 @@
 import { appendRows } from "../append-rows";
 import type { EnclosingSymbol } from "./enclosing-symbols";
+import { topFolders } from "./folder-counts";
 import type {
   FoundFile,
   SearchCount,
@@ -16,10 +17,7 @@ const SHOWN_PER_SYMBOL = 3;
 const SHOWN_CHARS = 8_600;
 const CHARS_KEPT_PER_SECTION = 1_200;
 const LINES_NAMED = 5;
-const FOLDERS_NAMED = 8;
 const FOLDER_CHARS = 300;
-const DEEPEST_FOLDER = 6;
-const SHALLOWEST_FOLDER = 2;
 
 export function countOf(files: readonly { lines: number }[]): SearchCount {
   return {
@@ -139,18 +137,11 @@ export function countSections(
 function countFolders(
   files: readonly { path: string; lines: number }[],
 ): SearchSectionCount["not_shown"]["folders"] {
-  const groupAt = (depth: number) =>
-    Map.groupBy(files, ({ path }) =>
-      path.split("/").slice(0, -1).slice(0, depth).join("/"),
-    );
-  let depth = DEEPEST_FOLDER;
-  while (depth > SHALLOWEST_FOLDER && groupAt(depth).size > FOLDERS_NAMED) {
-    depth--;
-  }
-  const counted = [...groupAt(depth)]
-    .map(([folder, inside]) => ({ folder: folder || ".", ...countOf(inside) }))
-    .sort((a, b) => b.lines - a.lines || (a.folder < b.folder ? -1 : 1))
-    .slice(0, FOLDERS_NAMED);
+  const counted = topFolders(
+    files,
+    ({ path }) => path,
+    (inside) => countOf(inside).lines,
+  ).map(({ folder, items }) => ({ folder, ...countOf(items) }));
   let chars = 0;
   const tooLong = counted.findIndex(
     ({ folder }) => (chars += folder.length) > FOLDER_CHARS,

@@ -167,14 +167,13 @@ An error-level gate exits 1 when its count exceeds its max.`);
       emitJsonPayload(envelope);
     } else {
       console.log(`Gates: ${envelope.status}`);
-      for (const [index, gate] of envelope.gates.entries()) {
+      for (const gate of envelope.gates) {
         console.log(
           `${gate.status}  ${gate.name} (${gate.level})  ${describeGateCount(gate)}`,
         );
         for (const warning of gate.warnings ?? []) console.log(`  ${warning}`);
-        const message = limits.gates[index]?.message;
-        if (gate.status === "fail" && message !== undefined)
-          console.log(`  ${message}`);
+        if (gate.status === "fail" && gate.message !== undefined)
+          console.log(`  ${gate.message}`);
       }
       for (const line of describeGateChanges(envelope.changes))
         console.log(line);

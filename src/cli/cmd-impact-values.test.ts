@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { ImpactResult } from "../application/impact-engine";
+import type { ImpactResult } from "../application/impact-answer";
 import { fixtureGitEnv } from "../test-helpers/git-env";
 
 const indexTs = join(import.meta.dir, "..", "index.ts");

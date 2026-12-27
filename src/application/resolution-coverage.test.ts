@@ -16,7 +16,7 @@ import { createCodemap } from "../api";
 import { closeDb, openDb } from "../db";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { executeAffectedTests } from "./affected-engine";
-import { findImpact } from "./impact-engine";
+import { findImpact } from "./impact-answer";
 import { composeTraceResult } from "./trace-engine";
 
 installCodemapTestTeardown();

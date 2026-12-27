@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { ImpactResult } from "../application/impact-engine";
+import type { ImpactResult } from "../application/impact-answer";
 import { createRenameProject } from "../test-helpers/rename-project";
 
 const others = (name: string, count: number) =>
@@ -184,8 +184,8 @@ describe("impact says that nothing is left out", () => {
   it("for a function that is only called, whatever else has its name", async () => {
     const result = await up("save");
     expect(result.summary.terminated_by).toBe("exhausted");
+    expect(result.answer).toContain("codemap knows of no missing one.");
     expect(result).not.toHaveProperty("warning");
-    expect(result).not.toHaveProperty("note");
   });
 });
 
@@ -198,7 +198,7 @@ describe("impact says in another word what it could not check", () => {
     expect(possible_calls).toBeUndefined();
     expect(not_checked).toEqual({ same_name: [{ name: "run", uses: 12 }] });
     expect(note).toBe(
-      "No missing call was found, but codemap couldn't check everything: see `not_checked`.",
+      "No missing caller was found, but 12 uses of the name `run` are on objects codemap doesn't know (`not_checked`).",
     );
   });
 
@@ -214,17 +214,20 @@ describe("impact says in another word what it could not check", () => {
   });
 
   it("names where a function is used through its whole module", async () => {
-    const passedOn = async (name: string) =>
-      (await up(name)).not_checked?.passed_on;
-    expect(await passedOn("Root")).toEqual([
-      { name: "Root", first_use: "lazy.tsx:2", uses: 5 },
-    ]);
-    expect(await passedOn("Page")).toEqual([
-      { name: "Page", first_use: "lazy.tsx:2", uses: 2 },
-    ]);
-    expect(await passedOn("Late")).toEqual([
-      { name: "Late", first_use: "loads-late.tsx:2", uses: 1 },
-    ]);
+    const notChecked = async (name: string) => (await up(name)).not_checked;
+    expect(await notChecked("Root")).toEqual({
+      passed_on: [{ name: "Root", first_use: "lazy.tsx:3", uses: 4 }],
+      module_passed_on: [{ name: "Root", first_use: "lazy.tsx:2", uses: 1 }],
+    });
+    expect(await notChecked("Page")).toEqual({
+      passed_on: [{ name: "Page", first_use: "through-barrel.tsx:2", uses: 1 }],
+      module_passed_on: [{ name: "Page", first_use: "lazy.tsx:2", uses: 1 }],
+    });
+    expect(await notChecked("Late")).toEqual({
+      module_passed_on: [
+        { name: "Late", first_use: "loads-late.tsx:2", uses: 1 },
+      ],
+    });
     expect((await up("open")).summary.terminated_by).toBe("exhausted");
   });
 
@@ -262,7 +265,9 @@ describe("impact says in another word what it could not check", () => {
 describe("impact in the terminal", () => {
   it("says it before the list", async () => {
     const { out } = await project.run(["impact", "leaf", "--direction", "up"]);
-    expect(out.split("\n")[1]).toStartWith("# Callers may be missing");
+    expect(out.split("\n")[1]).toStartWith(
+      "Further up, callers may be missing: ",
+    );
   });
 
   it("refuses an empty --in", async () => {

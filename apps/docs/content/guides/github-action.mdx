@@ -40,6 +40,7 @@ It needs Codemap 0.16 or later. On an event without a pull request it does nothi
 ## The comment
 
 - **One for each folder.** The Action finds its comment again by a hidden mark and updates it. When you run it for several folders, each one has its own comment with the folder in its first line. Runs with another `mode`, `recipe`, `params`, `baseline` or `command` have their own too.
+- **A failed gate comes first,** with its count, its limit and its `message` from your config. An import cycle shows its path. Everything else follows after it.
 - **No comment without a reason.** When a pull request changes only documentation, tests, comments or statements outside of any declaration, and no gate fails, the Action writes none. If there is one from an earlier push, it is updated.
 - **Several pushes at once** end with one comment, the one of the latest run.
 - **You can delete it.** The next run with something to say writes a new one.
