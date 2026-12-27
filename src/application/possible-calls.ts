@@ -216,17 +216,44 @@ const USES_OF_NAME_SQL = `
   ) AS call_ids
   FROM json_each(?) wanted`;
 
-const IS_KEY_OF_UNKNOWN_OBJECT_SQL = `(c.receiver_symbol_id IS NULL OR EXISTS (
-      SELECT 1 FROM symbols object
-      WHERE object.id = c.receiver_symbol_id
-        AND json_type(object.value_type) = 'array'))`;
+const CALLS_THROUGH_OPEN_KEYS_SQL = `
+  WITH steps(id, file_path) AS MATERIALIZED (
+    SELECT value ->> 'step', value ->> 'file_path' FROM json_each(?)
+  ),
+  key_calls(id, file_path) AS MATERIALIZED (
+    SELECT c.id, c.file_path FROM calls c
+    WHERE c.callee_resolution_kind = 'key' AND ${KNOWN_KEY_SQL} IS NULL
+      AND (c.receiver_symbol_id IS NULL OR EXISTS (
+        SELECT 1 FROM symbols object
+        WHERE object.id = c.receiver_symbol_id
+          AND json_type(object.value_type) = 'array'))
+  ),
+  open_keys(call_id, module) AS MATERIALIZED (
+    SELECT id, file_path FROM key_calls
+    UNION
+    SELECT c.id, d.to_path
+    FROM key_calls c CROSS JOIN dependencies d ON d.from_path = c.file_path
+  ),
+  offered(file_path, module) AS MATERIALIZED (
+    SELECT file_path, file_path FROM steps
+    UNION
+    SELECT r.to_file, r.from_file
+    FROM (SELECT DISTINCT file_path FROM steps) s
+    CROSS JOIN re_export_chains r ON r.to_file = s.file_path
+    WHERE EXISTS (SELECT 1 FROM key_calls)
+  )
+  SELECT s.id AS step, k.call_id
+  FROM steps s
+  CROSS JOIN offered o ON o.file_path = s.file_path
+  CROSS JOIN open_keys k ON k.module = o.module
+  GROUP BY s.id, k.call_id`;
 
 const PLACES_SQL = `
   WITH RECURSIVE
   params(holders, steps, passed_on, calls, found_calls) AS MATERIALIZED (SELECT ?, ?, ?, ?, ?),
-  holders(id, name, file_path, is_class, is_in_objects, is_in_namespace) AS MATERIALIZED (
+  holders(id, name, file_path, is_class, is_in_objects) AS MATERIALIZED (
     SELECT key, value ->> 'name', value ->> 'file_path', value ->> 'is_class',
-           value ->> 'is_in_objects', value ->> 'is_in_namespace'
+           value ->> 'is_in_objects'
     FROM params CROSS JOIN json_each(params.holders)
   ),
   steps(id, name, holder, is_in_objects, has_few_uses, is_listed, may_replace_others) AS MATERIALIZED (
@@ -315,25 +342,6 @@ const PLACES_SQL = `
     SELECT value ->> 'holder', i.file_path
     FROM params CROSS JOIN json_each(params.passed_on) CROSS JOIN imports i ON i.resolved_path = value ->> 'file_path'
   ),
-  key_calls(id, file_path) AS MATERIALIZED (
-    SELECT c.id, c.file_path FROM calls c
-    WHERE c.callee_resolution_kind = 'key' AND ${IS_KEY_OF_UNKNOWN_OBJECT_SQL}
-      AND ${KNOWN_KEY_SQL} IS NULL AND EXISTS (SELECT 1 FROM holders h WHERE h.is_class OR h.is_in_namespace)
-  ),
-  open_keys(call_id, module) AS MATERIALIZED (
-    SELECT id, file_path FROM key_calls
-    UNION
-    SELECT c.id, d.to_path
-    FROM key_calls c CROSS JOIN dependencies d ON d.from_path = c.file_path
-  ),
-  offered(file_path, module) AS MATERIALIZED (
-    SELECT file_path, file_path FROM holders WHERE is_class OR is_in_namespace
-    UNION
-    SELECT r.to_file, r.from_file
-    FROM (SELECT DISTINCT file_path FROM holders WHERE is_class OR is_in_namespace) h
-    CROSS JOIN re_export_chains r ON r.to_file = h.file_path
-    WHERE EXISTS (SELECT 1 FROM open_keys)
-  ),
   possible(step, call_id) AS (
     SELECT value ->> 'step', value ->> 'call_id'
     FROM params CROSS JOIN json_each(params.found_calls)
@@ -363,12 +371,6 @@ const PLACES_SQL = `
       AND c.line_start = r.line_start AND c.column_start = r.column_start
       AND c.callee_symbol_id IS NULL
     WHERE NOT s.is_listed
-    UNION
-    SELECT s.id, k.call_id
-    FROM steps s
-    CROSS JOIN holders h ON h.id = s.holder AND (h.is_class OR h.is_in_namespace)
-    CROSS JOIN offered o ON o.file_path = h.file_path
-    CROSS JOIN open_keys k ON k.module = o.module
     UNION
     -- \`import { save as store }\` from a package that can't be followed.
     SELECT s.id, c.id
@@ -408,9 +410,6 @@ const IS_NAME_USED_ELSEWHERE_SQL = `
     OR EXISTS (
       SELECT 1 FROM import_specifiers p
       WHERE p.imported_name = wanted.value AND p.local_name != p.imported_name)
-  UNION ALL
-  SELECT 1 FROM calls c
-  WHERE c.callee_resolution_kind = 'key' AND ${IS_KEY_OF_UNKNOWN_OBJECT_SQL} AND ?
   LIMIT 1`;
 
 interface PlaceRow {
@@ -503,16 +502,16 @@ export function findPossibleCalls(
   const members = steps.flatMap((step, index) =>
     step.holder === undefined ? [] : [{ ...step, step: index }],
   );
+  const stepsOfObjects = steps
+    .map((step, index) => ({ ...step, step: index }))
+    .filter(isInObject);
   const foundCalls = [
     ...findCallsThroughUnnamedInterfaces(
       db,
       members.filter(({ may_replace_others }) => !may_replace_others),
       namedBaseMembers,
     ),
-    ...findCallsThroughKeys(
-      db,
-      steps.map((step, index) => ({ ...step, step: index })).filter(isInObject),
-    ),
+    ...findCallsThroughKeys(db, stepsOfObjects),
     ...findFewCallsFromObjects(steps, usesOfName, unknownBareCalls),
     ...throughModule.openCalls,
   ];
@@ -521,7 +520,10 @@ export function findPossibleCalls(
     stepsInObjects,
     usesOfName,
     asValue,
-    foundCalls,
+    foundCalls: [
+      ...foundCalls,
+      ...findCallsThroughOpenKeys(db, stepsOfObjects),
+    ],
   });
   for (const { step, call_id } of foundCalls) {
     const known = usesOfName.get(steps[step]!.name);
@@ -600,6 +602,18 @@ const createFirstOf = (steps: readonly WalkStep[]) => {
     }),
   });
 };
+
+function findCallsThroughOpenKeys(
+  db: CodemapDatabase,
+  steps: readonly (WalkStep & { step: number })[],
+): StepCall[] {
+  if (steps.length === 0) return [];
+  return db
+    .query<StepCall>(CALLS_THROUGH_OPEN_KEYS_SQL)
+    .all(
+      JSON.stringify(steps.map(({ step, file_path }) => ({ step, file_path }))),
+    );
+}
 
 function findFewCallsFromObjects(
   steps: readonly WalkStep[],
@@ -737,11 +751,7 @@ function findPlaceRows(
     foundCalls.length > 0 ||
     [...usesOfName.values()].some(({ calls }) => calls.length > 0);
   const names = JSON.stringify(steps.map(({ name }) => name));
-  const hasMembers = Number(steps.some(isInObject));
-  if (
-    !hasCalls &&
-    db.query(IS_NAME_USED_ELSEWHERE_SQL).get(names, hasMembers) == null
-  ) {
+  if (!hasCalls && db.query(IS_NAME_USED_ELSEWHERE_SQL).get(names) == null) {
     return [];
   }
   const holderIds = new Map<string, number>();
@@ -757,7 +767,6 @@ function findPlaceRows(
         file_path,
         is_class: Number(isClass),
         is_in_objects: Number(stepsInObjects.has(index)),
-        is_in_namespace: Number(step.is_in_namespace),
       });
       id -= 1;
       holderIds.set(key, id);

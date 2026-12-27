@@ -6,4 +6,4 @@
 
 - `find-references` lists the `stop` in `{ stop: end }` too, as a `member`. Your own SQL and gates on `references` see these rows.
 - A named import of `exports.save = function () {}` isn't followed by codemap, so `impact` shows that line as a use now and doesn't call the list complete.
-- `impact` is faster in large projects. In n8n (38,000 files) it looked through every import of the project for some functions.
+- `impact` is faster for some functions with many callers. For `useI18n` in n8n (38,000 files) it needs about a quarter less work than 0.16.0.
