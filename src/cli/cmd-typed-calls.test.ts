@@ -224,8 +224,8 @@ describe("impact", () => {
       "1 called_via_base inner use.ts",
       "1 called_via_base open use.ts",
     ]);
-    const { via_base } = impact("save", "override.ts");
-    expect(via_base).toEqual([
+    const { base_members } = impact("save", "override.ts");
+    expect(base_members).toEqual([
       { member: "Base.save", file_path: "src/store.ts", line_start: 2 },
     ]);
   });

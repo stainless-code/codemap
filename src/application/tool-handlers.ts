@@ -1723,6 +1723,7 @@ export const impactArgsSchema = toolArgs({
   depth: z.number().int().nonnegative().optional(),
   limit: z.number().int().positive().optional(),
   in: z.string().min(1).optional(),
+  skip_via_base: z.boolean().optional(),
   summary: z.boolean().optional(),
 });
 
@@ -1733,6 +1734,7 @@ export interface ImpactArgs {
   depth?: number;
   limit?: number;
   in?: string;
+  skip_via_base?: boolean;
   summary?: boolean;
 }
 
@@ -1751,6 +1753,7 @@ export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
         depth: args.depth,
         limit: args.limit,
         inPath,
+        skipViaBase: args.skip_via_base,
         readUnreadFilesNotice: () => missingCallsNotice(getProjectRoot()),
       });
       return ok(

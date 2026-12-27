@@ -13,7 +13,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 47;
+export const SCHEMA_VERSION = 48;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -332,7 +332,8 @@ export function createTables(db: CodemapDatabase) {
       caller_symbol_id INTEGER,
       this_class_scope_id INTEGER,
       this_is_static INTEGER NOT NULL DEFAULT 0,
-      receiver_type TEXT
+      receiver_type TEXT,
+      receiver_symbol_id INTEGER
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS call_sources (
@@ -2032,14 +2033,21 @@ export function updateCallResolutions(
     id: number;
     callee_symbol_id: number | null;
     callee_resolution_kind: string | null;
+    receiver_symbol_id: number | null;
   }[],
 ) {
   batchInsert(
     db,
     calls,
-    "UPDATE calls SET callee_symbol_id = target.column2, callee_resolution_kind = target.column3 FROM (",
-    "(?,?,?)",
-    (c, v) => v.push(c.id, c.callee_symbol_id, c.callee_resolution_kind),
+    "UPDATE calls SET callee_symbol_id = target.column2, callee_resolution_kind = target.column3, receiver_symbol_id = target.column4 FROM (",
+    "(?,?,?,?)",
+    (c, v) =>
+      v.push(
+        c.id,
+        c.callee_symbol_id,
+        c.callee_resolution_kind,
+        c.receiver_symbol_id,
+      ),
     ") AS target WHERE calls.id = target.column1",
   );
 }

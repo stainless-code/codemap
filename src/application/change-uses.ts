@@ -68,7 +68,9 @@ export function readUses<T extends UsedDeclaration>(
   };
   for (const declaration of declarations) {
     const bases = declaration.is_member
-      ? declaration.ids.flatMap((id) => replacedBy(declaration.file_path, id))
+      ? declaration.ids.flatMap(
+          (id) => replacedBy(declaration.file_path, id).members,
+        )
       : [];
     for (const id of declaration.ids) link(id, declaration);
     for (const { id } of bases) link(id, declaration);

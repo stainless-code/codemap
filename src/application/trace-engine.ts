@@ -49,6 +49,8 @@ export interface Neighbour {
   name?: string;
   edge: ImpactNode["edge"];
   depth: number;
+  via_base?: true;
+  not_followed?: true;
   /** `file`, the kind of the symbol, or absent when no definition is known. */
   kind?: string;
   /** Where it is defined, else where the call is. */
@@ -279,7 +281,11 @@ export interface TraceComposeResult {
    * is high enough to explain it. Omitted for non-empty paths and healthy graphs.
    */
   warning?: string;
+  note?: string;
 }
+
+const BASE_CALLS_NOTE =
+  "trace doesn't go from a call of an interface or a base class to the method that may run. impact for the last name with direction up does, and marks those callers with `via_base`.";
 
 export function composeTraceResult(opts: {
   root: string;
@@ -340,6 +346,9 @@ export function composeTraceResult(opts: {
         ? { snippets_skipped_reason: snippetsSkippedReason }
         : {}),
       ...(warning !== null ? { warning } : {}),
+      ...(opts.path.length === 0 && opts.via !== "dependencies"
+        ? { note: BASE_CALLS_NOTE }
+        : {}),
     };
   } finally {
     closeDb(db, { readonly: true });
@@ -373,6 +382,7 @@ const EDGE_ORDER: readonly Neighbour["edge"][] = [
 
 const byDepthAndEdge = (a: Neighbour, b: Neighbour): number =>
   Number(a.kind === "file") - Number(b.kind === "file") ||
+  Number(a.via_base ?? false) - Number(b.via_base ?? false) ||
   a.depth - b.depth ||
   EDGE_ORDER.indexOf(a.edge) - EDGE_ORDER.indexOf(b.edge);
 
@@ -434,14 +444,16 @@ function findNeighbourhood(
   const toNeighbours = (direction: "up" | "down"): Neighbour[] =>
     matches
       .filter((match) => match.direction === direction)
-      .map(({ name, edge, depth, file_path, symbolId }) => ({
+      .map(({ name, edge, depth, via_base, not_followed, ...at }) => ({
         ...(name === undefined ? {} : { name }),
         edge,
         depth,
-        ...((symbolId === undefined
+        ...(via_base && { via_base }),
+        ...(not_followed && { not_followed }),
+        ...((at.symbolId === undefined
           ? undefined
-          : definitions.get(symbolId)) ?? {
-          file_path,
+          : definitions.get(at.symbolId)) ?? {
+          file_path: at.file_path,
         }),
       }));
   const files = target.kind === "symbol" ? target.matched_in : [];

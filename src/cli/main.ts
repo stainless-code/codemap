@@ -334,6 +334,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       depth: parsed.depth,
       limit: parsed.limit,
       inPath: parsed.inPath,
+      skipViaBase: parsed.skipViaBase,
       summary: parsed.summary,
       json: parsed.json,
     });

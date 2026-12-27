@@ -32,11 +32,13 @@ interface CallRowDb {
   receiver_type: string | null;
   callee_symbol_id: number | null;
   callee_resolution_kind: string | null;
+  receiver_symbol_id: number | null;
 }
 
 interface CallTarget {
   symbolId: number | null;
   kind: string | null;
+  receiverId?: number | undefined;
 }
 
 const UNKNOWN: CallTarget = { symbolId: null, kind: null };
@@ -313,9 +315,13 @@ function createLibraryNames(
   };
 }
 
-function leadTo(call: CallRowDb, { id, file_path }: MemberTarget): CallTarget {
+function leadTo(
+  call: CallRowDb,
+  { id, file_path, receiverId }: MemberTarget,
+): CallTarget {
   return {
     symbolId: id,
+    receiverId,
     kind: file_path === call.file_path ? "same-file" : "imported",
   };
 }
@@ -480,7 +486,7 @@ function resolveCallsInTransaction(
     : undefined;
   const ctx = loadBindingIndexContext(db, contextFiles);
 
-  let sql = `SELECT id, file_path, caller_scope, callee_name, line_start, column_start, column_end, is_method_call, this_class_scope_id, this_is_static, receiver_type, callee_symbol_id, callee_resolution_kind FROM calls WHERE ${CALLS_AST_ONLY_SQL}`;
+  let sql = `SELECT id, file_path, caller_scope, callee_name, line_start, column_start, column_end, is_method_call, this_class_scope_id, this_is_static, receiver_type, callee_symbol_id, callee_resolution_kind, receiver_symbol_id FROM calls WHERE ${CALLS_AST_ONLY_SQL}`;
   const params: string[] = [];
   if (filePaths?.length) {
     const placeholders = filePaths.map(() => "?").join(",");
@@ -513,12 +519,15 @@ function resolveCallsInTransaction(
       isLibraryName,
       isTestGlobal,
     );
+    const receiverId = target.receiverId ?? null;
     if (
       target.symbolId !== call.callee_symbol_id ||
-      target.kind !== call.callee_resolution_kind
+      target.kind !== call.callee_resolution_kind ||
+      receiverId !== call.receiver_symbol_id
     ) {
       call.callee_symbol_id = target.symbolId;
       call.callee_resolution_kind = target.kind;
+      call.receiver_symbol_id = receiverId;
       changed.push(call);
     }
   }

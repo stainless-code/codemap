@@ -42,7 +42,9 @@ export interface NotChecked {
 export interface OpenCalls {
   steps: readonly WalkStep[];
   unknownBareCalls: ReadonlyMap<number, string>;
-  isCaller: (call: PlaceRow) => boolean;
+  isCaller: (
+    call: Pick<PlaceRow, "file_path" | "caller_name" | "caller_symbol_id">,
+  ) => boolean;
   creators: NonNullable<NotChecked["creators"]>;
 }
 
@@ -392,7 +394,7 @@ function rankPlaces(
     if (isNew) {
       placedCalls.set(step.name, (placedCalls.get(step.name) ?? 0) + calls);
     }
-    if (isCaller({ step: 0, ...row })) continue;
+    if (isCaller(row)) continue;
     const known = callers.get(caller);
     if (known === undefined) {
       callers.set(caller, {

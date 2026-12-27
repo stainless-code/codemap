@@ -61,8 +61,14 @@ interface FileMembers {
   named: Map<number, { owner: Owner; member: MemberName }>;
 }
 
+export interface ReplacedMembers {
+  members: readonly Member[];
+  typesOfObject: ReadonlySet<number>;
+}
+
 export interface ClassMembers {
   ownerOf(filePath: string, symbolId: number): OwnerSymbol | undefined;
+  symbolIdOf(owner: Owner): number | undefined;
   ownerNamed(
     filePath: string,
     name: string,
@@ -71,7 +77,8 @@ export interface ClassMembers {
   typedSymbol(filePath: string, symbolId: number): TypedSymbol | undefined;
   find(owner: Owner, member: MemberName): Member | undefined;
   findAbove(owner: Owner, member: MemberName): Member | undefined;
-  replacedBy(filePath: string, symbolId: number): Member[];
+  replacedBy(filePath: string, symbolId: number): ReplacedMembers;
+  hasMoreVersionsOutsideTests(memberId: number, count: number): boolean;
 }
 
 const STATIC_SIGNATURE = /^(?:(?:private|protected) )?static /;
@@ -103,6 +110,10 @@ const memberKey = (scopeId: number, member: MemberName): string =>
 const ownerKey = (owner: Owner): string =>
   `${owner.file_path}|${owner.class_scope_id}`;
 
+const IS_CHILD_SQL = `child.file_path = h.child_file_path
+         AND child.line_start = h.child_line_start
+         AND child.scope_local_id = h.child_scope_local_id`;
+
 export function createClassMembers(
   db: CodemapDatabase,
   onRead: (filePath: string, importedName?: string) => void = () => {},
@@ -122,6 +133,51 @@ export function createClassMembers(
      WHERE h.child_file_path = ? AND h.child_name = ? AND h.child_line_start = ?
        AND h.child_scope_local_id = ?
      ORDER BY h.id`,
+  );
+  const heirsWithInterface = db.query<Owner>(
+    `WITH RECURSIVE member AS (SELECT * FROM symbols WHERE id = ?),
+     heirs(id) AS (
+       SELECT own.id FROM member
+       CROSS JOIN symbols own ON own.name = member.parent_name
+         AND own.file_path = member.file_path
+         AND own.class_scope_id = member.class_scope_id AND own.kind = 'class'
+       UNION
+       SELECT child.id FROM heirs
+       CROSS JOIN type_heritage h
+         ON h.base_symbol_id = heirs.id AND h.relation = 'extends'
+       CROSS JOIN symbols child ON child.name = h.child_name AND ${IS_CHILD_SQL}
+       WHERE NOT EXISTS (
+         SELECT 1 FROM member CROSS JOIN symbols version
+           ON version.name = member.name AND version.file_path = child.file_path
+             AND version.class_scope_id = child.class_scope_id)
+     )
+     SELECT s.file_path, s.class_scope_id FROM heirs CROSS JOIN symbols s ON s.id = heirs.id
+     WHERE EXISTS (
+       SELECT 1 FROM type_heritage h
+       WHERE h.child_file_path = s.file_path AND h.child_name = s.name
+         AND h.child_line_start = s.line_start AND h.relation = 'implements')`,
+  );
+  const ownVersions = db.query<{ classes: number }>(
+    `WITH RECURSIVE base AS (SELECT * FROM symbols WHERE id = ?),
+     below(id) AS (
+       SELECT own.id FROM base
+       CROSS JOIN symbols own ON own.name = base.parent_name AND own.file_path = base.file_path
+         AND own.kind IN ('class', 'interface')
+       UNION
+       SELECT child.id FROM below
+       CROSS JOIN type_heritage h ON h.base_symbol_id = below.id
+       CROSS JOIN symbols child ON child.name = h.child_name AND ${IS_CHILD_SQL}
+     )
+     SELECT COUNT(*) AS classes FROM (
+       SELECT 1 FROM below
+       CROSS JOIN symbols own ON own.id = below.id AND own.kind = 'class'
+       WHERE EXISTS (
+         SELECT 1 FROM base CROSS JOIN symbols version ON version.name = base.name
+         WHERE version.file_path = own.file_path AND version.class_scope_id = own.class_scope_id
+           AND version.id NOT IN (own.id, base.id))
+         AND NOT EXISTS (SELECT 1 FROM test_files t WHERE t.path = own.file_path)
+       LIMIT ?
+     )`,
   );
   const files = new Map<string, FileMembers>();
   const heritage = new Map<string, Heritage[]>();
@@ -274,6 +330,8 @@ export function createClassMembers(
       }
       return undefined;
     },
+    symbolIdOf: ({ file_path, class_scope_id }) =>
+      load(file_path).owners.get(class_scope_id)?.id,
     ownerNamed(filePath, name, scopeLocalId) {
       for (const owner of load(filePath).owners.values()) {
         if (owner.name === name && owner.scope_local_id === scopeLocalId) {
@@ -287,27 +345,38 @@ export function createClassMembers(
     findAbove: (owner, member) => searchAbove(owner, member, new Set()),
     replacedBy(filePath, symbolId) {
       const named = load(filePath).named.get(symbolId);
-      if (named === undefined || named.member.isPrivate) return [];
+      const typesOfObject = new Set<number>();
+      if (
+        named === undefined ||
+        named.member.isPrivate ||
+        named.member.name === "constructor"
+      ) {
+        return { members: [], typesOfObject };
+      }
       const { owner, member } = named;
       const relations = member.isStatic
         ? ["extends"]
         : ["extends", "implements"];
       const replaced = new Map<number, Member>();
       const seen = new Set<string>();
-      const pending = [owner];
+      const pending: Owner[] = member.isStatic
+        ? [owner]
+        : [owner, ...heirsWithInterface.all(symbolId)];
       for (const current of pending) {
         const key = ownerKey(current);
         if (seen.has(key)) continue;
         seen.add(key);
-        if (current !== owner) {
-          const found = ownMember(current, member);
-          if (found) replaced.set(found.id, found);
-        }
+        for (const { id } of declarations(current)) typesOfObject.add(id);
+        const found =
+          current === owner ? undefined : ownMember(current, member);
+        if (found) replaced.set(found.id, found);
         for (const base of above(current, relations)) {
           if (base) pending.push(base);
         }
       }
-      return [...replaced.values()];
+      return { members: [...replaced.values()], typesOfObject };
     },
+    hasMoreVersionsOutsideTests: (memberId, count) =>
+      ownVersions.get(memberId, count + 1)!.classes > count,
   };
 }
