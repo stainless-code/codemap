@@ -49,7 +49,7 @@ Substrate-shaped fix executor — reads the same row contract `--format diff-jso
 
 ### base index / `--base <ref>`
 
-The index of another commit, for `gate`, `changes` and `query`. The files of the commit are written to `<projectRoot>/.codemap/audit-cache/v<schema>.3-<sha>/` without touching the user's Git index or registering a worktree, and a copy of the project's index is updated to them (from nothing when [settings, schema or too many files differ](./architecture.md#base-from-the-finished-index)). The key is the resolved sha, so `origin/main` and its commit share one entry. At most 5 entries and 500 MiB are kept. Needs a Git repository. Engine: `withBaseIndex` in `application/base-index.ts`. Distinct from a **saved baseline** (`query --save-baseline`), which holds the rows of one query and needs no commit.
+The index of another commit, for `gate`, `changes` and `query`. The files of the commit are written to `<projectRoot>/.codemap/audit-cache/v<schema>.3-<sha>/` without touching the user's Git index or registering a worktree, and a copy of the project's index is updated to them (from nothing when [settings, schema or too many files differ](./architecture.md#an-index-made-from-another-one)). The key is the resolved sha, so `origin/main` and its commit share one entry. At most 5 entries and 500 MiB are kept. Needs a Git repository. Engine: `withBaseIndex` in `application/base-index.ts`. Distinct from a **saved baseline** (`query --save-baseline`), which holds the rows of one query and needs no commit.
 
 ### `async_calls` (table)
 
