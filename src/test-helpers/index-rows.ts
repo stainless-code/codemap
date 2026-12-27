@@ -12,6 +12,7 @@ const NOT_COMPARED = new Set(["meta", ...RECORDED_TABLES]);
 const TIMES_AND_PLACES = [
   "indexed_at",
   "files_listed_at",
+  "import_folders",
   "index_settings",
   "index_fingerprint",
   "project_root",

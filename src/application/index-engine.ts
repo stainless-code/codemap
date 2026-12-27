@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readFileSync, statSync } from "node:fs";
 import type { Stats } from "node:fs";
 import {
   basename,
@@ -75,6 +75,7 @@ import { filterRowsByChangedFiles } from "../git-changed";
 import { gitSpawnEnv } from "../git-env";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
+import type { ImportTarget } from "../import-places";
 import { PackageLoadError } from "../lazy-packages";
 import { createOwnPackages, packageNameOfSpecifier } from "../own-packages";
 import type { PackedFile } from "../packed-rows";
@@ -84,7 +85,11 @@ import {
   indexablePathStat,
   projectRelativePathFromResolved,
 } from "../path-containment";
-import { getRuntimeModuleResolver, isStylesheet } from "../resolver";
+import {
+  getRuntimeModuleResolver,
+  isDependencyPath,
+  isStylesheet,
+} from "../resolver";
 import type { ModuleResolver } from "../resolver";
 import {
   getCodemapConfig,
@@ -141,15 +146,19 @@ import {
   loadBarrels,
   withBarrels,
 } from "./heritage-resolver";
+import { compareImportFolders, lookAtImportFolders } from "./import-folders";
+import type { FoldersLook, ImportFolders } from "./import-folders";
 import { readMeta } from "./index-coverage";
 import { reportIndexProgress } from "./index-lock";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
+import { TIME_STEP_MS } from "./outer-files";
 import type { PhaseRecorder } from "./phase-recorder";
 import type { QueryBindValue } from "./query-engine";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
 import { getQueryRecipeGroup } from "./query-recipes";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
 import type { RecipeAction } from "./recipes-loader";
+import { createExternalImportCheck } from "./resolution-coverage";
 import { countFindings } from "./row-groups";
 import { haveTestGlobalsChanged } from "./test-globals";
 import { findTrackedExceptions } from "./tracked-exceptions";
@@ -410,14 +419,12 @@ export function normalizeTargets(
   ];
 }
 
-export const META_LEFT_OUT_FILES = "left_out_files";
 export const META_FILES_LISTED_AT = "files_listed_at";
-/** External: some file systems store times in steps of two seconds. */
-const FOLDER_TIME_STEP_MS = 2_000;
 
 export interface IndexedFilesLook {
   files: { path: string; last_modified: number; mtime: number | undefined }[];
   folderChangedAt(folder: string): number | undefined;
+  importFolders: FoldersLook;
 }
 
 /**
@@ -473,7 +480,8 @@ export function lookAtIndexedFiles(
       last_modified,
       mtime: timeOf(path),
     }));
-  return { files, folderChangedAt };
+  const importFolders = lookAtImportFolders(db, root);
+  return { files, folderChangedAt, importFolders };
 }
 
 function spellGitFiles(
@@ -491,7 +499,7 @@ function spellGitFiles(
       const time = folderChangedAt(folder);
       result =
         time !== undefined &&
-        time < listedAt - FOLDER_TIME_STEP_MS &&
+        time < listedAt - TIME_STEP_MS &&
         (folder === "" || isUnchanged(folderOf(folder)));
       unchanged.set(folder, result);
     }
@@ -516,28 +524,23 @@ function findNewFiles(
   config: ResolvedCodemapConfig,
   tree: GitTree,
   indexed: ReadonlySet<string>,
-  leftOut: string[],
 ): string[] {
   const { root, include, excludeTrackedDirNames } = config;
   const safeDirs = new Set<string>();
   const isIncluded = includeMatcher(include);
   if (isIncluded === undefined) {
-    return collectFiles({
-      config,
-      bundled: leftOut,
-      gitFiles: tree.files,
-    }).filter((path) => !indexed.has(path));
+    return collectFiles({ config, gitFiles: tree.files }).filter(
+      (path) => !indexed.has(path),
+    );
   }
-  return [...tree.files].filter((path) => {
-    const isNew =
+  return [...tree.files].filter(
+    (path) =>
       !indexed.has(path) &&
       isIncluded(path) &&
       !isPathExcluded(path, excludeTrackedDirNames) &&
-      indexablePathStat(root, path, safeDirs)?.isFile() === true;
-    if (!isNew || !isBundledFile(config, path)) return isNew;
-    leftOut.push(path);
-    return false;
-  });
+      indexablePathStat(root, path, safeDirs)?.isFile() === true &&
+      !isBundledFile(config, path),
+  );
 }
 
 export type ChangedSourceCache = Map<string, { source: string; hash: string }>;
@@ -573,9 +576,9 @@ export interface ChangedFiles {
   sourceCache: ChangedSourceCache;
   /** Existing `files.content_hash` map (all indexed paths) — reused by indexFiles to skip its own getAllFileHashes call; read when first used. */
   readonly existingHashes: Map<string, string>;
-  leftOut?: string[];
   unreadable?: UnreadableFile[];
   touched?: TouchedFile[];
+  importFolders?: ImportFolders | undefined;
 }
 
 const META_PROJECT_ROOT = "project_root";
@@ -601,11 +604,10 @@ export function getChangedFiles(
     const diffDeletedFromCommit: string[] = [];
     let diffFiles: string[] = [];
     let snapshotPaths: Set<string> | undefined;
-    const leftOut: string[] = [];
     if (isExtractedCommit || lastCommit === "") {
       if (!isExtractedCommit && getCurrentCommit(root) !== "") return null;
       snapshotPaths = new Set(
-        collectFiles({ config: resolved, isExtractedCommit, bundled: leftOut }),
+        collectFiles({ config: resolved, isExtractedCommit }),
       );
     } else {
       tree ??= readGitTree(resolved);
@@ -676,7 +678,7 @@ export function getChangedFiles(
       indexablePathStat(root, path, safeDirs);
     const ignored = new Set<string>();
     if (tree !== undefined) {
-      for (const path of findNewFiles(resolved, tree, indexed, leftOut)) {
+      for (const path of findNewFiles(resolved, tree, indexed)) {
         candidates.add(path);
       }
       for (const path of [...indexed, ...candidates]) {
@@ -750,6 +752,14 @@ export function getChangedFiles(
     const deletedIndexed = [...deleted].filter((path) => indexed.has(path));
     const existingPaths = indexed;
     for (const path of deletedIndexed) existingPaths.delete(path);
+    const next = new Set(changed);
+    const importFolders = isMoved
+      ? undefined
+      : compareImportFolders(
+          root,
+          look.importFolders,
+          (path) => existingPaths.has(path) || next.has(path),
+        );
 
     return {
       changed,
@@ -759,9 +769,9 @@ export function getChangedFiles(
       get existingHashes() {
         return existingHashes();
       },
-      leftOut,
       unreadable,
       touched,
+      importFolders,
     };
   } catch {
     return null;
@@ -837,21 +847,17 @@ function refreshUnchangedModuleEdges(
   removedPaths: string[],
   addedPaths: Set<string>,
   indexedPaths: Set<string>,
-  leftOutAdded: ReadonlySet<string>,
   isMoved: boolean,
+  outside: OutsideChange,
   { config, resolver }: IndexContext,
-): string[] {
+): { changed: string[]; resolved: string[] } {
   const { root } = config;
   const changed = new Set<string>();
+  const resolved = new Set<string>();
   for (const path of removedPaths) {
-    const onDisk = existsSync(join(root, path)) && isBundledFile(config, path);
     for (const sql of [
-      ...(onDisk
-        ? []
-        : [
-            "UPDATE imports SET resolved_path = NULL WHERE resolved_path = ? RETURNING file_path",
-            "UPDATE dynamic_imports SET resolved_path = NULL WHERE resolved_path = ? RETURNING file_path",
-          ]),
+      "UPDATE imports SET resolved_path = NULL WHERE resolved_path = ? RETURNING file_path",
+      "UPDATE dynamic_imports SET resolved_path = NULL WHERE resolved_path = ? RETURNING file_path",
       "DELETE FROM dependencies WHERE to_path = ? RETURNING from_path AS file_path",
     ]) {
       for (const row of db.query<{ file_path: string }>(sql).all(path)) {
@@ -869,13 +875,16 @@ function refreshUnchangedModuleEdges(
   const isChangedPackage = (specifier: string): boolean =>
     changedPackages.has(packageNameOfSpecifier(specifier));
   const resolveLocal = resolver.createLocalModuleResolver(isChangedPackage);
-  const canLeadElsewhere = (file: string, specifier: string): boolean =>
-    isMoved || isStylesheet(file) || isChangedPackage(specifier);
+  const isIndexed = (path: string | null): boolean =>
+    path !== null && indexedPaths.has(path);
+  const isAffected = createOutsideCheck(outside, resolver, isIndexed);
+  const isExternal = createExternalImportCheck(config);
+  const haveFilesMoved = addedPaths.size > 0 || removedPaths.length > 0;
   for (const { candidates, update, resolve } of [
     {
       candidates: `SELECT id, file_path, source, resolved_path, kind FROM imports`,
       update: "UPDATE imports SET resolved_path = ? WHERE id = ?",
-      resolve: isMoved ? resolver.resolveModuleSpecifier : resolveLocal,
+      resolve: resolveLocal,
     },
     {
       candidates: `SELECT id, file_path, source_text AS source, resolved_path, 'import' AS kind FROM dynamic_imports
@@ -895,52 +904,57 @@ function refreshUnchangedModuleEdges(
       .all();
     for (const row of rows) {
       if (parsedPaths.has(row.file_path)) continue;
+      const before = row.resolved_path;
+      const leadsAnywhere = isMoved || isAffected(row);
+      if (!leadsAnywhere && !haveFilesMoved) continue;
+      const canLeadElsewhere =
+        leadsAnywhere ||
+        isStylesheet(row.file_path) ||
+        isChangedPackage(row.source);
       const canMove =
-        row.resolved_path === null ||
-        addedPaths.size > 0 ||
-        leftOutAdded.size > 0 ||
-        canLeadElsewhere(row.file_path, row.source);
+        canLeadElsewhere || before === null || addedPaths.size > 0;
       if (!canMove) continue;
-      const target = resolve(join(root, row.file_path), row.source, row.kind);
-      if (canLeadElsewhere(row.file_path, row.source)) {
-        const isNewEdge = target !== null && addedPaths.has(target);
-        if (target === row.resolved_path && !isNewEdge) continue;
-      } else if (
-        !target ||
-        !(
-          (row.resolved_path === null ? indexedPaths : addedPaths).has(
-            target,
-          ) || leftOutAdded.has(target)
-        )
-      ) {
+      if (leadsAnywhere) resolved.add(row.file_path);
+      const target = (
+        leadsAnywhere ? resolver.resolveModuleSpecifier : resolve
+      )(join(root, row.file_path), row.source, row.kind);
+      const isNewEdge = target !== null && addedPaths.has(target);
+      if (target === before && !isNewEdge) continue;
+      if (!canLeadElsewhere && !isNewEdge && (before ?? target) !== target) {
         continue;
       }
-      if (target !== row.resolved_path) db.run(update, [target, row.id]);
-      changed.add(row.file_path);
+      if (target !== before) {
+        db.run(update, [target, row.id]);
+        resolved.add(row.file_path);
+      }
+      const isSeenByOthers =
+        isIndexed(before) ||
+        isIndexed(target) ||
+        isExternal(row) !== isExternal({ ...row, resolved_path: target });
+      if (isSeenByOthers) changed.add(row.file_path);
     }
   }
 
   for (const row of db
-    .query<{
-      file_path: string;
-      re_export_source: string;
-      re_export_resolved_path: string | null;
-    }>(
-      `SELECT DISTINCT file_path, re_export_source, re_export_resolved_path FROM exports
-       WHERE is_re_export = 1 AND re_export_source <> ''`,
+    .query<ImportTarget>(
+      `SELECT DISTINCT file_path, re_export_source AS source, re_export_resolved_path AS resolved_path
+       FROM exports WHERE is_re_export = 1 AND re_export_source <> ''`,
     )
     .all()) {
     if (parsedPaths.has(row.file_path)) continue;
+    const leadsAnywhere = isMoved || isAffected(row);
+    if (!leadsAnywhere && !haveFilesMoved) continue;
+    if (leadsAnywhere) resolved.add(row.file_path);
     const target = resolveIndexedReExport(
       join(root, row.file_path),
-      row.re_export_source,
+      row.source,
       indexedPaths,
       resolver,
     );
-    if (target === row.re_export_resolved_path) continue;
+    if (target === row.resolved_path) continue;
     db.run(
       "UPDATE exports SET re_export_resolved_path = ? WHERE file_path = ? AND re_export_source = ? AND is_re_export = 1",
-      [target, row.file_path, row.re_export_source],
+      [target, row.file_path, row.source],
     );
     changed.add(row.file_path);
   }
@@ -969,7 +983,40 @@ function refreshUnchangedModuleEdges(
       [file],
     );
   }
-  return [...changed];
+  return { changed: [...changed], resolved: [...resolved, ...changed] };
+}
+
+export interface OutsideChange {
+  folders?: Pick<ImportFolders, "known" | "changed"> | undefined;
+  hasInstalled: boolean;
+}
+
+export function hasOutsideChange({
+  folders,
+  hasInstalled,
+}: OutsideChange): boolean {
+  return hasInstalled || (folders !== undefined && folders.changed.size > 0);
+}
+
+function createOutsideCheck(
+  { folders, hasInstalled }: OutsideChange,
+  resolver: ModuleResolver,
+  isIndexed: (path: string | null) => boolean,
+) {
+  const foldersOf = folders?.changed.size
+    ? resolver.createImportFolders()
+    : undefined;
+  return (row: ImportTarget): boolean => {
+    const { resolved_path } = row;
+    const canBeInstalled =
+      resolved_path === null || isDependencyPath(resolved_path);
+    if (hasInstalled && canBeInstalled) return true;
+    if (folders === undefined || foldersOf === undefined) return false;
+    const { known, changed } = folders;
+    return [...foldersOf(row, isIndexed(resolved_path))].some(
+      (folder) => changed.has(folder) || !known.has(folder),
+    );
+  };
 }
 
 function resolveIndexedReExport(
@@ -1244,6 +1291,8 @@ export function fetchTableStats(db: CodemapDatabase): IndexTableStats {
 
 interface UpdateScope {
   parsed: string[];
+  resolved: string[];
+  removed: string[];
   bindings: string[];
   heritage: string[];
   calls: string[];
@@ -1258,6 +1307,8 @@ interface UpdateScope {
 export interface IndexFilesResult extends Omit<IndexRunStats, "stats"> {
   stats?: IndexTableStats | undefined;
   importsChanged: boolean;
+  resolvedFiles: string[];
+  removedFiles: string[];
 }
 
 export async function indexFiles(
@@ -1272,7 +1323,7 @@ export async function indexFiles(
     sourceCache?: ChangedSourceCache;
     existingHashes?: Map<string, string>;
     deletedPaths?: string[];
-    leftOut?: { added: readonly string[]; gone: readonly string[] };
+    outside?: OutsideChange;
     batchFiles?: number;
   },
   context = runtimeIndexContext(),
@@ -1431,18 +1482,12 @@ export async function indexFiles(
           .map((parsed) => parsed.relPath),
       ]),
     ].filter((path) => existingHashes.has(path) && !parsedPaths.has(path));
-    // One that is indexed again is gone from the left-out files, not from disk.
-    removedPaths.push(
-      ...(options?.leftOut?.gone ?? []).filter(
-        (path) => !parsedPaths.has(path),
-      ),
-    );
-    const leftOutAdded = new Set(options?.leftOut?.added);
+    const { outside = { hasInstalled: false } } = options ?? {};
+    const isOutsideChanged = hasOutsideChange(outside);
     const addedPaths = new Set(
       [...parsedPaths].filter((path) => !existingHashes.has(path)),
     );
-    const fileSetChanged =
-      removedPaths.length > 0 || addedPaths.size > 0 || leftOutAdded.size > 0;
+    const fileSetChanged = removedPaths.length > 0 || addedPaths.size > 0;
     // Files can come and go without this process noticing: in ignored folders,
     // in `node_modules`, or indexed by another process.
     resolver.refreshModuleResolution();
@@ -1512,21 +1557,21 @@ export async function indexFiles(
       phases?.enter("other");
       indexed += inserted.indexed;
       unreadable.push(...inserted.unreadable);
-      return fileSetChanged || isMoved
+      return fileSetChanged || isMoved || isOutsideChanged
         ? refreshUnchangedModuleEdges(
             db,
             parsedPaths,
             removedPaths,
             addedPaths,
             indexedPaths,
-            leftOutAdded,
             isMoved,
+            outside,
             context,
           )
-        : [];
+        : { changed: [], resolved: [] };
     });
 
-    const refreshedModulePaths = transaction();
+    const { changed: refreshedModulePaths, resolved } = transaction();
     warnUnreadableFiles(unreadable);
     const changedModulePaths = [
       ...changedBindingPaths,
@@ -1566,6 +1611,8 @@ export async function indexFiles(
     const own = [...changedModulePaths, ...filesImportingNames(db, seenByName)];
     update = {
       parsed: [...parsedPaths],
+      resolved: [...parsedPaths, ...resolved],
+      removed: removedPaths,
       bindings: [
         ...new Set([...oldBindingPaths, ...own, ...expand(seenByAll)]),
       ],
@@ -1581,6 +1628,8 @@ export async function indexFiles(
         filesMoved || changes.some(({ movedNames }) => movedNames.size > 0),
       imports:
         filesMoved ||
+        isMoved ||
+        isOutsideChanged ||
         changes.some(({ specifiersChanged }) => specifiersChanged),
     };
   }
@@ -1719,6 +1768,8 @@ export async function indexFiles(
     fullRebuild,
     stats,
     importsChanged: update?.imports !== false,
+    resolvedFiles: update?.resolved ?? safeFilePaths,
+    removedFiles: update?.removed ?? [],
   };
 }
 
@@ -1751,6 +1802,7 @@ export async function targetedReindex(
   quiet?: boolean,
   context = runtimeIndexContext(),
   phases?: PhaseRecorder,
+  outside?: OutsideChange,
 ) {
   const startTime = performance.now();
   createSchema(db);
@@ -1779,7 +1831,7 @@ export async function targetedReindex(
     targetFiles,
     false,
     existingPaths,
-    { quiet, phases, deletedPaths: respelled },
+    { quiet, phases, deletedPaths: respelled, ...(outside && { outside }) },
     context,
   );
 }

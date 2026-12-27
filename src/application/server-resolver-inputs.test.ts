@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { mkdirSync, realpathSync, renameSync } from "node:fs";
+import { mkdirSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { writeProjectFiles } from "../test-helpers/git-repo";
+import { initGitRepository, writeProjectFiles } from "../test-helpers/git-repo";
 import { serverClients } from "../test-helpers/server-clients";
 import type { Ask } from "../test-helpers/server-clients";
 import { tempDirs } from "../test-helpers/temp-dirs";
@@ -101,5 +101,45 @@ describe.each<[string, (root: string) => Promise<Ask>]>([
     mkdirSync(join(folder, "gone"));
     renameSync(join(root, "config"), join(folder, "gone/config"));
     await expectImport(ask, "moved/user.ts", []);
+  }, 60_000);
+
+  it("a file outside the index right away", async () => {
+    const root = tempDir("codemap-server-outside-");
+    initGitRepository(root);
+    writeProjectFiles(root, {
+      ".gitignore": "src/gen/\n",
+      "src/a.ts": 'import "./x.scss";\nimport { g } from "./gen/g";\ng;\n',
+      "src/b.ts": 'import { d } from "./dist/d";\nd;\n',
+    });
+    const ask = await start(root);
+    const targets = async () => {
+      const rows = JSON.parse(
+        await ask("query", {
+          sql: "SELECT source, resolved_path FROM imports ORDER BY source",
+        }),
+      ) as { source: string; resolved_path: string | null }[];
+      return rows.map(({ resolved_path }) => resolved_path);
+    };
+    const DIST = "src/dist/d.ts";
+    const GEN = "src/gen/g.ts";
+    const SCSS = "src/x.scss";
+    const write = (path: string) => writeProjectFiles(root, { [path]: "" });
+    const remove = (path: string) =>
+      rmSync(join(root, path), { recursive: true });
+
+    expect(await targets()).toEqual([null, null, null]);
+    for (let round = 0; round < 3; round++) {
+      write(GEN);
+      expect(await targets()).toEqual([null, GEN, null]);
+      write(SCSS);
+      expect(await targets()).toEqual([null, GEN, SCSS]);
+      write(DIST);
+      expect(await targets()).toEqual([DIST, GEN, SCSS]);
+      remove("src/gen");
+      expect(await targets()).toEqual([DIST, null, SCSS]);
+      remove(SCSS);
+      remove("src/dist");
+      expect(await targets()).toEqual([null, null, null]);
+    }
   }, 60_000);
 });

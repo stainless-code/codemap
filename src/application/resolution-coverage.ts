@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import type { CodemapDatabase, ImportRow } from "../db";
 import { getMeta, setMeta } from "../db";
 import { createOwnPackages } from "../own-packages";
-import { isStylesheet } from "../resolver";
+import { isDependencyPath, isStylesheet } from "../resolver";
 import { getProjectRoot, getTsconfigPath } from "../runtime";
 import { createTsconfigReader } from "../tsconfig";
 
@@ -125,7 +125,7 @@ export function createExternalImportCheck(
   const ownPackages = root === null ? undefined : createOwnPackages(root);
 
   return ({ file_path, source, resolved_path }) => {
-    if (resolved_path !== null) return isDependencyInstallPath(resolved_path);
+    if (resolved_path !== null) return isDependencyPath(resolved_path);
     return root !== null && isStylesheet(file_path)
       ? isExternalCssImport(source, join(root, file_path))
       : isExternalImportSpecifier(source, {
@@ -155,10 +155,6 @@ function topCounts(counts: Map<string, number>): UnresolvedSpecifier[] {
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, TOP_UNRESOLVED_LIMIT)
     .map(([specifier, count]) => ({ specifier, count }));
-}
-
-function isDependencyInstallPath(relativePath: string): boolean {
-  return /(^|\/)node_modules\//.test(relativePath);
 }
 
 export function readResolutionCoverage(

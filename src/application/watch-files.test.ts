@@ -571,28 +571,37 @@ describe("an import of a file that the watcher doesn't report", () => {
       closeDb(db);
     }
   };
-  const editUser = async () => {
-    write(
-      "src/user.ts",
-      `import { g } from "../gen/g";\nexport const user = g; // ${Math.random()}\n`,
-    );
-    await settled();
-  };
+  const use = 'import { g } from "../gen/g";\nexport const user = g;\n';
 
-  it("leads there after the next edit, and nowhere once it is gone", async () => {
+  it("leads there once the file is there, and nowhere once it is gone", async () => {
     Bun.spawnSync(["git", "init", "-q"], { cwd: root });
     write(".gitignore", ".codemap/\ngen/\n");
     await start();
-    await editUser();
+    write("src/user.ts", use);
+    await settled();
     expect(target()).toBeNull();
 
     write("gen/g.ts", "export const g = 1;\n");
-    await editUser();
+    await settled();
     expect(target()).toBe("gen/g.ts");
 
     rmSync(at("gen"), { recursive: true });
-    await editUser();
+    await settled();
     expect(target()).toBeNull();
+  }, 20_000);
+
+  it("reads no indexed file again when others come, and does nothing when they change", async () => {
+    write("src/user.ts", use);
+    write("gen/g.png", "");
+    await start({ config: { excludeDirNames: ["gen"] } });
+    for (let i = 0; i < 20; i++) write(`gen/${i}.png`, "");
+    await settled();
+    expect(new Set(needlessChanges())).toEqual(new Set(["./"]));
+
+    batches = [];
+    write("gen/0.png", "changed");
+    await settled();
+    expect(needlessChanges()).toEqual([]);
   }, 20_000);
 });
 
