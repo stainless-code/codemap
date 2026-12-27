@@ -212,17 +212,13 @@ describe.each([
   );
 
   it(
-    "are left out of node and explore",
+    "are left out of explore",
     () => {
-      for (const command of ["node", "explore"]) {
-        const rows = Object.values(
-          json<Record<string, unknown>>(command, "render"),
-        ).flatMap((value) => (Array.isArray(value) ? value : []));
-        const calledBy = rows
-          .filter((row: Neighbour) => row.edge === "called_by")
-          .map((row: Neighbour) => row.name);
-        expect(calledBy, command).toEqual(["draw"]);
-      }
+      const { rows } = json<{ rows: Neighbour[] }>("explore", "render");
+      const calledBy = rows
+        .filter((row) => row.edge === "called_by")
+        .map((row) => row.name);
+      expect(calledBy).toEqual(["draw"]);
     },
     LIMIT_MS,
   );

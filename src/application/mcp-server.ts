@@ -35,7 +35,6 @@ import type { McpToolName } from "./mcp-tool-allowlist";
 import { withToolAnnotations } from "./mcp-tool-annotations";
 import { buildRecipeScope, listQueryRecipeCatalog } from "./query-recipes";
 import {
-  decodeEscapes,
   listFixedResources,
   readResource,
   readResourceGuarded,
@@ -58,7 +57,6 @@ import {
   affectedArgsSchema,
   withAnyIndex,
   applyArgsSchema,
-  applyRowsArgsSchema,
   changesArgsSchema,
   gateArgsSchema,
   contextArgsSchema,
@@ -68,7 +66,6 @@ import {
   handleVerify,
   dropBaselineArgsSchema,
   handleApply,
-  handleApplyRows,
   handleChanges,
   handleAffected,
   handleContext,
@@ -77,9 +74,7 @@ import {
   exploreArgsSchema,
   handleExplore,
   handleImpact,
-  handleNode,
   handleTrace,
-  nodeArgsSchema,
   traceArgsSchema,
   handleListBaselines,
   handleQuery,
@@ -90,7 +85,6 @@ import {
   handleSaveBaseline,
   handleSearch,
   handleShow,
-  handleSnippet,
   impactArgsSchema,
   ingestCoverageArgsSchema,
   listBaselinesArgsSchema,
@@ -100,7 +94,6 @@ import {
   saveBaselineArgsSchema,
   searchArgsSchema,
   showArgsSchema,
-  snippetArgsSchema,
 } from "./tool-handlers";
 import type { PreparedToolResult } from "./tool-handlers";
 import {
@@ -212,15 +205,12 @@ export function createMcpServer(opts: ServerOpts): McpServer {
     registerIngestCoverageTool(server, opts),
   );
   maybeRegister("show", () => registerShowTool(server, opts));
-  maybeRegister("snippet", () => registerSnippetTool(server, opts));
   maybeRegister("impact", () => registerImpactTool(server));
   maybeRegister(CHANGE_FACTS, () => registerChangesTool(server, opts));
   maybeRegister("affected", () => registerAffectedTool(server, opts));
   maybeRegister("trace", () => registerTraceTool(server, opts));
   maybeRegister("explore", () => registerExploreTool(server, opts));
-  maybeRegister("node", () => registerNodeTool(server, opts));
   maybeRegister("apply", () => registerApplyTool(server, opts));
-  maybeRegister("apply_rows", () => registerApplyRowsTool(server, opts));
   maybeRegister("decision_surface", () =>
     registerDecisionSurfaceTool(server, opts),
   );
@@ -406,7 +396,7 @@ function registerShowTool(server: McpServer, opts: ServerOpts): void {
     "show",
     withToolAnnotations("show", {
       description:
-        "Look up symbol(s) by exact name or field-qualified `query` search; returns {matches: [{name, kind, file_path, line_start, line_end, signature, ...}], disambiguation?, warning?}. Fast tier: exact `name` (optional `kind`, `in` filters) or `query` with lone `name:Token` (no % wildcard, no other query fields) uses equality index (`name = ?`). Slow tier: `name:` with `%` as wildcard (`name:Auth%`, `name:%Auth`, `name:%Auth%`; `_` is itself), multi-field query, or free text (name LIKE or source_fts with with_fts when indexed — FTS matches file bodies and returns every symbol in matching files). Use `snippet` for source text; use `query` tool for arbitrary SQL.",
+        "Look up symbol(s) by exact name or field-qualified `query` search; returns {matches: [{name, kind, file_path, line_start, line_end, signature, ...}], disambiguation?, warning?}. Fast tier: exact `name` (optional `kind`, `in` filters) or `query` with lone `name:Token` (no % wildcard, no other query fields) uses equality index (`name = ?`). Slow tier: `name:` with `%` as wildcard (`name:Auth%`, `name:%Auth`, `name:%Auth%`; `_` is itself), multi-field query, or free text (name LIKE or source_fts with with_fts when indexed — FTS matches file bodies and returns every symbol in matching files). `source: true` adds to each match its code from disk (`source`), `stale` (the file changed since it was indexed, so the lines may have moved) and `missing` (the file is gone).",
       inputSchema: showArgsSchema,
     }),
     async (args) => wrapToolResult(await handleShow(args, opts.root)),
@@ -423,18 +413,6 @@ function registerSearchTool(server: McpServer): void {
     }),
     async (args, { signal }) =>
       wrapToolResult(await runServerCall(signal, () => handleSearch(args))),
-  );
-}
-
-function registerSnippetTool(server: McpServer, opts: ServerOpts): void {
-  server.registerTool(
-    "snippet",
-    withToolAnnotations("snippet", {
-      description:
-        "Same lookup tiers as `show` (fast: exact `name` with optional `kind`/`in`, or lone `name:Token` without `%` → equality index; slow: `name:` with `%` as wildcard, multi-field query, or free text with optional `with_fts` — FTS matches file bodies and returns every symbol in matching files) but each match carries `source` (file lines from disk at line_start..line_end) plus `stale` (true when content_hash drifted since indexing — line range may have shifted; agent decides whether to act or re-index) and `missing` (true when file is gone). Returns `{matches, disambiguation?, warning?}`; source/stale/missing are additive fields on each match.",
-      inputSchema: snippetArgsSchema,
-    }),
-    async (args) => wrapToolResult(await handleSnippet(args, opts.root)),
   );
 }
 
@@ -491,22 +469,10 @@ function registerExploreTool(server: McpServer, opts: ServerOpts): void {
     "explore",
     withToolAnnotations("explore", {
       description:
-        "Callers, callees and neighbouring files of several symbols, with source. Same walk as `impact`. Args: names (non-empty array), depth? (default 1, 0 = unbounded), kind? (of the neighbours), budget_chars? (limits the whole answer; default 45k/30k/18k characters by repo size). Returns {names, rows: [{symbol, name, edge, depth, kind, file_path, line_start, line_end, signature}], snippets, truncated, truncation?, warning?}. Without a definition in the index a row has no kind and names the file of the call. When the answer is cut, `truncation.message` says how much is missing; `impact` lists all callers.",
+        "One or more symbols with their source, callers, callees and neighbouring files. Same walk as `impact`. Args: names (non-empty array), in? (file or folder of the definitions), depth? (default 1, 0 = unbounded), kind? (of the neighbours), budget_chars? (limits the whole answer; default 45k/30k/18k characters by repo size). Returns {names, rows: [{symbol, name, edge, depth, kind, file_path, line_start, line_end, signature}], snippets, truncated, truncation?, warning?}. Without a definition in the index a row has no kind and names the file of the call. When the answer is cut, `truncation.message` says how much is missing; `impact` lists all callers.",
       inputSchema: exploreArgsSchema,
     }),
     async (args) => wrapToolResult(await handleExplore(args, opts.root)),
-  );
-}
-
-function registerNodeTool(server: McpServer, opts: ServerOpts): void {
-  server.registerTool(
-    "node",
-    withToolAnnotations("node", {
-      description:
-        "One symbol: its definition (`center`, as in `show`), direct callers and callees (same walk as `impact`), the files around it, and optional source. Args: name, kind? (of the definition), in? (file or folder of the definition), include_snippets (default false), budget_chars? (limits the whole answer; default 45k/30k/18k characters by repo size). Returns {center, neighborhood, snippets, truncated, truncation?, warning?}. When the answer is cut, `truncation.message` says how much is missing; `impact` lists all callers.",
-      inputSchema: nodeArgsSchema,
-    }),
-    async (args) => wrapToolResult(await handleNode(args, opts.root)),
   );
 }
 
@@ -515,25 +481,13 @@ function registerApplyTool(server: McpServer, opts: ServerOpts): void {
     "apply",
     withToolAnnotations("apply", {
       description:
-        "Apply the diff hunks a recipe describes (one per row of {file_path, line_start, before_pattern, after_pattern}) to disk. Substrate-shaped fix executor — recipe SQL is the synthesis surface, codemap executes. Args: recipe (id), params (k=v map for parametrised recipes), dry_run (preview only; phase-1 validates against current disk; no file is written), yes (required for the write path — non-TTY transports always need explicit consent; mutually exclusive with dry_run), force (bypass auto_fixable / apply.autoApplyRecipes gates), until_empty (fixpoint: dry-run probe → apply → reindex touched files → repeat; adds passes + terminated_by), max_passes (cap for until_empty; default 10), commit_message (git add touched files + commit after clean apply; refused before writing when a touched file has uncommitted changes). Result envelope (same shape across modes): {mode: 'dry-run'|'apply', applied: bool, files: [{file_path, rows_applied, warnings?}], conflicts: [{file_path, line_start, before_pattern, actual_at_line, reason}], summary: {files, files_modified, rows, rows_applied, conflicts, files_with_conflicts}}; fixpoint runs add passes + terminated_by ∈ {empty, cap, conflicts, complete}. Q2 (c) all-or-nothing — any conflict aborts the whole run before any file is touched.",
+        "Apply diff hunks ({file_path, line_start, before_pattern, after_pattern}) to disk, either those a recipe describes (one per row) or your own. Args: recipe (id) or rows (array of hunks, plus optional if_hash, and signal_id + evidence_hash to anchor a row to a decision surface — an anchored row is refused when its evidence no longer matches the index), dry_run (preview only; phase-1 validates against current disk; no file is written), yes (required for the write path — non-TTY transports always need explicit consent; mutually exclusive with dry_run). With recipe only: params (k=v map for parametrised recipes), force (bypass auto_fixable / apply.autoApplyRecipes gates), until_empty (fixpoint: dry-run probe → apply → reindex touched files → repeat; adds passes + terminated_by), max_passes (cap for until_empty; default 10), commit_message (git add touched files + commit after clean apply; refused before writing when a touched file has uncommitted changes). Result envelope (same shape across modes): {mode: 'dry-run'|'apply', applied: bool, files: [{file_path, rows_applied, warnings?}], conflicts: [{file_path, line_start, before_pattern, actual_at_line, reason}], summary: {files, files_modified, rows, rows_applied, conflicts, files_with_conflicts}}; fixpoint runs add passes + terminated_by ∈ {empty, cap, conflicts, complete}. Q2 (c) all-or-nothing — any conflict aborts the whole run before any file is touched.",
       inputSchema: applyArgsSchema,
     }),
     async (args, { signal }) =>
       wrapToolResult(
         await runServerCall(signal, () => handleApply(args, opts.root)),
       ),
-  );
-}
-
-function registerApplyRowsTool(server: McpServer, opts: ServerOpts): void {
-  server.registerTool(
-    "apply_rows",
-    withToolAnnotations("apply_rows", {
-      description:
-        "Apply explicit diff rows (agent-in-the-loop) — same phase-1/2 engine as `apply` but rows are supplied directly instead of from recipe SQL. Args: rows (array of {file_path, line_start, before_pattern, after_pattern}, plus optional if_hash, and signal_id + evidence_hash to anchor a row to a decision surface — an anchored row is refused when its evidence no longer matches the index), dry_run, yes (required for writes).",
-      inputSchema: applyRowsArgsSchema,
-    }),
-    async (args) => wrapToolResult(await handleApplyRows(args, opts.root)),
   );
 }
 
@@ -603,50 +557,6 @@ function registerResources(server: McpServer): void {
       );
       return resourceResult(uri.toString(), payload, "file");
     },
-  );
-
-  const readSymbol = async (
-    uri: URL,
-    variables: { [key: string]: string | string[] },
-  ) => {
-    if (String(variables.name).includes("?")) {
-      return resourceResult(
-        uri.toString(),
-        await readResourceGuarded(uri.toString()),
-        "symbol",
-      );
-    }
-    const name = decodeEscapes(String(variables.name));
-    const inPath =
-      variables.in === undefined
-        ? undefined
-        : decodeEscapes(String(variables.in));
-    const resourceUri =
-      inPath !== undefined && inPath.length > 0
-        ? `codemap://symbols/${encodeURIComponent(name)}?in=${encodeURIComponent(inPath)}`
-        : `codemap://symbols/${encodeURIComponent(name)}`;
-    return resourceResult(
-      uri.toString(),
-      await readResourceGuarded(resourceUri),
-      "symbol",
-    );
-  };
-  const symbolConfig = {
-    description:
-      "Symbol lookup by exact name. Returns {matches, disambiguation?} envelope. Optional `?in=<path-prefix>` filter (mirrors `show --in`). Reads live (no caching).",
-    mimeType: "application/json",
-  };
-  server.registerResource(
-    "symbol",
-    new ResourceTemplate("codemap://symbols/{name}{?in}", { list: undefined }),
-    symbolConfig,
-    readSymbol,
-  );
-  server.registerResource(
-    "symbol-plain",
-    new ResourceTemplate("codemap://symbols/{name}", { list: undefined }),
-    symbolConfig,
-    readSymbol,
   );
 }
 

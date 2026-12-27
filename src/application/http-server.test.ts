@@ -583,7 +583,7 @@ describe("http-server — POST /tool/{other tools}", () => {
     const r = await postTool(serverHandle.port, "context", {});
     expect(r.status).toBe(200);
     expect(r.json.map_id).toMatch(/^[0-9a-f]{16}$/);
-    expect(r.json.codebase_map?.cli_entry_hints?.length).toBe(11);
+    expect(r.json.codebase_map?.cli_entry_hints?.length).toBe(10);
   });
 
   it("context omits map fields when include_codebase_map is false", async () => {
@@ -605,12 +605,21 @@ describe("http-server — POST /tool/{other tools}", () => {
     expect(r.json.matches[0].name).toBe("foo");
   });
 
-  it("snippet returns matches with source/stale/missing fields", async () => {
+  it("show adds the source only when asked", async () => {
     serverHandle = await startServer();
-    const r = await postTool(serverHandle.port, "snippet", { name: "foo" });
-    expect(r.status).toBe(200);
-    expect(r.json.matches[0]).toHaveProperty("stale");
-    expect(r.json.matches[0]).toHaveProperty("missing");
+    const { port } = serverHandle;
+    const plain = await postTool(port, "show", { name: "foo" });
+    const full = await postTool(port, "show", { name: "foo", source: true });
+    expect(plain.json.matches[0]).not.toHaveProperty("source");
+    expect(plain.json.matches[0]).not.toHaveProperty("stale");
+    expect(full.json.matches).toEqual([
+      {
+        ...plain.json.matches[0],
+        source: "export const A = 1;\n",
+        stale: false,
+        missing: false,
+      },
+    ]);
   });
 
   it("show with query fast tier returns exact name matches", async () => {
@@ -671,7 +680,7 @@ describe("http-server — POST /tool/{other tools}", () => {
     expect(r.json.warning).toContain("source_fts is empty");
   });
 
-  it("snippet with query returns source for matches", async () => {
+  it("show with query and source returns the source of the matches", async () => {
     const db = openDb();
     try {
       db.run(
@@ -682,8 +691,9 @@ describe("http-server — POST /tool/{other tools}", () => {
       closeDb(db);
     }
     serverHandle = await startServer();
-    const r = await postTool(serverHandle.port, "snippet", {
+    const r = await postTool(serverHandle.port, "show", {
       query: "kind:class name:Auth",
+      source: true,
     });
     expect(r.status).toBe(200);
     expect(r.json.matches).toHaveLength(1);
@@ -947,20 +957,10 @@ describe("http-server — POST /tool/{other tools}", () => {
     expect(r.status).toBe(200);
     expect(r.json.names).toEqual(["alpha", "beta"]);
     expect(r.json.rows.length).toBeGreaterThan(0);
-  });
-
-  it("node returns center + neighborhood", async () => {
-    seedTraceGraph();
-    serverHandle = await startServer();
-    const r = await postTool(serverHandle.port, "node", {
-      name: "alpha",
-      include_snippets: true,
-    });
-    expect(r.status).toBe(200);
-    expect(r.json.center.matches[0]?.name).toBe("alpha");
-    expect(
-      r.json.neighborhood.some((row: { name: string }) => row.name === "beta"),
-    ).toBe(true);
+    expect(r.json.snippets.map((s: { name: string }) => s.name)).toEqual([
+      "alpha",
+      "beta",
+    ]);
   });
 
   it("trace with non-integer max_depth → 400 (Zod rejects)", async () => {
@@ -1308,9 +1308,9 @@ describe("http-server — Zod input validation at HTTP boundary", () => {
 
   it("validation error message names the offending tool + path", async () => {
     serverHandle = await startServer();
-    const r = await postTool(serverHandle.port, "snippet", { name: 1 });
+    const r = await postTool(serverHandle.port, "show", { name: 1 });
     expect(r.status).toBe(400);
-    expect(r.json.error).toContain('"snippet"');
+    expect(r.json.error).toContain('"show"');
     expect(r.json.error).toContain("name");
   });
 
@@ -1371,13 +1371,6 @@ describe("http-server — Zod input validation at HTTP boundary", () => {
     expect(r.status).toBe(400);
     expect(r.json.error).toContain('"trace"');
     expect(r.json.error).toContain("to");
-  });
-
-  it("node with name=number → 400 (not deep handler crash)", async () => {
-    serverHandle = await startServer();
-    const r = await postTool(serverHandle.port, "node", { name: 1 });
-    expect(r.status).toBe(400);
-    expect(r.json.error).toContain("name");
   });
 });
 
@@ -1753,13 +1746,13 @@ describe("http-server — apply tools", () => {
         client.connect(clientTransport),
       ]);
       const mcp = await client.callTool({
-        name: "apply_rows",
+        name: "apply",
         arguments: args,
       });
       expect(mcp.isError).not.toBe(true);
       if (!Array.isArray(mcp.content) || mcp.content[0]?.type !== "text")
         throw new Error("Expected MCP text content");
-      const http = await postTool(serverHandle.port, "apply_rows", args);
+      const http = await postTool(serverHandle.port, "apply", args);
       expect(http.status).toBe(200);
       expect(http.json).toMatchObject(expected);
       expect(JSON.parse(mcp.content[0].text)).toMatchObject(expected);
@@ -1828,14 +1821,14 @@ describe("http-server — apply tools", () => {
         client.connect(clientTransport),
       ]);
       const mcp = await client.callTool({
-        name: "apply_rows",
+        name: "apply",
         arguments: args,
       });
       expect(mcp.isError).not.toBe(true);
       if (!Array.isArray(mcp.content) || mcp.content[0]?.type !== "text")
         throw new Error("Expected MCP text content");
       expect(JSON.parse(mcp.content[0].text)).toMatchObject(expected);
-      const http = await postTool(serverHandle.port, "apply_rows", args);
+      const http = await postTool(serverHandle.port, "apply", args);
       expect(http.status).toBe(200);
       expect(http.json).toMatchObject(expected);
       expect(readFileSync(path, "utf8")).toBe(changed);
@@ -1880,10 +1873,10 @@ describe("http-server — apply tools", () => {
     expect(r.json.applied).toBe(false);
   });
 
-  it("POST /tool/apply_rows dry_run returns native JSON envelope", async () => {
+  it("POST /tool/apply with rows and dry_run returns native JSON envelope", async () => {
     seedRenameApplyTarget();
     serverHandle = await startServer();
-    const r = await postTool(serverHandle.port, "apply_rows", {
+    const r = await postTool(serverHandle.port, "apply", {
       rows: [
         {
           file_path: "src/rename-target.ts",
@@ -1898,7 +1891,7 @@ describe("http-server — apply tools", () => {
     expect(r.json.mode).toBe("dry-run");
   });
 
-  it("POST /tool/apply_rows keeps extra recipe columns — an anchored row applies", async () => {
+  it("POST /tool/apply keeps extra recipe columns — an anchored row applies", async () => {
     const source = "export const A = 1;\n";
     const path = join(benchDir, "src/a.ts");
     writeFileSync(path, source);
@@ -1927,7 +1920,7 @@ describe("http-server — apply tools", () => {
       }),
     };
     serverHandle = await startServer();
-    const r = await postTool(serverHandle.port, "apply_rows", {
+    const r = await postTool(serverHandle.port, "apply", {
       rows: [anchored],
       dry_run: true,
     });

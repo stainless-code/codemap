@@ -12,7 +12,6 @@ import { closeDb, createTables, insertFile, openDb } from "../db";
 import { initCodemap } from "../runtime";
 import {
   composeExploreResult,
-  composeNodeResult,
   composeTraceResult,
   dedupeNames,
   executeCallPath,
@@ -145,37 +144,97 @@ function seedHomonymGraph() {
   }
 }
 
-describe("composeNodeResult", () => {
-  it("returns show envelope and one-hop neighborhood", () => {
+describe("composeExploreResult", () => {
+  it("shows the source of the asked name", () => {
     seedCallGraph();
-    const r = composeNodeResult({ root: benchDir, name: "foo" });
-    expect(r.center.matches[0]?.name).toBe("foo");
-    expect(r.neighborhood.some((row) => row.name === "bar")).toBe(true);
-    expect(r.snippets).toEqual([]);
+    const r = composeExploreResult({ root: benchDir, names: ["bar"] });
+    expect(r.rows.map(({ name, edge }) => `${edge} ${name}`)).toEqual([
+      "called_by foo",
+    ]);
+    expect(r.snippets.map(({ name, source }) => [name, source])).toEqual([
+      ["bar", "export function bar() {\n  return 1;\n}"],
+    ]);
   });
 
-  it("includes snippets when requested", () => {
-    seedCallGraph();
-    const r = composeNodeResult({
+  it("cuts a definition that is too long, and leaves room for the next", () => {
+    const line = '  say("\\t", "\\n");\n';
+    const long = `export function foo() {\n${line.repeat(10_000)}}`;
+    const short = "export function bar() {}";
+    writeFileSync(join(benchDir, "src/a.ts"), `${long}\n${short}\n`);
+    const db = openDb();
+    try {
+      createTables(db);
+      db.run(
+        `INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
+         VALUES ('src/a.ts', 'h1', 1, 10003, 'typescript', 1, 1)`,
+      );
+      db.run(
+        `INSERT INTO symbols (name, kind, file_path, line_start, line_end, signature)
+         VALUES ('foo', 'function', 'src/a.ts', 1, 10002, 'foo()'),
+                ('bar', 'function', 'src/a.ts', 10003, 10003, 'bar()')`,
+      );
+    } finally {
+      closeDb(db);
+    }
+    const answer = composeExploreResult({
       root: benchDir,
-      name: "foo",
-      includeSnippets: true,
+      names: ["foo", "bar"],
+      budgetChars: 20_000,
     });
-    expect(r.snippets.length).toBeGreaterThan(0);
-    expect(r.snippets.some((s) => s.name === "foo")).toBe(true);
+    const [foo, bar] = answer.snippets;
+    expect(foo).toMatchObject({ name: "foo", source_truncated: true });
+    expect(long).toStartWith(foo!.source!);
+    expect(JSON.stringify(foo).length).toBeGreaterThan(9_950);
+    expect(JSON.stringify(foo).length).toBeLessThanOrEqual(10_000);
+    expect(bar).toMatchObject({ name: "bar", source: short });
+    expect(bar).not.toHaveProperty("source_truncated");
+    expect(answer.truncation).toMatchObject({
+      snippets: true,
+      message: expect.stringContaining("1 of 2 whole snippets"),
+    });
   });
 
-  it("scopes neighborhood to inPath when center is unique", () => {
+  it("keeps to the definitions in one place", () => {
     seedHomonymGraph();
-    const r = composeNodeResult({
-      root: benchDir,
-      name: "helper",
-      inPath: "src/a.ts",
+    const helper = (inPath?: string) => {
+      const r = composeExploreResult({
+        root: benchDir,
+        names: ["helper"],
+        inPath,
+      });
+      return {
+        rows: r.rows.map(({ name }) => name),
+        definitions: r.snippets
+          .filter(({ name }) => name === "helper")
+          .map(({ file_path }) => file_path),
+      };
+    };
+    expect(helper("src/a.ts")).toEqual({
+      rows: ["onlyA"],
+      definitions: ["src/a.ts"],
     });
-    expect(r.center.matches).toHaveLength(1);
-    expect(r.center.matches[0]?.file_path).toBe("src/a.ts");
-    expect(r.neighborhood.some((row) => row.name === "onlyA")).toBe(true);
-    expect(r.neighborhood.some((row) => row.name === "onlyB")).toBe(false);
+    expect(helper().definitions).toEqual(["src/a.ts", "src/b.ts"]);
+  });
+
+  it("says which name has no definition", () => {
+    seedCallGraph();
+    const warning = (names: string[]) =>
+      composeExploreResult({ root: benchDir, names }).warning;
+    expect(warning(["foo"])).toBeUndefined();
+    expect(warning(["foo", "nope", "gone"])).toBe(
+      'No definition of "nope", "gone" in the index.',
+    );
+    expect(
+      composeExploreResult({
+        root: benchDir,
+        names: ["foo"],
+        inPath: "src/b.ts",
+      }),
+    ).toMatchObject({
+      rows: [],
+      snippets: [],
+      warning: 'No definition of "foo" in src/b.ts.',
+    });
   });
 });
 
@@ -361,29 +420,6 @@ describe("adaptive output budgets", () => {
       to: "bar",
       path: path.rows,
       budgetChars: 15_000,
-    });
-    expect(adaptive.truncated).toBe(true);
-    expect(explicit.truncated).toBe(false);
-  });
-
-  it("composeNodeResult uses adaptive budget when budgetChars omitted", () => {
-    seedLongSnippetCallGraph(10_000);
-    const db = openDb();
-    try {
-      seedBulkFiles(db, 5999);
-    } finally {
-      closeDb(db);
-    }
-    const adaptive = composeNodeResult({
-      root: benchDir,
-      name: "foo",
-      includeSnippets: true,
-    });
-    const explicit = composeNodeResult({
-      root: benchDir,
-      name: "foo",
-      includeSnippets: true,
-      budgetChars: 45_000,
     });
     expect(adaptive.truncated).toBe(true);
     expect(explicit.truncated).toBe(false);

@@ -77,10 +77,9 @@ const trace = (from: string, to: string) =>
     snippets: { name: string; file_path: string; line_start: number }[];
   }>("trace", "--from", from, "--to", to);
 
-const neighbors = (command: "explore" | "node", name: string) =>
-  Object.values(json<Record<string, unknown>>(command, name))
-    .flatMap((value) => (Array.isArray(value) ? value : []))
-    .filter((row: Neighbour) => /^(called_by|calls)$/.test(row.edge))
+const neighbors = (name: string) =>
+  json<{ rows: Neighbour[] }>("explore", name)
+    .rows.filter((row) => /^(called_by|calls)$/.test(row.edge))
     .map((row) => `${row.edge} ${row.name}`);
 
 const FILES: Record<string, string> = {
@@ -366,11 +365,9 @@ describe("trace, explore, node and find-symbol-references", () => {
     expect(trace("send", "pulse").path).toHaveLength(2);
   });
 
-  it("explore and node name callers and callees", () => {
-    for (const command of ["explore", "node"] as const) {
-      expect(neighbors(command, "boot")).toContain("called_by run");
-      expect(neighbors(command, "load")).toContain("calls flush");
-    }
+  it("explore names callers and callees", () => {
+    expect(neighbors("boot")).toContain("called_by run");
+    expect(neighbors("load")).toContain("calls flush");
   });
 
   it("find-symbol-references lists the calls", () => {

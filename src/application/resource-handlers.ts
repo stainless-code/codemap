@@ -19,7 +19,6 @@ import {
   listQueryRecipeCatalog,
 } from "./query-recipes";
 import { enrichWithRecency } from "./recipe-recency";
-import { buildShowResult, findSymbolsByName } from "./show-engine";
 
 export interface ResourcePayload {
   mimeType: string;
@@ -62,9 +61,6 @@ export function readResource(uri: string): ResourcePayload | undefined {
     const path = decodeURIComponent(uri.slice("codemap://files/".length));
     return readFileResource(path);
   }
-  if (uri.startsWith("codemap://symbols/")) {
-    return readSymbolsResource(uri);
-  }
   return undefined;
 }
 
@@ -72,10 +68,7 @@ export async function readResourceGuarded(
   uri: string,
 ): Promise<ResourcePayload | undefined> {
   if (uri.startsWith("codemap://files/")) {
-    return readFreshResource("codemap://files", uri);
-  }
-  if (uri.startsWith("codemap://symbols/")) {
-    return readFreshResource("codemap://symbols", uri);
+    return readFreshFile(uri);
   }
   if (uri === "codemap://schema") {
     return withCompleteIndex("codemap://schema", () => readResource(uri), {
@@ -85,11 +78,8 @@ export async function readResourceGuarded(
   return readResource(uri);
 }
 
-function readFreshResource(
-  label: string,
-  uri: string,
-): Promise<ResourcePayload | undefined> {
-  return readFreshLookup(label, (freshness) => {
+function readFreshFile(uri: string): Promise<ResourcePayload | undefined> {
+  return readFreshLookup("codemap://files", (freshness) => {
     const resource = readResource(uri);
     if (resource === undefined || !freshness?.warning) return resource;
     const payload: unknown = JSON.parse(resource.text);
@@ -150,11 +140,6 @@ export function listResources(): ResourceEntry[] {
       uri: "codemap://files/{path}",
       description:
         "Per-file roll-up: symbols, imports, exports, coverage. Encode `{path}` URI-style. Reads live (no caching).",
-    },
-    {
-      uri: "codemap://symbols/{name}",
-      description:
-        "Symbol lookup by exact name. Returns {matches, disambiguation?} envelope. Optional `?in=<path-prefix>` filter (mirrors `show --in`). Reads live (no caching).",
     },
   ];
   for (const entry of listQueryRecipeCatalog()) {
@@ -279,21 +264,6 @@ export function fileResourceUri(path: string): string {
 
 export function unknownFileResourceError(path: string): string {
   return `codemap: unknown file resource "${fileResourceUri(path)}".`;
-}
-
-export function symbolResourceUri(name: string, inPath?: string): string {
-  const base = `codemap://symbols/${encodeURIComponent(name)}`;
-  if (inPath !== undefined && inPath.length > 0) {
-    return `${base}?in=${encodeURIComponent(inPath)}`;
-  }
-  return base;
-}
-
-export function unknownSymbolResourceError(
-  name: string,
-  inPath?: string,
-): string {
-  return `codemap: unknown symbol resource "${symbolResourceUri(name, inPath)}".`;
 }
 
 function normalizeIndexedPath(db: CodemapDatabase, path: string): string {
@@ -437,67 +407,6 @@ function readFileResource(path: string): ResourcePayload | undefined {
   } finally {
     closeDb(db, { readonly: true });
   }
-}
-
-export function buildSymbolLookup(
-  name: string,
-  inPath?: string,
-): Record<string, unknown> | undefined {
-  if (name.length === 0) return undefined;
-  const db = openDb();
-  try {
-    const matches = findSymbolsByName(db, {
-      name,
-      inPath:
-        inPath !== undefined && inPath.length > 0
-          ? normalizeIndexedPath(db, inPath)
-          : inPath,
-    });
-    return buildShowResult(matches) as unknown as Record<string, unknown>;
-  } finally {
-    closeDb(db, { readonly: true });
-  }
-}
-
-export function decodeEscapes(value: string): string {
-  return value.replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
-    try {
-      return decodeURIComponent(escapes);
-    } catch {
-      return escapes;
-    }
-  });
-}
-
-function readSymbolsResource(uri: string): ResourcePayload | undefined {
-  let parsed: URL;
-  try {
-    parsed = new URL(uri);
-  } catch {
-    return undefined;
-  }
-  const name = decodeEscapes(parsed.pathname.replace(/^\//, ""));
-  if (name.length === 0) return undefined;
-
-  let inPath: string | undefined;
-  const query = parsed.search.startsWith("?")
-    ? parsed.search.slice(1)
-    : parsed.search;
-  for (const part of query.split("&")) {
-    const eq = part.indexOf("=");
-    const key = eq < 0 ? part : part.slice(0, eq);
-    if (key === "in") {
-      inPath = decodeEscapes(eq < 0 ? "" : part.slice(eq + 1));
-      break;
-    }
-  }
-  const payload = buildSymbolLookup(name, inPath);
-  if (payload === undefined) return undefined;
-
-  return {
-    mimeType: "application/json",
-    text: JSON.stringify(payload),
-  };
 }
 
 function safeParseSpecifiers(raw: string): string[] {

@@ -166,6 +166,7 @@ export async function main(): Promise<void> {
       query: parsed.query,
       withFts: parsed.withFts,
       printSql: parsed.printSql,
+      source: parsed.source,
       json: parsed.json,
     });
     return;
@@ -181,29 +182,6 @@ export async function main(): Promise<void> {
     }
     if (parsed.kind === "error") exitOnParseError(parsed.message);
     await runSearchCmd({ root, configFile, stateDir, ...parsed });
-    return;
-  }
-
-  if (rest[0] === "snippet") {
-    const { parseSnippetRest, printSnippetCmdHelp, runSnippetCmd } =
-      await import("./cmd-snippet.js");
-    const parsed = parseSnippetRest(rest);
-    if (parsed.kind === "help") {
-      printSnippetCmdHelp();
-      return;
-    }
-    if (parsed.kind === "error") exitOnParseError(parsed.message);
-    await runSnippetCmd({
-      root,
-      configFile,
-      stateDir,
-      name: parsed.name,
-      kind: parsed.kindFilter,
-      inPath: parsed.inPath,
-      query: parsed.query,
-      withFts: parsed.withFts,
-      json: parsed.json,
-    });
     return;
   }
 
@@ -455,34 +433,9 @@ export async function main(): Promise<void> {
       configFile,
       stateDir,
       names: parsed.names,
+      inPath: parsed.inPath,
       depth: parsed.depth,
       kindFilter: parsed.kindFilter,
-      budgetChars: parsed.budgetChars,
-      compact: parsed.compact,
-    });
-    return;
-  }
-
-  if (rest[0] === "node") {
-    const { parseNodeRest, printNodeCmdHelp, runNodeCmd } =
-      await import("./cmd-composers.js");
-    const parsed = parseNodeRest(rest);
-    if (parsed.kind === "help") {
-      printNodeCmdHelp();
-      return;
-    }
-    if (parsed.kind === "error") {
-      emitJsonError(parsed.message);
-      return;
-    }
-    await runNodeCmd({
-      root,
-      configFile,
-      stateDir,
-      name: parsed.name,
-      kindFilter: parsed.kindFilter,
-      inPath: parsed.inPath,
-      includeSnippets: parsed.includeSnippets,
       budgetChars: parsed.budgetChars,
       compact: parsed.compact,
     });
@@ -527,29 +480,6 @@ export async function main(): Promise<void> {
       root,
       configFile,
       stateDir,
-      compact: parsed.compact,
-    });
-    return;
-  }
-
-  if (rest[0] === "symbols") {
-    const { parseSymbolsRest, printSymbolsCmdHelp, runSymbolsCmd } =
-      await import("./cmd-resource.js");
-    const parsed = parseSymbolsRest(rest);
-    if (parsed.kind === "help") {
-      printSymbolsCmdHelp();
-      return;
-    }
-    if (parsed.kind === "error") {
-      emitJsonError(parsed.message);
-      return;
-    }
-    await runSymbolsCmd({
-      root,
-      configFile,
-      stateDir,
-      name: parsed.name,
-      inPath: parsed.inPath,
       compact: parsed.compact,
     });
     return;
