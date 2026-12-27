@@ -585,15 +585,16 @@ export async function runVersionPin(opts: {
     env: process.env.CODEMAP_STATE_DIR,
   });
   let pin: string | undefined;
+  let versionDir: string;
   try {
     pin = readVersionPin(pinPath);
+    if (pin === undefined || pin === CODEMAP_VERSION) return;
+    versionDir = versionCachePath(pin);
   } catch (err) {
     fail(err instanceof Error ? err.message : String(err));
   }
-  if (pin === undefined) return;
-  if (pin === CODEMAP_VERSION) return;
   const launch =
-    launchIn(versionCachePath(pin)) ?? (await fetchPinnedVersion(pin, pinPath));
+    launchIn(versionDir) ?? (await fetchPinnedVersion(pin, pinPath));
   await delegateToPinned(launch, pin, pinPath, opts.isMcp);
 }
 

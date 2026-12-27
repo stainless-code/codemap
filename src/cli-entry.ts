@@ -22,7 +22,7 @@ async function keepCompiledCode(): Promise<void> {
     // External: some containers have a user without a home folder. The cache is only for speed.
     return;
   }
-  // https://nodejs.org/api/module.html#moduleenablecompilecacheoptions: Bun doesn't have it.
+  // https://nodejs.org/api/module.html#moduleenablecompilecacheoptions: older versions of Bun don't have it.
   module.enableCompileCache?.(folder);
 }
 

@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { tempDirs } from "../test-helpers/temp-dirs";
@@ -44,5 +44,14 @@ it.skipIf(!existsSync(DIST) || Bun.which("node") === null)(
     };
     expect(start(noHome, project)).toMatchObject({ exitCode: 0 });
     expect(readdirSync(project)).toEqual([]);
+
+    mkdirSync(join(project, ".codemap"));
+    writeFileSync(join(project, ".codemap", "version"), "0.14.0\n");
+    const pinned = start(noHome, project);
+    expect(pinned.exitCode).toBe(1);
+    expect(pinned.output).toMatch(
+      /^codemap: no folder for codemap's cache: set [\w ]+\n$/,
+    );
+    expect(readdirSync(project)).toEqual([".codemap"]);
   },
 );

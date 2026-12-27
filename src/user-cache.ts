@@ -9,6 +9,10 @@ export function userCacheFolder(): string {
       ? (absolute(process.env["LOCALAPPDATA"]) ??
         join(homedir(), "AppData", "Local"))
       : (absolute(process.env["XDG_CACHE_HOME"]) ?? join(homedir(), ".cache"));
-  if (!isAbsolute(base)) throw new Error("There is no home folder.");
+  if (!isAbsolute(base)) {
+    throw new Error(
+      `no folder for codemap's cache: set ${process.platform === "win32" ? "LOCALAPPDATA" : "HOME or XDG_CACHE_HOME"}`,
+    );
+  }
   return join(resolve(base), "codemap");
 }
