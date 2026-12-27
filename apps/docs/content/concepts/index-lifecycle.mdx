@@ -55,6 +55,7 @@ What a server can't promise:
 
 - A file that a program still writes, or holds open with unsaved changes, counts from the moment it is saved.
 - On a network folder, the system may not report what another computer changes. Start the server with `--no-watch` there, so that each call checks the files.
+- When macOS is overloaded, it loses reports of changes without a word. codemap notices that at one of its next questions to the watcher. Until then, an answer can miss an edit. From then on, each call checks the files itself for ten minutes.
 - With `autoIndex: false`, only the watcher updates the index. If it can't tell, the answer comes from the index as it is, with a warning when that is outdated.
 
 After a very large burst of changes the system may not report every one. codemap then checks the whole project and prints one line about it. If the watcher fails, codemap says so once and goes on as with `--no-watch`; restart it to watch again.

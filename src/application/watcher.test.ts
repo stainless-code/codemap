@@ -1,4 +1,7 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import {
   _resetWatchStateForTests,
@@ -619,6 +622,52 @@ describe("runWatchLoop — backend dispatch + path filter", () => {
     expect(isWatchActive()).toBe(false);
     release!();
     await stopping;
+  });
+
+  it("distrusts a system that left out a marker for ten minutes, then checks the whole project", async () => {
+    _resetWatchStateForTests();
+    const root = mkdtempSync(join(tmpdir(), "codemap-lost-"));
+    mkdirSync(join(root, ".codemap"));
+    const batches: string[][] = [];
+    let see: (path: string) => void = () => {};
+    const handle = runWatchLoop({
+      root,
+      excludeDirNames: exclude,
+      debounceMs: 10_000,
+      backend: {
+        start: ({ onSeen }) => void (see = onSeen),
+        seesMarkers: () => true,
+        stop: async () => {},
+      },
+      onChange: (paths) => void batches.push([...paths]),
+    });
+    const askAndSee = async (...numbers: number[]) => {
+      const asked = catchUpWithDisk();
+      for (const number of numbers) {
+        see(join(root, ".codemap", `seen-${process.pid}-${number}`));
+      }
+      return asked;
+    };
+    const clock = spyOn(performance, "now");
+    try {
+      expect(await askAndSee(1, 1)).toBe(true);
+      expect(await askAndSee()).toBe(false);
+      expect(await askAndSee(2, 3)).toBe(true);
+      expect(await askAndSee()).toBe(false);
+      expect(await askAndSee(5)).toBe(false);
+      expect(await askAndSee(6)).toBe(false);
+      expect(getWatchSyncState().pending_paths).toBe(0);
+      const later = performance.now() + 10 * 60_000;
+      clock.mockImplementation(() => later);
+      expect(await askAndSee(7)).toBe(true);
+      expect(getWatchSyncState().pending_paths).toBe(1);
+      expect(await askAndSee(8)).toBe(true);
+    } finally {
+      clock.mockRestore();
+      await handle.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+    expect(batches).toEqual([[""]]);
   });
 
   it.each([true, false])(
