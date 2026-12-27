@@ -162,6 +162,12 @@
             "excalidraw-app/ExcalidrawPlusIframeExport.tsx#ExcalidrawPlusIframeExport"
           ]
         ]
+      },
+      "allowed": {
+        "used_by": [
+          "excalidraw-app/components/TopErrorBoundary.tsx#componentDidCatch",
+          "excalidraw-app/components/TopErrorBoundary.tsx#errorSplash"
+        ]
       }
     },
     {
