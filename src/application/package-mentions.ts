@@ -86,9 +86,9 @@ const WORD = /@?[\w.][\w./@-]*/g;
 const PACKAGE_OR_SCOPE =
   /^(?:@[\w.~-]+|(?:@[\w.~-]+\/)?(?=.*[a-z])[a-z\d][\w.-]*)$/i;
 const ONE_LINE_STRING =
-  /"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\\n]|\\.)*)`/g;
+  /"([^"\\\n]*(?:\\.[^"\\\n]*)*)"|'([^'\\\n]*(?:\\.[^'\\\n]*)*)'|`([^`\\\n]*(?:\\.[^`\\\n]*)*)`/g;
 const STRING_OR_KEY = new RegExp(
-  `${ONE_LINE_STRING.source}|([\\w$]+)(?=\\s*:)`,
+  `${ONE_LINE_STRING.source}|(?<![\\w$])([\\w$]+)(?=\\s*:)`,
   "g",
 );
 const CSS_PLUGIN = /@plugin\s+(?:"([^"\n]+)"|'([^'\n]+)')/g;
