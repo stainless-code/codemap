@@ -80,11 +80,15 @@ const IMPORTED_IN_COMPONENTS_SQL = `
     SELECT step, s.id
     FROM steps CROSS JOIN symbols s ON s.name = steps.value ->> 'holder'
       AND s.file_path = steps.value ->> 'file_path' AND s.scope_local_id = 0
+  ),
+  uses AS MATERIALIZED (
+    SELECT i.step, u.file_path, u.line_start
+    FROM imported i CROSS JOIN import_only_uses u ON u.symbol_id = i.symbol_id
   )
-  SELECT i.step, u.file_path, MIN(u.line_start) AS line_start
-  FROM imported i CROSS JOIN import_only_uses u ON u.symbol_id = i.symbol_id
-  GROUP BY i.step, u.file_path
-  ORDER BY i.step, u.file_path`;
+  SELECT step, file_path, MIN(line_start) AS line_start
+  FROM uses
+  GROUP BY step, file_path
+  ORDER BY step, file_path`;
 
 const USES_OF_NAME_SQL = `
   SELECT wanted.value AS name, (

@@ -23,9 +23,14 @@ import type { Names } from "./value-types";
 
 type FunctionNode = Function | ArrowFunctionExpression;
 
+interface Declared {
+  pattern: ParamPattern | VariableDeclarator["id"];
+  init?: Expression | null | undefined;
+}
+
 interface Frame {
   names: Names;
-  declared: Map<string, () => ValueType | undefined>;
+  declared: (string | Declared)[];
   returned: (Expression | null)[];
 }
 
@@ -35,62 +40,27 @@ export const functionResultsExtractor: TierExtractor = {
   tierId: "function-results",
   register(visitor, ctx) {
     const frames: Frame[] = [];
-    let namesLeft = MOST_NAMES_WRITTEN_OUT;
     const overloaded = new Set<string>();
 
-    const declare = (
-      name: string,
-      type: (names: Names) => ValueType | undefined = () => undefined,
-    ) => {
-      const frame = frames.at(-1);
-      if (frame === undefined) return;
-      const { declared, names } = frame;
-      let isOpen = !declared.has(name);
-      declared.set(name, () => {
-        if (!isOpen || namesLeft === 0) return undefined;
-        namesLeft -= 1;
-        isOpen = false;
-        const found = type(names);
-        isOpen = true;
-        return found;
-      });
-    };
-    const declarePattern = (
-      pattern: ParamPattern | VariableDeclarator["id"],
-      init?: Expression | null,
-    ) => {
-      for (const binding of walkPattern(pattern)) {
-        declare(binding.id.name, (names) =>
-          bindingType(
-            binding,
-            patternType(
-              pattern,
-              names,
-              init ? valueTypeOf(init, names) : undefined,
-            ),
-          ),
-        );
-      }
-    };
+    const declare = (declared: string | Declared) =>
+      frames.at(-1)?.declared.push(declared);
     const declareName = ({ id }: { id: { name: string } | null }) => {
       if (id) declare(id.name);
     };
 
     const enter = (node: FunctionNode) => {
       const symbol = symbolOf(ctx, node);
-      const declared = ownTypeNames(node.typeParameters);
-      const names = {
-        ...(symbol?.class_scope_id == null ? namesHere(ctx) : MEMBER_NAMES),
-        onlyInsideFunction: declared,
-      };
-      frames.push({ names, declared, returned: [] });
-      for (const param of node.params) declarePattern(param);
+      frames.push({
+        names: symbol?.class_scope_id == null ? namesHere(ctx) : MEMBER_NAMES,
+        declared: node.params.map((pattern) => ({ pattern })),
+        returned: [],
+      });
       if (node.type === "ArrowFunctionExpression" && isExpression(node.body)) {
         frames.at(-1)!.returned.push(node.body);
       }
     };
     const exit = (node: FunctionNode) => {
-      const { names, returned } = frames.pop()!;
+      const { names, declared, returned } = frames.pop()!;
       const symbol = symbolOf(ctx, node);
       if (!symbol) return;
       if (overloaded.has(`${symbol.scope_local_id} ${symbol.name}`)) {
@@ -100,8 +70,10 @@ export const functionResultsExtractor: TierExtractor = {
       const [only, ...others] = returned;
       if (!only || others.length > 0) return;
       if (node.returnType || node.generator) return;
-      namesLeft = MOST_NAMES_WRITTEN_OUT;
-      const type = valueTypeOf(only, names);
+      const type = valueTypeOf(only, {
+        ...names,
+        onlyInsideFunction: typesInside(node, names, declared),
+      });
       symbol.value_type = node.async
         ? withStep(withStep(type, "await"), "promise")
         : type;
@@ -123,9 +95,9 @@ export const functionResultsExtractor: TierExtractor = {
       ReturnStatement(node) {
         frames.at(-1)?.returned.push(node.argument);
       },
-      VariableDeclarator: (node) => declarePattern(node.id, node.init),
+      VariableDeclarator: ({ id, init }) => declare({ pattern: id, init }),
       CatchClause({ param }: CatchClause) {
-        if (param) declarePattern(param);
+        if (param) declare({ pattern: param });
       },
       ClassDeclaration: declareName,
       TSEnumDeclaration: declareName,
@@ -135,6 +107,48 @@ export const functionResultsExtractor: TierExtractor = {
     } satisfies VisitorObject);
   },
 };
+
+function typesInside(
+  { typeParameters }: FunctionNode,
+  outside: Names,
+  declared: Frame["declared"],
+) {
+  const types = ownTypeNames(typeParameters);
+  const names = { ...outside, onlyInsideFunction: types };
+  let namesLeft = MOST_NAMES_WRITTEN_OUT;
+
+  const add = (name: string, type: () => ValueType | undefined) => {
+    let isOpen = !types.has(name);
+    types.set(name, () => {
+      if (!isOpen || namesLeft === 0) return undefined;
+      namesLeft -= 1;
+      isOpen = false;
+      const found = type();
+      isOpen = true;
+      return found;
+    });
+  };
+  for (const one of declared) {
+    if (typeof one === "string") {
+      add(one, () => undefined);
+      continue;
+    }
+    const { pattern, init } = one;
+    for (const binding of walkPattern(pattern)) {
+      add(binding.id.name, () =>
+        bindingType(
+          binding,
+          patternType(
+            pattern,
+            names,
+            init ? valueTypeOf(init, names) : undefined,
+          ),
+        ),
+      );
+    }
+  }
+  return types;
+}
 
 const isExpression = (
   body: ArrowFunctionExpression["body"],
