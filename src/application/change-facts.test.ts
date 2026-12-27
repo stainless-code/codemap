@@ -1438,9 +1438,12 @@ describe("the rest of the project", () => {
         "old2.ts": 'import "./old1";\n',
         "a.ts": 'import "./b";\n',
         "b.ts": "export const b = 1;\n",
+        "lazy1.ts": 'export const load = () => import("./lazy2");\n',
+        "lazy2.ts": 'import "./lazy1";\n',
       },
       {
         "old1.ts": 'import "./old2";\nexport const one = 2;\n',
+        "lazy1.ts": 'import "./lazy2";\n',
         "b.ts": 'import "./a";\nexport const b = 1;\n',
       },
     );

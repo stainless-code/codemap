@@ -1,9 +1,10 @@
 import type { GateConfig } from "../config";
-import { diffRows } from "../diff-rows";
 import {
   filterRowsByChangedFiles,
   getFilesChangedSince,
+  movedPaths,
   PATH_COLUMNS,
+  readFilesChangedToWorkingTree,
 } from "../git-changed";
 import { gitSpawnEnv } from "../git-env";
 import { RENAMED_RECIPES, renamedMessage } from "../renames";
@@ -39,7 +40,8 @@ import type {
   LoadedRecipes,
   RecipeAction,
 } from "./recipes-loader";
-import { queryRowKey } from "./row-identity";
+import { countFindings, findIntroducedRows } from "./row-groups";
+import type { FindingCount } from "./row-groups";
 
 export interface GateEnvelope {
   status: "pass" | "warn" | "fail";
@@ -51,6 +53,8 @@ export interface GateEnvelope {
     level: "error" | "warning" | "note";
     status: "pass" | "fail";
     count: number;
+    /** `count` in words when several rows are one finding, such as "2 cycles, 7 rows". */
+    counted?: string;
     max: number;
     /** What the rows can't say, as `query` does: for example that data is missing, or that a list is unsafe or cut. */
     warnings?: string[];
@@ -147,6 +151,7 @@ function evaluateGate(
   changedFiles: Set<string> | undefined,
   root: string,
   unsafeListNotices: UnsafeListNotices,
+  readMovedFiles: () => ReadonlyMap<string, string>,
 ): GateEnvelope["gates"][number] {
   const { name, level, params } = gate;
   const max = gate.max ?? 0;
@@ -201,12 +206,18 @@ function evaluateGate(
     recipe &&
     cutNotice(
       db,
-      { ...query, recipeId: recipe.id, changedFiles: onlyFiles },
+      {
+        ...query,
+        recipeId: recipe.id,
+        group: recipe.group,
+        changedFiles: onlyFiles,
+      },
       listed,
     );
   let rows: unknown[] = [];
   let warnings: string[] = [];
   let invalidRows = false;
+  let found: FindingCount;
   try {
     // One snapshot: an index commit in between would pair rows with the wrong hashes.
     const evaluated = withQueryRows(
@@ -244,9 +255,12 @@ function evaluateGate(
           const baseRows: unknown[] = introducedBase
             .query(sql)
             .all(...(bindValues ?? []));
-          selected = diffRows(baseRows, selected, (row) =>
-            queryRowKey(row, recipe?.identity),
-          ).added;
+          selected = findIntroducedRows(
+            baseRows,
+            selected,
+            recipe,
+            readMovedFiles,
+          );
           if (cut === undefined) {
             const cutAtBase = findCut(introducedBase, baseRows);
             cut = cutAtBase && `At the merge base, ${cutAtBase}`;
@@ -290,6 +304,7 @@ function evaluateGate(
     );
     invalidRows = evaluated.invalid;
     rows = evaluated.rows;
+    found = countFindings(rows, recipe?.group);
     warnings = evaluated.warnings;
   } catch (error) {
     throw new Error(
@@ -299,13 +314,12 @@ function evaluateGate(
   if (invalidRows)
     throw new Error(`Gate "${name}" ${source}: expected row objects.`);
   const actions = recipe && renderRecipeActions(recipe, params);
-  const count = rows.length;
-  const status = count > max ? "fail" : "pass";
+  const status = found.count > max ? "fail" : "pass";
   return {
     name,
     level,
     status,
-    count,
+    ...found,
     max,
     ...(warnings.length > 0 && { warnings }),
     ...answerActions(rows, actions),
@@ -334,8 +348,13 @@ function tryNewGates(
   if ("unread" in changes) return changes;
   const tryGate = (gate: GateConfig): GateTrial => {
     try {
-      const { count, max, warnings } = run(gate, afterMerge.recipes);
-      return { count, max, ...(warnings && { warnings }) };
+      const { count, counted, max, warnings } = run(gate, afterMerge.recipes);
+      return {
+        count,
+        ...(counted && { counted }),
+        max,
+        ...(warnings && { warnings }),
+      };
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       const own = reason.replace(`Gate "${gate.name}"`, "");
@@ -366,6 +385,7 @@ export async function runGates(
   const changed = config.find((gate) => gate.scope === "changed");
   const scoped = findScopedGate(config);
   let changedFiles: Set<string> | undefined;
+  let movedFiles: Map<string, string> | undefined;
   const scopeErrors = new Map<GateConfig["scope"], string>();
   function evaluate(baseDb?: CodemapDatabase): GateEnvelope {
     const unsafeListNotices = createUnsafeListNotices(root);
@@ -379,6 +399,11 @@ export async function runGates(
         changedFiles,
         root,
         unsafeListNotices,
+        () =>
+          (movedFiles ??= movedPaths(
+            readFilesChangedToWorkingTree(requireGateBase(gate, base).sha, root)
+              .files,
+          )),
       );
     };
     const gates = counted.map((gate) => run(gate));

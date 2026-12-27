@@ -37,6 +37,11 @@ export interface RecipeMeasure {
   name?: string;
 }
 
+export interface RecipeGroup {
+  column: string;
+  noun: string;
+}
+
 export type RecipeAnchor = "symbol" | "file" | "global";
 
 export const RECIPE_ANCHORS: readonly RecipeAnchor[] = [
@@ -110,6 +115,7 @@ export interface LoadedRecipe {
   anchor?: RecipeAnchor;
   plan?: RecipePlanHints;
   measure?: RecipeMeasure;
+  group?: RecipeGroup;
   source: "bundled" | "project";
   shadows: boolean;
 }
@@ -207,7 +213,17 @@ function readRecipe(
 
   const mdPath = join(dir, `${id}.md`);
   const md = existsSync(mdPath) ? readFileSync(mdPath, "utf8") : undefined;
-  const { actions, params, category, identity, anchor, plan, measure, body } =
+  const {
+    actions,
+    params,
+    category,
+    identity,
+    anchor,
+    plan,
+    measure,
+    group,
+    body,
+  } =
     md !== undefined
       ? extractFrontmatterAndBody(md, { id, path: mdPath })
       : { ...NO_FRONTMATTER, body: undefined };
@@ -225,6 +241,7 @@ function readRecipe(
     ...(anchor !== undefined && { anchor }),
     ...(plan !== undefined && { plan }),
     ...(measure !== undefined && { measure }),
+    ...(group !== undefined && { group }),
     source,
     shadows: false,
   };
@@ -337,6 +354,7 @@ interface RecipeFrontmatter {
   anchor: RecipeAnchor | undefined;
   plan: RecipePlanHints | undefined;
   measure: RecipeMeasure | undefined;
+  group: RecipeGroup | undefined;
 }
 
 const NO_FRONTMATTER: RecipeFrontmatter = {
@@ -347,6 +365,7 @@ const NO_FRONTMATTER: RecipeFrontmatter = {
   anchor: undefined,
   plan: undefined,
   measure: undefined,
+  group: undefined,
 };
 
 export function extractFrontmatterAndBody(
@@ -388,6 +407,9 @@ export function extractFrontmatterAndBody(
     anchor,
     plan: parsePlanHintsFromFrontmatter(fmText, params, anchor, source),
     measure,
+    group: scanFrontmatterBlock(fmText, "group", (lines, start) => [
+      parseGroup(lines, start, source),
+    ])?.[0],
     body,
   };
 }
@@ -561,12 +583,7 @@ function parseIdentityList(
   return columns;
 }
 
-function parseMeasure(
-  lines: string[],
-  startIdx: number,
-  params: readonly RecipeParam[] | undefined,
-  source: RecipeFile | undefined,
-): RecipeMeasure {
+function parseKeys(lines: string[], startIdx: number): Record<string, string> {
   const found = new Map<string, string>();
   for (const line of lines.slice(startIdx)) {
     if (/^[A-Za-z_]/.test(line)) break;
@@ -575,7 +592,30 @@ function parseMeasure(
       found.set(key, String(parseScalar(stripYamlComment(value!))));
     }
   }
-  const { column, things, path, name, ...unknown } = Object.fromEntries(found);
+  return Object.fromEntries(found);
+}
+
+function parseGroup(
+  lines: string[],
+  startIdx: number,
+  source: RecipeFile | undefined,
+): RecipeGroup {
+  const { column, noun, ...unknown } = parseKeys(lines, startIdx);
+  if (!column || !noun || Object.keys(unknown).length > 0) {
+    throw new Error(
+      `${errorPrefix(source)}group needs the keys column and noun.`,
+    );
+  }
+  return { column, noun };
+}
+
+function parseMeasure(
+  lines: string[],
+  startIdx: number,
+  params: readonly RecipeParam[] | undefined,
+  source: RecipeFile | undefined,
+): RecipeMeasure {
+  const { column, things, path, name, ...unknown } = parseKeys(lines, startIdx);
   if (
     !column ||
     !things ||

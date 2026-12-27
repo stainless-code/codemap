@@ -30,6 +30,7 @@ interface SarifRule {
   name: string;
   shortDescription?: { text: string };
   fullDescription?: { text: string };
+  properties?: { count?: number };
 }
 
 interface SarifDocument {
@@ -132,25 +133,27 @@ function describeSarif(doc: SarifDocument): CommentSection {
   }
 
   const byRule = Map.groupBy(results, ({ ruleId }) => ruleId);
-  const gateCounts = new Map(
+  const gateRules = new Map(
     runs
       .flatMap((run) => run.tool?.driver?.rules ?? [])
       .filter(({ id }) => id.startsWith("codemap.gate."))
-      .map(({ id, fullDescription }) => [id, fullDescription?.text]),
+      .map((rule) => [rule.id, rule]),
   );
+  const countOf = (ruleId: string, rows: readonly SarifResult[]): number =>
+    gateRules.get(ruleId)?.properties?.count ?? rows.length;
   parts.push(
     [...byRule]
-      .map(([ruleId, ruleResults]) => `${code(ruleId)}: ${ruleResults.length}`)
+      .map(([ruleId, rows]) => `${code(ruleId)}: ${countOf(ruleId, rows)}`)
       .join(" · "),
     "",
   );
 
   for (const [ruleId, ruleResults] of byRule) {
-    parts.push(`### ${code(ruleId)} (${ruleResults.length})`, "");
-    const count = gateCounts.get(ruleId);
-    if (count !== undefined) parts.push(code(count), "");
+    parts.push(`### ${code(ruleId)} (${countOf(ruleId, ruleResults)})`, "");
+    const limit = gateRules.get(ruleId)?.fullDescription?.text;
+    if (limit !== undefined) parts.push(code(limit), "");
     parts.push(
-      `<details><summary>${ruleResults.length} finding${ruleResults.length === 1 ? "" : "s"}</summary>`,
+      `<details><summary>${ruleResults.length} row${ruleResults.length === 1 ? "" : "s"}</summary>`,
       "",
       firstRows(ruleResults, formatSarifLine, commandOf(ruleId)),
       "",

@@ -19,7 +19,7 @@ codemap gate --init --write   # adds them to .codemap/config.json
 codemap gate --base origin/main
 ```
 
-- **New import cycles** (`circular-imports`, `error`): Which files are in an import cycle now and weren't before?
+- **New import cycles** (`circular-imports`, `error`): Which import cycles are new, or have a file that was in none before?
 - **New complex functions** (`functions-by-cognitive-complexity`, `warning`): Which functions have a cognitive complexity of 25 or more now and hadn't before?
 
 This is what `--write` adds. It is plain config, so change or delete any line:
@@ -137,6 +137,28 @@ pass  Unused exports (error)  50 found, your limit is 60
 
 A [project recipe](/recipes#recipes-that-show-only-the-first-rows) names the value that shows all rows. Without it, its default counts, and the answer says when that cuts rows.
 
+## One cycle is one finding
+
+In three recipes, several rows are one finding: all files of an import cycle (`circular-imports`), and all places of the same code (`duplicates` and `clones`). There a gate counts cycles or groups, and `max` is a number of cycles or groups. The answer still lists every row:
+
+```text
+fail  Import cycles (error)  2 cycles, 7 rows, your limit is 1
+```
+
+With `scope: "introduced"`, a cycle or group counts once, however many rows are new in it:
+
+| What the change does                                       | Counts | Rows listed        |
+| ---------------------------------------------------------- | -----: | ------------------ |
+| A new cycle, or the first copy of a function               |      1 | all of the new one |
+| More files in an old cycle, or more copies in an old group |      1 | the new ones       |
+| A cycle splits in two                                      |      0 | none               |
+| A file leaves a cycle, or a copy is removed                |      0 | none               |
+| All copies of a function change in the same way            |      0 | none               |
+| Git sees the files as renamed                              |      0 | none               |
+| Two old cycles become one, without another file            |      0 | none               |
+
+With scope `all`, a cycle that splits in two counts as two. A [project recipe](/recipes#recipes-with-several-rows-for-one-finding) can group its rows too. All other recipes, and your own SQL, count rows.
+
 ## Messages of a gate
 
 A gate shows the same messages as `codemap query` on its recipe or SQL. They don't change whether it passes, but read them before you act on a failure:
@@ -166,7 +188,7 @@ When data is missing that the query can't do without, the gate [fails with an er
 }
 ```
 
-This counts files that are in no cycle at the base, not cycles. Type-only imports do not count. A file that was already in a cycle does not count again when it gets another one, or when one of its imports becomes lazy or stops being lazy. Inherited rows do not count toward the limit.
+This counts [cycles](#one-cycle-is-one-finding) with a file that was in none at the base. Type-only imports do not count. A file that was already in a cycle does not count again when it gets another one, or when one of its imports becomes lazy or stops being lazy.
 
 ## New files, new dependencies and deprecated code
 
@@ -230,7 +252,7 @@ All recipes that measure something work like this. Recipes for files compare by 
 
 The other recipes compare by what they found too, and not by the details next to it. An old export without an importer isn't introduced when its own file starts to use it, and a new copy in a file counts, but not another length of an old one.
 
-For `duplicates`, a finding is a function that has a copy. One more copy is one new row, and the copies that were there before don't count, also when you change them all in the same way. The first copy of a function gives two rows, the copy and the original, so that you see what was copied. A function that was a copy already and becomes a copy of something else isn't introduced.
+For `duplicates`, a row is a function that has a copy, and all copies of it are [one finding](#one-cycle-is-one-finding). The first copy of a function gives two rows, the copy and the original, so that you see what was copied. A function that was a copy already and becomes a copy of something else isn't introduced.
 
 Codemap has coverage and Git history for the current code only. An `introduced` gate on `exports-by-coverage`, `files-by-coverage`, `symbols-by-crap-score` or `churn-complexity` has nothing to compare with, so it can't run, and the answer says why. Use `changed` or `all` there.
 
@@ -288,7 +310,7 @@ Start with `codemap recipes --json` to find a recipe, then inspect its rows with
 
 For a project-specific predicate, run `codemap query '<SQL>' --json` first, then copy that SQL into `sql`. Each gate needs a unique descriptive `name`, exactly one of `recipe` or `sql`, and a `level`. `params` requires a recipe. Inline SQL must be read-only. Project stable identifiers such as file path and symbol name for `introduced` comparisons; line numbers are excluded from default row identity so line shifts alone do not introduce findings. The bundled `unused-imports` recipe declares its own identity columns (`file_path` + `source` + `unused_names`), so used-name edits and line moves do not introduce findings there; gate rows carry the same filled fields and ids as `query --surface` and can be passed to `apply --rows`.
 
-Choose `all` for a repository budget, `introduced` for rows absent at the merge base, or `changed` for findings in touched files. Set `max` to the largest acceptable row count. A failed gate shows both, as in "23 found, your limit is 20". An exceeded `error` gate makes the completed run exit `1`; exceeded `warning` and `note` gates report `warn` and exit `0`. Invalid config and query errors also exit `1`.
+Choose `all` for a repository budget, `introduced` for rows absent at the merge base, or `changed` for findings in touched files. Set `max` to the largest acceptable number of rows, or of cycles and groups for [recipes that group their rows](#one-cycle-is-one-finding). A failed gate shows both, as in "23 found, your limit is 20". An exceeded `error` gate makes the completed run exit `1`; exceeded `warning` and `note` gates report `warn` and exit `0`. Invalid config and query errors also exit `1`.
 
 Use `codemap gate --base origin/main --format sarif` for SARIF findings, `--format annotations` for GitHub Actions annotations, or `--format markdown` for a PR summary. These are output modes over your queries. The Markdown always [fits in a GitHub comment](/guides/github-action#length-of-the-comment). See the [gate CLI reference](/reference/cli#gate) for the result envelope and scope details.
 

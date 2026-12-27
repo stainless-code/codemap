@@ -144,8 +144,10 @@ import { persistJsxElementsAndAttributes } from "./jsx-persist";
 import type { PhaseRecorder } from "./phase-recorder";
 import type { QueryBindValue } from "./query-engine";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
+import { getQueryRecipeGroup } from "./query-recipes";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
 import type { RecipeAction } from "./recipes-loader";
+import { countFindings } from "./row-groups";
 import { haveTestGlobalsChanged } from "./test-globals";
 import { findTrackedExceptions } from "./tracked-exceptions";
 import type { IndexRunStats, IndexTableStats } from "./types";
@@ -1835,10 +1837,10 @@ export function printQueryResult(
       });
     }
     if (summary) {
-      const count = opts?.isMeasured === false ? null : rows.length;
-      console.log(
-        json ? JSON.stringify({ count }) : `count: ${count ?? "not measured"}`,
-      );
+      const found = countFindings(rows, getQueryRecipeGroup(opts?.recipeId));
+      const count = opts?.isMeasured === false ? null : found.count;
+      const words = count === null ? "not measured" : (found.counted ?? count);
+      console.log(json ? JSON.stringify({ count }) : `count: ${words}`);
     } else if (json) {
       console.log(JSON.stringify(rows));
       for (const line of stderrNotes(answerActions(rows, recipeActions))) {

@@ -16,6 +16,7 @@ import type {
   LoadedRecipe,
   LoadedRecipes,
   RecipeAnchor,
+  RecipeGroup,
   RecipeMeasure,
   RecipePlanHints,
 } from "./recipes-loader";
@@ -43,6 +44,7 @@ export interface QueryRecipeCatalogEntry {
   anchor: RecipeAnchor;
   plan?: RecipePlanHints;
   measure?: RecipeMeasure;
+  group?: RecipeGroup;
   source: "bundled" | "project";
   shadows?: boolean;
 }
@@ -228,6 +230,7 @@ function buildCatalogEntry(r: LoadedRecipe): QueryRecipeCatalogEntry {
   if (r.params !== undefined) entry.params = r.params;
   if (r.plan !== undefined) entry.plan = r.plan;
   if (r.measure !== undefined) entry.measure = r.measure;
+  if (r.group !== undefined) entry.group = r.group;
   if (r.shadows) entry.shadows = true;
   return entry;
 }
@@ -349,4 +352,10 @@ export function getQueryRecipeIdentity(
   id: string,
 ): readonly string[] | undefined {
   return findRecipe(id)?.identity;
+}
+
+export function getQueryRecipeGroup(
+  id: string | null | undefined,
+): RecipeGroup | undefined {
+  return id == null ? undefined : findRecipe(id)?.group;
 }

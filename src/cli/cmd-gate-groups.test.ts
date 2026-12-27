@@ -1,0 +1,327 @@
+import { describe, expect, it } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import {
+  commitProjectFiles,
+  initGitRepository,
+  writeProjectFiles,
+} from "../test-helpers/git-repo";
+import {
+  commitChange,
+  introducedGate,
+  runCli,
+} from "../test-helpers/introduced-gate";
+import type { Change, Files } from "../test-helpers/introduced-gate";
+import { serverClients } from "../test-helpers/server-clients";
+import { tempDirs } from "../test-helpers/temp-dirs";
+
+const makeDir = tempDirs();
+const newRoot = () => makeDir("codemap-gate-groups-");
+
+const moduleOf = (name: string, ...imported: string[]) =>
+  `${imported.map((file) => `import "./${file}";\n`).join("")}export const ${name} = "${name.repeat(9)}";\n`;
+const cycleOf = (...files: string[]): Files =>
+  Object.fromEntries(
+    files.map((file, i) => [
+      `src/${file}.ts`,
+      moduleOf(file, files[(i + 1) % files.length]!),
+    ]),
+  );
+const functionOf = (name: string, statement: string) =>
+  `export function ${name}(v: number) {\n${`  ${statement};\n`.repeat(6)}}\n`;
+const loop = (name: string) => functionOf(name, "while (v) v--");
+const branch = (name: string) => functionOf(name, "if (v) v++");
+const copies = (body: (name: string) => string, ...files: string[]): Files =>
+  Object.fromEntries(files.map((file) => [`src/${file}.ts`, body(file)]));
+
+type Case = [
+  name: string,
+  change: Change,
+  introduced: string,
+  files: string[],
+  all: string,
+];
+
+const checkCases = (recipe: string, cases: Case[]) =>
+  it.each(cases)("%s", (_, change, introduced, files, all) => {
+    const root = newRoot();
+    const { count, counted, rows } = introducedGate(root, { recipe }, change);
+    expect(counted).toBe(introduced);
+    expect(count).toBe(Number.parseInt(introduced));
+    expect(rows.map(({ file_path }) => file_path)).toEqual(files);
+    expect(runCli(root, "query", "--summary", "--recipe", recipe)).toBe(
+      `count: ${all}`,
+    );
+  });
+
+describe("circular-imports counts a cycle once", () => {
+  checkCases("circular-imports", [
+    [
+      "a new cycle, also when it moves the numbers of the old ones",
+      { before: cycleOf("x", "y"), after: cycleOf("a", "b", "c") },
+      "1 cycle, 3 rows",
+      ["src/a.ts", "src/b.ts", "src/c.ts"],
+      "2 cycles, 5 rows",
+    ],
+    [
+      "two more files in an old cycle",
+      { before: cycleOf("a", "b"), after: cycleOf("a", "b", "c", "d") },
+      "1 cycle, 2 rows",
+      ["src/c.ts", "src/d.ts"],
+      "1 cycle, 4 rows",
+    ],
+    [
+      "not when a cycle splits in two",
+      {
+        before: cycleOf("a", "b", "c", "d"),
+        after: { ...cycleOf("a", "b"), ...cycleOf("c", "d") },
+      },
+      "0 cycles, 0 rows",
+      [],
+      "2 cycles, 4 rows",
+    ],
+    [
+      "not when two old cycles become one",
+      {
+        before: { ...cycleOf("a", "b"), ...cycleOf("c", "d") },
+        after: cycleOf("a", "b", "c", "d"),
+      },
+      "0 cycles, 0 rows",
+      [],
+      "1 cycle, 4 rows",
+    ],
+    [
+      "not when a file leaves it",
+      {
+        before: cycleOf("a", "b", "c"),
+        after: cycleOf("a", "b"),
+        deleted: ["src/c.ts"],
+      },
+      "0 cycles, 0 rows",
+      [],
+      "1 cycle, 2 rows",
+    ],
+    [
+      "not when its files move",
+      { before: cycleOf("a", "b"), moved: { src: "lib" } },
+      "0 cycles, 0 rows",
+      [],
+      "1 cycle, 2 rows",
+    ],
+    [
+      "a new file in a cycle that moves",
+      {
+        before: cycleOf("a", "b"),
+        moved: { src: "lib" },
+        after: {
+          "lib/b.ts": moduleOf("b", "a", "c"),
+          "lib/c.ts": moduleOf("c", "a"),
+        },
+      },
+      "1 cycle, 1 row",
+      ["lib/c.ts"],
+      "1 cycle, 3 rows",
+    ],
+  ]);
+});
+
+const service = (name: string, statement: string) =>
+  `export class ${name} {\n${functionOf("run", statement).replace("export function ", "  ")}}\n`;
+
+describe("duplicates counts a group of copies once", () => {
+  checkCases("duplicates", [
+    [
+      "the first copy, with the original",
+      { before: copies(loop, "a"), after: copies(loop, "b") },
+      "1 group, 2 rows",
+      ["src/a.ts", "src/b.ts"],
+      "1 group, 2 rows",
+    ],
+    [
+      "a third copy",
+      { before: copies(loop, "a", "b"), after: copies(loop, "c") },
+      "1 group, 1 row",
+      ["src/c.ts"],
+      "1 group, 3 rows",
+    ],
+    [
+      "not when one of three copies goes away",
+      { before: copies(loop, "a", "b", "c"), deleted: ["src/a.ts"] },
+      "0 groups, 0 rows",
+      [],
+      "1 group, 2 rows",
+    ],
+    [
+      "not when all copies change in the same way",
+      { before: copies(loop, "a", "b"), after: copies(branch, "a", "b") },
+      "0 groups, 0 rows",
+      [],
+      "1 group, 2 rows",
+    ],
+    [
+      "not when the files of the copies move",
+      { before: copies(loop, "a", "b"), moved: { src: "lib" } },
+      "0 groups, 0 rows",
+      [],
+      "1 group, 2 rows",
+    ],
+    [
+      "only the new group, when a file has two methods of one name",
+      {
+        before: {
+          "src/a.ts":
+            service("First", "while (v) v--") + service("Second", "v += 1"),
+          "src/b.ts": loop("b"),
+        },
+        after: {
+          "src/a.ts":
+            service("First", "while (v) v--") + service("Second", "if (v) v++"),
+          ...copies(branch, "c", "d"),
+        },
+      },
+      "1 group, 3 rows",
+      ["src/a.ts", "src/c.ts", "src/d.ts"],
+      "2 groups, 5 rows",
+    ],
+  ]);
+});
+
+const cyclesGate = (gate: object) => ({
+  name: "Cycles",
+  recipe: "circular-imports",
+  level: "error",
+  ...gate,
+});
+const twoCycles = { ...cycleOf("a", "b", "c"), ...cycleOf("x", "y", "z", "w") };
+
+it("says the same number in every format, and in codemap changes", () => {
+  const root = newRoot();
+  commitChange(root, [cyclesGate({ scope: "introduced", max: 1 })], {
+    before: { "src/index.ts": moduleOf("index") },
+    after: twoCycles,
+  });
+  const words = "2 cycles, 7 rows, your limit is 1";
+  const gate = (...args: string[]) =>
+    runCli(root, "gate", "--base", "main~1", ...args);
+
+  expect(gate()).toBe(`Gates: fail\nfail  Cycles (error)  ${words}`);
+  expect(gate("--format", "annotations").split("\n")[0]).toBe(
+    `::error::Cycles: ${words}`,
+  );
+  expect(gate("--format", "markdown")).toContain(`fail (error): ${words}`);
+
+  const sarif = gate("--format", "sarif");
+  const [{ tool, results }] = JSON.parse(sarif).runs;
+  expect(tool.driver.rules[0]).toMatchObject({
+    fullDescription: { text: `Cycles: ${words}` },
+    properties: { count: 2, max: 1 },
+  });
+  expect(results).toHaveLength(7);
+  const report = join(makeDir("codemap-gate-report-"), "gate.sarif");
+  writeFileSync(report, sarif);
+  const comment = runCli(root, "pr-comment", report);
+  expect(comment).toContain("### `codemap.gate.Cycles` (2)");
+  expect(comment).toContain("<summary>7 rows</summary>");
+
+  const changes = JSON.parse(
+    runCli(root, "changes", "--json", "--base", "main~1"),
+  );
+  expect(changes.import_cycles).toHaveLength(2);
+});
+
+it("counts the groups that have a row in a changed file", () => {
+  const root = newRoot();
+  commitChange(root, [cyclesGate({ scope: "changed" })], {
+    before: twoCycles,
+    after: { "src/a.ts": `// changed\n${twoCycles["src/a.ts"]}` },
+  });
+  expect(runCli(root, "gate", "--base", "main~1")).toBe(
+    "Gates: fail\nfail  Cycles (error)  1 cycle, 1 row, your limit is 0",
+  );
+});
+
+it("says in groups what a new gate finds after the merge", () => {
+  const root = newRoot();
+  initGitRepository(root);
+  commitProjectFiles(root, "base", twoCycles);
+  writeProjectFiles(root, {
+    ".codemap/config.json": JSON.stringify({ gates: [cyclesGate({})] }),
+  });
+  expect(runCli(root, "gate", "--base", "main")).toContain(
+    'Gate "Cycles" added in this change. It counts after the merge: 2 cycles, 7 rows, limit 0.',
+  );
+});
+
+describe("query", () => {
+  const { startMcp, startHttp } = serverClients();
+  const recipe = "circular-imports";
+
+  it("counts groups with --summary, --group-by and in a badge, and lists all rows", async () => {
+    const root = newRoot();
+    writeProjectFiles(root, twoCycles);
+    const query = (...args: string[]) =>
+      runCli(root, "query", "--recipe", recipe, ...args);
+    const byFolder = {
+      group_by: "directory",
+      groups: [{ key: "src", count: 2 }],
+    };
+
+    expect(JSON.parse(query("--json"))).toHaveLength(7);
+    expect(query("--summary")).toBe("count: 2 cycles, 7 rows");
+    expect(JSON.parse(query("--summary", "--json"))).toEqual({ count: 2 });
+    expect(query("--format", "badge")).toBe("codemap: 2 found");
+    const grouped = ["--group-by", "directory", "--summary", "--json"];
+    expect(JSON.parse(query(...grouped))).toEqual(byFolder);
+
+    for (const ask of await Promise.all([startMcp(root), startHttp(root)])) {
+      const answer = async (args: object) =>
+        JSON.parse(await ask("query_recipe", { recipe, ...args }));
+      expect(await answer({})).toHaveLength(7);
+      expect(await answer({ summary: true })).toMatchObject({ count: 2 });
+      expect(
+        await answer({ summary: true, group_by: "directory" }),
+      ).toMatchObject(byFolder);
+    }
+  }, 60_000);
+});
+
+describe("a recipe of the project", () => {
+  const names = (group: string): Files => ({
+    ".codemap/recipes/names.sql":
+      "SELECT file_path, name, NULLIF(substr(name, 1, 1), 'z') AS letter FROM exports",
+    ".codemap/recipes/names.md": `---\n${group}---\nNames of exports.\n`,
+    ".codemap/config.json": JSON.stringify({
+      gates: [{ name: "Names", recipe: "names", level: "error", max: 9 }],
+    }),
+    "src/a.ts":
+      "export const a1 = 1, a2 = 2, b1 = 3;\nexport const z1 = 4, z2 = 5;\n",
+  });
+  const gateOf = (group: string, ...args: string[]) => {
+    const root = newRoot();
+    writeProjectFiles(root, names(group));
+    return runCli(root, "gate", ...args);
+  };
+
+  it("counts groups, and a row without a value as its own finding", () => {
+    expect(gateOf("group:\n  column: letter\n  noun: letter\n")).toBe(
+      "Gates: pass\npass  Names (error)  4 letters, 5 rows, your limit is 9",
+    );
+  });
+
+  it("counts rows without the field", () => {
+    expect(gateOf("")).toBe(
+      "Gates: pass\npass  Names (error)  5 found, your limit is 9",
+    );
+  });
+
+  it("gets one clear error for a column that isn't there", () => {
+    const answer = JSON.parse(
+      gateOf("group:\n  column: leter\n  noun: letter\n", "--json"),
+    );
+    expect(answer).toEqual({
+      error:
+        'Gate "Names" recipe: The query result has no column "leter", but the recipe\'s `group:` names it.',
+    });
+  });
+});

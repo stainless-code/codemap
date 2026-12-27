@@ -458,7 +458,9 @@ describe("formatBadge", () => {
     ["says 0 found", [], true, "codemap: 0 found"],
     ["says not measured", [], false, "codemap: not measured"],
   ])("%s", (_, given, isMeasured, text) => {
-    expect(formatBadge({ rows: given, isMeasured })).toBe(text);
+    expect(formatBadge({ rows: given, recipeId: undefined, isMeasured })).toBe(
+      text,
+    );
   });
 
   it.each([
@@ -467,7 +469,9 @@ describe("formatBadge", () => {
     [[], false, { message: "not measured", color: "lightgrey", count: null }],
   ])("as JSON for shields.io: %j, measured %p", (given, isMeasured, badge) => {
     expect(
-      JSON.parse(formatBadgeJson({ rows: given, isMeasured })),
+      JSON.parse(
+        formatBadgeJson({ rows: given, recipeId: undefined, isMeasured }),
+      ),
     ).toStrictEqual({ schemaVersion: 1, label: "codemap", ...badge });
   });
 });

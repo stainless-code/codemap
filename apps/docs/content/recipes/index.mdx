@@ -134,6 +134,20 @@ params:
 
 A [gate](/guides/gates#all-rows-count) uses this value, so it counts all rows. Neither parameter is part of a `signal_id`: a finding keeps its id, however long the list is.
 
+## Recipes with several rows for one finding
+
+When several rows of a project recipe are one finding, name the column that has the same value in all of them:
+
+```yaml
+group:
+  column: cycle_id # rows with the same value are one finding
+  noun: cycle # singular; more than one gets an "s"
+```
+
+Then a [gate](/guides/gates#one-cycle-is-one-finding), `--summary`, `--group-by` and `--format badge` count groups, and a gate says both numbers: `2 cycles, 7 rows`. All rows are still listed. A row without a value counts on its own. When the result has no such column, counting fails and names it.
+
+The value may change with every index, because an `introduced` gate finds new rows by their `identity:` and then counts the groups they are in now. The bundled recipes `circular-imports`, `duplicates` and `clones` use it.
+
 ## Anchors and `--print-plan`
 
 Every recipe declares what it is anchored on in `<id>.md` frontmatter:

@@ -699,6 +699,35 @@ describe("measure", () => {
   });
 });
 
+describe("group", () => {
+  const load = (block: string) =>
+    extractFrontmatterAndBody(`---\ngroup:\n${block}\n---\nbody\n`, {
+      id: "mine",
+      path: "mine.md",
+    }).group;
+
+  it("reads which rows are one finding, and its name", () => {
+    expect(
+      load("  column: cycle_id # the same in a cycle\n  noun: cycle"),
+    ).toEqual({
+      column: "cycle_id",
+      noun: "cycle",
+    });
+  });
+
+  it("rejects a missing or an unknown key", () => {
+    for (const block of [
+      "  column: cycle_id",
+      "  noun: cycle",
+      "  column: cycle_id\n  noun: cycle\n  things: cycles",
+    ]) {
+      expect(() => load(block)).toThrow(
+        'Recipe "mine" at mine.md: group needs the keys column and noun.',
+      );
+    }
+  });
+});
+
 describe("extractFrontmatterAndBody — planner hints", () => {
   const params = [
     "params:",
