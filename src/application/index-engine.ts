@@ -104,6 +104,7 @@ import {
   canHideNames,
   createBindingResolveScope,
   filesAskingForNames,
+  filesImporting,
   filesImportingNames,
   persistBindings,
   persistReExportChains,
@@ -764,19 +765,6 @@ export function getChangedFiles(
   }
 }
 
-const REBUILD_FROM_FILES = 50;
-const REBUILD_FROM_SHARE = 1 / 3;
-
-export function isRebuildFaster({
-  changed,
-  existingPaths,
-}: Pick<ChangedFiles, "changed" | "existingPaths">): boolean {
-  return (
-    changed.length >= REBUILD_FROM_FILES &&
-    changed.length > existingPaths.size * REBUILD_FROM_SHARE
-  );
-}
-
 export function getCurrentCommit(root = getProjectRoot()): string {
   const result = spawnSync("git", ["rev-parse", "HEAD"], {
     cwd: root,
@@ -1007,10 +995,6 @@ function dropEdgesToMissingFiles(db: CodemapDatabase): void {
   );
 }
 
-/**
- * A nested one would be a savepoint, and while that is open SQLite takes
- * milliseconds for each JSX element, because their table references itself.
- */
 function insertParsedResults(
   db: CodemapDatabase,
   results: PackedFile[],
@@ -1566,7 +1550,8 @@ export async function indexFiles(
       seenByName.set(path, names);
       if (typesChanged || canHideNames(db, path, movedNames)) {
         seenByCalls.push(path);
-      } else if (newNames.size > 0) {
+      }
+      if (newNames.size > 0) {
         const modules = [...withBarrels(db, [path])];
         seenByCalls.push(...filesAskingForNames(db, modules, newNames));
       }
@@ -1583,7 +1568,7 @@ export async function indexFiles(
         ...new Set([...own, ...expandHeritageResolveScope(db, seenByAll)]),
       ],
       calls: [...seenByAll, ...seenByCalls],
-      callers: seenByCalls.length > 0 ? expand(seenByCalls) : [],
+      callers: [...seenByCalls, ...filesImporting(db, seenByCalls)],
       changed: changedBindingPaths,
       filesMoved,
       cycles: filesMoved || changes.some(({ edgesChanged }) => edgesChanged),

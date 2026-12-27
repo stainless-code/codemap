@@ -145,6 +145,31 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
+  it("has an index for each key to another row, because a delete looks for the rows that point to it", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createTables(db);
+      createIndexes(db);
+      const keys = db
+        .query<{ link: string; is_indexed: number }>(
+          `SELECT m.name || '.' || k."from" AS link, EXISTS (
+             SELECT 1 FROM pragma_index_list(m.name) l, pragma_index_info(l.name) c
+             WHERE c.seqno = 0 AND c.name = k."from"
+             UNION ALL
+             SELECT 1 FROM pragma_table_info(m.name) t
+             WHERE t.pk = 1 AND t.name = k."from"
+           ) AS is_indexed
+           FROM sqlite_schema m, pragma_foreign_key_list(m.name) k
+           WHERE m.type = 'table' AND k."table" <> 'files'`,
+        )
+        .all();
+      expect(keys.length).toBeGreaterThan(4);
+      expect(keys.filter((key) => key.is_indexed === 0)).toEqual([]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("createIndexes adds idx_symbols_name_covering", () => {
     const db = openCodemapDatabase(":memory:");
     try {

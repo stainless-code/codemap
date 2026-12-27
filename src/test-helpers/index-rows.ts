@@ -26,6 +26,12 @@ const NOT_COMPARED_COLUMNS = new Set([
   "cycle_id",
 ]);
 
+const LINKS_WITHOUT_KEY = [
+  ["caller_symbol_id", "symbols"],
+  ["receiver_symbol_id", "symbols"],
+  ["parent_element_id", "jsx_elements"],
+] as const;
+
 const quote = (name: string): string => `"${name}"`;
 
 export function indexRows(db: CodemapDatabase): Record<string, string[]> {
@@ -69,8 +75,8 @@ export function indexRows(db: CodemapDatabase): Record<string, string[]> {
         .all(table)
         .map((key) => [key.from, key.table]),
     );
-    for (const column of ["caller_symbol_id", "receiver_symbol_id"]) {
-      if (columns.includes(column)) targets.set(column, "symbols");
+    for (const [column, target] of LINKS_WITHOUT_KEY) {
+      if (columns.includes(column)) targets.set(column, target);
     }
     return db
       .query<Record<string, unknown>>(
