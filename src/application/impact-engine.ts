@@ -132,12 +132,14 @@ export function findImpact(
     }
     if (callers === undefined) return { ...result, matches };
 
-    const { possible_calls, not_checked } = findPossibleCalls(db, callers);
+    const isOpen = result.summary.terminated_by === "exhausted";
+    const { possible_calls, not_checked } = findPossibleCalls(db, callers, {
+      isListCut: !isOpen,
+    });
     const mayMissOne =
       possible_calls !== undefined ||
       matches.some(({ not_followed }) => not_followed);
     const { summary, warning, ...answer } = result;
-    const isOpen = summary.terminated_by === "exhausted";
     const warnings = [
       possible_calls && missingCallersWarning(possible_calls),
       warning,

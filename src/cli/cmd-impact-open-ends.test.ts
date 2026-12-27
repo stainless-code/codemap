@@ -40,6 +40,29 @@ export function start(list) { list.forEach(tick); }`,
   "app.tsx": `export function Badge() { return null; }
 export const App = () => <Badge />;`,
 
+  "dialog.tsx": `export function Root() { return null; }
+export default function Page() { return null; }`,
+  "ui.ts": `export * from "./dialog";
+export { default as Main } from "./dialog";
+export * as parts from "./dialog";`,
+  "through-star.tsx": `import * as Dialog from "./dialog";
+export const Shown = () => <Dialog.Root />;`,
+  "open.ts": "export function open() {}",
+  "opens.ts": `import * as own from "./open";
+export function opens() { own.open(); }`,
+  "through-barrel.tsx": `import * as ui from "./ui";
+export const Barrel = () => <ui.Main />;
+export const Deep = () => <ui.parts.Root />;`,
+  "through-name.tsx": `import { parts } from "./ui";
+export const Named = () => <parts.Root />;`,
+  "late.tsx": `function Late() { return null; }
+export { Late as default };`,
+  "loads-late.tsx": `import { lazy } from "react";
+export const Loaded = lazy(() => import("./late"));`,
+  "lazy.tsx": `import { lazy } from "react";
+export const Late = lazy(() => import("./dialog"));
+export const Part = lazy(() => import("./dialog").then((m) => ({ default: m.Root })));`,
+
   "mask.ts": `export function mask() {}
 export function hide(list) { list.forEach(mask); }`,
   "masked.ts": "export function masked(mask) { mask(); }",
@@ -188,6 +211,21 @@ describe("impact says in another word what it could not check", () => {
     expect((await up("Badge")).not_checked?.passed_on).toEqual([
       { name: "Badge", first_use: "app.tsx:2", uses: 1 },
     ]);
+  });
+
+  it("names where a function is used through its whole module", async () => {
+    const passedOn = async (name: string) =>
+      (await up(name)).not_checked?.passed_on;
+    expect(await passedOn("Root")).toEqual([
+      { name: "Root", first_use: "lazy.tsx:2", uses: 5 },
+    ]);
+    expect(await passedOn("Page")).toEqual([
+      { name: "Page", first_use: "lazy.tsx:2", uses: 2 },
+    ]);
+    expect(await passedOn("Late")).toEqual([
+      { name: "Late", first_use: "loads-late.tsx:2", uses: 1 },
+    ]);
+    expect((await up("open")).summary.terminated_by).toBe("exhausted");
   });
 
   it("names the class that holds the function, when somebody uses it", async () => {
