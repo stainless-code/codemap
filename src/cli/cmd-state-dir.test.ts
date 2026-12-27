@@ -75,6 +75,9 @@ function expectNothingElseWritten(root: string, stateDir: string): void {
   ]);
 }
 
+const OUTSIDE =
+  /The state directory must be inside the repository.* is outside of it/;
+
 describe("the index of the base is in the folder of --state-dir", () => {
   it.each(Object.keys(COMMANDS) as Command[])("for %s", (command) => {
     const root = project();
@@ -109,7 +112,13 @@ describe("the index of the base is in the folder of --state-dir", () => {
 
     const { code, out, err } = run(root, outside, ...COMMANDS.changes);
     expect(code, err).toBe(0);
-    expect(JSON.parse(out)).toEqual(JSON.parse(usual.out));
+    const answer = JSON.parse(out);
+    expect(answer.unknown.settings).toMatch(OUTSIDE);
+    answer.unknown.settings = null;
+    expect(answer).toEqual({
+      ...JSON.parse(usual.out),
+      changed_settings: null,
+    });
     expect(basesIn(outside)).toHaveLength(1);
     expectNothingElseWritten(root, outside);
   });
@@ -121,9 +130,7 @@ describe("the index of the base is in the folder of --state-dir", () => {
       const outside = makeFolder("codemap-state-outside-");
       const { code, out } = run(root, outside, ...COMMANDS[command]);
       expect(code).not.toBe(0);
-      expect(JSON.parse(out).error).toMatch(
-        /outside of the repository.* use a config file and a state directory inside the repository/,
-      );
+      expect(JSON.parse(out).error).toMatch(OUTSIDE);
       expectNothingElseWritten(root, outside);
     },
   );
