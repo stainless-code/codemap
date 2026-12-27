@@ -219,22 +219,16 @@ function renderRecipesSection(): string {
 
 export interface PointerStatus {
   path: string;
-  presentVersion: number | null;
-  looksLegacy: boolean;
+  presentVersion: number;
 }
 
-const LEGACY_FAT_LINE_THRESHOLD = 50;
 const POINTER_VERSION_RE = /<!--\s*codemap-pointer-version:\s*(\d+)\s*-->/;
 
 function scanPointer(path: string): PointerStatus | undefined {
   if (!existsSync(path)) return undefined;
   const text = readFileSync(path, "utf8");
   const match = text.match(POINTER_VERSION_RE);
-  const presentVersion = match ? Number(match[1]) : null;
-  const looksLegacy =
-    presentVersion === null &&
-    text.split("\n").length > LEGACY_FAT_LINE_THRESHOLD;
-  return { path, presentVersion, looksLegacy };
+  return match ? { path, presentVersion: Number(match[1]) } : undefined;
 }
 
 export function checkConsumerPointers(root: string): PointerStatus[] {
@@ -249,12 +243,9 @@ export function checkConsumerPointers(root: string): PointerStatus[] {
 
 export function maybeWarnStalePointers(root: string): void {
   for (const s of checkConsumerPointers(root)) {
-    const stamped = s.presentVersion !== null;
-    if (stamped && s.presentVersion! >= EXPECTED_POINTER_VERSION) continue;
-    if (!stamped && !s.looksLegacy) continue;
-    const got = stamped ? `v${s.presentVersion}` : "no stamp (legacy template)";
+    if (s.presentVersion >= EXPECTED_POINTER_VERSION) continue;
     console.error(
-      `codemap: ${s.path} pointer protocol ${got} != expected v${EXPECTED_POINTER_VERSION}. Re-run \`codemap agents init --force\` to refresh.`,
+      `codemap: ${s.path} pointer protocol v${s.presentVersion} != expected v${EXPECTED_POINTER_VERSION}. Re-run \`codemap agents init --force\` to refresh.`,
     );
   }
 }

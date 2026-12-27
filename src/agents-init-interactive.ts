@@ -59,11 +59,6 @@ const INTEGRATION_OPTIONS: {
     hint: ".clinerules → .agents/rules",
   },
   {
-    value: "amazon-q",
-    label: "Amazon Q Developer",
-    hint: ".amazonq/rules → .agents/rules",
-  },
-  {
     value: "agents-md",
     label: "AGENTS.md (Zed, JetBrains, Aider, …)",
     hint: "Root AGENTS.md",

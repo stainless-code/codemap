@@ -8,14 +8,12 @@ export type AgentsInitMcpTarget =
   | "vscode"
   | "continue"
   | "cline"
-  | "amazon-q"
-  | "amazon-q-default"
   | "gemini"
   | "windsurf";
 
 export type McpConfigScope = "project" | "user-global";
 
-export type McpConfigFormat = "mcpServers" | "vscode-servers" | "amazon-q-ide";
+export type McpConfigFormat = "mcpServers" | "vscode-servers";
 
 export interface AgentsInitMcpTargetDef {
   readonly id: AgentsInitMcpTarget;
@@ -92,30 +90,6 @@ export const AGENTS_INIT_MCP_REGISTRY: readonly AgentsInitMcpTargetDef[] =
       integrationTarget: "cline",
     },
     {
-      id: "amazon-q",
-      displayName: "Amazon Q Developer (legacy MCP)",
-      scope: "project",
-      format: "mcpServers",
-      label: ".amazonq/mcp.json (Amazon Q legacy MCP)",
-      pathSegments: [".amazonq", "mcp.json"],
-      docsUrl:
-        "https://docs.aws.amazon.com/amazonq/latest/qdeveloper-ug/mcp-ide.html",
-      defaultOnMcp: true,
-      integrationTarget: "amazon-q",
-    },
-    {
-      id: "amazon-q-default",
-      displayName: "Amazon Q Developer (IDE)",
-      scope: "project",
-      format: "amazon-q-ide",
-      label: ".amazonq/default.json (Amazon Q IDE)",
-      pathSegments: [".amazonq", "default.json"],
-      docsUrl:
-        "https://docs.aws.amazon.com/amazonq/latest/qdeveloper-ug/mcp-ide.html",
-      defaultOnMcp: true,
-      integrationTarget: "amazon-q",
-    },
-    {
       id: "gemini",
       displayName: "Gemini CLI",
       scope: "project",
@@ -144,20 +118,6 @@ export const AGENTS_INIT_MCP_REGISTRY: readonly AgentsInitMcpTargetDef[] =
 
 const REGISTRY_BY_ID = new Map(
   AGENTS_INIT_MCP_REGISTRY.map((def) => [def.id, def]),
-);
-
-const INTEGRATION_TO_MCP = new Map<AgentsInitTarget, AgentsInitMcpTarget[]>(
-  AGENTS_INIT_MCP_REGISTRY.reduce((acc, def) => {
-    if (def.integrationTarget === undefined) {
-      return acc;
-    }
-    const list = acc.get(def.integrationTarget) ?? [];
-    if (!list.includes(def.id)) {
-      list.push(def.id);
-    }
-    acc.set(def.integrationTarget, list);
-    return acc;
-  }, new Map<AgentsInitTarget, AgentsInitMcpTarget[]>()),
 );
 
 export const DEFAULT_AGENTS_INIT_MCP_TARGETS: readonly AgentsInitMcpTarget[] =
@@ -191,24 +151,12 @@ export function resolveAgentsInitMcpTargets(
   if (agentsTargets === undefined) {
     return [...DEFAULT_AGENTS_INIT_MCP_TARGETS];
   }
-  const out: AgentsInitMcpTarget[] = [];
-  for (const t of agentsTargets) {
-    const mcps = INTEGRATION_TO_MCP.get(t);
-    if (mcps === undefined) {
-      continue;
-    }
-    for (const mcp of mcps) {
-      if (!out.includes(mcp)) {
-        out.push(mcp);
-      }
-    }
-  }
-  return out;
+  return AGENTS_INIT_MCP_REGISTRY.filter(
+    ({ integrationTarget }) =>
+      integrationTarget !== undefined &&
+      agentsTargets.includes(integrationTarget),
+  ).map(({ id }) => id);
 }
 
 export const ALL_AGENTS_INIT_MCP_TARGETS: readonly AgentsInitMcpTarget[] =
   Object.freeze(AGENTS_INIT_MCP_REGISTRY.map((def) => def.id));
-
-export function countDefaultMcpTargets(): number {
-  return AGENTS_INIT_MCP_REGISTRY.filter((def) => def.defaultOnMcp).length;
-}

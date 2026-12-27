@@ -5,7 +5,7 @@ import {
 } from "../application/watch-policy";
 import { DEFAULT_DEBOUNCE_MS } from "../application/watcher";
 import { CODEMAP_VERSION } from "../version";
-import { consumeDebounceFlag } from "./cmd-watch";
+import { consumeDebounceFlag, warnWatchFlagRemoved } from "./cmd-watch";
 
 export function parseMcpRest(rest: string[]):
   | { kind: "help" }
@@ -26,7 +26,7 @@ export function parseMcpRest(rest: string[]):
     const a = rest[i]!;
     if (a === "--help" || a === "-h") return { kind: "help" };
     if (a === "--watch") {
-      watch = true;
+      warnWatchFlagRemoved("codemap mcp");
       continue;
     }
     if (a === "--no-watch") {
@@ -115,11 +115,6 @@ in \`{content: [{type: "text", text: …}]}\`; HTTP returns raw JSON. Run
 for query examples.
 
 Flags:
-  --watch              [default ON] Boot an in-process file watcher so
-                       every tool reads a live index — eliminates the
-                       per-request reindex prelude. Default-ON since
-                       2026-05; explicit flag kept for backwards-compat
-                       with existing launch scripts.
   --no-watch           Opt out of the default watcher. Use when you
                        want one-shot tool calls without the in-process
                        chokidar loop (CI scripts that fire-and-forget,
@@ -127,7 +122,7 @@ Flags:
                        CODEMAP_WATCH=0 / "false" in the environment.
   --debounce <ms>      Coalesce burst events into one reindex after <ms>
                        of quiet (default: ${DEFAULT_DEBOUNCE_MS}). Applies when
-                       the watcher is active (default; no-op with --no-watch).
+                       the watcher is active (no-op with --no-watch).
   --help, -h           Show this help.
 
 Global flags (parsed by bootstrap, forwarded to the server):
@@ -138,8 +133,8 @@ Global flags (parsed by bootstrap, forwarded to the server):
 The server stays running until the MCP client disconnects (stdin EOF,
 stdout broken pipe, parent process exit, or SIGINT/SIGTERM). There is
 no idle timeout — silence without tool calls does not exit the process
-(the IDE host would not reliably respawn it mid-session). With --watch,
-the file watcher is drained before exit.
+(the IDE host would not reliably respawn it mid-session). The file
+watcher is drained before exit.
 
 The server answers at once and indexes in the background. A call that needs
 the index waits up to 20 seconds for it, then says that it is being built.

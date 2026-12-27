@@ -44,9 +44,6 @@ export interface McpServerEntry {
   command: string;
   args: string[];
   env?: Record<string, string>;
-  transportType?: string;
-  disabled?: boolean;
-  timeout?: number;
 }
 
 export interface McpServersFile {
@@ -65,22 +62,6 @@ export interface ClaudeSettingsFile {
     allow?: string[];
     deny?: string[];
   };
-}
-
-export function buildMcpServerEntryForDef(
-  def: Pick<AgentsInitMcpTargetDef, "format" | "workspaceRootArg">,
-  invocation: ResolvedCodemapInvocation,
-): McpServerEntry {
-  const base = buildCodemapMcpSpawn(invocation, def.workspaceRootArg === true);
-  if (def.format === "amazon-q-ide") {
-    return {
-      ...base,
-      transportType: "stdio",
-      disabled: false,
-      timeout: 60,
-    };
-  }
-  return base;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -156,14 +137,7 @@ export function assertNoOutsideSymlink(
   );
 }
 
-const CODEMAP_WRITTEN_ENTRY_KEYS = new Set([
-  "command",
-  "args",
-  "type",
-  "transportType",
-  "disabled",
-  "timeout",
-]);
+const CODEMAP_WRITTEN_ENTRY_KEYS = new Set(["command", "args", "type"]);
 
 const CODEMAP_SPEC_VERSION_RE =
   /^(?:latest|[~^]?(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}(-[\dA-Za-z-]+(\.[\dA-Za-z-]+)*)?(\+[\dA-Za-z-]+(\.[\dA-Za-z-]+)*)?)$/;
@@ -174,19 +148,16 @@ function isCodemapPackageSpec(spec: string): boolean {
   return CODEMAP_SPEC_VERSION_RE.test(spec.slice(prefix.length));
 }
 
-const CODEMAP_AMAZON_Q_EXTRAS: Record<string, unknown> = {
-  transportType: "stdio",
-  disabled: false,
-  timeout: 60,
-};
-
 function hasCodemapWrittenTail(args: readonly string[]): boolean {
-  if (args[0] !== "mcp" || args[1] !== "--watch") return false;
-  if (args.length === 2) return true;
+  const [command, ...flags] = args;
+  if (command !== "mcp") return false;
+  const writtenUntil015 = flags[0] === "--watch";
+  const root = writtenUntil015 ? flags.slice(1) : flags;
   return (
-    args.length === 4 &&
-    args[2] === "--root" &&
-    args[3] === "${workspaceFolder}"
+    root.length === 0 ||
+    (root.length === 2 &&
+      root[0] === "--root" &&
+      root[1] === "${workspaceFolder}")
   );
 }
 
@@ -224,24 +195,12 @@ function codemapRunnerPrefix(command: string, args: readonly string[]): number {
   return -1;
 }
 
-export function entryIsCodemapWritten(
-  existing: unknown,
-  opts?: { amazonQExtras?: boolean | undefined },
-): boolean {
+export function entryIsCodemapWritten(existing: unknown): boolean {
   if (!isPlainObject(existing)) return false;
   if ("env" in existing) return false;
   if ("type" in existing && existing.type !== "stdio") return false;
   if (!Object.keys(existing).every((k) => CODEMAP_WRITTEN_ENTRY_KEYS.has(k))) {
     return false;
-  }
-  // `disabled`/`timeout`/`transportType` count as ours only with codemap's
-  // values and only for Amazon Q IDE.
-  for (const key of Object.keys(CODEMAP_AMAZON_Q_EXTRAS)) {
-    if (!(key in existing)) continue;
-    if (opts?.amazonQExtras !== true) return false;
-    if (!valuesEqual(existing[key], CODEMAP_AMAZON_Q_EXTRAS[key])) {
-      return false;
-    }
   }
   const command = existing.command;
   const args = existing.args;
@@ -450,7 +409,6 @@ interface UpsertServersFileOpts {
   desired: unknown;
   force?: boolean | undefined;
   boundaryRoot?: string | undefined;
-  amazonQExtras?: boolean | undefined;
   validate: (parsed: unknown) => void;
   createFresh: () => unknown;
   verify: () => void;
@@ -489,9 +447,7 @@ function upsertServersFile(opts: UpsertServersFileOpts): UpsertMcpResult {
   }
   if (
     existingEntry !== undefined &&
-    !entryIsCodemapWritten(existingEntry, {
-      amazonQExtras: opts.amazonQExtras === true,
-    }) &&
+    !entryIsCodemapWritten(existingEntry) &&
     opts.force !== true
   ) {
     return "kept-foreign";
@@ -525,7 +481,6 @@ export interface UpsertMcpServersFileOpts {
   entry: McpServerEntry;
   force?: boolean | undefined;
   boundaryRoot?: string | undefined;
-  amazonQExtras?: boolean | undefined;
 }
 
 export function upsertMcpServersFile(
@@ -538,7 +493,6 @@ export function upsertMcpServersFile(
     desired: opts.entry,
     force: opts.force,
     boundaryRoot: opts.boundaryRoot,
-    amazonQExtras: opts.amazonQExtras,
     validate: (parsed) => {
       normalizeExistingMcpServersFile(parsed, { label: opts.label });
     },
@@ -728,7 +682,7 @@ export async function printAgentsInitMcp(opts: {
   );
   for (const id of targets) {
     const def = getAgentsInitMcpTargetDef(id);
-    const entry = buildMcpServerEntryForDef(def, invocation);
+    const entry = buildCodemapMcpSpawn(invocation, def.workspaceRootArg);
     const preview =
       def.format === "vscode-servers"
         ? { servers: { [CODEMAP_MCP_SERVER_KEY]: { type: "stdio", ...entry } } }
@@ -783,7 +737,7 @@ export async function applyAgentsInitMcp(
   const upToDate: string[] = [];
   for (const id of targets) {
     const def = getAgentsInitMcpTargetDef(id);
-    const entry = buildMcpServerEntryForDef(def, invocation);
+    const entry = buildCodemapMcpSpawn(invocation, def.workspaceRootArg);
     const path = resolveMcpConfigPath(def, roots);
     const boundaryRoot =
       def.scope === "user-global" ? roots.homeDir : roots.projectRoot;
@@ -806,7 +760,6 @@ export async function applyAgentsInitMcp(
               entry,
               force,
               boundaryRoot,
-              amazonQExtras: def.format === "amazon-q-ide",
             });
       if (result === "kept-foreign") {
         claudeEntryOurs = false;

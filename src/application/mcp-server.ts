@@ -718,7 +718,7 @@ export async function runMcpServer(opts: ServerOpts): Promise<void> {
   let watchSession: ManagedWatchSession | undefined;
   if (opts.watch === true) {
     // eslint-disable-next-line no-console -- intentional bootstrap log on stderr
-    console.error("codemap mcp: --watch enabled, booting file watcher...");
+    console.error("codemap mcp: starting the file watcher...");
     watchSession = createManagedWatchSession({
       root: getProjectRoot(),
       excludeDirNames: getExcludeDirNames(),

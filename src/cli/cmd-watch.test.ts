@@ -1,6 +1,8 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 
 import { DEFAULT_DEBOUNCE_MS } from "../application/watcher";
+import { parseMcpRest } from "./cmd-mcp";
+import { parseServeRest } from "./cmd-serve";
 import { parseWatchRest } from "./cmd-watch";
 
 describe("parseWatchRest", () => {
@@ -70,5 +72,25 @@ describe("parseWatchRest", () => {
 
   it("throws if rest[0] is not 'watch'", () => {
     expect(() => parseWatchRest(["query"])).toThrow();
+  });
+});
+
+describe("the removed --watch of the servers", () => {
+  it.each([
+    ["mcp", parseMcpRest],
+    ["serve", parseServeRest],
+  ] as const)("%s starts, but warns", (command, parse) => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const parsed = parse([command, "--no-watch", "--watch"]);
+      expect(parsed).toMatchObject({ kind: "run", watch: false });
+      expect(warn.mock.calls).toEqual([
+        [
+          `codemap ${command}: "--watch" has no effect any more. The watcher is on by default. Delete the flag.`,
+        ],
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

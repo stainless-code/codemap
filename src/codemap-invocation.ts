@@ -334,7 +334,7 @@ export async function resolveCodemapCliInvocation(opts: {
 function codemapMcpTailArgs(
   includeWorkspaceRoot: boolean | undefined,
 ): string[] {
-  const args = ["mcp", "--watch"];
+  const args = ["mcp"];
   if (includeWorkspaceRoot === true) {
     args.push("--root", "${workspaceFolder}");
   }

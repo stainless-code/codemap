@@ -21,6 +21,12 @@ interface WatchOpts {
   quiet: boolean;
 }
 
+export function warnWatchFlagRemoved(command: string): void {
+  console.warn(
+    `${command}: "--watch" has no effect any more. The watcher is on by default. Delete the flag.`,
+  );
+}
+
 export function consumeDebounceFlag(
   rest: string[],
   i: number,

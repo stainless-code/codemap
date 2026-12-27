@@ -9,7 +9,7 @@ import {
 } from "../application/watch-policy";
 import { DEFAULT_DEBOUNCE_MS } from "../application/watcher";
 import { CODEMAP_VERSION } from "../version";
-import { consumeDebounceFlag } from "./cmd-watch";
+import { consumeDebounceFlag, warnWatchFlagRemoved } from "./cmd-watch";
 
 export const DEFAULT_HOST = "127.0.0.1";
 export const DEFAULT_PORT = 7878;
@@ -91,7 +91,7 @@ export function parseServeRest(rest: string[]):
     }
 
     if (a === "--watch") {
-      watch = true;
+      warnWatchFlagRemoved("codemap serve");
       continue;
     }
 
@@ -144,11 +144,6 @@ Flags:
                   Mandatory when binding a non-loopback address (e.g.
                   --host 0.0.0.0). GET /health is exempt so liveness probes
                   work without leaking the token. Use a long random string.
-  --watch         [default ON] Boot an in-process file watcher so every
-                  tool reads a live index — eliminates the per-request
-                  reindex prelude. Default-ON since 2026-05; explicit
-                  flag kept for backwards-compat with existing launch
-                  scripts.
   --no-watch      Opt out of the default watcher. Use when you want
                   one-shot HTTP requests without the in-process chokidar
                   loop (CI scripts that fire-and-forget, ephemeral
@@ -156,10 +151,10 @@ Flags:
                   "false" in the environment.
   --debounce <ms> Coalesce burst events into one reindex after <ms> of
                   quiet (default: ${DEFAULT_DEBOUNCE_MS}). Applies when the
-                  watcher is active (default; no-op with --no-watch).
+                  watcher is active (no-op with --no-watch).
   --help, -h      Show this help.
 
-With --watch, chokidar starts on the first authenticated non-/health
+The file watcher starts on the first authenticated non-/health
 request and stays open until the server stops.
 
 Routes (every MCP tool maps to POST /tool/<name>; HTTP returns each

@@ -321,21 +321,12 @@ export interface AgentsInitOptions {
   targets?: AgentsInitTarget[];
   linkMode?: AgentsInitLinkMode;
   mcp?: boolean;
-  agents?: AgentsInitTarget[];
   dir?: string;
   all?: boolean;
   detect?: boolean;
   mcpWrite?: boolean;
   mcpInvocation?: CodemapInvocationMode;
   homeDir?: string;
-}
-
-function explicitTargetsOf(options: AgentsInitOptions): AgentsInitTarget[] {
-  const out: AgentsInitTarget[] = [];
-  for (const t of [...(options.targets ?? []), ...(options.agents ?? [])]) {
-    if (!out.includes(t)) out.push(t);
-  }
-  return out;
 }
 
 interface DetectedHost {
@@ -350,7 +341,6 @@ const DETECT_HOST_LABELS: Readonly<Record<AgentsInitTarget, string>> = {
   windsurf: "Windsurf",
   continue: "Continue",
   cline: "Cline",
-  "amazon-q": "Amazon Q",
   "agents-md": "AGENTS.md",
   "gemini-md": "Gemini",
 };
@@ -476,13 +466,6 @@ function detectHostEvidence(
       );
       return hit ?? folderEvidence(root, ".cline", new Set());
     }
-    case "amazon-q": {
-      return folderEvidence(
-        root,
-        ".amazonq",
-        mirrorExclusionSet(ruleFiles, ".amazonq/rules"),
-      );
-    }
     case "agents-md": {
       return pointerFileHasForeignContent(join(root, "AGENTS.md"))
         ? "AGENTS.md"
@@ -518,7 +501,6 @@ interface AgentsInitScope {
 
 function resolveInitScope(
   options: AgentsInitOptions,
-  explicit: AgentsInitTarget[],
   root: string,
 ): AgentsInitScope {
   if (options.all === true) {
@@ -529,9 +511,8 @@ function resolveInitScope(
       fromDetect: false,
     };
   }
-  const hasExplicit =
-    options.targets !== undefined || options.agents !== undefined;
-  if (options.detect === true && !hasExplicit) {
+  const { targets } = options;
+  if (options.detect === true && targets === undefined) {
     const detected = detectHosts(root);
     const integrations = detected.map((d) => d.target);
     return {
@@ -543,17 +524,9 @@ function resolveInitScope(
       fromDetect: true,
     };
   }
-  const mcpTargets = hasExplicit
-    ? resolveAgentsInitMcpTargets(explicit)
-    : resolveAgentsInitMcpTargets(undefined);
-  const allowUserGlobal = explicit.includes("windsurf");
   return {
-    integrations: hasExplicit ? explicit : [],
-    mcpTargets: allowUserGlobal
-      ? mcpTargets
-      : mcpTargets.filter(
-          (id) => getAgentsInitMcpTargetDef(id).scope !== "user-global",
-        ),
+    integrations: targets ?? [],
+    mcpTargets: resolveAgentsInitMcpTargets(targets),
     detected: [],
     fromDetect: false,
   };
@@ -607,7 +580,6 @@ const TARGET_FAILURE_LABELS: Record<AgentsInitTarget, string> = {
   windsurf: ".windsurf/rules",
   continue: ".continue/rules",
   cline: ".clinerules",
-  "amazon-q": ".amazonq/rules",
   "agents-md": "AGENTS.md",
   "gemini-md": "GEMINI.md",
 };
@@ -668,17 +640,6 @@ export function applyAgentsInitTargets(
             projectRoot,
             join(projectRoot, ".clinerules"),
             ".clinerules",
-            bundledRuleFiles,
-            linkMode,
-            force,
-          );
-          break;
-        }
-        case "amazon-q": {
-          wireAgentsRulesTo(
-            projectRoot,
-            join(projectRoot, ".amazonq", "rules"),
-            ".amazonq/rules",
             bundledRuleFiles,
             linkMode,
             force,
@@ -817,7 +778,7 @@ export async function runAgentsInit(
   options: AgentsInitOptions,
 ): Promise<boolean> {
   const root = effectiveRootOf(options);
-  const scope = resolveInitScope(options, explicitTargetsOf(options), root);
+  const scope = resolveInitScope(options, root);
 
   if (scope.fromDetect) {
     if (scope.detected.length === 0) {
