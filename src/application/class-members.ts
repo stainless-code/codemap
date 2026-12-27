@@ -135,20 +135,17 @@ export function createClassMembers(
      ORDER BY h.id`,
   );
   const heirsWithInterface = db.query<Owner>(
-    `WITH RECURSIVE member AS (SELECT * FROM symbols WHERE id = ?),
+    `WITH RECURSIVE params(class_id, member) AS (SELECT ?, ?),
      heirs(id) AS (
-       SELECT own.id FROM member
-       CROSS JOIN symbols own ON own.name = member.parent_name
-         AND own.file_path = member.file_path
-         AND own.class_scope_id = member.class_scope_id AND own.kind = 'class'
+       SELECT class_id FROM params
        UNION
        SELECT child.id FROM heirs
        CROSS JOIN type_heritage h
          ON h.base_symbol_id = heirs.id AND h.relation = 'extends'
        CROSS JOIN symbols child ON child.name = h.child_name AND ${IS_CHILD_SQL}
        WHERE NOT EXISTS (
-         SELECT 1 FROM member CROSS JOIN symbols version
-           ON version.name = member.name AND version.file_path = child.file_path
+         SELECT 1 FROM params CROSS JOIN symbols version
+           ON version.name = params.member AND version.file_path = child.file_path
              AND version.class_scope_id = child.class_scope_id)
      )
      SELECT s.file_path, s.class_scope_id FROM heirs CROSS JOIN symbols s ON s.id = heirs.id
@@ -344,7 +341,8 @@ export function createClassMembers(
     find: (owner, member) => search(owner, member, new Set()),
     findAbove: (owner, member) => searchAbove(owner, member, new Set()),
     replacedBy(filePath, symbolId) {
-      const named = load(filePath).named.get(symbolId);
+      const { named: namedMembers, owners } = load(filePath);
+      const named = namedMembers.get(symbolId);
       const typesOfObject = new Set<number>();
       if (
         named === undefined ||
@@ -359,9 +357,11 @@ export function createClassMembers(
         : ["extends", "implements"];
       const replaced = new Map<number, Member>();
       const seen = new Set<string>();
-      const pending: Owner[] = member.isStatic
-        ? [owner]
-        : [owner, ...heirsWithInterface.all(symbolId)];
+      const pending: Owner[] = [owner];
+      const own = owners.get(owner.class_scope_id);
+      if (own?.kind === "class" && !member.isStatic) {
+        pending.push(...heirsWithInterface.all(own.id, member.name));
+      }
       for (const current of pending) {
         const key = ownerKey(current);
         if (seen.has(key)) continue;
