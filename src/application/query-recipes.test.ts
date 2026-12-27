@@ -9,7 +9,13 @@ import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 installCodemapTestTeardown();
 
 import { resolveCodemapConfig } from "../config";
-import { closeDb, createTables, HITS_DDL, openDb } from "../db";
+import {
+  closeDb,
+  createTables,
+  FILE_MENTIONS_DDL,
+  HITS_DDL,
+  openDb,
+} from "../db";
 import { getDatabasePath, initCodemap } from "../runtime";
 import {
   _resetRecipesCacheForTests,
@@ -113,6 +119,7 @@ const ROW_IDENTITIES = {
   "type-ancestors": "ancestor_file_path ancestor_name relation",
   "type-descendants": "descendant_file_path descendant_name relation",
   "unimported-exports": "file_path name kind re_export_source",
+  "unreached-files": "file_path",
   "unused-imports": "file_path source unused_names",
   "visibility-tags": "file_path name kind visibility",
 };
@@ -135,6 +142,7 @@ describe("bundled recipes", () => {
     }
     const index = new Database(getDatabasePath(), { readonly: true });
     index.run(HITS_DDL);
+    index.run(FILE_MENTIONS_DDL);
     try {
       const missing = listQueryRecipeIds().flatMap((id) => {
         const { columnNames } = index.query(getQueryRecipeSql(id) ?? "");

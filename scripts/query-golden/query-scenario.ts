@@ -1,4 +1,7 @@
-import { findHitsOfRecipe, withHits } from "../../src/application/hits-table";
+import {
+  findHitsOfRecipe,
+  withQueryTables,
+} from "../../src/application/hits-table";
 import { queryRows } from "../../src/application/index-engine";
 import { getQueryRecipeParams } from "../../src/application/query-recipes";
 import { resolveGoldenQuery } from "./resolve-golden-query";
@@ -13,7 +16,7 @@ export async function queryScenario(
   const params =
     recipe === undefined ? undefined : getQueryRecipeParams(recipe);
   const hits = await findHitsOfRecipe({ sql, params, bindValues });
-  return withHits(hits, () =>
+  return withQueryTables(sql, hits, () =>
     queryRows(sql, bindValues, { recipeId: recipe, root }),
   );
 }

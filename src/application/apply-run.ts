@@ -28,7 +28,7 @@ import type {
 import { assertApplyAllowlist, assertApplyAutoFixable } from "./apply-policy";
 import { applyRowsError } from "./apply-row-schema";
 import { hydrateEditRows } from "./edit-rows";
-import { findHitsOfRecipe, withHits } from "./hits-table";
+import { findHitsOfRecipe, withQueryTables } from "./hits-table";
 import { withQueryRows } from "./index-engine";
 import { collectFiles } from "./index-engine";
 import { MIGRATE_CHECKS } from "./migrate-check";
@@ -124,7 +124,7 @@ export async function runApplyFromRecipe(
   const outcome = await readPreparedQuery<ApplyRunResult | Refusal>(
     async () => {
       const hits = await findHitsOfRecipe(run);
-      return withHits(hits, () =>
+      return withQueryTables(sql, hits, () =>
         withQueryRows(sql, resolved.values, (rows, db) => {
           const hydrated = hydrateEditRows(rows, db, {
             recipeId: opts.recipeId,

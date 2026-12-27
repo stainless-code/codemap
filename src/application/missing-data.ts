@@ -170,7 +170,7 @@ export function findMissingData(
       : undefined,
   );
   if (rules !== undefined) missing.push({ message: rules, isBlind: true });
-  if (reported.has("framework_entry_files")) {
+  if (reported.has("framework_entry_files") || reported.has("unlinked_files")) {
     const unmatched = findUnmatchedEntryFiles(db);
     if (unmatched !== undefined) {
       missing.push({ message: unmatched, isBlind: false });

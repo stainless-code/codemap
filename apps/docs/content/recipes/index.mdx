@@ -253,6 +253,7 @@ The next name adds its files to the same index. The first recipe that needs the 
 | ------------------------------- | ------------------------------------------------------------------------------------ |
 | `deprecated-symbols`            | What is `@deprecated`, how much it is still used and where (`places=true`)          |
 | `unimported-exports`            | Exports that nothing imports, also not lazily; `used_in_file` tells if only `export` is extra, `exported_by` if a package or an entry file exports the name. Re-exports that no import goes through are listed too |
+| `unreached-files`               | Unused files: code files that no entry file leads to, over imports or over a path in a script, config or string. `unreached_importers` shows groups that only import each other, `named_in` who still names the file |
 | `package-mismatches`            | Packages that are declared and not imported, with the place that names them or the package that needs them as a peer, and packages that are imported and not declared |
 | `rule-violations`               | Imports and calls that break a `boundaries` or `rules` entry of the config, with line and message |
 | `exported-functions-without-callers` | Exported functions that nobody calls, with their measured coverage (null = not measured) |

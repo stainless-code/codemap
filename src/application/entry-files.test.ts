@@ -82,13 +82,13 @@ describe("built-in rules", () => {
     "standalone/app/page.tsx": component("Standalone"),
   };
   const others = {
+    "apps/shop/proxy.config.ts": component("ProxyConfig"),
     "apps/shop/app/helper.ts": component("Helper"),
     "apps/shop/app/page.test.tsx": component("PageTest"),
     "apps/shop/components/page.tsx": component("NotAPage"),
     "apps/shop/lib/pages/list.ts": component("List"),
     "apps/shop/src/lib/instrumentation.ts": component("Lib"),
     "apps/shop/src/lib/middleware.ts": component("LibMiddleware"),
-    "apps/shop/proxy.config.ts": component("ProxyConfig"),
     "apps/kit/src/routes/+notes.ts": component("Notes"),
     "apps/kit/src/lib/hooks.ts": component("LibHooks"),
     "apps/vite/src/hooks.ts": component("ViteHooks"),

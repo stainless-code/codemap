@@ -70,6 +70,7 @@ On 80 merged changes of cal.com, excalidraw and nest, we looked at every row and
 - **The cycle gate never fired.** It is in the set because a missed cycle is serious and gets harder to undo with every change, not because we saw it catch one.
 - **Complexity starts at 25.** At 15, the default of the recipe, there were 21 rows. Of the 19 that two people judged, one found 9 not worth a look.
 - **Three gates are not in the set.** Unused exports (`unimported-exports` without known uses) and `exported-functions-without-callers` found nothing in the 80 changes. `package-mismatches` found one package, and it was a false alarm.
+- **[Files that nothing uses](#report-files-that-nothing-uses) aren't in the set either.** On 80 newer changes of each of the three projects, `unreached-files` found one file, a script that people start by hand.
 
 ### How long they take
 
@@ -268,6 +269,24 @@ The other recipes compare by what they found too, and not by the details next to
 For `duplicates`, a row is a function that has a copy, and all copies of it are [one finding](#one-cycle-is-one-finding). The first copy of a function gives two rows, the copy and the original, so that you see what was copied. A function that was a copy already and becomes a copy of something else isn't introduced.
 
 Codemap has coverage and Git history for the current code only. An `introduced` gate on `exports-by-coverage`, `files-by-coverage`, `symbols-by-crap-score` or `churn-complexity` has nothing to compare with, so it can't run, and the answer says why. Use `changed` or `all` there.
+
+## Report files that nothing uses
+
+```json
+{
+  "gates": [
+    {
+      "name": "New unreached files",
+      "recipe": "unreached-files",
+      "scope": "introduced",
+      "max": 0,
+      "level": "warning"
+    }
+  ]
+}
+```
+
+This counts a file that a pull request adds and nothing leads to, and one that lost its last use. A script that people start by hand counts too. Name such files, or their folder, in [`entryFiles`](/guides/config), or write `// codemap-ignore-file unreached-files` into the file.
 
 ## Keep a text in one folder
 

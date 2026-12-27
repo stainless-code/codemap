@@ -256,7 +256,7 @@ One row per `import()` expression. `source_kind` is `literal` / `template` / `ex
 
 ### entry file / `entryFiles` (config) / `framework_entry_files` (view)
 
-A file that something loads without an import. Codemap knows some by built-in rules, such as `app/**/page.tsx`; a project names its own with globs in `entryFiles`. The view `framework_entry_files` holds both, with `rule` = `built-in` or `setting`; the dead-code recipes show it as `is_entry_file` and `entry_rule`. Not a **package entry**: that is a file that a `package.json` names (`package_entries`). See [architecture.md § `entry_file_globs`](./architecture.md#entry_file_globs--entry-files-of-the-project-config-derived-strict-without-rowid).
+A file that something loads without an import. Codemap knows some by built-in rules, such as `app/**/page.tsx`; a project names its own with globs in `entryFiles`. The view `framework_entry_files` holds both, with `rule` = `built-in` or `setting`; the dead-code recipes show it as `is_entry_file` and `entry_rule`, and `unreached-files` starts from it. Not a **package entry**: that is a file that a `package.json` names (`package_entries`). See [architecture.md § `entry_file_globs`](./architecture.md#entry_file_globs--entry-files-of-the-project-config-derived-strict-without-rowid).
 
 ### existence test
 
@@ -276,7 +276,7 @@ TS shape for one row of the `exports` table.
 
 ### fan-in
 
-Number of edges _into_ a file in the `dependencies` table — `COUNT(*) FROM dependencies WHERE to_path = ?`. Surfaces as the `fan-in` recipe (top files by inbound edges, i.e. **hubs**). **Not a dead-code detector:** N-file packs with sibling imports can all have non-zero fan-in yet be unreachable from a real entry point ([#633](https://github.com/stainless-code/codemap/issues/633)).
+Number of edges _into_ a file in the `dependencies` table — `COUNT(*) FROM dependencies WHERE to_path = ?`. Surfaces as the `fan-in` recipe (top files by inbound edges, i.e. **hubs**). **Not a dead-code detector:** N-file packs with sibling imports can all have non-zero fan-in yet be unreachable from a real entry point. The recipe `unreached-files` lists those.
 
 ### fan-out
 

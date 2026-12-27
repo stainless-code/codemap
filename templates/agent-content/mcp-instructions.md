@@ -18,7 +18,7 @@ An index of this project's code: symbols, calls, types, components, CSS, tests. 
 - A `null` number means not measured. Say that, don't report 0 or leave the row out.
 - `impact` has every caller only if `terminated_by` is `exhausted`.
 - The recipes named here show the first rows. `params: {row_limit: -1}` gives all.
-- "No use found" isn't "unused". Check with recipe `exported-functions-without-callers` or `unimported-exports`: `is_entry_file` = 1 means something loads the file without an import.
+- "No use found" isn't "unused". Check with `exported-functions-without-callers`, `unimported-exports` or, for files, `unreached-files`. `is_entry_file` = 1: loaded without an import.
 - Names repeat. Choose the definition with `in`, in recipes with `file_path` or `define_in`.
 - Cite findings in a review: get the rows from `decision_surface`, put their `signal_id` next to the claim, run `verify`. Never make up an id.
 

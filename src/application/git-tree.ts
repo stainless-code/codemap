@@ -97,7 +97,7 @@ const POSITION = ["rev-parse", "--show-prefix", "HEAD"];
 
 const TRACKED = ["ls-files", "--stage", "-v", "-z"];
 
-export const LISTED = [
+const LISTED = [
   "ls-files",
   "--cached",
   "--others",
@@ -106,7 +106,7 @@ export const LISTED = [
   "-z",
 ];
 
-export function parseListedFiles(
+function parseListedFiles(
   stdout: string,
   excludeDirNames: ReadonlySet<string>,
 ): Set<string> {
@@ -120,8 +120,50 @@ export function parseListedFiles(
   return files;
 }
 
+export function listGitFiles({
+  root,
+  excludeDirNames,
+}: Pick<
+  ResolvedCodemapConfig,
+  "root" | "excludeDirNames"
+>): Set<string> | null {
+  const result = spawnSync("git", LISTED, {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C" },
+    maxBuffer: GIT_PATH_BUFFER_BYTES,
+  });
+  if (result.status === 0)
+    return parseListedFiles(result.stdout, excludeDirNames);
+  if (
+    (result.error &&
+      "code" in result.error &&
+      result.error.code === "ENOENT") ||
+    result.stderr?.includes("not a git repository") ||
+    result.stderr?.includes("this operation must be run in a work tree")
+  ) {
+    return null;
+  }
+  throw (
+    result.error ?? new Error(`git ls-files failed: ${result.stderr.trim()}`)
+  );
+}
+
 export function listTrackedFiles(root: string): string[] | undefined {
   return git(root, ["ls-files", "-z"])?.stdout.split("\0").filter(Boolean);
+}
+
+export function listFilesNotCheckedOut(root: string): string[] {
+  const gitDir = findRepository(root)?.gitDir;
+  if (!gitDir || !existsSync(join(gitDir, "info", "sparse-checkout"))) {
+    return [];
+  }
+  // External: Git marks a file that a sparse checkout leaves out with an S.
+  const listed = git(root, ["ls-files", "-t", "-z"])?.stdout.split("\0") ?? [];
+  return listed
+    .filter((record) => record.startsWith("S "))
+    .map((record) => record.slice(2))
+    .filter((path) => !existsSync(join(root, path)));
 }
 
 export function findGitIndexFile(root: string): string | undefined {

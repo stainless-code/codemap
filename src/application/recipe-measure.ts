@@ -6,7 +6,7 @@ import { resolveMergeBase } from "./base-cache";
 import { withBaseIndex } from "./base-index";
 import { changedSettings } from "./gate-changes";
 import { readBaseSource } from "./gate-source";
-import { fillHitsOfCommit } from "./hits-table";
+import { fillTablesOfCommit } from "./hits-table";
 import type { RecipeRun } from "./hits-table";
 import { findMissingData, whyNoBase } from "./missing-data";
 import { enrichQueryError, measureAlias } from "./query-errors";
@@ -249,7 +249,7 @@ async function readBaseValues(
     if (blind !== undefined) {
       throw new Error(`codemap: no base value. ${blind.message}`);
     }
-    await fillHitsOfCommit(recipe, {
+    await fillTablesOfCommit(recipe, {
       sha,
       userConfig,
       root: baseRoot,

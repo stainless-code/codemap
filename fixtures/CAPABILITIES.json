@@ -251,7 +251,11 @@
       "id": "entry-files",
       "description": "Entry files by built-in rules and by the config's entryFiles",
       "fixtureFiles": [".codemap/config.json", "src/jobs/nightly.ts"],
-      "goldenScenarios": ["framework-entry-files", "unimported-exports"]
+      "goldenScenarios": [
+        "framework-entry-files",
+        "unimported-exports",
+        "unreached-files"
+      ]
     },
     {
       "id": "tests.affected",

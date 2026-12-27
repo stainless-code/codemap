@@ -722,6 +722,12 @@
       "sql": "SELECT name, type_text, is_optional, position FROM function_params WHERE owner_name = 'createClient' AND file_path = 'src/api/client.ts' ORDER BY position"
     },
     {
+      "id": "unreached-files",
+      "prompt": "Which code files does no entry file reach, and what still names them?",
+      "recipe": "unreached-files",
+      "params": { "row_limit": -1 }
+    },
+    {
       "id": "framework-entry-files",
       "prompt": "Which files does something load without an import, and which rule says so?",
       "sql": "SELECT path, rule FROM framework_entry_files ORDER BY path"

@@ -1,8 +1,14 @@
 import { resolveCodemapConfig } from "../config";
 import type { CodemapUserConfig } from "../config";
-import { HITS_DDL, shareReadonlyDb } from "../db";
+import {
+  changeTempTables,
+  dropTempTable,
+  HITS_DDL,
+  shareReadonlyDb,
+} from "../db";
 import type { CodemapDatabase } from "../db";
 import { getCodemapConfig, isPathExcluded } from "../runtime";
+import { ensureFileMentions, readsFileMentions } from "./file-mentions";
 import { includeMatcher, runGit } from "./git-tree";
 import { count, namePaths } from "./name-paths";
 import type { QueryBindValue } from "./query-engine";
@@ -117,15 +123,19 @@ export interface UnpackedCommit {
   db: CodemapDatabase;
 }
 
-export async function fillHitsOfCommit(
+export async function fillTablesOfCommit(
   run: RecipeRun,
   { sha, userConfig, root, databasePath, db }: UnpackedCommit,
 ): Promise<Hits["gaps"]> {
   const request = searchOfRecipe(run);
+  if (request === undefined && !readsFileMentions(run.sql)) return [];
+  const config = { ...resolveCodemapConfig(root, userConfig), databasePath };
+  const files = listCommitFiles(sha);
+  ensureFileMentions(db, run.sql, () => config, files);
   if (request === undefined) return [];
   const hits = await findHits(
-    { ...request, files: listCommitFiles(sha), allowNoFiles: true },
-    { ...resolveCodemapConfig(root, userConfig), databasePath },
+    { ...request, files, allowNoFiles: true },
+    config,
   );
   return changeTempTables(db, () => fillHits(db, hits));
 }
@@ -142,20 +152,8 @@ function listCommitFiles(sha: string): string[] {
   return stdout.split("\0").filter(Boolean);
 }
 
-function changeTempTables<T>(db: CodemapDatabase, change: () => T): T {
-  const before = db
-    .query<{ query_only: number }>("PRAGMA query_only")
-    .get()?.query_only;
-  db.run("PRAGMA query_only = 0");
-  try {
-    return change();
-  } finally {
-    db.run(`PRAGMA query_only = ${before}`);
-  }
-}
-
 function fillHits(db: CodemapDatabase, hits: Hits): Hits["gaps"] {
-  db.run(`DROP TABLE IF EXISTS temp.${TABLE}`);
+  dropTempTable(db, TABLE);
   db.run(HITS_DDL);
   const outdated = findOutdatedFiles(db, hits);
   const { places } = hits;
@@ -205,16 +203,15 @@ function findOutdatedFiles(
   return new Map(rows.map(({ path, isIndexed }) => [path, isIndexed === 1]));
 }
 
-export function withHits<T>(
+export function withQueryTables<T>(
+  sql: string,
   hits: Hits | undefined,
   readSync: (gaps: readonly string[]) => T,
 ): T {
-  if (hits === undefined) return readSync([]);
-  return shareReadonlyDb((db) => {
-    try {
-      return readSync(changeTempTables(db, () => fillHits(db, hits)));
-    } finally {
-      changeTempTables(db, () => db.run(`DROP TABLE IF EXISTS temp.${TABLE}`));
-    }
-  });
+  if (hits === undefined && !readsFileMentions(sql)) return readSync([]);
+  return shareReadonlyDb((db) =>
+    readSync(
+      hits === undefined ? [] : changeTempTables(db, () => fillHits(db, hits)),
+    ),
+  );
 }
