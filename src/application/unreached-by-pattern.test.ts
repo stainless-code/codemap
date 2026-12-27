@@ -61,6 +61,12 @@ describe("import.meta.glob", () => {
       ["src/a/skip.ts", "src/b/two.js"],
     ],
     [
+      "a file that ! names",
+      'import.meta.glob(["./mixed/*.ts", "!./mixed/skip.ts"]);',
+      ["src/mixed/a.ts"],
+      ["src/mixed/skip.ts"],
+    ],
+    [
       "globEager and a type",
       'import.meta.globEager("./a/*.ts");\nimport.meta.glob<{ default: string }>("./b/*.ts");',
       ["src/a/one.ts", "src/b/two.ts"],
@@ -365,6 +371,20 @@ describe("a command with a folder", () => {
     };
     expect(listed(files)).toEqual(["jobs/two/index.js"]);
   });
+});
+
+it("survives code that is nested too deeply to walk, and goes on with the rest", () => {
+  const chain = (link: string) => `x${link.repeat(20_000)};`;
+  const load = '\n// "./noted.ts"\nimport("./parts/" + name);\n';
+  const files = {
+    ...app('import.meta.glob("./used/*.ts");'),
+    "src/sum.ts": chain(' + "x"') + load,
+    "src/calls.ts": chain("()") + load,
+    ...emptyFiles(["src/used/a.ts", "src/parts/b.ts", "src/noted.ts"]),
+  };
+  const rows = query(files, "SELECT DISTINCT path, is_note FROM file_mentions");
+  expect(rows).toContainEqual({ path: "src/used/a.ts", is_note: 0 });
+  expect(rows).toContainEqual({ path: "src/noted.ts", is_note: 1 });
 });
 
 it("puts only files of unlinked_files into file_mentions", () => {
