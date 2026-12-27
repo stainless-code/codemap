@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 
 import { fakeGh, writeCommand } from "../src/test-helpers/fake-gh";
@@ -8,6 +8,9 @@ import {
 } from "../src/test-helpers/git-repo";
 import { runAction } from "../src/test-helpers/run-action";
 import { tempDirs } from "../src/test-helpers/temp-dirs";
+
+// External: Windows starts `gh` only as a program (.exe), not as a script.
+const it = test.skipIf(process.platform === "win32");
 
 const makeDir = tempDirs();
 const temp = makeDir("codemap-comment-");
