@@ -1,4 +1,5 @@
 {
+  "kind": "callers",
   "question": "Which functions, tests left out, call `ContextCreator.createContext` (packages/core/helpers/context-creator.ts), directly or through one of those functions?",
   "project": "nest",
   "ask": {

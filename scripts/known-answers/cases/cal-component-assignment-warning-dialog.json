@@ -1,4 +1,5 @@
 {
+  "kind": "components",
   "question": "Which files, tests left out, use the component `AssignmentWarningDialog` (apps/web/modules/event-types/components/dialogs/AssignmentWarningDialog.tsx)?",
   "project": "cal.com",
   "ask": {

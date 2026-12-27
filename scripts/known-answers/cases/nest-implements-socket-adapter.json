@@ -1,4 +1,5 @@
 {
+  "kind": "implementers",
   "question": "Which classes, tests left out, name the interface `WebSocketAdapter` (packages/common/interfaces/websockets/web-socket-adapter.interface.ts) after `implements`?",
   "project": "nest",
   "ask": {

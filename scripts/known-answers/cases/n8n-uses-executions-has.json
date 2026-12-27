@@ -1,4 +1,5 @@
 {
+  "kind": "uses",
   "question": "On which lines, tests left out, is the method `has` of the class `ActiveExecutions` (src/active-executions.ts) used?",
   "project": "n8n",
   "ask": {
@@ -37,8 +38,9 @@
     "src/scaling/execution-stop.service.ts:73",
     "src/scaling/job-outcome-tracker.ts:107",
     "src/wait-tracker.ts:206",
+    "src/webhooks/webhook-helpers.ts:1636",
     "src/workflows/callable/callable-workflow-runner.service.ts:371",
     "src/workflows/callable/callable-workflow-runner.service.ts:383"
   ],
-  "found": "TypeScript language service, checked with git grep"
+  "found": "TypeScript language service, checked with git grep; `Container.get(ActiveExecutions).has(…)` read by hand, because the type comes from a package"
 }

@@ -1,4 +1,5 @@
 {
+  "kind": "components",
   "question": "Which files, tests left out, use the component `EventAppsTab` (apps/web/modules/event-types/components/tabs/apps/EventAppsTab.tsx)?",
   "project": "cal.com",
   "ask": {

@@ -1,4 +1,5 @@
 {
+  "kind": "unused exports",
   "question": "Which exports of packages/common/src/utils.ts does no other file use, tests not counted?",
   "project": "excalidraw",
   "ask": {

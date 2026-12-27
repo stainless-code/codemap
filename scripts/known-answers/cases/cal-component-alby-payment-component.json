@@ -1,4 +1,5 @@
 {
+  "kind": "components",
   "question": "Which files, tests left out, use the component `AlbyPaymentComponent` (apps/web/components/apps/alby/AlbyPaymentComponent.tsx)?",
   "project": "cal.com",
   "ask": {

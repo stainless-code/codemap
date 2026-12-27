@@ -1,4 +1,5 @@
 {
+  "kind": "components",
   "question": "Which files, tests left out, use the component `TimezoneSelect` (apps/web/modules/timezone/components/TimezoneSelect.tsx)?",
   "project": "cal.com",
   "ask": {

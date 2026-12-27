@@ -1,4 +1,5 @@
 {
+  "kind": "dependents",
   "question": "Which rule files depend on `isSymbolFromDefaultLibrary` (packages/type-utils/src/isSymbolFromDefaultLibrary.ts), over any number of steps?",
   "project": "typescript-eslint",
   "ask": {

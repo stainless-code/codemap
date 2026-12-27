@@ -1,17 +1,20 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { judge, readCodemap, whyWorse } from "./judge";
+import { isJudged, judge, KINDS, readCodemap, whyWorse } from "./judge";
 
 const known = (answer, rest = {}) => ({ unit: "functions", answer, ...rest });
 const read = (reply, unit = "functions") =>
@@ -41,24 +44,33 @@ describe("judge", () => {
     expect(judge(known(["a.ts#A.go"]), reply).silent).toEqual(["a.ts#A.go"]);
   });
 
-  it("excuses a missing item only when the warning names its file", () => {
+  it("excuses a missing function only when a place names it or its line", () => {
+    const place = { file_path: "a.ts", caller_name: "go", line_start: 3 };
     const reply = read({
       matches: [],
       warning: "Callers may be missing.",
-      possible_calls: { more_places: ["a.ts:12,45"], places_left_out: 9 },
-      not_checked: { same_name: [{ name: "go", uses: 5 }] },
+      possible_calls: { places: [place], more_places: ["b.ts:12,45"] },
     });
-    const score = judge(known(["a.ts#A.go", "b.ts#B.go"]), reply);
-    expect(score.warned).toEqual(["a.ts#A.go"]);
-    expect(score.silent).toEqual(["b.ts#B.go"]);
+    const answer = ["a.ts#A.go", "a.ts#A.run", "b.ts#x", ["b.ts#y", "b.ts:45"]];
+    const score = judge(known(answer), reply);
+    expect(score.warned).toEqual(["a.ts#A.go", "b.ts#y"]);
+    expect(score.silent).toEqual(["a.ts#A.run", "b.ts#x"]);
   });
 
-  it("excuses as many items as a warning counts without a place", () => {
-    const passed_on = [{ name: "go", first_use: "a.ts:3", uses: 2 }];
-    const reply = read({ matches: [], not_checked: { passed_on } });
-    const score = judge(known(["a.ts#a", "b.ts#b", "c.ts#c"]), reply);
-    expect(score.warned).toEqual(["a.ts#a", "b.ts#b"]);
-    expect(score.silent).toEqual(["c.ts#c"]);
+  it("excuses one item with one place, and none with a count", () => {
+    const place = { file_path: "a.ts", caller_name: "go", line_start: 3 };
+    const one = read({ matches: [], possible_calls: { places: [place] } });
+    const twoMethods = judge(known(["a.ts#A.go", "a.ts#B.go"]), one);
+    expect(twoMethods.warned).toEqual(["a.ts#A.go"]);
+    expect(twoMethods.silent).toEqual(["a.ts#B.go"]);
+
+    const passed_on = [{ name: "Box", first_use: "a.tsx:3", uses: 11 }];
+    const same_name = [{ name: "Box", uses: 5 }];
+    const counted = { matches: [], not_checked: { passed_on, same_name } };
+    const files = { unit: "files", answer: ["a.tsx", "b.tsx", "c.tsx"] };
+    const score = judge(files, read(counted, "files"));
+    expect(score.warned).toEqual(["a.tsx"]);
+    expect(score.silent).toEqual(["b.tsx", "c.tsx"]);
   });
 
   it("takes any name of one item and counts it once", () => {
@@ -76,6 +88,16 @@ describe("judge", () => {
     expect(wrong({ with_tests: true })).toHaveLength(2);
     expect(wrong({ only: "^src/" })).toEqual([]);
     expect(wrong({ among: ["src/c.ts"] })).toEqual([]);
+  });
+
+  it.each([
+    "src/test-utils.ts",
+    "src/testUtils.ts",
+    "src/test-utils/render.ts",
+    "cypress/login.ts",
+  ])("counts %s as a test", (path) => {
+    expect(isJudged(known([]), path)).toBe(false);
+    expect(isJudged(known([]), "src/latest-utility.ts")).toBe(true);
   });
 
   it("refuses a reply without a list", () => {
@@ -109,15 +131,15 @@ describe("the cases", () => {
   const projects = Object.keys(readJson("projects.json"));
 
   it.each(readdirSync(join(import.meta.dirname, "cases")))("%s", (file) => {
-    const { question, project, ask, unit, answer, found, among } = readJson(
-      `cases/${file}`,
-    );
+    const entry = readJson(`cases/${file}`);
+    const { kind, question, project, ask, unit, answer, found } = entry;
+    expect(KINDS).toContain(kind);
     expect(projects).toContain(project);
     expect(["functions", "files", "lines", "names"]).toContain(unit);
     expect(question && found && ask.codemap.length > 0).toBeTruthy();
     const names = answer.map((item) => [item].flat()[0]);
     expect(new Set(names).size).toBe(names.length);
-    if (among) expect(among).toEqual(expect.arrayContaining(answer.flat()));
+    expect(answer.flat().filter((item) => !isJudged(entry, item))).toEqual([]);
   });
 });
 
@@ -133,13 +155,18 @@ describe("run", () => {
     if (result.status !== 0) throw new Error(result.stderr);
     return result.stdout.trim();
   };
-  const run = (...args) =>
+  const json = (path, value) =>
+    writeFileSync(file(path), JSON.stringify(value));
+  const runWith = (env, ...args) =>
     spawnSync(
       process.execPath,
       // prettier-ignore
       [join(import.meta.dirname, "run.ts"), "--data", folder, "--package", file("package"), ...args],
-      { encoding: "utf8", env: { ...process.env, TMPDIR: folder } },
+      { encoding: "utf8", env: { ...process.env, TMPDIR: folder, ...env } },
     );
+  const run = (...args) => runWith({}, ...args);
+  const saved = () =>
+    JSON.parse(readFileSync(file("last-release.json"), "utf8"));
   const answerWith = (names) => {
     const rows = names.map((name) => ({ name, file_path: "a.ts" }));
     const reply = `console.log(process.argv.at(-1) === "broken" ? "oops" : ${JSON.stringify(JSON.stringify(rows))});`;
@@ -158,11 +185,9 @@ describe("run", () => {
     git("add", ".");
     git("commit", "-q", "-m", "first");
     const commit = git("rev-parse", "HEAD");
-    const json = (path, value) =>
-      writeFileSync(file(path), JSON.stringify(value));
     json("projects.json", { small: { url: file("origin"), commit } });
     json("package/package.json", { version: "9.9.9" });
-    const small = { project: "small", unit: "names" };
+    const small = { kind: "uses", project: "small", unit: "names" };
     json("cases/finds.json", {
       ...small,
       ask: { codemap: ["ask"] },
@@ -177,38 +202,101 @@ describe("run", () => {
 
   afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
-  it("ends with 1 and names the case when an answer gets worse", () => {
+  it("says when there is nothing to compare with", () => {
+    const { status, stderr } = run();
+    expect(status).toBe(2);
+    expect(stderr).toContain("last-release.json to compare with");
+  });
+
+  it("ends with 1, names the case and keeps the old numbers when an answer gets worse", () => {
     answerWith(["one", "two"]);
     expect(run("--save").status).toBe(0);
-    expect(JSON.parse(readFileSync(file("last-release.json"), "utf8"))).toEqual(
-      {
-        version: "9.9.9",
-        cases: {
-          fails: null,
-          finds: { right: 2, warned: 0, silent: 0, wrong: 0 },
-        },
+    const good = {
+      version: "9.9.9",
+      cases: {
+        fails: null,
+        finds: { right: 2, warned: 0, silent: 0, wrong: 0 },
       },
-    );
+    };
+    expect(saved()).toEqual(good);
     expect(run().status).toBe(0);
 
     answerWith(["one", "three"]);
-    const worse = run();
+    const worse = run("--save");
     expect(worse.status).toBe(1);
     expect(worse.stdout).toContain(
       "WORSE than 9.9.9: finds: right 2 → 1, silent 0 → 1, wrong 0 → 1",
     );
     expect(worse.stdout).toContain("silent: two");
     expect(worse.stdout).toContain("fails: no answer: oops");
+    expect(worse.stderr).toContain("Not saved.");
+    expect(saved()).toEqual(good);
+
+    expect(run("--save", "--accept-worse").status).toBe(0);
+    expect(saved().cases.finds).toMatchObject({ right: 1, wrong: 1 });
   });
 
   it("prints null, not 0, when nothing was measured", () => {
     writeFileSync(file("package/dist/index.mjs"), "process.exit(1);");
-    const { projects, worse } = JSON.parse(run("--json").stdout);
-    expect(projects[0]).toMatchObject({
-      "no answer": 2,
-      "missing, SILENT": null,
-      "index s": null,
-    });
+    const { kinds, projects, worse } = JSON.parse(run("--json").stdout);
+    expect(kinds.map(({ kind }) => kind)).toEqual(["uses", "total"]);
+    expect(kinds[0]).toMatchObject({ "no answer": 2, "missing, SILENT": null });
+    expect(projects).toEqual([{ project: "small", "index s": null }]);
     expect(worse).toEqual([{ id: "finds", why: "no answer" }]);
+  });
+
+  it("stops a question that takes too long", () => {
+    const hang = `if (process.argv.at(-1) === "ask") setTimeout(() => {}, 60_000);`;
+    writeFileSync(file("package/dist/index.mjs"), hang);
+    const { stdout } = run("--timeout", "1");
+    expect(stdout).toContain("finds: no answer: stopped after 1 s");
+  });
+
+  it("refuses a case of an unknown project", () => {
+    json("cases/stray.json", { project: "nowhere" });
+    const { status, stderr } = run();
+    rmSync(file("cases/stray.json"));
+    expect(status).toBe(2);
+    expect(stderr).toContain("stray: no project nowhere, only small.");
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "installs a tag each time and an exact version once",
+    () => {
+      answerWith([]);
+      mkdirSync(file("bin"));
+      const script = (name, text) =>
+        writeFileSync(file("bin", name), `#!/bin/sh\n${text}\n`, {
+          mode: 0o755,
+        });
+      script("sfw", 'exec "$@"');
+      script(
+        "npm",
+        `echo "$6" >> "${file("installs")}"
+mkdir -p "$5/node_modules/@stainless-code"
+cp -R "${file("package")}" "$5/node_modules/@stainless-code/codemap"
+echo {} > "$5/package-lock.json"`,
+      );
+      const PATH = `${file("bin")}:${process.env.PATH}`;
+      for (const version of ["latest", "latest", "1.2.3", "1.2.3"]) {
+        runWith({ PATH }, "--package", version);
+      }
+      expect(readFileSync(file("installs"), "utf8").split("\n")).toEqual([
+        "@stainless-code/codemap@latest",
+        "@stainless-code/codemap@latest",
+        "@stainless-code/codemap@1.2.3",
+        "",
+      ]);
+    },
+  );
+
+  it("doesn't follow a link that somebody put in the place of its folder", () => {
+    mkdirSync(file("victim/packages/1.2.3"), { recursive: true });
+    renameSync(file("codemap-known-answers"), file("moved"));
+    symlinkSync(file("victim"), file("codemap-known-answers"), "junction");
+    const { status, stderr } = run("--package", "1.2.3");
+    expect(status).toBe(2);
+    expect(stderr).toContain("isn't a folder of yours");
+    expect(existsSync(file("victim/packages/1.2.3"))).toBe(true);
   });
 });

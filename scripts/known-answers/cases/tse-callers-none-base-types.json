@@ -1,4 +1,5 @@
 {
+  "kind": "callers",
   "question": "Which functions call or read `hasBaseTypes` (packages/eslint-plugin/src/util/baseTypeUtils.ts), over any number of steps?",
   "project": "typescript-eslint",
   "ask": {

@@ -1,4 +1,5 @@
 {
+  "kind": "callers",
   "question": "Which functions, tests left out, call `LRUCache.get` (packages/core/src/cache.ts)?",
   "project": "medplum",
   "ask": {
@@ -29,7 +30,10 @@
     "packages/core/src/fhirpath/parse.ts#evalFhirPathTyped",
     "packages/core/src/search/match.ts#getSearchExpression",
     "packages/fhir-router/src/graphql/graphql.ts#graphqlHandler",
-    "packages/react/src/ReferenceInput/ReferenceInput.tsx#ReferenceInput",
+    [
+      "packages/react/src/ReferenceInput/ReferenceInput.tsx#ReferenceInput",
+      "packages/react/src/ReferenceInput/ReferenceInput.tsx:72"
+    ],
     "packages/server/src/bots/utils.ts#ensureBotAccessToken",
     "packages/server/src/fhir/fhirquota.ts#FhirRateLimiter.charge",
     "packages/server/src/fhir/fhirquota.ts#FhirRateLimiter.checkInMemoryBlock",

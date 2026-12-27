@@ -1,4 +1,5 @@
 {
+  "kind": "components",
   "question": "Which files, tests left out, use the component `PremiumTextfield` (apps/web/components/ui/UsernameAvailability/PremiumTextfield.tsx)?",
   "project": "cal.com",
   "ask": {

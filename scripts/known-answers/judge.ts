@@ -1,6 +1,19 @@
 export type Unit = "functions" | "files" | "lines" | "names";
 
+export const KINDS = [
+  "callers",
+  "dependents",
+  "components",
+  "uses",
+  "implementers",
+  "unused exports",
+  "unused imports",
+  "left behind",
+  "text",
+] as const;
+
 export interface KnownCase {
+  kind: (typeof KINDS)[number];
   question: string;
   project: string;
   ask: Record<string, string[]>;
@@ -14,8 +27,7 @@ export interface KnownCase {
 
 export interface Reply {
   given: string[];
-  warned: string[];
-  unplaced: number;
+  places: string[][];
 }
 
 export interface Score {
@@ -30,27 +42,32 @@ export type Numbers = Record<"right" | "warned" | "silent" | "wrong", number>;
 type Row = Record<string, unknown>;
 
 const TEST_FILE =
-  /(\.|-)(test|spec|bench|e2e|stories|integration-test)\.|(^|\/)(tests?|__tests__|__mocks__|__checks__|test-utils?|integration|integration-tests|samples?|examples?|example-apps|fixtures|benchmarks?|playwright|e2e|stories|vitest-mocks)\//;
-const PLACE = /^([^\s:]+\.\w+)(?::[\d,]+)?$/;
+  /(\.|-)(test|spec|bench|e2e|stories|integration-test)\.|(^|\/)test-?[Uu]tils?(\/|\.\w+$)|(^|\/)(tests?|__tests__|__mocks__|__checks__|cypress|integration|integration-tests|samples?|examples?|example-apps|fixtures|benchmarks?|playwright|e2e|stories|vitest-mocks)\//;
+const PLACE = /^(.+\.\w+):([\d,]+)$/;
 
 const pathOf = (item: string) => item.replace(/(#|:\d+$).*/, "");
 
 function itemOf(row: Row, unit: Unit): string {
   const path = String(row.file_path ?? row.descendant_file_path);
-  const name = String(row.name ?? row.descendant_name);
+  const name = String(row.caller_name ?? row.name ?? row.descendant_name);
   if (unit === "files") return path;
   if (unit === "names") return name;
   if (unit === "lines") return `${path}:${row.line_start}`;
   return `${path}#${name === "<module>" ? "(top)" : name}`;
 }
 
-function placesIn(value: unknown): string[] {
+function placesIn(value: unknown, unit: Unit): string[][] {
   if (typeof value === "string") {
-    const path = PLACE.exec(value)?.[1];
-    return path === undefined ? [] : [path];
+    const [, path, lines] = PLACE.exec(value) ?? [];
+    if (path === undefined || lines === undefined) return [];
+    if (unit === "files") return [[path]];
+    return lines.split(",").map((line) => [`${path}:${line}`]);
   }
   if (typeof value !== "object" || value === null) return [];
-  return Object.values(value).flatMap(placesIn);
+  if ("file_path" in value) {
+    return [[itemOf(value, unit), itemOf(value, "lines")]];
+  }
+  return Object.values(value).flatMap((inner) => placesIn(inner, unit));
 }
 
 export function readCodemap(stdout: string, unit: Unit): Reply {
@@ -59,15 +76,9 @@ export function readCodemap(stdout: string, unit: Unit): Reply {
     ? reply
     : (reply.matches ?? reply.hits ?? reply.lost_last_use);
   if (rows === undefined) throw new Error(`no list in ${stdout.slice(0, 200)}`);
-  const { passed_on = [], in_components = [] } = reply.not_checked ?? {};
-  const counts: number[] = [
-    ...passed_on.map(({ uses }: { uses: number }) => uses),
-    ...in_components.map(({ files }: { files: number }) => files),
-  ];
   return {
     given: rows.map((row) => itemOf(row, unit)),
-    warned: [reply.possible_calls, reply.not_checked].flatMap(placesIn),
-    unplaced: counts.reduce((sum, count) => sum + count - 1, 0),
+    places: placesIn([reply.possible_calls, reply.not_checked], unit),
   };
 }
 
@@ -81,27 +92,32 @@ function fits(given: string, known: string): boolean {
   );
 }
 
-export function judge(known: KnownCase, reply: Reply): Score {
-  const only = new RegExp(known.only ?? "");
-  const isJudged = (item: string) =>
-    (known.among?.includes(item) ?? true) &&
-    only.test(item) &&
-    (known.with_tests === true || !TEST_FILE.test(pathOf(item)));
-  const given = [...new Set(reply.given)].filter(isJudged);
-  const answer = known.answer.map((item) => [item].flat());
-  const isGiven = (names: string[]) =>
-    names.some((name) => given.some((item) => fits(item, name)));
+export const isJudged = (known: KnownCase, item: string): boolean =>
+  (known.among?.includes(item) ?? true) &&
+  new RegExp(known.only ?? "").test(item) &&
+  (known.with_tests === true || !TEST_FILE.test(pathOf(item)));
 
-  const missing = answer.filter((names) => !isGiven(names));
-  const places = new Set(reply.warned);
-  const isWarned = ([name]: string[]) => places.has(pathOf(name!));
-  const unnamed = missing.filter((names) => !isWarned(names));
-  const counted = unnamed.slice(0, reply.unplaced);
+export function judge(known: KnownCase, reply: Reply): Score {
+  const given = [...new Set(reply.given)].filter((item) =>
+    isJudged(known, item),
+  );
+  const answer = known.answer.map((item) => [item].flat());
+  const isAmong = (items: string[], names: string[]) =>
+    names.some((name) => items.some((item) => fits(item, name)));
+
+  const missing = answer.filter((names) => !isAmong(given, names));
+  const warned = new Set<string[]>();
+  for (const place of reply.places) {
+    const found = missing.find(
+      (names) => !warned.has(names) && isAmong(place, names),
+    );
+    if (found) warned.add(found);
+  }
   const first = (names: string[]) => names[0]!;
   return {
     right: answer.length - missing.length,
-    warned: [...missing.filter(isWarned), ...counted].map(first),
-    silent: unnamed.slice(reply.unplaced).map(first),
+    warned: [...warned].map(first),
+    silent: missing.filter((names) => !warned.has(names)).map(first),
     wrong: given.filter(
       (item) => !answer.flat().some((name) => fits(item, name)),
     ),

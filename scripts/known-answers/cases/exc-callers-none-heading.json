@@ -1,4 +1,5 @@
 {
+  "kind": "callers",
   "question": "Which functions call or read `headingIsVertical` (packages/element/src/heading.ts), over any number of steps?",
   "project": "excalidraw",
   "ask": {

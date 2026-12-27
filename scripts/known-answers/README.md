@@ -11,27 +11,54 @@ bun run known-answers --package 0.15.0     # a version from npm, a .tgz or a fol
 
 Clones and installed versions stay in `codemap-known-answers` in the temp folder.
 
+Read the numbers by kind of question, not the total: 27 of the 77 cases ask the same thing, which files use a component of cal.com, and most of them hang on `lazy(() => import(…))`. One fix there moves the total a lot.
+
 ## The rules
 
 Change a rule only together with a new `last-release.json`.
 
 - **Right**: an item of the answer that codemap lists.
-- **Missing, warned**: an item that codemap doesn't list, while the same reply says that something may be missing and names the place: its file is under `possible_calls` or `not_checked`. Where a warning counts uses but places only the first one (`passed_on`, `in_components`), each other use excuses one missing item.
-- **Missing, silent**: every other missing item. This is the worst mistake, because nobody looks for it. A general sentence, a count of functions with the same name or `places_left_out` doesn't make it a warned one.
+- **Missing, warned**: an item that codemap doesn't list, while a warning of the same reply (`possible_calls` or `not_checked`) names its place, so that a reader finds it. The place must fit the item: the function or the line for a list of functions, the line for lines, the file for files. One place excuses one item.
+- **Missing, silent**: every other missing item. This is the worst mistake, because nobody looks for it. "11 uses aren't in the list, the first one is here" excuses the first one only. A count, a general sentence, a name or another function in the same file excuses nothing.
 - **Wrong**: an item that codemap lists and that isn't in the answer. The places in a warning aren't items.
 - A case with an empty answer is right when codemap lists nothing.
 - Codemap often names a method without its class. `file#create` fits `file#Router.create` of the same file.
-- An item in a list, such as `["file#Hyperlink", "file#handleSubmit"]`, is one item with more than one right name: the use is in a named function inside the other one, or in a constant at the top of the file, which codemap calls `(top)`.
+- An item in a list, such as `["file#Hyperlink", "file#handleSubmit"]`, is one item with more than one right name: the use is in a named function inside the other one, or in a constant at the top of the file, which codemap calls `(top)`. A line is a name too: `["file#Class.create", "file:26"]` is warned when a warning names only that line.
 - Uses in tests, samples, examples and benchmarks aren't judged unless the case says `with_tests`.
-- When a command fails, isn't there in that version or prints no list, the case has no answer. Its numbers are `null`, never 0.
+- When a command fails, takes longer than `--timeout`, isn't there in that version or prints no list, the case has no answer. Its numbers are `null`, never 0.
 - **Worse than the last release**: fewer right items, more silent ones, more wrong ones, or no answer where there was one. The run then ends with 1 and names the case. A new case isn't compared.
 
 ## Add a case
 
-Add one file to `cases/`. The name of the file is the name of the case.
+Add one file to `cases/`. The name of the file is the name of the case. This is all of `cases/nest-implements-logger.json`:
+
+```json
+{
+  "kind": "implementers",
+  "question": "Which classes, tests left out, name the interface `LoggerService` (packages/common/services/logger.service.ts) after `implements`?",
+  "project": "nest",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "type-descendants",
+      "--params",
+      "symbol_name=LoggerService,file_path=packages/common/services/logger.service.ts,kind=class,max_depth=1"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "packages/common/services/console-logger.service.ts#ConsoleLogger",
+    "packages/common/services/logger.service.ts#Logger"
+  ],
+  "found": "TypeScript language service (type of each `implements`)"
+}
+```
 
 | Field        | What it holds                                                                                                                     |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`       | The row of the table it counts in: one of `KINDS` in `judge.ts`                                                                   |
 | `question`   | What a user wants to know                                                                                                         |
 | `project`    | A name from `projects.json`                                                                                                       |
 | `ask`        | The command for each tool. The runner asks only `codemap` for now; another tool gets its own key and its own reader in `judge.ts` |
@@ -44,7 +71,17 @@ Add one file to `cases/`. The name of the file is the name of the case.
 
 Find the answer with the TypeScript language service, `git grep` or by reading, and check it a second way. When codemap and the answer differ, read the code: the answer can be wrong too.
 
-After a release, write its numbers with `bun run known-answers --package <version> --save`.
+What must hold:
+
+- Each item of the answer is judged: it fits `only`, is in `among`, and isn't in a test unless the case says `with_tests`.
+- A function that only defines or overrides the name isn't a caller.
+- The project is in `projects.json`, at a fixed commit.
+
+Check the files with `bun test scripts/known-answers`, then ask the new question with `bun run known-answers --project <name>`.
+
+## Save the numbers of a release
+
+After a release, run `bun run known-answers --package <version> --save`. It compares with the old numbers first. When a case is worse or has no answer any more, it ends with 1 and writes nothing. After you have read why, `--accept-worse` writes them.
 
 ## What isn't asked
 

@@ -1,4 +1,5 @@
 {
+  "kind": "components",
   "question": "Which files, tests left out, use the component `StripePaymentForm` (packages/platform/atoms/event-types/payments/StripePaymentForm.tsx)?",
   "project": "cal.com",
   "ask": {

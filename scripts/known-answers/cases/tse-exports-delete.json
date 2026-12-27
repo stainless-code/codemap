@@ -1,4 +1,5 @@
 {
+  "kind": "unused exports",
   "question": "Which of the exports in `among` does no code use, tests and their own file included?",
   "project": "typescript-eslint",
   "ask": {

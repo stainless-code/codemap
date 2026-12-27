@@ -1,4 +1,5 @@
 {
+  "kind": "components",
   "question": "Which files, tests left out, use the component `BtcpayPaymentComponent` (apps/web/components/apps/btcpayserver/BtcpayPaymentComponent.tsx)?",
   "project": "cal.com",
   "ask": {

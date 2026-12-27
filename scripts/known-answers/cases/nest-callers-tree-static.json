@@ -1,4 +1,5 @@
 {
+  "kind": "callers",
   "question": "Which functions, tests left out, call `InstanceWrapper.isDependencyTreeStatic` (packages/core/injector/instance-wrapper.ts)?",
   "project": "nest",
   "ask": {
@@ -39,7 +40,10 @@
     "packages/core/injector/instance-wrapper.ts#InstanceWrapper.isInRequestScope",
     "packages/core/injector/instance-wrapper.ts#InstanceWrapper.isLazyTransient",
     "packages/core/injector/instance-wrapper.ts#InstanceWrapper.isStatic",
-    "packages/core/injector/module-ref.ts#ModuleRef.instantiateClass",
+    [
+      "packages/core/injector/module-ref.ts#ModuleRef.instantiateClass",
+      "packages/core/injector/module-ref.ts#callback"
+    ],
     "packages/core/injector/module-ref.ts#ModuleRef.introspect",
     "packages/core/inspector/graph-inspector.ts#GraphInspector.insertClassNode",
     "packages/core/middleware/middleware-module.ts#MiddlewareModule.bindHandler",
@@ -47,10 +51,9 @@
     "packages/core/scanner.ts#DependenciesScanner.applyApplicationProviders",
     "packages/microservices/listeners-controller.ts#ListenersController.registerPatternHandlers",
     "packages/websockets/web-sockets-controller.ts#WebSocketsController.areGlobalScopedEnhancersDurable",
-    "packages/websockets/web-sockets-controller.ts#WebSocketsController.connectGatewayToServer",
     "packages/websockets/web-sockets-controller.ts#WebSocketsController.createRequestScopedEventHandler",
     "packages/websockets/web-sockets-controller.ts#WebSocketsController.createRequestScopedHandler",
     "packages/websockets/web-sockets-controller.ts#WebSocketsController.subscribeToServerEvents"
   ],
-  "found": "TypeScript language service (all references, step by step)"
+  "found": "TypeScript language service (all references, step by step); WebSocketsController.connectGatewayToServer left out: it only defines an object with a function of that name"
 }

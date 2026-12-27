@@ -1,4 +1,5 @@
 {
+  "kind": "components",
   "question": "Which files, tests left out, use the component `EventTypeDescription` (apps/web/modules/event-types/components/EventTypeDescription.tsx)?",
   "project": "cal.com",
   "ask": {

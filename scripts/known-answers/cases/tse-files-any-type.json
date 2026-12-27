@@ -1,4 +1,5 @@
 {
+  "kind": "uses",
   "question": "Which files, tests left out, use `isTypeAnyType` of the type-utils package? The plugin has another function with this name.",
   "project": "typescript-eslint",
   "ask": {

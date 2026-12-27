@@ -1,4 +1,5 @@
 {
+  "kind": "implementers",
   "question": "Which classes, tests left out, name the interface `BinaryStorage` (packages/server/src/storage/types.ts) after `implements`?",
   "project": "medplum",
   "ask": {

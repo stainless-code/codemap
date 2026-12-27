@@ -1,4 +1,5 @@
 {
+  "kind": "dependents",
   "question": "Which rule files depend on `typeMatchesSpecifier` (packages/type-utils/src/TypeOrValueSpecifier.ts), over any number of steps?",
   "project": "typescript-eslint",
   "ask": {

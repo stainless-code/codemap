@@ -1,4 +1,5 @@
 {
+  "kind": "text",
   "question": "On which lines is the word `buttonList`, comments and styles included?",
   "project": "excalidraw",
   "ask": {

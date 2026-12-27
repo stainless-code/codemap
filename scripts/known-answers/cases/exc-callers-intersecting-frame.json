@@ -1,4 +1,5 @@
 {
+  "kind": "callers",
   "question": "Which functions, tests left out, call `isElementIntersectingFrame` (packages/element/src/frame.ts), directly or through one of those functions?",
   "project": "excalidraw",
   "ask": {

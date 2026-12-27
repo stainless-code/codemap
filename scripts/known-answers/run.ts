@@ -2,6 +2,7 @@
 import { execFile, spawnSync } from "node:child_process";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -14,7 +15,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 
-import { judge, numbersOf, readCodemap, whyWorse } from "./judge";
+import { judge, KINDS, numbersOf, readCodemap, whyWorse } from "./judge";
 import type { KnownCase, Numbers, Score } from "./judge";
 
 interface Project {
@@ -25,6 +26,7 @@ interface Project {
 
 interface Result {
   id: string;
+  kind: KnownCase["kind"];
   score: Score | null;
   ms: number | null;
   error?: string;
@@ -41,13 +43,31 @@ const USAGE = `usage: bun run known-answers [--package <tgz|folder|version>] [--
                      npm (default: this repository, after bun run build)
   --project <name>   only this project of projects.json; give it again for more
   --json             print every number, every missing and every wrong item
-  --save             write the numbers to last-release.json
+  --save             write the numbers to last-release.json, unless one is worse
+  --accept-worse     with --save: write worse numbers too
+  --timeout <s>      seconds for one question (default: 60); a clone, an install
+                     or an index may take ten times as long
   --data <folder>    other cases, projects.json and last-release.json
 
 Ends with 1 when a case is worse than in last-release.json. The rules are in
 scripts/known-answers/README.md.`;
 const WORK_DIR = join(realpathSync(tmpdir()), "codemap-known-answers");
 const AT_ONCE = 4;
+const EXACT_VERSION = /^\d+\.\d+\.\d+(-[\w.-]+)?$/;
+
+const { values: options } = parseArgs({
+  options: {
+    package: { type: "string", default: join(import.meta.dirname, "../..") },
+    project: { type: "string", multiple: true },
+    json: { type: "boolean", default: false },
+    save: { type: "boolean", default: false },
+    "accept-worse": { type: "boolean", default: false },
+    timeout: { type: "string", default: "60" },
+    data: { type: "string", default: import.meta.dirname },
+    help: { type: "boolean", short: "h", default: false },
+  },
+});
+const QUESTION_MS = Number(options.timeout) * 1000;
 
 function fail(message: string): never {
   console.error(message);
@@ -62,6 +82,8 @@ function run(cwd: string, command: string[]): void {
     cwd,
     encoding: "utf8",
     maxBuffer: Infinity,
+    timeout: QUESTION_MS * 10,
+    killSignal: "SIGKILL",
   });
   if (error) throw error;
   if (status !== 0) throw new Error(`${command.join(" ")}: ${stderr}`);
@@ -74,7 +96,8 @@ function entryOf(spec: string): string {
   }
   const folder = join(WORK_DIR, "packages", basename(spec));
   const installed = join(folder, "node_modules/@stainless-code/codemap");
-  if (isPath || !existsSync(installed)) {
+  const isInstalled = existsSync(join(folder, "package-lock.json"));
+  if (isPath || !EXACT_VERSION.test(spec) || !isInstalled) {
     rmSync(folder, { recursive: true, force: true });
     mkdirSync(folder, { recursive: true });
     const what = isPath ? resolve(spec) : `@stainless-code/codemap@${spec}`;
@@ -108,16 +131,23 @@ async function askCase(
 ): Promise<Result> {
   const command = known.ask.codemap ?? fail(`${id} has no codemap command.`);
   const started = performance.now();
-  const { stdout, stderr } = await promisify(execFile)(
+  const { stdout, stderr, killed } = await promisify(execFile)(
     "node",
     [...codemap, ...command],
-    { maxBuffer: Infinity },
-  ).catch((error) => error as { stdout: string; stderr: string });
-  const ms = performance.now() - started;
+    { maxBuffer: Infinity, timeout: QUESTION_MS, killSignal: "SIGKILL" },
+  ).then(
+    (output) => ({ ...output, killed: false }),
+    (error) => error as { stdout: string; stderr: string; killed: boolean },
+  );
+  const asked = { id, kind: known.kind, ms: performance.now() - started };
+  if (killed) {
+    const error = `stopped after ${options.timeout} s`;
+    return { ...asked, score: null, error };
+  }
   try {
-    return { id, score: judge(known, readCodemap(stdout, known.unit)), ms };
+    return { ...asked, score: judge(known, readCodemap(stdout, known.unit)) };
   } catch {
-    return { id, score: null, ms, error: (stdout || stderr).slice(0, 300) };
+    return { ...asked, score: null, error: (stdout || stderr).slice(0, 300) };
   }
 }
 
@@ -143,7 +173,8 @@ async function askProject(
     return { indexMs, results };
   } catch (error) {
     const none = { score: null, ms: null, error: String(error) };
-    return { indexMs: null, results: cases.map(([id]) => ({ id, ...none })) };
+    const results = cases.map(([id, { kind }]) => ({ id, kind, ...none }));
+    return { indexMs: null, results };
   }
 }
 
@@ -155,12 +186,13 @@ function total(numbers: number[]): number | null {
   return numbers.length === 0 ? null : numbers.reduce((a, b) => a + b);
 }
 
-function rowOf(project: string, results: Result[], indexMs: number | null) {
+const seconds = (ms: number | null) => ms && Math.round(ms / 100) / 10;
+
+function rowOf(kind: string, results: Result[]) {
   const answered = results.flatMap(({ score }) => score ?? []).map(numbersOf);
   const sum = (key: keyof Numbers) => total(answered.map((n) => n[key]));
-  const seconds = (ms: number | null) => ms && Math.round(ms / 100) / 10;
   return {
-    project,
+    kind,
     cases: results.length,
     "all right": results.filter(isRight).length,
     "no answer": results.length - answered.length,
@@ -168,8 +200,7 @@ function rowOf(project: string, results: Result[], indexMs: number | null) {
     "missing, warned": sum("warned"),
     "missing, SILENT": sum("silent"),
     "wrong items": sum("wrong"),
-    "index s": seconds(indexMs),
-    "all questions s": seconds(total(results.flatMap(({ ms }) => ms ?? []))),
+    "questions s": seconds(total(results.flatMap(({ ms }) => ms ?? []))),
   };
 }
 
@@ -182,67 +213,84 @@ function explain({ id, score, error }: Result): string {
 }
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({
-    options: {
-      package: { type: "string", default: join(import.meta.dirname, "../..") },
-      project: { type: "string", multiple: true },
-      json: { type: "boolean", default: false },
-      save: { type: "boolean", default: false },
-      data: { type: "string", default: import.meta.dirname },
-      help: { type: "boolean", short: "h", default: false },
-    },
-  });
-  if (values.help) return console.log(USAGE);
+  if (options.help) return console.log(USAGE);
+  if (!(QUESTION_MS > 0)) fail("--timeout needs a number of seconds.");
   const projects = readJson<Record<string, Project>>(
-    join(values.data, "projects.json"),
+    join(options.data, "projects.json"),
   );
-  const names = values.project ?? Object.keys(projects);
+  const choice = Object.keys(projects).join(", ");
+  const names = options.project ?? Object.keys(projects);
   const unknown = names.find((name) => !projects[name]);
-  if (unknown) fail(`No ${unknown}, only ${Object.keys(projects).join(", ")}.`);
-  if (values.save && values.project) fail("--save needs all projects.");
+  if (unknown) fail(`No ${unknown}, only ${choice}.`);
+  if (options.save && options.project) fail("--save needs all projects.");
 
-  mkdirSync(WORK_DIR, { recursive: true });
-  const entry = entryOf(values.package);
-  if (!existsSync(entry)) fail(`No ${entry}. Run bun run build first.`);
-  const { version } = readJson<Release>(join(entry, "../../package.json"));
-  const folder = join(values.data, "cases");
+  const folder = join(options.data, "cases");
   const cases = readdirSync(folder).map((file): [string, KnownCase] => [
     basename(file, ".json"),
     readJson(join(folder, file)),
   ]);
+  const lost = cases.find(([, { project }]) => !projects[project]);
+  if (lost) fail(`${lost[0]}: no project ${lost[1].project}, only ${choice}.`);
+  const lastFile = join(options.data, "last-release.json");
+  if (!options.save && !existsSync(lastFile)) {
+    fail(`No ${lastFile} to compare with. Write it with --save.`);
+  }
 
-  const rows = [];
+  mkdirSync(WORK_DIR, { recursive: true, mode: 0o700 });
+  const workDir = lstatSync(WORK_DIR);
+  if (!workDir.isDirectory() || workDir.uid !== (process.getuid?.() ?? 0)) {
+    fail(`${WORK_DIR} isn't a folder of yours. Look at it and remove it.`);
+  }
+  const entry = entryOf(options.package);
+  if (!existsSync(entry)) fail(`No ${entry}. Run bun run build first.`);
+  const { version } = readJson<Release>(join(entry, "../../package.json"));
+
+  const timed = [];
   const all: Result[] = [];
   for (const name of names) {
     const own = cases.filter(([, { project }]) => project === name);
     console.error(`${name}: ${own.length} cases`);
     const asked = await askProject(entry, name, projects[name]!, own);
-    rows.push(rowOf(name, asked.results, asked.indexMs));
+    timed.push({ project: name, "index s": seconds(asked.indexMs) });
     all.push(...asked.results);
   }
 
   const now: Release["cases"] = Object.fromEntries(
     all.map(({ id, score }) => [id, score && numbersOf(score)]),
   );
-  const lastFile = join(values.data, "last-release.json");
-  if (values.save) {
-    const release: Release = { version, cases: now };
-    writeFileSync(lastFile, `${JSON.stringify(release, null, 2)}\n`);
-  }
-  const last = readJson<Release>(lastFile);
+  const last = existsSync(lastFile) ? readJson<Release>(lastFile) : undefined;
   const worse = Object.entries(now).flatMap(([id, numbers]) => {
-    const why = whyWorse(last.cases[id] ?? null, numbers);
+    const why = whyWorse(last?.cases[id] ?? null, numbers);
     return why ? [{ id, why }] : [];
   });
-  if (worse.length > 0) process.exitCode = 1;
-  if (values.json) {
-    const report = { version, projects: rows, cases: all, worse };
+  const isSaved =
+    options.save && (worse.length === 0 || options["accept-worse"]);
+  if (isSaved) {
+    const release: Release = { version, cases: now };
+    writeFileSync(lastFile, `${JSON.stringify(release, null, 2)}\n`);
+  } else if (worse.length > 0) {
+    process.exitCode = 1;
+    if (options.save) {
+      console.error("Not saved. --accept-worse saves worse numbers too.");
+    }
+  }
+
+  const rows = KINDS.map((kind) =>
+    rowOf(
+      kind,
+      all.filter((result) => result.kind === kind),
+    ),
+  ).filter(({ cases: count }) => count > 0);
+  rows.push(rowOf("total", all));
+  if (options.json) {
+    const report = { version, kinds: rows, projects: timed, cases: all, worse };
     return console.log(JSON.stringify(report, null, 2));
   }
   console.table(rows);
+  console.table(timed);
   for (const result of all) if (!isRight(result)) console.log(explain(result));
   for (const { id, why } of worse) {
-    console.log(`WORSE than ${last.version}: ${id}: ${why}`);
+    console.log(`WORSE than ${last?.version}: ${id}: ${why}`);
   }
 }
 

@@ -1,4 +1,5 @@
 {
+  "kind": "callers",
   "question": "Which functions, tests left out, call `handleAppsStatus` (packages/features/bookings/lib/handleNewBooking/handleAppsStatus.ts), directly or through one of those functions?",
   "project": "cal.com",
   "ask": {
@@ -20,9 +21,18 @@
     "packages/features/bookings/lib/handleConfirmation.ts#handleConfirmation",
     "packages/features/bookings/lib/handleSeats/reschedule/owner/moveSeatedBookingToNewTimeSlot.ts#moveSeatedBookingToNewTimeSlot",
     "packages/features/bookings/lib/handleSeats/reschedule/owner/ownerRescheduleSeatedBooking.ts#ownerRescheduleSeatedBooking",
-    "packages/features/bookings/lib/service/RegularBookingService.ts#RegularBookingService.createBooking",
-    "packages/features/bookings/lib/service/RegularBookingService.ts#RegularBookingService.createBookingForApiV1",
-    "packages/features/bookings/lib/service/RegularBookingService.ts#RegularBookingService.rescheduleBooking",
+    [
+      "packages/features/bookings/lib/service/RegularBookingService.ts#RegularBookingService.createBooking",
+      "packages/features/bookings/lib/service/RegularBookingService.ts:2656"
+    ],
+    [
+      "packages/features/bookings/lib/service/RegularBookingService.ts#RegularBookingService.createBookingForApiV1",
+      "packages/features/bookings/lib/service/RegularBookingService.ts:2683"
+    ],
+    [
+      "packages/features/bookings/lib/service/RegularBookingService.ts#RegularBookingService.rescheduleBooking",
+      "packages/features/bookings/lib/service/RegularBookingService.ts:2666"
+    ],
     "packages/features/bookings/lib/service/RegularBookingService.ts#handler",
     "packages/trpc/server/routers/viewer/bookings/confirm.handler.ts#confirmHandler"
   ],

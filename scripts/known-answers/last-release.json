@@ -16,7 +16,7 @@
     "nest-callers-tree-static": {
       "right": 15,
       "warned": 0,
-      "silent": 14,
+      "silent": 13,
       "wrong": 0
     },
     "nest-implements-logger": {
@@ -445,7 +445,7 @@
     "n8n-uses-executions-has": {
       "right": 20,
       "warned": 0,
-      "silent": 6,
+      "silent": 7,
       "wrong": 0
     }
   }

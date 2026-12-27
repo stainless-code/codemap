@@ -1,4 +1,5 @@
 {
+  "kind": "callers",
   "question": "Which functions, tests left out, call `BaseBinaryStorage.copyBinary` (packages/server/src/storage/base.ts), directly or through one of those functions?",
   "project": "medplum",
   "ask": {

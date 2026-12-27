@@ -1,4 +1,5 @@
 {
+  "kind": "callers",
   "question": "Which functions, tests left out, call `getBooking` (packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts), directly or through one of those functions?",
   "project": "cal.com",
   "ask": {

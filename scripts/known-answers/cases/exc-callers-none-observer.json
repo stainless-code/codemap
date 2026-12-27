@@ -1,4 +1,5 @@
 {
+  "kind": "callers",
   "question": "Which functions call or read `supportsResizeObserver` (packages/common/src/constants.ts), over any number of steps?",
   "project": "excalidraw",
   "ask": {

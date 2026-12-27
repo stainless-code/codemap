@@ -1,4 +1,5 @@
 {
+  "kind": "unused imports",
   "question": "Which files in packages/excalidraw/ have an import that they never use, types included, tests left out?",
   "project": "excalidraw",
   "ask": {

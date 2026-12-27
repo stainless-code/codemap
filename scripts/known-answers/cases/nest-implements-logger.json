@@ -1,4 +1,5 @@
 {
+  "kind": "implementers",
   "question": "Which classes, tests left out, name the interface `LoggerService` (packages/common/services/logger.service.ts) after `implements`?",
   "project": "nest",
   "ask": {

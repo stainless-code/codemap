@@ -1,4 +1,5 @@
 {
+  "kind": "components",
   "question": "Which files, tests left out, use the component `ManagedEventDialog` (packages/features/eventtypes/components/dialogs/ManagedEventDialog.tsx)?",
   "project": "cal.com",
   "ask": {

@@ -1,4 +1,5 @@
 {
+  "kind": "callers",
   "question": "Which functions, tests left out, call `getCommonBounds` (packages/element/src/bounds.ts)?",
   "project": "excalidraw",
   "ask": {

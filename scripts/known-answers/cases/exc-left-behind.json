@@ -1,4 +1,5 @@
 {
+  "kind": "left behind",
   "question": "Which exports did the last commit leave behind without a use?",
   "project": "excalidraw-leftover",
   "ask": {

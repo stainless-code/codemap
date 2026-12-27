@@ -1,4 +1,5 @@
 {
+  "kind": "dependents",
   "question": "Which rule files depend on `getStaticStringValue` (packages/eslint-plugin/src/util/getStaticStringValue.ts), over any number of steps?",
   "project": "typescript-eslint",
   "ask": {

@@ -1,4 +1,5 @@
 {
+  "kind": "implementers",
   "question": "Which classes, tests left out, name the interface `Calendar` (packages/types/Calendar.d.ts) after `implements`?",
   "project": "cal.com",
   "ask": {

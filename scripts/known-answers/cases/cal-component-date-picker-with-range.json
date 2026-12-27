@@ -1,4 +1,5 @@
 {
+  "kind": "components",
   "question": "Which files, tests left out, use the component `DatePickerWithRange` (packages/ui/components/form/date-range-picker/DateRangePicker.tsx)?",
   "project": "cal.com",
   "ask": {

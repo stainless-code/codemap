@@ -1,4 +1,5 @@
 {
+  "kind": "components",
   "question": "Which files, tests left out, use the component `EventWebhooksTab` (apps/web/modules/event-types/components/tabs/webhooks/EventWebhooksTab.tsx)?",
   "project": "cal.com",
   "ask": {
