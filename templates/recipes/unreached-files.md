@@ -33,7 +33,7 @@ A file is reached when a chain of imports or names leads to it from a file that 
 
 Rows come in this order: files that nothing names and nothing imports, files that only unreached files import, files that something names. The biggest file is first in each group.
 
-If the list is cut at `row_limit`, a message names the total. When more than half of the rows are in one folder and most files there are listed, a message names the folder: something probably loads these files by their place. Other messages say that the list is unsafe when imports of the project's own packages, or through an alias such as `$lib/…`, `~/…` or `@/…`, can't be followed to their source, for example before an install, or when `include` in the Codemap config leaves out `.vue`, `.svelte`, `.astro` or `.mdx` files, or a sparse checkout lacks code files. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`, and a gate has them in `warnings`.
+If the list is cut at `row_limit`, a message names the total. When more than half of the rows are in one folder and most files there are listed, a message names the folder, unless you asked for one with `path_prefix`: something probably loads these files by their place. Other messages say that the list is unsafe when imports of the project's own packages, or through an alias such as `$lib/…`, `~/…` or `@/…`, can't be followed to their source, for example before an install, or when `include` in the Codemap config leaves out `.vue`, `.svelte`, `.astro` or `.mdx` files, or a sparse checkout lacks code files. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`, and a gate has them in `warnings`.
 
 ```bash
 codemap query --recipe unreached-files
@@ -49,10 +49,10 @@ codemap query --recipe unreached-files --params path_prefix=apps/web/,row_limit=
 
 ## Names in other files
 
-Every text file of the project is searched for names of the files that no import reaches: scripts in a `package.json`, workflows, Dockerfiles, configs and strings in code. `scripts/release.mjs`, `./worker`, `dist/main.js` for `src/main.ts`, `@site/src/components/Card` and `` `./locales/${name}.ts` `` all lead to files. When several files have the name, it counts only if exactly one of them is in the same package.
+Every text file of the project is searched for names of the files that no import reaches: scripts in a `package.json`, workflows, Dockerfiles, configs and strings in code. `scripts/release.mjs`, `./worker`, `dist/main.js` for `src/main.ts`, `@site/src/components/Card` and `` `./locales/${name}.ts` `` all lead to files. When several files have the name, it counts only if exactly one of them is in the same package. A use counts wherever it is: files that `include` or `excludeDirNames` leave out of the index are searched too. Only files that Git ignores aren't, and in a project without Git the usual folders of packages and builds, such as `node_modules` and `dist`.
 
 - A name in an unreached file reaches nothing.
-- A comment or a document (`.md`, `.mdx`, `.txt`, `.rst`, ignore files, `CODEOWNERS`) loads nothing. The file stays in the list, with the place in `named_in`.
+- A comment, also one after code, or a document (`.md`, `.mdx`, `.txt`, `.rst`, ignore files, `CODEOWNERS`) loads nothing. The file stays in the list, with the place in `named_in`. Where it isn't certain that a text is a comment, it counts as a use. So does a comment that loads a file, such as `/** @type {import("./a").A} */`.
 - Source maps, snapshots, `.tsbuildinfo` files and the saved lists of other tools (`*baseline*.json`, `*suppressions*.json`) are not searched, and no file of more than 1 MB.
 
 ## What it can't know
@@ -60,6 +60,7 @@ Every text file of the project is searched for names of the files that no import
 - A path that code puts together, such as `join("setups", name, "setup.mjs")`, or a folder that a program reads: name the files in `entryFiles`.
 - A string that names a folder and means the `index` file in it, such as `@site/src/components/Home`. An import of the folder is known.
 - A script that people start by hand is listed when only a comment or nothing names it.
+- Names count only as they are written: not with spaces, in other capital letters, through a linked folder, or with an alias that fits two files.
 - A file that shares its name with a used file can stay out of the list because a text means the other one.
 - A package whose `exports` make every file public (`"./*"`) has no unreached files in there.
 

@@ -1,10 +1,12 @@
 import { posix } from "node:path";
 
+import { DEFAULT_EXCLUDE_DIR_NAMES } from "../config";
 import type { ResolvedCodemapConfig } from "../config";
-import { FILE_MENTIONS_DDL } from "../db";
+import { changeTempTables, dropTempTable, FILE_MENTIONS_DDL } from "../db";
 import type { CodemapDatabase } from "../db";
 import { toProjectPath } from "../repo-paths";
 import { hasScriptParts } from "../script-parts";
+import { createCommentCheck } from "./comments";
 import { sqlSources } from "./sql-sources";
 import { createFileReader, listSearchFiles } from "./text-search-files";
 
@@ -16,7 +18,6 @@ const DOCUMENT =
   /(?:\.(?:mdc?|mdx|rst|txt)|(?:^|\/)(?:CODEOWNERS|\.\w+ignore))$/i;
 const RECORD_OF_A_TOOL =
   /\.(?:map|snap|tsbuildinfo)$|(?:baseline|suppressions)[^/]*\.json$/;
-const COMMENT = /^\s*(?:\/\/|\/?\*|#|<!--)/;
 const BUILD_FOLDER = /^(?:build|cjs|dist|esm|lib|out)\//;
 
 const IN_NAME = String.raw`[^\s"'\`/\\<>{}(),;:=|&?#*!%^]`;
@@ -34,22 +35,31 @@ const LONGEST_PATH = 400;
 const BIGGEST_FILE = 1_000_000;
 const MENTIONS_PER_INSERT = 10_000;
 
-export function readsFileMentions(sql: string): boolean {
-  return (
-    sql.includes(TABLE) && sqlSources(sql).some(({ table }) => table === TABLE)
-  );
-}
+export const readsFileMentions = (sql: string): boolean =>
+  sqlSources(sql).some(({ table }) => table === TABLE);
 
-export function fillFileMentions(
+export function ensureFileMentions(
   db: CodemapDatabase,
-  config: ResolvedCodemapConfig,
+  sql: string,
+  getConfig: () => ResolvedCodemapConfig,
   files?: readonly string[],
 ): void {
-  dropFileMentions(db);
-  db.run(FILE_MENTIONS_DDL);
+  if (!readsFileMentions(sql)) return;
+  const filled = db.query("SELECT 1 FROM temp.sqlite_schema WHERE name = ?");
+  if (filled.get(TABLE) != null) return;
+  changeTempTables(db, () => fillFileMentions(db, getConfig(), files));
+}
+
+function fillFileMentions(
+  db: CodemapDatabase,
+  config: ResolvedCodemapConfig,
+  files: readonly string[] | undefined,
+): void {
+  dropTempTable(db, VIEW);
   // External: SQLite looks for a name in `temp` first, so the query reads this copy of the slow view.
   db.run(`CREATE TEMP TABLE ${VIEW} AS SELECT path FROM main.${VIEW}`);
   const mentions = findFileMentions(db, config, files);
+  db.run(FILE_MENTIONS_DDL);
   for (let from = 0; from < mentions.length; from += MENTIONS_PER_INSERT) {
     const rows = mentions.slice(from, from + MENTIONS_PER_INSERT);
     db.run(
@@ -60,48 +70,77 @@ export function fillFileMentions(
   }
 }
 
-export function dropFileMentions(db: CodemapDatabase): void {
-  db.run(`DROP TABLE IF EXISTS temp.${TABLE}`);
-  db.run(`DROP TABLE IF EXISTS temp.${VIEW}`);
-}
-
 type Mention = [path: string, namedIn: string, line: number, isNote: 0 | 1];
 type NameLookup = ReturnType<typeof createNameLookup>;
+
+interface Place {
+  index: number;
+  paths: readonly string[];
+}
 
 function findFileMentions(
   db: CodemapDatabase,
   config: ResolvedCodemapConfig,
-  files: readonly string[] | undefined,
+  given: readonly string[] | undefined,
 ): Mention[] {
   const names = createNameLookup(db);
   if (names.isEmpty) return [];
   const ownFolder = `${toProjectPath(config.root, config.stateDir)}/`;
-  const read = createFileReader(config.root);
-  return listSearchFiles(config, { files }).flatMap((namedIn) => {
+  const read = createFileReader(config.root, BIGGEST_FILE);
+  const excludeDirNames = new Set(
+    DEFAULT_EXCLUDE_DIR_NAMES.filter((name) =>
+      config.excludeDirNames.has(name),
+    ),
+  );
+  const files = listSearchFiles(
+    { ...config, excludeDirNames },
+    { files: given },
+  );
+  return files.flatMap((namedIn) => {
     if (RECORD_OF_A_TOOL.test(namedIn) || namedIn.startsWith(ownFolder)) {
       return [];
     }
     const file = read(namedIn);
-    if (!("bytes" in file) || file.bytes.length > BIGGEST_FILE) return [];
+    if (!("bytes" in file)) return [];
     const text = file.bytes.toString("utf8");
-    return [
+    return toMentions(text, namedIn, [
       ...findNames(text, namedIn, names),
       ...(isScript(namedIn) ? findNamesWithVariable(text, namedIn, names) : []),
-    ];
+    ]);
   });
+}
+
+function toMentions(text: string, namedIn: string, places: Place[]): Mention[] {
+  if (places.length === 0) return [];
+  const isComment = DOCUMENT.test(namedIn)
+    ? () => true
+    : createCommentCheck(namedIn, text);
+  const lineAt = createLineCounter(text);
+  const seen = { notes: new Set<Place["paths"]>(), uses: new Set() };
+  return places
+    .sort((a, b) => a.index - b.index)
+    .flatMap(({ index, paths }) => {
+      const isNote = isComment(index);
+      const found = isNote ? seen.notes : seen.uses;
+      if (found.has(paths)) return [];
+      found.add(paths);
+      const line = lineAt(index);
+      return paths
+        .filter((path) => path !== namedIn)
+        .map((path): Mention => [path, namedIn, line, isNote ? 1 : 0]);
+    });
 }
 
 function* findNames(
   text: string,
   namedIn: string,
   names: NameLookup,
-): Generator<Mention> {
-  const mentionsAt = createMentionsAt(text, namedIn);
+): Generator<Place> {
   for (const { 0: match, index } of text.matchAll(NAMES)) {
     if (!match.startsWith(".") && !names.isSought(match.slice(1))) continue;
     const path = pathBefore(text, index + match.length);
-    const found = names.filesNamed(withoutPunctuation(path), namedIn);
-    yield* mentionsAt(index, found);
+    const paths = names.filesNamed(withoutPunctuation(path), namedIn);
+    if (paths.length > 0) yield { index, paths };
   }
 }
 
@@ -109,14 +148,14 @@ function* findNamesWithVariable(
   text: string,
   namedIn: string,
   names: NameLookup,
-): Generator<Mention> {
-  const mentionsAt = createMentionsAt(text, namedIn);
+): Generator<Place> {
   for (const { 1: end = "", index } of text.matchAll(VARIABLE)) {
     const start = pathBefore(text, index);
     const isRelative = start.startsWith(".");
     if (!/^[^/]+\//.test(start)) continue;
     if (!CODE_ENDING.test(end) && !(isRelative && /\w\//.test(start))) continue;
-    yield* mentionsAt(index, names.filesBetween(start, end, namedIn));
+    const paths = names.filesBetween(start, end, namedIn);
+    if (paths.length > 0) yield { index, paths };
   }
 }
 
@@ -130,28 +169,16 @@ function pathBefore(text: string, end: number): string {
 const withoutPunctuation = (name: string): string =>
   name.replace(name.includes("[") ? /\.+$/ : /[.\]]+$/, "");
 
-function createMentionsAt(text: string, namedIn: string) {
-  const isDocument = DOCUMENT.test(namedIn);
-  const lineAt = createLineReader(text);
-  return (index: number, paths: readonly string[]): Mention[] => {
-    if (paths.length === 0) return [];
-    const line = lineAt(index);
-    const isNote = isDocument || COMMENT.test(line.text);
-    return paths.map((path) => [path, namedIn, line.number, isNote ? 1 : 0]);
-  };
-}
-
-function createLineReader(text: string) {
-  let number = 1;
+function createLineCounter(text: string): (index: number) => number {
+  let line = 1;
   let start = 0;
-  return (index: number): { number: number; text: string } => {
+  return (index) => {
     for (;;) {
       const next = text.indexOf("\n", start);
-      if (next === -1 || next >= index) break;
+      if (next === -1 || next >= index) return line;
       start = next + 1;
-      number++;
+      line++;
     }
-    return { number, text: text.slice(start, index) };
   };
 }
 
@@ -171,6 +198,7 @@ function createNameLookup(db: CodemapDatabase) {
     push(byStem, stemOf(path), path);
     push(byName, nameOf(path), path);
   }
+  const filesAround = createAroundLookup(unlinked);
   const packageFolders = new Set(
     files
       .filter((path) => posix.basename(path) === "package.json")
@@ -247,23 +275,44 @@ function createNameLookup(db: CodemapDatabase) {
     },
     filesBetween(start: string, end: string, namedIn: string): string[] {
       for (const folder of [posix.dirname(namedIn), packageOf(namedIn), "."]) {
-        const prefix = posix.join(folder, start);
-        const found = [...unlinked].filter((path) => {
-          if (!path.startsWith(prefix)) return false;
-          const rest = stemOf(path).slice(prefix.length);
-          const variable = rest.slice(0, rest.length - stemOf(end).length);
-          return (
-            rest.endsWith(stemOf(end)) &&
-            variable !== "" &&
-            !variable.includes("/")
-          );
-        });
-        if (found.length > 0) {
-          return found.filter((path) => path !== namedIn);
-        }
+        const found = filesAround(posix.join(folder, start), stemOf(end));
+        if (found.length > 0) return found;
       }
       return [];
     },
+  };
+}
+
+function createAroundLookup(paths: ReadonlySet<string>) {
+  const byDepth = new Map<number, Map<string, string[]>>();
+  const known = new Map<string, string[]>();
+
+  const groupByFolder = (depth: number): Map<string, string[]> => {
+    const groups = new Map<string, string[]>();
+    for (const path of paths) {
+      let folder = posix.dirname(path);
+      for (let up = 0; up < depth; up++) folder = posix.dirname(folder);
+      push(groups, folder, path);
+    }
+    byDepth.set(depth, groups);
+    return groups;
+  };
+
+  return (start: string, end: string): string[] => {
+    const key = `${start}\0${end}`;
+    const before = known.get(key);
+    if (before !== undefined) return before;
+    const depth = end.split("/").length - 1;
+    const groups = byDepth.get(depth) ?? groupByFolder(depth);
+    const folder = posix.dirname(`${start}_`);
+    const found = (groups.get(folder) ?? []).filter((path) => {
+      if (!path.startsWith(start)) return false;
+      const rest = stemOf(path).slice(start.length);
+      const variable = rest.slice(0, rest.length - end.length);
+      return rest.endsWith(end) && variable !== "" && !variable.includes("/");
+    });
+    known.set(key, found);
+    return found;
   };
 }
 

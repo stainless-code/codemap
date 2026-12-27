@@ -89,8 +89,10 @@ export function closeEphemeralDatabase(): Error | null {
 }
 
 export function openDb(): CodemapDatabase {
-  if (isEphemeralMode()) return getEphemeralDatabase();
-  return openCodemapDatabase();
+  if (!isEphemeralMode()) return openCodemapDatabase();
+  const db = getEphemeralDatabase();
+  db.run("PRAGMA query_only = 0");
+  return db;
 }
 
 export const HITS_DDL = `CREATE TEMP TABLE hits (
@@ -112,14 +114,28 @@ export const FILE_MENTIONS_DDL = `CREATE TEMP TABLE file_mentions (
   is_note INTEGER NOT NULL -- 1 in documentation or a comment, which loads nothing
 ) STRICT`;
 
+const QUERY_TABLES = ["hits", "file_mentions", "unlinked_files"];
+
+export function dropTempTable(db: CodemapDatabase, table: string): void {
+  db.run(`DROP TABLE IF EXISTS temp.${table}`);
+}
+
+export function changeTempTables<T>(db: CodemapDatabase, change: () => T): T {
+  const before = db
+    .query<{ query_only: number }>("PRAGMA query_only")
+    .get()?.query_only;
+  db.run("PRAGMA query_only = 0");
+  try {
+    return change();
+  } finally {
+    db.run(`PRAGMA query_only = ${before}`);
+  }
+}
+
 let sharedReadonlyDb: CodemapDatabase | undefined;
 
 export function shareReadonlyDb<T>(read: (db: CodemapDatabase) => T): T {
   const db = openReadonlyDb();
-  if (isEphemeralDatabase(db)) {
-    closeDb(db, { readonly: true });
-    return read(db);
-  }
   sharedReadonlyDb = db;
   try {
     return read(db);
@@ -148,6 +164,7 @@ export function closeDb(db: CodemapDatabase, opts?: { readonly?: boolean }) {
   if (db === sharedReadonlyDb) return;
   if (isEphemeralDatabase(db)) {
     db.run("PRAGMA query_only = 0");
+    for (const table of QUERY_TABLES) dropTempTable(db, table);
     return;
   }
   try {
@@ -876,11 +893,27 @@ built_in(path) AS (
   -- Storybook reads every export of these.
   SELECT path FROM code_files WHERE name GLOB '*.stories.*' AND name NOT GLOB '*.stories.*.*'
   UNION ALL
+  -- Tools look for their config where they start: beside a package.json.
+  SELECT path FROM code_files
+  WHERE name GLOB '*.config.*'
+    AND (
+      dir = '' OR dir IN (SELECT dir FROM package_folders)
+      OR NOT EXISTS (SELECT 1 FROM package_folders)
+    )
+  UNION ALL
+  SELECT c.path
+  FROM code_files a
+  JOIN code_files c ON c.dir = a.dir || 'src/'
+  WHERE a.name GLOB 'astro.config.*' AND c.name GLOB 'content.config.*'
+  UNION ALL
   -- Tools find these by their names.
   SELECT path FROM code_files
-  WHERE name GLOB '*.config.*' OR name GLOB '.*' OR '/' || dir GLOB '*/.storybook/'
+  WHERE name GLOB '.*' OR '/' || dir GLOB '*/.storybook/'
     OR name GLOB '[gG]ulpfile.*' OR name GLOB '[gG]runtfile.*'
     OR name GLOB 'vitest.workspace.*' OR name GLOB '*.bench.*'
+    -- These tools look for the config nearest to each file that they check.
+    OR name GLOB 'eslint.config.*' OR name GLOB 'oxlint.config.*' OR name GLOB 'prettier.config.*'
+    OR name GLOB 'stylelint.config.*' OR name GLOB 'lint-staged.config.*'
     OR ('/' || dir GLOB '*/__checks__/*' AND name GLOB '*.check.*')
   UNION ALL
   SELECT c.path

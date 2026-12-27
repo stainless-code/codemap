@@ -68,7 +68,6 @@ describe("built-in rules", () => {
     "apps/shop/src/instrumentation-client.ts": component("Client"),
     "apps/shop/middleware.ts": component("Middleware"),
     "apps/shop/src/proxy.ts": component("Proxy"),
-    "apps/shop/proxy.config.ts": component("ProxyConfig"),
     "apps/blog/src/pages/feed.ts": component("Feed"),
     "apps/kit/src/routes/+page.server.ts": component("Load"),
     "apps/kit/src/hooks.ts": component("Hooks"),
@@ -83,6 +82,7 @@ describe("built-in rules", () => {
     "standalone/app/page.tsx": component("Standalone"),
   };
   const others = {
+    "apps/shop/proxy.config.ts": component("ProxyConfig"),
     "apps/shop/app/helper.ts": component("Helper"),
     "apps/shop/app/page.test.tsx": component("PageTest"),
     "apps/shop/components/page.tsx": component("NotAPage"),

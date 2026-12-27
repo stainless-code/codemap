@@ -58,7 +58,8 @@ codemap query --recipe exported-functions-without-callers --params path_prefix=a
 - In a package that declares `@sveltejs/kit`: `src/hooks`, `src/hooks.server`, `src/hooks.client`, `src/params` and everything in `src/params/`.
 - Next to an `astro.config.*`: `src/pages/`. Next to a `nuxt.config.*`: `server/api/` and `server/routes/`. Next to a `react-router.config.*` or `remix.config.*`: `app/routes/`.
 - `*.stories.*` files, of which Storybook reads every export.
-- Files that a tool finds by the name: `*.config.*`, names that start with a dot, everything in `.storybook/`, `gulpfile.*`, `Gruntfile.*`, `vitest.workspace.*`, `*.bench.*`, `*.check.*` in a folder `__checks__`, and `_meta.*` in a package that declares `nextra`.
+- `*.config.*` in the project root or next to a `package.json`, `content.config.*` in the `src/` of an Astro app, and in any folder the configs of `eslint`, `oxlint`, `prettier`, `stylelint` and `lint-staged`.
+- Files that a tool finds by the name: names that start with a dot, everything in `.storybook/`, `gulpfile.*`, `Gruntfile.*`, `vitest.workspace.*`, `*.bench.*`, `*.check.*` in a folder `__checks__`, and `_meta.*` in a package that declares `nextra`.
 
 ## Evidence of use
 

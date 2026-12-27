@@ -31,7 +31,7 @@ import {
 } from "./churn-ingest";
 import type { ChurnRefreshMode } from "./churn-ingest";
 import { refreshInstalledPackages } from "./declared-packages";
-import { readGitTree } from "./git-tree";
+import { listGitFiles, readGitTree } from "./git-tree";
 import { isFinishedIndex } from "./index-copy";
 import {
   hasIndexTables,
@@ -42,7 +42,6 @@ import {
 } from "./index-coverage";
 import {
   collectFiles,
-  listGitFiles,
   fetchTableStats,
   getChangedFiles,
   isMovedIndex,

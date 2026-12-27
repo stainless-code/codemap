@@ -15,6 +15,7 @@ import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
 import { getQueryRecipeGroup } from "./query-recipes";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
 import { countFindings } from "./row-groups";
+import { readUserSql } from "./user-sql";
 
 export type QueryBindValue = string | number | bigint | null;
 
@@ -76,7 +77,7 @@ function executeQueryOnDb(
 ): QueryResultPayload | ExecuteQueryError {
   try {
     assertSingleQueryStatement(opts.sql);
-    let rows = db.query(opts.sql).all(...(opts.bindValues ?? [])) as unknown[];
+    let rows = readUserSql(db, opts.sql, opts.bindValues);
 
     if (opts.changedFiles !== undefined) {
       rows = filterRowsByChangedFiles(rows, opts.changedFiles);

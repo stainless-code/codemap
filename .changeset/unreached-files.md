@@ -15,7 +15,7 @@ codemap query --recipe unreached-files
 
 On cal.com (5,076 code files) the list has 315 rows and takes 0.6 seconds, on n8n (29,789) 2.7 seconds.
 
-More files count as entry files now, also in `unimported-exports` and `exported-functions-without-callers`: `*.config.*`, names that start with a dot, `.storybook/`, `gulpfile.*`, `Gruntfile.*`, `vitest.workspace.*`, `*.bench.*`, `*.check.*` in `__checks__`, `mdx-components` of Next.js and `_meta.*` of Nextra. Their exports have `is_entry_file` = 1 and come last.
+More files count as entry files now, also in `unimported-exports` and `exported-functions-without-callers`: `*.config.*` next to a `package.json`, names that start with a dot, `.storybook/`, `gulpfile.*`, `Gruntfile.*`, `vitest.workspace.*`, `*.bench.*`, `*.check.*` in `__checks__`, `mdx-components` of Next.js and `_meta.*` of Nextra. Their exports have `is_entry_file` = 1 and come last.
 
 The recipes about unused code also say when a sparse checkout lacks code files. Your own SQL can read the two new sources: the view `unlinked_files` (no import leads there) and the table `file_mentions` (who names these files), which is filled for each query and never stored.
 

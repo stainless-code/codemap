@@ -8,8 +8,13 @@ import { packageNameOfSpecifier } from "../own-packages";
 import { getCodemapConfig, isPathExcluded } from "../runtime";
 import { hasScriptParts, SCRIPT_PART_KINDS } from "../script-parts";
 import type { CallPlace } from "./change-uses";
-import { listFilesNotCheckedOut, listTrackedFiles } from "./git-tree";
-import { collectFiles, listGitFiles } from "./index-engine";
+import {
+  includeMatcher,
+  listFilesNotCheckedOut,
+  listGitFiles,
+  listTrackedFiles,
+} from "./git-tree";
+import { collectFiles } from "./index-engine";
 
 const STYLE_KINDS = ["css", "less", "sass", "scss"];
 const STYLE_FILE = new RegExp(`\\.(?:${STYLE_KINDS.join("|")})$`);
@@ -59,19 +64,30 @@ const withoutPlainMdx = (files: readonly string[]): string[] =>
       !path.endsWith(".mdx") || hasImport(join(getCodemapConfig().root, path)),
   );
 
-export function notCheckedOutNotice(): string | undefined {
-  const { root, excludeDirNames } = getCodemapConfig();
-  const missing = listFilesNotCheckedOut(root).filter(
-    (path) =>
-      (/\.[cm]?[jt]sx?$/.test(path) || hasScriptParts(path)) &&
-      !isPathExcluded(path, excludeDirNames),
+export const findCodeNotCheckedOut = (): string[] =>
+  listFilesNotCheckedOut(getCodemapConfig().root).filter(
+    (path) => /\.[cm]?[jt]sx?$/.test(path) || hasScriptParts(path),
   );
+
+export function notCheckedOutNotice(
+  files: readonly string[],
+  countsOutsideIndex: boolean,
+): string | undefined {
+  const { include, excludeDirNames } = getCodemapConfig();
+  const isIncluded = includeMatcher(include);
+  const missing = countsOutsideIndex
+    ? files
+    : files.filter(
+        (path) =>
+          isIncluded?.(path) !== false &&
+          !isPathExcluded(path, excludeDirNames),
+      );
   if (missing.length === 0) return undefined;
-  const files =
+  const subject =
     missing.length === 1
       ? "1 code file isn't"
       : `${formatCount(missing.length)} code files aren't`;
-  return `This list is unsafe: ${files} checked out (\`git sparse-checkout\`), so code that only they use is listed as unused. Check out the whole repository with \`git sparse-checkout disable\`, then ask again.`;
+  return `This list is unsafe: ${subject} checked out (\`git sparse-checkout\`), so code that only they use is listed as unused. Check out the whole repository with \`git sparse-checkout disable\`, then ask again.`;
 }
 
 export function leftOutFilesNotice(

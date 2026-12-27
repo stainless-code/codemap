@@ -11,10 +11,13 @@ import {
   initGitRepository,
   writeProjectFiles,
 } from "../test-helpers/git-repo";
-import { introducedGate } from "../test-helpers/introduced-gate";
+import { introducedGate, runCli } from "../test-helpers/introduced-gate";
 import type { Change } from "../test-helpers/introduced-gate";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { tempDirs } from "../test-helpers/temp-dirs";
+import { queryRows } from "./index-engine";
+import { executeQuery } from "./query-engine";
+import { createFileReader } from "./text-search-files";
 
 installCodemapTestTeardown();
 
@@ -135,8 +138,18 @@ describe("where a chain starts", () => {
     "site/package.json": '{"dependencies":{"nextra":"4.0.0"}}',
     "site/content/_meta.ts": "export {};\n",
     "docs/package.json": '{"dependencies":{"next":"16.0.0"}}',
+    "web/package.json": "{}",
     "web/next.config.ts": "export {};\n",
     "web/mdx-components.tsx": "export {};\n",
+    "site/vite.config.ts": "export {};\n",
+    "site/src/eslint.config.mjs": "export {};\n",
+    "site/src/oxlint.config.ts": "export {};\n",
+    "site/src/prettier.config.mjs": "export {};\n",
+    "site/src/stylelint.config.mjs": "export {};\n",
+    "site/src/lint-staged.config.mjs": "export {};\n",
+    "blog/astro.config.mjs": "export {};\n",
+    "blog/package.json": "{}",
+    "blog/src/content.config.ts": "export {};\n",
     "src/a.test.ts": "export {};\n",
     "tests/helper.ts": "export {};\n",
     "types/global.d.ts": "export {};\n",
@@ -151,6 +164,8 @@ describe("where a chain starts", () => {
   const others = [
     "config.ts",
     "docs/_meta.ts",
+    "docs/lib/seo.config.ts",
+    "docs/src/content.config.ts",
     "perf/bench.ts",
     "publicity/ad.ts",
     "shop/home.check.ts",
@@ -160,6 +175,11 @@ describe("where a chain starts", () => {
 
   it("knows the entry files of frameworks, tools, packages and the config", () => {
     expect(pathsFor({ ...entries, ...emptyFiles(others) })).toEqual(others);
+  });
+
+  it("takes every config file when the index has no package.json", () => {
+    const paths = pathsFor(emptyFiles(["app/vite.config.ts", "app/lost.ts"]));
+    expect(paths).toEqual(["app/lost.ts"]);
   });
 });
 
@@ -238,6 +258,126 @@ describe("a name in another file", () => {
     });
     expect(paths).toEqual(["lost.ts"]);
   });
+
+  const uses: [string, Files][] = [
+    [
+      "after an address in a string",
+      { "app/page.tsx": 'get("http://a.b"); load("../lib/lost.ts");\n' },
+    ],
+    [
+      "after // in a string",
+      { "app/page.tsx": "f('a // b', \"../lib/lost.ts\");\n" },
+    ],
+    [
+      "after /* in a string",
+      { "app/page.tsx": 'f("src/* ", "../lib/lost.ts", " */");\n' },
+    ],
+    [
+      "in a text that looks like a comment",
+      { "app/page.tsx": 'const a = `\n// "../lib/lost.ts"\n`;\n' },
+    ],
+    [
+      "in a private field",
+      { "app/page.tsx": 'class A {\n  #file = "../lib/lost.ts";\n}\n' },
+    ],
+    [
+      "in code that can't be parsed",
+      { "app/page.ts": "const a = <p>// ../lib/lost.ts</p>;\n" },
+    ],
+    [
+      "as a type in a comment",
+      {
+        "app/page.js":
+          'const a = /** @type {import("../lib/lost").A} */ (b);\n',
+      },
+    ],
+    [
+      "as a reference in a comment",
+      { "app/page.ts": '/// <reference path="../lib/lost.ts" />\n' },
+    ],
+    [
+      "as the environment of a test",
+      { "app/a.test.ts": "// @vitest-environment ../lib/lost.ts\n" },
+    ],
+    ["after a mark in a script", { "a.sh": 'x "<!--" lib/lost.ts "-->"\n' }],
+    ["after a colour", { "a.yml": "run: x --c #fff lib/lost.ts\n" }],
+    ["after # in a path", { "a.yml": "run: x a#b lib/lost.ts\n" }],
+    ["after # in a string", { "a.sh": 'x "a # b" lib/lost.ts\n' }],
+    ["in a string with #", { "a.sh": 'x "a # lib/lost.ts"\n' }],
+    [
+      "after a quote in a string",
+      { "a.json": '{"go": "x \\" # lib/lost.ts"}\n' },
+    ],
+    ["after an address", { "a.yml": "run: get https://a.b lib/lost.ts\n" }],
+    ["after a pattern", { "a.yml": "run: x /**/*.md lib/lost.ts a/**/b\n" }],
+    [
+      "in the first line of a script",
+      { run: "#!/usr/bin/env -S x lib/lost.ts\n" },
+    ],
+    ["at a time", { crontab: "* * * * * x lib/lost.ts\n" }],
+  ];
+
+  it.each(uses)("counts %s", (_, files) => {
+    expect(pathsFor({ ...files, ...emptyFiles(["lib/lost.ts"]) })).toEqual([]);
+  });
+
+  const comments: [string, Files][] = [
+    ["code", { "app/page.tsx": "foo(); // see ../lib/lost.ts\n" }],
+    ["code, with /*", { "app/page.tsx": "foo(); /* ../lib/lost.ts */\n" }],
+    [
+      "code, over two lines",
+      { "app/page.tsx": "foo(); /* see\n  ../lib/lost.ts */\n" },
+    ],
+    [
+      "code with an address",
+      { "app/page.js": 'get("http://a.b"); // ../lib/lost.ts\n' },
+    ],
+    ["code with elements", { "app/page.js": "<a />; // ../lib/lost.ts\n" }],
+    [
+      "code of a component",
+      { "app/A.vue": "<script>\nfoo(); // ../lib/lost.ts\n</script>\n" },
+    ],
+    [
+      "elements of a component",
+      {
+        "app/A.vue": "<template>\n<p /> <!-- ../lib/lost.ts -->\n</template>\n",
+      },
+    ],
+    ["a page", { "a.html": "<p>\n</p> <!-- lib/lost.ts -->\n" }],
+    ["a command", { "a.yml": "run: ls # tsx lib/lost.ts\n" }],
+    ["a command with quotes", { "a.sh": "ls 'a' \"b\" # lib/lost.ts\n" }],
+    ["a setting", { "a.jsonc": '{ "a": "b", // lib/lost.ts\n}\n' }],
+    ["a rule", { "a.css": "a {} /* see\n * lib/lost.ts */\n" }],
+    ["nothing", { "a.sh": "#tsx lib/lost.ts\n" }],
+  ];
+
+  it.each(comments)("doesn't count a comment after %s", (_, files) => {
+    const rows = listFor({ ...files, ...emptyFiles(["lib/lost.ts"]) });
+    expect(rows).toMatchObject([
+      { file_path: "lib/lost.ts", named_in: expect.any(String) },
+    ]);
+  });
+
+  it.each([
+    ["Git", true],
+    ["a folder", false],
+  ])(
+    "counts in files that the config leaves out of the index, in %s",
+    (_, hasGit) => {
+      const root = createProject({
+        ".codemap/config.json":
+          '{"include":["lib/**","tools/**"],"excludeDirNames":["tools","dist"]}',
+        "ci/run.mjs": 'import "../lib/a";\n',
+        "tools/run.mjs": 'import "../lib/b";\n',
+        "dist/run.mjs": 'import "../lib/lost";\n',
+        ".gitignore": "dist\n",
+        ...emptyFiles(["lib/a.ts", "lib/b.ts", "lib/lost.ts"]),
+      });
+      if (hasGit) initGitRepository(root);
+      const paths = ask(root).rows.map(({ file_path }) => file_path);
+      expect(paths).toEqual(["lib/lost.ts"]);
+    },
+  );
 
   const TWO = ["one/tool.ts", "two/tool.ts"];
   const others: [string, Files, string[]][] = [
@@ -339,29 +479,118 @@ describe("a name in another file", () => {
     expect(pathsFor({ ...files, ...emptyFiles(unreached) })).toEqual(unreached);
   });
 
-  it("is in the table file_mentions, for any SQL", async () => {
-    const root = createProject({
+  it("follows a variable in every template string, and lists each place once", () => {
+    const files = {
       "app/page.tsx":
-        'load("../lib/lost.ts");\n// ../lib/lost.ts\nload("../tests/lost.ts");\n',
-      ...emptyFiles(["lib/lost.ts", "tests/lost.ts"]),
+        "// import(`../langs/${a}`)\nimport(`../langs/${a}`);\nimport(`../langs/${b}`);\nimport(`../tours/${a}/index.ts`);\n",
+      ...emptyFiles(["langs/de.ts", "langs/old/en.ts", "tours/a/index.ts"]),
+      ...emptyFiles(["tours/a/b/index.ts", "tours/a.ts"]),
+    };
+    const places = query(
+      createProject(files),
+      "SELECT path, line_start, is_note FROM file_mentions ORDER BY line_start",
+    ).rows as unknown[];
+    expect(places).toEqual([
+      { path: "langs/de.ts", line_start: 1, is_note: 1 },
+      { path: "langs/de.ts", line_start: 2, is_note: 0 },
+      { path: "tours/a/index.ts", line_start: 4, is_note: 0 },
+    ]);
+  });
+
+  it("doesn't read a file that is too big for it", () => {
+    const read = createFileReader(createProject({ "a.txt": "12345" }), 4);
+    expect(read("a.txt")).toEqual({ problem: "too_big" });
+  });
+
+  it("stays fast with many template strings that many files fit", () => {
+    const names = Array.from({ length: 2000 }, (_, i) => `langs/l${i}.ts`);
+    const root = createProject({
+      "app/page.tsx": "import(`../langs/${lang}.ts`);\n".repeat(2000),
+      ...emptyFiles([...names, "lost.ts"]),
     });
-    const sql = "SELECT * FROM file_mentions ORDER BY line_start";
+    query(root, "SELECT 1");
+    const start = performance.now();
+    const { rows } = ask(root);
+    expect(rows.map(({ file_path }) => file_path)).toEqual(["lost.ts"]);
+    expect(performance.now() - start).toBeLessThan(10_000);
+  });
+
+  describe("in the table file_mentions", () => {
     const mention = { path: "lib/lost.ts", named_in: "app/page.tsx" };
     const places = [
       { ...mention, line_start: 1, is_note: 0 },
       { ...mention, line_start: 2, is_note: 1 },
     ];
-    expect(query(root, sql).rows as unknown[]).toEqual(places);
-    expect(query(root, "--ephemeral", sql).rows as unknown[]).toEqual(places);
-    const codemap = await createCodemap({ root });
-    expect((await codemap.queryAsync(sql)).rows).toEqual(places);
-    const [answer = ""] = await askMcp(root, "query", { sql });
-    expect(JSON.parse(answer)).toEqual(places);
+    const project = () =>
+      createProject({
+        "app/page.tsx":
+          'load("../lib/lost.ts");\n// ../lib/lost.ts\nload("../tests/lost.ts");\n',
+        ...emptyFiles(["lib/lost.ts", "tests/lost.ts"]),
+      });
+    const sql = "SELECT * FROM file_mentions ORDER BY line_start";
+    const inCapitals = sql.toUpperCase();
     const recipe = { recipe: "unreached-files" };
-    const [listed = ""] = await askMcp(root, "query_recipe", recipe);
-    expect(JSON.parse(listed)).toEqual([]);
-    const http = await askHttp(root, "query_recipe", recipe);
-    expect(JSON.parse(http.body)).toEqual([]);
+    const batch = { statements: ["SELECT 1 AS one", sql, inCapitals] };
+    const batchRows = [[{ one: 1 }], places, places];
+
+    it("for any SQL, in small and capital letters", () => {
+      const root = project();
+      for (const text of [sql, inCapitals]) {
+        expect(query(root, text).rows as unknown[]).toEqual(places);
+        expect(query(root, "--ephemeral", text).rows as unknown[]).toEqual(
+          places,
+        );
+      }
+    });
+
+    it("for query batch", () => {
+      const { stdout } = spawnSync(
+        process.execPath,
+        [CLI, "--root", project(), "query", "batch", "--stdin"],
+        { encoding: "utf8", input: JSON.stringify(batch.statements) },
+      );
+      expect(JSON.parse(stdout)).toEqual(batchRows);
+    });
+
+    it("for a baseline", () => {
+      const root = project();
+      runCli(root, "query", "--save-baseline=places", sql);
+      expect(
+        JSON.parse(
+          runCli(root, "query", "--json", "--baseline=places", inCapitals),
+        ),
+      ).toMatchObject({ added: [], removed: [], current_row_count: 2 });
+    });
+
+    it("over MCP and HTTP", async () => {
+      const root = project();
+      const asked: [string, object, unknown][] = [
+        ["query", { sql }, places],
+        ["query_batch", batch, batchRows],
+        ["query_recipe", recipe, []],
+      ];
+      for (const [tool, args, rows] of asked) {
+        const [answer = ""] = await askMcp(root, tool, args);
+        expect(JSON.parse(answer), tool).toEqual(rows);
+        const http = await askHttp(root, tool, args);
+        expect(JSON.parse(http.body), tool).toEqual(rows);
+      }
+    });
+
+    it.each([false, true])(
+      "in the library, ephemeral: %s",
+      async (ephemeral) => {
+        const codemap = await createCodemap({ root: project(), ephemeral });
+        expect((await codemap.queryAsync(sql)).rows).toEqual(places);
+        expect((await codemap.queryAsync(inCapitals)).rows).toEqual(places);
+        expect(codemap.query(sql)).toEqual(places);
+        expect(queryRows(sql)).toEqual(places);
+        expect(executeQuery({ sql, root: codemap.root })).toEqual(places);
+        expect(codemap.query("SELECT name FROM temp.sqlite_schema")).toEqual(
+          [],
+        );
+      },
+    );
   });
 });
 
@@ -385,6 +614,9 @@ describe("notes", () => {
       "lib/used.ts": "export {};\n",
     });
     expect(ask(root, "row_limit=1").stderr).toContain(NOTE);
+    expect(ask(root, "path_prefix=db/migrations/").stderr).not.toContain(
+      "rows are in",
+    );
     writeProjectFiles(root, {
       ".codemap/config.json": '{"entryFiles":["db/migrations/**"]}',
     });
@@ -447,6 +679,19 @@ describe("notes", () => {
     expect(ask(root).stderr).toContain(
       "This list is unsafe: 1 code file isn't checked out (`git sparse-checkout`), so code that only they use is listed as unused.",
     );
+  });
+
+  it("says that files aren't checked out where they would count", () => {
+    const root = createProject({
+      ".codemap/config.json": '{"include":["lib/**"]}',
+      ...emptyFiles(["lib/a.ts", "extra/b.ts"]),
+    });
+    initGitRepository(root);
+    commitProjectFiles(root, "all", {});
+    gitRun(root, "sparse-checkout", "set", "lib", ".codemap");
+    expect(ask(root).stderr).toContain("1 code file isn't checked out");
+    const { stderr } = query(root, "--recipe", "unimported-exports");
+    expect(stderr).not.toContain("checked out");
   });
 });
 

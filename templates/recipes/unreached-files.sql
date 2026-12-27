@@ -17,6 +17,14 @@ reached(path) AS (
   SELECT file_path FROM suppressions WHERE recipe_id = 'unreached-files' AND line_number = 0
   UNION
   SELECT l.to_path FROM reached r JOIN links l ON l.from_path = r.path
+),
+names AS (
+  SELECT
+    path,
+    named_in || ':' || line_start AS place,
+    ROW_NUMBER() OVER (PARTITION BY path ORDER BY is_note, named_in, line_start) AS position
+  FROM file_mentions
+  WHERE path NOT IN (SELECT path FROM reached)
 )
 SELECT
   f.path AS file_path,
@@ -24,16 +32,11 @@ SELECT
   (
     SELECT COUNT(*) FROM dependencies d WHERE d.to_path = f.path AND d.from_path != f.path
   ) AS unreached_importers,
-  (
-    SELECT m.named_in || ':' || m.line_start
-    FROM file_mentions m
-    WHERE m.path = f.path
-    ORDER BY m.is_note, m.named_in, m.line_start
-    LIMIT 1
-  ) AS named_in
+  n.place AS named_in
 FROM unlinked u
 CROSS JOIN files f ON f.path = u.path
 CROSS JOIN params p
+LEFT JOIN names n ON n.path = f.path AND n.position = 1
 WHERE f.path NOT IN (SELECT path FROM reached)
   AND substr(f.path, 1, length(p.path_prefix)) = p.path_prefix
 ORDER BY named_in IS NOT NULL, unreached_importers > 0, f.line_count DESC, f.path

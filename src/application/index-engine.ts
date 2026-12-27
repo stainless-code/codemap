@@ -129,8 +129,7 @@ import type { FileReplacement } from "./file-surface";
 import {
   GIT_PATH_BUFFER_BYTES,
   includeMatcher,
-  LISTED,
-  parseListedFiles,
+  listGitFiles,
   readGitTree,
 } from "./git-tree";
 import type { GitTree } from "./git-tree";
@@ -154,6 +153,7 @@ import { countFindings } from "./row-groups";
 import { haveTestGlobalsChanged } from "./test-globals";
 import { findTrackedExceptions } from "./tracked-exceptions";
 import type { IndexRunStats, IndexTableStats } from "./types";
+import { readUserSql } from "./user-sql";
 
 export interface IndexContext {
   readonly config: ResolvedCodemapConfig;
@@ -255,35 +255,6 @@ function persistTierSubstrate(
   if (data.tryCatchRows?.length) insertTryCatchRows(db, data.tryCatchRows);
   if (data.decorators?.length)
     insertDecorators(db, relPath, data.decorators, stored);
-}
-
-export function listGitFiles({
-  root,
-  excludeDirNames,
-}: Pick<
-  ResolvedCodemapConfig,
-  "root" | "excludeDirNames"
->): Set<string> | null {
-  const result = spawnSync("git", LISTED, {
-    cwd: root,
-    encoding: "utf8",
-    env: { ...process.env, LC_ALL: "C" },
-    maxBuffer: GIT_PATH_BUFFER_BYTES,
-  });
-  if (result.status === 0)
-    return parseListedFiles(result.stdout, excludeDirNames);
-  if (
-    (result.error &&
-      "code" in result.error &&
-      result.error.code === "ENOENT") ||
-    result.stderr?.includes("not a git repository") ||
-    result.stderr?.includes("this operation must be run in a work tree")
-  ) {
-    return null;
-  }
-  throw (
-    result.error ?? new Error(`git ls-files failed: ${result.stderr.trim()}`)
-  );
 }
 
 /** `ts` as `[tT][sS]`: ignoring case in the glob library would also skip `Build`. */
@@ -1821,7 +1792,7 @@ export function printQueryResult(
       db = openReadonlyDb();
       db.run("PRAGMA query_only = 1");
       assertSingleQueryStatement(sql);
-      rows = db.query(sql).all(...(opts?.bindValues ?? []));
+      rows = readUserSql(db, sql, opts?.bindValues);
       if (changedFiles !== undefined) {
         rows = filterRowsByChangedFiles([...rows], changedFiles);
       }
@@ -1878,7 +1849,7 @@ export function queryRows(
   },
 ): unknown[] {
   return withReadonlyQuery(sql, (db) => {
-    let rows: unknown[] = db.query(sql).all(...(bindValues ?? []));
+    let rows = readUserSql(db, sql, bindValues);
     if (opts?.changedFiles !== undefined) {
       rows = filterRowsByChangedFiles(rows, opts.changedFiles);
     }
@@ -1897,10 +1868,7 @@ export function withQueryRows<T>(
 ): T {
   return withReadonlyQuery(sql, (db) => {
     const read = () =>
-      consume(
-        db.query<Record<string, unknown>>(sql).all(...(bindValues ?? [])),
-        db,
-      );
+      consume(readUserSql<Record<string, unknown>>(db, sql, bindValues), db);
     // Its transactions take a write lock, which a read can't.
     return isEphemeralMode() ? read() : db.transaction(read)();
   });

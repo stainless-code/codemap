@@ -27,10 +27,12 @@ import { topSpecifiers } from "./resolution-coverage";
 import { countFindings, countFindingsSql } from "./row-groups";
 import { findUnfollowedAliases } from "./unfollowed-aliases";
 import {
+  findCodeNotCheckedOut,
   findFilesLeftOutByInclude,
   leftOutFilesNotice,
   notCheckedOutNotice,
 } from "./unread-files";
+import { readUserSql } from "./user-sql";
 
 const UNREACHED_FILES = "unreached-files";
 
@@ -157,11 +159,14 @@ function unreachedFolderNotice(
   { sql, recipeId, params = [], bindValues }: Omit<RecipeQuery, "changedFiles">,
 ): string[] {
   const limit = params.findIndex(({ name }) => name === "row_limit");
+  const prefix = params.findIndex(({ name }) => name === "path_prefix");
   if (recipeId !== UNREACHED_FILES || limit === -1) return [];
-  const rows = db
-    .query<{ file_path?: unknown }>(sql)
-    .all(...bindValues.with(limit, -1))
-    .map(({ file_path }) => String(file_path));
+  if (bindValues[prefix]) return [];
+  const rows = readUserSql<{ file_path?: unknown }>(
+    db,
+    sql,
+    bindValues.with(limit, -1),
+  ).map(({ file_path }) => String(file_path));
   const rowsIn = (folder: string): number =>
     rows.filter((path) => path.startsWith(folder)).length;
   const count = db.query<{ files: number }>(
@@ -193,7 +198,7 @@ export type UnsafeListNotices = (
 export function createUnsafeListNotices(root: string): UnsafeListNotices {
   let unfollowed: UnfollowedImports | undefined;
   let leftOut: string[] | undefined;
-  let notCheckedOut: { notice: string | undefined } | undefined;
+  let notCheckedOut: string[] | undefined;
   return (db, recipeId) => {
     if (recipeId === "package-mismatches") {
       leftOut ??= findFilesLeftOutByInclude(db);
@@ -206,14 +211,14 @@ export function createUnsafeListNotices(root: string): UnsafeListNotices {
     if (recipeId === undefined || !DEAD_CODE_RECIPES.has(recipeId)) return [];
     unfollowed ??= findUnfollowedImports(db, root);
     leftOut ??= findFilesLeftOutByInclude(db);
-    notCheckedOut ??= { notice: notCheckedOutNotice() };
+    notCheckedOut ??= findCodeNotCheckedOut();
     return [
       unfollowedImportsNotice(unfollowed, recipeId),
       leftOutFilesNotice(
         leftOut,
         "so code that only they use is listed as unused",
       ),
-      notCheckedOut.notice,
+      notCheckedOutNotice(notCheckedOut, recipeId === UNREACHED_FILES),
       oldIgnoreCommentsNotice(db, recipeId),
     ].filter((notice) => notice !== undefined);
   };
@@ -277,15 +282,14 @@ export function cutNotice(
       bindValues,
     );
     if (changedFiles !== undefined) {
-      return countOf(db.query(`SELECT * FROM ${list}`).all(...values));
+      return countOf(readUserSql(db, `SELECT * FROM ${list}`, values));
     }
-    return (
-      db
-        .query<{ n: number }>(
-          `SELECT ${countFindingsSql("listed", group)} AS n FROM ${list} listed`,
-        )
-        .get(...values)?.n ?? 0
+    const [counted] = readUserSql<{ n: number }>(
+      db,
+      `SELECT ${countFindingsSql("listed", group)} AS n FROM ${list} listed`,
+      values,
     );
+    return counted?.n ?? 0;
   };
   const isLimitOfCount =
     limits.length === 1 &&

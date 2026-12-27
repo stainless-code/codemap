@@ -18,8 +18,7 @@ import { globMatches } from "../glob-match";
 import { globSync } from "../glob-sync";
 import { pathRealpathEscapesProjectRoot } from "../path-containment";
 import { toProjectPath } from "../repo-paths";
-import { includeMatcher } from "./git-tree";
-import { listGitFiles } from "./index-engine";
+import { includeMatcher, listGitFiles } from "./git-tree";
 import { STATE_GENERATED_FILES } from "./state-dir";
 import type { SearchRequest } from "./text-search";
 
@@ -138,7 +137,10 @@ type Problem =
 
 export type FileRead = { bytes: Buffer } | { problem: Problem };
 
-export function createFileReader(root: string): (path: string) => FileRead {
+export function createFileReader(
+  root: string,
+  mostBytes = MAX_FILE_MB * 1024 * 1024,
+): (path: string) => FileRead {
   let buffer = Buffer.allocUnsafe(1024 * 1024);
 
   const fill = (file: number, from: number, to: number): number => {
@@ -166,7 +168,7 @@ export function createFileReader(root: string): (path: string) => FileRead {
       if (buffer.subarray(0, headLength).includes(0)) {
         return { problem: "binary" };
       }
-      if (stat.size > MAX_FILE_MB * 1024 * 1024) return { problem: "too_big" };
+      if (stat.size > mostBytes) return { problem: "too_big" };
       if (stat.size > buffer.length) {
         buffer = Buffer.concat([buffer.subarray(0, headLength)], stat.size);
       }
