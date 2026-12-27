@@ -62,4 +62,10 @@ Prefer [recipes](/recipes) until you know the join paths. Live DDL: MCP/HTTP `co
 | `source_fts`       | Opt-in FTS5 over file bodies (`fts5: true` / `--with-fts`). Stores the whole text of every indexed file, config files too |
 | `meta`             | Key-value index metadata                                      |
 
+## Only for one query
+
+| Table  | Holds                                                                     |
+| ------ | ------------------------------------------------------------------------- |
+| `hits` | Every line with the text of `query --text`: `file_path`, `line_start`, `column_start`, `text`, `section`, `symbol_name`, `symbol_id`. Never stored ([All hits in SQL](/guides/search#all-hits-in-sql)) |
+
 Languages: deep extraction for JS/TS/JSX/TSX/CSS; only the imports of `.vue`, `.svelte`, `.astro` and `.mdx` files; markers-only for markdown/json/yaml/sh and similar; `.toml`, `.prisma`, `.*rc`, `Dockerfile*`, `Makefile` and Git hooks only for the names of declared packages. Adapters: [Programmatic](/guides/programmatic).

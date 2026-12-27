@@ -7,6 +7,7 @@ import { closeDb, schemaNeedsRebuild } from "../db";
 import type { CodemapDatabase } from "../db";
 import { createDiskSpelling } from "../disk-spelling";
 import { formatCount } from "../format-count";
+import { hashContent } from "../hash";
 import { indexablePathStat } from "../path-containment";
 import { openCodemapDatabase } from "../sqlite-db";
 import { isBundledFile } from "./bundled-files";
@@ -33,6 +34,9 @@ export interface SearchRequest extends PatternRequest {
   only?: SearchSection | undefined;
   context?: number | undefined;
   limit?: number | undefined;
+  files?: readonly string[] | undefined;
+  allowNoFiles?: boolean | undefined;
+  asRows?: boolean | undefined;
 }
 
 export interface SearchHit {
@@ -78,6 +82,7 @@ export interface SearchResult extends SearchCount {
   };
   unparsed: string[];
   languages_without_functions: string[];
+  hashes?: Map<string, string>;
 }
 
 export interface FoundFile {
@@ -88,19 +93,24 @@ export interface FoundFile {
 
 export type OnMatching = (path: string | undefined) => void;
 
+export interface SearchLimits {
+  lines: number;
+  characters?: number;
+}
+
 export interface SearchOptions {
   tooSlow?: readonly string[] | undefined;
   onMatching?: OnMatching | undefined;
-  maxLines?: number | undefined;
+  limits?: SearchLimits | undefined;
 }
 
 export function searchFiles(
   config: ResolvedCodemapConfig,
   request: SearchRequest,
-  { tooSlow = [], onMatching, maxLines }: SearchOptions = {},
+  { tooSlow = [], onMatching, limits }: SearchOptions = {},
 ): SearchResult {
   const pattern = compilePattern(request);
-  const paths = listSearchFiles(config, request.inPath).filter(
+  const paths = listSearchFiles(config, request).filter(
     (path) => !tooSlow.includes(path),
   );
   const { found, searched, left_out } = scanFiles(
@@ -112,7 +122,7 @@ export function searchFiles(
   const nameHits = (db: CodemapDatabase | undefined) =>
     chooseAndName(config, request, found, db, pattern, {
       onMatching,
-      maxLines,
+      limits,
     });
   return {
     ...withIndex(found.size > 0 ? config.databasePath : undefined, nameHits),
@@ -128,7 +138,7 @@ function chooseAndName(
   found: ReadonlyMap<string, number>,
   db: CodemapDatabase | undefined,
   pattern: TextPattern,
-  { onMatching, maxLines = Infinity }: SearchOptions,
+  { onMatching, limits }: SearchOptions,
 ) {
   const tests = db ? readIndexedTests(db, found) : new Set<string>();
   const files = [...found].map(([path, lines]) => ({
@@ -142,8 +152,11 @@ function chooseAndName(
   const counted = countOf(
     files.filter(({ section }) => asked.includes(section)),
   );
-  assertAnswerFits(counted.lines, request, maxLines);
-  const reader = createHitReader(config.root, db, request, pattern, onMatching);
+  if (limits) assertAnswerFits(counted.lines, request, limits);
+  const reader = createHitReader(config.root, db, request, pattern, {
+    onMatching,
+    limits,
+  });
   const hits = chooseHits(files, asked, request.limit, reader.readHits);
   const withoutFunctions = hits
     .map(({ file_path }) => file_path)
@@ -154,6 +167,7 @@ function chooseAndName(
     sections: countSections(files, hits),
     hits,
     unparsed: reader.unparsed,
+    ...(request.asRows && { hashes: reader.hashes }),
     languages_without_functions: [
       ...new Set(withoutFunctions.map((path) => extname(path))),
     ].sort(),
@@ -162,8 +176,8 @@ function chooseAndName(
 
 function assertAnswerFits(
   found: number,
-  { limit, context = 0 }: SearchRequest,
-  maxLines: number,
+  { limit, context = 0, asRows }: SearchRequest,
+  { lines: maxLines }: SearchLimits,
 ): void {
   const alwaysShown = 1;
   const asked = limit === -1 ? found : (limit ?? alwaysShown);
@@ -171,10 +185,16 @@ function assertAnswerFits(
   const lines = hits * (1 + 2 * context);
   if (lines <= maxLines) return;
   const [many, most] = [lines, maxLines].map(formatCount);
+  if (asRows) throw tooManyHits(`${many} lines have the text`, `${most} lines`);
   throw new Error(
     `${many} lines are too many for one answer, at most ${most}. Set a lower "limit" or "context", or narrow with "in" or "only".`,
   );
 }
+
+const tooManyHits = (found: string, most: string): Error =>
+  new Error(
+    `${found}, too much for \`hits\` on a server: at most ${most}. Narrow it with "in", "whole_word" or a longer text. The command line has no limit.`,
+  );
 
 /** External: SQLite throws for a damaged file; the project's files still have the answer. */
 function withIndex<T>(
@@ -268,7 +288,7 @@ function countInAnyCase(
   request: SearchRequest,
   paths: readonly string[],
 ): { any_case: SearchCount } | undefined {
-  if (request.regex || request.ignoreCase) return undefined;
+  if (request.regex || request.ignoreCase || request.asRows) return undefined;
   const pattern = compilePattern({ ...request, ignoreCase: true });
   const found = [...scanFiles(config, paths, pattern).found.values()];
   if (found.length === 0) return undefined;
@@ -290,13 +310,16 @@ function readIndexedTests(
 function createHitReader(
   root: string,
   db: CodemapDatabase | undefined,
-  { context = 0 }: SearchRequest,
+  { context = 0, asRows }: SearchRequest,
   pattern: TextPattern,
-  onMatching?: OnMatching,
+  { onMatching, limits }: SearchOptions,
 ) {
+  const maxCharacters = limits?.characters ?? Infinity;
+  let characters = 0;
   const read = createFileReader(root);
   const lookup = createSymbolLookup(root, db);
   const unparsed: string[] = [];
+  const hashes = new Map<string, string>();
 
   const readHits = (file: FoundFile): SearchHit[] => {
     const content = read(file.path);
@@ -309,12 +332,18 @@ function createHitReader(
     for (const [index, line] of lines.entries()) {
       const match = pattern.findIn(line);
       if (match === undefined) continue;
+      if (asRows) characters += line.length;
+      if (characters > maxCharacters) {
+        const most = formatCount(maxCharacters);
+        const reason = "The lines with the text are very long";
+        throw tooManyHits(reason, `${most} characters`);
+      }
       hits.push({
         file_path: file.path,
         line_start: index + 1,
         column_start: match.start,
         column_end: match.end,
-        ...cutLine(line, match.start),
+        ...(asRows ? { text: line } : cutLine(line, match.start)),
         section: file.section,
         symbol:
           symbolAt?.({ number: index + 1, text: line }, match.start) ?? null,
@@ -326,9 +355,12 @@ function createHitReader(
     }
     onMatching?.(undefined);
     file.lines = hits.length;
+    if (asRows && hits.length > 0 && hasFunctions(file.path)) {
+      hashes.set(file.path, hashContent(text));
+    }
     return hits;
   };
-  return { readHits, unparsed };
+  return { readHits, unparsed, hashes };
 }
 
 const LINE_CHARS = 130;

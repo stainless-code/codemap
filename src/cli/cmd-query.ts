@@ -10,6 +10,11 @@ import {
   runScopedEphemeralInOperation,
 } from "../application/ephemeral";
 import {
+  findHitsForSql,
+  findHitsOfRecipe,
+  withHits,
+} from "../application/hits-table";
+import {
   getCurrentCommit,
   printQueryResult,
   queryRows,
@@ -57,6 +62,7 @@ import { assertAdHocSqlAllowed } from "../application/recipes-loader";
 import type { RecipeAction } from "../application/recipes-loader";
 import { withRowKey } from "../application/row-identity";
 import { readsChurn } from "../application/scoped-index";
+import type { SearchRequest } from "../application/text-search";
 import {
   closeDb,
   deleteQueryBaseline,
@@ -72,6 +78,7 @@ import type { GroupByMode } from "../group-by";
 import { GROUP_BY_MODES, groupRowsBy, isGroupByMode } from "../group-by";
 import { getProjectRoot, isEphemeralMode } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
+import { splitFlag } from "./split-flag";
 
 const EPHEMERAL_BASELINE_MESSAGE =
   "codemap: --ephemeral writes nothing to <state-dir>, so it cannot save, diff, list, or drop query baselines (--save-baseline / --baseline / --baselines / --drop-baseline).";
@@ -126,6 +133,7 @@ export function parseQueryRest(rest: string[]):
       surface?: string | undefined;
       position?: true;
       base?: string;
+      search?: SearchRequest;
     }
   | {
       kind: "printRecipeSql";
@@ -174,9 +182,35 @@ export function parseQueryRest(rest: string[]):
   let surface: string | undefined;
   let position: true | undefined;
   let base: string | undefined;
+  const texts: string[] = [];
+  const search: SearchRequest = { texts };
 
   while (i < rest.length) {
     const a = rest[i];
+    const [flag, inline] = splitFlag(a);
+    if (flag === "--text" || flag === "--in") {
+      const value = inline ?? rest[i + 1];
+      if (!value || (inline === undefined && value.startsWith("-"))) {
+        return {
+          kind: "error",
+          message:
+            flag === "--text"
+              ? 'codemap: "--text" requires a text to search for. Write one that starts with "-" as --text=-x.'
+              : 'codemap: "--in" requires a folder, file or pattern.',
+        };
+      }
+      if (flag === "--text") texts.push(value);
+      else search.inPath = value;
+      i += inline === undefined ? 2 : 1;
+      continue;
+    }
+    if (a === "--regex" || a === "-i" || a === "-w") {
+      if (a === "--regex") search.regex = true;
+      else if (a === "-i") search.ignoreCase = true;
+      else search.wholeWord = true;
+      i++;
+      continue;
+    }
     if (a === "--help" || a === "-h") {
       return { kind: "help" };
     }
@@ -439,6 +473,42 @@ export function parseQueryRest(rest: string[]):
       continue;
     }
     break;
+  }
+
+  if (texts.length === 0 && Object.keys(search).length > 1) {
+    return {
+      kind: "error",
+      message:
+        "codemap: --regex, -i, -w and --in are for the text of --text <text>.",
+    };
+  }
+  if (texts.length > 0) {
+    if (recipeId !== undefined) {
+      return {
+        kind: "error",
+        message:
+          "codemap: --text is for your own SQL. A recipe takes its text as a parameter: --params text=<text>.",
+      };
+    }
+    if (surface !== undefined) {
+      return {
+        kind: "error",
+        message:
+          "codemap: --surface can't record --text, so `codemap verify` couldn't run the query again. Use a recipe with the parameter `text`, such as find-text.",
+      };
+    }
+    if (
+      printPlan ||
+      printSqlId !== undefined ||
+      listBaselines ||
+      dropBaselineName !== undefined
+    ) {
+      return {
+        kind: "error",
+        message:
+          'codemap: --text needs SQL that reads the table `hits`. Example: codemap query --text localStorage "SELECT * FROM hits"',
+      };
+    }
   }
 
   if (
@@ -798,6 +868,7 @@ export function parseQueryRest(rest: string[]):
     saveBaseline,
     baseline,
     recipeParams: undefined,
+    ...(texts.length > 0 && { search }),
     ...(withRowKeys && { withRowKeys }),
     ...(surface === undefined ? {} : { surface }),
   };
@@ -875,6 +946,7 @@ export async function printRecipeSqlToStdout(opts: {
 
 export function printQueryCmdHelp(): void {
   console.log(`Usage: codemap query [--json] [--format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--ephemeral] [--surface <file>] [--save-baseline[=<name>] | --baseline[=<name>]] "<SQL>"
+       codemap query [...] --text <text> [--regex] [-i] [-w] [--in <path>] "SELECT … FROM hits …"
        codemap query [...] --recipe <id> [--position] [--base <ref>]   (alias: -r)
        codemap query --print-sql <id> [--position [--params <k=v,…>]]
        codemap query --recipe <id> [--params <k=v,…>] --print-plan
@@ -999,6 +1071,14 @@ Flags:
                           current_row_count, added and removed are null when not measured.
   --baselines             List saved baselines (name, recipe_id, row_count, git_ref, created_at).
   --drop-baseline <name>  Delete a saved baseline. Exits 1 if the name doesn't exist.
+  --text <text>           Search all files as \`codemap search\` does, and give your SQL every place
+                          as the table \`hits\`, for this one query: file_path, line_start,
+                          column_start, text (the line), section (code, tests or other),
+                          symbol_name and symbol_id (the function or class around it). May be
+                          repeated: lines with any of the texts. What wasn't searched is said on
+                          stderr. A recipe takes its text as a parameter instead.
+  --regex, -i, -w         With --text: JavaScript regular expressions, any case, whole words only.
+  --in <path>             With --text: a folder, a file, or a pattern such as '*.vue'.
   --recipe, -r <id>       Run recipe SQL by id (bundled or project-local; no SQL string on the command line).
   --params <k=v[,k=v]>    Bind params for a parametrised recipe. May be repeated;
                           last value wins on duplicate keys. Example:
@@ -1020,6 +1100,9 @@ Examples:
   # Ad-hoc SQL
   codemap query "SELECT name, file_path FROM symbols LIMIT 10"
   codemap query --json "SELECT COUNT(*) AS n FROM symbols"
+
+  # Every place of a text, joined with the index
+  codemap query --text localStorage "SELECT h.file_path, h.line_start, s.name, s.complexity FROM hits h JOIN symbols s ON s.id = h.symbol_id"
 
   # Answer without leaving anything in <state-dir> (npx mode)
   codemap query --json --ephemeral "SELECT COUNT(*) AS n FROM symbols"
@@ -1089,6 +1172,7 @@ export async function runQueryCmd(opts: {
   surface?: string | undefined;
   position?: boolean | undefined;
   base?: string | undefined;
+  search?: SearchRequest | undefined;
 }): Promise<void> {
   const effectiveFormat: OutputFormat =
     opts.format ?? (opts.json === true ? "json" : "text");
@@ -1234,14 +1318,29 @@ export async function runQueryCmd(opts: {
       if (code !== 0) process.exitCode = code;
     };
 
-    const readAndPrint = (freshness: IndexFreshness | null): void => {
+    const readAndPrint = async (
+      freshness: IndexFreshness | null,
+    ): Promise<void> => {
       reportQueryFreshness(freshness);
+      const hits =
+        opts.recipeId === undefined
+          ? await findHitsForSql(opts.sql, opts.search)
+          : await findHitsOfRecipe({
+              sql: opts.sql,
+              params: getQueryRecipeParams(opts.recipeId),
+              bindValues: bindValues.values,
+            });
+      withHits(hits, printWithNotices);
+    };
+
+    const printWithNotices = (gaps: readonly string[]): void => {
       const { messages, notMeasured } = readAnswerNotices(
         {
           sql: opts.sql,
           recipeId: opts.recipeId,
           bindValues: bindValues.values,
           changedFiles,
+          gaps,
         },
         getProjectRoot(),
       );
@@ -1366,10 +1465,10 @@ export async function runQueryCmd(opts: {
         const { scope } = preparedQuery;
         if (
           scope !== undefined &&
-          (await runScopedEphemeralInOperation(scope, (run) => {
+          (await runScopedEphemeralInOperation(scope, async (run) => {
             reportEphemeralIndex(run.files, run.elapsed_ms);
             console.error(formatCoverageLine(run.coverage));
-            readAndPrint(null);
+            await readAndPrint(null);
           }))
         ) {
           return;

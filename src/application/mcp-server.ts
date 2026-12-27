@@ -42,6 +42,7 @@ import {
 } from "./resource-handlers";
 import type { ResourcePayload } from "./resource-handlers";
 import { readsChurn } from "./scoped-index";
+import { runServerCall } from "./server-call";
 import {
   startServerIndexing,
   serverStopSignal,
@@ -196,7 +197,11 @@ export function createMcpServer(opts: ServerOpts): McpServer {
           "Evaluate gates defined in project config. Builds or refreshes the index as needed (respects autoIndex: false). Accepts an optional git base and output format. With `base`, the gates and limits are those of the merge base, so a change can't loosen its own. JSON matches codemap gate --json. To cite a row, make the `decision_surface` before any file changes and check that the row's `evidence_hash` is in it: a later surface can call an outdated finding `valid`.",
         inputSchema: gateArgsSchema,
       }),
-      async (args) => wrapToolResult(await withPreparedGate(args), true),
+      async (args, { signal }) =>
+        wrapToolResult(
+          await runServerCall(signal, () => withPreparedGate(args)),
+          true,
+        ),
     );
   });
   maybeRegister("context", () => registerContextTool(server));
@@ -232,15 +237,17 @@ function registerQueryTool(server: McpServer, opts: ServerOpts): void {
     "query",
     withToolAnnotations("query", {
       description:
-        'Run one read-only SQL statement against the codemap index (default `.codemap/index.db`). Builds or refreshes the index as needed. Returns a row array by default, {count} under `summary` (null when the data it needs is missing, such as coverage), {group_by, groups} under `group_by`, baseline diff under `baseline` (incompatible with non-json `format` / `group_by`). Pass `format: "sarif"` / `"annotations"` / `"mermaid"` / `"diff"` / `"diff-json"` / `"codeclimate"` / `"badge"` to receive a formatted payload (incompatible with `summary` / `group_by` / `baseline`). With `format: "badge"`, optional `badge_style: "markdown"` (default) or `"json"` (the shields.io endpoint format plus `count`). Mermaid requires `{from, to, label?, kind?}` rows; diff requires `{file_path, line_start, before_pattern, after_pattern}` rows; codeclimate requires locatable rows (one issue each); badge counts all rows.',
+        'Run one read-only SQL statement against the codemap index (default `.codemap/index.db`). Builds or refreshes the index as needed. With `texts`, it searches all files first, and the SQL reads every line from the table `hits` (file_path, line_start, column_start, text, section, symbol_name, symbol_id). Returns a row array by default, {count} under `summary` (null when the data it needs is missing, such as coverage), {group_by, groups} under `group_by`, baseline diff under `baseline` (incompatible with non-json `format` / `group_by`). Pass `format: "sarif"` / `"annotations"` / `"mermaid"` / `"diff"` / `"diff-json"` / `"codeclimate"` / `"badge"` to receive a formatted payload (incompatible with `summary` / `group_by` / `baseline`). With `format: "badge"`, optional `badge_style: "markdown"` (default) or `"json"` (the shields.io endpoint format plus `count`). Mermaid requires `{from, to, label?, kind?}` rows; diff requires `{file_path, line_start, before_pattern, after_pattern}` rows; codeclimate requires locatable rows (one issue each); badge counts all rows.',
       inputSchema: queryArgsSchema,
     }),
-    async (args) =>
+    async (args, { signal }) =>
       wrapToolResult(
-        await withPreparedQuery(
-          () => handleQuery(args, opts.root),
-          undefined,
-          readsChurn(args),
+        await runServerCall(signal, () =>
+          withPreparedQuery(
+            () => handleQuery(args, opts.root),
+            undefined,
+            readsChurn(args),
+          ),
         ),
       ),
   );
@@ -254,7 +261,12 @@ function registerQueryRecipeTool(server: McpServer, opts: ServerOpts): void {
         'Run a recipe by id (bundled or project-local). What to do with a row comes once, in a block `@codemap/actions` after the rows (recipe-only — `query` never adds it; under `group_by` / `baseline` it is the key `actions`). Parametrised recipes accept `params: {key: value}` validated against recipe frontmatter. Compose with `summary` / `changed_since` / `group_by` / `baseline` exactly like `query` (`baseline`: `actions` are for the `added` rows). Pass `format: "sarif"` / `"annotations"` / `"mermaid"` / `"diff"` / `"diff-json"` / `"codeclimate"` / `"badge"` to receive a formatted payload (incompatible with `summary` / `group_by` / `baseline`); SARIF rule id derives from the recipe id (`codemap.<recipe>`). With `format: "badge"`, optional `badge_style: "markdown"` (default) or `"json"` (the shields.io endpoint format plus `count`). codeclimate requires locatable rows (one issue each); badge counts all rows. For recipes that measure something (`measure` in the catalog), `position: true` adds where each number stands in the project (tests and other code apart; null with fewer than 20 things or without a measured value) and `base: "<ref>"` its value at the merge base (null when the thing is new or its file has two of that name); incompatible with `summary` / `baseline`. List available recipes via the `codemap://recipes` resource.',
       inputSchema: queryRecipeArgsSchema,
     }),
-    async (args) => wrapToolResult(await answerPreparedRecipe(args, opts.root)),
+    async (args, { signal }) =>
+      wrapToolResult(
+        await runServerCall(signal, () =>
+          answerPreparedRecipe(args, opts.root),
+        ),
+      ),
   );
 }
 
@@ -269,13 +281,15 @@ function registerDecisionSurfaceTool(
         "Build a decision surface inline — the same document `codemap query --surface <file>` writes, returned as a response instead of a file. Pass exactly one of `recipe` (+ optional `params`) or `sql`, plus optional `changed_since`. Every row carries a stable `signal_id` and an `evidence_hash`: cite findings by `signal_id`, and check them with `verify` before posting.",
       inputSchema: decisionSurfaceArgsSchema,
     }),
-    async (args) =>
+    async (args, { signal }) =>
       wrapToolResult(
-        await withPreparedQuery(
-          () => handleDecisionSurface(args, opts.root),
-          args.recipe === undefined
-            ? undefined
-            : buildRecipeScope(args.recipe, args.params, opts.root),
+        await runServerCall(signal, () =>
+          withPreparedQuery(
+            () => handleDecisionSurface(args, opts.root),
+            args.recipe === undefined
+              ? undefined
+              : buildRecipeScope(args.recipe, args.params, opts.root),
+          ),
         ),
       ),
   );
@@ -289,8 +303,12 @@ function registerVerifyTool(server: McpServer): void {
         "Check citations against a decision surface from `decision_surface`. Pass the surface inline (`surface`), plus `cite` (`signal_id` values) and/or `text` (scanned for `sig_` tokens, the `--doc` twin). Returns the same report `codemap verify --json` prints: each citation `valid` (row present, evidence unchanged), `stale` (row present, evidence changed) or `unknown` (id not in the surface, row gone, or a broken id in `text`). Stale or unknown citations are a result, not an error: make a new surface with the same recipe and params, read the row again, and verify against the new one. Bad input returns a clear error naming `cite`/`text`. Over HTTP, `verify` requests allow up to 16 MiB; every other tool caps at 1 MiB.",
       inputSchema: verifyArgsSchema,
     }),
-    async (args) =>
-      wrapToolResult(await withPreparedQuery(() => handleVerify(args))),
+    async (args, { signal }) =>
+      wrapToolResult(
+        await runServerCall(signal, () =>
+          withPreparedQuery(() => handleVerify(args)),
+        ),
+      ),
   );
 }
 
@@ -329,9 +347,11 @@ function registerSaveBaselineTool(server: McpServer, opts: ServerOpts): void {
         "Snapshot the rows of a SQL or recipe under `name` in query_baselines. Polymorphic input: pass exactly one of `sql` (ad-hoc SELECT) or `recipe` (catalog recipe id, with its `params`). Mirrors `codemap query --save-baseline=<name>`'s single-verb shape; the runtime check that exactly one is set keeps the agent from accidentally saving an unintended source.",
       inputSchema: saveBaselineArgsSchema,
     }),
-    async (args) =>
+    async (args, { signal }) =>
       wrapToolResult(
-        await withPreparedQuery(() => handleSaveBaseline(args, opts.root)),
+        await runServerCall(signal, () =>
+          withPreparedQuery(() => handleSaveBaseline(args, opts.root)),
+        ),
       ),
   );
 }
@@ -402,7 +422,7 @@ function registerSearchTool(server: McpServer): void {
       inputSchema: searchArgsSchema,
     }),
     async (args, { signal }) =>
-      wrapToolResult(await handleSearch(args, signal)),
+      wrapToolResult(await runServerCall(signal, () => handleSearch(args))),
   );
 }
 
@@ -498,7 +518,10 @@ function registerApplyTool(server: McpServer, opts: ServerOpts): void {
         "Apply the diff hunks a recipe describes (one per row of {file_path, line_start, before_pattern, after_pattern}) to disk. Substrate-shaped fix executor — recipe SQL is the synthesis surface, codemap executes. Args: recipe (id), params (k=v map for parametrised recipes), dry_run (preview only; phase-1 validates against current disk; no file is written), yes (required for the write path — non-TTY transports always need explicit consent; mutually exclusive with dry_run), force (bypass auto_fixable / apply.autoApplyRecipes gates), until_empty (fixpoint: dry-run probe → apply → reindex touched files → repeat; adds passes + terminated_by), max_passes (cap for until_empty; default 10), commit_message (git add touched files + commit after clean apply; refused before writing when a touched file has uncommitted changes). Result envelope (same shape across modes): {mode: 'dry-run'|'apply', applied: bool, files: [{file_path, rows_applied, warnings?}], conflicts: [{file_path, line_start, before_pattern, actual_at_line, reason}], summary: {files, files_modified, rows, rows_applied, conflicts, files_with_conflicts}}; fixpoint runs add passes + terminated_by ∈ {empty, cap, conflicts, complete}. Q2 (c) all-or-nothing — any conflict aborts the whole run before any file is touched.",
       inputSchema: applyArgsSchema,
     }),
-    async (args) => wrapToolResult(await handleApply(args, opts.root)),
+    async (args, { signal }) =>
+      wrapToolResult(
+        await runServerCall(signal, () => handleApply(args, opts.root)),
+      ),
   );
 }
 

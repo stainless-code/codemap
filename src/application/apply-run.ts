@@ -28,6 +28,7 @@ import type {
 import { assertApplyAllowlist, assertApplyAutoFixable } from "./apply-policy";
 import { applyRowsError } from "./apply-row-schema";
 import { hydrateEditRows } from "./edit-rows";
+import { findHitsOfRecipe, withHits } from "./hits-table";
 import { withQueryRows } from "./index-engine";
 import { collectFiles } from "./index-engine";
 import { MIGRATE_CHECKS } from "./migrate-check";
@@ -115,47 +116,56 @@ export async function runApplyFromRecipe(
   });
   if (!resolved.ok) throw new ApplyRunError(resolved.error);
 
+  const run = {
+    sql,
+    params: getQueryRecipeParams(opts.recipeId),
+    bindValues: resolved.values,
+  };
   const outcome = await readPreparedQuery<ApplyRunResult | Refusal>(
-    () =>
-      withQueryRows(sql, resolved.values, (rows, db) => {
-        const hydrated = hydrateEditRows(rows, db, {
-          recipeId: opts.recipeId,
-          mode: "apply",
-          root: opts.projectRoot,
-        });
-        const renamed = isBundledRename
-          ? checkRenameRun(db, sql, resolved.values, rows, opts)
-          : undefined;
-        if (renamed && "refusal" in renamed) return renamed;
-        const skippedUses =
-          renamed?.skipped ??
-          migrateCheck?.({
+    async () => {
+      const hits = await findHitsOfRecipe(run);
+      return withHits(hits, () =>
+        withQueryRows(sql, resolved.values, (rows, db) => {
+          const hydrated = hydrateEditRows(rows, db, {
+            recipeId: opts.recipeId,
+            mode: "apply",
+            root: opts.projectRoot,
+          });
+          const renamed = isBundledRename
+            ? checkRenameRun(db, sql, resolved.values, rows, opts)
+            : undefined;
+          if (renamed && "refusal" in renamed) return renamed;
+          const skippedUses =
+            renamed?.skipped ??
+            migrateCheck?.({
+              db,
+              projectRoot: opts.projectRoot,
+              values: resolved.values,
+              rows: rows as ApplyInputRow[],
+            }) ??
+            [];
+          if ("refusal" in skippedUses) return skippedUses;
+          const result = applyWithIndex(
+            {
+              rows: renamed?.rows ?? hydrated,
+              projectRoot: opts.projectRoot,
+              dryRun: opts.dryRun,
+              beforeWrite:
+                opts.commitMessage === undefined
+                  ? undefined
+                  : commitBeforeWrite(
+                      opts.projectRoot,
+                      opts.commitDryRun ?? opts.dryRun,
+                      opts.commitExcludeFiles,
+                    ),
+            },
             db,
-            projectRoot: opts.projectRoot,
-            values: resolved.values,
-            rows: rows as ApplyInputRow[],
-          }) ??
-          [];
-        if ("refusal" in skippedUses) return skippedUses;
-        const result = applyWithIndex(
-          {
-            rows: renamed?.rows ?? hydrated,
-            projectRoot: opts.projectRoot,
-            dryRun: opts.dryRun,
-            beforeWrite:
-              opts.commitMessage === undefined
-                ? undefined
-                : commitBeforeWrite(
-                    opts.projectRoot,
-                    opts.commitDryRun ?? opts.dryRun,
-                    opts.commitExcludeFiles,
-                  ),
-          },
-          db,
-        );
-        if (skippedUses.length > 0) result.payload.skipped_uses = skippedUses;
-        return result;
-      }),
+          );
+          if (skippedUses.length > 0) result.payload.skipped_uses = skippedUses;
+          return result;
+        }),
+      );
+    },
     { label: "This apply" },
   );
   if ("refusal" in outcome) throw new ApplyRunError(outcome.refusal);

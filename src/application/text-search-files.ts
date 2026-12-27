@@ -21,6 +21,7 @@ import { toProjectPath } from "../repo-paths";
 import { includeMatcher } from "./git-tree";
 import { listGitFiles } from "./index-engine";
 import { STATE_GENERATED_FILES } from "./state-dir";
+import type { SearchRequest } from "./text-search";
 
 export type SearchSection = "code" | "tests" | "other";
 
@@ -50,16 +51,24 @@ export function isCode(path: string): boolean {
 
 export function listSearchFiles(
   config: ResolvedCodemapConfig,
-  inPath: string | undefined,
+  {
+    inPath,
+    files: given,
+    allowNoFiles,
+  }: Pick<SearchRequest, "inPath" | "files" | "allowNoFiles">,
 ): string[] {
   const { root } = config;
   const isGenerated = createGeneratedCheck(config);
-  const inGit = listGitFiles({ root, excludeDirNames: new Set() });
-  const listed = inGit ?? listFolder(config, isGenerated, "");
+  const listed =
+    given ??
+    listGitFiles({ root, excludeDirNames: new Set() }) ??
+    listFolder(config, isGenerated, "");
   const files = [...listed].filter((path) => !isGenerated(path)).sort();
   if (inPath === undefined) return files;
   const wanted = keepFilesIn(root, files, toProjectPath(root, inPath));
-  if (wanted.length === 0) throw new Error(`No files in "${inPath}".`);
+  if (wanted.length === 0 && !allowNoFiles) {
+    throw new Error(`No files in "${inPath}".`);
+  }
   return wanted;
 }
 

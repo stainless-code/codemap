@@ -253,14 +253,14 @@ function cliSurface(
 }
 
 describe("decision_surface — handler", () => {
-  it("returns the surface document for a recipe, deep-equal to the CLI file", () => {
+  it("returns the surface document for a recipe, deep-equal to the CLI file", async () => {
     const root = makeProject();
     projectRoot = root;
     const surfacePath = join(root, "surface.json");
     const expected = cliSurface(root, surfacePath);
 
     bootInProcess(root);
-    const result = handleDecisionSurface({ recipe: "entry" }, root);
+    const result = await handleDecisionSurface({ recipe: "entry" }, root);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(stripFreshness(result.payload)).toEqual(
@@ -268,7 +268,7 @@ describe("decision_surface — handler", () => {
     );
   });
 
-  it("returns the surface for ad-hoc SQL with the statement in recipe.sql", () => {
+  it("returns the surface for ad-hoc SQL with the statement in recipe.sql", async () => {
     const root = makeProject();
     projectRoot = root;
     const surfacePath = join(root, "surface.json");
@@ -286,7 +286,7 @@ describe("decision_surface — handler", () => {
     const expected = JSON.parse(readFileSync(surfacePath, "utf8"));
 
     bootInProcess(root);
-    const result = handleDecisionSurface({ sql }, root);
+    const result = await handleDecisionSurface({ sql }, root);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const doc = stripFreshness(result.payload);
@@ -298,7 +298,7 @@ describe("decision_surface — handler", () => {
     });
   });
 
-  it("normalises a 2-parameter recipe exactly like the CLI", () => {
+  it("normalises a 2-parameter recipe exactly like the CLI", async () => {
     const root = makeProject();
     projectRoot = root;
     const surfacePath = join(root, "surface.json");
@@ -317,7 +317,7 @@ describe("decision_surface — handler", () => {
     const expected = JSON.parse(readFileSync(surfacePath, "utf8"));
 
     bootInProcess(root);
-    const result = handleDecisionSurface(
+    const result = await handleDecisionSurface(
       {
         recipe: "by-name",
         params: { symbol_kind: "function", symbol_name: "entry" },
@@ -338,20 +338,20 @@ describe("decision_surface — handler", () => {
     expect(doc.param_order).toEqual(["symbol_name", "symbol_kind"]);
   });
 
-  it("requires exactly one of recipe or sql and writes no file", () => {
+  it("requires exactly one of recipe or sql and writes no file", async () => {
     const root = makeProject();
     projectRoot = root;
     cliSurface(root, join(root, "seed.json"));
     bootInProcess(root);
 
-    const neither = handleDecisionSurface({}, root);
+    const neither = await handleDecisionSurface({}, root);
     expect(neither.ok).toBe(false);
     if (neither.ok) return;
     expect(neither.error).toBe(
       "decision_surface: pass exactly one of `sql` or `recipe`.",
     );
 
-    const both = handleDecisionSurface(
+    const both = await handleDecisionSurface(
       { recipe: "entry", sql: "SELECT 1" },
       root,
     );
@@ -361,12 +361,12 @@ describe("decision_surface — handler", () => {
       "decision_surface: pass exactly one of `sql` or `recipe`.",
     );
 
-    const good = handleDecisionSurface({ recipe: "entry" }, root);
+    const good = await handleDecisionSurface({ recipe: "entry" }, root);
     expect(good.ok).toBe(true);
     expect(existsSync(join(root, "surface.json"))).toBe(false);
   });
 
-  it("filters by changed_since exactly like the CLI --changed-since", () => {
+  it("filters by changed_since exactly like the CLI --changed-since", async () => {
     const root = makeProject();
     projectRoot = root;
     writeFileSync(join(root, "src", "other.ts"), "export const other = 1;\n");
@@ -404,23 +404,26 @@ describe("decision_surface — handler", () => {
     expect(expected.row_count).toBe(1);
 
     bootInProcess(root);
-    const result = handleDecisionSurface({ sql, changed_since: "HEAD" }, root);
+    const result = await handleDecisionSurface(
+      { sql, changed_since: "HEAD" },
+      root,
+    );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(stripFreshness(result.payload)).toEqual(expected);
   });
 
-  it("reports an unknown recipe like the CLI does", () => {
+  it("reports an unknown recipe like the CLI does", async () => {
     const root = makeProject();
     projectRoot = root;
     bootInProcess(root);
-    const result = handleDecisionSurface({ recipe: "nope" }, root);
+    const result = await handleDecisionSurface({ recipe: "nope" }, root);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error).toContain('unknown recipe "nope"');
   });
 
-  it("refuses VACUUM INTO, ATTACH and a writing CTE without creating a file", () => {
+  it("refuses VACUUM INTO, ATTACH and a writing CTE without creating a file", async () => {
     const root = makeProject();
     projectRoot = root;
     bootInProcess(root);
@@ -431,7 +434,7 @@ describe("decision_surface — handler", () => {
       `ATTACH '${evil}' AS evil`,
       `WITH x AS (INSERT INTO symbols (file_path, name) VALUES ('src/e.ts', 'evil') RETURNING *) SELECT * FROM x`,
     ]) {
-      const result = handleDecisionSurface({ sql }, root);
+      const result = await handleDecisionSurface({ sql }, root);
       expect(result.ok, sql).toBe(false);
       if (result.ok) return;
       expect(result.error, sql).toBeTruthy();
@@ -439,13 +442,13 @@ describe("decision_surface — handler", () => {
     expect(existsSync(evil)).toBe(false);
   });
 
-  it("refuses params with ad-hoc sql instead of ignoring them", () => {
+  it("refuses params with ad-hoc sql instead of ignoring them", async () => {
     const root = makeProject();
     projectRoot = root;
     bootInProcess(root);
 
     const sql = "SELECT file_path, name, kind FROM symbols";
-    const result = handleDecisionSurface(
+    const result = await handleDecisionSurface(
       { sql, params: { symbol_name: "entry" } },
       root,
     );
@@ -458,7 +461,7 @@ describe("decision_surface — handler", () => {
 });
 
 describe("verify — handler", () => {
-  it("reports a citation valid, matching the CLI report", () => {
+  it("reports a citation valid, matching the CLI report", async () => {
     const root = makeProject();
     projectRoot = root;
     const surfacePath = join(root, "surface.json");
@@ -478,7 +481,7 @@ describe("verify — handler", () => {
     const cliReport = JSON.parse(cli.stdout);
 
     bootInProcess(root);
-    const result = handleVerify({ surface, cite: [signalId] });
+    const result = await handleVerify({ surface, cite: [signalId] });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const toolReport = stripFreshness(result.payload);
@@ -496,7 +499,7 @@ describe("verify — handler", () => {
     expect(toolReport.surface_version).toBe(cliReport.surface_version);
   });
 
-  it("scans text for sig_ tokens like the CLI --doc", () => {
+  it("scans text for sig_ tokens like the CLI --doc", async () => {
     const root = makeProject();
     projectRoot = root;
     const surfacePath = join(root, "surface.json");
@@ -504,7 +507,7 @@ describe("verify — handler", () => {
     const signalId = surface.rows[0]!.signal_id;
 
     bootInProcess(root);
-    const result = handleVerify({
+    const result = await handleVerify({
       surface,
       text: `Dead export [codemap:${signalId}] — see the review.`,
     });
@@ -524,7 +527,7 @@ describe("verify — handler", () => {
     expect(report.citations[0]!.signal_id).toBe(signalId);
   });
 
-  it("reports a broken id in text as unknown (malformed)", () => {
+  it("reports a broken id in text as unknown (malformed)", async () => {
     const root = makeProject();
     projectRoot = root;
     const surfacePath = join(root, "surface.json");
@@ -533,7 +536,7 @@ describe("verify — handler", () => {
     const broken = "sig_0000000000000000";
 
     bootInProcess(root);
-    const result = handleVerify({
+    const result = await handleVerify({
       surface,
       text: `Good: ${signalId}. Broken: ${broken}.`,
     });
@@ -559,14 +562,14 @@ describe("verify — handler", () => {
     });
   });
 
-  it("reports text with only a broken id as a result, not an error", () => {
+  it("reports text with only a broken id as a result, not an error", async () => {
     const root = makeProject();
     projectRoot = root;
     const surfacePath = join(root, "surface.json");
     const surface = cliSurface(root, surfacePath);
 
     bootInProcess(root);
-    const result = handleVerify({
+    const result = await handleVerify({
       surface,
       text: "Broken: sig_0000000000000000.",
     });
@@ -591,14 +594,14 @@ describe("verify — handler", () => {
     });
   });
 
-  it("ignores ordinary words dressed as ids in text", () => {
+  it("ignores ordinary words dressed as ids in text", async () => {
     const root = makeProject();
     projectRoot = root;
     const surfacePath = join(root, "surface.json");
     const surface = cliSurface(root, surfacePath);
 
     bootInProcess(root);
-    const result = handleVerify({
+    const result = await handleVerify({
       surface,
       text: "sig_made_up sig_handler sig_ign my_sig_00000000 sig_",
     });
@@ -610,7 +613,7 @@ describe("verify — handler", () => {
     }
   });
 
-  it("reports stale after an edit, matching the CLI", () => {
+  it("reports stale after an edit, matching the CLI", async () => {
     const root = makeProject();
     projectRoot = root;
     const surfacePath = join(root, "surface.json");
@@ -638,7 +641,7 @@ describe("verify — handler", () => {
     expect(cliReport.citations[0].status).toBe("stale");
 
     bootInProcess(root);
-    const result = handleVerify({ surface, cite: [signalId] });
+    const result = await handleVerify({ surface, cite: [signalId] });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const toolReport = stripFreshness(result.payload);
@@ -655,7 +658,7 @@ describe("verify — handler", () => {
     ).toEqual(["--cite"]);
   });
 
-  it("reports an invented id unknown (not-in-surface), matching the CLI", () => {
+  it("reports an invented id unknown (not-in-surface), matching the CLI", async () => {
     const root = makeProject();
     projectRoot = root;
     const surfacePath = join(root, "surface.json");
@@ -675,7 +678,7 @@ describe("verify — handler", () => {
     expect(cliReport.citations[0].status).toBe("unknown");
 
     bootInProcess(root);
-    const result = handleVerify({ surface, cite: [FABRICATED] });
+    const result = await handleVerify({ surface, cite: [FABRICATED] });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const toolReport = stripFreshness(result.payload);
@@ -691,7 +694,7 @@ describe("verify — handler", () => {
     ).toEqual(["--cite"]);
   });
 
-  it("rejects bad input with the tool's messages (cite/text, not CLI flags)", () => {
+  it("rejects bad input with the tool's messages (cite/text, not CLI flags)", async () => {
     const root = makeProject();
     projectRoot = root;
     const surfacePath = join(root, "surface.json");
@@ -700,7 +703,7 @@ describe("verify — handler", () => {
 
     bootInProcess(root);
 
-    const none = handleVerify({ surface });
+    const none = await handleVerify({ surface });
     expect(none.ok).toBe(false);
     if (!none.ok) {
       expect(none.error).toBe(
@@ -710,7 +713,7 @@ describe("verify — handler", () => {
       expect(none.error).not.toContain("--doc");
     }
 
-    const badId = handleVerify({ surface, cite: ["not-a-signal-id"] });
+    const badId = await handleVerify({ surface, cite: ["not-a-signal-id"] });
     expect(badId.ok).toBe(false);
     if (!badId.ok) {
       expect(badId.error).toBe(
@@ -719,7 +722,10 @@ describe("verify — handler", () => {
       expect(badId.error).not.toContain("--cite");
     }
 
-    const noTokens = handleVerify({ surface, text: "no citations in here" });
+    const noTokens = await handleVerify({
+      surface,
+      text: "no citations in here",
+    });
     expect(noTokens.ok).toBe(false);
     if (!noTokens.ok) {
       expect(noTokens.error).toBe(
@@ -733,7 +739,10 @@ describe("verify — handler", () => {
       ...surface,
       version: 999,
     } as unknown as DecisionSurfaceDocument;
-    const badVersion = handleVerify({ surface: tampered, cite: [signalId] });
+    const badVersion = await handleVerify({
+      surface: tampered,
+      cite: [signalId],
+    });
     expect(badVersion.ok).toBe(false);
     if (!badVersion.ok) {
       const tamperedPath = join(root, "tampered.json");
@@ -757,7 +766,10 @@ describe("verify — handler", () => {
       params: { bogus: "x" },
       param_order: [],
     } as unknown as DecisionSurfaceDocument;
-    const badParams = handleVerify({ surface: unbindable, cite: [signalId] });
+    const badParams = await handleVerify({
+      surface: unbindable,
+      cite: [signalId],
+    });
     expect(badParams.ok).toBe(false);
     if (!badParams.ok) {
       expect(badParams.error).toContain(
@@ -766,7 +778,7 @@ describe("verify — handler", () => {
     }
   });
 
-  it("records cite input with the tool source name `cite`, not the CLI flag", () => {
+  it("records cite input with the tool source name `cite`, not the CLI flag", async () => {
     const root = makeProject();
     projectRoot = root;
     const surfacePath = join(root, "surface.json");
@@ -774,7 +786,7 @@ describe("verify — handler", () => {
     const signalId = surface.rows[0]!.signal_id;
 
     bootInProcess(root);
-    const result = handleVerify({ surface, cite: [signalId] });
+    const result = await handleVerify({ surface, cite: [signalId] });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const report = result.payload as {
@@ -783,7 +795,7 @@ describe("verify — handler", () => {
     expect(report.citations[0]!.sources).toEqual(["cite"]);
   });
 
-  it("refuses to re-run a surface whose SQL is not read-only", () => {
+  it("refuses to re-run a surface whose SQL is not read-only", async () => {
     const root = makeProject();
     projectRoot = root;
     const surfacePath = join(root, "surface.json");
@@ -795,12 +807,12 @@ describe("verify — handler", () => {
       ...surface,
       recipe: { ...surface.recipe, sql: `VACUUM INTO '${evil}'` },
     };
-    const result = handleVerify({ surface: hostile, cite: [FABRICATED] });
+    const result = await handleVerify({ surface: hostile, cite: [FABRICATED] });
     expect(result.ok).toBe(false);
     expect(existsSync(evil)).toBe(false);
   });
 
-  it("rejects malformed inline surfaces as a client error, never a server error", () => {
+  it("rejects malformed inline surfaces as a client error, never a server error", async () => {
     const root = makeProject();
     projectRoot = root;
     const surfacePath = join(root, "surface.json");
@@ -841,7 +853,7 @@ describe("verify — handler", () => {
       ["bad params", { ...surface, params: [] }],
     ];
     for (const [label, tampered] of cases) {
-      const result = handleVerify({
+      const result = await handleVerify({
         surface: tampered as unknown as DecisionSurfaceDocument,
         cite: [signalId],
       });

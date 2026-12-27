@@ -33,6 +33,7 @@ import {
   isLoopbackHost,
   normalizeServeBindHost,
 } from "./serve-bind-policy";
+import { runServerCall } from "./server-call";
 import {
   INDEX_RETRY_AFTER_SECONDS,
   beforeFirstIndexRun,
@@ -348,7 +349,11 @@ async function dispatchRequest(
         opts.version,
       );
     }
-    return dispatchTool(req, res, name as McpToolName, opts);
+    const call = new AbortController();
+    res.once("close", () => call.abort());
+    return runServerCall(call.signal, () =>
+      dispatchTool(req, res, name as McpToolName, opts),
+    );
   }
 
   return writeJson(
@@ -631,9 +636,7 @@ async function dispatchTool(
     case "search": {
       const r = validate(searchArgsSchema, args, "search");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      const call = new AbortController();
-      res.once("close", () => call.abort());
-      result = await handleSearch(r.value, call.signal);
+      result = await handleSearch(r.value);
       break;
     }
     default: {

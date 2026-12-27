@@ -37,6 +37,9 @@ function unknownMeasureColumn(message: string): string | undefined {
   return `Recipe "${message.slice(start.length, end)}" has no column "${message.slice(end + 1)}", but its \`measure:\` names it.`;
 }
 
+const HITS_HINT =
+  "`hits` has the places of a text search, for one query only. Add `--text <text>` before the SQL, or `texts` to the tool `query`. A recipe declares the parameter `text`.";
+
 const READ_ONLY_HINT =
   "Ad-hoc SQL is read-only: this statement would write to the index. Use a SELECT, WITH ... SELECT, VALUES, EXPLAIN or a read-only PRAGMA instead.";
 
@@ -69,6 +72,8 @@ export function enrichQueryError(
     if (!tables.includes("files"))
       return `${message}. Run \`codemap\` to build the index, then re-run your query.`;
     const name = missing[2]!;
+    if (missing[1]!.toLowerCase() === "table" && /^(temp\.)?hits$/i.test(name))
+      return HITS_HINT;
     const instead = REMOVED_TABLE_HINTS.get(
       name.split(".").at(-1)!.toLowerCase(),
     );

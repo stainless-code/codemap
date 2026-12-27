@@ -12,6 +12,10 @@ when: Copy example SQL for lookups, dependencies, components, CSS, and aggregate
 SELECT name, kind, file_path, line_start, line_end, signature
 FROM symbols WHERE name = 'getConfig';
 
+-- Lines with a text, joined with the index: `codemap query --text localStorage "…"`, MCP/HTTP `texts: ["localStorage"]`
+SELECT h.file_path, h.line_start, h.symbol_name, f.commit_count
+FROM hits h LEFT JOIN file_churn f USING (file_path) WHERE h.section = 'code';
+
 -- Fuzzy symbol search
 SELECT name, kind, file_path, line_start
 FROM symbols WHERE name LIKE '%Config%' ORDER BY name;

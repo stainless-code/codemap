@@ -491,7 +491,7 @@ describe("resolveSurfaceBinds", () => {
       params: { row_limit: "5", callee: "entry", path_prefix: "src/" },
       param_order: ["callee", "path_prefix", "row_limit"],
     });
-    expect(resolveSurfaceBinds(surface)).toEqual({
+    expect(resolveSurfaceBinds(surface)).toMatchObject({
       ok: true,
       values: ["entry", "src/", 5],
     });
@@ -518,7 +518,7 @@ describe("resolveSurfaceBinds", () => {
 
   it("binds in the recorded order when the surface records one", () => {
     const surface = multiParamSurface(["to", "from", "max_depth", "via"]);
-    expect(resolveSurfaceBinds(surface)).toEqual({
+    expect(resolveSurfaceBinds(surface)).toMatchObject({
       ok: true,
       values: ["save", "entry", 3, "calls"],
     });

@@ -36,6 +36,7 @@ codemap query --json "<SQL>"
 codemap query --json --recipe <id> [--params k=v,…]
 codemap query --ephemeral "<SQL>"           # in-memory index, nothing written
 codemap query --ephemeral --recipe <id>      # same recipes; ingested coverage absent
+codemap query --text <text> "SELECT … FROM hits"   # every line with the text, as a table
 codemap query --json --with-row-keys "<SQL>"
 codemap query --json --recipe <id> --surface <file>
 codemap recipes --json
@@ -53,6 +54,8 @@ codemap query --drop-baseline <name>
 codemap query --format <fmt>
 codemap query --ci              # SARIF + non-zero on findings + quiet
 ```
+
+`--text <text>` searches the files like `codemap search` and gives the SQL every line as the table [`hits`](/guides/search#all-hits-in-sql), for this one query. Give it more than once for several texts. `--regex`, `-i`, `-w` and `--in <path>` mean the same as for `search`. SQL that doesn't read `hits` is refused, and so is `--text` with `--recipe` or `--surface`: a recipe takes the text as a parameter, such as `find-text`. What wasn't searched is said on stderr.
 
 `--position` and `--base <ref>` add columns to the rows of a recipe that measures something: `measured`, `position_pct` and `compared_with`, or `measured` and `base_value`. [Numbers with context](/recipes#numbers-with-context) defines them. They work with `--changed-since`, `--group-by` and `--params`, and with these formats: `text` and `json` have them as columns, `sarif`, `annotations` and `codeclimate` in the message (without the `null` ones), while `badge` only counts rows. GitLab tells `codeclimate` findings apart by their message, so there a finding counts as new when its position moves. The flags don't work with ad-hoc SQL, `--summary`, `--with-row-keys`, `--surface`, the baseline flags or `--print-plan`. `--base` keeps an index of the base commit in the state folder, so it can't run with `--ephemeral`.
 

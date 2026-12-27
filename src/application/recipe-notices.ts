@@ -49,6 +49,7 @@ export interface AnsweredQuery {
   recipeId: string | undefined;
   bindValues: readonly QueryBindValue[];
   changedFiles: Set<string> | undefined;
+  gaps?: readonly string[] | undefined;
 }
 
 interface RecipeQuery extends AnsweredQuery {
@@ -61,14 +62,14 @@ export interface AnswerNotices {
 }
 
 export function readAnswerNotices(
-  { sql, recipeId, bindValues, changedFiles }: AnsweredQuery,
+  { sql, recipeId, bindValues, changedFiles, gaps }: AnsweredQuery,
   root: string,
 ): AnswerNotices {
   const db = openReadonlyDb();
   try {
     const params =
       recipeId === undefined ? undefined : getQueryRecipeParams(recipeId);
-    const query = { sql, recipeId, params, bindValues };
+    const query = { sql, recipeId, params, bindValues, gaps };
     const { messages, notMeasured } = findAnswerNotices(
       db,
       query,
@@ -129,6 +130,7 @@ export function findAnswerNotices(
     messages: [
       ...missing.map(({ message }) => message),
       ...unsafeListNotices(db, query.recipeId),
+      ...(query.gaps ?? []),
     ],
     notMeasured: missing.find(({ isBlind }) => isBlind)?.message,
   };

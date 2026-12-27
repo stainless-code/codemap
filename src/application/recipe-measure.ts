@@ -5,6 +5,8 @@ import { resolveMergeBase } from "./base-cache";
 import { withBaseIndex } from "./base-index";
 import { changedSettings } from "./gate-changes";
 import { readBaseSource } from "./gate-source";
+import { fillHitsOfCommit } from "./hits-table";
+import type { RecipeRun } from "./hits-table";
 import { findMissingData, whyNoBase } from "./missing-data";
 import { enrichQueryError, measureAlias } from "./query-errors";
 import {
@@ -21,10 +23,9 @@ import type { RecipeMeasure } from "./recipes-loader";
 
 const MIN_COMPARED = 20;
 
-interface MeasuringRecipe {
+interface MeasuringRecipe extends RecipeRun {
   id: string;
   measure: RecipeMeasure;
-  sql: string;
   things: string;
   listed: string;
   everything: string;
@@ -72,6 +73,8 @@ function readMeasuringRecipe(
     id,
     measure: entry.measure,
     sql: entry.sql,
+    params: entry.params,
+    bindValues: values,
     things: otherThings ?? entry.measure.things,
     listed: withLiterals(entry.sql, values),
     everything: withLiterals(
@@ -230,8 +233,13 @@ async function readBaseValues(
   }
   const commit = resolveMergeBase(ref, root);
   if ("error" in commit) throw baseError(commit.error);
-  const userConfig = await readSameSettings(commit.sha);
-  const values = await withBaseIndex({ sha: commit.sha, userConfig }, (db) => {
+  const { sha } = commit;
+  const userConfig = await readSameSettings(sha);
+  const readBase = async (
+    db: CodemapDatabase,
+    baseRoot: string,
+    databasePath: string,
+  ) => {
     const blind = findMissingData(db, {
       sql: recipe.sql,
       recipeId: recipe.id,
@@ -240,8 +248,16 @@ async function readBaseValues(
     if (blind !== undefined) {
       throw new Error(`codemap: no base value. ${blind.message}`);
     }
+    await fillHitsOfCommit(recipe, {
+      sha,
+      userConfig,
+      root: baseRoot,
+      databasePath,
+      db,
+    });
     return readValues(db, recipe);
-  });
+  };
+  const values = await withBaseIndex({ sha, userConfig }, readBase);
   if ("error" in values) throw baseError(values.error);
   return values;
 }

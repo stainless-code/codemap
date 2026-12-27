@@ -661,6 +661,7 @@ export async function main(): Promise<void> {
       surface: parsed.surface,
       position: parsed.position,
       base: parsed.base,
+      search: parsed.search,
     });
     return;
   }

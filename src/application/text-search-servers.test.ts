@@ -45,6 +45,9 @@ async function waitUntil(condition: () => boolean): Promise<void> {
   }
 }
 
+const COUNT_HITS = "SELECT count(*) AS n FROM hits";
+const asQuery = (request: object) => ({ sql: COUNT_HITS, ...request });
+
 describe.each(["startMcp", "startHttp"] as const)("%s", (start) => {
   test("answers like the command, as text and as JSON", async () => {
     const root = project({
@@ -118,10 +121,13 @@ describe.each(["startMcp", "startHttp"] as const)("%s", (start) => {
     async () => {
       const ask = await servers[start](project(SLOW.files));
       const call = new AbortController();
-      const answer = ask("search", SLOW.request, call.signal);
-      await waitUntil(() => searchesOf(ask.pid).length === 1);
+      const answers = [
+        ask("search", SLOW.request, call.signal),
+        ask("query", asQuery(SLOW.request), call.signal),
+      ];
+      await waitUntil(() => searchesOf(ask.pid).length === 2);
       call.abort();
-      await expect(answer).rejects.toThrow();
+      for (const answer of answers) await expect(answer).rejects.toThrow();
       await Bun.sleep(1_300);
       expect(searchesOf(ask.pid)).toEqual([]);
     },
@@ -146,11 +152,20 @@ describe.each(["startMcp", "startHttp"] as const)("%s", (start) => {
   test.skipIf(process.platform === "win32")(
     "runs two searches at a time, the others wait",
     async () => {
-      const root = project({ "a.txt": "HIT\n".repeat(200_000) });
+      const long = `${"no\n".repeat(5_000_000)}HIT\n`;
+      const root = project({ "a.txt": long, "b.txt": long });
       const ask = await servers[start](root);
-      let open = 11;
-      const answers = Array.from({ length: open }, () =>
-        ask("search", { texts: ["HIT"] }).finally(() => open--),
+      const query = asQuery({ texts: ["HIT"] });
+      const recipe = { recipe: "find-text", params: { text: "HIT" } };
+      const summary = { ...recipe, summary: true };
+      const calls = [
+        ...Array.from({ length: 5 }, () => ["query", query] as const),
+        ...Array.from({ length: 5 }, () => ["query_recipe", summary] as const),
+        ["search", { texts: ["HIT"] }] as const,
+      ];
+      let open = calls.length;
+      const answers = calls.map(([tool, args]) =>
+        ask(tool, args).finally(() => open--),
       );
       let most = 0;
       while (open > 0) {
@@ -158,7 +173,7 @@ describe.each(["startMcp", "startHttp"] as const)("%s", (start) => {
         await Bun.sleep(5);
       }
       expect(most).toBe(2);
-      expect(new Set(await Promise.all(answers)).size).toBe(1);
+      expect(new Set(await Promise.all(answers)).size).toBe(3);
     },
     60_000,
   );
@@ -202,6 +217,40 @@ test.each([
   const [text] = await askMcp(root, "search", request);
   expect(text).toContain(message.slice(message.indexOf(":") + 2));
 });
+
+test("hits has a limit on a server, and is never cut", async () => {
+  const line = `HIT ${"x".repeat(1_000_000)}\n`;
+  const root = project({
+    "many.txt": "HIT\n".repeat(200_000),
+    "one.txt": "HIT\n",
+    "long/1.txt": line.repeat(15),
+    "long/2.txt": line.repeat(15),
+  });
+  await createCodemap({ root });
+  const query = asQuery({ texts: ["HIT"] });
+  const ask = async (more: object) => {
+    const answer = await askHttp(root, "query", { ...query, ...more });
+    const body = JSON.parse(answer.body);
+    return [answer.status, body.error ?? body];
+  };
+  const narrow =
+    'Narrow it with "in", "whole_word" or a longer text. The command line has no limit.';
+  expect(await ask({ in: "*.txt" })).toEqual([
+    400,
+    `200,031 lines have the text, too much for \`hits\` on a server: at most 200,000 lines. ${narrow}`,
+  ]);
+  expect(await ask({ in: "many.txt" })).toEqual([200, [{ n: 200_000 }]]);
+  expect(await ask({ in: "long" })).toEqual([
+    400,
+    `The lines with the text are very long, too much for \`hits\` on a server: at most 30,000,000 characters. ${narrow}`,
+  ]);
+  const command = spawnSync(
+    process.execPath,
+    [CLI, "--root", root, "query", "--json", "--text", "HIT", COUNT_HITS],
+    { encoding: "utf8" },
+  );
+  expect(command.stdout.trim()).toBe('[{"n":200031}]');
+}, 60_000);
 
 test("an answer of more than 10,000 lines is refused before they are read", async () => {
   const root = project({ "a.txt": "HIT\n".repeat(10_001) });
