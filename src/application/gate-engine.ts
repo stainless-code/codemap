@@ -21,7 +21,11 @@ import { hydrateEditRows } from "./edit-rows";
 import { describeGateNotices } from "./gate-changes";
 import type { GateChange, GateChanges, GateTrial } from "./gate-changes";
 import type { GateLimits } from "./gate-limits";
-import { fillHitsOfCommit, findHitsOfRecipe, withHits } from "./hits-table";
+import {
+  fillTablesOfCommit,
+  findHitsOfRecipe,
+  withQueryTables,
+} from "./hits-table";
 import type { UnpackedCommit } from "./hits-table";
 import { withQueryRows } from "./index-engine";
 import { findMissingData, whyNoBase } from "./missing-data";
@@ -221,9 +225,9 @@ async function evaluateGate(
     const baseGaps =
       introducedCommit === undefined
         ? []
-        : await fillHitsOfCommit(run, introducedCommit);
+        : await fillTablesOfCommit(run, introducedCommit);
     // One snapshot: an index commit in between would pair rows with the wrong hashes.
-    const evaluated = withHits(hits, (gaps) =>
+    const evaluated = withQueryTables(sql, hits, (gaps) =>
       withQueryRows(
         sql,
         bindValues,

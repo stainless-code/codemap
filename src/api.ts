@@ -9,6 +9,7 @@ import {
 } from "./application/ephemeral";
 import type { GateEnvelope, GateFormat } from "./application/gate-engine";
 import { formatGateResult } from "./application/gate-engine";
+import { withQueryTables } from "./application/hits-table";
 import { queryRows } from "./application/index-engine";
 import { readCheapIndexFreshness } from "./application/index-freshness";
 import type { IndexFreshness } from "./application/index-freshness";
@@ -136,6 +137,9 @@ export async function createCodemap(
   return new Codemap();
 }
 
+const readRows = (sql: string): unknown[] =>
+  withQueryTables(sql, undefined, () => queryRows(sql));
+
 /**
  * Handle for SQL queries, gates, and index runs after {@link createCodemap}.
  *
@@ -177,7 +181,7 @@ export class Codemap {
    */
   query(sql: string): unknown[] {
     if (isEphemeralMode()) assertEphemeralReadable();
-    return queryRows(sql);
+    return readRows(sql);
   }
 
   /**
@@ -214,7 +218,7 @@ export class Codemap {
       return runExclusive(async () => {
         await ensureEphemeralIndexInOperation();
         return {
-          rows: queryRows(sql),
+          rows: readRows(sql),
           index_freshness: readCheapIndexFreshness(),
         };
       });

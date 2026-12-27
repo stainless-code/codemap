@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 51;
+export const SCHEMA_VERSION = 52;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -102,6 +102,14 @@ export const HITS_DDL = `CREATE TEMP TABLE hits (
   section TEXT NOT NULL, -- code, tests or other
   symbol_name TEXT, -- the innermost function, class or test around the line
   symbol_id INTEGER -- symbols.id, for a function without a row there the id of the one around it, or NULL for a test and in a file that isn't indexed
+) STRICT`;
+
+export const FILE_MENTIONS_DDL = `CREATE TEMP TABLE file_mentions (
+  -- Only in a query that reads it: the texts that name a file of unlinked_files. Never stored.
+  path TEXT NOT NULL, -- the file of unlinked_files
+  named_in TEXT NOT NULL, -- the file with the text, of any kind
+  line_start INTEGER NOT NULL,
+  is_note INTEGER NOT NULL -- 1 in documentation or a comment, which loads nothing
 ) STRICT`;
 
 let sharedReadonlyDb: CodemapDatabase | undefined;
@@ -845,7 +853,7 @@ built_in(path) AS (
   -- Next.js runs these from the root of an app, or from its src folder.
   SELECT path FROM code_files
   WHERE (
-      substr(name, 1, instr(name, '.') - 1) IN ('instrumentation', 'instrumentation-client')
+      substr(name, 1, instr(name, '.') - 1) IN ('instrumentation', 'instrumentation-client', 'mdx-components')
       OR name IN ('middleware.ts', 'middleware.js', 'proxy.ts', 'proxy.js')
     )
     AND CASE
@@ -867,6 +875,19 @@ built_in(path) AS (
   UNION ALL
   -- Storybook reads every export of these.
   SELECT path FROM code_files WHERE name GLOB '*.stories.*' AND name NOT GLOB '*.stories.*.*'
+  UNION ALL
+  -- Tools find these by their names.
+  SELECT path FROM code_files
+  WHERE name GLOB '*.config.*' OR name GLOB '.*' OR '/' || dir GLOB '*/.storybook/'
+    OR name GLOB '[gG]ulpfile.*' OR name GLOB '[gG]runtfile.*'
+    OR name GLOB 'vitest.workspace.*' OR name GLOB '*.bench.*'
+    OR ('/' || dir GLOB '*/__checks__/*' AND name GLOB '*.check.*')
+  UNION ALL
+  SELECT c.path
+  FROM declared_packages n
+  JOIN code_files c
+    ON substr(c.dir, 1, length(n.declared_in) - length('package.json')) = substr(n.declared_in, 1, length(n.declared_in) - length('package.json'))
+  WHERE n.package = 'nextra' AND c.name GLOB '_meta.*'
 )
     SELECT path, MIN(rule) AS rule
     FROM (
@@ -886,6 +907,26 @@ built_in(path) AS (
 
     CREATE VIEW IF NOT EXISTS import_only_files AS
     SELECT path FROM files WHERE language IN (${SCRIPT_PART_KINDS.map((kind) => `'${kind}'`).join()});
+
+    CREATE VIEW IF NOT EXISTS unlinked_files AS
+    WITH RECURSIVE linked(path) AS (
+      SELECT path FROM framework_entry_files
+      UNION
+      SELECT path FROM test_files
+      UNION
+      SELECT file_path FROM package_entries WHERE kind = 'export'
+      UNION
+      SELECT path FROM import_only_files
+      UNION
+      -- TypeScript reads declarations, and pages load public files by URL.
+      SELECT path FROM files WHERE path GLOB '*.d.*ts' OR '/' || path GLOB '*/public/*'
+      UNION
+      SELECT d.to_path FROM linked l CROSS JOIN dependencies d ON d.from_path = l.path
+    )
+    SELECT path
+    FROM files
+    WHERE language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
+      AND path NOT IN (SELECT path FROM linked WHERE path IS NOT NULL);
 
     CREATE VIEW IF NOT EXISTS import_only_uses AS
     SELECT s.id AS symbol_id, i.file_path,
@@ -1076,6 +1117,7 @@ function dropIndexTables(db: CodemapDatabase) {
   for (const table of REMOVED_TABLE_HINTS.keys())
     db.run(`DROP TABLE IF EXISTS ${table}`);
   db.run(`
+    DROP VIEW IF EXISTS unlinked_files;
     DROP VIEW IF EXISTS framework_entry_files;
     DROP VIEW IF EXISTS test_files;
     DROP VIEW IF EXISTS package_imports;

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { createTables, HITS_DDL } from "../db";
+import { createTables, FILE_MENTIONS_DDL, HITS_DDL } from "../db";
 import { openCodemapDatabase } from "../sqlite-db";
 import { resolveTemplatesDir } from "../templates-path";
 import { listQueryRecipeCatalog } from "./query-recipes";
@@ -225,12 +225,15 @@ function renderSchemaSection(): string {
   } finally {
     db.close();
   }
-  rows.push({ name: "hits", sql: HITS_DDL });
+  rows.push(
+    { name: "hits", sql: HITS_DDL },
+    { name: "file_mentions", sql: FILE_MENTIONS_DDL },
+  );
   const lines: string[] = [];
   lines.push("## Schema reference (auto-generated)");
   lines.push("");
   lines.push(
-    "Every table in `.codemap/index.db`, and last the temporary table `hits`. Sourced from the live `createTables()` DDL in `src/db.ts`; rendered at assembly time (`codemap skill --full` / `codemap skill <topic>` every call; MCP/HTTP skill resources memoize per server process).",
+    "Every table in `.codemap/index.db`, and last the temporary tables `hits` and `file_mentions`. Sourced from the live `createTables()` DDL in `src/db.ts`; rendered at assembly time (`codemap skill --full` / `codemap skill <topic>` every call; MCP/HTTP skill resources memoize per server process).",
   );
   lines.push("");
   for (const r of rows) {

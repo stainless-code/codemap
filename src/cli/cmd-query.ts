@@ -12,7 +12,7 @@ import {
 import {
   findHitsForSql,
   findHitsOfRecipe,
-  withHits,
+  withQueryTables,
 } from "../application/hits-table";
 import {
   getCurrentCommit,
@@ -1333,7 +1333,7 @@ export async function runQueryCmd(opts: {
               params: getQueryRecipeParams(opts.recipeId),
               bindValues: bindValues.values,
             });
-      withHits(hits, printWithNotices);
+      withQueryTables(opts.sql, hits, printWithNotices);
     };
 
     const printWithNotices = (gaps: readonly string[]): void => {

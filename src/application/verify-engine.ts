@@ -7,7 +7,7 @@ import {
 } from "./decision-surface";
 import type { DecisionSurfaceDocument } from "./decision-surface";
 import { hydrateEditRows } from "./edit-rows";
-import { findHitsOfRecipe, withHits } from "./hits-table";
+import { findHitsOfRecipe, withQueryTables } from "./hits-table";
 import { withQueryRows } from "./index-engine";
 import type { QueryBindValue } from "./query-engine";
 import { getQueryRecipeParams } from "./query-recipes";
@@ -535,7 +535,7 @@ export async function rerunSurfaceRows(opts: {
       params: binds.params,
       bindValues: binds.values,
     });
-    const doc = withHits(hits, () =>
+    const doc = withQueryTables(opts.surface.recipe.sql, hits, () =>
       withQueryRows(opts.surface.recipe.sql, binds.values, (rows, db) =>
         buildDecisionSurface({
           recipeId: opts.surface.recipe.id,

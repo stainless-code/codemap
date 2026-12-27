@@ -124,6 +124,19 @@ export function listTrackedFiles(root: string): string[] | undefined {
   return git(root, ["ls-files", "-z"])?.stdout.split("\0").filter(Boolean);
 }
 
+export function listFilesNotCheckedOut(root: string): string[] {
+  const gitDir = findRepository(root)?.gitDir;
+  if (!gitDir || !existsSync(join(gitDir, "info", "sparse-checkout"))) {
+    return [];
+  }
+  // External: Git marks a file that a sparse checkout leaves out with an S.
+  const listed = git(root, ["ls-files", "-t", "-z"])?.stdout.split("\0") ?? [];
+  return listed
+    .filter((record) => record.startsWith("S "))
+    .map((record) => record.slice(2))
+    .filter((path) => !existsSync(join(root, path)));
+}
+
 export function findGitIndexFile(root: string): string | undefined {
   return findRepository(root)?.index;
 }

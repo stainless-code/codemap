@@ -26,11 +26,18 @@ import { checkRenameRecipe } from "./rename-recipe";
 import { topSpecifiers } from "./resolution-coverage";
 import { countFindings, countFindingsSql } from "./row-groups";
 import { findUnfollowedAliases } from "./unfollowed-aliases";
-import { findFilesLeftOutByInclude, leftOutFilesNotice } from "./unread-files";
+import {
+  findFilesLeftOutByInclude,
+  leftOutFilesNotice,
+  notCheckedOutNotice,
+} from "./unread-files";
+
+const UNREACHED_FILES = "unreached-files";
 
 const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
   "unimported-exports",
   "exported-functions-without-callers",
+  UNREACHED_FILES,
 ]);
 
 const CUT_RECIPES: ReadonlySet<string> = new Set([
@@ -136,11 +143,47 @@ export function findAnswerNotices(
     messages: [
       ...missing.map(({ message }) => message),
       ...unsafeListNotices(db, query.recipeId),
+      ...unreachedFolderNotice(db, query),
       ...(query.gaps ?? []),
     ],
     notMeasured: missing.find(({ isBlind }) => isBlind)?.message,
   };
 }
+
+const FEWEST_IN_FOLDER = 10;
+
+function unreachedFolderNotice(
+  db: CodemapDatabase,
+  { sql, recipeId, params = [], bindValues }: Omit<RecipeQuery, "changedFiles">,
+): string[] {
+  const limit = params.findIndex(({ name }) => name === "row_limit");
+  if (recipeId !== UNREACHED_FILES || limit === -1) return [];
+  const rows = db
+    .query<{ file_path?: unknown }>(sql)
+    .all(...bindValues.with(limit, -1))
+    .map(({ file_path }) => String(file_path));
+  const rowsIn = (folder: string): number =>
+    rows.filter((path) => path.startsWith(folder)).length;
+  const count = db.query<{ files: number }>(
+    "SELECT COUNT(*) AS files FROM files WHERE substr(path, 1, length(?)) = ?",
+  );
+  const filesIn = (folder: string): number => count.get(folder, folder)!.files;
+  const crowded = [...new Set(rows.flatMap(foldersOf))]
+    .filter((folder) => rowsIn(folder) * 2 > rows.length)
+    .filter((folder) => rowsIn(folder) * 2 > filesIn(folder))
+    .filter((folder) => filesIn(folder) * 2 < filesIn(""))
+    .sort((a, b) => a.length - b.length);
+  const folder = crowded.findLast(
+    (one) => rowsIn(one) >= rowsIn(crowded[0]!) * 0.9,
+  );
+  if (folder === undefined || rowsIn(folder) < FEWEST_IN_FOLDER) return [];
+  return [
+    `${formatCount(rowsIn(folder))} of ${formatCount(rows.length)} rows are in ${folder}. If something loads the files there by their folder, add "${folder}**" to \`entryFiles\` in the Codemap config. Then they and what they import count as reached.`,
+  ];
+}
+
+const foldersOf = (path: string): string[] =>
+  [...path.matchAll(/\//g)].map(({ index }) => path.slice(0, index + 1));
 
 export type UnsafeListNotices = (
   db: CodemapDatabase,
@@ -150,6 +193,7 @@ export type UnsafeListNotices = (
 export function createUnsafeListNotices(root: string): UnsafeListNotices {
   let unfollowed: UnfollowedImports | undefined;
   let leftOut: string[] | undefined;
+  let notCheckedOut: { notice: string | undefined } | undefined;
   return (db, recipeId) => {
     if (recipeId === "package-mismatches") {
       leftOut ??= findFilesLeftOutByInclude(db);
@@ -162,12 +206,14 @@ export function createUnsafeListNotices(root: string): UnsafeListNotices {
     if (recipeId === undefined || !DEAD_CODE_RECIPES.has(recipeId)) return [];
     unfollowed ??= findUnfollowedImports(db, root);
     leftOut ??= findFilesLeftOutByInclude(db);
+    notCheckedOut ??= { notice: notCheckedOutNotice() };
     return [
       unfollowedImportsNotice(unfollowed, recipeId),
       leftOutFilesNotice(
         leftOut,
         "so code that only they use is listed as unused",
       ),
+      notCheckedOut.notice,
       oldIgnoreCommentsNotice(db, recipeId),
     ].filter((notice) => notice !== undefined);
   };

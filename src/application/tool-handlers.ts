@@ -69,7 +69,11 @@ import {
   refuseCommittedIndex,
 } from "./gate-limits";
 import type { GateLimits } from "./gate-limits";
-import { findHitsForSql, findHitsOfRecipe, withHits } from "./hits-table";
+import {
+  findHitsForSql,
+  findHitsOfRecipe,
+  withQueryTables,
+} from "./hits-table";
 import type { Hits } from "./hits-table";
 import { findImpact, ImpactScopeError } from "./impact-engine";
 import type { ImpactBackend, ImpactDirection } from "./impact-engine";
@@ -460,7 +464,8 @@ export async function handleQuery(
     wholeWord: whole_word,
     inPath,
   };
-  return answerWithHits(
+  return answerWithTables(
+    sql,
     () => findHitsForSql(sql, request),
     (gaps) =>
       withNotices({ sql, gaps }, root, (isMeasured) =>
@@ -469,7 +474,8 @@ export async function handleQuery(
   );
 }
 
-async function answerWithHits(
+async function answerWithTables(
+  sql: string,
   find: () => Promise<Hits | undefined>,
   answer: (gaps: readonly string[]) => ToolResult,
 ): Promise<ToolResult> {
@@ -479,27 +485,31 @@ async function answerWithHits(
   } catch (error) {
     return err(error instanceof Error ? error.message : String(error));
   }
-  return withHits(hits, answer);
+  return withQueryTables(sql, hits, answer);
 }
 
-function answerRecipeWithHits(
+async function answerRecipeWithTables(
   { recipe, params: provided }: NoticeArgs,
   root: string,
   answer: (gaps: readonly string[]) => ToolResult,
 ): Promise<ToolResult> {
-  return answerWithHits(async () => {
-    const sql = recipe == null ? undefined : getQueryRecipeSql(recipe);
-    if (recipe == null || sql === undefined) return undefined;
-    const params = getQueryRecipeParams(recipe);
-    const resolved = resolveRecipeParams({
-      recipeId: recipe,
-      declared: params,
-      provided,
-      projectRoot: root,
-    });
-    if (!resolved.ok) return undefined;
-    return findHitsOfRecipe({ sql, params, bindValues: resolved.values });
-  }, answer);
+  const sql = recipe == null ? undefined : getQueryRecipeSql(recipe);
+  if (recipe == null || sql === undefined) return answer([]);
+  return answerWithTables(
+    sql,
+    async () => {
+      const params = getQueryRecipeParams(recipe);
+      const resolved = resolveRecipeParams({
+        recipeId: recipe,
+        declared: params,
+        provided,
+        projectRoot: root,
+      });
+      if (!resolved.ok) return undefined;
+      return findHitsOfRecipe({ sql, params, bindValues: resolved.values });
+    },
+    answer,
+  );
 }
 
 function answerQuery(
@@ -657,7 +667,7 @@ export function handleQueryRecipe(
   root: string,
   query?: MeasureQuery,
 ): Promise<ToolResult> {
-  return answerRecipeWithHits(args, root, (gaps) =>
+  return answerRecipeWithTables(args, root, (gaps) =>
     withNotices({ ...args, gaps }, root, (isMeasured) =>
       answerQueryRecipe(args, root, query, isMeasured),
     ),
@@ -930,7 +940,7 @@ export function handleDecisionSurface(
   args: DecisionSurfaceArgs,
   root: string,
 ): Promise<ToolResult> {
-  return answerRecipeWithHits(args, root, (gaps) =>
+  return answerRecipeWithTables(args, root, (gaps) =>
     withNotices({ ...args, gaps }, root, () =>
       answerDecisionSurface(args, root),
     ),
@@ -1436,7 +1446,7 @@ export function handleSaveBaseline(
   args: SaveBaselineArgs,
   root: string,
 ): Promise<ToolResult> {
-  return answerRecipeWithHits(args, root, () => saveBaseline(args, root));
+  return answerRecipeWithTables(args, root, () => saveBaseline(args, root));
 }
 
 function saveBaseline(args: SaveBaselineArgs, root: string): ToolResult {

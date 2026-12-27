@@ -6,9 +6,9 @@ import type { CodemapDatabase } from "../db";
 import { formatCount } from "../format-count";
 import { packageNameOfSpecifier } from "../own-packages";
 import { getCodemapConfig, isPathExcluded } from "../runtime";
-import { SCRIPT_PART_KINDS } from "../script-parts";
+import { hasScriptParts, SCRIPT_PART_KINDS } from "../script-parts";
 import type { CallPlace } from "./change-uses";
-import { listTrackedFiles } from "./git-tree";
+import { listFilesNotCheckedOut, listTrackedFiles } from "./git-tree";
 import { collectFiles, listGitFiles } from "./index-engine";
 
 const STYLE_KINDS = ["css", "less", "sass", "scss"];
@@ -58,6 +58,21 @@ const withoutPlainMdx = (files: readonly string[]): string[] =>
     (path) =>
       !path.endsWith(".mdx") || hasImport(join(getCodemapConfig().root, path)),
   );
+
+export function notCheckedOutNotice(): string | undefined {
+  const { root, excludeDirNames } = getCodemapConfig();
+  const missing = listFilesNotCheckedOut(root).filter(
+    (path) =>
+      (/\.[cm]?[jt]sx?$/.test(path) || hasScriptParts(path)) &&
+      !isPathExcluded(path, excludeDirNames),
+  );
+  if (missing.length === 0) return undefined;
+  const files =
+    missing.length === 1
+      ? "1 code file isn't"
+      : `${formatCount(missing.length)} code files aren't`;
+  return `This list is unsafe: ${files} checked out (\`git sparse-checkout\`), so code that only they use is listed as unused. Check out the whole repository with \`git sparse-checkout disable\`, then ask again.`;
+}
 
 export function leftOutFilesNotice(
   files: readonly string[],

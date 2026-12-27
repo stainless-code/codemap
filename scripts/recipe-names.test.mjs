@@ -52,6 +52,7 @@ const CURRENT = [
   "type-ancestors",
   "type-descendants",
   "unimported-exports",
+  "unreached-files",
   "unused-imports",
   "visibility-tags",
 ];
