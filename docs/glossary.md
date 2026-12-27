@@ -611,7 +611,7 @@ Long-running transport shutdown rules in `src/application/session-lifecycle.ts`.
 
 ### search
 
-`codemap search <text>` — every line of the project's files that contains a text or matches a regular expression, with the function around it. Reads the files that Git doesn't ignore, indexed or not, and needs no index. Hits come in three **sections**, in this order: `code`, `tests`, `other`. Not to be confused with `show --query`, which looks up names, or with `source_fts`. Wiring: [architecture.md § CLI usage](./architecture.md#cli-usage).
+`codemap search <text>` — every line of the project's files that contains a text or matches a regular expression, with the function around it, by the name that `impact` accepts. Reads the files that Git doesn't ignore, indexed or not, and needs no index. Hits come in three **sections**, in this order: `code`, `tests`, `other`. Not to be confused with `show --query`, which looks up names, or with `source_fts`. Wiring: [architecture.md § CLI usage](./architecture.md#cli-usage).
 
 ### snippet
 

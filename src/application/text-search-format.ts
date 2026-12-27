@@ -1,3 +1,4 @@
+import type { EnclosingSymbol } from "./enclosing-symbols";
 import type {
   SearchCount,
   SearchHit,
@@ -44,7 +45,7 @@ export function formatSearchResult(
     ...describeOthers(sections.filter((one) => !asked.includes(one))),
     ...describeLeftOut(result),
     ...(hits.some(isInFunction)
-      ? ["Callers of a function: codemap impact <name> --in <file>"]
+      ? ["Callers: codemap impact <name> --in <file>"]
       : []),
   ];
   const head =
@@ -112,13 +113,6 @@ function describeNothing(result: SearchResult, request: SearchRequest): string {
       "A text built from parts isn't found as a whole: try a shorter part.",
     );
   }
-  const skipped = [
-    left_out.binary > 0 && count(left_out.binary, "binary file"),
-    left_out.repositories.length > 0 &&
-      `other Git repositories: ${namePaths(left_out.repositories)}`,
-  ].filter(Boolean);
-  if (skipped.length > 0)
-    sentences.push(`Not searched: ${skipped.join("; ")}.`);
   return sentences.join("\n");
 }
 
@@ -131,19 +125,42 @@ function describeOthers(sections: readonly SearchSectionCount[]): string[] {
   return [`Lines elsewhere: ${others.join(", ")}.`];
 }
 
-function describeLeftOut({ left_out, sections }: SearchResult): string[] {
-  const reasons = [
-    [
-      `${sections.length > 0 ? "Also" : "Only"} in generated files`,
-      left_out.generated,
-    ],
-    ["Not searched, too big", left_out.too_big],
-    ["Not searched, can't be read", left_out.unreadable],
-    ["Not searched, the expression takes too long there", left_out.too_slow],
-  ] as const;
-  return reasons
-    .filter(([, paths]) => paths.length > 0)
-    .map(([reason, paths]) => `${reason}: ${namePaths(paths)}`);
+function describeLeftOut(result: SearchResult): string[] {
+  const { left_out, sections, languages_without_functions } = result;
+  const languages = languages_without_functions.join(", ");
+  const where = sections.length > 0 ? "Also" : "Only";
+  const notSearched = [
+    left_out.binary > 0 && count(left_out.binary, "binary file"),
+    ...(
+      [
+        ["repository", "repositories", left_out.repositories],
+        ["link out of the project", "links out of the project", left_out.links],
+        ["pipe", "pipes", left_out.pipes],
+        ["file over 20 MB", "files over 20 MB", left_out.too_big],
+        [
+          "file that can't be read",
+          "files that can't be read",
+          left_out.unreadable,
+        ],
+        ["file that isn't UTF-8", "files that aren't UTF-8", left_out.not_utf8],
+        [
+          "file where the expression takes too long",
+          "files where the expression takes too long",
+          left_out.too_slow,
+        ],
+      ] as const
+    ).map(
+      ([one, many, paths]) =>
+        paths.length > 0 &&
+        `${paths.length} ${paths.length === 1 ? one : many} (${namePaths(paths)})`,
+    ),
+  ].filter(Boolean);
+  return [
+    languages && `Functions are unknown in ${languages} files.`,
+    left_out.generated.length > 0 &&
+      `${where} in generated files: ${namePaths(left_out.generated)}`,
+    notSearched.length > 0 && `Not searched: ${notSearched.join(", ")}.`,
+  ].filter((line): line is string => Boolean(line));
 }
 
 function namePaths(paths: readonly string[]): string {
@@ -174,14 +191,14 @@ function formatHits(
     }
     const next = hits[index + 1];
     const end = next?.file_path === path ? next.line_start : Infinity;
-    const { around, range } = describeSymbol(hit);
-    const isNew = around !== symbol;
-    symbol = around;
+    const { heading, range } = describeSymbol(hit);
+    const isNew = heading !== symbol;
+    symbol = heading;
     const opensSymbol =
-      isNew && around && before.length === 0 && isFirstLineOf(hit);
-    if (isNew && around && !opensSymbol) lines.push(`  ${around}  ${range}`);
+      isNew && heading && before.length === 0 && isFirstLineOf(hit);
+    if (isNew && heading && !opensSymbol) lines.push(`  ${heading}`);
 
-    const indent = around ? "    " : "  ";
+    const indent = heading ? "    " : "  ";
     const addContext = (from: number, texts: readonly string[]) => {
       for (const [offset, text] of texts.entries()) {
         const line = from + offset;
@@ -206,19 +223,31 @@ function formatHits(
   return lines;
 }
 
+const TEST_NAME_LENGTH = 50;
+
 function describeSymbol({ symbol }: SearchHit) {
   if (symbol === null || symbol.line_start === symbol.line_end) return {};
+  const { name, inside } = symbol;
+  const range = `${symbol.line_start}-${symbol.line_end}`;
+  const isLong = name.length > TEST_NAME_LENGTH;
+  const title = isLong ? `${name.slice(0, TEST_NAME_LENGTH)}…` : name;
+  const label = isTest(symbol) ? `${symbol.kind} "${title}"` : name;
   return {
-    around: symbol.full_name,
-    range: `${symbol.line_start}-${symbol.line_end}`,
+    heading: [label, range, inside && `in ${inside}`]
+      .filter(Boolean)
+      .join("  "),
+    range,
   };
 }
 
 function isFirstLineOf({ symbol, line_start, cut }: SearchHit): boolean {
   if (symbol?.line_start !== line_start || cut?.column_start) return false;
-  const { name, full_name, kind } = symbol;
-  return full_name === name || full_name.startsWith(`${kind} "`);
+  return symbol.inside === null || isTest(symbol);
 }
+
+const TEST_KINDS = new Set(["describe", "it", "suite", "test"]);
+
+const isTest = ({ kind }: EnclosingSymbol): boolean => TEST_KINDS.has(kind);
 
 function formatText(hit: SearchHit, style: SearchStyle): string {
   const { text, cut, column_start, column_end } = hit;

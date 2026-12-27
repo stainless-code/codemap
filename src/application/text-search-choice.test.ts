@@ -20,7 +20,7 @@ function hit(
     section: file.section,
     symbol: {
       name: symbol,
-      full_name: symbol,
+      inside: null,
       kind: "function",
       line_start: 1,
       line_end: 999,
@@ -93,9 +93,9 @@ test("of many hits a function shows 3 and names the lines of the others", () => 
 test("long lines take the room of further hits, but not of later sections", () => {
   const found = files({ code: [50], tests: [50], other: [50] });
   const { hits, shown } = choose(found, { text: "a".repeat(140) });
-  expect(shown).toEqual([41, 8, 8]);
+  expect(shown).toEqual([33, 6, 6]);
   const printed = hits.reduce((sum, { text }) => sum + text.length + 14, 0);
-  expect(printed).toBeLessThan(9_000);
+  expect(printed).toBeLessThan(8_600);
 });
 
 test("a limit is the number of hits, and -1 is no limit", () => {
@@ -148,4 +148,40 @@ test("many folders are put together, and at most 8 are named", () => {
     countSections(found, [])[0]?.not_shown.folders.map((one) => one.folder);
   expect(foldersOf(["a", "b"].flatMap(deep))).toEqual(["a/x", "b/x"]);
   expect(foldersOf([..."abcdefghij"].flatMap(deep))).toHaveLength(8);
+});
+
+test("the first hit of a section has to fit too", () => {
+  const long = { text: "a".repeat(200) };
+  const { hits } = choose(files({ code: Array(40).fill(1) }), long);
+  const lengths = hits.map(
+    ({ file_path, text }) => file_path.length + text.length,
+  );
+  expect(hits.length).toBeLessThan(40);
+  expect(lengths.reduce((sum, length) => sum + length, 0)).toBeLessThan(8_600);
+});
+
+test("lines around a hit don't take the room of its section away", () => {
+  const found = files({ code: [1], tests: [1] });
+  const before = Array(200).fill("a".repeat(100));
+  const hits = chooseHits(found, ALL, undefined, (file) => [
+    { ...hit(file, 1), before },
+  ]);
+  expect(hits).toHaveLength(2);
+});
+
+test("very long folder names are not all named", () => {
+  const found = Array.from({ length: 5 }, (_, i): FoundFile => ({
+    path: `${String(i).repeat(100)}/a.ts`,
+    lines: 1,
+    section: "code",
+  }));
+  const [code] = countSections(found, []);
+  expect(code?.not_shown).toMatchObject({ lines: 5 });
+  expect(code?.not_shown.folders).toHaveLength(3);
+});
+
+test("the line about further hits of a function takes room too", () => {
+  const found = files({ code: Array(30).fill(4) });
+  const { hits } = choose(found, { symbol: "same", text: "a".repeat(130) });
+  expect(hits).toHaveLength(48);
 });

@@ -1,4 +1,6 @@
+import { isUtf8 } from "node:buffer";
 import { existsSync } from "node:fs";
+import { extname } from "node:path";
 
 import type { ResolvedCodemapConfig } from "../config";
 import { closeDb, schemaNeedsRebuild } from "../db";
@@ -7,7 +9,7 @@ import { createDiskSpelling } from "../disk-spelling";
 import { indexablePathStat } from "../path-containment";
 import { openCodemapDatabase } from "../sqlite-db";
 import { isBundledFile } from "./bundled-files";
-import { createSymbolLookup } from "./enclosing-symbols";
+import { createSymbolLookup, hasFunctions } from "./enclosing-symbols";
 import type { EnclosingSymbol } from "./enclosing-symbols";
 import {
   chooseHits,
@@ -17,6 +19,7 @@ import {
 } from "./text-search-choice";
 import {
   createFileReader,
+  isCode,
   listSearchFiles,
   sectionOf,
 } from "./text-search-files";
@@ -64,12 +67,16 @@ export interface SearchResult extends SearchCount {
   left_out: {
     binary: number;
     repositories: string[];
+    links: string[];
+    pipes: string[];
     generated: string[];
     too_big: string[];
     unreadable: string[];
+    not_utf8: string[];
     too_slow: string[];
   };
   unparsed: string[];
+  languages_without_functions: string[];
 }
 
 export interface FoundFile {
@@ -98,38 +105,73 @@ export function searchFiles(
     pattern,
     onMatching,
   );
-  const db = found.size > 0 ? openIndex(config.databasePath) : undefined;
+  const nameHits = (db: CodemapDatabase | undefined) =>
+    chooseAndName(config, request, found, db, pattern, onMatching);
+  return {
+    ...withIndex(found.size > 0 ? config.databasePath : undefined, nameHits),
+    searched_files: searched,
+    ...(found.size === 0 && countInAnyCase(config, request, paths)),
+    left_out: { ...left_out, too_slow: [...tooSlow] },
+  };
+}
+
+function chooseAndName(
+  config: ResolvedCodemapConfig,
+  request: SearchRequest,
+  found: ReadonlyMap<string, number>,
+  db: CodemapDatabase | undefined,
+  pattern: TextPattern,
+  onMatching?: OnMatching,
+) {
+  const tests = db ? readIndexedTests(db, found) : new Set<string>();
+  const files = [...found].map(([path, lines]) => ({
+    path,
+    lines,
+    section: sectionOf(path, tests),
+  }));
+  const asked = SECTIONS.filter(
+    (section) => request.only === undefined || request.only === section,
+  );
+  const reader = createHitReader(config.root, db, request, pattern, onMatching);
+  const hits = chooseHits(files, asked, request.limit, reader.readHits);
+  const withoutFunctions = hits
+    .map(({ file_path }) => file_path)
+    .filter((path) => isCode(path) && !hasFunctions(path));
+  return {
+    ...countOf(files.filter(({ section }) => asked.includes(section))),
+    shown: hits.length,
+    sections: countSections(files, hits),
+    hits,
+    unparsed: reader.unparsed,
+    languages_without_functions: [
+      ...new Set(withoutFunctions.map((path) => extname(path))),
+    ].sort(),
+  };
+}
+
+/** External: SQLite throws for a damaged file; the project's files still have the answer. */
+function withIndex<T>(
+  path: string | undefined,
+  use: (db: CodemapDatabase | undefined) => T,
+): T {
+  if (path === undefined || !existsSync(path)) return use(undefined);
+  let db: CodemapDatabase | undefined;
   try {
-    const tests = db ? readIndexedTests(db, found) : new Set<string>();
-    const files = [...found].map(([path, lines]) => ({
-      path,
-      lines,
-      section: sectionOf(path, tests),
-    }));
-    const asked = SECTIONS.filter(
-      (section) => request.only === undefined || request.only === section,
-    );
-    const reader = createHitReader(
-      config.root,
-      db,
-      request,
-      pattern,
-      onMatching,
-    );
-    const hits = chooseHits(files, asked, request.limit, reader.readHits);
-    return {
-      ...countOf(files.filter(({ section }) => asked.includes(section))),
-      shown: hits.length,
-      sections: countSections(files, hits),
-      hits,
-      searched_files: searched,
-      ...(found.size === 0 && countInAnyCase(config, request, paths)),
-      left_out: { ...left_out, too_slow: [...tooSlow] },
-      unparsed: reader.unparsed,
-    };
+    db = openCodemapDatabase(path, true);
+    if (isCurrent(db)) return use(db);
+  } catch {
+    return use(undefined);
   } finally {
     if (db) closeDb(db, { readonly: true });
   }
+  return use(undefined);
+}
+
+function isCurrent(db: CodemapDatabase): boolean {
+  const hasFiles = db
+    .query("SELECT 1 FROM sqlite_schema WHERE name = 'test_files'")
+    .get();
+  return Boolean(hasFiles) && !schemaNeedsRebuild(db);
 }
 
 function scanFiles(
@@ -146,21 +188,25 @@ function scanFiles(
   const left_out = {
     binary: 0,
     repositories: [] as string[],
+    links: [] as string[],
+    pipes: [] as string[],
     generated: [] as string[],
     too_big: [] as string[],
     unreadable: [] as string[],
+    not_utf8: [] as string[],
   };
   let searched = 0;
   for (const listed of paths) {
     const file = read(listed);
     if ("problem" in file) {
       if (file.problem === "binary") left_out.binary++;
-      else if (file.problem === "repository")
-        left_out.repositories.push(listed);
       else if (file.problem !== "missing") left_out[file.problem].push(listed);
       continue;
     }
     searched++;
+    if (pattern.isBeyondAscii && !isUtf8(file.bytes)) {
+      left_out.not_utf8.push(listed);
+    }
     onMatching?.(listed);
     const lines = countLines(file.bytes, pattern);
     onMatching?.(undefined);
@@ -200,22 +246,6 @@ function countInAnyCase(
   const found = [...scanFiles(config, paths, pattern).found.values()];
   if (found.length === 0) return undefined;
   return { any_case: countOf(found.map((lines) => ({ lines }))) };
-}
-
-function openIndex(path: string): CodemapDatabase | undefined {
-  if (!existsSync(path)) return undefined;
-  let db: CodemapDatabase | undefined;
-  try {
-    db = openCodemapDatabase(path, true);
-    const hasFiles = db
-      .query("SELECT 1 FROM sqlite_schema WHERE name = 'test_files'")
-      .get();
-    if (hasFiles && !schemaNeedsRebuild(db)) return db;
-  } catch {
-    // External: SQLite throws for a damaged file; the project's files still have the answer.
-  }
-  if (db) closeDb(db, { readonly: true });
-  return undefined;
 }
 
 function readIndexedTests(
@@ -274,7 +304,7 @@ function createHitReader(
   return { readHits, unparsed };
 }
 
-const LINE_CHARS = 140;
+const LINE_CHARS = 130;
 const CHARS_BEFORE_HIT = 40;
 
 function cutLine(line: string, at: number): Pick<SearchHit, "text" | "cut"> {

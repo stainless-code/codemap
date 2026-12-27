@@ -1,3 +1,4 @@
+import type { EnclosingSymbol } from "./enclosing-symbols";
 import type {
   FoundFile,
   SearchCount,
@@ -11,10 +12,11 @@ export const SECTIONS = ["code", "tests", "other"] as const;
 const SHOWN_AT_ONCE = 50;
 const SHOWN_OF_MANY = { code: 50, tests: 10, other: 10 };
 const SHOWN_PER_SYMBOL = 3;
-const SHOWN_CHARS = 8_800;
+const SHOWN_CHARS = 8_600;
 const CHARS_KEPT_PER_SECTION = 1_200;
 const LINES_NAMED = 5;
 const FOLDERS_NAMED = 8;
+const FOLDER_CHARS = 300;
 const DEEPEST_FOLDER = 6;
 const SHALLOWEST_FOLDER = 2;
 
@@ -66,9 +68,14 @@ function takeHits(
   const taken: SearchHit[] = [];
   for (const hit of hits) {
     const { symbol } = hit;
-    const key = symbol ? `${symbol.line_start} ${symbol.full_name}` : "";
+    const key = symbol ? `${symbol.line_start} ${symbol.name}` : "";
     const group = groups.get(key) ?? { shown: [], hidden: [] };
     groups.set(key, group);
+    const length =
+      lengthOf(hit.text.trim()) +
+      (taken.length === 0 ? hit.file_path.length + 1 : 0) +
+      (group.shown.length === 0 && symbol ? headingLength(symbol) : 0);
+    if (room.chars < length) room.chars = 0;
     if (
       room.hits <= 0 ||
       room.chars <= 0 ||
@@ -78,15 +85,17 @@ function takeHits(
       continue;
     }
     room.hits--;
-    room.chars -= printedLength(hit);
-    if (taken.length === 0) room.chars -= hit.file_path.length;
-    if (group.shown.length === 0) room.chars -= key.length;
+    room.chars -= length;
+    for (const line of [...(hit.before ?? []), ...(hit.after ?? [])]) {
+      room.chars -= lengthOf(line);
+    }
     group.shown.push(hit);
     taken.push(hit);
   }
   for (const { shown, hidden } of groups.values()) {
     const last = shown.at(-1);
     if (last === undefined || hidden.length === 0) continue;
+    room.chars -= MORE_LINES_CHARS;
     last.more_in_symbol = {
       lines: hidden.length,
       first_lines: hidden.slice(0, LINES_NAMED),
@@ -95,13 +104,14 @@ function takeHits(
   return taken;
 }
 
-const LINE_NUMBER_CHARS = 14;
+const LINE_EXTRA_CHARS = 14;
+const HEADING_EXTRA_CHARS = 30;
+const MORE_LINES_CHARS = 50;
 
-function printedLength({ text, before = [], after = [] }: SearchHit): number {
-  return [text.trim(), ...before, ...after].reduce(
-    (sum, line) => sum + line.length + LINE_NUMBER_CHARS,
-    0,
-  );
+const lengthOf = (line: string): number => line.length + LINE_EXTRA_CHARS;
+
+function headingLength({ name, inside }: EnclosingSymbol): number {
+  return name.length + (inside?.length ?? 0) + HEADING_EXTRA_CHARS;
 }
 
 export function countSections(
@@ -136,8 +146,13 @@ function countFolders(
   while (depth > SHALLOWEST_FOLDER && groupAt(depth).size > FOLDERS_NAMED) {
     depth--;
   }
-  return [...groupAt(depth)]
+  const counted = [...groupAt(depth)]
     .map(([folder, inside]) => ({ folder: folder || ".", ...countOf(inside) }))
     .sort((a, b) => b.lines - a.lines || (a.folder < b.folder ? -1 : 1))
     .slice(0, FOLDERS_NAMED);
+  let chars = 0;
+  const tooLong = counted.findIndex(
+    ({ folder }) => (chars += folder.length) > FOLDER_CHARS,
+  );
+  return tooLong === -1 ? counted : counted.slice(0, tooLong);
 }

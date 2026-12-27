@@ -17,7 +17,7 @@ $ codemap search VITE_APP_WS_SERVER_URL
 5 lines in 5 files contain "VITE_APP_WS_SERVER_URL".
 code: 3 lines in 3 files
 excalidraw-app/collab/Collab.tsx
-  Collab.startCollaboration  605-961
+  startCollaboration  605-961  in Collab
     663: socketIOClient(import.meta.env.VITE_APP_WS_SERVER_URL, {
 excalidraw-app/vite-env.d.ts
   ImportMetaEnv  4-45
@@ -32,10 +32,11 @@ other files: 2 lines in 2 files
 .env.production
   15: VITE_APP_WS_SERVER_URL=https://oss-collab.excalidraw.com
 
-Callers of a function: codemap impact <name> --in <file>
+Not searched: 294 binary files.
+Callers: codemap impact <name> --in <file>
 ```
 
-`605-961` are the lines of the function. When the hit is on its first line, the range stands in front of that line instead.
+`605-961` are the lines of the function, and `Collab` is the class around it. `codemap impact startCollaboration --in <file>` takes the name as it stands there. When the hit is on the first line of the function, the range stands in front of that line instead.
 
 It reads the files as they are now, so a file you have just edited is right. It needs no index and writes nothing. An index makes it faster, and only counts for files that haven't changed since.
 
@@ -70,12 +71,24 @@ Up to 50 hits are all shown. Of more, you see up to 50 in code, 10 in tests and 
 
 - **A text that the code puts together.** `Cannot ${method}` is in the code, `Cannot GET` is not. Search for the part that is written there.
 - **A text over several lines.** Search goes line by line.
-- **Files that Git ignores**, and binary files, which include UTF-16 text. Without Git, it leaves out the folders that the index leaves out, such as `node_modules`.
-- **Other repositories inside the project**, such as submodules. Run it there.
+- **Files that Git ignores.** Outside of a Git repository `.gitignore` isn't read: files it names are searched, and only the folders that the index leaves out, such as `node_modules`, are not.
 
-The answer names what it couldn't search: files over 20 MB, files it can't read, and files where a regular expression takes longer than a second. After three such files it stops with an error. Generated files that contain the text, such as minified code, are named without their lines. If nothing was found, it also says how many binary files there are, and how many lines would match in any case.
+Everything else that wasn't searched is in one line at the end of the answer:
 
-Functions and tests are known for JavaScript and TypeScript. In other files you get the line alone. A file with a syntax error says so.
+```text
+Not searched: 294 binary files, 1 repository (libs/other), 1 link out of the project (docs/shared).
+```
+
+- Binary files, which include UTF-16 text, and files over 20 MB.
+- Other repositories inside the project, such as submodules. Run it there.
+- Links out of the project, and named pipes. Git doesn't list a pipe, so in a Git repository only a link to one is counted.
+- Files it can't read.
+- Files that aren't UTF-8, when the text has letters such as `é`. Plain ASCII is found in them too.
+- Files where a regular expression takes longer than a second. After three of them it stops with an error.
+
+Generated files that contain the text, such as minified code, are named without their lines. If nothing was found, it says how many lines would match in any case.
+
+Functions and tests are known for JavaScript and TypeScript. In other files you get the line alone, and for code such as `.vue` or `.py` the answer says that functions are unknown there. A file with a syntax error says so. A function with a computed name, such as `[Symbol.iterator]`, or a named callback has no name in the index: you see the class or function around it.
 
 "Tests" are files in a folder such as `test` or `__tests__`, or with a name such as `a.spec.ts`. With an index, it is every file with a test in it.
 
@@ -88,14 +101,15 @@ Functions and tests are known for JavaScript and TypeScript. In other files you 
 | `lines`, `files` | How many there are in all |
 | `shown` | Number of `hits` |
 | `sections` | The numbers of `code`, `tests` and `other`, and in `not_shown` what is missing, per folder |
-| `hits` | `file_path`, `line_start`, `column_start`, `column_end` (from 0, the end is not included), `text`, `section`, and `symbol` with `name`, `full_name`, `kind`, `line_start`, `line_end`, or `null` |
+| `hits` | `file_path`, `line_start`, `column_start`, `column_end` (from 0, the end is not included), `text`, `section`, and `symbol` with `name`, `kind`, `inside` (the class, object or function around it, or `null`), `line_start`, `line_end`, or `null` |
 | `hits[].cut` | Only on a long line: where `text` starts in it, and its length |
 | `hits[].before`, `after` | The lines around it, with `-C` |
 | `hits[].more_in_symbol` | More lines of the same function that aren't shown |
 | `searched_files` | Number of text files that were read |
 | `any_case` | Only without a hit: the numbers when the case doesn't count |
-| `left_out` | `binary` (a number), and the paths in `repositories`, `generated`, `too_big`, `unreadable`, `too_slow` |
+| `left_out` | `binary` (a number), and the paths in `repositories`, `links`, `pipes`, `generated`, `too_big`, `unreadable`, `not_utf8`, `too_slow` |
 | `unparsed` | Files with a syntax error, whose functions are unknown |
+| `languages_without_functions` | Endings of code files in `hits` whose functions are unknown, such as `.vue` |
 
 The exit code is 0, also when nothing was found, and 1 after an error.
 

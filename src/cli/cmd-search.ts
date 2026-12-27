@@ -19,6 +19,8 @@ Needs no index and no setup.
 
 Several texts find the lines with any of them. A text is taken as it is; quote
 it for your shell. Files that Git ignores and binary files are not searched.
+Outside of a Git repository .gitignore isn't read. The last line of the answer
+says what else was left out.
 
 Options:
   --regex        The texts are JavaScript regular expressions.

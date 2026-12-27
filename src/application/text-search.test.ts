@@ -4,6 +4,8 @@ import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { resolveCodemapConfig } from "../config";
+import { SCHEMA_VERSION } from "../db";
+import { openCodemapDatabase } from "../sqlite-db";
 import {
   commitProjectFiles,
   initGitRepository,
@@ -80,9 +82,12 @@ describe("the files", () => {
     expect(left_out).toEqual({
       binary: 1,
       repositories: ["other/"],
+      links: [],
+      pipes: [],
       generated: [],
       too_big: ["big.sql"],
       unreadable: [],
+      not_utf8: [],
       too_slow: [],
     });
   });
@@ -93,6 +98,11 @@ describe("the files", () => {
       const root = project({ "a.ts": "// HIT", "locked.txt": "HIT" });
       chmodSync(join(root, "locked.txt"), 0);
       expect(search(root).left_out.unreadable).toEqual(["locked.txt"]);
+      const folder = project({ "a/b.txt": "HIT" }, { git: false });
+      chmodSync(join(folder, "a"), 0);
+      const { unreadable } = search(folder).left_out;
+      chmodSync(join(folder, "a"), 0o700);
+      expect(unreadable).toEqual(["a/"]);
     },
   );
 
@@ -103,7 +113,16 @@ describe("the files", () => {
       symlinkSync("a.ts", join(root, "link.ts"));
       const outside = project({ "c.ts": "// HIT" });
       symlinkSync(join(outside, "c.ts"), join(root, "outside.ts"));
-      expect(placesOf(search(root))).toEqual(["a.ts:1:3"]);
+      symlinkSync("nowhere", join(root, "broken.ts"));
+      mkdirSync(join(root, "folder"));
+      symlinkSync("folder", join(root, "folder-link"));
+      const result = search(root);
+      expect(placesOf(result)).toEqual(["a.ts:1:3"]);
+      expect(result.left_out).toMatchObject({
+        links: ["outside.ts"],
+        repositories: [],
+        unreadable: [],
+      });
     },
   );
 
@@ -113,9 +132,42 @@ describe("the files", () => {
       const root = project({ "a.ts": "// HIT" });
       expect(spawnSync("mkfifo", [join(root, "pipe")]).status).toBe(0);
       symlinkSync("pipe", join(root, "link.txt"));
-      expect(placesOf(search(root))).toEqual(["a.ts:1:3"]);
+      const result = search(root);
+      expect(placesOf(result)).toEqual(["a.ts:1:3"]);
+      expect(result.left_out.pipes).toEqual(["link.txt"]);
     },
   );
+
+  test.skipIf(process.platform === "win32")(
+    "without Git, links out of the project and pipes are named too",
+    () => {
+      const root = project({ "a.ts": "// HIT", "b/c.ts": "" }, { git: false });
+      expect(spawnSync("mkfifo", [join(root, "b/pipe")]).status).toBe(0);
+      const outside = project({ "c.ts": "// HIT" });
+      symlinkSync(outside, join(root, "b/outside"));
+      symlinkSync("..", join(root, "b/up"));
+      const result = search(root);
+      expect(placesOf(result)).toEqual(["a.ts:1:3"]);
+      expect(result.left_out).toMatchObject({
+        links: ["b/outside"],
+        pipes: ["b/pipe"],
+      });
+    },
+  );
+
+  test("that aren't UTF-8 are named when the text has more than ASCII", () => {
+    const root = project({ "a.txt": "caf\u00e9 HIT" });
+    writeFileSync(
+      join(root, "old.txt"),
+      Buffer.from("caf\u00e9 HIT", "latin1"),
+    );
+    const notUtf8 = (texts: string[], more: Partial<SearchRequest> = {}) =>
+      search(root, { texts, ...more }).left_out.not_utf8;
+    expect(placesOf(search(root))).toEqual(["a.txt:1:5", "old.txt:1:5"]);
+    expect(notUtf8(["HIT"])).toEqual([]);
+    expect(notUtf8(["HIT", "caf\u00e9"])).toEqual(["old.txt"]);
+    expect(notUtf8(["caf\\xe9"], { regex: true })).toEqual(["old.txt"]);
+  });
 
   test("with generated code are named, their lines aren't hits", () => {
     const root = project({
@@ -186,11 +238,11 @@ describe("the text", () => {
     expect(hit).toMatchObject({
       column_start: 201,
       column_end: 204,
-      text: `${"😀".repeat(19)}aHIT${"b".repeat(98)}`,
+      text: `${"😀".repeat(19)}aHIT${"b".repeat(88)}`,
       cut: { column_start: 162, line_length: 5_204 },
     });
     const start = project({ "a.txt": `HIT${"😀".repeat(200)}` });
-    expect(search(start).hits[0]?.text).toBe(`HIT${"😀".repeat(68)}`);
+    expect(search(start).hits[0]?.text).toBe(`HIT${"😀".repeat(63)}`);
   });
 
   test("has no line after its last line break", () => {
@@ -270,5 +322,39 @@ test("a damaged index is like none", () => {
     ".codemap/index.db": "damaged ".repeat(500),
   });
   const { hits } = search(root, { only: "code" });
-  expect(hits.map(({ symbol }) => symbol?.full_name)).toEqual(["save"]);
+  expect(hits.map(({ symbol }) => symbol?.name)).toEqual(["save"]);
+});
+
+test("an index that can't be read to the end is like none", () => {
+  const root = project({
+    "a.ts": "function save() {\n  HIT;\n}",
+    "b.checks.ts": 'test("b", () => {\n  HIT;\n});',
+  });
+  const missing = {
+    test_files: "CREATE TABLE test_files (other TEXT)",
+    files:
+      "CREATE TABLE test_files (path TEXT); CREATE TABLE files (path TEXT)",
+  };
+  for (const [name, tables] of Object.entries(missing)) {
+    const databasePath = join(root, `.codemap/${name}.db`);
+    const db = openCodemapDatabase(databasePath);
+    for (const sql of tables.split("; ")) db.run(sql);
+    db.run("CREATE TABLE meta (key TEXT, value TEXT)");
+    db.run(`INSERT INTO meta VALUES ('schema_version', '${SCHEMA_VERSION}')`);
+    db.close();
+    const config = { ...resolveCodemapConfig(root, undefined), databasePath };
+    const { hits } = searchFiles(config, { texts: ["HIT"], only: "code" });
+    expect(hits.map(({ symbol }) => symbol?.name)).toEqual(["save", "b"]);
+  }
+});
+
+test("code in a language without functions in the index is named by its ending", () => {
+  const root = project({
+    "a.vue": "HIT",
+    "b.vue": "HIT",
+    "c.py": "HIT",
+    "d.css": "HIT",
+    "e.ts": "// HIT",
+  });
+  expect(search(root).languages_without_functions).toEqual([".py", ".vue"]);
 });

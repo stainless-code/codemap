@@ -6,7 +6,7 @@ import { hashContent } from "../hash";
 
 export interface EnclosingSymbol {
   name: string;
-  full_name: string;
+  inside: string | null;
   kind: string;
   line_start: number;
   line_end: number;
@@ -32,7 +32,7 @@ type DeclaredTest = Pick<
   "name" | "kind" | "line_start" | "line_end"
 >;
 
-interface Container extends Omit<EnclosingSymbol, "full_name"> {
+interface Container extends Omit<EnclosingSymbol, "inside"> {
   column: number;
   role: "function" | "test" | "other";
 }
@@ -49,14 +49,14 @@ export function createSymbolLookup(
 ): (path: string, text: string) => FindEnclosing | undefined {
   const readIndexed = db && createIndexReader(db);
   return (path, text) => {
-    if (!isParsed(path)) return () => null;
+    if (!hasFunctions(path)) return () => null;
     const symbols =
       readIndexed?.(path, hashContent(text)) ?? parseSymbols(root, path, text);
     return symbols.isBroken ? undefined : findIn(toContainers(symbols));
   };
 }
 
-function isParsed(path: string): boolean {
+export function hasFunctions(path: string): boolean {
   return getAdapterForExtension(extname(path))?.id === "builtin.ts-js";
 }
 
@@ -148,7 +148,7 @@ function findIn(containers: readonly Container[]): FindEnclosing {
     const outer = around.slice(0, around.indexOf(chosen));
     return {
       name,
-      full_name: fullName(outer, chosen),
+      inside: nameOuter(outer),
       kind,
       line_start,
       line_end,
@@ -168,16 +168,13 @@ function keepOneOnLine(around: Container[]): Container[] {
   return around.filter((one) => one === last || one.line_start < one.line_end);
 }
 
-const TEST_NAME_LENGTH = 60;
-
-function fullName(outer: readonly Container[], chosen: Container): string {
-  const names = outer
-    .filter(({ role }) => role !== "test")
-    .map(({ name, role }) => `${name}${role === "function" ? " > " : "."}`);
-  if (chosen.role !== "test") return names.join("") + chosen.name;
-  const name =
-    chosen.name.length > TEST_NAME_LENGTH
-      ? `${chosen.name.slice(0, TEST_NAME_LENGTH)}…`
-      : chosen.name;
-  return `${names.join("")}${chosen.kind} "${name}"`;
+function nameOuter(outer: readonly Container[]): string | null {
+  let names = "";
+  let separator = "";
+  for (const { name, role } of outer) {
+    if (role === "test") continue;
+    names += separator + name;
+    separator = role === "function" ? " > " : ".";
+  }
+  return names || null;
 }

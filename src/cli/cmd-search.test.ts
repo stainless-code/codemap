@@ -40,8 +40,8 @@ function placesOf(root: string, ...args: string[]) {
     (hit: {
       file_path: string;
       line_start: number;
-      symbol: { full_name: string } | null;
-    }) => [hit.file_path, hit.line_start, hit.symbol?.full_name],
+      symbol: { name: string } | null;
+    }) => [hit.file_path, hit.line_start, hit.symbol?.name],
   );
 }
 
@@ -107,7 +107,7 @@ a.ts
   save  1-3
     2: HIT;
 
-Callers of a function: codemap impact <name> --in <file>
+Callers: codemap impact <name> --in <file>
 `,
     stderr: "",
     status: 0,
@@ -206,7 +206,7 @@ a.txt
 c.txt
   1: cHIT
 
-Not searched, the expression takes too long there: b.txt
+Not searched: 1 file where the expression takes too long (b.txt).
 `,
     stderr: "",
     status: 0,
@@ -222,4 +222,37 @@ test("a regular expression that takes too long for three files is an error", () 
       "codemap search: Stopped: the regular expression takes more than a second for one file, in 1.txt, 2.txt, 3.txt. A repetition inside a repetition, such as (a+)+, can take forever.\n",
     status: 1,
   });
+});
+
+test("impact knows every function that search names", () => {
+  const root = project({
+    "a.ts": `const obj = { nested: { deep() {
+  HIT; } } };
+class Box {
+  *[Symbol.iterator]() {
+    HIT; }
+  #secret() {
+    HIT; }
+  get size() {
+    HIT; }
+  open = () => {
+    const inner = () => {
+      HIT; };
+  };
+}
+function save() {
+  setTimeout(function later() {
+    HIT; });
+}
+`,
+  });
+  const names = placesOf(root, "HIT").map(([, , name]: string[]) => name);
+  expect(names).toEqual(["deep", "Box", "secret", "size", "inner", "save"]);
+  for (const name of names) {
+    const { stdout } = codemap(root, "impact", name, "--in", "a.ts", "--json");
+    expect(JSON.parse(stdout).target).toMatchObject({
+      name,
+      matched_in: ["a.ts"],
+    });
+  }
 });

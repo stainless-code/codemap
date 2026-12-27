@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import type { SearchHit, SearchRequest, SearchResult } from "./text-search";
+import { chooseHits, countSections, SECTIONS } from "./text-search-choice";
 import { formatSearchResult } from "./text-search-format";
 
 const request: SearchRequest = { texts: ["HIT"] };
@@ -15,19 +16,23 @@ const nothing: SearchResult = {
   left_out: {
     binary: 0,
     repositories: [],
+    links: [],
+    pipes: [],
     generated: [],
     too_big: [],
     unreadable: [],
+    not_utf8: [],
     too_slow: [],
   },
   unparsed: [],
+  languages_without_functions: [],
 };
 
 const all = { lines: 0, files: 0, folders: [] };
 
 const save = {
   name: "save",
-  full_name: "Store.save",
+  inside: "Store",
   kind: "method",
   line_start: 3,
   line_end: 9,
@@ -73,17 +78,17 @@ test("hits are grouped by file and function", () => {
       "code",
       "a.ts",
       "  1: import HIT;",
-      "  Store.save  3-9",
+      "  save  3-9  in Store",
       "    4: HIT();",
       "    5: x(HIT);",
       "",
-      "Callers of a function: codemap impact <name> --in <file>",
+      "Callers: codemap impact <name> --in <file>",
     ),
   );
 });
 
 test("a line that names its function itself needs no heading", () => {
-  const go = { ...save, name: "go", full_name: "go", kind: "function" };
+  const go = { ...save, name: "go", inside: null, kind: "function" };
   const one = { ...go, line_start: 12, line_end: 12 };
   const result = found([
     hit(3, "function go(HIT) {", { symbol: go }),
@@ -95,7 +100,7 @@ test("a line that names its function itself needs no heading", () => {
     "  3-9: function go(HIT) {",
     "    5: HIT",
     "  12: const one = HIT;",
-    "  Store.save  20-9",
+    "  save  20-9  in Store",
     "    20: save(HIT) {",
   ]);
 });
@@ -124,14 +129,14 @@ test("a choice says how many lines there are, what is missing and how to get it"
       '12,345 lines in 67 files contain "HIT". Shown: 1. All: --limit -1. Narrower: --in <folder>.',
       "code: 12,000 lines in 60 files",
       "a.ts",
-      "  Store.save  3-9",
+      "  save  3-9  in Store",
       "    5: HIT",
       "    +7 more here: 6, 7, 8, 9, 10, …",
       "  not shown: 11,999 lines in 60 files: src/a 11,000, other folders 999",
       "",
       "other files: 345 lines in 7 files",
       "",
-      "Callers of a function: codemap impact <name> --in <file>",
+      "Callers: codemap impact <name> --in <file>",
     ),
   );
 });
@@ -219,20 +224,25 @@ test("no hit is an answer: how much was searched, what wasn't, and what to try",
     lines(
       'No line contains "HIT". Searched 1,234 text files, case-sensitive.',
       "In any case (-i): 2 lines in 1 file.",
-      "Not searched: 1 binary file; other Git repositories: lib/x.",
+      "",
+      "Not searched: 1 binary file, 1 repository (lib/x).",
     ),
   );
 });
 
-test("files that weren't searched are named, also beside hits", () => {
+test("what wasn't searched is said beside hits too, in one line", () => {
   const result = found([hit(1, "HIT")], {
     unparsed: ["a.ts"],
+    languages_without_functions: [".py", ".vue"],
     left_out: {
-      binary: 9,
+      binary: 1_234,
       repositories: ["lib/x"],
-      generated: ["1.js", "2.js", "3.js", "4.js"],
+      links: ["1", "2", "3", "4"],
+      pipes: ["pipe"],
+      generated: ["1.js", "2.js"],
       too_big: ["big.sql"],
       unreadable: ["locked"],
+      not_utf8: ["old.txt"],
       too_slow: ["slow.txt"],
     },
   });
@@ -240,12 +250,88 @@ test("files that weren't searched are named, also beside hits", () => {
     "a.ts  (syntax error: functions unknown)",
     "  1: HIT",
     "",
-    "Also in generated files: 1.js, 2.js, 3.js and 1 more",
-    "Not searched, too big: big.sql",
-    "Not searched, can't be read: locked",
-    "Not searched, the expression takes too long there: slow.txt",
+    "Functions are unknown in .py, .vue files.",
+    "Also in generated files: 1.js, 2.js",
+    "Not searched: 1,234 binary files, 1 repository (lib/x), 4 links out of the project (1, 2, 3 and 1 more), 1 pipe (pipe), 1 file over 20 MB (big.sql), 1 file that can't be read (locked), 1 file that isn't UTF-8 (old.txt), 1 file where the expression takes too long (slow.txt).",
   ]);
 });
+
+test("a test has its kind and its name, a long one is cut", () => {
+  const it = (name: string, line_start: number) => ({
+    ...save,
+    name,
+    kind: "it",
+    inside: null,
+    line_start,
+  });
+  const result = found([
+    hit(4, "HIT", { symbol: it("saves", 3) }),
+    hit(6, "HIT", { symbol: it("a".repeat(70), 5) }),
+    hit(7, "it(HIT", { symbol: it("saves again", 7) }),
+  ]);
+  expect(formatSearchResult(result, request).split("\n").slice(3)).toEqual([
+    '  it "saves"  3-9',
+    "    4: HIT",
+    `  it "${"a".repeat(50)}…"  5-9`,
+    "    6: HIT",
+    "  7-9: it(HIT",
+  ]);
+});
+
+test.each([
+  ["one hit in each file", [10_001]],
+  ["several hits in each file", [10_001, 10_002, 10_003]],
+])(
+  "a full answer without a limit stays below 10,000 characters: %s",
+  (_name, numbers) => {
+    const folder = "packages/features/some-long-name/another-folder/components";
+    const paths = Array.from(
+      { length: 200 },
+      (_, i) => `${folder}/${i}-folder/part/component-${i}`,
+    );
+    const files = SECTIONS.flatMap((section) =>
+      paths.map((path) => ({
+        path: `${section}/${path}.tsx`,
+        lines: numbers.length,
+        section,
+      })),
+    );
+    const hits = chooseHits(files, SECTIONS, undefined, ({ path, section }) =>
+      numbers.map((line) => ({
+        ...hit(line, `HIT${"a".repeat(127)}`),
+        file_path: path,
+        section,
+        cut: { column_start: 50, line_length: 5_000 },
+        symbol: {
+          ...save,
+          name: `useSomeLongFunctionName${line}`,
+          line_start: 9_000,
+          line_end: 20_000,
+        },
+      })),
+    );
+    const names = paths.slice(0, 9);
+    const text = formatSearchResult(
+      {
+        ...nothing,
+        lines: 1_200,
+        files: 600,
+        shown: hits.length,
+        sections: countSections(files, hits),
+        hits,
+        left_out: {
+          ...nothing.left_out,
+          binary: 294,
+          repositories: names,
+          generated: names,
+        },
+      },
+      request,
+    );
+    expect(hits.length).toBeGreaterThan(20);
+    expect(text.length).toBeLessThan(10_000);
+  },
+);
 
 test("a text that is only in generated files isn't called built from parts", () => {
   const { left_out } = nothing;

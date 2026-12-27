@@ -8,6 +8,7 @@ export interface PatternRequest {
 }
 
 export interface TextPattern {
+  isBeyondAscii: boolean;
   mayMatch(bytes: Buffer, decode: () => string): boolean;
   findIn(line: string): { start: number; end: number } | undefined;
 }
@@ -41,6 +42,9 @@ export function compilePattern({
     };
   });
   return {
+    isBeyondAscii: texts.some((text) =>
+      regex ? /[^\0-\x7F]|\\[pPux]/.test(text) : /[^\0-\x7F]/.test(text),
+    ),
     mayMatch: (bytes, decode) =>
       parts.some((part) =>
         part.bytes ? bytes.includes(part.bytes) : part.needed.test(decode()),
