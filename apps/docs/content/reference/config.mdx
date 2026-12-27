@@ -28,7 +28,7 @@ A setting that doesn't exist is an error, so that a typo in `gates` can't mean "
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `include` | Code, CSS, Markdown, JSON and other settings files | [Which files are read](#which-files-are-read) |
-| `excludeDirNames` | `node_modules`, `dist`, `build` and more | Names of folders to leave out |
+| `excludeDirNames` | `node_modules`, `dist`, `build` and more | [Names of folders to leave out](#leave-out-a-folder-that-git-tracks) |
 | `skipBundledFiles` | `true` | Leaves out minified code and bundled tools |
 | `tsconfigPath` | The nearest one of each file | [One `tsconfig.json` for all files](#where-imports-lead), or `null` for no aliases |
 | `entryFiles` | None | [Files that something loads without an import](#files-that-something-loads-without-an-import) |
@@ -88,9 +88,19 @@ By default these files are left out:
 - **Files that often hold passwords,** such as `.npmrc`, `.envrc`, `.bashrc` and `secrets.toml`.
 - **Symbolic links.**
 
-`excludeDirNames` replaces the list of folders. Your names also leave out files that Git tracks.
+### Leave out a folder that Git tracks
 
-What Codemap knows about each kind of file is in [Languages and limits](/start/languages-and-limits).
+If your repository contains built files in `dist`, name that folder in `excludeDirNames`:
+
+```json
+{ "excludeDirNames": ["node_modules", "dist"] }
+```
+
+Every folder with one of these names is left out then, also when Git tracks its files. The list replaces the default one. Folders that Git ignores stay out anyway, so you only name the others.
+
+[`codemap search`](/reference/cli#search) doesn't use the settings for files. It still finds a text in `dist`.
+
+What it reads in each kind of file is in [Languages and limits](/start/languages-and-limits).
 
 ## Where imports lead
 

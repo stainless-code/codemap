@@ -205,7 +205,7 @@ function argumentsOfTool(tool: string): string {
     .map(([argument, type]) =>
       type.safeParse(undefined).success
         ? `\`${argument}\``
-        : `**\`${argument}\`**`,
+        : `\`${argument}\` (required)`,
     )
     .join(", ");
 }
