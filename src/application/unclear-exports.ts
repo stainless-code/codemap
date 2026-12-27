@@ -63,7 +63,7 @@ WHERE s.is_exported = 1 AND s.kind NOT IN ('interface', 'type')
       SELECT 1 FROM module_object_uses u WHERE u.module = o.file_path AND u.name = o.name
     )
   )
-ORDER BY w.file_path, w.line_start`;
+ORDER BY w.file_path, w.line_start, w.module`;
 
 export function unclearExportsNotice(
   db: CodemapDatabase,
@@ -81,24 +81,27 @@ export function unclearExportsNotice(
   if (unit === undefined) return [];
   const valueOf = (wanted: string): QueryBindValue | undefined =>
     bindValues[params.findIndex(({ name }) => name === wanted)];
-  const unclear = readUserSql<UnclearExport>(db, UNCLEAR_EXPORTS_SQL, [
+  const offers = readUserSql<UnclearExport>(db, UNCLEAR_EXPORTS_SQL, [
     valueOf("path_prefix") ?? "",
     Number(unit === "function"),
     Number(valueOf("count_test_imports") === 0),
   ]);
-  if (unclear.length === 0) return [];
-  const count = (rows: readonly UnclearExport[]): number =>
-    new Set(rows.map(({ symbol_id }) => symbol_id)).size;
+  if (offers.length === 0) return [];
+  const unclear = [
+    ...Map.groupBy(offers, ({ symbol_id }) => symbol_id).values(),
+  ].map(([first]) => first!);
   const modules = [...Map.groupBy(unclear, ({ module }) => module)].sort(
-    ([, a], [, b]) => count(b) - count(a),
+    ([, a], [, b]) => b.length - a.length,
   );
-  const places = modules.slice(0, MAX_MODULES).map(([module, rows]) => {
+  const named = modules.slice(0, MAX_MODULES);
+  const places = named.map(([module, rows]) => {
     const { file_path, line_start } = rows[0]!;
-    return `${module} (${formatCount(count(rows))}) in ${file_path}:${line_start}`;
+    return `${module} (${formatCount(rows.length)}) in ${file_path}:${line_start}`;
   });
-  const more = modules.length - places.length;
-  const total = count(unclear);
+  const total = unclear.length;
+  const inOthers = total - named.flatMap(([, rows]) => rows).length;
+  const others = modules.length - named.length;
   return [
-    `${formatCount(total)} ${total === 1 ? `${unit} is` : `${unit}s are`} left out that may be unused. The code hands on the whole module as an object, so Codemap can't tell what is used of it: ${places.join(", ")}${more > 0 ? ` and ${formatCount(more)} more` : ""}.`,
+    `${formatCount(total)} ${total === 1 ? `${unit} is` : `${unit}s are`} left out that may be unused. The code hands on the whole module as an object, so Codemap can't tell what is used of it: ${places.join(", ")}${others > 0 ? ` and ${formatCount(inOthers)} in ${formatCount(others)} more ${others === 1 ? "module" : "modules"}` : ""}.`,
   ];
 }
