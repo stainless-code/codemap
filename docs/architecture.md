@@ -1176,8 +1176,8 @@ The number of files says little, because changed files are larger than the other
 | cal.com                   | 970           | 0.49           | 1.0                | 0.4          |
 | cal.com                   | 3,130         | 0.73           | 1.3                | 0.8          |
 | n8n (38,000)              | 500           | 0.06           | 0.4                | 0.2          |
-| n8n                       | 1,000         | 0.09           | 0.6                | 0.3          |
-| n8n                       | 2,900         | 0.21           | 3.4                | 0.6          |
+| n8n                       | 1,000         | 0.09           | 0.8                | 0.3          |
+| n8n                       | 2,900         | 0.21           | 3.6                | 0.6          |
 
 The larger the index, the sooner an update loses, because the pages it changes no longer fit into memory. So the largest project sets the limit. So the page cache of an update grows by 1 MB per changed file, up to 256 MB, and fewer pages are written twice.
 
