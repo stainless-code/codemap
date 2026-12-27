@@ -46,6 +46,7 @@ export const sidebar = [
     items: [
       "/reference/cli",
       "/recipes",
+      "/reference/own-recipes",
       "/concepts/schema-overview",
       "/guides/config",
       "/reference/gates",

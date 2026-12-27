@@ -36,6 +36,9 @@ const LANGUAGES = /\b(?:TypeScript|JavaScript|TS|JS)\b/;
 const UNCLEAR_WORDS =
   /\b(?:substrates?|envelopes?|blast[- ]radius|predicate-as-api|provenance|surfaces?|twins?|posture|blazing\w*|seamless\w*|powerful)\b/gi;
 
+/** Tables in a generated part come from files that the program ships, with rules of their own. */
+const GENERATED = /\{\/\* generated:[\s\S]*?\{\/\* end \*\/\}/g;
+
 const FENCE = /^( {0,3})(`{3,}|~{3,})([^\n]*)\n([\s\S]*?)^\1\2[ \t]*$/gm;
 
 export function headProblems(page: Page): string[] {
@@ -68,10 +71,11 @@ export function headProblems(page: Page): string[] {
 /** The text a reader sees as sentences: no code, link targets, components or directives. */
 function proseOf(body: string): string {
   return body
+    .replace(GENERATED, (part) => part.replace(/^\| .*$/gm, ""))
     .replace(FENCE, "")
     .replace(/^import .*$/gm, "")
     .replace(/^:::.*$/gm, "")
-    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<!--[\s\S]*?-->|\{\/\*.*?\*\/\}/g, "")
     .replace(/`[^`\n]*`/g, "code")
     .replace(/\]\([^)]*\)/g, "]")
     .replace(/<\/?[A-Za-z][^>]*>/g, "");
@@ -199,6 +203,14 @@ function recipeProblems(line: string, args: string[], recipes: Recipe[]) {
 }
 
 export function commandProblems(page: Page, cli: Cli): string[] {
+  const own = [
+    ...page.body.matchAll(/`\.codemap\/recipes\/([\w-]+)\.sql`/g),
+  ].map((match) => ({
+    id: match[1]!,
+    params: [...page.body.matchAll(/^ +- name: (\w+)$/gm)].map(
+      ([, name]) => name!,
+    ),
+  }));
   return commandLines(page.body).flatMap((line) => {
     const args = argumentsOf(line);
     const both = args.slice(0, 2).join(" ");
@@ -219,11 +231,66 @@ export function commandProblems(page: Page, cli: Cli): string[] {
     const unknown = (end === -1 ? args : args.slice(0, end))
       .flatMap((arg) => arg.match(/^--?[a-z][\w-]*/i) ?? [])
       .filter(
-        (option) => !GLOBAL_OPTIONS.has(option) && !mentions(help, option),
+        (option) =>
+          !GLOBAL_OPTIONS.has(option) &&
+          !NOT_IN_HELP[command ?? "codemap"]?.includes(option) &&
+          !mentions(help, option),
       )
       .map((option) => `"${command ?? "codemap"}" has no ${option}: ${line}`);
-    return [...unknown, ...recipeProblems(line, args, cli.recipes)];
+    return [
+      ...unknown,
+      ...recipeProblems(line, args, [...cli.recipes, ...own]),
+    ];
   });
+}
+
+/** Options that work and that `--help` doesn't name. Take one out when the help has it. */
+const NOT_IN_HELP: Record<string, string[]> = {
+  codemap: ["--with-clones"],
+  query: ["--ci"],
+};
+
+const optionsIn = (text: string): string[] =>
+  [...text.matchAll(/(?<![\w-])--?[a-z][\w-]*/gi)].map(([option]) => option);
+
+/** Every command has a heading, and below it every option of its help and no other. */
+export function referenceProblems(page: Page, cli: Cli): string[] {
+  const sections = new Map(
+    page.body
+      .split(/^## /m)
+      .slice(1)
+      .map((text) => [text.slice(0, text.indexOf("\n")), text]),
+  );
+  return [["codemap", cli.help] as const, ...cli.commands].flatMap(
+    ([name, help]) => {
+      if (PASS_ON_TO_QUERY.has(name) || name === "version") {
+        return page.body.includes(`\`codemap ${name}\``)
+          ? []
+          : [`doesn't name the command ${name}`];
+      }
+      const text = sections.get(name.split(" ")[0]!);
+      if (text === undefined) return [`no heading for the command ${name}`];
+      const known = [
+        ...[...help.matchAll(/^ {2}(-.*?)(?: {2,}|$)/gm)].flatMap((match) =>
+          optionsIn(match[1]!),
+        ),
+        ...(NOT_IN_HELP[name] ?? []),
+      ].filter((option) => !GLOBAL_OPTIONS.has(option));
+      const missing = known.filter((option) => !mentions(text, option));
+      const inHelp = (NOT_IN_HELP[name] ?? []).filter((option) =>
+        mentions(help, option),
+      );
+      return [
+        ...[...new Set(missing)].map(
+          (option) => `${name} doesn't name ${option}`,
+        ),
+        ...inHelp.map(
+          (option) =>
+            `the help of ${name} names ${option} now: take it out of NOT_IN_HELP`,
+        ),
+      ];
+    },
+  );
 }
 
 /** After an install into the project, the shell finds `npx codemap` and not `codemap`. */

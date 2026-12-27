@@ -23,7 +23,7 @@ codemap apply unused-imports --yes --force      # writes
 
 Without `--yes`, a terminal asks you first, and a script stops. A recipe whose rows need a look, such as `unused-imports`, also wants `--force`. The setting `apply.autoApplyRecipes` limits `--yes` to the recipes that it names.
 
-The recipes with edits are under [Apply / migrate](/recipes#apply--migrate). To look at the edits first, use `codemap query --recipe <id> --format diff`.
+The recipes with edits are under [Change code](/recipes#change-code). To look at the edits first, use `codemap query --recipe <id> --format diff`.
 
 ## From your own rows
 
@@ -89,7 +89,7 @@ codemap apply rename-preview \
 
 ## Rows with evidence
 
-A row from a gate, or from the file that [`codemap query --surface`](/reference/cli#query) writes, has a `signal_id` and an `evidence_hash`. `apply` then checks that the row still says the same about the current code:
+A row from a gate, or from the file that [`codemap query --surface`](/reference/cli#verify) writes, has a `signal_id` and an `evidence_hash`. `apply` then checks that the row still says the same about the current code:
 
 ```bash
 codemap query --recipe rename-preview --params old=helper,new=worker --surface surface.json

@@ -93,7 +93,7 @@ pass  Unused exports (error)  50 found, your limit is 60
   unimported-exports shows 50 of 367 rows. For the rest, raise the parameter row_limit (-1 for all) or pass a folder as path_prefix.
 ```
 
-A recipe of your own [names the value that shows all rows](/recipes#recipes-that-show-only-the-first-rows).
+A recipe of your own [names the value that shows all rows](/reference/own-recipes#show-only-the-first-rows).
 
 ### One cycle is one finding
 
@@ -118,7 +118,7 @@ With `introduced`, a cycle or group counts once, however many of its rows are ne
 - Type-only imports make no cycle.
 - With `all`, a cycle that splits in two counts as two.
 - The first copy of a function gives two rows, the copy and the original.
-- A recipe of your own can [group its rows](/recipes#recipes-with-several-rows-for-one-finding) too.
+- A recipe of your own can [group its rows](/reference/own-recipes#several-rows-for-one-finding) too.
 
 ## Limits come from the base branch
 

@@ -4,139 +4,154 @@ description: Every Codemap command with its options, its output and its exit cod
 sidebar:
   label: Commands
 search:
-  tags: ["reference", "cli"]
+  boost: 2
+  keywords: ["cli", "options", "flags", "exit codes", "help", "command line"]
+related:
+  - /recipes
+  - /guides/config
+  - /reference/mcp
 ---
 
-Live help always wins: `codemap --help` and `codemap <command> --help`. Digest below mirrors the published CLI surface.
+`codemap <command> --help` prints the options of your version. Commands that read the index build it when it is missing, and update it when files changed.
 
-## Index (default argv)
+| You want to | Command |
+| --- | --- |
+| Ask about your code | [`impact`](#impact), [`show`](#show), [`search`](#search), [`trace`](#trace), [`explore`](#explore), [`file`](#file) |
+| Check a change | [`affected`](#affected), [`changes`](#changes), [`gate`](#gate), [`pr-comment`](#pr-comment) |
+| Ask in SQL or with a recipe | [`query`](#query), [`recipes`](#recipes), [`schema`](#schema), [short names](#short-names-of-recipes) |
+| Change code | [`rename`](#rename), [`apply`](#apply) |
+| Load coverage | [`ingest-coverage`](#ingest-coverage) |
+| Connect agents and programs | [`agents`](#agents), [`mcp`](#mcp), [`serve`](#serve), [`context`](#context), [`skill` and `rule`](#skill), [`verify`](#verify) |
+| Look after the index | [`codemap`](#codemap), [`watch`](#watch), [`unlock`](#unlock) |
+
+These options work with every command: `--root <dir>` for another project folder, `--config <file>`, `--state-dir <dir>` for another folder than `.codemap`, and `--help`. `codemap version` prints the version.
+
+The exit code is 0 when a command did its work, also when it found nothing, and 1 after an error. The sections name what differs.
+
+## codemap
 
 ```bash
 codemap
 codemap --full
-codemap --files <paths…>           # targeted paths; partial if it starts from no index
-codemap --root <dir>
-codemap --config <path>
-codemap --state-dir <dir>
-codemap --with-clones
-codemap --with-churn-lines
-codemap version                 # also: --version / -V
-codemap unlock                  # clear stale index.lock
+codemap --files src/a.ts src/b.ts
 ```
 
-## query
+Without a command, it builds the index in `.codemap/index.db` or updates it. You rarely need this, because the other commands do it by themselves.
 
-Queries, recipes, and batches build a missing index and refresh it when indexed files change. A refresh uses incremental indexing when possible. A change to a resolver input — a `tsconfig.json`, a project file it inherits through `extends` or references, or a project `package.json` — rebuilds the index in full, because unchanged importers must be resolved again. Codemap reports the mode, file count, and elapsed time on stderr.
+| Option | Meaning |
+| --- | --- |
+| `--full` | Read every file again, for example after you reinstalled packages |
+| `--files <path>…` | Update only these files. Without an index, it then has only them |
+| `--with-clones` | Also find [copied code](/recipes#clones), until the setting `clones` changes |
+| `--with-churn-lines` | Also count [added and removed lines](/guides/config#git-history), until the setting `churn.lines` changes |
+| `--churn-since <ref>` | Count only commits after this one |
+| `--performance` | Print time and memory of each step, and the slowest files |
 
-With `--json` or `--format json`, SQL rows go to stdout as a JSON array in every index state. The indexing report is a single plain-text line on stderr, for example `Auto-indexed (incremental) 1 file(s) in 12ms.` `--files` takes paths relative to the project root or absolute ones; a path outside the project or a folder is an error, and nothing is indexed. These paths and those of the watcher are normalized to project-relative POSIX paths before comparison or storage; symbolic links and paths through them are skipped. Pass `--no-auto-index` to query the current index without refreshing it. Of `node_modules`, only the commands of declared packages are checked. For imports, run `codemap --full` after reinstalling packages.
+## watch
 
 ```bash
-codemap query --json "<SQL>"
-codemap query --json --recipe <id> [--params k=v,…]
-codemap query --ephemeral "<SQL>"           # in-memory index, nothing written
-codemap query --ephemeral --recipe <id>      # same recipes; ingested coverage absent
-codemap query --text <text> "SELECT … FROM hits"   # every line with the text, as a table
-codemap query --json --with-row-keys "<SQL>"
-codemap query --json --recipe <id> --surface <file>
-codemap recipes --json
-codemap query --print-sql <id> [--position [--params k=v,…]]
-codemap query --recipe <id> --position      # where each number stands in the project
-codemap query --recipe <id> --base <ref>    # and what it was at the merge base
-codemap query --recipe <id> [--params k=v,…] --print-plan
-codemap query --summary         # only the count, of cycles or groups where the recipe has them; null when it was not measured
-codemap query --changed-since <ref>
-codemap query --group-by directory|owner|package
-codemap query --save-baseline[=name]
-codemap query --baseline[=name]
-codemap query --baselines
-codemap query --drop-baseline <name>
-codemap query --format <fmt>
-codemap query --ci              # SARIF + non-zero on findings + quiet
+codemap watch
 ```
 
-`--text <text>` searches the files like `codemap search` and gives the SQL every line as the table [`hits`](#the-table-hits), for this one query. Give it more than once for several texts. `--regex`, `-i`, `-w` and `--in <path>` mean the same as for `search`. SQL that doesn't read `hits` is refused, and so is `--text` with `--recipe` or `--surface`: a recipe takes the text as a parameter, such as `find-text`. What wasn't searched is said on stderr.
+Keeps the index up to date while you edit, until you stop it. Other commands don't need it, and `codemap mcp` and `codemap serve` do it by themselves.
 
-`--position` and `--base <ref>` add columns to the rows of a recipe that measures something: `measured`, `position_pct` and `compared_with`, or `measured` and `base_value`. [Numbers with context](/recipes#numbers-with-context) defines them. They work with `--changed-since`, `--group-by` and `--params`, and with these formats: `text` and `json` have them as columns, `sarif`, `annotations` and `codeclimate` in the message (without the `null` ones), while `badge` only counts rows. GitLab tells `codeclimate` findings apart by their message, so there a finding counts as new when its position moves. The flags don't work with ad-hoc SQL, `--summary`, `--with-row-keys`, `--surface`, the baseline flags or `--print-plan`. `--base` keeps an index of the base commit in the state folder, so it can't run with `--ephemeral`.
+| Option | Meaning |
+| --- | --- |
+| `--debounce <ms>` | Wait until nothing changed for this time. Default: 250 |
+| `--quiet` | Print only the start and errors |
 
-`--with-row-keys` adds a `row_key` string to every row in a flat JSON result. By default, keys omit line and column positions and integer values in columns named `id` or ending in `_id` (case-insensitive). A `caller_scope` such as `run.$anon_4` is `run.$anon` in a key, because the number changes when a function is added above. A recipe can use an `identity:` block list in its Markdown frontmatter to choose specific result columns. Without one, a recipe that measures something uses the `path` and `name` columns of its `measure:` block, so a key never holds a measured number. Multiple rows can share a key by design. If your recipe needs to identify individual occurrences, declare an `identity` with stable result columns that distinguish each occurrence.
-
-`--surface <file>` writes a decision surface for the run: a versioned JSON artifact (`{"version": 1, "recipe", "params", "param_order", "index", "row_count", "rows"}`) listing every result row with a `signal_id`, an `evidence_hash`, its `row_key`, the row itself, and the `files` it cites with their `files.content_hash`. Stdout is unchanged — the artifact is additive. Use it when an agent will cite findings: cite by `signal_id`, and `codemap verify` (next) re-runs `recipe` with `params` in `param_order` on the current index to report each citation as valid or stale.
-
-- `signal_id` is `sig_` plus 32 hex chars of `sha256(recipe id, normalised params, row_key)`. Ad-hoc SQL has no recipe id, so its trimmed statement text stands in. Ids survive re-runs and line shifts, because `row_key` never includes positions.
-- `evidence_hash` is the sha256 of the row's cited columns plus `files.content_hash` for every path the row cites. Cited columns are the result columns minus line / column positions, volatile columns (`*_at`, `indexed_at`, `last_modified`, `run_count`, …), integer `id` / `*_id` columns, and the anchor columns (`signal_id`, `evidence_hash`, `row_key`). Positions are excluded so `signal_id` survives a move, but `evidence_hash` still tracks file bytes: inserting or removing lines changes the file's `content_hash`, so `evidence_hash` changes too. Editing cited content changes it the same way. Anchors are never evidence, which is what lets `apply` recompute a row's hash from the row itself — [Rows with evidence](/reference/apply#rows-with-evidence).
-- `params` is normalised: names sorted, values rendered as canonical strings, omitted optional params absent. Defaults are included. `param_order` lists the declared param names in the order the SQL's `?` placeholders bound — `verify` replays that order, so reordering a recipe's param declaration afterwards does not mis-bind.
-- `index` records `commit` (`git rev-parse HEAD`, empty when git is unavailable), `last_indexed_commit`, `schema_version`, and `index_fingerprint`. There is no timestamp and no file count, so re-running on an unchanged index rewrites byte-identical content.
-
-The file is written atomically (sibling temp file, then rename), and its parent directory is created when missing. `--surface` composes with `--recipe` / `--params`, ad-hoc SQL, `--changed-since`, `--with-row-keys`, and every output format. It refuses `--ephemeral`, `--summary`, `--group-by`, the baseline verbs (`--save-baseline`, `--baseline`, `--baselines`, `--drop-baseline`), `--print-plan`, and `--print-sql` — flags whose run would not match the artifact it wrote. Writing the surface under `<state-dir>/surfaces/` keeps it out of git and out of a git-backed index.
-
-`--ephemeral` answers from an in-memory SQLite database and writes nothing: no `<state-dir>/index.db`, no `-wal` / `-shm` sidecars, no `index.lock`, no `audit-cache/`, no `.gitignore`, no baselines, no recipe recency. The project is indexed into memory with the same schema, pragmas, settings, and recipes as a normal run, so rows are identical for everything the index pipeline rebuilds from source and git history; coverage that `codemap ingest-coverage` loaded into the persistent index is not in an ephemeral run, so coverage recipes report no measured coverage (for example, `exports-by-coverage` lists nothing). And it never reads or writes an existing persistent index, which is what makes `npx`-style first contact on any checkout safe. Recipes that can [answer without a full index](/recipes#answers-without-a-full-index), and `unused-imports` with a file, index only the files they need and print `Index coverage: partial — …` on stderr. Every other query prints that it needs the full index and indexes the whole project on each run, so persistent runs stay the default for repeated queries. It reports the work on stderr (`Ephemeral: indexed … in memory; nothing written to the state dir.`) and refuses flags it would have to ignore or that persist state: `--no-auto-index`, `--save-baseline`, `--baseline`, `--baselines`, `--drop-baseline`, `--print-plan`, `--print-sql`. Outcome aliases (`codemap most-imported`, `codemap deprecated`, …) accept it, since they pass query flags through.
-
-`--print-plan` (with `--recipe` and `--params`) prints the project files a scoped index would need for that run, without indexing and without executing the query. Symbol-anchored recipes list the files that declare the symbol plus one import hop out (importers and importees); without an index, the [by-name recipes](/recipes#answers-without-a-full-index) list only the files that contain the name; file-anchored recipes list the file, its imports, and its importers, or every file under a prefix param (`unused-imports` `in_file`); symlinked anchor files are skipped with a note; global recipes print `full` because their answer needs a complete index. A recipe whose `<id>.md` declares `plan_scope` walks a graph past that hop — `importers` (reverse `dependencies` closure), `calls`, or `ancestors` / `descendants` (`type-ancestors`, `type-descendants`) — and the plan follows it to the `plan_depth_param` value (one hop without the hint). With an existing index it reads `symbols` / `dependencies` / `calls` / `type_heritage`; with none, a usable one, or one that fails to open it says which state it found and whole-word text-scans the configured include set (file anchors resolve imports on disk). A graph walk needs persisted edges, so without a usable index those recipes print `full` with a note to index the repo first. It composes only with `--recipe`, `--params`, and `--json`, errors on missing required params, and writes nothing to `<state-dir>`.
-
-N statements, one bootstrap (MCP `query_batch`):
+## unlock
 
 ```bash
-echo '{"statements":["SELECT 1","SELECT COUNT(*) AS n FROM symbols"]}' \
-  | codemap query batch --stdin
-codemap query batch --file queries.json --summary --compact
+codemap unlock
 ```
 
-Outcome aliases (pass query flags through): `no-callers` (→ `exported-functions-without-callers`), `deprecated`, `boundaries`, `most-imported` (→ `fan-in`), `least-covered` (→ `exports-by-coverage`).
+Only one process writes to the index at a time. When it was killed, its lock can stay behind, and the next run says "Index already running". This command removes the lock. `--force` removes it also when the process still runs.
 
-## verify
-
-`codemap verify` checks that the findings a review cites are real and current. It re-runs the recipe recorded in a decision surface against the current index and reports every cited `signal_id`.
+## impact
 
 ```bash
-codemap verify --surface <file> --cite <signal_id>
-codemap verify --surface <file> --doc review.md
-codemap verify --surface <file> --cite <signal_id> --doc review.md --json
-codemap verify --surface <file> --doc review.md --no-auto-index
+codemap impact mutateElement --in packages/element/src/mutateElement.ts --direction up --depth 1
+codemap impact src/cache.ts
 ```
 
-A citation token is the `signal_id` itself: `sig_` plus 32 lowercase hex characters. Anywhere in a document counts — `` `sig_…` ``, `[codemap:sig_…]` and a bare id all scan — so a Markdown review needs no special format. An id glued to other letters (`xsig_…`) is not scanned; leave a word boundary before `sig_`. Most broken ids in the text — a truncated, lengthened, uppercased or mistyped `sig_` token — are reported `unknown` with `reason: "malformed"` instead of being skipped; ordinary words like `sig_made_up` are still ignored. Some broken ids can't be told from ordinary words, such as one cut to fewer than 8 characters after `sig_` or split by other punctuation, so always copy the whole id. `--cite` keeps its error for a malformed id. `--cite` and `--doc` compose, and an id cited twice is reported once.
+Who uses a function, class or file, and what it uses itself. Guide: [Who uses this, and what breaks if I change it?](/guides/who-uses-this).
 
-| Status    | Meaning                                                                                                                                                       |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `valid`   | The row is still returned and its `evidence_hash` is unchanged.                                                                                               |
-| `stale`   | The row is still returned, but its evidence changed — cited code was edited, or the file moved (a line shift rewrites the file, so its content hash changes). |
-| `unknown` | The id is malformed (`reason: "malformed"` — the token looks like an id but is not one), not in the surface (`reason: "not-in-surface"` — an invented id), or the re-run no longer returns it (`reason: "missing"`). |
+| Option | Meaning |
+| --- | --- |
+| `--direction <d>` | `up` for what uses it, `down` for what it uses, `both` (default) |
+| `--depth <N>` | How many steps to follow. Default: 3, and 0 for no limit |
+| `--in <path>` | The definition in this file or folder, when several have the name |
+| `--via <way>` | `calls`, `imports`, `dependencies` or `all`. Default: calls for a name, files for a path |
+| `--skip-via-base` | Leave out callers that only call an interface or a base class |
+| `--limit <N>` | At most N rows. Default: 500 |
+| `--summary` | Only the numbers |
+| `--json` | JSON, with all fields |
 
-Verify refreshes the index first, exactly like `query`; pass `--no-auto-index` to check against the index as it stands. Citations are re-run against the surface's own statement and recorded params, bound in the surface's recorded `param_order`, so an ad-hoc SQL surface is checked with the statement it was written from — a citation taken from a surface built from a _different_ statement is `unknown`. A multi-parameter surface without a recorded order is a config error (`2`) — regenerate it with `codemap query --surface`.
+`line_start` is where the caller is defined. For the line of each call, use the recipe [`find-call-sites`](/recipes#find-call-sites).
 
-`--json` prints `{"surface", "surface_version", "ok", "counts": {"total", "valid", "stale", "unknown"}, "citations": [...]}`. Each citation carries `signal_id`, `status`, and `sources`, plus `recipe_id` and `row_key` when the id was in the surface.
+### Is the list complete? \{#lookups--graphs\}
 
-Exit codes:
+`terminated_by` says how far to trust it:
 
-| Code | Meaning                                                                                                                                                     |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | Every citation is valid.                                                                                                                                    |
-| `1`  | At least one citation is `stale` or `unknown`.                                                                                                              |
-| `2`  | Usage or config error: bad flags, no citations, an unreadable or version-mismatched surface, params that no longer bind, or a recipe that cannot be re-run. |
+| Value | Meaning |
+| --- | --- |
+| `exhausted` | Codemap knows of no missing call |
+| `callers_may_be_missing` | `possible_calls` lists places to look at, such as `workflowService.delete()` on an object whose class Codemap can't tell |
+| `not_everything_checked` | No such call was found. `not_checked` says what could still hide one, for example a function that is passed on without a call |
+| `depth`, `limit` | The list ended at `--depth` or `--limit` |
 
-A `2` is never reported as a citation verdict — a broken surface must not look like an unverified review.
+Codemap never sees three kinds of calls: through a key (`x["run"]()`), on a module with a computed name (`import(name)`), and on an object passed as an interface that its class doesn't name.
 
-## recipes
+### Callers through a base class
+
+A row with `(via base)`, in JSON `via_base: true`, only calls an interface or a base class. The call may run another class. Rows without it come first.
+
+When more than 5 classes implement what a caller calls, the row says `(not followed)`. The list ends there, and `codemap impact` for that caller goes on.
+
+One guess has no mark: a name taken out of an object, as in `const { save } = useStore()`. It leads to the only function in the project with that name.
+
+## show
 
 ```bash
-codemap recipes
-codemap recipes "call sites"
-codemap recipes fan-out --json
+codemap show runQuery --source
+codemap show --query 'kind:function name:Auth% path:src/'
 ```
 
-Browse bundled and project-local recipes by category. A term matches the recipe ID or description without case sensitivity and shows parameters and an example command. Browsing and searching work before indexing.
+Where something is defined, with its parameters. The name has to be exact. If nothing has it, the exit code is 1.
 
-`--json` returns an array in recipe ID order with the same fields as the MCP and HTTP resource `codemap://recipes/{id}`. (`codemap://recipes` is a short list: id, one sentence and parameters.) The entries include category, example, SQL, any declared params, and the planner `anchor` (`symbol` / `file` / `global`). An empty search result returns `[]`.
+| Option | Meaning |
+| --- | --- |
+| `--source` | Also the code. `[STALE]` means that the file changed since it was read, `[MISSING]` that it is gone |
+| `--kind <kind>` | Only `function`, `class`, `const` and so on |
+| `--in <path>` | Only in this file or folder |
+| `--query <q>` | Search by parts, see below |
+| `--print-sql` | With `--query`: print the SQL and stop |
+| `--json` | JSON: `matches`, and `disambiguation` when there are several |
+
+`--query` takes any of these, separated by spaces: `kind:function`, `name:Auth%` where `%` stands for any characters, `path:src/auth/`, `in:src/**/*.ts`, and words that the name contains.
 
 ## search
 
 ```bash
-codemap search <text>… [--regex] [-i] [-w] [--in <path>] [--only code|tests|other] [-C <N>] [--limit <N>] [--json]
+codemap search localStorage
+codemap search 'Cannot read' 'Cannot find' --only code --in packages/core
 ```
 
 Every line with one of the texts, and the function it is in. Guide: [Find a text and the function it is in](/guides/search).
 
-It never builds or updates an index. An index makes it faster, and counts only for files that haven't changed since. Everything after `--` is a text, so `codemap search -- --with-tests` finds a text that starts with `-`. The exit code is 0, also when nothing was found, and 1 after an error.
+| Option | Meaning |
+| --- | --- |
+| `--regex` | The texts are JavaScript regular expressions |
+| `-i` | Any case |
+| `-w` | Whole words only |
+| `--in <path>` | A folder, a file, or a pattern such as `'*.vue'` |
+| `--only <section>` | `code`, `tests` or `other` |
+| `-C <N>` | N lines before and after each hit |
+| `--limit <N>` | At most N hits, -1 for all |
+| `--json` | The same hits as JSON |
+
+It never builds or updates an index. An index makes it faster, and counts only for files that haven't changed since. A text that starts with `-` goes after `--`, as in `codemap search -- --with-tests`. The exit code is 0, also when nothing was found, and 1 after an error.
 
 - **The answer stays short.** Up to 50 hits are all shown. Of more, you see up to 50 in code, 10 in tests and 10 in other files, and 3 per function. Without `--limit`, it has fewer than 10,000 characters. Lines that aren't shown are counted per folder.
 - **Tests** are files in a folder such as `test` or `__tests__`, or with a name such as `a.spec.ts`. With an index, it is every file with a test in it.
@@ -187,22 +202,45 @@ codemap query --text localStorage "
 
 The table exists for this one query and is never stored. `query batch` takes no text. For the lines alone there is the recipe `find-text`, which can also leave out a folder: `codemap query --recipe find-text --params text=localStorage,outside=src/data`.
 
-## Lookups & graphs
+## trace
 
 ```bash
-codemap show <name> [--kind …] [--in <path>] [--query '…'] [--source] [--print-sql]
-codemap impact <target> [--direction up|down|both] [--via …] [--depth N] [--in <file>] [--skip-via-base]
-codemap changes [--base <ref>] [--limit <N>] [--json]
-codemap affected [paths…] [--stdin] [--changed-since <ref>] [--test-glob-only] [--no-auto-index] [--json [--with-summary]]
-codemap trace --from <a> --to <b>
-codemap explore <name>… [--in <path>] [--depth N] [--kind …] [--budget-chars N]
+codemap trace --from initializeScene --to bumpVersion
 ```
 
-These commands, `codemap context` and `codemap file` build a missing index and update an outdated one before they answer, like `query`. Without an index, `show` by exact name indexes only the files that contain the name.
+The shortest way from one function to another, as JSON, with the code of each step. When `path` is empty, there is no way, or no such name.
 
-`terminated_by` says how far to trust the list of `codemap impact`. `exhausted`: codemap knows of no missing call. It doesn't see a call through a key (`x["run"]()`), on a module with a computed name (`import(name)`), or on an object that is passed as an interface its class doesn't name. `callers_may_be_missing`: `possible_calls` lists where to look, calls such as `workflowService.delete()` on an object whose class codemap can't tell. `not_everything_checked`: no such call was found, and `not_checked` says what could still hide one, for example a function that is passed on without a call.
+| Option | Meaning |
+| --- | --- |
+| `--from <name>`, `--to <name>` | Start and end. Both are required |
+| `--via <way>` | `calls`, `dependencies` (imports between files) or `all` (default) |
+| `--max-depth <N>` | At most N steps |
+| `--budget-chars <N>` | Room for the code, in characters |
+| `--compact` | JSON in one line |
 
-A row with `(via base)`, in JSON `via_base: true`, is a caller that only calls an interface or a base class, so the call may run another class. The rows without it come first. One guess is among them: a name taken out of an object, as in `const { save } = useStore()`, leads to the only function in the project with that name. When more than 5 classes implement what a caller calls, it is `(not followed)`: the walk ends there, and `codemap impact` for that caller goes on. `--skip-via-base` leaves all of these rows out.
+## explore
+
+```bash
+codemap explore bumpVersion
+```
+
+A function with its callers and what it calls, as JSON, with the code of as many as fit. When something was cut, `truncated` is true and the answer says how much. It takes several names.
+
+| Option | Meaning |
+| --- | --- |
+| `--in <path>` | Only definitions in this file or folder |
+| `--depth <N>` | How many calls to follow. Default: 1, and 0 for no limit |
+| `--kind <kind>` | Only neighbours of this kind |
+| `--budget-chars <N>` | Size of the answer in characters. Default: 18,000 to 45,000, by the size of the project |
+| `--compact` | JSON in one line |
+
+## file
+
+```bash
+codemap file src/db.ts
+```
+
+What is in one file, as JSON: its functions and types, imports, exports and coverage. `--compact` prints it in one line. A file that isn't in the index gives exit code 1.
 
 ## affected
 
@@ -216,9 +254,11 @@ The test files that import the changed files, directly or through others. Guide:
 
 Without a path, `--stdin` or `--changed-since`, it takes what you haven't committed. Paths can be written from the project folder, from the repository as `git diff --name-only` prints them, or absolute. Paths of other packages are ignored.
 
-| Command | MCP and HTTP | Default | Meaning |
+| Option | MCP and HTTP | Default | Meaning |
 | --- | --- | --- | --- |
-| paths, `--stdin`, `--changed-since` | `paths`, `changed_since` | `HEAD` | The changed files |
+| `<path>…` | `paths` | | The changed files |
+| `--stdin` | | | Read their paths from a pipe, one per line |
+| `--changed-since <ref>` | `changed_since` | `HEAD` | What changed since the branch left this commit, and what you haven't committed |
 | `--params test_glob=<glob>` | `test_glob` | | Which files are tests, in place of `*.test.*` and `*.spec.*`. Files that the index knows as tests count too |
 | `--test-glob-only` | `test_glob_only` | off | Only files that match the glob |
 | `--params max_depth=<n>` | `max_depth` | 50 | How many imports to follow. 0 gives only test files that changed |
@@ -275,6 +315,12 @@ codemap changes --base main --limit -1 --json
 
 What a branch changed, who uses it, how big it is, and which tests reach it. Guide: [What did this branch change?](/guides/changes). Over MCP and HTTP, the tool `changes` takes `base`, `limit` and `format` (`json` or `markdown`).
 
+| Option | Meaning |
+| --- | --- |
+| `--base <ref>` | The branch, tag or commit to compare with. Default: `HEAD`, so only what you haven't committed |
+| `--limit <N>` | Entries to list. Default: 30, -1 for all |
+| `--json` | JSON with every place of use, instead of Markdown |
+
 The change starts where the branch left `--base` and ends with the files on your disk. There is one entry for each function, class, component, type and constant at the top level of a file, and for each method. Declarations in test files aren't listed.
 
 | Fact | JSON | Meaning |
@@ -285,7 +331,7 @@ The change starts where the branch left `--base` and ends with the files on your
 | Other signature | `signature_changed` | Parameters, return type, type parameters or base class differ |
 | Uses | `used_in` | Files that call or name it, without tests and imports. `files_outside_change` counts those that the change doesn't touch. `through` names the base class or interface whose uses count too |
 | Possible uses | `possible_uses` | Calls of that name on an unknown class, or files that take the whole module |
-| Size | `lines`, `cognitive_complexity` | Before and now. `position_pct` is the [part of all functions](/recipes#numbers-with-context) with a smaller value |
+| Size | `lines`, `cognitive_complexity` | Before and now. `position_pct` is the [part of all functions](#numbers-with-context) with a smaller value |
 | Tests | `used_in.test_files`, `nearest_test` | Tests that use it, or else the test with the shortest way of imports to its file |
 | Coverage | `coverage_pct` | From a [coverage report](/guides/coverage-churn), else `null` |
 | Exports | `export`, `package_entries` | Whether its file exports it, and which entries of a package do |
@@ -335,7 +381,146 @@ A use of an export is any place that names it, also in its own file or in an imp
 
 Some are missing from this list: a name whose last use was `(await import("./lib")).name`, a name that passes through two `export *` as a namespace, and a use that breaks because another file moved.
 
-## Saved lists
+## gate
+
+```bash
+codemap gate --list
+codemap gate --base origin/main
+codemap gate --base origin/main --format markdown
+codemap gate --init --write
+```
+
+Checks the gates of your config and ends with exit code 1 when one with the level `error` is over its limit. `--base` takes gates and limits from the base branch.
+
+| Option | Meaning |
+| --- | --- |
+| `--base <ref>` | Compare with the commit where the branch left this one |
+| `--list` | Name the gates and run nothing |
+| `--json`, `--format <format>` | Print it as `json`, `sarif`, `annotations` or `markdown` |
+| `--no-auto-index` | Read the index as it is |
+| `--init`, `--write` | Show two gates to start with, and add them |
+
+How to set it up: [Fail a pull request](/guides/gates). Fields, counting, exit codes and the JSON: [Gate settings](/reference/gates).
+
+## pr-comment
+
+```bash
+codemap changes --base origin/main --json > /tmp/changes.json
+codemap gate --base origin/main --json > /tmp/gates.json
+codemap pr-comment /tmp/gates.json /tmp/changes.json
+```
+
+Writes one Markdown comment from the reports of `changes`, `gate`, or any command with `--format sarif`. `-` reads one from a pipe. The comment always [fits in a GitHub comment](/reference/github-action#length-of-the-comment).
+
+`--json` prints `{markdown, is_empty}`. `is_empty` is true when the reports say nothing about the change.
+
+## query
+
+```bash
+codemap query "SELECT path, line_count FROM files ORDER BY line_count DESC LIMIT 5"
+codemap query --recipe find-call-sites --params callee=createClient
+```
+
+Runs your SQL on [the tables](/concepts/schema-overview), or one of the [recipes](/recipes). SQL can only read. It gives all rows unless you write a `LIMIT`.
+
+| Option | Meaning |
+| --- | --- |
+| `--recipe <id>`, `-r` | A recipe instead of SQL |
+| `--params <name>=<value>` | Its parameters, separated by commas or repeated |
+| `--json` | The rows as a JSON array |
+| `--format <format>` | Another [output format](/reference/formats). `--badge-style` belongs to `badge` |
+| `--ci` | SARIF, and exit code 1 when there is a row, or when the data for the question is missing |
+| `--summary` | Only the number of rows, or of cycles and groups where the recipe counts those |
+| `--changed-since <ref>` | Only rows in files that changed since this commit |
+| `--group-by <mode>` | Rows by `directory`, `owner` (from `CODEOWNERS`) or `package` |
+| `--position`, `--base <ref>` | [Numbers with context](#numbers-with-context) |
+| `--save-baseline`, `--baseline` | [Saved lists](#saved-lists), also `--baselines` and `--drop-baseline` |
+| `--text <text>` | Search the files and read the lines from the table [`hits`](#the-table-hits). `--regex`, `-i`, `-w` and `--in` as for `search` |
+| `--ephemeral` | [Write nothing](#write-nothing) |
+| `--no-auto-index` | Read the index as it is, and build none |
+| `--surface <file>` | [Rows that a review can cite](#verify) |
+| `--with-row-keys` | Add `row_key`, which says [what makes a row the same](/reference/own-recipes#which-rows-are-the-same) |
+| `--print-sql <id>` | Print the SQL of a recipe and stop |
+| `--print-plan` | Name the files that the recipe needs, and stop |
+
+Messages go to stderr, so stdout has only the rows.
+
+### Numbers with context
+
+"240 lines" says little. `--position` says where a number stands in this project, and `--base <ref>` what it was before your change:
+
+```bash
+codemap query --recipe large-functions --position --base main --changed-since main --json
+```
+
+```json
+[{ "name": "handler", "file_path": "src/booking.ts", "body_line_count": 240, "measured": "body_line_count",
+   "position_pct": 99.2, "compared_with": "2431 functions outside tests", "base_value": 200 }]
+```
+
+This function is longer than 99.2 % of the 2431 functions outside tests. It had 200 lines where the branch left `main`. Other columns are left out here.
+
+| Column | Meaning |
+| --- | --- |
+| `measured` | The name of the measured column |
+| `position_pct` | The part of all compared things with a smaller value, rounded down to one decimal. The smallest value has 0, and no value reaches 100 |
+| `compared_with` | What was compared, and how many |
+| `base_value` | The value where the branch left the ref |
+
+- **Everything that the recipe can list is compared,** whatever `row_limit` or `path_prefix` you pass. Tests and other code are compared apart.
+- **With fewer than 20 things** there is no position, and `compared_with` says why.
+- **`base_value` is `null`** when the thing wasn't there under this path and name, or when its file has two of that name.
+- **`--base` is refused** for recipes that read coverage or Git history, because Codemap has both for the current code only. It is also refused when a setting that decides what counts was different there.
+
+It works with these recipes:
+
+{/* generated: measured */}
+
+[`churn-complexity`](/recipes#churn-complexity), [`exports-by-coverage`](/recipes#exports-by-coverage), [`fan-in`](/recipes#fan-in), [`fan-out`](/recipes#fan-out), [`files-by-coverage`](/recipes#files-by-coverage), [`files-by-duplicated-tokens`](/recipes#files-by-duplicated-tokens), [`files-largest`](/recipes#files-largest), [`functions-by-cognitive-complexity`](/recipes#functions-by-cognitive-complexity), [`large-functions`](/recipes#large-functions), [`symbols-by-crap-score`](/recipes#symbols-by-crap-score)
+
+{/* end */}
+
+### Actions of a recipe
+
+Some recipes say what to do with a row: open it, review it, or run a command. These `actions` come once per answer, on stderr:
+
+```bash
+codemap query --recipe find-import-sites --params imported_name=useState --json 2> notes.txt | jq '.[].file_path'
+sed -n 's/^@codemap\/actions //p' notes.txt | jq '.[].command'
+```
+
+In a `command`, `{{row.source}}` stands for the column `source` of the row. Words in capitals such as `NEW_SOURCE` are yours to choose.
+
+With `--group-by`, `--baseline`, `codemap gate --json` and `codemap affected --json --with-summary`, the actions are the key `actions` of the object instead.
+
+### Write nothing
+
+`--ephemeral` keeps the index in memory and writes nothing into your project. It doesn't read an index either, so each question reads the files again, and loaded coverage isn't there.
+
+It doesn't go together with `--no-auto-index`, `--print-sql`, `--print-plan` and the options for saved lists.
+
+### Answers without a full index
+
+In a project without an index, some questions need only the files that contain the name. Codemap then reads only these, and says so on stderr:
+
+```text
+Index coverage: partial — 3 of 5210 files indexed (scoped to usePermissions).
+```
+
+These are `codemap show <name>`, `codemap affected`, the recipe `unused-imports` with `in_file`, and `find-references`, `find-call-sites`, `find-import-sites` without `module`, and `find-jsx-usages`. The rows are the same as with a full index.
+
+The first question that needs the whole project builds the full index. `--print-plan` names the files without reading them, or says `full`.
+
+### Several queries at once
+
+```bash
+echo '{"statements":["SELECT 1","SELECT COUNT(*) AS n FROM symbols"]}' | codemap query batch --stdin
+codemap query batch --file queries.json --summary
+```
+
+A statement can also be an object with `sql`, `summary`, `changed_since` and `group_by`. For all of them at once, use the options `--summary` or `--no-summary`, `--changed-since`, `--group-by` and `--compact`.
+
+### Saved lists
 
 A saved list (a baseline) is a copy of the rows that a query gives now. It is stored in the index, and it survives `--full` and new versions of Codemap. Guide: [Without a commit](/guides/changes#without-a-commit).
 
@@ -357,7 +542,7 @@ codemap query --json --summary --baseline=before-files "SELECT path FROM files" 
 
 Over MCP and HTTP: `save_baseline`, `list_baselines`, `drop_baseline`, and the argument `baseline` of `query` and `query_recipe`.
 
-## The index of a base commit
+### The index of a base commit
 
 `gate --base`, `changes --base` and `query --base` need an index of the base commit. The first run copies your index and updates the files that differ in the copy. Your own index stays as it is. Later runs with the same commit read the result from `.codemap/audit-cache/`.
 
@@ -369,64 +554,189 @@ Codemap indexes the base commit from nothing, which takes as long as a full inde
 
 Both sides are read with the settings of your working tree, except by `gate`.
 
-## Resource twins
-
-Same JSON as MCP / HTTP resources:
+## recipes
 
 ```bash
-codemap file <path>             # → codemap://files/{path}
-codemap schema                  # → codemap://schema
+codemap recipes
+codemap recipes unused
+codemap recipes fan-out --json
 ```
 
-## apply, rename, ingest-coverage
+Lists the [recipes](/recipes), yours too. A word searches in id and description, and shows the parameters and an example. `--json` has everything, also the SQL and the full text.
 
-Guides: [Rename a function](/guides/rename) and [Find complex code that no test reaches](/guides/coverage-churn). The rows of `apply`: [Apply edits from rows](/reference/apply).
+## schema
 
 ```bash
-codemap apply <recipe> --params … [--dry-run|--yes] [--force]
-codemap apply <recipe> --yes --until-empty [--max-passes N]
-codemap apply <recipe> --yes --commit "<msg>"
-codemap apply --rows - --yes
-codemap rename <old> <new> [--define-in <file> [--define-line <n>]] [--kind …] [apply flags…]
-codemap ingest-coverage <path> [--runtime] [--json]
-codemap pr-comment <report>... [--json]
+codemap schema --compact | jq -r '.[] | select(.name == "calls") | .ddl'
 ```
 
-`codemap rename` is `codemap apply rename-preview` with a shorter form. `--in-file <prefix>` only leaves out changes in other files.
+The [tables of the index](/concepts/schema-overview) as `CREATE TABLE` statements, in JSON. `--compact` prints it in one line.
 
-`codemap ingest-coverage` reads Istanbul JSON and LCOV by the ending of the file, and a folder of V8 reports with `--runtime`. The index has to exist. Paths in the report can be written from the project folder, from the repository, or absolute. `unmatched_files` counts files that aren't in the index. When none belongs to the project, nothing is loaded, and the answer says so.
+## Short names of recipes
 
-`codemap pr-comment` writes one Markdown comment from the output of `codemap changes --json`, `codemap gate --json` or a command with `--format sarif`. `-` reads from stdin. The comment has the reports in the given order and [fits in a GitHub comment](/reference/github-action#length-of-the-comment). `--json` prints `{markdown, is_empty}`: `is_empty` is `true` when the reports say nothing about the change.
+| Command | Recipe |
+| --- | --- |
+| `codemap boundaries` | `rule-violations` with `kind=boundary` |
+| `codemap deprecated` | `deprecated-symbols` |
+| `codemap no-callers` | `exported-functions-without-callers` |
+| `codemap most-imported` | `fan-in` |
+| `codemap least-covered` | `exports-by-coverage` |
 
-## gate
+They take the options of `query`, for example `codemap boundaries --ci`.
+
+## verify
 
 ```bash
-codemap gate --list
-codemap gate --base origin/main
-codemap gate --base origin/main --format markdown
-codemap gate --init --write
+codemap query --recipe unimported-exports --surface rows.json
+codemap verify --surface rows.json --cite <signal_id>
+codemap verify --surface rows.json --doc review.md
 ```
 
-Checks the gates of your config and ends with exit code 1 when one with the level `error` is over its limit. `--base` takes gates and limits from the base branch. The formats are `json`, `sarif`, `annotations` and `markdown`. `--init` shows two gates to start with, and `--write` adds them.
+Checks that a finding in a review exists and is still true. `--surface` of `query` saves the rows with a `signal_id` for each. A review names these ids, and `verify` asks the same question again.
 
-How to set it up: [Fail a pull request](/guides/gates). Fields, counting, exit codes and the JSON: [Gate settings](/reference/gates).
+| Option | Meaning |
+| --- | --- |
+| `--surface <file>` | The file that `query --surface` wrote. Required |
+| `--cite <signal_id>` | An id to check. Repeat it for more |
+| `--doc <path>` | A text in which it finds the ids by itself |
+| `--json` | `{surface, surface_version, ok, counts, citations}` |
+| `--no-auto-index` | Check against the index as it is |
 
-## Agents & transports
+| Status | Meaning |
+| --- | --- |
+| `valid` | The row is there, and what it is based on is unchanged |
+| `stale` | The row is there, but its file changed since |
+| `unknown` | `reason` says why: `missing` (the row is gone), `not-in-surface` (never was in the file) or `malformed` (a broken id) |
+
+The exit code is 0 when all are valid, 1 when one isn't, and 2 when the check itself couldn't run.
+
+An id is `sig_` and 32 characters. Copy it whole: Codemap reports most broken ones as `unknown`, but it can't tell a very short rest from an ordinary word.
+
+### The file of `--surface`
+
+It is JSON with `version`, `recipe`, `params`, `param_order`, `index`, `row_count` and `rows`. Each row has:
+
+- **`signal_id`:** made of the recipe, its parameters and [what makes the row the same](/reference/own-recipes#which-rows-are-the-same). It stays the same when only the line moves.
+- **`evidence_hash`:** made of the row's values and the content of the files it names. It changes with every edit of these files.
+- **`files`:** those files, each with its hash.
+
+With the same index, the same command writes the same bytes. Keep the file in `.codemap/surfaces/` or outside of the project. It doesn't go together with `--ephemeral`, `--summary`, `--group-by` and saved lists.
+
+## rename
 
 ```bash
-codemap agents install [--detect] [--agent <ids>] [--mcp [--print]]
-codemap agents install --dir <folder>
-codemap agents status [--dir <folder>]
-codemap agents uninstall [--dir <folder>]
-codemap skill [<topic> | --full]
-codemap rule
-codemap mcp [--no-watch]
-codemap serve [--port N] [--host …] [--token …] [--no-watch]
-codemap watch [--debounce ms] [--quiet]
-codemap context [--compact] [--for "<intent>"]
+codemap rename saveAsJSON saveJSON --dry-run
+codemap rename saveAsJSON saveJSON --yes
 ```
 
-`codemap skill` prints the topic index; `codemap skill <topic>` prints one topic; `codemap skill --full` prints the complete skill. `codemap rule` prints the full rule.
+Renames a function, class, type or constant in the whole project. Guide: [Rename a function in the whole project](/guides/rename).
 
-`codemap agents status` exits with code `1` unless everything is there and up to date. `codemap agents install` and `codemap agents uninstall` exit with code `1` when they keep a file as it is, and say why.
+| Option | Meaning |
+| --- | --- |
+| `--define-in <file>` | The definition in this file, when several files have the name |
+| `--define-line <N>` | The one on this line, when the file has several |
+| `--kind <kind>` | Only a `function`, `class` and so on |
+| `--in-file <prefix>` | Leave out changes in other files |
+| `--params <name>=<value>` | The parameters of [`rename-preview`](/recipes#rename-preview), such as `include_tests=false` |
 
+It is a short form of `codemap apply rename-preview` and takes the options of `apply`.
+
+## apply
+
+```bash
+codemap apply unused-imports --dry-run
+codemap apply unused-imports --yes --force
+```
+
+Writes edits into your files, from [a recipe](/recipes#change-code) or from your own rows. How it checks them: [Apply edits from rows](/reference/apply).
+
+| Option | Meaning |
+| --- | --- |
+| `--params <name>=<value>` | Parameters of the recipe |
+| `--rows <file>` | Edits from a JSON file instead, or `-` for a pipe |
+| `--dry-run` | Check and write nothing |
+| `--yes` | Write without asking. Required when nobody can answer |
+| `--force` | Also for a recipe that isn't marked as safe |
+| `--until-empty` | Repeat until the recipe has no more rows, at most `--max-passes` times (default 10) |
+| `--commit "<message>"` | Commit the changed files. Refused when one of them has changes of yours |
+| `--json` | The result as JSON |
+
+When a file isn't as the row says, it writes nothing and the exit code is 1.
+
+## ingest-coverage
+
+```bash
+codemap ingest-coverage coverage/coverage-final.json
+```
+
+Loads a coverage report into the index. The index has to exist. Guide: [Find complex code that no test reaches](/guides/coverage-churn).
+
+It reads Istanbul JSON (`coverage-final.json`), LCOV (`lcov.info`), a folder with one of them, and with `--runtime` a folder of `NODE_V8_COVERAGE`. `--json` prints how many files and functions it loaded. `unmatched_files` counts files of the report that aren't in the index. When none belongs to the project, nothing is loaded.
+
+## agents
+
+```bash
+codemap agents install --detect --mcp
+codemap agents status
+codemap agents uninstall
+```
+
+Tells coding agents about Codemap. Guide: [Set up Codemap for your agent](/agents).
+
+| Option of `install` | Meaning |
+| --- | --- |
+| `--detect` | For each tool that is set up in this project |
+| `--agent <ids>` | For these tools: `claude-code`, `cursor`, `copilot`, `gemini`, `codex`, `agents-md` |
+| `--mcp` | Also the MCP server. `--print` shows the entries and writes nothing |
+| `--dir <folder>` | Only into this skills folder. Also for `status` and `uninstall` |
+
+`status` ends with exit code 1 unless everything is there and up to date. `install` and `uninstall` do when they leave a file alone because you changed it.
+
+## mcp
+
+```bash
+codemap mcp
+```
+
+Starts the MCP server for an agent, on stdin and stdout. The agent starts it, so you rarely do. [Its tools](/reference/mcp).
+
+`--no-watch` stops it from following your edits, and `--debounce <ms>` is the time without a change before it updates the index (default 250).
+
+## serve
+
+```bash
+codemap serve --port 9000 --token "$(openssl rand -hex 32)"
+```
+
+Offers the same tools over HTTP. [Routes and examples](/reference/mcp#over-http).
+
+| Option | Meaning |
+| --- | --- |
+| `--host <ip>` | Address to listen on. Default: `127.0.0.1`, only your machine |
+| `--port <N>` | Default: 7878 |
+| `--token <secret>` | Every request needs `Authorization: Bearer <secret>`, except `GET /health`. Required for a `--host` that others can reach |
+| `--no-watch`, `--debounce <ms>` | As for `mcp` |
+
+## context
+
+```bash
+codemap context
+codemap context --for "refactor the auth module"
+```
+
+An overview of the project for an agent, as JSON: languages, the most imported files, notes such as TODO, and the recipes.
+
+| Option | Meaning |
+| --- | --- |
+| `--for "<task>"` | Also name the recipes that fit the task |
+| `--compact` | Only the short part, in one line |
+| `--include-snippets` | One line of code for the most imported files |
+| `--no-codebase-map` | Leave out `map_id` and `codebase_map` |
+
+## skill
+
+`codemap skill` prints the topics of the text for agents, `codemap skill <topic>` one of them, and `codemap skill --full` all.
+
+## rule
+
+`codemap rule` prints a short text for the rules file of an agent, as Markdown.

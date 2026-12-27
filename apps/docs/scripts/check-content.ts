@@ -20,10 +20,12 @@ import {
   linksIn,
   nextVersion,
   proseProblems,
+  referenceProblems,
   runnerProblems,
   versionProblems,
 } from "./content-rules";
-import type { Cli, Page, Recipe } from "./content-rules";
+import type { Cli, Page } from "./content-rules";
+import { withGeneratedParts } from "./generated";
 
 /** Pages from before the rework (#775): their problems are warnings. Take a page out as soon as it has none. */
 const NOT_REWRITTEN = new Set([
@@ -31,9 +33,7 @@ const NOT_REWRITTEN = new Set([
   "/concepts/schema-overview",
   "/guides/config",
   "/guides/programmatic",
-  "/recipes",
   "/reference/api",
-  "/reference/cli",
   "/reference/formats",
   "/reference/mcp",
 ]);
@@ -167,17 +167,7 @@ function checkUnique(field: "title" | "description"): void {
   }
 }
 
-function checkCatalog(recipes: Recipe[]): void {
-  const { body } = pages.find((page) => page.route === "/recipes")!;
-  const listed = new Set(
-    [...body.matchAll(/^\| `([a-z-]+)`/gm)].map((match) => match[1]!),
-  );
-  const missing = recipes.filter(({ id }) => !listed.has(id));
-  if (missing.length > 0) {
-    report("/recipes", [
-      `recipes that aren't in the catalog: ${missing.map(({ id }) => id).join(", ")}`,
-    ]);
-  }
+function checkSettings(): void {
   const settings = pages.find((page) => page.route === "/guides/config")!;
   const unnamed = Object.keys(codemapUserConfigSchema.shape).filter(
     (name) => !new RegExp(`[\`"]${name}\\b`).test(settings.body),
@@ -196,7 +186,14 @@ const guides = sidebar.find((group) => group.label === "Guides")!.items;
 checkNavigation();
 checkUnique("title");
 checkUnique("description");
-checkCatalog(cli.recipes);
+checkSettings();
+report(
+  "/reference/cli",
+  referenceProblems(
+    pages.find((page) => page.route === "/reference/cli")!,
+    cli,
+  ),
+);
 for (const page of pages) {
   report(page.route, [
     ...headProblems(page),
@@ -204,6 +201,9 @@ for (const page of pages) {
     ...commandProblems(page, cli),
     ...runnerProblems(page),
     ...versionProblems(page, next),
+    ...(withGeneratedParts(page.body) === page.body
+      ? []
+      : ["a generated part is old: run `bun run docs:generate`"]),
   ]);
   const words = guideWords(page);
   if (guides.includes(page.route) && words > GUIDE_WORDS) {
