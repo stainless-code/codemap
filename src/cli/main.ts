@@ -747,6 +747,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       surface: parsed.surface,
       position: parsed.position,
       base: parsed.base,
+      search: parsed.search,
     });
     return;
   }

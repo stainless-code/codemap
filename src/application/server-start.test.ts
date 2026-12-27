@@ -621,7 +621,7 @@ describe("limits and edge cases of a server", () => {
   ] as const)("%s rebuilds or refuses an old index", async (name, run) => {
     init();
     await fullIndex();
-    handleSaveBaseline({ name: "keep", sql: "SELECT 1 AS n" }, root);
+    await handleSaveBaseline({ name: "keep", sql: "SELECT 1 AS n" }, root);
     await writeOldIndex();
     const reply = await withAnyIndex(name, run);
     expect(schemaVersion()).not.toBe("40");

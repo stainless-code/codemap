@@ -135,6 +135,7 @@ const PARAMS: Record<string, Record<string, string>> = {
     name: "price",
     file_path: "packages/lib/src/index.ts",
   },
+  "find-text": { text: "price" },
   "importers-of-file": { target: "packages/web/shop.ts" },
   "migrate-deprecated": { symbol: "price", replacement: "cost" },
   "migrate-import-source": { old_source: "@acme/lib", new_source: "lib" },

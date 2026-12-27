@@ -72,7 +72,7 @@ export async function ensureEphemeralIndexInOperation(): Promise<IndexResult | n
 
 export async function runScopedEphemeralInOperation(
   scope: PreparedQueryScope,
-  read: (run: ScopedIndexRun) => void,
+  read: (run: ScopedIndexRun) => Promise<void>,
 ): Promise<boolean> {
   assertEphemeralMode("runScopedEphemeral");
   if (peekEphemeralDatabase() !== null) return false;
@@ -80,7 +80,7 @@ export async function runScopedEphemeralInOperation(
     const run = await applyScopedIndex(scope);
     if (run === undefined) return false;
     markEphemeralIndexBuilt(getEphemeralDatabase());
-    read(run);
+    await read(run);
     return true;
   } finally {
     closeEphemeralDatabase();

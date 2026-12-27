@@ -20,6 +20,7 @@ import { pathRealpathEscapesProjectRoot } from "../path-containment";
 import { toProjectPath } from "../repo-paths";
 import { includeMatcher } from "./git-tree";
 import { listGitFiles } from "./index-engine";
+import type { SearchRequest } from "./text-search";
 
 export type SearchSection = "code" | "tests" | "other";
 
@@ -49,13 +50,17 @@ export function isCode(path: string): boolean {
 
 export function listSearchFiles(
   config: ResolvedCodemapConfig,
-  inPath: string | undefined,
+  { inPath, files: given }: Pick<SearchRequest, "inPath" | "files">,
 ): string[] {
   const { root } = config;
-  const files = [...(listGitFiles(root) ?? listFolder(config, ""))].sort();
+  const files = [
+    ...(given ?? listGitFiles(root) ?? listFolder(config, "")),
+  ].sort();
   if (inPath === undefined) return files;
   const wanted = keepFilesIn(root, files, toProjectPath(root, inPath));
-  if (wanted.length === 0) throw new Error(`No files in "${inPath}".`);
+  if (wanted.length === 0 && given === undefined) {
+    throw new Error(`No files in "${inPath}".`);
+  }
   return wanted;
 }
 

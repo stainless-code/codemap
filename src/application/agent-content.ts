@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { resolveAgentsTemplateDir } from "../agents-template-path";
-import { createTables } from "../db";
+import { createTables, HITS_DDL } from "../db";
 import { openCodemapDatabase } from "../sqlite-db";
 import { listQueryRecipeCatalog } from "./query-recipes";
 import { stripSurroundingQuotes } from "./recipes-loader";
@@ -266,11 +266,12 @@ function renderSchemaSection(): string {
   } finally {
     db.close();
   }
+  rows.push({ name: "hits", sql: HITS_DDL });
   const lines: string[] = [];
   lines.push("## Schema reference (auto-generated)");
   lines.push("");
   lines.push(
-    "Every table in `.codemap/index.db`. Sourced from the live `createTables()` DDL in `src/db.ts`; rendered at assembly time (`codemap skill --full` / `codemap skill <topic>` every call; MCP/HTTP skill resources memoize per server process).",
+    "Every table in `.codemap/index.db`, and last the temporary table `hits`. Sourced from the live `createTables()` DDL in `src/db.ts`; rendered at assembly time (`codemap skill --full` / `codemap skill <topic>` every call; MCP/HTTP skill resources memoize per server process).",
   );
   lines.push("");
   for (const r of rows) {

@@ -67,6 +67,44 @@ Up to 50 hits are all shown. Of more, you see up to 50 in code, 10 in tests and 
 175 lines in 103 files contain "localStorage". Shown: 70. All: --limit -1. Narrower: --in <folder>.
 ```
 
+## All hits in SQL
+
+`codemap query --text` searches in the same way and gives your SQL every line as the table `hits`. So you can join the lines with everything in the index: symbols, files, [coverage](/guides/coverage-churn), Git history.
+
+```bash
+codemap query --text localStorage "SELECT file_path, line_start, symbol_name, text FROM hits"
+codemap query --text localStorage "
+  SELECT h.file_path, h.line_start, s.name, c.coverage_pct
+  FROM hits h
+  JOIN symbols s ON s.id = h.symbol_id
+  LEFT JOIN coverage c ON c.file_path = s.file_path AND c.name = s.name AND c.line_start = s.line_start
+  WHERE h.section = 'code'"
+codemap query --text localStorage "
+  SELECT h.file_path, count(*) AS lines, f.commit_count
+  FROM hits h JOIN file_churn f USING (file_path)
+  GROUP BY h.file_path ORDER BY f.commit_count DESC"
+```
+
+| Column | Holds |
+| --- | --- |
+| `file_path`, `line_start` | Where the line is |
+| `column_start` | The first place in the line, from 0 |
+| `text` | The whole line |
+| `section` | `code`, `tests` or `other` |
+| `symbol_name` | The innermost function, class or test around the line, or `NULL` |
+| `symbol_id` | The `id` of that function or class in `symbols`. `NULL` for a test, and in files that aren't indexed |
+
+- `--regex`, `-i`, `-w`, `--in` and several `--text` work as above. The rest is SQL: `WHERE section = 'code'`, `LIMIT 20`.
+- The table exists for this one query and is never stored. Without `--text` there is no table `hits`, and the error says so.
+- What wasn't searched is said on stderr, so the rows on stdout stay JSON with `--json`.
+- `query batch` takes no text.
+
+For the lines alone there is the recipe `find-text`, which can also leave out a folder. A [gate can use it](/guides/gates#keep-a-text-in-one-folder).
+
+```bash
+codemap query --recipe find-text --params text=localStorage,outside=src/data
+```
+
 ## What it doesn't find
 
 - **A text that the code puts together.** `Cannot ${method}` is in the code, `Cannot GET` is not. Search for the part that is written there.

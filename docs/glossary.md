@@ -607,6 +607,10 @@ Long-running transport shutdown rules in `src/application/session-lifecycle.ts`.
 
 `codemap search <text>` — every line of the project's files that contains a text or matches a regular expression, with the function around it, by the name that `impact` accepts. Reads the files that Git doesn't ignore, indexed or not, and needs no index. Hits come in three **sections**, in this order: `code`, `tests`, `other`. Not to be confused with `show --query`, which looks up names, or with `source_fts`. Wiring: [architecture.md § CLI usage](./architecture.md#cli-usage).
 
+### `hits`
+
+The temporary table with every line of a text search, for one query: `codemap query --text <text> "SELECT … FROM hits"`, `texts` over MCP and HTTP, or a recipe with the parameter `text`, such as `find-text`. Never stored in the index. `symbol_id` joins with `symbols.id`. Wiring: [architecture.md § CLI usage](./architecture.md#cli-usage).
+
 ### snippet
 
 `codemap snippet <name>` — same fast/slow lookup tiers as **show** (`<name>` + `--kind` / `--in`, or `--query` + `--with-fts`), but each match also carries `source` (file lines from disk at `line_start..line_end`), `stale` (true when content_hash drifted since last index), and `missing` (true when file is gone). Envelope: `{matches, disambiguation?, warning?}` with the same additive fields on each row. Stale-file behavior: `source` is always returned when the file exists; `stale: true` appears only when the index could not be refreshed first (automatic indexing off, or an edit during the call). MCP: `snippet` with `{name}` or `{query, with_fts?}`. See [`architecture.md` § Show / snippet wiring](./architecture.md#cli-usage).

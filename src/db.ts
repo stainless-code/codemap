@@ -93,7 +93,32 @@ export function openDb(): CodemapDatabase {
   return openCodemapDatabase();
 }
 
+export const HITS_DDL = `CREATE TEMP TABLE hits (
+  -- Only in a query with a text to search for: --text, or texts over MCP and HTTP. One row per line, never stored.
+  file_path TEXT NOT NULL,
+  line_start INTEGER NOT NULL,
+  column_start INTEGER NOT NULL, -- of the first place in the line, from 0
+  text TEXT NOT NULL, -- the whole line
+  section TEXT NOT NULL, -- code, tests or other
+  symbol_name TEXT, -- the innermost function, class or test around the line
+  symbol_id INTEGER -- symbols.id, or NULL for a test and in a file that isn't indexed
+) STRICT`;
+
+let sharedReadonlyDb: CodemapDatabase | undefined;
+
+export function shareReadonlyDb<T>(read: (db: CodemapDatabase) => T): T {
+  const db = openReadonlyDb();
+  sharedReadonlyDb = db;
+  try {
+    return read(db);
+  } finally {
+    sharedReadonlyDb = undefined;
+    closeDb(db, { readonly: true });
+  }
+}
+
 export function openReadonlyDb(): CodemapDatabase {
+  if (sharedReadonlyDb !== undefined) return sharedReadonlyDb;
   if (isEphemeralMode()) {
     const db = getEphemeralDatabase();
     if (!isEphemeralIndexBuilt()) throw new Error(EPHEMERAL_NOT_BUILT_MESSAGE);
@@ -108,6 +133,7 @@ export function openReadonlyDb(): CodemapDatabase {
 }
 
 export function closeDb(db: CodemapDatabase, opts?: { readonly?: boolean }) {
+  if (db === sharedReadonlyDb) return;
   if (isEphemeralDatabase(db)) {
     db.run("PRAGMA query_only = 0");
     return;

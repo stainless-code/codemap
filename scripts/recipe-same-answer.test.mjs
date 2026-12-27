@@ -3,9 +3,8 @@ import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { createCodemap } from "../src/api.ts";
-import { queryRows } from "../src/application/index-engine.ts";
 import { isolatedMinimalFixture } from "../src/test-helpers/minimal-fixture.ts";
-import { resolveGoldenQuery } from "./query-golden/resolve-golden-query.ts";
+import { queryScenario } from "./query-golden/query-scenario.ts";
 import { runGoldenSetup } from "./query-golden/run-setup.ts";
 
 const { setup, scenarios } = JSON.parse(
@@ -38,24 +37,20 @@ describe("a recipe on unchanged code", () => {
 
   beforeAll(async () => {
     const codemap = await createCodemap({ root });
-    const readAnswers = (answers) => {
+    const readAnswers = async (answers) => {
       runGoldenSetup(
         [...setup, { kind: "seed-file-churn", path: "file-churn-seed.json" }],
         root,
       );
       for (const scenario of recipes) {
-        const { sql, bindValues } = resolveGoldenQuery(scenario);
-        answers.set(
-          scenario.id,
-          queryRows(sql, bindValues, { recipeId: scenario.recipe, root }),
-        );
+        answers.set(scenario.id, await queryScenario(scenario, root));
       }
     };
     await codemap.index({ mode: "full", quiet: true });
-    readAnswers(rebuilt);
+    await readAnswers(rebuilt);
 
     await writeRowsInReverseOrder(codemap);
-    readAnswers(updated);
+    await readAnswers(updated);
   }, 120_000);
 
   it.each(recipes.map(({ id }) => [id]))(

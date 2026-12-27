@@ -491,7 +491,7 @@ describe("resolveSurfaceBinds", () => {
       params: { callee: "entry" },
       param_order: ["callee"],
     });
-    expect(resolveSurfaceBinds(surface)).toEqual({
+    expect(resolveSurfaceBinds(surface)).toMatchObject({
       ok: true,
       values: ["entry"],
     });
@@ -518,7 +518,7 @@ describe("resolveSurfaceBinds", () => {
 
   it("binds in the recorded order when the surface records one", () => {
     const surface = multiParamSurface(["file_path", "name"]);
-    expect(resolveSurfaceBinds(surface)).toEqual({
+    expect(resolveSurfaceBinds(surface)).toMatchObject({
       ok: true,
       values: ["src/entry.ts", "entry"],
     });

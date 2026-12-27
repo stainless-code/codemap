@@ -32,6 +32,8 @@ export interface SearchRequest extends PatternRequest {
   only?: SearchSection | undefined;
   context?: number | undefined;
   limit?: number | undefined;
+  files?: readonly string[] | undefined;
+  asRows?: boolean | undefined;
 }
 
 export interface SearchHit {
@@ -96,7 +98,7 @@ export function searchFiles(
   }: { tooSlow?: readonly string[]; onMatching?: OnMatching } = {},
 ): SearchResult {
   const pattern = compilePattern(request);
-  const paths = listSearchFiles(config, request.inPath).filter(
+  const paths = listSearchFiles(config, request).filter(
     (path) => !tooSlow.includes(path),
   );
   const { found, searched, left_out } = scanFiles(
@@ -241,7 +243,7 @@ function countInAnyCase(
   request: SearchRequest,
   paths: readonly string[],
 ): { any_case: SearchCount } | undefined {
-  if (request.regex || request.ignoreCase) return undefined;
+  if (request.regex || request.ignoreCase || request.asRows) return undefined;
   const pattern = compilePattern({ ...request, ignoreCase: true });
   const found = [...scanFiles(config, paths, pattern).found.values()];
   if (found.length === 0) return undefined;
@@ -263,7 +265,7 @@ function readIndexedTests(
 function createHitReader(
   root: string,
   db: CodemapDatabase | undefined,
-  { context = 0 }: SearchRequest,
+  { context = 0, asRows }: SearchRequest,
   pattern: TextPattern,
   onMatching?: OnMatching,
 ) {
@@ -287,7 +289,7 @@ function createHitReader(
         line_start: index + 1,
         column_start: match.start,
         column_end: match.end,
-        ...cutLine(line, match.start),
+        ...(asRows ? { text: line } : cutLine(line, match.start)),
         section: file.section,
         symbol:
           symbolAt?.({ number: index + 1, text: line }, match.start) ?? null,

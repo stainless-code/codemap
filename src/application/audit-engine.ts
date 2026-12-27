@@ -395,7 +395,11 @@ function copyProjectIndex(copyPath: string, context: IndexContext): IndexCheck {
 
 export function withBaseIndex<T>(
   { sha, userConfig }: { sha: string; userConfig: CodemapUserConfig },
-  read: (db: CodemapDatabase, root: string) => T | Promise<T>,
+  read: (
+    db: CodemapDatabase,
+    root: string,
+    databasePath: string,
+  ) => T | Promise<T>,
 ): Promise<T | WorktreeError> {
   const indexed = getCodemapConfig();
   return withWorktreeSnapshot(
@@ -416,7 +420,7 @@ export function withBaseIndex<T>(
       const db = openCodemapDatabase(entry.dbPath);
       try {
         db.run("PRAGMA query_only = 1");
-        return await read(db, entry.worktreePath);
+        return await read(db, entry.worktreePath, entry.dbPath);
       } finally {
         db.close();
       }

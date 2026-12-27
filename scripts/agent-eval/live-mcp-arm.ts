@@ -19,11 +19,11 @@ import {
   resultCountFromToolPayload,
 } from "./tool-payload";
 
-export function runLiveMcpArm(
+export async function runLiveMcpArm(
   golden: GoldenScenario,
   root: string,
   prompt: string,
-): ArmRunMetrics {
+): Promise<ArmRunMetrics> {
   const t0 = performance.now();
   try {
     const tool = requiredMcpToolForGolden(golden);
@@ -40,11 +40,11 @@ export function runLiveMcpArm(
         recipe: golden.recipe,
         ...(golden.params !== undefined ? { params: golden.params } : {}),
       };
-      result = handleQueryRecipe(callArgs, root);
+      result = await handleQueryRecipe(callArgs, root);
     } else {
       const { sql } = resolveGoldenQuery(golden);
       callArgs = { sql };
-      result = handleQuery({ sql }, root);
+      result = await handleQuery({ sql }, root);
     }
     const wallMs = performance.now() - t0;
     const toolSequence = [tool];

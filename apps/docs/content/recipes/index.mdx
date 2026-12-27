@@ -207,6 +207,7 @@ The next name adds its files to the same index. The first recipe that needs the 
 | `find-symbol-references`   | Binding-resolved references to a definition (name + defining file)      |
 | `find-references`          | Every identifier use matching a name; `writes_only=true` lists only the writes |
 | `find-call-sites`          | Parse-resolved call sites of a named function (AST provenance only)     |
+| `find-text`                | Every line with a text, in all files, with the function around it; `outside` leaves out a folder |
 | `find-export-sites`        | Exports and re-exports of a name, and where each re-export ends |
 | `find-import-sites`        | Import sites of a named binding, optionally from one module |
 | `find-jsx-usages`          | JSX element rows for a component / tag name                             |

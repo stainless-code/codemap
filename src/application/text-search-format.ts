@@ -125,6 +125,18 @@ function describeOthers(sections: readonly SearchSectionCount[]): string[] {
   return [`Lines elsewhere: ${others.join(", ")}.`];
 }
 
+export function describeGaps(result: SearchResult): string[] {
+  const { unparsed } = result;
+  return [
+    ...describeLeftOut(result),
+    ...(unparsed.length > 0
+      ? [
+          `Functions are unknown in ${count(unparsed.length, "file")} with a syntax error (${namePaths(unparsed)}).`,
+        ]
+      : []),
+  ].map((gap) => (gap.endsWith(".") ? gap : `${gap}.`));
+}
+
 function describeLeftOut(result: SearchResult): string[] {
   const { left_out, sections, languages_without_functions } = result;
   const languages = languages_without_functions.join(", ");

@@ -203,6 +203,35 @@ For `duplicates`, a finding is a function that has a copy. One more copy is one 
 
 Codemap has coverage and Git history for the current code only. An `introduced` gate on `exports-by-coverage`, `files-by-coverage`, `symbols-by-crap-score` or `churn-complexity` has nothing to compare with, so it can't run, and the answer says why. Use `changed` or `all` there.
 
+## Keep a text in one folder
+
+No `localStorage` outside of `src/data/`:
+
+```json
+{
+  "gates": [
+    {
+      "name": "No localStorage outside of src/data",
+      "recipe": "find-text",
+      "params": {
+        "text": "localStorage",
+        "outside": "src/data",
+        "code_only": true
+      },
+      "scope": "introduced",
+      "max": 0,
+      "level": "error"
+    }
+  ]
+}
+```
+
+This counts lines with the text that are new since the merge base, whose files are searched too. Lines that were there before don't count, also when they move inside their file. A line that you edit, or whose file you rename, does count.
+
+`code_only` leaves out tests and files such as Markdown or JSON, so also the config file that has the text in its gate. More parameters are `in` (search only in this folder or pattern), `regex`, `ignore_case` and `whole_word`. A folder in `in` or `outside` is relative to the project root.
+
+What wasn't searched, such as binary files, is in the messages of the gate.
+
 ## Limit exported functions without callers
 
 ```json
