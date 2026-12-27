@@ -248,7 +248,7 @@ TS shape for one row of the `dependencies` table.
 
 ### `dynamic_imports` (table)
 
-One row per `import()` expression. `source_kind` is `literal` / `template` / `expression`; `resolved_path` filled when literal and resolvable. Resolved literals also insert a `dependencies` edge with `kind = 'dynamic'`. `in_async_fn` flags dynamic imports inside async functions. Powers `find-dynamic-imports`.
+One row per `import()` expression, per load of the original module in a Vitest or Jest test, and per `import("./x")` in a type. `source_kind` is `literal` / `template` / `expression` / `type`; `resolved_path` filled when literal and resolvable. Resolved literals also insert a `dependencies` edge with `kind = 'dynamic'`. `in_async_fn` flags dynamic imports inside async functions. Powers `find-dynamic-imports`.
 
 ---
 
