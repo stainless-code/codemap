@@ -54,7 +54,7 @@ codemap query --format <fmt>
 codemap query --ci              # SARIF + non-zero on findings + quiet
 ```
 
-`--text <text>` searches the files like `codemap search` and gives the SQL every line as the table [`hits`](/guides/search#all-hits-in-sql), for this one query. Give it more than once for several texts. `--regex`, `-i`, `-w` and `--in <path>` mean the same as for `search`. SQL that doesn't read `hits` is refused, and so is `--text` with `--recipe` or `--surface`: a recipe takes the text as a parameter, such as `find-text`. What wasn't searched is said on stderr.
+`--text <text>` searches the files like `codemap search` and gives the SQL every line as the table [`hits`](#the-table-hits), for this one query. Give it more than once for several texts. `--regex`, `-i`, `-w` and `--in <path>` mean the same as for `search`. SQL that doesn't read `hits` is refused, and so is `--text` with `--recipe` or `--surface`: a recipe takes the text as a parameter, such as `find-text`. What wasn't searched is said on stderr.
 
 `--position` and `--base <ref>` add columns to the rows of a recipe that measures something: `measured`, `position_pct` and `compared_with`, or `measured` and `base_value`. [Numbers with context](/recipes#numbers-with-context) defines them. They work with `--changed-since`, `--group-by` and `--params`, and with these formats: `text` and `json` have them as columns, `sarif`, `annotations` and `codeclimate` in the message (without the `null` ones), while `badge` only counts rows. GitLab tells `codeclimate` findings apart by their message, so there a finding counts as new when its position moves. The flags don't work with ad-hoc SQL, `--summary`, `--with-row-keys`, `--surface`, the baseline flags or `--print-plan`. `--base` keeps an index of the base commit in the state folder, so it can't run with `--ephemeral`.
 
@@ -63,7 +63,7 @@ codemap query --ci              # SARIF + non-zero on findings + quiet
 `--surface <file>` writes a decision surface for the run: a versioned JSON artifact (`{"version": 1, "recipe", "params", "param_order", "index", "row_count", "rows"}`) listing every result row with a `signal_id`, an `evidence_hash`, its `row_key`, the row itself, and the `files` it cites with their `files.content_hash`. Stdout is unchanged — the artifact is additive. Use it when an agent will cite findings: cite by `signal_id`, and `codemap verify` (next) re-runs `recipe` with `params` in `param_order` on the current index to report each citation as valid or stale.
 
 - `signal_id` is `sig_` plus 32 hex chars of `sha256(recipe id, normalised params, row_key)`. Ad-hoc SQL has no recipe id, so its trimmed statement text stands in. Ids survive re-runs and line shifts, because `row_key` never includes positions.
-- `evidence_hash` is the sha256 of the row's cited columns plus `files.content_hash` for every path the row cites. Cited columns are the result columns minus line / column positions, volatile columns (`*_at`, `indexed_at`, `last_modified`, `run_count`, …), integer `id` / `*_id` columns, and the anchor columns (`signal_id`, `evidence_hash`, `row_key`). Positions are excluded so `signal_id` survives a move, but `evidence_hash` still tracks file bytes: inserting or removing lines changes the file's `content_hash`, so `evidence_hash` changes too. Editing cited content changes it the same way. Anchors are never evidence, which is what lets `apply` recompute a row's hash from the row itself — [Apply → Evidence-anchored rows](/guides/apply#evidence-anchored-rows).
+- `evidence_hash` is the sha256 of the row's cited columns plus `files.content_hash` for every path the row cites. Cited columns are the result columns minus line / column positions, volatile columns (`*_at`, `indexed_at`, `last_modified`, `run_count`, …), integer `id` / `*_id` columns, and the anchor columns (`signal_id`, `evidence_hash`, `row_key`). Positions are excluded so `signal_id` survives a move, but `evidence_hash` still tracks file bytes: inserting or removing lines changes the file's `content_hash`, so `evidence_hash` changes too. Editing cited content changes it the same way. Anchors are never evidence, which is what lets `apply` recompute a row's hash from the row itself — [Rows with evidence](/reference/apply#rows-with-evidence).
 - `params` is normalised: names sorted, values rendered as canonical strings, omitted optional params absent. Defaults are included. `param_order` lists the declared param names in the order the SQL's `?` placeholders bound — `verify` replays that order, so reordering a recipe's param declaration afterwards does not mis-bind.
 - `index` records `commit` (`git rev-parse HEAD`, empty when git is unavailable), `last_indexed_commit`, `schema_version`, and `index_fingerprint`. There is no timestamp and no file count, so re-running on an unchanged index rewrites byte-identical content.
 
@@ -134,7 +134,58 @@ Browse bundled and project-local recipes by category. A term matches the recipe 
 codemap search <text>… [--regex] [-i] [-w] [--in <path>] [--only code|tests|other] [-C <N>] [--limit <N>] [--json]
 ```
 
-Every line with one of the texts, and the function it is in. It reads the files that Git doesn't ignore, indexed or not, and never builds or updates an index. Everything after `--` is a text. Exit code 0, also when nothing was found. Guide: [Search for a text](/guides/search).
+Every line with one of the texts, and the function it is in. Guide: [Find a text and the function it is in](/guides/search).
+
+It never builds or updates an index. An index makes it faster, and counts only for files that haven't changed since. Everything after `--` is a text, so `codemap search -- --with-tests` finds a text that starts with `-`. The exit code is 0, also when nothing was found, and 1 after an error.
+
+- **The answer stays short.** Up to 50 hits are all shown. Of more, you see up to 50 in code, 10 in tests and 10 in other files, and 3 per function. Without `--limit`, it has fewer than 10,000 characters. Lines that aren't shown are counted per folder.
+- **Tests** are files in a folder such as `test` or `__tests__`, or with a name such as `a.spec.ts`. With an index, it is every file with a test in it.
+- **`a > b` as the name of a function** means that `b` is inside `a` and has no entry in the index. Use `a` for `codemap impact`. `<module>` is the top level of a file.
+- **Generated files,** such as minified code, are named without their lines.
+- **Not searched,** and counted in the last line: binary files, which include UTF-16 text, files over 20 MB, other repositories inside the project, links out of the project, and files that can't be read. A regular expression that takes longer than a second for a file skips it, and after three such files the search stops with an error.
+
+`--json` prints one object with the same hits:
+
+| Field | Meaning |
+| --- | --- |
+| `lines`, `files` | How many there are in all |
+| `shown` | Number of `hits` |
+| `sections` | The numbers of `code`, `tests` and `other`, and in `not_shown` what is missing, per folder |
+| `hits` | `file_path`, `line_start`, `column_start` and `column_end` (from 0, the end isn't included), `text`, `section` and `symbol` |
+| `hits[].symbol` | `name`, `kind`, `inside` (what is around it, or `null`), `line_start`, `line_end`. `null` outside of a function |
+| `hits[].symbol.indexed_as` | Only for a function without an entry in the index: the one around it that has an entry, or `null` |
+| `hits[].cut` | Only on a long line: where `text` starts in it, and its length |
+| `hits[].before`, `after` | The lines around it, with `-C` |
+| `hits[].more_in_symbol` | More lines of the same function that aren't shown |
+| `searched_files` | Number of text files that were read |
+| `any_case` | Only without a hit: the numbers when the case doesn't count |
+| `left_out` | `binary` (a number), and the paths in `repositories`, `links`, `pipes`, `generated`, `too_big`, `unreadable`, `not_utf8`, `too_slow` |
+| `unparsed` | Files with a syntax error, whose functions are unknown |
+| `languages_without_functions` | Endings of code files in `hits` whose functions are unknown, such as `.vue` |
+
+### The table hits
+
+`codemap query --text <text>` searches in the same way and gives your SQL every line, never a choice:
+
+```bash
+codemap query --text localStorage "
+  SELECT h.file_path, h.line_start, s.name, c.coverage_pct
+  FROM hits h
+  JOIN symbols s ON s.id = h.symbol_id
+  LEFT JOIN coverage c ON c.file_path = s.file_path AND c.name = s.name AND c.line_start = s.line_start
+  WHERE h.section = 'code'"
+```
+
+| Column | Holds |
+| --- | --- |
+| `file_path`, `line_start` | Where the line is |
+| `column_start` | The first place in the line, from 0 |
+| `text` | The whole line |
+| `section` | `code`, `tests` or `other` |
+| `symbol_name` | The innermost function, class or test around the line, or `NULL` |
+| `symbol_id` | The `id` of that function or class in `symbols`, or of the one around it. `NULL` for a test, and in files that aren't in the index or are newer than it |
+
+The table exists for this one query and is never stored. `query batch` takes no text. For the lines alone there is the recipe `find-text`, which can also leave out a folder: `codemap query --recipe find-text --params text=localStorage,outside=src/data`.
 
 ## Lookups & graphs
 
@@ -153,7 +204,170 @@ These commands, `codemap context` and `codemap file` build a missing index and u
 
 A row with `(via base)`, in JSON `via_base: true`, is a caller that only calls an interface or a base class, so the call may run another class. The rows without it come first. One guess is among them: a name taken out of an object, as in `const { save } = useStore()`, leads to the only function in the project with that name. When more than 5 classes implement what a caller calls, it is `(not followed)`: the walk ends there, and `codemap impact` for that caller goes on. `--skip-via-base` leaves all of these rows out.
 
-`codemap affected` may build or extend the index: with no usable index it indexes the changed files' importer closure (a scoped index) and reports `coverage: partial` on stderr. Pass `--no-auto-index` for a read-only run (frozen index in CI): it reads the existing index, answers a partial index only when that index covers the run's own plan, refuses with the `codemap --full` hint otherwise, and reports a missing index instead of creating one. With `--json`, `--with-summary` prints `{matches, summary}`, where `summary.terminated_by` says whether `max_depth` cut the walk short. See [Pick tests in CI](/guides/affected#pick-tests-in-ci).
+## affected
+
+```bash
+codemap affected --changed-since origin/main
+codemap affected src/lib/cache.ts --json
+git diff --name-only origin/main | codemap affected --stdin --json
+```
+
+The test files that import the changed files, directly or through others. Guide: [Which tests do I run for my change?](/guides/tests-to-run).
+
+Without a path, `--stdin` or `--changed-since`, it takes what you haven't committed. Paths can be written from the project folder, from the repository as `git diff --name-only` prints them, or absolute. Paths of other packages are ignored.
+
+| Command | MCP and HTTP | Default | Meaning |
+| --- | --- | --- | --- |
+| paths, `--stdin`, `--changed-since` | `paths`, `changed_since` | `HEAD` | The changed files |
+| `--params test_glob=<glob>` | `test_glob` | | Which files are tests, in place of `*.test.*` and `*.spec.*`. Files that the index knows as tests count too |
+| `--test-glob-only` | `test_glob_only` | off | Only files that match the glob |
+| `--params max_depth=<n>` | `max_depth` | 50 | How many imports to follow. 0 gives only test files that changed |
+| `--no-auto-index` | | off | Read the index as it is, and build none |
+
+`--json` prints one row per test: `test_path`, `impact_depth` (0 when the test file itself changed), and sometimes [`package_fallback`](#packages-that-export-a-build). With `--with-summary` it prints `{actions?, matches, summary}`:
+
+| Field of `summary` | Meaning |
+| --- | --- |
+| `tests` | Number of rows in `matches` |
+| `max_depth_reached` | The longest way that was followed, counting every file |
+| `terminated_by` | `exhausted`: every import was followed. `depth`: `max_depth` left files unvisited. `unresolved`: an import couldn't be checked against a deleted file, or a `package.json` couldn't be read |
+| `coverage` | How much of the project is in the index. Without an index, Codemap reads only the changed files and what imports them, and this says `partial` |
+| `warnings` | Only when a path or an entry of `testReads` leads nowhere |
+
+Over MCP the summary is the last content block, with `@codemap/affected_summary` in front. Over HTTP it is the header `X-Codemap-Affected-Summary`.
+
+These cases can miss a test, although the summary says `exhausted`:
+
+- A test reads a file without importing it, and there is no entry in [`testReads`](/guides/config#tests-that-read-files).
+- An import goes into build output by a relative path, such as `../dist/index.js`, or Codemap takes a committed build for source. It recognizes a build in `dist`, `build` or `out`, in a file that Git ignores, and in a JavaScript file with the name of a TypeScript file in the same package.
+- `x.d.ts` changed, and `x.js` is next to it. An import of `./x` leads to `x.js`.
+- `--no-auto-index` or `autoIndex: false`, and the index is older than the files.
+
+Don't pipe `git diff` into `--stdin` in a script that relies on the summary. When `git diff` fails, Codemap reads an empty list and says `exhausted`.
+
+### Packages that export a build
+
+In a monorepo, a test often imports another package by its name. Codemap follows that to the source, also when the package names a built file. It uses `outDir` and `rootDir` of the tsconfig files, or the one file with the same name, such as `src/index.ts` for `dist/index.js`.
+
+When it can't find the source, it takes the package as a whole: if any file in it is affected, the importing file is too. A test that only this rule finds has `package_fallback`, with the import that couldn't be followed:
+
+```json
+{
+  "test_path": "packages/app/src/main.test.ts",
+  "impact_depth": 2,
+  "package_fallback": "@me/lib (packages/app/src/main.ts)"
+}
+```
+
+This can select many more tests than needed. To avoid it, let the import lead to the source, with `outDir` and `rootDir`, `customConditions` or `paths` in `tsconfig.json`.
+
+- A path below the package, such as `@me/lib/v4`, stands for the folder of its source if `exports` names a source file next to the build. Otherwise it stands for the whole package.
+- When all files that the package names are TypeScript source, only those files count, with everything they import.
+- Files named `*.test.*` or `*.spec.*` aren't a part of the package that others import.
+- When two packages have the same name, the path of the import decides, then the package of the importing file. If neither helps, both count.
+
+## changes
+
+```bash
+codemap changes --base main
+codemap changes --base main --limit -1 --json
+```
+
+What a branch changed, who uses it, how big it is, and which tests reach it. Guide: [What did this branch change?](/guides/changes). Over MCP and HTTP, the tool `changes` takes `base`, `limit` and `format` (`json` or `markdown`).
+
+The change starts where the branch left `--base` and ends with the files on your disk. There is one entry for each function, class, component, type and constant at the top level of a file, and for each method. Declarations in test files aren't listed.
+
+| Fact | JSON | Meaning |
+| --- | --- | --- |
+| Changed | `change` | `added`, `changed`, `removed` or `moved`. Comments and blank lines alone are only counted, in `only_comments` |
+| Moved | `moved_from` | Same name and kind in another file, with at least half of its lines, or in a file that Git calls renamed |
+| Renamed | `renamed_from` | Only for a class with methods. A function with another name is one removed and one added |
+| Other signature | `signature_changed` | Parameters, return type, type parameters or base class differ |
+| Uses | `used_in` | Files that call or name it, without tests and imports. `files_outside_change` counts those that the change doesn't touch. `through` names the base class or interface whose uses count too |
+| Possible uses | `possible_uses` | Calls of that name on an unknown class, or files that take the whole module |
+| Size | `lines`, `cognitive_complexity` | Before and now. `position_pct` is the [part of all functions](/recipes#numbers-with-context) with a smaller value |
+| Tests | `used_in.test_files`, `nearest_test` | Tests that use it, or else the test with the shortest way of imports to its file |
+| Coverage | `coverage_pct` | From a [coverage report](/guides/coverage-churn), else `null` |
+| Exports | `export`, `package_entries` | Whether its file exports it, and which entries of a package do |
+
+First come declarations that the most files outside the change use, then those with the largest difference in lines. Added ones that nothing else uses come last, in a group of their own. A class that is new or gone is one entry. Markdown names its three most complex methods, and JSON has all of them in `methods`.
+
+The list stops at 30 entries. Markdown can be shorter still, so that it [fits in a GitHub comment](/guides/github-action#length-of-the-comment), and names up to three places of use.
+
+Beside the list, JSON has:
+
+| Field | Meaning |
+| --- | --- |
+| `package_names` | Names that an entry of a package offers now, or offered before |
+| `removed_exports_in_use` | Names that nothing exports any more, although files outside the change import them |
+| `removed_without_use_outside` | Declarations that are gone, and that nothing outside the change used |
+| `import_cycles` | New import cycles. Type imports don't count |
+| `declared_packages` | Packages that a `package.json` gained or lost |
+| `lost_last_use` | Exports and files that something used before and nothing uses now |
+| `unknown` | What Codemap couldn't look at |
+
+### Packages that came or went
+
+Each package has one entry, however many `package.json` files change it. A changed version isn't listed.
+
+| JSON | Meaning |
+| --- | --- |
+| `package_files` | The `package.json` files that changed it, with `kinds_before` and `kinds_now`, such as `devDependencies` |
+| `other_package_files` | How many other `package.json` files declare it |
+| `import_files` | How many files import it now, tests included |
+| `undeclared_in` | Those of them that no `package.json` above declares it for |
+| `named_in` | Scripts and settings that name it. `null` when no `package.json` declares it any more |
+| `possible_uses` | Style files, and files that can't be parsed, that have its name in a string |
+
+"No import found" doesn't mean that you can remove a package. Codemap doesn't see a plugin that its tool loads by itself, or a name that code puts together.
+
+### What lost its last use
+
+A use of an export is any place that names it, also in its own file or in an import. A use of a file is any import of it. Tests are counted apart.
+
+| JSON | Meaning |
+| --- | --- |
+| `used_before` | The files that used it before. With no `files`, only tests did |
+| `test_files` | Tests that still use it |
+| `package_entries` | A package exports it, so code elsewhere can use it |
+| `is_framework_entry` | A framework loads its file, such as a `page.tsx` in Next.js |
+| `possible_uses` | Places where Codemap can't tell |
+
+Some are missing from this list: a name whose last use was `(await import("./lib")).name`, a name that passes through two `export *` as a namespace, and a use that breaks because another file moved.
+
+## Saved lists
+
+A saved list (a baseline) is a copy of the rows that a query gives now. It is stored in the index, and it survives `--full` and new versions of Codemap. Guide: [Without a commit](/guides/changes#without-a-commit).
+
+```bash
+codemap query --recipe deprecated-symbols --save-baseline               # named like the recipe
+codemap query --recipe deprecated-symbols --save-baseline=before
+codemap query --recipe deprecated-symbols --baseline=before
+codemap query --baselines                                               # all saved lists
+codemap query --drop-baseline before
+
+codemap query --save-baseline=before-files "SELECT path FROM files"     # SQL needs a name
+codemap query --json --summary --baseline=before-files "SELECT path FROM files" | jq -e '.added == 0'
+```
+
+- **Only the rows that the query gives are saved.** Many recipes stop at 50. Add `--params row_limit=-1` to save all.
+- **With `--json`** the answer is `{baseline, current_row_count, added, removed}`, and with `--summary` too, `added` and `removed` are numbers. They are `null` when something is missing, such as coverage.
+- **What counts as the same row:** recipes that measure something, or that name an `identity`, compare by what the finding is. A function that only got longer is no change for `large-functions`. All others compare the whole row.
+- Not together with `--group-by`, or with a `--format` other than `json`.
+
+Over MCP and HTTP: `save_baseline`, `list_baselines`, `drop_baseline`, and the argument `baseline` of `query` and `query_recipe`.
+
+## The index of a base commit
+
+`gate --base`, `changes --base` and `query --base` need an index of the base commit. The first run copies your index and updates the files that differ in the copy. Your own index stays as it is. Later runs with the same commit read the result from `.codemap/audit-cache/`.
+
+Codemap indexes the base commit from nothing, which takes as long as a full index, when:
+
+- there is no complete index of your project, or another version of Codemap made it
+- the settings, a `tsconfig.json`, the entries of a `package.json` or the installed versions of your own packages differ at the base commit
+- 50 or more files differ, and they hold a tenth of all bytes or more
+
+Both sides are read with the settings of your working tree, except by `gate`.
 
 ## Resource twins
 
@@ -164,7 +378,9 @@ codemap file <path>             # → codemap://files/{path}
 codemap schema                  # → codemap://schema
 ```
 
-## apply / rename / ingest
+## apply, rename, ingest-coverage
+
+Guides: [Rename a function](/guides/rename) and [Find complex code that no test reaches](/guides/coverage-churn). The rows of `apply`: [Apply edits from rows](/reference/apply).
 
 ```bash
 codemap apply <recipe> --params … [--dry-run|--yes] [--force]
@@ -175,6 +391,10 @@ codemap rename <old> <new> [--define-in <file> [--define-line <n>]] [--kind …]
 codemap ingest-coverage <path> [--runtime] [--json]
 codemap pr-comment <report>... [--json]
 ```
+
+`codemap rename` is `codemap apply rename-preview` with a shorter form. `--in-file <prefix>` only leaves out changes in other files.
+
+`codemap ingest-coverage` reads Istanbul JSON and LCOV by the ending of the file, and a folder of V8 reports with `--runtime`. The index has to exist. Paths in the report can be written from the project folder, from the repository, or absolute. `unmatched_files` counts files that aren't in the index. When none belongs to the project, nothing is loaded, and the answer says so.
 
 `codemap pr-comment` writes one Markdown comment from the output of `codemap changes --json`, `codemap gate --json` or a command with `--format sarif`. `-` reads from stdin. The comment has the reports in the given order and [fits in a GitHub comment](/guides/github-action#length-of-the-comment). `--json` prints `{markdown, is_empty}`: `is_empty` is `true` when the reports say nothing about the change.
 
@@ -251,4 +471,3 @@ codemap context [--compact] [--for "<intent>"]
 
 `codemap agents status` exits with code `1` unless everything is there and up to date. `codemap agents install` and `codemap agents uninstall` exit with code `1` when they keep a file as it is, and say why.
 
-Guides: [CLI overview](/guides/cli-overview) · [Apply](/guides/apply) · [Saved baselines](/guides/baselines) · [Agents](/agents). Env: [Env](/reference/env). Formats: [Formats](/reference/formats).

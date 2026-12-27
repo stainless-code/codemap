@@ -1,6 +1,6 @@
 ---
 title: Settings of a project in .codemap/config
-description: Choose which files Codemap reads, forbid imports between folders, name entry files, and turn on copied-code detection or Git history.
+description: Choose which files Codemap reads, forbid imports between folders, name entry files and tests that read files, and say where Git history comes from.
 sidebar:
   label: Settings
 search:
@@ -25,7 +25,7 @@ Two cases only give a warning: a setting that an earlier version had, and a wron
 
 ## Minimal shape
 
-In `.codemap/config.json`:
+In `.codemap/config.json` ([what `boundaries` and `rules` do](/guides/import-rules)):
 
 ```json
 {
@@ -100,6 +100,66 @@ Import resolution depends on every `tsconfig.json` in and above the project (or 
 | `apply`            | `autoApplyRecipes` allowlist for `codemap apply`                     |
 
 Types and helpers: [API reference](/reference/api). Library entry: [Programmatic](/guides/programmatic).
+
+## Tests that read files
+
+`codemap affected` follows imports. A test that reads a file instead, for example an SQL file or a snapshot, needs an entry here:
+
+```json
+{ "testReads": [{ "test": "test/source-scan.test.ts", "globs": ["src/**"] }] }
+```
+
+When a changed file matches a glob, `affected` lists the test, also when the file was deleted. `*` matches `/` too. An entry that matches nothing gives a warning and never fails the run. Nothing else uses these entries: cycles and rules for imports stay the same.
+
+## Git history
+
+`churn-complexity` and `codemap changes` need nothing here. Codemap reads the Git history by itself and counts the commits of each file.
+
+To count the lines that the commits added and removed too, turn it on. It is off because Git then compares every version of every file:
+
+```json
+{ "churn": { "lines": true } }
+```
+
+Until then, `lines_added` and `lines_removed` are `null`. `codemap --with-churn-lines` does the same until you change the setting.
+
+**In a partial clone,** Codemap doesn't download the history. With `--filter=blob:none` the commits are complete and the lines stay `null`. With `--filter=tree:0` there is no history at all. To complete the clone:
+
+```bash
+git config --unset remote.origin.partialclonefilter
+git fetch --refetch
+codemap --full
+```
+
+**Without Git, or with a part of the history,** name a JSON file in the settings:
+
+```json
+{ "churn": { "file": "churn.json" } }
+```
+
+It is an array with one object per file:
+
+```json
+[
+  {
+    "file_path": "src/api/client.ts",
+    "commit_count": 12,
+    "weighted_commits": 7.5,
+    "lines_added": 340,
+    "lines_removed": 120,
+    "last_commit_at": "2026-06-01T00:00:00Z",
+    "churn_trend": "stable"
+  }
+]
+```
+
+Only `file_path` is required. `churn-complexity` sorts by `weighted_commits`, which is 0 without a value. `churn_trend` is `accelerating`, `stable` or `cooling`. The file takes the place of Git's history, so a file that it doesn't name has none. Codemap reads it again when it changes. If it is missing or not valid, Codemap says why.
+
+You can write this file from a complete clone of the same project:
+
+```bash
+codemap query --json "SELECT file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend FROM file_churn" > churn.json
+```
 
 ## State directory
 

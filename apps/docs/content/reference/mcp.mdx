@@ -41,7 +41,7 @@ More when it is needed:
 | `drop_baseline`     | Delete a baseline by name                                            |
 | `ingest_coverage`   | Load Istanbul / LCOV / V8 coverage                                   |
 | `apply`             | Apply diff rows of a `recipe`, or your own `rows` (`yes: true` for writes) |
-| `search`            | Lines with a text in any file, and the function around each ([guide](/guides/search#over-mcp-and-http)) |
+| `search`            | Lines with a text in any file, and the function around each ([guide](#search)) |
 
 ## Goal → tool (summary)
 
@@ -64,11 +64,11 @@ More when it is needed:
 | Coverage ingest              | `ingest_coverage`            | —                              |
 | Apply recipe / rows          | `apply`                      | — (writes need `yes: true`) |
 
-`query` takes `texts` (a list), `regex`, `ignore_case`, `whole_word` and `in`: the files are searched, and the SQL reads every line from the table [`hits`](/guides/search#all-hits-in-sql). For example `{"texts": ["localStorage"], "sql": "SELECT file_path, line_start FROM hits"}`. What wasn't searched is in the `@codemap/warning` block (HTTP: `X-Codemap-Warning`).
+`query` takes `texts` (a list), `regex`, `ignore_case`, `whole_word` and `in`: the files are searched, and the SQL reads every line from the table [`hits`](/reference/cli#the-table-hits). For example `{"texts": ["localStorage"], "sql": "SELECT file_path, line_start FROM hits"}`. What wasn't searched is in the `@codemap/warning` block (HTTP: `X-Codemap-Warning`).
 
 A tool refuses an argument that it doesn't have, over MCP and HTTP. The error names the argument and the ones the tool has. Parameters of a recipe go into `params`: `{"recipe": "files-largest", "params": {"row_limit": -1}}`.
 
-MCP sends array results directly in the first content block. Array tools and `gate` append a second block prefixed `@codemap/index_freshness` when there is freshness to report (for `gate`: indexing ran or the index is stale/old); a current, untouched index adds no freshness block. Other object tools include freshness in the result object. Empty `impact` / `trace` results include a `warning` when the index's import-resolution ratio is high; empty `affected` arrays carry the same warning in a third `@codemap/graph_warning` block (HTTP: `X-Codemap-Graph-Warning` header). Queries and recipes add an `@codemap/warning` block (HTTP: `X-Codemap-Warning` header) when they need something that is off or missing, such as copied-code detection or coverage data. An empty array with this block is not a clean result. The recipes `unimported-exports`, `exported-functions-without-callers`, `clones` and `duplicates` also add it when their list is cut or unsafe. `query_recipe` and `affected` send the recipe's `actions` once, in an `@codemap/actions` block (HTTP: `X-Codemap-Actions` header, percent-encoded): see [Actions](/recipes#actions). `affected` always ends with an `@codemap/affected_summary` block (HTTP: `X-Codemap-Affected-Summary` header) that says whether the list is [complete](/guides/affected#pick-tests-in-ci).
+MCP sends array results directly in the first content block. Array tools and `gate` append a second block prefixed `@codemap/index_freshness` when there is freshness to report (for `gate`: indexing ran or the index is stale/old); a current, untouched index adds no freshness block. Other object tools include freshness in the result object. Empty `impact` / `trace` results include a `warning` when the index's import-resolution ratio is high; empty `affected` arrays carry the same warning in a third `@codemap/graph_warning` block (HTTP: `X-Codemap-Graph-Warning` header). Queries and recipes add an `@codemap/warning` block (HTTP: `X-Codemap-Warning` header) when they need something that is off or missing, such as copied-code detection or coverage data. An empty array with this block is not a clean result. The recipes `unimported-exports`, `exported-functions-without-callers`, `clones` and `duplicates` also add it when their list is cut or unsafe. `query_recipe` and `affected` send the recipe's `actions` once, in an `@codemap/actions` block (HTTP: `X-Codemap-Actions` header, percent-encoded): see [Actions](/recipes#actions). `affected` always ends with an `@codemap/affected_summary` block (HTTP: `X-Codemap-Affected-Summary` header) that says whether the list is [complete](/reference/cli#affected).
 
 The `query`, `query_recipe`, `query_batch`, `affected`, `decision_surface`, `verify`, and `gate` tools build a missing index or refresh a stale one before running. `show`, `impact`, `trace`, `explore`, `context` and the `codemap://files` resource do the same, or rely on the running watcher. If the watcher has queued or active changes, the query waits for them to finish. If they are still pending after `watchSyncTimeoutMs`, the query returns an error. The other tools rebuild an index that is missing, unfinished or from another codemap version before they answer. Set `autoIndex: false` in the project config to read the existing index over MCP or HTTP; `gate` and the lookup tools then warn when the refresh check says the index is stale (including uncommitted edits), and `gate` refuses a missing index with the `codemap --full` / config way out. Every tool refuses an unusable index with a hint to run `codemap --full`. The watcher then keeps a usable index up to date but never builds one. With auto-indexing disabled, `pending_sync` signals that the answer may reflect the previous snapshot.
 
@@ -90,9 +90,28 @@ One case still blocks the server: `changes` and `gate` with a `base` index that 
 
 No call reads a half-built index, also not when you run `codemap --full` in a terminal while a server is running. It reads the previous index or waits for the new one.
 
-Baselines: [Saved baselines](/guides/baselines). Apply: [Apply](/guides/apply). Coverage: [Coverage & churn](/guides/coverage-churn).
+Saved lists: [Saved lists](/reference/cli#saved-lists). Edits: [Apply edits from rows](/reference/apply). Coverage: [Coverage & churn](/guides/coverage-churn).
 
 Allowlist: `CODEMAP_MCP_TOOLS` — see [Env](/reference/env).
+
+## Search
+
+The tool `search` gives the same answer as [`codemap search`](/guides/search), as text or as JSON:
+
+```json
+{ "texts": ["Cannot read", "Cannot find"], "only": "code", "in": "packages/core" }
+```
+
+| Argument | Command |
+| --- | --- |
+| `texts` | The texts, as a list |
+| `regex`, `ignore_case`, `whole_word` | `--regex`, `-i`, `-w` |
+| `in`, `only`, `context`, `limit` | `--in`, `--only`, `-C`, `--limit` |
+| `format` | `"text"` (default) or `"json"` |
+
+- It doesn't wait for the index, and other calls are answered meanwhile.
+- Two searches run at a time, and more wait their turn. A cancelled call stops its search.
+- An answer of more than 10,000 lines is refused. For the table `hits`, the limit is 200,000 lines or 30 million characters.
 
 ## Gate evaluation
 
