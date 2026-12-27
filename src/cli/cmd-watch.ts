@@ -125,8 +125,7 @@ node_modules, the configured excludeDirNames, and untracked files in folders
 such as dist and build.
 
 The process runs until SIGINT/SIGTERM (drains pending edits + closes the
-file watcher). When a watcher is active on \`codemap mcp\` / \`codemap serve\`,
-\`audit\`'s incremental-index prelude is a no-op (the index is already live).
+file watcher).
 `,
   );
 }

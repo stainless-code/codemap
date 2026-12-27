@@ -20,7 +20,6 @@ import { join } from "node:path";
 
 import { resolveCodemapConfig } from "../config";
 import { SCHEMA_VERSION, closeEphemeralDatabase, createTables } from "../db";
-import type { CodemapDatabase } from "../db";
 import { gitSpawnEnv } from "../git-env";
 import { initCodemap, resetCodemapForTest } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
@@ -39,8 +38,7 @@ import {
   resolveMergeBase,
   resolveSha,
   withWorktreeSnapshot,
-} from "./audit-cache";
-import { runAuditFromRef } from "./audit-engine";
+} from "./base-cache";
 
 const tempDir = tempDirs();
 
@@ -49,7 +47,7 @@ let baseSha: string;
 let headSha: string;
 
 beforeEach(() => {
-  projectRoot = tempDir("audit-base-");
+  projectRoot = tempDir("base-cache-");
   initGitRepository(projectRoot);
 
   baseSha = commitProjectFiles(projectRoot, "base", {
@@ -735,138 +733,65 @@ describe("snapshot extraction via a temporary index", () => {
   });
 });
 
-describe("runAuditFromRef — end-to-end against a fixture repo", () => {
-  async function fakeReindex(worktreePath: string): Promise<void> {
-    const dbPath = join(worktreePath, ".codemap", "index.db");
+async function indexPaths(worktreePath: string): Promise<void> {
+  const db = openCodemapDatabase(join(worktreePath, ".codemap", "index.db"));
+  try {
+    createTables(db);
+    const folder = join(worktreePath, "src");
+    for (const name of existsSync(folder) ? readdirSync(folder) : []) {
+      db.run(
+        `INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
+         VALUES (?, 'h', 0, 1, 'ts', 0, 0)`,
+        [`src/${name}`],
+      );
+    }
+  } finally {
+    db.close();
+  }
+}
+
+const readBasePaths = (
+  root: string,
+  sha: string,
+  reindex: (worktreePath: string) => Promise<void> = indexPaths,
+) =>
+  withWorktreeSnapshot({ projectRoot: root, sha, reindex }, ({ dbPath }) => {
     const db = openCodemapDatabase(dbPath);
     try {
-      createTables(db);
-      const { readdirSync } = await import("node:fs");
-      const srcDir = join(worktreePath, "src");
-      if (existsSync(srcDir)) {
-        for (const f of readdirSync(srcDir)) {
-          if (f.endsWith(".ts")) {
-            db.run(
-              `INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
-               VALUES (?, 'h', 0, 1, 'ts', 0, 0)`,
-              [`src/${f}`],
-            );
-          }
-        }
-      }
+      return db
+        .query<{ path: string }>("SELECT path FROM files ORDER BY path")
+        .all()
+        .map(({ path }) => path);
     } finally {
       db.close();
     }
-  }
-
-  let liveDb: CodemapDatabase | undefined;
-
-  beforeEach(() => {
-    liveDb = openCodemapDatabase(":memory:");
-    createTables(liveDb);
-    db().run(
-      `INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
-       VALUES ('src/b.ts', 'h', 0, 1, 'ts', 0, 0)`,
-    );
-    db().run(
-      `INSERT INTO dependencies (from_path, to_path) VALUES ('src/b.ts', 'src/lib.ts')`,
-    );
   });
 
-  afterEach(() => {
-    liveDb?.close();
-    liveDb = undefined;
-    _wipeCacheForTests(projectRoot);
-  });
+function countCalls(reindex: (worktreePath: string) => Promise<void>) {
+  let calls = 0;
+  return {
+    calls: () => calls,
+    reindex: (worktreePath: string) => {
+      calls += 1;
+      return reindex(worktreePath);
+    },
+  };
+}
 
-  function db(): CodemapDatabase {
-    if (!liveDb) throw new Error("liveDb not initialized");
-    return liveDb;
-  }
-
-  it("returns the full envelope with base.source: 'ref' for each delta", async () => {
-    const env = await runAuditFromRef({
-      db: db(),
-      ref: "HEAD~1",
-      projectRoot,
-      reindex: fakeReindex,
-    });
-    expect("error" in env).toBe(false);
-    if ("error" in env) return;
-    expect(env.deltas.files).toBeDefined();
-    expect(env.deltas.files!.base).toMatchObject({
-      source: "ref",
-      ref: "HEAD~1",
-      sha: baseSha,
-    });
-    expect(env.deltas.files!.added).toEqual([
-      { path: "src/b.ts", attribution: "introduced" },
-    ]);
-    expect(env.deltas.files!.removed).toEqual([{ path: "src/a.ts" }]);
-    expect(env.deltas.dependencies!.added).toEqual([
-      {
-        from_path: "src/b.ts",
-        to_path: "src/lib.ts",
-        attribution: "introduced",
-      },
-    ]);
-  });
-
-  it("non-git project errors cleanly", async () => {
-    const plain = mkdtempSync(join(tmpdir(), "non-git-"));
-    try {
-      const env = await runAuditFromRef({
-        db: db(),
-        ref: "HEAD~1",
-        projectRoot: plain,
-        reindex: fakeReindex,
-      });
-      expect(env).toMatchObject({
-        error: "codemap audit: --base requires a git repository.",
-      });
-    } finally {
-      rmSync(plain, { recursive: true, force: true });
-    }
-  });
-
-  it("bogus ref errors cleanly", async () => {
-    const env = await runAuditFromRef({
-      db: db(),
-      ref: "no-such-ref-xyz",
-      projectRoot,
-      reindex: fakeReindex,
-    });
-    expect(env).toMatchObject({
-      error: expect.stringContaining(`cannot resolve "no-such-ref-xyz"`),
-    });
-  });
-
-  it("second run hits the cache (reindex called once total)", async () => {
-    let reindexCalls = 0;
-    const countingReindex = async (wp: string) => {
-      reindexCalls += 1;
-      await fakeReindex(wp);
-    };
-    await runAuditFromRef({
-      db: db(),
-      ref: "HEAD~1",
-      projectRoot,
-      reindex: countingReindex,
-    });
-    await runAuditFromRef({
-      db: db(),
-      ref: "HEAD~1",
-      projectRoot,
-      reindex: countingReindex,
-    });
-    expect(reindexCalls).toBe(1);
+describe("withWorktreeSnapshot", () => {
+  it("indexes a commit once and reads it from the cache then", async () => {
+    const counted = countCalls(indexPaths);
+    const read = () => readBasePaths(projectRoot, baseSha, counted.reindex);
+    expect(await read()).toEqual(["src/a.ts"]);
+    expect(await read()).toEqual(["src/a.ts"]);
+    expect(counted.calls()).toBe(1);
   });
 
   it("reads a cache hit before a concurrent ref can evict it", async () => {
     const cached = await populateWorktree({
       projectRoot,
       sha: baseSha,
-      reindex: fakeReindex,
+      reindex: indexPaths,
     });
     if ("error" in cached) throw new Error(cached.error);
 
@@ -881,200 +806,21 @@ describe("runAuditFromRef — end-to-end against a fixture repo", () => {
       projectRoot,
       sha: headSha,
       reindex: (worktreePath) => {
-        void fakeReindex(worktreePath).then(ready.resolve, ready.reject);
+        void indexPaths(worktreePath).then(ready.resolve, ready.reject);
         return publish.promise;
       },
     });
     await ready.promise;
 
     publish.resolve();
-    const [result, populated] = await Promise.all([
-      runAuditFromRef({
-        db: db(),
-        ref: baseSha,
-        projectRoot,
-        reindex: fakeReindex,
-      }),
+    const [paths, populated] = await Promise.all([
+      readBasePaths(projectRoot, baseSha),
       population,
     ]);
 
     expect(populated).toMatchObject({ sha: headSha });
     expect(existsSync(cached.dbPath)).toBe(false);
-    expect(result).toMatchObject({
-      deltas: { files: { removed: [{ path: "src/a.ts" }] } },
-    });
-  });
-
-  it("per-delta override uses query_baselines for that delta only", async () => {
-    db().run(
-      `INSERT INTO query_baselines (name, recipe_id, sql, rows_json, row_count, git_ref, created_at)
-       VALUES ('pr-files', NULL, 'SELECT path FROM files', '[]', 0, 'abc', 1700000000000)`,
-    );
-    const env = await runAuditFromRef({
-      db: db(),
-      ref: "HEAD~1",
-      projectRoot,
-      perDeltaOverrides: { files: "pr-files" },
-      reindex: fakeReindex,
-    });
-    expect("error" in env).toBe(false);
-    if ("error" in env) return;
-    expect(env.deltas.files!.base).toMatchObject({
-      source: "baseline",
-      name: "pr-files",
-    });
-    expect(env.deltas.files!.added).toEqual([{ path: "src/b.ts" }]);
-    for (const row of env.deltas.files!.added) {
-      expect(row).not.toHaveProperty("attribution");
-    }
-    expect(env.deltas.dependencies?.base.source).toBe("ref");
-    expect(env.deltas.deprecated?.base.source).toBe("ref");
-  });
-});
-
-describe("runAuditFromRef — deprecated attribution", () => {
-  let depProjectRoot: string;
-
-  function insertDeprecated(
-    db: CodemapDatabase,
-    name: string,
-    filePath: string,
-  ): void {
-    db.run(
-      `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, doc_comment)
-       VALUES (?, ?, 'function', 1, 1, ?, '@deprecated')`,
-      [filePath, name, `function ${name}()`],
-    );
-  }
-
-  async function seedDeprecatedReindex(worktreePath: string): Promise<void> {
-    const dbPath = join(worktreePath, ".codemap", "index.db");
-    const db = openCodemapDatabase(dbPath);
-    try {
-      createTables(db);
-      db.run(
-        `INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
-         VALUES ('src/a.ts', 'h', 0, 1, 'ts', 0, 0)`,
-      );
-      insertDeprecated(db, "legacyFn", "src/a.ts");
-    } finally {
-      db.close();
-    }
-  }
-
-  let liveDb: CodemapDatabase | undefined;
-
-  beforeEach(() => {
-    depProjectRoot = mkdtempSync(join(tmpdir(), "audit-dep-"));
-    projectRoot = depProjectRoot;
-    gitRun(projectRoot, "init", "-q", "-b", "main");
-    gitRun(projectRoot, "config", "user.email", "test@example.com");
-    gitRun(projectRoot, "config", "user.name", "Test");
-    gitRun(projectRoot, "config", "commit.gpgsign", "false");
-
-    commitProjectFiles(projectRoot, "base", {
-      "src/a.ts": "/** @deprecated */\nexport function legacyFn() {}\n",
-    });
-    commitProjectFiles(projectRoot, "head", {
-      "src/b.ts": "/** @deprecated */\nexport function newFn() {}\n",
-    });
-
-    liveDb = openCodemapDatabase(":memory:");
-    createTables(liveDb);
-    liveDb.run(
-      `INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
-       VALUES ('src/a.ts', 'h', 0, 1, 'ts', 0, 0), ('src/b.ts', 'h', 0, 1, 'ts', 0, 0)`,
-    );
-    insertDeprecated(liveDb, "legacyFn", "src/a.ts");
-    insertDeprecated(liveDb, "newFn", "src/b.ts");
-  });
-
-  afterEach(() => {
-    liveDb?.close();
-    liveDb = undefined;
-    _wipeCacheForTests(depProjectRoot);
-    rmSync(depProjectRoot, { recursive: true, force: true });
-  });
-
-  function db(): CodemapDatabase {
-    if (!liveDb) throw new Error("liveDb not initialized");
-    return liveDb;
-  }
-
-  it("tags inherited surplus rows when finding key existed at merge base", async () => {
-    insertDeprecated(liveDb!, "legacyFn", "src/a.ts");
-    const env = await runAuditFromRef({
-      db: db(),
-      ref: "HEAD~1",
-      projectRoot: depProjectRoot,
-      reindex: seedDeprecatedReindex,
-    });
-    expect("error" in env).toBe(false);
-    if ("error" in env) return;
-    expect(env.deltas.deprecated!.added).toEqual(
-      expect.arrayContaining([
-        {
-          name: "newFn",
-          kind: "function",
-          file_path: "src/b.ts",
-          attribution: "introduced",
-        },
-        {
-          name: "legacyFn",
-          kind: "function",
-          file_path: "src/a.ts",
-          attribution: "inherited",
-        },
-      ]),
-    );
-    expect(env.deltas.deprecated!.added).toHaveLength(2);
-  });
-
-  it("tags branch-only deprecated symbols as introduced", async () => {
-    const env = await runAuditFromRef({
-      db: db(),
-      ref: "HEAD~1",
-      projectRoot: depProjectRoot,
-      reindex: seedDeprecatedReindex,
-    });
-    expect("error" in env).toBe(false);
-    if ("error" in env) return;
-    expect(env.deltas.deprecated!.added).toEqual([
-      {
-        name: "newFn",
-        kind: "function",
-        file_path: "src/b.ts",
-        attribution: "introduced",
-      },
-    ]);
-    expect(env.deltas.deprecated!.removed).toEqual([]);
-  });
-
-  it("second run against same sha returns identical attribution (cache hit)", async () => {
-    let reindexCalls = 0;
-    const countingReindex = async (wp: string) => {
-      reindexCalls += 1;
-      await seedDeprecatedReindex(wp);
-    };
-    const first = await runAuditFromRef({
-      db: db(),
-      ref: "HEAD~1",
-      projectRoot: depProjectRoot,
-      reindex: countingReindex,
-    });
-    const second = await runAuditFromRef({
-      db: db(),
-      ref: "HEAD~1",
-      projectRoot: depProjectRoot,
-      reindex: countingReindex,
-    });
-    expect(reindexCalls).toBe(1);
-    expect("error" in first || "error" in second).toBe(false);
-    if ("error" in first || "error" in second) return;
-    expect(second.deltas.deprecated!.added).toEqual(
-      first.deltas.deprecated!.added,
-    );
-    expect(second.deltas.files!.added).toEqual(first.deltas.files!.added);
+    expect(paths).toEqual(["src/a.ts"]);
   });
 });
 
@@ -1083,50 +829,6 @@ describe("project in a subfolder of its repository", () => {
   let pkgRoot: string;
   let emptyBaseSha: string;
   let pkgBaseSha: string;
-  let liveDb: CodemapDatabase | undefined;
-
-  function insertDeprecated(
-    db: CodemapDatabase,
-    name: string,
-    filePath: string,
-  ): void {
-    db.run(
-      `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, doc_comment)
-       VALUES (?, ?, 'function', 1, 1, ?, '@deprecated')`,
-      [filePath, name, `function ${name}()`],
-    );
-  }
-
-  async function fakeReindex(worktreePath: string): Promise<void> {
-    const dbPath = join(worktreePath, ".codemap", "index.db");
-    const db = openCodemapDatabase(dbPath);
-    try {
-      createTables(db);
-      const { readdirSync } = await import("node:fs");
-      const srcDir = join(worktreePath, "src");
-      if (existsSync(srcDir)) {
-        for (const f of readdirSync(srcDir)) {
-          if (f.endsWith(".ts")) {
-            db.run(
-              `INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
-               VALUES (?, 'h', 0, 1, 'ts', 0, 0)`,
-              [`src/${f}`],
-            );
-          }
-        }
-      }
-      if (existsSync(join(worktreePath, "src", "a.ts"))) {
-        insertDeprecated(db, "legacyFn", "src/a.ts");
-      }
-    } finally {
-      db.close();
-    }
-  }
-
-  function db(): CodemapDatabase {
-    if (!liveDb) throw new Error("liveDb not initialized");
-    return liveDb;
-  }
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), "audit-subfolder-"));
@@ -1151,21 +853,9 @@ describe("project in a subfolder of its repository", () => {
     headSha = commitProjectFiles(projectRoot, "head", {
       "packages/app/src/b.ts": "export const b = 2;\n",
     });
-
-    liveDb = openCodemapDatabase(":memory:");
-    createTables(liveDb);
-    liveDb.run(
-      `INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
-       VALUES ('src/a.ts', 'h', 0, 1, 'ts', 0, 0), ('src/b.ts', 'h', 0, 1, 'ts', 0, 0)`,
-    );
-    insertDeprecated(liveDb, "legacyFn", "src/a.ts");
-    insertDeprecated(liveDb, "legacyFn", "src/a.ts");
-    insertDeprecated(liveDb, "newFn", "src/b.ts");
   });
 
   afterEach(() => {
-    liveDb?.close();
-    liveDb = undefined;
     _wipeCacheForTests(pkgRoot);
     rmSync(repoRoot, { recursive: true, force: true });
   });
@@ -1187,7 +877,7 @@ describe("project in a subfolder of its repository", () => {
         seen.hasA = existsSync(join(worktreePath, "src", "a.ts"));
         seen.hasOther = existsSync(join(worktreePath, "other.txt"));
         seen.hasPackagesPrefix = existsSync(join(worktreePath, "packages"));
-        await fakeReindex(worktreePath);
+        await indexPaths(worktreePath);
       },
     });
     expect(populated).toMatchObject({ sha: pkgBaseSha });
@@ -1213,126 +903,32 @@ describe("project in a subfolder of its repository", () => {
   });
 
   it("treats a base where the project folder did not exist yet as empty", async () => {
-    const env = await runAuditFromRef({
-      db: db(),
-      ref: emptyBaseSha,
-      projectRoot: pkgRoot,
-      reindex: fakeReindex,
-    });
-    expect("error" in env).toBe(false);
-    if ("error" in env) return;
-    expect(env.deltas.files!.base).toMatchObject({
-      source: "ref",
-      sha: emptyBaseSha,
-    });
-    expect(env.deltas.files!.removed).toEqual([]);
-    expect(env.deltas.files!.added).toHaveLength(2);
-    for (const row of env.deltas.files!.added) {
-      expect(row).toMatchObject({ attribution: "introduced" });
-    }
-    expect(env.deltas.deprecated!.added).toHaveLength(3);
-    for (const row of env.deltas.deprecated!.added) {
-      expect(row).toMatchObject({ attribution: "introduced" });
-    }
+    expect(await readBasePaths(pkgRoot, emptyBaseSha)).toEqual([]);
   });
 
-  it("diffs with project-relative paths and attribution at the base", async () => {
-    const env = await runAuditFromRef({
-      db: db(),
-      ref: "HEAD~1",
-      projectRoot: pkgRoot,
-      reindex: fakeReindex,
-    });
-    expect("error" in env).toBe(false);
-    if ("error" in env) return;
-    expect(env.deltas.files!.base).toMatchObject({
-      source: "ref",
-      ref: "HEAD~1",
-      sha: pkgBaseSha,
-    });
-    expect(env.deltas.files!.added).toEqual([
-      { path: "src/b.ts", attribution: "introduced" },
+  it("still reads a cached commit after the project folder is renamed", async () => {
+    expect(await readBasePaths(pkgRoot, pkgBaseSha)).toEqual([
+      "src/a.ts",
+      "src/c.ts",
     ]);
-    expect(env.deltas.files!.removed).toEqual([{ path: "src/c.ts" }]);
-    expect(env.deltas.deprecated!.added).toHaveLength(2);
-    expect(env.deltas.deprecated!.added).toEqual(
-      expect.arrayContaining([
-        {
-          name: "legacyFn",
-          kind: "function",
-          file_path: "src/a.ts",
-          attribution: "inherited",
-        },
-        {
-          name: "newFn",
-          kind: "function",
-          file_path: "src/b.ts",
-          attribution: "introduced",
-        },
-      ]),
-    );
-    expect(
-      lookupCacheEntry(pkgBaseSha, { projectRoot: pkgRoot }),
-    ).toMatchObject({
-      sha: pkgBaseSha,
-    });
-  });
-
-  it("still audits a cached commit after the project folder is renamed", async () => {
-    const first = await populateWorktree({
-      projectRoot: pkgRoot,
-      sha: pkgBaseSha,
-      reindex: fakeReindex,
-    });
-    expect(first).toMatchObject({ sha: pkgBaseSha });
     const cacheRoot = join(pkgRoot, ".codemap", "audit-cache");
-    expect(readdirSync(cacheRoot)).toHaveLength(1);
-    expect(readdirSync(cacheRoot)[0]).toMatch(
-      /^v\d+\.3-[0-9a-f]{40}-[0-9a-f]{16}$/,
-    );
+    expect(readdirSync(cacheRoot)).toEqual([
+      expect.stringMatching(/^v\d+\.3-[0-9a-f]{40}-[0-9a-f]{16}$/),
+    ]);
 
     const renamed = join(repoRoot, "packages", "web");
     renameSync(pkgRoot, renamed);
-    const env = await runAuditFromRef({
-      db: db(),
-      ref: pkgBaseSha,
-      projectRoot: renamed,
-      reindex: fakeReindex,
-    });
-    expect("error" in env).toBe(false);
-    if ("error" in env) return;
-    expect(env.deltas.files!.added).toEqual([
-      { path: "src/a.ts", attribution: "introduced" },
-      { path: "src/b.ts", attribution: "introduced" },
-    ]);
-    expect(env.deltas.files!.removed).toEqual([]);
-    expect(
-      lookupCacheEntry(pkgBaseSha, { projectRoot: renamed }),
-    ).toMatchObject({ sha: pkgBaseSha });
+    expect(await readBasePaths(renamed, pkgBaseSha)).toEqual([]);
     expect(readdirSync(join(renamed, ".codemap", "audit-cache"))).toHaveLength(
       2,
     );
   });
 
   it("hits the cache on a second run in a subfolder", async () => {
-    let reindexCalls = 0;
-    const countingReindex = async (wp: string) => {
-      reindexCalls += 1;
-      await fakeReindex(wp);
-    };
-    await runAuditFromRef({
-      db: db(),
-      ref: "HEAD~1",
-      projectRoot: pkgRoot,
-      reindex: countingReindex,
-    });
-    await runAuditFromRef({
-      db: db(),
-      ref: "HEAD~1",
-      projectRoot: pkgRoot,
-      reindex: countingReindex,
-    });
-    expect(reindexCalls).toBe(1);
+    const counted = countCalls(indexPaths);
+    await readBasePaths(pkgRoot, pkgBaseSha, counted.reindex);
+    await readBasePaths(pkgRoot, pkgBaseSha, counted.reindex);
+    expect(counted.calls()).toBe(1);
   });
 });
 

@@ -30,7 +30,7 @@ describe("isOutcomeAlias", () => {
   it("returns false for the wrapped recipe ids and other tokens", () => {
     expect(isOutcomeAlias("deprecated-symbols")).toBe(false);
     expect(isOutcomeAlias("query")).toBe(false);
-    expect(isOutcomeAlias("audit")).toBe(false);
+    expect(isOutcomeAlias("changes")).toBe(false);
     expect(isOutcomeAlias("")).toBe(false);
   });
 });
@@ -81,7 +81,7 @@ describe("resolveOutcomeAlias", () => {
 
   it("returns null for non-aliases (caller falls through to existing dispatch)", () => {
     expect(resolveOutcomeAlias(["query", "SELECT", "1"])).toBeNull();
-    expect(resolveOutcomeAlias(["audit", "--json"])).toBeNull();
+    expect(resolveOutcomeAlias(["changes", "--json"])).toBeNull();
     expect(resolveOutcomeAlias([])).toBeNull();
   });
 });

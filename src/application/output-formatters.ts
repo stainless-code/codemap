@@ -219,9 +219,14 @@ export function buildMessageText(
   if (extras.length > 0) {
     out.push(extras.join(", "));
   }
-  if (out.length === 0) return NO_MESSAGE;
+  if (out.length === 0) return describePaths(row) || NO_MESSAGE;
   return out.join(": ");
 }
+
+const describePaths = (row: Record<string, unknown>): string =>
+  LOCATION_COLUMNS.toReversed()
+    .flatMap((column) => row[column] ?? [])
+    .join(" → ");
 
 function sarifUri(path: string): string {
   return path.split("/").map(encodeURIComponent).join("/");
@@ -381,100 +386,33 @@ export function formatBadgeJson(opts: BadgeOpts): string {
   return JSON.stringify(buildBadge(opts), null, 2);
 }
 
-export interface AuditSarifDelta {
-  key: string;
-  added: Record<string, unknown>[];
-}
-
-export function formatAuditSarif(deltas: AuditSarifDelta[]): string {
-  return formatFindingSarif(
-    deltas.map(({ key, added }) => ({
-      id: `codemap.audit.${key}-added`,
-      name: `audit-${key}-added`,
-      description: `New ${key} since baseline`,
-      level: "warning",
-      rows: added,
-      fallback: `new ${key}`,
-    })),
-  );
-}
-
-interface SarifFindingGroup {
-  id: string;
-  name: string;
-  description: string;
-  level: GateConfig["level"];
-  rows: Record<string, unknown>[];
-  fallback?: string;
-  messagePrefix?: string;
-  gate?: Pick<GateFindingGroup, "count" | "max">;
-}
-
 export function formatGateSarif(
   gates: GateFindingGroup[],
   notices: readonly string[],
 ): string {
-  return formatFindingSarif(
-    gates.map(({ name, level, count, max, rows }) => ({
-      id: `codemap.gate.${name}`,
-      name,
-      description: name,
-      level,
-      rows,
-      messagePrefix: name,
-      gate: { count, max },
-    })),
-    notices,
-  );
-}
-
-function formatFindingSarif(
-  groups: SarifFindingGroup[],
-  notices?: readonly string[],
-): string {
-  const rules = groups.map(({ id, name, description, level, gate }) => ({
-    id,
+  const rules = gates.map(({ name, level, count, max }) => ({
+    id: `codemap.gate.${name}`,
     name,
-    shortDescription: { text: description },
-    ...(gate && {
-      fullDescription: { text: `${name}: ${describeGateCount(gate)}` },
-      properties: gate,
-    }),
+    shortDescription: { text: name },
+    fullDescription: { text: `${name}: ${describeGateCount({ count, max })}` },
+    properties: { count, max },
     defaultConfiguration: { level },
   }));
 
-  const results = groups.flatMap(
-    ({ id, level, rows, fallback, messagePrefix }) =>
-      rows.map((row) => {
-        const path = locationPath(row);
-        const isGate = messagePrefix !== undefined;
-        const builtText = buildMessageText(row, { isGate });
-        const messageText =
-          builtText === NO_MESSAGE &&
-          path !== undefined &&
-          fallback !== undefined
-            ? `${fallback}: ${path}`
-            : builtText;
-        const result: Record<string, unknown> = {
-          ruleId: id,
-          level,
-          message: {
-            text:
-              messagePrefix === undefined
-                ? messageText
-                : `${messagePrefix}: ${messageText}`,
-          },
-        };
-        const fingerprints = isGate
-          ? partialFingerprintsForRow(row)
-          : undefined;
-        if (fingerprints !== undefined)
-          result["partialFingerprints"] = fingerprints;
-        if (path !== undefined) {
-          result["locations"] = sarifLocations(row, path);
-        }
-        return result;
-      }),
+  const results = gates.flatMap(({ name, level, rows }) =>
+    rows.map((row) => {
+      const path = locationPath(row);
+      const fingerprints = partialFingerprintsForRow(row);
+      return {
+        ruleId: `codemap.gate.${name}`,
+        level,
+        message: {
+          text: `${name}: ${buildMessageText(row, { isGate: true })}`,
+        },
+        ...(fingerprints && { partialFingerprints: fingerprints }),
+        ...(path !== undefined && { locations: sarifLocations(row, path) }),
+      };
+    }),
   );
 
   return sarifDocument(rules, results, notices);

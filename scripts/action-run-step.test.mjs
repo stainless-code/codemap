@@ -1,544 +1,417 @@
-import { describe, expect, it, beforeAll, afterAll } from "bun:test";
-import { spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, it } from "bun:test";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const ACTION_YML = join(import.meta.dirname, "..", "action.yml");
-const CI_YML = join(
-  import.meta.dirname,
-  "..",
-  ".github",
-  "workflows",
-  "ci.yml",
+import { writeCommand } from "../src/test-helpers/fake-gh";
+import {
+  commitProjectFiles,
+  initGitRepository,
+} from "../src/test-helpers/git-repo";
+import { readAction, runAction } from "../src/test-helpers/run-action";
+import { tempDirs } from "../src/test-helpers/temp-dirs";
+
+const makeDir = tempDirs();
+const temp = makeDir("codemap-action-");
+const CODEMAP = `${process.execPath} ${join(import.meta.dirname, "../src/index.ts")}`;
+
+const CI = Bun.YAML.parse(
+  readFileSync(
+    join(import.meta.dirname, "..", ".github/workflows/ci.yml"),
+    "utf8",
+  ),
 );
-const ACTION = Bun.YAML.parse(readFileSync(ACTION_YML, "utf8"));
-const ACTION_INPUTS = ACTION.inputs ?? {};
-const STEPS = ACTION.runs.steps;
-const CI = Bun.YAML.parse(readFileSync(CI_YML, "utf8"));
-const RUN_STEP = STEPS.find((step) => step.name === "Run codemap");
 
-const SMOKE_STEP = CI.jobs["action-smoke"].steps.find(
-  (step) => step.uses === "./",
-);
-
-const INPUT_TO_ENV = {
-  mode: "MODE",
-  recipe: "RECIPE",
-  params: "PARAMS",
-  baseline: "BASELINE",
-  "audit-base": "AUDIT_BASE",
-  "changed-since": "CHANGED_SINCE",
-  "group-by": "GROUP_BY",
-  command: "COMMAND",
-  format: "FORMAT",
-  "output-path": "OUTPUT_PATH",
-  "fail-on": "FAIL_ON",
-  "state-dir": "STATE_DIR",
-};
-
-/**
- * @returns {Record<string, string>}
- */
-function smokeEnv() {
-  if (!SMOKE_STEP) {
-    throw new Error("ci.yml action-smoke job has no step with `uses: ./`");
-  }
-  /** @type {Record<string, string>} */
-  const env = {};
-  for (const [input, key] of Object.entries(INPUT_TO_ENV)) {
-    env[key] = String(
-      SMOKE_STEP.with?.[input] ?? ACTION_INPUTS[input]?.default ?? "",
-    );
-  }
-  env.BASE_REF = "";
-  return env;
-}
-
-const STUB_EXEC = `#!/usr/bin/env bash
-: > "$ARGV_OUT"
-for arg in "$@"; do printf '%s\\0' "$arg" >> "$ARGV_OUT"; done
-`;
-
-let workRoot;
-
-beforeAll(() => {
-  workRoot = join(tmpdir(), `codemap-action-run-${process.pid}`);
-  rmSync(workRoot, { recursive: true, force: true });
-  mkdirSync(workRoot, { recursive: true });
-});
-
-afterAll(() => {
-  rmSync(workRoot, { recursive: true, force: true });
-});
-
-/**
- * @param {Record<string, string>} env
- * @returns {{ status: number | null; stderr: string; stdout: string; argv: string[]; sideEffects: string[] }}
- */
-function runCodemapStep(env) {
-  if (!RUN_STEP) throw new Error('action.yml has no "Run codemap" step');
-
-  const dir = join(workRoot, "step");
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true });
-
-  const execPath = join(dir, "stub-exec");
-  writeFileSync(execPath, STUB_EXEC);
-  chmodSync(execPath, 0o755);
-  writeFileSync(join(dir, "glob-target"), "");
-
-  const argvOut = join(dir, "argv.bin");
-  const result = spawnSync("bash", ["-c", RUN_STEP.run], {
-    cwd: dir,
-    encoding: "utf8",
-    env: {
-      PATH: process.env.PATH,
-      ARGV_OUT: argvOut,
-      EXEC: execPath,
-      MODE: "recipe",
-      RECIPE: "",
-      PARAMS: "",
-      BASELINE: "",
-      AUDIT_BASE: "",
-      CHANGED_SINCE: "",
-      GROUP_BY: "",
-      COMMAND: "",
-      FORMAT: "json",
-      OUTPUT_PATH: join(dir, "out.json"),
-      FAIL_ON: "never",
-      STATE_DIR: "",
-      BASE_REF: "",
-      GITHUB_OUTPUT: join(dir, "github-output"),
-      ...env,
-    },
-  });
-
-  const argv = existsSync(argvOut)
-    ? readFileSync(argvOut, "utf8").split("\0").slice(0, -1)
-    : [];
-  const sideEffects = readdirSync(dir)
-    .filter(
-      (name) =>
-        !["argv.bin", "github-output", "out.json", "stub-exec"].includes(name),
-    )
-    .sort();
-  const report = join(dir, env.OUTPUT_PATH ?? "out.json");
+function fakeCodemap(answer = "process.stdout.write('{}')") {
+  const folder = makeDir("codemap-fake-");
+  const path = join(folder, "codemap");
+  const calls = join(folder, "calls");
+  writeCommand(
+    path,
+    `const args = process.argv.slice(2);
+    if (args[0] !== "pr-comment") require("node:fs").appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + "\\n");
+    ${answer}`,
+  );
   return {
-    report: existsSync(report) ? readFileSync(report, "utf8") : undefined,
-    status: result.status,
-    stderr: result.stderr,
-    stdout: result.stdout,
-    argv,
-    sideEffects,
+    exec: path,
+    calls: () =>
+      existsSync(calls)
+        ? readFileSync(calls, "utf8").trim().split("\n").map(JSON.parse)
+        : [],
   };
 }
 
-describe("action.yml `Run codemap` step", () => {
-  it("keeps every expression out of run: script text", () => {
-    const offenders = STEPS.filter(
-      (step) => typeof step.run === "string" && step.run.includes("${{"),
-    ).map((step) => step.name);
-    expect(offenders).toEqual([]);
+function project(files = { "a.ts": "export const a = 1;\n" }) {
+  const root = makeDir("codemap-action-project-");
+  initGitRepository(root);
+  return { root, base: commitProjectFiles(root, "base", files) };
+}
+
+const { root: anyProject, base: anyBase } = project();
+const onPullRequest = (base = anyBase) => ({
+  event_name: "pull_request",
+  event: { pull_request: { number: 7, base: { sha: base } } },
+});
+
+function run(inputs, { exec, github = {}, workspace = anyProject } = {}) {
+  const codemap = fakeCodemap();
+  const result = runAction({
+    temp,
+    workspace,
+    codemapCommand: exec ?? codemap.exec,
+    inputs: { "pr-comment": "false", ...inputs },
+    githubContext: github,
+  });
+  return { ...result, calls: codemap.calls() };
+}
+
+it("keeps every expression out of run: script text", () => {
+  const offenders = readAction()
+    .runs.steps.filter((step) => step.run?.includes("${{"))
+    .map((step) => step.name);
+  expect(offenders).toEqual([]);
+});
+
+it("passes state-dir to pin detection and guards the started codemap", () => {
+  const { steps } = readAction().runs;
+  const detect = steps.find((step) => step.id === "detect-pm");
+  expect(detect.env.STATE_DIR).toBe("${{ inputs.state-dir }}");
+  const started = steps.filter((step) => step.env?.EXEC !== undefined);
+  expect(started.map((step) => step.env.CODEMAP_PIN_RESOLVED)).toEqual([
+    "1",
+    "1",
+  ]);
+});
+
+describe("the command of a mode", () => {
+  it("runs changes and gates for a pull request without any input", () => {
+    const { calls, status } = run({}, { github: onPullRequest() });
+    expect(status).toBe(0);
+    expect(calls).toEqual([
+      ["changes", "--base", anyBase, "--json"],
+      ["gate", "--base", anyBase, "--json"],
+    ]);
   });
 
-  it("passes state-dir to pin detection and guards the started codemap", () => {
-    const detectStep = STEPS.find((step) => step.id === "detect-pm");
-    expect(detectStep.env.STATE_DIR).toBe("${{ inputs.state-dir }}");
-    expect(RUN_STEP.env.CODEMAP_PIN_RESOLVED).toBe("1");
-    const postStep = STEPS.find(
-      (step) => step.name === "Post PR summary comment",
-    );
-    expect(postStep.env.CODEMAP_PIN_RESOLVED).toBe("1");
+  it("runs only changes for mode changes", () => {
+    const { calls } = run({ mode: "changes" }, { github: onPullRequest() });
+    expect(calls).toEqual([["changes", "--base", anyBase, "--json"]]);
+  });
+
+  it.each(["pull-request", "changes"])(
+    "does nothing in mode %s without a pull request",
+    (mode) => {
+      const { calls, status, stdout } = run({ mode });
+      expect({ calls, status }).toEqual({ calls: [], status: 0 });
+      expect(stdout).toContain("Set 'base' to run on this event");
+    },
+  );
+
+  it("compares with `base` instead of the pull request", () => {
+    for (const github of [{}, onPullRequest("0123456")]) {
+      const { calls } = run({ base: "main" }, { github });
+      expect(calls[0]).toEqual(["changes", "--base", anyBase, "--json"]);
+    }
   });
 
   it("passes params with spaces and shell metacharacters through intact", () => {
-    const params = [
-      "name=hello world",
-      "pattern=$(touch pwned) ; rm -rf *",
-      "glob=*",
-    ].join("\n");
-
-    const result = runCodemapStep({
-      MODE: "recipe",
-      RECIPE: "deprecated-symbols",
-      PARAMS: params,
-      BASELINE: "baseline with spaces",
-      CHANGED_SINCE: "origin/main~1",
-      GROUP_BY: "directory",
-      STATE_DIR: ".codemap state",
+    const { calls, status } = run({
+      mode: "recipe",
+      recipe: "deprecated-symbols",
+      format: "json",
+      params: [
+        "# a comment",
+        "name=hello world",
+        "pattern=$(touch pwned) ; rm -rf *",
+        "glob=*",
+      ].join("\n"),
+      baseline: "baseline with spaces",
+      "changed-since": "origin/main~1",
+      "group-by": "directory",
     });
-
-    expect(result.status).toBe(0);
-    expect(result.argv).toEqual([
-      "--state-dir",
-      ".codemap state",
-      "query",
-      "--recipe",
-      "deprecated-symbols",
-      "--format",
-      "json",
-      "--params",
-      "name=hello world",
-      "--params",
-      "pattern=$(touch pwned) ; rm -rf *",
-      "--params",
-      "glob=*",
-      "--baseline",
-      "baseline with spaces",
-      "--changed-since",
-      "origin/main~1",
-      "--group-by",
-      "directory",
+    expect(status).toBe(0);
+    expect(calls).toEqual([
+      [
+        "query",
+        "--recipe",
+        "deprecated-symbols",
+        "--format",
+        "json",
+        "--params",
+        "name=hello world",
+        "--params",
+        "pattern=$(touch pwned) ; rm -rf *",
+        "--params",
+        "glob=*",
+        "--baseline",
+        "baseline with spaces",
+        "--changed-since",
+        "origin/main~1",
+        "--group-by",
+        "directory",
+      ],
     ]);
-    expect(result.sideEffects).toEqual(["glob-target"]);
+    expect(existsSync(join(anyProject, "pwned"))).toBe(false);
   });
 
-  it("skips comment lines in params", () => {
-    const result = runCodemapStep({
-      MODE: "recipe",
-      RECIPE: "find-references",
-      PARAMS: "# optional key=value lines\nname=foo",
+  it("splits a raw command without shell evaluation, whatever the mode", () => {
+    const { calls } = run({
+      command: "query --recipe churn\n--params $(touch pwned) --params *",
+      "state-dir": ".codemap state",
     });
-
-    expect(result.status).toBe(0);
-    expect(result.argv).toEqual([
-      "query",
-      "--recipe",
-      "find-references",
-      "--format",
-      "json",
-      "--params",
-      "name=foo",
+    expect(calls).toEqual([
+      [
+        "--state-dir",
+        ".codemap state",
+        "query",
+        "--recipe",
+        "churn",
+        "--params",
+        "$(touch",
+        "pwned)",
+        "--params",
+        "*",
+      ],
     ]);
+    expect(existsSync(join(anyProject, "pwned"))).toBe(false);
   });
 
-  it("warns instead of passing changed-since in audit mode", () => {
-    const result = runCodemapStep({
-      MODE: "audit",
-      FORMAT: "sarif",
-      BASE_REF: "main",
-      CHANGED_SINCE: "origin/main",
-    });
-
-    expect(result.status).toBe(0);
-    expect(result.argv).toEqual([
-      "audit",
-      "--base",
-      "main",
-      "--format",
-      "sarif",
-    ]);
-    expect(result.stdout).toContain(
-      "::warning::codemap action: 'changed-since' input has no effect in mode 'audit'; it is only passed in recipe mode.",
+  it.each([
+    [{}, "pull-request"],
+    [{ mode: "gate" }, "gate"],
+    [{ command: "query --recipe churn" }, "command"],
+  ])("says that changed-since has no effect with %p", (inputs, mode) => {
+    const { calls, stdout } = run(
+      { ...inputs, "changed-since": "origin/main" },
+      { github: onPullRequest() },
     );
-  });
-
-  it("warns instead of passing changed-since with a raw command", () => {
-    const result = runCodemapStep({
-      MODE: "command",
-      COMMAND: "query --recipe churn",
-      CHANGED_SINCE: "origin/main",
-    });
-
-    expect(result.status).toBe(0);
-    expect(result.argv).toEqual(["query", "--recipe", "churn"]);
-    expect(result.stdout).toContain(
-      "::warning::codemap action: 'changed-since' input is ignored because 'command' is set; it is only passed in recipe mode without a raw command.",
+    expect(calls.flat()).not.toContain("--changed-since");
+    expect(stdout).toContain(
+      `::warning::codemap action: 'changed-since' input has no effect in mode '${mode}'; it is only passed in recipe mode.`,
     );
-  });
-
-  it("splits the raw command escape hatch without shell evaluation", () => {
-    const result = runCodemapStep({
-      MODE: "command",
-      COMMAND: "query --recipe churn\n--params $(touch pwned) --params *",
-    });
-
-    expect(result.status).toBe(0);
-    expect(result.argv).toEqual([
-      "query",
-      "--recipe",
-      "churn",
-      "--params",
-      "$(touch",
-      "pwned)",
-      "--params",
-      "*",
-    ]);
-    expect(result.sideEffects).toEqual(["glob-target"]);
-  });
-
-  it("falls back to github.base_ref when audit-base is empty", () => {
-    const result = runCodemapStep({
-      MODE: "audit",
-      FORMAT: "sarif",
-      BASE_REF: "main",
-    });
-
-    expect(result.status).toBe(0);
-    expect(result.argv).toEqual([
-      "audit",
-      "--base",
-      "main",
-      "--format",
-      "sarif",
-    ]);
-  });
-
-  it("prefers an explicit audit-base over github.base_ref", () => {
-    const result = runCodemapStep({
-      MODE: "audit",
-      FORMAT: "sarif",
-      AUDIT_BASE: "origin/release branch",
-      BASE_REF: "main",
-    });
-
-    expect(result.status).toBe(0);
-    expect(result.argv).toEqual([
-      "audit",
-      "--base",
-      "origin/release branch",
-      "--format",
-      "sarif",
-    ]);
-  });
-
-  it("describes a pull request from its base commit in changes mode", () => {
-    const result = runCodemapStep({
-      MODE: "changes",
-      FORMAT: "sarif",
-      GROUP_BY: "owner",
-      PR_BASE_SHA: "1a2b3c",
-    });
-
-    expect(result.status).toBe(0);
-    expect(result.argv).toEqual(["changes", "--base", "1a2b3c"]);
-  });
-
-  it("writes the report only after codemap has looked at the project", () => {
-    const lister = join(workRoot, "list-files");
-    writeFileSync(lister, "#!/usr/bin/env bash\necho files:\nls\n", {
-      mode: 0o755,
-    });
-    const result = runCodemapStep({
-      MODE: "changes",
-      PR_BASE_SHA: "abc",
-      EXEC: lister,
-      OUTPUT_PATH: "changes.md",
-    });
-    expect(result.status).toBe(0);
-    expect(result.report).toStartWith("files:\n");
-    expect(result.report).not.toContain("changes.md");
-  });
-
-  it("fails when it can't write the report", () => {
-    const result = runCodemapStep({
-      OUTPUT_PATH: "missing/changes.md",
-    });
-    expect(result.status).toBe(1);
-    expect(result.stdout).toContain("::error::codemap action: cannot write");
-  });
-
-  it("posts the Markdown of changes mode as it is", () => {
-    const step = STEPS.find((step) => step.name === "Post PR summary comment");
-    const dir = join(workRoot, "comment");
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "gh"), '#!/usr/bin/env bash\necho "$*"\ncat\n', {
-      mode: 0o755,
-    });
-    writeFileSync(join(dir, "changes.md"), "## Changes since `main`\n");
-    const result = spawnSync("bash", ["-e", "-c", step.run], {
-      cwd: dir,
-      encoding: "utf8",
-      env: {
-        PATH: `${dir}:${process.env.PATH}`,
-        EXEC: "false",
-        MODE: "changes",
-        COMMAND: "",
-        OUTPUT_PATH: "changes.md",
-        PR_NUMBER: "7",
-      },
-    });
-    expect(result.stdout).toBe("pr comment 7 -F -\n## Changes since `main`\n");
-  });
-
-  it("propagates the codemap exit code under fail-on: any", () => {
-    const result = runCodemapStep({
-      MODE: "audit",
-      FORMAT: "json",
-      BASE_REF: "main",
-      EXEC: join(workRoot, "missing-exec"),
-      FAIL_ON: "any",
-    });
-
-    expect(result.status).not.toBe(0);
-  });
-
-  it("fails when the CLI fails under the action-smoke job settings", () => {
-    // non-zero; derive the settings from ci.yml so that regression fails here.
-    const result = runCodemapStep({
-      ...smokeEnv(),
-      EXEC: Bun.which("false") ?? "/bin/false",
-    });
-
-    expect(result.stdout).toContain("--version");
-    expect(result.status).not.toBe(0);
   });
 });
 
-describe("action.yml gate mode", () => {
-  it("requires a resolvable base before running codemap", () => {
-    expect(RUN_STEP.env.PR_BASE_SHA).toBe(
-      "${{ github.event.pull_request.base.sha }}",
-    );
-    const gateEnv = {
-      MODE: "gate",
-      FORMAT: "sarif",
-      FAIL_ON: "error",
-      EXEC: "false",
-    };
-    const missing = runCodemapStep(gateEnv);
-    expect(missing.status).toBe(1);
-    expect(missing.stdout).toContain("set 'gate-base'");
-
-    const invalid = runCodemapStep({
-      ...gateEnv,
-      GATE_BASE: "--help",
-    });
-    expect(invalid.status).toBe(1);
-    expect(invalid.stdout).toContain("cannot resolve the gate base commit");
+describe("a wrong input", () => {
+  it("says what to write instead of mode audit, on every event", () => {
+    for (const github of [{}, onPullRequest()]) {
+      const { calls, status, stdout } = run({ mode: "audit" }, { github });
+      expect({ calls, status }).toEqual({ calls: [], status: 1 });
+      expect(stdout).toBe(
+        "::error::codemap action: mode 'audit' was removed. Delete the line 'mode: audit': the Action then comments on the pull request with what it changes, and runs your gates. To limit new files, new dependencies or deprecated code, add a gate: https://github.com/stainless-code/codemap/blob/main/apps/docs/content/guides/gates.mdx\n",
+      );
+    }
   });
 
-  it("reports only introduced violations and applies the configured level", () => {
-    const dir = join(workRoot, "gate");
-    mkdirSync(join(dir, ".codemap"), { recursive: true });
-    const env = Object.fromEntries(
-      Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+  it.each([
+    [{ mode: "nope" }, "unknown mode 'nope'"],
+    [{ mode: "recipe" }, "requires the 'recipe' input"],
+    [{ mode: "command" }, "requires the 'command' input"],
+    [{ mode: "gate", format: "json" }, "requires format='sarif'"],
+    [{ mode: "gate", "fail-on": "never" }, "mode='gate' requires fail-on"],
+    [{ "fail-on": "never" }, "mode='pull-request' requires fail-on"],
+    [{ base: "--help" }, "doesn't have the base commit '--help'"],
+    [{ base: "gone", mode: "gate" }, "doesn't have the base commit 'gone'"],
+    [{ base: "gone", mode: "changes" }, "doesn't have the base commit 'gone'"],
+  ])("stops %p with one message", (inputs, message) => {
+    const { calls, status, stdout } = run(inputs, { github: onPullRequest() });
+    expect({ calls, status }).toEqual({ calls: [], status: 1 });
+    expect(stdout).toStartWith("::error::codemap action: ");
+    expect(stdout).toContain(message);
+    expect(stdout.trim().split("\n")).toHaveLength(1);
+  });
+
+  it("asks for `base` in gate mode without a pull request", () => {
+    const { status, stdout } = run({ mode: "gate" });
+    expect(status).toBe(1);
+    expect(stdout).toContain("set 'base'");
+  });
+});
+
+describe("the exit code", () => {
+  const failing = "process.exitCode = 3; process.stdout.write('{}')";
+
+  it("is the one of codemap, except with fail-on never", () => {
+    const inputs = { mode: "recipe", recipe: "fan-in" };
+    const { exec } = fakeCodemap(failing);
+    expect(run(inputs, { exec }).status).toBe(3);
+    expect(run({ ...inputs, "fail-on": "never" }, { exec }).status).toBe(0);
+  });
+
+  it("fails when the CLI fails under the action-smoke job settings", () => {
+    const smoke = CI.jobs["action-smoke"].steps.find(
+      (step) => step.uses === "./",
     );
-    const git = (...args) => {
-      const result = spawnSync(
-        "git",
-        [
-          "-c",
-          "user.name=Gate Fixture",
-          "-c",
-          "user.email=gate@example.com",
-          "-c",
-          "commit.gpgsign=false",
-          ...args,
-        ],
-        { cwd: dir, encoding: "utf8", env },
-      );
-      if (result.status !== 0) throw new Error(result.stderr);
-      return result.stdout.trim();
-    };
+    const { exec, calls } = fakeCodemap(failing);
+    expect(run(smoke.with, { exec }).status).toBe(3);
+    expect(calls()).toEqual([["--version"]]);
+  });
 
-    const configPath = join(dir, ".codemap", "config.json");
-    let base;
-    const commitBase = (level) => {
-      writeFileSync(
-        configPath,
-        JSON.stringify({
-          gates: [
-            {
-              name: "no new findings",
-              sql: "SELECT file_path AS path, name, line_start FROM symbols WHERE name LIKE 'finding%'",
-              scope: "introduced",
-              level,
-            },
-          ],
-        }),
-      );
-      writeFileSync(
-        join(dir, "entry.ts"),
-        "export function findingBase() {}\n",
-      );
-      git("add", "-f", "--", "entry.ts", ".codemap/config.json");
-      git("commit", "-m", "base");
-      base = git("rev-parse", "HEAD");
-    };
-    const commitFinding = () => {
-      writeFileSync(
-        join(dir, "entry.ts"),
-        "export function findingBase() {}\nexport function findingNew() {}\n",
-      );
-      git("add", "--", "entry.ts");
-      git("commit", "-m", "PR head");
-    };
-    git("init");
-    commitBase("error");
-    const entry = join(import.meta.dirname, "..", "src", "index.ts");
-    const githubOutput = join(dir, "github-output");
-    const run = (
-      failOn = ACTION_INPUTS["fail-on"].default,
-      baseEnv = { PR_BASE_SHA: base },
-    ) => {
-      writeFileSync(githubOutput, "");
-      const result = spawnSync(
-        "bash",
-        ["-eo", "pipefail", "-c", RUN_STEP.run],
-        {
-          cwd: dir,
-          encoding: "utf8",
-          env: {
-            ...env,
-            EXEC: `${process.execPath} ${entry}`,
-            MODE: "gate",
-            FORMAT: ACTION_INPUTS.format.default,
-            FAIL_ON: failOn,
-            ...baseEnv,
-            OUTPUT_PATH: "codemap.sarif",
-            GITHUB_OUTPUT: githubOutput,
-          },
-        },
-      );
-      const output = readFileSync(join(dir, "codemap.sarif"), "utf8");
-      if (!output) throw new Error(result.stderr || result.stdout);
-      const sarif = JSON.parse(output);
-      expect(sarif.version).toBe("2.1.0");
-      expect(result.stdout).toContain(`gate --base ${base} --format sarif`);
-      expect(readFileSync(githubOutput, "utf8")).toContain("sarif_ready=true");
-      return { status: result.status, results: sarif.runs[0].results };
-    };
+  it("fails and prints the reason when codemap can't answer", () => {
+    const { exec } = fakeCodemap(
+      `process.exitCode = 1; console.log(JSON.stringify({ error: "no merge base" }))`,
+    );
+    const { status, stdout } = run({}, { exec, github: onPullRequest() });
+    expect(status).toBe(1);
+    expect(stdout).toContain(
+      '::error::codemap action: {"error":"no merge base"}',
+    );
+  });
+});
 
-    expect(run()).toEqual({ status: 0, results: [] });
-    commitFinding();
+describe("the report file", () => {
+  const lister = "console.log(require('node:fs').readdirSync('.').join());";
 
-    const failed = run();
-    expect(failed.status).toBe(1);
-    expect(failed.results).toHaveLength(1);
-    expect(failed.results[0]).toMatchObject({
-      level: "error",
-      locations: [
-        {
-          physicalLocation: {
-            artifactLocation: { uri: "entry.ts" },
-            region: { startLine: 2 },
-          },
-        },
-      ],
+  it("is written only after codemap has looked at the project", () => {
+    const { exec } = fakeCodemap(lister);
+    const inputs = { command: "query", "output-path": "report.txt" };
+    const { outputs } = run(inputs, { exec });
+    expect(outputs["output-file"]).toBe("report.txt");
+    const report = readFileSync(join(anyProject, "report.txt"), "utf8");
+    expect(report).toContain("a.ts");
+    expect(report).not.toContain("report.txt");
+  });
+
+  it("fails when it can't be written", () => {
+    const inputs = { command: "query", "output-path": "missing/out.json" };
+    const { status, stdout } = run(inputs);
+    expect(status).toBe(1);
+    expect(stdout).toContain("::error::codemap action: cannot write");
+  });
+});
+
+describe("with the real codemap", () => {
+  const gate = (level) => ({
+    name: "No new findings",
+    sql: "SELECT file_path AS path, name, line_start FROM symbols WHERE name LIKE 'finding%'",
+    scope: "introduced",
+    level,
+  });
+  const FINDING = "export function findingBase() {}\n";
+  const NEW_FINDING = `${FINDING}export function findingNew() {}\n`;
+
+  function changeWith(gates, folder = "") {
+    const { root, base } = project({
+      [`${folder}.codemap/config.json`]: JSON.stringify({ gates }),
+      [`${folder}.gitignore`]: ".codemap/index.*\n.codemap/audit-cache/\n",
+      [`${folder}entry.ts`]: FINDING,
+    });
+    const change = () =>
+      commitProjectFiles(root, "change", {
+        [`${folder}entry.ts`]: NEW_FINDING,
+      });
+    return { root, base, change };
+  }
+  const runReal = ({ root, base }, inputs) =>
+    run(inputs, {
+      exec: CODEMAP,
+      workspace: root,
+      github: onPullRequest(base),
     });
 
-    commitBase("warning");
-    commitFinding();
-    const warned = run();
-    expect(warned.status).toBe(0);
-    expect(warned.results).toHaveLength(1);
-    expect(warned.results[0].level).toBe("warning");
-    expect(
-      run("warning", { GATE_BASE: base, PR_BASE_SHA: "bad-ref" }).status,
-    ).toBe(1);
+  it("reports only introduced violations and applies the configured level", () => {
+    const source = changeWith([gate("error")]);
+    const uploadOf = ({ usedActions }) =>
+      usedActions.find(({ name }) => name === "Upload SARIF to Code Scanning")
+        ?.with.sarif_file;
+    const resultsOf = () =>
+      JSON.parse(readFileSync(join(source.root, "codemap.sarif"), "utf8"))
+        .runs[0].results;
+    const unchanged = runReal(source, { mode: "gate" });
+    expect(unchanged.status).toBe(0);
+    expect(resultsOf()).toEqual([]);
 
-    commitBase("note");
-    commitFinding();
-    expect(run("warning").status).toBe(0);
+    source.change();
+    const failed = runReal(source, { mode: "gate" });
+    expect(failed.status).toBe(1);
+    expect(uploadOf(failed)).toBe("./codemap.sarif");
+    expect(resultsOf()).toMatchObject([
+      {
+        level: "error",
+        locations: [
+          {
+            physicalLocation: {
+              artifactLocation: { uri: "entry.ts" },
+              region: { startLine: 2 },
+            },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it.each(["gate", "pull-request"])(
+    "fails on warnings only with fail-on warning in mode %s",
+    (mode) => {
+      const warning = changeWith([gate("warning")]);
+      warning.change();
+      expect(runReal(warning, { mode }).status).toBe(0);
+      const failed = runReal(warning, { mode, "fail-on": "warning" });
+      expect(failed.status).toBe(1);
+      expect(failed.stdout).toContain("a gate with level warning is over");
+
+      const note = changeWith([gate("note")]);
+      note.change();
+      expect(runReal(note, { mode, "fail-on": "warning" }).status).toBe(0);
+    },
+  );
+
+  it("makes one report and one base index for changes and gates", () => {
+    const source = changeWith([gate("error")]);
+    source.change();
+    const { status, summary, outputs, usedActions } = runReal(source, {});
+    expect(status).toBe(1);
+    expect(summary.match(/^## .+$/gm)).toEqual([
+      "## codemap gates",
+      expect.stringContaining("## Changes since"),
+    ]);
+    expect(summary).toContain("`findingNew` — `entry.ts:2`");
+    expect(readFileSync(outputs["output-file"], "utf8")).toBe(summary);
+    expect(
+      readdirSync(join(source.root, ".codemap", "audit-cache")),
+    ).toHaveLength(1);
+    expect(usedActions.map(({ name }) => name)).not.toContain(
+      "Upload SARIF to Code Scanning",
+    );
+    expect(outputs["output-file"]).toStartWith(temp);
+  });
+
+  it("reports only the changes of a project without gates and passes", () => {
+    const source = changeWith([]);
+    source.change();
+    const { status, summary } = runReal(source, {});
+    expect(status).toBe(0);
+    expect(summary.match(/^## .+$/gm)).toEqual([
+      expect.stringContaining("## Changes since"),
+    ]);
+    expect(summary).toContain("findingNew");
+  });
+
+  it("writes the report into the project when asked", () => {
+    const source = changeWith([], "packages/app/");
+    source.change();
+    mkdirSync(join(source.root, "packages/app/out"));
+    const { summary } = runReal(source, {
+      mode: "changes",
+      "working-directory": "packages/app",
+      "output-path": "out/changes.md",
+    });
+    expect(
+      readFileSync(join(source.root, "packages/app/out/changes.md"), "utf8"),
+    ).toBe(summary);
+    expect(summary).toContain("entry.ts");
+    expect(summary).not.toContain("changes.md");
+  });
+
+  it("says which version it needs when codemap can't write the report", () => {
+    const { exec } = fakeCodemap(
+      `if (args[0] === "--version") console.log("0.15.0");
+      else if (args[0] === "pr-comment") { console.log('{"error":"unknown option"}'); process.exit(1); }
+      else console.log("{}");`,
+    );
+    const { status, stdout } = run({}, { exec, github: onPullRequest() });
+    expect(status).toBe(0);
+    expect(stdout).toContain(
+      '::warning::codemap action: can\'t write the report. This version of the Action needs Codemap 0.16 or later, and this run used 0.15.0. {"error":"unknown option"}',
+    );
   });
 });

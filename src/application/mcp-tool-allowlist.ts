@@ -5,7 +5,6 @@ export const MCP_TOOL_NAMES = [
   "query",
   "query_batch",
   "query_recipe",
-  "audit",
   "gate",
   "context",
   "save_baseline",

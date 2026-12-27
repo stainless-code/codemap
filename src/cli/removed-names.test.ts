@@ -13,12 +13,16 @@ const CHURN =
   'was removed: set "churn": { "file": "<path>" } in the Codemap config, which reads the same JSON.';
 const VALIDATE =
   "was removed: every question updates the index first, and `git status` lists the changed files.";
+const AUDIT =
+  "was removed: use `changes` for what a change touched, `gate` for limits, and `query` with a saved baseline to compare rows.";
 const DIFF = "was removed: use `git apply`.";
 
 const makeRoot = tempDirs();
 
 it.each([
   [["ingest-churn", "churn.json"], `codemap: "ingest-churn" ${CHURN}`],
+  [["audit", "--base", "main"], `codemap: "audit" ${AUDIT}`],
+  [["audit", "--help"], `codemap: "audit" ${AUDIT}`],
   [["validate", "--json"], `codemap: "validate" ${VALIDATE}`],
   [
     ["apply", "--diff-input", "a.patch", "--yes"],
@@ -38,6 +42,7 @@ it.each([
 
 it.each([
   ["ingest_churn", CHURN],
+  ["audit", AUDIT],
   ["validate", VALIDATE],
   ["apply_diff_input", DIFF],
 ])("the server names what to use instead of the tool %s", async (tool, why) => {

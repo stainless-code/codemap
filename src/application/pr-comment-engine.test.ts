@@ -6,119 +6,129 @@ import {
   textOutsideCode,
 } from "../test-helpers/hostile-names";
 import { formatGateSarif } from "./output-formatters";
-import {
-  detectCommentInputShape,
-  renderAuditComment,
-  renderGateComment,
-  renderSarifComment,
-} from "./pr-comment-engine";
+import { renderGateComment, renderReports } from "./pr-comment-engine";
 
-describe("detectCommentInputShape", () => {
-  it("identifies audit envelopes by the deltas field", () => {
-    expect(detectCommentInputShape({ head: {}, deltas: {} })).toBe("audit");
+const renderReport = (report: unknown) => renderReports([report]);
+
+const NO_CHANGE = {
+  base: { ref: "main", commit: "0123456789abcdef" },
+  files: {
+    changed: 0,
+    compared: 0,
+    tests: 0,
+    without_changed_declarations: [],
+  },
+  declarations: {
+    changed: 0,
+    added: 0,
+    removed: 0,
+    moved: 0,
+    only_comments: 0,
+  },
+  package_names: [],
+  removed_exports_in_use: [],
+  import_cycles: [],
+  declared_packages: [],
+  lost_last_use: [],
+  list: [],
+  left_out: 0,
+  removed_without_use_outside: [],
+  unknown: {
+    without_code: [],
+    not_indexed: [],
+    not_parsed: [],
+    not_in_base_index: [],
+    outside_project: 0,
+    unresolved_imports: [],
+    is_coverage_measured: false,
+  },
+};
+const CHANGE = {
+  ...NO_CHANGE,
+  import_cycles: [{ kind: "value", files: 2, path: "src/a.ts → src/b.ts" }],
+};
+const gate = (status: "pass" | "fail") => ({
+  name: "New files",
+  status,
+  level: "error" as const,
+  max: 0,
+  count: status === "fail" ? 1 : 0,
+  rows: status === "fail" ? [{ path: "src/new.ts" }] : [],
+});
+const NO_GATES = { status: "pass" as const, gates: [] };
+const NO_GATE_CHANGE = { gates: [], settings: [], left_out: 0 };
+
+describe("renderReports", () => {
+  const headings = (reports: unknown[]) =>
+    renderReports(reports).markdown.match(/^## .+$/gm);
+
+  it("puts the reports in one comment, in their order", () => {
+    const gates = { status: "fail", gates: [gate("fail")] };
+    expect(headings([gates, CHANGE])).toEqual([
+      "## codemap gates",
+      "## Changes since `main` (01234567)",
+    ]);
+    expect(renderReports([gates, CHANGE]).markdown).toContain("`src/new.ts`");
   });
 
-  it("identifies SARIF docs by the runs[] field", () => {
-    expect(detectCommentInputShape({ version: "2.1.0", runs: [] })).toBe(
-      "sarif",
-    );
+  it("leaves out the gates of a project that has none", () => {
+    expect(headings([NO_GATES, CHANGE])).toEqual([
+      "## Changes since `main` (01234567)",
+    ]);
+    expect(
+      headings([{ ...NO_GATES, changes: NO_GATE_CHANGE }, CHANGE]),
+    ).toHaveLength(1);
+    expect(headings([NO_GATES])).toEqual(["## codemap gates"]);
   });
 
-  it("returns 'empty' for {}", () => {
-    expect(detectCommentInputShape({})).toBe("empty");
+  it("keeps the gates when the change removes the last one", () => {
+    const removed = {
+      name: "New files",
+      change: "removed",
+      before: { max: 0, level: "error" },
+    };
+    const changes = { ...NO_GATE_CHANGE, gates: [removed] };
+    const report = renderReports([{ ...NO_GATES, changes }, NO_CHANGE]);
+    expect(report.markdown).toContain("## codemap gates");
+    expect(report.is_empty).toBe(false);
   });
 
-  it("returns 'unknown' for arbitrary objects", () => {
-    expect(detectCommentInputShape({ something: "else" })).toBe("unknown");
+  it.each([
+    ["nothing changed and no gates", [NO_GATES, NO_CHANGE], true],
+    [
+      "nothing changed and the gates pass",
+      [{ status: "pass", gates: [gate("pass")] }, NO_CHANGE],
+      true,
+    ],
+    [
+      "a gate fails",
+      [{ status: "fail", gates: [gate("fail")] }, NO_CHANGE],
+      false,
+    ],
+    ["code changed", [NO_GATES, CHANGE], false],
+    ["a command failed", [NO_GATES, { error: "no index" }], false],
+    ["SARIF without results", [{ version: "2.1.0", runs: [] }], true],
+  ])("knows whether it is empty: %s", (_, reports, isEmpty) => {
+    expect(renderReports(reports).is_empty).toBe(isEmpty);
   });
 
-  it("returns 'unknown' for non-objects", () => {
-    expect(detectCommentInputShape("hello")).toBe("unknown");
-    expect(detectCommentInputShape(null)).toBe("unknown");
-    expect(detectCommentInputShape(42)).toBe("unknown");
+  it("says why a command could not finish", () => {
+    expect(
+      renderReport({ error: "codemap: no `main` @someone" }).markdown,
+    ).toBe("## codemap could not finish\n\n``codemap: no `main` @someone``");
   });
+
+  it.each([[{}], [null], ["text"], [[]], [{ deltas: {} }]])(
+    "refuses what is no report: %p",
+    (report) => {
+      expect(() => renderReport(report)).toThrow("a report must be the output");
+    },
+  );
 });
 
-describe("renderAuditComment", () => {
-  it("emits ✅ when no drift across deltas", () => {
-    const r = renderAuditComment({
-      head: {},
-      deltas: {
-        files: { base: { source: "ref", ref: "main" }, added: [], removed: [] },
-      },
-    });
-    expect(r.findings_count).toBe(0);
-    expect(r.kind).toBe("audit");
-    expect(r.markdown).toContain("✅");
-    expect(r.markdown).toContain("No structural drift");
-  });
-
-  it("renders summary line + per-delta sections for added rows", () => {
-    const r = renderAuditComment({
-      head: { sha: "abc12345" },
-      deltas: {
-        files: {
-          base: { source: "ref", ref: "origin/main", sha: "deadbeef0000" },
-          added: [{ path: "src/new.ts" }],
-          removed: [],
-        },
-        dependencies: {
-          base: { source: "baseline", name: "base-dependencies" },
-          added: [
-            { from_path: "src/a.ts", to_path: "src/b.ts" },
-            { from_path: "src/c.ts", to_path: "src/d.ts" },
-          ],
-          removed: [],
-        },
-      },
-    });
-    expect(r.findings_count).toBe(3);
-    expect(r.markdown).toContain("**files**: +1 / -0");
-    expect(r.markdown).toContain("**dependencies**: +2 / -0");
-    expect(r.markdown).toContain("### files");
-    expect(r.markdown).toContain("### dependencies");
-    expect(r.markdown).toContain("`src/new.ts`");
-    expect(r.markdown).toContain("`src/a.ts` → `src/b.ts`");
-    expect(r.markdown).toContain("origin/main");
-    expect(r.markdown).toContain("base-dependencies");
-  });
-
-  it("collapses lists >50 rows", () => {
-    const added: Record<string, unknown>[] = [];
-    for (let i = 0; i < 75; i++) added.push({ path: `src/f${i}.ts` });
-    const r = renderAuditComment({
-      head: {},
-      deltas: {
-        files: {
-          base: { source: "ref", ref: "main", sha: "abc" },
-          added,
-          removed: [],
-        },
-      },
-    });
-    expect(r.findings_count).toBe(75);
-    expect(r.markdown).toContain("… and 25 more");
-  });
-
-  it("includes removed rows in their own collapsed section", () => {
-    const r = renderAuditComment({
-      head: {},
-      deltas: {
-        deprecated: {
-          base: { source: "ref", ref: "main", sha: "abc" },
-          added: [],
-          removed: [{ name: "oldFn", kind: "function", file_path: "src/x.ts" }],
-        },
-      },
-    });
-    expect(r.markdown).toContain("➖ 1 removed");
-    expect(r.markdown).toContain("`oldFn`");
-  });
-});
-
-describe("renderSarifComment", () => {
+describe("a SARIF report", () => {
   it("emits ✅ when no findings", () => {
-    const r = renderSarifComment({
+    const r = renderReport({
       version: "2.1.0",
       runs: [
         {
@@ -127,12 +137,11 @@ describe("renderSarifComment", () => {
         },
       ],
     });
-    expect(r.findings_count).toBe(0);
     expect(r.markdown).toContain("✅");
   });
 
   it("keeps a SARIF path with a lone % whole", () => {
-    const r = renderSarifComment({
+    const r = renderReport({
       version: "2.1.0",
       runs: [
         {
@@ -154,12 +163,11 @@ describe("renderSarifComment", () => {
         },
       ],
     });
-    expect(r.findings_count).toBe(1);
     expect(r.markdown).toContain("src/100%.ts");
   });
 
   it("groups results by ruleId in summary + sections", () => {
-    const r = renderSarifComment({
+    const r = renderReport({
       version: "2.1.0",
       runs: [
         {
@@ -210,7 +218,6 @@ describe("renderSarifComment", () => {
         },
       ],
     });
-    expect(r.findings_count).toBe(3);
     expect(r.markdown).toContain("`codemap.deprecated-symbols`: 2");
     expect(r.markdown).toContain(
       "`codemap.exported-functions-without-callers`: 1",
@@ -232,7 +239,7 @@ describe("renderSarifComment", () => {
         message: { text: `finding ${i}` },
       });
     }
-    const r = renderSarifComment({
+    const r = renderReport({
       version: "2.1.0",
       runs: [
         {
@@ -246,12 +253,11 @@ describe("renderSarifComment", () => {
         },
       ],
     });
-    expect(r.findings_count).toBe(75);
     expect(r.markdown).toContain("… and 25 more");
   });
 
   it("aggregates results across multi-run SARIF docs (not just runs[0])", () => {
-    const r = renderSarifComment({
+    const r = renderReport({
       version: "2.1.0",
       runs: [
         {
@@ -271,7 +277,6 @@ describe("renderSarifComment", () => {
         },
       ],
     });
-    expect(r.findings_count).toBe(3);
     expect(r.markdown).toContain("from run 0");
     expect(r.markdown).toContain("from run 1");
     expect(r.markdown).toContain("another from run 1");
@@ -299,7 +304,6 @@ describe("renderGateComment signal ids", () => {
 
   it("shows the whole id on every listed finding", () => {
     const md = renderGateComment(
-      "fail",
       gateWith([
         {
           file_path: "src/a.ts",
@@ -310,8 +314,7 @@ describe("renderGateComment signal ids", () => {
         },
         { file_path: "src/b.ts", line_start: 2, signal_id: ID },
         { from_path: "src/c.ts", to_path: "src/d.ts", signal_id: ID },
-      ]).gates,
-      [],
+      ]),
     );
     expect(md).toContain(ID);
     expect(md.split(ID)).toHaveLength(4);
@@ -325,7 +328,7 @@ describe("renderGateComment signal ids", () => {
       line_start: 1,
       signal_id: `sig_${i.toString(16).padStart(32, "0")}`,
     }));
-    const md = renderGateComment("fail", gateWith(rows).gates, []);
+    const md = renderGateComment(gateWith(rows));
     expect(md).toContain("… and 25 more");
     expect(md).toContain(rows[0]!.signal_id);
     expect(md).toContain(rows[49]!.signal_id);
@@ -334,7 +337,7 @@ describe("renderGateComment signal ids", () => {
   });
 
   it("carries SARIF fingerprint ids into the PR comment", () => {
-    const r = renderSarifComment({
+    const r = renderReport({
       version: "2.1.0",
       runs: [
         {
@@ -366,7 +369,7 @@ describe("renderGateComment signal ids", () => {
   });
 
   it("shows no id for a SARIF result that is not from a gate", () => {
-    const r = renderSarifComment({
+    const r = renderReport({
       version: "2.1.0",
       runs: [
         {
@@ -381,20 +384,6 @@ describe("renderGateComment signal ids", () => {
         },
       ],
     });
-    expect(r.markdown).not.toContain(ID);
-  });
-
-  it("shows no id for audit rows with a column of that name", () => {
-    const row = { file_path: "src/a.ts", name: "foo", signal_id: ID };
-    const r = renderAuditComment({
-      deltas: {
-        files: {
-          base: { source: "ref", ref: "main", sha: "abc" },
-          added: [row],
-          removed: [],
-        },
-      },
-    } as never);
     expect(r.markdown).not.toContain(ID);
   });
 });
@@ -415,18 +404,14 @@ describe("names that come from a pull request", () => {
         ],
       } as const;
       const comments = [
-        renderGateComment("fail", [gate as never], [name]),
-        renderAuditComment({
-          deltas: {
-            files: {
-              base: { source: "ref", ref: name, sha: "abc" },
-              added: [row, { other: name }],
-              removed: [],
-            },
-          },
-        } as never).markdown,
-        renderSarifComment(JSON.parse(formatGateSarif([gate as never], [name])))
+        renderGateComment({
+          status: "fail",
+          gates: [gate],
+          warnings: [name],
+        } as never),
+        renderReport(JSON.parse(formatGateSarif([gate as never], [name])))
           .markdown,
+        renderReport({ error: name }).markdown,
       ];
       for (const comment of comments) {
         expect(textOutsideCode(comment)).not.toMatch(HOSTILE_TEXT);

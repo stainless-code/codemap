@@ -327,7 +327,7 @@ describe("runWatchLoop — backend dispatch + path filter", () => {
     }
   });
 
-  it("toggles isWatchActive on start + stop (used by handleAudit to skip prelude)", async () => {
+  it("toggles isWatchActive on start + stop", async () => {
     _resetWatchStateForTests();
     expect(isWatchActive()).toBe(false);
     const backend = fakeBackend();
@@ -449,7 +449,7 @@ describe("runWatchLoop — backend dispatch + path filter", () => {
     });
   });
 
-  it("onError clears isWatchActive (backend dies → handleAudit re-enables prelude)", async () => {
+  it("onError clears isWatchActive (backend dies)", async () => {
     _resetWatchStateForTests();
     const backend = fakeBackend();
     const handle = runWatchLoop({
