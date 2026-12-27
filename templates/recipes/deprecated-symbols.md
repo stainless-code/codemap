@@ -26,13 +26,13 @@ One row per `@deprecated` declaration, most used first: `uses`, `files`, `first_
 
 `reason` says how to read `uses`:
 
-| `reason`            | `uses` | Meaning                                                                                                                                                                       |
-| ------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `used`              | number | Every use that leads to the declaration was counted.                                                                                                                          |
-| `unused`            | `0`    | No use found.                                                                                                                                                                 |
-| `member`            | empty  | A method, property or namespace member. Their uses aren't followed yet.                                                                                                       |
-| `unfollowed_import` | so far | Uses may be missing: an import of this name leads to no indexed file, or none was found and its file is loaded with `require()`, `import()` or, in a `.vue` file, `import *`. |
-| `global`            | empty  | No use found, but the declaration is global and some mentions of its name lead nowhere.                                                                                       |
+| `reason`            | `uses` | Meaning                                                                                                                                                                                                      |
+| ------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `used`              | number | Every use that leads to the declaration was counted.                                                                                                                                                         |
+| `unused`            | `0`    | No use found.                                                                                                                                                                                                |
+| `member`            | empty  | A method, property or namespace member. Their uses aren't followed yet.                                                                                                                                      |
+| `unfollowed_import` | so far | Uses may be missing: an import of this name leads to no indexed file, or none was found and its file is loaded with `require()`, `import()` or, in a `.vue`, `.svelte`, `.astro` or `.mdx` file, `import *`. |
+| `global`            | empty  | No use found, but the declaration is global and some mentions of its name lead nowhere.                                                                                                                      |
 
 `places=true` gives one row per use instead: `file_path`, `line_start` and `column_start` point at the use, `used_in` is the function or method around it and `component` the React component around it. Members and unused declarations have no rows there.
 

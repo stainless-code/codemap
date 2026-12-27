@@ -5,13 +5,8 @@ export const SCRIPT_PART_KINDS = ["astro", "mdx", "svelte", "vue"] as const;
 
 export type ScriptPartKind = (typeof SCRIPT_PART_KINDS)[number];
 
-const SCRIPT_PART_FILE = new RegExp(
-  `\\.(?:${SCRIPT_PART_KINDS.join("|")})$`,
-  "i",
-);
-
 export const hasScriptParts = (path: string): boolean =>
-  SCRIPT_PART_FILE.test(path);
+  scriptPartKind(path) !== undefined;
 
 export interface ScriptCode {
   code: string;
@@ -33,9 +28,18 @@ interface Script extends Part {
 const TAG_REST = `(?:"[^"]*"|'[^']*'|[^"'>])*`;
 const HTML_COMMENT = "<!--[^]*?-->";
 const JSX_COMMENT = "\\{\\s*/\\*[^]*?\\*/";
+const QUOTED = [`"`, "'", "`"]
+  .map((quote) => `${quote}(?:\\\\[^]|[^${quote}\\\\])*${quote}`)
+  .join("|");
+const TEXT_IN_BRACES = `\\{\\s*(?:@html\\s*)?(?:${QUOTED})\\s*\\}`;
 const ATTRIBUTE =
   /([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
 const OPENING_TAG = `<([a-z][\\w:.-]*)(${TAG_REST})>`;
+
+export function scriptPartKind(path: string): ScriptPartKind | undefined {
+  const ending = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
+  return SCRIPT_PART_KINDS.find((kind) => kind === ending);
+}
 
 export function readScriptCode(
   kind: ScriptPartKind,
@@ -49,15 +53,20 @@ export function readScriptCode(
   }
   const scripts = findTopLevelScripts(source);
   return {
-    code: keepPlaces(source, scripts.flatMap(toParts)),
+    code: keepPlaces(
+      source,
+      scripts.flatMap((script) => toParts(source, script)),
+    ),
     lang: readLang(scripts),
   };
 }
 
+const blank = (text: string): string => text.replace(/[^\n]/g, " ");
+
 function keepPlaces(source: string, parts: readonly Part[]): string {
   let code = "";
   for (const { start, text } of parts) {
-    code += source.slice(code.length, start).replace(/[^\n]/g, " ") + text;
+    code += blank(source.slice(code.length, start)) + text;
     if (source[code.length] !== "\n") code += ";";
   }
   return code;
@@ -71,18 +80,17 @@ function readLang(scripts: readonly Script[]): ScriptLang {
   return lang === "ts" || lang === "tsx" || lang === "jsx" ? lang : "js";
 }
 
-function toParts({
-  tagStart,
-  start,
-  text,
-  attributes,
-  srcStart,
-}: Script): Part[] {
+function toParts(
+  source: string,
+  { tagStart, start, text: code, attributes, srcStart }: Script,
+): Part[] {
   const src = attributes.get("src");
-  if (src === undefined) return [{ start, text }];
+  if (src === undefined) return [{ start, text: code }];
   if (!isModulePath(src)) return [];
-  const importStart = "import".padEnd(srcStart - 1 - tagStart);
-  return [{ start: tagStart, text: `${importStart}"${src}"` }];
+  const keyword = "import";
+  const between = source.slice(tagStart + keyword.length, srcStart - 1);
+  const text = `${keyword}${blank(between)}"${src}"`;
+  return [{ start: tagStart, text }];
 }
 
 const isModulePath = (src: string): boolean =>
@@ -116,7 +124,10 @@ function readScript(source: string, tag: RegExpExecArray): Script {
 
 function findTopLevelScripts(source: string): Script[] {
   const scripts: Script[] = [];
-  const tags = new RegExp(`${HTML_COMMENT}|${OPENING_TAG}`, "gi");
+  const tags = new RegExp(
+    `${HTML_COMMENT}|${TEXT_IN_BRACES}|${OPENING_TAG}`,
+    "gi",
+  );
   for (let tag = tags.exec(source); tag !== null; tag = tags.exec(source)) {
     const [, name, rest] = tag;
     if (name === undefined) continue;
@@ -151,7 +162,7 @@ function findElementEnd(source: string, name: string, from: number): number {
 function findAstroCode(source: string): Part[] {
   const parts: Part[] = [];
   const tags = new RegExp(
-    `${HTML_COMMENT}|${JSX_COMMENT}|\\{\\s*\`[^\`]*\`\\s*\\}|<(script)(?=[\\s/>])(${TAG_REST})>`,
+    `${HTML_COMMENT}|${JSX_COMMENT}|${TEXT_IN_BRACES}|<(script)(?=[\\s/>])(${TAG_REST})>|<[a-z](?:"[^"\\n]*"|'[^'\\n]*'|[^"'<>])*>`,
     "gi",
   );
   const frontmatter = /^((?:\s|<!--[^]*?-->)*---)([^]*?)(?:\n[ \t]*---|$)/.exec(
@@ -166,7 +177,7 @@ function findAstroCode(source: string): Part[] {
     const script = readScript(source, tag);
     tags.lastIndex = script.end;
     if ([...script.attributes.keys()].every((name) => name === "src")) {
-      parts.push(...toParts(script));
+      parts.push(...toParts(source, script));
     }
   }
   return parts;
@@ -186,7 +197,8 @@ const MDX_PARAGRAPH =
 
 function findMdxCode(source: string): Part[] {
   const parts: Part[] = [];
-  let at = MDX_FRONTMATTER.exec(source)?.[0].length ?? 0;
+  const byteOrderMark = source.startsWith("\uFEFF") ? 1 : 0;
+  let at = MDX_FRONTMATTER.exec(source)?.[0].length ?? byteOrderMark;
   let isInParagraph = false;
   while (at < source.length) {
     MDX_CODE.lastIndex = at;

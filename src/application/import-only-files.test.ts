@@ -223,6 +223,25 @@ describe("commands that edit code", () => {
     );
     expect(read("A.vue")).toBe(files["A.vue"].replace("./lib", "./moved"));
   });
+
+  it("migrate-import-source finds the source of a statement over several lines", () => {
+    const wrapped = {
+      "lib.ts": "export const a = 1;\n",
+      "A.vue": '<script>\nimport {\n  a,\n} from "./lib";\n</script>\n',
+      "b.astro": '<script\n  src="./lib"\n></script>\n',
+    };
+    const { read, run } = createProject(wrapped);
+    run(
+      "apply",
+      "migrate-import-source",
+      "--params",
+      "old_source=./lib,new_source=./moved",
+      "--yes",
+    );
+    for (const file of ["A.vue", "b.astro"] as const) {
+      expect(read(file)).toBe(wrapped[file].replace("./lib", "./moved"));
+    }
+  });
 });
 
 describe("a changed component file", () => {

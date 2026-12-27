@@ -152,6 +152,26 @@ describe("the script parts of .vue and .svelte files", () => {
   });
 });
 
+it("text in {@html …} at the top of a .svelte file is no script", () => {
+  expect(
+    importsIn(
+      "A.svelte",
+      `{@html "<script>import './text';</script>"}`,
+      '<script>import "./code";</script>',
+    ),
+  ).toEqual(["2 ./code"]);
+});
+
+it.each(["A.vue", "a.astro"])(
+  "the source of a script tag over several lines keeps its place in %s",
+  (path) => {
+    const lines = ["<script", '  src="./b.ts"', "></script>"];
+    expect(read(path, ...lines).importSpecifiers).toMatchObject([
+      { source: "./b.ts", line: 2, column_start: 6, column_end: 14 },
+    ]);
+  },
+);
+
 describe("the script parts of .astro files", () => {
   it("are the frontmatter and the scripts that Astro bundles", () => {
     const parsed = read(
@@ -163,6 +183,8 @@ describe("the script parts of .astro files", () => {
       "<A />",
       '{/* <script>import "comment"</script> */}',
       '{`<script>import "string"</script>`}',
+      `{'<script>import "quoted"</script>'}`,
+      `<p title="<script>import 'attribute'</script>">it's</p>`,
       '<div><script>import "./client";</script></div>',
       '<script src="./b.ts"></script>',
       '<script is:inline>import "inline";</script>',
@@ -170,7 +192,7 @@ describe("the script parts of .astro files", () => {
     );
     expect(
       parsed.imports?.map((row) => `${row.line_number} ${row.source}`),
-    ).toEqual(["2 ./A.astro", "8 ./client", "9 ./b.ts"]);
+    ).toEqual(["2 ./A.astro", "10 ./client", "11 ./b.ts"]);
     expect(parsed.parseErrors).toEqual([]);
   });
 
@@ -182,6 +204,12 @@ describe("the script parts of .astro files", () => {
 });
 
 describe("the script parts of .mdx files", () => {
+  it("begin after a byte order mark", () => {
+    expect(importsIn("a.mdx", '\uFEFFimport A from "./A";', "", "# T")).toEqual(
+      ["1 ./A"],
+    );
+  });
+
   const page = [
     "---",
     'import: "yaml"',

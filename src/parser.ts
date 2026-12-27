@@ -489,10 +489,10 @@ function staticImportSpecifierRows(
   importIndex: number,
 ): ImportSpecifierRow[] {
   if (imp.entries.length === 0) {
-    const line = offsetToLine(lineMap, imp.start);
-    const lineStartOffset = lineMap[line - 1] ?? 0;
     const tokenStart = imp.moduleRequest.start;
     const tokenEnd = imp.moduleRequest.end;
+    const line = offsetToLine(lineMap, tokenStart);
+    const lineStartOffset = lineMap[line - 1] ?? 0;
     return [
       {
         file_path: filePath,
