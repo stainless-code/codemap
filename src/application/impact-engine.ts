@@ -3,7 +3,11 @@ import type { CallPlace } from "./call-code";
 import { createClassMembers, memberNameOf } from "./class-members";
 import type { Member } from "./class-members";
 import { groupOf } from "./impact-groups";
-import { MAX_CLASSES_PER_BASE_MEMBER, unfollowedWarning } from "./impact-notes";
+import {
+  MAX_CLASSES_PER_BASE_MEMBER,
+  placeOf,
+  unfollowedWarning,
+} from "./impact-notes";
 import type { OpenCalls, UnknownBareCalls, WalkStep } from "./possible-calls";
 import { readSnapshot } from "./read-snapshot";
 import {
@@ -775,7 +779,8 @@ function findUsedCreators(
 }
 
 function createBaseCalls(db: CodemapDatabase) {
-  const { replacedBy, hasMoreVersionsOutsideTests } = createClassMembers(db);
+  const { replacedBy, hasMoreVersionsOutsideTests, calledVersionsBelow } =
+    createClassMembers(db);
   const callsOf = remember(
     (ids: readonly number[]) => findCallSites(db, "callee_symbol_id", ids),
     (call) => call.callee_symbol_id!,
@@ -818,6 +823,41 @@ function createBaseCalls(db: CodemapDatabase) {
         widespread.set(id, known);
       }
       return known;
+    },
+    findOwnVersions(
+      targets: readonly Definition[],
+      isCaller: OpenCalls["isCaller"],
+    ): OpenCalls["ownVersions"] {
+      const versions = targets
+        .filter(({ kind }) => isMemberKind(kind))
+        .flatMap(({ file_path, id }) => calledVersionsBelow(file_path, id))
+        .filter(
+          ({ id, name, file_path }) =>
+            !isCaller({ file_path, caller_name: name, caller_symbol_id: id }),
+        );
+      const callsOfVersions = callsOf(versions.map(({ id }) => id));
+      return versions.flatMap(
+        ({ id, name, parent_name, file_path, line_start }) => {
+          const calls = callsOfVersions
+            .get(id)!
+            .filter((call) => !call.creates && !isCaller(call))
+            .sort(
+              (a, b) =>
+                a.file_path.localeCompare(b.file_path) ||
+                a.line_start - b.line_start,
+            );
+          const [first] = calls;
+          return first === undefined
+            ? []
+            : {
+                name: `${parent_name}.${name}`,
+                file_path,
+                line_start,
+                calls: calls.length,
+                first_call: placeOf(first),
+              };
+        },
+      );
     },
   };
 }
@@ -998,6 +1038,7 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): CallerWalk {
   const {
     addBases,
     callsThrough,
+    findOwnVersions,
     isWidespread,
     mayReplaceOthers,
     namedBaseMembers,
@@ -1170,6 +1211,7 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): CallerWalk {
     namedBaseMembers,
     unknownBareCalls: search.unknownBareCalls,
     isCaller,
+    ownVersions: findOwnVersions(targets, isCaller),
     creators: findUsedCreators(
       db,
       rows.flatMap(({ link, symbolId }) =>

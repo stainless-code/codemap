@@ -322,6 +322,111 @@ describe("a method that may stand in for a base member codemap can't name", () =
   });
 });
 
+describe("a version of the method in another class", () => {
+  const FILES_OF_VERSIONS: Record<string, string> = {
+    "shelf.ts": `export abstract class Shelf {
+  abstract list(): void;
+  sort(): void {}
+  clear(): void {}
+  static make(): void {}
+  own(): void {}
+}
+export interface Rack { fill(): void; }`,
+    "wood.ts": `import { Shelf, type Rack } from "./shelf";
+export class Wood extends Shelf implements Rack {
+  list(): void {}
+  sort(): void {}
+  clear(): void { super.clear(); }
+  fill(): void {}
+  make(): void {}
+  #own(): void {}
+  useOwn(): void { this.#own(); }
+}
+export class Oak extends Wood { list(): void {} }`,
+    "shop.ts": `import type { Shelf } from "./shelf";
+import type { Oak, Wood } from "./wood";
+export function lists(wood: Wood) { wood.list(); }
+export function listsTwice(oak: Oak) { oak.list(); oak.list(); }
+export function sorts(wood: Wood) { wood.sort(); wood.sort(); }
+export function clears(wood: Wood) { wood.clear(); }
+export function fills(wood: Wood) { wood.fill(); }
+export function makes(wood: Wood) { wood.make(); }
+export function both(shelf: Shelf, wood: Wood) { shelf.sort(); wood.sort(); }`,
+  };
+  let versions: ReturnType<typeof createRenameProject>;
+  beforeAll(async () => {
+    versions = createRenameProject();
+    await versions.index({ "package.json": "{}", ...FILES_OF_VERSIONS });
+  });
+  afterAll(() => versions.remove());
+
+  const ask = async (target: string, ...args: string[]) => {
+    const { out } = await versions.run(
+      ["impact", target, "--in", "shelf.ts", "--direction", "up"].concat(args),
+    );
+    return out;
+  };
+  const up = async (target: string) =>
+    JSON.parse(await ask(target, "--json")) as ImpactResult;
+
+  it("has calls that don't run this one, and the answer says where", async () => {
+    const { answer, matches, note, summary, not_checked } = await up("sort");
+    expect(answer).toBe("`sort` has 1 direct caller in 1 file.");
+    expect(matches.map(({ name }) => name)).toEqual(["both"]);
+    expect(note).toBe(
+      "No missing caller was found, but 2 calls of its version `Wood.sort` in wood.ts:4 aren't listed, first shop.ts:5 (`not_checked`).",
+    );
+    expect(summary.terminated_by).toBe("not_everything_checked");
+    expect(not_checked).toEqual({
+      own_versions: [
+        {
+          name: "Wood.sort",
+          file_path: "wood.ts",
+          line_start: 4,
+          calls: 2,
+          first_call: "shop.ts:5",
+        },
+      ],
+    });
+  });
+
+  it("is named for an abstract method, also below another version", async () => {
+    const { note, not_checked } = await up("list");
+    expect(note).toBe(
+      "No missing caller was found, but the calls of its versions in 2 classes aren't listed, such as `Wood.list` in wood.ts:3 (`not_checked`).",
+    );
+    expect(not_checked?.own_versions).toMatchObject([
+      { name: "Wood.list", calls: 1, first_call: "shop.ts:3" },
+      { name: "Oak.list", calls: 2, first_call: "shop.ts:4" },
+    ]);
+    expect(await ask("list")).toContain(
+      "\nOak.list (wood.ts:11) is a version of its own, called 2x, first in shop.ts:4: run impact for it\n",
+    );
+  });
+
+  it("is named for a member of an interface", async () => {
+    expect((await up("fill")).not_checked?.own_versions).toMatchObject([
+      { name: "Wood.fill", calls: 1, first_call: "shop.ts:7" },
+    ]);
+  });
+
+  it("leads here when it calls this one", async () => {
+    const { matches, summary } = await up("clear");
+    expect(matches.map(({ depth, name }) => `${depth} ${name}`)).toEqual([
+      "1 clear",
+      "2 clears",
+    ]);
+    expect(summary.terminated_by).toBe("exhausted");
+  });
+
+  it.each(["make", "own"])(
+    "isn't a static or #private member with the same name: %s",
+    async (target) => {
+      expect((await up(target)).not_checked).toBeUndefined();
+    },
+  );
+});
+
 describe("a base member that many classes implement", () => {
   it("is followed up to five classes, without test doubles", async () => {
     const { matches, summary, warning } = await impact(

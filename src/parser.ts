@@ -302,6 +302,7 @@ export function extractFileData(
     componentDetector: createComponentDetector(),
     nodesWithPushedScope: new WeakSet(),
     namedFunctions: new WeakMap(),
+    fieldValueAfter: new WeakMap(),
     valuesOfThenCallbacks: new WeakMap(),
     moduleHasSideEffects: false,
   };
