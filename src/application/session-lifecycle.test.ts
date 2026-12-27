@@ -4,7 +4,6 @@ import { EventEmitter } from "node:events";
 import {
   createManagedWatchSession,
   createStdioDisconnectMonitor,
-  isProcessAlive,
 } from "./session-lifecycle";
 import type { WatchBackend } from "./watcher";
 import { _resetWatchStateForTests } from "./watcher";
@@ -18,16 +17,6 @@ function fakeBackend(): WatchBackend {
 
 afterEach(() => {
   _resetWatchStateForTests();
-});
-
-describe("isProcessAlive", () => {
-  it("returns true for the current process", () => {
-    expect(isProcessAlive(process.pid)).toBe(true);
-  });
-
-  it("returns false for a non-existent pid", () => {
-    expect(isProcessAlive(2_147_483_647)).toBe(false);
-  });
 });
 
 describe("createStdioDisconnectMonitor", () => {
@@ -111,7 +100,7 @@ describe("createStdioDisconnectMonitor", () => {
     });
 
     const alive = spyOn(
-      await import("./session-lifecycle"),
+      await import("../process-alive"),
       "isProcessAlive",
     ).mockReturnValue(false);
 

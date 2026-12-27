@@ -16,14 +16,12 @@ import {
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
 
-import {
-  isProcessAlive,
-  STDIO_PARENT_POLL_MS,
-} from "../application/session-lifecycle";
+import { STDIO_PARENT_POLL_MS } from "../application/session-lifecycle";
 import {
   readVersionPin,
   resolveVersionPinPath,
 } from "../application/version-pin";
+import { isProcessAlive } from "../process-alive";
 import { CODEMAP_VERSION } from "../version";
 
 const PIN_ENV = "CODEMAP_PIN_RESOLVED";

@@ -1,25 +1,8 @@
+import { isProcessAlive } from "../process-alive";
 import type { WatchBackend } from "./watcher";
 import { runWatchLoop } from "./watcher";
 
 export const STDIO_PARENT_POLL_MS = 2000;
-
-export function isProcessAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err: unknown) {
-    if (
-      err !== null &&
-      typeof err === "object" &&
-      "code" in err &&
-      err.code === "ESRCH"
-    ) {
-      return false;
-    }
-    return true;
-  }
-}
 
 export interface StdioDisconnectMonitor {
   dispose(): void;
