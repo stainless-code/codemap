@@ -11,7 +11,7 @@ uses AS (
   FROM params p
   JOIN exports e ON e.re_export_resolved_path = p.target AND e.is_re_export = 1
   UNION ALL
-  SELECT d.file_path, 'dynamic', d.line_start, NULL
+  SELECT d.file_path, iif(d.source_kind = 'type', 'type', 'dynamic'), d.line_start, d.type_taken
   FROM params p
   JOIN dynamic_imports d ON d.resolved_path = p.target
 )

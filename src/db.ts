@@ -543,11 +543,12 @@ export function createTables(db: CodemapDatabase) {
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       line_start INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
-      source_kind TEXT NOT NULL CHECK (source_kind IN ('literal','template','expression')),
+      source_kind TEXT NOT NULL CHECK (source_kind IN ('literal','template','expression','type')),
       source_text TEXT,
       resolved_path TEXT,
       in_async_fn INTEGER NOT NULL DEFAULT 0,
-      scope_local_id INTEGER NOT NULL DEFAULT 0
+      scope_local_id INTEGER NOT NULL DEFAULT 0,
+      type_taken TEXT
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS jsx_elements (
@@ -2202,11 +2203,12 @@ export interface DynamicImportRow {
   file_path: string;
   line_start: number;
   column_start: number;
-  source_kind: "literal" | "template" | "expression";
+  source_kind: "literal" | "template" | "expression" | "type";
   source_text: string | null;
   resolved_path: string | null;
   in_async_fn: number;
   scope_local_id: number;
+  type_taken: string | null;
 }
 
 export function insertDynamicImports(
@@ -2216,8 +2218,8 @@ export function insertDynamicImports(
   batchInsert(
     db,
     rows,
-    "INSERT INTO dynamic_imports (file_path, line_start, column_start, source_kind, source_text, resolved_path, in_async_fn, scope_local_id)",
-    "(?,?,?,?,?,?,?,?)",
+    "INSERT INTO dynamic_imports (file_path, line_start, column_start, source_kind, source_text, resolved_path, in_async_fn, scope_local_id, type_taken)",
+    "(?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.file_path,
@@ -2228,6 +2230,7 @@ export function insertDynamicImports(
         r.resolved_path,
         r.in_async_fn,
         r.scope_local_id,
+        r.type_taken,
       ),
   );
 }

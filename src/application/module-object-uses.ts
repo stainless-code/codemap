@@ -1,6 +1,10 @@
+import { posix } from "node:path";
+
 import { changeTempTables, MODULE_OBJECT_USES_DDL } from "../db";
 import type { CodemapDatabase } from "../db";
+import { TEST_LOADERS, TEST_OBJECTS } from "../extractors/test-loaders";
 import { ENTRY_NAME_SQL, OFFERS_SQL } from "./change-exports";
+import { createAroundLookup, stemOf } from "./file-mentions";
 import { NOT_CLOSING_TAG_SQL, NOT_IMPORT_OR_EXPORT_SQL } from "./reference-sql";
 import { readsTable } from "./sql-sources";
 
@@ -27,6 +31,10 @@ const ANY_EXPORT = "*";
 const LONGEST_PATH = 3;
 
 const IS_PLAIN_SQL = "(t.signature GLOB t.kind || ' *')";
+
+const TEST_LOAD_NAMES = [...TEST_OBJECTS, ...TEST_LOADERS]
+  .map((name) => `'${name}'`)
+  .join();
 
 const takenByStepSql = (step: number): string =>
   `CASE WHEN json_type(t.value_type, '$[${step}]') IS NULL THEN '*'
@@ -147,7 +155,7 @@ imported(module, taken, file_path, line_start, local_name) AS MATERIALIZED (
 loads(module, file_path, line_start, column_start, scope_local_id, source) AS MATERIALIZED (
   SELECT m.file_path, d.file_path, d.line_start, d.column_start, d.scope_local_id, d.source_text
   FROM modules m CROSS JOIN dynamic_imports d ON d.resolved_path = m.file_path
-  WHERE NOT ${IS_MOCK_SQL}
+  WHERE d.source_kind != 'type' AND NOT ${IS_MOCK_SQL}
   UNION
   SELECT m.file_path, i.file_path, i.line_number,
          IIF(COUNT(r.id) = 1, MIN(r.column_start), NULL), MIN(r.scope_local_id), NULL
@@ -179,6 +187,7 @@ load_targets AS MATERIALIZED (
         AND (r.line_start, r.column_start) > (w.line_start, w.column_start)
         AND (r.line_start, r.column_start) < (l.line_start, l.column_start)
         AND (r.is_write = 0 OR ${IS_PLAIN_SQL})
+        AND r.kind != 'type' AND r.name NOT IN (${TEST_LOAD_NAMES})
     )
     AND NOT EXISTS (
       SELECT 1 FROM dynamic_imports d
@@ -229,17 +238,13 @@ SELECT module, IIF(is_default, 'default', '*'), file_path, line_start, NULL, NUL
        IIF(is_default, source, NULL), column_start + 1
 FROM (SELECT l.*, ${LOADS_DEFAULT_SQL} AS is_default FROM open_loads l)
 UNION
+SELECT m.file_path, d.type_taken, d.file_path, d.line_start, NULL, NULL,
+       d.source_text, d.column_start
+FROM modules m CROSS JOIN dynamic_imports d ON d.resolved_path = m.file_path
+WHERE d.source_kind = 'type'
+UNION
 SELECT i.module, i.taken, i.file_path, i.line_start, NULL, NULL, NULL, NULL
 FROM imported i CROSS JOIN import_only_files f ON f.path = i.file_path`;
-
-const NAMES_BESIDE_MOCKS_SQL = `
-SELECT m.value AS module, r.name, r.file_path, MIN(r.line_start) AS line_start
-FROM json_each(?) m
-CROSS JOIN dynamic_imports d ON d.resolved_path = m.value
-CROSS JOIN "references" r ON r.file_path = d.file_path
-  AND (r.kind = 'member' OR r.is_shorthand = 1)
-WHERE ${IS_MOCK_SQL}
-GROUP BY m.value, r.name, r.file_path`;
 
 type Space = "type" | "value";
 
@@ -354,7 +359,9 @@ export function findModuleObjectUses(
   db: CodemapDatabase,
   symbolIds: readonly number[],
 ): ModuleObjectUses {
-  const { uses, unclear } = findUses(db, readWantedNames(db, symbolIds));
+  const modules = readWantedNames(db, symbolIds);
+  const loads = findLoadsByPattern(db, [...modules.keys()]);
+  const { uses, unclear } = findUses(db, modules, loads);
   const toUse = <Found extends FoundItem<Path>>({ item, ...place }: Found) => ({
     symbol_id: item.symbol_id,
     ...place,
@@ -365,6 +372,7 @@ export function findModuleObjectUses(
 function findUses<Item extends { space: Space | null }>(
   db: CodemapDatabase,
   modules: ReadonlyMap<string, Names<Item>>,
+  loadsByPattern: readonly LoadedModule[],
 ): FoundUses<Item> {
   const wanted = JSON.stringify([...modules.keys()]);
   const locals = db.query<Local>(LOCALS_SQL).all(wanted);
@@ -381,7 +389,7 @@ function findUses<Item extends { space: Space | null }>(
     if (local.local_name !== null) continue;
     const { default_source: name, column_start } = local;
     if (name !== null) {
-      for (const item of names?.ends ?? []) {
+      for (const item of endsAlong(modules.get(module)!, taken.split("."))) {
         uses.push({ item, file_path, line_start, column_start, name });
       }
     }
@@ -389,11 +397,9 @@ function findUses<Item extends { space: Space | null }>(
       if (item.space !== "type") unclear.push({ item, file_path, line_start });
     }
   }
-  for (const { module, name, ...place } of db
-    .query<Place & { module: string; name: string }>(NAMES_BESIDE_MOCKS_SQL)
-    .all(wanted)) {
-    for (const item of modules.get(module)!.member(name)?.ends ?? []) {
-      unclear.push({ item, ...place });
+  for (const { module, ...place } of loadsByPattern) {
+    for (const item of modules.get(module)!.below) {
+      if (item.space !== "type") unclear.push({ item, ...place });
     }
   }
   let objects = readLocalReferences(db, modules, locals);
@@ -440,14 +446,64 @@ function findUses<Item extends { space: Space | null }>(
   return { loaded, uses, unclear };
 }
 
+interface LoadedModule extends Place {
+  module: string;
+}
+
+const PATTERNS_SQL = `
+  SELECT d.file_path, d.line_start,
+         IIF(d.source_kind = 'template', trim(d.source_text, '\`'), s.value) AS pattern
+  FROM dynamic_imports d
+  LEFT JOIN symbols s ON d.source_kind = 'expression'
+    AND s.file_path = d.file_path AND s.name = d.source_text AND s.kind = 'const'
+  WHERE d.source_kind IN ('template', 'expression') AND pattern GLOB '.*'`;
+
+function findLoadsByPattern(
+  db: CodemapDatabase,
+  paths: readonly string[],
+): LoadedModule[] {
+  const patterns = db.query<Place & { pattern: string }>(PATTERNS_SQL).all();
+  if (patterns.length === 0) return [];
+  const filesAround = createAroundLookup(new Set(paths));
+  const filesOfStem = Map.groupBy(paths, stemOf);
+  return patterns.flatMap(({ pattern, ...place }) => {
+    const [start, end] = pattern.split(/\$\{.*\}/s);
+    const folder = posix.dirname(place.file_path);
+    const path = posix.join(folder, start!);
+    const found =
+      end === undefined
+        ? [path, `${path}/index`].flatMap(
+            (each) => filesOfStem.get(stemOf(each)) ?? [],
+          )
+        : filesAround(path, stemOf(end));
+    return found.map((module) => ({ module, ...place }));
+  });
+}
+
 const namesTaken = <Item>(
   modules: ReadonlyMap<string, Names<Item>>,
   module: string,
   taken: string,
 ): Names<Item> | undefined => {
   const all = modules.get(module)!;
-  return taken === ANY_EXPORT ? all : all.member(taken);
+  return taken === ANY_EXPORT
+    ? all
+    : taken
+        .split(".")
+        .reduce<Names<Item> | undefined>(
+          (names, name) => names?.member(name),
+          all,
+        );
 };
+
+function endsAlong<Item>(
+  names: Names<Item>,
+  [name, ...others]: readonly string[],
+): Item[] {
+  const next =
+    name === undefined || name === ANY_EXPORT ? undefined : names.member(name);
+  return next === undefined ? [] : [...next.ends, ...endsAlong(next, others)];
+}
 
 function readWantedNames(
   db: CodemapDatabase,
@@ -556,7 +612,19 @@ export function ensureModuleObjectUses(db: CodemapDatabase, sql: string): void {
 }
 
 function fillModuleObjectUses(db: CodemapDatabase): void {
-  const { loaded, uses, unclear } = findUses(db, readAllNames(db));
+  const paths = db.query<{ path: string }>("SELECT path FROM files").all();
+  const loads = findLoadsByPattern(
+    db,
+    paths.map(({ path }) => path),
+  );
+  const { loaded, uses, unclear } = findUses(
+    db,
+    readAllNames(
+      db,
+      loads.map(({ module }) => module),
+    ),
+    loads,
+  );
   db.run(MODULE_OBJECT_USES_DDL);
   db.run(
     `INSERT INTO temp.${TABLE}
@@ -577,9 +645,12 @@ function fillModuleObjectUses(db: CodemapDatabase): void {
   );
 }
 
-function readAllNames(db: CodemapDatabase): Map<string, Names<ModuleExport>> {
+function readAllNames(
+  db: CodemapDatabase,
+  loadedByPattern: readonly string[],
+): Map<string, Names<ModuleExport>> {
   const inside = new Map<string, Map<string, string[]>>();
-  const modules = new Set<string>();
+  const modules = new Set(loadedByPattern);
   for (const { module, file_path, name } of db
     .query<{ module: string; file_path: string | null; name: string }>(
       MODULES_SQL,
