@@ -79,7 +79,7 @@ function readBase(db: CodemapDatabase): Base {
 }
 
 async function baseOf(ref: string, userConfig: CodemapUserConfig = {}) {
-  _wipeCacheForTests(root);
+  _wipeCacheForTests(join(root, ".codemap"));
   const base = await withBaseIndex(
     { sha: gitRun(root, "rev-parse", ref), userConfig },
     readBase,
@@ -165,6 +165,57 @@ describe("the base index made from the index of the project", () => {
     },
     60_000,
   );
+
+  it("has the rows of an index of the whole commit", async () => {
+    commit({
+      ...WORKSPACE_FILES,
+      "tsconfig.json": '{ "extends": "./.config/paths.jsonc" }',
+      ".config/paths.jsonc":
+        '{ "compilerOptions": { "paths": { "@/*": ["../app/*"], "@h/*": ["../.hidden/*"] } } }',
+      ".hidden/shape.svg": "<svg/>",
+      "app/logo.png": "png",
+      "app/theme.scss": "$a: 1;",
+      ".assets/icon.svg": "<svg/>",
+      ".assets/shapes/index.graphql": "type A { a: Int }",
+      ".unused/icon.svg": "<svg/>",
+      "app/looks.ts": [
+        'import logo from "./logo.png";',
+        'import "@/theme.scss";',
+        'import "@h/shape.svg";',
+        'import icon from "../.assets/icon.svg";',
+        'import shapes from "@/../.assets/shapes/index.graphql";',
+        'import gone from "./gone.png";',
+        "export { logo, icon, shapes, gone };",
+      ].join("\n"),
+      "packages/art/package.json":
+        '{ "name": "art", "exports": { ".": "./art.woff2", "./b": "./b.txt" } }',
+      "packages/art/art.woff2": "font",
+      "packages/art/b.txt": "text",
+    });
+    const base = await baseOf("HEAD");
+
+    const project = root;
+    const checkout = makeFolder("codemap-checkout-");
+    gitRun(project, "worktree", "add", "-q", "--detach", "--force", checkout);
+    use(checkout, {});
+    await indexProject();
+    const db = openCodemapDatabase();
+    try {
+      const { rows } = readBase(db);
+      for (const table of Object.keys(indexRows(db))) {
+        expect({ [table]: base.rows[table] }).toEqual({ [table]: rows[table] });
+      }
+      expect(
+        db
+          .query(
+            "SELECT source FROM imports WHERE file_path = 'app/looks.ts' AND resolved_path IS NULL",
+          )
+          .all(),
+      ).toEqual([{ source: "./gone.png" }]);
+    } finally {
+      db.close();
+    }
+  });
 
   it("holds the committed files only, and nothing that was recorded in the project", async () => {
     commit({

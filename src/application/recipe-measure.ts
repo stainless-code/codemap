@@ -4,9 +4,10 @@ import { getCodemapConfig } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
 import { resolveMergeBase } from "./base-cache";
 import { withBaseIndex } from "./base-index";
+import { readsFileMentions } from "./file-mentions";
 import { changedSettings } from "./gate-changes";
 import { readBaseSource, unusableBaseConfig } from "./gate-source";
-import { fillTablesOfCommit } from "./hits-table";
+import { fillTablesOfCommit, readsHits } from "./hits-table";
 import type { RecipeRun } from "./hits-table";
 import { findMissingData, whyNoBase } from "./missing-data";
 import { enrichQueryError, measureAlias } from "./query-errors";
@@ -240,6 +241,7 @@ async function readBaseValues(
     db: CodemapDatabase,
     baseRoot: string,
     databasePath: string,
+    unwritten: readonly string[],
   ) => {
     const blind = findMissingData(db, {
       sql: recipe.sql,
@@ -255,10 +257,18 @@ async function readBaseValues(
       root: baseRoot,
       databasePath,
       db,
+      unwritten,
     });
     return readValues(db, recipe);
   };
-  const values = await withBaseIndex({ sha, userConfig }, readBase);
+  const values = await withBaseIndex(
+    {
+      sha,
+      userConfig,
+      withAllFiles: readsHits(recipe.sql) || readsFileMentions(recipe.sql),
+    },
+    readBase,
+  );
   if ("error" in values) throw baseError(values.error);
   const moved = movedPaths(readFilesChangedToWorkingTree(sha, root).files);
   return values.map(({ path, name, value }) => [

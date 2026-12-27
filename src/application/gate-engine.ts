@@ -90,6 +90,13 @@ function isGateRow(row: unknown): row is Record<string, unknown> {
   return typeof row === "object" && row !== null && !Array.isArray(row);
 }
 
+function isAboutFileOf(files: ReadonlySet<string>, row: unknown): boolean {
+  return (
+    isGateRow(row) &&
+    PATH_COLUMNS.some((column) => files.has(row[column] as string))
+  );
+}
+
 /**
  * The first gate whose scope makes `runGates` need a base: `introduced`
  * snapshots it, `changed` diffs the live index against it. Every other gate
@@ -235,10 +242,11 @@ async function evaluateGate(
   let found: FindingCount;
   try {
     const hits = await findHitsOfRecipe(run, { allowNoFiles: true });
-    const baseGaps =
+    const { gaps: baseGaps, unwritten } =
       introducedCommit === undefined
-        ? []
+        ? { gaps: [], unwritten: [] }
         : await fillTablesOfCommit(run, introducedCommit);
+    const notInBase = new Set(unwritten);
     // One snapshot: an index commit in between would pair rows with the wrong hashes.
     const evaluated = withQueryTables(sql, hits, (gaps) =>
       withQueryRows(
@@ -282,7 +290,7 @@ async function evaluateGate(
               selected,
               recipe,
               readMovedFiles,
-            );
+            ).filter((row) => !isAboutFileOf(notInBase, row));
             if (cut === undefined) {
               const cutAtBase = findCut(introducedBase, baseRows);
               cut = cutAtBase && `At the merge base, ${cutAtBase}`;
@@ -483,8 +491,15 @@ export async function runGates(
 
   const result = await withBaseIndex(
     { sha, userConfig },
-    (db, baseRoot, databasePath) =>
-      evaluateLocked({ sha, userConfig, root: baseRoot, databasePath, db }),
+    (db, baseRoot, databasePath, unwritten) =>
+      evaluateLocked({
+        sha,
+        userConfig,
+        root: baseRoot,
+        databasePath,
+        db,
+        unwritten,
+      }),
   );
   if (!("error" in result)) return result;
   scopeErrors.set("introduced", `--base: ${result.error}`);

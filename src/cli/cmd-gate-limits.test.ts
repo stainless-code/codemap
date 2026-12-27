@@ -200,6 +200,12 @@ it.each<[string, Files, string, Setup?]>([
     "Git tracks .*audit-cache/",
   ],
   [
+    "a committed index of the base in another state folder",
+    { ".st/audit-cache/v1-abc/x": "", ".st/config.json": config(gate) },
+    "Git tracks \\.st/audit-cache/",
+    { args: ["--state-dir", ".st"] },
+  ],
+  [
     "a config file outside of the repository",
     {},
     `${UNUSABLE}The config file must be inside the repository, .*outside\\.json is outside of it\\. Name one inside with \`--config\``,

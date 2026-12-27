@@ -12,7 +12,7 @@ import {
 } from "node:path";
 
 import { DEFAULT_INCLUDE_PATTERNS, isDefaultInclude } from "../config";
-import type { ResolvedCodemapConfig } from "../config";
+import type { FileSettings, ResolvedCodemapConfig } from "../config";
 import { LANG_MAP } from "../constants";
 import {
   openReadonlyDb,
@@ -73,7 +73,7 @@ import { createDiskSpelling, foldPath } from "../disk-spelling";
 import type { DiskSpelling } from "../disk-spelling";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { gitSpawnEnv } from "../git-env";
-import { globSync } from "../glob-sync";
+import { globPaths, globSync } from "../glob-sync";
 import { hashContent } from "../hash";
 import type { ImportTarget } from "../import-places";
 import { PackageLoadError } from "../lazy-packages";
@@ -118,7 +118,7 @@ import {
   resolveBindings,
 } from "./bindings-engine";
 import type { BindingIndexContext } from "./bindings-engine";
-import { isBundledFile } from "./bundled-files";
+import { isBundledByName, isBundledFile } from "./bundled-files";
 import { resolveCalls } from "./call-resolver";
 import {
   cacheCloneTokenStream,
@@ -328,15 +328,63 @@ export function collectFiles({
 }
 
 function pickIncluded(
-  { root, include, excludeTrackedDirNames }: ResolvedCodemapConfig,
+  {
+    include,
+    excludeTrackedDirNames,
+  }: Pick<FileSettings, "include" | "excludeTrackedDirNames">,
   paths: string[],
 ): string[] {
   if (paths.length === 0) return paths;
   const isIncluded = includeMatcher(include);
   if (isIncluded !== undefined) return paths.filter(isIncluded);
   const ignore = belowFolders(excludeTrackedDirNames);
-  const matches = new Set(globSync(include, root, { ignore }));
+  const matches = new Set(globPaths(include, paths, { ignore }));
   return paths.filter((path) => matches.has(path));
+}
+
+// External: a glob library reads from the folder that a pattern starts with, which a disk that ignores case finds in any spelling.
+function startFolderOf(pattern: string): string[] {
+  const parts = pattern.replace(/^\.\//, "").split("/").slice(0, -1);
+  const end = parts.findIndex((part) => /(?<!\\)[*?[\]{}()|]/.test(part));
+  return parts
+    .slice(0, end < 0 ? undefined : end)
+    .map((part) => part.replace(/\\(.)/g, "$1"));
+}
+
+function spellAs(folder: readonly string[], path: string): string {
+  const parts = path.split("/");
+  const start = parts.slice(0, folder.length).join("/");
+  return parts.length > folder.length &&
+    foldPath(start) === foldPath(folder.join("/"))
+    ? [...folder, ...parts.slice(folder.length)].join("/")
+    : path;
+}
+
+export function pickFilesToRead(
+  settings: FileSettings,
+  paths: string[],
+): string[] {
+  const starts = settings.include
+    .filter((pattern) => !pattern.startsWith("!"))
+    .map((pattern) => startFolderOf(pattern).join("/"));
+  const picked = new Set<string>();
+  for (const start of new Set(["", ...starts])) {
+    const folder = start.split("/").filter(Boolean);
+    const spelled = paths.map((path) => spellAs(folder, path));
+    const isSpelledSo = spelled.every((path, index) => path === paths[index]);
+    if (isSpelledSo && start !== "") continue;
+    const included = new Set(pickIncluded(settings, spelled));
+    for (const [index, path] of spelled.entries()) {
+      if (
+        included.has(path) &&
+        !isPathExcluded(path, settings.excludeTrackedDirNames) &&
+        !isBundledByName(settings, path)
+      ) {
+        picked.add(paths[index]!);
+      }
+    }
+  }
+  return [...picked];
 }
 
 function keepGitFiles(

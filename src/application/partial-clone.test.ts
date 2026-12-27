@@ -12,7 +12,8 @@ import {
   writeProjectFiles,
 } from "../test-helpers/git-repo";
 import { tempDirs } from "../test-helpers/temp-dirs";
-import { extractCommitFiles } from "./commit-files";
+import { createBaseFiles } from "./base-files";
+import { readCommit } from "./commit-files";
 
 const CLI = join(import.meta.dir, "../index.ts");
 const HISTORY =
@@ -348,16 +349,12 @@ describe.each(["blob:none", "tree:0"] as const)(
       const downloads = countDownloads(root);
 
       const destRoot = join(parent, "base");
-      const error = extractCommitFiles({
-        gitTop: root,
-        sha,
-        prefixSegments: ["app"],
-        withJsonOutsidePrefix: true,
+      createBaseFiles({
+        commit: readCommit(root, sha),
+        projectFolder: "app",
         destRoot,
-        indexPath: join(parent, "index"),
-      });
+      }).writeKnownFiles();
 
-      expect(error).toBeNull();
       expect(readdirSync(join(destRoot, "app")).toSorted()).toEqual(names);
       expect(existsSync(join(destRoot, "package.json"))).toBeTrue();
       expect(countDownloads(root)).toBe(downloads + 1);

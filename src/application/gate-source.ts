@@ -21,10 +21,12 @@ import { canonicalFsPath, isWithinProjectRoot } from "../path-containment";
 import { RENAMED_RECIPES } from "../renames";
 import { findGitTop } from "../repo-paths";
 import { resolveTemplatesDir } from "../templates-path";
-import { extractCommitFiles } from "./commit-files";
+import { filesByProjectPath } from "./base-files";
+import { readCommit, writeCommitFiles } from "./commit-files";
 import { readConfigText, readConfigWithoutRunning } from "./config-text";
 import type { GateSource } from "./gate-changes";
 import { missingFilesMessage, runGit } from "./git-tree";
+import { namePaths } from "./name-paths";
 import { resolveBundledRecipesDir } from "./query-recipes";
 import { loadAllRecipes } from "./recipes-loader";
 import type { LoadedRecipes } from "./recipes-loader";
@@ -71,17 +73,12 @@ export async function readBaseSource(
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "codemap-base-")));
   const copy = join(scratch, "base");
   const withoutCopyPath = (text: string) => text.replaceAll(copy + sep, "");
-  const extract = (prefix: string) => {
+  let unwritten: string[] = [];
+  const extract = (folder: string) => {
     mkdirSync(copy);
-    const error = extractCommitFiles({
-      gitTop: top,
-      sha,
-      prefixSegments: prefix.split("/").filter(Boolean),
-      withJsonOutsidePrefix: false,
-      destRoot: copy,
-      indexPath: join(scratch, "index"),
-    });
-    if (error !== null) throw new Error(error);
+    const commit = readCommit(top, sha);
+    const files = [...filesByProjectPath(commit, folder).values()];
+    unwritten = writeCommitFiles(commit, files, copy).map(({ path }) => path);
   };
 
   try {
@@ -115,7 +112,11 @@ export async function readBaseSource(
     return { config, recipes: { ...loaded, brokenProjectRecipes } };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(withoutCopyPath(reason), { cause: error });
+    const hint =
+      unwritten.length === 0
+        ? ""
+        : `\nThe system doesn't allow writing ${namePaths(unwritten)} into that copy.`;
+    throw new Error(withoutCopyPath(reason) + hint, { cause: error });
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

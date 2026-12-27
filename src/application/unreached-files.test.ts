@@ -703,11 +703,18 @@ describe("a gate on what a pull request adds", () => {
     "lib/named.ts": "export {};\n",
     "old/lost.ts": "export {};\n",
     "ci.yml": "run: tsx lib/named.ts\n",
+    "lib/started.ts": "export {};\n",
+    "start.bat": "tsx lib/started.ts\n",
   };
   const changes: [string, Partial<Change>, string[]][] = [
     ["a file that nothing uses", { after: { "new.ts": "" } }, ["new.ts"]],
     ["the last import", { after: { "app/page.tsx": "" } }, ["lib/used.ts"]],
     ["the last name", { after: { "ci.yml": "run: ls\n" } }, ["lib/named.ts"]],
+    [
+      "the last name in a file outside the index",
+      { after: { "start.bat": "" } },
+      ["lib/started.ts"],
+    ],
     [
       "a file with its use",
       { after: { "new.ts": "", "ci.yml": "run: tsx lib/named.ts new.ts\n" } },

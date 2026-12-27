@@ -146,7 +146,8 @@ A test that reads a file instead of importing it doesn't count as reaching it.
 
 ## The first run
 
-The first run for a base commit [copies your index and updates the copy](/guides/baselines#the-first-run-with-a-base) to that commit. The result stays in `.codemap/audit-cache/` and is shared with `codemap query --base`.
+The first run for a base commit [copies your index and updates the copy](/guides/baselines#the-first-run-with-a-base) to that commit. The result stays in `<state-dir>/audit-cache/` (default `.codemap/audit-cache/`) and is shared with `codemap query --base`.
+
 ## Which settings count
 
 Both sides are read with the settings of your working tree, or in a running server with those that it loaded when it started. So a changed `include` alone is no change of the code, and the files that it adds are compared like all others. The answer names it:

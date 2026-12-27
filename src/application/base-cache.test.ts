@@ -30,15 +30,21 @@ import {
   initGitRepository,
 } from "../test-helpers/git-repo";
 import { tempDirs } from "../test-helpers/temp-dirs";
-import {
-  _wipeCacheForTests,
-  isGitRepo,
-  lookupCacheEntry,
-  populateWorktree,
-  resolveMergeBase,
-  resolveSha,
-  withWorktreeSnapshot,
-} from "./base-cache";
+import * as baseCache from "./base-cache";
+import type { PopulateOpts } from "./base-cache";
+
+const { isGitRepo, resolveMergeBase, resolveSha } = baseCache;
+
+const inDefaultStateDir = <T extends { projectRoot: string }>(options: T) => ({
+  ...options,
+  stateDir: join(options.projectRoot, ".codemap"),
+});
+const lookupCacheEntry = (sha: string, options: { projectRoot: string }) =>
+  baseCache.lookupCacheEntry(sha, inDefaultStateDir(options));
+const populateWorktree = (options: Omit<PopulateOpts, "stateDir">) =>
+  baseCache.populateWorktree(inDefaultStateDir(options));
+const wipeCache = (projectRoot: string) =>
+  baseCache._wipeCacheForTests(join(projectRoot, ".codemap"));
 
 const tempDir = tempDirs();
 
@@ -257,8 +263,12 @@ describe("ephemeral mode", () => {
     initCodemap(resolveCodemapConfig(projectRoot, {}, { ephemeral: true }));
     try {
       let used = false;
-      const result = await withWorktreeSnapshot(
-        { projectRoot, sha: baseSha, reindex: async () => {} },
+      const result = await baseCache.withWorktreeSnapshot(
+        inDefaultStateDir({
+          projectRoot,
+          sha: baseSha,
+          reindex: async () => {},
+        }),
         () => {
           used = true;
         },
@@ -412,7 +422,7 @@ describe("populateWorktree + lookupCacheEntry", () => {
     expect(populated).toMatchObject({ sha: baseSha });
     const worktreePath = (populated as { worktreePath: string }).worktreePath;
     expect(worktreePath.split(/[\\/]/).at(-1)).toMatch(
-      /^v\d+\.3-[0-9a-f]{40}$/,
+      /^v\d+\.4-[0-9a-f]{40}$/,
     );
   });
 
@@ -516,7 +526,7 @@ describe("populateWorktree + lookupCacheEntry", () => {
       expect(
         existsSync(join(worktreePath, "node_modules", "outside-lib")),
       ).toBe(true);
-      _wipeCacheForTests(projectRoot);
+      wipeCache(projectRoot);
       expect(existsSync(join(sentinel, "keep.txt"))).toBe(true);
       expect(existsSync(join(wsDir, "package.json"))).toBe(true);
     } finally {
@@ -755,17 +765,20 @@ const readBasePaths = (
   sha: string,
   reindex: (worktreePath: string) => Promise<void> = indexPaths,
 ) =>
-  withWorktreeSnapshot({ projectRoot: root, sha, reindex }, ({ dbPath }) => {
-    const db = openCodemapDatabase(dbPath);
-    try {
-      return db
-        .query<{ path: string }>("SELECT path FROM files ORDER BY path")
-        .all()
-        .map(({ path }) => path);
-    } finally {
-      db.close();
-    }
-  });
+  baseCache.withWorktreeSnapshot(
+    inDefaultStateDir({ projectRoot: root, sha, reindex }),
+    ({ dbPath }) => {
+      const db = openCodemapDatabase(dbPath);
+      try {
+        return db
+          .query<{ path: string }>("SELECT path FROM files ORDER BY path")
+          .all()
+          .map(({ path }) => path);
+      } finally {
+        db.close();
+      }
+    },
+  );
 
 function countCalls(reindex: (worktreePath: string) => Promise<void>) {
   let calls = 0;
@@ -856,7 +869,7 @@ describe("project in a subfolder of its repository", () => {
   });
 
   afterEach(() => {
-    _wipeCacheForTests(pkgRoot);
+    wipeCache(pkgRoot);
     rmSync(repoRoot, { recursive: true, force: true });
   });
 
@@ -913,7 +926,7 @@ describe("project in a subfolder of its repository", () => {
     ]);
     const cacheRoot = join(pkgRoot, ".codemap", "audit-cache");
     expect(readdirSync(cacheRoot)).toEqual([
-      expect.stringMatching(/^v\d+\.3-[0-9a-f]{40}-[0-9a-f]{16}$/),
+      expect.stringMatching(/^v\d+\.4-[0-9a-f]{40}-[0-9a-f]{16}$/),
     ]);
 
     const renamed = join(repoRoot, "packages", "web");
@@ -966,6 +979,8 @@ describe("subfolder archive edge cases", () => {
     const { repo, project, sha } = buildRepo(
       {
         "tsconfig.base.json": '{"compilerOptions":{}}\n',
+        [join(pkg, "tsconfig.json")]:
+          '{"extends":"../../tsconfig.base.json"}\n',
         [join(pkg, "src", "a.ts")]: "export const a = 1;\n",
         "other.txt": "other\n",
       },
@@ -992,7 +1007,7 @@ describe("subfolder archive edge cases", () => {
         false,
       );
     } finally {
-      _wipeCacheForTests(project);
+      wipeCache(project);
       rmSync(repo, { recursive: true, force: true });
     }
   });
@@ -1019,7 +1034,7 @@ describe("subfolder archive edge cases", () => {
       expect(populated).toMatchObject({ sha });
       expect(seen).toEqual({ hasA: true, hasB: true });
     } finally {
-      _wipeCacheForTests(project);
+      wipeCache(project);
       rmSync(repo, { recursive: true, force: true });
     }
   });
@@ -1069,7 +1084,7 @@ describe("snapshot extraction edge cases", () => {
       expect(ignored).toBe("export const ignored = 1;\n");
       expect(id).toBe('export const id = "$Id$";\n');
     } finally {
-      _wipeCacheForTests(repo);
+      wipeCache(repo);
       rmSync(repo, { recursive: true, force: true });
     }
   });
@@ -1097,7 +1112,7 @@ describe("snapshot extraction edge cases", () => {
       expect(populated).toMatchObject({ sha });
       expect(seen).toEqual({ dash: true, line: true });
     } finally {
-      _wipeCacheForTests(project);
+      wipeCache(project);
       rmSync(repo, { recursive: true, force: true });
     }
   });
@@ -1128,7 +1143,7 @@ describe("snapshot extraction edge cases", () => {
       expect(lstatSync(linkPath).isSymbolicLink()).toBe(true);
       expect(readlinkSync(linkPath).split("\\").join("/")).toBe("src/a.ts");
     } finally {
-      _wipeCacheForTests(repo);
+      wipeCache(repo);
       rmSync(repo, { recursive: true, force: true });
     }
   });
@@ -1185,7 +1200,7 @@ describe("snapshot extraction edge cases", () => {
       expect(existsSync(join(worktreePath, "src", "a.ts"))).toBe(true);
       expect(existsSync(join(worktreePath, "vendor", "sub"))).toBe(true);
     } finally {
-      _wipeCacheForTests(repo);
+      wipeCache(repo);
       rmSync(sourceRepo, { recursive: true, force: true });
       rmSync(repo, { recursive: true, force: true });
     }
@@ -1216,8 +1231,8 @@ describe("snapshot extraction edge cases", () => {
       run(["config", "commit.gpgsign", "false"]);
       const pointer =
         "version https://git-lfs.github.com/spec/v1\noid sha256:abc123\nsize 999\n";
-      writeFileSync(join(repo, "big.bin"), pointer);
-      writeFileSync(join(repo, ".gitattributes"), "*.bin filter=lfs\n");
+      writeFileSync(join(repo, "big.json"), pointer);
+      writeFileSync(join(repo, ".gitattributes"), "*.json filter=lfs\n");
       writeFileSync(join(repo, "a.ts"), "export const a = 1;\n");
       run([
         "-c",
@@ -1240,14 +1255,14 @@ describe("snapshot extraction edge cases", () => {
         projectRoot: repo,
         sha,
         reindex: async (worktreePath) => {
-          seen = readFileSync(join(worktreePath, "big.bin"), "utf8");
+          seen = readFileSync(join(worktreePath, "big.json"), "utf8");
           await fakeReindex(worktreePath);
         },
       });
       expect(populated).toMatchObject({ sha });
       expect(seen).toBe(pointer);
     } finally {
-      _wipeCacheForTests(repo);
+      wipeCache(repo);
       rmSync(repo, { recursive: true, force: true });
     }
   });
@@ -1272,7 +1287,7 @@ describe("snapshot extraction edge cases", () => {
       expect(existsSync(join(worktreePath, "drop", "d.ts"))).toBe(true);
       expect(existsSync(join(worktreePath, "keep", "k.ts"))).toBe(true);
     } finally {
-      _wipeCacheForTests(repo);
+      wipeCache(repo);
       rmSync(repo, { recursive: true, force: true });
     }
   });
@@ -1335,7 +1350,7 @@ describe("snapshot extraction edge cases", () => {
         expect(contents.lower).toContain("lower");
       }
     } finally {
-      _wipeCacheForTests(repo);
+      wipeCache(repo);
       rmSync(repo, { recursive: true, force: true });
     }
   });
@@ -1381,7 +1396,7 @@ describe("snapshot extraction edge cases", () => {
       });
       expect(populated).toMatchObject({ sha });
     } finally {
-      _wipeCacheForTests(repo);
+      wipeCache(repo);
       try {
         rmSync(repo, { recursive: true, force: true });
       } catch {}

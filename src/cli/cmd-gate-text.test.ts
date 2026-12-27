@@ -1,4 +1,5 @@
 import { expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -92,6 +93,37 @@ it("counts the lines that aren't in the base commit, whose files it searches", (
     code: 1,
     found: [["storage", "src/new.ts:2"]],
   });
+});
+
+it.each([
+  ["that it makes itself", undefined],
+  ["that `changes` made", {}],
+  ["that `changes` made without the gate", { gates: [] }],
+])("searches files that aren't indexed in a base %s", (_, overrides) => {
+  const root = makeDir("codemap-gate-text-");
+  initGitRepository(root);
+  commitProjectFiles(root, "base", {
+    ".gitignore": ".codemap/*\n!.codemap/config.json\n",
+    [CONFIG]: JSON.stringify({ gates: [textGate("word", { text: "needle" })] }),
+    "notes.txt": "needle\n",
+    ".hidden/notes.txt": "needle\n",
+  });
+  gitRun(root, "switch", "-q", "-c", "change");
+  writeProjectFiles(root, { "new.txt": "needle\n" });
+  if (overrides !== undefined) {
+    const config = readFileSync(join(root, CONFIG), "utf8");
+    writeProjectFiles(root, {
+      [CONFIG]: JSON.stringify({ ...JSON.parse(config), ...overrides }),
+    });
+    codemap(root, "changes", "--base", "main", "--json");
+    writeProjectFiles(root, { [CONFIG]: config });
+  }
+  for (const turn of ["first", "again"]) {
+    expect([turn, gateAtBase(root).found]).toEqual([
+      turn,
+      [["word", "new.txt:1"]],
+    ]);
+  }
 });
 
 it("counts all lines without a scope", () => {
