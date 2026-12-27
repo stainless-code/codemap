@@ -1,4 +1,6 @@
 import type { CodemapDatabase } from "../db";
+import { findModuleObjectUses } from "./module-object-uses";
+import type { Use } from "./module-object-uses";
 import { NOT_IMPORT_OR_EXPORT_SQL } from "./reference-sql";
 
 const MAX_PLACES = 10;
@@ -51,6 +53,10 @@ export interface OpenCalls {
   creators: NonNullable<NotChecked["creators"]>;
 }
 
+interface FindPossibleCallsOptions {
+  isListCut: boolean;
+}
+
 export const CALLS_ON_UNKNOWN_CLASS_SQL = `
   FROM json_each(?) wanted
   CROSS JOIN "references" r ON r.name = wanted.value AND r.kind = 'member'
@@ -58,69 +64,24 @@ export const CALLS_ON_UNKNOWN_CLASS_SQL = `
     AND c.line_start = r.line_start AND c.column_start = r.column_start
     AND c.callee_symbol_id IS NULL AND c.provenance = 'ast'`;
 
-const NOT_CALLED_SQL = `NOT EXISTS (
+const PASSED_ON_SQL = `
+  SELECT step.key AS step, r.file_path, r.line_start, r.kind = 'jsx' AS is_jsx
+  FROM json_each(?) step
+  CROSS JOIN json_each(step.value, '$.ids') id
+  CROSS JOIN bindings b ON b.resolved_symbol_id = id.value
+  CROSS JOIN "references" r ON r.id = b.reference_id
+  WHERE r.kind IN ('value', 'jsx') AND r.is_write = 0
+    AND NOT EXISTS (
       SELECT 1 FROM calls c
       WHERE c.file_path = r.file_path AND c.line_start = r.line_start
-        AND c.column_start = r.column_start)`;
+        AND c.column_start = r.column_start)
+    AND ${NOT_IMPORT_OR_EXPORT_SQL}
+  GROUP BY step.key, r.file_path, r.line_start
+  ORDER BY step.key, r.file_path, r.line_start`;
 
-const PASSED_ON_SQL = `
-  WITH functions(step, id) AS MATERIALIZED (
-    SELECT step.key, id.value
-    FROM json_each(?) step CROSS JOIN json_each(step.value) id
-  ),
-  own_exports(step, id, file_path, name) AS (
-    SELECT f.step, s.id, s.file_path, s.name
-    FROM functions f CROSS JOIN symbols s ON s.id = f.id
-    WHERE s.is_exported = 1 AND s.scope_local_id = 0
-    UNION ALL
-    SELECT f.step, s.id, s.file_path, 'default'
-    FROM functions f CROSS JOIN symbols s ON s.id = f.id
-    WHERE s.is_default_export = 1
-  ),
-  exported(step, id, file_path, name) AS MATERIALIZED (
-    SELECT * FROM own_exports
-    UNION
-    SELECT e.step, e.id, r.from_file, r.from_name
-    FROM own_exports e
-    CROSS JOIN re_export_chains r ON r.to_file = e.file_path AND r.to_name = e.name
-  ),
-  passed_on(step, file_path, line_start, is_value) AS (
-    SELECT f.step, r.file_path, r.line_start, r.kind = 'value'
-    FROM functions f
-    CROSS JOIN bindings b ON b.resolved_symbol_id = f.id
-    CROSS JOIN "references" r ON r.id = b.reference_id
-    WHERE r.kind IN ('value', 'jsx') AND r.is_write = 0
-      AND ${NOT_CALLED_SQL} AND ${NOT_IMPORT_OR_EXPORT_SQL}
-    UNION ALL
-    -- \`<Dialog.Root />\` with \`import * as Dialog\`, \`import("./page").then((m) => m.Page)\`
-    SELECT e.step, r.file_path, r.line_start, 0
-    FROM exported e
-    CROSS JOIN dependencies d ON d.to_path = e.file_path
-    CROSS JOIN "references" r ON r.file_path = d.from_path
-      AND r.name = e.name AND r.kind = 'member'
-    WHERE ${NOT_CALLED_SQL} AND (
-      EXISTS (
-        SELECT 1 FROM dynamic_imports m
-        WHERE m.file_path = r.file_path AND m.resolved_path = e.file_path)
-      OR EXISTS (
-        SELECT 1 FROM imports m
-        WHERE m.file_path = r.file_path AND m.resolved_path = e.file_path
-          AND (m.kind = 'require' OR EXISTS (
-            SELECT 1 FROM import_specifiers p
-            WHERE p.import_id = m.id AND p.kind = 'namespace' AND p.is_type_only = 0))))
-    UNION ALL
-    -- \`lazy(() => import("./page"))\`
-    SELECT e.step, m.file_path, m.line_start, 0
-    FROM exported e
-    CROSS JOIN dynamic_imports m ON m.resolved_path = e.file_path
-    WHERE e.name = 'default' AND NOT EXISTS (
-      SELECT 1 FROM calls c
-      WHERE c.file_path = m.file_path AND c.callee_symbol_id = e.id)
-  )
-  SELECT step, file_path, line_start, MAX(is_value) AS is_value
-  FROM passed_on
-  GROUP BY step, file_path, line_start
-  ORDER BY step, file_path, line_start`;
+const LINES_OF_CALLS_SQL = `
+  SELECT DISTINCT c.callee_symbol_id AS symbol_id, c.file_path, c.line_start
+  FROM json_each(?) wanted CROSS JOIN calls c ON c.callee_symbol_id = wanted.value`;
 
 const IMPORTED_IN_COMPONENTS_SQL = `
   WITH steps AS MATERIALIZED (SELECT key AS step, value FROM json_each(?)),
@@ -296,7 +257,7 @@ interface StepUse {
 }
 
 interface PassedOnRow extends StepUse {
-  is_value: number;
+  is_jsx: number;
 }
 
 type Rank = [isTest: number, isOtherName: number, usesOfName: number];
@@ -316,15 +277,16 @@ function isNamedLikeHolder(calleeName: string, { holder }: WalkStep): boolean {
 export function findPossibleCalls(
   db: CodemapDatabase,
   { steps, unknownBareCalls, isCaller, creators }: OpenCalls,
+  { isListCut }: FindPossibleCallsOptions,
 ): { possible_calls?: PossibleCalls; not_checked?: NotChecked } {
-  const passedOn = db
-    .query<PassedOnRow>(PASSED_ON_SQL)
-    .all(
-      JSON.stringify(
-        steps.map(({ holder, ids }) => (holder === undefined ? ids : [])),
-      ),
-    );
-  const asValue = passedOn.filter(({ is_value }) => is_value === 1);
+  const passedOn = db.query<PassedOnRow>(PASSED_ON_SQL).all(
+    JSON.stringify(
+      steps.map(({ holder, ids }) => ({
+        ids: holder === undefined ? ids : [],
+      })),
+    ),
+  );
+  const asValue = passedOn.filter(({ is_jsx }) => is_jsx === 0);
   const stepsInObjects = new Set(asValue.map(({ step }) => step));
   steps.forEach(({ holder }, step) => {
     if (holder !== undefined) stepsInObjects.add(step);
@@ -346,9 +308,13 @@ export function findPossibleCalls(
     usesOfName,
     isCaller,
   );
+  const throughModule = isListCut ? [] : findUsesThroughModule(db, steps);
   const not_checked: NotChecked = {
     ...firstOf("same_name", listOtherUses(usesOfName, placedCalls)),
-    ...firstOf("passed_on", listPassedOn(passedOn, steps)),
+    ...firstOf(
+      "passed_on",
+      listPassedOn([...passedOn, ...throughModule].sort(comparePlaces), steps),
+    ),
     ...firstOf("creators", creators),
     ...firstOf("in_components", listComponents(db, steps)),
   };
@@ -367,6 +333,32 @@ const firstOf = <Key extends string, Item>(
     [`more_${key}`]: items.length - MAX_NAMES,
   }),
 });
+
+function findUsesThroughModule(
+  db: CodemapDatabase,
+  steps: readonly WalkStep[],
+): StepUse[] {
+  const stepOf = new Map(
+    steps.flatMap(({ holder, ids }, step) =>
+      holder === undefined ? ids.map((id) => [id, step] as const) : [],
+    ),
+  );
+  const symbolIds = [...stepOf.keys()];
+  const { uses, unclear } = findModuleObjectUses(db, symbolIds);
+  const found = [...uses, ...unclear];
+  if (found.length === 0) return [];
+  const lineOf = ({ symbol_id, file_path, line_start }: Use): string =>
+    `${symbol_id} ${line_start} ${file_path}`;
+  const calls = db
+    .query<Use>(LINES_OF_CALLS_SQL)
+    .all(JSON.stringify(symbolIds));
+  const seen = new Set(calls.map(lineOf));
+  return found.flatMap((use) => {
+    if (seen.has(lineOf(use))) return [];
+    seen.add(lineOf(use));
+    return { ...use, step: stepOf.get(use.symbol_id)! };
+  });
+}
 
 type UsesOfNames = Map<string, { uses: number; calls: number[] }>;
 
@@ -559,6 +551,11 @@ function listOtherUses(
   });
 }
 
+const comparePlaces = (a: StepUse, b: StepUse): number =>
+  a.step - b.step ||
+  a.file_path.localeCompare(b.file_path) ||
+  a.line_start - b.line_start;
+
 const groupByName = <Use extends StepUse>(
   uses: readonly Use[],
   steps: readonly WalkStep[],
@@ -570,7 +567,7 @@ const groupByName = <Use extends StepUse>(
   }));
 
 const listPassedOn = (
-  passedOn: readonly PassedOnRow[],
+  passedOn: readonly StepUse[],
   steps: readonly WalkStep[],
 ) =>
   groupByName(passedOn, steps).map(({ name, first, count }) => ({
