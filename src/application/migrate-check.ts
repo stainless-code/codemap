@@ -191,9 +191,8 @@ function findMissingExport(
   const named = db.query<{ module: string | null }>(
     `SELECT i.resolved_path AS module
      FROM import_specifiers s JOIN imports i ON i.id = s.import_id
-     WHERE s.file_path = ?1 AND s.kind = 'named'
-       AND (s.line = ?2 AND s.column_start = ?3
-         OR s.imported_line = ?2 AND s.imported_column = ?3)`,
+     WHERE s.file_path = ? AND s.kind = 'named'
+       AND (?, ?) IN (VALUES (s.line, s.column_start), (s.imported_line, s.imported_column))`,
   );
   const namespace = db.query<{ module: string | null }>(
     `SELECT i.resolved_path AS module

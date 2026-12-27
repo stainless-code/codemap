@@ -3,6 +3,8 @@ import { chmodSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { Glob } from "bun";
+
 import {
   beginJoinedTransaction,
   endJoinedTransaction,
@@ -127,4 +129,21 @@ test("creates the parent directory of a new index file", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("no SQL has numbered parameters, which better-sqlite3 refuses", async () => {
+  const root = join(import.meta.dir, "..");
+  const files = [
+    ...new Glob("src/**/!(*.test).ts").scanSync(root),
+    ...new Glob("templates/recipes/*.sql").scanSync(root),
+  ];
+  expect(files.length).toBeGreaterThan(300);
+  const texts = await Promise.all(
+    files.map(async (file) => [file, await Bun.file(join(root, file)).text()]),
+  );
+  expect(
+    texts
+      .filter(([, text]) => /[=(,\s]\?[1-9]/.test(text!))
+      .map(([file]) => file),
+  ).toEqual([]);
 });
