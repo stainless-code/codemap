@@ -122,6 +122,17 @@ export function closeDb(db: CodemapDatabase, opts?: { readonly?: boolean }) {
   }
 }
 
+export const TEST_PATH_GLOBS = [
+  "*/__tests__/*",
+  "*/__mocks__/*",
+  "*/test/*",
+  "*/tests/*",
+  "*.test.*",
+  "*.test-d.*",
+  "*.spec.*",
+  "*.e2e.*",
+] as const;
+
 export function createTables(db: CodemapDatabase) {
   db.run(`
     CREATE TABLE IF NOT EXISTS files (
@@ -653,6 +664,7 @@ export function createTables(db: CodemapDatabase) {
       imported_as TEXT NOT NULL,
       short_name  TEXT,
       commands    TEXT,
+      required_peers TEXT,
       PRIMARY KEY (declared_in, package, kind)
     ) STRICT, WITHOUT ROWID;
 
@@ -661,6 +673,7 @@ export function createTables(db: CodemapDatabase) {
       package     TEXT NOT NULL,
       line_number INTEGER,
       word        TEXT NOT NULL,
+      is_possible INTEGER NOT NULL,
       PRIMARY KEY (file_path, package)
     ) STRICT, WITHOUT ROWID;
 
@@ -813,14 +826,7 @@ built_in(path) AS (
     CREATE VIEW IF NOT EXISTS test_files AS
     SELECT f.path
     FROM files f
-    WHERE '/' || f.path GLOB '*/__tests__/*'
-      OR '/' || f.path GLOB '*/__mocks__/*'
-      OR '/' || f.path GLOB '*/test/*'
-      OR '/' || f.path GLOB '*/tests/*'
-      OR f.path GLOB '*.test.*'
-      OR f.path GLOB '*.test-d.*'
-      OR f.path GLOB '*.spec.*'
-      OR f.path GLOB '*.e2e.*'
+    WHERE ${TEST_PATH_GLOBS.map((glob) => `'/' || f.path GLOB '${glob}'`).join("\n      OR ")}
       OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path);
   `);
 
@@ -1428,6 +1434,7 @@ export interface PackageMention {
   package: string;
   line: number | null;
   word: string;
+  isPossible: boolean;
 }
 
 export function insertPackageMentions(
@@ -1438,10 +1445,16 @@ export function insertPackageMentions(
   batchInsert(
     db,
     mentions,
-    "INSERT INTO package_mentions (file_path, package, line_number, word)",
-    "(?,?,?,?)",
+    "INSERT INTO package_mentions (file_path, package, line_number, word, is_possible)",
+    "(?,?,?,?,?)",
     (mention, out) =>
-      out.push(filePath, mention.package, mention.line, mention.word),
+      out.push(
+        filePath,
+        mention.package,
+        mention.line,
+        mention.word,
+        mention.isPossible ? 1 : 0,
+      ),
   );
 }
 

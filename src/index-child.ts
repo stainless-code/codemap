@@ -1,28 +1,11 @@
-import { Worker } from "node:worker_threads";
-
 import { refreshStaleIndex } from "./application/run-index";
 import type { IndexChildReply } from "./application/server-indexing";
 import type { ResolvedCodemapConfig } from "./config";
+import { endWithParent } from "./end-with-parent";
 import { configureResolver } from "./resolver";
 import { getProjectRoot, getTsconfigPath, initCodemap } from "./runtime";
 
-/**
- * Ends this process within half a second after the server is gone, also after
- * `kill -9`. "disconnect" is not enough: after parsing, a rebuild keeps the
- * main thread busy until its end.
- */
-const END_WITH_SERVER = `
-const { workerData: serverPid } = require("node:worker_threads");
-setInterval(() => {
-  let gone = process.ppid !== serverPid;
-  try { process.kill(serverPid, 0); } catch { gone = true; }
-  if (gone) process.kill(process.pid, "SIGKILL");
-}, 500);`;
-
-new Worker(END_WITH_SERVER, {
-  eval: true,
-  workerData: Number(process.argv[2]),
-}).unref();
+endWithParent(Number(process.argv[2]));
 
 process.once("message", async (config: ResolvedCodemapConfig) => {
   initCodemap(config);

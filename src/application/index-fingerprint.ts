@@ -27,6 +27,7 @@ import { applyPathRemaps } from "../path-containment";
 import { createTsconfigReader } from "../tsconfig";
 import type { GitTree } from "./git-tree";
 import type { CommitArchive, IndexContext } from "./index-engine";
+import { LOCKFILE_NAMES } from "./lockfile-peers";
 import { fileState } from "./outer-files";
 
 const META_INDEX_FINGERPRINT = "index_fingerprint";
@@ -241,7 +242,10 @@ function findInstallFolders(
   });
 }
 
-function installedFingerprint(folders: readonly InstallFolder[]): string {
+function installedFingerprint(
+  folders: readonly InstallFolder[],
+  lockfiles: readonly string[],
+): string {
   const states = folders.map(({ path, state, entries }) => [
     path,
     state,
@@ -249,7 +253,13 @@ function installedFingerprint(folders: readonly InstallFolder[]): string {
       .filter((entry) => entry.startsWith("@"))
       .map((scope) => fileState(join(path, scope))),
   ]);
-  return hashContent(JSON.stringify(states));
+  return hashContent(
+    JSON.stringify([states, lockfiles.map((path) => [path, fileState(path)])]),
+  );
+}
+
+function lockfilesIn(folder: string): string[] {
+  return LOCKFILE_NAMES.map((name) => folder + sep + name).filter(existsSync);
 }
 
 function entriesOf(folder: string): string[] {
@@ -349,9 +359,8 @@ export function readResolverInputs(
       hashContent(JSON.stringify(patterns)),
     );
   }
-  const installFolders = findInstallFolders(root, [
-    ...new Set([".", ...parsed.map(({ folder }) => folder)]),
-  ]);
+  const ownFolders = [...new Set([".", ...parsed.map(({ folder }) => folder)])];
+  const installFolders = findInstallFolders(root, ownFolders);
   const npmCopies = npmCopiesOfOwnPackages(parsed);
   const installed = installedOwnPackages(
     root,
@@ -400,10 +409,13 @@ export function readResolverInputs(
   );
   return {
     fingerprint,
-    installed: installedFingerprint([
-      ...installFolders,
-      ...findInstallFolders(root, ancestorFolders(root)),
-    ]),
+    installed: installedFingerprint(
+      [...installFolders, ...findInstallFolders(root, ancestorFolders(root))],
+      [
+        ...ownFolders.map((folder) => join(root, folder)),
+        ...ancestorFolders(root),
+      ].flatMap(lockfilesIn),
+    ),
     tsconfigFiles: tsconfigFiles.sort(),
   };
 }

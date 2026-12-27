@@ -191,9 +191,8 @@ export function findMissingData(
     }
   }
   if (reported.has("package_mentions")) {
-    const uninstalled = uninstalledPackagesMessage(db);
-    if (uninstalled !== undefined) {
-      missing.push({ message: uninstalled, isBlind: false });
+    for (const message of uninstalledPackagesMessages(db)) {
+      missing.push({ message, isBlind: false });
     }
   }
   const include = missingInclude(db);
@@ -234,15 +233,30 @@ export function findManifests(db: CodemapDatabase): {
   };
 }
 
-function uninstalledPackagesMessage(db: CodemapDatabase): string | undefined {
-  const { missing, declared } = db
-    .query<{ missing: number | null; declared: number }>(
-      `SELECT COUNT(*) AS declared, SUM(is_missing) AS missing
-       FROM (SELECT MAX(commands IS NULL) AS is_missing FROM declared_packages GROUP BY declared_in, package)`,
+function uninstalledPackagesMessages(db: CodemapDatabase): string[] {
+  const { missing, declared, unknownPeers } = db
+    .query<{ missing: number; declared: number; unknownPeers: number }>(
+      `SELECT COUNT(*) AS declared, TOTAL(has_no_commands) AS missing,
+         TOTAL(has_unknown_peers) AS unknownPeers
+       FROM (
+         SELECT MAX(commands IS NULL) AS has_no_commands,
+           MAX(required_peers IS NULL) AS has_unknown_peers
+         FROM declared_packages GROUP BY declared_in, package
+       )`,
     )
     .get()!;
-  if (missing === null || missing === 0) return undefined;
-  return `${missing.toLocaleString("en-US")} of ${declared.toLocaleString("en-US")} declared packages aren't installed, so their commands aren't known. A script that runs such a command is not counted as a use, unless the command has the name of the package. Install them, then ask again.`;
+  const messages: string[] = [];
+  if (missing > 0) {
+    messages.push(
+      `${missing.toLocaleString("en-US")} of ${declared.toLocaleString("en-US")} declared packages aren't installed, so their commands aren't known. A script that runs such a command is not counted as a use, unless the command has the name of the package. Install them, then ask again.`,
+    );
+  }
+  if (unknownPeers > 0) {
+    messages.push(
+      `${unknownPeers.toLocaleString("en-US")} declared ${unknownPeers === 1 ? "package is" : "packages are"} neither installed nor in a lockfile that says which peers they need, so the list can name a package that one of them needs. Such rows say "peers not checked". Install the packages, then ask again.`,
+    );
+  }
+  return messages;
 }
 
 function findUnmatchedEntryFiles(db: CodemapDatabase): string | undefined {

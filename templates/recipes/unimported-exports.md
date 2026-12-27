@@ -5,6 +5,7 @@ identity:
   - file_path
   - name
   - kind
+  - re_export_source
 params:
   - name: path_prefix
     type: string
@@ -21,16 +22,16 @@ params:
     type: boolean
     required: false
     default: true
-    description: When false, leave out rows with used_in_file = 1, exported_by = 'public package' or is_entry_file = 1.
+    description: When false, leave out rows with used_in_file = 1, is_entry_file = 1, or exported_by 'public package' or 'entry file'.
   - name: count_test_imports
     type: boolean
     required: false
     default: true
-    description: When false, an import from a test file is no use, so exports that only tests import are listed too.
+    description: When false, an import from a test file is no use, so exports that only tests import are listed too. Exports of test files are left out.
 actions:
   - type: review-uses
     auto_fixable: false
-    description: "No import of this export was found. `used_in_file` = 1: its own file uses the name. `exported_by`: a file that a `package.json` names exports it, so code outside this repository can use it when the package is public. `is_entry_file` = 1: something loads the file without an import and may read the name; `entry_rule` says whether a built-in rule or the `entryFiles` setting knows that. `reason` and `evidence_json` say what was looked at."
+    description: "No import of this export was found. `used_in_file` = 1: its own file uses the name. `exported_by`: a file that a `package.json` names, or an entry file, exports it, so code outside this repository or a tool can use it. With `kind` = `re-export` the row is the re-export, not the original. `is_entry_file` = 1: something loads the file without an import and may read the name; `entry_rule` says whether a built-in rule or the `entryFiles` setting knows that. `reason` and `evidence_json` say what was looked at."
 ---
 
 Exports without a detectable importer, with evidence for reviewing candidates.
@@ -42,13 +43,14 @@ Named imports count by their exported name, including when the consumer uses an 
 ## Reading the results
 
 - **`used_in_file`** is 1 when the file itself uses the name outside its declaration. Then only the keyword `export` is extra, not the code.
-- **`exported_by`** says that a file which a `package.json` names in `exports`, `main`, `module` or `types` exports the name, directly or through a barrel. `private package`: that `package.json` has `"private": true` or no `name`, so an export that nothing imports can still be unused. `public package`: it doesn't, so other projects can use the name. When both apply, it says `public package`. Null: no package entry leads to the name. A package that exports `"./*"` makes every file public.
+- **`kind`** `re-export` is a re-export that no import goes through, for example a line in an `index.ts` that nobody needs. The original export has its own row when nothing imports it either. The name `*` stands for `export * from`; it is listed only when no import takes a name through it.
+- **`exported_by`** says who can load the name from outside: a file that a `package.json` names in `exports`, `main`, `module` or `types`, or an entry file (see below). The file exports the name directly or through any number of re-exports, `export *` included. `private package`: that `package.json` has `"private": true` or no `name`, so an export that nothing imports can still be unused. `public package`: it doesn't, so other projects can use the name. `entry file`: something loads the file without an import and may read the name. When several apply, it says `public package` first, then `entry file`. Null: neither leads to the name. A package that exports `"./*"` makes every file public.
 - **`is_entry_file`** is 1 when a framework, or something that `entryFiles` in the config names, loads the file. Names that the framework reads, such as `metadata` or `GET` in Next.js, are in use.
 - **`no_direct_import`** means the recipe found no resolved importer or matching evidence.
 - **`reexport_chain_possible`** identifies a re-export path in `evidence_json`. A barrel can expose a name without any consumer importing it. Chains that cannot be resolved completely may also leave candidates in the results.
 - **`unresolved_import_blind_spot`** lists unresolved named imports in `evidence_json` when the imported name matches. A different module can export the same name. Unresolved namespace imports supply no name hint.
 
-Rows come in this order: no known use, used in their own file, exported by a public package, entry files. `include_known_uses=false` lists only the first group. Default exports are excluded because frameworks often load them without a visible import.
+Rows come in this order: no known use, used in their own file, exported by a public package or an entry file, own exports of entry files. `include_known_uses=false` lists only the first group. Default exports are excluded because frameworks often load them without a visible import.
 
 If the list is cut at `row_limit`, a message names the total. Other messages say that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install, or when the project has `.vue`, `.svelte`, `.astro` or `.mdx` files whose imports are not read: code that only these use is then listed too. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`, and a gate has them in `warnings`.
 
@@ -60,11 +62,11 @@ codemap query --recipe unimported-exports --params path_prefix=apps/web/,row_lim
 codemap query --recipe unimported-exports --params include_known_uses=false,count_test_imports=false
 ```
 
-What do only tests use? The rows that `count_test_imports=false` adds. They include helpers in test files that other test files import. A test file is one that the view `test_files` lists.
+What do only tests use? The rows that `count_test_imports=false` adds. What test files export, such as shared helpers, is left out then. A test file is one that the view `test_files` lists, for example everything in a folder `test`, `tests` or `__tests__`.
 
 ## Entry files
 
-`is_entry_file` is 1 for a file that something loads without an import. `entry_rule` says how Codemap knows that: `built-in` for the places below, `setting` for a pattern of `entryFiles` in the Codemap config. When both apply, it says `built-in`.
+`is_entry_file` is 1 for a file that something loads without an import. `entry_rule` says how Codemap knows that: `built-in` for the places below, `setting` for a pattern of `entryFiles` in the Codemap config. When both apply, it says `built-in`. What such a file re-exports counts too: the original export has `exported_by` = `entry file`, so a schema that a tool reads through `db/index.ts` needs only that file in `entryFiles`.
 
 - `page`, `layout` and `route` files below an `app/` folder, and SvelteKit's `+page`, `+layout`, `+server` and `+error` files.
 - In a Next.js app, next to a `next.config.*` or in a package that imports `next`: everything in `pages/` and `src/pages/`, and the other special files in `app/` and `src/app/`, such as `loading` or `sitemap`.
@@ -73,4 +75,4 @@ What do only tests use? The rows that `count_test_imports=false` adds. They incl
 
 ## Tuning axes for project-local overrides
 
-- **Include re-exports** — drop `AND e.kind != 're-export'` if you want to flag stale re-exports too (e.g. a barrel that re-exports a symbol nobody imports anymore).
+- **Leave out re-exports** — add `AND e.is_re_export = 0` to `unimported` if you only want the original exports.

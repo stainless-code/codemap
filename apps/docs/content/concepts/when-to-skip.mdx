@@ -1,6 +1,6 @@
 ---
 title: When to skip
-description: Cases where Codemap is the wrong tool — use grep, LSP, or another index instead.
+description: Cases where Codemap is the wrong tool — use ripgrep, LSP, or another index instead.
 search:
   tags: ["concept"]
 ---
@@ -9,7 +9,7 @@ Codemap is intentionally narrow. Pick the right tool:
 
 | Need                                         | Reach for                                      | Reach for Codemap when…                                      |
 | -------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------ |
-| Raw text / grep semantics                    | `ripgrep` / IDE search                         | Body matches that JOIN with structure — opt-in FTS5          |
+| Text over several lines, binary files, replacing text | `ripgrep` / IDE search                | A text and the function it is in — [`search`](/guides/search) |
 | In-editor types / rename / hover             | `tsserver` / LSP                               | Read-side blast radius — `show` / `snippet` / `impact`       |
 | Verdict lints (severity, suppressions, autofix) | knip / jscpd / `eslint --fix`              | Predicate-as-API analysis you compose — recipes + `--format sarif`; `apply` runs **your** diff rows, it doesn’t invent fixes |
 | Semantic / embedding search                  | An embedding index                             | Structural facts only — no LLM-in-the-box                    |

@@ -84,7 +84,7 @@ export function findChangedPackages(
         `SELECT file_path, line_number AS line_start, package
          FROM package_mentions
          WHERE package IN (SELECT value FROM json_each(?))
-         ORDER BY file_path`,
+         ORDER BY is_possible, file_path`,
       )
       .all(JSON.stringify(names)),
     (mention) => mention.package,
@@ -109,7 +109,9 @@ export function findChangedPackages(
       const isDeclared = ({ file_path, is_type_only }: PackageImport) =>
         declarations.some(
           (declaration) =>
-            (declaration.package === module || is_type_only === 1) &&
+            (declaration.package === module ||
+              is_type_only === 1 ||
+              module === "bun") &&
             isBelow(declaration.declared_in, file_path),
         );
       return {

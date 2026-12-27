@@ -131,6 +131,8 @@ Facts about a **change**: everything between the merge base with `--base <ref>` 
 
 - **changed**: other code. Comments and blank lines don't count (`only_comments`).
 - **moved**: the same name and kind went from one file to another with at least half of its lines. A file that Git calls renamed is the same file.
+- **renamed**: a class with methods that has another name and at least half of its lines, ten or more (`renamed_from`). Its methods keep their own names. A function with another name is removed and added.
+- **a class that is new or gone**: one entry with its methods in `methods`, the most complex first. It takes one place of the limit; the counts include the methods.
 - **outside the change**: files that don't differ from the merge base. `files_outside_change` counts those that use the declaration, without tests.
 - **cognitive complexity**: the highest one of a function in the declaration, which can be a local function or an object method. `now_function` names it. That keeps the position comparable with single functions.
 - **possible uses**: places where Codemap can't tell. For a method, calls of that name whose class isn't known, the `possible_calls` of `impact`. For other declarations, files that take the whole module: an `import()` in a callback, or a `z` of `import * as z` that is passed on.
@@ -250,7 +252,7 @@ Data Definition Language — the `CREATE TABLE` / `CREATE INDEX` strings in `src
 
 ### declared package / mention (`declared_packages`, `package_mentions`)
 
-A **declared package** is an entry of `dependencies`, `devDependencies`, `peerDependencies` or `optionalDependencies` in a `package.json`. A **mention** is the first place where a script or a config file names it: by its name, by one of its commands (`tsc` of `typescript`), or in the short form that its tool allows (`react` for `eslint-plugin-react`). An import is not a mention; the view `package_imports` has those. A use counts for the nearest `package.json` above it that declares the package. See [architecture.md § `declared_packages`](./architecture.md#declared_packages--the-packages-that-each-packagejson-declares-strict-without-rowid).
+A **declared package** is an entry of `dependencies`, `devDependencies`, `peerDependencies` or `optionalDependencies` in a `package.json`. A **mention** is the first place where a script or a config file names it: by its name, by one of its commands (`tsc` of `typescript`), or in the short form that its tool allows (`react` for `eslint-plugin-react`). A mention is **possible** (`is_possible`) when the word stands in a script, but not where a command stands: `add` in `apk add curl`. A **required peer** is a package that another one of the same `package.json` needs beside itself, not marked optional (`required_peers`). An import is not a mention; the view `package_imports` has those. A use counts for the nearest `package.json` above it that declares the package. See [architecture.md § `declared_packages`](./architecture.md#declared_packages--the-packages-that-each-packagejson-declares-strict-without-rowid).
 
 ### `dependencies` (table)
 
@@ -600,6 +602,10 @@ Long-running transport shutdown rules in `src/application/session-lifecycle.ts`.
 ### show
 
 `codemap show <name>` — one-step lookup that returns metadata (`file_path:line_start-line_end` + `signature` + `kind`) for symbol(s). **Fast tier (equality index):** positional `<name>` or lone `name:Token` with no `%` wildcard and no other query fields — same rows as exact `<name>`. **Slow tier:** `name:` with `%` as wildcard (`_` is an ordinary character), multi-field `--query`, or free text (`name LIKE` / `source_fts` with `--with-fts` or `fts5: true`). **Exact mode flags:** `--kind`, `--in` (positional only). `--print-sql` prints Moat-A equivalent SQL. Output: `{matches, disambiguation?, warning?}` (`warning` when FTS was requested but `source_fts` is empty). MCP: `show` with `{name}` or `{query, with_fts?}`. Distinct from **snippet** (adds source text) and from hand-composed `query` SQL. See [`architecture.md` § Show / snippet wiring](./architecture.md#cli-usage).
+
+### search
+
+`codemap search <text>` — every line of the project's files that contains a text or matches a regular expression, with the function around it, by the name that `impact` accepts. Reads the files that Git doesn't ignore, indexed or not, and needs no index. Hits come in three **sections**, in this order: `code`, `tests`, `other`. Not to be confused with `show --query`, which looks up names, or with `source_fts`. Wiring: [architecture.md § CLI usage](./architecture.md#cli-usage).
 
 ### snippet
 
