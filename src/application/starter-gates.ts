@@ -87,16 +87,11 @@ async function readConfig(file: string): Promise<CodemapUserConfig> {
   try {
     return await loadConfigFile(file);
   } catch (error) {
-    const isNoJson = error instanceof SyntaxError && file.endsWith(".json");
-    throw unusable(
-      file,
-      error,
-      isNoJson ? "It isn't plain JSON, where comments aren't allowed: " : "",
-    );
+    throw unusable(file, error);
   }
 }
 
-function unusable(file: string, error: unknown, hint: string): Error {
+function unusable(file: string, error: unknown, hint = ""): Error {
   const reason = error instanceof Error ? error.message : String(error);
   return new Error(
     `codemap gate --init: ${file} can't be used, so nothing is added. ${hint}${reason}`,

@@ -9,7 +9,17 @@ related:
   - /guides/getting-started
 ---
 
-Optional config lives at `<state-dir>/config.{ts,js,json}` (default `.codemap/config.*`). Default export: a plain object or an async factory. Unknown keys are rejected (Zod, strict).
+Optional config lives at `<state-dir>/config.{ts,js,json}` (default `.codemap/config.*`). Default export: a plain object or an async factory.
+
+Codemap reads this file and never changes it. Only `codemap gate --init --write` adds to a `config.json`, and keeps everything else in it.
+
+A key that isn't a setting is an error in all three kinds of file, because a misspelled `gates` must not mean "no gates":
+
+```text
+Codemap config /app/.codemap/config.json: "gate" is not a setting. Did you mean `gates`? Correct the name or delete it. The settings are gates, root, …
+```
+
+Two cases only give a warning: a setting that an earlier version had, and a wrong key in the config of the base commit with `--base`, so that a pull request can correct it.
 
 ## Minimal shape
 

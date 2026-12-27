@@ -1,6 +1,5 @@
 import { statSync } from "node:fs";
 
-import { ensureStateConfig } from "../application/state-config";
 import {
   ensureStateGitignore,
   resolveStateDir,
@@ -37,9 +36,6 @@ export interface BootstrapCodemapOpts {
 export async function bootstrapCodemap(
   opts: BootstrapCodemapOpts,
 ): Promise<void> {
-  // Reconcile state-dir BEFORE config load so a freshly-created
-  // <state-dir>/config.json from `ensureStateConfig` doesn't miss a
-  // first-run consumer's read.
   // Canonical spellings up front so the sanity check below compares like with
   // like on symlinked roots.
   const root = canonicalFsPath(opts.root);
@@ -51,7 +47,6 @@ export async function bootstrapCodemap(
 
   if (!ephemeral && opts.readOnly !== true) {
     writeToStateDir(stateDir, () => ensureStateGitignore(stateDir));
-    await ensureStateConfig(stateDir);
   }
   const user =
     opts.userConfig ??

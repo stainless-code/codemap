@@ -1,15 +1,11 @@
-import { validateExportedConfig, validateUserConfig } from "../config";
-import type { CodemapUserConfig } from "../config";
+import { parseJsonConfig } from "../config";
 import { isAstNode, parseSource } from "./rename-source";
 import type { AstNode } from "./rename-source";
 
 class NeedsRunning extends Error {}
 
-export async function readConfigText(
-  file: string,
-  text: string,
-): Promise<CodemapUserConfig | undefined> {
-  if (file.endsWith(".json")) return validateUserConfig(JSON.parse(text));
+export function readConfigText(file: string, text: string): unknown {
+  if (file.endsWith(".json")) return parseJsonConfig(file, text);
   const source = parseSource(file, text);
   if (source === undefined || source.hasErrors) return undefined;
   const statements = nodesOf(source.program.body);
@@ -19,7 +15,7 @@ export async function readConfigText(
   const others = statements.filter((statement) => statement !== exported);
   if (!others.every(importsCodemap)) return undefined;
   try {
-    return await validateExportedConfig(file, valueOf(exported?.declaration));
+    return valueOf(exported?.declaration);
   } catch (error) {
     if (error instanceof NeedsRunning) return undefined;
     throw error;

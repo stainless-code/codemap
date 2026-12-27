@@ -348,7 +348,8 @@ export function makeWorktreeReindex(userConfig?: CodemapUserConfig): ReindexFn {
   return async (worktreePath, commit) => {
     const config = resolveCodemapConfig(
       worktreePath,
-      userConfig ?? (await loadUserConfig(worktreePath)),
+      userConfig ??
+        (await loadUserConfig(worktreePath, undefined, { baseCommit: commit })),
     );
     const { root } = getCodemapConfig();
     const archive = findArchive(root, config.root);

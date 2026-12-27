@@ -1,6 +1,9 @@
+import { basename } from "node:path";
+
 import { z } from "zod";
 
 import { DEFAULT_MIN_CLONE_TOKENS } from "./constants";
+import { didYouMean } from "./did-you-mean";
 import { compileSqliteGlob } from "./glob-match";
 import { REMOVED_SETTING_REASONS } from "./renames";
 
@@ -83,7 +86,7 @@ function duplicateNameIssues<T>(
 }
 
 /**
- * Zod schema for user config (`<state-dir>/config.{ts,js,json}`, `defineConfig`, API).
+ * Zod schema for user config (`<state-dir>/config.{ts,js,json}`, API).
  * Unknown keys are rejected (`.strict()`).
  */
 export const codemapUserConfigSchema = z
@@ -408,62 +411,113 @@ export const codemapUserConfigSchema = z
  */
 export type CodemapUserConfig = z.infer<typeof codemapUserConfigSchema>;
 
-function formatCodemapConfigError(error: z.ZodError, config: unknown): string {
-  return error.issues
-    .map((issue) => {
-      const path =
-        issue.path.length > 0 ? issue.path.map(String).join(".") : "(root)";
-      const [key, index] = issue.path;
-      if (
-        key === "gates" &&
-        typeof index === "number" &&
-        typeof config === "object" &&
-        config !== null &&
-        "gates" in config &&
-        Array.isArray(config.gates)
-      ) {
-        const gate: unknown = config.gates[index];
-        if (
-          typeof gate === "object" &&
-          gate !== null &&
-          "name" in gate &&
-          typeof gate.name === "string" &&
-          gate.name.trim() !== ""
-        ) {
-          return `${path} (gate "${gate.name}"): ${issue.message}`;
-        }
-      }
-      return `${path}: ${issue.message}`;
-    })
-    .join("; ");
+const SETTINGS = Object.keys(codemapUserConfigSchema.shape);
+
+function formatCodemapConfigError(
+  { issues }: z.ZodError,
+  config: unknown,
+): string {
+  const lines = issues.map((issue) => {
+    const gate = gateNameAt(config, issue.path);
+    if (issue.code === "unrecognized_keys") {
+      return issue.keys
+        .map((key) => describeUnknownSetting(issue.path, key, gate))
+        .join(" ");
+    }
+    const path =
+      issue.path.length > 0 ? issue.path.map(String).join(".") : "(root)";
+    return `${path}${gate}: ${issue.message.replace(/\.?$/, ".")}`;
+  });
+  const isAtTop = issues.some(
+    ({ code, path }) => code === "unrecognized_keys" && path.length === 0,
+  );
+  if (isAtTop) lines.push(`The settings are ${SETTINGS.join(", ")}.`);
+  return lines.join(" ");
+}
+
+function gateNameAt(config: unknown, [key, index]: PropertyKey[]): string {
+  if (
+    key !== "gates" ||
+    typeof index !== "number" ||
+    typeof config !== "object" ||
+    config === null ||
+    !("gates" in config) ||
+    !Array.isArray(config.gates)
+  ) {
+    return "";
+  }
+  const gate: unknown = config.gates[index];
+  return typeof gate === "object" &&
+    gate !== null &&
+    "name" in gate &&
+    typeof gate.name === "string" &&
+    gate.name.trim() !== ""
+    ? ` (gate "${gate.name}")`
+    : "";
+}
+
+function describeUnknownSetting(
+  path: PropertyKey[],
+  key: string,
+  gate: string,
+): string {
+  const hint = path.length === 0 ? didYouMean(key, SETTINGS) : "";
+  return `"${[...path, key].map(String).join(".")}"${gate} is not a setting.${hint} Correct the name or delete it.`;
+}
+
+export interface ConfigSource {
+  file?: string | undefined;
+  baseCommit?: string | undefined;
+}
+
+function describeSource({ file, baseCommit }: ConfigSource): string {
+  if (file === undefined) return "Codemap config";
+  return baseCommit === undefined
+    ? `Codemap config ${file}`
+    : `Codemap config ${basename(file)} at the base commit ${baseCommit.slice(0, 10)}`;
 }
 
 /**
- * Runtime validation for {@link CodemapUserConfig} (from JSON, `defineConfig`, or API).
+ * Runtime validation for {@link CodemapUserConfig} (from JSON, a module, or API).
  *
  * @throws TypeError when the shape is invalid or unknown keys are present. A setting that was removed only gives a warning.
  */
 export function parseCodemapUserConfig(config: unknown): CodemapUserConfig {
-  const result = codemapUserConfigSchema.safeParse(
-    withoutRemovedSettings(config),
-  );
+  return parseConfigFrom({}, config);
+}
+
+export function parseConfigFrom(
+  source: ConfigSource,
+  config: unknown,
+): CodemapUserConfig {
+  const name = describeSource(source);
+  let current = withoutRemovedSettings(config, source);
+  let result = codemapUserConfigSchema.safeParse(current);
+  if (!result.success && source.baseCommit !== undefined) {
+    current = withoutUnknownSettings(current, result.error, name);
+    result = codemapUserConfigSchema.safeParse(current);
+  }
   if (!result.success) {
     throw new TypeError(
-      `Codemap config: ${formatCodemapConfigError(result.error, config)}`,
+      `${name}: ${formatCodemapConfigError(result.error, current)}`,
     );
   }
   return result.data;
 }
 
-function withoutRemovedSettings(config: unknown): unknown {
+function withoutRemovedSettings(
+  config: unknown,
+  source: ConfigSource,
+): unknown {
   if (typeof config !== "object" || config === null || Array.isArray(config)) {
     return config;
   }
-  const kept = Object.entries(config).filter(([name]) => {
-    const reason = REMOVED_SETTING_REASONS.get(name);
+  const kept = Object.entries(config).filter(([key]) => {
+    const reason = REMOVED_SETTING_REASONS.get(key);
     if (reason !== undefined) {
+      const advice = source.baseCommit === undefined ? " Delete it." : "";
       console.warn(
-        `Codemap config: "${name}" has no effect any more. ${reason}. Delete it.`,
+        `${describeSource(source)}: "${key}" has no effect any more. ${reason}.${advice}`,
       );
     }
     return reason === undefined;
@@ -471,9 +525,32 @@ function withoutRemovedSettings(config: unknown): unknown {
   return Object.fromEntries(kept);
 }
 
+function withoutUnknownSettings(
+  config: unknown,
+  { issues }: z.ZodError,
+  name: string,
+): unknown {
+  const copy = JSON.parse(JSON.stringify(config));
+  for (const issue of issues) {
+    if (issue.code !== "unrecognized_keys") continue;
+    const parent = issue.path.reduce<object>(
+      (value, key) => Reflect.get(value, key),
+      copy,
+    );
+    for (const key of issue.keys) {
+      Reflect.deleteProperty(parent, key);
+      console.warn(
+        `${name}: "${[...issue.path, key].map(String).join(".")}" is not a setting, so it has no effect.`,
+      );
+    }
+  }
+  return copy;
+}
+
 /**
- * Helper for `export default defineConfig({ ... })` in `.codemap/config.ts`.
+ * Gives `export default defineConfig({ ... })` in `.codemap/config.ts` its types.
+ * Codemap checks the config when it loads the file.
  */
 export function defineConfig(config: CodemapUserConfig): CodemapUserConfig {
-  return parseCodemapUserConfig(config);
+  return config;
 }

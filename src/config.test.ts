@@ -43,13 +43,9 @@ describe("parseCodemapUserConfig / defineConfig", () => {
     ).toThrow(/include/);
   });
 
-  it("defineConfig validates like parseCodemapUserConfig", () => {
-    expect(defineConfig({ databasePath: "db.sqlite" })).toEqual({
-      databasePath: "db.sqlite",
-    });
-    expect(() => defineConfig({ bad: true } as CodemapUserConfig)).toThrow(
-      /Unrecognized key|bad/i,
-    );
+  it("defineConfig leaves the check to the load of the file", () => {
+    const config = { bad: true } as CodemapUserConfig;
+    expect(defineConfig(config)).toBe(config);
   });
 
   it("rejects unimplemented clone modes at config resolution", () => {
@@ -459,6 +455,16 @@ describe("loadUserConfig", () => {
       JSON.stringify({ include: [1, 2] }),
     );
     await expect(loadUserConfig(dir)).rejects.toThrow(/include/);
+  });
+
+  it("names the file when it isn't plain JSON", async () => {
+    const file = join(dir, "own.json");
+    writeFileSync(file, '\uFEFF{ "fts5": true }');
+    expect(await loadUserConfig(dir, file)).toEqual({ fts5: true });
+    writeFileSync(file, '{ "fts5": true } // no');
+    await expect(loadUserConfig(dir, file)).rejects.toThrow(
+      `Codemap config ${file} isn't plain JSON, where comments aren't allowed: `,
+    );
   });
 
   it("invalid explicit .ts config throws at load", async () => {
