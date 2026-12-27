@@ -139,7 +139,6 @@ export interface ShowResult {
     files: string[];
     hint: string;
   };
-  warning?: string;
 }
 
 export function buildShowResult(matches: ShowResult["matches"]): ShowResult {

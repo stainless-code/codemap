@@ -282,7 +282,7 @@ async function populateWorktreeAndUse<T>(
     removeTreeBestEffort(`${indexPath}.lock`);
   }
 
-  evictIfOverLimits(opts.projectRoot, finalPath);
+  tidyBaseCache(opts.projectRoot, finalPath);
 
   const worktreePath = join(finalPath, ...segments);
   return use({
@@ -322,7 +322,7 @@ interface CacheEntryInfo {
   sizeBytes: number;
 }
 
-function evictIfOverLimits(projectRoot: string, protectPath?: string): void {
+export function tidyBaseCache(projectRoot: string, protectPath?: string): void {
   const cacheRoot = baseCacheDir(projectRoot);
   if (!existsSync(cacheRoot)) return;
 

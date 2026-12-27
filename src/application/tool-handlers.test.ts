@@ -618,18 +618,6 @@ describe("handleShow — field-qualified query", () => {
     if (!result.ok) return;
     expect(result.payload).toEqual({ matches: [] });
   });
-
-  it("show with_fts on empty source_fts returns warning", async () => {
-    const result = await handleShow(
-      { query: "freeTextToken", with_fts: true },
-      projectRoot,
-    );
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    const payload = result.payload as { matches: unknown[]; warning?: string };
-    expect(payload.matches).toEqual([]);
-    expect(payload.warning).toContain("source_fts is empty");
-  });
 });
 
 describe("handleApply", () => {

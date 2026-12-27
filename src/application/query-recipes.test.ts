@@ -59,6 +59,11 @@ describe("a renamed recipe", () => {
 });
 
 const EVERY_COLUMN = undefined;
+const declaredIdentity = (id: string): readonly string[] | undefined => {
+  const identity = getQueryRecipeIdentity(id);
+  return identity && "except" in identity ? undefined : identity;
+};
+
 const ROW_IDENTITIES = {
   "call-path": "file_path caller_name callee_name via",
   "churn-complexity": "file_path parent_name symbol_name",
@@ -116,10 +121,7 @@ describe("bundled recipes", () => {
   it("each say which columns name the row, or that all of them do", () => {
     expect(
       Object.fromEntries(
-        listQueryRecipeIds().map((id) => [
-          id,
-          getQueryRecipeIdentity(id)?.join(" "),
-        ]),
+        listQueryRecipeIds().map((id) => [id, declaredIdentity(id)?.join(" ")]),
       ),
     ).toStrictEqual(ROW_IDENTITIES);
   });
@@ -136,7 +138,7 @@ describe("bundled recipes", () => {
     try {
       const missing = listQueryRecipeIds().flatMap((id) => {
         const { columnNames } = index.query(getQueryRecipeSql(id) ?? "");
-        return (getQueryRecipeIdentity(id) ?? [])
+        return (declaredIdentity(id) ?? [])
           .filter((column) => !columnNames.includes(column))
           .map((column) => `${id}: ${column}`);
       });

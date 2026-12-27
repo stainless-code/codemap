@@ -270,6 +270,23 @@ runs:
           ' -- "$1"
         }
 
+        print_with_paths_from_root() {
+          node -e '
+            const text = require("node:fs").readFileSync(process.argv[1], "utf8");
+            const folder = process.argv[2].split("/").map(encodeURIComponent).join("/");
+            let report;
+            try { report = JSON.parse(text); } catch {}
+            for (const { results } of report?.runs ?? []) {
+              for (const { locations = [] } of results) {
+                for (const { physicalLocation: { artifactLocation } } of locations) {
+                  artifactLocation.uri = folder + artifactLocation.uri;
+                }
+              }
+            }
+            process.stdout.write(report?.runs ? JSON.stringify(report, null, 2) : text);
+          ' -- "$REPORTS/findings.json" "$FOLDER"
+        }
+
         if [ -n "$CHANGED_SINCE" ] && [ "$MODE" != "recipe" ]; then
           echo "::warning::codemap action: 'changed-since' input has no effect in mode '$MODE'; it is only passed in recipe mode."
         fi
@@ -322,14 +339,16 @@ runs:
         esac
 
         if [ -e "$REPORTS/findings.json" ]; then
-          if ! cat "$REPORTS/findings.json" > "$OUTPUT_PATH"; then
+          # GitHub looks for a file from the root of the repository.
+          FOLDER="$(git rev-parse --show-prefix 2>/dev/null)"
+          if ! print_with_paths_from_root > "$OUTPUT_PATH"; then
             echo "::error::codemap action: cannot write 'output-path' ($OUTPUT_PATH)."
             exit 1
           fi
           [ -s "$OUTPUT_PATH" ] && echo "has-findings-file=true" >> "$GITHUB_OUTPUT"
+          # GitHub takes only one upload of a tool per category in a job.
+          [ -n "$FOLDER" ] && echo "category=codemap/${FOLDER%/}" >> "$GITHUB_OUTPUT"
           if [ "$FORMAT" = "annotations" ]; then
-            # GitHub looks for `file` from the root of the repository.
-            FOLDER="$(git rev-parse --show-prefix 2>/dev/null)"
             sed -n -e "s|^\(::[a-z]* file=\)|\1$FOLDER|" -e '/^::/p' "$REPORTS/findings.json"
           fi
         fi
@@ -345,6 +364,7 @@ runs:
       uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
       with:
         sarif_file: ${{ steps.start.outputs.output-path }}
+        category: ${{ steps.run.outputs.category }}
         token: ${{ inputs.token != '' && inputs.token || github.token }}
 
     - name: Report on the pull request

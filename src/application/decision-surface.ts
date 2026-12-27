@@ -22,6 +22,7 @@ import {
   isPositionColumn,
   queryRowKey,
 } from "./row-identity";
+import type { RowIdentity } from "./row-identity";
 
 /**
  * Decision surface — the artifact `codemap query --surface <file>` writes.
@@ -56,7 +57,7 @@ export interface DecisionSurfaceRow {
 export interface DecisionSurfaceRecipe {
   id: string | null;
   sql: string;
-  identity: string[] | null;
+  identity: RowIdentity | null;
 }
 
 export interface DecisionSurfaceDocument {
@@ -236,7 +237,7 @@ export function withSignalIds(opts: {
   recipeId: string | null;
   sql: string;
   params: Record<string, string>;
-  identity?: readonly string[] | undefined;
+  identity?: RowIdentity | undefined;
   fileHashes: ReadonlyMap<string, string>;
 }): Record<string, unknown>[] {
   return opts.rows.map((row) => {
@@ -260,7 +261,7 @@ export function withSignalIds(opts: {
 export function buildDecisionSurface(opts: {
   recipeId: string | null;
   sql: string;
-  identity?: readonly string[] | undefined;
+  identity?: RowIdentity | undefined;
   params: Record<string, string>;
   param_order: readonly string[];
   rows: readonly unknown[];
@@ -296,7 +297,7 @@ export function buildDecisionSurface(opts: {
     recipe: {
       id: opts.recipeId,
       sql: opts.sql,
-      identity: opts.identity === undefined ? null : [...opts.identity],
+      identity: opts.identity ?? null,
     },
     params: opts.params,
     param_order: [...opts.param_order],
@@ -361,7 +362,7 @@ export function buildDecisionSurfaceForQuery(opts: {
   recipeId: string | null;
   declaredParams?: RecipeParam[] | undefined;
   resolvedParams?: ResolvedRecipeParamValue[] | undefined;
-  identity?: readonly string[] | undefined;
+  identity?: RowIdentity | undefined;
   root?: string | undefined;
   commit: string;
 }): BuildDecisionSurfaceResult {
@@ -424,7 +425,7 @@ export function writeDecisionSurfaceForQuery(opts: {
   recipeId: string | null;
   declaredParams?: RecipeParam[] | undefined;
   resolvedParams?: ResolvedRecipeParamValue[] | undefined;
-  identity?: readonly string[] | undefined;
+  identity?: RowIdentity | undefined;
   root?: string | undefined;
   commit: string;
 }): WriteDecisionSurfaceResult {

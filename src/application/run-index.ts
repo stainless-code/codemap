@@ -6,12 +6,13 @@ import type { ResolvedCodemapConfig } from "../config";
 import {
   createSchema,
   deleteMeta,
+  dropAll,
+  eraseOldIndex,
   openDb,
   closeDb,
   EPHEMERAL_NOT_BUILT_MESSAGE,
   getMeta,
   META_CLONES_ENABLED_KEY,
-  META_FTS5_ENABLED_KEY,
   reconcileBoundaryRules,
   reconcileEntryFileGlobs,
   reconcileRulePacks,
@@ -21,6 +22,7 @@ import {
 import type { CodemapDatabase } from "../db";
 import { PackageLoadError } from "../lazy-packages";
 import { beginJoinedTransaction, endJoinedTransaction } from "../sqlite-db";
+import { tidyBaseCache } from "./base-cache";
 import { isBundledFile } from "./bundled-files";
 import {
   countFileChurn,
@@ -44,7 +46,6 @@ import {
   fetchTableStats,
   getChangedFiles,
   isMovedIndex,
-  isRebuildFaster,
   getCurrentCommit,
   indexFiles,
   isIndexableProjectPath,
@@ -77,6 +78,7 @@ import {
   persistIndexSettings,
   withIndexSettings,
 } from "./index-settings";
+import { isNewIndexFaster } from "./new-index-choice";
 import { PhaseRecorder, printPerformanceReport } from "./phase-recorder";
 import {
   computeResolutionCoverage,
@@ -449,6 +451,10 @@ export async function runScopedIndexFilesLocked(options: {
   const context = runtimeIndexContext();
   const db = openDb();
   try {
+    if (schemaNeedsRebuild(db)) {
+      removeOldIndex(db, context.config);
+      dropAll(db);
+    }
     // Before the first row, not after the last: a scoped run that commits part
     // of its plan and then throws would otherwise leave an index whose absent
     // marker reads as complete.
@@ -577,7 +583,13 @@ function beginIndexRebuild(db: CodemapDatabase, ephemeral?: boolean): void {
  * halfway leaves the previous index. An in-memory index can't roll back,
  * because a rebuild turned its journal off.
  */
-function beginIndexUpdate(db: CodemapDatabase, ephemeral?: boolean): void {
+function beginIndexUpdate(
+  db: CodemapDatabase,
+  changedFiles: number,
+  ephemeral?: boolean,
+): void {
+  const cacheMegabytes = Math.min(16 + changedFiles, 256);
+  db.run(`PRAGMA cache_size = ${-1024 * cacheMegabytes}`);
   if (ephemeral !== true) beginJoinedTransaction(db);
 }
 
@@ -639,6 +651,11 @@ async function runCodemapIndexBody(
     reading.history?.cancel();
     phases?.stop();
   }
+}
+
+function removeOldIndex(db: CodemapDatabase, { root }: { root: string }): void {
+  eraseOldIndex(db);
+  tidyBaseCache(root);
 }
 
 function listGitFilesOrLeaveErrorToCollect(
@@ -725,18 +742,9 @@ async function refreshIndexTables(
   if (needsSchemaRebuild) {
     mode = "full";
     if (!quiet) console.error("  Index schema changed, rebuilding...");
+    removeOldIndex(db, config);
   } else if (mode !== "full") {
     previous = readIndexFingerprint(db);
-    if (
-      detectToggleChange(
-        db,
-        META_FTS5_ENABLED_KEY,
-        "fts5",
-        config.fts5,
-        "source_fts is consistently populated",
-      )
-    )
-      mode = "full";
     if (
       detectToggleChange(
         db,
@@ -828,7 +836,7 @@ async function refreshIndexTables(
       };
     } else if (mode === "files") {
       const targetFiles = options.files ?? [];
-      beginIndexUpdate(db, config.ephemeral);
+      beginIndexUpdate(db, targetFiles.length, config.ephemeral);
       if (targetFiles.length === 0) {
         churnMode = "idle";
         churnChangedPaths = [];
@@ -861,8 +869,12 @@ async function refreshIndexTables(
       const diff =
         snapshot?.changes ??
         getChangedFiles(db, config, tree, undefined, isExtractedCommit);
-      if (diff && !isRebuildFaster(diff)) {
-        beginIndexUpdate(db, config.ephemeral);
+      if (diff && !isNewIndexFaster(db, [...diff.changed, ...diff.deleted])) {
+        beginIndexUpdate(
+          db,
+          diff.changed.length + diff.deleted.length,
+          config.ephemeral,
+        );
         warnUnreadableFiles(diff.unreadable ?? []);
         if (!quiet) {
           console.log(
@@ -942,7 +954,7 @@ async function refreshIndexTables(
         if (!quiet) {
           console.log(
             diff
-              ? `  ${diff.changed.length} files changed, a full rebuild is faster...`
+              ? `  ${diff.changed.length + diff.deleted.length} files changed, a full rebuild is faster...`
               : "  No previous index or unknown last commit, doing full rebuild...",
           );
         }

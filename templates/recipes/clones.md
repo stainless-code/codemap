@@ -4,6 +4,9 @@ category: Code shape
 identity:
   - file_path
   - token_length
+group:
+  column: group_id
+  noun: group
 params:
   - name: min_tokens
     type: number
@@ -50,6 +53,6 @@ codemap query --recipe clones --params include_tests=true
 
 **`clones` vs `duplicates`:** `duplicates` compares one canonical hash per whole function body, so it catches structural twins but misses copy-paste inside larger functions, partial spans, and anything below function granularity. `clones` compares raw token runs anywhere in a file, so a block moved into a longer function still groups. `duplicates` needs no opt-in; `clones` costs a tokenisation pass plus a suffix-array build on every index run while enabled.
 
-Empty when the detector is off, which is the default. Then a message says so, and a gate on this recipe fails. Results cap at `group_limit` groups (default 50), longest first, and no group is cut mid-way. If groups are cut, a message names the total. Tests are left out unless `include_tests=true`.
+Empty when the detector is off, which is the default. Then a message says so, and a gate on this recipe fails. Results cap at `group_limit` groups (default 50), longest first, and no group is cut mid-way. If groups are cut, a message names the total. A gate, `--summary` and `--group-by` count groups, not places. Tests are left out unless `include_tests=true`.
 
 The index stores every group, except runs repeated more than 100 times, which are boilerplate.

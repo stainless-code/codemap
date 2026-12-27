@@ -12,7 +12,9 @@ import type { Bucketizer, GroupByMode } from "../group-by";
 import type { CodemapDatabase } from "../sqlite-db";
 import { hydrateEditRows } from "./edit-rows";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
+import { getQueryRecipeGroup } from "./query-recipes";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
+import { countFindings } from "./row-groups";
 
 export type QueryBindValue = string | number | bigint | null;
 
@@ -84,11 +86,19 @@ function executeQueryOnDb(
       root: opts.root,
     });
 
+    const group = getQueryRecipeGroup(opts.recipeId);
+    const countRows = (found: readonly unknown[]) =>
+      countFindings(found, group).count;
     if (opts.groupBy !== undefined) {
       const bucketize = resolveBucketizer(opts.groupBy, opts.root);
       if ("error" in bucketize) return bucketize;
 
-      const grouped = groupRowsBy(rows, bucketize.fn, bucketize.noBucketLabel);
+      const grouped = groupRowsBy(
+        rows,
+        bucketize.fn,
+        bucketize.noBucketLabel,
+        countRows,
+      );
 
       if (opts.summary) {
         return {
@@ -106,7 +116,7 @@ function executeQueryOnDb(
     }
 
     if (opts.summary) {
-      return { count: opts.isMeasured === false ? null : rows.length };
+      return { count: opts.isMeasured === false ? null : countRows(rows) };
     }
 
     return rows;

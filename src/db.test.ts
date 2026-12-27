@@ -10,7 +10,6 @@ import {
   createIndexes,
   createSchema,
   createTables,
-  deleteFileData,
   deleteQueryBaseline,
   dropAll,
   getMeta,
@@ -19,7 +18,6 @@ import {
   getQueryBaseline,
   insertCssKeyframes,
   insertFile,
-  insertSourceFts,
   insertSymbols,
   insertTestSuites,
   isEphemeralIndexBuilt,
@@ -32,7 +30,6 @@ import {
   schemaNeedsRebuild,
   setMeta,
   upsertQueryBaseline,
-  upsertSourceFts,
 } from "./db";
 import type { CodemapDatabase, SymbolRow, TestSuiteRow } from "./db";
 import { REMOVED_TABLE_HINTS } from "./renames";
@@ -111,36 +108,6 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
-  it("deleteFileData removes matching source_fts rows", () => {
-    const db = openCodemapDatabase(":memory:");
-    try {
-      createSchema(db);
-      insertFile(db, {
-        path: "src/a.ts",
-        content_hash: "abc",
-        size: 1,
-        line_count: 1,
-        language: "ts",
-        last_modified: 0,
-        indexed_at: 0,
-      });
-      upsertSourceFts(db, "src/a.ts", "export const a = 1;");
-      deleteFileData(db, "src/a.ts");
-      expect(
-        db
-          .query("SELECT COUNT(*) AS n FROM files WHERE path = ?")
-          .get("src/a.ts") as { n: number },
-      ).toEqual({ n: 0 });
-      expect(
-        db
-          .query("SELECT COUNT(*) AS n FROM source_fts WHERE file_path = ?")
-          .get("src/a.ts") as { n: number },
-      ).toEqual({ n: 0 });
-    } finally {
-      closeDb(db);
-    }
-  });
-
   it("has no index that another index or a primary key already starts with", () => {
     const db = openCodemapDatabase(":memory:");
     try {
@@ -173,6 +140,31 @@ describe("SQLite layer (in-memory)", () => {
         ),
       );
       expect(repeated.map((index) => index.name)).toEqual([]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("has an index for each key to another row, because a delete looks for the rows that point to it", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createTables(db);
+      createIndexes(db);
+      const keys = db
+        .query<{ link: string; is_indexed: number }>(
+          `SELECT m.name || '.' || k."from" AS link, EXISTS (
+             SELECT 1 FROM pragma_index_list(m.name) l, pragma_index_info(l.name) c
+             WHERE c.seqno = 0 AND c.name = k."from"
+             UNION ALL
+             SELECT 1 FROM pragma_table_info(m.name) t
+             WHERE t.pk = 1 AND t.name = k."from"
+           ) AS is_indexed
+           FROM sqlite_schema m, pragma_foreign_key_list(m.name) k
+           WHERE m.type = 'table' AND k."table" <> 'files'`,
+        )
+        .all();
+      expect(keys.length).toBeGreaterThan(4);
+      expect(keys.filter((key) => key.is_indexed === 0)).toEqual([]);
     } finally {
       closeDb(db);
     }
@@ -728,13 +720,11 @@ describe("indexing one file again", () => {
   const count = (db: CodemapDatabase, table: string) =>
     db.query<{ n: number }>(`SELECT count(*) AS n FROM ${table}`).get()?.n;
 
-  it("clears the text of a file whose symbol stays", () => {
+  it("clears the rows of a file whose symbol stays", () => {
     withFile((db) => {
       insertSymbols(db, [symbol("kept"), symbol("gone")]);
-      insertSourceFts(db, "a.ts", "text");
       clearFileData(db, "a.ts", [1]);
       expect(count(db, "symbols")).toBe(1);
-      expect(count(db, "source_fts")).toBe(0);
     });
   });
 

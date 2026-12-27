@@ -29,8 +29,8 @@ const INSERT_PLACES = `INSERT INTO temp.${TABLE}
       THEN 'tests' ELSE place ->> 4 END,
     place ->> 5,
     (SELECT MIN(id) FROM symbols
-     WHERE name = place ->> 5 AND kind = place ->> 6 AND file_path = place ->> 0
-       AND line_start = place ->> 7 AND line_end = place ->> 8)
+     WHERE name = place ->> 6 AND kind = place ->> 7 AND file_path = place ->> 0
+       AND line_start = place ->> 8 AND line_end = place ->> 9)
   FROM (SELECT value AS place FROM json_each(?))`;
 
 const readsHits = (sql: string): boolean =>
@@ -162,17 +162,21 @@ function fillHits(db: CodemapDatabase, hits: Hits): Hits["gaps"] {
   for (let from = 0; from < places.length; from += PLACES_PER_INSERT) {
     const rows = places
       .slice(from, from + PLACES_PER_INSERT)
-      .map(({ symbol, ...hit }) => [
-        hit.file_path,
-        hit.line_start,
-        hit.column_start,
-        hit.text,
-        hit.section,
-        symbol?.name,
-        outdated.has(hit.file_path) ? null : symbol?.kind,
-        symbol?.line_start,
-        symbol?.line_end,
-      ]);
+      .map(({ symbol, ...hit }) => {
+        const indexed = symbol?.indexed_as ?? symbol;
+        return [
+          hit.file_path,
+          hit.line_start,
+          hit.column_start,
+          hit.text,
+          hit.section,
+          symbol?.name,
+          indexed?.name,
+          outdated.has(hit.file_path) ? null : indexed?.kind,
+          indexed?.line_start,
+          indexed?.line_end,
+        ];
+      });
     db.run(INSERT_PLACES, [JSON.stringify(rows)]);
   }
   const newer = [...outdated].filter(

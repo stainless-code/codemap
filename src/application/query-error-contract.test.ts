@@ -67,6 +67,12 @@ const cases = [
     built: true,
   },
   {
+    name: "removed table source_fts",
+    sql: "SELECT * FROM source_fts",
+    hint: "the table `hits`",
+    built: true,
+  },
+  {
     name: "removed table file_churn_ingest",
     sql: "SELECT * FROM file_churn_ingest",
     hint: "the setting `churn.file`",

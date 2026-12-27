@@ -1,52 +1,22 @@
 import { expect, it } from "bun:test";
-import { join } from "node:path";
 
-import {
-  commitProjectFiles,
-  gitRun,
-  initGitRepository,
-} from "../test-helpers/git-repo";
+import { introducedGate } from "../test-helpers/introduced-gate";
+import type { Files, Row } from "../test-helpers/introduced-gate";
 import { tempDirs } from "../test-helpers/temp-dirs";
 
 const makeDir = tempDirs();
-const CLI = join(import.meta.dir, "..", "index.ts");
 
-type Files = Record<string, string>;
-type Row = Record<string, string | number>;
-
-function introducedRows(
-  gate: { recipe?: string; sql?: string; params?: object },
+const introducedRows = (
+  gate: object,
   before: Files,
   after: Files,
   deleted: string[] = [],
-): Row[] {
-  const root = makeDir("codemap-gate-keys-");
-  initGitRepository(root);
-  commitProjectFiles(root, "base", {
-    ".codemap/config.json": JSON.stringify({
-      gates: [{ name: "g", level: "error", scope: "introduced", ...gate }],
-    }),
-    ...before,
-  });
-  if (deleted.length > 0) gitRun(root, "rm", "-q", ...deleted);
-  commitProjectFiles(root, "head", after);
-  const { stdout } = Bun.spawnSync(
-    [
-      process.execPath,
-      CLI,
-      "--root",
-      root,
-      "gate",
-      "--json",
-      "--base",
-      "main~1",
-    ],
-    { cwd: root, env: { ...process.env } },
-  );
-  const answer = JSON.parse(stdout.toString());
-  expect(answer.error).toBeUndefined();
-  return answer.gates[0].rows;
-}
+): Row[] =>
+  introducedGate(makeDir("codemap-gate-keys-"), gate, {
+    before,
+    after,
+    deleted,
+  }).rows;
 
 const loadsInLoop = `export const start = (ids: string[]) => {
   ids.forEach(() => async () => {

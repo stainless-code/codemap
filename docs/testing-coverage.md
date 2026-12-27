@@ -54,8 +54,7 @@ Recipe goldens prove query _behavior_; these scenarios pin **persisted rows** on
 | Table                                 | Scenario id                                     |
 | ------------------------------------- | ----------------------------------------------- |
 | Aggregate counts (all indexed tables) | `index-table-stats`                             |
-| `meta`                                | `meta-fts5-enabled`                             |
-| `source_fts`                          | `source-fts-row-count`                          |
+| `meta`                                | `meta-clones-enabled`                           |
 | `clone_groups` / `clone_instances`    | `clones`, `files-by-duplicated-tokens`          |
 | `file_metrics`                        | `file-metrics-complexity-fixture`               |
 | `file_churn`                          | `churn-complexity` (seed via `seed-file-churn`) |

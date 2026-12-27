@@ -71,12 +71,13 @@ Evaluate recipe or SQL gates declared in config.
 Without --base, the config and recipes of the working tree count.
 
 A gate counts all rows, also where the recipe shows only the first ones by
-default. A row_limit in the gate's own params stays, and the answer says when it
+default. Where several rows are one finding, it counts findings: import cycles in
+circular-imports, groups of copies in duplicates and clones. A row_limit in the gate's own params stays, and the answer says when it
 cuts rows. It also has the messages of \`codemap query\`, for example that a list
 is unsafe. They don't change whether a gate passes.
 
 Builds or refreshes the index before evaluating, like \`codemap query\`.
-An error-level gate exits 1 when its row count exceeds its max.`);
+An error-level gate exits 1 when its count exceeds its max.`);
     return;
   }
 

@@ -26,7 +26,6 @@ import {
   setMeta,
   clearFileData,
   deleteFileData,
-  deleteSourceFtsBatch,
   insertFile,
   insertParseErrors,
   countParseErrorFiles,
@@ -49,7 +48,6 @@ import {
   insertComponents,
   insertDependencies,
   insertMarkers,
-  insertSourceFts,
   insertSuppressions,
   insertCssVariables,
   insertCssClasses,
@@ -62,7 +60,6 @@ import {
   insertTryCatchRows,
   getAllFileHashes,
   META_CLONES_ENABLED_KEY,
-  META_FTS5_ENABLED_KEY,
   stampSchemaVersion,
 } from "../db";
 import type {
@@ -107,6 +104,7 @@ import {
   canHideNames,
   createBindingResolveScope,
   filesAskingForNames,
+  filesImporting,
   filesImportingNames,
   persistBindings,
   persistReExportChains,
@@ -146,8 +144,10 @@ import { persistJsxElementsAndAttributes } from "./jsx-persist";
 import type { PhaseRecorder } from "./phase-recorder";
 import type { QueryBindValue } from "./query-engine";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
+import { getQueryRecipeGroup } from "./query-recipes";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
 import type { RecipeAction } from "./recipes-loader";
+import { countFindings } from "./row-groups";
 import { haveTestGlobalsChanged } from "./test-globals";
 import { findTrackedExceptions } from "./tracked-exceptions";
 import type { IndexRunStats, IndexTableStats } from "./types";
@@ -765,19 +765,6 @@ export function getChangedFiles(
   }
 }
 
-const REBUILD_FROM_FILES = 50;
-const REBUILD_FROM_SHARE = 1 / 3;
-
-export function isRebuildFaster({
-  changed,
-  existingPaths,
-}: Pick<ChangedFiles, "changed" | "existingPaths">): boolean {
-  return (
-    changed.length >= REBUILD_FROM_FILES &&
-    changed.length > existingPaths.size * REBUILD_FROM_SHARE
-  );
-}
-
 export function getCurrentCommit(root = getProjectRoot()): string {
   const result = spawnSync("git", ["rev-parse", "HEAD"], {
     cwd: root,
@@ -1008,10 +995,6 @@ function dropEdgesToMissingFiles(db: CodemapDatabase): void {
   );
 }
 
-/**
- * A nested one would be a savepoint, and while that is open SQLite takes
- * milliseconds for each JSX element, because their table references itself.
- */
 function insertParsedResults(
   db: CodemapDatabase,
   results: PackedFile[],
@@ -1070,11 +1053,6 @@ function insertParsedResults(
           message: "parser threw: " + parsed.parseError,
         },
       ]);
-    }
-
-    if (parsed.content !== undefined) {
-      // A delete here would read the text of every file inserted so far.
-      insertSourceFts(db, parsed.fileRow.path, parsed.content);
     }
 
     if (clones.enabled && parsed.cloneTokens !== undefined) {
@@ -1297,7 +1275,7 @@ export async function indexFiles(
   context = runtimeIndexContext(),
 ): Promise<IndexFilesResult> {
   const { config, resolver } = context;
-  const { root, fts5 } = config;
+  const { root } = config;
   const quiet = options?.quiet ?? false;
   const phases = options?.phases;
   const startTime = performance.now();
@@ -1310,16 +1288,12 @@ export async function indexFiles(
     resolver.refreshModuleResolution();
     dropAll(db);
     createTables(db);
-    // dropAll wiped meta; re-seed `fts5_enabled` + `schema_version` so the
-    // next run's toggle-change detection has a reference point.
-    setMeta(db, META_FTS5_ENABLED_KEY, fts5 ? "1" : "0");
     setMeta(db, META_CLONES_ENABLED_KEY, config.clones.enabled ? "1" : "0");
     stampSchemaVersion(db);
   } else {
     createSchema(db);
   }
   const isMoved = !fullRebuild && isMovedIndex(db, root);
-  const fts5WasEmpty = fullRebuild && fts5 && !quiet && countFts5Rows(db) === 0;
 
   const safeFilePaths = fullRebuild ? filePaths : [];
   const rejectedFilePaths: string[] = fullRebuild ? [] : [];
@@ -1576,7 +1550,8 @@ export async function indexFiles(
       seenByName.set(path, names);
       if (typesChanged || canHideNames(db, path, movedNames)) {
         seenByCalls.push(path);
-      } else if (newNames.size > 0) {
+      }
+      if (newNames.size > 0) {
         const modules = [...withBarrels(db, [path])];
         seenByCalls.push(...filesAskingForNames(db, modules, newNames));
       }
@@ -1593,7 +1568,7 @@ export async function indexFiles(
         ...new Set([...own, ...expandHeritageResolveScope(db, seenByAll)]),
       ],
       calls: [...seenByAll, ...seenByCalls],
-      callers: seenByCalls.length > 0 ? expand(seenByCalls) : [],
+      callers: [...seenByCalls, ...filesImporting(db, seenByCalls)],
       changed: changedBindingPaths,
       filesMoved,
       cycles: filesMoved || changes.some(({ edgesChanged }) => edgesChanged),
@@ -1716,15 +1691,6 @@ export async function indexFiles(
     );
   }
 
-  if (fts5WasEmpty && fts5) {
-    const fts5Rows = countFts5Rows(db);
-    if (fts5Rows > 0) {
-      console.error(
-        `[fts5] source_fts populated: ${fts5Rows} files / ${formatFts5SizeDelta(db)}`,
-      );
-    }
-  }
-
   if (stats) {
     console.log(
       `\n  Codemap ${fullRebuild ? "(full rebuild)" : "(incremental)"}`,
@@ -1766,8 +1732,6 @@ export function deleteFilesFromIndex(
     const batch = deleted.slice(i, i + CHUNK);
     const placeholders = batch.map(() => "?").join(",");
     db.run(`DELETE FROM files WHERE path IN (${placeholders})`, batch);
-    // External: FK CASCADE doesn't reach `source_fts` (virtual table); mirror manually.
-    deleteSourceFtsBatch(db, batch);
   }
   if (!quiet) {
     console.log(`  Removed ${deleted.length} deleted files from index`);
@@ -1860,10 +1824,10 @@ export function printQueryResult(
       });
     }
     if (summary) {
-      const count = opts?.isMeasured === false ? null : rows.length;
-      console.log(
-        json ? JSON.stringify({ count }) : `count: ${count ?? "not measured"}`,
-      );
+      const found = countFindings(rows, getQueryRecipeGroup(opts?.recipeId));
+      const count = opts?.isMeasured === false ? null : found.count;
+      const words = count === null ? "not measured" : (found.counted ?? count);
+      console.log(json ? JSON.stringify({ count }) : `count: ${words}`);
     } else if (json) {
       console.log(JSON.stringify(rows));
       for (const line of stderrNotes(answerActions(rows, recipeActions))) {
@@ -1949,34 +1913,5 @@ function withReadonlyQuery<T>(sql: string, run: (db: CodemapDatabase) => T): T {
     throw new Error(enriched);
   } finally {
     closeDb(db, { readonly: true });
-  }
-}
-
-function countFts5Rows(db: CodemapDatabase): number {
-  const row = db
-    .query<{ c: number }>("SELECT COUNT(*) AS c FROM source_fts")
-    .get();
-  return row?.c ?? 0;
-}
-
-/**
- * External: SQLite's `dbstat` virtual table requires the
- * SQLITE_ENABLE_DBSTAT_VTAB build flag (not always available); fall back to
- * file-bytes accounting via `sum(length(content))`.
- */
-function formatFts5SizeDelta(db: CodemapDatabase): string {
-  try {
-    const row = db
-      .query<{ b: number }>(
-        "SELECT IFNULL(SUM(length(content)), 0) AS b FROM source_fts",
-      )
-      .get();
-    const bytes = row?.b ?? 0;
-    if (bytes < 1024) return `${bytes} B (uncompressed content)`;
-    if (bytes < 1024 * 1024)
-      return `${Math.round(bytes / 1024)} KB (uncompressed content)`;
-    return `${(bytes / 1024 / 1024).toFixed(1)} MB (uncompressed content)`;
-  } catch {
-    return "size unknown";
   }
 }

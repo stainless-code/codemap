@@ -96,6 +96,16 @@ export interface ChangedFile {
   after?: string;
 }
 
+export function movedPaths(files: readonly ChangedFile[]): Map<string, string> {
+  return new Map(
+    files.flatMap(({ before, after }) =>
+      before === undefined || after === undefined || before === after
+        ? []
+        : [[before, after]],
+    ),
+  );
+}
+
 export function readFilesChangedToWorkingTree(
   commit: string,
   root: string,

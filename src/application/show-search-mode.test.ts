@@ -9,7 +9,6 @@ import {
   normalizeSearchInGlob,
   parseAndNormalizeSearchQuery,
   resolveExactNameFromParsedQuery,
-  resolveSearchWithFts,
   resolveShowLookupMode,
   validateShowLookupArgs,
 } from "./show-search-mode";
@@ -88,10 +87,6 @@ describe("formatShowSearchSqlForQuery", () => {
     const result = formatShowSearchSqlForQuery(
       "kind:function name:entry",
       "/tmp",
-      {
-        withFtsCli: false,
-        db,
-      },
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -100,10 +95,7 @@ describe("formatShowSearchSqlForQuery", () => {
   });
 
   it("returns equality SQL for lone name:Token fast path", () => {
-    const result = formatShowSearchSqlForQuery("name:hashContent", "/tmp", {
-      withFtsCli: false,
-      db,
-    });
+    const result = formatShowSearchSqlForQuery("name:hashContent", "/tmp");
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.sql).toContain("name = 'hashContent'");
@@ -111,10 +103,7 @@ describe("formatShowSearchSqlForQuery", () => {
   });
 
   it("keeps LIKE SQL for name:%wild% slow tier", () => {
-    const result = formatShowSearchSqlForQuery("name:%Sym%", "/tmp", {
-      withFtsCli: false,
-      db,
-    });
+    const result = formatShowSearchSqlForQuery("name:%Sym%", "/tmp");
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.sql).toContain("name LIKE '%Sym%'");
@@ -203,34 +192,6 @@ describe("resolveShowLookupMode", () => {
   });
 });
 
-describe("resolveSearchWithFts", () => {
-  let db: CodemapDatabase;
-
-  beforeEach(() => {
-    db = openCodemapDatabase(":memory:");
-    createTables(db);
-  });
-
-  afterEach(() => {
-    db.close();
-  });
-
-  it("skips FTS when no free-text tokens", () => {
-    expect(
-      resolveSearchWithFts(db, { withFtsCli: true, freeTextCount: 0 }),
-    ).toEqual({ useFts: false });
-  });
-
-  it("warns when FTS requested but source_fts is empty", () => {
-    const r = resolveSearchWithFts(db, {
-      withFtsCli: true,
-      freeTextCount: 1,
-    });
-    expect(r.useFts).toBe(false);
-    expect(r.warning).toContain("source_fts is empty");
-  });
-});
-
 describe("executeShowLookup", () => {
   let db: CodemapDatabase;
 
@@ -253,107 +214,76 @@ describe("executeShowLookup", () => {
   });
 
   it("exact mode uses findSymbolsByName", () => {
-    const r = executeShowLookup(
-      db,
-      { ok: true, kind: "exact", name: "foo", inPath: undefined },
-      { withFtsCli: false },
-    );
-    expect(r.matches).toHaveLength(1);
-    expect(r.matches[0]!.name).toBe("foo");
-    expect(r.warning).toBeUndefined();
+    const r = executeShowLookup(db, {
+      ok: true,
+      kind: "exact",
+      name: "foo",
+      inPath: undefined,
+    });
+    expect(r).toHaveLength(1);
+    expect(r[0]!.name).toBe("foo");
   });
 
   it("name:Token fast path matches exact lookup rows", () => {
-    const exact = executeShowLookup(
-      db,
-      { ok: true, kind: "exact", name: "foo", inPath: undefined },
-      { withFtsCli: false },
-    );
-    const query = executeShowLookup(
-      db,
-      {
-        ok: true,
-        kind: "query",
-        parsed: { namePatterns: ["foo"], freeText: [] },
-      },
-      { withFtsCli: false },
-    );
-    expect(query.matches).toEqual(exact.matches);
+    const exact = executeShowLookup(db, {
+      ok: true,
+      kind: "exact",
+      name: "foo",
+      inPath: undefined,
+    });
+    const query = executeShowLookup(db, {
+      ok: true,
+      kind: "query",
+      parsed: { namePatterns: ["foo"], freeText: [] },
+    });
+    expect(query).toEqual(exact);
   });
 
   it("kind + name uses slow LIKE tier even for literal name token", () => {
-    const exact = executeShowLookup(
-      db,
-      { ok: true, kind: "exact", name: "foo", inPath: undefined },
-      { withFtsCli: false },
-    );
-    const slow = executeShowLookup(
-      db,
-      {
-        ok: true,
-        kind: "query",
-        parsed: {
-          kind: "function",
-          namePatterns: ["foo"],
-          freeText: [],
-        },
+    const exact = executeShowLookup(db, {
+      ok: true,
+      kind: "exact",
+      name: "foo",
+      inPath: undefined,
+    });
+    const slow = executeShowLookup(db, {
+      ok: true,
+      kind: "query",
+      parsed: {
+        kind: "function",
+        namePatterns: ["foo"],
+        freeText: [],
       },
-      { withFtsCli: false },
-    );
-    expect(slow.matches.length).toBeLessThanOrEqual(exact.matches.length);
-    expect(slow.matches.every((m) => m.kind === "function")).toBe(true);
+    });
+    expect(slow.length).toBeLessThanOrEqual(exact.length);
+    expect(slow.every((m) => m.kind === "function")).toBe(true);
   });
 
   it("name:%Sym% stays on slow LIKE tier", () => {
-    const slow = executeShowLookup(
-      db,
-      {
-        ok: true,
-        kind: "query",
-        parsed: { namePatterns: ["%Sym%"], freeText: [] },
-      },
-      { withFtsCli: false },
-    );
+    const slow = executeShowLookup(db, {
+      ok: true,
+      kind: "query",
+      parsed: { namePatterns: ["%Sym%"], freeText: [] },
+    });
     expect(
       resolveExactNameFromParsedQuery({
         namePatterns: ["%Sym%"],
         freeText: [],
       }),
     ).toBeUndefined();
-    expect(slow.matches).toEqual([]);
+    expect(slow).toEqual([]);
   });
 
   it("query mode returns empty matches without error envelope", () => {
-    const r = executeShowLookup(
-      db,
-      {
-        ok: true,
-        kind: "query",
-        parsed: {
-          kind: "class",
-          namePatterns: ["missing"],
-          freeText: [],
-        },
+    const r = executeShowLookup(db, {
+      ok: true,
+      kind: "query",
+      parsed: {
+        kind: "class",
+        namePatterns: ["missing"],
+        freeText: [],
       },
-      { withFtsCli: false },
-    );
-    expect(r.matches).toEqual([]);
-  });
-
-  it("query mode with FTS flag warns when source_fts empty", () => {
-    const r = executeShowLookup(
-      db,
-      {
-        ok: true,
-        kind: "query",
-        parsed: {
-          namePatterns: [],
-          freeText: ["token"],
-        },
-      },
-      { withFtsCli: true },
-    );
-    expect(r.matches).toEqual([]);
-    expect(r.warning).toContain("source_fts is empty");
+    });
+    expect(r).toEqual([]);
   });
 });

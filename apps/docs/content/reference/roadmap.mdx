@@ -16,16 +16,12 @@ welcome — open an issue first for anything below so we can agree on shape.
 - **Community language adapters** — optional packages (e.g. Tree-sitter) with a
   peer dependency on `@stainless-code/codemap` and a public registration API
   beyond the built-in adapters.
-- **GitHub Marketplace Action listing** — publish the in-tree Action
-  (`action.yml`, SARIF / annotations, CI helpers) to the Marketplace with
-  floating `v1` tags.
+- **GitHub Marketplace entry** — the [Action](/guides/github-action) works
+  already with `stainless-code/codemap@v0`; the entry makes it easier to find.
 - **LSP diagnostic-push** — recipes as editor diagnostics (not rename /
   go-to-definition; TypeScript already owns those).
 - **Framework route extraction** — Express / React Router / NestJS-style
   `http_routes` substrate for reachability recipes.
-- **FTS default-on evaluation** — measure the DB size tax of defaulting
-  `source_fts` on; today full-text search stays opt-in (`--with-fts` /
-  `fts5: true`).
 
 ## Later
 

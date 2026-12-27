@@ -16,6 +16,7 @@ import {
 import { getFilesChangedSince } from "../git-changed";
 import type { GroupByMode } from "../group-by";
 import { GROUP_BY_MODES } from "../group-by";
+import { removedMessage } from "../renames";
 import { toProjectPath } from "../repo-paths";
 import { getCodemapConfig, getProjectRoot, isEphemeralMode } from "../runtime";
 import {
@@ -346,6 +347,8 @@ function unknownArgumentsMessage(
   input: Record<string, unknown>,
   known: string[],
 ): string {
+  const removed = unknown.flatMap((key) => removedMessage(key) ?? []);
+  if (removed.length > 0) return removed.join(" ");
   const recipeParams =
     known.includes("params") && typeof input.recipe === "string"
       ? (getQueryRecipeParams(input.recipe) ?? [])
@@ -1546,7 +1549,6 @@ export const showArgsSchema = toolArgs({
   kind: z.string().optional(),
   in: z.string().optional(),
   query: z.string().min(1, "query must be a non-empty string").optional(),
-  with_fts: z.boolean().optional(),
   source: z.boolean().optional(),
 });
 
@@ -1555,7 +1557,6 @@ export interface ShowArgs {
   kind?: string;
   in?: string;
   query?: string;
-  with_fts?: boolean;
   source?: boolean;
 }
 
@@ -1569,15 +1570,12 @@ export async function handleShow(
   const answer = () => {
     const db = openDb();
     try {
-      const { matches, warning } = executeShowLookup(db, mode, {
-        withFtsCli: args.with_fts === true,
-        exactKind: args.kind,
-      });
-      const result = buildShowResult(
-        args.source === true ? withSource(db, matches, root) : matches,
+      const matches = executeShowLookup(db, mode, args.kind);
+      return ok(
+        buildShowResult(
+          args.source === true ? withSource(db, matches, root) : matches,
+        ),
       );
-      if (warning !== undefined) result.warning = warning;
-      return ok(result);
     } finally {
       closeDb(db, { readonly: true });
     }
@@ -1722,6 +1720,7 @@ export const impactArgsSchema = toolArgs({
   depth: z.number().int().nonnegative().optional(),
   limit: z.number().int().positive().optional(),
   in: z.string().min(1).optional(),
+  skip_via_base: z.boolean().optional(),
   summary: z.boolean().optional(),
 });
 
@@ -1732,6 +1731,7 @@ export interface ImpactArgs {
   depth?: number;
   limit?: number;
   in?: string;
+  skip_via_base?: boolean;
   summary?: boolean;
 }
 
@@ -1750,6 +1750,7 @@ export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
         depth: args.depth,
         limit: args.limit,
         inPath,
+        skipViaBase: args.skip_via_base,
         readUnreadFilesNotice: missingCallsNotice,
       });
       return ok(

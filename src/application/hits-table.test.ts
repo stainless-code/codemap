@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { createCodemap } from "../api";
 import { askHttp, askMcp } from "../test-helpers/ask-server";
@@ -125,4 +127,39 @@ it("an index in memory can still be written after a text search", async () => {
   expect((await ask("query", writing)).error).toContain("read-only");
   const plain = { sql: "SELECT path FROM files", name: "plain" };
   expect(await ask("save_baseline", plain)).toMatchObject({ row_count: 5 });
+});
+
+it("a function without an entry in the index has its own name and the id of the entry around it", async () => {
+  const project = makeDir("codemap-hits-inner-");
+  writeFileSync(
+    join(project, "a.ts"),
+    `export function outer() {
+  return function inner() {
+    use("HIT");
+  };
+}
+app.get("/", function list() {
+  use("HIT");
+});
+`,
+  );
+  const codemap = await createCodemap({ root: project });
+  await codemap.index();
+  const [answer = ""] = await askMcp(project, "query", {
+    sql: "SELECT h.line_start, h.symbol_name, s.name FROM hits h LEFT JOIN symbols s ON s.id = h.symbol_id ORDER BY 1",
+    texts: ["HIT"],
+  });
+  expect(JSON.parse(answer)).toEqual([
+    { line_start: 3, symbol_name: "inner", name: "outer" },
+    { line_start: 7, symbol_name: "list", name: null },
+  ]);
+  const names = codemap.query("SELECT name FROM symbols ORDER BY name");
+  expect(names).toEqual([{ name: "outer" }]);
+  const callers = codemap.query(
+    "SELECT caller_name, line_start FROM calls WHERE callee_name = 'use' ORDER BY line_start",
+  );
+  expect(callers).toEqual([
+    { caller_name: "outer", line_start: 3 },
+    { caller_name: "<module>", line_start: 7 },
+  ]);
 });

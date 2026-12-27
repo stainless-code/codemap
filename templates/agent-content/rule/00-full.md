@@ -83,7 +83,7 @@ If the question matches any of these, use the index instead of grepping:
 | I need to...                       | Query                                                                                                                                                                                                             |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Find a symbol (fast tier)          | `codemap show <name>` or lone `codemap show --query 'name:Token'` (no `%` wildcard; optional `--kind` / `--in` stay fast); MCP: `show` (`name`, optional `kind`, `in`). `--source` / `source: true` adds the code |
-| Field-qualified search (slow tier) | `codemap show --query 'kind:function name:Auth path:src/'` or `name:` with `%` as wildcard; MCP: `show` with `query` (+ `with_fts` for free text)                                                                 |
+| Field-qualified search (slow tier) | `codemap show --query 'kind:function name:Auth path:src/'` or `name:` with `%` as wildcard; MCP: `show` with `query` (names only)                                                                                 |
 | Call path / neighborhood           | `codemap trace` / `explore` (or MCP twins; recipe: `call-path`)                                                                                                                                                   |
 | Affected tests                     | `codemap affected --json` or MCP `affected`                                                                                                                                                                       |
 | Find a symbol (fuzzy)              | `SELECT name, kind, file_path, line_start FROM symbols WHERE name LIKE '%...%'`                                                                                                                                   |
@@ -101,7 +101,7 @@ If the question matches any of these, use the index instead of grepping:
 
 - Reading implementation details you need to edit.
 - Reviewing logic, control flow, or business rules.
-- Searching for patterns the index doesn't capture (string literals inside function bodies, inline conditions, etc.).
+- Finding the lines that contain a text, such as a string, a comment or a condition. Use `codemap search '<text>'` when you need the function around the hit next, for example for `codemap impact`.
 
 ## Keeping the index fresh
 

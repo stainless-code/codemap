@@ -657,14 +657,9 @@
       "sql": "SELECT a.name, a.value_kind, a.value_text FROM jsx_attributes a JOIN jsx_elements e ON e.id = a.element_id WHERE e.file_path = 'src/components/shop/ProductCard.tsx' ORDER BY a.name"
     },
     {
-      "id": "meta-fts5-enabled",
-      "prompt": "meta.fts5_enabled after indexing minimal with fts5: true",
-      "sql": "SELECT key, value FROM meta WHERE key = 'fts5_enabled'"
-    },
-    {
-      "id": "source-fts-row-count",
-      "prompt": "source_fts rows populated when fts5 is enabled",
-      "sql": "SELECT COUNT(*) AS n FROM source_fts"
+      "id": "meta-clones-enabled",
+      "prompt": "meta.clones_enabled after indexing minimal with clones on",
+      "sql": "SELECT key, value FROM meta WHERE key = 'clones_enabled'"
     },
     {
       "id": "file-metrics-complexity-fixture",

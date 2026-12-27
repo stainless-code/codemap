@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
-import { createTables, upsertSourceFts } from "../db";
+import { createTables } from "../db";
 import type { CodemapDatabase } from "../db";
 import { openCodemapDatabase } from "../sqlite-db";
 import {
   buildSymbolSearchSql,
-  formatFtsMatchQuery,
   formatSymbolSearchSqlForDisplay,
   searchSymbols,
 } from "./search-engine";
@@ -55,7 +54,7 @@ describe("buildSymbolSearchSql", () => {
       namePatterns: ["Auth"],
       freeText: [],
     };
-    const built = buildSymbolSearchSql({ parsed });
+    const built = buildSymbolSearchSql(parsed);
     expect(built.params).toEqual(["function", "%Auth%"]);
     expect(built.sql).toContain("kind = ?");
     expect(built.sql).toContain("name LIKE ?");
@@ -63,12 +62,10 @@ describe("buildSymbolSearchSql", () => {
 
   it("golden SQL for kind + name + path matches skill doc", () => {
     const built = buildSymbolSearchSql({
-      parsed: {
-        kind: "function",
-        namePatterns: ["Auth"],
-        freeText: [],
-        path: "src/",
-      },
+      kind: "function",
+      namePatterns: ["Auth"],
+      freeText: [],
+      path: "src/",
     });
     const rendered = formatSymbolSearchSqlForDisplay(built);
     expect(rendered).toContain("kind = 'function'");
@@ -77,19 +74,13 @@ describe("buildSymbolSearchSql", () => {
     expect(rendered).toContain("ORDER BY file_path ASC, line_start ASC");
   });
 
-  it("formatFtsMatchQuery quotes phrases for literal FTS match", () => {
-    expect(formatFtsMatchQuery(["hello OR world"])).toBe('"hello OR world"');
-    expect(formatFtsMatchQuery(["a", "b"])).toBe('"a" "b"');
-    expect(formatFtsMatchQuery(['say "hi"'])).toBe('"say ""hi"""');
-  });
-
   it("--print-sql inlines literals safely", () => {
     const parsed: ParsedSearchQuery = {
       kind: "function",
       namePatterns: ["O'Brien"],
       freeText: [],
     };
-    const built = buildSymbolSearchSql({ parsed });
+    const built = buildSymbolSearchSql(parsed);
     const rendered = formatSymbolSearchSqlForDisplay(built);
     expect(rendered).toContain("'function'");
     expect(rendered).toContain("'%O''Brien%'");
@@ -99,11 +90,9 @@ describe("buildSymbolSearchSql", () => {
 describe("searchSymbols", () => {
   it("kind:function name:auth returns matching rows", () => {
     const rows = searchSymbols(db, {
-      parsed: {
-        kind: "function",
-        namePatterns: ["auth"],
-        freeText: [],
-      },
+      kind: "function",
+      namePatterns: ["auth"],
+      freeText: [],
     });
     expect(rows).toHaveLength(1);
     expect(rows[0]!.name).toBe("authenticate");
@@ -111,11 +100,9 @@ describe("searchSymbols", () => {
 
   it("path: prefix narrows file scope", () => {
     const rows = searchSymbols(db, {
-      parsed: {
-        namePatterns: ["run"],
-        freeText: [],
-        path: "src/cli",
-      },
+      namePatterns: ["run"],
+      freeText: [],
+      path: "src/cli",
     });
     expect(rows).toHaveLength(1);
     expect(rows[0]!.file_path).toBe("src/cli/cmd-show.ts");
@@ -123,66 +110,20 @@ describe("searchSymbols", () => {
 
   it("in: glob filters file_path", () => {
     const rows = searchSymbols(db, {
-      parsed: {
-        kind: "function",
-        namePatterns: [],
-        freeText: [],
-        inGlob: "src/api/*",
-      },
+      kind: "function",
+      namePatterns: [],
+      freeText: [],
+      inGlob: "src/api/*",
     });
     expect(rows).toHaveLength(1);
     expect(rows[0]!.name).toBe("authenticate");
   });
 
-  it("free text uses name LIKE when FTS off", () => {
+  it("free text looks for names", () => {
     const rows = searchSymbols(db, {
-      parsed: {
-        namePatterns: [],
-        freeText: ["Auth"],
-      },
-      withFts: false,
+      namePatterns: [],
+      freeText: ["Auth"],
     });
     expect(rows.map((r) => r.name)).toEqual(["AuthContext"]);
-  });
-
-  it("free text uses source_fts when FTS on", () => {
-    upsertSourceFts(db, "src/api/auth.ts", "uniqueSecretTokenInBody");
-    upsertSourceFts(db, "src/cli/cmd-show.ts", "nothing relevant here");
-    const built = buildSymbolSearchSql({
-      parsed: {
-        namePatterns: [],
-        freeText: ["uniqueSecretTokenInBody"],
-      },
-      withFts: true,
-    });
-    expect(built.params[0]).toBe('"uniqueSecretTokenInBody"');
-    const rows = searchSymbols(db, {
-      parsed: {
-        namePatterns: [],
-        freeText: ["uniqueSecretTokenInBody"],
-      },
-      withFts: true,
-    });
-    expect(rows.every((r) => r.file_path === "src/api/auth.ts")).toBe(true);
-  });
-
-  it("FTS returns all symbols in a matching file, not name-filtered rows", () => {
-    db.run(
-      `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export)
-       VALUES ('src/api/auth.ts', 'helperFn', 'function', 20, 25, 'function helperFn(): void', 1, 0)`,
-    );
-    upsertSourceFts(db, "src/api/auth.ts", "uniqueSecretTokenInBody");
-    const rows = searchSymbols(db, {
-      parsed: {
-        namePatterns: [],
-        freeText: ["uniqueSecretTokenInBody"],
-      },
-      withFts: true,
-    });
-    expect(rows.map((r) => r.name).sort()).toEqual([
-      "AuthContext",
-      "authenticate",
-      "helperFn",
-    ]);
   });
 });

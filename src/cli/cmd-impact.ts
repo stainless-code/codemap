@@ -25,6 +25,7 @@ interface ImpactOpts {
   depth: number;
   limit: number;
   inPath: string | undefined;
+  skipViaBase: boolean;
   summary: boolean;
   json: boolean;
 }
@@ -42,7 +43,7 @@ const BACKENDS: ReadonlySet<ImpactBackend> = new Set([
 ]);
 
 export function printImpactCmdHelp(): void {
-  console.log(`Usage: codemap impact <target> [--in <path>] [--direction <d>] [--depth <N>] [--via <b>] [--limit <N>] [--summary] [--json]
+  console.log(`Usage: codemap impact <target> [--in <path>] [--direction <d>] [--depth <N>] [--via <b>] [--limit <N>] [--skip-via-base] [--summary] [--json]
 
 Walk the dependency / calls / imports graph from <target> and return the
 blast radius — every symbol or file reachable in N hops. Replaces composing
@@ -69,6 +70,8 @@ Flags:
   --in <path>         The definition in this file or folder, when several files
                       define the name. A plain file name is enough when one of
                       them has it. Without a match, the error names the files.
+  --skip-via-base     Leave out the callers that only call an interface or a base
+                      class that the method stands in for.
   --summary           Return only target + summary (skip per-node matches).
   --json              Emit the JSON envelope. Required for --summary
                       consumption in CI.
@@ -78,12 +81,13 @@ Output (JSON, all cases):
   { "warning"?: "Callers may be missing from this list. ...",
     "note"?: "No missing call was found, but ...",
     "target": {...}, "direction": "...", "via": [...], "depth_limit": N,
-    "matches": [ {depth, direction, edge, kind, name?, file_path, line_start?}, ... ],
+    "matches": [ {depth, direction, edge, kind, name?, file_path, line_start?,
+                  via_base?, not_followed?}, ... ],
     "summary": { "nodes": N, "max_depth_reached": N, "by_kind": {...},
                  "terminated_by": "depth|limit|callers_may_be_missing|
                                    not_everything_checked|exhausted" },
     "skipped_backends"?: [ {backend, reason}, ... ],
-    "via_base"?: [ {member, file_path, line_start}, ... ],
+    "base_members"?: [ {member, file_path, line_start}, ... ],
     "possible_calls"?: {
       "places": [ {caller_name, callee_name, file_path, line_start, calls, may_call}, ... ],
       "more_places"?: [ "src/a.ts:12,45", ... ], "places_left_out"?: N },
@@ -96,21 +100,27 @@ Output (JSON, all cases):
 "line_start" is where the match itself is defined. For the line of each call:
 codemap query --recipe find-call-sites --params callee=<name>
 
-For a method: a caller through the interface it implements, or through the base
-method it overrides, has the edge "called_via_base", because the call may run
-another class.
+"via_base": true marks a caller that is only reachable through a call of an
+interface or a base class. That call has the edge "called_via_base" and may run
+another class. Certain callers have no mark and come first. "base_members" names
+the interface or base members that the target stands in for. When more than 5
+classes implement such a member, its callers are listed with "not_followed": true
+and the walk ends there: run impact for the caller to go on.
 
 "terminated_by" says how far to trust the list:
   exhausted               Nothing was left out.
   callers_may_be_missing  Look at "possible_calls": calls that may lead to a
                           function of the list, where codemap can't tell.
-                          Code comes before tests.
+                          Code comes before tests. Or at the rows with
+                          "not_followed".
   not_everything_checked  No such call was found. "not_checked" says what else
-                          could hide one: the same name on unknown objects, a
+                          could hide one: the same name on unknown objects or
+                          on an interface that an object may stand in for, a
                           function passed on without a call, a function or
                           class that creates an object with a function of the
                           list, a .vue, .svelte, .astro or .mdx file that
-                          imports one. codemap reads no calls in these files.
+                          imports one. codemap reads no calls in these files. The
+                          note says so when --skip-via-base left callers out.
 
 A scoped (partial) index covers only the files earlier scoped runs needed; the
 walk needs edges for the whole tree, so impact refuses and asks for a complete
@@ -136,6 +146,7 @@ export function parseImpactRest(rest: string[]):
       depth: number;
       limit: number;
       inPath: string | undefined;
+      skipViaBase: boolean;
       summary: boolean;
       json: boolean;
     } {
@@ -149,6 +160,7 @@ export function parseImpactRest(rest: string[]):
   let depth = 3;
   let limit = 500;
   let inPath: string | undefined;
+  let skipViaBase = false;
   let summary = false;
   let json = false;
 
@@ -161,6 +173,10 @@ export function parseImpactRest(rest: string[]):
     }
     if (a === "--summary") {
       summary = true;
+      continue;
+    }
+    if (a === "--skip-via-base") {
+      skipViaBase = true;
       continue;
     }
     if (a === "--direction") {
@@ -279,6 +295,7 @@ export function parseImpactRest(rest: string[]):
     depth,
     limit,
     inPath,
+    skipViaBase,
     summary,
     json,
   };
@@ -312,6 +329,7 @@ export async function runImpactCmd(opts: ImpactOpts): Promise<void> {
             depth: opts.depth,
             limit: opts.limit,
             inPath,
+            skipViaBase: opts.skipViaBase,
             readUnreadFilesNotice: missingCallsNotice,
           });
         } finally {
@@ -355,7 +373,11 @@ function renderTerminal(result: ImpactResult, summaryOnly: boolean): void {
     for (const m of result.matches) {
       const label =
         m.kind === "symbol" ? `${m.name} (${m.file_path || "?"})` : m.file_path;
-      console.log(`  [${m.depth}] ${m.direction} ${m.edge} ${label}`);
+      const marks = [
+        m.via_base ? " (via base)" : "",
+        m.not_followed ? " (not followed)" : "",
+      ].join("");
+      console.log(`  [${m.depth}] ${m.direction} ${m.edge} ${label}${marks}`);
     }
   }
   if (result.possible_calls !== undefined) {

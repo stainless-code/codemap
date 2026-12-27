@@ -7,7 +7,7 @@ when: Use when a project has no gates yet, or the user wants a check that a chan
 
 **Gates to start with:** `codemap gate --init` shows them, `codemap gate --init --write` adds them to `.codemap/config.json`. With `--json` you get `{config_file, can_write, written, add: [{asks, gate}], skipped: [{name, reason}]}`.
 
-- **New import cycles** (`circular-imports`, `error`): Which files are in an import cycle now and weren't before?
+- **New import cycles** (`circular-imports`, `error`): Which import cycles are new, or have a file that was in none before?
 - **New complex functions** (`functions-by-cognitive-complexity`, `warning`): Which functions have a cognitive complexity of 25 or more now and hadn't before?
 
 **Offer it, don't do it.** Which findings may fail a run is the user's decision.

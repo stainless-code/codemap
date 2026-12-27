@@ -14,11 +14,9 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 47;
+export const SCHEMA_VERSION = 50;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
-
-export const META_FTS5_ENABLED_KEY = "fts5_enabled";
 
 export const META_CLONES_ENABLED_KEY = "clones_enabled";
 
@@ -103,7 +101,7 @@ export const HITS_DDL = `CREATE TEMP TABLE hits (
   text TEXT NOT NULL, -- the whole line
   section TEXT NOT NULL, -- code, tests or other
   symbol_name TEXT, -- the innermost function, class or test around the line
-  symbol_id INTEGER -- symbols.id, or NULL for a test and in a file that isn't indexed
+  symbol_id INTEGER -- symbols.id, for a function without a row there the id of the one around it, or NULL for a test and in a file that isn't indexed
 ) STRICT`;
 
 let sharedReadonlyDb: CodemapDatabase | undefined;
@@ -363,7 +361,8 @@ export function createTables(db: CodemapDatabase) {
       caller_symbol_id INTEGER,
       this_class_scope_id INTEGER,
       this_is_static INTEGER NOT NULL DEFAULT 0,
-      receiver_type TEXT
+      receiver_type TEXT,
+      receiver_symbol_id INTEGER
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS call_sources (
@@ -391,6 +390,7 @@ export function createTables(db: CodemapDatabase) {
       child_kind TEXT NOT NULL,
       child_line_start INTEGER NOT NULL,
       child_scope_local_id INTEGER NOT NULL DEFAULT 0,
+      child_class_scope_id INTEGER NOT NULL DEFAULT 0,
       relation TEXT NOT NULL CHECK (relation IN ('extends', 'implements')),
       base_simple_name TEXT NOT NULL,
       base_qualified_name TEXT,
@@ -521,7 +521,9 @@ export function createTables(db: CodemapDatabase) {
       is_self_closing INTEGER NOT NULL DEFAULT 0,
       is_fragment INTEGER NOT NULL DEFAULT 0,
       namespace_prefix TEXT,
-      parent_element_id INTEGER REFERENCES jsx_elements(id),
+      -- Same file as the element, so both are always replaced together. A foreign
+      -- key would need an index.
+      parent_element_id INTEGER,
       children_count INTEGER NOT NULL DEFAULT 0,
       is_lowercase INTEGER NOT NULL DEFAULT 0
     ) STRICT;
@@ -796,6 +798,12 @@ next_apps AS MATERIALIZED (
     SELECT file_path FROM imports WHERE source GLOB 'next/*'
   ) i
 ),
+-- SvelteKit 3 has no config file of its own.
+kit_apps AS MATERIALIZED (
+  SELECT DISTINCT substr(declared_in, 1, length(declared_in) - length('package.json')) AS dir
+  FROM declared_packages
+  WHERE package = '@sveltejs/kit'
+),
 framework_roots AS MATERIALIZED (
   SELECT c.dir || ff.folder AS folder, ff.stems
   FROM code_files c
@@ -804,6 +812,8 @@ framework_roots AS MATERIALIZED (
   SELECT a.dir || ff.folder, ff.stems
   FROM next_apps a
   JOIN framework_folders ff ON ff.config = 'next.config.*'
+  UNION
+  SELECT dir || 'src/params/', NULL FROM kit_apps
 ),
 built_in(path) AS (
   SELECT path
@@ -833,7 +843,10 @@ built_in(path) AS (
   UNION ALL
   -- Next.js runs these from the root of an app, or from its src folder.
   SELECT path FROM code_files
-  WHERE substr(name, 1, instr(name, '.') - 1) IN ('instrumentation', 'instrumentation-client')
+  WHERE (
+      substr(name, 1, instr(name, '.') - 1) IN ('instrumentation', 'instrumentation-client')
+      OR name IN ('middleware.ts', 'middleware.js', 'proxy.ts', 'proxy.js')
+    )
     AND CASE
         WHEN dir = 'src/' OR dir GLOB '*/src/' THEN substr(dir, 1, length(dir) - 4)
         ELSE dir
@@ -842,6 +855,14 @@ built_in(path) AS (
         UNION
         SELECT dir FROM next_apps
       )
+  UNION ALL
+  SELECT c.path
+  FROM kit_apps k
+  JOIN code_files c ON c.dir = k.dir || 'src/'
+  WHERE c.name IN (
+    'hooks.ts', 'hooks.js', 'hooks.server.ts', 'hooks.server.js',
+    'hooks.client.ts', 'hooks.client.js', 'params.ts', 'params.js'
+  )
   UNION ALL
   -- Storybook reads every export of these.
   SELECT path FROM code_files WHERE name GLOB '*.stories.*' AND name NOT GLOB '*.stories.*.*'
@@ -892,48 +913,6 @@ built_in(path) AS (
     CROSS JOIN import_only_files f ON f.path = i.file_path
     WHERE s.is_exported = 1 AND s.scope_local_id = 0;
   `);
-
-  db.run(
-    `CREATE VIRTUAL TABLE IF NOT EXISTS source_fts USING fts5(
-      file_path UNINDEXED,
-      content,
-      tokenize = 'porter unicode61'
-    )`,
-  );
-}
-
-/** External: FTS5 virtual tables don't support `INSERT OR REPLACE`. */
-export function upsertSourceFts(
-  db: CodemapDatabase,
-  filePath: string,
-  content: string,
-) {
-  deleteSourceFts(db, filePath);
-  insertSourceFts(db, filePath, content);
-}
-
-export function insertSourceFts(
-  db: CodemapDatabase,
-  filePath: string,
-  content: string,
-) {
-  db.run("INSERT INTO source_fts (file_path, content) VALUES (?, ?)", [
-    filePath,
-    content,
-  ]);
-}
-
-function deleteSourceFts(db: CodemapDatabase, filePath: string) {
-  db.run("DELETE FROM source_fts WHERE file_path = ?", [filePath]);
-}
-
-export function deleteSourceFtsBatch(db: CodemapDatabase, filePaths: string[]) {
-  if (filePaths.length === 0) return;
-  const placeholders = filePaths.map(() => "?").join(",");
-  db.run(
-    `DELETE FROM source_fts WHERE file_path IN (${placeholders})`,
-    filePaths,
-  );
 }
 
 /**
@@ -1072,6 +1051,11 @@ export function schemaNeedsRebuild(db: CodemapDatabase): boolean {
   return version !== String(SCHEMA_VERSION);
 }
 
+const ALWAYS_REBUILT_SCHEMA_VERSION = "0";
+
+const OLD_INDEX_IN_USE_MESSAGE =
+  "The index of an older version can't be removed, because another program is reading it. Stop that program, for example an older Codemap server, then run the command again.";
+
 export const OLD_INDEX_MESSAGE =
   "The index is from an older build. Run `codemap --full`.";
 
@@ -1087,7 +1071,7 @@ export function stampSchemaVersion(db: CodemapDatabase): void {
   setMeta(db, "schema_version", String(SCHEMA_VERSION));
 }
 
-export function dropAll(db: CodemapDatabase) {
+function dropIndexTables(db: CodemapDatabase) {
   for (const table of REMOVED_TABLE_HINTS.keys())
     db.run(`DROP TABLE IF EXISTS ${table}`);
   db.run(`
@@ -1130,7 +1114,6 @@ export function dropAll(db: CodemapDatabase) {
     DROP TABLE IF EXISTS css_variables;
     DROP TABLE IF EXISTS css_classes;
     DROP TABLE IF EXISTS css_keyframes;
-    DROP TABLE IF EXISTS source_fts;
     DROP TABLE IF EXISTS clone_instances;
     DROP TABLE IF EXISTS clone_groups;
     DROP TABLE IF EXISTS clone_token_streams;
@@ -1138,8 +1121,32 @@ export function dropAll(db: CodemapDatabase) {
     DROP TABLE IF EXISTS banned_import_rules;
     DROP TABLE IF EXISTS banned_call_rules;
     DROP TABLE IF EXISTS files;
-    DROP TABLE IF EXISTS meta;
   `);
+}
+
+export function dropAll(db: CodemapDatabase) {
+  dropIndexTables(db);
+  db.run("DROP TABLE IF EXISTS meta");
+}
+
+/**
+ * External: SQLite keeps the text of dropped rows in free pages and in the
+ * `-wal` file until both are written anew.
+ * https://www.sqlite.org/lang_vacuum.html
+ */
+export function eraseOldIndex(db: CodemapDatabase) {
+  db.run("PRAGMA busy_timeout = 2000");
+  // External: with foreign keys on, SQLite deletes row by row before a drop.
+  db.run("PRAGMA foreign_keys = OFF");
+  db.transaction(() => {
+    dropIndexTables(db);
+    setMeta(db, "schema_version", ALWAYS_REBUILT_SCHEMA_VERSION);
+  })();
+  db.run("VACUUM");
+  const checkpoint = db
+    .query<{ busy: number }>("PRAGMA wal_checkpoint(TRUNCATE)")
+    .get();
+  if (checkpoint?.busy !== 0) throw new Error(OLD_INDEX_IN_USE_MESSAGE);
 }
 
 export function hasIndexedFile(db: CodemapDatabase, path: string): boolean {
@@ -1254,7 +1261,6 @@ export function reconcileEntryFileGlobs(
 }
 
 export function deleteFileData(db: CodemapDatabase, filePath: string) {
-  deleteSourceFts(db, filePath);
   db.run("DELETE FROM files WHERE path = ?", [filePath]);
 }
 
@@ -1290,7 +1296,6 @@ export function clearFileData(
   filePath: string,
   keptSymbols: readonly number[],
 ): void {
-  deleteSourceFts(db, filePath);
   for (const sql of clearStatements(db)) db.run(sql, [filePath]);
   const kept = JSON.stringify(keptSymbols);
   db.run(
@@ -2083,14 +2088,21 @@ export function updateCallResolutions(
     id: number;
     callee_symbol_id: number | null;
     callee_resolution_kind: string | null;
+    receiver_symbol_id: number | null;
   }[],
 ) {
   batchInsert(
     db,
     calls,
-    "UPDATE calls SET callee_symbol_id = target.column2, callee_resolution_kind = target.column3 FROM (",
-    "(?,?,?)",
-    (c, v) => v.push(c.id, c.callee_symbol_id, c.callee_resolution_kind),
+    "UPDATE calls SET callee_symbol_id = target.column2, callee_resolution_kind = target.column3, receiver_symbol_id = target.column4 FROM (",
+    "(?,?,?,?)",
+    (c, v) =>
+      v.push(
+        c.id,
+        c.callee_symbol_id,
+        c.callee_resolution_kind,
+        c.receiver_symbol_id,
+      ),
     ") AS target WHERE calls.id = target.column1",
   );
 }
@@ -2745,6 +2757,7 @@ export interface TypeHeritageRow {
   child_kind: string;
   child_line_start: number;
   child_scope_local_id?: number;
+  child_class_scope_id?: number;
   relation: "extends" | "implements";
   base_simple_name: string;
   base_qualified_name: string | null;
@@ -2766,11 +2779,11 @@ export function insertTypeHeritage(
     db,
     rows,
     `INSERT INTO type_heritage (
-      child_file_path, child_name, child_kind, child_line_start, child_scope_local_id, relation,
+      child_file_path, child_name, child_kind, child_line_start, child_scope_local_id, child_class_scope_id, relation,
       base_simple_name, base_qualified_name, base_file_path, base_symbol_id,
       resolution_kind, type_args
     )`,
-    "(?,?,?,?,?,?,?,?,?,?,?,?)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.child_file_path,
@@ -2778,6 +2791,7 @@ export function insertTypeHeritage(
         r.child_kind,
         r.child_line_start,
         r.child_scope_local_id ?? 0,
+        r.child_class_scope_id ?? 0,
         r.relation,
         r.base_simple_name,
         r.base_qualified_name,

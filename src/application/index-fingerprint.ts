@@ -432,7 +432,6 @@ export function settingsFingerprint({
   excludeTrackedDirNames,
   skipBundledFiles,
   tsconfigPath,
-  fts5,
 }: ResolvedCodemapConfig): string {
   return hashContent(
     JSON.stringify([
@@ -444,7 +443,6 @@ export function settingsFingerprint({
       tsconfigPath === null || tsconfigPath === NEAREST_TSCONFIG
         ? tsconfigPath
         : relative(root, tsconfigPath),
-      fts5,
     ]),
   );
 }

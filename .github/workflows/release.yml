@@ -168,6 +168,25 @@ jobs:
           echo "gh release upload (installers) failed after 4 tries" >&2
           exit 1
 
+  # `uses: stainless-code/codemap@v0` runs the Action of the newest release.
+  action-tag:
+    name: Move the tag of the Action
+    needs: release
+    if: needs.release.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Move it to this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISHED_PACKAGES: ${{ needs.release.outputs.published-packages }}
+        run: |
+          tag="v$(jq -er '.[0].version | split(".")[0]' <<< "$PUBLISHED_PACKAGES")"
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true ||
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"
+
   # Separate job so a tap failure can never fail or repeat the npm publish
   # above. Only the TAP_GITHUB_TOKEN secret (write access to
   # stainless-code/homebrew-tap) is needed here; without it the update

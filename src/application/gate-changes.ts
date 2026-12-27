@@ -27,7 +27,7 @@ export interface GateSettingChange {
 
 /** The new version, tried on the code of this change. It doesn't count yet. */
 export type GateTrial =
-  | { count: number; max: number; warnings?: string[] }
+  | { count: number; counted?: string; max: number; warnings?: string[] }
   | { error: string };
 
 export type GateChange =
@@ -60,7 +60,6 @@ function countedSettings({ tsconfigPath, ...user }: CodemapUserConfig) {
     excludeDirNames: [config.excludeDirNames, config.excludeTrackedDirNames],
     skipBundledFiles: config.skipBundledFiles,
     tsconfigPath,
-    fts5: config.fts5,
     clones: config.clones,
     churn: config.churn,
     boundaries: config.boundaries,
@@ -127,6 +126,7 @@ function settingsOf(
       recipe.sql.replaceAll("\r\n", "\n"),
       recipe.params,
       recipe.identity,
+      recipe.group,
     ],
   };
 }
@@ -158,9 +158,10 @@ function compareSettings(
 
 export function describeGateCount({
   count,
+  counted = `${count} found`,
   max,
-}: Pick<GateEnvelope["gates"][number], "count" | "max">): string {
-  return `${count} found, your limit is ${max}`;
+}: Pick<GateEnvelope["gates"][number], "count" | "counted" | "max">): string {
+  return `${counted}, your limit is ${max}`;
 }
 
 function describeSetting({ setting, from, to }: GateSettingChange): string {
@@ -175,9 +176,9 @@ function describeTrial(trial: GateTrial | undefined, hasOldSettings: boolean) {
   const how = hasOldSettings ? " (tried with the old settings)" : "";
   if (trial === undefined) return "It counts after the merge.";
   if ("error" in trial) return `It can't run${how}: ${trial.error}`;
-  const { count, max, warnings = [] } = trial;
-  const counted = `It counts after the merge${how}: ${count} found, limit ${max}.`;
-  return [counted, ...warnings].join(" ");
+  const { count, counted = `${count} found`, max, warnings = [] } = trial;
+  const result = `It counts after the merge${how}: ${counted}, limit ${max}.`;
+  return [result, ...warnings].join(" ");
 }
 
 export function describeGateChanges(
