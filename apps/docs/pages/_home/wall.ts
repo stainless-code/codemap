@@ -1,6 +1,6 @@
 /** Draws the wall and answers the keys, the name field and a press on a dot. */
-import type { WallData } from "./callers";
-import { callersCommand, callersText, number, readWall } from "./callers";
+import type { Answer, WallData } from "./callers";
+import { callersCommand, describeAnswer, number, readWall } from "./callers";
 import type { questions } from "./questions";
 
 const OFF = "#1f1f1d";
@@ -242,7 +242,7 @@ function createAnswers(
   const input = find<HTMLInputElement>("[data-find] input");
   const keys = [...panel.querySelectorAll<HTMLElement>("[data-key]")];
   const answers = [...panel.querySelectorAll<HTMLElement>("[data-answer]")];
-  let distances = new Map<number, number>();
+  let shown: Answer | undefined;
   let opening = 0;
 
   function open(key: Key): void {
@@ -265,13 +265,14 @@ function createAnswers(
       .trim();
   }
 
-  function lightCallers(dot: number): ReturnType<typeof wall.ask> {
+  function lightCallers(dot: number): Answer {
     const answer = wall.ask(dot);
     const lights: Lights = new Map(
       answer.own.map((own) => [own, { color: WHITE, delay: 0 }]),
     );
-    distances = answer.callers;
-    for (const [caller, distance] of distances) {
+    shown = answer;
+    const users = answer.uses.dots.map((user) => [user, 1] as const);
+    for (const [caller, distance] of [...users, ...answer.callers]) {
       if (caller >= wall.count) continue;
       lights.set(caller, {
         color: BLUES[Math.min(distance, BLUES.length) - 1]!,
@@ -284,12 +285,11 @@ function createAnswers(
   function askCallers(dot: number, closestTo?: string): void {
     open("uses");
     const answer = lightCallers(dot);
-    const [before, name, after] = callersText(wall, dot, answer);
+    const { number: count, text } = describeAnswer(wall, dot, answer);
+    const [before, name, after] = text;
     const bold = document.createElement("b");
     bold.textContent = name;
-    find("[data-active] [data-number]").textContent = number(
-      answer.callers.size,
-    );
+    find("[data-active] [data-number]").textContent = number(count);
     find("[data-active] [data-text]").replaceChildren(
       before,
       bold,
@@ -326,10 +326,13 @@ function createAnswers(
   canvas.addEventListener("pointermove", (event) => {
     const dot = board.find(event);
     if (dot === undefined) return hideTip();
-    const distance = distances.get(dot);
+    const distance = shown?.callers.get(dot);
+    const isUser = shown?.uses.dots.includes(dot);
     const steps =
       distance === undefined
-        ? ""
+        ? isUser
+          ? "\nuses it without a call"
+          : ""
         : `\n${distance === 1 ? "direct caller" : `caller, ${distance} steps away`}`;
     tip.textContent = `${wall.labels[dot]}\n${wall.files[wall.fileOf[dot]!]}${steps}`;
     tip.hidden = false;
@@ -345,8 +348,10 @@ function createAnswers(
     if (dot !== undefined) askCallers(dot);
   });
 
+  const usersOf = (dot: number): number =>
+    wall.edges[dot]!.size + wall.uses[dot]!.lines;
   const byCallers = [...wall.names.keys()].sort(
-    (a, b) => wall.edges[b]!.length - wall.edges[a]!.length,
+    (a, b) => usersOf(b) - usersOf(a),
   );
   /** The name as typed, else one that starts with it, else one that has it inside. */
   function dotNamed(text: string): number | undefined {
@@ -401,7 +406,7 @@ function createAnswers(
 
   return (question) => {
     if (typeof question === "object") return askName(question.name);
-    distances = new Map();
+    shown = undefined;
     open(question);
     lightAnswer[question]();
     if (question !== "uses") announce();

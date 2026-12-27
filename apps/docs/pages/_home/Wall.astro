@@ -7,13 +7,13 @@
 import { contentHref } from "blume/components/content/base-href.ts";
 import { withBase } from "blume/components/islands/base-path.ts";
 
-import { callersCommand, callersText, number } from "./callers.ts";
+import { callersCommand, describeAnswer, number } from "./callers.ts";
 import { data, opening, start, wall } from "./opening.ts";
 import { questions } from "./questions.ts";
 import dataUrl from "./wall-data.json?url";
 
 const { tests, changes, unused, error } = data.answers;
-const [before, name, after] = callersText(wall, start, opening);
+const first = describeAnswer(wall, start, opening);
 
 const answers = [
   {
@@ -21,8 +21,7 @@ const answers = [
     key: "uses",
     ...questions.uses,
     command: callersCommand(wall, start, opening.callers.size),
-    number: opening.callers.size,
-    text: [before, name, after],
+    ...first,
   },
   {
     key: "tests",
@@ -70,7 +69,7 @@ const answers = [
   <i class="screw"></i><i class="screw"></i><i class="screw"></i><i class="screw"></i>
   <div class="screen">
     <img
-      alt={`A wall of dots. The callers of ${name} are lit.`}
+      alt={`A wall of dots. The callers of ${first.text[1]} are lit.`}
       class="picture"
       height="892"
       loading="lazy"

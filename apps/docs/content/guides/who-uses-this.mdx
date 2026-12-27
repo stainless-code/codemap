@@ -50,6 +50,21 @@ codemap query --recipe find-references --params name=bumpVersion
 
 For a class or an interface, `impact` also lists what extends or implements it.
 
+## Who uses this component?
+
+Nobody calls a React component by its name. So `impact` also lists each use without a call:
+
+```text
+$ codemap impact CompactShapeActions --direction up
+`CompactShapeActions` has no direct caller. It is used without a call in 1 line of 1 file.
+
+Used without a call:
+packages/excalidraw/components/LayerUI.tsx
+  335: <CompactShapeActions
+```
+
+This includes a function that is passed on, as in `onClick={save}`, and a component that loads on demand with React's `lazy`, `next/dynamic` or `@loadable/component`. Codemap doesn't follow such a use. For `const Page = lazy(() => import("./page"))`, ask again for `Page`.
+
 ## Several things have this name
 
 ```bash
@@ -115,7 +130,7 @@ $ codemap impact onMagicframeToolSelect --direction up --depth 1
 
 Read these places before you decide that nobody uses it. When nothing can hide a direct caller, the first line ends with "codemap knows of no missing one". Two more things can hide one, and Codemap names them under "Not checked":
 
-- The function is passed on without a call, as in `onClick={save}`.
+- Code passes on the whole module with the function, as in `use(module)`.
 - A `.vue`, `.svelte`, `.astro` or `.mdx` file imports it. Codemap doesn't read the calls there.
 
 A caller marked `by name` is a guess: only the name fits.

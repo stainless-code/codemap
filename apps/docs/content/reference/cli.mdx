@@ -104,13 +104,14 @@ Who uses a function, class or file, and what it uses itself. Guide: [Who uses th
 The first lines say how many callers there are, how sure that is, and where they are. Then comes each direct caller with the line and the code of its call, code before tests, and the steps behind it by name.
 
 - **Several files with the name** are named with the callers of each, and `--in` picks one.
+- **Uses without a call** come after the direct callers, one row for each line: `<Save />`, a function that is passed on, or a component that `lazy`, `next/dynamic` or `@loadable/component` loads. They are counted on their own and not followed. In JSON they have the `edge` `used_by`, and `summary.uses_without_call` is their number.
 - **For a class or an interface,** the answer also lists what extends or implements it, directly and through others.
 - **A type, an enum or a constant** has no callers. The answer says so and counts the lines that use it.
 - **An old index** is named in the answer, and then no list is called complete.
 
 ### Is the list complete? \{#lookups--graphs\}
 
-"codemap knows of no missing one" is about the direct callers. When something could hide one, the answer names it instead: a call such as `workflowService.delete()` on an object whose class Codemap can't tell, or a function that is passed on without a call.
+"codemap knows of no missing one" is about the direct callers. When something could hide one, the answer names it instead: a call such as `workflowService.delete()` on an object whose class Codemap can't tell, or a line that passes on the whole module of the function.
 
 It can't warn you about two kinds of calls:
 

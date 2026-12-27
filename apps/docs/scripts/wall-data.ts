@@ -5,9 +5,9 @@
  *
  * `<clone>` is a clone of excalidraw at the commit that the page shows, and `<codemap>`
  * the path to the program of the release that answers. The ports 7971 to 7976 have to be
- * free. It asks `codemap impact` twice for every name
- * on the wall, for the direct and for all callers, so it takes 10 to 20 minutes. It writes
- * the file only when the page gets each of these answers right.
+ * free. It asks `codemap impact` twice for every name on the wall, for the direct and for
+ * all callers, so it takes 10 to 20 minutes. It writes the file only when the page gets
+ * each of these answers right.
  *
  * After a new run, check what doesn't come from the file:
  *
@@ -19,10 +19,11 @@
 import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import type { WallData } from "../pages/_home/callers";
-import { callersCommand, readWall } from "../pages/_home/callers";
+import type { Mark, WallData } from "../pages/_home/callers";
+import { callersCommand, readWall, walk } from "../pages/_home/callers";
 import { questions } from "../pages/_home/questions";
 
 const SERVERS = 6;
@@ -60,27 +61,39 @@ interface Dot {
   name: string;
   parent: string | null;
   line: number;
+  end: number;
   exported: number;
 }
-const dots = db
-  .query<Dot, []>(
-    `SELECT id, file_path AS file, name, parent_name AS parent, line_start AS line,
-            is_exported AS exported
-     FROM symbols WHERE kind IN ('function', 'method', 'class', 'getter', 'setter')
-     ORDER BY file_path, line_start, id`,
-  )
-  .all();
+const symbolsWhere = (condition: string): Dot[] =>
+  db
+    .query<Dot, []>(
+      `SELECT id, file_path AS file, name, parent_name AS parent, line_start AS line,
+              line_end AS "end", is_exported AS exported
+       FROM symbols s WHERE ${condition}
+       ORDER BY file_path, line_start, id`,
+    )
+    .all();
+const dots = symbolsWhere(
+  "kind IN ('function', 'method', 'class', 'getter', 'setter')",
+);
+/** Fields of a class that call something, as in `save = debounce(() => send())`. They have no dot. */
+const fields = symbolsWhere(
+  `kind = 'property' AND EXISTS (
+     SELECT 1 FROM calls c
+     WHERE c.file_path = s.file_path AND c.line_start BETWEEN s.line_start AND s.line_end)`,
+);
+const nodes = [...dots, ...fields];
 const files = db
   .query<{ path: string }, []>("SELECT path FROM files ORDER BY path")
   .all()
   .map(({ path }) => path);
 
 const atPlace = new Map(
-  dots.map(({ file, name, line }, i) => [`${file}\0${name}\0${line}`, i]),
+  nodes.map(({ file, name, line }, i) => [`${file}\0${name}\0${line}`, i]),
 );
 const dotAt = (file: string, name: string, line: number): number | undefined =>
   atPlace.get(`${file}\0${name.slice(name.lastIndexOf(".") + 1)}\0${line}`);
-const topLevelOf = new Map(files.map((file, i) => [file, dots.length + i]));
+const topLevelOf = new Map(files.map((file, i) => [file, nodes.length + i]));
 
 // ---------------------------------------------------------------- the callers --
 
@@ -95,23 +108,35 @@ interface Match {
 interface Impact {
   matches: Match[];
   summary: { nodes: number; terminated_by: string };
+  warning?: string;
+  note?: string;
+  not_checked?: object;
 }
+const isUse = ({ edge }: Match): boolean => edge === "used_by";
+/** The rest are uses, and what extends or implements a class. */
+const isCaller = ({ edge }: Match): boolean =>
+  !["used_by", "extended_by", "implemented_by"].includes(edge);
 const callerOf = ({ file_path, name, line_start }: Match): number => {
   const caller =
     name === "<module>"
       ? topLevelOf.get(file_path)
       : atPlace.get(`${file_path}\0${name}\0${line_start}`);
-  if (caller === undefined) throw new Error(`no dot: ${file_path} ${name}`);
+  if (caller === undefined)
+    throw new Error(`unknown caller: ${file_path} ${name}`);
   return caller;
 };
 
-/** The dots of one question: those with the same name in the same file. */
+/** The functions and fields of one question: those with the same name in the same file. */
 const groups = [
   ...Map.groupBy(
-    dots.keys(),
-    (i) => `${dots[i]!.file}\0${dots[i]!.name}`,
+    nodes.keys(),
+    (i) => `${nodes[i]!.file}\0${nodes[i]!.name}`,
   ).values(),
 ];
+const groupOf = new Map(
+  groups.flatMap((own) => own.map((dot) => [dot, own] as const)),
+);
+const dotsIn = Map.groupBy(dots.keys(), (dot) => dots[dot]!.file);
 const inOneFile = new Set(
   db
     .query<{ name: string }, []>(
@@ -121,17 +146,39 @@ const inOneFile = new Set(
     .map(({ name }) => name),
 );
 
-const answers = new Map<number, { direct: Match[]; all: Impact }>();
+interface Answers {
+  direct: Match[];
+  callers: Match[];
+  uses: Match[];
+  mayMiss: boolean;
+}
+const answers = new Map<number, Answers>();
+/** The index is complete by now. Without this, the servers wait for each other to check it. */
+const config = join(tmpdir(), "codemap-wall.json");
+writeFileSync(config, JSON.stringify({ autoIndex: false }));
 async function askAll(port: number, waiting: number[][]): Promise<void> {
   const server = Bun.spawn(
-    [program!, "serve", "--port", String(port), "--no-watch"],
+    [
+      program!,
+      "serve",
+      "--port",
+      String(port),
+      "--no-watch",
+      "--config",
+      config,
+    ],
     { cwd: clone, stdout: "ignore", stderr: "ignore" },
   );
+  process.on("exit", () => server.kill());
   const post = async (body: object): Promise<Impact> => {
     const response = await fetch(`http://127.0.0.1:${port}/tool/impact`, {
       method: "POST",
       body: JSON.stringify(body),
     });
+    if (response.status === 503) {
+      await Bun.sleep(1000);
+      return post(body);
+    }
     if (!response.ok) throw new Error(await response.text());
     return (await response.json()) as Impact;
   };
@@ -143,19 +190,27 @@ async function askAll(port: number, waiting: number[][]): Promise<void> {
       await Bun.sleep(100);
     }
     for (let own = waiting.pop(); own; own = waiting.pop()) {
-      const { name, file } = dots[own[0]!]!;
+      const { name, file } = nodes[own[0]!]!;
       const question = {
         target: name,
         ...(inOneFile.has(name) ? {} : { in: file }),
         direction: "up",
         limit: 2000,
+        format: "json",
       };
       const direct = await post({ ...question, depth: 1 });
       const all = await post({ ...question, depth: 0 });
       if (all.summary.terminated_by === "limit") {
         throw new Error(`${name} has more callers than the page asks for`);
       }
-      answers.set(own[0]!, { direct: direct.matches, all });
+      answers.set(own[0]!, {
+        direct: direct.matches.filter(isCaller),
+        callers: all.matches.filter(isCaller),
+        uses: all.matches.filter(isUse),
+        mayMiss:
+          all.summary.terminated_by === "callers_may_be_missing" ||
+          Boolean(all.warning ?? all.note ?? all.not_checked),
+      });
       if (answers.size % 500 === 0) {
         console.log(`${answers.size} of ${groups.length} names`);
       }
@@ -180,7 +235,7 @@ const calls = db
      FROM calls WHERE callee_symbol_id IS NOT NULL`,
   )
   .all();
-const byId = new Map(dots.map(({ id }, i) => [id, i]));
+const byId = new Map(nodes.map(({ id }, i) => [id, i]));
 const callersInIndex = new Map<number, Map<number, boolean>>();
 for (const { file, from, to, creates } of calls) {
   const callee = byId.get(to);
@@ -191,12 +246,12 @@ for (const { file, from, to, creates } of calls) {
   callersInIndex.set(callee, known);
 }
 
-/** For each dot its direct callers, and whether the list of callers ends there. */
-const direct: Map<number, boolean>[] = dots.map(() => new Map());
+/** For each function and field its callers, first as `impact` gives them for itself. */
+const edges: Map<number, Mark>[] = nodes.map(() => new Map());
 for (const own of groups) {
   const answer = answers.get(own[0]!)!;
   const notFollowed = new Set(
-    answer.all.matches
+    answer.callers
       .filter((match) => match.depth === 1 && match.not_followed)
       .map(callerOf),
   );
@@ -208,29 +263,44 @@ for (const own of groups) {
         !known?.has(caller) &&
         own.some((other) => callersInIndex.get(other)?.has(caller));
       if (isOfAnother) continue;
-      const isEnd = match.edge === "created_by" || notFollowed.has(caller);
-      direct[callee]!.set(caller, isEnd);
+      const mark =
+        match.edge === "created_by" ? "+" : notFollowed.has(caller) ? "." : "";
+      edges[callee]!.set(caller, mark);
     }
     for (const other of own) {
       const creates = known?.get(other);
       if (other !== callee && creates !== undefined) {
-        direct[callee]!.set(other, creates);
+        edges[callee]!.set(other, creates ? "+" : "");
       }
     }
   }
 }
 
-/** Callers that are in the answer for the function itself and in no answer that goes through it. */
-const onlyDirect = dots.map(() => new Set<number>());
+/** The answers that go through a node, with the distances in them. */
+const goesThrough = nodes.map((): Map<number, number>[] => []);
 for (const own of groups) {
-  const { matches } = answers.get(own[0]!)!.all;
-  const listed = new Set([...own, ...matches.map(callerOf)]);
-  for (const match of matches) {
+  const { callers } = answers.get(own[0]!)!;
+  const distances = new Map([
+    ...own.map((node) => [node, 0] as const),
+    ...callers.map((match) => [callerOf(match), match.depth] as const),
+  ]);
+  for (const match of callers) {
     if (match.edge === "created_by" || match.not_followed) continue;
-    const callee = callerOf(match);
-    for (const caller of direct[callee]?.keys() ?? []) {
-      if (!listed.has(caller)) onlyDirect[callee]!.add(caller);
-    }
+    goesThrough[callerOf(match)]?.push(distances);
+  }
+}
+// `impact` finds more callers for the function itself than on a way through it. A caller
+// that most ways don't have right behind the function counts only for the function itself.
+for (const [callee, callers] of edges.entries()) {
+  const ways = goesThrough[callee]!;
+  for (const [caller, mark] of callers) {
+    const without = ways.filter(
+      (distances) =>
+        (distances.get(caller) ?? Infinity) > distances.get(callee)! + 1,
+    );
+    if (without.length <= ways.length / 2) continue;
+    if (mark === "") callers.set(caller, "!");
+    if (mark === "+") callers.set(caller, "*");
   }
 }
 
@@ -281,10 +351,30 @@ const [{ file_path, line_start, symbol }] = hits as [(typeof hits)[0]];
 
 const mayMissCallers = new Map(
   groups.flatMap((own) => {
-    const { terminated_by } = answers.get(own[0]!)!.all.summary;
-    return own.map((dot) => [dot, terminated_by !== "exhausted"] as const);
+    const { mayMiss } = answers.get(own[0]!)!;
+    return own.map((dot) => [dot, mayMiss] as const);
   }),
 );
+/** The innermost function of the wall around a line. */
+const around = (file: string, line: number): number | undefined =>
+  dotsIn
+    .get(file)
+    ?.filter((dot) => dots[dot]!.line <= line && line <= dots[dot]!.end)
+    .toSorted((a, b) => dots[b]!.line - dots[a]!.line)[0];
+const usesOf = (dot: number): string => {
+  const own = groupOf.get(dot)!;
+  const { uses } = answers.get(own[0]!)!;
+  const users = uses
+    .map((use) => around(use.file_path, use.line_start!))
+    .filter(isDot)
+    .filter((user) => !own.includes(user));
+  return uses.length === 0
+    ? ""
+    : [
+        uses.length,
+        ...[...new Set(users)].map((user) => user.toString(36)),
+      ].join(" ");
+};
 const data: WallData = {
   commit: run("git", ["rev-parse", "--short=7", "HEAD"]).trim(),
   codemap: run(program, ["--version"]).trim(),
@@ -301,18 +391,16 @@ const data: WallData = {
         (inOneFile.has(name) ? 0 : 1) + (mayMissCallers.get(i) ? 2 : 0),
     )
     .join(""),
-  callers: direct
-    .map((callers, callee) =>
+  callers: edges
+    .map((callers) =>
       [...callers]
-        .sort(([a], [b]) => a - b)
-        .map(([caller, isEnd]) => {
-          const mark = isEnd ? "." : onlyDirect[callee]!.has(caller) ? "!" : "";
-          return caller.toString(36) + mark;
-        })
+        .toSorted(([a], [b]) => a - b)
+        .map(([caller, mark]) => caller.toString(36) + mark)
         .join(" "),
     )
     .join(","),
-  distances: {},
+  uses: dots.map((_, dot) => usesOf(dot)).join(","),
+  corrections: {},
   answers: {
     tests: {
       files: tests.length,
@@ -344,29 +432,43 @@ const data: WallData = {
 
 // ------------------------------------------------------------------ the check --
 
-const wall = readWall(data);
-const wrong: string[] = [];
-let corrected = 0;
-for (const own of groups) {
-  const { matches, summary } = answers.get(own[0]!)!.all;
-  const right = new Map(matches.map((match) => [callerOf(match), match.depth]));
-  const { callers } = wall.ask(own[0]!);
-  const isSame =
-    callers.size === summary.nodes &&
-    [...right.keys()].every((caller) => callers.has(caller));
-  if (!isSame) wrong.push(callersCommand(wall, own[0]!, summary.nodes));
-  const distances = [...right].filter(
-    ([caller, distance]) => callers.get(caller) !== distance,
+const asked = groups.filter(([first]) => first! < dots.length);
+const rightCallers = (own: number[]): Map<number, number> =>
+  new Map(
+    answers
+      .get(own[0]!)!
+      .callers.filter(({ edge, depth }) => edge !== "created_by" || depth > 1)
+      .map((match) => [callerOf(match), match.depth]),
   );
-  if (distances.length > 0) {
-    data.distances[own[0]!] = distances;
-    corrected++;
-  }
+for (const own of asked) {
+  const right = rightCallers(own);
+  const walked = walk(edges, own);
+  const corrections = [
+    ...[...right].filter(([caller, steps]) => walked.get(caller) !== steps),
+    ...[...walked.keys()]
+      .filter((caller) => !right.has(caller))
+      .map((caller): [number, number] => [caller, 0]),
+  ];
+  if (corrections.length > 0) data.corrections[own[0]!] = corrections;
 }
+
+const wall = readWall(data);
+const wrong = asked.filter((own) => {
+  const right = rightCallers(own);
+  const { callers } = wall.ask(own[0]!);
+  return (
+    callers.size !== right.size ||
+    [...right].some(([caller, steps]) => callers.get(caller) !== steps)
+  );
+});
 console.log(
-  `${groups.length} names of ${dots.length} functions: ${wrong.length} with other callers, ${corrected} with corrected distances`,
+  `${asked.length} names of ${dots.length} functions: ${wrong.length} differ from impact, ${Object.keys(data.corrections).length} need corrections`,
 );
-if (wrong.length > 0) throw new Error(wrong.slice(0, 20).join("\n"));
+if (wrong.length > 0) {
+  throw new Error(
+    wrong.map((own) => callersCommand(wall, own[0]!, 0)).join("\n"),
+  );
+}
 writeFileSync(
   join(import.meta.dirname, "../pages/_home/wall-data.json"),
   `${JSON.stringify(data)}\n`,

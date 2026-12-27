@@ -165,10 +165,11 @@ function checkWall(): void {
     ...changes.addedDots,
     ...unused.dots,
     ...error.dots,
+    ...wall.uses.flatMap((uses) => uses.dots),
   ];
   const callers = [
-    ...wall.edges.flatMap((edges) => edges.map(({ from }) => from)),
-    ...Object.values(data.distances).flatMap((list) =>
+    ...wall.edges.flatMap((callers) => [...callers.keys()]),
+    ...Object.values(data.corrections).flatMap((list) =>
       list.map(([from]) => from),
     ),
   ];
@@ -178,10 +179,11 @@ function checkWall(): void {
     [wall.names.length === dots, "one name per function"],
     [/^[0-3]+$/.test(data.flags), "only the flags 0 to 3"],
     [data.flags.length === dots, "one flag per function"],
-    [wall.edges.length === dots, "one list of callers per function"],
+    [wall.edges.length >= dots, "one list of callers per function"],
+    [wall.uses.length === dots, "one entry about uses per function"],
     [
-      callers.every(isIn(dots + data.files.length)),
-      "only callers that are a function or a file of the wall",
+      callers.every(isIn(wall.edges.length + data.files.length)),
+      "only callers that are in the list or a file",
     ],
     [lit.every(isIn(dots)), "only lit dots that are on the wall"],
     [opening.callers.size > 0, "callers for the first answer"],

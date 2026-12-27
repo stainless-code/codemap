@@ -44,9 +44,10 @@ A row is the proof, and below it the sentences as they stand in the text. `…` 
   - The callers of … are lit.
   - … dots, one for each function and class of excalidraw.
   - the … functions called
-  - … on this wall
-  - the top level of … …
-  - , directly or through others…
+  - … directly and … through others.
+  - Outside of functions, so without a dot:
+  - Lines that use it without a call:
+  - without a call, such as <X />.…
   - There may be …, and the answer lists where to look.
 - [`state-dir.test.ts`](../src/application/state-dir.test.ts) "DB name is 'index.db'"
   - The index is one file in your project.
