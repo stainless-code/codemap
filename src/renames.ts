@@ -66,8 +66,8 @@ export const REMOVED_TABLE_HINTS: ReadonlyMap<string, string> = new Map([
 
 export const REMOVED_COLUMN_HINTS: ReadonlyMap<string, string> = new Map([
   [
-    "type_name",
-    `\`symbols.value_type\` has the type as JSON. What \`type_name = 'Repo'\` found, \`value_type IN ('"Repo"', '["Repo","new"]')\` finds`,
+    "symbols.type_name",
+    '`value_type` has the type as JSON: `"Repo"` for `x: Repo`, `["Repo","new"]` for `new Repo()`, `["db",".Repo","new"]` for `new db.Repo()`. For a function it is what the function returns',
   ],
 ]);
 

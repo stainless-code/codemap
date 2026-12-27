@@ -92,10 +92,14 @@ export function enrichQueryError(
     if (missing[1]!.toLowerCase() === "table")
       return `${message}.${didYouMean(name, tables)} Use \`codemap schema\` to list tables.`;
     const column = name.split(".").at(-1)!;
-    const replacement = REMOVED_COLUMN_HINTS.get(column.toLowerCase());
-    if (replacement !== undefined)
-      return `${message}. This column was removed: ${replacement}.`;
     const referenced = new Set(sqlSources(sql).map(({ table }) => table));
+    for (const table of referenced) {
+      const replacement = REMOVED_COLUMN_HINTS.get(
+        `${table}.${column.toLowerCase()}`,
+      );
+      if (replacement !== undefined)
+        return `${message}. This column was removed: ${replacement}.`;
+    }
     const sourceTables = tables.filter((table) =>
       referenced.has(table.toLowerCase()),
     );

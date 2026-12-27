@@ -38,8 +38,14 @@ const cases = [
   },
   {
     name: "removed column",
-    sql: "SELECT s.type_name FROM symbols s",
-    hint: `value_type IN ('"Repo"', '["Repo","new"]')`,
+    sql: "SELECT s.TYPE_NAME FROM symbols s",
+    hint: "This column was removed: `value_type`",
+    built: true,
+  },
+  {
+    name: "name of a removed column in another table",
+    sql: "SELECT type_name FROM files",
+    hint: "type_name. Use `codemap schema` to list columns.",
     built: true,
   },
   {
