@@ -312,6 +312,14 @@ details blume-toc ul {
   }
 }
 
+/* And in the answer, the name you asked for. See asked-names.ts. */
+@media screen {
+  ::highlight(asked) {
+    color: #7ea0ff;
+    text-shadow: 0 0 10px rgb(59 108 246 / 0.9);
+  }
+}
+
 /* As in a terminal, a long line goes on in the next one, here with an indent. */
 .prose
   pre:is(

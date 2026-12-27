@@ -242,6 +242,11 @@ const clickScript = `(()=>{const dr=()=>{const h=document.querySelector("[data-b
 </header>
 <script is:inline set:html={clickScript} />
 {transparent && <script is:inline set:html={transparentScript} />}
+<script>
+  import { lightAskedNames } from "./asked-names.ts";
+
+  document.addEventListener("astro:page-load", lightAskedNames);
+</script>
 
 <style is:global>
   /* Clear over the paper at the top, filled once content is under it. Without scroll
