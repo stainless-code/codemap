@@ -14,4 +14,6 @@
 
 - `explore` takes `--in <path>` (`in`), shows the source of the asked names first, and says when a name has no definition.
 - `explore --kind` filters the neighbours. To see one kind of definition, use `show --kind`.
+- `explore` cuts a very long definition to leave room for its neighbours. For `App` in Excalidraw, the source was one character.
+- **`codemap apply --rows` refuses `--commit`, `--force` and `--max-passes`**, as MCP and HTTP do. Until now it ignored the last two. Commit rows with `git commit` after the run.
 - The JavaScript API is unchanged.

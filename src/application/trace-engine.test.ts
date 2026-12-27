@@ -156,6 +156,44 @@ describe("composeExploreResult", () => {
     ]);
   });
 
+  it("cuts a definition that is too long, and leaves room for the next", () => {
+    const line = '  say("\\t", "\\n");\n';
+    const long = `export function foo() {\n${line.repeat(10_000)}}`;
+    const short = "export function bar() {}";
+    writeFileSync(join(benchDir, "src/a.ts"), `${long}\n${short}\n`);
+    const db = openDb();
+    try {
+      createTables(db);
+      db.run(
+        `INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
+         VALUES ('src/a.ts', 'h1', 1, 10003, 'typescript', 1, 1)`,
+      );
+      db.run(
+        `INSERT INTO symbols (name, kind, file_path, line_start, line_end, signature)
+         VALUES ('foo', 'function', 'src/a.ts', 1, 10002, 'foo()'),
+                ('bar', 'function', 'src/a.ts', 10003, 10003, 'bar()')`,
+      );
+    } finally {
+      closeDb(db);
+    }
+    const answer = composeExploreResult({
+      root: benchDir,
+      names: ["foo", "bar"],
+      budgetChars: 20_000,
+    });
+    const [foo, bar] = answer.snippets;
+    expect(foo).toMatchObject({ name: "foo", source_truncated: true });
+    expect(long).toStartWith(foo!.source!);
+    expect(JSON.stringify(foo).length).toBeGreaterThan(9_950);
+    expect(JSON.stringify(foo).length).toBeLessThanOrEqual(10_000);
+    expect(bar).toMatchObject({ name: "bar", source: short });
+    expect(bar).not.toHaveProperty("source_truncated");
+    expect(answer.truncation).toMatchObject({
+      snippets: true,
+      message: expect.stringContaining("1 of 2 whole snippets"),
+    });
+  });
+
   it("keeps to the definitions in one place", () => {
     seedHomonymGraph();
     const helper = (inPath?: string) => {
@@ -180,15 +218,23 @@ describe("composeExploreResult", () => {
 
   it("says which name has no definition", () => {
     seedCallGraph();
-    const warning = (names: string[], inPath?: string) =>
-      composeExploreResult({ root: benchDir, names, inPath }).warning;
+    const warning = (names: string[]) =>
+      composeExploreResult({ root: benchDir, names }).warning;
     expect(warning(["foo"])).toBeUndefined();
     expect(warning(["foo", "nope", "gone"])).toBe(
       'No definition of "nope", "gone" in the index.',
     );
-    expect(warning(["foo"], "src/b.ts")).toBe(
-      'No definition of "foo" in src/b.ts.',
-    );
+    expect(
+      composeExploreResult({
+        root: benchDir,
+        names: ["foo"],
+        inPath: "src/b.ts",
+      }),
+    ).toMatchObject({
+      rows: [],
+      snippets: [],
+      warning: 'No definition of "foo" in src/b.ts.',
+    });
   });
 });
 

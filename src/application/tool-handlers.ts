@@ -30,6 +30,7 @@ import { answerActions } from "./answer-notes";
 import type { AnswerNotes } from "./answer-notes";
 import { applyRowsArraySchema } from "./apply-row-schema";
 import {
+  applyInputError,
   ApplyRunError,
   gitCommitAfterApplyIfEligible,
   runApplyFromRecipe,
@@ -1810,15 +1811,6 @@ function assertApplyTransportConsent(
   return undefined;
 }
 
-const RECIPE_ONLY_APPLY_ARGS = [
-  "recipe",
-  "params",
-  "force",
-  "until_empty",
-  "max_passes",
-  "commit_message",
-] as const satisfies (keyof ApplyArgs)[];
-
 function runApply(
   args: ApplyArgs,
   projectRoot: string,
@@ -1826,22 +1818,11 @@ function runApply(
 ): Promise<ApplyRunResult> {
   const { recipe, rows } = args;
   if (rows !== undefined) {
-    const misplaced = RECIPE_ONLY_APPLY_ARGS.filter(
-      (name) => args[name] !== undefined,
-    );
-    if (misplaced.length > 0) {
-      throw new ApplyRunError(
-        `codemap apply: rows can't be combined with ${misplaced.join(", ")}.`,
-      );
-    }
     return runApplyFromRows({ projectRoot, rows, dryRun });
-  }
-  if (recipe === undefined) {
-    throw new ApplyRunError("codemap apply: pass recipe or rows.");
   }
   const run = {
     projectRoot,
-    recipeId: recipe,
+    recipeId: recipe!,
     params: args.params,
     dryRun,
     force: args.force === true,
@@ -1858,6 +1839,8 @@ export async function handleApply(
   root: string,
 ): Promise<ToolResult> {
   try {
+    const inputError = applyInputError(args, "arguments");
+    if (inputError !== undefined) return err(inputError);
     const dryRun = args.dry_run === true;
     const consentErr = assertApplyTransportConsent(dryRun, args.yes);
     if (consentErr !== undefined) return err(consentErr);

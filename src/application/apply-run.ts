@@ -255,11 +255,41 @@ function checkRenameRun(
   };
 }
 
+const RECIPE_ONLY_FLAGS = {
+  recipe: "<recipe-id>",
+  params: "--params",
+  force: "--force",
+  until_empty: "--until-empty",
+  max_passes: "--max-passes",
+  commit_message: "--commit",
+} as const;
+
+type RecipeOnlyArg = keyof typeof RECIPE_ONLY_FLAGS;
+
+export function applyInputError(
+  given: { [name in RecipeOnlyArg | "rows"]?: unknown },
+  spelling: "arguments" | "flags",
+): string | undefined {
+  const names = Object.keys(RECIPE_ONLY_FLAGS) as RecipeOnlyArg[];
+  const [rows, spell] =
+    spelling === "flags"
+      ? ["--rows", (name: RecipeOnlyArg) => RECIPE_ONLY_FLAGS[name]]
+      : ["rows", (name: RecipeOnlyArg) => name];
+  if (given.rows === undefined) {
+    return given.recipe === undefined
+      ? `codemap apply: pass ${spell("recipe")} or ${rows}.`
+      : undefined;
+  }
+  const misplaced = names.filter((name) => given[name] !== undefined);
+  return misplaced.length === 0
+    ? undefined
+    : `codemap apply: ${rows} can't be combined with ${misplaced.map(spell).join(", ")}.`;
+}
+
 export interface ApplyFromRowsOpts {
   projectRoot: string;
   rows: Record<string, unknown>[];
   dryRun: boolean;
-  commitMessage?: string;
 }
 
 export async function runApplyFromRows(
@@ -269,21 +299,15 @@ export async function runApplyFromRows(
   if (rowsError !== undefined) {
     throw new ApplyRunError(`codemap apply: invalid apply rows — ${rowsError}`);
   }
-  const beforeWrite =
-    opts.commitMessage === undefined
-      ? undefined
-      : commitBeforeWrite(opts.projectRoot, opts.dryRun);
   const databasePath = getDatabasePath();
   if (databasePath !== ":memory:" && !existsSync(databasePath)) {
-    return { payload: applyDiffPayload({ ...opts, beforeWrite }) };
+    return { payload: applyDiffPayload(opts) };
   }
   return readPreparedQuery(
     () => {
       const db = openReadonlyDb();
       try {
-        return db.transaction(() =>
-          applyWithIndex({ ...opts, beforeWrite }, db),
-        )();
+        return db.transaction(() => applyWithIndex(opts, db))();
       } finally {
         closeDb(db, { readonly: true });
       }

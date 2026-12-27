@@ -4,6 +4,7 @@ import { findWalkedImpact } from "./impact-engine";
 import type { ImpactNode } from "./impact-engine";
 import {
   applySourceCharBudget,
+  cutToJsonLength,
   resolveEffectiveAnswerBudget,
   resolveEffectiveSnippetBudget,
   takeWithinBudget,
@@ -480,16 +481,16 @@ function uniqueDefinitions(matches: readonly SymbolMatch[]): SymbolMatch[] {
   return [...byPlace.values()];
 }
 
-/** Whole snippets that fit; the first one is cut when it doesn't. */
-function takeSnippets(
-  snippets: SnippetMatch[],
-  budget: number,
-): SnippetMatch[] {
-  const { items, chars } = takeWithinBudget(snippets, budget);
-  const [first] = items;
-  if (first === undefined || chars <= budget) return items;
-  const overhead = chars - (first.source?.length ?? 0);
-  return applySourceCharBudget([first], Math.max(1, budget - overhead)).items;
+function takeSnippets(snippets: SnippetMatch[], room: number): SnippetMatch[] {
+  const [first, ...others] = snippets;
+  if (first?.source === undefined || JSON.stringify(first).length < room) {
+    return takeWithinBudget(snippets, room).items;
+  }
+  const cut = { ...first, source: "", source_truncated: true };
+  const roomForFirst = room / 2 - JSON.stringify(cut).length;
+  cut.source = cutToJsonLength(first.source, roomForFirst);
+  if (cut.source === "") return [];
+  return takeWithinBudget([cut, ...others], room).items;
 }
 
 interface CutList {
