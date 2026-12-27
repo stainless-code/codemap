@@ -15,7 +15,7 @@ apps/web/modules/event-types/components/EventTypeWebWrapper.tsx
   35: () => import("@calcom/features/eventtypes/components/dialogs/ManagedEventDialog")
 ```
 
-- **What counts:** `<Save />`, also under another name or as `<ui.Save />`, a function that is passed on (`list.map(save)`), and a component that loads on demand. For a default export, codemap knows React's `lazy`, `next/dynamic` and `@loadable/component`. `import("./x").then((m) => m.Save)` counts everywhere.
+- **What counts:** `<Save />`, also under another name or as `<ui.Save />`, a function that is passed on (`list.map(save)`), and a component that loads on demand. For a default export, codemap knows React's `lazy`, `next/dynamic` and `@loadable/component` (not with `resolveComponent`, which can pick another export). `import("./x").then((m) => m.Save)` counts everywhere.
 - **A wrapper of your own** around `import()` stays under `Not checked`, because codemap can't tell what it takes from the file. Every line is named there now, not only the first.
 - **`impact` doesn't follow a use.** For `const Page = lazy(() => import("./page"))`, ask for `Page` to see who shows it.
 - **`changes`** counts such a default export as used in that file, and no longer as "unknown in 1 file that takes the whole module".

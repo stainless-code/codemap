@@ -646,6 +646,37 @@ describe("extractFileData", () => {
       expect(expr?.in_async_fn).toBe(0);
     });
 
+    it.each([
+      ['lazy(() => import("./x"));', "lazy"],
+      [
+        'React.lazy(async () => { return await import("./x"); });',
+        "React.lazy",
+      ],
+      [
+        'dynamic<Props>(function () { return import("./x"); }, { ssr: false });',
+        "dynamic",
+      ],
+      [
+        'loadable(() => import("./x"), { fallback, resolveComponent: (m) => m.X });',
+        null,
+      ],
+      ['loadable(() => import("./x"), { resolveComponent });', null],
+      ['loadable(() => import("./x"), options);', null],
+      ['loadable(() => import("./x"), { ...options });', null],
+      ['lazy(() => import("./x").then(pick));', null],
+      ['lazy(() => { track(); return import("./x"); });', null],
+      ['lazy(() => retry(() => import("./x")));', "retry"],
+      ['lazy(import("./x"));', null],
+      ['import("./x");', null],
+    ])(
+      "records to which call a callback returns it: %s",
+      (code, returned_to) => {
+        expect(
+          extractFileData("/proj/x.ts", code, "x.ts").dynamicImports,
+        ).toMatchObject([{ source_text: "./x", returned_to }]);
+      },
+    );
+
     it("records a joined path like a template", () => {
       const sourceOf = (path: string) =>
         extractFileData("/proj/x.ts", `import(${path});`, "x.ts")

@@ -3,6 +3,7 @@ import type {
   AssignmentTargetMaybeDefault,
   AssignmentTargetRest,
   BindingPattern,
+  BindingProperty,
   BindingRestElement,
   Expression,
   MemberExpression,
@@ -18,7 +19,7 @@ import type {
   TSTypeName,
 } from "oxc-parser";
 
-import { keyInBrackets, textInBrackets } from "./member-key";
+import { keyInBrackets, quotedKey, textInBrackets } from "./member-key";
 import type { MemberKey } from "./member-key";
 import { identifierEnd, offsetToLine } from "./offsets";
 import { unwrapTypes } from "./symbols";
@@ -69,6 +70,11 @@ function objectOfType(type: TSType | undefined): Named | undefined {
     : undefined;
 }
 
+function patternKey({ key, computed }: BindingProperty): MemberKey | undefined {
+  if (!computed && key.type === "Identifier") return key;
+  return key.type === "PrivateIdentifier" ? undefined : quotedKey(key);
+}
+
 export const referencesExtractor: TierExtractor = {
   tierId: "references",
   register(visitor, ctx) {
@@ -85,6 +91,7 @@ export const referencesExtractor: TierExtractor = {
         .map(({ local_name }) => local_name),
     );
     const takenMembers = new Map<number, string>();
+    const takenPatterns = new Set<ObjectPattern>();
     const unindexed = trackUnindexedNames(ctx);
 
     // External: oxc represents the entity name of extends/implements as an expression.
@@ -269,6 +276,7 @@ export const referencesExtractor: TierExtractor = {
         const { id, init } = node;
         if (id.type === "ObjectPattern" && init) {
           markTaken(init, () => keysOf(id));
+          if (takenMembers.has(init.start)) takenPatterns.add(id);
         }
       },
       ...(moduleObjects.size > 0 && {
@@ -276,6 +284,14 @@ export const referencesExtractor: TierExtractor = {
         TSAsExpression: markTypedLiteral,
         TSSatisfiesExpression: markTypedLiteral,
       }),
+      ObjectPattern(node: VisitorNode<"ObjectPattern">) {
+        if (takenPatterns.has(node)) return;
+        for (const property of node.properties) {
+          if (property.type !== "Property" || property.shorthand) continue;
+          const key = patternKey(property);
+          if (key) pushRef(key.name, key.start, key.end, "member", 0);
+        }
+      },
       ForOfStatement: markLoopWrites,
       ForInStatement: markLoopWrites,
       AssignmentPattern(node: VisitorNode<"AssignmentPattern">) {
