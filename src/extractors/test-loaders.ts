@@ -37,16 +37,8 @@ export const isPromiseOfTestLoad = ({ callee }: CallExpression): boolean =>
   callee.property.type === "Identifier" &&
   callee.property.name.startsWith("import");
 
-export function originalOfMock(
-  call: CallExpression,
-): { path: string; start: number } | undefined {
-  const [module, factory] = argumentsOf(call, ["mock", "doMock"]);
+export function pathOfMock(call: CallExpression): string | undefined {
+  const [module] = argumentsOf(call, ["mock", "doMock"]);
   const path = module?.type === "ImportExpression" ? module.source : module;
-  const isFunction =
-    factory?.type === "ArrowFunctionExpression" ||
-    factory?.type === "FunctionExpression";
-  const original = isFunction ? factory.params[0] : factory;
-  return isPath(path) && original && original.type !== "ObjectExpression"
-    ? { path: path.value, start: original.start }
-    : undefined;
+  return isPath(path) ? path.value : undefined;
 }
