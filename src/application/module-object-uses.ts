@@ -324,7 +324,8 @@ const LOCAL_REFERENCES_SQL = `
   SELECT r.id, r.file_path, r.name, r.line_start, r.column_start,
          IIF(r.kind = 'type', 'type', 'value') AS space,
          NOT ${NOT_CLOSING_TAG_SQL} AS is_closing_tag,
-         json_extract(wanted.value, '$[2]') AS local_symbol_id, r.taken_members
+         json_extract(wanted.value, '$[2]') AS local_symbol_id,
+         NULLIF(r.taken_members, '[]') AS taken_members
   FROM json_each(?) wanted
   CROSS JOIN "references" r ON r.name = json_extract(wanted.value, '$[1]')
     AND r.file_path = json_extract(wanted.value, '$[0]') AND r.kind != 'member' AND r.is_write = 0

@@ -176,3 +176,29 @@ describe("a property in brackets", () => {
     expect(members(code)).toEqual(expected);
   });
 });
+
+describe("what the code takes out of an object in another way than x.name", () => {
+  it.each<[string, string | undefined]>([
+    ["const { a, b: c } = x;", '["a","b"]'],
+    ['x["a"];', '["a"]'],
+    ["x\n  .a;", '["a"]'],
+    ["(x as any).a;", '["a"]'],
+    ['spyOn(x, "a");', '["a"]'],
+    ["type T = typeof x;", "[]"],
+    ['typeof x === "object";', "[]"],
+    ["Object.keys(x);", "[]"],
+    ["for (const key in x) {}", "[]"],
+    ['"a" in x;', "[]"],
+    ["export { x as y };", "[]"],
+    ["x.a;", undefined],
+    ["x[key];", undefined],
+    ["const { a, ...others } = x;", undefined],
+    ["use(x);", undefined],
+    ["use({ ...x });", undefined],
+    ["Object.values(x);", undefined],
+  ])("%s", (code, taken) => {
+    const { references } = extractFileData("/x.ts", code, "x.ts");
+    const [object] = references.filter(({ name }) => name === "x");
+    expect(object?.taken_members).toBe(taken);
+  });
+});

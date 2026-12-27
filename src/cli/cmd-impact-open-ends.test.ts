@@ -143,7 +143,7 @@ export const lock = toLock();`,
   "routes.ts": `export const routes = { visit() {} };
 export const others = { leave() {}, names: {} };
 export class Tour { static guide() {} }`,
-  "all-routes.ts": `import * as all from "./routes";
+  "all-routes.tsx": `import * as all from "./routes";
 import { others, routes, Tour } from "./routes";
 export function eachRoute() {
   Object.values(routes).forEach((show: any) => show());
@@ -152,8 +152,20 @@ export function eachRoute() {
   )) show();
 }
 export const copy = Object.assign({}, routes);
-export const names = [Object.keys(routes), Object.values(others.names)];
-export const lists = Object.values(copy).concat(routes, others);
+register(routes);
+export const app = [{ methods: routes }, { ...routes }, routes];
+export const Shown = () => <Router routes={routes} {...routes} />;
+export { others as again };
+export type Routes = typeof others;
+export const { names } = others;
+if (typeof others === "object") Object.keys(others);
+others?.names;
+others["names"];
+for (const key in others) others.names[key];
+others
+  .names;
+export const made = create({ skip() {} });
+register(made);
 export const guides = Object.values(Tour);`,
 
   "plugin.ts": "export function boot() {}\nexport function halt() {}",
@@ -277,7 +289,8 @@ describe("impact says that nothing is left out", () => {
   });
 
   it.each([
-    ["an object of which only another part is read as a list", "leave"],
+    ["an object of which only another part is used", "leave"],
+    ["an object that only a call gets, not what it returns", "skip"],
     ["a static method, which no list of a class has", "guide"],
     ["a function that is only called, beside a module of the run time", "halt"],
   ])("for %s", async (_, name) => {
@@ -288,15 +301,15 @@ describe("impact says that nothing is left out", () => {
 });
 
 describe("impact says in another word what it could not check", () => {
-  it("names each line that reads the object as a list or copies it", async () => {
+  it("names each line that hands on the object as a whole", async () => {
     const { note, not_checked } = await up("visit");
     expect(not_checked).toEqual({
       module_passed_on: [
-        { name: "visit", uses: 3, places: ["all-routes.ts:4,6,9"] },
+        { name: "visit", uses: 6, places: ["all-routes.tsx:4,6,9,10,11,12"] },
       ],
     });
     expect(note).toBe(
-      "No missing caller was found, but the whole module or object with `visit` is passed on in 3 lines, first all-routes.ts:4 (`not_checked`).",
+      "No missing caller was found, but the whole module or object with `visit` is passed on in 6 lines, first all-routes.tsx:4 (`not_checked`).",
     );
   });
 

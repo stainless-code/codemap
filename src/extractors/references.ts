@@ -61,6 +61,12 @@ function argumentsOf(
     : [];
 }
 
+const isObjectKeys = (callee: Expression): boolean =>
+  callee.type === "MemberExpression" &&
+  callee.object.type === "Identifier" &&
+  callee.object.name === "Object" &&
+  memberName(callee)?.name === "keys";
+
 function objectOfType(type: TSType | undefined): Named | undefined {
   if (type?.type === "TSTypeQuery") return type.exprName;
   return type?.type === "TSTypeReference" &&
@@ -108,12 +114,17 @@ export const referencesExtractor: TierExtractor = {
       object: Named,
       membersOf: () => readonly (string | undefined)[],
     ): void {
-      if (object.type !== "Identifier" || !moduleObjects.has(object.name)) {
-        return;
-      }
+      if (object.type !== "Identifier") return;
       const members = membersOf();
       if (members.includes(undefined)) return;
       takenMembers.set(object.start, JSON.stringify(members));
+    }
+    function markNothingTaken(...objects: readonly { type: string }[]): void {
+      for (const object of objects as readonly Named[]) {
+        if (object.type === "Identifier" && !moduleObjects.has(object.name)) {
+          takenMembers.set(object.start, "[]");
+        }
+      }
     }
     function markTypedLiteral({
       expression,
@@ -132,6 +143,11 @@ export const referencesExtractor: TierExtractor = {
       }
     }
     function markMember(node: MemberExpression): void {
+      const { type, end } = node.object;
+      if (type === "MemberExpression") return;
+      if (type === "Identifier" && node.property.start === end + 1) {
+        if (!node.computed) return;
+      }
       const [mocked] = argumentsOf("mocked", node.object);
       const object = mocked ?? unwrapTypes(node.object);
       const nextTo = object.end + (node.optional ? "?." : ".").length;
@@ -265,6 +281,13 @@ export const referencesExtractor: TierExtractor = {
       },
       UnaryExpression(node: VisitorNode<"UnaryExpression">) {
         if (node.operator === "delete") markPatternWrites(node.argument, false);
+        if (node.operator === "typeof") markNothingTaken(node.argument);
+      },
+      BinaryExpression(node: VisitorNode<"BinaryExpression">) {
+        if (node.operator === "in") markNothingTaken(node.right);
+      },
+      ExportSpecifier(node: VisitorNode<"ExportSpecifier">) {
+        markNothingTaken(node.local);
       },
       VariableDeclarator(node: VisitorNode<"VariableDeclarator">) {
         if (node.id.type === "Identifier") {
@@ -276,11 +299,16 @@ export const referencesExtractor: TierExtractor = {
         const { id, init } = node;
         if (id.type === "ObjectPattern" && init) {
           markTaken(init, () => keysOf(id));
-          if (takenMembers.has(init.start)) takenPatterns.add(id);
+          if (init.type === "Identifier" && moduleObjects.has(init.name)) {
+            if (takenMembers.has(init.start)) takenPatterns.add(id);
+          }
         }
       },
+      CallExpression(node: VisitorNode<"CallExpression">) {
+        markSpy(node);
+        if (isObjectKeys(node.callee)) markNothingTaken(...node.arguments);
+      },
       ...(moduleObjects.size > 0 && {
-        CallExpression: markSpy,
         TSAsExpression: markTypedLiteral,
         TSSatisfiesExpression: markTypedLiteral,
       }),
@@ -293,7 +321,10 @@ export const referencesExtractor: TierExtractor = {
         }
       },
       ForOfStatement: markLoopWrites,
-      ForInStatement: markLoopWrites,
+      ForInStatement(node: VisitorNode<"ForInStatement">) {
+        markLoopWrites(node);
+        markNothingTaken(node.right);
+      },
       AssignmentPattern(node: VisitorNode<"AssignmentPattern">) {
         if (node.left?.type === "Identifier") {
           writePositions.add(node.left.start);
@@ -403,6 +434,7 @@ export const referencesExtractor: TierExtractor = {
         let root = node.exprName;
         while (root.type === "TSQualifiedName") root = root.left;
         if (root.type === "Identifier") lookupSpaces.set(root.start, "value");
+        markNothingTaken(node.exprName);
       },
       TSImportType(node: VisitorNode<"TSImportType">) {
         if (node.qualifier?.type === "Identifier") {
@@ -446,7 +478,7 @@ export const referencesExtractor: TierExtractor = {
         }
       },
       MemberExpression(node: VisitorNode<"MemberExpression">) {
-        if (moduleObjects.size > 0) markMember(node);
+        markMember(node);
         const p = memberName(node);
         if (!p) return;
         const isOptional = node.optional ? 1 : 0;

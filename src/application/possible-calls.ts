@@ -155,16 +155,15 @@ const OBJECTS_AROUND_SQL = `
   FROM json_each(?) step
   CROSS JOIN json_each(step.value, '$.ids') id
   CROSS JOIN symbols s ON s.id = id.value
+  CROSS JOIN scopes own ON own.file_path = s.file_path AND own.local_id = s.scope_local_id
   CROSS JOIN symbols object ON object.file_path = s.file_path
     AND object.kind IN ('const', 'let', 'var', 'namespace')
-    AND object.line_start <= s.line_start AND object.line_end >= s.line_end`;
+    AND object.line_start <= s.line_start AND object.line_end >= s.line_end
+    AND object.scope_local_id = own.parent_local_id
+    -- In \`const app = create({ save() {} })\` the function isn't in \`app\`.
+    AND json_type(object.value_type) IS NOT 'array'`;
 
-const isBeforeMemberSql = (reference: string): string => `EXISTS (
-      SELECT 1 FROM "references" m
-      WHERE m.file_path = ${reference}.file_path AND m.line_start = ${reference}.line_start
-        AND m.column_start = ${reference}.column_end + 1 AND m.kind = 'member')`;
-
-const READ_AS_LIST_SQL = `
+const OBJECTS_PASSED_ON_SQL = `
   WITH uses(object, reference_id) AS (
     SELECT value, b.reference_id
     FROM json_each(?) CROSS JOIN bindings b ON b.resolved_symbol_id = value
@@ -173,18 +172,13 @@ const READ_AS_LIST_SQL = `
   )
   SELECT DISTINCT u.object, r.file_path, r.line_start
   FROM uses u
-  CROSS JOIN "references" r ON r.id = u.reference_id AND r.is_write = 0
-  CROSS JOIN calls c ON c.file_path = r.file_path
-    AND c.callee_name IN ('Object.assign', 'Object.entries', 'Object.values')
-    AND (c.line_start, c.column_start) < (r.line_start, r.column_start)
-  WHERE NOT ${isBeforeMemberSql("r")}
+  CROSS JOIN "references" r ON r.id = u.reference_id
+  WHERE r.kind IN ('value', 'member') AND r.is_write = 0 AND r.taken_members IS NULL
     AND NOT EXISTS (
-      SELECT 1 FROM "references" earlier
-      WHERE earlier.file_path = r.file_path AND earlier.kind != 'type'
-        AND earlier.line_start BETWEEN c.line_start AND r.line_start
-        AND (earlier.line_start, earlier.column_start) > (c.line_start, c.column_start)
-        AND (earlier.line_start, earlier.column_start) < (r.line_start, r.column_start)
-        AND NOT ${isBeforeMemberSql("earlier")})`;
+      SELECT 1 FROM "references" next
+      WHERE next.file_path = r.file_path AND next.line_start = r.line_start
+        AND next.column_start = r.column_end + 1 + next.is_optional_member)
+    AND ${NOT_IMPORT_OR_EXPORT_SQL}`;
 
 const LINES_OF_CALLS_SQL = `
   SELECT DISTINCT c.callee_symbol_id AS symbol_id, c.file_path, c.line_start
@@ -696,13 +690,13 @@ function findUsesThroughModule(
   const symbolIds = [...stepOf.keys()];
   const objects = findObjectsAround(db, steps, isAsked);
   const all = findModuleObjectUses(db, [...symbolIds, ...objects.keys()]);
-  const readAsList = findObjectsReadAsList(db, objects, all.uses);
+  const objectsPassedOn = findObjectsPassedOn(db, objects, all.uses);
   const isOfStep = ({ symbol_id }: Use) => stepOf.has(symbol_id);
   const found = {
     uses: all.uses.filter(isOfStep),
     unclear: all.unclear.filter(isOfStep),
   };
-  if (found.uses.length + found.unclear.length + readAsList.length === 0) {
+  if (found.uses.length + found.unclear.length + objectsPassedOn.length === 0) {
     return { uses: [], unclear: [], openCalls: [], references: [] };
   }
   const withStep = <Place extends Use>(place: Place) => ({
@@ -730,7 +724,7 @@ function findUsesThroughModule(
     ...linesOfCalls,
     ...[...knownUses, ...uses].map(lineOf),
   ]);
-  const unclear = [...found.unclear.map(withStep), ...readAsList].filter(
+  const unclear = [...found.unclear.map(withStep), ...objectsPassedOn].filter(
     (place) => !seen.has(lineOf(place)),
   );
   const openCalls = found.uses.map(withStep).flatMap((use) => {
@@ -762,14 +756,14 @@ function findObjectsAround(
   return found;
 }
 
-function findObjectsReadAsList(
+function findObjectsPassedOn(
   db: CodemapDatabase,
   stepsOfObject: ReadonlyMap<number, readonly number[]>,
   usesThroughModule: readonly NamedUse[],
 ): StepUse[] {
   if (stepsOfObject.size === 0) return [];
   return db
-    .query<Omit<StepUse, "step"> & { object: number }>(READ_AS_LIST_SQL)
+    .query<Omit<StepUse, "step"> & { object: number }>(OBJECTS_PASSED_ON_SQL)
     .all(
       JSON.stringify([...stepsOfObject.keys()]),
       JSON.stringify(
