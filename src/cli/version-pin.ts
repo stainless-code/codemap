@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
+import { isatty } from "node:tty";
 
 import { STDIO_PARENT_POLL_MS } from "../application/session-lifecycle";
 import {
@@ -544,7 +545,8 @@ function delegateToPinned(
       stdio: "inherit",
       env: { ...process.env, [PIN_ENV]: "1" },
     });
-    const isTty = process.stdin.isTTY === true || process.stdout.isTTY === true;
+    // External: in Node, `process.stdin` makes a pipe non-blocking, also for the child that reads it.
+    const isTty = isatty(0) || isatty(1);
     const signals: NodeJS.Signals[] = ["SIGINT", "SIGTERM"];
     if (process.platform !== "win32") signals.push("SIGHUP", "SIGQUIT");
     const forwarders: [NodeJS.Signals, () => void][] = [];

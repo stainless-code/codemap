@@ -1,7 +1,8 @@
 import { expect, it } from "bun:test";
-import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 
 import { tempDirs } from "../test-helpers/temp-dirs";
 
@@ -42,6 +43,22 @@ it("writes one comment from files and stdin", () => {
   ]);
   expect(stdout).toContain("- `src/new.ts`");
 });
+
+const DIST = join(import.meta.dir, "../../dist/index.mjs");
+
+it.skipIf(!existsSync(DIST) || Bun.which("node") === null)(
+  "waits in Node for a report that comes late",
+  async () => {
+    const child = spawn("node", [DIST, "pr-comment", "-"]);
+    setTimeout(() => child.stdin.end(GATES), 1500);
+    const [stdout, stderr] = await Promise.all([
+      text(child.stdout),
+      text(child.stderr),
+    ]);
+    expect(stderr).toBe("");
+    expect(stdout).toContain("- `src/new.ts`");
+  },
+);
 
 it("prints the comment and whether it is empty with --json", () => {
   const { stdout } = prComment(["--json", "gates.json"]);

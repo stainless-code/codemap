@@ -1,4 +1,5 @@
-import { readFileSync, readSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { isatty } from "node:tty";
 import { parseArgs } from "node:util";
 
 import { renderReports } from "../application/pr-comment-engine";
@@ -61,35 +62,18 @@ export function runPrCommentCmd(args: string[]): void {
 }
 
 function readReport(path: string): unknown {
-  if (path === "-" && process.stdin.isTTY) {
+  const isStdin = path === "-";
+  // External: in Node, `process.stdin` makes a pipe non-blocking, and then a late input reads as an error.
+  if (isStdin && isatty(0)) {
     throw new Error("- reads a report from stdin, but nothing is piped to it.");
   }
-  const text = path === "-" ? readStdinSync() : readFileSync(path, "utf8");
+  const text = readFileSync(isStdin ? 0 : path, "utf8");
   try {
     return JSON.parse(text);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(
-      `${path === "-" ? "stdin" : path} isn't valid JSON: ${reason}`,
-      { cause: error },
-    );
+    throw new Error(`${isStdin ? "stdin" : path} isn't valid JSON: ${reason}`, {
+      cause: error,
+    });
   }
-}
-
-/** External: Bun + Node fd-0 reads can EAGAIN on a TTY; loop until EOF. */
-function readStdinSync(): string {
-  const chunks: Buffer[] = [];
-  const buffer = Buffer.alloc(4096);
-  // eslint-disable-next-line no-constant-condition -- loop until EOF
-  while (true) {
-    let n: number;
-    try {
-      n = readSync(0, buffer, 0, buffer.length, null);
-    } catch {
-      break;
-    }
-    if (n === 0) break;
-    chunks.push(Buffer.from(buffer.slice(0, n)));
-  }
-  return Buffer.concat(chunks).toString("utf8");
 }
