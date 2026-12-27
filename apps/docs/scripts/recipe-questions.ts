@@ -54,7 +54,6 @@ export const recipeGroups: Group[] = [
       },
       "unused-imports": {
         question: "Which imported names does a file not use?",
-        note: "The rows are edits: `codemap apply unused-imports` removes them.",
       },
       "package-mismatches": {
         question: "Which packages are unused, or used and not declared?",

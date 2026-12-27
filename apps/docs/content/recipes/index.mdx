@@ -255,7 +255,9 @@ codemap query --recipe unused-imports --params in_file=src/bench/stale-multi-imp
 | `in_file` | Optional file_path prefix filter. |
 | `include_type_only` | When true, include unused `import type { … }` specifiers. Default: `false`. |
 
-The rows are edits: `codemap apply unused-imports` removes them. [All about `unused-imports`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/unused-imports.md)
+To write the edits: `codemap apply unused-imports --params in_file=src/bench/stale-multi-import --yes --force`
+
+[All about `unused-imports`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/unused-imports.md)
 
 ### Which packages are unused, or used and not declared? \{#package-mismatches\}
 
@@ -904,6 +906,8 @@ codemap query --recipe rename-preview --params old=usePermissions,new=useAccess,
 | `define_in` | When set, anchor `target_symbols` to the definition file (exact `symbols.file_path`). `call_rows` require binding resolution to that symbol — homonym-safe. Distinct from `in_file` (output row prefix only). |
 | `define_line` | With `define_in`, the line of the name in the definition that is meant, when the file has several. |
 
+To write the edits: `codemap apply rename-preview --params old=usePermissions,new=useAccess,kind=function --yes`
+
 `codemap rename <old> <new>` is shorter. [Rename](/guides/rename) [All about `rename-preview`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/rename-preview.md)
 
 ### Replace a deprecated name with another one \{#migrate-deprecated\}
@@ -924,6 +928,8 @@ codemap query --recipe migrate-deprecated --params symbol=now,replacement=Date.n
 | `replacement` | Required. New name (`clock`) or path (`Date.now`). |
 | `in_file` | Optional file_path prefix filter on output rows. |
 | `require_deprecated` | When true (default), the symbol must have @deprecated in its doc comment. |
+
+To write the edits: `codemap apply migrate-deprecated --params symbol=now,replacement=Date.now --yes --force`
 
 [All about `migrate-deprecated`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/migrate-deprecated.md)
 
@@ -946,6 +952,8 @@ codemap query --recipe migrate-import-source --params 'old_source=~/api/client,n
 | `new_source` | Required. Replacement import source path. |
 | `in_file` | Optional file_path prefix filter. |
 
+To write the edits: `codemap apply migrate-import-source --params 'old_source=~/api/client,new_source=~/api/client-v2' --yes`
+
 [All about `migrate-import-source`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/migrate-import-source.md)
 
 ### Rename a prop of a component \{#migrate-jsx-prop\}
@@ -967,6 +975,8 @@ codemap query --recipe migrate-jsx-prop --params old_name=data-id,new_name=data-
 | `new_name` | Required. New attribute name. |
 | `in_file` | Optional file_path prefix filter. |
 | `component_name` | Optional filter on the tag name as written (`article`, `Sidebar.Tab`). |
+
+To write the edits: `codemap apply migrate-jsx-prop --params old_name=data-id,new_name=data-testid,in_file=src/components/shop/ProductCard --yes --force`
 
 [All about `migrate-jsx-prop`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/migrate-jsx-prop.md)
 

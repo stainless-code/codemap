@@ -30,7 +30,6 @@ import { withGeneratedParts } from "./generated";
 /** Pages from before the rework (#775): their problems are warnings. Take a page out as soon as it has none. */
 const NOT_REWRITTEN = new Set([
   "/concepts/index-lifecycle",
-  "/concepts/schema-overview",
   "/guides/config",
   "/guides/programmatic",
   "/reference/api",

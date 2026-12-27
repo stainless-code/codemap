@@ -1,9 +1,13 @@
+import { Database } from "bun:sqlite";
 /** The parts of pages that come from other files, between `{/* generated: name *\/}` and `{/* end *\/}`. */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { loadAllRecipes } from "../../../src/application/recipes-loader";
+import { createTables } from "../../../src/db";
 import { recipeGroups } from "./recipe-questions";
+import { tableGroups } from "./table-notes";
+import type { Table } from "./table-notes";
 
 const root = join(import.meta.dirname, "../../..");
 const FILES = "https://github.com/stainless-code/codemap/blob/main/templates";
@@ -85,20 +89,20 @@ function recipeText(
   const pairs = Object.entries(params).map(
     ([name, value]) => `${name}=${String(value)}`,
   );
-  const command = [
-    `codemap query --recipe ${recipe.id}`,
-    ...(pairs.length > 0 ? [`--params ${quote(pairs.join(","))}`] : []),
-  ].join(" ");
+  const args = pairs.length > 0 ? ` --params ${quote(pairs.join(","))}` : "";
+  const isSafe = recipe.actions?.some((action) => action.auto_fixable);
+  const write = `To write the edits: \`codemap apply ${recipe.id}${args} --yes${isSafe ? "" : " --force"}\``;
   const details = `[All about \`${recipe.id}\`](${FILES}/recipes/${recipe.id}.md)`;
   return [
     `### ${question} \\{#${recipe.id}\\}`,
-    `\`\`\`bash\n${command}\n\`\`\``,
+    `\`\`\`bash\ncodemap query --recipe ${recipe.id}${args}\n\`\`\``,
     `\`\`\`json\n${rowText(row)}\n\`\`\``,
     ...(recipe.params?.length
       ? [
           `| Parameter | Meaning |\n| --- | --- |\n${recipe.params.map(paramText).join("\n")}`,
         ]
       : []),
+    ...("before_pattern" in row ? [write] : []),
     note ? `${note} ${details}` : details,
   ].join("\n\n");
 }
@@ -130,7 +134,64 @@ const measured = (): string =>
     .map(({ id }) => `[\`${id}\`](/recipes#${id})`)
     .join(", ");
 
-const parts: Record<string, () => string> = { catalog, measured };
+/** Columns of every table and view, as the program creates them. */
+function readColumns(): Map<string, string[]> {
+  const db = new Database(":memory:");
+  createTables(db as unknown as Parameters<typeof createTables>[0]);
+  const rows = db
+    .query(
+      `SELECT t.name AS "table", c.name AS "column"
+       FROM sqlite_master t, pragma_table_info(t.name) c
+       WHERE t.type IN ('table', 'view') AND t.name NOT LIKE 'sqlite_%'
+       ORDER BY t.name, c.cid`,
+    )
+    .all() as { table: string; column: string }[];
+  const columns = new Map<string, string[]>();
+  for (const { table, column } of rows) {
+    columns.set(table, [...(columns.get(table) ?? []), column]);
+  }
+  return columns;
+}
+
+function tableText(name: string, table: Table, columns: string[]): string {
+  const notes = Object.entries(table.columns ?? {});
+  const gone = notes.filter(([column]) => !columns.includes(column));
+  if (gone.length > 0) {
+    throw new Error(`table-notes.ts: ${name} has no column ${gone[0]![0]}`);
+  }
+  return [
+    `### ${name}`,
+    table.holds,
+    `Columns: ${columns.map((column) => `\`${column}\``).join(", ")}`,
+    ...(notes.length > 0
+      ? [
+          `| Column | Meaning |\n| --- | --- |\n${notes.map(([column, text]) => `| \`${column}\` | ${cell(text)} |`).join("\n")}`,
+        ]
+      : []),
+  ].join("\n\n");
+}
+
+function tables(): string {
+  const columns = readColumns();
+  const told = tableGroups.flatMap((group) => Object.keys(group.tables));
+  const missing = [...columns.keys()].filter((name) => !told.includes(name));
+  const gone = told.filter((name) => !columns.has(name));
+  if (missing.length + gone.length > 0) {
+    throw new Error(
+      `table-notes.ts doesn't name: ${missing.join(", ") || "-"}; and names tables that are gone: ${gone.join(", ") || "-"}`,
+    );
+  }
+  return tableGroups
+    .flatMap((group) => [
+      `## ${group.title}`,
+      ...Object.entries(group.tables).map(([name, table]) =>
+        tableText(name, table, columns.get(name)!),
+      ),
+    ])
+    .join("\n\n");
+}
+
+const parts: Record<string, () => string> = { catalog, measured, tables };
 
 /** The page with its generated parts as they are now. */
 export function withGeneratedParts(text: string): string {

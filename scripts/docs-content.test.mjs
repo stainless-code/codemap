@@ -7,6 +7,7 @@ import {
   linksIn,
   nextVersion,
   proseProblems,
+  referenceProblems,
   runnerProblems,
   versionProblems,
 } from "../apps/docs/scripts/content-rules.ts";
@@ -167,4 +168,57 @@ it("works out the next version from the changesets", () => {
   expect(next("patch")).toBe("0.15.3");
   expect(next("patch", "minor")).toBe("0.16.0");
   expect(next("minor", "major")).toBe("1.0.0");
+});
+
+describe("the page of all commands", () => {
+  const help = (...options) =>
+    ["Usage: …", ...options.map((option) => `  ${option}  Text`)].join("\n");
+  const problems = (body) =>
+    referenceProblems(page({ body }), {
+      help: help("--full"),
+      commands: new Map([
+        ["impact", help("--depth <N>", "--help, -h")],
+        ["deprecated", help()],
+        ["version", help()],
+      ]),
+      recipes: [],
+    });
+  const complete =
+    "`codemap version`\n\n## codemap\n--full --with-clones\n\n## impact\n--depth\n\n## Others\n`codemap deprecated`";
+
+  it("accepts a page with every command and option", () => {
+    expect(problems(complete)).toEqual([]);
+  });
+
+  it("finds a missing option, command and short name", () => {
+    expect(problems(complete.replace("--depth", "--deep"))).toEqual([
+      "impact doesn't name --depth",
+    ]);
+    expect(problems(complete.replace("## impact", "## other"))).toEqual([
+      "no heading for the command impact",
+    ]);
+    expect(problems(complete.replace("codemap deprecated", ""))).toHaveLength(
+      1,
+    );
+  });
+});
+
+describe("parts of a page that come from elsewhere", () => {
+  it("leaves the tables of a generated part to the recipe files", () => {
+    const table = "| `a` | a — b |";
+    const part = `{/* generated: catalog */}\n${table}\n{/* end */}`;
+    expect(proseProblems(page({ body: table }))).toHaveLength(1);
+    expect(proseProblems(page({ body: part }))).toEqual([]);
+    expect(
+      proseProblems(page({ body: part.replace(table, "a — b") })),
+    ).toHaveLength(1);
+  });
+
+  it("knows a recipe that the page itself shows", () => {
+    const body = (file) =>
+      `Save it as \`${file}\`:\n\n\`\`\`bash\ncodemap query --recipe long-files\n\`\`\``;
+    const check = (file) => commandProblems(page({ body: body(file) }), cli);
+    expect(check(".codemap/recipes/long-files.sql")).toEqual([]);
+    expect(check(".codemap/recipes/other.sql")).toHaveLength(1);
+  });
 });
