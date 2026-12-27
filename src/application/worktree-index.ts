@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, renameSync } from "node:fs";
+import { existsSync, lstatSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import type { ResolvedCodemapConfig } from "../config";
@@ -87,15 +87,16 @@ function findWorktreeIndexes({
   root,
   databasePath,
 }: ResolvedCodemapConfig): string[] {
-  const ownTop = findGitTop(root);
   const place = projectRelativePathFromResolved(root, databasePath);
-  if (ownTop === undefined || place === null) return [];
+  if (findGitTop(root) === undefined || place === null) return [];
   const { stdout } = runGit(root, ["worktree", "list", "--porcelain"]);
   return [...stdout.matchAll(/^worktree (.+)$/gm)]
     .map(([, top]) => canonicalFsPath(top!))
-    .filter((top) => top !== canonicalFsPath(ownTop))
     .map((top) => ({ top, path: join(top, projectRepoPrefix(root), place) }))
-    .filter(({ top, path }) => isOwnIndexIn(top, path))
+    .filter(
+      ({ top, path }) =>
+        isOwnIndexIn(top, path) && !isSameFile(path, databasePath),
+    )
     .map(({ path }) => path);
 }
 
@@ -105,6 +106,14 @@ function isOwnIndexIn(worktree: string, databasePath: string): boolean {
     isWithinProjectRoot(worktree, canonicalFsPath(databasePath)) &&
     ["", "-wal", "-shm"].every((end) => isOwnPlainFile(databasePath + end))
   );
+}
+
+/** External: on Windows, Git can spell a folder in another way than the user (`c:\\` or `RUNNER~1`). */
+function isSameFile(path: string, other: string): boolean {
+  const [one, two] = [path, other].map((file) =>
+    statSync(file, { bigint: true, throwIfNoEntry: false }),
+  );
+  return one !== undefined && one.ino === two?.ino && one.dev === two.dev;
 }
 
 function isOwnPlainFile(path: string): boolean {

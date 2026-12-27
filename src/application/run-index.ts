@@ -32,6 +32,7 @@ import { refreshInstalledPackages } from "./declared-packages";
 import { readGitTree } from "./git-tree";
 import { isFinishedIndex } from "./index-copy";
 import {
+  hasIndexTables,
   META_COVERAGE_STATE,
   beginPartialCoverage,
   markFullCoverage,
@@ -279,11 +280,22 @@ export function indexProject(
   });
 }
 
+function holdsRecordings(db: CodemapDatabase): boolean {
+  return (
+    hasIndexTables(db) &&
+    db
+      .query(
+        "SELECT 1 FROM query_baselines UNION ALL SELECT 1 FROM coverage LIMIT 1",
+      )
+      .get() != null
+  );
+}
+
 function openIndexToUpdateLocked(
   config: ResolvedCodemapConfig,
 ): CodemapDatabase {
   const db = openDb();
-  if (config.ephemeral || isFinishedIndex(db)) return db;
+  if (config.ephemeral || isFinishedIndex(db) || holdsRecordings(db)) return db;
   closeDb(db, { readonly: true });
   startFromWorktreeIndexLocked(config);
   return openDb();

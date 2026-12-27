@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -132,7 +133,7 @@ function addWorktree(ref = "HEAD"): string {
 }
 
 const indexOf = (project: string): string =>
-  join(canonicalFsPath(project), ".codemap", "index.db");
+  join(realpathSync.native(project), ".codemap", "index.db");
 
 const manyFiles = (text: string, count: number): Record<string, string> =>
   Object.fromEntries(
@@ -503,6 +504,31 @@ describe("the first index of a new worktree", () => {
       expect(messages).toEqual([]);
     },
   );
+});
+
+it("an unfinished index with a saved baseline is not replaced by a copy", async () => {
+  commit(WORKSPACE_FILES);
+  const worktree = addWorktree();
+  use(worktree);
+  await indexProject({ mode: "files", files: ["app/use.ts"], quiet: true });
+  withIndex((db) =>
+    upsertQueryBaseline(db, {
+      name: "saved",
+      recipe_id: null,
+      sql: "SELECT 1",
+      rows_json: "[]",
+      row_count: 0,
+      git_ref: null,
+      created_at: 1,
+    }),
+  );
+  await indexAsSource();
+  messages = [];
+
+  const { isCopied, rows } = await expectRowsOfFullIndex(worktree);
+  expect(isCopied).toBe(false);
+  expect(rows.query_baselines).toHaveLength(1);
+  expect(messages).toEqual([]);
 });
 
 describe("a project folder that was copied or moved with its index", () => {
