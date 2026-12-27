@@ -548,6 +548,7 @@ export function createTables(db: CodemapDatabase) {
       resolved_path TEXT,
       in_async_fn INTEGER NOT NULL DEFAULT 0,
       scope_local_id INTEGER NOT NULL DEFAULT 0,
+      returned_to TEXT,
       type_taken TEXT
     ) STRICT;
 
@@ -985,9 +986,9 @@ built_in(path) AS (
     CROSS JOIN exports e ON e.file_path = s.file_path AND e.is_re_export = 0
       AND COALESCE(e.re_export_imported_name, e.name) = s.name
     CROSS JOIN imports i ON i.resolved_path = e.file_path
+    CROSS JOIN import_only_files f ON f.path = i.file_path
     CROSS JOIN import_specifiers p ON p.import_id = i.id
       AND (p.imported_name = e.name OR p.kind = 'namespace')
-    CROSS JOIN import_only_files f ON f.path = i.file_path
     WHERE s.is_exported = 1 AND s.scope_local_id = 0
     UNION ALL
     SELECT s.id, i.file_path,
@@ -998,9 +999,9 @@ built_in(path) AS (
     CROSS JOIN re_export_chains r ON r.to_file = s.file_path
       AND (r.to_name = s.name OR s.is_default_export = 1 AND r.to_name = 'default')
     CROSS JOIN imports i ON i.resolved_path = r.from_file
+    CROSS JOIN import_only_files f ON f.path = i.file_path
     CROSS JOIN import_specifiers p ON p.import_id = i.id
       AND (p.imported_name = r.from_name OR p.kind = 'namespace')
-    CROSS JOIN import_only_files f ON f.path = i.file_path
     WHERE s.is_exported = 1 AND s.scope_local_id = 0;
   `);
 }
@@ -2208,6 +2209,7 @@ export interface DynamicImportRow {
   resolved_path: string | null;
   in_async_fn: number;
   scope_local_id: number;
+  returned_to: string | null;
   type_taken: string | null;
 }
 
@@ -2218,8 +2220,8 @@ export function insertDynamicImports(
   batchInsert(
     db,
     rows,
-    "INSERT INTO dynamic_imports (file_path, line_start, column_start, source_kind, source_text, resolved_path, in_async_fn, scope_local_id, type_taken)",
-    "(?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO dynamic_imports (file_path, line_start, column_start, source_kind, source_text, resolved_path, in_async_fn, scope_local_id, returned_to, type_taken)",
+    "(?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.file_path,
@@ -2230,6 +2232,7 @@ export function insertDynamicImports(
         r.resolved_path,
         r.in_async_fn,
         r.scope_local_id,
+        r.returned_to,
         r.type_taken,
       ),
   );

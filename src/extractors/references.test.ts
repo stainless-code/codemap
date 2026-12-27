@@ -116,6 +116,30 @@ it("reads the name in a computed key, but not in a plain one", () => {
   expect(references.map(({ name }) => name)).toEqual(["f", "computed"]);
 });
 
+it.each<[string, string[]]>([
+  ["const { stop: end } = job;", ["stop"]],
+  ["({ stop: end } = job);", ["stop"]],
+  ["for (const { stop: end = null } of jobs) end();", ["stop"]],
+  ["function run({ job: { stop: end } }) {}", ["job", "stop"]],
+  ['const { "stop": end, ["go"]: start } = job;', ["stop", "go"]],
+  ["const { stop, [key]: other, ...rest } = job;", []],
+  ['import * as job from "./job";\nconst { stop: end } = job;', []],
+])(
+  "reads the member that a pattern takes under a new name: %s",
+  (code, keys) => {
+    const lines = code.split("\n");
+    expect(
+      extractFileData("/x.ts", code, "x.ts")
+        .references.filter(({ kind }) => kind === "member")
+        .map((row) => [
+          row.name,
+          lines[row.line_start - 1]!.slice(row.column_start, row.column_end),
+          row.is_write,
+        ]),
+    ).toEqual(keys.map((key) => [key, key, 0]));
+  },
+);
+
 describe("a property in brackets", () => {
   const members = (code: string) =>
     extractFileData("/x.ts", code, "x.ts")
@@ -132,7 +156,13 @@ describe("a property in brackets", () => {
     ["x[`run`];", [["run", "run", "read"]]],
     ['x?.["run"];', [["run", "run", "read", "optional"]]],
     ['x["run"] = 1;', [["run", "run", "write"]]],
-    ['({ a: x["run"] } = y);', [["run", "run", "write"]]],
+    [
+      '({ a: x["run"] } = y);',
+      [
+        ["a", "a", "read"],
+        ["run", "run", "write"],
+      ],
+    ],
     [
       'delete x["run"];',
       [

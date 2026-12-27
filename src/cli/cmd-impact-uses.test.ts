@@ -92,6 +92,11 @@ export function beside() {}`,
   "alone/load.tsx": `import { lazy } from "react";
 export const LazyPanel = lazy(() => import("./panel"));`,
 
+  "picked/panel.tsx": `export function Panel() { return null; }
+export default function Whole() { return null; }`,
+  "picked/load.tsx": `import loadable from "@loadable/component";
+export const Lazy = loadable(() => import("./panel"), { resolveComponent: (m) => m.Panel });`,
+
   "names/total.ts": `export function total() {}
 export const handlers = [total];`,
   "names/local.ts": `export function local(items) {
@@ -294,6 +299,28 @@ describe("a default export that loads on demand", () => {
     ]);
     const rows = JSON.parse(out) as { name: string }[];
     expect(rows.map(({ name }) => name)).toEqual(["beside"]);
+  });
+
+  it("isn't the only one that loadable can pick", async () => {
+    for (const name of ["Panel", "Whole"]) {
+      expect((await ask(name)).not_checked?.module_passed_on).toEqual([
+        { name, uses: 1, places: ["picked/load.tsx:2"] },
+      ]);
+    }
+    for (const recipe of [
+      "unimported-exports",
+      "exported-functions-without-callers",
+    ]) {
+      const { out } = await project.run([
+        "query",
+        "--json",
+        "--recipe",
+        recipe,
+        "--params",
+        "path_prefix=picked/panel",
+      ]);
+      expect(JSON.parse(out)).toEqual([]);
+    }
   });
 
   it("stays a place to look at when something else takes the module", async () => {

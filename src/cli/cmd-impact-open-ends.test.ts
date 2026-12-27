@@ -97,6 +97,25 @@ function requires() { required(); }`,
   "renamed.ts": `import { pack as wrapUp } from "@acme/own";
 export function renamed() { wrapUp(); }`,
 
+  "object.ts": 'import * as store from "./kept";\nexport default store;',
+  "kept.ts": "export function keeps() {}",
+  "button.ts": `import api from "./object";
+export function pressed() { return api.keeps(); }`,
+  "requires-as.js": `const { keeps: renamed } = require("./kept");
+exports.kept = function kept() { return renamed(); };`,
+
+  "job.ts": "export class Job { stops() {} }",
+  "ends.ts": `import type { Job } from "./job";
+export function ends({ stops: end }: Job) { end(); }`,
+  "hands-on.ts": `import type { Job } from "./job";
+export function handsOn(job: Job) { const { stops } = job; [1].map(stops); }`,
+
+  "unit.ts": "export namespace Unit { export function runs() {} }",
+  "unit-key.ts": `import { Unit } from "./unit";
+export function viaKey(key: "runs") { return Unit[key](); }`,
+  "unit-load.js": `const { Unit } = require("./unit");
+exports.viaLoad = (key) => Unit[key]();`,
+
   "registry.ts": "export class Registry { register() {} }",
   "shared.ts": `import { Registry } from "./registry";
 export const registry = create(Registry);`,
@@ -196,6 +215,22 @@ describe("impact names the place", () => {
     ]);
   });
 
+  it("where a module is called as an object that another file exports", async () => {
+    expect(await placesOf("keeps")).toEqual([
+      "callers_may_be_missing",
+      "requires-as.js kept renamed",
+      "button.ts pressed api.keeps",
+    ]);
+  });
+
+  it("where a function of a namespace is called through a key", async () => {
+    expect(await placesOf("runs")).toEqual([
+      "callers_may_be_missing",
+      "unit-key.ts viaKey Unit[key]",
+      "unit-load.js viaLoad Unit[key]",
+    ]);
+  });
+
   it("where an import that can't be followed has another name", async () => {
     expect(await placesOf("pack")).toEqual([
       "callers_may_be_missing",
@@ -250,6 +285,12 @@ describe("impact says in another word what it could not check", () => {
     ]);
     expect(await usesOf("Late")).toEqual(["used_by loads-late.tsx:2"]);
     expect((await up("open")).summary.terminated_by).toBe("exhausted");
+  });
+
+  it("counts a method that a pattern takes, also under a new name", async () => {
+    const { answer, not_checked } = await up("stops", "--in", "job.ts");
+    expect(answer).toBe("`stops` has no direct caller.");
+    expect(not_checked).toEqual({ same_name: [{ name: "stops", uses: 2 }] });
   });
 
   it("doesn't take a call through require for a use without a call", async () => {
