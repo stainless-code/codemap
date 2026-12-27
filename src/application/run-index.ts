@@ -30,6 +30,7 @@ import {
 import type { ChurnRefreshMode } from "./churn-ingest";
 import { refreshInstalledPackages } from "./declared-packages";
 import { readGitTree } from "./git-tree";
+import { isFinishedIndex } from "./index-copy";
 import {
   META_COVERAGE_STATE,
   beginPartialCoverage,
@@ -41,6 +42,7 @@ import {
   listGitFiles,
   fetchTableStats,
   getChangedFiles,
+  isMovedIndex,
   isRebuildFaster,
   getCurrentCommit,
   indexFiles,
@@ -52,8 +54,9 @@ import {
   targetedReindex,
   warnUnreadableFiles,
 } from "./index-engine";
-import type { IndexContext } from "./index-engine";
+import type { IndexContext, TouchedFile } from "./index-engine";
 import {
+  canUpdate,
   persistIndexFingerprint,
   persistResolverFiles,
   readIndexFingerprint,
@@ -86,6 +89,7 @@ import {
   serverStopSignal,
 } from "./server-indexing";
 import type { IndexRefresh, IndexResult, IndexTableStats } from "./types";
+import { startFromWorktreeIndexLocked } from "./worktree-index";
 
 function detectToggleChange(
   db: CodemapDatabase,
@@ -250,48 +254,75 @@ export async function runCodemapIndex(
   options: RunIndexOptions & Pick<IndexCheck, "snapshot"> = {},
   context?: IndexContext,
 ): Promise<IndexResult> {
-  return enqueueIndexRun(async () => {
+  return enqueueIndexRun(() => {
     const indexContext = context ?? runtimeIndexContext();
-    const normalizedOptions =
-      options.mode === "files"
-        ? {
-            ...options,
-            files: normalizeTargets(
-              indexContext.config.root,
-              options.files ?? [],
-            ),
-          }
-        : options;
-    return withIndexLock(indexContext, async () => {
-      const targeted = normalizedOptions.mode === "files";
-      const prior = targeted ? targetedPriorCoverage(db) : undefined;
-      let includeSetFiles = 0;
-      if (targeted && prior !== "full" && !schemaNeedsRebuild(db)) {
-        createSchema(db);
-        includeSetFiles = collectFiles(indexContext).length;
-        if (prior === "none") {
-          beginPartialCoverage(db, { anchors: [], includeSetFiles });
-        }
+    return withIndexLock(indexContext, () =>
+      runCodemapIndexLocked(db, options, indexContext),
+    );
+  });
+}
+
+export function indexProject(
+  options: RunIndexOptions = {},
+): Promise<IndexResult> {
+  return enqueueIndexRun(() => {
+    const context = runtimeIndexContext();
+    return withIndexLock(context, async () => {
+      const isUpdate = (options.mode ?? "incremental") === "incremental";
+      const db = isUpdate ? openIndexToUpdateLocked(context.config) : openDb();
+      try {
+        return await runCodemapIndexLocked(db, options, context);
+      } finally {
+        closeDb(db);
       }
-      const run = await runCodemapIndexBody(
-        db,
-        {
-          ...normalizedOptions,
-          countRows: true,
-          partialCoverage:
-            prior === undefined || prior === "full"
-              ? undefined
-              : {
-                  anchors: [],
-                  files: normalizedOptions.files ?? [],
-                  includeSetFiles,
-                },
-        },
-        indexContext,
-      );
-      return { ...run, stats: run.stats ?? fetchTableStats(db) };
     });
   });
+}
+
+function openIndexToUpdateLocked(
+  config: ResolvedCodemapConfig,
+): CodemapDatabase {
+  const db = openDb();
+  if (config.ephemeral || isFinishedIndex(db)) return db;
+  closeDb(db, { readonly: true });
+  startFromWorktreeIndexLocked(config);
+  return openDb();
+}
+
+async function runCodemapIndexLocked(
+  db: CodemapDatabase,
+  given: RunIndexOptions & Pick<IndexCheck, "snapshot">,
+  context: IndexContext,
+): Promise<IndexResult> {
+  const targeted = given.mode === "files";
+  const options = targeted
+    ? {
+        ...given,
+        files: normalizeTargets(context.config.root, given.files ?? []),
+      }
+    : given;
+  const prior = targeted ? targetedPriorCoverage(db) : undefined;
+  let includeSetFiles = 0;
+  if (targeted && prior !== "full" && !schemaNeedsRebuild(db)) {
+    createSchema(db);
+    includeSetFiles = collectFiles(context).length;
+    if (prior === "none") {
+      beginPartialCoverage(db, { anchors: [], includeSetFiles });
+    }
+  }
+  const run = await runCodemapIndexBody(
+    db,
+    {
+      ...options,
+      countRows: true,
+      partialCoverage:
+        prior === undefined || prior === "full"
+          ? undefined
+          : { anchors: [], files: options.files ?? [], includeSetFiles },
+    },
+    context,
+  );
+  return { ...run, stats: run.stats ?? fetchTableStats(db) };
 }
 
 type TargetedPriorCoverage = "full" | "partial" | "none";
@@ -479,7 +510,9 @@ export function runCodemapIndexIfNeeded<T>(
         serverStopSignal(),
       );
       try {
-        const db = openDb();
+        const db = useChild
+          ? openDb()
+          : openIndexToUpdateLocked(context.config);
         let mode: "full" | "incremental" | undefined;
         let hasWritten = false;
         try {
@@ -541,6 +574,17 @@ function endIndexRebuild(
   endJoinedTransaction(db, outcome);
   db.run("PRAGMA synchronous = NORMAL");
   db.run("PRAGMA foreign_keys = ON");
+}
+
+function stampTouchedFiles(
+  db: CodemapDatabase,
+  touched: readonly TouchedFile[],
+): void {
+  db.run(
+    `UPDATE files SET last_modified = touched.value ->> 'last_modified'
+     FROM json_each(?) AS touched WHERE files.path = touched.value ->> 'path'`,
+    [JSON.stringify(touched)],
+  );
 }
 
 type IndexRun = IndexRefresh & { stats?: IndexTableStats };
@@ -631,22 +675,23 @@ async function refreshIndexTables(
 
   const needsSchemaRebuild = schemaNeedsRebuild(db);
   const context = withIndexSettings(db, given);
-  const { config } = context;
+  const { config, isExtractedCommit } = context;
   let tree = snapshot?.tree;
   if (
     snapshot === undefined &&
     mode === "incremental" &&
     !needsSchemaRebuild &&
-    !context.archive
+    !isExtractedCommit
   ) {
     tree = readGitTree(config);
   }
   const commit = options.commit ?? tree?.head ?? getCurrentCommit(config.root);
-  const head = context.archive ? "" : commit;
+  const head = isExtractedCommit ? "" : commit;
   const isFull = mode === "full" || needsSchemaRebuild;
   if (!isFull) createSchema(db);
+  const isMoved = !isFull && isMovedIndex(db, config.root);
   let gitFiles: ReturnType<typeof listGitFilesOrLeaveErrorToCollect>;
-  if (isFull && !tree && !context.archive) {
+  if (isFull && !tree && !isExtractedCommit) {
     phases?.enter("collect");
     gitFiles = listGitFilesOrLeaveErrorToCollect(config);
     phases?.enter("other");
@@ -657,7 +702,7 @@ async function refreshIndexTables(
   const { resolverInputs, fingerprint } =
     snapshot ??
     readIndexInputs(
-      context,
+      config,
       head,
       tree ?? { files: isFull ? (gitFiles ?? []) : readTrackedManifests(db) },
     );
@@ -700,7 +745,8 @@ async function refreshIndexTables(
       previous === undefined
         ? mode === "incremental" &&
           getMeta(db, "last_indexed_commit") !== undefined
-        : previous.extraction !== fingerprint.extraction
+        : !canUpdate(previous, fingerprint, isMoved) ||
+          (isMoved && mode === "files")
     ) {
       mode = "full";
     }
@@ -800,7 +846,7 @@ async function refreshIndexTables(
     } else {
       const diff =
         snapshot?.changes ??
-        getChangedFiles(db, config, tree, undefined, context.archive);
+        getChangedFiles(db, config, tree, undefined, isExtractedCommit);
       if (diff && !isRebuildFaster(diff)) {
         beginIndexUpdate(db, config.ephemeral);
         warnUnreadableFiles(diff.unreadable ?? []);
@@ -828,7 +874,7 @@ async function refreshIndexTables(
           gone: [...before].filter((path) => !now.has(path)),
         };
         if (
-          context.archive ||
+          isMoved ||
           diff.changed.length > 0 ||
           diff.deleted.length > 0 ||
           leftOutChange.added.length > 0 ||
@@ -856,6 +902,7 @@ async function refreshIndexTables(
             context,
           );
           ({ importsChanged, stats: counted } = run);
+          stampTouchedFiles(db, diff.touched ?? []);
           result = {
             mode: "incremental",
             indexed: run.indexed,
@@ -960,7 +1007,7 @@ async function refreshIndexTables(
   // installed packages too.
   const hasSameImports =
     !importsChanged &&
-    !context.archive &&
+    !isMoved &&
     (churnMode !== "idle" || snapshot !== undefined);
   const resolutionCoverage = hasSameImports
     ? readResolutionCoverage(db, config)
