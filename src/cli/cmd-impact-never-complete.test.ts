@@ -12,7 +12,7 @@ installCodemapTestTeardown();
 
 const FUNCTION = "function";
 const OBJECT = "object";
-const OPEN_OBJECT = "object whose functions a loop can read";
+const OPEN_OBJECT = "object that holds its functions itself";
 
 const LEAVES: Record<
   string,
@@ -52,6 +52,11 @@ const LEAVES: Record<
   "an object literal": {
     files: { "lib.ts": "export const api = { NAME() {} };" },
     export: "api",
+    is: OPEN_OBJECT,
+  },
+  "an object that is the default export": {
+    files: { "lib.ts": "const api = { NAME() {} };\nexport default api;" },
+    export: "default",
     is: OPEN_OBJECT,
   },
   "a class": {
@@ -130,6 +135,15 @@ USES[OPEN_OBJECT] = {
   "a loop over its entries": (value) =>
     `for (const [key, run] of Object.entries(${value})) run();`,
   "a copy": (value) => `use(Object.assign({}, ${value}));`,
+  "a spread": (value) => `const copy = { ...${value} };`,
+  "a spread in an argument": (value) => `use({ ...${value} });`,
+  "an argument": (value) => `use(${value});`,
+  "a property": (value) => `use({ methods: ${value} });`,
+  "a list": (value) => `const list = [${value}];`,
+  "a new variable": (value) => `const same = ${value};`,
+  "an assignment": (value) => `let same; same = ${value};`,
+  "the rest of a pattern": (value) => `const { other, ...rest } = ${value};`,
+  "a return": (value) => `return ${value};`,
 };
 
 const cases = Object.entries(LEAVES).flatMap(([leaves, lib]) =>
