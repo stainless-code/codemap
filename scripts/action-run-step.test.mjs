@@ -1,10 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, normalize } from "node:path";
 
 import { writeCommand } from "../src/test-helpers/fake-gh";
 import {
   commitProjectFiles,
+  fetchShallow,
+  gitRun,
   initGitRepository,
 } from "../src/test-helpers/git-repo";
 import { readAction, runAction } from "../src/test-helpers/run-action";
@@ -47,10 +49,15 @@ function project(files = { "a.ts": "export const a = 1;\n" }) {
 }
 
 const { root: anyProject, base: anyBase } = project();
-const onPullRequest = (base = anyBase) => ({
+const onPullRequest = (base = anyBase, head = "1a2b3c4d") => ({
   event_name: "pull_request",
-  event: { pull_request: { number: 7, base: { sha: base } } },
+  event: {
+    pull_request: { number: 7, base: { sha: base }, head: { sha: head } },
+  },
 });
+const uploadOf = ({ usedActions }) =>
+  usedActions.find(({ name }) => name === "Upload SARIF to Code Scanning")?.with
+    .sarif_file;
 
 function run(inputs, { exec, github = {}, workspace = anyProject } = {}) {
   const codemap = fakeCodemap();
@@ -265,10 +272,31 @@ describe("the report file", () => {
     const { exec } = fakeCodemap(lister);
     const inputs = { command: "query", "output-path": "report.txt" };
     const { outputs } = run(inputs, { exec });
-    expect(outputs["output-file"]).toBe("report.txt");
-    const report = readFileSync(join(anyProject, "report.txt"), "utf8");
+    const report = readFileSync(outputs["output-file"], "utf8");
     expect(report).toContain("a.ts");
     expect(report).not.toContain("report.txt");
+  });
+
+  it.each([
+    [{}, (root) => join(root, "codemap.sarif")],
+    [
+      { "working-directory": "packages/app", "output-path": "out.sarif" },
+      (root) => join(root, "packages/app/out.sarif"),
+    ],
+    [
+      {
+        "working-directory": "packages/app",
+        "output-path": join(temp, "absolute.sarif"),
+      },
+      () => join(temp, "absolute.sarif"),
+    ],
+  ])("has one path for the upload and the output with %p", (inputs, path) => {
+    const { root } = project({ "packages/app/a.ts": "" });
+    const result = run({ command: "query", ...inputs }, { workspace: root });
+    const expected = path(root);
+    expect(readFileSync(expected, "utf8")).toBe("{}");
+    expect(normalize(uploadOf(result))).toBe(expected);
+    expect(normalize(result.outputs["output-file"])).toBe(expected);
   });
 
   it("fails when it can't be written", () => {
@@ -310,9 +338,6 @@ describe("with the real codemap", () => {
 
   it("reports only introduced violations and applies the configured level", () => {
     const source = changeWith([gate("error")]);
-    const uploadOf = ({ usedActions }) =>
-      usedActions.find(({ name }) => name === "Upload SARIF to Code Scanning")
-        ?.with.sarif_file;
     const resultsOf = () =>
       JSON.parse(readFileSync(join(source.root, "codemap.sarif"), "utf8"))
         .runs[0].results;
@@ -323,7 +348,6 @@ describe("with the real codemap", () => {
     source.change();
     const failed = runReal(source, { mode: "gate" });
     expect(failed.status).toBe(1);
-    expect(uploadOf(failed)).toBe("./codemap.sarif");
     expect(resultsOf()).toMatchObject([
       {
         level: "error",
@@ -352,6 +376,85 @@ describe("with the real codemap", () => {
       const note = changeWith([gate("note")]);
       note.change();
       expect(runReal(note, { mode, "fail-on": "warning" }).status).toBe(0);
+    },
+  );
+
+  describe("on GitHub's merge commit, with a newer main than the event", () => {
+    const newFiles = {
+      name: "New files",
+      sql: "SELECT path FROM files",
+      scope: "introduced",
+      level: "error",
+    };
+    const { root, base: oldBase } = project({
+      ".codemap/config.json": JSON.stringify({ gates: [newFiles] }),
+      ".gitignore": ".codemap/index.*\n.codemap/audit-cache/\ncodemap.sarif\n",
+      "a.ts": "export const a = 1;\n",
+    });
+    gitRun(root, "checkout", "-q", "-b", "feature");
+    const head = commitProjectFiles(root, "mine", {
+      "mine.ts": "export function mine() {}\n",
+    });
+    gitRun(root, "checkout", "-q", "main");
+    commitProjectFiles(root, "other", {
+      "other.ts": "export function other() {}\n",
+    });
+    gitRun(root, "merge", "-q", "--no-ff", "-m", "merge", head);
+    const shallow = makeDir("codemap-action-shallow-");
+    fetchShallow(root, shallow, "main", 2);
+
+    const reportOf = (mode, workspace, github) => {
+      const { stdout, summary } = run(
+        { mode, "pr-comment": "true" },
+        { exec: CODEMAP, workspace, github },
+      );
+      expect(stdout).not.toContain("::error::");
+      return {
+        mine: /\bmine\b/.test(summary),
+        other: /\bother\b/.test(summary),
+      };
+    };
+
+    it.each(["pull-request", "changes", "gate"])(
+      "mode %s reports only the pull request, also with fetch-depth 2",
+      (mode) => {
+        for (const workspace of [root, shallow]) {
+          expect(
+            reportOf(mode, workspace, onPullRequest(oldBase, head)),
+          ).toEqual({ mine: true, other: false });
+        }
+      },
+    );
+
+    it("keeps the base of the event for any other commit", () => {
+      const github = onPullRequest(oldBase, "1a2b3c4d");
+      expect(reportOf("changes", root, github)).toEqual({
+        mine: true,
+        other: true,
+      });
+    });
+  });
+
+  it.each(["", "packages/app/"])(
+    "prints annotations with paths from the root of the repository: %p",
+    (folder) => {
+      const { root } = project({
+        [`${folder}entry.ts`]: "/** @deprecated no */\nexport const old = 1;\n",
+      });
+      const { stdout, outputs } = run(
+        {
+          mode: "recipe",
+          recipe: "deprecated-symbols",
+          format: "annotations",
+          "working-directory": folder || ".",
+        },
+        { exec: CODEMAP, workspace: root },
+      );
+      const report = readFileSync(outputs["output-file"], "utf8");
+      expect(report).toStartWith("::notice file=entry.ts,line=2::old (const)");
+      expect(
+        stdout.split("\n").filter((line) => line.startsWith("::")),
+      ).toEqual([report.trim().replace("entry.ts", `${folder}entry.ts`)]);
     },
   );
 

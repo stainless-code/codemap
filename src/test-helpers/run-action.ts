@@ -123,6 +123,7 @@ export function runAction(options: ActionRunOptions): ActionRun {
           GITHUB_OUTPUT: outputFile,
           GITHUB_RUN_ID: "100",
           GITHUB_STEP_SUMMARY: summary,
+          GITHUB_WORKSPACE: options.workspace,
           RUNNER_TEMP: folder,
           ...options.env,
           ...fill(step.env),
