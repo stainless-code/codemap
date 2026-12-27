@@ -7,12 +7,14 @@ import {
 } from "../value-type";
 import type { ValuePath, ValueRoot, ValueStep, ValueType } from "../value-type";
 import type { BindingIndexContext } from "./bindings-engine";
+import { KNOWN_KEY_SQL } from "./calls-through-keys";
 import { createClassMembers, isPrivateName } from "./class-members";
 import type { Member, Owner, TypedSymbol } from "./class-members";
 import { createNameLookup } from "./name-lookup";
 import type { Declaration, Place } from "./name-lookup";
 
 interface MemberCall {
+  id: number;
   file_path: string;
   callee_name: string;
   column_start: number;
@@ -30,6 +32,10 @@ export interface MemberTarget {
 
 export interface MemberCalls {
   resolve(call: MemberCall, scope: number): MemberTarget | undefined;
+  resolveKey(
+    call: MemberCall,
+    scope: number,
+  ): { target?: MemberTarget | undefined; objectId?: number | undefined };
   loadedExport(variable: Declaration): MemberTarget | undefined;
   usedFiles(): ReadonlyMap<string, ReadonlySet<string>>;
 }
@@ -301,7 +307,49 @@ export function createMemberCalls(
       : undefined;
   };
 
+  const idOfClass = (value: Value): number | undefined =>
+    "owner" in value ? classMembers.symbolIdOf(value.owner) : undefined;
+
+  const knownKey = db.query<{ key: string | number | null }>(
+    `SELECT ${KNOWN_KEY_SQL} AS key FROM calls c WHERE c.id = ?`,
+  );
+  const keyOf = (call: MemberCall): string | undefined => {
+    const { id, file_path, callee_name } = call;
+    const [root] = callee_name
+      .slice(callee_name.indexOf("[") + 1, -1)
+      .split(".");
+    names.noteRead(file_path, root);
+    return knownKey.get(id)?.key?.toString();
+  };
+
+  const objectVariable = (
+    call: MemberCall,
+    scope: number,
+  ): Declaration | undefined => {
+    const type = parseValueType(call.receiver_type);
+    if (type === undefined || !isValuePath(type)) return undefined;
+    const [name, ...steps] = type;
+    return typeof name === "string" && steps.length === 0
+      ? names.declaration({ file_path: call.file_path, scope }, name, "value")
+      : undefined;
+  };
+
   return {
+    resolveKey: (call, scope) =>
+      names.readFor(call.file_path, () => {
+        const receiver =
+          call.receiver_type === null ? undefined : receiverOf(call, scope);
+        const key = keyOf(call);
+        const target =
+          receiver && key !== undefined
+            ? functionIn(receiver, key, false)
+            : undefined;
+        const classId = receiver && idOfClass(receiver);
+        return {
+          target: target && { ...target, receiverId: classId },
+          objectId: classId ?? objectVariable(call, scope)?.id,
+        };
+      }),
     resolve: (call, scope) =>
       names.readFor(call.file_path, () => {
         const receiver = receiverOf(call, scope);
@@ -318,10 +366,7 @@ export function createMemberCalls(
         return (
           target && {
             ...target,
-            receiverId:
-              "owner" in receiver
-                ? classMembers.symbolIdOf(receiver.owner)
-                : undefined,
+            receiverId: idOfClass(receiver),
           }
         );
       }),

@@ -5,13 +5,17 @@ import type {
   BindingPattern,
   BindingRestElement,
   Expression,
+  MemberExpression,
   PropertyKey,
+  Span,
   VisitorObject,
   TSGlobalDeclaration,
   TSModuleDeclaration,
   TSTypeName,
 } from "oxc-parser";
 
+import { keyInBrackets } from "./member-key";
+import type { MemberKey } from "./member-key";
 import { identifierEnd, offsetToLine } from "./offsets";
 import type { TierExtractor } from "./types";
 import { trackUnindexedNames } from "./unindexed-names";
@@ -19,6 +23,11 @@ import { trackUnindexedNames } from "./unindexed-names";
 type VisitorNode<K extends keyof VisitorObject> = Parameters<
   NonNullable<VisitorObject[K]>
 >[0];
+
+function memberName(node: MemberExpression): MemberKey | undefined {
+  if (node.computed) return keyInBrackets(node);
+  return node.property.type === "Identifier" ? node.property : undefined;
+}
 
 export const referencesExtractor: TierExtractor = {
   tierId: "references",
@@ -41,6 +50,10 @@ export const referencesExtractor: TierExtractor = {
       if (root.type !== "Identifier") return;
       lookupSpaces.set(root.start, "type");
       if (root !== expression) qualifiers.add(root.start);
+    }
+    function markWrite({ start }: Span, suppressRead: boolean): void {
+      writePositions.add(start);
+      if (suppressRead) suppressedReads.add(start);
     }
     function markPatternWrites(
       node:
@@ -67,14 +80,12 @@ export const referencesExtractor: TierExtractor = {
         return;
       }
       if (node.type === "MemberExpression") {
-        if (!node.computed && node.property.type === "Identifier") {
-          markPatternWrites(node.property, suppressRead);
-        }
+        const key = memberName(node);
+        if (key) markWrite(key, suppressRead);
         return;
       }
       if (node.type === "Identifier") {
-        writePositions.add(node.start);
-        if (suppressRead) suppressedReads.add(node.start);
+        markWrite(node, suppressRead);
         return;
       }
       if (node.type === "ObjectPattern") {
@@ -327,8 +338,8 @@ export const referencesExtractor: TierExtractor = {
         }
       },
       MemberExpression(node: VisitorNode<"MemberExpression">) {
-        if (node.computed || node.property?.type !== "Identifier") return;
-        const p = node.property;
+        const p = memberName(node);
+        if (!p) return;
         const isOptional = node.optional ? 1 : 0;
         if (!suppressedReads.has(p.start)) {
           suppressedReads.add(p.start);

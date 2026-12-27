@@ -18,6 +18,7 @@ type SurfaceSymbol = Pick<
   | "scope_local_id"
   | "class_scope_id"
   | "body_line_count"
+  | "value"
   | "value_type"
   | "name_column_start"
   | "name_column_end"
@@ -142,6 +143,7 @@ function describe({ symbols, scopes, bases }: FileDeclarations): Surface {
       symbol.is_default_export,
       symbol.body_line_count != null,
       value_type ?? null,
+      kind === "const" && symbol.is_exported ? symbol.value : null,
       isStatic,
       isPrivate,
       isGlobalAugmentation(symbol.signature),
@@ -292,7 +294,7 @@ export function planReplacement(
       }
     >(
       `SELECT id, name, kind, signature, is_exported, is_default_export, scope_local_id,
-              class_scope_id, body_line_count, value_type, name_column_start, name_column_end
+              class_scope_id, body_line_count, value, value_type, name_column_start, name_column_end
        FROM symbols WHERE file_path = ? ORDER BY id`,
     )
     .all(path)

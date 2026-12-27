@@ -115,3 +115,34 @@ it("reads the name in a computed key, but not in a plain one", () => {
   );
   expect(references.map(({ name }) => name)).toEqual(["f", "computed"]);
 });
+
+describe("a property in brackets", () => {
+  const members = (code: string) =>
+    extractFileData("/x.ts", code, "x.ts")
+      .references.filter(({ kind }) => kind === "member")
+      .map(({ name, column_start, column_end, is_write, ...row }) => [
+        name,
+        code.slice(column_start, column_end),
+        is_write ? "write" : "read",
+        ...(row.is_optional_member ? ["optional"] : []),
+      ]);
+
+  it.each<[string, string[][]]>([
+    ['x["run"];', [["run", "run", "read"]]],
+    ["x[`run`];", [["run", "run", "read"]]],
+    ['x?.["run"];', [["run", "run", "read", "optional"]]],
+    ['x["run"] = 1;', [["run", "run", "write"]]],
+    ['({ a: x["run"] } = y);', [["run", "run", "write"]]],
+    [
+      'delete x["run"];',
+      [
+        ["run", "run", "read"],
+        ["run", "run", "write"],
+      ],
+    ],
+    ['x["a-b"];', [["a-b", "a-b", "read"]]],
+    ['x["a.b"]; x["#run"]; x[""]; x["\\x61"]; x[0]; x[k]; x[`a${k}`];', []],
+  ])("%s", (code, expected) => {
+    expect(members(code)).toEqual(expected);
+  });
+});

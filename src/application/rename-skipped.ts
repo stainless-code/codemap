@@ -1,4 +1,8 @@
+import type { Expression, MemberExpression } from "oxc-parser";
+
 import type { CodemapDatabase } from "../db";
+import { isOpenKey } from "../extractors/member-key";
+import { stringText } from "../extractors/type-stringify";
 import type { ApplyInputRow, SkippedUseRow } from "./apply-engine";
 import type { RenameExports } from "./rename-exports";
 import { moduleObjectFiles, namespaceExportNames } from "./rename-modules";
@@ -44,9 +48,12 @@ function nodes(value: unknown): AstNode[] {
 
 function textOf(value: unknown): string | undefined {
   const at = node(value);
-  if (at?.type === "Literal" && typeof at.value === "string") return at.value;
-  return typeof at?.name === "string" ? at.name : undefined;
+  if (typeof at?.name === "string") return at.name;
+  return at && stringText(at as unknown as Expression);
 }
+
+const hasOpenKey = (at: AstNode): boolean =>
+  isOpenKey(at as unknown as MemberExpression);
 
 interface BoundName {
   name: string;
@@ -171,7 +178,7 @@ function moduleUses(
       }
       case "MemberExpression":
       case "JSXMemberExpression": {
-        const name = textOf(at.property);
+        const name = hasOpenKey(at) ? undefined : textOf(at.property);
         const of = evaluate(at.object);
         return of && name !== undefined ? member(of, name) : undefined;
       }
@@ -352,11 +359,10 @@ function moduleUses(
         break;
       }
       case "MemberExpression": {
-        const isName =
-          at.computed !== true || node(at.property)?.type === "Literal";
-        if (isName && textOf(at.property) === oldName) {
+        const property = node(at.property);
+        if (hasOpenKey(at)) report(evaluate(at.object), property);
+        else if (textOf(property) === oldName) {
           const of = evaluate(at.object);
-          const property = node(at.property);
           report(of, property);
           if (!of && property && node(at.object)?.type === "Identifier") {
             unknownReceivers.push(property);

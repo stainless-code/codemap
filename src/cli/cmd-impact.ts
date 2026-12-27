@@ -82,7 +82,7 @@ Output (JSON, all cases):
     "note"?: "No missing call was found, but ...",
     "target": {...}, "direction": "...", "via": [...], "depth_limit": N,
     "matches": [ {depth, direction, edge, kind, name?, file_path, line_start?,
-                  via_base?, not_followed?}, ... ],
+                  via_base?, by_name?, not_followed?}, ... ],
     "summary": { "nodes": N, "max_depth_reached": N, "by_kind": {...},
                  "terminated_by": "depth|limit|callers_may_be_missing|
                                    not_everything_checked|exhausted" },
@@ -102,16 +102,22 @@ codemap query --recipe find-call-sites --params callee=<name>
 
 "via_base": true marks a caller that is only reachable through a call of an
 interface or a base class. That call has the edge "called_via_base" and may run
-another class. The other callers have no mark and come first. "base_members" names
-the interface or base members that the target stands in for. When more than 5
-classes implement such a member, its callers are listed with "not_followed": true
-and the walk ends there: run impact for the caller to go on.
+another class. "base_members" names the interface or base members that the target
+stands in for. When more than 5 classes implement such a member, its callers are
+listed with "not_followed": true and the walk ends there: run impact for the
+caller to go on.
+
+"by_name": true marks a caller that is only reachable through a call codemap
+can't resolve and that has the name of the function, such as save() after
+const { save } = useStore(). That call has the edge "called_by_name" and may call
+something else. Rows without a mark come first, and those with "by_name" last.
 
 "terminated_by" says how far to trust the list:
   exhausted               Codemap knows of no missing call. It doesn't see a
-                          call through a key, such as x["run"](), on a module
-                          with a computed name, such as import(name), or on an
-                          object passed as an interface its class doesn't name.
+                          call through a key that is only known at run time on
+                          an object of unknown class, such as any[key](), or on
+                          an object passed as an interface its class doesn't
+                          name, unless a file uses both.
   callers_may_be_missing  Look at "possible_calls": calls that may lead to a
                           function of the list, where codemap can't tell.
                           Code comes before tests. Or at the rows with
@@ -378,6 +384,7 @@ function renderTerminal(result: ImpactResult, summaryOnly: boolean): void {
         m.kind === "symbol" ? `${m.name} (${m.file_path || "?"})` : m.file_path;
       const marks = [
         m.via_base ? " (via base)" : "",
+        m.by_name ? " (by name)" : "",
         m.not_followed ? " (not followed)" : "",
       ].join("");
       console.log(`  [${m.depth}] ${m.direction} ${m.edge} ${label}${marks}`);

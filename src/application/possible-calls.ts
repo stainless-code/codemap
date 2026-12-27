@@ -1,7 +1,10 @@
 import type { CodemapDatabase } from "../db";
+import { findCallsThroughKeys } from "./calls-through-keys";
 import { findModuleObjectUses } from "./module-object-uses";
 import type { Use } from "./module-object-uses";
 import { NOT_IMPORT_OR_EXPORT_SQL } from "./reference-sql";
+import { findCallsThroughUnnamedInterfaces } from "./unnamed-interfaces";
+import type { StepCall } from "./unnamed-interfaces";
 
 const MAX_PLACES = 10;
 const MAX_CHARS_OF_MORE_PLACES = 4500;
@@ -15,6 +18,7 @@ export interface WalkStep {
   name: string;
   holder?: string | undefined;
   file_path: string;
+  is_in_namespace: boolean;
   may_replace_others: boolean;
 }
 
@@ -44,9 +48,15 @@ export interface NotChecked {
   more_in_components?: number;
 }
 
+export type UnknownBareCalls = Map<
+  number,
+  { name: string; isFromObject: boolean }
+>;
+
 export interface OpenCalls {
   steps: readonly WalkStep[];
-  unknownBareCalls: ReadonlyMap<number, string>;
+  namedBaseMembers: ReadonlySet<number>;
+  unknownBareCalls: UnknownBareCalls;
   isCaller: (
     call: Pick<PlaceRow, "file_path" | "caller_name" | "caller_symbol_id">,
   ) => boolean;
@@ -126,7 +136,7 @@ const USES_OF_NAME_SQL = `
 
 const PLACES_SQL = `
   WITH RECURSIVE
-  params(holders, steps, passed_on, calls) AS MATERIALIZED (SELECT ?, ?, ?, ?),
+  params(holders, steps, passed_on, calls, found_calls) AS MATERIALIZED (SELECT ?, ?, ?, ?, ?),
   holders(id, name, file_path, is_class, is_in_objects) AS MATERIALIZED (
     SELECT key, value ->> 'name', value ->> 'file_path', value ->> 'is_class',
            value ->> 'is_in_objects'
@@ -181,6 +191,11 @@ const PLACES_SQL = `
     SELECT o.holder, o.file_path
     FROM owners o CROSS JOIN holders h ON h.id = o.holder AND h.is_in_objects
     UNION
+    SELECT h.id, d.file_path
+    FROM holders h CROSS JOIN dynamic_imports d ON d.source_kind != 'literal'
+    WHERE NOT h.is_class AND EXISTS (
+      SELECT 1 FROM exports e WHERE e.file_path = h.file_path AND e.name = h.name)
+    UNION
     SELECT value ->> 'holder', value ->> 'file_path' FROM params CROSS JOIN json_each(params.passed_on)
     UNION
     SELECT value ->> 'holder', i.file_path
@@ -197,6 +212,9 @@ const PLACES_SQL = `
         OR instr(c.callee_name, '.') = 0)
   ),
   possible(step, call_id) AS (
+    SELECT value ->> 'step', value ->> 'call_id'
+    FROM params CROSS JOIN json_each(params.found_calls)
+    UNION
     SELECT a.step, a.call_id
     FROM candidates a CROSS JOIN steps s ON s.id = a.step AND s.has_few_uses
     UNION
@@ -276,7 +294,7 @@ function isNamedLikeHolder(calleeName: string, { holder }: WalkStep): boolean {
 
 export function findPossibleCalls(
   db: CodemapDatabase,
-  { steps, unknownBareCalls, isCaller, creators }: OpenCalls,
+  { steps, namedBaseMembers, unknownBareCalls, isCaller, creators }: OpenCalls,
   { isListCut }: FindPossibleCallsOptions,
 ): { possible_calls?: PossibleCalls; not_checked?: NotChecked } {
   const passedOn = db.query<PassedOnRow>(PASSED_ON_SQL).all(
@@ -288,20 +306,39 @@ export function findPossibleCalls(
   );
   const asValue = passedOn.filter(({ is_jsx }) => is_jsx === 0);
   const stepsInObjects = new Set(asValue.map(({ step }) => step));
-  steps.forEach(({ holder }, step) => {
-    if (holder !== undefined) stepsInObjects.add(step);
+  steps.forEach(({ holder, is_in_namespace }, step) => {
+    if (holder !== undefined || is_in_namespace) stepsInObjects.add(step);
   });
   const usesOfName = findUsesOfNames(
     db,
     [...stepsInObjects].map((step) => steps[step]!),
     unknownBareCalls,
   );
+  const members = steps.flatMap((step, index) =>
+    step.holder === undefined ? [] : [{ ...step, step: index }],
+  );
+  const foundCalls = [
+    ...findCallsThroughUnnamedInterfaces(
+      db,
+      members.filter(({ may_replace_others }) => !may_replace_others),
+      namedBaseMembers,
+    ),
+    ...findCallsThroughKeys(db, members),
+    ...findFewCallsFromObjects(steps, usesOfName, unknownBareCalls),
+  ];
   const rows = findPlaceRows(db, {
     steps,
     stepsInObjects,
     usesOfName,
     asValue,
+    foundCalls,
   });
+  for (const { step, call_id } of foundCalls) {
+    const known = usesOfName.get(steps[step]!.name)!;
+    if (known.calls.includes(call_id)) continue;
+    known.calls.push(call_id);
+    known.uses += 1;
+  }
   const { possible_calls, placedCalls } = rankPlaces(
     rows,
     steps,
@@ -313,7 +350,12 @@ export function findPossibleCalls(
     ...firstOf("same_name", listOtherUses(usesOfName, placedCalls)),
     ...firstOf(
       "passed_on",
-      listPassedOn([...passedOn, ...throughModule].sort(comparePlaces), steps),
+      listPassedOn(
+        [...passedOn, ...throughModule].sort(
+          (a, b) => a.step - b.step || comparePlaces(a, b),
+        ),
+        steps,
+      ),
     ),
     ...firstOf("creators", creators),
     ...firstOf("in_components", listComponents(db, steps)),
@@ -333,6 +375,22 @@ const firstOf = <Key extends string, Item>(
     [`more_${key}`]: items.length - MAX_NAMES,
   }),
 });
+
+function findFewCallsFromObjects(
+  steps: readonly WalkStep[],
+  usesOfName: UsesOfNames,
+  unknownBareCalls: UnknownBareCalls,
+): StepCall[] {
+  const calls = Map.groupBy(
+    [...unknownBareCalls].filter(([, { isFromObject }]) => isFromObject),
+    ([, { name }]) => name,
+  );
+  return steps.flatMap(({ name }, step) =>
+    (usesOfName.get(name)?.uses ?? 0) > FEW_USES
+      ? []
+      : (calls.get(name) ?? []).map(([call_id]) => ({ step, call_id })),
+  );
+}
 
 function findUsesThroughModule(
   db: CodemapDatabase,
@@ -365,7 +423,7 @@ type UsesOfNames = Map<string, { uses: number; calls: number[] }>;
 function findUsesOfNames(
   db: CodemapDatabase,
   steps: readonly WalkStep[],
-  unknownBareCalls: ReadonlyMap<number, string>,
+  unknownBareCalls: UnknownBareCalls,
 ): UsesOfNames {
   const found: UsesOfNames = new Map();
   const wanted = new Map<string, boolean>();
@@ -381,14 +439,14 @@ function findUsesOfNames(
       calls: ids.filter((id) => id !== null),
     });
   }
-  for (const [id, name] of unknownBareCalls) {
+  for (const [id, { name, isFromObject }] of unknownBareCalls) {
     let known = found.get(name);
     if (known === undefined) {
       known = { uses: 0, calls: [] };
       found.set(name, known);
     }
     known.calls.push(id);
-    if (wanted.has(name)) known.uses += 1;
+    if (isFromObject || wanted.has(name)) known.uses += 1;
   }
   return found;
 }
@@ -400,9 +458,10 @@ function findPlaceRows(
     stepsInObjects: ReadonlySet<number>;
     usesOfName: UsesOfNames;
     asValue: readonly PassedOnRow[];
+    foundCalls: readonly StepCall[];
   },
 ): PlaceRow[] {
-  const { steps, stepsInObjects, usesOfName, asValue } = open;
+  const { steps, stepsInObjects, usesOfName, asValue, foundCalls } = open;
   const holderIds = new Map<string, number>();
   const holders: object[] = [];
   const stepRows = steps.map((step, index) => {
@@ -443,6 +502,7 @@ function findPlaceRows(
         [...usesOfName].map(([name, { calls }]) => [name, calls]),
       ),
     ),
+    JSON.stringify(foundCalls),
   );
 }
 
@@ -461,21 +521,27 @@ function rankPlaces(
       const rank: Rank = [
         row.is_test,
         Number(!isNamedLikeHolder(row.callee_name, step)),
-        usesOfName.get(step.name)?.uses ?? 0,
+        row.callee_name.endsWith("]")
+          ? 0
+          : (usesOfName.get(step.name)?.uses ?? 0),
       ];
-      return { ...row, step, rank };
+      return { ...row, step, index: row.step, rank };
     })
     .sort(
-      (a, b) => compareRanks(a.rank, b.rank) || a.line_start - b.line_start,
+      (a, b) =>
+        compareRanks(a.rank, b.rank) ||
+        a.line_start - b.line_start ||
+        a.index - b.index,
     );
-  for (const { step, rank, ...row } of ranked) {
+  for (const { step, index: _index, rank, ...row } of ranked) {
     const { caller_name, callee_name, file_path, line_start, calls } = row;
     const caller = `${file_path}\0${row.caller_symbol_id ?? caller_name}`;
-    const isNew = !seen.has(`${caller}\0${callee_name}`);
-    seen.add(`${caller}\0${callee_name}`);
-    if (isNew) {
+    const written = `${caller}\0${callee_name}`;
+    const isNew = !seen.has(written);
+    if (!seen.has(`${written}\0${step.name}`)) {
       placedCalls.set(step.name, (placedCalls.get(step.name) ?? 0) + calls);
     }
+    seen.add(written).add(`${written}\0${step.name}`);
     if (isCaller(row)) continue;
     const known = callers.get(caller);
     if (known === undefined) {
@@ -552,19 +618,20 @@ function listOtherUses(
 }
 
 const comparePlaces = (a: StepUse, b: StepUse): number =>
-  a.step - b.step ||
-  a.file_path.localeCompare(b.file_path) ||
-  a.line_start - b.line_start;
+  a.file_path.localeCompare(b.file_path) || a.line_start - b.line_start;
 
 const groupByName = <Use extends StepUse>(
   uses: readonly Use[],
   steps: readonly WalkStep[],
 ) =>
-  [...Map.groupBy(uses, ({ step }) => step)].map(([step, found]) => ({
-    name: steps[step]!.name,
-    first: `${found[0]!.file_path}:${found[0]!.line_start}`,
-    count: found.length,
-  }));
+  [...Map.groupBy(uses, ({ step }) => steps[step]!.name)].map(
+    ([name, found]) => {
+      const places = found
+        .toSorted(comparePlaces)
+        .map(({ file_path, line_start }) => `${file_path}:${line_start}`);
+      return { name, first: places[0]!, count: new Set(places).size };
+    },
+  );
 
 const listPassedOn = (
   passedOn: readonly StepUse[],

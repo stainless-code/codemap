@@ -6,6 +6,7 @@ import type {
 } from "oxc-parser";
 
 import { buildJsDocIndex } from "./jsdoc";
+import { keyInBrackets, writtenKey } from "./member-key";
 import { offsetToLine } from "./offsets";
 import { pushParams } from "./params";
 import type { TierExtractor } from "./types";
@@ -47,15 +48,35 @@ function receiverName(node: Expression): string {
   if (node.type === "CallExpression") {
     const callee = unwrap(node.callee);
     if (callee.type === "Identifier") return `${callee.name}()`;
-    if (callee.type === "MemberExpression" && !callee.computed) {
-      return `${callee.property.name}()`;
-    }
-    return "*()";
+    if (callee.type !== "MemberExpression") return "*()";
+    const name = callee.computed
+      ? keyInBrackets(callee)?.name
+      : callee.property.name;
+    return `${name ?? "*"}()`;
   }
   return "*";
 }
 
 const NAMED_ROOTS = new Set(["Identifier", "ThisExpression", "Super"]);
+
+function pathTo(expression: Expression): { path: string; isInName: boolean } {
+  const names: string[] = [];
+  let cursor = unwrap(expression);
+  let isInName = true;
+  while (cursor.type === "MemberExpression") {
+    const name = cursor.computed
+      ? keyInBrackets(cursor)?.name
+      : cursor.property.name;
+    if (!name) break;
+    names.unshift(name);
+    isInName &&= cursor.property.type !== "PrivateIdentifier";
+    cursor = unwrap(cursor.object);
+  }
+  return {
+    path: [receiverName(cursor), ...names].join("."),
+    isInName: isInName && NAMED_ROOTS.has(cursor.type),
+  };
+}
 
 function calleeFromNode(expression: Expression): {
   calleeName: string | null;
@@ -75,30 +96,23 @@ function calleeFromNode(expression: Expression): {
     calleeName = callee.name;
     tokenStart = callee.start;
     tokenEnd = callee.end;
-  } else if (
-    callee?.type === "MemberExpression" &&
-    !callee.computed &&
-    callee.property?.name
-  ) {
+  } else if (callee?.type === "MemberExpression") {
+    const { computed, property } = callee;
+    const key = computed ? keyInBrackets(callee) : property;
+    const { path, isInName } = pathTo(callee.object);
+    const written = writtenKey(callee);
     isMethodCall = true;
-    const segments: string[] = [callee.property.name];
-    let cursor = unwrap(callee.object);
-    let isInName = true;
-    while (
-      cursor.type === "MemberExpression" &&
-      !cursor.computed &&
-      cursor.property?.name
-    ) {
-      segments.unshift(cursor.property.name);
-      isInName &&= cursor.property.type !== "PrivateIdentifier";
-      cursor = unwrap(cursor.object);
+    if (key?.name) {
+      calleeName = `${path}.${key.name}`;
+      tokenStart = key.start;
+      tokenEnd = key.end;
+      if (!isInName) receiverNotInName = callee.object;
+    } else if (written) {
+      calleeName = `${path}[${written}]`;
+      tokenStart = property.start;
+      tokenEnd = property.end;
+      receiverNotInName = callee.object;
     }
-    isInName &&= NAMED_ROOTS.has(cursor.type);
-    if (!isInName) receiverNotInName = callee.object;
-    segments.unshift(receiverName(cursor));
-    calleeName = segments.join(".");
-    tokenStart = callee.property.start;
-    tokenEnd = callee.property.end;
   }
 
   return {

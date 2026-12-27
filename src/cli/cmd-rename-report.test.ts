@@ -1044,3 +1044,21 @@ describe("codemap rename lists what it leaves alone", () => {
     });
   });
 });
+
+describe("a function used through a key of its module", () => {
+  it("is listed, and no string is changed", async () => {
+    const use = [
+      'import * as L from "./lib";',
+      'L["fn"]();',
+      "L[`fn`]();",
+      'L?.["fn"]();',
+      'const key = "fn";',
+      "L[key]();",
+      'export const text = { fn: 1, key: "fn", more: L[0] };',
+    ].join("\n");
+    expect(
+      await renameAndList({ "lib.ts": fnLib, "use.ts": use }, ["fn", "go"]),
+    ).toEqual(["use.ts:2", "use.ts:3", "use.ts:4", "use.ts:6"]);
+    expect(project.read(["use.ts"])).toEqual({ "use.ts": use });
+  });
+});

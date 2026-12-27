@@ -375,7 +375,7 @@ export function createTables(db: CodemapDatabase) {
       callee_resolution_kind TEXT CHECK (
         callee_resolution_kind IS NULL OR callee_resolution_kind IN (
           'same-file', 'imported', 're-exported', 'library', 'global',
-          'unresolved'
+          'unresolved', 'key'
         )
       ),
       provenance TEXT CHECK (
