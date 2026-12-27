@@ -202,13 +202,13 @@ it.each<[string, Files, string, Setup?]>([
   [
     "a config file outside of the repository",
     {},
-    `${UNUSABLE}.*outside\\.json is outside of the repository`,
+    `${UNUSABLE}The config file must be inside the repository, .*outside\\.json is outside of it\\. Name one inside with \`--config\``,
     { args: ["--config", OUTSIDE] },
   ],
   [
     "a state directory outside of the repository",
     {},
-    `${UNUSABLE}.*outside\\.json is outside of the repository`,
+    `${UNUSABLE}The state directory must be inside the repository, .*outside\\.json is outside of it\\. Name one inside with \`--state-dir\``,
     { args: ["--state-dir", OUTSIDE] },
   ],
   [

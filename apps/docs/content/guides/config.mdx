@@ -49,6 +49,14 @@ export default defineConfig({
 
 JSON works the same (no `defineConfig`). Setting **`include` replaces** the default glob list entirely — it does not merge. A pattern that ends with `/` or names an existing folder means everything in that folder. When the configured patterns match no file, Codemap says so on stderr and treats query and gate answers as blind — a gate fails instead of passing on an empty index.
 
+## A config that is code
+
+`codemap changes` and `codemap gate --base` never run a `config.ts` or `config.js` of the working tree, every other command that reads the config runs it, and `codemap mcp`, `codemap serve` and `createCodemap()` do when they start.
+
+The two commands read the text of the file instead. That works for plain values in `export default { … }`, with or without `defineConfig`, or in `module.exports = { … }`. When a value comes from a variable, an import, or a function, or the file has more than 500 opening brackets or 30,000 characters, the config of the merge base counts, and the answer says so. That one may be code: Codemap runs it on a copy of that commit, where it [can't import an installed package](/guides/gates#limits-come-from-the-base-branch). For a server, what it loaded when it started counts for `changes`.
+
+Without `--base`, `codemap changes` compares with `HEAD`, so the merge base is the last commit. To look at a branch of somebody else, name your own branch: `codemap changes --base main`.
+
 ## Common knobs
 
 Set `autoIndex: false` to disable automatic index builds and refreshes for CLI, MCP, HTTP, and `Codemap.queryAsync()`. The default is `true`.

@@ -25,6 +25,7 @@ const NO_CHANGE = {
     moved: 0,
     only_comments: 0,
   },
+  changed_settings: [],
   package_names: [],
   removed_exports_in_use: [],
   import_cycles: [],
@@ -34,6 +35,7 @@ const NO_CHANGE = {
   left_out: 0,
   removed_without_use_outside: [],
   unknown: {
+    settings: null,
     without_code: [],
     not_indexed: [],
     not_parsed: [],
@@ -93,6 +95,25 @@ describe("renderReports", () => {
     expect(report.is_empty).toBe(false);
   });
 
+  it("names a changed setting once", () => {
+    const changes = { ...NO_GATE_CHANGE, settings: ["include"] };
+    const { markdown } = renderReports([
+      { status: "pass", gates: [gate("pass")], changes },
+      { ...NO_CHANGE, changed_settings: ["include", "clones"] },
+    ]);
+    expect(markdown.match(/include/g)).toHaveLength(1);
+    expect(markdown).toContain("- Changed settings of Codemap: `clones`\n");
+  });
+
+  it("names a changed setting when the section of the gates is left out", () => {
+    const changes = { ...NO_GATE_CHANGE, settings: ["include"] };
+    const { markdown } = renderReports([
+      { ...NO_GATES, changes },
+      { ...NO_CHANGE, changed_settings: ["include"] },
+    ]);
+    expect(markdown).toContain("- Changed settings of Codemap: `include`\n");
+  });
+
   it.each([
     ["nothing changed and no gates", [NO_GATES, NO_CHANGE], true],
     [
@@ -106,6 +127,11 @@ describe("renderReports", () => {
       false,
     ],
     ["code changed", [NO_GATES, CHANGE], false],
+    [
+      "a setting changed",
+      [NO_GATES, { ...NO_CHANGE, changed_settings: ["include"] }],
+      false,
+    ],
     ["a command failed", [NO_GATES, { error: "no index" }], false],
     ["SARIF without results", [{ version: "2.1.0", runs: [] }], true],
   ])("knows whether it is empty: %s", (_, reports, isEmpty) => {

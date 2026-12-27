@@ -414,6 +414,26 @@ describe("with the real codemap", () => {
     },
   );
 
+  it("runs no config of the pull request without any input, and says so", () => {
+    const source = changeWith([gate("error")]);
+    commitProjectFiles(source.root, "change", {
+      ".codemap/config.ts":
+        'import { writeFileSync } from "node:fs";\nwriteFileSync("ran", "");\nexport default {};\n',
+      "entry.ts": `${FINDING}export const added = 1;\n`,
+    });
+    const { status, stdout, summary } = runReal(source, {});
+    expect({ status, stdout }).toEqual({
+      status: 0,
+      stdout: expect.not.stringContaining("::error::"),
+    });
+    for (const what of ["a gate", "a setting"]) {
+      expect(summary).toContain(
+        `can't tell whether this change alters ${what}`,
+      );
+    }
+    expect(existsSync(join(source.root, "ran"))).toBe(false);
+  });
+
   describe("on GitHub's merge commit, with a newer main than the event", () => {
     const newFiles = {
       name: "New files",

@@ -30,6 +30,8 @@ import {
 } from "./change-files";
 import { findChangedPackages } from "./change-packages";
 import type { ChangedPackage } from "./change-packages";
+import { readSettingsOfLoadedConfig } from "./change-settings";
+import type { SettingsOfChange } from "./change-settings";
 import { readUses } from "./change-uses";
 import type { CallPlace, FoundUses, Uses } from "./change-uses";
 import { findLostUses } from "./lost-uses";
@@ -41,6 +43,7 @@ import { readFunctionPositions } from "./recipe-measure";
 import { createExternalImportCheck } from "./resolution-coverage";
 import { createUnreadSearch } from "./unread-files";
 
+export const DEFAULT_CHANGE_BASE = "HEAD";
 export const DEFAULT_CHANGE_LIMIT = 30;
 
 const TYPE_KINDS: ReadonlySet<string> = new Set([
@@ -90,6 +93,7 @@ export interface ChangeFacts {
   declarations: Record<DeclarationChange["change"], number> & {
     only_comments: number;
   };
+  changed_settings: string[] | null;
   package_names: PackageNames[];
   removed_exports_in_use: RemovedExport[];
   import_cycles: ImportCycle[];
@@ -103,6 +107,7 @@ export interface ChangeFacts {
     methods?: string[];
   }[];
   unknown: {
+    settings: string | null;
     without_code: { extension: string; files: number }[];
     not_indexed: string[];
     not_parsed: string[];
@@ -117,27 +122,27 @@ export interface ChangeFactsOptions {
   base: string;
   limit: number;
   root: string;
+  settings?: SettingsOfChange | undefined;
 }
 
 export async function withChangeFacts<T>(
-  { base, limit, root }: ChangeFactsOptions,
+  { base, limit, root, settings: known }: ChangeFactsOptions,
   answer: (read: (db: CodemapDatabase) => ChangeFacts) => Promise<T>,
 ): Promise<T> {
-  const commit = resolveMergeBase(base, root);
-  if ("error" in commit) {
-    throw commit.code === "not-git-repo"
-      ? new Error(`codemap: ${CHANGE_FACTS} needs a Git repository.`)
-      : changeFactsError(commit.error);
-  }
+  const settings =
+    known ??
+    (await readSettingsOfLoadedConfig(resolveBaseOfChange(base, root)));
+  const { sha } = settings;
   const result = await withBaseIndex(
-    { sha: commit.sha, userConfig: getCodemapConfig().origin.user },
+    { sha, userConfig: getCodemapConfig().origin.user },
     async (baseDb, baseRoot) => ({
       answered: await answer((db) =>
         readSnapshot(db, () =>
           describeChange(
             readSide(db, root),
             readSide(baseDb, baseRoot),
-            { ref: base, commit: commit.sha },
+            { ref: base, commit: sha },
+            settings,
             limit,
           ),
         ),
@@ -148,6 +153,14 @@ export async function withChangeFacts<T>(
   return result.answered;
 }
 
+export function resolveBaseOfChange(base: string, root: string): string {
+  const commit = resolveMergeBase(base, root);
+  if (!("error" in commit)) return commit.sha;
+  throw commit.code === "not-git-repo"
+    ? new Error(`codemap: ${CHANGE_FACTS} needs a Git repository.`)
+    : changeFactsError(commit.error);
+}
+
 const changeFactsError = (message: string): Error =>
   new Error(`codemap: ${message.replace(/^--base: /, "")}`);
 
@@ -155,6 +168,7 @@ function describeChange(
   now: ComparedSide,
   before: ComparedSide,
   base: ChangeFacts["base"],
+  settings: SettingsOfChange,
   limit: number,
 ): ChangeFacts {
   const { db, root } = now;
@@ -204,6 +218,7 @@ function describeChange(
       moved: count("moved"),
       only_comments,
     },
+    changed_settings: settings.changed,
     package_names: comparePackageNames(baseDb, db),
     removed_exports_in_use: removedInUse,
     import_cycles: findNewImportCycles(baseDb, db, compared),
@@ -221,6 +236,7 @@ function describeChange(
       }),
     ),
     unknown: {
+      settings: settings.unknown,
       ...unread,
       outside_project,
       unresolved_imports: readUnresolvedImports(db, root, compared),

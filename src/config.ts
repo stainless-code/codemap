@@ -452,7 +452,13 @@ export function findConfigFile({
     configFile === undefined
       ? STATE_CONFIG_BASENAMES.map((basename) => join(stateDir, basename))
       : [configFile];
-  return candidates.find((file) => existsSync(file));
+  const file = candidates.find((candidate) => existsSync(candidate));
+  if (file !== undefined && !statSync(file).isFile()) {
+    throw new Error(
+      `Codemap config ${file} isn't a regular file. Delete it, or put a file in its place.`,
+    );
+  }
+  return file;
 }
 
 export async function loadUserConfig(

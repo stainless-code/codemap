@@ -22,7 +22,7 @@ import { RENAMED_RECIPES } from "../renames";
 import { findGitTop } from "../repo-paths";
 import { resolveTemplatesDir } from "../templates-path";
 import { extractCommitFiles } from "./commit-files";
-import { readConfigText } from "./config-text";
+import { readConfigText, readConfigWithoutRunning } from "./config-text";
 import type { GateSource } from "./gate-changes";
 import { missingFilesMessage, runGit } from "./git-tree";
 import { resolveBundledRecipesDir } from "./query-recipes";
@@ -49,15 +49,15 @@ export function loadGateRecipes(
 export async function readHeadSource(
   location: GateSourceLocation,
 ): Promise<GateSource | undefined> {
-  const file = findConfigFile(location);
-  let fromFile: CodemapUserConfig = {};
-  if (file !== undefined) {
-    const exported = readConfigText(file, readFileSync(file, "utf8"));
-    if (exported === undefined) return undefined;
-    fromFile = await checkConfig({ file }, exported);
-  }
+  const fromFile = await readConfigWithoutRunning(location);
+  if (fromFile === undefined) return undefined;
   const config = { ...fromFile, ...location.overrides };
   return { config, recipes: loadGateRecipes(config.gates, location.stateDir) };
+}
+
+export function unusableBaseConfig(sha: string, error: unknown): string {
+  const reason = error instanceof Error ? error.message : String(error);
+  return `the config at the merge base ${sha.slice(0, 10)} can't be used. ${reason}`;
 }
 
 export async function readBaseSource(
@@ -65,8 +65,9 @@ export async function readBaseSource(
   location: GateSourceLocation,
 ): Promise<GateSource> {
   const top = findGitTop(location.root) ?? location.root;
-  const stateDir = pathInTop(top, location.stateDir);
-  const configFile = location.configFile && pathInTop(top, location.configFile);
+  const stateDir = pathInTop(top, location.stateDir, "state directory");
+  const configFile =
+    location.configFile && pathInTop(top, location.configFile, "config file");
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "codemap-base-")));
   const copy = join(scratch, "base");
   const withoutCopyPath = (text: string) => text.replaceAll(copy + sep, "");
@@ -127,11 +128,20 @@ function withNewName(gate: GateConfig, projectRecipesDir: string): GateConfig {
   return renamed && !isProjectRecipe ? { ...gate, recipe: renamed } : gate;
 }
 
-function pathInTop(top: string, path: string): string {
+const WHERE_TO_SET = {
+  "state directory": "`--state-dir` or CODEMAP_STATE_DIR",
+  "config file": "`--config`",
+};
+
+function pathInTop(
+  top: string,
+  path: string,
+  what: keyof typeof WHERE_TO_SET,
+): string {
   const withLinkKept = join(canonicalFsPath(dirname(path)), basename(path));
   if (!isWithinProjectRoot(top, withLinkKept)) {
     throw new Error(
-      `${path} is outside of the repository, so the merge base has no version of it. With --base, use a config file and a state directory inside the repository.`,
+      `The ${what} must be inside the repository, because Codemap reads its version at the merge base from Git, but ${path} is outside of it. Name one inside with ${WHERE_TO_SET[what]}, or leave that setting out.`,
     );
   }
   return relative(top, withLinkKept).split(sep).join("/");

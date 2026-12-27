@@ -62,6 +62,8 @@ The gates, their limits, and the project recipes they use [come from the base br
 
 A gate with level `error` fails the check. Set `fail-on: warning` to fail on warnings as well. A gate with level `note` never fails it. A gate that can't run, such as one with a broken query, fails it whatever its level.
 
+Codemap itself runs no code of the pull request in the modes `pull-request`, `changes` and `gate`, also when it brings a [config that is code](/guides/config#a-config-that-is-code). The package manager that starts it can, through [its settings and `node_modules` in the checkout](/guides/gates#limits-come-from-the-base-branch), so give this workflow no secrets and no more permissions than it needs.
+
 Without the input `version`, the Action takes the CLI version from the checkout, so a pull request can choose an older one. Set `version: "0.16.0"` or later in the workflow: it wins over the project pin.
 
 By default, `actions/checkout` takes the commit in which GitHub merged the pull request into the base branch. The Action compares it with that base branch, so the comment has only the changes of the pull request, also when others have merged since. With another commit, for example `ref: ${{ github.event.pull_request.head.sha }}`, it compares with the base commit that GitHub names for the pull request. Set `base` to use another one or to run on another event, for example `base: origin/main` on a feature branch. The checkout must contain that commit and the history up to it.

@@ -115,7 +115,7 @@ Codemap-managed `.gitignore` inside `<state-dir>/` (blacklist of generated artif
 
 ### changes (`codemap changes`)
 
-Facts about a **change**: everything between the merge base with `--base <ref>` and the working tree, with uncommitted and untracked files. It compares two indexes, the one of the project and the one of the merge base, both with the current settings, and lists **declarations**: what stands at the top level of a file, and the methods of its classes. A constructor belongs to its class, a local function to the function around it.
+Facts about a **change**: everything between the merge base with `--base <ref>` and the working tree, with uncommitted and untracked files. It compares two indexes, the one of the project and the one of the merge base, both with the current settings (those of the merge base when the current config would have to run), and lists **declarations**: what stands at the top level of a file, and the methods of its classes. A constructor belongs to its class, a local function to the function around it.
 
 - **changed**: other code. Comments and blank lines don't count (`only_comments`).
 - **moved**: the same name and kind went from one file to another with at least half of its lines. A file that Git calls renamed is the same file.

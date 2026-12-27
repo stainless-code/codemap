@@ -9,9 +9,15 @@ import { gitSpawnEnv } from "../git-env";
 import { canonicalFsPath, isWithinProjectRoot } from "../path-containment";
 import { findGitTop } from "../repo-paths";
 import { baseCacheDir, resolveMergeBase } from "./base-cache";
+import { unreadConfigMessage } from "./config-text";
 import { changedSettings, compareGates, newGates } from "./gate-changes";
 import type { GateChanges } from "./gate-changes";
-import { loadGateRecipes, readBaseSource, readHeadSource } from "./gate-source";
+import {
+  loadGateRecipes,
+  readBaseSource,
+  readHeadSource,
+  unusableBaseConfig,
+} from "./gate-source";
 import type { GateSourceLocation } from "./gate-source";
 import type { LoadedRecipes } from "./recipes-loader";
 
@@ -54,10 +60,12 @@ export async function readBaseLimits(
   const changes: GateChanges =
     head === undefined
       ? {
-          unread:
-            "Codemap can't tell whether this change alters a gate: it would have to run the config file for that. The version at the merge base counts until the merge.",
+          unread: unreadConfigMessage(
+            "a gate",
+            "The version at the merge base counts until the merge.",
+          ),
         }
-      : compareGates(base, head);
+      : compareGates(location.root, base, head);
   return {
     gates: base.config.gates ?? [],
     recipes: base.recipes,
@@ -84,7 +92,7 @@ export async function readBaseLimitsForLoadedConfig(
     configFile,
     overrides,
   });
-  const changed = changedSettings(limits.base.config, user);
+  const changed = changedSettings(root, limits.base.config, user);
   if (changed.length > 0) {
     throw new GatePreflightError(
       `codemap gate: this index is built with other settings than the merge base has (${changed.join(", ")}). Run \`codemap gate --base ${ref}\` on the command line; it uses the settings of the merge base.`,
@@ -94,9 +102,8 @@ export async function readBaseLimitsForLoadedConfig(
 }
 
 export function baseConfigError(sha: string, error: unknown): Error {
-  const reason = error instanceof Error ? error.message : String(error);
   return new GatePreflightError(
-    `codemap gate: the config at the merge base ${sha.slice(0, 10)} can't be used. ${reason}`,
+    `codemap gate: ${unusableBaseConfig(sha, error)}`,
   );
 }
 

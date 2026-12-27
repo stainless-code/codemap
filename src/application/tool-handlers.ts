@@ -39,9 +39,14 @@ import {
   runApplyUntilEmpty,
 } from "./apply-run";
 import type { ApplyRunResult } from "./apply-run";
-import { DEFAULT_CHANGE_LIMIT, withChangeFacts } from "./change-facts";
+import {
+  DEFAULT_CHANGE_BASE,
+  DEFAULT_CHANGE_LIMIT,
+  withChangeFacts,
+} from "./change-facts";
 import { renderChangeFacts } from "./change-facts-markdown";
 import { CHANGE_FACTS } from "./change-facts-name";
+import type { SettingsOfChange } from "./change-settings";
 import { buildContextEnvelope } from "./context-engine";
 import {
   buildDecisionSurfaceForQuery,
@@ -49,6 +54,7 @@ import {
 } from "./decision-surface";
 import type { DecisionSurfaceDocument } from "./decision-surface";
 import { ensureEphemeralIndexInOperation, runExclusive } from "./ephemeral";
+import { withoutRunningConfig } from "./follow-entry-files";
 import {
   assertBaseSnapshotGateAllowed,
   findScopedGate,
@@ -231,9 +237,10 @@ export async function withPreparedGate(
   args: GateArgs,
 ): Promise<PreparedToolResult> {
   try {
-    const { envelope, freshness } = await withOneIndexWait(() =>
-      runPreparedGate(args),
-    );
+    const run = () => withOneIndexWait(() => runPreparedGate(args));
+    const { envelope, freshness } = await (args.base === undefined
+      ? run()
+      : withoutRunningConfig(run));
     const result = gateToolResultFromEnvelope(args.format, envelope);
     return {
       ...result,
@@ -1373,12 +1380,17 @@ export interface ChangesArgs {
 }
 
 export function handleChanges(
-  { base = "HEAD", limit = DEFAULT_CHANGE_LIMIT, format }: ChangesArgs,
+  {
+    base = DEFAULT_CHANGE_BASE,
+    limit = DEFAULT_CHANGE_LIMIT,
+    format,
+  }: ChangesArgs,
   root: string,
+  settings?: SettingsOfChange,
 ): Promise<PreparedToolResult> {
-  return withOneWait(async () => {
+  const answer = async () => {
     try {
-      return await withChangeFacts({ base, limit, root }, (read) =>
+      return await withChangeFacts({ base, limit, root, settings }, (read) =>
         withFreshLookup(`codemap ${CHANGE_FACTS}`, () => {
           const db = openReadonlyDb();
           try {
@@ -1398,7 +1410,8 @@ export function handleChanges(
     } catch (error) {
       return err(error instanceof Error ? error.message : String(error));
     }
-  });
+  };
+  return withoutRunningConfig(() => withOneWait(answer));
 }
 
 export const contextArgsSchema = toolArgs({
