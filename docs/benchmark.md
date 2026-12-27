@@ -18,7 +18,7 @@
 
 Develop Codemap in **this repository** but index a **different tree** (e.g. another clone). That project does **not** need Codemap as a dependency.
 
-**Precedence:** `--root <path>` (CLI) → **`CODEMAP_ROOT`** → `process.cwd()`.
+**Precedence:** `--root <path>` (CLI) → **`CODEMAP_ROOT`** → [the project around the current folder](https://stainless-code.com/codemap/reference/cli#which-folder-is-the-project).
 
 **Day-to-day (Cursor on this repo):**
 

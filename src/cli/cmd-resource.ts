@@ -25,9 +25,9 @@ Per-file structural roll-up (symbols, imports, exports, coverage). Same JSON
 as MCP resource \`codemap://files/{path}\` / HTTP \`GET /resources/...\`.
 
 Args:
-  <path>                File path: project-relative, repository-relative (when the
-                      project is a folder in its repository), or absolute inside
-                      the project.
+  <path>                File path: relative to the current folder, project-relative,
+                      repository-relative (when the project is a folder in its
+                      repository), or absolute inside the project.
 
 Flags:
   --compact             Minify JSON (default: pretty-printed).

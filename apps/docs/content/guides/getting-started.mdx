@@ -73,7 +73,7 @@ mkdir -p .codemap
 echo 0.12.0 > .codemap/version
 ```
 
-Every `codemap` started in the project's root folder — CLI, `mcp`, or `serve` — then runs that version. If it isn't cached yet, codemap downloads the verified standalone archive once (it says so on stderr) and runs it from the per-user cache, separated by operating system and CPU: `~/.cache/codemap/versions/<os>-<arch>/<version>` (for example `~/.cache/codemap/versions/darwin-arm64/0.12.0`; `%LOCALAPPDATA%\codemap\versions\<os>-<arch>\<version>` on Windows). Old versions are not cleaned up automatically; remove folders you no longer need. `codemap --version` shows the pinned version. A project-local install in `node_modules` always runs itself. The pin file is tracked: codemap's `.codemap/.gitignore` ignores only generated files. Only versions with standalone archives can be pinned; a version without one fails with an install hint instead of silently running a different version.
+Every `codemap` started in the project — CLI, `mcp`, or `serve` — then runs that version. If it isn't cached yet, codemap downloads the verified standalone archive once (it says so on stderr) and runs it from the per-user cache, separated by operating system and CPU: `~/.cache/codemap/versions/<os>-<arch>/<version>` (for example `~/.cache/codemap/versions/darwin-arm64/0.12.0`; `%LOCALAPPDATA%\codemap\versions\<os>-<arch>\<version>` on Windows). Old versions are not cleaned up automatically; remove folders you no longer need. `codemap --version` shows the pinned version. A project-local install in `node_modules` always runs itself. The pin file is tracked: codemap's `.codemap/.gitignore` ignores only generated files. Only versions with standalone archives can be pinned; a version without one fails with an install hint instead of silently running a different version.
 
 The pin wins over an explicit `npx @stainless-code/codemap@1.2.3` too: in a pinned project, change or remove `.codemap/version` to run another version. (The GitHub Action's `version` input is the exception — it wins over the pin; see the [GitHub Action guide](/guides/github-action).)
 
@@ -86,6 +86,8 @@ codemap
 ```
 
 Default is incremental. Use `codemap --full` for a clean rebuild after a schema bump or when the index looks wrong.
+
+It also works from a subfolder. Codemap then uses the project around it, and says so on stderr. [Which folder is the project](/reference/cli#which-folder-is-the-project) has the rules.
 
 ## First query
 

@@ -528,12 +528,12 @@ function delegateToPinned(
   launch: Launch,
   version: string,
   pinPath: string,
-  isMcp: boolean,
+  { root, isMcp }: { root: string; isMcp: boolean },
 ): Promise<never> {
   return new Promise<never>(() => {
     const child = spawn(launch.node, [launch.entry, ...process.argv.slice(2)], {
       stdio: "inherit",
-      env: { ...process.env, [PIN_ENV]: "1" },
+      env: { ...process.env, CODEMAP_ROOT: root, [PIN_ENV]: "1" },
     });
     // External: in Node, `process.stdin` makes a pipe non-blocking, also for the child that reads it.
     const isTty = isatty(0) || isatty(1);
@@ -595,7 +595,7 @@ export async function runVersionPin(opts: {
   }
   const launch =
     launchIn(versionDir) ?? (await fetchPinnedVersion(pin, pinPath));
-  await delegateToPinned(launch, pin, pinPath, opts.isMcp);
+  await delegateToPinned(launch, pin, pinPath, opts);
 }
 
 function nativeRealPathOrResolved(path: string): string {

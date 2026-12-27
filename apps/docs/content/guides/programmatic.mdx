@@ -24,7 +24,7 @@ await cm.index({ mode: "files", files: ["src/a.ts"] });
 const rows = cm.query("SELECT name FROM symbols LIMIT 5");
 ```
 
-`createCodemap` configures a process-global runtime. **One active project root per process** — a second call with a different `root` throws. Re-init with the same root is fine.
+`createCodemap` configures a process-global runtime. **One active project root per process** — a second call with a different `root` throws. Re-init with the same root is fine. Without `root`, it takes [the same folder as the command line](/reference/cli#which-folder-is-the-project).
 
 ## Config helpers
 

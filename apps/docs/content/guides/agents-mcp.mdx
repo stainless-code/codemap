@@ -85,6 +85,8 @@ If the project pins a version in `.codemap/version` (see [Getting started](/guid
 
 Long-running `codemap mcp` stays up for the IDE session (no idle timeout). At session start, call **`context`** — project root, schema version, recipe cards, hub leaders, and `index_freshness` (`pending_sync`, `commit_drift`, optional `warning`).
 
+Started in a subfolder, the server uses [the project around it](/reference/cli#which-folder-is-the-project), and its start text says so. Paths in arguments count from the project, over MCP and HTTP.
+
 Watcher is default-ON for `mcp` / `serve`. Opt out: `--no-watch` or `CODEMAP_WATCH=0`. Without a watcher (e.g. on WSL `/mnt/*`), queries still [update an outdated index](/concepts/index-lifecycle) before they answer.
 
 Tool taxonomy and resources: [MCP reference](/reference/mcp). Allowlist: `CODEMAP_MCP_TOOLS` — see [Env](/reference/env).

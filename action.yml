@@ -239,6 +239,7 @@ runs:
         STATE_DIR: ${{ inputs.state-dir }}
       run: |
         set +e
+        export CODEMAP_ROOT="${CODEMAP_ROOT:-.}"
 
         read -ra EXEC_CMD <<< "$EXEC"
         if [ "${#EXEC_CMD[@]}" -eq 0 ]; then

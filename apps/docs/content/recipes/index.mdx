@@ -30,7 +30,7 @@ Search by a fragment of the ID or description, then copy an example command and 
 
 CI presentation (`--format sarif` / `codeclimate` / `badge`): [Formats](/reference/formats). Diff-shape rows → [Apply](/guides/apply). Coverage / churn unlock: [Coverage & churn](/guides/coverage-churn).
 
-Project recipes live in `.codemap/recipes/` by default ([Config](/guides/config)). Add a `category:` label to the companion Markdown frontmatter to group a recipe. Without a label, it appears under **Project recipes**. The companion Markdown can also declare params, [actions](#actions), and an anchor. On an ID collision, the project recipe takes precedence.
+Project recipes live in `.codemap/recipes/` by default ([Config](/guides/config)). Add a `category:` label to the companion Markdown frontmatter to group a recipe. Without a label, it appears under **Project recipes**. The companion Markdown can also declare params, [actions](#actions), and an anchor. On the command line, Codemap reads the values of `path`, `path_prefix`, `file`, `file_path`, `in_file`, `define_in`, `in`, `outside`, `target`, `entry` and `module` as [paths you type](/reference/cli#which-folder-is-the-project); the values of other params are passed on as typed. On an ID collision, the project recipe takes precedence.
 
 ## Actions
 

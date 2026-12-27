@@ -112,7 +112,7 @@ export type ResolvedRulePack =
  * process-global runtime after init and read for indexing / query / serve.
  */
 export interface ResolvedCodemapConfig {
-  /** Absolute project root (from CLI `--root`, env, or `process.cwd()`). */
+  /** Absolute project root (from CLI `--root`, env, or the folder the process is in). */
   readonly root: string;
   readonly gates: readonly GateConfig[];
   /**

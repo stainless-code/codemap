@@ -3,6 +3,7 @@ import { isatty } from "node:tty";
 import { parseArgs } from "node:util";
 
 import { renderReports } from "../application/pr-comment-engine";
+import type { TypedPaths } from "../typed-paths";
 
 export function printPrCommentCmdHelp(): void {
   console.log(`Usage: codemap pr-comment <report>... [--json]
@@ -36,7 +37,7 @@ Examples:
 `);
 }
 
-export function runPrCommentCmd(args: string[]): void {
+export function runPrCommentCmd(args: string[], typed: TypedPaths): void {
   if (args.includes("--help") || args.includes("-h")) {
     printPrCommentCmdHelp();
     return;
@@ -51,7 +52,11 @@ export function runPrCommentCmd(args: string[]): void {
     if (positionals.length === 0) {
       throw new Error("name at least one report, or - for stdin.");
     }
-    const comment = renderReports(positionals.map(readReport));
+    const comment = renderReports(
+      positionals.map((path) =>
+        readReport(path === "-" ? path : typed.toOpen(path)),
+      ),
+    );
     console.log(json ? JSON.stringify(comment) : comment.markdown);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
