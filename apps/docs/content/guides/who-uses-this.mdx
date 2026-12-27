@@ -18,30 +18,37 @@ codemap impact bumpVersion --direction up --depth 1
 ```
 
 ```text
-  [1] up called_by duplicateElement (packages/element/src/duplicate.ts)
-  [1] up called_by reconcileDuplicatedElements (packages/element/src/duplicate.ts)
-  [1] up called_by convertElementType (packages/excalidraw/components/ConvertElementTypePopup.tsx)
-  …
-# nodes=8 max_depth=1 terminated_by=depth
+`bumpVersion` has 8 direct callers (12 calls) in 4 files.
+No missing caller was found, but the whole module of `bumpVersion` is passed on in 6 lines, first dev-docs/src/theme/ReactLiveScope/index.js:10 (`not_checked`).
+
+Direct callers:
+packages/element/src/duplicate.ts
+  117 duplicateElement: bumpVersion(copy);
+  545 reconcileDuplicatedElements: bumpVersion(duplicate);
+packages/excalidraw/components/ConvertElementTypePopup.tsx
+  568 convertElementTypes: bumpVersion(
+  874 convertElementType: const nextElement = bumpVersion( (also lines 894, 902, 914, 928)
+…
 ```
 
-Eight functions call it, and three are shown here. `--direction up` means "who calls this", and `--depth 1` stops at the direct callers. The examples are from [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`.
+First comes how many callers there are and how sure that is, then each caller with the line and the code of its call. Eight functions call it, and four are shown here. `--direction up` means "who calls this", and `--depth 1` stops at the direct callers. The examples are from [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`.
 
 ## How far does it go?
 
 `--depth 2` adds the callers of the callers. That makes 36 functions here. If you change what `bumpVersion` returns, these are the places to think about. Without `--depth`, Codemap goes three steps.
 
+The answer lists the nearest 50 and counts all of them. A higher `--limit` shows more.
+
 `--direction down` shows the other way: what the function itself calls.
 
-## Where exactly?
+## Imports and types too?
 
 ```bash
-# the line of each call
-codemap query --recipe find-call-sites --params callee=bumpVersion
-
-# every use, also imports
+# every use of the name, also imports and types
 codemap query --recipe find-references --params name=bumpVersion
 ```
+
+For a class or an interface, `impact` also lists what extends or implements it.
 
 ## Several things have this name
 
@@ -102,17 +109,17 @@ Codemap doesn't work out types. In `app.save()`, it can't always know what `app`
 
 ```text
 $ codemap impact onMagicframeToolSelect --direction up --depth 1
-# Callers may be missing from this list. […]
-  [1] up created_by App (packages/excalidraw/components/App.tsx)
-# possible_calls
-  packages/excalidraw/components/MobileToolbar.tsx:362 MobileToolbar: app.onMagicframeToolSelect() may call App.onMagicframeToolSelect
+`onMagicframeToolSelect` has no direct caller.
+2 more places may call it, codemap can't tell: `app.onMagicframeToolSelect` in packages/excalidraw/components/MobileToolbar.tsx:362, `app.onMagicframeToolSelect` in packages/excalidraw/components/Toolbar.tsx:242. Look at them.
 ```
 
-Read these places before you decide that nobody uses it. Two more things can hide a caller, and Codemap lists them under `not_checked`:
+Read these places before you decide that nobody uses it. When nothing can hide a direct caller, the first line ends with "codemap knows of no missing one". Two more things can hide one, and Codemap names them under "Not checked":
 
 - The function is passed on without a call, as in `onClick={save}`.
 - A `.vue`, `.svelte`, `.astro` or `.mdx` file imports it. Codemap doesn't read the calls there.
 
-It can't see a call through a computed name, such as `api["save"]()`, or a caller in another repository.
+A caller marked `by name` is a guess: only the name fits.
 
-[What each ending of the list means](/reference/cli#lookups--graphs).
+Codemap follows `api["save"]()` like `api.save()`. It can't warn you about `any[key]()` when it knows neither the key nor the object, and it can't see a caller in another repository.
+
+[How sure an answer is](/reference/cli#lookups--graphs).

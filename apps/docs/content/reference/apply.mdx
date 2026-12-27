@@ -71,6 +71,15 @@ One conflict stops all edits before the first file is written:
 - The file isn't valid UTF-8. A byte order mark stays where it is.
 - `column_start` isn't a whole number from 0 up.
 
+## An edit that is saved meanwhile
+
+Codemap reads all files again before it writes the first one, and each file once more right before it replaces it.
+
+- **Changed before the first write:** a conflict like the others. Nothing is written.
+- **Changed after it:** only that file stays as it is. The answer lists it under `conflicts` and the written ones under `files`, and the exit code is 1.
+
+Codemap locks nothing. An edit that is saved between the last check and the replacement is lost.
+
 ## Several passes, and a commit
 
 ```bash

@@ -36,19 +36,40 @@ To see only what has no use at all, and that no package offers to others:
 codemap query --recipe unimported-exports --params include_known_uses=false
 ```
 
-For excalidraw, that leaves 6 of 259 rows.
+For excalidraw, that leaves 8 of 376 rows.
 
 ## Before you delete
 
 A row is a place to look at, not a proof.
 
-1. **Read the messages below the list.** They say when the list is unsafe, for example because imports of your own packages couldn't be followed. Installing the dependencies often helps.
+1. **Read the messages below the list.** They say when the list is unsafe, for example because imports of your own packages couldn't be followed. Installing the dependencies often helps. They also count the exports that Codemap left out, because the code hands on the whole module as an object (`use(api)`) and it can't tell what is used.
 2. **Search for the name:** `codemap search EncryptedData`. This also finds it in strings, templates and settings.
-3. **Think of what loads files by itself:** a framework, a migration tool, a plugin. Codemap knows some frameworks. Name the others in `.codemap/config.json`, and their rows go to the end of the list:
+3. **Think of what loads files by itself:** a framework, a migration tool, a plugin. Codemap knows [some frameworks and tools](/reference/config#files-that-something-loads-without-an-import). Name the others in `.codemap/config.json`, and their rows go to the end of the list:
 
 ```json
 { "entryFiles": ["db/migrations/**"] }
 ```
+
+## Files that nothing uses
+
+```bash
+codemap query --recipe unreached-files
+```
+
+This lists code files that no entry file leads to: not over imports, and not over a path in a script, a workflow, a config or a string. In excalidraw these are 5 files, three of them scripts:
+
+| `file_path` | `line_count` | `unreached_importers` | `named_in` |
+| --- | --- | --- | --- |
+| `.github/assets/banner/render.mjs` | 88 | 0 | |
+| `dev-docs/src/components/Homepage/index.tsx` | 72 | 0 | |
+| `dev-docs/src/components/Homepage/index.js` | 64 | 0 | |
+| `scripts/buildDocs.js` | 22 | 0 | |
+| `scripts/buildWasm.js` | 76 | 0 | `packages/excalidraw/subset/harfbuzz/harfbuzz-wasm.ts:6` |
+
+- **`unreached_importers`** counts the files of this list that import it. A group that only imports itself is listed in full.
+- **`named_in`** is a comment, a document or an unused file that still names it.
+
+Codemap can't know about a script that people start by hand. Name such files or their folder in `entryFiles`, or write `// codemap-ignore-file unreached-files` into the file.
 
 ## Other leftovers
 
@@ -70,7 +91,7 @@ codemap apply unused-imports --dry-run
 codemap apply unused-imports --yes --force
 ```
 
-There is no recipe for unused files or for functions that aren't exported. [knip](/compare) finds files, and it can delete what it finds.
+There is no recipe for functions that aren't exported, and Codemap deletes no files or exports. [knip](/compare) can.
 
 ## Keep new ones out
 
@@ -89,5 +110,7 @@ This gate fails a pull request that adds an unused export. Old ones don't count.
   ]
 }
 ```
+
+For files, take `unreached-files` as the `recipe`. It reports a new file that nothing uses, and a file that lost its last use.
 
 Then run `codemap gate --base origin/main` in CI, or use the [GitHub Action](/guides/github-action). Gates count from the moment they are on the base branch, so the pull request that adds this one isn't checked by it. [More about gates](/guides/gates).

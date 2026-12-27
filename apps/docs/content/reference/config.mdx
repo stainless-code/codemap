@@ -47,7 +47,7 @@ A setting that doesn't exist is an error, so that a typo in `gates` can't mean "
 | `autoIndex` | `true` | Updates the index before each answer. [What changes without it](/concepts/index-lifecycle#without-automatic-updates) |
 | `watchSyncTimeoutMs` | 30000 | How long an answer waits for an update that is running, in milliseconds |
 | `recipeRecency` | `true` | Remembers in the index when each recipe ran, so that agents see the ones you use |
-| `root` | The folder you are in | The project folder |
+| `root` | [Found by Codemap](/reference/cli#which-folder-is-the-project) | The project folder |
 | `databasePath` | `.codemap/index.db` | Where the index is |
 | `$schema` | None | For your editor. Codemap ignores it |
 
@@ -72,6 +72,18 @@ export default defineConfig({
   include: ["src/**/*.{ts,tsx}"],
 });
 ```
+
+### Who runs this file
+
+`codemap changes` and `codemap gate --base` never run the config of the working tree, so a pull request can't run code through it. They read plain values from the text of the file: in `export default { … }`, with or without `defineConfig`, or in `module.exports = { … }`.
+
+When a value needs a variable, an import or a function, or the file has more than 30,000 characters or 500 opening brackets, the config at the merge base counts, and the answer says so. Codemap may run that one, on a copy of that commit where installed packages aren't there. So a config that imports one stops these two commands with an error.
+
+Every other command that reads the config runs the file, and `codemap mcp`, `codemap serve` and `createCodemap` do when they start. For their `changes` and `gate`, what they loaded then counts.
+
+Without `--base`, `codemap changes` compares with your last commit, so the config there is the one of the merge base. To look at the branch of somebody else, name your own: `codemap changes --base main`.
+
+### Codemap leaves it alone
 
 Codemap never changes such a file. `codemap gate --init --write` then only shows the gates, and you copy them. It writes them only into a `config.json`, and nothing else changes that file.
 
@@ -110,17 +122,17 @@ Each file uses its nearest `tsconfig.json`, with everything that this one `exten
 - **Your own packages** lead to their source by name, also before you install. When the `package.json` only names a build, Codemap uses `outDir` and `rootDir`, or the one file with the same name.
 - **A `jsconfig.json`** is read only when `tsconfigPath` names it.
 
-A change of a `tsconfig.json`, or of the parts of a `package.json` that decide where imports lead, makes Codemap read the project again. After you install other packages, run `codemap --full`.
+A change of a `tsconfig.json`, or of the parts of a `package.json` that decide where imports lead, makes Codemap read the project again. It also notices when a package is installed or removed. Only after you edit a file inside an installed package, run `codemap --full`.
 
 ## Files that something loads without an import
 
-A framework or tool loads some files by their name or folder. Codemap knows those of Next.js, SvelteKit, Astro, Nuxt, React Router, Remix, Docusaurus and Storybook. Name yours:
+A framework or tool loads some files by their name or folder. Codemap knows those of Next.js, SvelteKit, Astro, Nuxt, React Router, Remix, Docusaurus, Storybook and Nextra, and files such as `*.config.*` next to a `package.json`, `gulpfile.*`, `Gruntfile.*`, `*.bench.*` and those that start with a dot. Name yours:
 
 ```json
 { "entryFiles": ["db/migrations/**", "**/*.credentials.ts"] }
 ```
 
-[`unimported-exports`](/recipes#unimported-exports) and [`exported-functions-without-callers`](/recipes#exported-functions-without-callers) then list them last. What such a file passes on from others counts too. For a database schema behind `db/index.ts`, name only that file.
+[`unimported-exports`](/recipes#unimported-exports) and [`exported-functions-without-callers`](/recipes#exported-functions-without-callers) then list them last, and [`unreached-files`](/recipes#unreached-files) lists neither them nor what they import. What such a file passes on from others counts too. For a database schema behind `db/index.ts`, name only that file.
 
 `*` matches `/` too, and `**/*.credentials.ts` doesn't match a file in the project folder itself. A pattern that matches nothing is named in a message.
 

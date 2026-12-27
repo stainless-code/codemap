@@ -59,9 +59,9 @@ The definition, imports, calls, types, JSX tags and re-exports, in all TypeScrip
 
 ## What you check by hand
 
-**The places that the output lists.** Codemap found the name there and left it alone: in test mocks, `import()`, `require`, `declare module`, types in JSDoc and names behind two namespaces (`z.core.parse`), and in `.vue`, `.svelte`, `.astro` and `.mdx` files.
+**The places that the output lists.** Codemap found the name there and left it alone: in test mocks, `import()`, `require`, `declare module`, types in JSDoc, names behind two namespaces (`z.core.parse`) and a key of a whole module (``lib[`save`]`` or `lib[key]`), and in `.vue`, `.svelte`, `.astro` and `.mdx` files.
 
-**Other strings, comments and `obj[name]`.** Codemap doesn't look at them, so the output doesn't list them. Search for the old name afterwards:
+**Other strings, comments and `obj[name]` on any other object.** Codemap doesn't look at them, so the output doesn't list them. Search for the old name afterwards:
 
 ```bash
 codemap search saveAsJSON

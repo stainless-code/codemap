@@ -61,18 +61,18 @@ A row is the proof, and below it the sentences as they stand in the text. `…` 
 
 - The same code gives the same rows: [Tenets](../apps/docs/content/concepts/tenets.mdx#codemap-measures-you-decide), commands to repeat
   - Codemap answers with facts that anyone can reproduce
-- [`unused-export-recipes.test.ts`](../src/application/unused-export-recipes.test.ts) "lists only exports without a resolved consumer", [`declared-packages.test.ts`](../src/application/declared-packages.test.ts) "counts every kind of import, and @types/x for x"
-  - Codemap lists exports and packages that nothing imports.
-- [The catalog](../apps/docs/content/recipes/index.mdx) has no such recipe, [`cmd-apply.test.ts`](../src/cli/cmd-apply.test.ts) "rejects non-TTY apply without --yes / --dry-run"
-  - It has no recipe for unused files, and it deletes none of what it lists.
+- [`unreached-files.test.ts`](../src/application/unreached-files.test.ts) "has a group that only imports itself, and nothing that a page uses", [`unused-export-recipes.test.ts`](../src/application/unused-export-recipes.test.ts) "lists only exports without a resolved consumer", [`declared-packages.test.ts`](../src/application/declared-packages.test.ts) "counts every kind of import, and @types/x for x"
+  - Codemap lists [files that nothing uses](/guides/unused-code#files-that-nothing-uses), and exports and packages that nothing imports.
+- [The catalog](../apps/docs/content/recipes/index.mdx) has no recipe that deletes, [`cmd-apply.test.ts`](../src/cli/cmd-apply.test.ts) "rejects non-TTY apply without --yes / --dry-run"
+  - It deletes none of what it lists.
 - [`output-formatters.test.ts`](../src/application/output-formatters.test.ts) "rejects unbounded inputs (> MERMAID_MAX_EDGES)". Embeddings: `git grep -i embedding src` finds none
   - Codemap has no embeddings, and draws only small Mermaid charts.
 - [Languages and limits](../apps/docs/content/start/languages-and-limits.mdx#file-type-by-file-type), [`network.test.ts`](../src/network.test.ts), [Rename](../apps/docs/content/guides/rename.mdx), [Write your own gates](../apps/docs/content/guides/gates.mdx), [GitHub Action](../apps/docs/content/guides/github-action.mdx)
   - | **Codemap** | TypeScript, JavaScript, CSS, and imports in Vue, Svelte, Astro, MDX | SQL, recipes, commands | Renames, and edits you give it | [Your own gates](/guides/gates), SARIF, pull request comment, [affected tests](/guides/tests-to-run) | Nothing |
-- [Tenets](../apps/docs/content/concepts/tenets.mdx#honest-about-its-limits): 21337 of 56466 calls are unresolved
+- [Tenets](../apps/docs/content/concepts/tenets.mdx#honest-about-its-limits): 21335 of 56468 calls are unresolved
   - Codemap doesn't see every call.
 - [What it can't tell you](../apps/docs/content/start/languages-and-limits.mdx#what-it-cant-tell-you), with a command to repeat
-  - When it knows that callers may be missing, `codemap impact` says so and lists the places to read. It can miss a call through a computed name, such as `api[name]()`.
+  - When it knows that callers may be missing, `codemap impact` says so and lists the places to read. It can miss a call through a computed name, such as `api[name]()`, when it doesn't know what `api` is.
 - [`text-search-choice.test.ts`](../src/application/text-search-choice.test.ts) "of more hits it is 50 in code, 10 in tests and 10 in other files", [`text-search-format.test.ts`](../src/application/text-search-format.test.ts) "a choice says how many lines there are, what is missing and how to get it"
   - Codemap prints a choice of many hits, always with the full number
 
@@ -128,4 +128,4 @@ Read in the source of the linked version on 2026-12-27.
 - The versions linked above and their release dates. The oldest is [Serena 2.1.0 of 19 October](https://github.com/oraios/serena/releases/tag/v2.1.0)
   - what each one reads, changes and sends out.
   - Each tool is here because it does one of the four jobs above, reads TypeScript, and had a release in the three months before we checked. We stopped at two for each job, to keep the table short.
-  - On 27 December 2026 we read the source code of each tool in one version: knip 6.58.0, fallow 4.0.1, codebase-memory-mcp 0.13.0, Auryn 1.11.0, codegraph 1.6.7, codedb 0.2.5868 and Serena 2.1.0, next to Codemap 0.16.0. We ran only the tools in [What we measured](#what-we-measured). The first table says what each tool is built to do, not how well it does it.
+  - On 27 December 2026 we read the source code of each tool in one version: knip 6.58.0, fallow 4.0.1, codebase-memory-mcp 0.13.0, Auryn 1.11.0, codegraph 1.6.7, codedb 0.2.5868 and Serena 2.1.0, next to Codemap 0.17.0. We ran only the tools in [What we measured](#what-we-measured). The first table says what each tool is built to do, not how well it does it.

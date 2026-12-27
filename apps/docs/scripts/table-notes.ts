@@ -94,11 +94,12 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
             "The same in `symbols`. `NULL` at the top level of a file",
           caller_scope:
             "The caller with everything around it, such as `UserService.run`",
-          callee_name: "As it is written: `save`, `user.save` or `this.save`",
+          callee_name:
+            'As it is written: `save`, `user.save` or `this.save`. `user["save"]` counts as `user.save`',
           callee_symbol_id:
             "The called function in `symbols`. `NULL` when Codemap doesn't know it",
           callee_resolution_kind:
-            "How it was found: `same-file`, `imported`, `re-exported`, `library`, `global` or `unresolved`",
+            "How it was found: `same-file`, `imported`, `re-exported`, `library`, `global` or `unresolved`. `key` for a call such as `store[key]()`, whose name only the running program knows",
           args_count: "`NULL` with a spread argument",
           provenance:
             "`creates` marks a row that is no call: the function stores another one in an object",
@@ -275,7 +276,9 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
           detail: "The method, the variable, or what is thrown",
         },
       },
-      parse_errors: { holds: "Files with a syntax error." },
+      parse_errors: {
+        holds: "Files that Codemap couldn't read, most with a syntax error.",
+      },
     },
   },
   {
@@ -318,6 +321,10 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
         columns: {
           rule: "`built-in`, or `setting` for a file that `entryFiles` names",
         },
+      },
+      unlinked_files: {
+        holds:
+          "A view: code files that no entry file, test or package leads to over imports. The recipe [`unreached-files`](/recipes#unreached-files) also looks for their names in other files.",
       },
       import_only_files: {
         holds: "A view: files of which Codemap reads only the imports.",

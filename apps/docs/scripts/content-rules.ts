@@ -239,10 +239,7 @@ export function commandProblems(page: Page, cli: Cli): string[] {
     const unknown = (end === -1 ? args : args.slice(0, end))
       .flatMap((arg) => arg.match(/^--?[a-z][\w-]*/i) ?? [])
       .filter(
-        (option) =>
-          !GLOBAL_OPTIONS.has(option) &&
-          !NOT_IN_HELP[command ?? "codemap"]?.includes(option) &&
-          !mentions(help, option),
+        (option) => !GLOBAL_OPTIONS.has(option) && !mentions(help, option),
       )
       .map((option) => `"${command ?? "codemap"}" has no ${option}: ${line}`);
     return [
@@ -251,12 +248,6 @@ export function commandProblems(page: Page, cli: Cli): string[] {
     ];
   });
 }
-
-/** Options that work and that `--help` doesn't name. Take one out when the help has it. */
-const NOT_IN_HELP: Record<string, string[]> = {
-  codemap: ["--with-clones"],
-  query: ["--ci"],
-};
 
 const optionsIn = (text: string): string[] =>
   [...text.matchAll(/(?<![\w-])--?[a-z][\w-]*/gi)].map(([option]) => option);
@@ -278,33 +269,19 @@ export function referenceProblems(page: Page, cli: Cli): string[] {
     }
     const text = sections.get(name.split(" ")[0]!);
     if (text === undefined) return [`no heading for the command ${name}`];
-    const forgotten = NOT_IN_HELP[name] ?? [];
-    const options = [
-      ...[...help.matchAll(/^ {2}(-.*?)(?: {2,}|$)/gm)].flatMap((match) =>
-        optionsIn(match[1]!),
-      ),
-      ...forgotten,
-    ];
-    return [
-      ...[...new Set(options)]
-        .filter(
-          (option) => !GLOBAL_OPTIONS.has(option) && !mentions(text, option),
-        )
-        .map((option) => `${name} doesn't name ${option}`),
-      ...forgotten
-        .filter((option) => mentions(help, option))
-        .map(
-          (option) =>
-            `the help of ${name} names ${option} now: take it out of NOT_IN_HELP`,
-        ),
-    ];
+    const options = [...help.matchAll(/^ {2}(-.*?)(?: {2,}|$)/gm)].flatMap(
+      (match) => optionsIn(match[1]!),
+    );
+    return [...new Set(options)]
+      .filter(
+        (option) => !GLOBAL_OPTIONS.has(option) && !mentions(text, option),
+      )
+      .map((option) => `${name} doesn't name ${option}`);
   });
   const invented = [...sections].flatMap(([title, text]) => {
     const own = commands.filter(([name]) => name.split(" ")[0] === title);
     if (own.length === 0) return [];
-    const known = own
-      .map(([name, help]) => `${help} ${NOT_IN_HELP[name]?.join(" ") ?? ""}`)
-      .join(" ");
+    const known = own.map(([, help]) => help).join(" ");
     return [...text.matchAll(/^\| (.*?) \|/gm)]
       .flatMap(([, cell]) => [...cell!.matchAll(/`(-[^`]*)`/g)])
       .flatMap(([, code]) => optionsIn(code!))
@@ -319,11 +296,7 @@ const OF_OTHER_PROGRAMS = new Set(["--filter"]);
 
 /** An option in the text that no command has. */
 export function optionProblems(page: Page, cli: Cli): string[] {
-  const known = [
-    cli.help,
-    ...cli.commands.values(),
-    ...Object.values(NOT_IN_HELP).flat(),
-  ].join("\n");
+  const known = [cli.help, ...cli.commands.values()].join("\n");
   return page.body
     .replace(FENCE, "")
     .replace(GENERATED, "")

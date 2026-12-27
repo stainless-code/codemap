@@ -50,11 +50,7 @@ mkdir -p .codemap
 echo 0.16.0 > .codemap/version
 ```
 
-Every `codemap` that starts in the root folder of the project then runs this version, also as a server for your agent. `codemap --version` shows it.
-
-:::warning
-In a subfolder, Codemap doesn't see the pin and runs its own version, without a message. Start it in the root folder, or name that folder: `codemap --root .. --version`.
-:::
+Every `codemap` that starts in the project then runs this version, also from a subfolder and as a server for your agent. `codemap --version` shows it.
 
 - **If you don't have it yet,** Codemap downloads it from GitHub once, checks it, and keeps it for all your projects.
 - **A Codemap in `node_modules`** always runs itself. There the pin does nothing.

@@ -19,8 +19,6 @@ codemap query --recipe find-console-calls --format sarif
 codemap query --format annotations "SELECT path, line_count FROM files WHERE line_count > 1000"
 ```
 
-Put the options in front of the SQL. After it, they have no effect.
-
 | `--format` | For | Needs |
 | --- | --- | --- |
 | `text` | People. The default | |
@@ -44,7 +42,7 @@ An array with one object per row:
 [{ "file_path": "excalidraw-app/App.tsx", "line_start": 711, "column_start": 10, "method": "warn" }]
 ```
 
-Messages go to stderr, so stdout is always valid JSON. After an error it is `{"error": "…"}`, and the exit code is 1. With `--summary` it is `{"count": 20}`.
+Messages go to stderr, so stdout is always valid JSON. After an error it is `{"error": "…"}`, and the exit code is 1. With `--summary` it is `{"count": 293}`.
 
 ## SARIF
 
@@ -103,13 +101,13 @@ codemap query --recipe find-console-calls --format badge
 ```
 
 ```text
-codemap: 23 found
+codemap: 293 found
 ```
 
 `--badge-style json` prints the same for a [shields.io endpoint badge](https://shields.io/badges/endpoint-badge):
 
 ```json
-{ "schemaVersion": 1, "label": "codemap", "message": "23 found", "color": "blue", "count": 23 }
+{ "schemaVersion": 1, "label": "codemap", "message": "293 found", "color": "blue", "count": 293 }
 ```
 
 When something wasn't measured, such as coverage, it says `codemap: not measured`, and `count` is `null`. The colour never says whether a number is good. For a limit, write a [gate](/guides/gates).

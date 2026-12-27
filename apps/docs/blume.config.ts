@@ -16,7 +16,7 @@ const repository = "https://github.com/stainless-code/codemap";
 /** What an agent needs before it reads a page. `llms.txt` shows it above the list of pages. */
 const forAgents = `Use Codemap when you need to know who calls or imports something, what a change reaches, which tests cover it, or which exports nothing uses. For the lines that contain a text, your own search is as good.
 
-Today it reads TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads only the imports. \`codemap search\` finds a text in every file that Git doesn't ignore.
+Today it reads TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads only the imports. \`codemap search\` finds a text in every text file that Git doesn't ignore.
 
 Without an install, run \`npx @stainless-code/codemap\` in place of \`codemap\`. The npm package \`codemap\` is another project.
 
@@ -24,6 +24,7 @@ Without an install, run \`npx @stainless-code/codemap\` in place of \`codemap\`.
 - \`codemap affected --changed-since main\`: the test files that the branch can affect
 - \`codemap changes --base main\`: what the branch changed, and who uses that
 - \`codemap query --recipe unimported-exports\`: exports that nothing imports
+- \`codemap query --recipe unreached-files\`: files that nothing uses
 - \`codemap agents install --detect --mcp\`: a skill and the MCP server for the coding agents of a project
 
 On the home page, ${site}/codemap/, you can see these answers for a real project, excalidraw.

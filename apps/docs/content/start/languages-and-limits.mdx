@@ -8,7 +8,7 @@ search:
   keywords: ["languages", "python", "vue", "svelte", "scss", "limits", "supported"]
 ---
 
-**Today:** TypeScript, JavaScript and CSS in full, the imports of Vue, Svelte, Astro and MDX files, and a text search in every file that Git doesn't ignore.
+**Today:** TypeScript, JavaScript and CSS in full, the imports of Vue, Svelte, Astro and MDX files, and a text search in every text file that Git doesn't ignore.
 
 ## File type by file type
 
@@ -31,14 +31,11 @@ So for a project with a Vue frontend and Python services, Codemap answers for th
 
 ```text
 $ codemap impact onMagicframeToolSelect --direction up --depth 1
-# Callers may be missing from this list. codemap can't tell what `app.onMagicframeToolSelect` calls in packages/excalidraw/components/MobileToolbar.tsx:362, and 1 more like it. […]
-  [1] up created_by App (packages/excalidraw/components/App.tsx)
-# possible_calls
-  packages/excalidraw/components/MobileToolbar.tsx:362 MobileToolbar: app.onMagicframeToolSelect() may call App.onMagicframeToolSelect
-  packages/excalidraw/components/Toolbar.tsx:242 ExtraToolsDropdown: app.onMagicframeToolSelect() may call App.onMagicframeToolSelect
+`onMagicframeToolSelect` has no direct caller.
+2 more places may call it, codemap can't tell: `app.onMagicframeToolSelect` in packages/excalidraw/components/MobileToolbar.tsx:362, `app.onMagicframeToolSelect` in packages/excalidraw/components/Toolbar.tsx:242. Look at them.
 ```
 
-**A call through a computed name.** Codemap doesn't see who `api["save"]()` or `import(name)` leads to, and it can't warn you about it.
+**A call through a name that only the running program knows.** Codemap reads `api["save"]()` like `api.save()`. With `api[key]()`, it lists the line as a place that may call one of the functions of `api`. When it knows neither the key nor what `api` is, it can't warn you.
 
 **What happens in another repository.** The index holds one project. If you publish a package, you don't see who uses it elsewhere.
 
@@ -54,7 +51,7 @@ $ codemap impact onMagicframeToolSelect --direction up --depth 1
 | Find a text that goes over several lines, or replace text | `rg` or your editor |
 | See types while you write, or rename a method of a class | Your editor. Codemap [renames](/guides/rename) functions, types and variables |
 | Know what a Vue, Svelte or Astro template uses | The language server of the framework |
-| Remove unused files, exports and packages in one go | [knip](/compare). Codemap lists unused exports and packages, and you decide |
+| Remove unused files, exports and packages in one go | [knip](/compare). Codemap lists them, and you decide |
 | Search by meaning ("where do we handle payments?") | A tool with embeddings. [Compare](/compare) names two |
 | Ask who calls what in many languages | A tool for many languages. [Compare](/compare) names some |
 

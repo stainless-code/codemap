@@ -58,7 +58,15 @@ WHERE from_path LIKE 'src/ui/%' AND to_path LIKE 'src/server/%'
 - **Columns that start with `is_`, `has_` or `in_`** are 1 or 0.
 - **`NULL`** means that something isn't there or that Codemap doesn't know it. It never means 0.
 
-`codemap schema` prints the `CREATE TABLE` statements of your version. For one query there can also be the table [`hits`](/reference/cli#the-table-hits), with every line that has a text.
+`codemap schema` prints the `CREATE` statements of your version.
+
+Three tables are filled for each query that reads them, and never stored:
+
+| Table | Holds |
+| --- | --- |
+| [`hits`](/reference/cli#the-table-hits) | Every line that has a text, with `--text` |
+| `file_mentions` | Each place that names a file of `unlinked_files`: `path`, `named_in`, `line_start`, and `is_note`, which is 1 for a comment or a document |
+| `module_object_uses` | What code takes from a whole module, as after `import * as x`: `module`, `name` (`*` for the whole object), `file_path`, `line_start` |
 
 Which files get into these tables is in [Languages and limits](/start/languages-and-limits).
 
@@ -187,9 +195,9 @@ Columns: `id`, `file_path`, `caller_name`, `caller_scope`, `callee_name`, `line_
 | `caller_name` | The function around the call, or `<module>` |
 | `caller_symbol_id` | The same in `symbols`. `NULL` at the top level of a file |
 | `caller_scope` | The caller with everything around it, such as `UserService.run` |
-| `callee_name` | As it is written: `save`, `user.save` or `this.save` |
+| `callee_name` | As it is written: `save`, `user.save` or `this.save`. `user["save"]` counts as `user.save` |
 | `callee_symbol_id` | The called function in `symbols`. `NULL` when Codemap doesn't know it |
-| `callee_resolution_kind` | How it was found: `same-file`, `imported`, `re-exported`, `library`, `global` or `unresolved` |
+| `callee_resolution_kind` | How it was found: `same-file`, `imported`, `re-exported`, `library`, `global` or `unresolved`. `key` for a call such as `store[key]()`, whose name only the running program knows |
 | `args_count` | `NULL` with a spread argument |
 | `provenance` | `creates` marks a row that is no call: the function stores another one in an object |
 | `line_start` | Where in the file. Lines count from 1, columns from 0 |
@@ -198,7 +206,7 @@ Columns: `id`, `file_path`, `caller_name`, `caller_scope`, `callee_name`, `line_
 
 Each place where a name is used. The table needs quotes in SQL: `"references"`.
 
-Columns: `id`, `file_path`, `name`, `line_start`, `column_start`, `column_end`, `kind`, `scope_local_id`, `is_write`, `is_optional_member`, `is_shorthand`, `unindexed_scope_local_id`, `is_qualifier`
+Columns: `id`, `file_path`, `name`, `line_start`, `column_start`, `column_end`, `kind`, `scope_local_id`, `is_write`, `is_optional_member`, `is_shorthand`, `unindexed_scope_local_id`, `is_qualifier`, `taken_members`
 
 | Column | Meaning |
 | --- | --- |
@@ -445,7 +453,7 @@ Columns: `id`, `file_path`, `kind`, `line_start`, `column_start`, `column_end`, 
 
 ### parse_errors
 
-Files with a syntax error.
+Files that Codemap couldn't read, most with a syntax error.
 
 Columns: `file_path`, `line`, `column`, `message`
 
@@ -534,6 +542,12 @@ Columns: `path`, `rule`
 | Column | Meaning |
 | --- | --- |
 | `rule` | `built-in`, or `setting` for a file that `entryFiles` names |
+
+### unlinked_files
+
+A view: code files that no entry file, test or package leads to over imports. The recipe [`unreached-files`](/recipes#unreached-files) also looks for their names in other files.
+
+Columns: `path`
 
 ### import_only_files
 

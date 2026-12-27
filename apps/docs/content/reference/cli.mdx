@@ -28,6 +28,19 @@ These options work with every command: `--root <dir>` for another project folder
 
 The exit code is 0 when a command did its work, and 1 after an error. An empty list is no error. A name or file that `show`, `impact` or `file` doesn't know is one. The sections name what else differs.
 
+### Which folder is the project
+
+You can start Codemap in a subfolder. It then uses the project around it, and a line on stderr names it. The first of these counts:
+
+1. The folder of `--root`, else that of `CODEMAP_ROOT`.
+2. From the current folder up to the root of the Git repository: the nearest folder with a config in `.codemap/`, else the topmost one with an index there.
+3. The root of the Git repository, when Git tracks files in the current folder.
+4. The current folder.
+
+`--root .` takes the current folder. To make a package a project of its own for good, give it a config, for example `.codemap/config.json` with `{}`. A worktree, a submodule and a repository inside another one have a root of their own.
+
+Paths in an answer start at the project. Paths that you type start at the current folder, as with Git. A path that you copy from an answer works too, unless the current folder has the same one.
+
 ## codemap
 
 ```bash
@@ -40,7 +53,7 @@ Without a command, it builds the index in `.codemap/index.db` or updates it. You
 
 | Option | Meaning |
 | --- | --- |
-| `--full` | Read every file again, for example after you reinstalled packages |
+| `--full` | Read every file again, for example after you edited a file inside an installed package |
 | `--files <path>…` | Update only these files. Without an index, it then has only them |
 | `--with-clones` | Also find [copied code](/recipes#clones), until the setting `clones` changes |
 | `--with-churn-lines` | Also count [added and removed lines](/reference/config#git-history), until the setting `churn.lines` changes |
@@ -84,32 +97,49 @@ Who uses a function, class or file, and what it uses itself. Guide: [Who uses th
 | `--in <path>` | The definition in this file or folder, when several have the name |
 | `--via <way>` | `calls`, `imports`, `dependencies` or `all`. Default: `calls` for a name, `dependencies` and `imports` for a file |
 | `--skip-via-base` | Leave out callers that only call an interface or a base class |
-| `--limit <N>` | At most N rows. Default: 500 |
+| `--limit <N>` | List the nearest N rows. Default: 50. The counts are of all rows |
 | `--summary` | Only the numbers |
 | `--json` | JSON, with all fields |
 
-`line_start` is where the caller is defined. For the line of each call, use the recipe [`find-call-sites`](/recipes#find-call-sites).
+The first lines say how many callers there are, how sure that is, and where they are. Then comes each direct caller with the line and the code of its call, code before tests, and the steps behind it by name.
+
+- **Several files with the name** are named with the callers of each, and `--in` picks one.
+- **For a class or an interface,** the answer also lists what extends or implements it, directly and through others.
+- **A type, an enum or a constant** has no callers. The answer says so and counts the lines that use it.
+- **An old index** is named in the answer, and then no list is called complete.
 
 ### Is the list complete? \{#lookups--graphs\}
 
-`summary.terminated_by` says how far to trust it:
+"codemap knows of no missing one" is about the direct callers. When something could hide one, the answer names it instead: a call such as `workflowService.delete()` on an object whose class Codemap can't tell, or a function that is passed on without a call.
+
+It can't warn you about two kinds of calls:
+
+- a key that is known only at run time, on an object of unknown class (`any[key]()`)
+- a call on an object that is passed as an interface which its class doesn't name, unless one file uses both
+
+With `--json`, `summary.terminated_by` is about the whole list, also the steps behind the direct callers:
 
 | Value | Meaning |
 | --- | --- |
 | `exhausted` | Codemap knows of no missing call |
-| `callers_may_be_missing` | `possible_calls.places` lists places to look at, such as `workflowService.delete()` on an object whose class Codemap can't tell |
-| `not_everything_checked` | No such call was found. `not_checked` says what could still hide one, for example a function that is passed on without a call |
-| `depth`, `limit` | The list ended at `--depth` or `--limit` |
+| `callers_may_be_missing` | `possible_calls.places` lists places to look at. The first ones, as many as `direct` says, may call the target itself |
+| `not_everything_checked` | No such call was found. `not_checked` says what could still hide one |
+| `depth` | The list ended at `--depth` |
+| `limit` | Codemap stopped after 500 rows, or after `--limit` when that is more. The direct callers are complete |
 
-Codemap never sees three kinds of calls: through a key (`x["run"]()`), on a module with a computed name (`import(name)`), and on an object passed as an interface that its class doesn't name.
+`codemap impact --help` names all fields.
 
-### Callers through a base class
+### Callers that are less sure
 
-A row with `(via base)`, in JSON `via_base: true`, only calls an interface or a base class. The call may run another class. Rows without it come first.
+| Mark | JSON | Meaning |
+| --- | --- | --- |
+| `via base` | `via_base` | It only calls an interface or a base class, so the call may run another class. `--skip-via-base` leaves these out |
+| `not followed` | `not_followed` | More than 5 classes implement what it calls. The list ends there, and `codemap impact` for that caller goes on |
+| `by name` | `by_name` | A guess. Codemap can't resolve the call, and only one function has the name, as with `save()` after `const { save } = useStore()` |
 
-When more than 5 classes implement what a caller calls, the row says `(not followed)`. The list ends there, and `codemap impact` for that caller goes on.
+Rows without a mark come first in each step.
 
-One guess has no mark: a name taken out of an object, as in `const { save } = useStore()`. It leads to the only function in the project with that name.
+When a subclass has its own version of a method, calls of that version aren't callers of the method you asked about. The answer says how many there are and names the first place.
 
 ## show
 
@@ -208,13 +238,13 @@ The table exists for this one query and is never stored. `query batch` takes no 
 codemap trace --from initializeScene --to bumpVersion
 ```
 
-The shortest way from one function to another, as JSON, with the code of each step. When `path` is empty, there is no way, or no such name.
+The shortest way from one function to another, as JSON, with the code of each step. A name that isn't in the index is an error with exit code 1. When `path` is empty, `note` says what Codemap looked for. That is no proof that there is no way, because it can't see every call.
 
 | Option | Meaning |
 | --- | --- |
 | `--from <name>`, `--to <name>` | Start and end. Both are required |
-| `--via <way>` | `calls`, `dependencies` (imports between files) or `all` (default) |
-| `--max-depth <N>` | At most N steps |
+| `--via <way>` | `calls` (default), `dependencies` (imports between files) or `all` |
+| `--max-depth <N>` | At most N steps. Default: 10. When a longer way exists, `note` can name the number to try |
 | `--budget-chars <N>` | Room for the code, in characters |
 | `--compact` | JSON in one line |
 
@@ -252,7 +282,7 @@ git diff --name-only origin/main | codemap affected --stdin --json
 
 The test files that import the changed files, directly or through others. Guide: [Which tests do I run for my change?](/guides/tests-to-run).
 
-Without a path, `--stdin` or `--changed-since`, it takes what you haven't committed. Paths can be written from the project folder, from the repository as `git diff --name-only` prints them, or absolute. Paths of other packages are ignored.
+Without a path, `--stdin` or `--changed-since`, it takes what you haven't committed. Paths can be written from the current folder, from the project folder, from the repository as `git diff --name-only` prints them, or absolute. When the current folder and the project both have a path, `--stdin` takes the one of the project. Paths of other packages are ignored.
 
 | Option | MCP and HTTP | Default | Meaning |
 | --- | --- | --- | --- |
@@ -352,7 +382,14 @@ Beside the list, JSON has:
 | `import_cycles` | New import cycles. Type imports don't count |
 | `declared_packages` | Packages that a `package.json` gained or lost |
 | `lost_last_use` | Exports and files that something used before and nothing uses now |
-| `unknown` | What Codemap couldn't look at, such as `unresolved_imports`, files that are `not_parsed`, or coverage (`is_coverage_measured`) |
+| `changed_settings` | [Settings of Codemap](#which-settings-count) that the change alters and that decide what is in the index, such as `include`. `null` when Codemap can't tell |
+| `unknown` | What Codemap couldn't look at, such as `unresolved_imports`, files that are `not_parsed`, `settings` when the config would have to run, or coverage (`is_coverage_measured`) |
+
+### Which settings count
+
+Both sides are read with the settings of your working tree. So a changed `include` alone is no change of the code, but the answer names it.
+
+`changes` never runs a `config.ts` or `config.js` of the working tree. It reads plain values from the text of the file. When a value needs a variable, an import or a function, the config at the merge base counts for both sides, and `Unknown` says so. [More about a config that is code](/reference/config#who-runs-this-file).
 
 ### Packages that came or went
 
@@ -381,7 +418,7 @@ A use of an export is any place that names it, also in its own file or in an imp
 | `is_framework_entry` | A framework loads its file, such as a `page.tsx` in Next.js |
 | `possible_uses` | Places where Codemap can't tell |
 
-Some are missing from this list: a name whose last use was `(await import("./lib")).name`, a name that passes through two `export *` as a namespace, and a use that breaks because another file moved.
+Some are missing from this list: a name that passes through two `export *` as a namespace, and a use that breaks because another file moved.
 
 ## gate
 
@@ -392,7 +429,7 @@ codemap gate --base origin/main --format markdown
 codemap gate --init --write
 ```
 
-Checks the gates of your config and ends with exit code 1 when one with the level `error` is over its limit. `--base` takes gates and limits from the base branch.
+Checks the gates of your config and ends with exit code 1 when one with the level `error` is over its limit, or when any of them can't run. `--base` takes gates and limits from the base branch.
 
 | Option | Meaning |
 | --- | --- |
@@ -423,7 +460,7 @@ codemap query "SELECT path, line_count FROM files ORDER BY line_count DESC LIMIT
 codemap query --recipe find-call-sites --params callee=createClient
 ```
 
-Runs your SQL on [the tables](/concepts/schema-overview), or one of the [recipes](/recipes). SQL can only read. It gives all rows unless you write a `LIMIT`. The SQL comes last: options after it have no effect.
+Runs your SQL on [the tables](/concepts/schema-overview), or one of the [recipes](/recipes). SQL can only read. It gives all rows unless you write a `LIMIT`. Put the SQL in quotes. Options can stand before or after it, and one that `query` doesn't know is an error.
 
 | Option | Meaning |
 | --- | --- |
@@ -446,6 +483,8 @@ Runs your SQL on [the tables](/concepts/schema-overview), or one of the [recipes
 | `--print-plan` | Name the files that the recipe needs, and stop |
 
 Messages go to stderr, so stdout has only the rows.
+
+The index stores a call of a method with its object, such as `store.save`. When a query for `callee_name = 'save'` finds nothing, a message names the condition that does.
 
 ### Numbers with context
 
@@ -471,7 +510,7 @@ This function is longer than 99.2 % of the 2431 functions outside tests. It had 
 
 - **Everything that the recipe can list is compared,** whatever `row_limit` or `path_prefix` you pass. Tests and other code are compared apart.
 - **With fewer than 20 things** there is no position, and `compared_with` says why.
-- **`base_value` is `null`** when the thing wasn't there under this path and name, or when its file has two of that name.
+- **`base_value` is `null`** when the thing wasn't there under this name and path, or when its file has two of that name. A renamed file counts as the same one.
 - **`--base` is refused** for recipes that read coverage or Git history, because Codemap has both for the current code only. It is also refused when a setting that decides what counts was different there.
 
 It works with these recipes:
@@ -537,6 +576,7 @@ codemap query --save-baseline=before-files "SELECT path FROM files"     # SQL ne
 codemap query --json --summary --baseline=before-files "SELECT path FROM files" | jq -e '.added == 0'
 ```
 
+- **A name** can't contain spaces.
 - **Only the rows that the query gives are saved.** Many recipes stop at 50. Add `--params row_limit=-1` to save all.
 - **With `--json`** the answer is `{baseline, current_row_count, added, removed}`, and with `--summary` too, `added` and `removed` are numbers. They are `null` when something is missing, such as coverage.
 - **What counts as the same row:** recipes that measure something, or that name an `identity`, compare by what the finding is. A function that only got longer is no change for `large-functions`. All others compare the whole row.
@@ -546,7 +586,9 @@ Over MCP and HTTP: `save_baseline`, `list_baselines`, `drop_baseline`, and the a
 
 ### The index of a base commit
 
-`gate --base`, `changes --base` and `query --base` need an index of the base commit. The first run copies your index and updates the files that differ in the copy. Your own index stays as it is. Later runs with the same commit read the result from `.codemap/audit-cache/`.
+`gate --base`, `changes --base` and `query --base` need an index of the base commit. The first run copies your index and updates the files that differ in the copy. Your own index stays as it is. Later runs with the same commit read the result from `audit-cache/` in `.codemap/`, or in the folder of `--state-dir`.
+
+Codemap writes only the files there that it has to read. If the system doesn't let it write one of them, for example `.vscode/settings.json` in a sandbox, it goes on without that file and names it in a warning.
 
 Codemap indexes the base commit from nothing, which takes as long as a full index, when:
 
@@ -554,7 +596,7 @@ Codemap indexes the base commit from nothing, which takes as long as a full inde
 - the settings, a `tsconfig.json`, the entries of a `package.json` or the installed versions of your own packages differ at the base commit
 - 50 or more files differ, and they hold a tenth of all bytes or more
 
-Both sides are read with the settings of your working tree, except by `gate`.
+Both sides are read with the settings of your working tree, except by `gate`, and by `changes` when [the config is code](#which-settings-count).
 
 ## recipes
 
@@ -572,7 +614,7 @@ Lists the [recipes](/recipes), yours too. A word searches in id and description,
 codemap schema --compact | jq -r '.[] | select(.name == "calls") | .ddl'
 ```
 
-The [tables of the index](/concepts/schema-overview) as `CREATE TABLE` statements, in JSON. `--compact` prints it in one line.
+The [tables and views of the index](/concepts/schema-overview) as `CREATE` statements, in JSON. `--compact` prints it in one line.
 
 ## Short names of recipes
 
@@ -667,7 +709,7 @@ Writes edits into your files, from [a recipe](/recipes#change-code) or from your
 | `--commit "<message>"` | Commit the changed files. Refused when one of them has changes of yours |
 | `--json` | The result as JSON |
 
-When a file isn't as the row says, it writes nothing and the exit code is 1.
+When a file isn't as the row says, it writes nothing and the exit code is 1. [What happens to an edit that is saved meanwhile](/reference/apply#an-edit-that-is-saved-meanwhile).
 
 ## ingest-coverage
 

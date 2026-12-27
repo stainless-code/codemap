@@ -20,6 +20,8 @@ codemap agents install --detect --mcp
 
 A program that speaks HTTP gets the same tools from [`codemap serve`](#over-http).
 
+Paths in arguments start at the project, also when the server was started in a subfolder.
+
 ## Tools
 
 Most arguments are the options of the command with the same name, written with `_`. These have another name:
@@ -42,7 +44,7 @@ Most arguments are the options of the command with the same name, written with `
 | --- | --- | --- |
 | `context` | An overview of the project, to start with | `compact`, `intent`, `include_snippets`, `include_codebase_map` |
 | `show` | Where a name is defined, with `source` also the code | `name`, `kind`, `in`, `query`, `source` |
-| `impact` | Who uses a function, class or file, and what it uses | `target` (required), `direction`, `via`, `depth`, `limit`, `in`, `skip_via_base`, `summary` |
+| `impact` | Who uses a function, class or file, and what it uses | `target` (required), `direction`, `via`, `depth`, `limit`, `in`, `skip_via_base`, `summary`, `format` |
 | `trace` | The shortest way from one function to another | `from` (required), `to` (required), `max_depth`, `via`, `budget_chars` |
 | `explore` | A function with its callers and what it calls, with their code | `names` (required), `in`, `depth`, `kind`, `budget_chars` |
 | `search` | Lines with a text in any file, and the function around each | `texts` (required), `regex`, `ignore_case`, `whole_word`, `in`, `only`, `context`, `limit`, `format` |
@@ -81,9 +83,17 @@ Most arguments are the options of the command with the same name, written with `
 
 Only `apply` changes your files, and it needs `yes: true`. The tools for saved lists and coverage write into the index.
 
+## Text or JSON
+
+`impact` and `search` answer with the same text as the command. Pass `"format": "json"` for fields:
+
+```json
+{ "target": "bumpVersion", "direction": "up", "depth": 1, "format": "json" }
+```
+
 ## Search and SQL over the hits
 
-`search` answers as text, or with `"format": "json"` as JSON:
+`search` takes one or more texts:
 
 ```json
 { "texts": ["Cannot read", "Cannot find"], "only": "code", "in": "packages/core" }
@@ -103,7 +113,7 @@ Over MCP, the first content block is the answer. Blocks after it start with a na
 
 | Block | HTTP header | Says |
 | --- | --- | --- |
-| `@codemap/warning` | `X-Codemap-Warning` | Something is missing or cut, so the list isn't complete. An empty list with this isn't a clean result |
+| `@codemap/warning` | `X-Codemap-Warning` | Something is missing or cut, so the list isn't complete, or the SQL asks for a name that is stored in another form. An empty list with this isn't a clean result |
 | `@codemap/actions` | `X-Codemap-Actions` | [What to do with a row](/reference/cli#actions-of-a-recipe) |
 | `@codemap/affected_summary` | `X-Codemap-Affected-Summary` | Whether the list of tests [is complete](/reference/cli#affected) |
 | `@codemap/graph_warning` | `X-Codemap-Graph-Warning` | Many imports lead nowhere, so users may be missing |
@@ -115,7 +125,7 @@ When the answer is an object and not a list, some of this is a field in it, such
 
 `gate` checks the [gates](/reference/gates) of the project. With `base`, gates and limits come [from the base branch](/reference/gates#limits-come-from-the-base-branch). If another setting that decides what counts differs there, the call is refused. Use the command line then, which reads the base branch with its own settings.
 
-A gate over its limit is an answer, not an error. Over HTTP the status is 200, and `status` in the answer says `fail`.
+A gate over its limit is an answer, not an error, and so is one that can't run. Over HTTP the status is 200, and `status` in the answer says `fail`.
 
 The first `changes` or `gate` with a new `base` indexes that commit, and other calls wait until this is done.
 
@@ -192,15 +202,16 @@ In another terminal, with the same `TOKEN`:
 curl -s -X POST http://127.0.0.1:7878/tool/impact \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
-  -d '{"target": "bumpVersion", "direction": "up", "depth": 1}'
+  -d '{"target": "bumpVersion", "direction": "up", "depth": 1, "format": "json"}'
 ```
 
-The answer is the JSON of the command, here shortened:
+The answer is the JSON of the command, here shortened. Without `format`, it is the text:
 
 ```json
 {
+  "answer": "`bumpVersion` has 8 direct callers (12 calls) in 4 files.",
   "target": { "kind": "symbol", "name": "bumpVersion" },
-  "matches": [{ "depth": 1, "edge": "called_by", "name": "duplicateElement", "file_path": "packages/element/src/duplicate.ts", "line_start": 100 }]
+  "matches": [{ "depth": 1, "edge": "called_by", "name": "duplicateElement", "file_path": "packages/element/src/duplicate.ts", "line_start": 100, "call_lines": [117], "call": "bumpVersion(copy);" }]
 }
 ```
 
@@ -223,7 +234,7 @@ A web page can't use it: requests with a foreign `Origin` or `Host` are refused.
 | Status | Meaning |
 | --- | --- |
 | 200 | An answer. It can be empty, as `{"matches": []}` when `show` doesn't find the name |
-| 400 | Something in the request is wrong, for example the SQL, an argument, or a name that `impact` doesn't find |
+| 400 | Something in the request is wrong, for example the SQL, an argument, or a name that `impact` or `trace` doesn't find |
 | 401 | The token is missing or wrong |
 | 403 | The request came from a web page |
 | 404 | No such tool, recipe, saved list, resource or route |

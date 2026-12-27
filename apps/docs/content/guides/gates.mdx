@@ -72,7 +72,7 @@ fail  New import cycles (error)  1 cycle, 2 rows, your limit is 0
 pass  New complex functions (warning)  0 found, your limit is 0
 ```
 
-With `--format markdown` or `--json`, and in the comment of the Action, you also see the places: `packages/math/src/point.ts` and `packages/math/src/vector.ts`.
+With `--format markdown`, and in the comment of the Action, you also see the way: `packages/math/src/point.ts -> packages/math/src/vector.ts -> packages/math/src/point.ts`. `--json` has every row.
 
 Remove one of the two imports, and the gate passes. If the cycle is wanted, raise `max` in a pull request of its own and merge that one first.
 
@@ -102,6 +102,7 @@ For something else, change `name`, `max` and the `sql` line:
 | --- | --- |
 | Imports from file to file | `"sql": "SELECT from_path, to_path FROM dependencies"` |
 | Imports of packages | `"sql": "SELECT DISTINCT file_path, package FROM package_imports"` |
+| [Files that nothing uses](/guides/unused-code#files-that-nothing-uses) | `"recipe": "unreached-files"` |
 | Code marked `@deprecated` | `"recipe": "deprecated-symbols"` |
 | Uses of deprecated code | `"recipe": "deprecated-symbols", "params": { "places": true }` |
 | `localStorage` outside of `src/data` | `"recipe": "find-text", "params": { "text": "localStorage", "outside": "src/data", "code_only": true }` |
@@ -113,12 +114,13 @@ To see what a gate would count, ask its question first, for example `codemap que
 - **`scope`** says which rows count. `introduced` takes only what wasn't there at the base. `changed` takes everything in the files that the pull request changes. `all` takes the whole project.
 - **`max`** is the largest number that still passes.
 - **`level`** is `error`, `warning` or `note`. Only `error` fails the check.
+- **`message`** is a text of yours that stands next to a failed gate, for example what to do about it.
 
 ## Good to know
 
 - **A pull request can't change its own gates.** They [come from the base branch](/reference/gates#limits-come-from-the-base-branch). When a pull request adds or changes one, the answer says what it will find after the merge.
 - **What was there before doesn't count** with `introduced`. A function that was over the limit and gets worse isn't new either.
-- **A renamed file can look new.** In 0.16.0, its old findings can count as introduced.
-- **A gate that can't run stops the check,** and no other gate counts. That happens for example when it needs coverage and none is loaded. While a pull request adds it, the answer only says so.
+- **A renamed file keeps its old findings,** also when a whole folder moves. [What counts as renamed](/reference/gates#a-renamed-file).
+- **A gate that can't run fails the check,** whatever its level, and the others still count. That happens for example when its SQL is broken, or when it needs coverage and none is loaded. While a pull request adds it, the answer only says so.
 
 All settings, the counting rules and the formats are in [Gate settings](/reference/gates).

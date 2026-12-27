@@ -90,7 +90,7 @@ The first of these that is there:
 
 The log says which one it took. A `version` file with something else than one exact version fails the step.
 
-All but the first come from the checkout, so a pull request can change them. [What else it can change](/reference/gates#pull-requests-you-dont-trust).
+All but the first come from the checkout, so a pull request can change them. Codemap itself runs no code of the pull request in the modes `pull-request`, `changes` and `gate`. The package manager that starts it can, so [give the job no secrets](/reference/gates#pull-requests-you-dont-trust).
 
 ## The comment
 
@@ -99,7 +99,7 @@ All but the first come from the checkout, so a pull request can change them. [Wh
 - **Several pushes at once** end with one comment, that of the latest run.
 - **You can delete it.** The next run with something to say writes a new one.
 - **The summary of the run** has the same report, also when the comment can't be written.
-- **The check** fails when a gate says so, and when Codemap can't run at all.
+- **The check** fails when a gate says so or can't run, and when Codemap can't run at all.
 - **In the modes `gate`, `recipe` and `command`,** comment and summary come only with `pr-comment: "true"`. This works with SARIF, and with the JSON of `codemap changes` or `codemap gate`.
 
 ### Length of the comment
@@ -215,4 +215,4 @@ A GitHub runner takes longer for both, and has to download the index first, here
 - **An old cache does no harm.** Codemap compares every file with it, and starts from nothing when the settings or the format differ.
 - **Install packages in both runs or in neither,** because the index says where imports lead.
 - **Another folder:** put `working-directory` in front of the path, and use your own path when you set `state-dir` or `databasePath`.
-- **Leave out `.codemap/audit-cache/`.** It has a copy of the files and an index for each base commit.
+- **Leave out `audit-cache/`** in `.codemap/`, or in your `state-dir`. It has a copy of the files and an index for each base commit.

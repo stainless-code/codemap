@@ -15,7 +15,7 @@ search:
 
 **Use something else** for one of these jobs:
 
-- **Clean up unused code.** [knip](https://github.com/webpro-nl/knip) and [fallow](https://github.com/fallow-rs/fallow) find unused files, exports and dependencies. Both can remove exports and dependencies for you, and knip also deletes files if you allow it. Codemap lists exports and packages that nothing imports. It has no recipe for unused files, and it deletes none of what it lists.
+- **Clean up unused code.** [knip](https://github.com/webpro-nl/knip) and [fallow](https://github.com/fallow-rs/fallow) find unused files, exports and dependencies. Both can remove exports and dependencies for you, and knip also deletes files if you allow it. Codemap lists [files that nothing uses](/guides/unused-code#files-that-nothing-uses), and exports and packages that nothing imports. It deletes none of what it lists.
 - **Work in many languages, or search by meaning.** [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp) and [Auryn](https://github.com/FalkorDB/Auryn), which was called code-graph before, read Python, Go, Java and more. Both compute embeddings on your machine and can show the graph in your browser. Codemap has no embeddings, and draws only small Mermaid charts.
 - **Hand an agent the code in one call.** [codegraph](https://github.com/colbymchenry/codegraph) returns the source of the symbols an agent names, and how they call each other. [codedb](https://github.com/justrach/codedb) starts from a task in plain words.
 - **Follow types, or rename a method.** [Serena](https://github.com/oraios/serena) gives agents a language server. Codemap doesn't work out types, and [`codemap rename`](/guides/rename) refuses class members.
@@ -39,7 +39,7 @@ You can use several of them side by side. Codemap also [finds text](/guides/sear
 
 ## When an answer isn't complete
 
-Codemap doesn't see every call. When it knows that callers may be missing, `codemap impact` says so and lists the places to read. It can miss a call through a computed name, such as `api[name]()`. `codemap affected --json --with-summary` says when it stopped early or couldn't follow an import. codebase-memory-mcp, codegraph and fallow have warnings of this kind too.
+Codemap doesn't see every call. When it knows that callers may be missing, `codemap impact` says so and lists the places to read. It can miss a call through a computed name, such as `api[name]()`, when it doesn't know what `api` is. `codemap affected --json --with-summary` says when it stopped early or couldn't follow an import. codebase-memory-mcp, codegraph and fallow have warnings of this kind too.
 
 ## What we measured
 
@@ -84,7 +84,7 @@ Codemap and the normal tools came out even. The tasks were easy enough that ever
 
 Each tool is here because it does one of the four jobs above, reads TypeScript, and had a release in the three months before we checked. We stopped at two for each job, to keep the table short. [GitNexus](https://github.com/abhigyanpatwari/GitNexus), [Codanna](https://github.com/bartolli/codanna), [code-review-graph](https://github.com/tirth8205/code-review-graph) and others do similar work.
 
-We make Codemap, so check us. On 27 December 2026 we read the source code of each tool in one version: knip 6.58.0, fallow 4.0.1, codebase-memory-mcp 0.13.0, Auryn 1.11.0, codegraph 1.6.7, codedb 0.2.5868 and Serena 2.1.0, next to Codemap 0.16.0. We ran only the tools in [What we measured](#what-we-measured). The first table says what each tool is built to do, not how well it does it. If a cell is wrong, [open an issue](https://github.com/stainless-code/codemap/issues).
+We make Codemap, so check us. On 27 December 2026 we read the source code of each tool in one version: knip 6.58.0, fallow 4.0.1, codebase-memory-mcp 0.13.0, Auryn 1.11.0, codegraph 1.6.7, codedb 0.2.5868 and Serena 2.1.0, next to Codemap 0.17.0. We ran only the tools in [What we measured](#what-we-measured). The first table says what each tool is built to do, not how well it does it. If a cell is wrong, [open an issue](https://github.com/stainless-code/codemap/issues).
 
 ## Same name, different product
 

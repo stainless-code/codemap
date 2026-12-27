@@ -68,15 +68,17 @@ npx codemap impact bumpVersion --direction up --depth 1
 
 ```text
 Auto-indexed (full) 1039 file(s) in 2653ms.
-# impact symbol:bumpVersion direction=up via=calls depth=1
-  [1] up called_by duplicateElement (packages/element/src/duplicate.ts)
-  [1] up called_by reconcileDuplicatedElements (packages/element/src/duplicate.ts)
-  [1] up called_by convertElementType (packages/excalidraw/components/ConvertElementTypePopup.tsx)
-  …
-# nodes=8 max_depth=1 terminated_by=depth
+`bumpVersion` has 8 direct callers (12 calls) in 4 files.
+No missing caller was found, but the whole module of `bumpVersion` is passed on in 6 lines, first dev-docs/src/theme/ReactLiveScope/index.js:10 (`not_checked`).
+
+Direct callers:
+packages/element/src/duplicate.ts
+  117 duplicateElement: bumpVersion(copy);
+  545 reconcileDuplicatedElements: bumpVersion(duplicate);
+…
 ```
 
-The answer has eight callers, and three of them are shown here. `--direction up` means "who calls this", and `--depth 1` stops at the direct callers. With `--depth 2` you also see who calls those.
+The answer has eight callers, each with the line and the code of its call. Two of them are shown here. The second line says [how sure the list is](/guides/who-uses-this#when-a-caller-may-be-missing). `--direction up` means "who calls this", and `--depth 1` stops at the direct callers. With `--depth 2` you also see who calls those.
 
 The first line is there only once. Codemap read the project and saved its index in `.codemap/index.db`. After an edit, the next question [updates the index by itself](/concepts/index-lifecycle).
 
@@ -102,7 +104,7 @@ This sets up each agent that already has files in your project. If it finds none
 
 ## Pin a version for the project
 
-A version in `package.json` is enough when everybody installs with a package manager. If some of you use Homebrew or the script, write the version into `.codemap/version` and commit the file. Each of those installs then runs this version when you start it in the root folder of the project. From a subfolder, the pin has no effect. [How a pin works](/reference/install#pin-a-version).
+A version in `package.json` is enough when everybody installs with a package manager. If some of you use Homebrew or the script, write the version into `.codemap/version` and commit the file. Each of those installs then runs this version when you start it in the project. [How a pin works](/reference/install#pin-a-version).
 
 ## Remove it
 

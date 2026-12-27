@@ -14,7 +14,7 @@ related:
 
 **You don't have to run anything after an edit.** A command that asks about your code first looks which files changed, reads only those, and then answers. If there is no index yet, it makes one. Only `codemap search` needs none, because it reads the files themselves. The index is the file `.codemap/index.db`.
 
-After you installed other packages, run `codemap --full`. Codemap doesn't watch `node_modules`. The same command helps if an answer is clearly wrong.
+Codemap also notices when you install or remove a package, and when a file comes or goes that isn't in the index itself, such as a style or generated code. Only after you edit a file inside an installed package, run `codemap --full`. The same command helps if an answer is clearly wrong.
 
 ## While you edit
 
@@ -22,6 +22,7 @@ After you installed other packages, run `codemap --full`. Codemap doesn't watch 
 
 - **A question during a large update** waits for the changes from before it. After 30 seconds, it ends with a message to try again, and never with an old answer.
 - **If the system is slow to report changes,** the server checks the files itself.
+- **If macOS is overloaded,** it can lose reports without a word. The server notices that at one of its next questions, and until then an answer can miss an edit. From then on, it checks the files itself for ten minutes.
 - **On a network folder,** the system may not report what another computer changed. Start the server with `--no-watch` there, so that it checks the files for each question.
 - **On a Windows drive in WSL** (`/mnt/c`) it does that by itself.
 
@@ -56,6 +57,8 @@ Only one process writes at a time. If the next run says that one is already runn
 ## Files with a syntax error
 
 Codemap can't read their functions and imports, so these are missing in every answer. It names such a file when it reads it. Later you find all of them in the table [`parse_errors`](/concepts/schema-overview#parse_errors) and in `.codemap/errors.log`.
+
+The same goes for a file whose code is nested thousands of levels deep. Its reason there is "nested too deeply to parse".
 
 ## Without automatic updates
 
