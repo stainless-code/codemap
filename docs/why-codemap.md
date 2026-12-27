@@ -30,7 +30,7 @@ For the canonical v1 product-shape contract — moats and floors — see [`roadm
 
 ## The Solution
 
-A pre-built SQLite index (`.codemap/index.db`) that extracts and structures code metadata at index time. Agents query it with SQL instead of scanning files. Timings, scenarios, and methodology: [benchmark.md](./benchmark.md).
+A pre-built SQLite index (`.codemap/index.db`) that extracts and structures code metadata at index time. Agents query it with SQL instead of scanning files. Timings and methodology: [benchmark.md](./benchmark.md).
 
 ## Bundled CLI recipes
 
@@ -40,7 +40,7 @@ A pre-built SQLite index (`.codemap/index.db`) that extracts and structures code
 
 ### Headline pattern
 
-Indexed queries stay **sub-millisecond** per scenario on typical trees; the traditional path scales with **how many files** it must read and scan. On a large application, overall speedups on the order of **tens to hundreds ×** are common for structural questions; exact ratios depend on the project and hardware. Re-run the benchmark after major changes or when pointing `--root` at a different repo.
+Indexed queries stay **sub-millisecond** per scenario on typical trees; the traditional path scales with **how many files** it must read and scan. On a large application, overall speedups on the order of **tens to hundreds ×** are common for structural questions; exact ratios depend on the project and hardware. The [agent eval harness](./benchmark.md#agent-eval-harness) compares both ways on your tree.
 
 ### Why even “small” wins matter
 
@@ -52,7 +52,7 @@ This is the real value for AI agents. Speed matters, but token waste is the domi
 
 ### Per-Question Savings
 
-Traditional cost **depends on the question**: scanning broad `app/**/*.{ts,tsx}`-style globs can read multi-MB source sets. A full benchmark pass on a **large** tree can read tens of megabytes on the traditional side — see the script’s “Token impact estimate” footer. Indexed queries return only result rows (typically a few KB at most).
+Traditional cost **depends on the question**: scanning broad `app/**/*.{ts,tsx}`-style globs can read multi-MB source sets. Indexed queries return only result rows (typically a few KB at most).
 
 **Order-of-magnitude**: indexed discovery is vastly cheaper in tokens than “read every matching file” workflows for large trees.
 
@@ -68,7 +68,7 @@ Token cost compounds across a session. The savings are not "any single lookup" �
 | **50-turn agent session** (mixed discovery + reads)          | ≈ **500K – 1M+ tokens**                                 | ≈ **30–60K tokens**                                   | ~90%+   |
 | **Tool calls per discovery question**                        | 3–5 (Glob → Read → Grep → Read → …)                     | 1 (`codemap query`)                                   | 60–80%  |
 
-> Token estimates assume **~4 bytes/token** and a medium TS codebase. Actual numbers vary by repo. Run `bun run benchmark:query` against your tree for concrete values; methodology in [benchmark.md § Query stdout](./benchmark.md#query-stdout-table-vs-json-benchmarkquery).
+> Token estimates assume **~4 bytes/token** and a medium TS codebase. Actual numbers vary by repo.
 
 ### Real-World Context Window Impact
 

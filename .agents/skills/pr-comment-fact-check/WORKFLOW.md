@@ -59,7 +59,7 @@ For every distinct claim, **verify against the actual code and the project's aut
 | "This isn't tested"                            | `Glob` for `*.test.ts` neighbours. Check the test file's coverage, not just its existence. Many behaviours have golden-query coverage in `fixtures/golden/` instead of unit tests — verify before accepting. |
 | "This duplicates X elsewhere"                  | Use `codemap` (`SELECT FROM symbols WHERE name LIKE …`) or `Grep` for the symbol/pattern. Is it actually duplicated, or just structurally similar?                                                           |
 | "This violates type-safety"                    | Run `bun run typecheck`. If it passes, the claim is wrong unless the reviewer can show a runtime case.                                                                                                       |
-| "Performance issue"                            | Quantify if possible. Many "performance" comments are speculative — ask for a measurement before accepting. Run `bun run benchmark:query` if the claim is about query stdout cost.                           |
+| "Performance issue"                            | Quantify if possible. Many "performance" comments are speculative — ask for a measurement before accepting. Run `bun run measure` with the old and the new build if the claim is about time or memory.       |
 
 **Done when:** every distinct claim has file:line (or tool) evidence and a verdict.
 

@@ -80,4 +80,4 @@ Pending **`.changeset/*.md`** files are turned into **`CHANGELOG.md`** entries a
 
 - [architecture.md](./architecture.md) — schema, layering, API, user config.
 - [agents.md](./agents.md) — **`templates/agents`**, **`codemap agents init`** (CLI flags and file behavior documented there), published **`files`** surface above.
-- [benchmark.md](./benchmark.md) — external roots, **`CODEMAP_ROOT`**, benchmark script.
+- [benchmark.md](./benchmark.md) — external roots, **`CODEMAP_ROOT`**, time and memory.

@@ -19,7 +19,6 @@
 
 - **Chat / SSE / auth** harnesses — out of scope here
 - **Proving agents follow rules** — measure in the IDE or another project
-- **Replacing** `src/benchmark.ts` — that stays **SQL vs glob/read time**; goldens add **correctness snapshots**
 
 ---
 
@@ -29,7 +28,7 @@
 | ------------------------- | --------------------------------------------------------------------------- |
 | `fixtures/minimal/`       | Tier **A** corpus; stable for CI                                            |
 | `scripts/agent-eval/`     | Tier **A** agent-eval harness (`test:agent-eval`; reuses golden `goldenId`) |
-| `src/benchmark.ts`        | Speed comparison (not golden row equality)                                  |
+| `bun run measure`         | Time and memory, not row equality                                           |
 | `bun test`                | Unit tests for parsers, CLI, DB                                             |
 | `CODEMAP_ROOT` / `--root` | Index **any** tree; Tier **B** uses env + optional gitignore                |
 
