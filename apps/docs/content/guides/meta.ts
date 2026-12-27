@@ -6,6 +6,7 @@ export default defineMeta({
   pages: [
     "getting-started",
     "cli-overview",
+    "search",
     "agents-mcp",
     "apply",
     "changes",

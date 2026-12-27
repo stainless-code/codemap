@@ -1,0 +1,118 @@
+---
+title: Search for a text
+description: Find an error message, a setting or a CSS class in every file, with the function around each hit.
+search:
+  tags: ["guide", "cli"]
+  keywords: ["search", "text", "grep", "ripgrep", "regex", "string", "find"]
+related:
+  - /guides/cli-overview
+  - /reference/cli
+  - /concepts/when-to-skip
+---
+
+You have an error message, an environment variable or a storage key, but no name to look up. `codemap search` finds every line with that text and says which function it is in:
+
+```text
+$ codemap search VITE_APP_WS_SERVER_URL
+5 lines in 5 files contain "VITE_APP_WS_SERVER_URL".
+code: 3 lines in 3 files
+excalidraw-app/collab/Collab.tsx
+  startCollaboration  605-961  in Collab
+    663: socketIOClient(import.meta.env.VITE_APP_WS_SERVER_URL, {
+excalidraw-app/vite-env.d.ts
+  ImportMetaEnv  4-45
+    12: VITE_APP_WS_SERVER_URL: string;
+packages/excalidraw/vite-env.d.ts
+  ImportMetaEnv  5-56
+    16: VITE_APP_WS_SERVER_URL: string;
+
+other files: 2 lines in 2 files
+.env.development
+  10: VITE_APP_WS_SERVER_URL=http://localhost:3002
+.env.production
+  15: VITE_APP_WS_SERVER_URL=https://oss-collab.excalidraw.com
+
+Not searched: 294 binary files.
+Callers: codemap impact <name> --in <file>
+```
+
+`605-961` are the lines of the function, and `Collab` is the class around it. `codemap impact startCollaboration --in <file>` takes the name as it stands there. When the hit is on the first line of the function, the range stands in front of that line instead.
+
+It reads the files as they are now, so a file you have just edited is right. It needs no index and writes nothing. An index makes it faster, and only counts for files that haven't changed since.
+
+## Ask for less, or for more
+
+```bash
+codemap search 'Cannot read' 'Cannot find'       # lines with one of the texts
+codemap search -i localstorage                   # any case
+codemap search -w id                             # not in "width"
+codemap search --regex '\bdebounce\('            # a JavaScript regular expression
+codemap search localStorage --in packages/core   # a folder, a file, or a pattern such as '*.vue'
+codemap search localStorage --only code          # or: tests, other
+codemap search localStorage -C 2                 # two lines around each hit
+codemap search localStorage --limit -1           # all hits
+codemap search localStorage --json
+codemap search -- --with-tests                   # a text that starts with "-"
+```
+
+A text is taken as it is: `$`, `(` and `.` mean themselves. Put it in single quotes, so that your shell leaves it alone.
+
+## What it shows of many hits
+
+Hits come in the order code, tests, other files, and inside those by path and line. The first hit is not the most important one.
+
+Up to 50 hits are all shown. Of more, you see up to 50 in code, 10 in tests and 10 in other files, and 3 per function. Long lines are cut around the hit, and an answer without `--limit` stays below 10,000 characters. The first line always has the full number, and the lines that aren't shown are counted per folder:
+
+```text
+175 lines in 103 files contain "localStorage". Shown: 70. All: --limit -1. Narrower: --in <folder>.
+```
+
+## What it doesn't find
+
+- **A text that the code puts together.** `Cannot ${method}` is in the code, `Cannot GET` is not. Search for the part that is written there.
+- **A text over several lines.** Search goes line by line.
+- **Files that Git ignores.** Outside of a Git repository `.gitignore` isn't read: files it names are searched, and only the folders that the index leaves out, such as `node_modules`, are not.
+
+Everything else that wasn't searched is in one line at the end of the answer:
+
+```text
+Not searched: 294 binary files, 1 repository (libs/other), 1 link out of the project (docs/shared).
+```
+
+- Binary files, which include UTF-16 text, and files over 20 MB.
+- Other repositories inside the project, such as submodules. Run it there.
+- Links out of the project, and named pipes. Git doesn't list a pipe, so in a Git repository only a link to one is counted.
+- Files it can't read.
+- Files that aren't UTF-8, when the text has letters such as `é`. Plain ASCII is found in them too.
+- Files where a regular expression takes longer than a second. After three of them it stops with an error.
+
+Generated files that contain the text, such as minified code, are named without their lines. If nothing was found, it says how many lines would match in any case.
+
+Functions and tests are known for JavaScript and TypeScript. In other files you get the line alone, and for code such as `.vue` or `.py` the answer says that functions are unknown there. A file with a syntax error says so. A function with a computed name, such as `[Symbol.iterator]`, or a named callback has no name in the index: you see the class or function around it.
+
+"Tests" are files in a folder such as `test` or `__tests__`, or with a name such as `a.spec.ts`. With an index, it is every file with a test in it.
+
+## JSON
+
+`--json` prints one object, with the same choice of hits:
+
+| Field | Meaning |
+| --- | --- |
+| `lines`, `files` | How many there are in all |
+| `shown` | Number of `hits` |
+| `sections` | The numbers of `code`, `tests` and `other`, and in `not_shown` what is missing, per folder |
+| `hits` | `file_path`, `line_start`, `column_start`, `column_end` (from 0, the end is not included), `text`, `section`, and `symbol` with `name`, `kind`, `inside` (the class, object or function around it, or `null`), `line_start`, `line_end`, or `null` |
+| `hits[].cut` | Only on a long line: where `text` starts in it, and its length |
+| `hits[].before`, `after` | The lines around it, with `-C` |
+| `hits[].more_in_symbol` | More lines of the same function that aren't shown |
+| `searched_files` | Number of text files that were read |
+| `any_case` | Only without a hit: the numbers when the case doesn't count |
+| `left_out` | `binary` (a number), and the paths in `repositories`, `links`, `pipes`, `generated`, `too_big`, `unreadable`, `not_utf8`, `too_slow` |
+| `unparsed` | Files with a syntax error, whose functions are unknown |
+| `languages_without_functions` | Endings of code files in `hits` whose functions are unknown, such as `.vue` |
+
+The exit code is 0, also when nothing was found, and 1 after an error.
+
+## Next to `rg`
+
+`rg` is faster, a few milliseconds instead of a tenth of a second, and replaces, sorts and searches binary files. Use `codemap search` when you want to know which function a line is in, or when the answer has to stay short.

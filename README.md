@@ -2,8 +2,8 @@
 
 **Query your codebase.** Local codebase intelligence for AI agents — a SQLite index of symbols, imports, calls, and more structural metadata so agents answer “where / what / who” with **SQL** and recipes instead of scanning the tree.
 
-- **Not** grep by default — use ripgrep / your IDE for raw text. Opt-in FTS5 (`--with-fts` / `fts5: true`) when body matches need to JOIN with structure.
 - **Is** a fast, token-efficient way to navigate **structure**.
+- **Also** finds a text: `codemap search 'Cannot read'` shows every line with it, and the function it is in.
 
 Codemap measures, you decide: the [tenets](https://stainless-code.com/codemap/concepts/tenets) say what it does and doesn't do, with an example for each.
 

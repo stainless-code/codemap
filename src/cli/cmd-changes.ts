@@ -4,6 +4,7 @@ import { handleChanges } from "../application/tool-handlers";
 import { getProjectRoot } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 import { emitJsonError, emitToolResult } from "./emit-tool-result";
+import { splitFlag } from "./split-flag";
 
 const COMMAND = `codemap ${CHANGE_FACTS}`;
 
@@ -91,13 +92,6 @@ export function parseChangesRest(
     }
   }
   return { kind: "run", ...run };
-}
-
-function splitFlag(argument: string): [flag: string, inline?: string] {
-  const equals = argument.indexOf("=");
-  return argument.startsWith("--") && equals > 0
-    ? [argument.slice(0, equals), argument.slice(equals + 1)]
-    : [argument];
 }
 
 export async function runChangesCmd(

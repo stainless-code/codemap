@@ -64,6 +64,9 @@ Watch mode (long-running; keeps .codemap/index.db fresh on file edits):
   codemap mcp · codemap serve                        # transport + watcher (default-ON since 2026-05)
   codemap mcp --no-watch · CODEMAP_WATCH=0           # opt out for one-shot calls
 
+Text search (every place in the real files, with the function around it):
+  codemap search <text>... [--regex] [-i] [-w] [--in <path>] [--only code|tests|other] [-C <N>] [--limit <N>] [--json]
+
 Targeted reads (precise lookup by symbol name):
   codemap show <name> [--kind <k>] [--in <path>] [--json]      # metadata: file:line + signature
   codemap snippet <name> [--kind <k>] [--in <path>] [--json]   # source text from disk + stale flag
@@ -154,6 +157,7 @@ export function validateIndexModeArgs(rest: string[]): void {
   if (rest[0] === "mcp") return;
   if (rest[0] === "serve") return;
   if (rest[0] === "watch") return;
+  if (rest[0] === "search") return;
   if (rest[0] === "show") return;
   if (rest[0] === "snippet") return;
   if (rest[0] === "impact") return;
@@ -235,6 +239,10 @@ export function parseBootstrapArgs(argv: string[]) {
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === "--") {
+      rest.push(...argv.slice(i));
+      break;
+    }
     if (a === "--root" && argv[i + 1]) {
       root = resolve(argv[++i]);
       continue;

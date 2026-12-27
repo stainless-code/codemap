@@ -122,6 +122,17 @@ export function closeDb(db: CodemapDatabase, opts?: { readonly?: boolean }) {
   }
 }
 
+export const TEST_PATH_GLOBS = [
+  "*/__tests__/*",
+  "*/__mocks__/*",
+  "*/test/*",
+  "*/tests/*",
+  "*.test.*",
+  "*.test-d.*",
+  "*.spec.*",
+  "*.e2e.*",
+] as const;
+
 export function createTables(db: CodemapDatabase) {
   db.run(`
     CREATE TABLE IF NOT EXISTS files (
@@ -815,14 +826,7 @@ built_in(path) AS (
     CREATE VIEW IF NOT EXISTS test_files AS
     SELECT f.path
     FROM files f
-    WHERE '/' || f.path GLOB '*/__tests__/*'
-      OR '/' || f.path GLOB '*/__mocks__/*'
-      OR '/' || f.path GLOB '*/test/*'
-      OR '/' || f.path GLOB '*/tests/*'
-      OR f.path GLOB '*.test.*'
-      OR f.path GLOB '*.test-d.*'
-      OR f.path GLOB '*.spec.*'
-      OR f.path GLOB '*.e2e.*'
+    WHERE ${TEST_PATH_GLOBS.map((glob) => `'/' || f.path GLOB '${glob}'`).join("\n      OR ")}
       OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path);
   `);
 
