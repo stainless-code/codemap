@@ -79,6 +79,30 @@ describe("judge", () => {
     expect(judge(either, reply)).toMatchObject({ right: 1, wrong: [] });
   });
 
+  it("counts one listed function for one item only", () => {
+    const answer = known(["a.ts#A.go", "a.ts#B.go"]);
+    const bare = judge(answer, read([caller("a.ts", "go")]));
+    expect(bare).toMatchObject({ right: 1, silent: ["a.ts#B.go"], wrong: [] });
+    const named = read([caller("a.ts", "go"), caller("a.ts", "A.go")]);
+    expect(judge(answer, named)).toMatchObject({ right: 2, silent: [] });
+    const at = (line_start) => ({ ...caller("a.ts", "go"), line_start });
+    expect(judge(answer, read([at(3), at(9)])).right).toBe(2);
+    expect(judge(answer, read([at(3), at(3)])).right).toBe(1);
+  });
+
+  it("doesn't take a row that says it is no call for a caller", () => {
+    const creator = { ...caller("a.ts", "App"), edge: "created_by" };
+    const score = judge(known(["a.ts#App"]), read([creator]));
+    expect(score).toMatchObject({ right: 0, silent: ["a.ts#App"], wrong: [] });
+  });
+
+  it("counts a place that a warning names twice only once", () => {
+    const place = { file_path: "a.ts", caller_name: "go", line_start: 3 };
+    const twice = read({ matches: [], possible_calls: [place, place] });
+    const score = judge(known(["a.ts#A.go", "a.ts#B.go"]), twice);
+    expect(score.warned).toEqual(["a.ts#A.go"]);
+  });
+
   it("judges tests and rows outside the case only when asked to", () => {
     const rows = [caller("src/a.test.ts", "x"), caller("lib/b.ts", "y")];
     const files = { unit: "files" };
@@ -298,5 +322,20 @@ echo {} > "$5/package-lock.json"`,
     expect(status).toBe(2);
     expect(stderr).toContain("isn't a folder of yours");
     expect(existsSync(file("victim/packages/1.2.3"))).toBe(true);
+  });
+
+  it("doesn't follow such a link inside of its folder", () => {
+    mkdirSync(file("victim/1.2.3"), { recursive: true });
+    mkdirSync(file("codemap-known-answers"), { recursive: true });
+    rmSync(file("codemap-known-answers/packages"), {
+      recursive: true,
+      force: true,
+    });
+    const link = file("codemap-known-answers/packages");
+    symlinkSync(file("victim"), link, "junction");
+    const { status, stderr } = run("--package", "1.2.3");
+    expect(status).toBe(2);
+    expect(stderr).toContain("isn't a folder of yours");
+    expect(existsSync(file("victim/1.2.3"))).toBe(true);
   });
 });

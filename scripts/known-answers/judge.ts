@@ -56,6 +56,9 @@ function itemOf(row: Row, unit: Unit): string {
   return `${path}#${name === "<module>" ? "(top)" : name}`;
 }
 
+const isUse = ({ edge }: Row): boolean =>
+  edge !== "created_by" && edge !== "creates";
+
 function placesIn(value: unknown, unit: Unit): string[][] {
   if (typeof value === "string") {
     const [, path, lines] = PLACE.exec(value) ?? [];
@@ -76,9 +79,17 @@ export function readCodemap(stdout: string, unit: Unit): Reply {
     ? reply
     : (reply.matches ?? reply.hits ?? reply.lost_last_use);
   if (rows === undefined) throw new Error(`no list in ${stdout.slice(0, 200)}`);
+  const givenOnce = new Map(
+    rows.filter(isUse).map((row) => {
+      const item = itemOf(row, unit);
+      const line = unit === "functions" ? row.line_start : "";
+      return [`${item} ${line}`, item];
+    }),
+  );
+  const places = placesIn([reply.possible_calls, reply.not_checked], unit);
   return {
-    given: rows.map((row) => itemOf(row, unit)),
-    places: placesIn([reply.possible_calls, reply.not_checked], unit),
+    given: [...givenOnce.values()],
+    places: [...new Map(places.map((place) => [place.join(), place])).values()],
   };
 }
 
@@ -97,25 +108,38 @@ export const isJudged = (known: KnownCase, item: string): boolean =>
   new RegExp(known.only ?? "").test(item) &&
   (known.with_tests === true || !TEST_FILE.test(pathOf(item)));
 
-export function judge(known: KnownCase, reply: Reply): Score {
-  const given = [...new Set(reply.given)].filter((item) =>
-    isJudged(known, item),
-  );
-  const answer = known.answer.map((item) => [item].flat());
-  const isAmong = (items: string[], names: string[]) =>
-    names.some((name) => items.some((item) => fits(item, name)));
-
-  const missing = answer.filter((names) => !isAmong(given, names));
-  const warned = new Set<string[]>();
-  for (const place of reply.places) {
-    const found = missing.find(
-      (names) => !warned.has(names) && isAmong(place, names),
+function takeOneEach(
+  offers: readonly string[][],
+  wanted: readonly string[][],
+): Set<string[]> {
+  const taken = new Set<string[]>();
+  for (const offer of offers) {
+    const found = wanted.find(
+      (names) =>
+        !taken.has(names) &&
+        names.some((name) => offer.some((item) => fits(item, name))),
     );
-    if (found) warned.add(found);
+    if (found) taken.add(found);
   }
+  return taken;
+}
+
+export function judge(known: KnownCase, reply: Reply): Score {
+  const fullNamesFirst = (a: string, b: string) => b.length - a.length;
+  const given = reply.given
+    .filter((item) => isJudged(known, item))
+    .toSorted(fullNamesFirst);
+  const answer = known.answer.map((item) => [item].flat());
+
+  const right = takeOneEach(
+    given.map((item) => [item]),
+    answer,
+  );
+  const missing = answer.filter((names) => !right.has(names));
+  const warned = takeOneEach(reply.places, missing);
   const first = (names: string[]) => names[0]!;
   return {
-    right: answer.length - missing.length,
+    right: right.size,
     warned: [...warned].map(first),
     silent: missing.filter((names) => !warned.has(names)).map(first),
     wrong: given.filter(

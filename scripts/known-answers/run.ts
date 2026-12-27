@@ -236,10 +236,13 @@ async function main(): Promise<void> {
     fail(`No ${lastFile} to compare with. Write it with --save.`);
   }
 
-  mkdirSync(WORK_DIR, { recursive: true, mode: 0o700 });
-  const workDir = lstatSync(WORK_DIR);
-  if (!workDir.isDirectory() || workDir.uid !== (process.getuid?.() ?? 0)) {
-    fail(`${WORK_DIR} isn't a folder of yours. Look at it and remove it.`);
+  for (const name of ["", "packages", "projects"]) {
+    const path = join(WORK_DIR, name);
+    mkdirSync(path, { recursive: true, mode: 0o700 });
+    const folder = lstatSync(path);
+    if (!folder.isDirectory() || folder.uid !== (process.getuid?.() ?? 0)) {
+      fail(`${path} isn't a folder of yours. Look at it and remove it.`);
+    }
   }
   const entry = entryOf(options.package);
   if (!existsSync(entry)) fail(`No ${entry}. Run bun run build first.`);

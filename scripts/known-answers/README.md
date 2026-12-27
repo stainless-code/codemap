@@ -17,7 +17,8 @@ Read the numbers by kind of question, not the total: 27 of the 77 cases ask the 
 
 Change a rule only together with a new `last-release.json`.
 
-- **Right**: an item of the answer that codemap lists.
+- **Right**: an item of the answer that codemap lists. One listed function counts for one item, also when several have the same name.
+- A row with the edge `created_by` or `creates` is neither right nor wrong: it says itself that it is no call.
 - **Missing, warned**: an item that codemap doesn't list, while a warning of the same reply (`possible_calls` or `not_checked`) names its place, so that a reader finds it. The place must fit the item: the function or the line for a list of functions, the line for lines, the file for files. One place excuses one item.
 - **Missing, silent**: every other missing item. This is the worst mistake, because nobody looks for it. "11 uses aren't in the list, the first one is here" excuses the first one only. A count, a general sentence, a name or another function in the same file excuses nothing.
 - **Wrong**: an item that codemap lists and that isn't in the answer. The places in a warning aren't items.
