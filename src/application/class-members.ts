@@ -233,11 +233,14 @@ export function createClassMembers(
   const ownMember = (owner: Owner, member: MemberName): Member | undefined => {
     const { members } = load(owner.file_path);
     // A class expression has members but no declaration.
-    for (const { class_scope_id } of [owner, ...declarations(owner)]) {
-      const found = members.get(memberKey(class_scope_id, member));
-      if (found) return found;
-    }
-    return undefined;
+    const scopes = new Set(
+      [owner, ...declarations(owner)].map((each) => each.class_scope_id),
+    );
+    const [found, ...others] = [...scopes].flatMap(
+      (scope) => members.get(memberKey(scope, member)) ?? [],
+    );
+    const isOverload = found?.kind === "method" && others.length > 0;
+    return isOverload ? { ...found, value_type: null } : found;
   };
 
   const search = (

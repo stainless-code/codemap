@@ -208,13 +208,24 @@ export function createMemberCalls(
     }
   };
 
+  const hasOwnThen = (value: Value): boolean => {
+    if (value.kind === "object") {
+      return ownProperty(value.properties, "then") !== undefined;
+    }
+    return (
+      (value.kind === "instance" || value.kind === "class") &&
+      memberOf(value, "then", false) !== undefined
+    );
+  };
+
   const follow = (
     value: Value,
     step: ValueStep,
     site: Site,
   ): Value | undefined => {
     if (step === "await") {
-      return value.kind === "promise" ? value.settled : value;
+      if (value.kind === "promise") return value.settled;
+      return hasOwnThen(value) ? undefined : value;
     }
     if (step === "promise") {
       return value.kind === "promise"

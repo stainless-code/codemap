@@ -46,7 +46,6 @@ export function withStep(
 ): ValueType | undefined {
   if (type === undefined) return undefined;
   if (!isValuePath(type)) {
-    if (step === "await") return type;
     if (typeof type !== "string" && isProperty(step)) {
       return ownProperty(type, step.slice(1));
     }

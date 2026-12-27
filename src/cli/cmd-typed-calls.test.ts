@@ -639,6 +639,52 @@ describe("the signatures of an interface member", () => {
   });
 });
 
+describe("a call stays without a target", () => {
+  it("when what it is called on settles to something else", () => {
+    write({
+      "thenable.ts": [
+        "export class Runner { run() {} }",
+        "export class Box {",
+        "  then(done: (runner: Runner) => void) { done(new Runner()); }",
+        "  run() {}",
+        "}",
+        "export async function waits(box: Box, plain: Runner) {",
+        "  new Box().then((it) => it.run());",
+        "  (await box).run();",
+        "  const settled = await new Box(); settled.run();",
+        "  (await plain).run();",
+        "}",
+      ].join("\n"),
+    });
+    expect(
+      targets("thenable.ts").filter((row) => row.includes("run >")),
+    ).toEqual([
+      "7 it.run > ?",
+      "8 *.run > ?",
+      "9 settled.run > ?",
+      "10 *.run > thenable.ts:1",
+    ]);
+  });
+
+  it("when a method with several signatures returned its object", () => {
+    write({
+      "signatures.ts": [
+        "export class Runner { run() {} }",
+        "export class Other { run() {} }",
+        "export interface Box { get(id: string): Runner; }",
+        "export interface Box { get(id: number): Other; one(): Runner; }",
+        "export function takes(box: Box) {",
+        "  box.get(1).run();",
+        "  box.one().run();",
+        "}",
+      ].join("\n"),
+    });
+    expect(
+      targets("signatures.ts").filter((row) => row.includes("run >")),
+    ).toEqual(["6 get().run > ?", "7 one().run > signatures.ts:1"]);
+  });
+});
+
 describe("an updated index", () => {
   it(
     "equals a rebuilt one, also when only a type on the way changes",
