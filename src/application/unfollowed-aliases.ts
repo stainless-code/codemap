@@ -4,6 +4,7 @@ import type { CodemapDatabase } from "../db";
 import { packageNameOfSpecifier } from "../own-packages";
 import type { NamedImport } from "../own-packages";
 import { SCRIPT_PART_KINDS } from "../script-parts";
+import { mappedTargets } from "../tsconfig";
 import type { TsconfigReader } from "../tsconfig";
 
 const CODE_ENDING = new RegExp(
@@ -35,9 +36,23 @@ export function findUnfollowedAliases(
     paths ??= endsOfCodePaths(db);
     return (
       paths.has(pathBehindAlias(specifier)) &&
-      (!canBePackage || tsconfigs.isAlias(join(root, file), specifier))
+      (!canBePackage ||
+        leadsIntoProject(tsconfigs, join(root, file), specifier))
     );
   });
+}
+
+function leadsIntoProject(
+  { isAlias, mappingsFor }: TsconfigReader,
+  file: string,
+  specifier: string,
+): boolean {
+  return (
+    isAlias(file, specifier) &&
+    mappingsFor(file, true)
+      .flatMap((mapping) => mappedTargets(mapping, specifier).paths)
+      .some((target) => !/[\\/]node_modules[\\/]/.test(target))
+  );
 }
 
 function readDeclaredPackages(db: CodemapDatabase): ReadonlySet<string> {

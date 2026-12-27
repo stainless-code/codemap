@@ -341,11 +341,7 @@ export function createTsconfigReader(
   function isAlias(file: string, specifier: string): boolean {
     return mappingsFor(file, true).some(({ paths }) => {
       const pattern = matchingPattern(paths, specifier);
-      return (
-        pattern !== undefined &&
-        pattern !== "*" &&
-        !paths[pattern]!.every(isInNodeModules)
-      );
+      return pattern !== undefined && pattern !== "*";
     });
   }
 
@@ -586,10 +582,6 @@ function record(value: unknown): Record<string, unknown> {
 
 function strings(values: unknown[]): string[] {
   return values.filter((value) => typeof value === "string");
-}
-
-function isInNodeModules(path: string): boolean {
-  return /[\\/]node_modules[\\/]/.test(path);
 }
 
 function isFile(path: string): boolean {
