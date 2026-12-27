@@ -192,7 +192,7 @@ The Action resolves the CLI version in this order: `version` input, the project 
 
 Pin lookup uses the Action's `working-directory` and `state-dir` input only. If `command` passes `--root <dir>` (or `--state-dir`) for another folder, that folder's pin is ignored: the Action resolves the version from its own working directory and the guard below stops the started codemap from reading the other folder's pin.
 
-The Action sets `CODEMAP_PIN_RESOLVED=1` on both codemap steps for every source (version input, project pin, installed copy, declared dependency, or `@latest`). The started codemap does not re-read `.codemap/version`, download the standalone archive again, or switch back to the pin. A `version` input that differs from the pin wins. Outside the Action, `npx @stainless-code/codemap@1.2.3` in a pinned project still follows the pin, and `codemap agents init --mcp` does not freeze the pin into generated MCP config.
+The Action sets `CODEMAP_PIN_RESOLVED=1` on both codemap steps for every source (version input, project pin, installed copy, declared dependency, or `@latest`). The started codemap does not re-read `.codemap/version`, download the standalone archive again, or switch back to the pin. A `version` input that differs from the pin wins. Outside the Action, `npx @stainless-code/codemap@1.2.3` in a pinned project still follows the pin, and `codemap agents install --mcp` does not freeze the pin into the MCP entry.
 
 With no `version` and no pin, an installed `@stainless-code/codemap` runs. If it is only declared in `package.json`, that version runs when it is a full `x.y.z` (pre-releases included), optionally with `^` or `~`. Anything else (`workspace:`, `file:`, git, URLs, `1.x`, `>=1.2.0`, tags such as `next`) runs `@latest`.
 

@@ -7,10 +7,10 @@ How **@stainless-code/codemap** is built and published. **Doc index:** [README.m
 - **`bun run build`** → **tsdown** (`tsdown.config.ts`) → **`dist/`** (main **`index.mjs`**, lazy CLI chunks from **`src/cli/main.ts`**, workers, shared chunks) + types. **`prepublishOnly`** runs **`check`** (build, format, lint, tests, typecheck, golden queries, agent-eval harness smoke); the release workflow runs it as its own step before, because `changeset publish` hides the output.
 - **`package.json`**: **`bin`** → **`./dist/index.mjs`**, the command; **`exports`** → **`./dist/library.mjs`**, the API; **`files`**: **`CHANGELOG.md`**, **`dist/`**, **`templates/`** — no `src/` on npm.
 
-The `templates/` directory ships three subtrees — two parallel agent trees plus bundled recipes:
+The `templates/` directory holds the texts for agents and the bundled recipes:
 
-- **`templates/agents/`** — consumer-disk targets copied by `codemap agents init` (thin pointer files: ~18-line SKILL.md + ~25-line rule).
-- **`templates/agent-content/`** — server-side source assembled live by `codemap skill` (topic index, per-topic, `--full`) / `codemap rule` / `codemap://skill...` / `codemap://rule` / `codemap://mcp-instructions`. Section files in `agent-content/skill/` concatenate in lexical order; each skill section file is one topic and declares `topic:` + `when:` frontmatter; `*.gen.md` files are replaced at fetch time by renderers in `src/application/agent-content.ts`. Root-level `mcp-instructions.md` feeds MCP initialize `instructions`. See [agents.md](./agents.md#section-assembler-and-genmd) for the split rationale.
+- **`templates/starter-skill.md`**: the one small file that `codemap agents install` writes into a project.
+- **`templates/agent-content/`** — server-side source assembled live by `codemap skill` (topic index, per-topic, `--full`) / `codemap rule` / `codemap://skill...` / `codemap://rule` / `codemap://mcp-instructions`. Section files in `agent-content/skill/` concatenate in lexical order; each skill section file is one topic and declares `topic:` + `when:` frontmatter; `*.gen.md` files are replaced at fetch time by renderers in `src/application/agent-content.ts`. Root-level `mcp-instructions.md` feeds MCP initialize `instructions`. See [agents.md](./agents.md#section-assembler-and-genmd) for how it is put together.
 - **`templates/recipes/`** — bundled SQL recipe `.sql` + `.md` pairs shipped in the npm package; project-local recipes in `<state-dir>/recipes/` also appear in `recipes --json`.
 
 ## Consuming locally
@@ -78,5 +78,5 @@ Pending **`.changeset/*.md`** files are turned into **`CHANGELOG.md`** entries a
 ## Related
 
 - [architecture.md](./architecture.md) — schema, layering, API, user config.
-- [agents.md](./agents.md) — **`templates/agents`**, **`codemap agents init`** (CLI flags and file behavior documented there), published **`files`** surface above.
+- [agents.md](./agents.md) — **`codemap agents install`** (CLI flags and file behavior documented there), published **`files`** surface above.
 - [benchmark.md](./benchmark.md) — external roots, **`CODEMAP_ROOT`**, time and memory.

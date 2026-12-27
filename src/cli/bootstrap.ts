@@ -45,9 +45,9 @@ Gates (evaluate configured SQL and recipe thresholds; refreshes the index like q
   codemap gate --init [--write] [--json]     # gates to start with
 
 Agents:
-  codemap agents init [options] (run codemap agents init --help)
+  codemap agents install|status|uninstall    # the skill and MCP entry for coding agents (see codemap agents --help)
   codemap skill [<topic>|--full]             # topic index (default), one topic, or full markdown
-  codemap rule                               # live full rule markdown (pointer protocol)
+  codemap rule                               # live full rule markdown
 
 PR comment renderer (audit/SARIF → markdown summary):
   codemap pr-comment <file> [--shape audit|sarif] [--json]   # - for stdin
@@ -173,14 +173,6 @@ export function validateIndexModeArgs(rest: string[]): void {
   if (rest[0] === "schema") return;
   if (rest[0] === "symbols") return;
   if (rest[0] === "unlock") return;
-
-  if (rest[0] === "agents") {
-    if (rest[1] === "init") return;
-    console.error(
-      `codemap: unknown agents command "${rest[1] ?? "(missing)"}". Expected: codemap agents init [options] (run codemap agents init --help)`,
-    );
-    process.exit(1);
-  }
 
   let i = 0;
   while (i < rest.length) {

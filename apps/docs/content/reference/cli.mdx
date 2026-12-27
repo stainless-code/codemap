@@ -234,7 +234,10 @@ A gate passes when its row count is at most `max`, which defaults to `0`. The ov
 ## Agents & transports
 
 ```bash
-codemap agents init [--force] [--interactive] [--agent …] [--dir <path>] [--all] [--detect] [--mcp] [--write] [--mcp-invocation <global|auto>]
+codemap agents install [--detect] [--agent <ids>] [--mcp [--print]]
+codemap agents install --dir <folder>
+codemap agents status [--dir <folder>]
+codemap agents uninstall [--dir <folder>]
 codemap skill [<topic> | --full]
 codemap rule
 codemap mcp [--no-watch]
@@ -245,6 +248,6 @@ codemap context [--compact] [--for "<intent>"]
 
 `codemap skill` prints the topic index; `codemap skill <topic>` prints one topic; `codemap skill --full` prints the complete skill. `codemap rule` prints the full rule.
 
-`codemap agents init --mcp --write --mcp-invocation global` writes MCP configs calling a global `codemap` on PATH instead of package-manager resolution; `auto` (default) keeps today's detection. Without `--write` the flag only prints.
+`codemap agents status` exits with code `1` unless everything is there and up to date. `codemap agents install` and `codemap agents uninstall` exit with code `1` when they keep a file as it is, and say why.
 
 Guides: [CLI overview](/guides/cli-overview) · [Apply](/guides/apply) · [Audit & baselines](/guides/audit-baselines) · [Agents & MCP](/guides/agents-mcp). Env: [Env](/reference/env). Formats: [Formats](/reference/formats).

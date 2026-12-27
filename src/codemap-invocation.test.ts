@@ -1,11 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import {
-  buildCodemapMcpSpawn,
-  formatCodemapExec,
   normalizeSpawnCommand,
   resolveCodemapCliInvocation,
   SAFE_CODEMAP_VERSION_RE,
@@ -383,31 +381,6 @@ describe("resolveCodemapCliInvocation", () => {
     expect(resolved.installMethod).toBe("project-installed");
   });
 
-  it.skipIf(process.platform === "win32")(
-    "a relative PATH entry is not a global install",
-    async () => {
-      const dir = makeFixture("relative-path", {
-        "bin/codemap": "#!/bin/sh\n",
-      });
-      chmodSync(join(dir, "bin", "codemap"), 0o755);
-      const originalCwd = process.cwd();
-      const originalPath = process.env.PATH;
-      process.chdir(dir);
-      process.env.PATH = "bin";
-      try {
-        const resolved = await resolveCodemapCliInvocation({
-          projectRoot: dir,
-          invocation: "global",
-        });
-        expect(resolved.globalFound).toBe(false);
-      } finally {
-        process.chdir(originalCwd);
-        if (originalPath === undefined) delete process.env.PATH;
-        else process.env.PATH = originalPath;
-      }
-    },
-  );
-
   it("autodetects package manager from lockfile", async () => {
     const dir = makeFixture("autodetect-pnpm", {
       "package.json": JSON.stringify({ name: "no-codemap" }),
@@ -444,14 +417,6 @@ describe("resolveCodemapCliInvocation", () => {
   });
 });
 
-describe("formatCodemapExec", () => {
-  it("joins command and args", () => {
-    expect(
-      formatCodemapExec({ command: "pnpm", args: ["exec", "codemap"] }),
-    ).toBe("pnpm exec codemap");
-  });
-});
-
 describe("SAFE_CODEMAP_VERSION_RE", () => {
   it("accepts semver pins and dist-tags", () => {
     expect(SAFE_CODEMAP_VERSION_RE.test("1.2.3")).toBe(true);
@@ -461,25 +426,5 @@ describe("SAFE_CODEMAP_VERSION_RE", () => {
 
   it("rejects shell metacharacters", () => {
     expect(SAFE_CODEMAP_VERSION_RE.test("1.0.0;")).toBe(false);
-  });
-});
-
-describe("buildCodemapMcpSpawn", () => {
-  it("appends MCP tail args after invocation prefix", () => {
-    expect(
-      buildCodemapMcpSpawn({ command: "bunx", args: ["codemap"] }, true),
-    ).toEqual({
-      command: "bunx",
-      args: ["codemap", "mcp", "--root", "${workspaceFolder}"],
-    });
-  });
-
-  it("omits workspace root when includeWorkspaceRoot is false", () => {
-    expect(
-      buildCodemapMcpSpawn({ command: "npx", args: ["codemap"] }, false),
-    ).toEqual({
-      command: "npx",
-      args: ["codemap", "mcp"],
-    });
   });
 });
