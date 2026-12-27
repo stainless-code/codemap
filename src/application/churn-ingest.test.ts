@@ -558,59 +558,69 @@ describe("refreshFileChurn", () => {
     60_000,
   );
 
-  it("asks Git for the folders of many files, and counts only the files", () => {
+  it("asks Git for the folders of many files, with the numbers of a full read", () => {
     const paths = ["root.ts"];
     for (let i = 0; i < 48; i++) {
       paths.push(`src/p${i % 3}/q${i % 12}/f${i}.ts`);
     }
     const others = ["src/p0/other.ts", "src/p9/other.ts"];
-    for (const path of [...paths, ...others]) {
-      mkdirSync(join(projectRoot, path, ".."), { recursive: true });
-      writeFileSync(join(projectRoot, path), "export const a = 1;\n");
-    }
-    commitAll("one");
+    const all = [...paths, ...others];
+    const commit = (files: string[], content: string) => {
+      for (const path of files) {
+        mkdirSync(join(projectRoot, path, ".."), { recursive: true });
+        writeFileSync(join(projectRoot, path), content);
+      }
+      commitAll(content);
+    };
+    commit(all, "one");
+    commit(
+      all.filter((_, i) => i % 2 === 0),
+      "two",
+    );
+    commit(
+      all.filter((_, i) => i % 3 === 0),
+      "three",
+    );
+    const churnOf = (scopePaths?: string[]) => {
+      const db = openCodemapDatabase(":memory:");
+      try {
+        createSchema(db);
+        for (const path of all) {
+          insertFile(db, {
+            path,
+            content_hash: path,
+            size: 10,
+            line_count: 1,
+            language: "typescript",
+            last_modified: 1,
+            indexed_at: 1,
+          });
+        }
+        ingestFileChurnFromGit(db, { projectRoot, scopePaths, quiet: true });
+        return db
+          .query<{ file_path: string }>(
+            "SELECT file_path, commit_count, weighted_commits, last_commit_at FROM file_churn ORDER BY file_path",
+          )
+          .all();
+      } finally {
+        closeDb(db);
+      }
+    };
+    const expected = churnOf().filter((row) => paths.includes(row.file_path));
+    const asked = join(projectRoot, "asked");
+    const restore = replaceGitLog(
+      `tee '${asked}' | '${Bun.which("git")}' "$@"; exit`,
+    );
+    const scoped = churnOf(paths);
+    restore();
 
-    const db = openCodemapDatabase(":memory:");
-    try {
-      createSchema(db);
-      for (const path of [...paths, ...others]) {
-        insertFile(db, {
-          path,
-          content_hash: path,
-          size: 10,
-          line_count: 1,
-          language: "typescript",
-          last_modified: 1,
-          indexed_at: 1,
-        });
-      }
-      const asked = join(projectRoot, "asked");
-      const restore = replaceGitLog(
-        `tee '${asked}' | '${Bun.which("git")}' "$@"; exit`,
-      );
-      ingestFileChurnFromGit(db, {
-        projectRoot,
-        scopePaths: paths,
-        quiet: true,
-      });
-      restore();
+    expect(scoped).toHaveLength(paths.length);
+    expect(scoped).toEqual(expected);
+    if (process.platform !== "win32") {
+      const [, ...asksGitFor] = readFileSync(asked, "utf8").trim().split("\n");
       expect(
-        db
-          .query<{ file_path: string }>("SELECT file_path FROM file_churn")
-          .all()
-          .map((row) => row.file_path)
-          .sort(),
-      ).toEqual([...paths].sort());
-      if (process.platform !== "win32") {
-        const [, ...asksGitFor] = readFileSync(asked, "utf8")
-          .trim()
-          .split("\n");
-        expect(
-          asksGitFor.map((path) => path.replace(/^:\([^)]*\)/, "")).sort(),
-        ).toEqual(["root.ts", "src/p0", "src/p1", "src/p2"]);
-      }
-    } finally {
-      closeDb(db);
+        asksGitFor.map((path) => path.replace(/^:\([^)]*\)/, "")).sort(),
+      ).toEqual(["root.ts", "src/p0", "src/p1", "src/p2"]);
     }
   });
 
