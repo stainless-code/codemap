@@ -88,13 +88,20 @@ const EXPORTS_OF_SPECIFIER_SQL = `CROSS JOIN exports e ON e.file_path = s.file_p
 const EXPORTED_AS_NAMESPACE_SQL = `CROSS JOIN whole_imports s ON s.module = n.file_path
   ${EXPORTS_OF_SPECIFIER_SQL}`;
 
+const isAnyImportedWholeSql = (files: string): string => `EXISTS (
+    SELECT 1 FROM ${files} f
+    CROSS JOIN imports i ON i.resolved_path = f.file_path
+    CROSS JOIN import_specifiers s ON s.import_id = i.id AND s.kind = 'namespace')`;
+
 const PATHS_SQL = `
 ${OFFERS_SQL},
 whole_imports(module, file_path, local_name) AS MATERIALIZED (
   SELECT i.resolved_path, s.file_path, s.local_name
   FROM import_specifiers s
   CROSS JOIN imports i ON i.id = s.import_id AND i.resolved_path IS NOT NULL
-  WHERE s.kind = 'namespace'
+  WHERE s.kind = 'namespace' AND (${isAnyImportedWholeSql("offers")} OR EXISTS (
+    SELECT 1 FROM offers f
+    CROSS JOIN re_export_chains r ON r.to_file = f.file_path AND ${IS_NAMESPACE_CHAIN_SQL}))
 ),
 namespaces(file_path, name, module, length) AS (
   SELECT DISTINCT file_path, NULL, NULL, 1 FROM offers
@@ -171,7 +178,8 @@ imported(module, taken, file_path, line_start, local_name) AS MATERIALIZED (
   SELECT i.resolved_path, '*', s.file_path, s.line, s.local_name
   FROM import_specifiers s
   CROSS JOIN imports i ON i.id = s.import_id
-  WHERE s.kind = 'namespace' AND i.resolved_path IN (SELECT file_path FROM modules)
+  WHERE s.kind = 'namespace' AND ${isAnyImportedWholeSql("modules")}
+    AND i.resolved_path IN (SELECT file_path FROM modules)
   UNION
   SELECT i.resolved_path, s.imported_name, s.file_path, s.line, s.local_name
   FROM namespaces n
