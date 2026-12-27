@@ -15,53 +15,52 @@ specifiers AS MATERIALIZED (
     AND s.kind != 'side-effect'
     AND i.file_path NOT IN (SELECT path FROM ignored_files)
 ),
--- `export * as X` passes on a whole module as X.
-namespace_chains AS MATERIALIZED (
-  SELECT from_file, from_name, to_file
-  FROM re_export_chains
-  WHERE to_name = '*' AND truncated = 0
+entry_files AS MATERIALIZED (
+  SELECT path, rule FROM framework_entry_files
 ),
--- Who reads a whole module: every name it exports.
-module_reads(path, reader) AS (
-  SELECT path, 'import' FROM specifiers WHERE is_whole = 1
+re_exports AS MATERIALIZED (
+  SELECT file_path, name, re_export_resolved_path AS source_path,
+    COALESCE(re_export_imported_name, '*') AS source_name
+  FROM exports
+  WHERE is_re_export = 1 AND re_export_resolved_path IS NOT NULL
+),
+-- Who reads a name of a file, also through barrels. The name '*' is all of them.
+reads(path, name, reader) AS (
+  SELECT path, iif(is_whole, '*', name), 'import' FROM specifiers
   UNION
-  SELECT resolved_path, 'lazy import'
+  SELECT resolved_path, '*', 'lazy import'
   FROM dynamic_imports
   WHERE resolved_path IS NOT NULL
     AND file_path NOT IN (SELECT path FROM ignored_files)
   UNION
-  SELECT file_path, iif(is_private, 'private package', 'public package')
+  SELECT file_path, '*', iif(is_private, 'private package', 'public package')
   FROM package_entries
   WHERE kind = 'export' AND file_path IS NOT NULL
   UNION
-  SELECT c.to_file, 'import'
-  FROM namespace_chains c
-  JOIN specifiers s ON s.path = c.from_file AND s.name = c.from_name
+  SELECT path, '*', 'entry file' FROM entry_files
   UNION
-  SELECT c.to_file, r.reader
-  FROM module_reads r
-  JOIN namespace_chains c ON c.from_file = r.path
-),
--- The names a file exports, its own and those of a barrel.
-offers(path, name, export_id, kind) AS (
-  SELECT file_path, name, id, kind FROM exports
-  UNION ALL
-  SELECT c.from_file, c.from_name, e.id, e.kind
-  FROM re_export_chains c
-  JOIN exports e ON e.file_path = c.to_file
-   AND COALESCE(e.re_export_imported_name, e.name) = c.to_name
-   AND e.is_re_export = 0
-  WHERE c.truncated = 0
+  SELECT x.source_path, iif(x.name = '*' AND r.name != '*', r.name, x.source_name), r.reader
+  FROM reads r
+  JOIN re_exports x ON x.file_path = r.path
+   AND (
+     r.name IN ('*', x.name)
+     OR (x.name = '*' AND EXISTS (
+       SELECT 1 FROM exports o
+       WHERE o.name IN (r.name, '*') AND o.file_path = x.source_path
+     ))
+   )
 ),
 read_exports(id, reader) AS MATERIALIZED (
-  SELECT o.export_id, 'import'
-  FROM specifiers s
-  JOIN offers o ON o.path = s.path AND o.name = s.name
-  UNION ALL
-  SELECT o.export_id, r.reader
-  FROM module_reads r
-  JOIN offers o ON o.path = r.path
-  WHERE r.reader != 'lazy import' OR o.kind != 'type'
+  SELECT e.id, r.reader
+  FROM reads r
+  JOIN exports e ON e.file_path = r.path
+   AND (
+     r.name IN ('*', e.name)
+     OR (e.name = '*' AND NOT EXISTS (
+       SELECT 1 FROM exports o WHERE o.file_path = r.path AND o.name = r.name
+     ))
+   )
+  WHERE r.reader != 'lazy import' OR e.is_type_only = 0
 ),
 unresolved_specifiers AS MATERIALIZED (
   SELECT i.file_path, i.source, s.imported_name
@@ -79,6 +78,7 @@ unimported AS (
     e.file_path,
     e.is_default,
     e.re_export_source,
+    e.is_re_export,
     COALESCE(e.re_export_imported_name, e.name) AS local_name
   FROM exports e
   CROSS JOIN params p
@@ -88,21 +88,25 @@ unimported AS (
    AND s.line_number = 0
   WHERE e.id NOT IN (SELECT id FROM read_exports WHERE reader IN ('import', 'lazy import'))
     AND e.is_default = 0
-    AND e.kind != 're-export'
+    AND e.file_path NOT IN (SELECT path FROM ignored_files)
     AND s.id IS NULL
     AND substr(e.file_path, 1, length(p.path_prefix)) = p.path_prefix
 ),
-package_exports AS MATERIALIZED (
-  -- 'public package' sorts after 'private package'.
-  SELECT id, MAX(reader) AS exported_by
+outside_readers AS MATERIALIZED (
+  SELECT id,
+    CASE
+      WHEN MAX(reader = 'public package') THEN 'public package'
+      WHEN MAX(reader = 'entry file') THEN 'entry file'
+      ELSE 'private package'
+    END AS exported_by
   FROM read_exports
-  WHERE reader IN ('public package', 'private package')
+  WHERE reader IN ('public package', 'entry file', 'private package')
   GROUP BY id
 ),
 marked AS (
   SELECT
     u.*,
-    EXISTS (
+    u.is_re_export = 0 AND EXISTS (
       SELECT 1
       FROM symbols s
       JOIN bindings b ON b.resolved_symbol_id = s.id
@@ -123,21 +127,29 @@ marked AS (
             )
         )
     ) AS used_in_file,
-    pe.exported_by,
+    o.exported_by,
     ef.path IS NOT NULL AS is_entry_file,
     ef.rule AS entry_rule
   FROM unimported u
-  LEFT JOIN package_exports pe ON pe.id = u.id
-  LEFT JOIN framework_entry_files ef ON ef.path = u.file_path
+  LEFT JOIN outside_readers o ON o.id = u.id
+  LEFT JOIN entry_files ef ON ef.path = u.file_path
+),
+ranked AS (
+  SELECT *,
+    CASE
+      WHEN is_entry_file THEN 3
+      WHEN exported_by IN ('public package', 'entry file') THEN 2
+      ELSE used_in_file
+    END AS known_use
+  FROM marked
 ),
 -- Cut the list before the costly evidence of each row.
 listed AS MATERIALIZED (
-  SELECT m.*
-  FROM marked m
+  SELECT r.*
+  FROM ranked r
   CROSS JOIN params p
-  WHERE p.include_known_uses = 1
-    OR (m.is_entry_file = 0 AND m.exported_by IS NOT 'public package' AND m.used_in_file = 0)
-  ORDER BY m.is_entry_file, m.exported_by IS 'public package', m.used_in_file, m.file_path, m.name
+  WHERE p.include_known_uses = 1 OR r.known_use = 0
+  ORDER BY r.known_use, r.file_path, r.name, r.re_export_source
   LIMIT (SELECT row_limit FROM params)
 )
 SELECT
@@ -271,4 +283,4 @@ SELECT
     ELSE '[]'
   END AS evidence_json
 FROM listed u
-ORDER BY u.is_entry_file, u.exported_by IS 'public package', u.used_in_file, u.file_path, u.name
+ORDER BY u.known_use, u.file_path, u.name, u.re_export_source
