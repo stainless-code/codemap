@@ -230,6 +230,8 @@ How the repeat decides comes from 56 runs of each side with the same code, measu
 | 8 % slower          |                     83 % |                          95 % |                            78 % |                            68 % |
 | 10 % slower         |                     95 % |                        99.7 % |                            94 % |                            85 % |
 
+A build that really does more work did worse than this table on the same machine. Its `impact` was built to use 10 % more CPU time and measured 7.6 % more over 80 runs of each side. Ten new runs were over the limit in 62 of 71 rows, and six runs then ten failed the check in 42 of 65.
+
 Comparing the fastest run of each side instead sent 16 % of the unchanged jobs into a repeat, and found 83 % of the 10 % slowdowns in six runs. A slowdown close to the limit is a coin toss with any rule. GitHub's machines are quieter: in seven pull requests of 2026-12-26 and 2026-12-27, no job was over the limit (−3.6 % to +3.0 %).
 
 The size of the index was the same to the byte in eight full indexes of typescript-eslint and in three each of cal.com and webpack. So its limit of 2 % is not there for noise: it only lets small growth pass without an entry.
