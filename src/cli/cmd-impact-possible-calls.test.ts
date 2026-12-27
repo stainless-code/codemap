@@ -258,11 +258,15 @@ describe("impact --in", () => {
 
   it("is an error when nothing has the name, also over HTTP and MCP", async () => {
     const error = 'No indexed file defines "nobody".';
-    const args = { target: "nobody", in: "a/twin.ts" };
-    const [mcp] = await askMcp(root, "impact", args);
-    expect(JSON.parse(mcp!)).toEqual({ error });
-    const http = await askHttp(root, "impact", args);
-    expect(http.status).toBe(400);
-    expect(JSON.parse(http.body)).toEqual({ error });
+    for (const args of [
+      { target: "nobody", in: "a/twin.ts" },
+      { target: "nobody" },
+    ]) {
+      const [mcp] = await askMcp(root, "impact", args);
+      expect(JSON.parse(mcp!)).toEqual({ error });
+      const http = await askHttp(root, "impact", args);
+      expect(http.status).toBe(400);
+      expect(JSON.parse(http.body)).toEqual({ error });
+    }
   });
 });

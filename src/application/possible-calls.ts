@@ -297,13 +297,15 @@ function findUsesOfNames(
       calls: ids.filter((id) => id !== null),
     });
   }
+  const inObjects = new Set(names);
   for (const [id, name] of unknownBareCalls) {
-    const known = found.get(name);
-    if (known === undefined) found.set(name, { uses: 0, calls: [id] });
-    else {
-      known.uses += 1;
-      known.calls.push(id);
+    let known = found.get(name);
+    if (known === undefined) {
+      known = { uses: 0, calls: [] };
+      found.set(name, known);
     }
+    known.calls.push(id);
+    if (inObjects.has(name)) known.uses += 1;
   }
   return found;
 }

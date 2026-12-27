@@ -109,6 +109,10 @@ export function findImpact(
     const matches = result.matches.map(
       ({ symbolId: _symbolId, ...node }) => node,
     );
+    const { kind, name, matched_in } = result.target;
+    if (kind === "symbol" && matches.length + matched_in.length === 0) {
+      throw notDefined(name);
+    }
     if (callers === undefined) return { ...result, matches };
 
     const { possible_calls, not_checked } = findPossibleCalls(db, callers);
@@ -1094,6 +1098,9 @@ function walkFileGraph(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
 
 const MAX_NAMED_FILES = 10;
 
+const notDefined = (name: string): ImpactScopeError =>
+  new ImpactScopeError(`No indexed file defines "${name}".`);
+
 function definingFiles(
   db: CodemapDatabase,
   rawTarget: string,
@@ -1102,9 +1109,7 @@ function definingFiles(
   const target = resolveTarget(db, rawTarget);
   if (target.kind === "file") return undefined;
   const { name, matched_in } = target;
-  if (matched_in.length === 0) {
-    throw new ImpactScopeError(`No indexed file defines "${name}".`);
-  }
+  if (matched_in.length === 0) throw notDefined(name);
   const prefix = inPath.endsWith("/") ? inPath : `${inPath}/`;
   const inScope = matched_in.filter((file) =>
     looksLikeDirectory(inPath) ? file.startsWith(prefix) : file === inPath,

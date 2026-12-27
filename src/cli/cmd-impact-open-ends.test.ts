@@ -30,7 +30,8 @@ export function usePanel() { return new Panel(); }`,
 
   "plain.ts": `export function save() {}
 export function callsSave() { save(); }`,
-  "unrelated.ts": `export function other(db, save) { db.save(); save(); }`,
+  "unrelated.ts": `export function other(db, save) { db.save(); save(); }
+export function another(save) { save(); }`,
 
   "handed.ts": `export function tick() {}
 export function start(list) { list.forEach(tick); }`,

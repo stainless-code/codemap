@@ -16,4 +16,5 @@
 Compared with the TypeScript compiler on 280 random functions and methods of MobX, Ky, Outline and Vite: no list said `exhausted` with a caller missing, and 470 of 494 missing callers are named.
 
 - `possible_calls` has a new shape: `{places, more_places?, places_left_out?}` instead of `{name, count}`.
+- **A name that no file has is an error,** not an empty list.
 - **`--in` (`in`) that matches no definition is an error** that names the files that do define the symbol. Before, the answer was an empty list. `skipped_scope` is gone. A plain file name such as `--in store.ts` works when one definition has it.
