@@ -381,6 +381,19 @@ function resolveCreatedMembers(
   );
 }
 
+function* readCalls(
+  db: CodemapDatabase,
+  filePaths: readonly string[] | undefined,
+): Generator<CallRowDb[]> {
+  const sql = `SELECT id, file_path, caller_scope, callee_name, line_start, column_start, column_end, is_method_call, this_class_scope_id, this_is_static, scope_local_id, receiver_type, callee_symbol_id, callee_resolution_kind, receiver_symbol_id FROM calls WHERE ${CALLS_AST_ONLY_SQL}`;
+  if (!filePaths?.length) {
+    yield db.query<CallRowDb>(sql).all();
+    return;
+  }
+  const callsOf = db.query<CallRowDb>(`${sql} AND file_path = ?`);
+  for (const filePath of filePaths) yield callsOf.all(filePath);
+}
+
 function resolveCallsInTransaction(
   db: CodemapDatabase,
   options?: CallScope,
@@ -392,15 +405,6 @@ function resolveCallsInTransaction(
   const ctx =
     (contextFiles ? undefined : options?.wholeIndex) ??
     loadBindingIndexContext(db, contextFiles);
-
-  let sql = `SELECT id, file_path, caller_scope, callee_name, line_start, column_start, column_end, is_method_call, this_class_scope_id, this_is_static, scope_local_id, receiver_type, callee_symbol_id, callee_resolution_kind, receiver_symbol_id FROM calls WHERE ${CALLS_AST_ONLY_SQL}`;
-  const params: string[] = [];
-  if (filePaths?.length) {
-    const placeholders = filePaths.map(() => "?").join(",");
-    sql += ` AND file_path IN (${placeholders})`;
-    params.push(...filePaths);
-  }
-  const calls = db.query<CallRowDb>(sql).all(...params);
 
   resolveCreatedMembers(db, filePaths);
 
@@ -414,26 +418,28 @@ function resolveCallsInTransaction(
   const moduleNames = loadModuleNames(db, filePaths);
   const isLibraryName = createLibraryNames(db, ctx);
   const isTestGlobal = createTestGlobalCheck(db);
-  for (const call of calls) {
-    const target = resolveOneCall(
-      ctx,
-      db,
-      call,
-      memberCalls,
-      moduleNames,
-      isLibraryName,
-      isTestGlobal,
-    );
-    const receiverId = target.receiverId ?? null;
-    if (
-      target.symbolId !== call.callee_symbol_id ||
-      target.kind !== call.callee_resolution_kind ||
-      receiverId !== call.receiver_symbol_id
-    ) {
-      call.callee_symbol_id = target.symbolId;
-      call.callee_resolution_kind = target.kind;
-      call.receiver_symbol_id = receiverId;
-      changed.push(call);
+  for (const calls of readCalls(db, filePaths)) {
+    for (const call of calls) {
+      const target = resolveOneCall(
+        ctx,
+        db,
+        call,
+        memberCalls,
+        moduleNames,
+        isLibraryName,
+        isTestGlobal,
+      );
+      const receiverId = target.receiverId ?? null;
+      if (
+        target.symbolId !== call.callee_symbol_id ||
+        target.kind !== call.callee_resolution_kind ||
+        receiverId !== call.receiver_symbol_id
+      ) {
+        call.callee_symbol_id = target.symbolId;
+        call.callee_resolution_kind = target.kind;
+        call.receiver_symbol_id = receiverId;
+        changed.push(call);
+      }
     }
   }
 
