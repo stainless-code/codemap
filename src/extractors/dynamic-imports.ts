@@ -1,4 +1,9 @@
-import type { VisitorObject } from "oxc-parser";
+import type {
+  Argument,
+  Expression,
+  FunctionBody,
+  VisitorObject,
+} from "oxc-parser";
 
 import { offsetToLine } from "./offsets";
 import type { TierExtractor } from "./types";
@@ -37,6 +42,34 @@ function classifySource(
   return { source_kind: "expression", source_text: "" };
 }
 
+function returnedImport(callback: Argument | undefined): number | undefined {
+  if (
+    callback?.type !== "ArrowFunctionExpression" &&
+    callback?.type !== "FunctionExpression"
+  ) {
+    return undefined;
+  }
+  let returned: FunctionBody | Expression | null = callback.body;
+  if (returned?.type === "BlockStatement") {
+    const [only, ...others] = returned.body;
+    if (only?.type !== "ReturnStatement" || others.length > 0) return undefined;
+    returned = only.argument;
+  }
+  if (returned?.type === "AwaitExpression") returned = returned.argument;
+  return returned?.type === "ImportExpression" ? returned.start : undefined;
+}
+
+const mayPickAnExport = (options: Argument | undefined): boolean =>
+  options !== undefined &&
+  (options.type !== "ObjectExpression" ||
+    options.properties.some(
+      (option) =>
+        option.type !== "Property" ||
+        option.computed ||
+        (option.key.type === "Identifier" &&
+          option.key.name === "resolveComponent"),
+    ));
+
 function isAsyncFnNode(node: AsyncFunctionNode): boolean {
   return Boolean(node?.async);
 }
@@ -46,6 +79,7 @@ export const dynamicImportsExtractor: TierExtractor = {
   register(visitor, ctx) {
     const { dynamicImports, relPath, lineMap, source, scopes } = ctx;
     let asyncDepth = 0;
+    const returnedTo = new Map<number, string>();
 
     const enterAsync = (node: AsyncFunctionNode) => {
       if (isAsyncFnNode(node)) asyncDepth++;
@@ -68,6 +102,16 @@ export const dynamicImportsExtractor: TierExtractor = {
         exitAsync(node.value);
       },
 
+      CallExpression({
+        callee,
+        arguments: args,
+      }: VisitorNode<"CallExpression">) {
+        const [callback, options] = args;
+        const loaded = returnedImport(callback);
+        if (loaded !== undefined && !mayPickAnExport(options)) {
+          returnedTo.set(loaded, source.slice(callee.start, callee.end));
+        }
+      },
       ImportExpression(node: VisitorNode<"ImportExpression">) {
         const tokenStart = node.source?.start ?? node.start;
         const lineStart = offsetToLine(lineMap, tokenStart);
@@ -82,6 +126,7 @@ export const dynamicImportsExtractor: TierExtractor = {
           resolved_path: null,
           in_async_fn: asyncDepth > 0 ? 1 : 0,
           scope_local_id: scopes.declarationScopeId(),
+          returned_to: returnedTo.get(node.start) ?? null,
         });
       },
     });

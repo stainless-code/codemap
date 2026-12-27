@@ -624,30 +624,24 @@ function findCallSites(
 }
 
 function createUnknownValueCheck(db: CodemapDatabase) {
-  const find = db.query<{ is_from_object: number; is_unknown: number }>(
-    `SELECT ${IS_FROM_OBJECT_SQL} AS is_from_object, ${UNKNOWN_VALUE_SQL} AS is_unknown
-     FROM symbols s WHERE s.id = ?`,
-  );
-  const known = new Map<
-    number,
-    { isFromObject: boolean; isUnknown: boolean }
-  >();
-  const valueOf = ({ callee_symbol_id: id, callee_kind }: CallSite) => {
-    if (id === null || isDefinition(callee_kind)) return undefined;
-    let value = known.get(id);
-    if (value === undefined) {
-      const row = find.get(id);
-      value = {
-        isFromObject: row?.is_from_object === 1,
-        isUnknown: row?.is_unknown === 1,
-      };
-      known.set(id, value);
-    }
-    return value;
+  const createCheck = (condition: string) => {
+    const find = db.query(
+      `SELECT 1 FROM symbols s WHERE s.id = ? AND ${condition}`,
+    );
+    const known = new Map<number, boolean>();
+    return ({ callee_symbol_id: id, callee_kind }: CallSite): boolean => {
+      if (id === null || isDefinition(callee_kind)) return false;
+      let holds = known.get(id);
+      if (holds === undefined) {
+        holds = find.get(id) != null;
+        known.set(id, holds);
+      }
+      return holds;
+    };
   };
   return {
-    isUnknownValue: (call: CallSite) => valueOf(call)?.isUnknown === true,
-    isFromObject: (call: CallSite) => valueOf(call)?.isFromObject === true,
+    isUnknownValue: createCheck(UNKNOWN_VALUE_SQL),
+    isFromObject: createCheck(IS_FROM_OBJECT_SQL),
   };
 }
 
@@ -999,7 +993,7 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
         if (isCallOfUnknownValue(call)) {
           unknownBareCalls.set(call.id, {
             name: call.callee_name,
-            isFromObject: isFromObject(call),
+            isFromObject: call.callee_kind !== "param" && isFromObject(call),
           });
         }
         continue;

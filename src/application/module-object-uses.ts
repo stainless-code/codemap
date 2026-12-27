@@ -72,9 +72,42 @@ namespaces(file_path, name, module) AS MATERIALIZED (
   WHERE to_name = '*' AND from_name != '*'
 )`;
 
+const IS_NAMESPACE_CHAIN_SQL = "r.to_name = '*' AND r.from_name != '*'";
+
+const EXPORTS_OF_SPECIFIER_SQL = `CROSS JOIN exports e ON e.file_path = s.file_path
+    AND e.is_re_export = 0 AND COALESCE(e.re_export_imported_name, e.name) = s.local_name`;
+
+const EXPORTED_AS_NAMESPACE_SQL = `CROSS JOIN whole_imports s ON s.module = n.file_path
+  ${EXPORTS_OF_SPECIFIER_SQL}`;
+
 const PATHS_SQL = `
 ${OFFERS_SQL},
-${NAMESPACES_SQL},
+whole_imports(module, file_path, local_name) AS MATERIALIZED (
+  SELECT i.resolved_path, s.file_path, s.local_name
+  FROM import_specifiers s
+  CROSS JOIN imports i ON i.id = s.import_id AND i.resolved_path IS NOT NULL
+  WHERE s.kind = 'namespace'
+),
+namespaces(file_path, name, module, length) AS (
+  SELECT DISTINCT file_path, NULL, NULL, 1 FROM offers
+  UNION
+  SELECT e.file_path, e.name, n.file_path, n.length + 1
+  FROM namespaces n
+  ${EXPORTED_AS_NAMESPACE_SQL}
+  WHERE n.length < ${LONGEST_PATH}
+  UNION
+  SELECT r.from_file, r.from_name, n.file_path, n.length + 1
+  FROM namespaces n
+  ${EXPORTED_AS_NAMESPACE_SQL}
+  CROSS JOIN re_export_chains r ON r.to_file = e.file_path
+    AND r.to_name IN (e.name, s.local_name)
+  WHERE n.length < ${LONGEST_PATH}
+  UNION
+  SELECT r.from_file, r.from_name, n.file_path, n.length + 1
+  FROM namespaces n
+  CROSS JOIN re_export_chains r ON r.to_file = n.file_path AND ${IS_NAMESPACE_CHAIN_SQL}
+  WHERE n.length < ${LONGEST_PATH}
+),
 paths(symbol_id, module, name, path, length) AS (
   SELECT id, file_path, name, name, 1 FROM offers
   UNION
@@ -88,43 +121,44 @@ SELECT p.symbol_id, p.module, p.path,
 FROM paths p CROSS JOIN symbols s ON s.id = p.symbol_id`;
 
 const LOADS_DEFAULT_SQL = `EXISTS (
-    SELECT 1 FROM scopes own
-    CROSS JOIN calls c ON c.file_path = own.file_path
-      AND c.scope_local_id = own.parent_local_id
-      AND (c.line_start, c.column_start) < (l.line_start, l.column_start)
-    CROSS JOIN import_specifiers p ON p.file_path = c.file_path
-      AND c.callee_name = p.local_name
+    SELECT 1 FROM import_specifiers p
+    WHERE p.file_path = l.file_path AND l.returned_to = p.local_name
         || IIF(p.source = 'react' AND p.imported_name IS NOT 'lazy', '.lazy', '')
-    WHERE own.file_path = l.file_path AND own.local_id = l.scope_local_id
       AND p.source IN ('react', 'next/dynamic', '@loadable/component')
       AND (p.source = 'react' OR p.imported_name = 'default')
-      AND NOT EXISTS (
-        SELECT 1 FROM "references" r
-        WHERE r.file_path = l.file_path AND r.kind != 'type'
-          AND r.line_start BETWEEN c.line_start AND l.line_start
-          AND (r.line_start, r.column_start) > (c.line_start, c.column_start)
-          AND (r.line_start, r.column_start) < (l.line_start, l.column_start)
-      )
-      AND NOT EXISTS (
-        SELECT 1 FROM dynamic_imports d
-        WHERE d.file_path = l.file_path
-          AND (d.line_start, d.column_start) != (l.line_start, l.column_start)
-          AND (d.scope_local_id = l.scope_local_id
-            OR (d.line_start, d.column_start) > (c.line_start, c.column_start)
-              AND (d.line_start, d.column_start) < (l.line_start, l.column_start))
-      )
-  )
-  AND 'member' IS NOT (
-    SELECT r.kind FROM "references" r
-    WHERE r.file_path = l.file_path AND r.line_start >= l.line_start
-      AND (r.line_start, r.column_start) > (l.line_start, l.column_start)
-    ORDER BY r.line_start, r.column_start
-    LIMIT 1
   )`;
 
 const LOCALS_SQL = `
-WITH ${NAMESPACES_SQL},
-modules(file_path) AS (SELECT value FROM json_each(?)),
+WITH modules(file_path) AS (SELECT value FROM json_each(?)),
+namespaces(file_path, name) AS (
+  SELECT m.file_path, e.name
+  FROM modules m
+  CROSS JOIN import_specifiers s ON s.kind = 'namespace' AND s.file_path = m.file_path
+  ${EXPORTS_OF_SPECIFIER_SQL}
+  UNION
+  SELECT r.from_file, r.from_name
+  FROM (
+    SELECT DISTINCT r.from_file, r.to_file
+    FROM modules m CROSS JOIN re_export_chains r ON r.from_file = m.file_path
+  ) behind
+  CROSS JOIN import_specifiers s ON s.kind = 'namespace' AND s.file_path = behind.to_file
+  ${EXPORTS_OF_SPECIFIER_SQL}
+  CROSS JOIN re_export_chains r ON r.to_file = behind.to_file
+    AND r.to_name IN (e.name, s.local_name) AND r.from_file = behind.from_file
+  UNION
+  SELECT r.from_file, r.from_name
+  FROM modules m
+  CROSS JOIN re_export_chains r ON r.from_file = m.file_path AND ${IS_NAMESPACE_CHAIN_SQL}
+),
+not_leading_there(file_path, import_id) AS MATERIALIZED (
+  SELECT e.file_path, i.id
+  FROM package_entries e
+  CROSS JOIN imports i ON i.source = ${ENTRY_NAME_SQL}
+  WHERE e.kind = 'export' AND e.file_path IN (SELECT file_path FROM modules)
+    AND NOT EXISTS (
+      SELECT 1 FROM imports there
+      WHERE there.resolved_path = e.file_path AND there.file_path = i.file_path)
+),
 imported(module, taken, file_path, line_start, local_name) AS MATERIALIZED (
   SELECT i.resolved_path, '*', s.file_path, s.line, s.local_name
   FROM import_specifiers s
@@ -135,22 +169,28 @@ imported(module, taken, file_path, line_start, local_name) AS MATERIALIZED (
   FROM namespaces n
   CROSS JOIN import_specifiers s ON s.imported_name = n.name AND s.kind != 'namespace'
   CROSS JOIN imports i ON i.id = s.import_id AND i.resolved_path = n.file_path
-  WHERE n.file_path IN (SELECT file_path FROM modules)
+  WHERE n.name != 'default'
+  UNION
+  SELECT i.resolved_path, s.imported_name, s.file_path, s.line, s.local_name
+  FROM namespaces n
+  CROSS JOIN imports i ON i.resolved_path = n.file_path
+  CROSS JOIN import_specifiers s ON s.import_id = i.id AND s.imported_name = n.name
+  WHERE n.name = 'default'
   UNION
   SELECT e.file_path, IIF(s.kind = 'namespace', '*', s.imported_name),
          s.file_path, s.line, s.local_name
-  FROM package_entries e
-  CROSS JOIN imports i ON i.source = ${ENTRY_NAME_SQL} AND i.resolved_path IS NULL
+  FROM not_leading_there e
+  CROSS JOIN imports i ON i.id = e.import_id AND i.resolved_path IS NULL
   CROSS JOIN import_specifiers s ON s.import_id = i.id
-  WHERE e.kind = 'export' AND e.file_path IN (SELECT file_path FROM modules)
 ),
-loads(module, file_path, line_start, column_start, scope_local_id, source) AS MATERIALIZED (
-  SELECT m.file_path, d.file_path, d.line_start, d.column_start, d.scope_local_id, d.source_text
+loads(module, file_path, line_start, column_start, scope_local_id, source, returned_to) AS MATERIALIZED (
+  SELECT m.file_path, d.file_path, d.line_start, d.column_start, d.scope_local_id, d.source_text,
+         d.returned_to
   FROM modules m CROSS JOIN dynamic_imports d ON d.resolved_path = m.file_path
   WHERE NOT ${IS_MOCK_SQL}
   UNION
   SELECT m.file_path, i.file_path, i.line_number,
-         IIF(COUNT(r.id) = 1, MIN(r.column_start), NULL), MIN(r.scope_local_id), NULL
+         IIF(COUNT(r.id) = 1, MIN(r.column_start), NULL), MIN(r.scope_local_id), NULL, NULL
   FROM modules m
   CROSS JOIN imports i ON i.resolved_path = m.file_path AND i.kind = 'require'
   LEFT JOIN "references" r ON r.file_path = i.file_path
