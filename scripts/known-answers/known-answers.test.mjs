@@ -21,6 +21,8 @@ const read = (reply, unit = "functions") =>
   readCodemap(JSON.stringify(reply), unit);
 const caller = (file_path, name) => ({ file_path, name });
 
+const onUnix = it.skipIf(process.platform === "win32");
+
 describe("judge", () => {
   it("counts right, silent and wrong items", () => {
     const reply = read({
@@ -292,47 +294,47 @@ describe("run", () => {
     expect(stderr).toContain("stray: no project nowhere, only small.");
   });
 
-  it.skipIf(process.platform === "win32")(
-    "installs a tag each time and an exact version once",
-    () => {
-      answerWith([]);
-      mkdirSync(file("bin"));
-      const script = (name, text) =>
-        writeFileSync(file("bin", name), `#!/bin/sh\n${text}\n`, {
-          mode: 0o755,
-        });
-      script("sfw", 'exec "$@"');
-      script(
-        "npm",
-        `echo "$6" >> "${file("installs")}"
+  onUnix("installs a tag each time and an exact version once", () => {
+    answerWith([]);
+    mkdirSync(file("bin"));
+    const script = (name, text) =>
+      writeFileSync(file("bin", name), `#!/bin/sh\n${text}\n`, {
+        mode: 0o755,
+      });
+    script("sfw", 'exec "$@"');
+    script(
+      "npm",
+      `echo "$6" >> "${file("installs")}"
 mkdir -p "$5/node_modules/@stainless-code"
 cp -R "${file("package")}" "$5/node_modules/@stainless-code/codemap"
 echo {} > "$5/package-lock.json"`,
-      );
-      const PATH = `${file("bin")}:${process.env.PATH}`;
-      for (const version of ["latest", "latest", "1.2.3", "1.2.3"]) {
-        runWith({ PATH }, "--package", version);
-      }
-      expect(readFileSync(file("installs"), "utf8").split("\n")).toEqual([
-        "@stainless-code/codemap@latest",
-        "@stainless-code/codemap@latest",
-        "@stainless-code/codemap@1.2.3",
-        "",
-      ]);
+    );
+    const PATH = `${file("bin")}:${process.env.PATH}`;
+    for (const version of ["latest", "latest", "1.2.3", "1.2.3"]) {
+      runWith({ PATH }, "--package", version);
+    }
+    expect(readFileSync(file("installs"), "utf8").split("\n")).toEqual([
+      "@stainless-code/codemap@latest",
+      "@stainless-code/codemap@latest",
+      "@stainless-code/codemap@1.2.3",
+      "",
+    ]);
+  });
+
+  onUnix(
+    "doesn't follow a link that somebody put in the place of its folder",
+    () => {
+      mkdirSync(file("victim/packages/1.2.3"), { recursive: true });
+      renameSync(file("codemap-known-answers"), file("moved"));
+      symlinkSync(file("victim"), file("codemap-known-answers"), "junction");
+      const { status, stderr } = run("--package", "1.2.3");
+      expect(status).toBe(2);
+      expect(stderr).toContain("isn't a folder of yours");
+      expect(existsSync(file("victim/packages/1.2.3"))).toBe(true);
     },
   );
 
-  it("doesn't follow a link that somebody put in the place of its folder", () => {
-    mkdirSync(file("victim/packages/1.2.3"), { recursive: true });
-    renameSync(file("codemap-known-answers"), file("moved"));
-    symlinkSync(file("victim"), file("codemap-known-answers"), "junction");
-    const { status, stderr } = run("--package", "1.2.3");
-    expect(status).toBe(2);
-    expect(stderr).toContain("isn't a folder of yours");
-    expect(existsSync(file("victim/packages/1.2.3"))).toBe(true);
-  });
-
-  it("doesn't follow such a link inside of its folder", () => {
+  onUnix("doesn't follow such a link inside of its folder", () => {
     mkdirSync(file("victim/1.2.3"), { recursive: true });
     mkdirSync(file("codemap-known-answers"), { recursive: true });
     rmSync(file("codemap-known-answers/packages"), {
