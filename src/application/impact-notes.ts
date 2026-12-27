@@ -45,7 +45,6 @@ export function uncheckedOfTarget(
   createdBy: readonly { name?: string; file_path: string }[],
 ): string[] {
   const {
-    passed_on,
     module_passed_on,
     same_name,
     creators,
@@ -60,25 +59,18 @@ export function uncheckedOfTarget(
       (row) => row.name === creator.name && row.file_path === creator.file_path,
     ),
   );
-  const where = (use: { uses: number; first_use: string; only_tests?: true }) =>
-    [
-      use.uses === 1 ? `in ${use.first_use}` : `in ${use.uses} lines`,
-      use.only_tests
-        ? use.uses === 1
-          ? ", a test file"
-          : ", all in test files"
-        : "",
-      use.uses === 1 ? "" : `, first ${use.first_use}`,
-    ].join("");
   return [
-    ...(passed_on ?? [])
-      .filter(isTarget)
-      .map((use) => `\`${name}\` is used without a call ${where(use)}`),
-    ...(module_passed_on ?? [])
-      .filter(isTarget)
-      .map(
-        (use) => `the whole module of \`${name}\` is passed on ${where(use)}`,
-      ),
+    ...(module_passed_on ?? []).filter(isTarget).map(({ uses, ...use }) => {
+      const first = use.places[0]!.split(",")[0];
+      const where = [
+        uses === 1 ? `in ${first}` : `in ${uses} lines`,
+        ...(use.only_tests
+          ? [uses === 1 ? "a test file" : "all in test files"]
+          : []),
+        ...(uses === 1 ? [] : [`first ${first}`]),
+      ];
+      return `the whole module of \`${name}\` is passed on ${where.join(", ")}`;
+    }),
     ...(same_name ?? [])
       .filter(isTarget)
       .map(
@@ -136,7 +128,7 @@ export function leftOutCodeNotes(
     paths.length === 0
       ? []
       : [
-          `The code of some calls is left out, because the file ${why}: ${namePaths(paths)}.`,
+          `The code of some rows is left out, because the file ${why}: ${namePaths(paths)}.`,
         ],
   );
 }
@@ -166,6 +158,3 @@ export function unfollowedImportsNote(
   const example = top_unresolved[0] ?? top_not_indexed[0];
   return `${who === "caller" ? "A caller" : "An importer"} may be missing: ${count(imports, "import")} of the project ${imports === 1 ? "leads" : "lead"} to no file in the index${example === undefined ? "" : `, such as \`${example.specifier}\``}.`;
 }
-
-export const HOLDS_FUNCTION_NOTE =
-  "If it holds a function, such a line may lead to a call (`not_checked`).";

@@ -34,8 +34,9 @@ export function describeReach(reach: Reach): string {
           ...(isFile
             ? describeImporters(reach)
             : noFunction
-              ? describeUses(target.name, noFunction)
+              ? describeNoFunction(target.name, noFunction)
               : describeCallers(reach)),
+          ...describeUses(reach),
           ...describeSubtypes(reach),
           ...describeBehind(reach),
         ]),
@@ -108,16 +109,19 @@ function describeCallers(reach: Reach): string[] {
   ].filter(Boolean);
 }
 
-function describeUses(
+function describeNoFunction(
   name: string,
   { what, mayHoldFunction, uses }: NoFunction,
 ): string[] {
+  if (mayHoldFunction) {
+    return [
+      `\`${name}\` is ${what}, and codemap knows of no ${uses.length === 0 ? "use" : "call"} of it.`,
+    ];
+  }
   const files = new Set(uses.map(({ file_path }) => file_path)).size;
   const [first] = uses;
   return [
-    mayHoldFunction
-      ? `\`${name}\` is ${what}, and codemap knows of no call of it.`
-      : `\`${name}\` is ${what}, so nothing calls it.`,
+    `\`${name}\` is ${what}, so nothing calls it.`,
     first === undefined
       ? "codemap knows of no use of it."
       : `${count(uses.length, "line")} in ${count(files, "file")} ${uses.length === 1 ? "uses" : "use"} it, first ${placeOf(first)}.`,
@@ -153,6 +157,15 @@ function inFiles(
     return `${all}, ${inTests} of them ${inTests === 1 ? "a test file" : "test files"}`;
   }
   return files.size === 1 ? "1 test file" : `${files.size} files, all tests`;
+}
+
+function describeUses({ direct, tests }: Reach): string[] {
+  const { uses = [] } = direct;
+  return uses.length === 0
+    ? []
+    : [
+        `It is used without a call in ${count(uses.length, "line")} of ${inFiles(uses, tests)}.`,
+      ];
 }
 
 function describeSubtypes({ rows, direct }: Reach): string[] {

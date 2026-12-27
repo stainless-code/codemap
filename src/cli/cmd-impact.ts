@@ -44,10 +44,11 @@ const BACKENDS: ReadonlySet<ImpactBackend> = new Set([
 export function printImpactCmdHelp(): void {
   console.log(`Usage: codemap impact <target> [--in <path>] [--direction <d>] [--depth <N>] [--via <b>] [--limit <N>] [--skip-via-base] [--summary] [--json]
 
-Who calls a function, which classes extend or implement a type, which files
-import a file, and what is behind them. The answer starts with how many, how
-sure and where. Then comes each direct caller with the line and the code of its
-call, and the steps behind it by name.
+Who calls or uses a function or component, which classes extend or implement a
+type, which files import a file, and what is behind them. The answer starts with
+how many, how sure and where. Then comes each direct caller with the line and the
+code of its call, each use without a call, and the steps behind the callers by
+name.
 
 Args:
   <target>            Symbol name (exact, case-sensitive) OR file path, from
@@ -86,8 +87,9 @@ Output with --json:
     "target": {...}, "direction": "...", "via": [...], "depth_limit": N,
     "matches": [ {depth, direction, edge, kind, name?, file_path, line_start?,
                   via_base?, by_name?, not_followed?, call_lines?, calls?,
-                  call?}, ... ],
-    "summary": { "nodes": N, "max_depth_reached": N, "by_kind": {...},
+                  call?, code?}, ... ],
+    "summary": { "nodes": N, "uses_without_call"?: N,
+                 "max_depth_reached": N, "by_kind": {...},
                  "terminated_by": "depth|limit|callers_may_be_missing|
                                    not_everything_checked|exhausted" },
     "skipped_backends"?: [ {backend, reason}, ... ],
@@ -99,7 +101,8 @@ Output with --json:
     "not_checked"?: {
       "same_name"?: [ {name, uses, more_uses?}, ... ],
       "passed_on"?: [ {name, first_use, uses, only_tests?}, ... ],
-      "module_passed_on"?: [ {name, first_use, uses, only_tests?}, ... ],
+      "module_passed_on"?: [ {name, uses, places: [ "src/a.ts:12,45", ... ],
+                              more_uses?, only_tests?}, ... ],
       "creators"?: [ {name, file_path, line_start}, ... ],
       "own_versions"?: [ {name, file_path, line_start, calls, first_call}, ... ],
       "in_components"?: [ {name, first_import, files}, ... ] } }
@@ -112,6 +115,13 @@ file. "folders" counts the direct callers by folder when there are more than 10,
 "more_folders" those of the folders it doesn't name. "uncertain" are callers that
 only call an interface or a base class, or that were found by name only.
 "summary.nodes" counts all rows, also those that --limit leaves out.
+
+"used_by" is a use without a call, one row for each line: <Save />, a function
+that is passed on (list.map(save)), or a component that lazy(), dynamic() or
+loadable() loads. "line_start" is the line of the use and "code" what is written
+there. The walk doesn't follow it. "summary.uses_without_call" is the number of
+these rows, and "summary.nodes" includes them. When --limit cuts the list, callers
+come first.
 
 When several files define the name, the answer names them with the callers of
 each. For a type, an enum or a constant it says so and counts the lines that use

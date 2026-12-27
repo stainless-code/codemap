@@ -6,18 +6,18 @@ import { hashContent } from "../hash";
 import { indexablePathStat } from "../path-containment";
 import { cutLine } from "./cut-line";
 
-const CALL_CHARS = 100;
+const CODE_CHARS = 100;
 
-export interface CallPlace {
+export interface CodePlace {
   file_path: string;
   line_start: number;
   column_start: number;
-  callee_name: string;
+  name: string;
 }
 
 export type LeftOut = "changed" | "gone";
 
-export type CallCode = { code: string } | { leftOut: LeftOut };
+export type LineCode = { code: string } | { leftOut: LeftOut };
 
 interface IndexedFile {
   path: string;
@@ -32,11 +32,11 @@ interface OpenFile {
   hasIndexedContent: () => boolean;
 }
 
-export function createCallReader(
+export function createCodeReader(
   db: CodemapDatabase,
   root: string,
   paths: Iterable<string>,
-): (place: CallPlace) => CallCode {
+): (place: CodePlace) => LineCode {
   const indexed = db
     .query<IndexedFile>(
       `SELECT path, content_hash, size, last_modified FROM files
@@ -47,15 +47,15 @@ export function createCallReader(
   const files = new Map(
     indexed.map((file) => [file.path, openFile(root, file, linkFreeFolders)]),
   );
-  return ({ file_path, line_start, column_start, callee_name }) => {
+  return ({ file_path, line_start, column_start, name }) => {
     const file = files.get(file_path);
     if (file === undefined) return { leftOut: "gone" };
     const line = lineAt(file.latin1, line_start);
-    const isCallThere = line.startsWith(
-      callee_name.slice(callee_name.lastIndexOf(".") + 1),
+    const isNameThere = line.startsWith(
+      name.slice(name.lastIndexOf(".") + 1),
       column_start,
     );
-    return (file.hasIndexedTime && isCallThere) || file.hasIndexedContent()
+    return (file.hasIndexedTime && isNameThere) || file.hasIndexedContent()
       ? { code: shorten(line, column_start) }
       : { leftOut: "changed" };
   };
@@ -100,7 +100,7 @@ function shorten(source: string, column: number): string {
   const { text, cut } = cutLine(
     line.trimEnd(),
     column - (source.length - line.length),
-    CALL_CHARS,
+    CODE_CHARS,
   );
   if (cut === undefined) return text;
   const isCutAtEnd = cut.column_start + text.length < cut.line_length;
