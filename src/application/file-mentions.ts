@@ -7,7 +7,7 @@ import type { CodemapDatabase } from "../db";
 import { toProjectPath } from "../repo-paths";
 import { hasScriptParts } from "../script-parts";
 import { createCommentCheck } from "./comments";
-import { sqlSources } from "./sql-sources";
+import { readsTable } from "./sql-sources";
 import { createFileReader, listSearchFiles } from "./text-search-files";
 
 const TABLE = "file_mentions";
@@ -36,7 +36,7 @@ const BIGGEST_FILE = 1_000_000;
 const MENTIONS_PER_INSERT = 10_000;
 
 export const readsFileMentions = (sql: string): boolean =>
-  sqlSources(sql).some(({ table }) => table === TABLE);
+  readsTable(sql, TABLE);
 
 export function ensureFileMentions(
   db: CodemapDatabase,

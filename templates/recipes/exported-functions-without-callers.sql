@@ -2,16 +2,23 @@
 WITH params(path_prefix, row_limit) AS (
   SELECT ?, ?
 ),
-lazily_loaded AS (
-  SELECT s.id
-  FROM dynamic_imports d
-  JOIN symbols s ON s.file_path = d.resolved_path
+taken(module, name) AS MATERIALIZED (
+  SELECT module, name FROM module_object_uses
   UNION
-  SELECT s.id
-  FROM dynamic_imports d
-  JOIN re_export_chains r ON r.from_file = d.resolved_path
-  JOIN symbols s ON s.file_path = r.to_file
-   AND (s.name = r.to_name OR (s.is_default_export = 1 AND r.to_name = 'default'))
+  -- The calls in component files such as .vue aren't known, so an import counts.
+  SELECT i.resolved_path, p.imported_name
+  FROM import_only_files f
+  CROSS JOIN imports i ON i.file_path = f.path AND i.resolved_path IS NOT NULL
+  CROSS JOIN import_specifiers p ON p.import_id = i.id AND p.kind IN ('named', 'default')
+),
+taken_from_module(file_path, name) AS MATERIALIZED (
+  SELECT e.file_path, COALESCE(e.re_export_imported_name, e.name)
+  FROM taken t
+  CROSS JOIN exports e ON e.file_path = t.module AND t.name IN (e.name, '*')
+  UNION
+  SELECT r.to_file, r.to_name
+  FROM taken t
+  CROSS JOIN re_export_chains r ON r.from_file = t.module AND t.name IN (r.from_name, '*')
 ),
 entry_files AS MATERIALIZED (
   SELECT path, rule FROM framework_entry_files
@@ -38,7 +45,6 @@ WHERE s.kind = 'function'
   AND s.body_line_count IS NOT NULL
   AND s.is_exported = 1
   AND substr(s.file_path, 1, length(p.path_prefix)) = p.path_prefix
-  AND s.id NOT IN (SELECT id FROM lazily_loaded)
   AND NOT EXISTS (
     SELECT 1 FROM calls
     WHERE (provenance IS NULL OR provenance = 'ast')
@@ -86,7 +92,11 @@ WHERE s.kind = 'function'
   )
   AND (c.coverage_pct IS NULL OR c.coverage_pct = 0)
   AND sup.id IS NULL
-  AND NOT EXISTS (SELECT 1 FROM import_only_uses u WHERE u.symbol_id = s.id)
+  AND NOT EXISTS (
+    SELECT 1 FROM taken_from_module t
+    WHERE t.file_path = s.file_path
+      AND (t.name = s.name OR (s.is_default_export = 1 AND t.name = 'default'))
+  )
 ORDER BY
   is_entry_file ASC,
   c.coverage_pct ASC NULLS LAST,

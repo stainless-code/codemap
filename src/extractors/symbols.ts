@@ -113,7 +113,7 @@ function isWrapper(callee: Expression): boolean {
   );
 }
 
-function unwrapTypes(node: Expression): Expression {
+export function unwrapTypes(node: Expression): Expression {
   while (
     node.type === "ParenthesizedExpression" ||
     node.type === "TSAsExpression" ||

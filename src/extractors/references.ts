@@ -6,19 +6,25 @@ import type {
   BindingRestElement,
   Expression,
   MemberExpression,
+  ObjectExpression,
+  ObjectPattern,
   PropertyKey,
   Span,
+  TSType,
+  TSTypeQuery,
   VisitorObject,
   TSGlobalDeclaration,
   TSModuleDeclaration,
   TSTypeName,
 } from "oxc-parser";
 
-import { keyInBrackets } from "./member-key";
+import { keyInBrackets, textInBrackets } from "./member-key";
 import type { MemberKey } from "./member-key";
 import { identifierEnd, offsetToLine } from "./offsets";
+import { unwrapTypes } from "./symbols";
 import type { TierExtractor } from "./types";
 import { trackUnindexedNames } from "./unindexed-names";
+import { keyName } from "./value-types";
 
 type VisitorNode<K extends keyof VisitorObject> = Parameters<
   NonNullable<VisitorObject[K]>
@@ -27,6 +33,40 @@ type VisitorNode<K extends keyof VisitorObject> = Parameters<
 function memberName(node: MemberExpression): MemberKey | undefined {
   if (node.computed) return keyInBrackets(node);
   return node.property.type === "Identifier" ? node.property : undefined;
+}
+
+type Named = Expression | TSTypeQuery["exprName"];
+
+const keysOf = ({
+  properties,
+}: ObjectExpression | ObjectPattern): (string | undefined)[] =>
+  properties.map((property) =>
+    property.type === "Property"
+      ? keyName(property.key, property.computed)
+      : undefined,
+  );
+
+function argumentsOf(
+  name: "spyOn" | "mocked",
+  call: Expression,
+): (Expression | undefined)[] {
+  if (call.type !== "CallExpression") return [];
+  const { callee } = call;
+  const called = callee.type === "MemberExpression" ? callee.property : callee;
+  return called.type === "Identifier" && called.name === name
+    ? call.arguments.map((argument) =>
+        argument.type === "SpreadElement" ? undefined : argument,
+      )
+    : [];
+}
+
+function objectOfType(type: TSType | undefined): Named | undefined {
+  if (type?.type === "TSTypeQuery") return type.exprName;
+  return type?.type === "TSTypeReference" &&
+    type.typeName.type === "Identifier" &&
+    type.typeName.name === "Partial"
+    ? objectOfType(type.typeArguments?.params[0])
+    : undefined;
 }
 
 export const referencesExtractor: TierExtractor = {
@@ -39,6 +79,12 @@ export const referencesExtractor: TierExtractor = {
     const shorthandStarts = new Set<number>();
     const otherModuleNames = new Set<number>();
     const qualifiers = new Set<number>();
+    const moduleObjects = new Set(
+      ctx.importSpecifiers
+        .filter(({ kind }) => kind === "namespace")
+        .map(({ local_name }) => local_name),
+    );
+    const takenMembers = new Map<number, string>();
     const unindexed = trackUnindexedNames(ctx);
 
     // External: oxc represents the entity name of extends/implements as an expression.
@@ -50,6 +96,41 @@ export const referencesExtractor: TierExtractor = {
       if (root.type !== "Identifier") return;
       lookupSpaces.set(root.start, "type");
       if (root !== expression) qualifiers.add(root.start);
+    }
+    function markTaken(
+      object: Named,
+      membersOf: () => readonly (string | undefined)[],
+    ): void {
+      if (object.type !== "Identifier" || !moduleObjects.has(object.name)) {
+        return;
+      }
+      const members = membersOf();
+      if (members.includes(undefined)) return;
+      takenMembers.set(object.start, JSON.stringify(members));
+    }
+    function markTypedLiteral({
+      expression,
+      typeAnnotation,
+    }: VisitorNode<"TSAsExpression"> | VisitorNode<"TSSatisfiesExpression">) {
+      const literal = unwrapTypes(expression);
+      const object = objectOfType(typeAnnotation);
+      if (object && literal.type === "ObjectExpression") {
+        markTaken(object, () => keysOf(literal));
+      }
+    }
+    function markSpy(node: VisitorNode<"CallExpression">): void {
+      const [object, key] = argumentsOf("spyOn", node);
+      if (object && key?.type === "Literal") {
+        markTaken(object, () => [String(key.value)]);
+      }
+    }
+    function markMember(node: MemberExpression): void {
+      const [mocked] = argumentsOf("mocked", node.object);
+      if (mocked ?? node.computed) {
+        markTaken(mocked ?? node.object, () => [
+          node.computed ? textInBrackets(node) : node.property.name,
+        ]);
+      }
     }
     function markWrite({ start }: Span, suppressRead: boolean): void {
       writePositions.add(start);
@@ -153,6 +234,7 @@ export const referencesExtractor: TierExtractor = {
           ? scopes.lookupScopeId()
           : unindexed.scopeOf(name, kind === "type" ? "type" : "value"),
         is_qualifier: qualifiers.has(start) ? 1 : 0,
+        taken_members: takenMembers.get(start),
       });
     }
 
@@ -183,7 +265,16 @@ export const referencesExtractor: TierExtractor = {
         } else {
           markPatternWrites(node.id, node.init !== null);
         }
+        const { id, init } = node;
+        if (id.type === "ObjectPattern" && init) {
+          markTaken(init, () => keysOf(id));
+        }
       },
+      ...(moduleObjects.size > 0 && {
+        CallExpression: markSpy,
+        TSAsExpression: markTypedLiteral,
+        TSSatisfiesExpression: markTypedLiteral,
+      }),
       ForOfStatement: markLoopWrites,
       ForInStatement: markLoopWrites,
       AssignmentPattern(node: VisitorNode<"AssignmentPattern">) {
@@ -338,6 +429,7 @@ export const referencesExtractor: TierExtractor = {
         }
       },
       MemberExpression(node: VisitorNode<"MemberExpression">) {
+        if (moduleObjects.size > 0) markMember(node);
         const p = memberName(node);
         if (!p) return;
         const isOptional = node.optional ? 1 : 0;

@@ -10,6 +10,10 @@ import type { CodemapDatabase } from "../db";
 import { getCodemapConfig, isPathExcluded } from "../runtime";
 import { ensureFileMentions, readsFileMentions } from "./file-mentions";
 import { includeMatcher, runGit } from "./git-tree";
+import {
+  ensureModuleObjectUses,
+  readsModuleObjectUses,
+} from "./module-object-uses";
 import { count, namePaths } from "./name-paths";
 import type { QueryBindValue } from "./query-engine";
 import type { RecipeParam } from "./recipes-loader";
@@ -127,6 +131,7 @@ export async function fillTablesOfCommit(
   run: RecipeRun,
   { sha, userConfig, root, databasePath, db }: UnpackedCommit,
 ): Promise<Hits["gaps"]> {
+  ensureModuleObjectUses(db, run.sql);
   const request = searchOfRecipe(run);
   if (request === undefined && !readsFileMentions(run.sql)) return [];
   const config = { ...resolveCodemapConfig(root, userConfig), databasePath };
@@ -208,7 +213,8 @@ export function withQueryTables<T>(
   hits: Hits | undefined,
   readSync: (gaps: readonly string[]) => T,
 ): T {
-  if (hits === undefined && !readsFileMentions(sql)) return readSync([]);
+  const hasSlowTable = readsFileMentions(sql) || readsModuleObjectUses(sql);
+  if (hits === undefined && !hasSlowTable) return readSync([]);
   return shareReadonlyDb((db) =>
     readSync(
       hits === undefined ? [] : changeTempTables(db, () => fillHits(db, hits)),
