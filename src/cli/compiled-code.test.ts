@@ -7,10 +7,16 @@ import { tempDirs } from "../test-helpers/temp-dirs";
 const DIST = join(import.meta.dir, "../../dist/index.mjs");
 const makeDir = tempDirs();
 
+const inherited = Object.fromEntries(
+  Object.entries(process.env).filter(
+    ([name]) => !/^(NODE|CODEMAP)_/.test(name),
+  ),
+);
+
 const start = (env: Record<string, string>, cwd = import.meta.dir) => {
   const { exitCode, stdout, stderr } = Bun.spawnSync(
     ["node", DIST, "--version"],
-    { cwd, env: { ...process.env, ...env } },
+    { cwd, env: { ...inherited, ...env } },
   );
   return { exitCode, output: `${stdout}${stderr}` };
 };
