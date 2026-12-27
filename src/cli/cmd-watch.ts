@@ -124,8 +124,7 @@ and project-local recipes under \`<state-dir>/recipes/\` (default
 configured excludeDirNames) are skipped, and so are files Git ignores.
 
 The process runs until SIGINT/SIGTERM (drains pending edits + closes the
-file watcher). When a watcher is active on \`codemap mcp\` / \`codemap serve\`,
-\`audit\`'s incremental-index prelude is a no-op (the index is already live).
+file watcher).
 `,
   );
 }

@@ -4,12 +4,12 @@ import { isRemoved } from "./change-packages";
 import type { ChangedPackage, PackageFileChange } from "./change-packages";
 import type { CallPlace } from "./change-uses";
 import { fitComment } from "./fit-comment";
-import type { CommentRows } from "./fit-comment";
+import type { CommentParts, CommentRows } from "./fit-comment";
 import type { LostUse } from "./lost-uses";
 import { code } from "./markdown-code";
 import { importedName } from "./package-mentions";
 
-const COMMAND = "codemap changes --json";
+export const CHANGES_COMMAND = "codemap changes --json";
 
 const LISTED = 3;
 
@@ -21,7 +21,27 @@ const CLASS_MEMBER_KINDS: ReadonlySet<string> = new Set([
   "setter",
 ]);
 
-export function renderChangeFacts(facts: ChangeFacts): string {
+export const renderChangeFacts = (facts: ChangeFacts): string =>
+  fitComment(describeChanges(facts), CHANGES_COMMAND);
+
+export function isWithoutFacts(facts: ChangeFacts): boolean {
+  const { changed, added, removed, moved } = facts.declarations;
+  const { not_parsed, not_in_base_index } = facts.unknown;
+  return (
+    changed + added + removed + moved === 0 &&
+    [
+      facts.package_names,
+      facts.removed_exports_in_use,
+      facts.import_cycles,
+      facts.declared_packages,
+      facts.lost_last_use,
+      not_parsed,
+      not_in_base_index,
+    ].every((list) => list.length === 0)
+  );
+}
+
+export function describeChanges(facts: ChangeFacts): CommentParts {
   const { base, declarations, list, left_out } = facts;
   const removed = facts.removed_without_use_outside;
   const total = list.length + left_out;
@@ -69,19 +89,16 @@ export function renderChangeFacts(facts: ChangeFacts): string {
     );
   }
   sections.push(describeUnknown(facts));
-  return fitComment(
-    [
-      `## Changes since ${describeBase(base)}`,
-      ...sections.filter(Boolean).flatMap((section) => ["", section]),
-    ],
-    COMMAND,
-  );
+  return [
+    `## Changes since ${describeBase(base)}`,
+    ...sections.filter(Boolean).flatMap((section) => ["", section]),
+  ];
 }
 
 const listOf = (lines: string[]): CommentRows => ({
   lines,
   total: lines.length,
-  command: COMMAND,
+  command: CHANGES_COMMAND,
 });
 
 function describeBase({ ref, commit }: ChangeFacts["base"]): string {

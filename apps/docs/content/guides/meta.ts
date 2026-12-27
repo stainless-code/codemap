@@ -10,7 +10,7 @@ export default defineMeta({
     "apply",
     "changes",
     "affected",
-    "audit-baselines",
+    "baselines",
     "gates",
     "coverage-churn",
     "config",

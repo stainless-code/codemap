@@ -1,8 +1,8 @@
 import type { CodemapUserConfig } from "../config";
 import { getCodemapConfig } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
-import { resolveMergeBase } from "./audit-cache";
-import { withBaseIndex } from "./audit-engine";
+import { resolveMergeBase } from "./base-cache";
+import { withBaseIndex } from "./base-index";
 import { changedSettings } from "./gate-changes";
 import { readBaseSource } from "./gate-source";
 import { findMissingData, whyNoBase } from "./missing-data";
@@ -288,5 +288,4 @@ ${everything}
   }
 }
 
-const baseError = (message: string): Error =>
-  new Error(message.replace(/^codemap audit: /, "codemap: "));
+const baseError = (message: string): Error => new Error(`codemap: ${message}`);

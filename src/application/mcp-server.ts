@@ -58,7 +58,6 @@ import {
   withAnyIndex,
   applyArgsSchema,
   applyRowsArgsSchema,
-  auditArgsSchema,
   changesArgsSchema,
   gateArgsSchema,
   contextArgsSchema,
@@ -69,7 +68,6 @@ import {
   dropBaselineArgsSchema,
   handleApply,
   handleApplyRows,
-  handleAudit,
   handleChanges,
   handleAffected,
   handleContext,
@@ -188,7 +186,6 @@ export function createMcpServer(opts: ServerOpts): McpServer {
   maybeRegister("query", () => registerQueryTool(server, opts));
   maybeRegister("query_batch", () => registerQueryBatchTool(server, opts));
   maybeRegister("query_recipe", () => registerQueryRecipeTool(server, opts));
-  maybeRegister("audit", () => registerAuditTool(server));
   maybeRegister("gate", () => {
     server.registerTool(
       "gate",
@@ -309,18 +306,6 @@ function registerQueryBatchTool(server: McpServer, opts: ServerOpts): void {
   );
 }
 
-function registerAuditTool(server: McpServer): void {
-  server.registerTool(
-    "audit",
-    withToolAnnotations("audit", {
-      description:
-        "Structural-drift audit. Composes per-delta snapshots (files / dependencies / deprecated) into a {head, deltas} envelope. Two **primary** snapshot sources are mutually exclusive: (1) `base: <ref>` — materialises a git committish (origin/main, HEAD~5, sha, tag) via `git read-tree` + `git checkout-index` to a sha-keyed cache under `.codemap/audit-cache/` (plain tree, no `.git` artifact — `git clean -xdf` and `rm -rf` both sweep it), reindexes into a cached `.codemap/index.db` at that sha, diffs against current. Each `added` row carries `attribution: introduced | inherited` (branch-new vs pre-existing at merge base). Cache hit on second run against same sha is sub-100ms. Requires a git repository — non-git projects get `{error: 'codemap audit: --base requires a git repository.'}`. (2) `baseline_prefix` — auto-resolves <prefix>-{files,dependencies,deprecated} from `query_baselines`. Plus optional **per-delta overrides** via `baselines: {<deltaKey>: <name>}` that compose with either primary source. `summary: true` collapses each delta to {added: N, removed: N, added_introduced?, added_inherited?} (`added_*` only with `base`). `no_index` controls the head-side incremental-index prelude (default re-indexes; watch-active default is no-op since the watcher keeps the index fresh; pass `no_index: false` to force).",
-      inputSchema: auditArgsSchema,
-    }),
-    async (args) => wrapToolResult(await handleAudit(args)),
-  );
-}
-
 function registerContextTool(server: McpServer): void {
   server.registerTool(
     "context",
@@ -353,7 +338,7 @@ function registerListBaselinesTool(server: McpServer): void {
     "list_baselines",
     withToolAnnotations("list_baselines", {
       description:
-        "List all saved baselines (no rows_json payload — use the audit tool with a baseline_prefix to compare against current). Returns the same array `codemap query --baselines --json` prints.",
+        "List all saved baselines (no rows_json payload — pass `baseline` to query or query_recipe to compare with the current rows). Returns the same array `codemap query --baselines --json` prints.",
       inputSchema: listBaselinesArgsSchema,
     }),
     async () =>

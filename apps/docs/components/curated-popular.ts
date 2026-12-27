@@ -4,7 +4,7 @@ export const CURATED_POPULAR = [
   { route: "/recipes", label: "Recipe catalog" },
   { route: "/guides/agents-mcp", label: "Agents & MCP" },
   { route: "/guides/apply", label: "Apply & rename" },
-  { route: "/guides/audit-baselines", label: "Audit & baselines" },
+  { route: "/guides/gates", label: "Write your own gates" },
   { route: "/concepts/why-codemap", label: "Why Codemap" },
   { route: "/reference/cli", label: "CLI reference" },
   { route: "/guides/affected", label: "Affected tests" },

@@ -24,7 +24,7 @@ codemap query --recipe deprecated-symbols --format sarif
 codemap query --recipe deprecated-symbols --ci
 codemap query --recipe rule-violations --format codeclimate
 codemap query --recipe rule-violations --format badge --badge-style json
-codemap audit --base origin/main --format sarif
+codemap gate --base origin/main --format sarif
 ```
 
 `rule.id` is `codemap.<recipe-id>` (or `codemap.adhoc`). SARIF / annotations / codeclimate auto-detect path columns (`file_path` / `path` / `to_path` / `from_path`). Gate SARIF results also carry the gate row's `signal_id` and `evidence_hash` in `partialFingerprints`; gate annotations and gate markdown list each finding's `signal_id` in the text, so [verify](/reference/cli#verify) finds it. Each failed gate says `23 found, your limit is 20`: in the `fullDescription` of its SARIF rule, in an annotation of its own, and in markdown. CI wiring: [GitHub Action](/guides/github-action).

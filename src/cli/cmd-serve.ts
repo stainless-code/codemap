@@ -163,7 +163,6 @@ wrapper):
   POST /tool/query
   POST /tool/query_batch
   POST /tool/query_recipe
-  POST /tool/audit
   POST /tool/gate
   POST /tool/decision_surface
   POST /tool/verify                   Body limit 16 MiB (other tools 1 MiB).

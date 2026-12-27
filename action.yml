@@ -1,5 +1,5 @@
 name: "Codemap"
-description: "SQL-queryable structural index of your codebase. Run any predicate as a recipe; CI gating via SARIF → Code Scanning."
+description: "One comment on a pull request with what it changes in your code, and gates that you write as one line of SQL."
 author: "stainless-code"
 branding:
   icon: "database"
@@ -24,9 +24,9 @@ inputs:
     default: ""
 
   mode:
-    description: "Run shape: 'audit' | 'changes' | 'gate' | 'recipe' | 'command'. Default: 'audit' on pull_request events. Audit and changes skip on other events without a base. 'changes' writes Markdown with facts about the pull request, for pr-comment: true."
+    description: "'pull-request' (default) comments on the pull request with what it changes, and runs your gates if the project has any. Others: 'changes' (without gates) | 'gate' (SARIF for Code Scanning) | 'recipe' | 'command'. The first two skip events without a pull request, unless 'base' is set."
     required: false
-    default: "audit"
+    default: "pull-request"
   recipe:
     description: "Recipe id (when mode=recipe). Run codemap recipes on the CLI to list known recipes."
     required: false
@@ -39,12 +39,8 @@ inputs:
     description: "Saved baseline name to diff against (when mode=recipe + a baseline was previously saved with --save-baseline)."
     required: false
     default: ""
-  audit-base:
-    description: "Git ref to compare with (when mode=audit or mode=changes). Empty (default) → on `pull_request` events mode=audit falls back to `github.base_ref` and mode=changes to the base commit; on other events the action no-ops unless an explicit `command:` is set."
-    required: false
-    default: ""
-  gate-base:
-    description: "Git ref for mode=gate: the gates and their limits come from its merge base with HEAD. Defaults to the pull request base SHA. Required when the event has no pull request base SHA."
+  base:
+    description: "Git ref to compare with (mode=pull-request, changes or gate). The gates and their limits come from its merge base with HEAD. Empty = the base commit of the pull request."
     required: false
     default: ""
   changed-since:
@@ -56,28 +52,28 @@ inputs:
     required: false
     default: ""
   command:
-    description: "Raw CLI args to invoke codemap with (escape hatch). Split on whitespace and executed directly (never through a shell), so quoting/escaping is not interpreted. When set, overrides mode / recipe / params / baseline / audit-base / changed-since / group-by — those are silently ignored with a warning."
+    description: "Raw CLI args to invoke codemap with (escape hatch). Split on whitespace and executed directly (never through a shell), so quoting/escaping is not interpreted. When set, overrides mode / recipe / params / baseline / base / changed-since / group-by."
     required: false
     default: ""
 
   format:
-    description: "Output format: 'sarif' | 'json' | 'annotations' | 'mermaid' | 'diff' (per-mode availability varies; audit supports text/json/sarif). Default: 'sarif' (SARIF 2.1.0 → Code Scanning)."
+    description: "Output format when mode=recipe: 'sarif' (default) | 'json' | 'annotations' | 'mermaid' | 'diff'. mode=gate takes only 'sarif', the first two modes always write Markdown."
     required: false
     default: "sarif"
   output-path:
-    description: "Where to write the output file. Used as the artifact-upload source when format=sarif and upload-sarif=true."
+    description: "Where to write the report. Empty = 'codemap.sarif', and a temporary file for the Markdown of mode=pull-request and mode=changes. The output 'output-file' has the path."
     required: false
-    default: "codemap.sarif"
+    default: ""
   upload-sarif:
-    description: "Upload the SARIF artifact to GitHub Code Scanning. Requires GitHub Advanced Security on private repos. Set 'false' if your repo can't use Code Scanning (still produces the artifact for manual download / pr-comment writer)."
+    description: "Upload the SARIF of mode=gate, recipe or command to GitHub Code Scanning. Requires GitHub Advanced Security on private repos. Set 'false' if your repo can't use Code Scanning (still produces the artifact for manual download / pr-comment writer)."
     required: false
     default: "true"
   pr-comment:
-    description: "Post a markdown summary comment on the PR (Slice 3 — opt-in for v1.0). Set 'true' to enable. Useful when SARIF→Code-Scanning isn't available (private repos without GHAS, or repos that haven't enabled Code Scanning)."
+    description: "'true' keeps one comment on the pull request up to date with the report. Needs the permission 'pull-requests: write'; without it, the run says so and the report is only in the job summary. Empty = 'true' for mode=pull-request, 'false' for the others."
     required: false
-    default: "false"
+    default: ""
   fail-on:
-    description: "In gate mode, 'any' (default) and 'error' fail on error-level violations. 'warning' fails on both errors and warnings. Other modes support 'any' and 'never'."
+    description: "Where gates run (mode=pull-request and gate), 'any' (default) and 'error' fail on gates with level error, 'warning' also on level warning. Other modes support 'any' and 'never'."
     required: false
     default: "any"
   token:
@@ -96,46 +92,94 @@ outputs:
     description: "How codemap was located: 'project-installed' | 'dlx-pinned' (version input, project pin, or package.json) | 'dlx-latest'."
     value: ${{ steps.detect-pm.outputs.install_method }}
   output-file:
-    description: "Path to the written output file (echoes inputs.output-path)."
-    value: ${{ inputs.output-path }}
+    description: "Path of the report, from the working directory."
+    value: ${{ steps.start.outputs.output-path }}
 
 runs:
   using: "composite"
   steps:
-    - name: Skip on non-PR events when defaulting to audit
-      id: gate
+    - name: Check the inputs
+      id: start
       shell: bash
       env:
-        EVENT_NAME: ${{ github.event_name }}
-        BASE_REF: ${{ github.base_ref }}
         MODE: ${{ inputs.mode }}
         COMMAND: ${{ inputs.command }}
-        AUDIT_BASE_INPUT: ${{ inputs.audit-base }}
+        RECIPE: ${{ inputs.recipe }}
+        FORMAT: ${{ inputs.format }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        OUTPUT_PATH: ${{ inputs.output-path }}
+        PR_COMMENT: ${{ inputs.pr-comment }}
+        BASE: ${{ inputs.base != '' && inputs.base || github.event.pull_request.base.sha }}
       run: |
+        fail() {
+          echo "::error::codemap action: $1"
+          exit 1
+        }
+
         if [ -n "$COMMAND" ]; then
-          echo "skip=false" >> "$GITHUB_OUTPUT"
-          exit 0
+          MODE=command
+          if [ -n "$RECIPE" ]; then
+            echo "::warning::codemap action: 'recipe' is ignored because 'command' is set."
+          fi
         fi
-        if [ "$MODE" != "audit" ] && [ "$MODE" != "changes" ]; then
-          echo "skip=false" >> "$GITHUB_OUTPUT"
-          exit 0
+
+        case "$MODE" in
+          pull-request | changes | gate | recipe | command) ;;
+          audit) fail "mode 'audit' was removed. Delete the line 'mode: audit': the Action then comments on the pull request with what it changes, and runs your gates. To limit new files, new dependencies or deprecated code, add a gate: https://github.com/stainless-code/codemap/blob/main/apps/docs/content/guides/gates.mdx" ;;
+          *) fail "unknown mode '$MODE'. Expected: pull-request | changes | gate | recipe | command." ;;
+        esac
+        if [ "$MODE" = "recipe" ] && [ -z "$RECIPE" ]; then
+          fail "mode='recipe' requires the 'recipe' input (a recipe id). Run codemap recipes to list known recipes."
         fi
-        BASE="${AUDIT_BASE_INPUT:-$BASE_REF}"
-        if [ -z "$BASE" ]; then
-          echo "codemap action: no PR context (event_name=$EVENT_NAME, base_ref empty), skipping. Pass an explicit 'command:' input to run on non-PR events."
-          echo "skip=true" >> "$GITHUB_OUTPUT"
-          exit 0
+        if [ "$MODE" = "command" ] && [ -z "$COMMAND" ]; then
+          fail "mode='command' requires the 'command' input (raw CLI args)."
         fi
-        echo "skip=false" >> "$GITHUB_OUTPUT"
+        if [ "$MODE" = "gate" ] && [ "$FORMAT" != "sarif" ]; then
+          fail "mode='gate' requires format='sarif'."
+        fi
+        if [ "$MODE" = "gate" ] || [ "$MODE" = "pull-request" ]; then
+          case "$FAIL_ON" in
+            any | error | warning) ;;
+            *) fail "mode='$MODE' requires fail-on='any', 'error', or 'warning'." ;;
+          esac
+        fi
+
+        REPORTS="$(mktemp -d "$RUNNER_TEMP/codemap-XXXXXX")"
+        SKIP=false
+        WRITES_MARKDOWN=false
+        case "$MODE" in
+          pull-request | changes)
+            WRITES_MARKDOWN=true
+            OUTPUT_PATH="${OUTPUT_PATH:-$REPORTS/codemap.md}"
+            if [ -z "$BASE" ]; then
+              echo "codemap action: no pull request to compare with, so there is nothing to do. Set 'base' to run on this event."
+              SKIP=true
+            fi
+            ;;
+          gate)
+            [ -n "$BASE" ] || fail "set 'base' when the event has no pull request."
+            ;;
+        esac
+        if [ -z "$PR_COMMENT" ] && [ "$MODE" = "pull-request" ]; then
+          PR_COMMENT=true
+        fi
+        {
+          echo "mode=$MODE"
+          echo "skip=$SKIP"
+          echo "reports=$REPORTS"
+          echo "writes-markdown=$WRITES_MARKDOWN"
+          echo "output-path=${OUTPUT_PATH:-codemap.sarif}"
+          echo "comment=$PR_COMMENT"
+        } >> "$GITHUB_OUTPUT"
 
     - name: Setup Node.js (for the package-manager-detector wrapper)
-      if: steps.gate.outputs.skip != 'true'
+      if: steps.start.outputs.skip != 'true'
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
       with:
         node-version: "24"
 
     - name: Detect package manager + resolve CLI invocation
-      if: steps.gate.outputs.skip != 'true'
+      if: steps.start.outputs.skip != 'true'
       id: detect-pm
       shell: bash
       # Inputs reach the script only through `env:` — never interpolated into
@@ -164,61 +208,27 @@ runs:
         cd "$ACTION_STAGE"
         WORKING_DIRECTORY="$RESOLVED_WORKDIR" node detect-pm.mjs
 
-    - name: Validate inputs (mode + flag interactions)
-      if: steps.gate.outputs.skip != 'true'
-      shell: bash
-      env:
-        MODE: ${{ inputs.mode }}
-        RECIPE: ${{ inputs.recipe }}
-        COMMAND: ${{ inputs.command }}
-      run: |
-        # Precedence: command > mode. If command is set, mode/recipe are silently
-        # ignored but we surface a single warning so consumers notice.
-        if [ -n "$COMMAND" ] && [ -n "$RECIPE" ]; then
-          echo "::warning::codemap action: 'command' input takes precedence; 'recipe' (and other mode-* inputs) are ignored."
-        fi
-
-        case "$MODE" in
-          audit | changes | gate | recipe | command) ;;
-          *)
-            echo "::error::codemap action: unknown mode '$MODE'. Expected: audit | changes | gate | recipe | command."
-            exit 1
-            ;;
-        esac
-
-        if [ "$MODE" = "recipe" ] && [ -z "$RECIPE" ] && [ -z "$COMMAND" ]; then
-          echo "::error::codemap action: mode='recipe' requires the 'recipe' input (a recipe id). Run codemap recipes to list known recipes."
-          exit 1
-        fi
-
-        if [ "$MODE" = "command" ] && [ -z "$COMMAND" ]; then
-          echo "::error::codemap action: mode='command' requires the 'command' input (raw CLI args)."
-          exit 1
-        fi
-
     - name: Run codemap
-      if: steps.gate.outputs.skip != 'true'
+      if: steps.start.outputs.skip != 'true'
       id: run
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
         EXEC: ${{ steps.detect-pm.outputs.exec }}
         CODEMAP_PIN_RESOLVED: "1"
-        MODE: ${{ inputs.mode }}
+        MODE: ${{ steps.start.outputs.mode }}
         RECIPE: ${{ inputs.recipe }}
         PARAMS: ${{ inputs.params }}
         BASELINE: ${{ inputs.baseline }}
-        AUDIT_BASE: ${{ inputs.audit-base }}
-        GATE_BASE: ${{ inputs.gate-base }}
-        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        BASE: ${{ inputs.base != '' && inputs.base || github.event.pull_request.base.sha }}
         CHANGED_SINCE: ${{ inputs.changed-since }}
         GROUP_BY: ${{ inputs.group-by }}
         COMMAND: ${{ inputs.command }}
         FORMAT: ${{ inputs.format }}
-        OUTPUT_PATH: ${{ inputs.output-path }}
+        REPORTS: ${{ steps.start.outputs.reports }}
+        OUTPUT_PATH: ${{ steps.start.outputs.output-path }}
         FAIL_ON: ${{ inputs.fail-on }}
         STATE_DIR: ${{ inputs.state-dir }}
-        BASE_REF: ${{ github.base_ref }}
       run: |
         set +e
 
@@ -227,133 +237,124 @@ runs:
           echo "::error::codemap action: resolved codemap invocation is empty."
           exit 1
         fi
+        [ -n "$STATE_DIR" ] && EXEC_CMD+=(--state-dir "$STATE_DIR")
 
-        ARGS=()
-        [ -n "$STATE_DIR" ] && ARGS+=(--state-dir "$STATE_DIR")
-
-        if [ -n "$COMMAND" ]; then
-          COMMAND_ONELINE="${COMMAND//$'\n'/ }"
-          read -ra COMMAND_ARGS <<< "$COMMAND_ONELINE"
-          ARGS+=("${COMMAND_ARGS[@]}")
-        elif [ "$MODE" = "audit" ]; then
-          BASE="${AUDIT_BASE:-$BASE_REF}"
-          ARGS+=(audit --base "$BASE" --format "$FORMAT")
-        elif [ "$MODE" = "changes" ]; then
-          ARGS+=(changes --base "${AUDIT_BASE:-$PR_BASE_SHA}")
-        elif [ "$MODE" = "gate" ]; then
-          if [ "$FORMAT" != "sarif" ]; then
-            echo "::error::codemap action: mode='gate' requires format='sarif'."
-            exit 1
+        # `codemap changes` counts new files of the project, so no report may
+        # be written into it before the last command has run.
+        run_codemap() {
+          local report="$REPORTS/$1.json"
+          shift
+          printf '+'
+          printf ' %q' "${EXEC_CMD[@]}" "$@"
+          printf '\n'
+          "${EXEC_CMD[@]}" "$@" > "$report"
+          local code=$?
+          if grep -q '^{"error":' "$report"; then
+            echo "::error::codemap action: $(cat "$report")"
           fi
-          case "$FAIL_ON" in
-            any | error | warning) ;;
-            *)
-              echo "::error::codemap action: mode='gate' requires fail-on='any', 'error', or 'warning'."
-              exit 1
-              ;;
-          esac
+          return "$code"
+        }
+        has_warnings() {
+          node -e '
+            const report = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+            const failed = report.runs?.flatMap(run => run.results) ?? report.gates.filter(gate => gate.status === "fail");
+            process.exitCode = failed.some(({ level }) => level === "warning") ? 0 : 1;
+          ' -- "$1"
+        }
 
-          BASE="${GATE_BASE:-$PR_BASE_SHA}"
-          if [ -z "$BASE" ]; then
-            echo "::error::codemap action: set 'gate-base' when the event has no pull request base SHA."
-            exit 1
-          fi
+        if [ -n "$CHANGED_SINCE" ] && [ "$MODE" != "recipe" ]; then
+          echo "::warning::codemap action: 'changed-since' input has no effect in mode '$MODE'; it is only passed in recipe mode."
+        fi
+        if [ "$MODE" = "pull-request" ] || [ "$MODE" = "changes" ] || [ "$MODE" = "gate" ]; then
           if ! BASE_SHA="$(git rev-parse --verify --end-of-options "${BASE}^{commit}" 2>/dev/null)"; then
-            echo "::error::codemap action: cannot resolve the gate base commit. Check 'gate-base' and use checkout with fetch-depth: 0."
+            echo "::error::codemap action: this checkout doesn't have the base commit '$BASE'. Use actions/checkout with fetch-depth: 0, and check 'base' if you set it."
             exit 1
           fi
-          ARGS+=(gate --base "$BASE_SHA" --format sarif)
-        elif [ "$MODE" = "recipe" ]; then
-          ARGS+=(query --recipe "$RECIPE" --format "$FORMAT")
-          while IFS= read -r line; do
-            [ -n "$line" ] || continue
-            case "$line" in \#*) continue ;; esac
-            ARGS+=(--params "$line")
-          done <<< "$PARAMS"
-          [ -n "$BASELINE" ] && ARGS+=(--baseline "$BASELINE")
         fi
 
-        if [ -n "$CHANGED_SINCE" ]; then
-          if [ -z "$COMMAND" ] && [ "$MODE" = "recipe" ]; then
-            ARGS+=(--changed-since "$CHANGED_SINCE")
-          elif [ -n "$COMMAND" ]; then
-            echo "::warning::codemap action: 'changed-since' input is ignored because 'command' is set; it is only passed in recipe mode without a raw command."
-          else
-            echo "::warning::codemap action: 'changed-since' input has no effect in mode '$MODE'; it is only passed in recipe mode."
-          fi
-        fi
-        if { [ "$MODE" != "gate" ] && [ "$MODE" != "changes" ]; } || [ -n "$COMMAND" ]; then
-          [ -n "$GROUP_BY" ] && ARGS+=(--group-by "$GROUP_BY")
-        fi
-
-        printf '+'
-        printf ' %q' "${EXEC_CMD[@]}" "${ARGS[@]}"
-        printf '\n'
-        # `codemap changes` counts new files of the project, its own report too.
-        REPORT="$(mktemp)"
-        trap 'rm -f "$REPORT"' EXIT
-        "${EXEC_CMD[@]}" "${ARGS[@]}" > "$REPORT"
-        EXIT=$?
-        if ! cat "$REPORT" > "$OUTPUT_PATH"; then
-          echo "::error::codemap action: cannot write 'output-path' ($OUTPUT_PATH)."
-          exit 1
-        fi
-
-        if [ "$MODE" = "gate" ] && [ -z "$COMMAND" ]; then
-          if [ -s "$OUTPUT_PATH" ]; then
-            echo "sarif_ready=true" >> "$GITHUB_OUTPUT"
-          fi
-          if [ "$EXIT" -eq 0 ] && [ "$FAIL_ON" = "warning" ]; then
-            node -e '
-              const fs = require("node:fs");
-              const report = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-              if (report.runs.some(run => run.results.some(result => result.level === "warning"))) {
-                console.error("::error::codemap action: a warning-level gate exceeded its limit.");
-                process.exitCode = 1;
-              }
-            ' -- "$OUTPUT_PATH"
-            EXIT=$?
-          fi
-          echo "exit_code=$EXIT" >> "$GITHUB_OUTPUT"
-          exit "$EXIT"
-        fi
-
-        echo "exit_code=$EXIT" >> "$GITHUB_OUTPUT"
-
-        case "$FAIL_ON" in
-          never) exit 0 ;;
-          any | *) exit "$EXIT" ;;
+        EXIT=0
+        GATE_REPORT=""
+        case "$MODE" in
+          pull-request | changes)
+            run_codemap changes changes --base "$BASE_SHA" --json || EXIT=$?
+            if [ "$MODE" = "pull-request" ]; then
+              GATE_REPORT="$REPORTS/gates.json"
+              run_codemap gates gate --base "$BASE_SHA" --json || EXIT=$?
+            fi
+            ;;
+          gate)
+            GATE_REPORT="$REPORTS/findings.json"
+            run_codemap findings gate --base "$BASE_SHA" --format sarif || EXIT=$?
+            ;;
+          *)
+            ARGS=()
+            if [ "$MODE" = "command" ]; then
+              read -ra ARGS <<< "${COMMAND//$'\n'/ }"
+            else
+              ARGS=(query --recipe "$RECIPE" --format "$FORMAT")
+              while IFS= read -r line; do
+                [ -n "$line" ] || continue
+                case "$line" in \#*) continue ;; esac
+                ARGS+=(--params "$line")
+              done <<< "$PARAMS"
+              [ -n "$BASELINE" ] && ARGS+=(--baseline "$BASELINE")
+              [ -n "$CHANGED_SINCE" ] && ARGS+=(--changed-since "$CHANGED_SINCE")
+            fi
+            [ -n "$GROUP_BY" ] && ARGS+=(--group-by "$GROUP_BY")
+            run_codemap findings "${ARGS[@]}" || EXIT=$?
+            ;;
         esac
 
+        if [ -e "$REPORTS/findings.json" ]; then
+          if ! cat "$REPORTS/findings.json" > "$OUTPUT_PATH"; then
+            echo "::error::codemap action: cannot write 'output-path' ($OUTPUT_PATH)."
+            exit 1
+          fi
+          [ -s "$OUTPUT_PATH" ] && echo "has-findings-file=true" >> "$GITHUB_OUTPUT"
+        fi
+        if [ "$EXIT" -eq 0 ] && [ "$FAIL_ON" = "warning" ] && [ -n "$GATE_REPORT" ] && has_warnings "$GATE_REPORT"; then
+          echo "::error::codemap action: a gate with level warning is over its limit."
+          EXIT=1
+        fi
+        [ "$FAIL_ON" = "never" ] && exit 0
+        exit "$EXIT"
+
     - name: Upload SARIF to Code Scanning
-      if: always() && steps.gate.outputs.skip != 'true' && inputs.upload-sarif == 'true' && inputs.format == 'sarif' && (inputs.mode != 'changes' || inputs.command != '') && (inputs.mode != 'gate' || inputs.command != '' || steps.run.outputs.sarif_ready == 'true')
+      if: "!cancelled() && inputs.upload-sarif == 'true' && inputs.format == 'sarif' && steps.run.outputs.has-findings-file == 'true'"
       uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
       with:
-        sarif_file: ${{ inputs.working-directory }}/${{ inputs.output-path }}
+        sarif_file: ${{ inputs.working-directory }}/${{ steps.start.outputs.output-path }}
         token: ${{ inputs.token != '' && inputs.token || github.token }}
 
-    - name: Post PR summary comment
-      if: steps.gate.outputs.skip != 'true' && inputs.pr-comment == 'true' && github.event_name == 'pull_request' && always()
+    - name: Report on the pull request
+      if: "!cancelled() && steps.run.outcome != 'skipped' && (steps.start.outputs.writes-markdown == 'true' || steps.start.outputs.comment == 'true')"
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
         EXEC: ${{ steps.detect-pm.outputs.exec }}
         CODEMAP_PIN_RESOLVED: "1"
-        MODE: ${{ inputs.mode }}
+        ACTION_PATH: ${{ github.action_path }}
+        REPORTS: ${{ steps.start.outputs.reports }}
+        MARKDOWN_PATH: ${{ steps.start.outputs.writes-markdown == 'true' && steps.start.outputs.output-path || '' }}
+        WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        MODE: ${{ steps.start.outputs.mode }}
+        RECIPE: ${{ inputs.recipe }}
+        PARAMS: ${{ inputs.params }}
+        BASELINE: ${{ inputs.baseline }}
         COMMAND: ${{ inputs.command }}
-        OUTPUT_PATH: ${{ inputs.output-path }}
-        PR_NUMBER: ${{ github.event.pull_request.number }}
+        PULL_REQUEST: ${{ steps.start.outputs.comment == 'true' && github.event.pull_request.node_id || '' }}
+        COMMIT: ${{ github.event.pull_request.head.sha }}
+        IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
         GH_TOKEN: ${{ inputs.token != '' && inputs.token || github.token }}
       run: |
+        FILES=()
+        for name in gates changes findings; do
+          if [ -s "$REPORTS/$name.json" ]; then FILES+=("$REPORTS/$name.json"); fi
+        done
+        if [ "${#FILES[@]}" -eq 0 ]; then exit 0; fi
         read -ra EXEC_CMD <<< "$EXEC"
-        RENDER=("${EXEC_CMD[@]}" pr-comment "$OUTPUT_PATH")
-        [ "$MODE" = "changes" ] && [ -z "$COMMAND" ] && RENDER=(cat "$OUTPUT_PATH")
-        BODY=$("${RENDER[@]}" 2>/dev/null) || {
-          echo "::warning::codemap action: pr-comment renderer failed; skipping PR comment."
-          exit 0
-        }
-        if [ -z "$BODY" ]; then
-          echo "::notice::codemap action: pr-comment produced empty body; skipping."
+        if ! "${EXEC_CMD[@]}" pr-comment --json "${FILES[@]}" > "$REPORTS/comment.json"; then
+          echo "::warning::codemap action: can't write the report. This version of the Action needs Codemap 0.16 or later, and this run used $("${EXEC_CMD[@]}" --version). $(cat "$REPORTS/comment.json")"
           exit 0
         fi
-        echo "$BODY" | gh pr comment "$PR_NUMBER" -F -
+        node "$ACTION_PATH/scripts/action-comment.mjs" "$REPORTS/comment.json"

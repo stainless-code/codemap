@@ -93,7 +93,7 @@ For a re-runnable kit, find the most recent open or recently-closed audit under 
 Use codemap's own queries — same substrate for boundary checks, dead code, complexity, and unimported-export bloat:
 
 ```bash
-bun src/index.ts audit --base origin/main --json   # delta vs base ref
+bun src/index.ts changes --base origin/main --json   # what this branch changes
 bun src/index.ts query --json --recipe exported-functions-without-callers
 bun src/index.ts query --json --recipe unimported-exports
 bun src/index.ts query --json --recipe duplicates
@@ -148,7 +148,7 @@ Doc shape — mirror the most recent audit under `docs/audits/` (or — if this 
 
 **Status:** Open — pending PR #N follow-ups (or: Closed, all N findings shipped on the same branch).
 **Scope:** <one paragraph: what diff, what HEAD, what subtree(s)>.
-**Method:** <codemap audit + structural-smell recipes + cross-check; cite which queries>.
+**Method:** <`codemap changes` + structural-smell recipes + cross-check; cite which queries>.
 
 This audit follows [docs/README.md Rule 6](../../../docs/README.md) (no inventory counts in evergreen prose) and [docs/README.md Rule 7](../../../docs/README.md) (no line-number references). All numbers below are flagged "at audit time."
 

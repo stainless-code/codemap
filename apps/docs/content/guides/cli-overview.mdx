@@ -104,7 +104,7 @@ Opt out of the embedded watcher: `codemap mcp --no-watch` or `CODEMAP_WATCH=0`.
 ```bash
 codemap query --recipe deprecated-symbols --format sarif
 codemap query --recipe rule-violations --ci
-codemap audit --base origin/main --json
+codemap gate --base origin/main --format sarif
 ```
 
-Formats: [Formats](/reference/formats). Baselines: [Audit & baselines](/guides/audit-baselines). CI wiring: [GitHub Action](/guides/github-action).
+Formats: [Formats](/reference/formats). Baselines: [Saved baselines](/guides/baselines). CI wiring: [GitHub Action](/guides/github-action).

@@ -397,11 +397,11 @@ export function materializeMirrors(
           mkdirSync(dirname(dest), { recursive: true });
           makeLink(target, dest);
         } catch (error) {
-          return `codemap audit: cannot link "${c.entry.name}" into the base snapshot (${error instanceof Error ? error.message : String(error)}).`;
+          return `cannot link "${c.entry.name}" into the base snapshot (${error instanceof Error ? error.message : String(error)}).`;
         }
       }
     } catch (error) {
-      return `codemap audit: cannot link node_modules into the base snapshot (${error instanceof Error ? error.message : String(error)}).`;
+      return `cannot link node_modules into the base snapshot (${error instanceof Error ? error.message : String(error)}).`;
     }
   }
   return null;

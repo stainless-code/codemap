@@ -25,15 +25,15 @@ import {
   planMirrorLevels,
   projectPrefixSegments,
   writeMirrorStamp,
-} from "./audit-mirrors";
-import { extractCommitFiles } from "./audit-snapshot";
+} from "./base-mirrors";
+import { extractCommitFiles } from "./commit-files";
 import { isProcessAlive } from "./session-lifecycle";
 
 const CACHE_DIR_NAME = ".codemap/audit-cache";
 const MAX_CACHE_ENTRIES = 5;
 const MAX_CACHE_BYTES = 500 * 1024 * 1024;
 
-export function auditCacheDir(projectRoot: string): string {
+export function baseCacheDir(projectRoot: string): string {
   return join(projectRoot, CACHE_DIR_NAME);
 }
 
@@ -55,7 +55,7 @@ function cacheEntryPath(sha: string, opts: WorktreeCacheOpts): string {
       ? ""
       : `-${createHash("sha256").update(identity).digest("hex").slice(0, 16)}`;
   return join(
-    auditCacheDir(opts.projectRoot),
+    baseCacheDir(opts.projectRoot),
     `${entryNamePrefix()}${sha}${suffix}`,
   );
 }
@@ -92,7 +92,7 @@ export function resolveSha(
   if (!isGitRepo(projectRoot)) {
     return {
       code: "not-git-repo",
-      error: "codemap audit: --base requires a git repository.",
+      error: "--base requires a git repository.",
     };
   }
   const out = spawnSync(
@@ -108,7 +108,7 @@ export function resolveSha(
     const shallowHint = shallowHistoryHint(projectRoot);
     return {
       code: "ref-unresolved",
-      error: `codemap audit: --base: cannot resolve "${ref}" to a commit${
+      error: `--base: cannot resolve "${ref}" to a commit${
         stderr ? ` (${stderr})` : ""
       }.${shallowHint}`,
     };
@@ -172,7 +172,7 @@ function ephemeralCacheRefusal(): WorktreeError {
   return {
     code: "ephemeral-refused",
     error:
-      "codemap: ephemeral mode writes no audit cache under <state-dir>/, so it has no --base path; run without ephemeral.",
+      "ephemeral mode writes no base index under <state-dir>/, so it has no --base path; run without ephemeral.",
   };
 }
 
@@ -200,12 +200,9 @@ async function populateWorktreeAndUse<T>(
   use: (entry: PopulatedCacheEntry) => T | Promise<T>,
 ): Promise<T | WorktreeError> {
   if (isEphemeralMode()) return ephemeralCacheRefusal();
-  const cacheRoot = auditCacheDir(opts.projectRoot);
+  const cacheRoot = baseCacheDir(opts.projectRoot);
   mkdirSync(cacheRoot, { recursive: true });
 
-  // randomUUID() suffix on top of (sha, pid, ms) — defensive against
-  // cross-process races where two `codemap audit --base` invocations share
-  // the same sha and start within the same millisecond.
   const tmpName = `.tmp.${opts.sha}.${process.pid}.${Date.now()}.${randomUUID()}`;
   const tmpPath = join(cacheRoot, tmpName);
   const indexPath = `${tmpPath}.index`;
@@ -254,7 +251,7 @@ async function populateWorktreeAndUse<T>(
     } catch (err) {
       return {
         code: "reindex-failed",
-        error: `codemap audit: reindex failed on audit-cache extract (${
+        error: `indexing the base commit failed (${
           err instanceof Error ? err.message : String(err)
         }).`,
       };
@@ -275,7 +272,7 @@ async function populateWorktreeAndUse<T>(
       } catch {
         return {
           code: "worktree-add-failed",
-          error: `codemap audit: cache rename failed for sha ${opts.sha} and no existing entry found.`,
+          error: `cache rename failed for sha ${opts.sha} and no existing entry found.`,
         };
       }
     }
@@ -326,7 +323,7 @@ interface CacheEntryInfo {
 }
 
 function evictIfOverLimits(projectRoot: string, protectPath?: string): void {
-  const cacheRoot = auditCacheDir(projectRoot);
+  const cacheRoot = baseCacheDir(projectRoot);
   if (!existsSync(cacheRoot)) return;
 
   const now = Date.now();
@@ -392,7 +389,7 @@ function dirSizeBytes(path: string): number {
 }
 
 export function _wipeCacheForTests(projectRoot: string): void {
-  const cacheRoot = auditCacheDir(projectRoot);
+  const cacheRoot = baseCacheDir(projectRoot);
   if (!existsSync(cacheRoot)) return;
   for (const name of readdirSync(cacheRoot)) {
     removeTreeBestEffort(join(cacheRoot, name));

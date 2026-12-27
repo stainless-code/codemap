@@ -56,7 +56,6 @@ export const MCP_TOOL_ANNOTATIONS = {
   explore: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   node: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   gate: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
-  audit: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   list_baselines: {
     readOnlyHint: true,
     destructiveHint: false,

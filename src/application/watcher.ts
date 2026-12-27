@@ -552,9 +552,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         // eslint-disable-next-line no-console -- intentional: prime errors must surface
-        console.error(
-          `codemap watch: prime failed — ${msg} (handleAudit will continue running its prelude)`,
-        );
+        console.error(`codemap watch: prime failed — ${msg}`);
       } finally {
         watchPrimeInFlight = false;
       }
