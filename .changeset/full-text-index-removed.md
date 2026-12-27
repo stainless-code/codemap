@@ -13,6 +13,7 @@
 
 - `show --query` and `snippet --query` look for names only. Their answer no longer has the field `warning`.
 - **The old texts are deleted.** With `fts5` on, the index had a copy of every file, with any password in it. Turning the setting off left parts of it in `index.db`. The first command that updates the index now removes the old index completely, and the snapshots of older versions in `.codemap/audit-cache/`. Your saved baselines, loaded coverage and the run counts of recipes stay.
+- **Restart your editors and Codemap servers after the update, and delete `fts5` from the config.** An older server that still runs writes the texts into the index again with its next call.
 - If an older Codemap server is reading the index at that moment, the command stops and asks you to stop the server first.
 - Codemap can't clean copies that you made of the index, such as a cache in CI or a backup.
 - The index still has short parts of your code: signatures, doc comments, values of constants, notes such as `TODO`, and what a `throw` throws.

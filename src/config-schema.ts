@@ -505,6 +505,14 @@ export function parseConfigFrom(
   return result.data;
 }
 
+const printedWarnings = new Set<string>();
+
+function warnOnce(message: string): void {
+  if (printedWarnings.has(message)) return;
+  printedWarnings.add(message);
+  console.warn(message);
+}
+
 function withoutRemovedSettings(
   config: unknown,
   source: ConfigSource,
@@ -515,7 +523,7 @@ function withoutRemovedSettings(
   const kept = Object.entries(config).filter(([key]) => {
     const reason = REMOVED_SETTING_REASONS.get(key);
     if (reason !== undefined && source.baseCommit === undefined) {
-      console.warn(
+      warnOnce(
         `${describeSource(source)}: "${key}" has no effect any more. ${reason}. Delete it.`,
       );
     }

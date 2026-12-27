@@ -12,11 +12,14 @@ import {
   SCHEMA_VERSION,
   setMeta,
 } from "../db";
+import { configureResolver } from "../resolver";
 import { initCodemap } from "../runtime";
 import { writeProjectFiles } from "../test-helpers/git-repo";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { tempDirs } from "../test-helpers/temp-dirs";
+import { readIndexCoverage } from "./index-coverage";
 import { runCodemapIndex } from "./run-index";
+import { handleAffected, handleShow, handleSnippet } from "./tool-handlers";
 
 const makeDir = tempDirs();
 const WORD = "zqxonlyinthetext";
@@ -36,6 +39,7 @@ beforeEach(() => {
     [OLD_BASE]: WORD,
   });
   initCodemap(resolveCodemapConfig(root, undefined));
+  configureResolver(root, null);
   writeIndexOf015();
 });
 
@@ -74,14 +78,8 @@ async function update(): Promise<void> {
   expect(filesWithWord()).toEqual([]);
 }
 
-it("leaves no text of a file behind, and keeps what only the index has", async () => {
-  expect(filesWithWord().sort()).toEqual([
-    join("audit-cache", "v45.3-abc", ".codemap", "index.db"),
-    "index.db",
-  ]);
-
-  await update();
-
+function expectOnlyNewIndex(): void {
+  expect(filesWithWord()).toEqual([]);
   expect(existsSync(join(root, OLD_BASE))).toBe(false);
   const db = openDb();
   try {
@@ -96,6 +94,43 @@ it("leaves no text of a file behind, and keeps what only the index has", async (
         )
         .get(),
     ).toEqual({ runs: 7, coverage: 50, baseline: "mine", path: "a.ts" });
+  } finally {
+    closeDb(db);
+  }
+}
+
+it("leaves no text of a file behind, and keeps what only the index has", async () => {
+  expect(filesWithWord().sort()).toEqual([
+    join("audit-cache", "v45.3-abc", ".codemap", "index.db"),
+    "index.db",
+  ]);
+
+  await update();
+
+  expectOnlyNewIndex();
+});
+
+it.each([
+  ["affected", () => handleAffected({ paths: ["a.ts"] }, root)],
+  ["show", () => handleShow({ name: "a" }, root)],
+  ["snippet", () => handleSnippet({ name: "a" }, root)],
+])("%s replaces an old index of a few files", async (_, call) => {
+  writeProjectFiles(root, { "b.ts": "export const other = 1;\n" });
+  const old = openDb();
+  setMeta(old, "index_coverage", "partial");
+  setMeta(old, "index_fingerprint", "old");
+  closeDb(old);
+
+  expect(await call()).toMatchObject({ ok: true });
+
+  expectOnlyNewIndex();
+  const db = openDb();
+  try {
+    expect(readIndexCoverage(db)).toMatchObject({
+      coverage: "partial",
+      indexed_files: 1,
+      include_set_files: 2,
+    });
   } finally {
     closeDb(db);
   }
