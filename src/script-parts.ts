@@ -27,6 +27,7 @@ interface Script extends Part {
 
 const TAG_REST = `(?:"[^"]*"|'[^']*'|[^"'>])*`;
 const HTML_COMMENT = "<!--[^]*?-->";
+const LEADING_COMMENTS = new RegExp(`^(?:\\s|${HTML_COMMENT})*`);
 const JSX_COMMENT = "\\{\\s*/\\*[^]*?\\*/";
 const QUOTED = [`"`, "'", "`"]
   .map((quote) => `${quote}(?:\\\\[^]|[^${quote}\\\\])*${quote}`)
@@ -165,12 +166,13 @@ function findAstroCode(source: string): Part[] {
     `${HTML_COMMENT}|${JSX_COMMENT}|${TEXT_IN_BRACES}|<(script)(?=[\\s/>])(${TAG_REST})>|<[a-z](?:"[^"\\n]*"|'[^'\\n]*'|[^"'<>])*>`,
     "gi",
   );
-  const frontmatter = /^((?:\s|<!--[^]*?-->)*---)([^]*?)(?:\n[ \t]*---|$)/.exec(
-    source,
-  );
-  if (frontmatter !== null) {
-    parts.push({ start: frontmatter[1]!.length, text: frontmatter[2]! });
-    tags.lastIndex = frontmatter[0].length;
+  const frontmatter = /---([^]*?)(?:\n[ \t]*---|$)/y;
+  frontmatter.lastIndex = LEADING_COMMENTS.exec(source)![0].length;
+  const start = frontmatter.lastIndex + "---".length;
+  const [, text] = frontmatter.exec(source) ?? [];
+  if (text !== undefined) {
+    parts.push({ start, text });
+    tags.lastIndex = frontmatter.lastIndex;
   }
   for (let tag = tags.exec(source); tag !== null; tag = tags.exec(source)) {
     if (tag[1] === undefined) continue;
