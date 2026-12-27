@@ -15,6 +15,7 @@ specifiers AS (
     AND isp.specifier_column_start IS NOT NULL
     AND isp.specifier_column_end IS NOT NULL
     AND isp.kind IN ('named', 'default')
+    AND isp.file_path NOT IN (SELECT path FROM import_only_files)
     AND NOT EXISTS (
       SELECT 1
       FROM import_specifiers other

@@ -146,16 +146,6 @@ const STATUS_WITH_IGNORED = [
 
 const MAX_LOOKS = 3;
 
-let lastChecked: { root: string; files: ReadonlySet<string> } | undefined;
-
-export function takeCheckedFiles(
-  root: string,
-): ReadonlySet<string> | undefined {
-  const checked = lastChecked;
-  lastChecked = undefined;
-  return checked?.root === root ? checked.files : undefined;
-}
-
 export function readGitTree(
   config: ResolvedCodemapConfig,
   looks = MAX_LOOKS,
@@ -191,10 +181,7 @@ export async function startGitTree<T>(
     const seen = look();
     const [position, status] = await answers;
     const tree = position && toGitTree(config, position, staged, status);
-    if (repositoryState(root) === before) {
-      lastChecked = tree && { root, files: tree.files };
-      return { tree, seen };
-    }
+    if (repositoryState(root) === before) return { tree, seen };
   }
   const tree = readGitTree(config, 1);
   return { tree, seen: look() };

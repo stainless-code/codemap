@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 
+import { getAdapterForExtension } from "../adapters/builtin";
 import { oxcParser } from "../lazy-packages";
 import { extractFileData } from "../parser";
 import { getRuntimeModuleResolver } from "../resolver";
+import { hasScriptParts } from "../script-parts";
 import { groupByPackage } from "./package-fallback";
 import type { ImportGraph } from "./package-fallback";
 import { ResolutionCache } from "./query-planner";
@@ -99,7 +101,11 @@ export function scannedGraph(
 }
 
 function canImport(file: string): boolean {
-  return SCRIPT.test(file) || extname(file).toLowerCase() === ".css";
+  return (
+    SCRIPT.test(file) ||
+    hasScriptParts(file) ||
+    extname(file).toLowerCase() === ".css"
+  );
 }
 
 function candidatesOfPackages(specifiers: SpecifierIndex) {
@@ -120,11 +126,37 @@ function readSource(root: string, file: string): string {
   }
 }
 
+const asImport = (specifier: string): ScannedImport => ({
+  specifier,
+  kind: "import",
+});
+
+function parseImportsFully(file: string, source: string): ScannedImport[] {
+  const {
+    imports = [],
+    exports = [],
+    dynamicImports = [],
+  } = getAdapterForExtension(extname(file))?.parse({
+    absPath: file,
+    relPath: file,
+    source,
+  }) ?? {};
+  return [
+    ...imports.map(({ source: specifier, kind = "import" }) => ({
+      specifier,
+      kind,
+    })),
+    ...exports.flatMap(({ re_export_source: specifier }) =>
+      specifier ? [asImport(specifier)] : [],
+    ),
+    ...dynamicImports.flatMap(({ source_kind, source_text }) =>
+      source_kind === "literal" && source_text ? [asImport(source_text)] : [],
+    ),
+  ];
+}
+
 function parseImports(file: string, source: string): ScannedImport[] {
-  const asImport = (specifier: string): ScannedImport => ({
-    specifier,
-    kind: "import",
-  });
+  if (hasScriptParts(file)) return parseImportsFully(file, source);
   if (!SCRIPT.test(file)) {
     const code = source.replace(/\/\*[^]*?\*\//g, "");
     return [
@@ -135,23 +167,7 @@ function parseImports(file: string, source: string): ScannedImport[] {
   // Only the full extraction sees `require`, and it knows how to read JSX in a
   // `.js` file.
   if (errors.length > 0 || /\brequire\b/.test(source)) {
-    const { imports, exports, dynamicImports } = extractFileData(
-      file,
-      source,
-      file,
-    );
-    return [
-      ...imports.map(({ source: specifier, kind = "import" }) => ({
-        specifier,
-        kind,
-      })),
-      ...exports.flatMap(({ re_export_source: specifier }) =>
-        specifier ? [asImport(specifier)] : [],
-      ),
-      ...dynamicImports.flatMap(({ source_kind, source_text }) =>
-        source_kind === "literal" && source_text ? [asImport(source_text)] : [],
-      ),
-    ];
+    return parseImportsFully(file, source);
   }
   return [
     ...module.staticImports.map((entry) => entry.moduleRequest.value),

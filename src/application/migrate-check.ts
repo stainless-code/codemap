@@ -150,6 +150,19 @@ function findUses(
     .all(target.id, symbol);
 }
 
+const findImportOnlyUsers = (
+  db: CodemapDatabase,
+  targets: readonly Declaration[],
+): string[] =>
+  db
+    .query<{ file_path: string }>(
+      `SELECT DISTINCT u.file_path
+       FROM json_each(?) wanted
+       CROSS JOIN import_only_uses u ON u.symbol_id = wanted.value`,
+    )
+    .all(JSON.stringify(targets.map(({ id }) => id)))
+    .map(({ file_path }) => file_path);
+
 function findBarrels(
   db: CodemapDatabase,
   symbol: string,
@@ -268,7 +281,7 @@ function checkMigrateDeprecated(context: CheckContext): ApplyCheck {
         exports,
         lookup,
         brokenFiles: brokenFilesWithName(db, symbol, reader),
-        unreadFiles: [],
+        unreadFiles: findImportOnlyUsers(db, targets),
       }),
     ],
     inFile,

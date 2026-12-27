@@ -42,7 +42,7 @@ One entry per declaration that was added, changed, removed or moved: functions, 
 | Moved | `moved_from` | Same name and kind in another file, with at least half of its lines, or changed in a file that Git calls renamed. `change` is `moved` when the code is the same, else `changed`; Markdown then says both |
 | Renamed | `renamed_from` | A class with methods that has another name now, in the same file or elsewhere, and at least half of its lines, ten or more without counting lines of only brackets. Its methods are compared with those of the old class, so only what differs is listed. A function with another name counts as removed and added |
 | Other signature | `signature_changed` | What stands before the body of a function, method or class: parameters with types and defaults, return type, type parameters, base class. Line breaks, comments and the name of a class don't count |
-| Uses | `used_in` | Files that call or name it, without tests, imports and the declaration itself. After `import * as z`, only `z.name` counts, also through files that pass `z` on. `files_outside_change` is how many of them this change doesn't touch. `through` names members of a base class or interface whose uses are counted too |
+| Uses | `used_in` | Files that call or name it, without tests, imports and the declaration itself. After `import * as z`, only `z.name` counts, also through files that pass `z` on. In a `.vue`, `.svelte`, `.astro` or `.mdx` file, the import counts as the use. `files_outside_change` is how many of them this change doesn't touch. `through` names members of a base class or interface whose uses are counted too |
 | Possible uses | `possible_uses` | Where Codemap can't tell. For a method: calls of that name on an unknown class. For other declarations: files that take the whole module, for example with `import()` in a callback, or by passing on what `import *` gave them |
 | Size | `lines`, `cognitive_complexity` | Before and now. `position_pct` is the [position](/recipes#numbers-with-context) in this project, for functions. The complexity is that of the most complex function in the declaration; `now_function` and `base_function` name it, for example a hook in a plugin |
 | Tests | `used_in.test_files`, `nearest_test` | Test files that use it, those that this change edits first. Without one, the test file with the shortest chain of imports to its file; `null` when there is none. A test file that this change edits comes before a nearer one (`in_change`) |
@@ -88,7 +88,7 @@ Each package has one entry, however many `package.json` files change it. In Mark
 | `import_files` | How many files import it now, tests included. A file counts for the nearest `package.json` above it that declares the package or did before the change |
 | `undeclared_in` | Those of them without a declaration. For `@types/x` only files that import nothing but types |
 | `named_in` | Scripts and config files that name it; a `tsconfig.json` counts for `typescript`. `null` when no `package.json` declares it any more, because Codemap looks only for declared packages. Markdown shows it when no import was found |
-| `possible_uses` | `.vue`, `.svelte`, `.astro`, `.mdx` and style files, and files that don't parse, that have its name in a string, as an import has. For a package such as `buffer`, also the imports that can mean the module of Node |
+| `possible_uses` | Style files, and files that don't parse, that have its name in a string, as an import has. For a package such as `buffer`, also the imports that can mean the module of Node |
 
 A package goes by the name that the code imports, also with an `npm:` alias. For `@types/x`, the imports of `x` count. The packages of the project itself and `workspace:` versions aren't listed. Neither is a changed version: the diff shows it.
 
@@ -111,7 +111,7 @@ It is a fact about this repository, not advice to delete. Each entry says what e
 | `test_files` | Tests that still use it |
 | `package_entries` | A package exports it, so code outside of this repository can use it |
 | `is_framework_entry` | A framework loads its file, for example a `page.tsx` in Next.js |
-| `possible_uses` | Places where Codemap can't tell: a file that takes the whole module, an import of that name that leads to no file, or the name in a `.vue`, `.svelte`, `.astro` or `.mdx` file or in one that doesn't parse |
+| `possible_uses` | Places where Codemap can't tell: a file that takes the whole module, an import of that name that leads to no file, or the name in a `.vue`, `.svelte`, `.astro` or `.mdx` file that doesn't import it, or in a file that doesn't parse |
 
 A path in a configuration file, in HTML or in a string isn't an import and isn't seen. Neither is `import("./file").Name` as a type for the entry of a file, or a default export without a name.
 

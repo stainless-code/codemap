@@ -5,6 +5,7 @@ import { pushCall, pushReference, setCaller } from "./packed-rows";
 import type { PackedRows, SymbolIds } from "./packed-rows";
 import { REMOVED_TABLE_HINTS } from "./renames";
 import { getCodemapConfig, getDatabasePath, isEphemeralMode } from "./runtime";
+import { SCRIPT_PART_KINDS } from "./script-parts";
 import { openCodemapDatabase } from "./sqlite-db";
 import type { CodemapDatabase, BindValues } from "./sqlite-db";
 import type { ValueType } from "./value-type";
@@ -830,6 +831,36 @@ built_in(path) AS (
     FROM files f
     WHERE ${TEST_PATH_GLOBS.map((glob) => `'/' || f.path GLOB '${glob}'`).join("\n      OR ")}
       OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path);
+
+    CREATE VIEW IF NOT EXISTS import_only_files AS
+    SELECT path FROM files WHERE language IN (${SCRIPT_PART_KINDS.map((kind) => `'${kind}'`).join()});
+
+    CREATE VIEW IF NOT EXISTS import_only_uses AS
+    SELECT s.id AS symbol_id, i.file_path,
+      COALESCE(p.imported_line, p.line) AS line_start,
+      COALESCE(p.imported_column, p.column_start) AS column_start,
+      p.kind = 'namespace' AS is_whole_module
+    FROM symbols s
+    CROSS JOIN exports e ON e.file_path = s.file_path AND e.is_re_export = 0
+      AND COALESCE(e.re_export_imported_name, e.name) = s.name
+    CROSS JOIN imports i ON i.resolved_path = e.file_path
+    CROSS JOIN import_specifiers p ON p.import_id = i.id
+      AND (p.imported_name = e.name OR p.kind = 'namespace')
+    CROSS JOIN import_only_files f ON f.path = i.file_path
+    WHERE s.is_exported = 1 AND s.scope_local_id = 0
+    UNION ALL
+    SELECT s.id, i.file_path,
+      COALESCE(p.imported_line, p.line),
+      COALESCE(p.imported_column, p.column_start),
+      p.kind = 'namespace'
+    FROM symbols s
+    CROSS JOIN re_export_chains r ON r.to_file = s.file_path
+      AND (r.to_name = s.name OR s.is_default_export = 1 AND r.to_name = 'default')
+    CROSS JOIN imports i ON i.resolved_path = r.from_file
+    CROSS JOIN import_specifiers p ON p.import_id = i.id
+      AND (p.imported_name = r.from_name OR p.kind = 'namespace')
+    CROSS JOIN import_only_files f ON f.path = i.file_path
+    WHERE s.is_exported = 1 AND s.scope_local_id = 0;
   `);
 
   db.run(
