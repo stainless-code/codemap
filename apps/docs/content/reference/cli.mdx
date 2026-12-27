@@ -36,6 +36,7 @@ codemap query --json "<SQL>"
 codemap query --json --recipe <id> [--params k=v,…]
 codemap query --ephemeral "<SQL>"           # in-memory index, nothing written
 codemap query --ephemeral --recipe <id>      # same recipes; ingested coverage absent
+codemap query --text <text> "SELECT … FROM hits"   # every line with the text, as a table
 codemap query --json --with-row-keys "<SQL>"
 codemap query --json --recipe <id> --surface <file>
 codemap recipes --json
@@ -53,6 +54,8 @@ codemap query --drop-baseline <name>
 codemap query --format <fmt>
 codemap query --ci              # SARIF + non-zero on findings + quiet
 ```
+
+`--text <text>` searches the files like `codemap search` and gives the SQL every line as the table [`hits`](/guides/search#all-hits-in-sql), for this one query. Give it more than once for several texts. `--regex`, `-i`, `-w` and `--in <path>` mean the same as for `search`. SQL that doesn't read `hits` is refused, and so is `--text` with `--recipe` or `--surface`: a recipe takes the text as a parameter, such as `find-text`. What wasn't searched is said on stderr.
 
 `--position` and `--base <ref>` add columns to the rows of a recipe that measures something: `measured`, `position_pct` and `compared_with`, or `measured` and `base_value`. [Numbers with context](/recipes#numbers-with-context) defines them. They work with `--changed-since`, `--group-by` and `--params`, and with these formats: `text` and `json` have them as columns, `sarif`, `annotations` and `codeclimate` in the message (without the `null` ones), while `badge` only counts rows. GitLab tells `codeclimate` findings apart by their message, so there a finding counts as new when its position moves. The flags don't work with ad-hoc SQL, `--summary`, `--with-row-keys`, `--surface`, the baseline flags or `--print-plan`. `--base` keeps an index of the base commit in the state folder, so it can't run with `--ephemeral`.
 
@@ -137,17 +140,15 @@ Every line with one of the texts, and the function it is in. It reads the files 
 ## Lookups & graphs
 
 ```bash
-codemap show <name> [--kind …] [--in <path>] [--query '…'] [--print-sql]
-codemap snippet <name> […]
+codemap show <name> [--kind …] [--in <path>] [--query '…'] [--source] [--print-sql]
 codemap impact <target> [--direction up|down|both] [--via …] [--depth N] [--in <file>] [--skip-via-base]
 codemap changes [--base <ref>] [--limit <N>] [--json]
 codemap affected [paths…] [--stdin] [--changed-since <ref>] [--test-glob-only] [--no-auto-index] [--json [--with-summary]]
 codemap trace --from <a> --to <b>
-codemap explore <name>… [--depth N] [--kind …] [--budget-chars N]
-codemap node <name>
+codemap explore <name>… [--in <path>] [--depth N] [--kind …] [--budget-chars N]
 ```
 
-These commands, `codemap context`, and `codemap file` / `codemap symbols` build a missing index and update an outdated one before they answer, like `query`. Without an index, `show` and `snippet` by exact name index only the files that contain the name.
+These commands, `codemap context` and `codemap file` build a missing index and update an outdated one before they answer, like `query`. Without an index, `show` by exact name indexes only the files that contain the name.
 
 `terminated_by` says how far to trust the list of `codemap impact`. `exhausted`: nothing was left out. `callers_may_be_missing`: `possible_calls` lists where to look, calls such as `workflowService.delete()` on an object whose class codemap can't tell. `not_everything_checked`: no such call was found, and `not_checked` says what could still hide one, for example a function that is passed on without a call.
 
@@ -162,22 +163,21 @@ Same JSON as MCP / HTTP resources:
 ```bash
 codemap file <path>             # → codemap://files/{path}
 codemap schema                  # → codemap://schema
-codemap symbols <name> [--in <path>]
 ```
 
-## audit / apply / rename / ingest
+## apply / rename / ingest
 
 ```bash
-codemap audit --base <ref> [--json] [--summary] [--format sarif] [--ci]
-codemap audit --baseline <prefix>
 codemap apply <recipe> --params … [--dry-run|--yes] [--force]
 codemap apply <recipe> --yes --until-empty [--max-passes N]
 codemap apply <recipe> --yes --commit "<msg>"
 codemap apply --rows - --yes
 codemap rename <old> <new> [--define-in <file> [--define-line <n>]] [--kind …] [apply flags…]
 codemap ingest-coverage <path> [--runtime] [--json]
-codemap pr-comment <file|->
+codemap pr-comment <report>... [--json]
 ```
+
+`codemap pr-comment` writes one Markdown comment from the output of `codemap changes --json`, `codemap gate --json` or a command with `--format sarif`. `-` reads from stdin. The comment has the reports in the given order and [fits in a GitHub comment](/guides/github-action#length-of-the-comment). `--json` prints `{markdown, is_empty}`: `is_empty` is `true` when the reports say nothing about the change.
 
 ## gate
 
@@ -236,7 +236,10 @@ A gate passes when its row count is at most `max`, which defaults to `0`. The ov
 ## Agents & transports
 
 ```bash
-codemap agents init [--force] [--interactive] [--agent …] [--dir <path>] [--all] [--detect] [--mcp] [--write] [--mcp-invocation <global|auto>]
+codemap agents install [--detect] [--agent <ids>] [--mcp [--print]]
+codemap agents install --dir <folder>
+codemap agents status [--dir <folder>]
+codemap agents uninstall [--dir <folder>]
 codemap skill [<topic> | --full]
 codemap rule
 codemap mcp [--no-watch]
@@ -247,6 +250,6 @@ codemap context [--compact] [--for "<intent>"]
 
 `codemap skill` prints the topic index; `codemap skill <topic>` prints one topic; `codemap skill --full` prints the complete skill. `codemap rule` prints the full rule.
 
-`codemap agents init --mcp --write --mcp-invocation global` writes MCP configs calling a global `codemap` on PATH instead of package-manager resolution; `auto` (default) keeps today's detection. Without `--write` the flag only prints.
+`codemap agents status` exits with code `1` unless everything is there and up to date. `codemap agents install` and `codemap agents uninstall` exit with code `1` when they keep a file as it is, and say why.
 
-Guides: [CLI overview](/guides/cli-overview) · [Apply](/guides/apply) · [Audit & baselines](/guides/audit-baselines) · [Agents & MCP](/guides/agents-mcp). Env: [Env](/reference/env). Formats: [Formats](/reference/formats).
+Guides: [CLI overview](/guides/cli-overview) · [Apply](/guides/apply) · [Saved baselines](/guides/baselines) · [Agents & MCP](/guides/agents-mcp). Env: [Env](/reference/env). Formats: [Formats](/reference/formats).

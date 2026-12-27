@@ -1,6 +1,9 @@
 import { extractCssData } from "../css-parser";
+import { dynamicImportsExtractor } from "../extractors/dynamic-imports";
 import { extractMarkers, extractSuppressions } from "../markers";
 import { extractFileData } from "../parser";
+import { readScriptCode, SCRIPT_PART_KINDS } from "../script-parts";
+import type { ScriptPartKind } from "../script-parts";
 import type { LanguageAdapter, ParsedFilePayload, ParseContext } from "./types";
 
 const TS_JS_EXT = new Set([
@@ -13,6 +16,9 @@ const TS_JS_EXT = new Set([
   ".mjs",
   ".cjs",
 ]);
+
+/** External: a page may end with `return Astro.redirect("/")`. https://docs.astro.build/en/guides/routing/#dynamic-redirects */
+const ASTRO_RETURN = /^A 'return' statement can only be used/;
 
 function parseTsJs(ctx: ParseContext): ParsedFilePayload {
   const data = extractFileData(ctx.absPath, ctx.source, ctx.relPath, {
@@ -65,6 +71,31 @@ function parseCss(ctx: ParseContext): ParsedFilePayload {
   };
 }
 
+function parseScriptParts(
+  kind: ScriptPartKind,
+  ctx: ParseContext,
+): ParsedFilePayload {
+  const { code, lang } = readScriptCode(kind, ctx.source);
+  const data = extractFileData(ctx.absPath, code, ctx.relPath, {
+    captureEditPositions: ctx.captureEditPositions === true,
+    lang,
+    extractors: [dynamicImportsExtractor],
+  });
+  return {
+    ...parseText(ctx),
+    category: "ts",
+    parseErrors: data.parseErrors.filter(
+      ({ message }) => kind !== "astro" || !ASTRO_RETURN.test(message),
+    ),
+    imports: data.imports,
+    importSpecifiers: data.importSpecifiers,
+    exports: data.exports.filter((row) => row.is_re_export === 1),
+    dynamicImports: data.dynamicImports.filter(
+      (row) => row.source_kind === "literal",
+    ),
+  };
+}
+
 function parseText(ctx: ParseContext): ParsedFilePayload {
   return {
     category: "text",
@@ -74,7 +105,7 @@ function parseText(ctx: ParseContext): ParsedFilePayload {
 }
 
 /**
- * Built-in adapters (oxc TS/JS, Lightning CSS, text/markers). Order matters for the first match.
+ * Built-in adapters (oxc TS/JS, Lightning CSS, script parts, text/markers). Order matters for the first match.
  */
 export const BUILTIN_ADAPTERS: readonly LanguageAdapter[] = [
   {
@@ -87,18 +118,14 @@ export const BUILTIN_ADAPTERS: readonly LanguageAdapter[] = [
     extensions: [".css"],
     parse: parseCss,
   },
+  ...SCRIPT_PART_KINDS.map((kind) => ({
+    id: `builtin.${kind}`,
+    extensions: [`.${kind}`],
+    parse: (ctx: ParseContext) => parseScriptParts(kind, ctx),
+  })),
   {
     id: "builtin.text",
-    extensions: [
-      ".md",
-      ".mdx",
-      ".mdc",
-      ".yml",
-      ".yaml",
-      ".txt",
-      ".json",
-      ".sh",
-    ],
+    extensions: [".md", ".mdc", ".yml", ".yaml", ".txt", ".json", ".sh"],
     parse: parseText,
   },
 ];

@@ -43,7 +43,7 @@ Every `templates/recipes/<id>.sql` has **≥1** scenario in `fixtures/golden/sce
 
 **Read→apply (C.6):** `deprecated-symbols`, `find-symbol-references`, `find-jsx-usages`, `find-import-sites` frontmatter `actions[].command` → apply twins; `cmd-query.test.ts` rendered-command cases.
 
-**Input modes:** recipe id (above); `--rows` JSON file; `--until-empty` / `--commit` — all e2e in `cmd-apply.test.ts`. **`define_in`** homonym scope: goldens `rename-preview-homonym-scoped` / `rename-preview-homonym-unscoped` + `cmd-apply.test.ts`; **`codemap rename`** alias: `rename-alias.test.ts` + homonym e2e in `cmd-apply.test.ts`; exact edits in `cmd-rename.test.ts`, refusals and `skipped_uses` in `cmd-rename-report.test.ts`. MCP/HTTP: `apply` / `apply_rows` e2e in `mcp-server.test.ts` and `http-server.test.ts`; transport writes/consent/fixpoint in `tool-handlers.test.ts`.
+**Input modes:** recipe id (above); `--rows` JSON file; `--until-empty` / `--commit` — all e2e in `cmd-apply.test.ts`. **`define_in`** homonym scope: goldens `rename-preview-homonym-scoped` / `rename-preview-homonym-unscoped` + `cmd-apply.test.ts`; **`codemap rename`** alias: `rename-alias.test.ts` + homonym e2e in `cmd-apply.test.ts`; exact edits in `cmd-rename.test.ts`, refusals and `skipped_uses` in `cmd-rename-report.test.ts`. MCP/HTTP: `apply` e2e in `mcp-server.test.ts` and `http-server.test.ts`; transport writes/consent/fixpoint in `tool-handlers.test.ts`.
 
 ---
 
@@ -91,11 +91,11 @@ Codemap development uses **only** the committed bench ([fixtures/README.md](../f
 
 ## Intentionally not in bench goldens
 
-| Surface           | Why                  | Where tested                                                |
-| ----------------- | -------------------- | ----------------------------------------------------------- |
-| `query_baselines` | User/session data    | `db.test.ts`, `audit-worktree.test.ts`, `cmd-audit.test.ts` |
-| `recipe_recency`  | Side effect of query | `recipe-recency.test.ts`, MCP/HTTP query tests              |
-| Proprietary trees | Policy               | Tier B: `test:golden:external` (gitignored goldens)         |
+| Surface           | Why                  | Where tested                                            |
+| ----------------- | -------------------- | ------------------------------------------------------- |
+| `query_baselines` | User/session data    | `db.test.ts`, `cmd-query.test.ts`, `mcp-server.test.ts` |
+| `recipe_recency`  | Side effect of query | `recipe-recency.test.ts`, MCP/HTTP query tests          |
+| Proprietary trees | Policy               | Tier B: `test:golden:external` (gitignored goldens)     |
 
 ---
 

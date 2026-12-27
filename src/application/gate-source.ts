@@ -12,24 +12,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import {
-  basename,
-  dirname,
-  join,
-  posix,
-  relative,
-  resolve,
-  sep,
-} from "node:path";
+import { basename, dirname, join, posix, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { resolveAgentsTemplateDir } from "../agents-template-path";
 import { checkConfig, findConfigFile, loadConfigFile } from "../config";
 import type { CodemapUserConfig, ConfigLocation, GateConfig } from "../config";
 import { canonicalFsPath, isWithinProjectRoot } from "../path-containment";
 import { RENAMED_RECIPES } from "../renames";
 import { findGitTop } from "../repo-paths";
-import { extractCommitFiles } from "./audit-snapshot";
+import { resolveTemplatesDir } from "../templates-path";
+import { extractCommitFiles } from "./commit-files";
 import { readConfigText } from "./config-text";
 import type { GateSource } from "./gate-changes";
 import { missingFilesMessage, runGit } from "./git-tree";
@@ -88,7 +80,7 @@ export async function readBaseSource(
       destRoot: copy,
       indexPath: join(scratch, "index"),
     });
-    if (error !== null) throw new Error(error.replace(/^codemap audit: /, ""));
+    if (error !== null) throw new Error(error);
   };
 
   try {
@@ -223,11 +215,7 @@ const OWN_PACKAGE = "@stainless-code/codemap";
 function linkOwnPackage(dir: string): void {
   const link = join(dir, "node_modules", ...OWN_PACKAGE.split("/"));
   mkdirSync(dirname(link), { recursive: true });
-  symlinkSync(
-    resolve(resolveAgentsTemplateDir(), "..", ".."),
-    link,
-    "junction",
-  );
+  symlinkSync(dirname(resolveTemplatesDir()), link, "junction");
 }
 
 function runConfigFile(file: string, scratch: string, cwd: string): unknown {

@@ -198,8 +198,9 @@ describe("index bounds — symlinks out of the project root", () => {
       expect(show.out).not.toContain("TOPSECRET");
 
       const snippet = await runCli(root, [
-        "snippet",
+        "show",
         "SECRET_OUTSIDE",
+        "--source",
         "--json",
       ]);
       expect(snippet.exitCode).toBe(1);
@@ -214,8 +215,9 @@ describe("index bounds — symlinks out of the project root", () => {
       expect(indexedPaths(root)).not.toContain("link-secret.js");
 
       const afterTargeted = await runCli(root, [
-        "snippet",
+        "show",
         "SECRET_OUTSIDE",
+        "--source",
         "--json",
       ]);
       expect(afterTargeted.exitCode).toBe(1);
@@ -251,8 +253,9 @@ describe("index bounds — symlinks out of the project root", () => {
       const oldShow = await runCli(root, ["show", "OLD_SYMBOL", "--json"]);
       expect(oldShow.exitCode).toBe(1);
       const oldSnippet = await runCli(root, [
-        "snippet",
+        "show",
         "OLD_SYMBOL",
+        "--source",
         "--json",
       ]);
       expect(oldSnippet.exitCode).toBe(1);
@@ -266,8 +269,9 @@ describe("index bounds — symlinks out of the project root", () => {
       expect(outsideShow.exitCode).toBe(1);
       expect(outsideShow.out).not.toContain("TOPSECRET");
       const outsideSnippet = await runCli(root, [
-        "snippet",
+        "show",
         "SECRET_OUTSIDE",
+        "--source",
         "--json",
       ]);
       expect(outsideSnippet.exitCode).toBe(1);
@@ -312,8 +316,9 @@ describe("index bounds — symlinks out of the project root", () => {
       expect(indexedPaths(root)).toEqual(["target.js"]);
 
       const snippet = await runCli(root, [
-        "snippet",
+        "show",
         "SECRET_OUTSIDE",
+        "--source",
         "--json",
       ]);
       expect(snippet.exitCode).toBe(1);
@@ -359,7 +364,7 @@ describe("index bounds — symlinks out of the project root", () => {
   );
 
   it.skipIf(!symlinkCapable)(
-    "does not read a replaced file through its outside link in snippet",
+    "does not read a replaced file through its outside link in show --source",
     async () => {
       const root = project("bounds-reread");
       initRepo(root);
@@ -378,7 +383,12 @@ describe("index bounds — symlinks out of the project root", () => {
       unlinkSync(join(root, "module.js"));
       symlinkSync(secret, join(root, "module.js"));
 
-      const snippet = await runCli(root, ["snippet", "OLD_SYMBOL", "--json"]);
+      const snippet = await runCli(root, [
+        "show",
+        "OLD_SYMBOL",
+        "--source",
+        "--json",
+      ]);
       expect(snippet.exitCode).toBe(0);
       expect(snippet.out).not.toContain("TOPSECRET");
       expect(snippet.out).toContain('"missing":true');
@@ -570,8 +580,8 @@ describe("index bounds — symlinks out of the project root", () => {
       try {
         const snippet = parse(
           await client.callTool({
-            name: "snippet",
-            arguments: { name: "SECRET_OUTSIDE" },
+            name: "show",
+            arguments: { name: "SECRET_OUTSIDE", source: true },
           }),
         );
         expect(snippet.matches ?? []).toEqual([]);
@@ -610,11 +620,11 @@ describe("index bounds — symlinks out of the project root", () => {
       }
       try {
         const response = await fetch(
-          `http://127.0.0.1:${addr.port}/tool/snippet`,
+          `http://127.0.0.1:${addr.port}/tool/show`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: "SECRET_OUTSIDE" }),
+            body: JSON.stringify({ name: "SECRET_OUTSIDE", source: true }),
           },
         );
         const body = (await response.json()) as {
@@ -788,9 +798,9 @@ describe("index bounds — --files coverage", () => {
   }, 120_000);
 });
 
-describe("index bounds — audit concurrency and print-plan", () => {
-  it("runs two concurrent audit --base commands on a cold cache", async () => {
-    const root = project("bounds-audit");
+describe("index bounds — two base indexes at once and print-plan", () => {
+  it("runs two concurrent changes --base commands on a cold cache", async () => {
+    const root = project("bounds-base");
     initRepo(root);
     write(root, "a.js", "export const a = 1;\n");
     commitAll(root, "one");
@@ -805,18 +815,15 @@ describe("index bounds — audit concurrency and print-plan", () => {
     });
 
     const [first, second] = await Promise.all([
-      runCli(root, ["audit", "--base", "HEAD~2", "--json"]),
-      runCli(root, ["audit", "--base", "HEAD~2", "--json"]),
+      runCli(root, ["changes", "--base", "HEAD~2", "--json"]),
+      runCli(root, ["changes", "--base", "HEAD~2", "--json"]),
     ]);
     for (const result of [first, second]) {
       expect(result.exitCode).toBe(0);
       expect(result.err).not.toContain("Index already running");
-      const payload = json(result) as {
-        error?: string;
-        deltas?: { files?: unknown };
-      };
-      expect(payload.error).toBeUndefined();
-      expect(payload.deltas?.files).toBeDefined();
+      expect(json(result)).toMatchObject({
+        declarations: { changed: 0, added: 2, removed: 0 },
+      });
     }
   }, 120_000);
 

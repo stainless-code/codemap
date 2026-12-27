@@ -1,24 +1,16 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { resolveAgentsTemplateDir } from "../agents-template-path";
-import { createTables } from "../db";
+import { createTables, HITS_DDL } from "../db";
 import { openCodemapDatabase } from "../sqlite-db";
+import { resolveTemplatesDir } from "../templates-path";
 import { listQueryRecipeCatalog } from "./query-recipes";
 import { stripSurroundingQuotes } from "./recipes-loader";
 
 export type AgentContentKind = "skill" | "rule";
 
-/**
- * Bump when the shape of the pointer files in
- * `templates/agents/{rules/codemap,skills/codemap/SKILL}.md` changes
- * (frontmatter schema, fetch instructions, etc.) — not when the
- * content served by `codemap skill` / `codemap rule` changes.
- */
-export const EXPECTED_POINTER_VERSION = 2;
-
 export function resolveAgentContentDir(): string {
-  return join(resolveAgentsTemplateDir(), "..", "agent-content");
+  return join(resolveTemplatesDir(), "agent-content");
 }
 
 export function readMcpInstructions(): string {
@@ -217,39 +209,6 @@ function renderRecipesSection(): string {
   return lines.join("\n");
 }
 
-export interface PointerStatus {
-  path: string;
-  presentVersion: number;
-}
-
-const POINTER_VERSION_RE = /<!--\s*codemap-pointer-version:\s*(\d+)\s*-->/;
-
-function scanPointer(path: string): PointerStatus | undefined {
-  if (!existsSync(path)) return undefined;
-  const text = readFileSync(path, "utf8");
-  const match = text.match(POINTER_VERSION_RE);
-  return match ? { path, presentVersion: Number(match[1]) } : undefined;
-}
-
-export function checkConsumerPointers(root: string): PointerStatus[] {
-  const candidates = [
-    join(root, ".agents", "skills", "codemap", "SKILL.md"),
-    join(root, ".agents", "rules", "codemap.md"),
-  ];
-  return candidates
-    .map(scanPointer)
-    .filter((s): s is PointerStatus => s !== undefined);
-}
-
-export function maybeWarnStalePointers(root: string): void {
-  for (const s of checkConsumerPointers(root)) {
-    if (s.presentVersion >= EXPECTED_POINTER_VERSION) continue;
-    console.error(
-      `codemap: ${s.path} pointer protocol v${s.presentVersion} != expected v${EXPECTED_POINTER_VERSION}. Re-run \`codemap agents init --force\` to refresh.`,
-    );
-  }
-}
-
 let schemaSectionCache: string | undefined;
 
 function renderSchemaSection(): string {
@@ -266,11 +225,12 @@ function renderSchemaSection(): string {
   } finally {
     db.close();
   }
+  rows.push({ name: "hits", sql: HITS_DDL });
   const lines: string[] = [];
   lines.push("## Schema reference (auto-generated)");
   lines.push("");
   lines.push(
-    "Every table in `.codemap/index.db`. Sourced from the live `createTables()` DDL in `src/db.ts`; rendered at assembly time (`codemap skill --full` / `codemap skill <topic>` every call; MCP/HTTP skill resources memoize per server process).",
+    "Every table in `.codemap/index.db`, and last the temporary table `hits`. Sourced from the live `createTables()` DDL in `src/db.ts`; rendered at assembly time (`codemap skill --full` / `codemap skill <topic>` every call; MCP/HTTP skill resources memoize per server process).",
   );
   lines.push("");
   for (const r of rows) {

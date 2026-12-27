@@ -53,12 +53,12 @@ it("is byte for byte the same after each command", () => {
     ["query", "--recipe", "fan-in", "--print-plan"],
     ["query", "--recipe", "unused-imports"],
     ["show", "used"],
-    ["snippet", "used"],
+    ["show", "used", "--source"],
     ["impact", "used"],
     ["affected", "src/a.ts"],
     ["context"],
     ["changes"],
-    ["audit", "--base", "HEAD"],
+    ["query", "-r", "fan-in", "--base", "HEAD"],
     ["gate"],
     ["gate", "--base", "HEAD"],
     ["gate", "--init"],
@@ -80,7 +80,7 @@ it("may name a JSON schema for the editor", () => {
 
 it("warns once about a removed setting that the base commit has too", () => {
   const root = project({ [JSON_FILE]: '{ "synthesis": {} }' });
-  const { code, err } = run(root, "audit", "--base", "HEAD");
+  const { code, err } = run(root, "gate", "--base", "HEAD");
   expect(code).toBe(0);
   expect(err.match(/"synthesis" has no effect/g)).toHaveLength(1);
 });
@@ -136,7 +136,7 @@ describe("a key at the base commit that isn't a setting", () => {
         `${where}: "${key}" is not a setting, so it has no effect.`,
       );
     }
-    for (const args of [["changes"], ["audit"], ["query", "-r", "fan-in"]]) {
+    for (const args of [["changes"], ["query", "-r", "fan-in"]]) {
       expect(run(root, ...args, "--base", "main")).toMatchObject({ code: 0 });
     }
   });

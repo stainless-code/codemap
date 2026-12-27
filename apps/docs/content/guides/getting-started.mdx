@@ -106,9 +106,9 @@ codemap show createCodemap --json
 ## Wire agents (optional)
 
 ```bash
-codemap agents init --mcp --write
+codemap agents install --detect --mcp
 ```
 
-That scaffolds thin pointer rules/skills under `.agents/` and writes PM-aware MCP config (`npx`, `pnpm exec`, `bunx`, …). Plain `--mcp` only prints the config; `--write` writes it. Content is served live: `codemap skill` prints a topic index, `codemap skill <topic>` prints one topic, `codemap skill --full` prints the full skill, and `codemap rule` prints the rule — same for MCP resources `codemap://skill` / `codemap://skill/<topic>` / `codemap://skill/full` and `codemap://rule`. Updating the package refreshes what agents see.
+That writes one small skill and an MCP entry for each tool that is set up in the project. The skill tells the agent to run `codemap skill`, which prints a topic index; `codemap skill <topic>` prints one topic. The text comes from the installed package, so an update refreshes what agents see. `codemap agents uninstall` takes it all out again.
 
 Next: [CLI overview](/guides/cli-overview) · [Agents & MCP](/guides/agents-mcp) · [Recipes](/recipes).

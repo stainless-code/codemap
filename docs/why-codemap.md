@@ -18,7 +18,7 @@ This burns context window, wastes tokens, slows response time, and produces less
 Codemap is intentionally narrow. Pick the right tool for each question:
 
 - **Text over several lines, binary files, replacing text** — `ripgrep` or your IDE search. **Reach for codemap** when you want a text and the function around it — `codemap search`. Opt-in FTS5 (`--with-fts` / `fts5: true`) ships a `source_fts` virtual table for body matches that JOIN with `symbols` / `coverage` / `markers`.
-- **In-editor types / refactor / hover** — `tsserver` and the LSP your editor wires up. **Reach for codemap** for read-side blast-radius questions — `codemap show` / `snippet` / `impact` ship as CLI / MCP / HTTP verbs.
+- **In-editor types / refactor / hover** — `tsserver` and the LSP your editor wires up. **Reach for codemap** for read-side blast-radius questions — `codemap show` / `impact` ship as CLI / MCP / HTTP verbs.
 - **Verdict-shaped lints** (severity levels, suppression comments, autofix suggestions) — `knip` / `jscpd` / `eslint --fix`. **Reach for codemap** when you want predicate-as-API analysis you compose yourself — `query --recipe exported-functions-without-callers` / `exports-by-coverage` / `visibility-tags` / `find-barrel-files` / `deprecated-symbols`. SQL is the API; verdicts are an output mode of recipes (e.g. `--format sarif` / `annotations`), never a primitive. **`codemap apply`** executes explicit diff rows you provide — it does not invent fixes like ESLint autofix does.
 - **Semantic / embedding search** — an embedding index (different product class). **Reach for codemap** for structural facts; we don't ship LLM-in-the-box.
 - **Whole-file reading** — your editor / `Read` tool. Codemap returns paths, line ranges, signatures; the agent still reads the snippets it needs.
@@ -34,7 +34,7 @@ A pre-built SQLite index (`.codemap/index.db`) that extracts and structures code
 
 ## Bundled CLI recipes
 
-**Shipped SQL** for fan-out, fan-in, index stats, markers, components, etc. — **`codemap query --recipe`**, **`--json`**, **`codemap recipes --json`**, **`--print-sql`**, and examples: [README.md § CLI](../README.md#cli) (canonical). Bundled agent templates default examples to **`codemap query --json`**. Agent-oriented SQL and schema: bundled [**`SKILL.md`**](../.agents/skills/codemap/SKILL.md) (this repo) / **`codemap agents init`** templates for consumers.
+**Shipped SQL** for fan-out, fan-in, index stats, markers, components, etc. — **`codemap query --recipe`**, **`--json`**, **`codemap recipes --json`**, **`--print-sql`**, and examples: [README.md § CLI](../README.md#cli) (canonical). The examples for agents default to **`codemap query --json`**. Agent-oriented SQL and schema: **`codemap skill`**, which the skill of **`codemap agents install`** points to.
 
 ## Speed Gains
 
@@ -131,7 +131,7 @@ Several tools pre-index repos for AI agents (tree-sitter or AST parsers → SQLi
 | Query API        | **SQL + recipes** (predicate-as-API)            | Pre-baked MCP graph verbs or GraphRAG → Cypher                 |
 | Semantic layer   | **Pure structural** — no LLM in the box         | Task-context bundling or NL Q&A over the index                 |
 | Extraction depth | **JS/TS/CSS-ecosystem** via oxc + Lightning CSS | Broader language count; often shallower per-language substrate |
-| CI substrate     | SARIF, audit, baselines, GitHub Action          | Usually absent                                                 |
+| CI substrate     | SARIF, gates, baselines, GitHub Action          | Usually absent                                                 |
 
 | Scenario                                            | Reach for                                               |
 | --------------------------------------------------- | ------------------------------------------------------- |

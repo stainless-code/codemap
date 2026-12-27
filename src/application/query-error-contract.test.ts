@@ -149,7 +149,7 @@ for (const c of cases) {
     if (!c.built) {
       initCodemap(resolveCodemapConfig(root, { autoIndex: false }));
     }
-    const result = c.built ? tool() : await withPreparedQuery(tool);
+    const result = await (c.built ? tool() : withPreparedQuery(tool));
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toBe(payload.error);
   });
@@ -186,7 +186,7 @@ it("sends an index built before rule packs to `codemap` instead of `codemap sche
   expect(payload.error).toContain("Run `codemap` to rebuild the index");
   expect(payload.error).not.toContain("codemap schema");
 
-  const result = handleQueryRecipe({ recipe: "rule-violations" }, root);
+  const result = await handleQueryRecipe({ recipe: "rule-violations" }, root);
   expect(result.ok).toBe(false);
   if (!result.ok) expect(result.error).toBe(payload.error);
 });
@@ -204,15 +204,15 @@ for (const sql of [
   "SELECT 1 AS `a;b`",
   "SELECT 1; -- comment\rstill a comment",
 ]) {
-  it(`allows one SQLite statement: ${sql}`, () => {
-    expect(handleQuery({ sql }, root).ok).toBe(true);
+  it(`allows one SQLite statement: ${sql}`, async () => {
+    expect((await handleQuery({ sql }, root)).ok).toBe(true);
   });
 }
 
-it("allows a ;-containing $name(...) parameter token", () => {
-  expect(handleQuery({ sql: "SELECT $value(a;b) AS result" }, root).ok).toBe(
-    true,
-  );
+it("allows a ;-containing $name(...) parameter token", async () => {
+  expect(
+    (await handleQuery({ sql: "SELECT $value(a;b) AS result" }, root)).ok,
+  ).toBe(true);
 });
 
 for (const sql of [
@@ -221,8 +221,8 @@ for (const sql of [
   "SELECT 'a;b'; SELECT 2",
   "SELECT $value(a;b); SELECT 2",
 ]) {
-  it(`rejects a second statement: ${sql}`, () => {
-    const result = handleQuery({ sql }, root);
+  it(`rejects a second statement: ${sql}`, async () => {
+    const result = await handleQuery({ sql }, root);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain("query_batch");
   });

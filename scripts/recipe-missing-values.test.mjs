@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { createCodemap } from "../src/api.ts";
-import { closeDb, openDb } from "../src/db.ts";
+import { closeDb, HITS_DDL, openDb } from "../src/db.ts";
 import { isolatedMinimalFixture } from "../src/test-helpers/minimal-fixture.ts";
 import { resolveGoldenQuery } from "./query-golden/resolve-golden-query.ts";
 
@@ -107,6 +107,8 @@ beforeAll(async () => {
   const codemap = await createCodemap({ root });
   await codemap.index({ mode: "full", quiet: true });
   db = openDb();
+  db.run(HITS_DDL);
+  db.run("INSERT INTO hits VALUES ('a.ts', 1, 0, 'x', 'code', NULL, NULL)");
   measures = numbersThatCanBeMissing();
   someNames = new Set(
     db

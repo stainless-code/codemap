@@ -28,7 +28,7 @@ codemap recipes --json               # canonical list of every bundled + project
 
 **Dead-code evidence:** `exported-functions-without-callers` rows carry **`coverage_pct`** (0 = the measured tests never ran it, null = not measured) and **`is_entry_file`** (something loads the file without an import: a framework, or what `entryFiles` in the config names). This recipe and `unimported-exports` add a message when the list is cut, or unsafe because it can name code that is in use (stderr, MCP `@codemap/warning`, HTTP `X-Codemap-Warning`).
 
-**Audit attribution:** `codemap audit --base <ref>` (and MCP/HTTP `audit` with `base`) tags each `added` row with **`attribution: introduced | inherited`** — branch-new vs pre-existing at merge base. Filter actionable PR deltas with `jq '.deltas.deprecated.added[] | select(.attribution == "introduced")'`.
+**Limits for a pull request:** `codemap gate --base <ref> --json` lists the rows of a gate with `"scope": "introduced"` that weren't there at the merge base.
 
 ## Trigger patterns
 
@@ -75,27 +75,27 @@ If the question matches any of these, use the index instead of grepping:
 | "Which files does a change reach most from?"                 | `--recipe fan-in --params without_barrels=true` (importers per file, with measured `coverage_pct`)                                                                       |
 | "What's complex and barely tested?"                          | `--recipe symbols-by-crap-score --params min_crap=0,min_complexity=10,max_coverage=50` (needs `ingest-coverage`)                                                         |
 | "What's cognitively complex (nesting-heavy)?"                | `--recipe functions-by-cognitive-complexity` (default `min_score=15`; `--params min_score=20` to tighten)                                                                |
-| "Structurally duplicate function bodies?"                    | `--recipe duplicates` (rename-insensitive `body_hash`; open a body with `snippet`)                                                                                       |
+| "Structurally duplicate function bodies?"                    | `--recipe duplicates` (rename-insensitive `body_hash`; read a body with `codemap show <name> --source`)                                                                  |
 | "What files churn often AND are complex?"                    | `--recipe churn-complexity` (or `--params by_symbol=true`; without Git: `churn.file` in the config; alias `most-imported` → `fan-in`)                                    |
 
 ## Quick reference queries
 
-| I need to...                       | Query                                                                                                                                                                              |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Find a symbol (fast tier)          | `codemap show <name>` or lone `codemap show --query 'name:Token'` (no `%` wildcard; optional `--kind` / `--in` stay fast); MCP: `show` / `snippet` (`name`, optional `kind`, `in`) |
-| Field-qualified search (slow tier) | `codemap show --query 'kind:function name:Auth path:src/'` or `name:` with `%` as wildcard; MCP: `show` / `snippet` with `query` (+ `with_fts` for free text)                      |
-| Call path / neighborhood           | `codemap trace` / `explore` / `node` (or MCP twins; recipe: `call-path`)                                                                                                           |
-| Affected tests                     | `codemap affected --json` or MCP `affected`                                                                                                                                        |
-| Find a symbol (fuzzy)              | `SELECT name, kind, file_path, line_start FROM symbols WHERE name LIKE '%...%'`                                                                                                    |
-| Symbol docs                        | `SELECT name, signature, doc_comment FROM symbols WHERE name = '...'`                                                                                                              |
-| Who imports this file?             | `SELECT DISTINCT from_path FROM dependencies WHERE to_path LIKE '%...'`                                                                                                            |
-| What does this depend on?          | `SELECT DISTINCT to_path FROM dependencies WHERE from_path LIKE '%...'`                                                                                                            |
-| Who calls X?                       | `SELECT DISTINCT caller_name, file_path FROM calls WHERE callee_name = '...' AND (provenance IS NULL OR provenance = 'ast') AND callee_resolution_kind IS NOT 'library'`           |
-| Component info                     | `SELECT name, props_type, hooks_used FROM components WHERE name = '...'`                                                                                                           |
-| TODOs in a file                    | `SELECT line_number, content FROM markers WHERE file_path LIKE '%...' AND kind = 'TODO'`                                                                                           |
-| Deprecated symbols                 | `SELECT name, kind, file_path FROM symbols WHERE doc_comment LIKE '%@deprecated%'`                                                                                                 |
-| Symbol coverage                    | `SELECT name, hit_statements, total_statements, coverage_pct FROM coverage WHERE file_path = '...'`                                                                                |
-| Exports nobody calls               | `codemap query --json --recipe exported-functions-without-callers`                                                                                                                 |
+| I need to...                       | Query                                                                                                                                                                                                             |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Find a symbol (fast tier)          | `codemap show <name>` or lone `codemap show --query 'name:Token'` (no `%` wildcard; optional `--kind` / `--in` stay fast); MCP: `show` (`name`, optional `kind`, `in`). `--source` / `source: true` adds the code |
+| Field-qualified search (slow tier) | `codemap show --query 'kind:function name:Auth path:src/'` or `name:` with `%` as wildcard; MCP: `show` with `query` (+ `with_fts` for free text)                                                                 |
+| Call path / neighborhood           | `codemap trace` / `explore` (or MCP twins; recipe: `call-path`)                                                                                                                                                   |
+| Affected tests                     | `codemap affected --json` or MCP `affected`                                                                                                                                                                       |
+| Find a symbol (fuzzy)              | `SELECT name, kind, file_path, line_start FROM symbols WHERE name LIKE '%...%'`                                                                                                                                   |
+| Symbol docs                        | `SELECT name, signature, doc_comment FROM symbols WHERE name = '...'`                                                                                                                                             |
+| Who imports this file?             | `SELECT DISTINCT from_path FROM dependencies WHERE to_path LIKE '%...'`                                                                                                                                           |
+| What does this depend on?          | `SELECT DISTINCT to_path FROM dependencies WHERE from_path LIKE '%...'`                                                                                                                                           |
+| Who calls X?                       | `SELECT DISTINCT caller_name, file_path FROM calls WHERE callee_name = '...' AND (provenance IS NULL OR provenance = 'ast') AND callee_resolution_kind IS NOT 'library'`                                          |
+| Component info                     | `SELECT name, props_type, hooks_used FROM components WHERE name = '...'`                                                                                                                                          |
+| TODOs in a file                    | `SELECT line_number, content FROM markers WHERE file_path LIKE '%...' AND kind = 'TODO'`                                                                                                                          |
+| Deprecated symbols                 | `SELECT name, kind, file_path FROM symbols WHERE doc_comment LIKE '%@deprecated%'`                                                                                                                                |
+| Symbol coverage                    | `SELECT name, hit_statements, total_statements, coverage_pct FROM coverage WHERE file_path = '...'`                                                                                                               |
+| Exports nobody calls               | `codemap query --json --recipe exported-functions-without-callers`                                                                                                                                                |
 
 ## When Grep / Read IS appropriate
 
@@ -115,12 +115,10 @@ codemap --full                                       # after rebase, branch swit
 
 ## Full reference
 
-This rule covers priming. For the full CLI / recipes / schema DDL / MCP + HTTP / audit / apply / baseline reference, fetch the skill:
+This rule covers priming. For the full CLI / recipes / schema DDL / MCP + HTTP / gates / apply / baseline reference, fetch the skill:
 
 - **CLI:** `codemap skill` → topic index; `codemap skill <topic>` → one topic; `codemap skill --full` → full markdown
 - **MCP:** read resource `codemap://skill` → topic index (`codemap://skill/<topic>` per topic, `codemap://skill/full` for the full skill)
 - **HTTP:** `GET /resources/{encoded-uri}` against `codemap serve`
 
-This rule itself is also served live: **`codemap rule`** / **`codemap://rule`** / the HTTP equivalent. The on-disk `.agents/rules/codemap.md` and `.agents/skills/codemap/SKILL.md` are thin pointers — `bun update @stainless-code/codemap` auto-refreshes the served content without re-running `agents init`.
-
-<!-- codemap-pointer-version: 2 -->
+This rule itself is also served live: **`codemap rule`** / **`codemap://rule`** / the HTTP equivalent. The skill file that `codemap agents install` writes only points here, so `bun update @stainless-code/codemap` refreshes the served content without running it again.

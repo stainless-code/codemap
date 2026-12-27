@@ -124,6 +124,14 @@ async function settled(): Promise<void> {
   }
 }
 
+// External: macOS reports the root folder itself under its own name. Windows can
+// report a change without a name: then the whole project ("") is checked.
+function needlessChanges(): string[] {
+  const harmless = [basename(root)];
+  if (process.platform === "win32") harmless.push("");
+  return batches.flat().filter((path) => !harmless.includes(path));
+}
+
 function indexed(): Record<string, string> {
   const db = openDb();
   try {
@@ -277,13 +285,7 @@ describe("changes that need no work", () => {
     git("add", "src");
     write("README.txt", "1");
     await settled();
-    // macOS reports the root folder itself under its own name. Windows can lose
-    // events in a burst like this: then the whole project ("") is checked.
-    const harmless = [basename(root)];
-    if (process.platform === "win32") harmless.push("");
-    expect(batches.flat().filter((path) => !harmless.includes(path))).toEqual(
-      [],
-    );
+    expect(needlessChanges()).toEqual([]);
     expect(indexed()).toMatchObject(START);
     const ignored = /^(?:node_modules|generated)\//;
     expect(Object.keys(indexed()).filter((path) => ignored.test(path))).toEqual(
@@ -433,7 +435,7 @@ describe("files that Git ignores", () => {
     batches = [];
     git("commit", "-qm", "two");
     await settled();
-    expect(batches).toEqual([]);
+    expect(needlessChanges()).toEqual([]);
     expect(
       await after(() => write("dist/first.ts", "export const second = 1;\n")),
     ).toEqual({ ...added, "dist/first.ts": "second" });

@@ -40,7 +40,6 @@ export const MCP_TOOL_ANNOTATIONS = {
   },
   context: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   show: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
-  snippet: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   impact: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   affected: {
     readOnlyHint: true,
@@ -54,9 +53,7 @@ export const MCP_TOOL_ANNOTATIONS = {
   },
   trace: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   explore: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
-  node: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   gate: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
-  audit: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   list_baselines: {
     readOnlyHint: true,
     destructiveHint: false,
@@ -82,17 +79,13 @@ export const MCP_TOOL_ANNOTATIONS = {
     destructiveHint: true,
     idempotentHint: false,
   },
-  apply_rows: {
-    readOnlyHint: false,
-    destructiveHint: true,
-    idempotentHint: false,
-  },
   decision_surface: {
     readOnlyHint: true,
     destructiveHint: false,
     idempotentHint: true,
   },
   verify: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+  search: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
 } satisfies Record<McpToolName, ToolAnnotations>;
 
 export function getMcpToolAnnotations(

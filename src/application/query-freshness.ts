@@ -120,7 +120,7 @@ async function readWatchedIndex<T>(
   return early.value ?? answer();
 }
 
-export function isWatchedIndexCurrent(): Promise<boolean> {
+function isWatchedIndexCurrent(): Promise<boolean> {
   return withinIndexWait(async () => {
     if (!isBeforeFirstIndexRun() && !(await catchUpWithDisk())) return false;
     await settleWatcher();

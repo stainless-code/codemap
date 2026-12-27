@@ -33,6 +33,7 @@ import {
   isLoopbackHost,
   normalizeServeBindHost,
 } from "./serve-bind-policy";
+import { runServerCall } from "./server-call";
 import {
   INDEX_RETRY_AFTER_SECONDS,
   beforeFirstIndexRun,
@@ -47,8 +48,6 @@ import {
   withAnyIndex,
   indexErrorStatus,
   applyArgsSchema,
-  applyRowsArgsSchema,
-  auditArgsSchema,
   changesArgsSchema,
   gateArgsSchema,
   contextArgsSchema,
@@ -59,8 +58,6 @@ import {
   dropBaselineArgsSchema,
   exploreArgsSchema,
   handleApply,
-  handleApplyRows,
-  handleAudit,
   handleChanges,
   handleAffected,
   handleContext,
@@ -68,7 +65,6 @@ import {
   handleIngestCoverage,
   handleExplore,
   handleImpact,
-  handleNode,
   handleTrace,
   handleListBaselines,
   handleQuery,
@@ -77,19 +73,18 @@ import {
   handleQueryBatch,
   answerPreparedRecipe,
   handleSaveBaseline,
+  handleSearch,
   handleShow,
-  handleSnippet,
   impactArgsSchema,
   ingestCoverageArgsSchema,
-  nodeArgsSchema,
   traceArgsSchema,
   listBaselinesArgsSchema,
   queryArgsSchema,
   queryBatchArgsSchema,
   queryRecipeArgsSchema,
   saveBaselineArgsSchema,
+  searchArgsSchema,
   showArgsSchema,
-  snippetArgsSchema,
 } from "./tool-handlers";
 import type { PreparedToolResult } from "./tool-handlers";
 import {
@@ -320,11 +315,12 @@ async function dispatchRequest(
       );
     }
     if (payload === undefined) {
+      const removed = removedMessage(uri.replace(/^codemap:\/\/|\/.*$/g, ""));
       return writeJson(
         res,
         404,
         {
-          error: `codemap serve: unknown resource "${uri}". GET /resources for the catalog.`,
+          error: `codemap serve: ${removed ?? `unknown resource "${uri}".`} GET /resources for the catalog.`,
         },
         opts.version,
       );
@@ -348,7 +344,11 @@ async function dispatchRequest(
         opts.version,
       );
     }
-    return dispatchTool(req, res, name as McpToolName, opts);
+    const call = new AbortController();
+    res.once("close", () => call.abort());
+    return runServerCall(call.signal, () =>
+      dispatchTool(req, res, name as McpToolName, opts),
+    );
   }
 
   return writeJson(
@@ -532,12 +532,6 @@ async function dispatchTool(
       result = await withPreparedGate(r.value);
       break;
     }
-    case "audit": {
-      const r = validate(auditArgsSchema, args, "audit");
-      if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = await handleAudit(r.value);
-      break;
-    }
     case "context": {
       const r = validate(contextArgsSchema, args, "context");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
@@ -548,12 +542,6 @@ async function dispatchTool(
       const r = validate(showArgsSchema, args, "show");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
       result = await handleShow(r.value, opts.root);
-      break;
-    }
-    case "snippet": {
-      const r = validate(snippetArgsSchema, args, "snippet");
-      if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = await handleSnippet(r.value, opts.root);
       break;
     }
     case "impact": {
@@ -586,22 +574,10 @@ async function dispatchTool(
       result = await handleExplore(r.value, opts.root);
       break;
     }
-    case "node": {
-      const r = validate(nodeArgsSchema, args, "node");
-      if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = await handleNode(r.value, opts.root);
-      break;
-    }
     case "apply": {
       const r = validate(applyArgsSchema, args, "apply");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
       result = await handleApply(r.value, opts.root);
-      break;
-    }
-    case "apply_rows": {
-      const r = validate(applyRowsArgsSchema, args, "apply_rows");
-      if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = await handleApplyRows(r.value, opts.root);
       break;
     }
     case "save_baseline": {
@@ -632,6 +608,12 @@ async function dispatchTool(
       result = await withAnyIndex("ingest_coverage", () =>
         handleIngestCoverage(r.value, opts.root),
       );
+      break;
+    }
+    case "search": {
+      const r = validate(searchArgsSchema, args, "search");
+      if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
+      result = await handleSearch(r.value);
       break;
     }
     default: {

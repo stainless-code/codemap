@@ -1,14 +1,10 @@
-/**
- * Shared composers for MCP/HTTP `trace`, `explore`, and `node`: the bundled
- * `call-path` recipe or the walk of `impact`, plus `show` / snippet reads.
- */
-
 import type { CodemapDatabase } from "../db";
 import { closeDb, openDb, openReadonlyDb } from "../db";
 import { findWalkedImpact } from "./impact-engine";
 import type { ImpactNode } from "./impact-engine";
 import {
   applySourceCharBudget,
+  cutToJsonLength,
   resolveEffectiveAnswerBudget,
   resolveEffectiveSnippetBudget,
   takeWithinBudget,
@@ -25,12 +21,8 @@ import {
   graphEmptyWarning,
   readResolutionCoverage,
 } from "./resolution-coverage";
-import {
-  buildShowResult,
-  buildSnippetResult,
-  findSymbolsByName,
-} from "./show-engine";
-import type { ShowResult, SnippetMatch, SymbolMatch } from "./show-engine";
+import { findSymbolsByName, withSource } from "./show-engine";
+import type { SnippetMatch, SymbolMatch } from "./show-engine";
 
 export type TraceFailureKind = "param" | "query" | "internal";
 
@@ -159,19 +151,6 @@ function isCallHopSnippetEligible(hop: CallPathHop): boolean {
   return hop.via !== "dependencies";
 }
 
-function snippetsForSymbolMatches(opts: {
-  db: CodemapDatabase;
-  matches: SymbolMatch[];
-  projectRoot: string;
-}): SnippetMatch[] {
-  if (opts.matches.length === 0) return [];
-  return buildSnippetResult({
-    db: opts.db,
-    matches: opts.matches,
-    projectRoot: opts.projectRoot,
-  }).matches;
-}
-
 function lookupSymbolInFile(
   db: CodemapDatabase,
   name: string,
@@ -262,7 +241,7 @@ function traceSnippetsSkippedReason(
 ): string | undefined {
   if (path.length === 0 || snippetCount > 0) return undefined;
   if (path.every((hop) => !isCallHopSnippetEligible(hop))) {
-    return "Path uses file-level dependency hops; use query_recipe call-path rows with show/snippet per hop.";
+    return "Path uses file-level dependency hops; use query_recipe call-path rows with `show` and `source` per hop.";
   }
   return "No indexed symbol definitions matched hop names; path rows are still valid.";
 }
@@ -318,11 +297,7 @@ export function composeTraceResult(opts: {
         matches.push(match);
       }
     }
-    const allSnippets = snippetsForSymbolMatches({
-      db,
-      matches,
-      projectRoot: opts.root,
-    });
+    const allSnippets = withSource(db, matches, opts.root);
     const budgeted = applySourceCharBudget(allSnippets, budget);
     const snippetsSkippedReason = traceSnippetsSkippedReason(
       opts.path,
@@ -494,51 +469,44 @@ function shorten(signature: string): string {
     : signature;
 }
 
-/** Source of the neighbours that have a definition, each definition once. */
-function snippetsForNeighbours(
+function definitionsOf(
   db: CodemapDatabase,
-  projectRoot: string,
-  center: readonly SymbolMatch[],
   neighbours: readonly Neighbour[],
-): SnippetMatch[] {
-  const matches = new Map<string, SymbolMatch>();
-  const add = (match: SymbolMatch) => {
-    const key = `${symbolKey(match.name, match.file_path)}\0${match.line_start}`;
-    if (!matches.has(key)) matches.set(key, match);
-  };
-  center.forEach(add);
-  for (const neighbour of neighbours) {
-    const { name, kind, file_path, line_start } = neighbour;
-    if (name === undefined || kind === undefined) continue;
-    if (line_start === undefined) continue;
+): SymbolMatch[] {
+  return neighbours.flatMap(({ name, kind, file_path, line_start }) => {
+    if (name === undefined || kind === undefined) return [];
     const match = findSymbolsByName(db, {
       name,
       kind,
       inPath: file_path,
     }).find((found) => found.line_start === line_start);
-    if (match) add(match);
-  }
-  return snippetsForSymbolMatches({
-    db,
-    matches: [...matches.values()],
-    projectRoot,
+    return match === undefined ? [] : [match];
   });
 }
 
-/** Whole snippets that fit; the first one is cut when it doesn't. */
-function takeSnippets(
-  snippets: SnippetMatch[],
-  budget: number,
-): SnippetMatch[] {
-  const { items, chars } = takeWithinBudget(snippets, budget);
-  const [first] = items;
-  if (first === undefined || chars <= budget) return items;
-  const overhead = chars - (first.source?.length ?? 0);
-  return applySourceCharBudget([first], Math.max(1, budget - overhead)).items;
+function uniqueDefinitions(matches: readonly SymbolMatch[]): SymbolMatch[] {
+  const byPlace = new Map<string, SymbolMatch>();
+  for (const match of matches) {
+    const key = `${symbolKey(match.name, match.file_path)}\0${match.line_start}`;
+    if (!byPlace.has(key)) byPlace.set(key, match);
+  }
+  return [...byPlace.values()];
+}
+
+function takeSnippets(snippets: SnippetMatch[], room: number): SnippetMatch[] {
+  const [first, ...others] = snippets;
+  if (first?.source === undefined || JSON.stringify(first).length < room) {
+    return takeWithinBudget(snippets, room).items;
+  }
+  const cut = { ...first, source: "", source_truncated: true };
+  const roomForFirst = room / 2 - JSON.stringify(cut).length;
+  cut.source = cutToJsonLength(first.source, roomForFirst);
+  if (cut.source === "") return [];
+  return takeWithinBudget([cut, ...others], room).items;
 }
 
 interface CutList {
-  key: "center" | "rows" | "files" | "snippets";
+  key: "rows" | "files" | "snippets";
   shown: number;
   total: number;
   /** The total is only what the walk counted before it stopped. */
@@ -547,7 +515,6 @@ interface CutList {
 }
 
 export interface NeighbourTruncation {
-  center?: true;
   rows?: true;
   files?: true;
   snippets?: true;
@@ -584,6 +551,7 @@ export interface ExploreComposeResult {
 export function composeExploreResult(opts: {
   root: string;
   names: string[];
+  inPath?: string | undefined;
   depth?: number | undefined;
   kind?: string | undefined;
   budgetChars?: number | undefined;
@@ -596,13 +564,22 @@ export function composeExploreResult(opts: {
     return readSnapshot(db, () => {
       const budget = resolveEffectiveAnswerBudget(db, opts.budgetChars);
       const found = names.map((symbol) => {
+        const definitions = findSymbolsByName(db, {
+          name: symbol,
+          inPath: opts.inPath,
+        });
         const neighbourhood = findNeighbourhood(db, {
           name: symbol,
           depth: opts.depth ?? 1,
+          files: opts.inPath
+            ? definitions.map(({ file_path }) => file_path)
+            : undefined,
         });
         const tag = (row: Neighbour) => ({ symbol, ...row });
         return {
           ...neighbourhood,
+          symbol,
+          definitions,
           calls: neighbourhood.calls.filter(isWanted).map(tag),
           files: neighbourhood.files.filter(isWanted).map(tag),
         };
@@ -611,15 +588,28 @@ export function composeExploreResult(opts: {
       const files = interleave(found.map((each) => each.files));
       const listed = takeWithinBudget([...calls, ...files], (budget * 2) / 3);
       const shownCalls = Math.min(listed.items.length, calls.length);
-      const allSnippets = snippetsForNeighbours(
+      const allSnippets = withSource(
         db,
+        uniqueDefinitions(
+          interleave([
+            interleave(found.map((each) => each.definitions)),
+            definitionsOf(db, listed.items),
+          ]),
+        ),
         opts.root,
-        [],
-        listed.items,
       );
       const snippets = takeSnippets(allSnippets, budget - listed.chars);
       const order = new Map(names.map((name, index) => [name, index]));
-      const warning = found.find((each) => each.warning !== undefined)?.warning;
+      const undefinedNames = found
+        .filter(({ definitions }) => definitions.length === 0)
+        .map(({ symbol }) => `"${symbol}"`);
+      const place = opts.inPath === undefined ? "the index" : opts.inPath;
+      const warnings = [
+        ...(undefinedNames.length === 0
+          ? []
+          : [`No definition of ${undefinedNames.join(", ")} in ${place}.`]),
+        ...new Set(found.flatMap(({ warning }) => warning ?? [])),
+      ];
       return {
         names,
         rows: listed.items.toSorted(
@@ -647,7 +637,7 @@ export function composeExploreResult(opts: {
           },
           snippetCut(snippets, allSnippets),
         ]),
-        ...(warning === undefined ? {} : { warning }),
+        ...(warnings.length === 0 ? {} : { warning: warnings.join(" ") }),
       };
     });
   } finally {
@@ -662,117 +652,4 @@ function snippetCut(shown: SnippetMatch[], all: SnippetMatch[]): CutList {
     total: all.length,
     what: "whole snippets",
   };
-}
-
-export interface NodeComposeResult {
-  center: ShowResult;
-  neighborhood: Neighbour[];
-  snippets: SnippetMatch[];
-  truncated: boolean;
-  truncation?: NeighbourTruncation;
-  warning?: string;
-}
-
-export function composeNodeResult(opts: {
-  root: string;
-  name: string;
-  kind?: string | undefined;
-  inPath?: string | undefined;
-  includeSnippets?: boolean | undefined;
-  budgetChars?: number | undefined;
-}): NodeComposeResult {
-  const db = openReadonlyDb();
-  try {
-    return readSnapshot(db, () => {
-      const budget = resolveEffectiveAnswerBudget(db, opts.budgetChars);
-      const matches = findSymbolsByName(db, {
-        name: opts.name,
-        kind: opts.kind,
-        inPath: opts.inPath,
-      });
-      const center = cutCenter(buildShowResult(matches), budget / 4);
-      const { calls, files, fileCount, isOpen, warning } = findNeighbourhood(
-        db,
-        {
-          name: opts.name,
-          depth: 1,
-          files:
-            opts.kind === undefined && !opts.inPath
-              ? undefined
-              : [...new Set(matches.map(({ file_path }) => file_path))],
-        },
-      );
-      const listed = takeWithinBudget(
-        [...calls, ...files],
-        opts.includeSnippets === true
-          ? (budget * 2) / 3 - center.chars
-          : budget - center.chars,
-      );
-      const shownCalls = Math.min(listed.items.length, calls.length);
-      const allSnippets =
-        opts.includeSnippets === true
-          ? snippetsForNeighbours(
-              db,
-              opts.root,
-              center.result.matches,
-              listed.items,
-            )
-          : [];
-      const snippets = takeSnippets(
-        allSnippets,
-        budget - center.chars - listed.chars,
-      );
-      return {
-        center: center.result,
-        neighborhood: listed.items.toSorted(byDepthAndEdge),
-        snippets,
-        ...describeCuts([
-          {
-            key: "center",
-            shown: center.result.matches.length,
-            total: matches.length,
-            what: "definitions",
-          },
-          {
-            key: "rows",
-            shown: shownCalls,
-            total: calls.length,
-            isOpen,
-            what: "callers and callees",
-          },
-          {
-            key: "files",
-            shown: listed.items.length - shownCalls,
-            total: fileCount,
-            what: "neighbouring files",
-          },
-          snippetCut(snippets, allSnippets),
-        ]),
-        ...(warning === undefined ? {} : { warning }),
-      };
-    });
-  } finally {
-    closeDb(db, { readonly: true });
-  }
-}
-
-/** The counts still cover every definition; `n` says how many there are. */
-function cutCenter(
-  result: ShowResult,
-  budget: number,
-): { result: ShowResult; chars: number } {
-  const matches = takeWithinBudget(result.matches, budget);
-  const { disambiguation } = result;
-  if (disambiguation === undefined) {
-    return { result, chars: matches.chars };
-  }
-  const cut = {
-    ...result,
-    matches: matches.items,
-    disambiguation: {
-      ...disambiguation,
-      files: [...new Set(matches.items.map(({ file_path }) => file_path))],
-    },
-  };
-  return { result: cut, chars: JSON.stringify(cut).length };
 }

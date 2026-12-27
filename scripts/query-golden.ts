@@ -4,8 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createCodemap } from "../src/api";
-import { queryRows } from "../src/application/index-engine";
-import { resolveGoldenQuery } from "./query-golden/resolve-golden-query";
+import { queryScenario } from "./query-golden/query-scenario";
 import { runGoldenSetup } from "./query-golden/run-setup";
 import { parseScenariosJson } from "./query-golden/schema";
 import type { GoldenMatch, GoldenScenario } from "./query-golden/schema";
@@ -195,12 +194,8 @@ async function main(): Promise<void> {
     if (hadPreSetup) {
       runGoldenSetup(s.preSetup!, fixtureRoot);
     }
-    const { sql, bindValues } = resolveGoldenQuery(s);
     const t0 = performance.now();
-    const rows = queryRows(sql, bindValues, {
-      recipeId: s.recipe,
-      root: fixtureRoot,
-    }) as unknown[];
+    const rows = await queryScenario(s, fixtureRoot);
     const durationMs = performance.now() - t0;
     const match = defaultMatch(s);
 

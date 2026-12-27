@@ -34,9 +34,6 @@ Context (project snapshot envelope for any agent):
 Facts about a change (what it touches, who uses that, size, tests):
   codemap ${CHANGE_FACTS} [--base <ref>] [--limit N] [--json]
 
-Audit (structural drift — baseline snapshots or git ref):
-  codemap audit [--baseline <prefix>] [--base <ref>] [--json] [--ci] ...
-
 Verify (check citations against a decision surface and the current index):
   codemap verify --surface <file> --cite <signal_id> | --doc <path> [--json]
 
@@ -45,16 +42,16 @@ Gates (evaluate configured SQL and recipe thresholds; refreshes the index like q
   codemap gate --init [--write] [--json]     # gates to start with
 
 Agents:
-  codemap agents init [options] (run codemap agents init --help)
+  codemap agents install|status|uninstall    # the skill and MCP entry for coding agents (see codemap agents --help)
   codemap skill [<topic>|--full]             # topic index (default), one topic, or full markdown
-  codemap rule                               # live full rule markdown (pointer protocol)
+  codemap rule                               # live full rule markdown
 
-PR comment renderer (audit/SARIF → markdown summary):
-  codemap pr-comment <file> [--shape audit|sarif] [--json]   # - for stdin
+PR comment (reports of changes, gate and query → one Markdown comment):
+  codemap pr-comment <report>... [--json]   # - for stdin
 
 MCP server (Model Context Protocol — for agent hosts):
-  codemap mcp                                        # stdio JSON-RPC (22 tools; watcher default-ON)
-  # CLI parity: query batch, trace, explore, node, file, schema, symbols, context --include-snippets
+  codemap mcp                                        # stdio JSON-RPC (19 tools; watcher default-ON)
+  # CLI parity: query batch, trace, explore, file, schema, context --include-snippets
 
 HTTP server (for non-MCP consumers — CI scripts, curl, IDE plugins):
   codemap serve [--host 127.0.0.1] [--port 7878] [--token <secret>]   # token required on non-loopback; watcher default-ON
@@ -68,16 +65,13 @@ Text search (every place in the real files, with the function around it):
   codemap search <text>... [--regex] [-i] [-w] [--in <path>] [--only code|tests|other] [-C <N>] [--limit <N>] [--json]
 
 Targeted reads (precise lookup by symbol name):
-  codemap show <name> [--kind <k>] [--in <path>] [--json]      # metadata: file:line + signature
-  codemap snippet <name> [--kind <k>] [--in <path>] [--json]   # source text from disk + stale flag
-  codemap file <path> [--compact]                              # per-file roll-up (MCP codemap://files twin)
-  codemap schema [--compact]                                   # index DDL (MCP codemap://schema twin)
-  codemap symbols <name> [--in <path>] [--compact]             # symbol lookup (MCP codemap://symbols twin)
+  codemap show <name> [--kind <k>] [--in <path>] [--source] [--json]   # file:line + signature, or the code too
+  codemap file <path> [--compact]                                      # per-file roll-up (MCP codemap://files twin)
+  codemap schema [--compact]                                           # index DDL (MCP codemap://schema twin)
 
-Graph composers (MCP trace / explore / node twins):
+Graph composers (MCP trace / explore twins):
   codemap trace --from <sym> --to <sym> [--max-depth N] [--via <b>] [--budget-chars N] [--compact]
-  codemap explore <name>... [--depth N] [--kind <k>] [--budget-chars N] [--compact]
-  codemap node <name> [--kind <k>] [--in <path>] [--include-snippets] [--budget-chars N] [--compact]
+  codemap explore <name>... [--in <path>] [--depth N] [--kind <k>] [--budget-chars N] [--compact]
 
 Impact analysis (graph walk for refactor blast-radius):
   codemap impact <target> [--in <path>] [--direction up|down|both] [--depth N] [--via <b>] [--limit N] [--summary] [--json]
@@ -151,7 +145,6 @@ export function validateIndexModeArgs(rest: string[]): void {
   }
   if (rest[0] === "query") return;
   if (rest[0] === "context") return;
-  if (rest[0] === "audit") return;
   if (rest[0] === "verify") return;
   if (rest[0] === "gate") return;
   if (rest[0] === "mcp") return;
@@ -159,7 +152,6 @@ export function validateIndexModeArgs(rest: string[]): void {
   if (rest[0] === "watch") return;
   if (rest[0] === "search") return;
   if (rest[0] === "show") return;
-  if (rest[0] === "snippet") return;
   if (rest[0] === "impact") return;
   if (rest[0] === "affected") return;
   if (rest[0] === CHANGE_FACTS) return;
@@ -168,19 +160,9 @@ export function validateIndexModeArgs(rest: string[]): void {
   if (rest[0] === "pr-comment") return;
   if (rest[0] === "trace") return;
   if (rest[0] === "explore") return;
-  if (rest[0] === "node") return;
   if (rest[0] === "file") return;
   if (rest[0] === "schema") return;
-  if (rest[0] === "symbols") return;
   if (rest[0] === "unlock") return;
-
-  if (rest[0] === "agents") {
-    if (rest[1] === "init") return;
-    console.error(
-      `codemap: unknown agents command "${rest[1] ?? "(missing)"}". Expected: codemap agents init [options] (run codemap agents init --help)`,
-    );
-    process.exit(1);
-  }
 
   let i = 0;
   while (i < rest.length) {

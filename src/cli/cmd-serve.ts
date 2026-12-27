@@ -163,7 +163,6 @@ wrapper):
   POST /tool/query
   POST /tool/query_batch
   POST /tool/query_recipe
-  POST /tool/audit
   POST /tool/gate
   POST /tool/decision_surface
   POST /tool/verify                   Body limit 16 MiB (other tools 1 MiB).
@@ -173,15 +172,13 @@ wrapper):
   POST /tool/ingest_coverage
   POST /tool/context
   POST /tool/show
-  POST /tool/snippet
   POST /tool/impact
   POST /tool/affected
   POST /tool/changes
   POST /tool/trace
   POST /tool/explore
-  POST /tool/node
   POST /tool/apply
-  POST /tool/apply_rows
+  POST /tool/search
   GET  /health                        Liveness probe (auth-exempt).
   GET  /tools                         Tool catalog.
   GET  /resources                     Resource catalog.
@@ -195,7 +192,6 @@ wrapper):
                                         codemap://rule
                                         codemap://mcp-instructions
                                         codemap://files/{path}
-                                        codemap://symbols/{name}
 
 Errors are JSON: {"error": "<msg>"} with HTTP status 400 (bad input)
 / 401 (auth) / 403 (cross-origin / DNS rebinding) / 404 (unknown

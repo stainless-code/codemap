@@ -5,7 +5,6 @@
     "": {
       "name": "@stainless-code/codemap",
       "dependencies": {
-        "@clack/prompts": "1.8.1",
         "@modelcontextprotocol/sdk": "1.32.2",
         "better-sqlite3": "13.0.3",
         "chokidar": "5.0.0",

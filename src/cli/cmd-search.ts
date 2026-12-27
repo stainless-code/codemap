@@ -1,11 +1,13 @@
 import { styleText } from "node:util";
 
 import type { SearchRequest } from "../application/text-search";
+import { SEARCH_ARGS } from "../application/text-search-args";
+import { SECTIONS } from "../application/text-search-choice";
 import { formatSearchResult } from "../application/text-search-format";
 import { searchText } from "../application/text-search-process";
 import { getCodemapConfig } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
-import { emitErrorMaybeJson } from "./show-snippet-render";
+import { emitErrorMaybeJson } from "./emit-tool-result";
 import { splitFlag } from "./split-flag";
 
 const COMMAND = "codemap search";
@@ -51,7 +53,13 @@ Examples:
 
 type SearchRun = SearchRequest & { json: boolean };
 
-const SECTIONS = ["code", "tests", "other"] as const;
+function readNumber(
+  value: string | undefined,
+  { min }: { min: number },
+): number | undefined {
+  const number = Number(value ?? Number.NaN);
+  return Number.isInteger(number) && number >= min ? number : undefined;
+}
 
 export function parseSearchRest(
   rest: string[],
@@ -83,20 +91,20 @@ export function parseSearchRest(
     else if (flag === "-w") run.wholeWord = true;
     else if (flag === "--in") {
       run.inPath = inline ?? rest[++i];
-      if (!run.inPath) return error('"--in" needs a folder, file or pattern.');
+      if (!run.inPath) return error(`"--in" ${SEARCH_ARGS.in.needs}`);
     } else if (flag === "--only") {
       const value = inline ?? rest[++i];
       run.only = SECTIONS.find((section) => section === value);
-      if (!run.only) return error('"--only" needs code, tests or other.');
+      if (!run.only) return error(`"--only" ${SEARCH_ARGS.only.needs}`);
     } else if (flag === "-C") {
-      run.context = Number(rest[++i] ?? Number.NaN);
-      if (!Number.isInteger(run.context) || run.context < 0) {
-        return error('"-C" needs a number of lines.');
+      run.context = readNumber(rest[++i], SEARCH_ARGS.context);
+      if (run.context === undefined) {
+        return error(`"-C" ${SEARCH_ARGS.context.needs}`);
       }
     } else if (flag === "--limit") {
-      run.limit = Number(inline ?? rest[++i] ?? Number.NaN);
-      if (!Number.isInteger(run.limit) || run.limit < -1) {
-        return error('"--limit" needs a whole number, or -1 for all.');
+      run.limit = readNumber(inline ?? rest[++i], SEARCH_ARGS.limit);
+      if (run.limit === undefined) {
+        return error(`"--limit" ${SEARCH_ARGS.limit.needs}`);
       }
     } else {
       return error(
@@ -105,7 +113,7 @@ export function parseSearchRest(
     }
   }
   if (texts.length === 0) {
-    return error(`what to search for? For example: ${COMMAND} 'Cannot read'.`);
+    return error(SEARCH_ARGS.texts.needs);
   }
   return { kind: "run", ...run };
 }

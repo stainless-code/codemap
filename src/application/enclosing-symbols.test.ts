@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test";
+import { join } from "node:path";
 
+import { createTables } from "../db";
+import type { CodemapDatabase } from "../db";
+import { hashContent } from "../hash";
+import { openCodemapDatabase } from "../sqlite-db";
+import { tempDirs } from "../test-helpers/temp-dirs";
 import { createSymbolLookup } from "./enclosing-symbols";
+
+const tempDir = tempDirs();
 
 function nameAt(text: string, wanted: string, path = "src/a.tsx") {
   const lines = text.split("\n");
@@ -110,4 +118,45 @@ test("a file with a syntax error has no answer, another language has no function
   ).toBeUndefined();
   const find = createSymbolLookup("/project", undefined)("a.css", ".a {}");
   expect(find?.({ number: 1, text: ".a {}" }, 0)).toBeNull();
+});
+
+test("the name fits the text while another process updates the index", () => {
+  const path = join(tempDir("codemap-enclosing-"), "index.db");
+  const writer = openCodemapDatabase(path);
+  createTables(writer);
+  const texts = ["function before() {\n  HIT;\n}", "function after() {\n}"];
+  const update = (text: string, name: string) =>
+    writer.transaction(() => {
+      writer.run("DELETE FROM files");
+      writer.run(
+        "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at) VALUES ('a.ts', ?, 1, 3, 'ts', 1, 1)",
+        [hashContent(text)],
+      );
+      writer.run(
+        "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, body_line_count) VALUES ('a.ts', ?, 'function', 1, 3, '', 3)",
+        [name],
+      );
+    })();
+  update(texts[0]!, "before");
+
+  const db = openCodemapDatabase(path, true);
+  const updatedAfterFirstRead: CodemapDatabase = {
+    ...db,
+    query<T>(sql: string) {
+      const { get, all } = db.query<T>(sql);
+      return {
+        all,
+        get(...params: unknown[]) {
+          const row = get(...params);
+          update(texts[1]!, "after");
+          return row;
+        },
+      };
+    },
+  };
+  const find = createSymbolLookup("/project", updatedAfterFirstRead);
+  const symbol = find("a.ts", texts[0]!)?.({ number: 2, text: "  HIT;" }, 2);
+  db.close();
+  writer.close();
+  expect(symbol?.name).toBe("before");
 });

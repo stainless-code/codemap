@@ -105,7 +105,9 @@ export interface FindImpactOpts {
   limit?: number | undefined;
   inPath?: string | undefined;
   skipViaBase?: boolean | undefined;
-  readUnreadFilesNotice?: (() => string | undefined) | undefined;
+  readUnreadFilesNotice?:
+    | ((db: CodemapDatabase) => string | undefined)
+    | undefined;
 }
 
 const DEFAULT_DEPTH = 3;
@@ -143,7 +145,7 @@ export function findImpact(
     const notes = [
       !mayMissOne && not_checked ? NOT_CHECKED_NOTE : undefined,
       callers.hasSkippedBases ? SKIPPED_BASES_NOTE : undefined,
-      readUnreadFilesNotice?.(),
+      readUnreadFilesNotice?.(db),
     ].filter((text) => text !== undefined);
     return {
       ...(warnings.length > 0 && { warning: warnings.join(" ") }),

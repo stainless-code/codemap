@@ -1,7 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
   cpSync,
-  mkdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -9,11 +8,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-import {
-  assembleAgentContent,
-  checkConsumerPointers,
-  EXPECTED_POINTER_VERSION,
-} from "../application/agent-content";
+import { assembleAgentContent } from "../application/agent-content";
 import { tempDirs } from "../test-helpers/temp-dirs";
 import { parseAgentContentRest } from "./cmd-skill";
 
@@ -195,7 +190,7 @@ describe("codemap skill CLI", () => {
       "**Suppressions (opt-in):**",
       "**CLI shortcuts:**",
       "**Output flags**",
-      "**Audit (`codemap audit`)**",
+      "**Saved baselines:**",
       "**MCP server (`codemap mcp",
       "**HTTP server (`codemap serve",
       "**Watch mode (`codemap watch",
@@ -248,56 +243,12 @@ describe("codemap skill CLI", () => {
     expect(skillHelp.out).toContain("topic index");
   });
 
-  it("the on-disk pointer and the start text point at the topic index", () => {
-    const pointer = readFileSync(
-      join(repoRoot, "templates/agents/skills/codemap/SKILL.md"),
-      "utf8",
-    );
-    expect(pointer).toContain("topic index");
-    expect(pointer).toContain("codemap skill <topic>");
-    expect(pointer).toContain("codemap skill --full");
+  it("the start text points at the topic index", () => {
     const mcpInstructions = readFileSync(
       join(repoRoot, "templates/agent-content/mcp-instructions.md"),
       "utf8",
     );
     expect(mcpInstructions).toContain("`codemap://skill` lists the topics");
-  });
-});
-
-describe("checkConsumerPointers (staleness detection)", () => {
-  function seedSkill(root: string, body: string): void {
-    const dir = join(root, ".agents", "skills", "codemap");
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "SKILL.md"), body, "utf8");
-  }
-
-  it("returns no entries when .agents/ is empty", () => {
-    const root = tempDir("codemap-pointer-");
-    expect(checkConsumerPointers(root)).toEqual([]);
-  });
-
-  it("flags a stamped-but-old pointer as stale by version", () => {
-    const root = tempDir("codemap-pointer-");
-    seedSkill(root, "# Pointer\n\n<!-- codemap-pointer-version: 0 -->\n");
-    const [status] = checkConsumerPointers(root);
-    expect(status?.presentVersion).toBe(0);
-    expect(status!.presentVersion! < EXPECTED_POINTER_VERSION).toBe(true);
-  });
-
-  it("leaves out a file without a stamp, however long it is", () => {
-    const root = tempDir("codemap-pointer-");
-    seedSkill(root, "x\n".repeat(100));
-    expect(checkConsumerPointers(root)).toEqual([]);
-  });
-
-  it("accepts the current bundled pointer as fresh", () => {
-    const root = tempDir("codemap-pointer-");
-    seedSkill(
-      root,
-      `<!-- codemap-pointer-version: ${EXPECTED_POINTER_VERSION} -->\n`,
-    );
-    const [status] = checkConsumerPointers(root);
-    expect(status?.presentVersion).toBe(EXPECTED_POINTER_VERSION);
   });
 });
 

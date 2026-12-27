@@ -46,6 +46,7 @@ import {
   readIndexLock,
   reportIndexProgress,
 } from "./index-lock";
+import { MCP_TOOL_NAMES } from "./mcp-tool-allowlist";
 import * as resolutionCoverage from "./resolution-coverage";
 import { readResourceGuarded } from "./resource-handlers";
 import { runCodemapIndex, runExclusiveIndexOperation } from "./run-index";
@@ -59,7 +60,6 @@ import {
 import {
   withAnyIndex,
   handleAffected,
-  handleAudit,
   handleContext,
   handleDropBaseline,
   handleExplore,
@@ -67,10 +67,8 @@ import {
   handleImpact,
   handleIngestCoverage,
   handleListBaselines,
-  handleNode,
   handleSaveBaseline,
   handleShow,
-  handleSnippet,
   handleTrace,
   withPreparedGate,
   withPreparedQuery,
@@ -178,7 +176,9 @@ describe("codemap mcp while the first index run is going on", () => {
     const { client } = await startMcp();
     try {
       expect(client.getInstructions()).toContain("codemap");
-      expect((await client.listTools()).tools.length).toBeGreaterThan(20);
+      expect((await client.listTools()).tools).toHaveLength(
+        MCP_TOOL_NAMES.length,
+      );
       const rule = await client.readResource({ uri: "codemap://rule" });
       expect(rule.contents).toHaveLength(1);
 
@@ -330,14 +330,14 @@ describe("a call that waits too long", () => {
       for (const path of ["/health", "/tools", "/resources"]) {
         expect((await fetch(url + path)).status).toBe(200);
       }
-      const symbol = encodeURIComponent("codemap://symbols/greet");
+      const file = encodeURIComponent("codemap://files/src%2Fa.ts");
       const calls = [
         await fetch(`${url}/tool/show`, {
           method: "POST",
           body: JSON.stringify({ name: "greet" }),
         }),
         await fetch(`${url}/tool/context`, { method: "POST", body: "{}" }),
-        await fetch(`${url}/resources/${symbol}`),
+        await fetch(`${url}/resources/${file}`),
       ];
       for (const reply of calls) {
         expect(reply.status).toBe(503);
@@ -371,16 +371,17 @@ describe("an index another version wrote", () => {
   const readers: Array<[string, () => Promise<unknown>]> = [
     ["gate", () => handleGate({})],
     ["show", () => handleShow({ name: "greet" }, root)],
-    ["snippet", () => handleSnippet({ name: "greet" }, root)],
+    [
+      "show with source",
+      () => handleShow({ name: "greet", source: true }, root),
+    ],
     ["trace", () => handleTrace({ from: "greet", to: "greet" }, root)],
     ["explore", () => handleExplore({ names: ["greet"] }, root)],
-    ["node", () => handleNode({ name: "greet" }, root)],
     ["impact", () => handleImpact({ target: "greet" })],
     ["context", () => handleContext({})],
     ["affected", () => handleAffected({ paths: ["src/a.ts"] }, root)],
     ["schema", () => readResourceGuarded("codemap://schema")],
     ["file", () => readResourceGuarded("codemap://files/src%2Fa.ts")],
-    ["symbol", () => readResourceGuarded("codemap://symbols/greet")],
   ];
 
   it.each(readers)("%s rebuilds it before it answers", async (_, read) => {
@@ -390,20 +391,20 @@ describe("an index another version wrote", () => {
     expect(schemaVersion()).not.toBe("40");
   });
 
-  it.each([
-    ...readers,
-    ["audit", () => handleAudit({ no_index: true })] as const,
-  ])("%s refuses it with automatic indexing off", async (_, read) => {
-    init({ autoIndex: false });
-    await writeOldIndex();
-    const reply = await read().catch((error: Error) => ({
-      error: error.message,
-    }));
-    expect(reply).toMatchObject({
-      error: expect.stringContaining("codemap --full"),
-    });
-    expect(schemaVersion()).toBe("40");
-  });
+  it.each(readers)(
+    "%s refuses it with automatic indexing off",
+    async (_, read) => {
+      init({ autoIndex: false });
+      await writeOldIndex();
+      const reply = await read().catch((error: Error) => ({
+        error: error.message,
+      }));
+      expect(reply).toMatchObject({
+        error: expect.stringContaining("codemap --full"),
+      });
+      expect(schemaVersion()).toBe("40");
+    },
+  );
 
   it("refuses to answer from tables a first run has not filled yet", async () => {
     init({ autoIndex: false });
@@ -621,7 +622,7 @@ describe("limits and edge cases of a server", () => {
   ] as const)("%s rebuilds or refuses an old index", async (name, run) => {
     init();
     await fullIndex();
-    handleSaveBaseline({ name: "keep", sql: "SELECT 1 AS n" }, root);
+    await handleSaveBaseline({ name: "keep", sql: "SELECT 1 AS n" }, root);
     await writeOldIndex();
     const reply = await withAnyIndex(name, run);
     expect(schemaVersion()).not.toBe("40");
@@ -636,17 +637,17 @@ describe("limits and edge cases of a server", () => {
     });
   });
 
-  it.each([
-    ["affected", () => handleAffected({ paths: ["src/a.ts"] }, root)],
-    ["audit", () => handleAudit({ baseline_prefix: "x" })],
-  ] as const)("%s waits for one limit, not for two", async (_, read) => {
+  it("affected waits for one limit, not for two", async () => {
     init();
     await fullIndex();
     startServerIndexing(600);
     holdIndexLock();
     setFirstIndexRun(Bun.sleep(450));
     const started = performance.now();
-    expect(await read()).toMatchObject({ ok: false, status: 503 });
+    expect(await handleAffected({ paths: ["src/a.ts"] }, root)).toMatchObject({
+      ok: false,
+      status: 503,
+    });
     expect(performance.now() - started).toBeLessThan(850);
     await stopServerIndexing();
   });

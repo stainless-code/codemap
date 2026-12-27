@@ -118,6 +118,7 @@ describe("parseShowRest", () => {
       query: undefined,
       withFts: false,
       printSql: false,
+      source: false,
       json: false,
     });
   });
@@ -137,6 +138,7 @@ describe("parseShowRest", () => {
       query: "kind:function name:Auth",
       withFts: false,
       printSql: false,
+      source: false,
       json: true,
     });
   });
@@ -172,6 +174,7 @@ describe("parseShowRest", () => {
       "foo",
       "--in",
       "src/cli",
+      "--source",
     ]);
     expect(r).toEqual({
       kind: "run",
@@ -181,6 +184,7 @@ describe("parseShowRest", () => {
       query: undefined,
       withFts: false,
       printSql: false,
+      source: true,
       json: true,
     });
   });
@@ -292,19 +296,86 @@ describe("runShowCmd — query zero-match JSON envelope", () => {
   });
 });
 
+describe("show --source", () => {
+  const entry = () => join(projectRoot, "src", "entry.ts");
+  const show = (...args: string[]) =>
+    runCli(["show", ...args], { CODEMAP_ROOT: projectRoot });
+
+  it("adds the code to the rows that show has without it", async () => {
+    const plain = JSON.parse((await show("entryFn", "--json")).out);
+    const full = JSON.parse((await show("entryFn", "--source", "--json")).out);
+    expect(plain.matches).toHaveLength(1);
+    expect(full).toEqual({
+      matches: [
+        {
+          ...plain.matches[0],
+          source: "export function entryFn(): void {}",
+          stale: false,
+          missing: false,
+        },
+      ],
+    });
+  });
+
+  it("prints the code under the signature", async () => {
+    const { out, err } = await show(
+      "--query",
+      "kind:function name:entry",
+      "--source",
+    );
+    expect(out).toBe(
+      "src/entry.ts:1-1\n  entryFn(): void\nexport function entryFn(): void {}\n",
+    );
+    expect(err).toBe("");
+  });
+
+  it("takes the lines from the index of the changed file", async () => {
+    writeFileSync(
+      entry(),
+      "// a new line\nexport function entryFn(): void {}\n",
+    );
+    const { out } = await show("entryFn", "--source", "--json");
+    expect(JSON.parse(out).matches).toMatchObject([
+      {
+        line_start: 2,
+        source: "export function entryFn(): void {}",
+        stale: false,
+      },
+    ]);
+  });
+
+  it("says that the code may be wrong when automatic indexing is off", async () => {
+    writeFileSync(
+      join(projectRoot, ".codemap", "config.json"),
+      '{ "autoIndex": false }\n',
+    );
+    writeFileSync(entry(), "// a new line\n");
+    const changed = await show("entryFn", "--source");
+    expect(changed.out).toBe(
+      "src/entry.ts:1-1 [STALE]\n  entryFn(): void\n// a new line\n",
+    );
+    expect(changed.err).toContain(
+      "# [STALE]: the file changed since it was indexed.",
+    );
+    rmSync(entry());
+    const gone = await show("entryFn", "--source");
+    expect(gone.out).toBe(
+      "src/entry.ts:1-1 [STALE] [MISSING]\n  entryFn(): void\n",
+    );
+  });
+});
+
 describe("show: where the name stands", () => {
   it.each([
     ["by name", ["entryFn"]],
     ["by query", ["--query", "kind:function name:entry"]],
   ])("gives the columns of the name %s", async (_, args) => {
-    for (const verb of ["show", "snippet"]) {
-      const result = await runCli([verb, ...args, "--json"], {
-        CODEMAP_ROOT: projectRoot,
-      });
-      expect(JSON.parse(result.out).matches).toMatchObject([
-        { name_column_start: 16, name_column_end: 23 },
-      ]);
-    }
+    const result = await runCli(["show", ...args, "--json"], {
+      CODEMAP_ROOT: projectRoot,
+    });
+    expect(JSON.parse(result.out).matches).toMatchObject([
+      { name_column_start: 16, name_column_end: 23 },
+    ]);
   });
 
   it("names the line of a name that stands on a later line", async () => {

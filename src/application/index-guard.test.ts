@@ -59,14 +59,11 @@ import {
 } from "./server-indexing";
 import {
   handleAffected,
-  handleAudit,
   handleContext,
   handleExplore,
   handleGate,
   handleImpact,
-  handleNode,
   handleShow,
-  handleSnippet,
   handleTrace,
 } from "./tool-handlers";
 
@@ -179,11 +176,12 @@ describe("index guard — every whole-index reader", () => {
   }> = [
     { name: "gate", read: () => handleGate({}) },
     { name: "show", read: () => handleShow({ name: SYMBOL }, root) },
-    { name: "snippet", read: () => handleSnippet({ name: SYMBOL }, root) },
+    {
+      name: "show with source",
+      read: () => handleShow({ name: SYMBOL, source: true }, root),
+    },
     { name: "trace", read: () => handleTrace({ from: "a", to: "b" }, root) },
     { name: "explore", read: () => handleExplore({ names: ["a"] }, root) },
-    { name: "node", read: () => handleNode({ name: "a" }, root) },
-    { name: "audit", read: () => handleAudit({ no_index: true }) },
     { name: "context", read: () => handleContext({}) },
     { name: "impact", read: () => handleImpact({ target: "a" }) },
     {
@@ -226,24 +224,19 @@ describe("index guard — every whole-index reader", () => {
 });
 
 describe("index guard — resources that read the index", () => {
-  it.each([
-    `codemap://symbols/${SYMBOL}`,
-    `codemap://files/${encodeURIComponent(ANCHOR)}`,
-  ])(
-    "%s refuses a partial index with automatic indexing off",
-    async (uri) => {
-      init({ autoIndex: false });
-      await writeScopedIndex();
-      await expect(readResourceGuarded(uri)).rejects.toThrow(/partial/i);
-      expect(coverageState()).toBe("partial");
-    },
-    120_000,
-  );
+  const FILE_URI = `codemap://files/${encodeURIComponent(ANCHOR)}`;
 
-  it("a symbol resource upgrades and answers when automatic indexing is on", async () => {
+  it("a file resource refuses a partial index with automatic indexing off", async () => {
+    init({ autoIndex: false });
+    await writeScopedIndex();
+    await expect(readResourceGuarded(FILE_URI)).rejects.toThrow(/partial/i);
+    expect(coverageState()).toBe("partial");
+  }, 120_000);
+
+  it("a file resource upgrades and answers when automatic indexing is on", async () => {
     init({ autoIndex: true });
     await writeScopedIndex();
-    const payload = await readResourceGuarded(`codemap://symbols/${SYMBOL}`);
+    const payload = await readResourceGuarded(FILE_URI);
     expect(payload).toBeDefined();
     expect(coverageState()).toBe("full");
   }, 120_000);
@@ -278,7 +271,7 @@ describe("index guard — the bypass", () => {
     init({ autoIndex: true });
     await writeScopedIndex();
     await expect(
-      withCompleteIndex("codemap audit", () => "answered", {
+      withCompleteIndex("codemap gate", () => "answered", {
         allowUpgrade: false,
       }),
     ).rejects.toThrow(/partial/i);
@@ -315,7 +308,7 @@ describe("index guard — the bypass", () => {
     startServerIndexing(50);
     try {
       const answer = () => Bun.sleep(150).then(() => "late");
-      expect(await withCompleteIndex("codemap audit", answer)).toBe("late");
+      expect(await withCompleteIndex("codemap gate", answer)).toBe("late");
     } finally {
       _resetServerIndexingForTests();
     }

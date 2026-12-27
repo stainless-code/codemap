@@ -13,10 +13,6 @@ import {
 } from "./bootstrap.js";
 import { emitJsonError } from "./emit-tool-result.js";
 
-/**
- * Command bodies are dynamically imported so `codemap --help` / `version` /
- * `agents init` avoid pulling in the indexer, parser, and workers.
- */
 function exitOnParseError(
   message: string | undefined,
   hint?: string,
@@ -66,13 +62,6 @@ export async function main(): Promise<void> {
     await import("../application/query-recipes.js");
   setQueryRecipesProjectRoot(root, stateDir);
 
-  // Once-per-process stderr nag if the consumer's pointer files are out
-  // of date relative to `EXPECTED_POINTER_VERSION`. Polite to stdout
-  // (warning is stderr only).
-  const { maybeWarnStalePointers } =
-    await import("../application/agent-content.js");
-  maybeWarnStalePointers(root);
-
   if (rest[0] && isOutcomeAlias(rest[0])) {
     if (rest.includes("--help") || rest.includes("-h")) {
       printOutcomeAliasHelp(rest[0]);
@@ -100,47 +89,10 @@ export async function main(): Promise<void> {
     }
   }
 
-  if (rest[0] === "agents" && rest[1] === "init") {
-    if (rest.includes("--help") || rest.includes("-h")) {
-      console.log(`Usage: codemap agents init [options]
-
-Copies bundled agent templates into .agents/ under the project root. A bare run touches only .agents/ (plus codemap state under .codemap/).
-  --force        Refresh only files that ship in templates/agents (merge into rules/ & skills/); with --mcp --write it also replaces your own codemap MCP entry
-  --interactive  Pick IDEs (Cursor, Copilot, Windsurf, …) and symlink vs copy
-  --agent <ids>  Only these agents, comma-separated or repeated (cursor, copilot, vscode, claude-code, gemini, …)
-  --dir <path>   Initialize exactly this directory instead of the project root
-  --all          Every integration; with --mcp/--write, every MCP target (incl. user-global Windsurf); cannot combine with --agent/--detect/--interactive
-  --detect       Only hosts that already have a setup in the project; cannot combine with --agent/--all/--interactive
-  --mcp          Print PM-aware MCP config (all defaults, or subset when --agent/--detect is set); writes no MCP files, still sets up .agents/
-  --write        With --mcp, write the MCP config (alone it implies --mcp --write)
-  --mcp-invocation <global|auto>  MCP config calls a global codemap on PATH (global) or package-manager detection (auto, default); only prints unless --write is given (global: npm install -g @stainless-code/codemap or brew install stainless-code/tap/codemap)
-  --link-mode    symlink | copy — when a rule mirror is selected (default: symlink)
-`);
-      return;
-    }
-    const initRest = rest.slice(2);
-    const { parseAgentsInitRest, runAgentsInitCmd } =
-      await import("./cmd-agents.js");
-    const parsed = parseAgentsInitRest(initRest);
-    if (parsed.kind === "error")
-      exitOnParseError(
-        parsed.message,
-        "Run codemap agents init --help for usage.",
-      );
-    const ok = await runAgentsInitCmd({
-      projectRoot: root,
-      force: parsed.force,
-      interactive: parsed.interactive,
-      mcp: parsed.mcp,
-      write: parsed.write,
-      targets: parsed.targets,
-      dir: parsed.dir,
-      all: parsed.all,
-      detect: parsed.detect,
-      linkMode: parsed.linkMode,
-      mcpInvocation: parsed.mcpInvocation,
-    });
-    if (!ok) process.exit(1);
+  if (rest[0] === "agents") {
+    const { runAgentsCmd } = await import("./cmd-agents.js");
+    const isAsAsked = await runAgentsCmd(root, rest.slice(1));
+    if (!isAsAsked) process.exitCode = 1;
     return;
   }
 
@@ -214,6 +166,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       query: parsed.query,
       withFts: parsed.withFts,
       printSql: parsed.printSql,
+      source: parsed.source,
       json: parsed.json,
     });
     return;
@@ -229,29 +182,6 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
     }
     if (parsed.kind === "error") exitOnParseError(parsed.message);
     await runSearchCmd({ root, configFile, stateDir, ...parsed });
-    return;
-  }
-
-  if (rest[0] === "snippet") {
-    const { parseSnippetRest, printSnippetCmdHelp, runSnippetCmd } =
-      await import("./cmd-snippet.js");
-    const parsed = parseSnippetRest(rest);
-    if (parsed.kind === "help") {
-      printSnippetCmdHelp();
-      return;
-    }
-    if (parsed.kind === "error") exitOnParseError(parsed.message);
-    await runSnippetCmd({
-      root,
-      configFile,
-      stateDir,
-      name: parsed.name,
-      kind: parsed.kindFilter,
-      inPath: parsed.inPath,
-      query: parsed.query,
-      withFts: parsed.withFts,
-      json: parsed.json,
-    });
     return;
   }
 
@@ -432,47 +362,9 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
     return;
   }
 
-  if (rest[0] === "audit") {
-    const { parseAuditRest, printAuditCmdHelp, runAuditCmd } =
-      await import("./cmd-audit.js");
-    const parsed = parseAuditRest(rest);
-    if (parsed.kind === "help") {
-      printAuditCmdHelp();
-      return;
-    }
-    if (parsed.kind === "error") exitOnParseError(parsed.message);
-    await runAuditCmd({
-      root,
-      configFile,
-      stateDir,
-      baselinePrefix: parsed.baselinePrefix,
-      base: parsed.base,
-      perDelta: parsed.perDelta,
-      format: parsed.format,
-      ci: parsed.ci,
-      summary: parsed.summary,
-      noIndex: parsed.noIndex,
-    });
-    return;
-  }
-
   if (rest[0] === "pr-comment") {
-    const { parsePrCommentRest, printPrCommentCmdHelp, runPrCommentCmd } =
-      await import("./cmd-pr-comment.js");
-    const parsed = parsePrCommentRest(rest);
-    if (parsed.kind === "help") {
-      printPrCommentCmdHelp();
-      return;
-    }
-    if (parsed.kind === "error") exitOnParseError(parsed.message);
-    await runPrCommentCmd({
-      root,
-      configFile,
-      stateDir,
-      inputPath: parsed.inputPath as string,
-      shape: parsed.shape,
-      json: parsed.json === true,
-    });
+    const { runPrCommentCmd } = await import("./cmd-pr-comment.js");
+    runPrCommentCmd(rest.slice(1));
     return;
   }
 
@@ -542,34 +434,9 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       configFile,
       stateDir,
       names: parsed.names,
+      inPath: parsed.inPath,
       depth: parsed.depth,
       kindFilter: parsed.kindFilter,
-      budgetChars: parsed.budgetChars,
-      compact: parsed.compact,
-    });
-    return;
-  }
-
-  if (rest[0] === "node") {
-    const { parseNodeRest, printNodeCmdHelp, runNodeCmd } =
-      await import("./cmd-composers.js");
-    const parsed = parseNodeRest(rest);
-    if (parsed.kind === "help") {
-      printNodeCmdHelp();
-      return;
-    }
-    if (parsed.kind === "error") {
-      emitJsonError(parsed.message);
-      return;
-    }
-    await runNodeCmd({
-      root,
-      configFile,
-      stateDir,
-      name: parsed.name,
-      kindFilter: parsed.kindFilter,
-      inPath: parsed.inPath,
-      includeSnippets: parsed.includeSnippets,
       budgetChars: parsed.budgetChars,
       compact: parsed.compact,
     });
@@ -614,29 +481,6 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       root,
       configFile,
       stateDir,
-      compact: parsed.compact,
-    });
-    return;
-  }
-
-  if (rest[0] === "symbols") {
-    const { parseSymbolsRest, printSymbolsCmdHelp, runSymbolsCmd } =
-      await import("./cmd-resource.js");
-    const parsed = parseSymbolsRest(rest);
-    if (parsed.kind === "help") {
-      printSymbolsCmdHelp();
-      return;
-    }
-    if (parsed.kind === "error") {
-      emitJsonError(parsed.message);
-      return;
-    }
-    await runSymbolsCmd({
-      root,
-      configFile,
-      stateDir,
-      name: parsed.name,
-      inPath: parsed.inPath,
       compact: parsed.compact,
     });
     return;
@@ -748,6 +592,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       surface: parsed.surface,
       position: parsed.position,
       base: parsed.base,
+      search: parsed.search,
     });
     return;
   }

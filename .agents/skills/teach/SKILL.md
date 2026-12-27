@@ -32,7 +32,7 @@ Create directories lazily when first needed.
 
 ## Codemap repo topics
 
-When the mission is **this codebase** (index, recipes, schema, parsers, adapters, agents init, rules/skills):
+When the mission is **this codebase** (index, recipes, schema, parsers, adapters, agents install, rules/skills):
 
 1. **Explore before lecturing** — query [`codemap`](../codemap/SKILL.md) (the structural SQLite index) for symbol-shaped questions before `Grep`/`Read`; read `src/`, `docs/`, `.agents/` for narrative.
 2. **Domain language** — read [`docs/glossary.md`](../../../docs/glossary.md) and [`docs/architecture.md`](../../../docs/architecture.md); align lesson terms (FileRow vs `files` table, recipe vs query, schema vs DDL, hub vs barrel).

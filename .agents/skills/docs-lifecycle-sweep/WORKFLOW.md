@@ -7,7 +7,6 @@
 ```bash
 find docs -name '*.md' -type f                                # Tier B
 find .agents/rules .agents/skills -name '*.md' -type f        # Tier 0 (source-of-truth rules + skills)
-find templates/agents -name '*.md' -type f                    # Tier 0 (bundled npm templates — separate authoring surface)
 ```
 
 `.cursor/` is intentionally excluded — it's symlinks back to `.agents/` per [`agents-first-convention`](../../rules/agents-first-convention.md), so sweeping it would double-count. `scripts/` is .ts only (no docs to sweep). If either grows tracked `.md` files in the future, add them here.

@@ -6,7 +6,7 @@ search:
 related:
   - /reference/cli
   - /guides/config
-  - /guides/audit-baselines
+  - /guides/baselines
 ---
 
 Codemap ships no default gates and no built-in policy. You choose the queries, limits, and levels. Nothing on this page counts until it is in your config.
@@ -168,6 +168,37 @@ When data is missing that the query can't do without, the gate [fails with an er
 
 This counts files that are in no cycle at the base, not cycles. Type-only imports do not count. A file that was already in a cycle does not count again when it gets another one, or when one of its imports becomes lazy or stops being lazy. Inherited rows do not count toward the limit.
 
+## New files, new dependencies and deprecated code
+
+One line of SQL is enough for a gate. This one counts files that weren't there at the base:
+
+```json
+{
+  "gates": [
+    {
+      "name": "New files",
+      "sql": "SELECT path FROM files",
+      "scope": "introduced",
+      "max": 20,
+      "level": "warning"
+    }
+  ]
+}
+```
+
+For other lists, change the name and one line:
+
+| Gate                           | Line                                                              |
+| ------------------------------ | ----------------------------------------------------------------- |
+| New files                      | `"sql": "SELECT path FROM files"`                                 |
+| New dependencies between files | `"sql": "SELECT from_path, to_path FROM dependencies"`            |
+| Newly deprecated code          | `"recipe": "deprecated-symbols"`                                  |
+| New uses of deprecated code    | `"recipe": "deprecated-symbols", "params": { "places": true }`    |
+
+- A dependency is an import from one file of the project to another. For packages, use `SELECT DISTINCT file_path, package FROM package_imports`.
+- `deprecated-symbols` lists what is marked `@deprecated`. With `places`, it lists each place that uses it.
+- These gates count what came. For what is gone, use `codemap changes` or a [saved baseline](/guides/baselines).
+
 ## Report functions that became too complex
 
 ```json
@@ -202,6 +233,35 @@ The other recipes compare by what they found too, and not by the details next to
 For `duplicates`, a finding is a function that has a copy. One more copy is one new row, and the copies that were there before don't count, also when you change them all in the same way. The first copy of a function gives two rows, the copy and the original, so that you see what was copied. A function that was a copy already and becomes a copy of something else isn't introduced.
 
 Codemap has coverage and Git history for the current code only. An `introduced` gate on `exports-by-coverage`, `files-by-coverage`, `symbols-by-crap-score` or `churn-complexity` has nothing to compare with, so it can't run, and the answer says why. Use `changed` or `all` there.
+
+## Keep a text in one folder
+
+No `localStorage` outside of `src/data/`:
+
+```json
+{
+  "gates": [
+    {
+      "name": "No localStorage outside of src/data",
+      "recipe": "find-text",
+      "params": {
+        "text": "localStorage",
+        "outside": "src/data",
+        "code_only": true
+      },
+      "scope": "introduced",
+      "max": 0,
+      "level": "error"
+    }
+  ]
+}
+```
+
+This counts lines with the text that are new since the merge base, whose files are searched too. Lines that were there before don't count, also when they move inside their file. A line that you edit, or whose file you rename, does count.
+
+`code_only` leaves out tests and files such as Markdown or JSON, so also the config file that has the text in its gate. More parameters are `in` (search only in this folder or pattern), `regex`, `ignore_case` and `whole_word`. A folder in `in` or `outside` is relative to the project root.
+
+What wasn't searched, such as binary files, is in the messages of the gate. An `in` without files, such as a folder that the pull request deletes, counts as zero lines, and a message says so.
 
 ## Limit exported functions without callers
 

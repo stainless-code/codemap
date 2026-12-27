@@ -29,7 +29,7 @@ export async function askMcp(
   }
 }
 
-export async function askHttp(root: string, name: string, args: object) {
+export async function askHttp(root: string, name: string, args?: object) {
   const http = createServer(
     (req, res) =>
       void handleRequest(req, res, {
@@ -43,11 +43,14 @@ export async function askHttp(root: string, name: string, args: object) {
   await new Promise<void>((done) => http.listen(0, "127.0.0.1", done));
   const { port } = http.address() as AddressInfo;
   try {
-    const response = await fetch(`http://127.0.0.1:${port}/tool/${name}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(args),
-    });
+    const response = await fetch(
+      `http://127.0.0.1:${port}/tool/${name}`,
+      args && {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(args),
+      },
+    );
     return {
       body: await response.text(),
       status: response.status,

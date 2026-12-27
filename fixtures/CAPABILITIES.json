@@ -283,7 +283,7 @@
     },
     {
       "id": "cli.bench-smoke",
-      "description": "Spawned CLI smoke on fixtures/minimal (show, snippet, impact, SARIF)",
+      "description": "Spawned CLI smoke on fixtures/minimal (show, show --source, impact, SARIF)",
       "fixtureFiles": [],
       "goldenScenarios": [],
       "unitTests": [
@@ -293,7 +293,7 @@
     },
     {
       "id": "cli.mcp.http",
-      "description": "MCP/HTTP handlers and audit baselines — unit-tested",
+      "description": "MCP/HTTP handlers and saved baselines — unit-tested",
       "fixtureFiles": [],
       "goldenScenarios": [],
       "unitTests": [

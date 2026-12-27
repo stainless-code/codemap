@@ -15,7 +15,7 @@ import type { IndexFreshness } from "./application/index-freshness";
 import { assertSingleQueryStatement } from "./application/query-errors";
 import { readPreparedQuery } from "./application/query-freshness";
 import { assertAdHocSqlAllowed } from "./application/recipes-loader";
-import { runCodemapIndex } from "./application/run-index";
+import { indexProject, runCodemapIndex } from "./application/run-index";
 import type { RunIndexOptions } from "./application/run-index";
 import { readsChurn } from "./application/scoped-index";
 import { gateArgsSchema, runPreparedGate } from "./application/tool-handlers";
@@ -24,7 +24,7 @@ import type { IndexResult } from "./application/types";
 import { loadUserConfig, resolveCodemapConfig } from "./config";
 import { parseCodemapUserConfig } from "./config-schema";
 import type { CodemapUserConfig } from "./config-schema";
-import { closeDb, EPHEMERAL_NO_AUTO_INDEX_MESSAGE, openDb } from "./db";
+import { EPHEMERAL_NO_AUTO_INDEX_MESSAGE } from "./db";
 import { configureResolver } from "./resolver";
 import {
   getDatabasePath,
@@ -100,7 +100,7 @@ export interface CodemapInitOptions {
  *
  * @remarks
  * One project root per process: a second `createCodemap()` with a different `root` throws.
- * Re-initializing the same root is allowed. Audit `--base` worktree reindex is the only
+ * Re-initializing the same root is allowed. Indexing the commit of a `--base` is the only
  * production path that may temporarily switch roots.
  *
  * Invalid project config (unknown keys, wrong types) throws at load time via the same
@@ -286,12 +286,7 @@ export class Codemap {
     // failed run leaves the handle unbuilt, so the next read rebuilds instead
     // of trusting partial rows.
     if (isEphemeralMode()) return runEphemeralIndex(options);
-    const db = openDb();
-    try {
-      return await runCodemapIndex(db, options);
-    } finally {
-      closeDb(db);
-    }
+    return indexProject(options);
   }
 
   /**

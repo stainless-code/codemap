@@ -33,7 +33,7 @@ codemap apply rename-preview \
 
 ## Rename alias
 
-`codemap rename` is `apply rename-preview` with friendlier argv. Homonyms: pass `--define-in <file_path>` to anchor the definition file (`--in-file` only narrows output paths). When that file has several definitions of the name, the rename stops and lists them; `--define-line <n>` picks one. Lines with the name in `.vue`, `.svelte` and `.mdx` files are listed, not edited.
+`codemap rename` is `apply rename-preview` with friendlier argv. Homonyms: pass `--define-in <file_path>` to anchor the definition file (`--in-file` only narrows output paths). When that file has several definitions of the name, the rename stops and lists them; `--define-line <n>` picks one. Lines with the name in `.vue`, `.svelte`, `.astro` and `.mdx` files are listed, not edited.
 
 Rename covers definitions, import specifiers (an aliased `import { fn as g }` renames only `fn`), call sites, binding-resolved references, JSX tags, namespace members (`import * as L from "./lib"; L.fn()` → `L.newName`, `L?.fn()` → `L?.newName`, `L.fn?.()` → `L.newName?.()`, `L?.fn?.()` → `L?.newName?.()`), and consumers reached through `export *` barrels. Several edits on one line are fine — each row addresses its own column and the line is rewritten right-to-left, so `import { fn } from "./m"; fn();` renames both occurrences.
 
@@ -51,15 +51,15 @@ codemap rename --params old=foo,new=bar,define_in=lib/a.ts --dry-run
 
 ## Rows
 
-Skip the recipe when you already have rows (agent / codemod / audit `added`):
+Skip the recipe when you already have rows (from an agent, a codemod or the `added` rows of a baseline):
 
 ```bash
 codemap query --recipe unused-imports --json > rows.json
 codemap apply --rows rows.json --dry-run
-codemap apply --rows - --yes --commit "chore: drop stale imports" < rows.json
+codemap apply --rows - --yes < rows.json
 ```
 
-`--rows` requires a non-empty JSON array of valid rows; missing fields, `line_start: 0`, or an empty `before_pattern` are refused instead of skipped, and CLI errors name the field. A gate row (or `query --surface` row) can be passed directly: its `signal_id` / `evidence_hash` are checked against the current index. An evidence-anchored `{row, evidence_hash}` wrapper must include `evidence_hash`; without it the row is refused rather than dropped.
+`--rows` can't be combined with a recipe or its flags (`--params`, `--force`, `--until-empty`, `--max-passes`, `--commit`). It requires a non-empty JSON array of valid rows; missing fields, `line_start: 0`, or an empty `before_pattern` are refused instead of skipped, and CLI errors name the field. A gate row (or `query --surface` row) can be passed directly: its `signal_id` / `evidence_hash` are checked against the current index. An evidence-anchored `{row, evidence_hash}` wrapper must include `evidence_hash`; without it the row is refused rather than dropped.
 
 For a patch, use `git apply edits.patch` (`--check` only validates). The next question to Codemap updates the index. The output of `--format diff` has no context lines, so it needs `git apply --unidiff-zero`.
 
@@ -144,6 +144,6 @@ codemap apply rename-preview \
 | CLI                         | MCP                 |
 | --------------------------- | ------------------- |
 | `codemap apply <recipe>`    | `apply`             |
-| `codemap apply --rows …`    | `apply_rows`        |
+| `codemap apply --rows …`    | `apply` with `rows` |
 
 Writes still need `yes: true`. Non-`auto_fixable` recipes need `force: true`. Full tool table: [MCP](/reference/mcp).

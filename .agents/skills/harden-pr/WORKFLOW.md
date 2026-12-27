@@ -146,7 +146,7 @@ Use `line: null` when the gap is file-level (e.g. missing test file).
   {
     "finding": "CLI --help documents summary counts but not per-row attribution on --base JSON rows.",
     "severity": "major",
-    "file": "src/cli/cmd-audit.ts",
+    "file": "src/cli/cmd-gate.ts",
     "line": 120,
     "confidence": "high",
     "effort": "S",

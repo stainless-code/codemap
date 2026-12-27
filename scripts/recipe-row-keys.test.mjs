@@ -3,7 +3,6 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { createCodemap } from "../src/api.ts";
-import { queryRows } from "../src/application/index-engine.ts";
 import {
   getQueryRecipeCatalogEntry,
   getQueryRecipeIdentity,
@@ -14,7 +13,7 @@ import { queryRowKey } from "../src/application/row-identity.ts";
 import { closeDb, openDb } from "../src/db.ts";
 import { diffRows } from "../src/diff-rows.ts";
 import { isolatedMinimalFixture } from "../src/test-helpers/minimal-fixture.ts";
-import { resolveGoldenQuery } from "./query-golden/resolve-golden-query.ts";
+import { queryScenario } from "./query-golden/query-scenario.ts";
 import { runGoldenSetup } from "./query-golden/run-setup.ts";
 
 const COUNTS_THE_INDEX = "index-summary";
@@ -42,24 +41,20 @@ const compared = [...recipes.keys()].filter(
 const root = isolatedMinimalFixture();
 const churn = { kind: "seed-file-churn", path: "file-churn-seed.json" };
 
-function readFindings() {
-  return new Map(
-    [...recipes].map(([recipe, asked]) => {
-      const limits = getQueryRecipeParams(recipe)?.filter(({ name }) =>
-        isListLimit(name),
-      );
-      return [
-        recipe,
-        asked.map((scenario) => {
-          const { sql, bindValues } = resolveGoldenQuery({
-            ...scenario,
-            params: { ...scenario.params, ...noLimits(limits) },
-          });
-          return queryRows(sql, bindValues, { recipeId: recipe, root });
-        }),
-      ];
-    }),
-  );
+async function readFindings() {
+  const findings = new Map();
+  for (const [recipe, asked] of recipes) {
+    const limits = getQueryRecipeParams(recipe)?.filter(({ name }) =>
+      isListLimit(name),
+    );
+    const answers = [];
+    for (const scenario of asked) {
+      const params = { ...scenario.params, ...noLimits(limits) };
+      answers.push(await queryScenario({ ...scenario, params }, root));
+    }
+    findings.set(recipe, answers);
+  }
+  return findings;
 }
 
 function addFunctionAndParameter(path) {
@@ -93,7 +88,7 @@ describe("a finding in code that didn't change", () => {
     const codemap = await createCodemap({ root });
     await codemap.index({ mode: "full", quiet: true });
     runGoldenSetup([...setup, churn], root);
-    before = readFindings();
+    before = await readFindings();
 
     const original = readFileSync(
       join(root, "src/bench/duplicate-body-a.ts"),
@@ -108,7 +103,7 @@ describe("a finding in code that didn't change", () => {
     await codemap.index({ mode: "full", quiet: true });
     runGoldenSetup([churn], root);
     moveCoverage();
-    after = readFindings();
+    after = await readFindings();
   }, 60_000);
 
   it.each(compared)("%s keeps its keys", (recipe) => {

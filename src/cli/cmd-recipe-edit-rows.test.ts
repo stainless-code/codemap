@@ -322,7 +322,7 @@ describe("recipe edit rows match source text", () => {
     }
   }, 120_000);
 
-  it("MCP query_recipe and apply_rows see the same exact source rows", async () => {
+  it("MCP query_recipe and apply see the same exact source rows", async () => {
     const root = project("mcp-rows");
     write(
       root,
@@ -362,7 +362,7 @@ describe("recipe edit rows match source text", () => {
       });
 
       const applyResult = await client.callTool({
-        name: "apply_rows",
+        name: "apply",
         arguments: { rows, dry_run: true },
       });
       const applied = JSON.parse(

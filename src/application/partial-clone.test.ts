@@ -12,7 +12,7 @@ import {
   writeProjectFiles,
 } from "../test-helpers/git-repo";
 import { tempDirs } from "../test-helpers/temp-dirs";
-import { extractCommitFiles } from "./audit-snapshot";
+import { extractCommitFiles } from "./commit-files";
 
 const CLI = join(import.meta.dir, "../index.ts");
 const HISTORY =
@@ -263,7 +263,7 @@ describe.each(["blob:none", "tree:0"] as const)(
     });
 
     it.each([
-      [["audit", "--base", "HEAD~1"]],
+      [["changes", "--base", "HEAD~1"]],
       [["query", "--recipe", "large-functions", "--base", "HEAD~1"]],
     ])("%p says so in one line", (args) => {
       const result = offline(...args);

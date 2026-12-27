@@ -1,6 +1,6 @@
 ---
 title: CLI overview
-description: Common Codemap CLI commands — index, query, recipes, serve, and agents init.
+description: Common Codemap CLI commands — index, query, recipes, serve, and agents install.
 search:
   tags: ["guide", "cli"]
   boost: 2
@@ -65,13 +65,12 @@ Reads the files themselves, also `.env` or `.html`, and needs no index: [Search 
 ```bash
 codemap show runQueryCmd
 codemap show foo --kind function --in src/cli
-codemap snippet runQueryCmd --json
+codemap show runQueryCmd --source     # with its code
 codemap impact handleQuery            # blast radius (callers / dependents)
 codemap changes --base main           # facts about a change, for a review
 codemap affected --json               # changed sources → tests to run
 codemap trace --from createCodemap --to openDatabase
 codemap explore handleQuery executeQuery --depth 1
-codemap node handleQuery
 ```
 
 ## Apply / ingest (one-liners)
@@ -89,16 +88,17 @@ Full workflows: [Apply](/guides/apply) · [Coverage & churn](/guides/coverage-ch
 ```bash
 codemap file src/db.ts
 codemap schema
-codemap symbols handleQuery
 ```
 
-Same JSON as `codemap://files/…`, `codemap://schema`, `codemap://symbols/…`.
+Same JSON as `codemap://files/…` and `codemap://schema`.
 
 ## Agents & transports
 
 ```bash
-codemap agents init                   # scaffold .agents/ pointers
-codemap agents init --mcp --write     # + PM-aware MCP config (--mcp alone only prints it)
+codemap agents install                # a small skill for coding agents
+codemap agents install --detect --mcp # also for each tool set up here, with MCP
+codemap agents status                 # is it all there and up to date?
+codemap agents uninstall              # take it out again
 codemap mcp                           # stdio MCP (watcher default-ON)
 codemap serve --port 7878             # HTTP twin: POST /tool/{name}
 codemap skill                         # skill topic index
@@ -114,7 +114,7 @@ Opt out of the embedded watcher: `codemap mcp --no-watch` or `CODEMAP_WATCH=0`.
 ```bash
 codemap query --recipe deprecated-symbols --format sarif
 codemap query --recipe rule-violations --ci
-codemap audit --base origin/main --json
+codemap gate --base origin/main --format sarif
 ```
 
-Formats: [Formats](/reference/formats). Baselines: [Audit & baselines](/guides/audit-baselines). CI wiring: [GitHub Action](/guides/github-action).
+Formats: [Formats](/reference/formats). Baselines: [Saved baselines](/guides/baselines). CI wiring: [GitHub Action](/guides/github-action).

@@ -101,6 +101,11 @@ uses AS MATERIALIZED (
           AND j.column_start = f.column_start
       )
     )
+  UNION
+  SELECT t.decl_id, u.file_path, u.line_start, u.column_start
+  FROM targets t
+  CROSS JOIN import_only_uses u ON u.symbol_id = t.symbol_id
+  WHERE u.is_whole_module = 0
 ),
 counts AS (
   SELECT decl_id, COUNT(*) AS uses, COUNT(DISTINCT file_path) AS files
@@ -149,6 +154,10 @@ judged AS (
         SELECT 1 FROM published p
         CROSS JOIN dynamic_imports i ON i.resolved_path = p.file_path
         WHERE p.decl_id = d.id
+      ) OR EXISTS (
+        SELECT 1 FROM targets t
+        CROSS JOIN import_only_uses u ON u.symbol_id = t.symbol_id
+        WHERE t.decl_id = d.id AND u.is_whole_module = 1
       ) THEN 'unfollowed_import'
       -- A file with no import and no export declares globals.
       WHEN NOT d.is_exported

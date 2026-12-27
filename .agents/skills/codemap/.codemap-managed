@@ -1,0 +1,10 @@
+{
+  "tool": "codemap",
+  "version": "0.15.0",
+  "wrote": {
+    "SKILL.md": {
+      "sha256": "31c1bca22e4dddc4c08ca856520efdc327faa7f281b8e0ff0f1d2ef1dbdd2d70",
+      "created": "file"
+    }
+  }
+}
