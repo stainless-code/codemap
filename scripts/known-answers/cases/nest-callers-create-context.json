@@ -1,0 +1,50 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests left out, call `ContextCreator.createContext` (packages/core/helpers/context-creator.ts), directly or through one of those functions?",
+  "project": "nest",
+  "ask": {
+    "codemap": [
+      "impact",
+      "createContext",
+      "--in",
+      "packages/core/helpers/context-creator.ts",
+      "--direction",
+      "up",
+      "--depth",
+      "2",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    [
+      "packages/microservices/listeners-controller.ts#ListenersController.createRequestScopedHandler",
+      "packages/microservices/listeners-controller.ts#requestScopedHandler"
+    ],
+    [
+      "packages/websockets/web-sockets-controller.ts#WebSocketsController.createStaticEventHandler",
+      "packages/websockets/web-sockets-controller.ts#handleError"
+    ],
+    "packages/core/exceptions/external-exception-filter-context.ts#ExternalExceptionFilterContext.create",
+    "packages/core/guards/guards-context-creator.ts#GuardsContextCreator.create",
+    "packages/core/helpers/external-context-creator.ts#ExternalContextCreator.create",
+    "packages/core/interceptors/interceptors-context-creator.ts#InterceptorsContextCreator.create",
+    "packages/core/middleware/middleware-module.ts#MiddlewareModule.bindHandler",
+    "packages/core/middleware/middleware-module.ts#MiddlewareModule.createProxy",
+    "packages/core/pipes/pipes-context-creator.ts#PipesContextCreator.create",
+    "packages/core/router/router-exception-filters.ts#RouterExceptionFilters.create",
+    "packages/core/router/router-execution-context.ts#RouterExecutionContext.create",
+    "packages/core/router/router-explorer.ts#RouterExplorer.createCallbackProxy",
+    "packages/core/router/router-explorer.ts#RouterExplorer.createRequestScopedHandler",
+    "packages/core/router/routes-resolver.ts#RoutesResolver.registerExceptionHandler",
+    "packages/core/router/routes-resolver.ts#RoutesResolver.registerNotFoundHandler",
+    "packages/microservices/context/exception-filters-context.ts#ExceptionFiltersContext.create",
+    "packages/microservices/context/rpc-context-creator.ts#RpcContextCreator.create",
+    "packages/microservices/listeners-controller.ts#ListenersController.createScopedExceptionFilter",
+    "packages/websockets/context/exception-filters-context.ts#ExceptionFiltersContext.create",
+    "packages/websockets/context/ws-context-creator.ts#WsContextCreator.create",
+    "packages/websockets/web-sockets-controller.ts#WebSocketsController.createRequestScopedEventHandler",
+    "packages/websockets/web-sockets-controller.ts#WebSocketsController.createRequestScopedHandler"
+  ],
+  "found": "TypeScript language service (all references, step by step); the two methods of RouterExplorer read by hand: they reach RouterExceptionFilters.create through the interface ExceptionsFilter, which the class fits without naming it"
+}

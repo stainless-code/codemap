@@ -1,0 +1,34 @@
+{
+  "kind": "text",
+  "question": "Which files name the setting `vmContextBotsEnabled`, in any kind of text file?",
+  "project": "medplum",
+  "ask": {
+    "codemap": ["search", "vmContextBotsEnabled", "--limit", "-1", "--json"]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    ".oss-scanner/threat_model.md",
+    "charts/templates/configmap.yaml",
+    "charts/values.yaml",
+    "examples/medplum-local-k8s/values-local.yaml",
+    "packages/docs/content/docs/bots/running-bots-locally.md",
+    "packages/docs/content/docs/self-hosting/install-on-azure/index.md",
+    "packages/docs/content/docs/self-hosting/install-on-gcp/index.md",
+    "packages/docs/content/docs/self-hosting/server-config/index.md",
+    "packages/server/medplum.config.json",
+    "packages/server/src/bots/vmcontext.ts",
+    "packages/server/src/cds/routes.test.ts",
+    "packages/server/src/config/types.ts",
+    "packages/server/src/config/utils.test.ts",
+    "packages/server/src/config/utils.ts",
+    "packages/server/src/fhir/operations/claimsubmit.test.ts",
+    "packages/server/src/fhir/operations/coverageeligibilityrequestsubmit.test.ts",
+    "packages/server/src/fhir/operations/custom.test.ts",
+    "packages/server/src/fhir/operations/execute.test.ts",
+    "packages/server/src/fhir/precommit.test.ts",
+    "packages/server/src/webhook/routes.test.ts",
+    "packages/server/src/ws/agent.test.ts"
+  ],
+  "found": "git grep -F"
+}

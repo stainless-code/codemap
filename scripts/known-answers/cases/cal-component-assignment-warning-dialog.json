@@ -1,0 +1,21 @@
+{
+  "kind": "components",
+  "question": "Which files, tests left out, use the component `AssignmentWarningDialog` (apps/web/modules/event-types/components/dialogs/AssignmentWarningDialog.tsx)?",
+  "project": "cal.com",
+  "ask": {
+    "codemap": [
+      "impact",
+      "AssignmentWarningDialog",
+      "--in",
+      "apps/web/modules/event-types/components/dialogs/AssignmentWarningDialog.tsx",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": ["apps/web/modules/event-types/components/EventTypeWebWrapper.tsx"],
+  "found": "TypeScript language service, checked with git grep; used with `lazy` or `dynamic` and `import()`"
+}

@@ -1,0 +1,21 @@
+{
+  "kind": "implementers",
+  "question": "Which classes, tests left out, name the interface `LoggerService` (packages/common/services/logger.service.ts) after `implements`?",
+  "project": "nest",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "type-descendants",
+      "--params",
+      "symbol_name=LoggerService,file_path=packages/common/services/logger.service.ts,kind=class,max_depth=1"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "packages/common/services/console-logger.service.ts#ConsoleLogger",
+    "packages/common/services/logger.service.ts#Logger"
+  ],
+  "found": "TypeScript language service (type of each `implements`)"
+}

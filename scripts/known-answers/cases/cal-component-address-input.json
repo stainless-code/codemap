@@ -1,0 +1,21 @@
+{
+  "kind": "components",
+  "question": "Which files, tests left out, use the component `AddressInput` (packages/ui/components/address/AddressInput.tsx)?",
+  "project": "cal.com",
+  "ask": {
+    "codemap": [
+      "impact",
+      "AddressInput",
+      "--in",
+      "packages/ui/components/address/AddressInput.tsx",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": ["packages/ui/components/address/AddressInputLazy.tsx"],
+  "found": "TypeScript language service, checked with git grep; used with `lazy` or `dynamic` and `import()`"
+}

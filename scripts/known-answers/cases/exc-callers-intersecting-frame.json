@@ -1,0 +1,49 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests left out, call `isElementIntersectingFrame` (packages/element/src/frame.ts), directly or through one of those functions?",
+  "project": "excalidraw",
+  "ask": {
+    "codemap": [
+      "impact",
+      "isElementIntersectingFrame",
+      "--in",
+      "packages/element/src/frame.ts",
+      "--direction",
+      "up",
+      "--depth",
+      "2",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    [
+      "packages/excalidraw/actions/actionGroup.tsx#actionUngroup",
+      "packages/excalidraw/actions/actionGroup.tsx#perform"
+    ],
+    [
+      "packages/excalidraw/renderer/staticScene.ts#prepareStaticScene",
+      "packages/excalidraw/renderer/staticScene.ts#clipElementToFrame"
+    ],
+    "packages/element/src/bounds.ts#elementsOverlappingBBox",
+    "packages/element/src/flowchart.ts#FlowChartCreator.createNodes",
+    "packages/element/src/frame.ts#elementOverlapsWithFrame",
+    "packages/element/src/frame.ts#filterElementsEligibleAsFrameChildren",
+    "packages/element/src/frame.ts#getElementsInResizingFrame",
+    "packages/element/src/frame.ts#getElementsIntersectingFrame",
+    "packages/element/src/frame.ts#groupsAreAtLeastIntersectingTheFrame",
+    "packages/element/src/frame.ts#groupsAreCompletelyOutOfFrame",
+    "packages/element/src/frame.ts#isElementInFrame",
+    "packages/element/src/frame.ts#shouldApplyFrameClip",
+    "packages/excalidraw/components/App.selectionTool.ts#AppSelectionTool.maybeHandleResize",
+    "packages/excalidraw/components/App.tsx#App.maybeDragNewGenericElement",
+    "packages/excalidraw/components/App.tsx#App.onPointerUpFromPointerDownHandler",
+    "packages/excalidraw/components/Stats/Dimension.tsx#handleDimensionChange",
+    "packages/excalidraw/components/Stats/Dimension.tsx#handleDragFinished",
+    "packages/excalidraw/components/Stats/MultiDimension.tsx#handleDimensionChange",
+    "packages/excalidraw/components/Stats/MultiDimension.tsx#handleDragFinished",
+    "packages/excalidraw/lasso/utils.ts#getFrameClipBounds",
+    "packages/excalidraw/renderer/renderNewElementScene.ts#_renderNewElementScene"
+  ],
+  "found": "TypeScript language service (all references, step by step)"
+}

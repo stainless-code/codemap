@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests left out, call `BaseBinaryStorage.copyBinary` (packages/server/src/storage/base.ts), directly or through one of those functions?",
+  "project": "medplum",
+  "ask": {
+    "codemap": [
+      "impact",
+      "copyBinary",
+      "--in",
+      "packages/server/src/storage/base.ts",
+      "--direction",
+      "up",
+      "--depth",
+      "2",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "packages/server/src/fhir/operations/projectclone.ts#ProjectCloner.cloneProject",
+    "packages/server/src/fhir/operations/projectclone.ts#projectCloneHandler",
+    "packages/server/src/fhir/repo.ts#Repository.handleBinaryUpdate",
+    "packages/server/src/fhir/repo.ts#Repository.updateResourceImpl"
+  ],
+  "found": "TypeScript language service (all references, step by step); the callers use the interface BinaryStorage; the declaration in the interface left out"
+}

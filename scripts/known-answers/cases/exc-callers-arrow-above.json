@@ -1,0 +1,33 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests left out, call `moveArrowAboveBindable` (packages/element/src/arrowStacking.ts), directly or through one of those functions?",
+  "project": "excalidraw",
+  "ask": {
+    "codemap": [
+      "impact",
+      "moveArrowAboveBindable",
+      "--in",
+      "packages/element/src/arrowStacking.ts",
+      "--direction",
+      "up",
+      "--depth",
+      "2",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    [
+      "packages/excalidraw/components/App.tsx#App.handleDelayedBindModeChange",
+      "packages/excalidraw/components/App.tsx#effector"
+    ],
+    "packages/element/src/arrows/focus.ts#handleFocusPointDrag",
+    "packages/element/src/arrows/helpers.ts#maybeHandleArrowPointlikeDrag",
+    "packages/element/src/linearElementEditor.ts#LinearElementEditor.handlePointDragging",
+    "packages/element/src/linearElementEditor.ts#LinearElementEditor.handlePointerMove",
+    "packages/excalidraw/components/App.tsx#App.handleCanvasPointerMove",
+    "packages/excalidraw/components/App.tsx#App.handleSkipBindMode",
+    "packages/excalidraw/components/App.tsx#App.onPointerMoveFromPointerDownHandler"
+  ],
+  "found": "TypeScript language service (all references, step by step)"
+}

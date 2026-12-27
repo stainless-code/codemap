@@ -1,0 +1,78 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests left out, call `getCommonBounds` (packages/element/src/bounds.ts)?",
+  "project": "excalidraw",
+  "ask": {
+    "codemap": [
+      "impact",
+      "getCommonBounds",
+      "--in",
+      "packages/element/src/bounds.ts",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    [
+      "packages/excalidraw/actions/actionCanvas.tsx#actionZoomToFit",
+      "packages/excalidraw/actions/actionCanvas.tsx#perform"
+    ],
+    [
+      "packages/excalidraw/actions/actionCanvas.tsx#actionZoomToFitSelection",
+      "packages/excalidraw/actions/actionCanvas.tsx#perform"
+    ],
+    [
+      "packages/excalidraw/actions/actionCanvas.tsx#actionZoomToFitSelectionInViewport",
+      "packages/excalidraw/actions/actionCanvas.tsx#perform"
+    ],
+    [
+      "packages/excalidraw/components/App.clipboard.ts#AppClipboard.addTextFromPaste",
+      "packages/excalidraw/components/App.clipboard.ts#createTextElements",
+      "packages/excalidraw/components/App.clipboard.ts#pasteWithin"
+    ],
+    [
+      "packages/excalidraw/renderer/interactiveScene.ts#_renderInteractiveScene",
+      "packages/excalidraw/renderer/interactiveScene.ts#addSelectionForGroupId"
+    ],
+    [
+      "packages/excalidraw/renderer/interactiveScene.ts#renderElementsBoxHighlight",
+      "packages/excalidraw/renderer/interactiveScene.ts#getSelectionFromElements"
+    ],
+    "packages/element/src/bounds.ts#getCommonBoundingBox",
+    "packages/element/src/bounds.ts#getDraggedElementsBounds",
+    "packages/element/src/dragElements.ts#dragSelectedElements",
+    "packages/element/src/dragElements.ts#getDragOffsetXY",
+    "packages/element/src/frame.ts#elementsAreInFrameBounds",
+    "packages/element/src/positionElementsOnGrid.ts#positionElementsOnGrid",
+    "packages/element/src/resizeElements.ts#getResizeOffsetXY",
+    "packages/element/src/transform.ts#convertToExcalidrawElements",
+    "packages/element/src/viewport.ts#isElementCompletelyInViewport",
+    "packages/excalidraw/actions/actionFrame.ts#wrapInFrame",
+    "packages/excalidraw/components/App.duplicate.ts#AppDuplicate.duplicateAtSceneCoords",
+    "packages/excalidraw/components/App.selection.ts#AppSelection.isHittingCommonBoundingBoxOfSelectedElements",
+    "packages/excalidraw/components/App.selectionTool.ts#AppSelectionTool.getTransformHandleAt",
+    "packages/excalidraw/components/App.tsx#App.initialPointerDownState",
+    "packages/excalidraw/components/App.tsx#App.onMagicframeToolSelect",
+    "packages/excalidraw/components/App.tsx#App.revealIfHidden",
+    "packages/excalidraw/components/App.viewport.ts#resolveViewportTarget",
+    "packages/excalidraw/components/SearchMenu.tsx#SearchMenu",
+    "packages/excalidraw/components/Stats/MultiDimension.tsx#MultiDimension",
+    "packages/excalidraw/components/Stats/MultiDimension.tsx#handleDimensionChange",
+    "packages/excalidraw/components/Stats/MultiPosition.tsx#MultiPosition",
+    "packages/excalidraw/components/Stats/MultiPosition.tsx#handlePositionChange",
+    "packages/excalidraw/components/Stats/MultiPosition.tsx#moveGroupTo",
+    "packages/excalidraw/components/Stats/index.tsx#StatsInner",
+    "packages/excalidraw/components/UnlockPopup.tsx#UnlockPopup",
+    "packages/excalidraw/scene/export.ts#getCanvasSize",
+    "packages/excalidraw/scene/scrollbars.ts#getScrollBars",
+    "packages/excalidraw/scene/tiledPng.ts#getDrawBounds",
+    "packages/excalidraw/snapping.ts#getVisibleGaps",
+    "packages/excalidraw/snapping.ts#snapResizingElements",
+    "packages/excalidraw/viewport.ts#getScrollToContentState"
+  ],
+  "found": "TypeScript language service (all references, step by step)"
+}

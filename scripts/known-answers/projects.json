@@ -1,0 +1,31 @@
+{
+  "nest": {
+    "url": "https://github.com/nestjs/nest.git",
+    "commit": "ae947f4d266fce1cc198a70fb145b73a69748d55"
+  },
+  "excalidraw": {
+    "url": "https://github.com/excalidraw/excalidraw.git",
+    "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c"
+  },
+  "excalidraw-leftover": {
+    "url": "https://github.com/excalidraw/excalidraw.git",
+    "commit": "e1bb9ff8f8931e783c11d104abb8967ac6605c9a"
+  },
+  "typescript-eslint": {
+    "url": "https://github.com/typescript-eslint/typescript-eslint.git",
+    "commit": "e41153d5493f0cbf41aa25c981f38d307ce933ca"
+  },
+  "medplum": {
+    "url": "https://github.com/medplum/medplum.git",
+    "commit": "96792af53aeab3c7a85eaac3d3eab5b2eb89e22d"
+  },
+  "cal.com": {
+    "url": "https://github.com/calcom/cal.com.git",
+    "commit": "f54cedca20f59de526c432f06d26e26ecd71b9ee"
+  },
+  "n8n": {
+    "url": "https://github.com/n8n-io/n8n.git",
+    "commit": "0240373f1e037c6edeb7bd6624785146b40a3cd2",
+    "folder": "packages/cli"
+  }
+}

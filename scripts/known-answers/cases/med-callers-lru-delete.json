@@ -1,0 +1,35 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests left out, call `LRUCache.delete` (packages/core/src/cache.ts)?",
+  "project": "medplum",
+  "ask": {
+    "codemap": [
+      "impact",
+      "delete",
+      "--in",
+      "packages/core/src/cache.ts",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    [
+      "packages/core/src/client.ts#MedplumClient.setCacheEntry",
+      "packages/core/src/client.ts#MedplumClient.evict"
+    ],
+    [
+      "packages/server/src/ratelimit.ts#rateLimitHandler",
+      "packages/server/src/ratelimit.ts#rateLimiter"
+    ],
+    "packages/core/src/client.ts#MedplumClient.deleteCacheEntry",
+    "packages/core/src/client.ts#MedplumClient.invalidateSearches",
+    "packages/core/src/client.ts#MedplumClient.invalidateUrl",
+    "packages/server/src/bots/utils.ts#ensureBotAccessToken",
+    "packages/server/src/fhir/fhirquota.ts#FhirRateLimiter.checkInMemoryBlock"
+  ],
+  "found": "TypeScript language service (all references, step by step)"
+}

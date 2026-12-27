@@ -1,0 +1,23 @@
+{
+  "kind": "components",
+  "question": "Which files, tests left out, use the component `OutlookConnect` (packages/platform/atoms/connect/outlook/OutlookConnect.tsx)?",
+  "project": "cal.com",
+  "ask": {
+    "codemap": [
+      "impact",
+      "OutlookConnect",
+      "--in",
+      "packages/platform/atoms/connect/outlook/OutlookConnect.tsx",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "packages/platform/atoms/selected-calendars/wrappers/SelectedCalendarsSettingsPlatformWrapper.tsx"
+  ],
+  "found": "TypeScript language service, checked with git grep; used as `<Namespace.Member />`"
+}

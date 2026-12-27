@@ -70,6 +70,7 @@
     "format": "oxfmt --no-error-on-unmatched-pattern",
     "format:changes": "bun scripts/run-on-changed-files.ts format",
     "format:check": "oxfmt --check --no-error-on-unmatched-pattern",
+    "known-answers": "bun scripts/known-answers/run.ts",
     "lint": "oxlint --deny-warnings --no-error-on-unmatched-pattern",
     "lint-staged": "lint-staged",
     "lint:changes": "bun scripts/run-on-changed-files.ts lint",
