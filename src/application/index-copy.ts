@@ -6,16 +6,14 @@ import type { ResolvedCodemapConfig } from "../config";
 import { schemaNeedsRebuild } from "../db";
 import type { CodemapDatabase } from "../db";
 import { openCodemapDatabase } from "../sqlite-db";
-import { runGit } from "./git-tree";
+import { includeMatcher, runGit } from "./git-tree";
 import { readMeta } from "./index-coverage";
 import { readIndexFingerprint, settingsFingerprint } from "./index-fingerprint";
 import {
   forgetIndexSettings,
   haveClonesSettingsChanged,
 } from "./index-settings";
-
-const NEW_INDEX_FROM_FILES = 50;
-const NEW_INDEX_FROM_SHARE = 1 / 30;
+import { isNewIndexFaster } from "./new-index-choice";
 
 export type IndexFit = { changedFiles: number } | { misfit: string };
 
@@ -45,13 +43,13 @@ export function compareIndex(databasePath: string, goal: IndexGoal): IndexFit {
       return { misfit: "it was made with other settings" };
     }
     const from = readMeta(db, "last_indexed_commit")!;
-    const changedFiles = countChangedFiles(gitFolder, from, commit);
-    if (changedFiles === undefined) {
+    const changedPaths = listChangedFiles(gitFolder, from, commit);
+    if (changedPaths === undefined) {
       return { misfit: "Git can't compare its commit with this one" };
     }
-    const indexed = Number(readMeta(db, "file_count"));
-    return changedFiles >= NEW_INDEX_FROM_FILES &&
-      changedFiles > indexed * NEW_INDEX_FROM_SHARE
+    const changedFiles = changedPaths.length;
+    const isIncluded = includeMatcher(config.include) ?? (() => true);
+    return isNewIndexFaster(db, changedPaths.filter(isIncluded))
       ? { misfit: `${changedFiles} files differ, so a new index is faster` }
       : { changedFiles };
   } finally {
@@ -59,12 +57,12 @@ export function compareIndex(databasePath: string, goal: IndexGoal): IndexFit {
   }
 }
 
-function countChangedFiles(
+function listChangedFiles(
   gitFolder: string,
   from: string,
   to: string,
-): number | undefined {
-  if (from === to) return 0;
+): string[] | undefined {
+  if (from === to) return [];
   const { status, stdout } = runGit(gitFolder, [
     "diff",
     "--name-only",
@@ -73,7 +71,7 @@ function countChangedFiles(
     "--relative",
     `${from}..${to}`,
   ]);
-  return status === 0 ? stdout.split("\0").length - 1 : undefined;
+  return status === 0 ? stdout.split("\0").slice(0, -1) : undefined;
 }
 
 export function copyIndex(from: string, to: string): void {

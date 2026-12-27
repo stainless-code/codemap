@@ -1200,6 +1200,19 @@ export function createBindingResolveScope(db: CodemapDatabase) {
   return { expand, refresh };
 }
 
+export function filesImporting(
+  db: CodemapDatabase,
+  modules: readonly string[],
+): string[] {
+  return db
+    .query<{ file_path: string }>(
+      `SELECT DISTINCT i.file_path FROM json_each(?) module
+       CROSS JOIN imports i ON i.resolved_path = module.value`,
+    )
+    .all(JSON.stringify(modules))
+    .map((row) => row.file_path);
+}
+
 interface NamesAt {
   names: Set<string>;
   starred: Set<string>;

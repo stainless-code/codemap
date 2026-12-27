@@ -15,6 +15,7 @@ import {
   WORKSPACE_VARIANTS,
 } from "../test-helpers/workspace-variants";
 import * as bindingsEngine from "./bindings-engine";
+import * as callResolver from "./call-resolver";
 import { runCodemapIndex } from "./run-index";
 
 installCodemapTestTeardown();
@@ -264,6 +265,30 @@ describe("an edit", () => {
       expect(await boundAfter(BASE, unseen)).toEqual([BASE]);
       expect(await differences()).toEqual({});
     }
+  });
+
+  it("of a class reaches behind a barrel only the calls that go through it", async () => {
+    const box = "export class Box { open() {} }\nexport function other() {}";
+    write("lib/box.ts", box);
+    write("lib/index.ts", 'export * from "./box";');
+    write(
+      "lib/uses-box.ts",
+      'import { Box } from "./index";\nnew Box().shut();',
+    );
+    write("lib/uses-other.ts", 'import { other } from "./index";\nother();');
+    await update(["lib/box.ts", "lib/index.ts"]);
+    await update(["lib/uses-box.ts", "lib/uses-other.ts"]);
+    const spy = spyOn(callResolver, "resolveCalls");
+    try {
+      write("lib/box.ts", box.replace("open() {}", "open() {} shut() {}"));
+      await update(["lib/box.ts"]);
+      expect([...(spy.mock.calls.at(-1)?.[1]?.filePaths ?? [])].sort()).toEqual(
+        ["lib/box.ts", "lib/uses-box.ts"],
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await differences()).toEqual({});
   });
 
   it("of a name reaches the files that import the name", async () => {

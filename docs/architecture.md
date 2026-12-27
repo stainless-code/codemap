@@ -432,7 +432,7 @@ All base tables use `STRICT` mode; **`source_fts`** is an FTS5 virtual table (no
 
 Every call is a row: if `foo` calls `bar` three times, there are three rows, each with its place. To count callers, use `COUNT(DISTINCT file_path || ' ' || caller_scope)`. Same-named methods in different classes get distinct `caller_scope` values.
 
-**Call resolution:** `src/application/call-resolver.ts` runs after bindings on full rebuild and after incremental file updates. Incremental call resolution uses the union of the heritage and binding refresh scopes and, when a member, type or base class of a file changed, its importers and the files whose calls went through it (`call_sources`). Named import aliases bind through `import_specifiers`. A direct `namespace.member()` binds when its receiver is an unshadowed namespace import and the member resolves to an indexed export. Other member calls bind when the way to the class or interface of the receiver is written in the code (`src/application/member-calls.ts`): `this` and `super`, a class (`Store.make()`), and everything with a [value type](#value-types), also in a row (`this.users.cache.get()`). The call leads to the member of that type, or of the nearest one above it that has it. A call through an interface leads to the member of the interface, never to a class that implements it, and a type check in front (`instanceof`) is not taken into account. Without one certain type the call keeps NULL resolution: type parameters, a function with several `return`s or overloads and no written type, a function written inside an object, `typeof x`, declarations in `node_modules`, and a receiver whose name is declared twice in one function, because blocks have no scope. A call of a name that a variable takes from `await import("./x")` leads to the export, as with a static import; its row in `bindings` still names the variable. The callee spelling is preserved. A name that leads nowhere gets `callee_resolution_kind = 'unresolved'`; `index-summary` counts both (`calls_unresolved`).
+**Call resolution:** `src/application/call-resolver.ts` runs after bindings on full rebuild and after incremental file updates. Incremental call resolution uses the union of the heritage and binding refresh scopes and, when a member, type or base class of a file changed, the files that import it directly and those whose calls went through it (`call_sources`). Named import aliases bind through `import_specifiers`. A direct `namespace.member()` binds when its receiver is an unshadowed namespace import and the member resolves to an indexed export. Other member calls bind when the way to the class or interface of the receiver is written in the code (`src/application/member-calls.ts`): `this` and `super`, a class (`Store.make()`), and everything with a [value type](#value-types), also in a row (`this.users.cache.get()`). The call leads to the member of that type, or of the nearest one above it that has it. A call through an interface leads to the member of the interface, never to a class that implements it, and a type check in front (`instanceof`) is not taken into account. Without one certain type the call keeps NULL resolution: type parameters, a function with several `return`s or overloads and no written type, a function written inside an object, `typeof x`, declarations in `node_modules`, and a receiver whose name is declared twice in one function, because blocks have no scope. A call of a name that a variable takes from `await import("./x")` leads to the export, as with a static import; its row in `bindings` still names the variable. The callee spelling is preserved. A name that leads nowhere gets `callee_resolution_kind = 'unresolved'`; `index-summary` counts both (`calls_unresolved`).
 
 #### Value types
 
@@ -725,17 +725,17 @@ SCCs of size ≥ 2 from `dependencies`. Computed via Tarjan after each index pas
 
 ### `jsx_elements` / `jsx_attributes` — JSX substrate (`STRICT`)
 
-Every JSX element and attribute in `.tsx`/`.jsx` files and in `.js`/`.mjs`/`.cjs` files that use JSX (parsed with JSX enabled, see the parser section). `parent_element_id` is filled in a post-insert pass within the file. Fragments use `is_fragment = 1` and empty `component_name`.
+Every JSX element and attribute in `.tsx`/`.jsx` files and in `.js`/`.mjs`/`.cjs` files that use JSX (parsed with JSX enabled, see the parser section). `parent_element_id` is filled in a post-insert pass within the file. It is no foreign key: SQLite would look through the whole table for the children of every deleted element. Fragments use `is_fragment = 1` and empty `component_name`.
 
-| Column (elements) | Type       | Description                            |
-| ----------------- | ---------- | -------------------------------------- |
-| component_name    | TEXT       | Tag name as written (`Sidebar.Tab`)    |
-| namespace_prefix  | TEXT       | `Sidebar` in `Sidebar.Tab`, else NULL  |
-| is_self_closing   | INTEGER    | 1 for `<Foo />`                        |
-| is_fragment       | INTEGER    | 1 for `<>…</>`                         |
-| is_lowercase      | INTEGER    | 1 for native HTML tags (no dot or `:`) |
-| parent_element_id | INTEGER FK | Parent element row                     |
-| children_count    | INTEGER    | Direct JSX child element count         |
+| Column (elements) | Type    | Description                            |
+| ----------------- | ------- | -------------------------------------- |
+| component_name    | TEXT    | Tag name as written (`Sidebar.Tab`)    |
+| namespace_prefix  | TEXT    | `Sidebar` in `Sidebar.Tab`, else NULL  |
+| is_self_closing   | INTEGER | 1 for `<Foo />`                        |
+| is_fragment       | INTEGER | 1 for `<>…</>`                         |
+| is_lowercase      | INTEGER | 1 for native HTML tags (no dot or `:`) |
+| parent_element_id | INTEGER | Parent element row                     |
+| children_count    | INTEGER | Direct JSX child element count         |
 
 | Column (attributes) | Type | Description                                                |
 | ------------------- | ---- | ---------------------------------------------------------- |
@@ -1141,7 +1141,7 @@ Full index runs apply the configured include globs and excluded directory names.
 
 Two callers start from an index that exists: the base of `gate`, `changes` and `query --base` (`withBaseIndex` in `base-index.ts`, from the project's index), and the first index of a Git worktree (`worktree-index.ts`, from another worktree). Both use `index-copy.ts`; an ordinary update does the rest.
 
-- **When a copy is worth it** (`compareIndex`): the schema and the settings are the same (`settings` in the index fingerprint, the clone settings), the index is complete, and Git counts fewer than 50 changed files between the two commits, or no more than a thirtieth of the indexed ones. Past that a new index can be faster. In n8n (36,000 files, 4.7 GB) an update with 476 changed files took 52 s, a new index 173 s, and an update with 2,772 more than 200 s. In vue and typescript-eslint the two take equally long at about a tenth.
+- **When a copy is worth it** (`compareIndex`): the schema and the settings are the same (`settings` in the index fingerprint, the clone settings), the index is complete, and an update is faster than a new index ([the same rule](#update-or-new-index) as for a project's own index).
 - **The copy** (`copyIndex`) is a file copy, which costs nothing on a disk that can clone files. A read transaction keeps the source steady while a server writes to it.
 - **What was recorded** (saved baselines, coverage, recipe use) **or chosen by a flag** (`--with-fts`) is removed from the copy, because a new index has none of it. Churn stays for a worktree, which has the same history, and goes for a base, which has none except from `churn.file`.
 - **A moved index** (`isMovedIndex`) is one whose `meta.project_root` isn't this folder: a copy, or a project that was copied or moved together with its `.codemap/`. Its update compares the content of every file and resolves every import again. An unchanged file can import something that only the other folder has: ignored build output, an installed package, another `paths` entry. So a different `package.json`, `tsconfig.json` or `node_modules` needs no rebuild here.
@@ -1158,15 +1158,34 @@ The indexer uses git to detect changes since the last indexed commit:
 3. Filters changed files to those with a known extension **or** already present in the `files` table (so custom-extension files indexed during `--full` are re-indexed on subsequent incremental runs). Git ignore rules exclude untracked candidates and remove previously indexed files that have become ignored.
 4. Only re-indexes changed files (SHA-256 content comparison), using DB-sourced `indexedPaths` for import resolution (skips full `collectFiles()` glob scan)
 5. Deleting a file cascades to rows owned by that file. The indexer also clears incoming import targets and removes incoming dependency edges. Checks each indexed path for existence, including untracked files that disappear without a Git diff or status entry. Deleting from `files` cascades to related tables. Full-text rows are removed explicitly.
-6. Falls back to full rebuild only when Git cannot diff the indexed commit against HEAD (e.g. the commit is gone after a force push). Branch switches — forward, back, or to a sibling branch — diff like any other commit change, and the files that differ are re-indexed by content hash. A rebuild also runs when at least 50 files and more than a third of the project changed (`isRebuildFaster`): an update takes as long as a rebuild at about 25 % of codemap's own files and at 33 % of typescript-eslint.
+6. Falls back to full rebuild only when Git cannot diff the indexed commit against HEAD (e.g. the commit is gone after a force push). Branch switches — forward, back, or to a sibling branch — diff like any other commit change, and the files that differ are re-indexed by content hash. A rebuild also runs when so much changed that it is faster ([below](#update-or-new-index)).
 
 When an incremental or targeted pass adds or removes files, the indexer retries unresolved local imports in unchanged files. On additions it also checks whether a newly indexed file takes precedence over an existing target, and on removals whether imports of an own package that lost a file now lead elsewhere. These lookups support relative paths, tsconfig aliases, own packages, and package-local imports while skipping the `node_modules` search. The indexer updates import targets and replaces affected dependency edges in the same transaction as the file changes, then includes affected importers in the binding refresh.
+
+#### Update or new index
+
+An update deletes and writes the rows of the changed files, each in every index of its table. A new index writes all rows in order and builds the indexes at the end. `isNewIndexFaster` (`src/application/new-index-choice.ts`) decides for all three: an update of the project, a copy for a worktree, and a copy for a base. It takes a new index when at least 50 files changed and they hold a tenth of all bytes or more. The sizes come from `files.size`; a file that isn't indexed yet counts with the average.
+
+The number of files says little, because changed files are larger than the others: 16 % of the files of typescript-eslint were 56 % of the bytes. Measured with real commits, as time of an update divided by time of a new index:
+
+| Project (files)           | Changed files | Share of bytes | Update : new index | Instructions |
+| ------------------------- | ------------- | -------------- | ------------------ | ------------ |
+| typescript-eslint (3,500) | 100           | 0.13           | 0.7                | 0.3          |
+| typescript-eslint         | 550           | 0.56           | 1.2                | 0.7          |
+| cal.com (8,700)           | 490           | 0.20           | 1.0                | 0.3          |
+| cal.com                   | 970           | 0.49           | 1.0                | 0.4          |
+| cal.com                   | 3,130         | 0.73           | 1.3                | 0.8          |
+| n8n (38,000)              | 500           | 0.06           | 0.4                | 0.2          |
+| n8n                       | 1,000         | 0.09           | 0.6                | 0.3          |
+| n8n                       | 2,900         | 0.21           | 3.4                | 0.6          |
+
+The larger the index, the sooner an update loses, because the pages it changes no longer fit into memory. So the largest project sets the limit. So the page cache of an update grows by 1 MB per changed file, up to 256 MB, and fewer pages are written twice.
 
 **What an edit costs.** The importers of an edited file are resolved again only as far as they can see the change ([#638](https://github.com/stainless-code/codemap/issues/638)). `planReplacement` (`src/application/file-surface.ts`) compares the old rows of the file with the new ones, without their places: its exports, and everything declared at module level, in namespaces, classes and interfaces. Function bodies don't count, nor does a name that nothing exported leads to.
 
 - The file keeps its row in `files`, and each declaration that stayed the same keeps its `symbols.id` (`clearFileData`, `replaceSymbols`). Rows of other files that point there stay valid. A new row never gets the id of a deleted one.
 - Files that import a changed name, also through re-exports or with a whole module, get new bindings, base classes and call targets (`filesImportingNames`).
-- When something changed that a call can lead to or go through, the calls of all importers are resolved again, and those that `call_sources` names. A new name only reaches the files that ask for it.
+- When something changed that a call can lead to or go through, the calls of the files that import it directly are resolved again, and those that `call_sources` names. A file behind a barrel is in there when one of its calls goes through the changed file. A new name only reaches the files that ask for it.
 - Import cycles, re-export chains and the resolution coverage are computed for the whole project, but only when an import or export changed, or files came or went.
 - Declared packages and mentions are written again only for the files that changed. All config files are read again when a declared package gets a new name to look for, and when a `package.json` comes or goes, because other files then become config files or stop being one.
 
@@ -1528,7 +1547,7 @@ All DDL and PRAGMA statements use `Database.run()`. The `sqlite-db.ts` wrapper a
 | `case_sensitive_like` | `ON`        | Lets LIKE prefix queries use B-tree indexes (paths are case-sensitive)   |
 | `temp_store`          | `MEMORY`    | Keeps temp B-trees (DISTINCT, ORDER BY) in RAM instead of disk           |
 | `mmap_size`           | `268435456` | 256 MB memory-mapped I/O — fewer copies vs reading through the VFS alone |
-| `cache_size`          | `-16384`    | 16 MB page cache (default ~2 MB), keeps working set in memory            |
+| `cache_size`          | `-16384`    | 16 MB page cache (default ~2 MB); up to 256 MB during an update          |
 
 ### SQLite concurrency
 

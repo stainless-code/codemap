@@ -491,7 +491,9 @@ export function createTables(db: CodemapDatabase) {
       is_self_closing INTEGER NOT NULL DEFAULT 0,
       is_fragment INTEGER NOT NULL DEFAULT 0,
       namespace_prefix TEXT,
-      parent_element_id INTEGER REFERENCES jsx_elements(id),
+      -- Same file as the element, so both are always replaced together. A foreign
+      -- key would need an index.
+      parent_element_id INTEGER,
       children_count INTEGER NOT NULL DEFAULT 0,
       is_lowercase INTEGER NOT NULL DEFAULT 0
     ) STRICT;

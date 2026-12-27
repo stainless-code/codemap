@@ -371,20 +371,23 @@ function optionalRuntimeChurnFile(): string | null {
 }
 
 /**
- * Git compares every changed file of every commit with every path: with 500
- * paths and 22,000 commits that takes as long as the whole history does.
+ * External: Git compares every changed file of every commit with every path, so
+ * with more paths than this the whole history is faster. Counting lines reads the
+ * files too.
  */
-const MAX_SCOPED_LOG_PATHS = 500;
+const MAX_SCOPED_LOG_PATHS = { names: 30, lines: 200 };
 
 function runChangesLog(
   gitRootRaw: string,
   projectPrefix: string,
-  changes: string[],
+  { detail, range }: { detail: HistoryDetail; range: string },
   scopePaths?: string[],
   ignoresCase = false,
 ): GitLog {
+  const maxPaths =
+    MAX_SCOPED_LOG_PATHS[detail === "contents" ? "lines" : "names"];
   const pathspecs =
-    scopePaths === undefined || scopePaths.length > MAX_SCOPED_LOG_PATHS
+    scopePaths === undefined || scopePaths.length > maxPaths
       ? [projectPathspec(projectPrefix)]
       : scopePaths.flatMap((path) => {
           const gitPath = indexedToGitPath(path, projectPrefix);
@@ -397,7 +400,7 @@ function runChangesLog(
           ]);
           return [...forms].map((form) => `:(icase,literal)${form}`);
         });
-  return runGitLog(gitRootRaw, pathspecs, changes);
+  return runGitLog(gitRootRaw, pathspecs, changesArgs(detail, range));
 }
 
 function changesArgs(detail: HistoryDetail, range: string): string[] {
@@ -636,7 +639,7 @@ export function ingestFileChurnFromGit(
     : runChangesLog(
         gitRootRaw,
         projectPrefix,
-        changesArgs(detail, churnRange(since, "HEAD")),
+        { detail, range: churnRange(since, "HEAD") },
         merge ? scopePaths : undefined,
         ignoresCase,
       );

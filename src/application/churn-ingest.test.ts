@@ -486,9 +486,14 @@ describe("refreshFileChurn", () => {
     }
   });
 
-  it.each([300, 600])(
-    "incremental scope of %i files with long names",
-    (count) => {
+  it.each([
+    { count: 30, lines: false, asksFor: 30 },
+    { count: 31, lines: false, asksFor: 1 },
+    { count: 200, lines: true, asksFor: 200 },
+    { count: 201, lines: true, asksFor: 1 },
+  ])(
+    "incremental scope of $count files with long names (lines: $lines)",
+    ({ count, lines, asksFor }) => {
       const folder = `src/${"f".repeat(60)}`;
       const paths = Array.from(
         { length: count },
@@ -521,11 +526,17 @@ describe("refreshFileChurn", () => {
             indexed_at: 1,
           });
         }
+        const asked = join(projectRoot, "asked");
+        const restore = replaceGitLog(
+          `tee '${asked}' | '${Bun.which("git")}' "$@"; exit`,
+        );
         const result = ingestFileChurnFromGit(db, {
           projectRoot,
           scopePaths: paths,
+          lines,
           quiet: true,
         });
+        restore();
         expect(result).toMatchObject({ ok: true, rowCount: count });
         expect(
           db
@@ -534,6 +545,12 @@ describe("refreshFileChurn", () => {
             )
             .all(),
         ).toEqual([{ commit_count: 2, files: count }]);
+        if (process.platform !== "win32") {
+          const [, ...asksGitFor] = readFileSync(asked, "utf8")
+            .trim()
+            .split("\n");
+          expect(asksGitFor).toHaveLength(asksFor);
+        }
       } finally {
         closeDb(db);
       }

@@ -5,7 +5,6 @@ import type { GitTree } from "./git-tree";
 import {
   getChangedFiles,
   isMovedIndex,
-  isRebuildFaster,
   getCurrentCommit,
   lookAtIndexedFiles,
   runtimeIndexContext,
@@ -27,6 +26,7 @@ import {
   isConfiguredAnew,
   withIndexSettings,
 } from "./index-settings";
+import { isNewIndexFaster } from "./new-index-choice";
 
 export interface IndexSnapshot {
   listedAt: number;
@@ -140,7 +140,12 @@ function inspectChanges(
   const { previous, current, resolverInputs, head, isMoved } = inputs;
 
   const changes = getChangedFiles(db, config, tree, look);
-  if (changes === null || isRebuildFaster(changes)) return { mode: "full" };
+  if (
+    changes === null ||
+    isNewIndexFaster(db, [...changes.changed, ...changes.deleted])
+  ) {
+    return { mode: "full" };
+  }
   const isBehind =
     isMoved ||
     haveFilesChanged(changes) ||
