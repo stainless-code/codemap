@@ -149,7 +149,6 @@ const PARAMS: Record<string, Record<string, string>> = {
 it("has the messages of query for every bundled recipe", async () => {
   const settings = {
     clones: { enabled: true },
-    fts5: true,
     boundaries: [{ name: "b", from_glob: "a/**", to_glob: "b/**" }],
   };
   const root = project(settings);

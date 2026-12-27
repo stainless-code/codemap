@@ -304,7 +304,7 @@ This includes existing complex functions when their file changes. It does not me
 
 A gate fails with an error and exit code 1, whatever its `level`, when Codemap doesn't have what the query needs:
 
-- copied-code detection (`clones`) or full-text search (`fts5`) is off
+- copied-code detection (`clones`) is off
 - no coverage data is loaded, or there is no Git history
 - a recipe asks about exports, and more files use `module.exports` or `exports.name` than ES exports
 - the recipe `rule-violations` is asked, and the config has no `boundaries` or `rules` of the asked kind

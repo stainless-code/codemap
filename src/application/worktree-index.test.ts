@@ -334,7 +334,6 @@ describe("the first index of a new worktree", () => {
 
   it.each<[string, CodemapUserConfig, ResolveCodemapConfigOpts]>([
     ["a setting differs", { excludeDirNames: ["hide"] }, {}],
-    ["`--with-fts` was for the other one", {}, { fts5Cli: true }],
     ["`--with-clones` was for the other one", {}, { clonesCli: true }],
   ])("is made from nothing when %s", async (_, config, flags) => {
     commit(WORKSPACE_FILES);

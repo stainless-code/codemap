@@ -6,12 +6,13 @@ import type { ResolvedCodemapConfig } from "../config";
 import {
   createSchema,
   deleteMeta,
+  dropAll,
+  eraseOldIndex,
   openDb,
   closeDb,
   EPHEMERAL_NOT_BUILT_MESSAGE,
   getMeta,
   META_CLONES_ENABLED_KEY,
-  META_FTS5_ENABLED_KEY,
   reconcileBoundaryRules,
   reconcileEntryFileGlobs,
   reconcileRulePacks,
@@ -21,6 +22,7 @@ import {
 import type { CodemapDatabase } from "../db";
 import { PackageLoadError } from "../lazy-packages";
 import { beginJoinedTransaction, endJoinedTransaction } from "../sqlite-db";
+import { tidyBaseCache } from "./base-cache";
 import { isBundledFile } from "./bundled-files";
 import {
   countFileChurn,
@@ -449,6 +451,10 @@ export async function runScopedIndexFilesLocked(options: {
   const context = runtimeIndexContext();
   const db = openDb();
   try {
+    if (schemaNeedsRebuild(db)) {
+      removeOldIndex(db, context.config);
+      dropAll(db);
+    }
     // Before the first row, not after the last: a scoped run that commits part
     // of its plan and then throws would otherwise leave an index whose absent
     // marker reads as complete.
@@ -641,6 +647,11 @@ async function runCodemapIndexBody(
   }
 }
 
+function removeOldIndex(db: CodemapDatabase, { root }: { root: string }): void {
+  eraseOldIndex(db);
+  tidyBaseCache(root);
+}
+
 function listGitFilesOrLeaveErrorToCollect(
   config: ResolvedCodemapConfig,
 ): ReturnType<typeof listGitFiles> | undefined {
@@ -725,18 +736,9 @@ async function refreshIndexTables(
   if (needsSchemaRebuild) {
     mode = "full";
     if (!quiet) console.error("  Index schema changed, rebuilding...");
+    removeOldIndex(db, config);
   } else if (mode !== "full") {
     previous = readIndexFingerprint(db);
-    if (
-      detectToggleChange(
-        db,
-        META_FTS5_ENABLED_KEY,
-        "fts5",
-        config.fts5,
-        "source_fts is consistently populated",
-      )
-    )
-      mode = "full";
     if (
       detectToggleChange(
         db,

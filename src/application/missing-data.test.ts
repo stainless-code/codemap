@@ -53,12 +53,10 @@ const gate = (query: object, rest: object = {}) => ({
 });
 
 const CLONES_OFF = "Copied-code detection is off";
-const SEARCH_OFF = "Full-text search is off";
 const NO_COVERAGE = "No coverage data is loaded";
 const NO_HISTORY = "The index has no Git history";
 const UNREADABLE = "which Codemap can't read";
-const MESSAGES = [CLONES_OFF, SEARCH_OFF, NO_COVERAGE, NO_HISTORY, UNREADABLE];
-const FTS_SQL = "SELECT file_path FROM source_fts WHERE source_fts MATCH 'x'";
+const MESSAGES = [CLONES_OFF, NO_COVERAGE, NO_HISTORY, UNREADABLE];
 
 describe("a query that needs a feature which is off", () => {
   const project = createProject({ "a.ts": "export function a() {}" });
@@ -67,7 +65,6 @@ describe("a query that needs a feature which is off", () => {
     [["--recipe", "clones"], CLONES_OFF],
     [["--recipe", "files-by-duplicated-tokens"], CLONES_OFF],
     [["SELECT COUNT(*) AS n FROM clone_groups"], CLONES_OFF],
-    [[FTS_SQL], SEARCH_OFF],
     [["--recipe", "files-by-coverage"], NO_COVERAGE],
     [["--recipe", "exports-by-coverage"], NO_COVERAGE],
     [["--recipe", "symbols-by-crap-score"], NO_COVERAGE],
@@ -265,7 +262,6 @@ describe("a gate on data that is missing", () => {
 
   it.each([
     [{ recipe: "clones" }, CLONES_OFF],
-    [{ sql: FTS_SQL }, SEARCH_OFF],
     [{ recipe: "files-by-coverage" }, NO_COVERAGE],
     [{ recipe: "symbols-by-crap-score" }, NO_COVERAGE],
     [{ recipe: "churn-complexity" }, NO_HISTORY],
@@ -484,7 +480,6 @@ describe("a churn file that can't be used", () => {
 describe("features that are on", () => {
   const FEATURES = {
     clones: { enabled: true },
-    fts5: true,
     churn: { file: "churn.json" },
   };
   const project = createProject(
@@ -511,7 +506,6 @@ describe("features that are on", () => {
   it.each([
     [{ recipe: "clones" }],
     [{ recipe: "files-by-duplicated-tokens" }],
-    [{ sql: `${FTS_SQL} AND file_path = 'none'` }],
     [{ sql: "SELECT file_path FROM coverage WHERE coverage_pct < 50" }],
     [{ recipe: "churn-complexity", params: { min_complexity: 9 } }],
     [{ recipe: "unimported-exports", params: { path_prefix: "none/" } }],

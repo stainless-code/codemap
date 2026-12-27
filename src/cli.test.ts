@@ -30,9 +30,9 @@ describe("parseBootstrapArgs", () => {
     }
   });
 
-  test("keeps --with-fts in rest for the index-mode check", () => {
-    const { rest } = parseBootstrapArgs(["--with-fts"]);
-    expect(rest).toContain("--with-fts");
+  test("keeps --with-clones in rest for the index-mode check", () => {
+    const { rest } = parseBootstrapArgs(["--with-clones"]);
+    expect(rest).toContain("--with-clones");
   });
 });
 

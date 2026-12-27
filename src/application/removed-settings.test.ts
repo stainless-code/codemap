@@ -14,7 +14,7 @@ it.each([
   ["http", startHttp, "config.json", synthesis],
   ["mcp", startMcp, "config.ts", `export default ${synthesis};\n`],
 ])(
-  "%s starts with a removed setting, case %#",
+  "%s starts with a removed setting and names it once, case %#",
   async (_, start, name, text) => {
     const root = tempDir("codemap-removed-setting-");
     writeProjectFiles(root, {
@@ -23,5 +23,6 @@ it.each([
     });
     const ask = await start(root);
     expect(await ask("show", { name: "start" })).toContain('"a.ts"');
+    expect(ask.stderr().match(/"synthesis" has no effect/g)).toHaveLength(1);
   },
 );

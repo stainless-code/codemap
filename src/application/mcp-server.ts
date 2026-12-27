@@ -396,7 +396,7 @@ function registerShowTool(server: McpServer, opts: ServerOpts): void {
     "show",
     withToolAnnotations("show", {
       description:
-        "Look up symbol(s) by exact name or field-qualified `query` search; returns {matches: [{name, kind, file_path, line_start, line_end, signature, ...}], disambiguation?, warning?}. Fast tier: exact `name` (optional `kind`, `in` filters) or `query` with lone `name:Token` (no % wildcard, no other query fields) uses equality index (`name = ?`). Slow tier: `name:` with `%` as wildcard (`name:Auth%`, `name:%Auth`, `name:%Auth%`; `_` is itself), multi-field query, or free text (name LIKE or source_fts with with_fts when indexed — FTS matches file bodies and returns every symbol in matching files). `source: true` adds to each match its code from disk (`source`), `stale` (the file changed since it was indexed, so the lines may have moved) and `missing` (the file is gone).",
+        "Look up symbol(s) by exact name or field-qualified `query` search; returns {matches: [{name, kind, file_path, line_start, line_end, signature, ...}], disambiguation?}. Fast tier: exact `name` (optional `kind`, `in` filters) or `query` with lone `name:Token` (no % wildcard, no other query fields) uses equality index (`name = ?`). Slow tier: `name:` with `%` as wildcard (`name:Auth%`, `name:%Auth`, `name:%Auth%`; `_` is itself), multi-field query, or free text (names only, use `search` to find a text in the files). `source: true` adds to each match its code from disk (`source`), `stale` (the file changed since it was indexed, so the lines may have moved) and `missing` (the file is gone).",
       inputSchema: showArgsSchema,
     }),
     async (args) => wrapToolResult(await handleShow(args, opts.root)),

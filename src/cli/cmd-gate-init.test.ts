@@ -108,7 +108,7 @@ describe("codemap gate --init", () => {
 
 const INDENTED = `{
 \t"include": ["src/**"],
-\t"fts5":   false
+\t"autoIndex":   false
 }`;
 const OWN = `{ "name": "Old names", "sql": "SELECT 1", "level": "note" }`;
 
@@ -120,7 +120,7 @@ describe("an existing config", () => {
     );
     expect(JSON.parse(config)).toEqual({
       include: ["src/**"],
-      fts5: false,
+      autoIndex: false,
       gates: starterGates,
     });
   });
@@ -171,9 +171,9 @@ describe("an existing config", () => {
   );
 
   it.each([
-    ['{\n  // no\n  "fts5": true\n}', "comments aren't allowed"],
+    ['{\n  // no\n  "autoIndex": true\n}', "comments aren't allowed"],
     ['{ "gates": {} }', "gates"],
-    ['{ "fts6": true }', "fts6"],
+    ['{ "autoIndx": true }', "autoIndx"],
   ])("refuses %j and leaves it alone", (text, reason) => {
     const root = project({ [CONFIG]: text });
     const { code, err } = init(root, "--write");
@@ -199,7 +199,7 @@ describe("an existing config", () => {
   });
 
   it("uses the file and the folder that the flags name", () => {
-    const root = project({ "gates.json": '{\n  "fts5": true\n}\n' });
+    const root = project({ "gates.json": '{\n  "autoIndex": true\n}\n' });
     expect(
       run(
         root,
@@ -211,7 +211,7 @@ describe("an existing config", () => {
       ).code,
     ).toBe(0);
     expect(readFileSync(join(root, "gates.json"), "utf8")).toStartWith(
-      '{\n  "fts5": true,\n  "gates": [',
+      '{\n  "autoIndex": true,\n  "gates": [',
     );
     expect(existsSync(join(root, ".codemap"))).toBe(false);
 
@@ -236,7 +236,7 @@ describe("an existing config", () => {
 });
 
 describe.each(["config.ts", "config.js"])("a %s", (name) => {
-  const text = `const gates = [];\nexport default { fts5: false, gates };\n`;
+  const text = `const gates = [];\nexport default { autoIndex: false, gates };\n`;
 
   it("is never edited: the answer says what to add and where", () => {
     const root = project({ [`.codemap/${name}`]: text });

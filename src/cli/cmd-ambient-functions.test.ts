@@ -272,8 +272,6 @@ export declare function ambient(): void;
 export function real() {}
 `,
     });
-    mkdirSync(join(root, ".codemap"));
-    writeFileSync(join(root, ".codemap", "config.json"), '{"fts5":true}\n');
     const uncovered = (file: string) => ({
       path: file,
       statementMap: {

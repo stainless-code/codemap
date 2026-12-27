@@ -1,11 +1,9 @@
 import type { CodemapDatabase } from "../db";
 import { toProjectPath } from "../repo-paths";
-import { getFts5Enabled } from "../runtime";
 import type { PreparedQueryScope } from "./scoped-index";
 import {
   buildSymbolSearchSql,
   formatSymbolSearchSqlForDisplay,
-  isSourceFtsPopulated,
   searchSymbols,
 } from "./search-engine";
 import { parseSearchQuery } from "./search-query-parser";
@@ -88,93 +86,42 @@ export function validateShowLookupArgs(
   return { ok: true };
 }
 
-export interface FormatShowSearchSqlResult {
-  ok: true;
-  sql: string;
-  warning?: string;
-}
-
 export function formatShowSearchSqlForQuery(
   query: string,
   projectRoot: string,
-  opts: { withFtsCli: boolean; db?: CodemapDatabase | undefined },
-): FormatShowSearchSqlResult | { ok: false; error: string } {
+): { ok: true; sql: string } | { ok: false; error: string } {
   const parsedQuery = parseAndNormalizeSearchQuery(query, projectRoot);
   if (!parsedQuery.ok) return parsedQuery;
 
-  let useFts = false;
-  let warning: string | undefined;
   const exactName = resolveExactNameFromParsedQuery(parsedQuery.parsed);
-  if (exactName !== undefined) {
-    return {
-      ok: true,
-      sql: formatExactNameLookupSqlForDisplay(exactName),
-    };
-  }
-
-  if (parsedQuery.parsed.freeText.length > 0 && opts.db !== undefined) {
-    const fts = resolveSearchWithFts(opts.db, {
-      withFtsCli: opts.withFtsCli,
-      freeTextCount: parsedQuery.parsed.freeText.length,
-    });
-    warning = fts.warning;
-    useFts = fts.useFts;
-  }
-
-  const built = buildSymbolSearchSql({
-    parsed: parsedQuery.parsed,
-    withFts: useFts,
-  });
   return {
     ok: true,
-    sql: formatSymbolSearchSqlForDisplay(built),
-    warning,
+    sql:
+      exactName === undefined
+        ? formatSymbolSearchSqlForDisplay(
+            buildSymbolSearchSql(parsedQuery.parsed),
+          )
+        : formatExactNameLookupSqlForDisplay(exactName),
   };
-}
-
-export interface ExecuteShowLookupOpts {
-  withFtsCli: boolean;
-  exactKind?: string | undefined;
-}
-
-export interface ExecuteShowLookupResult {
-  matches: SymbolMatch[];
-  warning?: string;
 }
 
 export function executeShowLookup(
   db: CodemapDatabase,
   mode: ResolvedShowLookupMode,
-  opts: ExecuteShowLookupOpts,
-): ExecuteShowLookupResult {
+  exactKind?: string,
+): SymbolMatch[] {
   if (mode.kind === "exact") {
-    return {
-      matches: findSymbolsByName(db, {
-        name: mode.name,
-        kind: opts.exactKind,
-        inPath: mode.inPath,
-      }),
-    };
+    return findSymbolsByName(db, {
+      name: mode.name,
+      kind: exactKind,
+      inPath: mode.inPath,
+    });
   }
 
   const exactName = resolveExactNameFromParsedQuery(mode.parsed);
-  if (exactName !== undefined) {
-    return {
-      matches: findSymbolsByName(db, { name: exactName }),
-    };
-  }
-
-  const fts = resolveSearchWithFts(db, {
-    withFtsCli: opts.withFtsCli,
-    freeTextCount: mode.parsed.freeText.length,
-  });
-  return {
-    matches: searchSymbols(db, {
-      parsed: mode.parsed,
-      withFts: fts.useFts,
-    }),
-    warning: fts.warning,
-  };
+  return exactName === undefined
+    ? searchSymbols(db, mode.parsed)
+    : findSymbolsByName(db, { name: exactName });
 }
 
 export function parseAndNormalizeSearchQuery(
@@ -212,28 +159,6 @@ export function normalizeSearchInGlob(
   const rel = toProjectPath(projectRoot, prefixBody);
   const sep = prefix.endsWith("/") ? "/" : "";
   return `${rel}${sep}${suffix}`;
-}
-
-export interface ResolveSearchWithFtsResult {
-  useFts: boolean;
-  warning?: string;
-}
-
-export function resolveSearchWithFts(
-  db: CodemapDatabase,
-  opts: { withFtsCli: boolean; freeTextCount: number },
-): ResolveSearchWithFtsResult {
-  if (opts.freeTextCount === 0) return { useFts: false };
-  const wantFts = opts.withFtsCli || getFts5Enabled();
-  if (!wantFts) return { useFts: false };
-  if (!isSourceFtsPopulated(db)) {
-    return {
-      useFts: false,
-      warning:
-        "FTS requested (fts5 config or with_fts / --with-fts) but source_fts is empty. Re-index with --with-fts or fts5: true.",
-    };
-  }
-  return { useFts: true };
 }
 
 export function resolveShowLookupMode(

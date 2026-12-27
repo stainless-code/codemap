@@ -33,13 +33,13 @@ import { defineConfig, parseCodemapUserConfig } from "@stainless-code/codemap";
 
 export default defineConfig({
   include: ["src/**/*.{ts,tsx}"],
-  fts5: false,
+  clones: { enabled: true },
 });
 ```
 
 `defineConfig` only gives types. Codemap checks the config when it loads the file. To check an object yourself, use `parseCodemapUserConfig`, which throws a `TypeError`.
 
-Pass inline overrides: `createCodemap({ root, config: { fts5: true } })`. File path: `configFile` (same as CLI `--config`). See [Config](/guides/config).
+Pass inline overrides: `createCodemap({ root, config: { autoIndex: false } })`. File path: `configFile` (same as CLI `--config`). See [Config](/guides/config).
 
 ## Also exported
 

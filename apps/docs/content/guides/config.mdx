@@ -79,7 +79,6 @@ Import resolution depends on every `tsconfig.json` in and above the project (or 
 | `excludeDirNames`  | Directory name segments to skip, also for files that Git tracks (replaces defaults when set) |
 | `skipBundledFiles` | Leave out bundled tool files and minified code (default `true`)     |
 | `tsconfigPath`     | One tsconfig for all aliases (default: nearest); `null` disables     |
-| `fts5`             | Opt-in full-text (`source_fts`); CLI `--with-fts` wins until this changes. It stores the whole text of every indexed file, config files too, so a password in one of them is then in the index |
 | `clones`           | Opt-in token-level clone detection (`clone_groups` / `clone_instances`); CLI `--with-clones` wins until this changes |
 | `boundaries`       | Which folders must not import which → `codemap boundaries`, `rule-violations` recipe |
 | `rules`            | Declarative banned imports/calls → `rule-violations` recipe            |

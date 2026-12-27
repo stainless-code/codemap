@@ -9,6 +9,7 @@ const CLI = join(import.meta.dir, "../index.ts");
 export interface Ask {
   (tool: string, args: object, signal?: AbortSignal): Promise<string>;
   pid: number;
+  stderr(): string;
 }
 
 export function serverClients(): Record<
@@ -25,8 +26,10 @@ export function serverClients(): Record<
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [CLI, "--root", root, "mcp"],
-      stderr: "ignore",
+      stderr: "pipe",
     });
+    let stderr = "";
+    transport.stderr!.on("data", (chunk) => (stderr += String(chunk)));
     await client.connect(transport);
     stops.push(() => client.close());
     const ask = async (name: string, args: object, signal?: AbortSignal) => {
@@ -37,7 +40,7 @@ export function serverClients(): Record<
       );
       return (reply.content as { text: string }[])[0]!.text;
     };
-    return Object.assign(ask, { pid: transport.pid! });
+    return Object.assign(ask, { pid: transport.pid!, stderr: () => stderr });
   }
 
   async function startHttp(root: string): Promise<Ask> {
@@ -46,7 +49,13 @@ export function serverClients(): Record<
     await probe.stop(true);
     const server = Bun.spawn(
       [process.execPath, CLI, "--root", root, "serve", "--port", port],
-      { stdout: "ignore", stderr: "ignore" },
+      { stdout: "ignore", stderr: "pipe" },
+    );
+    let stderr = "";
+    void server.stderr.pipeTo(
+      new WritableStream({
+        write: (chunk) => void (stderr += Buffer.from(chunk).toString()),
+      }),
     );
     stops.push(() => {
       server.kill();
@@ -68,7 +77,7 @@ export function serverClients(): Record<
       });
       return reply.text();
     };
-    return Object.assign(ask, { pid: server.pid });
+    return Object.assign(ask, { pid: server.pid, stderr: () => stderr });
   }
 
   return { startMcp, startHttp };

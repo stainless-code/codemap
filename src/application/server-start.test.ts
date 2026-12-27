@@ -25,7 +25,7 @@ import { resolveCodemapConfig } from "../config";
 import {
   closeDb,
   createSchema,
-  META_FTS5_ENABLED_KEY,
+  META_CLONES_ENABLED_KEY,
   openDb,
   setMeta,
 } from "../db";
@@ -410,7 +410,7 @@ describe("an index another version wrote", () => {
     init({ autoIndex: false });
     const db = openDb();
     createSchema(db);
-    setMeta(db, META_FTS5_ENABLED_KEY, "0");
+    setMeta(db, META_CLONES_ENABLED_KEY, "0");
     closeDb(db);
     expect(await handleShow({ name: "greet" }, root)).toMatchObject({
       ok: false,

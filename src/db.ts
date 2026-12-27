@@ -14,11 +14,9 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 47;
+export const SCHEMA_VERSION = 48;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
-
-export const META_FTS5_ENABLED_KEY = "fts5_enabled";
 
 export const META_CLONES_ENABLED_KEY = "clones_enabled";
 
@@ -892,48 +890,6 @@ built_in(path) AS (
     CROSS JOIN import_only_files f ON f.path = i.file_path
     WHERE s.is_exported = 1 AND s.scope_local_id = 0;
   `);
-
-  db.run(
-    `CREATE VIRTUAL TABLE IF NOT EXISTS source_fts USING fts5(
-      file_path UNINDEXED,
-      content,
-      tokenize = 'porter unicode61'
-    )`,
-  );
-}
-
-/** External: FTS5 virtual tables don't support `INSERT OR REPLACE`. */
-export function upsertSourceFts(
-  db: CodemapDatabase,
-  filePath: string,
-  content: string,
-) {
-  deleteSourceFts(db, filePath);
-  insertSourceFts(db, filePath, content);
-}
-
-export function insertSourceFts(
-  db: CodemapDatabase,
-  filePath: string,
-  content: string,
-) {
-  db.run("INSERT INTO source_fts (file_path, content) VALUES (?, ?)", [
-    filePath,
-    content,
-  ]);
-}
-
-function deleteSourceFts(db: CodemapDatabase, filePath: string) {
-  db.run("DELETE FROM source_fts WHERE file_path = ?", [filePath]);
-}
-
-export function deleteSourceFtsBatch(db: CodemapDatabase, filePaths: string[]) {
-  if (filePaths.length === 0) return;
-  const placeholders = filePaths.map(() => "?").join(",");
-  db.run(
-    `DELETE FROM source_fts WHERE file_path IN (${placeholders})`,
-    filePaths,
-  );
 }
 
 /**
@@ -1072,6 +1028,11 @@ export function schemaNeedsRebuild(db: CodemapDatabase): boolean {
   return version !== String(SCHEMA_VERSION);
 }
 
+const ALWAYS_REBUILT_SCHEMA_VERSION = "0";
+
+const OLD_INDEX_IN_USE_MESSAGE =
+  "The index of an older version can't be removed, because another program is reading it. Stop that program, for example an older Codemap server, then run the command again.";
+
 export const OLD_INDEX_MESSAGE =
   "The index is from an older build. Run `codemap --full`.";
 
@@ -1087,7 +1048,7 @@ export function stampSchemaVersion(db: CodemapDatabase): void {
   setMeta(db, "schema_version", String(SCHEMA_VERSION));
 }
 
-export function dropAll(db: CodemapDatabase) {
+function dropIndexTables(db: CodemapDatabase) {
   for (const table of REMOVED_TABLE_HINTS.keys())
     db.run(`DROP TABLE IF EXISTS ${table}`);
   db.run(`
@@ -1130,7 +1091,6 @@ export function dropAll(db: CodemapDatabase) {
     DROP TABLE IF EXISTS css_variables;
     DROP TABLE IF EXISTS css_classes;
     DROP TABLE IF EXISTS css_keyframes;
-    DROP TABLE IF EXISTS source_fts;
     DROP TABLE IF EXISTS clone_instances;
     DROP TABLE IF EXISTS clone_groups;
     DROP TABLE IF EXISTS clone_token_streams;
@@ -1138,8 +1098,32 @@ export function dropAll(db: CodemapDatabase) {
     DROP TABLE IF EXISTS banned_import_rules;
     DROP TABLE IF EXISTS banned_call_rules;
     DROP TABLE IF EXISTS files;
-    DROP TABLE IF EXISTS meta;
   `);
+}
+
+export function dropAll(db: CodemapDatabase) {
+  dropIndexTables(db);
+  db.run("DROP TABLE IF EXISTS meta");
+}
+
+/**
+ * External: SQLite keeps the text of dropped rows in free pages and in the
+ * `-wal` file until both are written anew.
+ * https://www.sqlite.org/lang_vacuum.html
+ */
+export function eraseOldIndex(db: CodemapDatabase) {
+  db.run("PRAGMA busy_timeout = 2000");
+  // External: with foreign keys on, SQLite deletes row by row before a drop.
+  db.run("PRAGMA foreign_keys = OFF");
+  db.transaction(() => {
+    dropIndexTables(db);
+    setMeta(db, "schema_version", ALWAYS_REBUILT_SCHEMA_VERSION);
+  })();
+  db.run("VACUUM");
+  const checkpoint = db
+    .query<{ busy: number }>("PRAGMA wal_checkpoint(TRUNCATE)")
+    .get();
+  if (checkpoint?.busy !== 0) throw new Error(OLD_INDEX_IN_USE_MESSAGE);
 }
 
 export function hasIndexedFile(db: CodemapDatabase, path: string): boolean {
@@ -1254,7 +1238,6 @@ export function reconcileEntryFileGlobs(
 }
 
 export function deleteFileData(db: CodemapDatabase, filePath: string) {
-  deleteSourceFts(db, filePath);
   db.run("DELETE FROM files WHERE path = ?", [filePath]);
 }
 
@@ -1290,7 +1273,6 @@ export function clearFileData(
   filePath: string,
   keptSymbols: readonly number[],
 ): void {
-  deleteSourceFts(db, filePath);
   for (const sql of clearStatements(db)) db.run(sql, [filePath]);
   const kept = JSON.stringify(keptSymbols);
   db.run(

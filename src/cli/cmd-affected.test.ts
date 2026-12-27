@@ -350,7 +350,7 @@ describe("codemap affected — --no-auto-index", () => {
     const stateDir = join(root, ".codemap");
     const configPath = join(stateDir, "config.json");
     const gitignorePath = join(stateDir, ".gitignore");
-    writeFileSync(configPath, '{"fts5":false,"autoIndex":true}\n', "utf8");
+    writeFileSync(configPath, '{"autoIndex":true}\n', "utf8");
     const before = readFileSync(configPath);
     // A read-only mount forbids writes to the files as well as the directory.
     chmodSync(configPath, 0o444);

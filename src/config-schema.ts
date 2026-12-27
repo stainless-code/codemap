@@ -137,12 +137,6 @@ export const codemapUserConfigSchema = z
       .describe(
         "One tsconfig for the import aliases of all files. By default each file uses its nearest `tsconfig.json`. Use `null` to disable.",
       ),
-    fts5: z
-      .boolean()
-      .optional()
-      .describe(
-        "Enable FTS5 full-text indexing of file content into the `source_fts` virtual table. Default `false` — FTS5 grows `.codemap/index.db` ~30–50% on text-heavy projects. Override at the CLI with `--with-fts` (CLI wins; logs a stderr line on override).",
-      ),
     clones: z
       .strictObject({
         enabled: z
@@ -511,6 +505,14 @@ export function parseConfigFrom(
   return result.data;
 }
 
+const printedWarnings = new Set<string>();
+
+function warnOnce(message: string): void {
+  if (printedWarnings.has(message)) return;
+  printedWarnings.add(message);
+  console.warn(message);
+}
+
 function withoutRemovedSettings(
   config: unknown,
   source: ConfigSource,
@@ -521,7 +523,7 @@ function withoutRemovedSettings(
   const kept = Object.entries(config).filter(([key]) => {
     const reason = REMOVED_SETTING_REASONS.get(key);
     if (reason !== undefined && source.baseCommit === undefined) {
-      console.warn(
+      warnOnce(
         `${describeSource(source)}: "${key}" has no effect any more. ${reason}. Delete it.`,
       );
     }

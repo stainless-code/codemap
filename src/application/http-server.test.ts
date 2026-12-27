@@ -669,15 +669,17 @@ describe("http-server — POST /tool/{other tools}", () => {
     expect(r.json.matches).toEqual([]);
   });
 
-  it("show with with_fts and empty source_fts returns warning", async () => {
+  it("show says what replaced with_fts", async () => {
     serverHandle = await startServer();
     const r = await postTool(serverHandle.port, "show", {
       query: "secretToken",
       with_fts: true,
     });
-    expect(r.status).toBe(200);
-    expect(r.json.matches).toEqual([]);
-    expect(r.json.warning).toContain("source_fts is empty");
+    expect(r.status).toBe(400);
+    expect(r.json.error).toContain(
+      '"with_fts" was removed: use `codemap search <text>`, or the tool `search` over MCP and HTTP.',
+    );
+    expect(r.json.error).not.toContain("unknown argument");
   });
 
   it("show with query and source returns the source of the matches", async () => {

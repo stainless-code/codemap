@@ -21,8 +21,6 @@ export interface BootstrapCodemapOpts {
   root: string;
   configFile: string | undefined;
   stateDir?: string | undefined;
-  /** CLI `--with-fts`; `undefined` defers to `.codemap/config.ts` `fts5`. */
-  fts5Cli?: boolean | undefined;
   /** CLI `--with-clones`; `undefined` defers to config `clones.enabled`. */
   clonesCli?: boolean | undefined;
   churnLinesCli?: boolean | undefined;
@@ -55,7 +53,6 @@ export async function bootstrapCodemap(
     resolveCodemapConfig(root, user, {
       stateDir,
       configFile: opts.configFile,
-      fts5Cli: opts.fts5Cli,
       clonesCli: opts.clonesCli,
       churnLinesCli: opts.churnLinesCli,
       churnSinceCli: opts.churnSinceCli,

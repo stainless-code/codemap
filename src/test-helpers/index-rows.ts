@@ -32,7 +32,7 @@ export function indexRows(db: CodemapDatabase): Record<string, string[]> {
   const tables = db
     .query<{ name: string }>(
       `SELECT name FROM sqlite_master WHERE type = 'table'
-         AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'source_fts%'`,
+         AND name NOT LIKE 'sqlite_%'`,
     )
     .all()
     .map(({ name }) => name)

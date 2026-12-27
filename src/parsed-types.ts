@@ -82,10 +82,4 @@ export interface ParsedFile {
    * which keeps its original `string[]` shape for existing consumers.
    */
   cssImports?: import("./css-parser").CssImportRow[];
-  /**
-   * Verbatim file source — populated by the worker only when
-   * `WorkerInput.fts5Enabled`; indexer writes to `source_fts`. Default-OFF
-   * keeps worker→main serialization cost zero.
-   */
-  content?: string;
 }

@@ -20,7 +20,7 @@ Static linters, LSP servers, and whole-repo embeddings sit in other slots. See [
 
 ## What Codemap targets (and what it delegates)
 
-Codemap owns **structural facts you can `SELECT`**, not semantic ranking or editor UX. Embeddings, hover/rename, and verdict autofix stay with peers in those categories. Opt-in FTS5 (`--with-fts`) JOINs body text with structure — it is not an embedding index.
+Codemap owns **structural facts you can `SELECT`**, not semantic ranking or editor UX. Embeddings, hover/rename, and verdict autofix stay with peers in those categories. [`codemap search`](/guides/search) finds a text by its letters, not by its meaning.
 
 Cells below were checked against peer source (tool registries / store DDL), not README claims alone. Last verified: 2026-07-20.
 
@@ -34,7 +34,7 @@ Cells below were checked against peer source (tool registries / store DDL), not 
 | Agent init / install wiring    | ✅                      | ✅                        | ✅                          | ✅                               | ✅                               | 🟡 template init                |
 | Index freshness / watch        | ✅                      | ✅ git-poll               | 🟡 re-analyze watch         | ✅                               | ✅                               | ❌ no continuous watcher        |
 | Language breadth               | 🟡 JS/TS/CSS + text     | ✅ 163 grammars           | 🟡 JS/TS/web (oxc)          | ✅ WASM tree-sitter polyglot     | ✅ Zig-native polyglot           | 🟡 few langs (JS yes, TS no)    |
-| Embeddings / semantic search   | ❌ FTS5 opt-in only     | ✅ on-device vectors      | ❌                          | ❌ FTS/structural                | ❌ trigram/word indexes          | ❌ (GraphRAG chat ≠ index emb.) |
+| Embeddings / semantic search   | ❌                      | ✅ on-device vectors      | ❌                          | ❌ FTS/structural                | ❌ trigram/word indexes          | ❌ (GraphRAG chat ≠ index emb.) |
 | Visual graph UI                | 🟡 mermaid              | ✅ 3D                     | ❌                          | ❌                               | ❌                               | ✅ 3D                           |
 | Local, no phone-home           | ✅                      | ✅                        | ✅ opt-in off               | 🟡 **default-on** telemetry      | 🟡 **default-on** (opt-out flag) | ✅                              |
 

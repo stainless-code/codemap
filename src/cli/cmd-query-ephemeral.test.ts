@@ -178,7 +178,7 @@ describe("--ephemeral bootstrap", () => {
     const stateDir = join(root, ".codemap");
     writeFileSync(join(stateDir, ".gitignore"), "# hand written\n", "utf-8");
     const configPath = join(stateDir, "config.json");
-    const drifted = `${JSON.stringify({ fts5: true, boundaries: [] }, null, 4)}\n`;
+    const drifted = `${JSON.stringify({ autoIndex: true, boundaries: [] }, null, 4)}\n`;
     writeFileSync(configPath, drifted, "utf-8");
     const before = snapshotTree(stateDir);
 

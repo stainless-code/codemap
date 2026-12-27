@@ -458,7 +458,7 @@ describe("runCodemapIndex", () => {
         expect(result.mode).toBe("full");
         expect(
           run.mock.calls.filter(([sql]) =>
-            sql.includes("DROP TABLE IF EXISTS files;"),
+            sql.includes("DROP TABLE IF EXISTS meta"),
           ),
         ).toHaveLength(1);
         expect(db.query("SELECT path FROM files ORDER BY path").all()).toEqual([
@@ -478,7 +478,7 @@ describe("runCodemapIndex", () => {
         ).toBe("files");
         expect(
           run.mock.calls.filter(([sql]) =>
-            sql.includes("DROP TABLE IF EXISTS files;"),
+            sql.includes("DROP TABLE IF EXISTS meta"),
           ),
         ).toHaveLength(1);
       } finally {
@@ -533,8 +533,7 @@ describe("runCodemapIndex", () => {
       }
     });
 
-    test("a Git-ignored secret is absent from full-text search", async () => {
-      initCodemap(resolveCodemapConfig(projectRoot, { fts5: true }));
+    test("a Git-ignored file is absent from the index", async () => {
       writeFileSync(join(projectRoot, ".gitignore"), "secrets.json\n");
       writeFileSync(
         join(projectRoot, "secrets.json"),
@@ -548,11 +547,9 @@ describe("runCodemapIndex", () => {
       const db = openDb();
       try {
         await runCodemapIndex(db, { mode: "full", quiet: true });
-        const search = db.query(
-          "SELECT file_path AS path FROM source_fts WHERE source_fts MATCH ?",
-        );
-        expect(search.all("publictoken")).toEqual([{ path: "package.json" }]);
-        expect(search.all("mocksecrettoken")).toEqual([]);
+        expect(db.query("SELECT path FROM files").all()).toEqual([
+          { path: "package.json" },
+        ]);
       } finally {
         closeDb(db);
       }
@@ -561,7 +558,6 @@ describe("runCodemapIndex", () => {
     test.each(["full", "incremental"] as const)(
       "%s indexing purges a file that became Git-ignored",
       async (mode) => {
-        initCodemap(resolveCodemapConfig(projectRoot, { fts5: true }));
         writeFileSync(join(projectRoot, "package.json"), "{}");
         commitAll("add package");
         writeFileSync(
@@ -572,13 +568,11 @@ describe("runCodemapIndex", () => {
         const db = openDb();
         try {
           await runCodemapIndex(db, { mode: "full", quiet: true });
-          const search = () =>
+          const secrets = () =>
             db
-              .query(
-                "SELECT file_path AS path FROM source_fts WHERE source_fts MATCH 'mocksecrettoken'",
-              )
+              .query("SELECT path FROM files WHERE path = 'secrets.json'")
               .all();
-          expect(search()).toEqual([{ path: "secrets.json" }]);
+          expect(secrets()).toEqual([{ path: "secrets.json" }]);
           writeFileSync(join(projectRoot, ".gitignore"), "secrets.json\n");
           if (mode === "incremental") {
             expect(
@@ -593,7 +587,7 @@ describe("runCodemapIndex", () => {
           expect(db.query("SELECT path FROM files").all()).toEqual([
             { path: "package.json" },
           ]);
-          expect(search()).toEqual([]);
+          expect(secrets()).toEqual([]);
           expect(
             computeIndexFreshness(db, { include_disk_drift: true })
               .disk_ahead_of_index,

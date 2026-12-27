@@ -190,10 +190,10 @@ describe("createCodemap", () => {
       sql: "SELECT source, resolved_path FROM imports ORDER BY source",
     },
     {
-      input: "fts5",
-      config: { fts5: true },
+      input: "clones",
+      config: { clones: { enabled: true } },
       mode: "full",
-      sql: "SELECT file_path FROM source_fts WHERE source_fts MATCH 'First'",
+      sql: "SELECT COUNT(*) AS n FROM clone_token_streams",
     },
     {
       input: "boundaries",
@@ -1082,25 +1082,6 @@ describe("createCodemap", () => {
     } finally {
       holder.kill();
       await holder.exited;
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test("queryAsync rebuilds when FTS5 changes without source edits", async () => {
-    const root = tempDir("codemap-api-fts-");
-    try {
-      writeFileSync(join(root, "source.ts"), "export const First = 1;");
-      const sql =
-        "SELECT file_path FROM source_fts WHERE source_fts MATCH 'First'";
-      const cm = await createCodemap({ root, config: { fts5: false } });
-      expect((await cm.queryAsync(sql)).rows).toEqual([]);
-
-      const enabled = await createCodemap({ root, config: { fts5: true } });
-      expect(await enabled.queryAsync(sql)).toMatchObject({
-        rows: [{ file_path: "source.ts" }],
-        index_freshness: { auto_indexed: { mode: "full", files: 1 } },
-      });
-    } finally {
       rmSync(root, { recursive: true, force: true });
     }
   });

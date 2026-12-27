@@ -322,7 +322,7 @@ describe("what counts as a change", () => {
     const facts = await change(
       { "app/.codemap/config.json": "{}\n", "a.ts": "export const a = 1;\n" },
       {
-        "app/.codemap/config.json": '{"fts5":true}\n',
+        "app/.codemap/config.json": '{"autoIndex":true}\n',
         ".codemap/recipes/one.sql": "SELECT 1\n",
         "a.ts": "export const a = 2;\n",
       },

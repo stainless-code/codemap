@@ -13,6 +13,7 @@ import {
   validateShowLookupArgs,
 } from "../application/show-search-mode";
 import { closeDb, openDb } from "../db";
+import { removedMessage } from "../renames";
 import { getProjectRoot } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 import { emitErrorMaybeJson } from "./emit-tool-result";
@@ -25,7 +26,6 @@ interface ShowOpts {
   kind: string | undefined;
   inPath: string | undefined;
   query: string | undefined;
-  withFts: boolean;
   printSql: boolean;
   source: boolean;
   json: boolean;
@@ -33,7 +33,7 @@ interface ShowOpts {
 
 export function printShowCmdHelp(): void {
   console.log(`Usage: codemap show <name> [--kind <kind>] [--in <path>] [--source] [--json]
-       codemap show --query '<field:value …>' [--with-fts] [--print-sql] [--source] [--json]
+       codemap show --query '<field:value …>' [--print-sql] [--source] [--json]
 
 Look up symbol(s) by exact name and return file_path:line_start-line_end +
 signature, with --source also the code. One-step lookup that beats composing
@@ -43,7 +43,9 @@ Lookup tiers:
   Fast (equality index) — positional <name>, or \`name:<Token>\` with no
   % wildcard and no other query fields (same rows as exact <name>).
   Slow (broader scan) — \`name:\` with % as wildcard, multi-field query,
-  free-text tokens (name LIKE or source_fts when --with-fts / fts5: true).
+  free-text tokens (name LIKE).
+
+It looks at names only. To find a text in the files, use codemap search <text>.
 
 Field-qualified search (--query):
   kind:<kind>        Exact symbols.kind (function, class, const, …).
@@ -53,9 +55,7 @@ Field-qualified search (--query):
                      an ordinary character.
   path:<path>        File scope — directory prefix or exact file path.
   in:<glob>          SQLite GLOB on file_path (e.g. in:src/**/*.ts).
-  Free text          Unqualified tokens → slow tier (name LIKE or source_fts).
-                     With FTS, matches file bodies — returns all symbols in
-                     matching files (not symbol-level body hits).
+  Free text          Unqualified tokens → slow tier: names that contain each.
 
 Args:
   <name>             Exact symbol name (case-sensitive). Omit when using
@@ -63,10 +63,7 @@ Args:
 
 Flags:
   --query <q>        Field-qualified discovery search (see above).
-  --with-fts         Force FTS for free-text tokens (also on when fts5: true
-                     in config and source_fts is populated).
-  --print-sql        With --query, print generated SQL and exit (opens DB
-                     only when FTS probe needs source_fts).
+  --print-sql        With --query, print generated SQL and exit.
   --source           Add the code of each symbol, read from disk. [STALE] marks
                      a file that changed since it was indexed, so the lines may
                      have moved; [MISSING] one that is gone.
@@ -78,8 +75,7 @@ Flags:
 Output (JSON, all cases):
   { "matches": [ {name, kind, file_path, line_start, line_end, signature,
                   name_line, name_column_start, name_column_end, ...}, ... ],
-    "disambiguation"?: { "n": <count>, "by_kind": {...}, "files": [...], "hint": "..." },
-    "warning"?: "<fts fallback message>" }
+    "disambiguation"?: { "n": <count>, "by_kind": {...}, "files": [...], "hint": "..." } }
 With --source each match also has "source", "stale" and "missing".
 
 Examples:
@@ -87,7 +83,7 @@ Examples:
   codemap show foo --kind function --source
   codemap show --query 'kind:function name:Auth path:src/'
   codemap show --query 'name:"useQuery"' --json
-  codemap show --query 'Auth' --with-fts
+  codemap show --query 'Auth'
   codemap show --query 'kind:function name:foo' --print-sql
 `);
 }
@@ -111,7 +107,6 @@ export function parseShowRest(rest: string[]) {
     kindFilter: undefined as string | undefined,
     inPath: undefined as string | undefined,
     query: undefined as string | undefined,
-    withFts: false,
     printSql: false,
     source: false,
     json: false,
@@ -121,7 +116,6 @@ export function parseShowRest(rest: string[]) {
     const a = rest[i]!;
     if (a === "--help" || a === "-h") return { kind: "help" as const };
     if (a === "--json") run.json = true;
-    else if (a === "--with-fts") run.withFts = true;
     else if (a === "--print-sql") run.printSql = true;
     else if (a === "--source") run.source = true;
     else if (a === "--query" || a === "--kind" || a === "--in") {
@@ -132,7 +126,7 @@ export function parseShowRest(rest: string[]) {
       run[VALUE_FLAGS[a]] = value;
     } else if (a.startsWith("-")) {
       return error(
-        `unknown option "${a}". Run \`codemap show --help\` for usage.`,
+        `${removedMessage(a) ?? `unknown option "${a}".`} Run \`codemap show --help\` for usage.`,
       );
     } else if (run.name !== undefined) {
       return error(
@@ -188,7 +182,7 @@ export async function runShowCmd(opts: ShowOpts): Promise<void> {
     const projectRoot = getProjectRoot();
 
     if (opts.printSql && opts.query !== undefined) {
-      runShowPrintSql(opts.query, projectRoot, opts.withFts);
+      runShowPrintSql(opts.query, projectRoot);
       return;
     }
 
@@ -210,24 +204,16 @@ export async function runShowCmd(opts: ShowOpts): Promise<void> {
       reportQueryFreshness(freshness);
       const db = openDb();
       try {
-        const { matches, warning } = executeShowLookup(db, mode, {
-          withFtsCli: opts.withFts,
-          exactKind: opts.kind,
-        });
-        if (warning !== undefined) {
-          console.error(`codemap show: ${warning}`);
-        }
-
+        const matches = executeShowLookup(db, mode, opts.kind);
         const shown = opts.source
           ? withSource(db, matches, projectRoot)
           : matches;
         renderShowMatches(shown, {
           json: opts.json,
-          warning,
           isQuery: mode.kind === "query",
           emptyMessage:
             mode.kind === "query"
-              ? `codemap show: no symbols matched --query "${opts.query}". Try --print-sql to inspect the generated SQL.`
+              ? `codemap show: no symbols matched --query "${opts.query}". Try --print-sql to inspect the generated SQL, or \`codemap search <text>\` to find a text in the files.`
               : exactNameEmptyMessage(mode.name, opts.kind, mode.inPath),
         });
       } finally {
@@ -241,37 +227,14 @@ export async function runShowCmd(opts: ShowOpts): Promise<void> {
   }
 }
 
-function runShowPrintSql(
-  query: string,
-  projectRoot: string,
-  withFtsCli: boolean,
-): void {
-  let db: ReturnType<typeof openDb> | undefined;
-  try {
-    db = openDb();
-  } catch {
-    db = undefined;
+function runShowPrintSql(query: string, projectRoot: string): void {
+  const result = formatShowSearchSqlForQuery(query, projectRoot);
+  if (!result.ok) {
+    console.error(`codemap show: ${result.error}`);
+    process.exitCode = 1;
+    return;
   }
-
-  try {
-    const result = formatShowSearchSqlForQuery(query, projectRoot, {
-      withFtsCli,
-      db,
-    });
-    if (!result.ok) {
-      console.error(`codemap show: ${result.error}`);
-      process.exitCode = 1;
-      return;
-    }
-    if (result.warning !== undefined) {
-      console.error(`codemap show: ${result.warning}`);
-    }
-    console.log(result.sql);
-  } finally {
-    if (db !== undefined) {
-      closeDb(db, { readonly: true });
-    }
-  }
+  console.log(result.sql);
 }
 
 function renderShowMatches(
@@ -279,16 +242,13 @@ function renderShowMatches(
   opts: {
     json: boolean;
     emptyMessage: string;
-    warning?: string | undefined;
     isQuery: boolean;
   },
 ): void {
   if (matches.length === 0) {
     if (opts.isQuery) {
-      const empty = buildShowResult([]);
-      if (opts.warning !== undefined) empty.warning = opts.warning;
       if (opts.json) {
-        console.log(JSON.stringify(empty));
+        console.log(JSON.stringify(buildShowResult([])));
         return;
       }
       console.error(opts.emptyMessage);
@@ -300,7 +260,6 @@ function renderShowMatches(
   }
 
   const result = buildShowResult(matches);
-  if (opts.warning !== undefined) result.warning = opts.warning;
   if (opts.json) {
     console.log(JSON.stringify(result));
     return;

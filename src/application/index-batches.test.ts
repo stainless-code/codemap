@@ -74,9 +74,7 @@ void import("./${name(i + 11)}"); // TODO batch ${i}
 }
 
 function init(): void {
-  initCodemap(
-    resolveCodemapConfig(root, { fts5: true, clones: { enabled: true } }),
-  );
+  initCodemap(resolveCodemapConfig(root, { clones: { enabled: true } }));
   configureResolver(getProjectRoot(), getTsconfigPath());
 }
 
@@ -98,7 +96,7 @@ const TIME_COLUMNS = new Set(["indexed_at", "created_at", "computed_at"]);
 function allRows(db: CodemapDatabase): Record<string, unknown[]> {
   const tables = db
     .query<{ name: string }>(
-      "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'source_fts_%'",
+      "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
     )
     .all();
   return Object.fromEntries(
@@ -135,7 +133,6 @@ describe("a full rebuild in batches", () => {
         "type_heritage",
         "css_variables",
         "clone_token_streams",
-        "source_fts",
         "parse_errors",
         "markers",
       ]) {

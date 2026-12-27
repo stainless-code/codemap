@@ -258,7 +258,7 @@ describe("scoped indexing — file-anchored recipes", () => {
   it("labels a promoted scoped run `full`, matching the coverage it leaves", async () => {
     await affectedScoped(["src/lib/complexity-fixture.ts"]);
     expect(withDb((db) => readIndexCoverage(db)).coverage).toBe("partial");
-    initCodemap(resolveCodemapConfig(root, { fts5: true }));
+    initCodemap(resolveCodemapConfig(root, { clones: { enabled: true } }));
     const freshnesses: (IndexFreshness | null)[] = [];
     await readPreparedQuery(
       (freshness) => {
@@ -285,7 +285,7 @@ describe("scoped indexing — file-anchored recipes", () => {
       await affectedScoped(["src/lib/complexity-fixture.ts"]);
       await affectedScoped(["src/api/client.ts"]);
       expect(churn).not.toHaveBeenCalled();
-      initCodemap(resolveCodemapConfig(root, { fts5: true }));
+      initCodemap(resolveCodemapConfig(root, { clones: { enabled: true } }));
       await affectedScoped(["src/lib/complexity-fixture.ts"]);
       expect(withDb((db) => readIndexCoverage(db)).coverage).toBe("full");
       expect(churn).toHaveBeenCalledTimes(1);

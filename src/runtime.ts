@@ -73,10 +73,6 @@ export function getTsconfigPath(): string | null {
   return getCodemapConfig().tsconfigPath;
 }
 
-export function getFts5Enabled(): boolean {
-  return getCodemapConfig().fts5;
-}
-
 export function getRecipeRecencyEnabled(): boolean {
   return getCodemapConfig().recipeRecency;
 }

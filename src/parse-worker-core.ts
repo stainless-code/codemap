@@ -17,7 +17,6 @@ export type { ParsedFile } from "./parsed-types";
 export interface WorkerInput {
   files: string[];
   projectRoot: string;
-  fts5Enabled?: boolean;
   clonesEnabled?: boolean;
   textOnly?: boolean;
 }
@@ -49,7 +48,7 @@ function isOnlyReadForPackageNames(relPath: string, language: string): boolean {
 }
 
 export function parseWorkerInput(input: WorkerInput): WorkerOutput {
-  const { files, projectRoot, fts5Enabled, clonesEnabled, textOnly } = input;
+  const { files, projectRoot, clonesEnabled, textOnly } = input;
   const results: ParsedFile[] = [];
 
   for (const relPath of files) {
@@ -100,8 +99,6 @@ export function parseWorkerInput(input: WorkerInput): WorkerOutput {
       },
       category: "text",
     };
-
-    if (fts5Enabled === true) parsed.content = source;
 
     const ctx: ParseContext = {
       absPath,

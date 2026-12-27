@@ -37,7 +37,7 @@ Every PR reviewer defends these. The reviewer tests embedded below are the canon
 
 Soft constraints — describe shipped reality. Decided-but-unshipped flips live in [§ Backlog](#backlog), not here.
 
-- **Full-text search default-on** — opt-in FTS5 ships per the `--with-fts` CLI flag / `fts5: true` config field (default OFF; populates `source_fts` virtual table at index time). Default-on decision gated on measurement — plan: [`plans/fts-default-on-evaluation.md`](./plans/fts-default-on-evaluation.md).
+- **No whole file texts in the index** — `codemap search` and the table `hits` read the files as they are now. A stored copy costs space, gets old, and keeps passwords that the files no longer have.
 - **No LSP engine** — no rename / go-to-definition / hover types. Read-side LSP-adjacent primitives (`show` / `impact`) ship as CLI / MCP / HTTP verbs (see [README § CLI](../README.md#cli)). LSP **diagnostic-push** server (recipes-as-`Diagnostic[]`) is a separate roadmap item tracked at [`plans/lsp-diagnostic-push.md`](./plans/lsp-diagnostic-push.md).
 - **No opinionated rule engine / fix engine / severity levels** — verdict-shaped lints (`knip`, `jscpd`, `eslint`) are a different product class. Predicate-as-API recipes (`exported-functions-without-callers`, `exports-by-coverage`, `visibility-tags`, `find-barrel-files`, `deprecated-symbols`, …) are in scope and shipping; they're upstream of [Moat A](#moats-load-bearing). **Suppression comments** ship as opt-in substrate (`// codemap-ignore-{next-line,file} <recipe-id>` → `suppressions` table; recipes JOIN to honor) — no severity, no suppression-by-default, no universal-honor; consumer-chosen, not policy.
 - **No renderer runtime** — skyline / ASCII art / animated diagrams; the index emits structured rows. Shape-only output formatters (`--format mermaid` shipped; `--format sarif` / `annotations` for CI; D2 / Graphviz on demand) are in scope.
@@ -50,7 +50,7 @@ Soft constraints — describe shipped reality. Decided-but-unshipped flips live 
 - **No JS execution at index time** — config files via `import()` is the only exception; recipe SQL is parsed but never `eval`'d. Rules that projects share must respect this too: globs in static config, no code of a package. _Safety floor — protects supply-chain attack surface._
 - **No telemetry upload** — what may use the network is listed in the [tenets](../apps/docs/content/concepts/tenets.mdx). Local recipe-recency tracking is opt-out and stays in `.codemap/index.db`. _Floor exists to resist accumulation pressure._
 - **No remote-repo cloning** — `codemap github.com/x/y` (clone-and-index a remote URL) is demoware, not a real workflow; the user's local checkout is always the source of truth. Indexing another tree is `--root <path>` / `CODEMAP_ROOT`, never a network fetch. _Rejected in PR #23._
-- **No split-brain incremental index** — incremental / `--files` paths must update every table recipes and MCP tools query (core graph, FTS, heritage, bindings, …) for changed files in the **same pass**. Never ship lazy secondary surfaces where symbol lookup is fresh but body search (or any other recipe path) is stale. Incremental perf work belongs in [§ Performance and structure (trigger-gated)](#performance-and-structure-trigger-gated), not deferred consistency.
+- **No split-brain incremental index** — incremental / `--files` paths must update every table recipes and MCP tools query (core graph, heritage, bindings, …) for changed files in the **same pass**. Never ship lazy secondary surfaces where symbol lookup is fresh but another recipe path is stale. Incremental perf work belongs in [§ Performance and structure (trigger-gated)](#performance-and-structure-trigger-gated), not deferred consistency.
 
 ---
 
@@ -64,7 +64,6 @@ Prioritized agent & indexing ops queue (2026-05). Reference: [agents.md](./agent
 
 - [ ] **Framework route extraction** — Express / React Router / NestJS `http_routes` substrate. Plan: [`plans/framework-route-extraction.md`](./plans/framework-route-extraction.md). Effort: L.
 - [ ] **Cross-project MCP root** — optional `root` on tools + DB cache. Plan: [`plans/cross-project-mcp-root.md`](./plans/cross-project-mcp-root.md). Effort: M.
-- [ ] **FTS default-on evaluation** — measure DB size tax; maybe flip default. Plan: [`plans/fts-default-on-evaluation.md`](./plans/fts-default-on-evaluation.md). Effort: S–M.
 
 ### Agent session & warm-path economics
 
