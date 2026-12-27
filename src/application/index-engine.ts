@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { appendFileSync, closeSync, openSync, readSync, rmSync } from "node:fs";
 import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
 import type { Stats } from "node:fs";
 import {
@@ -10,6 +11,12 @@ import {
   posix,
   sep,
 } from "node:path";
+import { deserialize, serialize } from "node:v8";
+import {
+  constants as zlibConstants,
+  zstdCompressSync,
+  zstdDecompressSync,
+} from "node:zlib";
 
 import { DEFAULT_INCLUDE_PATTERNS, isDefaultInclude } from "../config";
 import type { ResolvedCodemapConfig } from "../config";
@@ -1273,6 +1280,151 @@ export interface IndexFilesResult extends Omit<IndexRunStats, "stats"> {
   importsChanged: boolean;
 }
 
+const PROBE_SIDE = process.env.CODEMAP_PROBE_SIDE ?? "";
+const PROBE_DROP = new Set(
+  (PROBE_SIDE === "write"
+    ? "uses,calls"
+    : (process.env.CODEMAP_PROBE_DROP ?? "")
+  ).split(","),
+);
+const PROBE_ADD = process.env.CODEMAP_PROBE_ADD === "1";
+const PROBE_ONLY = process.env.CODEMAP_PROBE_ONLY === "1";
+const PROBE_ADDED_TABLES = PROBE_ONLY
+  ? ["references", "scopes", "bindings", "calls", "call_sources"]
+  : [
+      "references",
+      "scopes",
+      "bindings",
+      "calls",
+      "call_sources",
+      "jsx_elements",
+      "jsx_attributes",
+      "async_calls",
+      "try_catch",
+      "decorators",
+      "runtime_markers",
+      "components",
+      "type_members",
+      "type_heritage",
+      "function_params",
+      "markers",
+      "css_variables",
+      "css_classes",
+      "css_keyframes",
+    ];
+
+const PROBE_USES_FIELDS = [
+  "packedReferences",
+  "references",
+  "scopes",
+  "packedCalls",
+  "calls",
+] as const;
+const PROBE_REST_FIELDS = [
+  "packedReferences",
+  "references",
+  "scopes",
+  "packedCalls",
+  "calls",
+  "jsxElements",
+  "jsxAttributes",
+  "asyncCalls",
+  "tryCatchRows",
+  "decorators",
+  "runtimeMarkers",
+  "components",
+  "typeMembers",
+  "typeHeritage",
+  "functionParams",
+  "markers",
+  "cssVariables",
+  "cssClasses",
+  "cssKeyframes",
+] as const;
+
+function probeSplit(results: PackedFile[], side: string): void {
+  const rest = results.map((p) => {
+    const kept: Record<string, unknown> = {
+      relPath: p.relPath,
+      category: p.category,
+    };
+    const from = p as unknown as Record<string, unknown>;
+    for (const field of PROBE_ONLY ? PROBE_USES_FIELDS : PROBE_REST_FIELDS) {
+      kept[field] = from[field];
+      from[field] = undefined;
+    }
+    return kept;
+  });
+  const bytes = zstdCompressSync(serialize(rest), {
+    params: { [zlibConstants.ZSTD_c_compressionLevel]: 1 },
+  });
+  const head = Buffer.alloc(4);
+  head.writeUInt32LE(bytes.length);
+  appendFileSync(side, Buffer.concat([head, bytes]));
+}
+
+function* probeReadSide(side: string): Generator<PackedFile[]> {
+  const file = openSync(side, "r");
+  const head = Buffer.alloc(4);
+  while (readSync(file, head, 0, 4, null) === 4) {
+    const bytes = Buffer.alloc(head.readUInt32LE());
+    readSync(file, bytes, 0, bytes.length, null);
+    yield deserialize(zstdDecompressSync(bytes)) as PackedFile[];
+  }
+  closeSync(file);
+}
+
+function probeInsertRest(db: CodemapDatabase, results: PackedFile[]): void {
+  const first = db.query<{ m: number | null }>(
+    "SELECT MIN(id) AS m FROM symbols WHERE file_path = ?",
+  );
+  for (const parsed of results) {
+    if (parsed.error) continue;
+    const path = parsed.relPath;
+    if (PROBE_ONLY) {
+      if (parsed.scopes?.length) insertScopes(db, parsed.scopes);
+      if (parsed.packedReferences) {
+        insertPackedReferences(db, path, parsed.packedReferences);
+      }
+      if (parsed.packedCalls?.values.length) {
+        insertPackedCalls(
+          db,
+          path,
+          parsed.packedCalls,
+          first.get(path)?.m ?? undefined,
+        );
+      }
+      continue;
+    }
+    if (parsed.markers?.length) insertMarkers(db, parsed.markers);
+    if (parsed.cssVariables?.length)
+      insertCssVariables(db, parsed.cssVariables);
+    if (parsed.cssClasses?.length) insertCssClasses(db, parsed.cssClasses);
+    if (parsed.cssKeyframes?.length)
+      insertCssKeyframes(db, parsed.cssKeyframes);
+    if (parsed.category !== "ts") continue;
+    if (parsed.scopes?.length) insertScopes(db, parsed.scopes);
+    if (parsed.packedReferences) {
+      insertPackedReferences(db, path, parsed.packedReferences);
+    }
+    if (parsed.functionParams?.length) {
+      insertFunctionParams(db, parsed.functionParams);
+    }
+    if (parsed.runtimeMarkers?.length) {
+      insertRuntimeMarkers(db, parsed.runtimeMarkers);
+    }
+    if (parsed.components?.length) insertComponents(db, parsed.components);
+    if (parsed.typeMembers?.length) insertTypeMembers(db, parsed.typeMembers);
+    if (parsed.typeHeritage?.length)
+      insertTypeHeritage(db, parsed.typeHeritage);
+    const firstId = first.get(path)?.m ?? undefined;
+    if (parsed.packedCalls?.values.length) {
+      insertPackedCalls(db, path, parsed.packedCalls, firstId);
+    }
+    persistTierSubstrate(db, path, parsed, (firstId ?? 1) - 1);
+  }
+}
+
 export async function indexFiles(
   db: CodemapDatabase,
   filePaths: string[],
@@ -1302,8 +1454,18 @@ export async function indexFiles(
     // rebuild must resolve imports from the contents the new fingerprint
     // describes.
     resolver.refreshModuleResolution();
-    dropAll(db);
-    createTables(db);
+    if (PROBE_ADD) {
+      const names = PROBE_ADDED_TABLES.map((t) => `'${t}'`).join();
+      for (const { name } of db
+        .query<{ name: string }>(
+          `SELECT name FROM sqlite_schema WHERE type = 'index' AND sql IS NOT NULL AND tbl_name IN (${names})`,
+        )
+        .all())
+        db.run(`DROP INDEX "${name}"`);
+    } else {
+      dropAll(db);
+      createTables(db);
+    }
     setMeta(db, META_CLONES_ENABLED_KEY, config.clones.enabled ? "1" : "0");
     stampSchemaVersion(db);
   } else {
@@ -1351,39 +1513,54 @@ export async function indexFiles(
     };
     const unreadable: UnreadableFile[] = [];
     reportIndexProgress(config.stateDir, { done: 0, total });
-    try {
-      const parsing: Promise<PackedFile[]>[] = [];
-      let nextStart = 0;
-      const parseAhead = () => {
-        while (parsing.length < MAX_PARSING_BATCHES && nextStart < total) {
-          parsing.push(parseBatch(nextStart));
-          nextStart += batchFiles;
-        }
-      };
-      parseAhead();
-      for (let start = 0; start < total; start += batchFiles) {
-        phases?.enter("parse");
-        const results = await parsing.shift()!;
-        parseAhead();
-        phases?.enter("other");
-        results.sort((a, b) =>
-          a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0,
-        );
-        parseFailures += countParseFailures(results);
-        phases?.addParsed(results);
-        phases?.enter("insert");
-        const inserted = db.transaction(() =>
-          insertParsedResults(db, results, indexedPaths, context, {
-            done: start,
-            total,
-          }),
-        )();
-        indexed += inserted.indexed;
-        unreadable.push(...inserted.unreadable);
+    const side = join(config.stateDir, "side.bin");
+    if (PROBE_SIDE === "write") rmSync(side, { force: true });
+    if (PROBE_SIDE === "read") {
+      phases?.enter("insert");
+      for (const results of probeReadSide(side)) {
+        db.transaction(() => probeInsertRest(db, results))();
+        indexed += results.length;
       }
-    } finally {
-      workers.dispose();
-    }
+    } else
+      try {
+        const parsing: Promise<PackedFile[]>[] = [];
+        let nextStart = 0;
+        const parseAhead = () => {
+          while (parsing.length < MAX_PARSING_BATCHES && nextStart < total) {
+            parsing.push(parseBatch(nextStart));
+            nextStart += batchFiles;
+          }
+        };
+        parseAhead();
+        for (let start = 0; start < total; start += batchFiles) {
+          phases?.enter("parse");
+          const results = await parsing.shift()!;
+          parseAhead();
+          phases?.enter("other");
+          results.sort((a, b) =>
+            a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0,
+          );
+          parseFailures += countParseFailures(results);
+          phases?.addParsed(results);
+          phases?.enter("insert");
+          if (PROBE_SIDE === "write") probeSplit(results, side);
+          if (PROBE_ADD) {
+            db.transaction(() => probeInsertRest(db, results))();
+            indexed += results.length;
+            continue;
+          }
+          const inserted = db.transaction(() =>
+            insertParsedResults(db, results, indexedPaths, context, {
+              done: start,
+              total,
+            }),
+          )();
+          indexed += inserted.indexed;
+          unreadable.push(...inserted.unreadable);
+        }
+      } finally {
+        workers.dispose();
+      }
     phases?.enter("other");
     if (indexed < total) dropEdgesToMissingFiles(db);
     warnUnreadableFiles(unreadable);
@@ -1613,26 +1790,27 @@ export async function indexFiles(
   setMeta(db, "file_count", String(fileCount));
   setMeta(db, META_PROJECT_ROOT, root);
 
-  persistFileBarrelFlags(db, update?.parsed);
-  persistPackages(
-    db,
-    root,
-    update?.changed ?? safeFilePaths,
-    update?.filesMoved ?? true,
-  );
+  if (!PROBE_ADD) persistFileBarrelFlags(db, update?.parsed);
+  if (!PROBE_ADD)
+    persistPackages(
+      db,
+      root,
+      update?.changed ?? safeFilePaths,
+      update?.filesMoved ?? true,
+    );
 
   if (update === undefined) {
     phases?.enter("bindings");
-    rebuildBindings(db);
-  } else if (update.bindings.length > 0) {
+    if (!PROBE_DROP.has("uses")) rebuildBindings(db);
+  } else if (update.bindings.length > 0 && !PROBE_DROP.has("uses")) {
     phases?.enter("bindings");
     persistBindings(db, resolveBindings(db, update.bindings), update.bindings);
   }
-  if (update?.cycles !== false) {
+  if (update?.cycles !== false && !PROBE_ADD) {
     phases?.enter("module_cycles");
     persistModuleCycles(db);
   }
-  if (update?.reExports !== false) {
+  if (update?.reExports !== false && !PROBE_ADD) {
     phases?.enter("re_export_chains");
     persistReExportChains(db);
   }
@@ -1657,7 +1835,9 @@ export async function indexFiles(
     ];
   }
 
-  const resolvesAllCalls = fullRebuild || haveTestGlobalsChanged(db);
+  if (PROBE_DROP.has("calls")) callResolveScope = [];
+  const resolvesAllCalls =
+    !PROBE_DROP.has("calls") && (fullRebuild || haveTestGlobalsChanged(db));
   if (resolvesAllCalls || (callResolveScope && callResolveScope.length > 0)) {
     phases?.enter("calls");
     const filePaths =

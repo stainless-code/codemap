@@ -276,7 +276,8 @@ export function createTables(db: CodemapDatabase) {
       local_column INTEGER,
       is_re_export INTEGER NOT NULL DEFAULT 0,
       statement_line_start INTEGER,
-      is_type_only INTEGER NOT NULL DEFAULT 0
+      is_type_only INTEGER NOT NULL DEFAULT 0,
+      used_in_file INTEGER
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS components (
@@ -1658,14 +1659,15 @@ export interface ExportRow {
   is_re_export: number;
   statement_line_start?: number | null;
   is_type_only?: number;
+  used_in_file?: number;
 }
 
 export function insertExports(db: CodemapDatabase, exports: ExportRow[]) {
   batchInsert(
     db,
     exports,
-    "INSERT INTO exports (file_path, name, kind, is_default, re_export_source, re_export_resolved_path, re_export_imported_name, line_start, line_end, column_start, column_end, local_line, local_column, is_re_export, statement_line_start, is_type_only)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO exports (file_path, name, kind, is_default, re_export_source, re_export_resolved_path, re_export_imported_name, line_start, line_end, column_start, column_end, local_line, local_column, is_re_export, statement_line_start, is_type_only, used_in_file)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (e, v) =>
       v.push(
         e.file_path,
@@ -1684,6 +1686,7 @@ export function insertExports(db: CodemapDatabase, exports: ExportRow[]) {
         e.is_re_export,
         e.statement_line_start ?? null,
         e.is_type_only ?? 0,
+        e.used_in_file ?? null,
       ),
   );
 }

@@ -59,6 +59,11 @@ function parseTsJs(ctx: ParseContext): ParsedFilePayload {
 
 function parseCss(ctx: ParseContext): ParsedFilePayload {
   const cssData = extractCssData(ctx.absPath, ctx.source, ctx.relPath);
+  if ((process.env.CODEMAP_PROBE_DROP ?? "").split(",").includes("css")) {
+    cssData.variables = [];
+    cssData.classes = [];
+    cssData.keyframes = [];
+  }
   return {
     category: "css",
     cssVariables: cssData.variables,

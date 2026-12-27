@@ -134,6 +134,16 @@ export function buildMultiplexedVisitor(
   return out;
 }
 
+const PROBE_DROP = new Set((process.env.CODEMAP_PROBE_DROP ?? "").split(","));
+const PROBE_TIERS: Record<string, string> = {
+  references: "uses",
+  jsx: "jsx",
+  behavioral: "behaviour",
+  "runtime-markers": "behaviour",
+  components: "components",
+  markers: "notes",
+  tests: "tests",
+};
 const EXTRACTORS_IN_CALL_ORDER: readonly TierExtractor[] = [
   symbolsExtractor,
   thisClassExtractor,
@@ -152,7 +162,78 @@ const EXTRACTORS_IN_CALL_ORDER: readonly TierExtractor[] = [
   runtimeMarkersExtractor,
   testsExtractor,
   markersExtractor,
-];
+]
+  .filter(
+    (e) => !(process.env.CODEMAP_PROBE_ADD === "1" && e.tierId === "body-hash"),
+  )
+  .filter(
+    (e) =>
+      (process.env.CODEMAP_PROBE_FLAG === "1" && e.tierId === "references") ||
+      !PROBE_DROP.has(PROBE_TIERS[e.tierId] ?? "never"),
+  );
+
+function markUsedInFile(
+  exports: ExportRow[],
+  symbols: readonly SymbolRow[],
+  references: readonly ReferenceRow[],
+  scopes: readonly ScopeRow[],
+): void {
+  const own = exports.filter((e) => !e.is_re_export);
+  if (own.length === 0) return;
+  const localNames = new Set(
+    own.map((e) => e.re_export_imported_name ?? e.name),
+  );
+  const declared = new Map<string, SymbolRow[]>();
+  const TYPES = new Set(["type", "interface", "type-param"]);
+  const MEMBERS = new Set(["method", "property", "getter", "setter"]);
+  const BOTH = new Set(["class", "enum", "namespace"]);
+  const fits = (kind: string, ref: string) =>
+    BOTH.has(kind) || TYPES.has(kind) === (ref === "type");
+  const lines = new Map<string, [number, number][]>();
+  for (const s of symbols) {
+    if (!localNames.has(s.name) || MEMBERS.has(s.kind)) continue;
+    const scope = s.scope_local_id ?? 0;
+    if (s.parent_name === null && scope === 0) {
+      const ranges = lines.get(s.name) ?? [];
+      ranges.push([s.line_start, s.line_end]);
+      lines.set(s.name, ranges);
+    }
+    const same = declared.get(s.name);
+    if (same === undefined) declared.set(s.name, [s]);
+    else same.push(s);
+  }
+  const atExport = new Set<string>();
+  for (const e of own) {
+    atExport.add(`${e.local_line}:${e.local_column}`);
+    atExport.add(`${e.line_start}:${e.column_start}`);
+  }
+  const used = new Set<string>();
+  for (const r of references) {
+    if (r.is_write || r.kind === "member" || used.has(r.name)) continue;
+    const ranges = lines.get(r.name);
+    if (ranges === undefined) continue;
+    if (!ranges.some(([a, b]) => r.line_start < a || r.line_start > b))
+      continue;
+    if (atExport.has(`${r.line_start}:${r.column_start}`)) continue;
+    const at = declared.get(r.name)!;
+    let scope: number | null = r.scope_local_id;
+    while (scope !== null) {
+      if (scope === r.unindexed_scope_local_id) break;
+      if (
+        at.some(
+          (s) => (s.scope_local_id ?? 0) === scope && fits(s.kind, r.kind),
+        )
+      ) {
+        if (scope === 0) used.add(r.name);
+        break;
+      }
+      scope = scopes[scope]?.parent_local_id ?? null;
+    }
+  }
+  for (const e of own) {
+    e.used_in_file = used.has(e.re_export_imported_name ?? e.name) ? 1 : 0;
+  }
+}
 
 export function extractFileData(
   filePath: string,
@@ -353,6 +434,16 @@ export function extractFileData(
 
   for (const s of symbols) s.visibility = extractVisibility(s.doc_comment);
 
+  if (process.env.CODEMAP_PROBE_FLAG === "1") {
+    markUsedInFile(exports, symbols, references, ctx.scopes.getRecorded());
+    if (PROBE_DROP.has("uses")) references.length = 0;
+  }
+  if (PROBE_DROP.has("calls")) calls.length = 0;
+  if (PROBE_DROP.has("types")) {
+    typeMembers.length = 0;
+    typeHeritage.length = 0;
+    functionParams.length = 0;
+  }
   return {
     parseErrors: result.errors.map((error) => {
       const offset = error.labels[0]?.start;
@@ -373,7 +464,7 @@ export function extractFileData(
     typeMembers,
     typeHeritage,
     calls,
-    scopes: [...ctx.scopes.getRecorded()],
+    scopes: PROBE_DROP.has("uses") ? [] : [...ctx.scopes.getRecorded()],
     references,
     fileMetrics: computeFileMetrics(relPath, source, lineMap, symbols, exports),
     functionParams,
