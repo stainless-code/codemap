@@ -1,86 +1,66 @@
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { expect, it } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { tempDirs } from "../test-helpers/temp-dirs";
-import { parsePrCommentRest, runPrCommentCmd } from "./cmd-pr-comment";
 
-installCodemapTestTeardown();
-const makeTempDir = tempDirs();
+const makeDir = tempDirs();
+const GATES = JSON.stringify({
+  status: "fail",
+  gates: [
+    {
+      name: "New files",
+      status: "fail",
+      level: "error",
+      max: 0,
+      count: 1,
+      rows: [{ path: "src/new.ts" }],
+    },
+  ],
+});
+const ERROR = JSON.stringify({ error: "no index" });
 
-describe("parsePrCommentRest", () => {
-  it("parses input path and flags", () => {
-    expect(parsePrCommentRest(["pr-comment", "audit.json", "--json"])).toEqual({
-      kind: "run",
-      inputPath: "audit.json",
-      shape: undefined,
-      json: true,
-    });
-  });
+function prComment(args: string[], input = "") {
+  const cwd = makeDir("codemap-pr-comment-");
+  writeFileSync(join(cwd, "gates.json"), GATES);
+  writeFileSync(join(cwd, "text.json"), "no JSON");
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    [join(import.meta.dir, "../index.ts"), "pr-comment", ...args],
+    { cwd, input, encoding: "utf8" },
+  );
+  return { status, stdout, stderr };
+}
 
-  it("errors on missing input file", () => {
-    expect(parsePrCommentRest(["pr-comment"])).toMatchObject({
-      kind: "error",
-    });
+it("writes one comment from files and stdin", () => {
+  const { status, stdout } = prComment(["gates.json", "-"], ERROR);
+  expect(status).toBe(0);
+  expect(stdout.match(/^## .+$/gm)).toEqual([
+    "## codemap gates",
+    "## codemap could not finish",
+  ]);
+  expect(stdout).toContain("- `src/new.ts`");
+});
+
+it("prints the comment and whether it is empty with --json", () => {
+  const { stdout } = prComment(["--json", "gates.json"]);
+  expect(JSON.parse(stdout)).toEqual({
+    markdown: expect.stringContaining("## codemap gates"),
+    is_empty: false,
   });
 });
 
-describe("runPrCommentCmd stdin guard", () => {
-  afterEach(() => {
-    process.exitCode = 0;
-  });
-
-  it("rejects - when stdin is a TTY", async () => {
-    const stderr = spyOn(console, "error").mockImplementation(() => {});
-    const desc = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
-    Object.defineProperty(process.stdin, "isTTY", {
-      value: true,
-      configurable: true,
-    });
-    try {
-      await runPrCommentCmd({
-        root: process.cwd(),
-        configFile: undefined,
-        inputPath: "-",
-        shape: undefined,
-        json: false,
-      });
-      expect(stderr.mock.calls[0]?.[0]).toContain("stdin is a TTY");
-      expect(process.exitCode).toBe(1);
-      // External: Bun ignores `process.exitCode = undefined`; reset to 0 explicitly.
-      process.exitCode = 0;
-    } finally {
-      stderr.mockRestore();
-      if (desc) Object.defineProperty(process.stdin, "isTTY", desc);
-      else Reflect.deleteProperty(process.stdin, "isTTY");
-    }
-  });
-
-  it("names the expected shape when --shape audit gets SARIF input", async () => {
-    const root = makeTempDir("codemap-pr-comment-");
-    const stderr = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      writeFileSync(
-        join(root, "findings.sarif"),
-        JSON.stringify({ version: "2.1.0", runs: [] }),
-      );
-      await runPrCommentCmd({
-        root,
-        configFile: undefined,
-        inputPath: join(root, "findings.sarif"),
-        shape: "audit",
-        json: false,
-      });
-      expect(process.exitCode).toBe(1);
-      const message = String(stderr.mock.calls[0]?.[0] ?? "");
-      expect(message).toContain(
-        'expected an audit envelope with a "deltas" object',
-      );
-      expect(message).not.toContain("Object.entries");
-      process.exitCode = 0;
-    } finally {
-      stderr.mockRestore();
-    }
-  });
+it.each([
+  [[], "name at least one report"],
+  [["missing.json"], "missing.json"],
+  [["text.json"], "text.json isn't valid JSON"],
+  [["-"], "stdin isn't valid JSON"],
+  [["--shape", "sarif", "gates.json"], "--shape"],
+])("says what is wrong with %p", (args, message) => {
+  const { status, stdout, stderr } = prComment(args);
+  expect(status).toBe(1);
+  expect(stdout).toBe("");
+  expect(stderr).toStartWith("codemap pr-comment: ");
+  expect(stderr).toContain(message);
 });

@@ -34,7 +34,7 @@ A pre-built SQLite index (`.codemap/index.db`) that extracts and structures code
 
 ## Bundled CLI recipes
 
-**Shipped SQL** for fan-out, fan-in, index stats, markers, components, etc. — **`codemap query --recipe`**, **`--json`**, **`codemap recipes --json`**, **`--print-sql`**, and examples: [README.md § CLI](../README.md#cli) (canonical). Bundled agent templates default examples to **`codemap query --json`**. Agent-oriented SQL and schema: bundled [**`SKILL.md`**](../.agents/skills/codemap/SKILL.md) (this repo) / **`codemap agents init`** templates for consumers.
+**Shipped SQL** for fan-out, fan-in, index stats, markers, components, etc. — **`codemap query --recipe`**, **`--json`**, **`codemap recipes --json`**, **`--print-sql`**, and examples: [README.md § CLI](../README.md#cli) (canonical). The examples for agents default to **`codemap query --json`**. Agent-oriented SQL and schema: **`codemap skill`**, which the skill of **`codemap agents install`** points to.
 
 ## Speed Gains
 
@@ -131,7 +131,7 @@ Several tools pre-index repos for AI agents (tree-sitter or AST parsers → SQLi
 | Query API        | **SQL + recipes** (predicate-as-API)            | Pre-baked MCP graph verbs or GraphRAG → Cypher                 |
 | Semantic layer   | **Pure structural** — no LLM in the box         | Task-context bundling or NL Q&A over the index                 |
 | Extraction depth | **JS/TS/CSS-ecosystem** via oxc + Lightning CSS | Broader language count; often shallower per-language substrate |
-| CI substrate     | SARIF, audit, baselines, GitHub Action          | Usually absent                                                 |
+| CI substrate     | SARIF, gates, baselines, GitHub Action          | Usually absent                                                 |
 
 | Scenario                                            | Reach for                                               |
 | --------------------------------------------------- | ------------------------------------------------------- |

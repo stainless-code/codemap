@@ -2,7 +2,7 @@
   "mcpServers": {
     "codemap": {
       "command": "bun",
-      "args": ["src/index.ts", "mcp", "--watch", "--root", "${workspaceFolder}"]
+      "args": ["src/index.ts", "mcp", "--root", "${workspaceFolder}"]
     }
   }
 }

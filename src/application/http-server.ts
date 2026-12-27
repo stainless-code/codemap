@@ -48,7 +48,6 @@ import {
   indexErrorStatus,
   applyArgsSchema,
   applyRowsArgsSchema,
-  auditArgsSchema,
   changesArgsSchema,
   gateArgsSchema,
   contextArgsSchema,
@@ -60,7 +59,6 @@ import {
   exploreArgsSchema,
   handleApply,
   handleApplyRows,
-  handleAudit,
   handleChanges,
   handleAffected,
   handleContext,
@@ -77,6 +75,7 @@ import {
   handleQueryBatch,
   answerPreparedRecipe,
   handleSaveBaseline,
+  handleSearch,
   handleShow,
   handleSnippet,
   impactArgsSchema,
@@ -88,6 +87,7 @@ import {
   queryBatchArgsSchema,
   queryRecipeArgsSchema,
   saveBaselineArgsSchema,
+  searchArgsSchema,
   showArgsSchema,
   snippetArgsSchema,
 } from "./tool-handlers";
@@ -123,6 +123,7 @@ export async function runHttpServer(opts: HttpServerOpts): Promise<void> {
     managedWatchSession = createManagedWatchSession({
       root: getProjectRoot(),
       excludeDirNames: getExcludeDirNames(),
+      excludeTrackedDirNames: getCodemapConfig().excludeTrackedDirNames,
       include: getCodemapConfig().include,
       recipesWatchPrefix: resolveRecipesWatchPrefix(getProjectRoot()),
       debounceMs: opts.debounceMs ?? DEFAULT_DEBOUNCE_MS,
@@ -531,12 +532,6 @@ async function dispatchTool(
       result = await withPreparedGate(r.value);
       break;
     }
-    case "audit": {
-      const r = validate(auditArgsSchema, args, "audit");
-      if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = await handleAudit(r.value);
-      break;
-    }
     case "context": {
       const r = validate(contextArgsSchema, args, "context");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
@@ -631,6 +626,14 @@ async function dispatchTool(
       result = await withAnyIndex("ingest_coverage", () =>
         handleIngestCoverage(r.value, opts.root),
       );
+      break;
+    }
+    case "search": {
+      const r = validate(searchArgsSchema, args, "search");
+      if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
+      const call = new AbortController();
+      res.once("close", () => call.abort());
+      result = await handleSearch(r.value, call.signal);
       break;
     }
     default: {

@@ -33,10 +33,10 @@ Also fire **proactively** when:
 
 The two surface tiers codemap has today:
 
-| Tier                     | Substrate                                               | Sweep scope                                                                                                                        |
-| ------------------------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| **B** — repo-wide        | `docs/`                                                 | All 5 lifecycle types: `architecture.md`, `roadmap.md`, `glossary.md`, `agents.md`, etc. + `plans/`, `research/`, future `audits/` |
-| **0** — per-tooling-area | `.agents/`, `.cursor/`, `scripts/`, `templates/agents/` | Each rule + skill — apply existence test; check Tier 1 always-on cost still earns its keep                                         |
+| Tier                     | Substrate                          | Sweep scope                                                                                                                        |
+| ------------------------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **B** — repo-wide        | `docs/`                            | All 5 lifecycle types: `architecture.md`, `roadmap.md`, `glossary.md`, `agents.md`, etc. + `plans/`, `research/`, future `audits/` |
+| **0** — per-tooling-area | `.agents/`, `.cursor/`, `scripts/` | Each rule + skill — apply existence test; check Tier 1 always-on cost still earns its keep                                         |
 
 (Tier C / Tier A from `docs-governance` don't apply yet — see [`docs-governance` LIFECYCLE § Doc-bearing surface tiers](../docs-governance/LIFECYCLE.md#doc-bearing-surface-tiers).)
 

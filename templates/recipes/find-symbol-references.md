@@ -16,6 +16,17 @@ params:
     type: string
     required: true
     description: Project-relative file path of the symbol DEFINITION (`src/parser.ts`, `src/components/Button.tsx`).
+  - name: path_prefix
+    type: string
+    required: false
+    default: ""
+    description: Only uses in files with this path prefix, for example a folder such as apps/web/ (default ""; a literal prefix, not a LIKE pattern)
+  - name: row_limit
+    type: number
+    required: false
+    default: 200
+    no_limit: -1
+    description: Maximum rows to return (default 200; -1 for all)
 actions:
   - type: navigate-to-reference
     description: "A use that leads to the symbol `name` defined in `file_path`. Uses of another thing with the same name are left out. `codemap show` prints the definition."
@@ -32,6 +43,8 @@ Every reference that resolves to a specific symbol — name + definition file. U
 codemap query --recipe find-symbol-references \
   --params name=extractFileData,file_path=src/parser.ts
 ```
+
+If the list is cut at `row_limit`, a message names the total. `path_prefix=src/api/` lists the uses in one folder.
 
 Workflow for app-wide rename:
 

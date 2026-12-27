@@ -10,14 +10,14 @@ import { RENAMED_RECIPES, renamedMessage } from "../renames";
 import { getStateDir, isEphemeralMode } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
 import { answerActions } from "./answer-notes";
-import { withBaseIndex } from "./audit-engine";
+import { withBaseIndex } from "./base-index";
 import {
   getFileHashesForRows,
   normaliseRecipeParams,
   withSignalIds,
 } from "./decision-surface";
 import { hydrateEditRows } from "./edit-rows";
-import { describeGateChanges } from "./gate-changes";
+import { describeGateNotices } from "./gate-changes";
 import type { GateChange, GateChanges, GateTrial } from "./gate-changes";
 import type { GateLimits } from "./gate-limits";
 import { fillHitsOfCommit, findHitsOfRecipe, withHits } from "./hits-table";
@@ -438,8 +438,7 @@ export async function runGates(
       evaluateLocked({ sha, userConfig, root: baseRoot, databasePath, db }),
   );
   if (!("error" in result)) return result;
-  const reason = result.error.replace(/^codemap audit: /, "");
-  scopeErrors.set("introduced", ` --base: ${reason}`);
+  scopeErrors.set("introduced", ` --base: ${result.error}`);
   return await evaluateLocked();
 }
 
@@ -450,30 +449,12 @@ export const GATE_FORMATS: readonly [GateFormat, ...GateFormat[]] = [
   "markdown",
 ];
 
-function describeGateWarnings(gates: GateEnvelope["gates"]): string[] {
-  const namesByWarning = new Map<string, string[]>();
-  for (const { name, warnings = [] } of gates) {
-    for (const warning of warnings) {
-      const names = namesByWarning.get(warning) ?? [];
-      namesByWarning.set(warning, [...names, `"${name}"`]);
-    }
-  }
-  return [...namesByWarning].map(
-    ([warning, names]) =>
-      `Gate${names.length === 1 ? "" : "s"} ${names.join(", ")}: ${warning}`,
-  );
-}
-
 export function formatGateResult(
   result: GateEnvelope,
   format: GateFormat,
 ): string {
   const failed = result.gates.filter((gate) => gate.status === "fail");
-  const notices = [
-    ...(result.generalWarning === undefined ? [] : [result.generalWarning]),
-    ...describeGateWarnings(result.gates),
-    ...describeGateChanges(result.changes),
-  ];
+  const notices = describeGateNotices(result);
   switch (format) {
     case "sarif": {
       return formatGateSarif(failed, notices);
@@ -482,11 +463,7 @@ export function formatGateResult(
       return formatGateAnnotations(failed, notices);
     }
     case "markdown": {
-      return renderGateComment(
-        result.status,
-        [...failed, ...result.gates.filter((gate) => gate.status === "pass")],
-        notices,
-      );
+      return renderGateComment(result);
     }
   }
 }

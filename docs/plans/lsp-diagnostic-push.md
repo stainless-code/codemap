@@ -82,7 +82,7 @@ The [roadmap](../roadmap.md#performance-and-structure-trigger-gated) links here.
 4. One shared version for CLI and server gets in the way often.
 5. The docs site imports codemap's source, for example for a live recipe runner.
 
-Out of scope: monorepos in indexed projects (a [roadmap](../roadmap.md#performance-and-structure-trigger-gated) entry of its own), a package for `templates/agents/`, and a separate repository for the extension.
+Out of scope: monorepos in indexed projects (a [roadmap](../roadmap.md#performance-and-structure-trigger-gated) entry of its own), a package for the agent skill, and a separate repository for the extension.
 
 ## Publishing
 

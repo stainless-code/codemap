@@ -488,20 +488,20 @@ describe("resolveSurfaceBinds", () => {
   it("binds a known recipe's params in declaration order", () => {
     const surface = makeSurface({
       recipeId: "find-call-sites",
-      params: { callee: "entry" },
-      param_order: ["callee"],
+      params: { row_limit: "5", callee: "entry", path_prefix: "src/" },
+      param_order: ["callee", "path_prefix", "row_limit"],
     });
     expect(resolveSurfaceBinds(surface)).toMatchObject({
       ok: true,
-      values: ["entry"],
+      values: ["entry", "src/", 5],
     });
   });
 
   function multiParamSurface(param_order?: string[]): DecisionSurfaceDocument {
     return makeSurface({
-      recipeId: "find-symbol-references",
-      params: { name: "entry", file_path: "src/entry.ts" },
-      param_order: param_order ?? ["name", "file_path"],
+      recipeId: "call-path",
+      params: { from: "entry", to: "save", max_depth: "3", via: "calls" },
+      param_order: param_order ?? ["from", "to", "max_depth", "via"],
     });
   }
 
@@ -517,23 +517,23 @@ describe("resolveSurfaceBinds", () => {
   });
 
   it("binds in the recorded order when the surface records one", () => {
-    const surface = multiParamSurface(["file_path", "name"]);
+    const surface = multiParamSurface(["to", "from", "max_depth", "via"]);
     expect(resolveSurfaceBinds(surface)).toMatchObject({
       ok: true,
-      values: ["src/entry.ts", "entry"],
+      values: ["save", "entry", 3, "calls"],
     });
   });
 
   it("refuses a recorded order that does not match the declaration", () => {
-    const surface = multiParamSurface(["name"]);
+    const surface = multiParamSurface(["from"]);
     const resolved = resolveSurfaceBinds(surface);
     expect(resolved.ok).toBe(false);
     if (!resolved.ok) expect(resolved.error).toContain("parameter order");
   });
 
   it("refuses a malformed recorded order", () => {
-    const surface = multiParamSurface(["name", "file_path"]);
-    (surface as { param_order?: unknown }).param_order = "name,file_path";
+    const surface = multiParamSurface();
+    (surface as { param_order?: unknown }).param_order = "from,to";
     const resolved = resolveSurfaceBinds(surface);
     expect(resolved.ok).toBe(false);
     if (!resolved.ok) expect(resolved.error).toContain("parameter order");

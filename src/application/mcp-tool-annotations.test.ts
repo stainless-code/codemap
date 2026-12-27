@@ -28,12 +28,11 @@ describe("mcp-tool-annotations", () => {
     }
   });
 
-  it("query and audit tools carry readOnlyHint", () => {
+  it("reading tools carry readOnlyHint", () => {
     for (const name of [
       "query",
       "query_recipe",
       "query_batch",
-      "audit",
       "show",
     ] as const) {
       expect(getMcpToolAnnotations(name)).toMatchObject({

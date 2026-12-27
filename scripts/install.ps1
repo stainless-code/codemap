@@ -549,7 +549,7 @@ function Invoke-CodemapInstaller {
     }
     Write-Host "install: installed codemap $Version to $ShimPath (SHA-256 verified; reports $reported)"
     Write-Host $PathMsg
-    Write-Host 'Next: open a new shell, go to your project and run: codemap agents init'
+    Write-Host 'Next: open a new shell, go to your project and run: codemap agents install'
   } catch {
     $Failed = $true
     try { Rollback-Install } catch { }

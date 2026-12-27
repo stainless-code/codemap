@@ -6,7 +6,7 @@ search:
 related:
   - /reference/cli
   - /guides/config
-  - /guides/audit-baselines
+  - /guides/baselines
 ---
 
 Codemap ships no default gates and no built-in policy. You choose the queries, limits, and levels. Nothing on this page counts until it is in your config.
@@ -167,6 +167,37 @@ When data is missing that the query can't do without, the gate [fails with an er
 ```
 
 This counts files that are in no cycle at the base, not cycles. Type-only imports do not count. A file that was already in a cycle does not count again when it gets another one, or when one of its imports becomes lazy or stops being lazy. Inherited rows do not count toward the limit.
+
+## New files, new dependencies and deprecated code
+
+One line of SQL is enough for a gate. This one counts files that weren't there at the base:
+
+```json
+{
+  "gates": [
+    {
+      "name": "New files",
+      "sql": "SELECT path FROM files",
+      "scope": "introduced",
+      "max": 20,
+      "level": "warning"
+    }
+  ]
+}
+```
+
+For other lists, change the name and one line:
+
+| Gate                           | Line                                                              |
+| ------------------------------ | ----------------------------------------------------------------- |
+| New files                      | `"sql": "SELECT path FROM files"`                                 |
+| New dependencies between files | `"sql": "SELECT from_path, to_path FROM dependencies"`            |
+| Newly deprecated code          | `"recipe": "deprecated-symbols"`                                  |
+| New uses of deprecated code    | `"recipe": "deprecated-symbols", "params": { "places": true }`    |
+
+- A dependency is an import from one file of the project to another. For packages, use `SELECT DISTINCT file_path, package FROM package_imports`.
+- `deprecated-symbols` lists what is marked `@deprecated`. With `places`, it lists each place that uses it.
+- These gates count what came. For what is gone, use `codemap changes` or a [saved baseline](/guides/baselines).
 
 ## Report functions that became too complex
 

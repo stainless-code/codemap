@@ -57,7 +57,7 @@ function countedSettings({ tsconfigPath, ...user }: CodemapUserConfig) {
   const config = resolveCodemapConfig(".", user);
   return {
     include: config.include,
-    excludeDirNames: config.excludeDirNames,
+    excludeDirNames: [config.excludeDirNames, config.excludeTrackedDirNames],
     skipBundledFiles: config.skipBundledFiles,
     tsconfigPath,
     fts5: config.fts5,
@@ -204,3 +204,23 @@ export function describeGateChanges(
   }
   return lines;
 }
+
+function describeGateWarnings(gates: GateEnvelope["gates"]): string[] {
+  const namesByWarning = new Map<string, string[]>();
+  for (const { name, warnings = [] } of gates) {
+    for (const warning of warnings) {
+      const names = namesByWarning.get(warning) ?? [];
+      namesByWarning.set(warning, [...names, `"${name}"`]);
+    }
+  }
+  return [...namesByWarning].map(
+    ([warning, names]) =>
+      `Gate${names.length === 1 ? "" : "s"} ${names.join(", ")}: ${warning}`,
+  );
+}
+
+export const describeGateNotices = (result: GateEnvelope): string[] => [
+  ...(result.generalWarning === undefined ? [] : [result.generalWarning]),
+  ...describeGateWarnings(result.gates),
+  ...describeGateChanges(result.changes),
+];

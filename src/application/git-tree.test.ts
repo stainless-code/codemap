@@ -263,9 +263,13 @@ describe("readGitTree", () => {
         ignore: [...config.excludeDirNames].map((name) => `**/${name}/**`),
       });
       expect(walked).toContain("ignored/deep/package.json");
-      expect(tree.manifests!.sort()).toEqual(walked.sort());
+      expect(tree.manifests!.sort()).toEqual(
+        project === "ignored/project"
+          ? walked.sort()
+          : ["dist/package.json", ...walked].sort(),
+      );
       expect(readResolverInputs(config, tree).fingerprint).toBe(
-        readResolverInputs(config).fingerprint,
+        readResolverInputs(config, { files: tree.files }).fingerprint,
       );
     },
   );

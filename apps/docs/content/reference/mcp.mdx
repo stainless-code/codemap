@@ -5,7 +5,7 @@ search:
   tags: ["reference", "mcp"]
 ---
 
-Start with `codemap agents init --mcp --write`, then `codemap mcp` (stdio; watcher default-ON). HTTP twin: `codemap serve` → `POST /tool/{name}`. Wiring guide: [Agents & MCP](/guides/agents-mcp).
+Start with `codemap agents install --detect --mcp`, then `codemap mcp` (stdio; watcher default-ON). HTTP twin: `codemap serve` → `POST /tool/{name}`. Wiring guide: [Agents & MCP](/guides/agents-mcp).
 
 ## Session start
 
@@ -33,7 +33,6 @@ More when it is needed:
 | `node`              | One-hop symbol card                                                  |
 | `changes`           | Facts about a change: uses, size, tests, exports ([guide](/guides/changes)) |
 | `affected`          | Changed sources → tests                                              |
-| `audit`             | Drift vs git `base` and/or baseline prefix / per-delta baselines     |
 | `gate`              | Evaluate gates defined in project config                            |
 | `decision_surface`  | Result rows with a stable `signal_id` for citing findings            |
 | `verify`            | Check cited `signal_id`s against a decision surface                  |
@@ -43,12 +42,14 @@ More when it is needed:
 | `ingest_coverage`   | Load Istanbul / LCOV / V8 coverage                                   |
 | `apply`             | Apply a recipe’s diff rows (`yes: true` for writes)                  |
 | `apply_rows`        | Apply pre-built rows                                                 |
+| `search`            | Lines with a text in any file, and the function around each ([guide](/guides/search#over-mcp-and-http)) |
 
 ## Goal → tool (summary)
 
 | Goal                         | Tool                         | Recipe twin (when applicable)        |
 | ---------------------------- | ---------------------------- | ------------------------------------ |
 | Exact symbol                 | `show` / `snippet`           | — |
+| Text in any file             | `search`                     | —                                    |
 | Ad-hoc SQL                   | `query` / `query_batch`      | —                                    |
 | Named pattern                | `query_recipe`               | any catalog id                       |
 | Blast radius                 | `impact`                     | `fan-in` (file hubs)                 |
@@ -56,7 +57,8 @@ More when it is needed:
 | Callers and callees with source | `explore` / `node` | none (`impact` for a complete list) |
 | Review a change              | `changes`                    | —                     |
 | Tests to run                 | `affected`                   | —                     |
-| Drift vs baseline / base     | `audit`                      | —                                    |
+| Compare with a baseline      | `query` / `query_recipe` with `baseline` | any catalog id           |
+| Limits against a commit      | `gate` with `base`           | —                                    |
 | Cite and check findings      | `decision_surface` / `verify` | —                                   |
 | Save / list / drop baseline  | `save_baseline` / `list_baselines` / `drop_baseline` | —              |
 | Freshness / bootstrap        | `context`                    | —                                    |
@@ -85,11 +87,11 @@ The index is being built: 3500 of 6105 files after 21 s. Repeat the same call in
 
 Over HTTP the status is `503` with a `Retry-After` header. A call that returned this error changed nothing. If the index can't be built, the error says why.
 
-One case still blocks the server: `audit` and `gate` with a `base` index that commit inside the server process the first time, and other requests wait until this is done.
+One case still blocks the server: `changes` and `gate` with a `base` index that commit inside the server process the first time, and other requests wait until this is done.
 
 No call reads a half-built index, also not when you run `codemap --full` in a terminal while a server is running. It reads the previous index or waits for the new one.
 
-Baselines workflow: [Audit & baselines](/guides/audit-baselines). Apply: [Apply](/guides/apply). Coverage: [Coverage & churn](/guides/coverage-churn).
+Baselines: [Saved baselines](/guides/baselines). Apply: [Apply](/guides/apply). Coverage: [Coverage & churn](/guides/coverage-churn).
 
 Allowlist: `CODEMAP_MCP_TOOLS` — see [Env](/reference/env).
 

@@ -1,11 +1,11 @@
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { resolveAgentsTemplateDir } from "../agents-template-path";
+import { didYouMean } from "../did-you-mean";
 import { RENAMED_RECIPES, renamedMessage } from "../renames";
 import { getProjectRoot, getStateDir } from "../runtime";
+import { resolveTemplatesDir } from "../templates-path";
 import { renderRecipeActionCommands } from "./apply-command-template";
-import { closestQueryNames } from "./query-errors";
 import {
   recipeParamValuesFromResolved,
   resolveRecipeParams,
@@ -48,7 +48,7 @@ export interface QueryRecipeCatalogEntry {
 }
 
 export function resolveBundledRecipesDir(): string {
-  return join(resolveAgentsTemplateDir(), "..", "recipes");
+  return join(resolveTemplatesDir(), "recipes");
 }
 
 export function resolveProjectRecipesDir(
@@ -295,10 +295,7 @@ export function unknownQueryRecipeMessage(
 ): string {
   const broken = brokenRecipeError(id);
   if (broken !== undefined) return `${command}: ${broken}`;
-  const matches = closestQueryNames(id, listQueryRecipeIds());
-  const hint = matches.length
-    ? ` Did you mean ${matches.map((name) => `\`${name}\``).join(", ")}?`
-    : "";
+  const hint = didYouMean(id, listQueryRecipeIds());
   return `${command}: unknown recipe "${id}".${hint} Run \`codemap recipes <term>\` to search the catalog.`;
 }
 

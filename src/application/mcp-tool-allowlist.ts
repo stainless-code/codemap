@@ -5,7 +5,6 @@ export const MCP_TOOL_NAMES = [
   "query",
   "query_batch",
   "query_recipe",
-  "audit",
   "gate",
   "context",
   "save_baseline",
@@ -24,6 +23,7 @@ export const MCP_TOOL_NAMES = [
   "ingest_coverage",
   "decision_surface",
   "verify",
+  "search",
 ] as const;
 
 export type McpToolName = (typeof MCP_TOOL_NAMES)[number];

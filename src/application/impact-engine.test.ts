@@ -145,11 +145,10 @@ describe("findImpact — symbol target via calls graph", () => {
     expect(r.matches.find((m) => m.name === "d")?.depth).toBe(2);
   });
 
-  it("returns empty match list for unknown target", () => {
-    const r = findImpact(db, { target: "no-such-symbol" });
-    expect(r.matches).toEqual([]);
-    expect(r.summary.terminated_by).toBe("exhausted");
-    expect(r.target.matched_in).toEqual([]);
+  it("refuses a name that no file has", () => {
+    expect(() => findImpact(db, { target: "no-such-symbol" })).toThrow(
+      'No indexed file defines "no-such-symbol".',
+    );
   });
 
   it("captures call-site file_path for navigation", () => {
@@ -570,8 +569,7 @@ describe("findImpact — target resolution", () => {
   it("name match is case-sensitive (mirrors show-engine §D10)", () => {
     seedFile("src/a.ts");
     seedSymbol("Foo", "src/a.ts");
-    const r = findImpact(db, { target: "foo", direction: "down" });
-    expect(r.target.matched_in).toEqual([]);
+    expect(() => findImpact(db, { target: "foo" })).toThrow('defines "foo"');
   });
 });
 
@@ -605,28 +603,6 @@ describe("findImpact — inPath + homonym scoping", () => {
     });
     expect(r.target.matched_in).toEqual(["src/a.ts"]);
     expect(r.matches.map((m) => m.name)).toEqual(["onlyA"]);
-  });
-
-  it("inPath on unknown symbol omits skipped_scope", () => {
-    const r = findImpact(db, {
-      target: "missing",
-      direction: "down",
-      via: "calls",
-      inPath: "src/a.ts",
-    });
-    expect(r.target.matched_in).toEqual([]);
-    expect(r.skipped_scope).toBeUndefined();
-  });
-
-  it("inPath outside matched_in returns empty matches with skipped_scope", () => {
-    const r = findImpact(db, {
-      target: "dup",
-      direction: "down",
-      via: "calls",
-      inPath: "src/z.ts",
-    });
-    expect(r.matches).toEqual([]);
-    expect(r.skipped_scope?.reason).toContain("src/z.ts");
   });
 
   it("unscoped homonym unions per-file graphs for direction=up", () => {

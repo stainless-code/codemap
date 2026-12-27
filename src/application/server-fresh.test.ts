@@ -62,8 +62,11 @@ async function findOldAnswers(
   }
 
   writeProjectFiles(root, { "src/last.ts": "export const last = 1;\n" });
-  const audit = await ask("audit", { baseline_prefix: "before" });
-  if (!audit.includes("src/last.ts")) old.push(`audit: ${audit}`);
+  const compared = await ask("query", {
+    sql: "SELECT path FROM files",
+    baseline: "before-files",
+  });
+  if (!compared.includes("src/last.ts")) old.push(`query: ${compared}`);
   return old;
 }
 

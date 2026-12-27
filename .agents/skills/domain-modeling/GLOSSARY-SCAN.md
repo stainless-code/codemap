@@ -44,7 +44,7 @@ Write the glossary file per [GLOSSARY-ENTRY.md](./GLOSSARY-ENTRY.md). **Group na
 - **Recipes**: recipe (cataloged SQL), query (any SQL), `query_recipe`, golden scenario.
 - **Graph**: hub (fan-in), barrel (re-exports), fan-in vs fan-out, impact direction.
 - **Parsing**: language adapter, adapter extension, parse worker, extractFileData.
-- **Surfaces**: CLI, MCP tool, HTTP resource, `templates/agent-content` (served live) vs `templates/agents` (copied by init).
+- **Surfaces**: CLI, MCP tool, HTTP resource, `templates/agent-content` (served live) vs `templates/starter-skill.md` (written by `agents install`).
 
 ## Rules
 

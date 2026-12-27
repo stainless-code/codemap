@@ -89,13 +89,16 @@ export interface FoundFile {
 
 export type OnMatching = (path: string | undefined) => void;
 
+export interface SearchOptions {
+  tooSlow?: readonly string[] | undefined;
+  onMatching?: OnMatching | undefined;
+  maxLines?: number | undefined;
+}
+
 export function searchFiles(
   config: ResolvedCodemapConfig,
   request: SearchRequest,
-  {
-    tooSlow = [],
-    onMatching,
-  }: { tooSlow?: readonly string[]; onMatching?: OnMatching } = {},
+  { tooSlow = [], onMatching, maxLines }: SearchOptions = {},
 ): SearchResult {
   const pattern = compilePattern(request);
   const paths = listSearchFiles(config, request).filter(
@@ -108,7 +111,10 @@ export function searchFiles(
     onMatching,
   );
   const nameHits = (db: CodemapDatabase | undefined) =>
-    chooseAndName(config, request, found, db, pattern, onMatching);
+    chooseAndName(config, request, found, db, pattern, {
+      onMatching,
+      maxLines,
+    });
   return {
     ...withIndex(found.size > 0 ? config.databasePath : undefined, nameHits),
     searched_files: searched,
@@ -123,7 +129,7 @@ function chooseAndName(
   found: ReadonlyMap<string, number>,
   db: CodemapDatabase | undefined,
   pattern: TextPattern,
-  onMatching?: OnMatching,
+  { onMatching, maxLines = Infinity }: SearchOptions,
 ) {
   const tests = db ? readIndexedTests(db, found) : new Set<string>();
   const files = [...found].map(([path, lines]) => ({
@@ -134,13 +140,17 @@ function chooseAndName(
   const asked = SECTIONS.filter(
     (section) => request.only === undefined || request.only === section,
   );
+  const counted = countOf(
+    files.filter(({ section }) => asked.includes(section)),
+  );
+  assertAnswerFits(counted.lines, request, maxLines);
   const reader = createHitReader(config.root, db, request, pattern, onMatching);
   const hits = chooseHits(files, asked, request.limit, reader.readHits);
   const withoutFunctions = hits
     .map(({ file_path }) => file_path)
     .filter((path) => isCode(path) && !hasFunctions(path));
   return {
-    ...countOf(files.filter(({ section }) => asked.includes(section))),
+    ...counted,
     shown: hits.length,
     sections: countSections(files, hits),
     hits,
@@ -149,6 +159,22 @@ function chooseAndName(
       ...new Set(withoutFunctions.map((path) => extname(path))),
     ].sort(),
   };
+}
+
+function assertAnswerFits(
+  found: number,
+  { limit, context = 0 }: SearchRequest,
+  maxLines: number,
+): void {
+  const alwaysShown = 1;
+  const asked = limit === -1 ? found : (limit ?? alwaysShown);
+  const hits = Math.min(asked, found);
+  const lines = hits * (1 + 2 * context);
+  if (lines <= maxLines) return;
+  const [many, most] = [lines, maxLines].map((n) => n.toLocaleString("en-US"));
+  throw new Error(
+    `${many} lines are too many for one answer, at most ${most}. Set a lower "limit" or "context", or narrow with "in" or "only".`,
+  );
 }
 
 /** External: SQLite throws for a damaged file; the project's files still have the answer. */

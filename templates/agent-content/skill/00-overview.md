@@ -9,7 +9,7 @@ when: Start here for query commands, the output contract, customising the skill,
 
 Query codebase structure via SQLite instead of scanning files. Use when exploring code, finding symbols, tracing dependencies, or auditing a project indexed by **Codemap**.
 
-Examples below use **placeholders** (`'...'`, `getConfig`, `~/lib/api`) — the shipped content is project-agnostic. To customise, drop **sibling** files next to `.agents/rules/codemap.md` / `.agents/skills/codemap/SKILL.md` (e.g. `.agents/rules/my-team-conventions.md`); the bundled pointers stay codemap-managed and auto-refresh on `bun update @stainless-code/codemap`.
+Examples below use **placeholders** (`'...'`, `getConfig`, `~/lib/api`) — the shipped content is project-agnostic. To customise, write your own rule or skill beside `.agents/skills/codemap/SKILL.md` (e.g. `.agents/rules/my-team-conventions.md`); this text refreshes on `bun update @stainless-code/codemap`.
 
 ## Running queries
 

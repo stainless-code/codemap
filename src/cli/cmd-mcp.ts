@@ -63,7 +63,6 @@ Tools (22; snake_case — mirrors CLI verbs where a shell twin exists):
   query_recipe         Recipe by id (bundled or project-local); \`actions\` once, next to the rows;
                        optional \`baseline\` for row diff (\`actions\` for \`added\`;
                        incompatible with non-json \`format\` / \`group_by\`).
-  audit                Structural-drift audit ({head, deltas} envelope).
   gate                 Evaluate the gates defined in project config.
   decision_surface     Result rows with a stable signal_id for citing (no file).
   verify               Check cited signal_ids against a decision surface.
@@ -82,6 +81,7 @@ Tools (22; snake_case — mirrors CLI verbs where a shell twin exists):
   node                 One symbol: definition, callers, callees, files.
   apply                Apply recipe diff rows to disk (confirmation gated).
   apply_rows           Apply explicit diff rows (no recipe SQL).
+  search               Lines with a text in any file, and the function around each.
 
 Resources:
   Lazy-cached (constant for the server-process lifetime):

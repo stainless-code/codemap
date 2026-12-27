@@ -93,6 +93,31 @@ const FILES: Record<string, string> = {
     'import { makeStore } from "./factory";',
     "export function app() { return makeStore(); }",
   ].join("\n"),
+  "publish.ts": [
+    "function send() {}",
+    "export function toTarget() {",
+    "  return { publish() { send(); }, isOpen() { return true; } };",
+    "}",
+    "export function preview() { return toTarget().isOpen(); }",
+    "export function announce() { toTarget(); report(); }",
+    "function report() { send(); }",
+    "export function makeAndCall() { report(); return { later() { send(); } }; }",
+    "export function useBoth() { makeAndCall(); }",
+  ].join("\n"),
+  "drop.ts": [
+    "function drop() {}",
+    "class Base { load() {} }",
+    "export class Leaf extends Base { load() { drop(); } }",
+    "export function mixed(b: Base) { b.load(); return { kept() { drop(); } }; }",
+    "export function usesMixed(b: Base) { mixed(b); }",
+  ].join("\n"),
+  "wire.ts": [
+    "function wire() {}",
+    "function inner() { wire(); }",
+    "function middle() { inner(); }",
+    "export function outer() { middle(); return { hold() { wire(); } }; }",
+    "export function top() { outer(); }",
+  ].join("\n"),
   "namesakes.ts": [
     "function red() {}",
     "function blue() {}",
@@ -228,30 +253,57 @@ describe("impact", () => {
     ).toEqual([{ line_start: 5, name: "sing" }]);
   });
 
-  it("names the method and goes on to the function that creates it", () => {
+  it("doesn't take the function that creates an object for a caller", () => {
+    expect(matches("send", "up", "--depth", "0")).toEqual([
+      "1 called_by later src/publish.ts:8",
+      "1 called_by publish src/publish.ts:3",
+      "1 called_by report src/publish.ts:7",
+      "2 called_by announce src/publish.ts:6",
+      "2 called_by makeAndCall src/publish.ts:8",
+      "2 created_by toTarget src/publish.ts:2",
+      "3 called_by useBoth src/publish.ts:9",
+    ]);
+  });
+
+  it("keeps a caller that also creates an object, at the depth of the call", () => {
+    expect(matches("wire", "up", "--depth", "0")).toEqual([
+      "1 called_by hold src/wire.ts:4",
+      "1 called_by inner src/wire.ts:2",
+      "2 called_by middle src/wire.ts:3",
+      "3 called_by outer src/wire.ts:4",
+      "4 called_by top src/wire.ts:5",
+    ]);
+  });
+
+  it("goes on for a creator that calls through a base class", () => {
+    expect(matches("drop", "up")).toEqual([
+      "1 called_by kept src/drop.ts:4",
+      "1 called_by load src/drop.ts:3",
+      "2 called_via_base mixed src/drop.ts:4",
+      "3 called_by usesMixed src/drop.ts:5",
+    ]);
+  });
+
+  it("names the method and the function that creates it", () => {
     const up = matches("helper", "up");
     expect(up).toContain("1 called_by Rule src/rule.ts:4");
     expect(up).toContain("2 created_by create src/rule.ts:3");
     expect(up).toContain("1 called_by save src/factory.ts:3");
     expect(up).toContain("2 created_by makeStore src/factory.ts:2");
-    expect(up).toContain("3 called_by app src/app.ts:2");
     expect(up).toContain("1 called_by onClick src/fields.ts:3");
     expect(up).toContain("2 created_by Panel src/fields.ts:2");
-    expect(up).toContain("3 called_by open src/fields.ts:5");
     expect(up).toContain("1 called_by Call[a.b]:exit src/forms.ts:9");
   });
 
-  it("goes down through the methods that a function creates", () => {
+  it("lists the methods that a function creates, and not what they call", () => {
     expect(matches("makeStore", "down")).toEqual([
       "1 creates save src/factory.ts:3",
-      "2 calls helper src/factory.ts:",
     ]);
   });
 
   it("starts at a method", () => {
     expect(matches("save", "up")).toEqual([
       "1 created_by makeStore src/factory.ts:2",
-      "2 called_by app src/app.ts:2",
     ]);
     expect(matches("save", "down")).toEqual(["1 calls helper src/factory.ts:"]);
   });
@@ -298,13 +350,11 @@ describe("impact", () => {
     expect(matches("both", "down")).toEqual([
       "1 creates go src/twins.ts:3",
       "1 creates go src/twins.ts:4",
-      "2 calls east src/twins.ts:2",
-      "2 calls west src/twins.ts:1",
     ]);
-    const cut = impact("both", "--direction", "down", "--limit", "3").summary;
-    expect(cut).toMatchObject({ nodes: 3, terminated_by: "limit" });
-    const all = impact("both", "--direction", "down", "--limit", "4").summary;
-    expect(all).toMatchObject({ nodes: 4, terminated_by: "exhausted" });
+    const cut = impact("both", "--direction", "down", "--limit", "1").summary;
+    expect(cut).toMatchObject({ nodes: 1, terminated_by: "limit" });
+    const all = impact("both", "--direction", "down", "--limit", "2").summary;
+    expect(all).toMatchObject({ nodes: 2, terminated_by: "exhausted" });
     write({ "twins.ts": FILES["twins.ts"]! });
     codemap("--full");
   });

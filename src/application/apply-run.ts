@@ -44,10 +44,8 @@ import type {
   RecipeParamValues,
   ResolvedRecipeParamValue,
 } from "./recipe-params";
-import { checkRename } from "./rename-check";
-import { createModuleLookup } from "./rename-modules";
-import { brokenFilesWithName, findSkippedRenameUses } from "./rename-skipped";
-import { createSourceReader } from "./rename-source";
+import { checkRenameRecipe } from "./rename-recipe";
+import { findSkippedRenameUses } from "./rename-skipped";
 import { runCodemapIndex } from "./run-index";
 import { getIndexedContentHash } from "./show-engine";
 
@@ -224,26 +222,11 @@ function checkRenameRun(
     defineIn,
     defineLine,
   ] = values;
-  const reader = createSourceReader(opts.projectRoot);
-  const context = {
+  const { check, context } = checkRenameRecipe(
     db,
-    oldName: String(oldName),
-    reader,
-    lookup: createModuleLookup(db, opts.projectRoot),
-    brokenFiles: brokenFilesWithName(db, String(oldName), reader),
-  };
-  const check = checkRename(
-    db,
-    {
-      oldName: context.oldName,
-      newName: String(newName),
-      kind: kind === null ? null : String(kind),
-      includeTests: tests === null || Boolean(tests),
-      defineIn: defineIn === null ? null : String(defineIn),
-      defineLine: defineLine === null ? null : Number(defineLine),
-    },
+    values,
     rows as ApplyInputRow[],
-    { ...context, sourceOf: reader.sourceOf },
+    opts.projectRoot,
   );
   if ("refusal" in check) {
     return opts.isRepeat && rows.length === 0 ? { skipped: [], rows } : check;

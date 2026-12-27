@@ -1048,7 +1048,7 @@ describe("getQueryRecipeActions", () => {
   });
 });
 
-describe("getQueryRecipeActionsRendered — audit→apply pairs (C.6)", () => {
+describe("getQueryRecipeActionsRendered — find→apply pairs (C.6)", () => {
   it("deprecated-symbols exposes copy-paste apply hints without angle-bracket drift", () => {
     const actions = getQueryRecipeActions("deprecated-symbols");
     const migrate = actions?.find((a) => a.type === "apply-migrate-deprecated");
