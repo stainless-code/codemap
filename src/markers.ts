@@ -5,7 +5,7 @@ const MARKER_RE = /\b(TODO|FIXME|HACK|NOTE)[\s:]+(.+)/g;
 // Leader must start the line (modulo whitespace) so the directive never matches
 // inside a string literal.
 const SUPPRESS_RE =
-  /(?:^|\n)\s*(?:\/\/|#|--|<!--|\/\*+)\s*codemap-ignore-(next-line|file)\s+([\w.\-/:@]+)/g;
+  /(?:^|\n)[^\S\n]*(?:\/\/|#|--|<!--|\/\*+)\s*codemap-ignore-(next-line|file)\s+([\w.\-/:@]+)/g;
 
 export function extractMarkers(source: string, filePath: string): MarkerRow[] {
   const markers: MarkerRow[] = [];

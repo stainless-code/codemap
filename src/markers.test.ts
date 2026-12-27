@@ -136,6 +136,15 @@ describe("extractSuppressions", () => {
     expect(extractSuppressions(src, "f.ts")).toEqual([]);
   });
 
+  it("reads a long run of blank lines in linear time (#751)", () => {
+    const src = `${"\n".repeat(100_000)}package a\n// codemap-ignore-next-line fan-in\n`;
+    const start = performance.now();
+    expect(extractSuppressions(src, "f.go")).toEqual([
+      { file_path: "f.go", line_number: 100_003, recipe_id: "fan-in" },
+    ]);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
   it("ignores a directive mentioned mid-line, as inside a string literal", () => {
     expect(
       extractSuppressions('const s = "// codemap-ignore-file fan-in";', "f.ts"),
