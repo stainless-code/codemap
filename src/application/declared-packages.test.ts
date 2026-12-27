@@ -796,6 +796,8 @@ describe("required peers", () => {
 
 packages:
 
+  maybe@1.0.0: {}
+
   react@19.0.0: {}
 
   waku@1.0.0:
