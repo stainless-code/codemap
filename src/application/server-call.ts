@@ -15,6 +15,10 @@ export function runServerCall<T>(
   return serverCall.run(signal, answer);
 }
 
+export function throwIfCallEnded(): void {
+  serverCall.getStore()?.throwIfAborted();
+}
+
 export async function searchForCaller(
   config: ResolvedCodemapConfig,
   request: SearchRequest,

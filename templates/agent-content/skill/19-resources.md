@@ -7,7 +7,7 @@ when: Use when listing MCP/HTTP resources, wiring `agents install`, or copying S
 
 - **`codemap://recipes`** — every recipe as `{id, description, params: [{name, type, required, default?}]}`.
 - **`codemap://recipes/{id}`** — one recipe with everything, as in `codemap recipes --json`: also `sql`, `body`, `actions`, what each param means, `source: "bundled" | "project"`, `shadows: true` when it replaces a bundled one, `last_run_at` and `run_count`.
-- **`codemap://schema`** — DDL of every table in `<state-dir>/index.db` (default `.codemap/index.db`; cached after first read per server process; also in `codemap skill schema`). CLI twin: `codemap schema`.
+- **`codemap://schema`** — DDL of every table and view in `<state-dir>/index.db` (default `.codemap/index.db`; cached after first read per server process; also in `codemap skill schema`). CLI twin: `codemap schema`.
 - **`codemap://skill`** / **`codemap://skill/{topic}`** / **`codemap://skill/full`** / **`codemap://rule`** — this skill's topic index (`codemap skill`), one topic (`codemap skill <topic>`), the full skill (`codemap skill --full`), and the codemap rule (`codemap rule`).
 - **`codemap://mcp-instructions`** — the short text that the MCP server sends at the start (`instructions`).
 - **`codemap://files/{path}`** — per-file roll-up `{path, language, line_count, symbols, imports, exports, coverage}`; URI-encode path segments (MCP template uses `{+path}`). The path may be project-relative, repository-relative, or absolute inside the project. CLI twin: `codemap file <path>`. Live.

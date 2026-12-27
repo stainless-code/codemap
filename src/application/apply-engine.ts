@@ -9,9 +9,6 @@
  *   guarantees no partial state when phase 1 collects a conflict — phase 2
  *   doesn't run. But once phase 2 starts, a `writeFileSync` / `renameSync`
  *   crash on file N leaves files `1..N-1` already renamed with no rollback.
- * - **TOCTOU.** Phase-1 caches the source it validated; phase-2 transforms
- *   the cache and writes. The read→rename window is a v1 simplification
- *   (apply isn't adversarial; no lock files).
  * - **Evidence anchors.** A row that carries `evidence_hash` (a decision
  *   surface row, [#337](https://github.com/stainless-code/codemap/issues/337))
  *   is recomputed against the current index and refused when the hash no
@@ -25,6 +22,7 @@ import {
   lstatSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
@@ -131,6 +129,8 @@ export interface ApplyJsonPayload {
 
 interface PendingEdit {
   line_start: number;
+  before_pattern: string;
+  signal_id: string | undefined;
   claim: LineEditClaim;
 }
 
@@ -349,6 +349,8 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
       }
       const edit: PendingEdit = {
         line_start: entry.lineStart,
+        before_pattern: entry.before,
+        signal_id: entry.signalId,
         claim: outcome.claim,
       };
       const edits = pending.get(entry.canonicalPath);
@@ -365,20 +367,38 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
     ({ seq: _seq, ...rest }) => rest,
   );
 
-  const filesWithConflicts = new Set(conflicts.map((c) => c.file_path)).size;
+  const filesWithConflicts = () =>
+    new Set(conflicts.map((c) => c.file_path)).size;
   const hint = evidenceHint(conflicts);
+  const filesToWrite = [...pending.keys()].sort();
+  const findLateConflicts = (file_path: string): ConflictRow[] => {
+    const source = readIfThere(resolve(realRoot, file_path));
+    if (source === sourceCache.get(file_path)!.source) return [];
+    const lines = source?.split(/\r?\n/) ?? [];
+    return pending
+      .get(file_path)!
+      .map(({ line_start, before_pattern, signal_id }) => ({
+        file_path,
+        line_start,
+        before_pattern,
+        actual_at_line: lines[line_start - 1] ?? "",
+        reason:
+          source === undefined
+            ? "file missing"
+            : "file content changed since rows were computed",
+        ...(signal_id === undefined ? {} : { signal_id }),
+      }));
+  };
 
-  if (conflicts.length === 0 && opts.beforeWrite !== undefined) {
-    opts.beforeWrite([...pending.keys()].sort());
+  if (conflicts.length === 0) {
+    opts.beforeWrite?.(filesToWrite);
+    if (!dryRun) conflicts.push(...filesToWrite.flatMap(findLateConflicts));
   }
 
   if (dryRun || conflicts.length > 0) {
     const files: ApplyFile[] =
       conflicts.length === 0
-        ? [...pending.keys()].sort().map((file_path) => ({
-            file_path,
-            rows_applied: 0,
-          }))
+        ? filesToWrite.map((file_path) => ({ file_path, rows_applied: 0 }))
         : [];
     return {
       mode: dryRun ? "dry-run" : "apply",
@@ -392,14 +412,14 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
         rows: validRows,
         rows_applied: 0,
         conflicts: conflicts.length,
-        files_with_conflicts: filesWithConflicts,
+        files_with_conflicts: filesWithConflicts(),
       },
     };
   }
 
   const writtenFiles: ApplyFile[] = [];
   let appliedRows = 0;
-  for (const filePath of [...pending.keys()].sort()) {
+  for (const filePath of filesToWrite) {
     const edits = pending.get(filePath)!;
     const cachedSource = sourceCache.get(filePath)!.source;
     const fileLines = cachedSource.split("\n");
@@ -425,10 +445,16 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
 
     const newContent = fileLines.join("\n");
     const absPath = resolve(realRoot, filePath);
-    const mode = lstatSync(absPath).mode & 0o7777;
+    const stats = lstatSync(absPath, { throwIfNoEntry: false });
     const tempPath = `${absPath}.codemap-apply-${randomBytes(6).toString("hex")}.tmp`;
     writeFileSync(tempPath, newContent, "utf8");
-    chmodSync(tempPath, mode);
+    if (stats !== undefined) chmodSync(tempPath, stats.mode & 0o7777);
+    const lateConflicts = findLateConflicts(filePath);
+    if (lateConflicts.length > 0) {
+      rmSync(tempPath);
+      conflicts.push(...lateConflicts);
+      continue;
+    }
     renameSync(tempPath, absPath);
 
     writtenFiles.push({ file_path: filePath, rows_applied: edits.length });
@@ -439,16 +465,24 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
     mode: "apply",
     applied: writtenFiles.length > 0,
     files: writtenFiles,
-    conflicts: [],
+    conflicts,
     summary: {
       files: distinctInputFiles.size,
       files_modified: writtenFiles.length,
       rows: validRows,
       rows_applied: appliedRows,
-      conflicts: 0,
-      files_with_conflicts: 0,
+      conflicts: conflicts.length,
+      files_with_conflicts: filesWithConflicts(),
     },
   };
+}
+
+function readIfThere(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
 }
 
 type ApplyTarget =

@@ -18,7 +18,7 @@ import {
   withSignalIds,
 } from "./decision-surface";
 import { hydrateEditRows } from "./edit-rows";
-import { describeGateNotices } from "./gate-changes";
+import { describeBrokenGates, describeGateNotices } from "./gate-changes";
 import type { GateChange, GateChanges, GateTrial } from "./gate-changes";
 import type { GateLimits } from "./gate-limits";
 import { fillHitsOfCommit, findHitsOfRecipe, withHits } from "./hits-table";
@@ -44,27 +44,41 @@ import type {
 } from "./recipes-loader";
 import { countFindings, findIntroducedRows } from "./row-groups";
 import type { FindingCount } from "./row-groups";
+import { throwIfCallEnded } from "./server-call";
+
+export interface CountedGate {
+  name: string;
+  level: "error" | "warning" | "note";
+  status: "pass" | "fail";
+  count: number;
+  /** `count` in words when several rows are one finding, such as "2 cycles, 7 rows". */
+  counted?: string;
+  max: number;
+  /** What the rows can't say, as `query` does: for example that data is missing, or that a list is unsafe or cut. */
+  warnings?: string[];
+  /** What to do with a row, from the recipe. */
+  actions?: readonly RecipeAction[];
+  rows: Record<string, unknown>[];
+}
+
+/** A gate that can't run, such as one with a broken query. The result is `fail`, whatever its level. */
+export interface BrokenGate {
+  name: string;
+  level: "error" | "warning" | "note";
+  status: "fail";
+  error: string;
+}
 
 export interface GateEnvelope {
   status: "pass" | "warn" | "fail";
   generalWarning?: string;
   /** With `--base`: what this change does to the gates. */
   changes?: GateChanges;
-  gates: {
-    name: string;
-    level: "error" | "warning" | "note";
-    status: "pass" | "fail";
-    count: number;
-    /** `count` in words when several rows are one finding, such as "2 cycles, 7 rows". */
-    counted?: string;
-    max: number;
-    /** What the rows can't say, as `query` does: for example that data is missing, or that a list is unsafe or cut. */
-    warnings?: string[];
-    /** What to do with a row, from the recipe. */
-    actions?: readonly RecipeAction[];
-    rows: Record<string, unknown>[];
-  }[];
+  gates: (CountedGate | BrokenGate)[];
 }
+
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 function isGateRow(row: unknown): row is Record<string, unknown> {
   return typeof row === "object" && row !== null && !Array.isArray(row);
@@ -131,7 +145,7 @@ export function assertBaseSnapshotGateAllowed(
 }
 
 function findGateRecipe(
-  { name, recipe: id }: GateConfig,
+  { recipe: id }: GateConfig,
   { recipes, brokenProjectRecipes }: LoadedRecipes,
 ): LoadedRecipe | undefined {
   if (id === undefined) return undefined;
@@ -141,7 +155,7 @@ function findGateRecipe(
       brokenProjectRecipes.get(id) ??
       renamedMessage(RENAMED_RECIPES, id) ??
       `unknown recipe "${id}".`;
-    throw new Error(`Gate "${name}" recipe: ${reason}`);
+    throw new Error(`recipe: ${reason}`);
   }
   return recipe;
 }
@@ -154,12 +168,12 @@ async function evaluateGate(
   root: string,
   unsafeListNotices: UnsafeListNotices,
   readMovedFiles: () => ReadonlyMap<string, string>,
-): Promise<GateEnvelope["gates"][number]> {
+): Promise<CountedGate> {
   const { name, level, params } = gate;
   const max = gate.max ?? 0;
   const recipe = findGateRecipe(gate, recipes);
   const sql = recipe?.sql ?? gate.sql;
-  if (sql === undefined) throw new Error(`Gate "${name}" has no query.`);
+  if (sql === undefined) throw new Error("it has no query.");
 
   const source = recipe === undefined ? "sql" : "recipe";
   let bindValues: QueryBindValue[] | undefined;
@@ -168,9 +182,7 @@ async function evaluateGate(
     try {
       validateRecipeSql(name, "gates config", sql);
     } catch (error) {
-      throw new Error(
-        `Gate "${name}" sql: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      throw new Error(`sql: ${messageOf(error)}`);
     }
   } else {
     const resolved = resolveRecipeParams({
@@ -181,8 +193,7 @@ async function evaluateGate(
         ...params,
       },
     });
-    if (!resolved.ok)
-      throw new Error(`Gate "${name}" params: ${resolved.error}`);
+    if (!resolved.ok) throw new Error(`params: ${resolved.error}`);
     bindValues = resolved.values;
     signalParams = normaliseRecipeParams(recipe.params, resolved.values);
   }
@@ -192,7 +203,7 @@ async function evaluateGate(
   const reason = introducedBase && whyNoBase(sql);
   if (reason !== undefined) {
     throw new Error(
-      `Gate "${name}" scope "introduced": ${reason}, so there is nothing to compare with. Use scope "changed" or "all".`,
+      `scope "introduced": ${reason}, so there is nothing to compare with. Use scope "changed" or "all".`,
     );
   }
   const run = { sql, params: recipe?.params, bindValues: bindValues ?? [] };
@@ -320,12 +331,9 @@ async function evaluateGate(
     found = countFindings(rows, recipe?.group);
     warnings = evaluated.warnings;
   } catch (error) {
-    throw new Error(
-      `Gate "${name}" ${source}: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    throw new Error(`${source}: ${messageOf(error)}`);
   }
-  if (invalidRows)
-    throw new Error(`Gate "${name}" ${source}: expected row objects.`);
+  if (invalidRows) throw new Error(`${source}: expected row objects.`);
   const actions = recipe && renderRecipeActions(recipe, params);
   const status = found.count > max ? "fail" : "pass";
   return {
@@ -356,26 +364,19 @@ async function tryNewGates(
   run: (
     gate: GateConfig,
     recipes: LoadedRecipes,
-  ) => Promise<GateEnvelope["gates"][number]>,
+  ) => Promise<CountedGate | BrokenGate>,
 ): Promise<GateChanges> {
   if ("unread" in changes) return changes;
   const tryGate = async (gate: GateConfig): Promise<GateTrial> => {
-    try {
-      const { count, counted, max, warnings } = await run(
-        gate,
-        afterMerge.recipes,
-      );
-      return {
-        count,
-        ...(counted && { counted }),
-        max,
-        ...(warnings && { warnings }),
-      };
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      const own = reason.replace(`Gate "${gate.name}"`, "");
-      return { error: own.replace(/^:? /, "") };
-    }
+    const tried = await run(gate, afterMerge.recipes);
+    if ("error" in tried) return { error: tried.error };
+    const { count, counted, max, warnings } = tried;
+    return {
+      count,
+      ...(counted && { counted }),
+      max,
+      ...(warnings && { warnings }),
+    };
   };
   const gates: GateChange[] = [];
   for (const change of changes.gates) {
@@ -406,27 +407,40 @@ export async function runGates(
   const scopeErrors = new Map<GateConfig["scope"], string>();
   async function evaluate(baseCommit?: UnpackedCommit): Promise<GateEnvelope> {
     const unsafeListNotices = createUnsafeListNotices(root);
-    const run = async (gate: GateConfig, from = recipes) => {
-      const error = scopeErrors.get(gate.scope);
-      if (error !== undefined) throw new Error(`Gate "${gate.name}"${error}`);
-      return evaluateGate(
-        gate,
-        from,
-        baseCommit,
-        changedFiles,
-        root,
-        unsafeListNotices,
-        () =>
-          (movedFiles ??= movedPaths(
-            readFilesChangedToWorkingTree(requireGateBase(gate, base).sha, root)
-              .files,
-          )),
-      );
+    const run = async (
+      gate: GateConfig,
+      from = recipes,
+    ): Promise<CountedGate | BrokenGate> => {
+      try {
+        const error = scopeErrors.get(gate.scope);
+        if (error !== undefined) throw new Error(error);
+        return await evaluateGate(
+          gate,
+          from,
+          baseCommit,
+          changedFiles,
+          root,
+          unsafeListNotices,
+          () =>
+            (movedFiles ??= movedPaths(
+              readFilesChangedToWorkingTree(
+                requireGateBase(gate, base).sha,
+                root,
+              ).files,
+            )),
+        );
+      } catch (error) {
+        throwIfCallEnded();
+        const { name, level } = gate;
+        return { name, level, status: "fail", error: messageOf(error) };
+      }
     };
     const gates: GateEnvelope["gates"] = [];
     for (const gate of counted) gates.push(await run(gate));
     const failed = gates.filter((gate) => gate.status === "fail");
-    const status = failed.some((gate) => gate.level === "error")
+    const status = failed.some(
+      (gate) => gate.level === "error" || "error" in gate,
+    )
       ? "fail"
       : failed.length > 0
         ? "warn"
@@ -455,7 +469,7 @@ export async function runGates(
     if (files.ok) changedFiles = files.files;
     else {
       const reason = files.error.replace(/^--changed-since/, "--base");
-      scopeErrors.set("changed", `: ${reason}`);
+      scopeErrors.set("changed", reason);
     }
   }
   if (introduced === undefined) return await evaluateLocked();
@@ -466,7 +480,7 @@ export async function runGates(
       evaluateLocked({ sha, userConfig, root: baseRoot, databasePath, db }),
   );
   if (!("error" in result)) return result;
-  scopeErrors.set("introduced", ` --base: ${result.error}`);
+  scopeErrors.set("introduced", `--base: ${result.error}`);
   return await evaluateLocked();
 }
 
@@ -481,14 +495,16 @@ export function formatGateResult(
   result: GateEnvelope,
   format: GateFormat,
 ): string {
-  const failed = result.gates.filter((gate) => gate.status === "fail");
+  const counted = result.gates.filter((gate) => "count" in gate);
+  const failed = counted.filter((gate) => gate.status === "fail");
+  const errors = describeBrokenGates(result);
   const notices = describeGateNotices(result);
   switch (format) {
     case "sarif": {
-      return formatGateSarif(failed, notices);
+      return formatGateSarif(failed, notices, errors);
     }
     case "annotations": {
-      return formatGateAnnotations(failed, notices);
+      return formatGateAnnotations(failed, notices, errors);
     }
     case "markdown": {
       return renderGateComment(result);

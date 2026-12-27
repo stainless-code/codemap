@@ -542,9 +542,8 @@ function extractCssKeyframesRegex(
   }
 }
 
-const IMPORT_QUOTED_RE = /@import\s+(?:url\()?['"]([^'"]+)['"]\)?/g;
-const IMPORT_URL_UNQUOTED_START_RE = /@import\s+url\(\s*(?=[^\s'")])/g;
-const UNQUOTED_URL_BODY_RE = /[^)\\]*(?:\\.[^)\\]*)*/y;
+const IMPORT_RE = /@import\s*(url\()?/gi;
+const SPACES_RE = /\s*/y;
 
 function lineStarts(source: string): number[] {
   const starts = [0];
@@ -580,13 +579,51 @@ interface AstImportIndex {
   lineSources: Map<string, number>;
 }
 
+interface CssImportName {
+  statementStart: number;
+  start: number;
+  escapedName: string;
+  isQuoted: boolean;
+}
+
+function findImportNames(source: string): CssImportName[] {
+  const clean = blankCommentsStringsAndUrls(source);
+  const names: CssImportName[] = [];
+  for (const { 0: found, 1: url, index: statementStart } of clean.matchAll(
+    IMPORT_RE,
+  )) {
+    SPACES_RE.lastIndex = statementStart + found.length;
+    SPACES_RE.test(source);
+    const open = SPACES_RE.lastIndex;
+    const quote = /["']/.exec(source.charAt(open))?.[0];
+    if (quote === undefined && url === undefined) continue;
+    const start = quote === undefined ? open : open + 1;
+    const end = clean.indexOf(quote ?? ")", start);
+    if (end === -1 || clean.slice(start, end).trim() !== "") continue;
+    const escapedName = source.slice(start, end).trimEnd();
+    const isQuoted = quote !== undefined;
+    names.push({ statementStart, start, escapedName, isQuoted });
+  }
+  return names;
+}
+
+export function findImportNamesByRow(
+  source: string,
+): Map<`${number}:${string}`, CssImportName[]> {
+  const starts = lineStarts(source);
+  return Map.groupBy(
+    findImportNames(source),
+    ({ statementStart, escapedName }) =>
+      `${lineAtOffset(starts, statementStart)}:${unescapeCssUrl(escapedName).trim()}` as const,
+  );
+}
+
 function extractImportSources(
   source: string,
   starts: readonly number[],
   addImport: (source: string, lineNumber: number) => void,
   ast: AstImportIndex,
 ) {
-  const clean = blankCommentsStringsAndUrls(source);
   const consumeLineSource = (key: string) => {
     const count = ast.lineSources.get(key);
     if (count === undefined || count <= 0) return false;
@@ -606,19 +643,7 @@ function extractImportSources(
     if (consumeLineSource(key)) return;
     addImport(unescaped, line);
   };
-  let match: RegExpExecArray | null;
-  IMPORT_QUOTED_RE.lastIndex = 0;
-  while ((match = IMPORT_QUOTED_RE.exec(source)) !== null) {
-    if (!clean.startsWith("@import", match.index)) continue;
-    add(match[1], match.index);
-  }
-  IMPORT_URL_UNQUOTED_START_RE.lastIndex = 0;
-  while ((match = IMPORT_URL_UNQUOTED_START_RE.exec(source)) !== null) {
-    UNQUOTED_URL_BODY_RE.lastIndex = IMPORT_URL_UNQUOTED_START_RE.lastIndex;
-    const body = UNQUOTED_URL_BODY_RE.exec(source)![0];
-    IMPORT_URL_UNQUOTED_START_RE.lastIndex += body.length;
-    if (source[IMPORT_URL_UNQUOTED_START_RE.lastIndex] !== ")") continue;
-    if (!clean.startsWith("@import", match.index)) continue;
-    add(body.trim(), match.index);
+  for (const { escapedName, statementStart } of findImportNames(source)) {
+    add(escapedName, statementStart);
   }
 }

@@ -542,6 +542,9 @@ export async function runApplyUntilEmpty(opts: {
 
     last = await guardedRecipe(false);
     collectSkippedUses(last.payload);
+    if (last.payload.applied) {
+      mergeApplyFiles(touchedAcrossPasses, last.payload.files);
+    }
     if (last.payload.conflicts.length > 0) {
       return {
         payload: withCollectedSkippedUses(
@@ -554,9 +557,6 @@ export async function runApplyUntilEmpty(opts: {
         passes: pass,
         terminated_by: "conflicts",
       };
-    }
-    if (last.payload.applied) {
-      mergeApplyFiles(touchedAcrossPasses, last.payload.files);
     }
     const touched = last.payload.files.map((f) => f.file_path);
     if (touched.length > 0) {

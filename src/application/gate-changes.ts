@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { resolveCodemapConfig } from "../config";
 import type { CodemapUserConfig, GateConfig } from "../config";
-import type { GateEnvelope } from "./gate-engine";
+import type { CountedGate, GateEnvelope } from "./gate-engine";
 import type { LoadedRecipes } from "./recipes-loader";
 
 /** A setting of a gate. `recipe_file` is the project recipe behind it. */
@@ -160,9 +160,14 @@ export function describeGateCount({
   count,
   counted = `${count} found`,
   max,
-}: Pick<GateEnvelope["gates"][number], "count" | "counted" | "max">): string {
+}: Pick<CountedGate, "count" | "counted" | "max">): string {
   return `${counted}, your limit is ${max}`;
 }
+
+export const describeBrokenGates = ({ gates }: GateEnvelope): string[] =>
+  gates
+    .filter((gate) => "error" in gate)
+    .map(({ name, error }) => `Gate "${name}" can't run: ${error}`);
 
 function describeSetting({ setting, from, to }: GateSettingChange): string {
   const text = TEXT_SETTINGS[setting];
@@ -208,8 +213,9 @@ export function describeGateChanges(
 
 function describeGateWarnings(gates: GateEnvelope["gates"]): string[] {
   const namesByWarning = new Map<string, string[]>();
-  for (const { name, warnings = [] } of gates) {
-    for (const warning of warnings) {
+  for (const { name, ...gate } of gates) {
+    if ("error" in gate) continue;
+    for (const warning of gate.warnings ?? []) {
       const names = namesByWarning.get(warning) ?? [];
       namesByWarning.set(warning, [...names, `"${name}"`]);
     }

@@ -83,7 +83,7 @@ Tools (19; snake_case — mirrors CLI verbs where a shell twin exists):
 
 Resources:
   Lazy-cached (constant for the server-process lifetime):
-    codemap://schema             DDL of every table (cached after first read).
+    codemap://schema             DDL of every table and view (cached after first read).
     codemap://skill              Skill topic index (same as \`codemap skill\`).
     codemap://skill/full         Full skill markdown (\`codemap skill --full\`).
     codemap://skill/{topic}      One skill topic (\`codemap skill <topic>\`).

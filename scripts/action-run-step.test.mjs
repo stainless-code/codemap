@@ -379,6 +379,24 @@ describe("with the real codemap", () => {
     },
   );
 
+  it.each(["gate", "pull-request"])(
+    "fails on a gate that can't run in mode %s and reports the others",
+    (mode) => {
+      const broken = { ...gate("note"), name: "bad", sql: "SELECT nope" };
+      const source = changeWith([broken, gate("warning")]);
+      source.change();
+      const { status, stderr, summary } = runReal(source, {
+        mode,
+        "pr-comment": "true",
+      });
+      expect(status).toBe(1);
+      expect(stderr).toContain(`Gate "bad" can't run: sql: no such column`);
+      expect(summary).toContain("no such column: nope");
+      expect(summary).toContain("findingNew");
+      expect(summary).not.toContain("No findings");
+    },
+  );
+
   describe("on GitHub's merge commit, with a newer main than the event", () => {
     const newFiles = {
       name: "New files",

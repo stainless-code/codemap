@@ -777,9 +777,10 @@ describe("createCodemap", () => {
         gates: [{ name: "Old", recipe: "stale-imports", level: "error" }],
       },
     });
-    const message = '"stale-imports" is now called "unused-imports".';
-    await expect(cm.gate()).rejects.toThrow(message);
-    await expect(cm.gate({ base: "HEAD" })).rejects.toThrow(message);
+    const error = 'recipe: "stale-imports" is now called "unused-imports".';
+    const failure = { status: "fail", gates: [{ error }] };
+    expect(await cm.gate()).toMatchObject(failure);
+    expect(await cm.gate({ base: "HEAD" })).toMatchObject(failure);
   });
 
   test("rebuilds when an in-root manifest appears in a project without Git", async () => {

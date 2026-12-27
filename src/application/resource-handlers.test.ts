@@ -167,6 +167,33 @@ describe("CLI builder parity with readResource", () => {
     expect(fromBuilder).toEqual(fromResource);
   });
 
+  it("lists the views of the index, also in the skill topic schema", () => {
+    _resetResourceCachesForTests();
+    const db = openDb();
+    const views = db
+      .query<{ name: string }>(
+        "SELECT name FROM sqlite_schema WHERE type = 'view'",
+      )
+      .all()
+      .map(({ name }) => name);
+    closeDb(db);
+    expect(views).toEqual(
+      expect.arrayContaining([
+        "framework_entry_files",
+        "import_only_files",
+        "import_only_uses",
+        "package_imports",
+      ]),
+    );
+    const topic = readResource("codemap://skill/schema")!.text;
+    const catalog = buildSchemaCatalog();
+    for (const name of views) {
+      const ddl = catalog.find((row) => row.name === name)?.ddl;
+      expect(ddl).toStartWith(`CREATE VIEW ${name} AS`);
+      expect(topic).toContain(ddl!);
+    }
+  });
+
   it("buildFileRollup matches codemap://files/{path}", () => {
     const fromBuilder = buildFileRollup("src/foo.ts");
     const fromResource = JSON.parse(

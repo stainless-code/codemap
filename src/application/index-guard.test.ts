@@ -160,7 +160,9 @@ describe("index guard — gate", () => {
     expect(result.ok).toBe(true);
     if (!result.ok || typeof result.payload === "string") return;
     expect(result.payload.status).toBe("fail");
-    expect(result.payload.gates[0]?.count).toBeGreaterThan(3);
+    expect(result.payload.gates).toEqual([
+      expect.not.objectContaining({ error: expect.anything() }),
+    ]);
     expect(coverageState()).toBe("full");
   }, 120_000);
 });

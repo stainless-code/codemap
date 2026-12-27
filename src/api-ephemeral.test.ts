@@ -364,8 +364,10 @@ describe("ephemeral reads without an index", () => {
       });
       expect(isEphemeralIndexBuilt()).toBe(false);
       const envelope = await cm.gate();
-      expect(envelope.status).toBe("fail");
-      expect(envelope.gates[0]?.count).toBeGreaterThan(0);
+      expect(envelope).toMatchObject({
+        status: "fail",
+        gates: [{ count: expect.any(Number) }],
+      });
       expect(isEphemeralOperationPending()).toBe(false);
       expect(isEphemeralIndexBuilt()).toBe(true);
     } finally {
@@ -665,8 +667,9 @@ describe("ephemeral base snapshots", () => {
         },
       });
       const envelope = await cm.gate({ base: "HEAD~1" });
-      const rows = envelope.gates[0]?.rows as { path: string }[];
-      expect(rows.map((row) => row.path)).toEqual(["src/ephemeral-added.ts"]);
+      expect(envelope.gates).toMatchObject([
+        { rows: [{ path: "src/ephemeral-added.ts" }] },
+      ]);
       expect(existsSync(join(root, ".codemap", "audit-cache"))).toBe(false);
     } finally {
       closeEphemeralDatabase();

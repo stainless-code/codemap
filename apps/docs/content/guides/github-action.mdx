@@ -60,7 +60,7 @@ Commit this file, or one with [your own gates](/guides/gates).
 
 The gates, their limits, and the project recipes they use [come from the base branch](/guides/gates#limits-come-from-the-base-branch), so a pull request can't raise its own limit. A pull request that adds gates learns what they find, and they count after its merge.
 
-A gate with level `error` fails the check. Set `fail-on: warning` to fail on warnings as well. A gate with level `note` never fails it.
+A gate with level `error` fails the check. Set `fail-on: warning` to fail on warnings as well. A gate with level `note` never fails it. A gate that can't run, such as one with a broken query, fails it whatever its level.
 
 Without the input `version`, the Action takes the CLI version from the checkout, so a pull request can choose an older one. Set `version: "0.16.0"` or later in the workflow: it wins over the project pin.
 

@@ -526,6 +526,10 @@ function renderOutcome(
   recipeId: string,
   dryRun: boolean,
 ): void {
+  if (result.applied && result.conflicts.length > 0) {
+    for (const line of partlyAppliedLines(result, recipeId)) console.log(line);
+    return;
+  }
   if (result.conflicts.length > 0) {
     console.log(
       `apply ${recipeId}: aborted (${result.summary.conflicts} conflicts in ${result.summary.files_with_conflicts} files); see --json for details`,
@@ -569,6 +573,32 @@ function renderOutcome(
   console.log(
     `apply ${recipeId}: modified ${result.summary.files_modified} files, applied ${result.summary.rows_applied} rows.`,
   );
+}
+
+function partlyAppliedLines(
+  result: ApplyJsonPayload,
+  recipeId: string,
+): string[] {
+  const leftAlone = new Set(
+    result.conflicts.map(
+      (conflict) => `  - ${conflict.file_path}: ${conflict.reason}`,
+    ),
+  );
+  const files = result.summary.files_with_conflicts;
+  const [loop, pass] =
+    result.passes === undefined
+      ? ["", ""]
+      : [
+          ` The loop stopped in pass ${result.passes}.`,
+          ` in pass ${result.passes}`,
+        ];
+  return [
+    `apply ${recipeId}: modified ${result.summary.files_modified} files, applied ${result.summary.rows_applied} rows, left ${files} ${files === 1 ? "file" : "files"} alone.${loop}`,
+    "Modified:",
+    ...result.files.map((file) => `  - ${file.file_path}`),
+    `Left alone${pass}:`,
+    ...leftAlone,
+  ];
 }
 
 function skippedUseLines(result: ApplyJsonPayload, recipeId: string): string[] {

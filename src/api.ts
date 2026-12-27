@@ -51,7 +51,12 @@ export type {
   GateSettingChange,
   GateTrial,
 } from "./application/gate-changes";
-export type { GateEnvelope, GateFormat } from "./application/gate-engine";
+export type {
+  BrokenGate,
+  CountedGate,
+  GateEnvelope,
+  GateFormat,
+} from "./application/gate-engine";
 export type { GateArgs } from "./application/tool-handlers";
 export type { RunIndexOptions as IndexOptions } from "./application/run-index";
 /**
@@ -230,7 +235,8 @@ export class Codemap {
 
   /**
    * Evaluate configured gates. JSON returns the same verdict as `codemap gate --json`.
-   * A failed gate is part of the verdict. Invalid inputs or queries throw.
+   * A failed gate is part of the verdict, and so is one that can't run, such as
+   * one with a broken query: its `error` says why. Invalid inputs throw.
    *
    * With `base`, the gates, limits and project recipes come from the merge base
    * of that ref and `HEAD`, and `changes` says what the working tree does to

@@ -255,6 +255,7 @@ function sarifDocument(
   rules: unknown[],
   results: unknown[],
   notices: readonly string[] = [],
+  errors: readonly string[] = [],
 ): string {
   const sarif = {
     $schema:
@@ -270,14 +271,22 @@ function sarifDocument(
             rules,
           },
         },
-        ...(notices.length > 0 && {
+        ...(notices.length + errors.length > 0 && {
           invocations: [
             {
-              executionSuccessful: true,
-              toolConfigurationNotifications: notices.map((text) => ({
-                level: "note",
-                message: { text },
-              })),
+              executionSuccessful: errors.length === 0,
+              ...(errors.length > 0 && {
+                toolExecutionNotifications: errors.map((text) => ({
+                  level: "error",
+                  message: { text },
+                })),
+              }),
+              ...(notices.length > 0 && {
+                toolConfigurationNotifications: notices.map((text) => ({
+                  level: "note",
+                  message: { text },
+                })),
+              }),
             },
           ],
         }),
@@ -395,6 +404,7 @@ export function formatBadgeJson(opts: BadgeOpts): string {
 export function formatGateSarif(
   gates: GateFindingGroup[],
   notices: readonly string[],
+  errors: readonly string[] = [],
 ): string {
   const rules = gates.map((gate) => ({
     id: `codemap.gate.${gate.name}`,
@@ -421,7 +431,7 @@ export function formatGateSarif(
     }),
   );
 
-  return sarifDocument(rules, results, notices);
+  return sarifDocument(rules, results, notices, errors);
 }
 
 interface GateFindingGroup {
@@ -436,8 +446,10 @@ interface GateFindingGroup {
 export function formatGateAnnotations(
   gates: GateFindingGroup[],
   notices: readonly string[],
+  errors: readonly string[] = [],
 ): string {
   return [
+    ...errors.map((text) => `::error::${escapeAnnotationData(text)}`),
     ...notices.map((text) => `::notice::${escapeAnnotationData(text)}`),
     ...gates.flatMap((gate) => {
       const level = gate.level === "note" ? "notice" : gate.level;

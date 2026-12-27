@@ -270,11 +270,11 @@ describe("a gate on data that is missing", () => {
       project.configure(gate(query, { level }));
       const text = project.run("gate");
       expect(text.status).toBe(1);
-      expect(text.stderr).toContain(`Gate "Check"`);
-      expect(text.stderr).toContain(message);
+      expect(text.stdout).toContain(`fail  Check (${level})  can't run: `);
+      expect(text.stdout).toContain(message);
       const json = project.run("gate", "--json");
       expect(json.status).toBe(1);
-      expect(JSON.parse(json.stdout).error).toContain(message);
+      expect(JSON.parse(json.stdout).gates[0].error).toContain(message);
     }
   });
 
@@ -291,8 +291,8 @@ describe("a gate on data that is missing", () => {
     project.configure(gate({ recipe: "untested-and-dead" }));
     const result = project.run("gate", "--json");
     expect(result.status).toBe(1);
-    expect(JSON.parse(result.stdout).error).toContain(
-      'Gate "Check" recipe: "untested-and-dead" is now called "exported-functions-without-callers".',
+    expect(JSON.parse(result.stdout).gates[0].error).toBe(
+      'recipe: "untested-and-dead" is now called "exported-functions-without-callers".',
     );
   });
 });
@@ -325,18 +325,18 @@ describe("an introduced gate on data that the merge base lacks", () => {
       project.run("--full");
       const loaded = project.run("ingest-coverage", "lcov.info");
       expect(loaded.status, loaded.stderr).toBe(0);
-      const message = `Gate "Check" scope "introduced": it reads ${table}, which Codemap has for the current code only, so there is nothing to compare with. Use scope "changed" or "all".`;
+      const error = `scope "introduced": it reads ${table}, which Codemap has for the current code only, so there is nothing to compare with. Use scope "changed" or "all".`;
 
       const result = project.run("gate", "--base", "HEAD", "--json");
       expect(result.status).toBe(1);
-      expect(JSON.parse(result.stdout).error).toBe(message);
+      const answer = JSON.parse(result.stdout);
+      expect(answer).toMatchObject({ status: "fail", gates: [{ error }] });
       resetRuntimeForTest();
-      expect(await askMcp(project.root, "gate", { base: "HEAD" })).toEqual([
-        JSON.stringify({ error: message }),
-      ]);
+      const [mcp] = await askMcp(project.root, "gate", { base: "HEAD" });
+      expect(JSON.parse(mcp!)).toEqual(answer);
       const http = await askHttp(project.root, "gate", { base: "HEAD" });
-      expect(http.status).toBe(400);
-      expect(JSON.parse(http.body)).toEqual({ error: message });
+      expect(http.status).toBe(200);
+      expect(JSON.parse(http.body)).toEqual(answer);
     },
   );
 
@@ -365,10 +365,10 @@ describe("an introduced gate on data that the merge base lacks", () => {
     project.write({ "lib.js": "export function run() {}" });
     const result = project.run("gate", "--base", "HEAD");
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain(
-      'Gate "Check" recipe: the merge base can\'t be compared. 1 file exports with `module.exports`',
+    expect(result.stdout).toContain(
+      "can't run: recipe: the merge base can't be compared. 1 file exports with `module.exports`",
     );
-    expect(result.stderr).toContain('Or use scope "changed" or "all".');
+    expect(result.stdout).toContain('Or use scope "changed" or "all".');
   });
 });
 
@@ -421,7 +421,7 @@ describe("include patterns that match nothing", () => {
     });
     const result = project.run("gate", "--json");
     expect(result.status).toBe(1);
-    expect(JSON.parse(result.stdout).error).toContain(MESSAGE);
+    expect(JSON.parse(result.stdout).gates[0].error).toContain(MESSAGE);
   });
 });
 
@@ -567,7 +567,7 @@ describe("exports that Codemap can't read", () => {
     project.configure(gate({ recipe: "unimported-exports" }));
     const result = project.run("gate");
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("lib/app.js");
+    expect(result.stdout).toContain("lib/app.js");
   });
 
   it("says what still works, and it does", () => {
@@ -592,7 +592,7 @@ describe("exports that Codemap can't read", () => {
     );
     const gated = configs.run("gate");
     expect(gated.status).toBe(1);
-    expect(gated.stderr).toContain("lib.js");
+    expect(gated.stdout).toContain("lib.js");
   });
 
   it("lists only recipes that exist", () => {
