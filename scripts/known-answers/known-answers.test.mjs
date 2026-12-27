@@ -96,6 +96,14 @@ describe("judge", () => {
     expect(score).toMatchObject({ right: 0, silent: ["a.ts#App"], wrong: [] });
   });
 
+  it("takes a use without a call for a place when callers are asked for", () => {
+    const use = { file_path: "a.ts", line_start: 3, edge: "used_by" };
+    const score = judge(known([["a.ts#A.go", "a.ts:3"]]), read([use]));
+    expect(score).toMatchObject({ right: 0, warned: ["a.ts#A.go"], wrong: [] });
+    const files = { unit: "files", answer: ["a.ts"] };
+    expect(judge(files, read([use], "files")).right).toBe(1);
+  });
+
   it("counts a place that a warning names twice only once", () => {
     const place = { file_path: "a.ts", caller_name: "go", line_start: 3 };
     const twice = read({ matches: [], possible_calls: [place, place] });

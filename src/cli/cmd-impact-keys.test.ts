@@ -252,10 +252,13 @@ describe("a module with a name that is only known at run time", () => {
     ]);
   });
 
-  it("has one entry for a name that two definitions share", async () => {
-    const { not_checked } = await impact("deactivate");
-    expect(not_checked?.passed_on).toEqual([
-      { name: "deactivate", first_use: "module/passed.ts:3", uses: 1 },
-    ]);
+  it("has one row for a line that uses a name of two definitions", async () => {
+    const { matches } = await impact("deactivate");
+    expect(
+      matches.map(({ edge, file_path, line_start }) => [
+        edge,
+        `${file_path}:${line_start}`,
+      ]),
+    ).toEqual([["used_by", "module/passed.ts:3"]]);
   });
 });

@@ -465,9 +465,10 @@ describe("a module object through two barrels", () => {
 
   it.each(cases)("%s: impact names the uses", (_name, i) => {
     const answer = JSON.parse(run("impact", `target${i}`, "--json"));
-    expect(answer.not_checked.passed_on).toEqual([
-      { name: `target${i}`, first_use: `${i}/c.ts:2`, uses: 2 },
-    ]);
+    const placesIn = (rows: Row[]) =>
+      rows.map((row) => `${row["file_path"]}:${row["line_start"]}`);
+    expect(placesIn(answer.possible_calls.places)).toEqual([`${i}/c.ts:2`]);
+    expect(placesIn(answer.matches)).toEqual([`${i}/d.ts:2`]);
   });
 
   it("codemap changes knows the uses, and when the last one is gone", () => {

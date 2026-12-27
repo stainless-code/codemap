@@ -121,6 +121,7 @@ export function five() { b(); }`,
 
   "plain/kinds.ts": `export const LIMIT = 5;
 export const made = make();
+export const idle = make();
 export type Id = string;
 export enum Color { Red }
 export const unused = 1;`,
@@ -128,9 +129,6 @@ export const unused = 1;`,
 export const twice = LIMIT * 2;
 export function read(id: Id) { return LIMIT + Color.Red; }
 export const handlers = [made];`,
-
-  "handed.ts": `export function tick() {}
-export const timer = setInterval(tick, 5);`,
 };
 
 let project: ReturnType<typeof createRenameProject>;
@@ -200,12 +198,6 @@ describe("impact answers in words", () => {
       calls: 2,
       call: "save(1);",
     });
-  });
-
-  it("names the fact that could hide a caller", async () => {
-    expect((await up("tick")).note).toBe(
-      "No missing caller was found, but `tick` is used without a call in handed.ts:2 (`not_checked`).",
-    );
   });
 
   it("starts with the count and the folders when there are 400 callers", async () => {
@@ -322,12 +314,12 @@ describe("a target that is no function", () => {
   });
 
   it("can hold a function when its value isn't written out", async () => {
-    const { answer, note, summary } = await up("made");
+    const { answer, summary } = await up("made");
     expect(answer).toBe(
-      "`made` is a constant, and codemap knows of no call of it. 1 line in 1 file uses it, first plain/read.ts:4.",
+      "`made` is a constant, and codemap knows of no call of it. It is used without a call in 1 line of 1 file.",
     );
-    expect(note).toBe(
-      "If it holds a function, such a line may lead to a call (`not_checked`).",
+    expect((await up("idle")).answer).toBe(
+      "`idle` is a constant, and codemap knows of no use of it.",
     );
     expect(summary.terminated_by).toBe("not_everything_checked");
   });
@@ -415,13 +407,14 @@ types/shapes.ts
   });
 
   it("names a base of the same name that it can't resolve", async () => {
-    const { note, not_checked } = await up("Base");
+    const { note, matches } = await up("Base");
     expect(note).toEndWith(
       "`Lost` in types/lost.ts:2 extends or implements a `Base` that codemap can't resolve.",
     );
-    expect(not_checked?.passed_on).toEqual([
-      { name: "Base", first_use: "types/keep.ts:2", uses: 1 },
-    ]);
+    expect(matches.find(({ edge }) => edge === "used_by")).toMatchObject({
+      file_path: "types/keep.ts",
+      line_start: 2,
+    });
   });
 });
 
@@ -444,7 +437,7 @@ describe("an index that is older than the files", () => {
   afterAll(() => changed.remove());
 
   const OUTDATED = `\`save\` has 3 direct callers in 3 files.
-The index may be outdated, so something can be missing here. Working tree has 2 unindexed change(s); run \`codemap\` or enable watch before trusting structural queries. The code of some calls is left out, because the file changed after the last index: b.ts. The code of some calls is left out, because the file is gone or can't be read: c.ts.
+The index may be outdated, so something can be missing here. Working tree has 2 unindexed change(s); run \`codemap\` or enable watch before trusting structural queries. The code of some rows is left out, because the file changed after the last index: b.ts. The code of some rows is left out, because the file is gone or can't be read: c.ts.
 
 Direct callers:
 a.ts

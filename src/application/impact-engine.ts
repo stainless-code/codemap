@@ -1,5 +1,4 @@
 import type { CodemapDatabase } from "../db";
-import type { CallPlace } from "./call-code";
 import { createClassMembers, memberNameOf } from "./class-members";
 import type { Member } from "./class-members";
 import { groupOf } from "./impact-groups";
@@ -8,7 +7,12 @@ import {
   placeOf,
   unfollowedWarning,
 } from "./impact-notes";
-import type { OpenCalls, UnknownBareCalls, WalkStep } from "./possible-calls";
+import type {
+  OpenCalls,
+  UnknownBareCalls,
+  UseWithoutCall,
+  WalkStep,
+} from "./possible-calls";
 import { readSnapshot } from "./read-snapshot";
 import {
   graphEmptyWarning,
@@ -38,7 +42,8 @@ export interface ImpactNode {
     | "extended_by"
     | "implemented_by"
     | "imports"
-    | "imported_by";
+    | "imported_by"
+    | "used_by";
   kind: ImpactTargetKind;
   name?: string;
   file_path: string;
@@ -50,13 +55,14 @@ export interface ImpactNode {
 
 export interface CallsOfCaller {
   lines: readonly number[];
-  first: CallPlace;
+  first: CallSite;
   callee_ids: ReadonlySet<number | null>;
 }
 
 export interface WalkedNode extends ImpactNode {
   symbolId?: number | undefined;
   calls?: CallsOfCaller;
+  use?: UseWithoutCall;
 }
 
 export interface BaseMember {
@@ -80,6 +86,7 @@ export type ImpactTermination =
 
 export interface ImpactSummary {
   nodes: number;
+  uses_without_call?: number;
   max_depth_reached: number;
   by_kind: Record<string, number>;
   terminated_by: ImpactTermination;
@@ -713,6 +720,7 @@ export interface CallerWalk extends OpenCalls {
   isRecursive: boolean;
   baseMembers: BaseMember[];
   hasSkippedBases: boolean;
+  idsFromObject: ReadonlySet<number>;
 }
 
 const lastOfEachNode = <Row extends { node: string }>(
@@ -885,6 +893,18 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
   const idsFromObject = new Set(
     fromObject.length === targets.length ? [] : fromObject,
   );
+  const otherVariables = new Set(
+    targets.some(({ kind }) => isDefinition(kind))
+      ? targets
+          .filter(
+            ({ id, kind, scope_local_id }) =>
+              !isDefinition(kind) &&
+              scope_local_id !== 0 &&
+              !idsFromObject.has(id),
+          )
+          .map(({ id }) => id)
+      : [],
+  );
   const isDefined = namesakes.some(isOwn);
   const { isUnknownValue, isFromObject } = createUnknownValueCheck(db);
   const unknownBareCalls: UnknownBareCalls = new Map();
@@ -1026,6 +1046,8 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
   return {
     targets,
     targetIds,
+    idsFromObject,
+    otherVariables,
     targetStep,
     stepFrom,
     callersOf,
@@ -1211,6 +1233,8 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): CallerWalk {
     fileOfTarget: new Map(targets.map(({ id, file_path }) => [id, file_path])),
     isRecursive,
     namedBaseMembers,
+    idsFromObject: search.idsFromObject,
+    otherVariables: search.otherVariables,
     unknownBareCalls: search.unknownBareCalls,
     isCaller,
     ownVersions: findOwnVersions(targets, isCaller),

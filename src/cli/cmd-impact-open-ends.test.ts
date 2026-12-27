@@ -82,6 +82,18 @@ export function viaObject() { const own = wrap(mod); own.pick(); }`,
   "loads-module.ts": `export async function viaImport() { const m = await import("./module"); wrap(m).pick(); }`,
 
   "packed.ts": "export function pack() {}",
+  "required.js": `function required() {}
+module.exports = { required };`,
+  "requires.js": `const { required } = require("./required");
+function requires() { required(); }`,
+  "loaded.ts": "export function loaded() {}",
+  "loads-as.ts": `export async function loadsAs() {
+  const { loaded: loads } = await import("./loaded");
+  loads();
+  (await import("./loaded")).loaded();
+}`,
+  "required-too.ts": "export function required() {}",
+
   "renamed.ts": `import { pack as wrapUp } from "@acme/own";
 export function renamed() { wrapUp(); }`,
 
@@ -116,9 +128,9 @@ export class Second { run() { new First().run(); } }`,
 
 let project: ReturnType<typeof createRenameProject>;
 
-const up = async (target: string): Promise<ImpactResult> => {
+const up = async (target: string, ...more: string[]): Promise<ImpactResult> => {
   const args = ["--direction", "up", "--depth", "0", "--json"];
-  const { out } = await project.run(["impact", target, ...args]);
+  const { out } = await project.run(["impact", target, ...args, ...more]);
   return JSON.parse(out) as ImpactResult;
 };
 
@@ -214,33 +226,52 @@ describe("impact says in another word what it could not check", () => {
     );
   });
 
-  it("names where a function is passed on without a call", async () => {
-    const { summary, not_checked } = await up("tick");
-    expect(summary.terminated_by).toBe("not_everything_checked");
-    expect(not_checked).toEqual({
-      passed_on: [{ name: "tick", first_use: "handed.ts:2", uses: 1 }],
-    });
-    expect((await up("Badge")).not_checked?.passed_on).toEqual([
-      { name: "Badge", first_use: "app.tsx:2", uses: 1 },
+  it("lists where a function is used without a call, also through its module", async () => {
+    const usesOf = async (name: string) => {
+      const { matches, summary, not_checked } = await up(name);
+      expect(summary.terminated_by).toBe("not_everything_checked");
+      expect(not_checked).toBeUndefined();
+      return matches.map(
+        ({ edge, file_path, line_start }) =>
+          `${edge} ${file_path}:${line_start}`,
+      );
+    };
+    expect(await usesOf("tick")).toEqual(["used_by handed.ts:2"]);
+    expect(await usesOf("Badge")).toEqual(["used_by app.tsx:2"]);
+    expect(await usesOf("Root")).toEqual([
+      "used_by lazy.tsx:3",
+      "used_by through-barrel.tsx:3",
+      "used_by through-name.tsx:2",
+      "used_by through-star.tsx:2",
+    ]);
+    expect(await usesOf("Page")).toEqual([
+      "used_by lazy.tsx:2",
+      "used_by through-barrel.tsx:2",
+    ]);
+    expect(await usesOf("Late")).toEqual(["used_by loads-late.tsx:2"]);
+    expect((await up("open")).summary.terminated_by).toBe("exhausted");
+  });
+
+  it("doesn't take a call through require for a use without a call", async () => {
+    const { matches, possible_calls } = await up(
+      "required",
+      "--in",
+      "required.js",
+    );
+    expect(matches.map(({ code }) => code)).toEqual([
+      "module.exports = { required };",
+    ]);
+    expect(possible_calls?.places).toMatchObject([
+      { caller_name: "requires", file_path: "requires.js", line_start: 2 },
     ]);
   });
 
-  it("names where a function is used through its whole module", async () => {
-    const notChecked = async (name: string) => (await up(name)).not_checked;
-    expect(await notChecked("Root")).toEqual({
-      passed_on: [{ name: "Root", first_use: "lazy.tsx:3", uses: 4 }],
-      module_passed_on: [{ name: "Root", first_use: "lazy.tsx:2", uses: 1 }],
-    });
-    expect(await notChecked("Page")).toEqual({
-      passed_on: [{ name: "Page", first_use: "through-barrel.tsx:2", uses: 1 }],
-      module_passed_on: [{ name: "Page", first_use: "lazy.tsx:2", uses: 1 }],
-    });
-    expect(await notChecked("Late")).toEqual({
-      module_passed_on: [
-        { name: "Late", first_use: "loads-late.tsx:2", uses: 1 },
-      ],
-    });
-    expect((await up("open")).summary.terminated_by).toBe("exhausted");
+  it("doesn't warn of a line that a caller has", async () => {
+    const { matches, not_checked } = await up("loaded");
+    expect(matches.map(({ edge, call_lines }) => [edge, call_lines])).toEqual([
+      ["called_by", [3, 4]],
+    ]);
+    expect(not_checked).toBeUndefined();
   });
 
   it("names the class that holds the function, when somebody uses it", async () => {
@@ -259,11 +290,11 @@ describe("impact says in another word what it could not check", () => {
     ],
     [
       "tick",
-      "`tick` has no direct caller.\nNo missing caller was found, but `tick` is used without a call in handed.ts:2 (`not_checked`).",
+      "`tick` has no direct caller. It is used without a call in 1 line of 1 file.",
     ],
     [
       "Late",
-      "2 files define `Late`: late.tsx, lazy.tsx. This covers all of them, `--in <file>` picks one (`in` over MCP and HTTP). `Late` has no direct caller.\nNo missing caller was found, but the whole module of `Late` is passed on in loads-late.tsx:2 (`not_checked`).",
+      "2 files define `Late`: late.tsx, lazy.tsx. This covers all of them, `--in <file>` picks one (`in` over MCP and HTTP). `Late` has no direct caller. It is used without a call in 1 line of 1 file.",
     ],
     [
       "unlock",
@@ -311,8 +342,12 @@ describe("impact says in another word what it could not check", () => {
   });
 
   it("names a use behind the package's name, also when the import leads nowhere", async () => {
-    expect((await up("packed")).not_checked?.passed_on).toEqual([
-      { name: "packed", first_use: "packages/app/hands-over.ts:2", uses: 1 },
+    expect((await up("packed")).matches).toMatchObject([
+      {
+        edge: "used_by",
+        file_path: "packages/app/hands-over.ts",
+        line_start: 2,
+      },
     ]);
   });
 });

@@ -9,6 +9,7 @@ const GROUP_OF_EDGE = {
   implemented_by: "subtypes",
   depended_on_by: "importers",
   imported_by: "importers",
+  used_by: "uses",
   calls: "callees",
   creates: "callees",
   depends_on: "imports",
@@ -33,6 +34,7 @@ const HEADINGS: Record<ImpactGroup, { direct: string; behind: string }> = {
     behind: "Extend or implement one of those",
   },
   importers: { direct: "Imported in", behind: "Imported in" },
+  uses: { direct: "Used without a call", behind: "Used without a call" },
   callees: { direct: "Calls", behind: "Calls" },
   imports: { direct: "Imports", behind: "Imports" },
 };

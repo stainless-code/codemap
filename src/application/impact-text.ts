@@ -41,6 +41,14 @@ function listRows(heading: string, rows: readonly ImpactMatch[]): string {
   if (first!.call_lines !== undefined) {
     return listByFile(heading, rows, describeCaller);
   }
+  if (groupOf(first!) === "uses") {
+    return listByFile(
+      heading,
+      rows,
+      ({ line_start, code, by_name }) =>
+        `${line_start}${code === undefined ? "" : `: ${code}`}${by_name ? " (by name)" : ""}`,
+    );
+  }
   if (groupOf(first!) === "subtypes") {
     return listByFile(
       heading,
@@ -166,8 +174,8 @@ function describeNotChecked({
         `${name}: used without a call ${uses}x, first in ${first_use}`,
     ),
     ...module_passed_on.map(
-      ({ name, first_use, uses }) =>
-        `${name}: its whole module passed on ${uses}x, first in ${first_use}`,
+      ({ name, uses, places, more_uses }) =>
+        `${name}: its whole module passed on ${uses}x: ${places.join(", ")}${more_uses === undefined ? "" : ` and ${more_uses} more`}`,
     ),
     ...creators.map(
       ({ name, file_path, line_start }) =>

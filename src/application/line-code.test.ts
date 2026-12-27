@@ -16,7 +16,7 @@ import { createTables } from "../db";
 import type { CodemapDatabase } from "../db";
 import { hashContent } from "../hash";
 import { openCodemapDatabase } from "../sqlite-db";
-import { createCallReader } from "./call-code";
+import { createCodeReader } from "./line-code";
 
 const FILE = "src/use.ts";
 const CODE = "// first\nexport const one = () => store.save(1);\n";
@@ -24,7 +24,7 @@ const CALL = {
   file_path: FILE,
   line_start: 2,
   column_start: 31,
-  callee_name: "store.save",
+  name: "store.save",
 };
 const INDEXED = new Date(1_700_000_000_000);
 
@@ -38,10 +38,10 @@ function write(path: string, text: string, time = INDEXED): void {
   utimesSync(path, time, time);
 }
 
-const readCall = () => createCallReader(db, root, [FILE])(CALL);
+const readCode = () => createCodeReader(db, root, [FILE])(CALL);
 
 beforeEach(() => {
-  folder = mkdtempSync(join(tmpdir(), "codemap-call-code-"));
+  folder = mkdtempSync(join(tmpdir(), "codemap-line-code-"));
   root = join(folder, "project");
   write(join(root, FILE), CODE);
   db = openCodemapDatabase(":memory:");
@@ -66,32 +66,32 @@ afterEach(() => {
 const SHOWN = { code: "export const one = () => store.save(1);" };
 
 it("shows the line of the call", () => {
-  expect(readCall()).toEqual(SHOWN);
+  expect(readCode()).toEqual(SHOWN);
 });
 
 it("shows it when only the time of the file is new", () => {
   write(join(root, FILE), CODE, new Date());
-  expect(readCall()).toEqual(SHOWN);
+  expect(readCode()).toEqual(SHOWN);
 });
 
 it("shows no line of a changed file, also with the same size and time", () => {
   const moved = "export const one = () => store.save(1);\n// first\n";
   expect(moved).toHaveLength(CODE.length);
   write(join(root, FILE), moved);
-  expect(readCall()).toEqual({ leftOut: "changed" });
+  expect(readCode()).toEqual({ leftOut: "changed" });
 
   write(join(root, FILE), `\n${CODE}`, new Date());
-  expect(readCall()).toEqual({ leftOut: "changed" });
+  expect(readCode()).toEqual({ leftOut: "changed" });
 });
 
 it("doesn't read outside of the project through a link", () => {
   const outside = join(folder, "outside");
   renameSync(join(root, "src"), outside);
   symlinkSync(outside, join(root, "src"));
-  expect(readCall()).toEqual({ leftOut: "gone" });
+  expect(readCode()).toEqual({ leftOut: "gone" });
 
   rmSync(join(root, "src"));
   mkdirSync(join(root, "src"));
   symlinkSync(join(outside, "use.ts"), join(root, FILE));
-  expect(readCall()).toEqual({ leftOut: "gone" });
+  expect(readCode()).toEqual({ leftOut: "gone" });
 });
