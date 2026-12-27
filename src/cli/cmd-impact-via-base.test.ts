@@ -12,10 +12,13 @@ import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 installCodemapTestTeardown();
 
 const others = (count: number, member: string) =>
-  Array.from(
-    { length: count },
-    (_, n) => `export class Other${n} implements ${member} { step() {} }`,
-  ).join("\n");
+  [
+    `export const Other0 = class implements ${member} { step() {} };`,
+    ...Array.from(
+      { length: count - 1 },
+      (_, n) => `export class Other${n + 1} implements ${member} { step() {} }`,
+    ),
+  ].join("\n");
 
 const stepper = (name: string, otherClasses: number) => ({
   [`${name}/base.ts`]: `export interface Stepper { step(): void; }
@@ -85,6 +88,46 @@ export function shutDown(app: App) { app.close(); }`,
   "web-app.ts": `import type { App } from "./app";
 import { Context } from "./context";
 export class WebApp extends Context implements App {}`,
+
+  "bird.ts": `export class Bird { sing() {} }
+export interface Flyer { fly(): void; }
+export function hear(bird: Bird) { bird.sing(); }
+export function top(bird: Bird) { hear(bird); }
+export function launch(flyer: Flyer) { flyer.fly(); }`,
+  "crow.ts": `import { Bird, type Flyer } from "./bird";
+export const Crow = class extends Bird { sing() {} };
+export const Kite = class implements Flyer { fly() {} };`,
+  "owl.ts": `import { Bird } from "./bird";
+export const makeOwl = () => class extends Bird { sing() {} };`,
+  "glider.ts": `import type { Flyer } from "./bird";
+export class Frame { fly() {} }
+export const Glider = class extends Frame implements Flyer {};`,
+  "wing.ts": `import type { Flyer } from "./bird";
+export class Shell { fly() {} }
+export const Hull = class extends Shell {};
+export class Wing extends Hull implements Flyer {}`,
+
+  "lever.ts": `export interface Lever { pull(): void; }
+export type Handle = Lever;
+export function pullOnce(lever: Lever) { lever.pull(); }`,
+  "crank.ts": "export const crank = { pull() {} };",
+  "mixed.ts": `export const hidden = () => { const make = class { private pull() {} }; return make; };
+export const make = () => { const crank = { pull() {} }; return crank; };
+class Strong extends withGrip(Object) { pull() {} }
+function withGrip(Base: typeof Object) { return class extends Base {}; }`,
+  "arm.ts": `import type { Handle } from "./lever";
+export class Arm implements Handle { pull() {} }
+export class Tractor { pull() {} }`,
+  "dial.ts": `export interface Dial { turn(): void; }
+${Array.from({ length: 6 }, (_, n) => `export function turn${n}(dial: Dial) { dial.turn(); }`).join("\n")}`,
+  "knob.ts": "export const knob = { turn() {} };",
+  "solo.ts": `export class Solo { push() {} }
+export function pushSolo(solo: Solo) { solo.push(); }`,
+  "button.ts": "export const button = { push() {} };",
+
+  "idle.ts": `export interface Idle { rest(): void; }
+export class Cat implements Idle { rest() {} }
+export class Lynx extends Cat { rest() { super.rest(); } }`,
 };
 
 let project: ReturnType<typeof createRenameProject>;
@@ -200,6 +243,75 @@ describe("callers through an interface or a base class", () => {
   });
 });
 
+describe("a class expression", () => {
+  it("has the callers of its base class and its interface", async () => {
+    for (const file of ["crow.ts", "owl.ts"]) {
+      const bird = await impact("sing", file);
+      expect(rows(bird)).toEqual([
+        "1 called_via_base hear *",
+        "2 called_by top *",
+      ]);
+      expect(bird.base_members).toEqual([
+        { member: "Bird.sing", file_path: "bird.ts", line_start: 1 },
+      ]);
+    }
+    expect(rows(await impact("fly", "crow.ts"))).toEqual([
+      "1 called_via_base launch *",
+    ]);
+  });
+
+  it("ties the method that it inherits to its interface", async () => {
+    for (const file of ["glider.ts", "wing.ts"]) {
+      expect(rows(await impact("fly", file))).toEqual([
+        "1 called_via_base launch *",
+      ]);
+    }
+  });
+});
+
+describe("a method that may stand in for a base member codemap can't name", () => {
+  const openCalls = async (target: string, file: string) => {
+    const { matches, summary, possible_calls, not_checked } = await impact(
+      target,
+      file,
+    );
+    expect(matches).toEqual([]);
+    return {
+      terminated_by: summary.terminated_by,
+      places: possible_calls?.places.map(
+        ({ caller_name, callee_name }) => `${caller_name} ${callee_name}`,
+      ),
+      same_name: not_checked?.same_name,
+    };
+  };
+
+  it("names the calls of interface members with its name", async () => {
+    expect(await openCalls("pull", "crank.ts")).toEqual({
+      terminated_by: "callers_may_be_missing",
+      places: ["pullOnce lever.pull"],
+      same_name: undefined,
+    });
+    const mayCall = async (file: string) =>
+      (await impact("pull", file)).possible_calls?.places[0]?.may_call;
+    expect(await mayCall("arm.ts")).toEqual(["Arm.pull"]);
+    expect(await mayCall("mixed.ts")).toEqual(["make.pull", "Strong.pull"]);
+  });
+
+  it("counts them when the name is common", async () => {
+    expect(await openCalls("turn", "knob.ts")).toEqual({
+      terminated_by: "not_everything_checked",
+      places: undefined,
+      same_name: [{ name: "turn", uses: 6 }],
+    });
+  });
+
+  it("isn't tied to a class that nothing extends", async () => {
+    expect((await openCalls("push", "button.ts")).terminated_by).toBe(
+      "exhausted",
+    );
+  });
+});
+
 describe("a base member that many classes implement", () => {
   it("is followed up to five classes, without test doubles", async () => {
     const { matches, summary, warning } = await impact(
@@ -276,9 +388,15 @@ describe("skip_via_base", () => {
     expect(summaryOf(JSON.parse(http.body))).toEqual(SKIPPED);
   });
 
-  it("changes nothing for a function without a base member", async () => {
-    const { summary } = await impact("direct", "flow.ts", "--skip-via-base");
-    expect(summary.terminated_by).toBe("exhausted");
+  it("says nothing when no caller is left out", async () => {
+    for (const [target, file] of [
+      ["direct", "flow.ts"],
+      ["rest", "idle.ts"],
+    ] as const) {
+      const answer = await impact(target, file, "--skip-via-base");
+      expect(answer.summary.terminated_by).toBe("exhausted");
+      expect(answer).not.toHaveProperty("note");
+    }
   });
 });
 
@@ -318,14 +436,24 @@ describe("the other walks over callers", () => {
     );
   });
 
-  it("trace says that it doesn't go through a base member", async () => {
-    const trace = (from: string) =>
-      ask<TraceComposeResult>("trace", "--from", from, "--to", "archive");
-    const { path, note } = await trace("start");
+  it("trace says when only a base member leads there", async () => {
+    const trace = (from: string, to: string, ...more: string[]) =>
+      ask<TraceComposeResult>("trace", "--from", from, "--to", to, ...more);
+    const { path, note } = await trace("main", "archive");
     expect(path).toEqual([]);
     expect(note).toBe(
-      "trace doesn't go from a call of an interface or a base class to the method that may run. impact for the last name with direction up does, and marks those callers with `via_base`.",
+      "`main` reaches `archive` only through a call of an interface or a base class, which trace doesn't follow. impact for `archive` with direction up does, and marks these callers with `via_base`.",
     );
-    expect(await trace("run")).not.toHaveProperty("note");
+    for (const [from, to] of [
+      ["run", "archive"],
+      ["shutDown", "archive"],
+      ["nothing", "archive"],
+      ["main", "nothing"],
+    ] as const) {
+      expect(await trace(from, to)).not.toHaveProperty("note");
+    }
+    const cut = await trace("behindDirect", "step", "--max-depth", "1");
+    expect(cut.path).toEqual([]);
+    expect(cut).not.toHaveProperty("note");
   });
 });

@@ -74,7 +74,7 @@ Graph composers (MCP trace / explore twins):
   codemap explore <name>... [--in <path>] [--depth N] [--kind <k>] [--budget-chars N] [--compact]
 
 Impact analysis (graph walk for refactor blast-radius):
-  codemap impact <target> [--in <path>] [--direction up|down|both] [--depth N] [--via <b>] [--limit N] [--summary] [--json]
+  codemap impact <target> [--in <path>] [--direction up|down|both] [--depth N] [--via <b>] [--limit N] [--skip-via-base] [--summary] [--json]
 
 Affected tests (reverse dep walk → test files to run):
   codemap affected [--stdin] [--changed-since <ref>] [--json] [<path>...]

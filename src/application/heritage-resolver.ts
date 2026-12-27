@@ -673,7 +673,7 @@ function heritageFileScope(
   return { symbolFiles: [...symbolFiles], exportFiles: [...exportFiles] };
 }
 
-const HERITAGE_ROW_SELECT = `SELECT id, child_file_path, child_name, child_kind, child_line_start, child_scope_local_id, relation,
+const HERITAGE_ROW_SELECT = `SELECT id, child_file_path, child_name, child_kind, child_line_start, child_scope_local_id, child_class_scope_id, relation,
               base_simple_name, base_qualified_name, base_file_path, base_symbol_id,
               resolution_kind, type_args
        FROM type_heritage`;

@@ -392,6 +392,7 @@ export function createTables(db: CodemapDatabase) {
       child_kind TEXT NOT NULL,
       child_line_start INTEGER NOT NULL,
       child_scope_local_id INTEGER NOT NULL DEFAULT 0,
+      child_class_scope_id INTEGER NOT NULL DEFAULT 0,
       relation TEXT NOT NULL CHECK (relation IN ('extends', 'implements')),
       base_simple_name TEXT NOT NULL,
       base_qualified_name TEXT,
@@ -2753,6 +2754,7 @@ export interface TypeHeritageRow {
   child_kind: string;
   child_line_start: number;
   child_scope_local_id?: number;
+  child_class_scope_id?: number;
   relation: "extends" | "implements";
   base_simple_name: string;
   base_qualified_name: string | null;
@@ -2774,11 +2776,11 @@ export function insertTypeHeritage(
     db,
     rows,
     `INSERT INTO type_heritage (
-      child_file_path, child_name, child_kind, child_line_start, child_scope_local_id, relation,
+      child_file_path, child_name, child_kind, child_line_start, child_scope_local_id, child_class_scope_id, relation,
       base_simple_name, base_qualified_name, base_file_path, base_symbol_id,
       resolution_kind, type_args
     )`,
-    "(?,?,?,?,?,?,?,?,?,?,?,?)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.child_file_path,
@@ -2786,6 +2788,7 @@ export function insertTypeHeritage(
         r.child_kind,
         r.child_line_start,
         r.child_scope_local_id ?? 0,
+        r.child_class_scope_id ?? 0,
         r.relation,
         r.base_simple_name,
         r.base_qualified_name,

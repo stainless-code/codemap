@@ -708,15 +708,28 @@ const callerNode = ({
 }: Pick<CallSite, "file_path" | "caller_name" | "caller_symbol_id">): string =>
   `${file_path}\0${caller_symbol_id ?? caller_name}`;
 
-function stepsOf(definitions: readonly Definition[]): WalkStep[] {
+function stepsOf(
+  definitions: readonly Definition[],
+  mayReplaceOthers: ReadonlySet<number>,
+): WalkStep[] {
   const steps = new Map<string, WalkStep>();
   for (const { id, name, kind, parent_name, file_path } of definitions) {
     const holder = isMemberKind(kind) ? (parent_name ?? "") : undefined;
     const key = `${holder}\0${name}\0${file_path}`;
     const known = steps.get(key);
     if (known === undefined) {
-      steps.set(key, { ids: [id], name, holder, file_path });
-    } else known.ids.push(id);
+      const may_replace_others = mayReplaceOthers.has(id);
+      steps.set(key, {
+        ids: [id],
+        name,
+        holder,
+        file_path,
+        may_replace_others,
+      });
+      continue;
+    }
+    known.ids.push(id);
+    known.may_replace_others ||= mayReplaceOthers.has(id);
   }
   return [...steps.values()];
 }
@@ -747,11 +760,14 @@ function createBaseCalls(db: CodemapDatabase) {
     (call) => call.callee_symbol_id!,
   );
   const widespread = new Map<number, boolean>();
+  const mayReplaceOthers = new Set<number>();
   return {
+    mayReplaceOthers,
     addBases(bases: BaseMembers, members: readonly Definition[]): BaseMembers {
       for (const { file_path, id, kind } of members) {
         if (!isMemberKind(kind)) continue;
         const replaced = replacedBy(file_path, id);
+        if (replaced.mayReplaceOthers) mayReplaceOthers.add(id);
         for (const member of replaced.members) {
           const known = bases.get(member.id)?.typesOfObject ?? [];
           bases.set(member.id, {
@@ -932,7 +948,8 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
 function walkCallers(db: CodemapDatabase, opts: WalkOpts): CallerWalk {
   const { targets, targetIds, targetStep, stepFrom, callersOf, ...search } =
     createCallerSearch(db, opts);
-  const { addBases, callsThrough, isWidespread } = createBaseCalls(db);
+  const { addBases, callsThrough, isWidespread, mayReplaceOthers } =
+    createBaseCalls(db);
   const seed: Caller = {
     node: "",
     name: opts.target.name,
@@ -961,33 +978,36 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): CallerWalk {
     },
     walkOptions,
   );
-  const viaBase = opts.skipViaBase
-    ? []
-    : breadthFirst<Caller>(
-        { nodes: [], visited: [] },
-        opts,
-        (frontier, depth) => {
-          const step = stepFrom(frontier);
-          const bases = addBases(basesAt[depth] ?? new Map(), step.members);
-          const calls = callsThrough(bases);
-          const followed = new Set(
-            calls.filter((call) => !isWidespread(call)).map(callerNode),
-          );
-          const isLastStep = depth + 1 === opts.depthLimit;
-          return callersOf(step, bases, calls).map((caller) => {
-            const { edge, node, symbolId } = caller;
-            const isEnd =
-              edge === "called_via_base" && !followed.has(node) && !isLastStep;
-            return isEnd && symbolId !== null
-              ? { ...caller, not_followed: true }
-              : caller;
-          });
-        },
-        { ...walkOptions, alreadyListed: certain },
+  const viaBase = breadthFirst<Caller>(
+    { nodes: [], visited: [] },
+    opts,
+    (frontier, depth) => {
+      const step = stepFrom(frontier);
+      const bases = addBases(basesAt[depth] ?? new Map(), step.members);
+      const calls = callsThrough(bases);
+      const followed = new Set(
+        calls.filter((call) => !isWidespread(call)).map(callerNode),
       );
+      const isLastStep = depth + 1 === opts.depthLimit;
+      return callersOf(step, bases, calls).map((caller) => {
+        const { edge, node, symbolId } = caller;
+        const isEnd =
+          edge === "called_via_base" && !followed.has(node) && !isLastStep;
+        return isEnd && symbolId !== null
+          ? { ...caller, not_followed: true }
+          : caller;
+      });
+    },
+    { ...walkOptions, alreadyListed: certain },
+  );
   const isViaBase = new Set<Caller>(viaBase);
   const rows = [
-    ...new Map([...certain, ...viaBase].map((row) => [row.node, row])).values(),
+    ...new Map(
+      [...certain, ...(opts.skipViaBase ? [] : viaBase)].map((row) => [
+        row.node,
+        row,
+      ]),
+    ).values(),
   ];
   const byId = indexById(search.definitionsNamed(rows.map((row) => row.name)));
   const nodes = rows.map((row) => {
@@ -1021,18 +1041,21 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): CallerWalk {
       file_path: member.file_path,
       line_start: member.line_start,
     })),
-    hasSkippedBases: opts.skipViaBase && basesAt.some(({ size }) => size > 0),
-    steps: stepsOf([
-      ...targets,
-      ...callers.flatMap(({ symbolId, depth, not_followed }) => {
-        const definition = byId.get(symbolId);
-        return definition !== undefined &&
-          depth < opts.depthLimit &&
-          !not_followed
-          ? [definition]
-          : [];
-      }),
-    ]),
+    hasSkippedBases: opts.skipViaBase && viaBase.length > 0,
+    steps: stepsOf(
+      [
+        ...targets,
+        ...callers.flatMap(({ symbolId, depth, not_followed }) => {
+          const definition = byId.get(symbolId);
+          return definition !== undefined &&
+            depth < opts.depthLimit &&
+            !not_followed
+            ? [definition]
+            : [];
+        }),
+      ],
+      mayReplaceOthers,
+    ),
     unknownBareCalls: search.unknownBareCalls,
     isCaller,
     creators: findUsedCreators(

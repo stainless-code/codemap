@@ -114,7 +114,8 @@ and the walk ends there: run impact for the caller to go on.
                           Code comes before tests. Or at the rows with
                           "not_followed".
   not_everything_checked  No such call was found. "not_checked" says what else
-                          could hide one: the same name on unknown objects, a
+                          could hide one: the same name on unknown objects or
+                          on an interface that an object may stand in for, a
                           function passed on without a call, a function or
                           class that creates an object with a function of the
                           list, a .vue, .svelte, .astro or .mdx file that

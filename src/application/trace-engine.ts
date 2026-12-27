@@ -263,8 +263,23 @@ export interface TraceComposeResult {
   note?: string;
 }
 
-const BASE_CALLS_NOTE =
-  "trace doesn't go from a call of an interface or a base class to the method that may run. impact for the last name with direction up does, and marks those callers with `via_base`.";
+function baseCallsNote(
+  db: CodemapDatabase,
+  from: string,
+  to: string,
+): string | undefined {
+  const { matches } = findWalkedImpact(db, {
+    target: to,
+    direction: "up",
+    depth: 0,
+    limit: Number.MAX_SAFE_INTEGER,
+  });
+  const callers = matches.filter(({ name }) => name === from);
+  if (callers.length === 0 || callers.some(({ via_base }) => !via_base)) {
+    return undefined;
+  }
+  return `\`${from}\` reaches \`${to}\` only through a call of an interface or a base class, which trace doesn't follow. impact for \`${to}\` with direction up does, and marks these callers with \`via_base\`.`;
+}
 
 export function composeTraceResult(opts: {
   root: string;
@@ -307,6 +322,10 @@ export function composeTraceResult(opts: {
       opts.path.length === 0
         ? graphEmptyWarning(readResolutionCoverage(db))
         : null;
+    const note =
+      opts.path.length === 0
+        ? baseCallsNote(db, opts.from, opts.to)
+        : undefined;
     return {
       from: opts.from,
       to: opts.to,
@@ -321,9 +340,7 @@ export function composeTraceResult(opts: {
         ? { snippets_skipped_reason: snippetsSkippedReason }
         : {}),
       ...(warning !== null ? { warning } : {}),
-      ...(opts.path.length === 0 && opts.via !== "dependencies"
-        ? { note: BASE_CALLS_NOTE }
-        : {}),
+      ...(note !== undefined && { note }),
     };
   } finally {
     closeDb(db, { readonly: true });
