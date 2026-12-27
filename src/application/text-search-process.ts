@@ -4,13 +4,13 @@ import { fileURLToPath } from "node:url";
 
 import { CODEMAP_BUILD_OUTPUT_DIR } from "../build-output";
 import type { ResolvedCodemapConfig } from "../config";
-import type { SearchRequest, SearchResult } from "./text-search";
+import type { SearchLimits, SearchRequest, SearchResult } from "./text-search";
 
 export interface SearchChildInput {
   config: ResolvedCodemapConfig;
   request: SearchRequest;
   tooSlow: string[];
-  maxLines?: number | undefined;
+  limits?: SearchLimits | undefined;
 }
 
 export type SearchChildReply =
@@ -44,7 +44,11 @@ export async function searchText(
 }
 
 const MAX_SERVER_SEARCHES = 2;
-const MAX_SERVER_LINES = 10_000;
+const SERVER_LIMITS: SearchLimits = { lines: 10_000 };
+const SERVER_HITS_LIMITS: SearchLimits = {
+  lines: 200_000,
+  characters: 30_000_000,
+};
 
 let running = 0;
 const waiting: (() => void)[] = [];
@@ -59,7 +63,11 @@ export async function searchTextInServer(
   else await waitForTurn(signal);
   try {
     return await searchInChild(
-      { config, request, maxLines: MAX_SERVER_LINES },
+      {
+        config,
+        request,
+        limits: request.asRows ? SERVER_HITS_LIMITS : SERVER_LIMITS,
+      },
       signal,
     );
   } finally {

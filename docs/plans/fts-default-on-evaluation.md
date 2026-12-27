@@ -46,7 +46,7 @@
 
 ## Dependencies
 
-- Synergy with field-qualified `show --query` / `snippet --query` ([agents.md](../agents.md)) when FTS joins symbol filters
+- Synergy with field-qualified `show --query` ([agents.md](../agents.md)) when FTS joins symbol filters
 
 ---
 

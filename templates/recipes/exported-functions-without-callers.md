@@ -38,7 +38,7 @@ Functions that a lazy import (`import("./module")`) can load are left out, also 
 
 Entry files come last. Before them, functions with a measured 0% come first, then those without a measurement. Without any coverage a message says how to load it (`codemap ingest-coverage <coverage-final.json|lcov.info>`, Istanbul or LCOV from any test runner).
 
-If the list is cut at `row_limit`, a message names the total. Another message says that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install (type-only imports aside): code that only these imports use can then be listed too. It also says so when the project has `.vue`, `.svelte`, `.astro` or `.mdx` files whose imports are not read. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`, and a gate has them in `warnings`.
+If the list is cut at `row_limit`, a message names the total. Another message says that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install (type-only imports aside): code that only these imports use can then be listed too. It also says so when `include` in the Codemap config leaves out `.vue`, `.svelte`, `.astro` or `.mdx` files. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`, and a gate has them in `warnings`.
 
 Exports that a file sets with `module.exports` or `exports.name` are not known. If the project has such files, a message names them. A gate on this recipe fails when they outnumber the files with ES exports.
 
@@ -62,6 +62,7 @@ The recipe excludes import tokens by their exact positions and counts other boun
 
 ## Known limits
 
+- In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports and nothing else, so an import there counts as a use. A name that only a template uses, such as a component that a plugin or Nuxt imports by itself, is not known: its function is listed here.
 - A call hides every exported function with the called name, in any file, unless it is known to call a library.
 - Value reads include functions passed as arguments and stored for later use. A read gives evidence of use without proving runtime invocation. Export specifiers and bare default-export identifiers do not count as reads for this recipe.
-- Computed member calls, qualified JSX tags, template code in `.vue` files, and the public API of a published package can escape the available evidence.
+- Computed member calls, qualified JSX tags, and the public API of a published package can escape the available evidence.

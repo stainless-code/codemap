@@ -42,6 +42,7 @@ import {
   createComponentDetector,
 } from "./extractors/components";
 import { dynamicImportsExtractor } from "./extractors/dynamic-imports";
+import { functionResultsExtractor } from "./extractors/function-results";
 import { extractVisibility } from "./extractors/jsdoc";
 import { jsxExtractor } from "./extractors/jsx";
 import { markersExtractor } from "./extractors/markers";
@@ -86,7 +87,11 @@ interface ExtractedData {
   cloneTokens?: CloneTokenStream;
 }
 
+export type ScriptLang = "ts" | "tsx" | "js" | "jsx";
+
 export interface ExtractFileOptions {
+  lang?: ScriptLang;
+  extractors?: readonly TierExtractor[];
   collectCloneTokens?: boolean;
   captureEditPositions?: boolean;
 }
@@ -95,43 +100,34 @@ export function buildMultiplexedVisitor(
   extractors: readonly TierExtractor[],
   ctx: ExtractContext,
 ): VisitorObject {
-  type Handler = (...args: never[]) => void;
-  const merged: Record<string, Handler[]> = {};
+  type Handler = (node: Node) => void;
+  const merged = new Map<string, Handler[]>();
   for (const extractor of extractors) {
-    const scratch: VisitorObject = {};
-    extractor.register(scratch, ctx);
-    for (const [key, fn] of Object.entries(scratch)) {
-      if (typeof fn !== "function") continue;
-      (merged[key] ??= []).push(fn);
+    const own: Record<string, Handler> = {};
+    extractor.register(own, ctx);
+    for (const key in own) {
+      const handlers = merged.get(key);
+      if (handlers === undefined) merged.set(key, [own[key]!]);
+      else handlers.push(own[key]!);
     }
   }
 
-  const out: VisitorObject = {};
-  for (const [key, fns] of Object.entries(merged)) {
-    if (fns.length === 1) {
-      Object.defineProperty(out, key, {
-        value: fns[0],
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      });
-      continue;
-    }
-    Object.defineProperty(out, key, {
-      enumerable: true,
-      writable: true,
-      configurable: true,
-      value: (node: Node) => {
-        for (const fn of fns) Reflect.apply(fn, undefined, [node]);
-      },
-    });
+  const visitor: Record<string, Handler> = {};
+  for (const [key, handlers] of merged) {
+    visitor[key] =
+      handlers.length === 1
+        ? handlers[0]!
+        : (node) => {
+            for (const handle of handlers) handle(node);
+          };
   }
-  return out;
+  return visitor;
 }
 
 const EXTRACTORS_IN_CALL_ORDER: readonly TierExtractor[] = [
   symbolsExtractor,
   thisClassExtractor,
+  functionResultsExtractor,
   scopesExtractor,
   complexityExtractor,
   bodyHashExtractor,
@@ -155,14 +151,16 @@ export function extractFileData(
   options: ExtractFileOptions = {},
 ): ExtractedData {
   const ext = extname(filePath).toLowerCase();
-  const lang: "ts" | "tsx" | "js" | "jsx" =
-    ext === ".tsx"
+  const {
+    extractors = EXTRACTORS_IN_CALL_ORDER,
+    lang = ext === ".tsx"
       ? "tsx"
       : ext === ".jsx"
         ? "jsx"
         : ext === ".ts" || ext === ".mts" || ext === ".cts"
           ? "ts"
-          : "js";
+          : "js",
+  } = options;
 
   let result = oxcParser().parseSync(filePath, source, {
     lang,
@@ -304,15 +302,16 @@ export function extractFileData(
     componentDetector: createComponentDetector(),
     nodesWithPushedScope: new WeakSet(),
     namedFunctions: new WeakMap(),
+    valuesOfThenCallbacks: new WeakMap(),
     moduleHasSideEffects: false,
   };
 
   const multiplexedVisitor = new (oxcParser().Visitor)(
-    buildMultiplexedVisitor(EXTRACTORS_IN_CALL_ORDER, ctx),
+    buildMultiplexedVisitor(extractors, ctx),
   );
   multiplexedVisitor.visit(result.program);
 
-  for (const extractor of EXTRACTORS_IN_CALL_ORDER) {
+  for (const extractor of extractors) {
     extractor.finalize?.(ctx);
   }
 
@@ -483,10 +482,10 @@ function staticImportSpecifierRows(
   importIndex: number,
 ): ImportSpecifierRow[] {
   if (imp.entries.length === 0) {
-    const line = offsetToLine(lineMap, imp.start);
-    const lineStartOffset = lineMap[line - 1] ?? 0;
     const tokenStart = imp.moduleRequest.start;
     const tokenEnd = imp.moduleRequest.end;
+    const line = offsetToLine(lineMap, tokenStart);
+    const lineStartOffset = lineMap[line - 1] ?? 0;
     return [
       {
         file_path: filePath,

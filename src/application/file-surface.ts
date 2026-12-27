@@ -4,6 +4,7 @@ import type {
   SymbolRow,
   TypeHeritageRow,
 } from "../db";
+import { namesIn, parseValueType } from "../value-type";
 import { isGlobalAugmentation, isQuotedModule } from "./bindings-engine";
 import { memberNameOf } from "./class-members";
 
@@ -17,7 +18,7 @@ type SurfaceSymbol = Pick<
   | "scope_local_id"
   | "class_scope_id"
   | "body_line_count"
-  | "type_name"
+  | "value_type"
   | "name_column_start"
   | "name_column_end"
 >;
@@ -50,7 +51,6 @@ interface Declarations {
 
 interface Group {
   shape: string[];
-  isType: boolean;
   isNamespace: boolean;
 }
 
@@ -111,14 +111,14 @@ function describe({ symbols, scopes, bases }: FileDeclarations): Surface {
     const top = isAmbient ? AMBIENT : (place.top ?? name);
     let group = groups.get(top);
     if (group === undefined) {
-      group = { shape: [], isType: false, isNamespace: isAmbient };
+      group = { shape: [], isNamespace: isAmbient };
       groups.set(top, group);
     }
     return { group, top, path: place.path };
   };
 
   for (const [index, symbol] of symbols.entries()) {
-    const { name, kind, type_name } = symbol;
+    const { name, kind, value_type } = symbol;
     const declaredIn = symbol.scope_local_id ?? 0;
     const found = groupAt(
       kind === "class" || kind === "interface"
@@ -141,14 +141,13 @@ function describe({ symbols, scopes, bases }: FileDeclarations): Surface {
       symbol.is_exported,
       symbol.is_default_export,
       symbol.body_line_count != null,
-      type_name ?? null,
+      value_type ?? null,
       isStatic,
       isPrivate,
       isGlobalAugmentation(symbol.signature),
       kind === "namespace" && isQuotedModule(symbol.signature),
     ]);
     group.shape.push(shape);
-    group.isType ||= OPEN_SCOPES.has(kind) || Boolean(type_name);
     group.isNamespace ||= kind === "namespace";
     const key = declarationKey(path, name);
     let declared = declarations.get(key);
@@ -158,14 +157,15 @@ function describe({ symbols, scopes, bases }: FileDeclarations): Surface {
     }
     declared.shape.push(shape);
     declared.members.push(index);
-    if (type_name) mentioned.add(rootOf(type_name));
+    if (value_type) {
+      for (const root of namesIn(value_type)) mentioned.add(root);
+    }
     if (symbol.is_exported || symbol.is_default_export) mentioned.add(name);
   }
 
   for (const base of bases) {
     const found = groupAt(base.child_scope_local_id ?? 0, base.child_name);
     if (found === undefined) continue;
-    found.group.isType = true;
     found.group.shape.push(
       JSON.stringify([
         found.path,
@@ -268,6 +268,7 @@ function readLinks(db: CodemapDatabase, path: string): Links {
 export interface FileChange {
   names: "all" | ReadonlySet<string>;
   movedNames: ReadonlySet<string>;
+  newNames: ReadonlySet<string>;
   typesChanged: boolean;
   edgesChanged: boolean;
   specifiersChanged: boolean;
@@ -284,12 +285,21 @@ export function planReplacement(
   next: FileDeclarations,
 ): FileReplacement {
   const oldSymbols = db
-    .query<SurfaceSymbol & { id: number }>(
+    .query<
+      Omit<SurfaceSymbol, "value_type"> & {
+        id: number;
+        value_type: string | null;
+      }
+    >(
       `SELECT id, name, kind, signature, is_exported, is_default_export, scope_local_id,
-              class_scope_id, body_line_count, type_name, name_column_start, name_column_end
+              class_scope_id, body_line_count, value_type, name_column_start, name_column_end
        FROM symbols WHERE file_path = ? ORDER BY id`,
     )
-    .all(path);
+    .all(path)
+    .map((symbol) => ({
+      ...symbol,
+      value_type: parseValueType(symbol.value_type),
+    }));
   const before = describe({
     symbols: oldSymbols,
     scopes: db
@@ -349,22 +359,21 @@ export function planReplacement(
       for (const [name, local] of published) {
         if (isChanged(local)) names.add(name);
       }
-      const mentioned = new Set([
+      const seenBefore = new Set([
         ...before.mentioned,
-        ...after.mentioned,
-        ...published.map(([, local]) => local),
+        ...linksBefore.published.values(),
       ]);
-      const isType = (local: string): boolean =>
-        before.groups.get(local)?.isType === true ||
-        after.groups.get(local)?.isType === true;
       return {
         names:
           movedNames.has("*") || changedGroups.has(AMBIENT) ? "all" : names,
         movedNames,
+        newNames: new Set(
+          [...names].filter((name) => !linksBefore.exports.has(name)),
+        ),
         typesChanged:
-          [...mentioned].some(
+          [...seenBefore].some(
             (local) =>
-              (changedGroups.has(local) && isType(local)) ||
+              changedGroups.has(local) ||
               links.imports.get(local) !== linksBefore.imports.get(local),
           ) ||
           [...movedNames].some(

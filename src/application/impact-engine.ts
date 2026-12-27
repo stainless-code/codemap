@@ -90,7 +90,9 @@ export interface FindImpactOpts {
   depth?: number | undefined;
   limit?: number | undefined;
   inPath?: string | undefined;
-  readUnreadFilesNotice?: (() => string | undefined) | undefined;
+  readUnreadFilesNotice?:
+    | ((db: CodemapDatabase) => string | undefined)
+    | undefined;
 }
 
 const DEFAULT_DEPTH = 3;
@@ -122,7 +124,7 @@ export function findImpact(
     ].filter((text) => text !== undefined);
     const notes = [
       possible_calls || !not_checked ? undefined : NOT_CHECKED_NOTE,
-      readUnreadFilesNotice?.(),
+      readUnreadFilesNotice?.(db),
     ].filter((text) => text !== undefined);
     const { summary, warning: _warning, ...answer } = result;
     const isOpen = summary.terminated_by === "exhausted";

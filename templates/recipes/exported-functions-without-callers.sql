@@ -86,6 +86,7 @@ WHERE s.kind = 'function'
   )
   AND (c.coverage_pct IS NULL OR c.coverage_pct = 0)
   AND sup.id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM import_only_uses u WHERE u.symbol_id = s.id)
 ORDER BY
   is_entry_file ASC,
   c.coverage_pct ASC NULLS LAST,

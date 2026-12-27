@@ -25,8 +25,6 @@ interface Neighbour {
 
 interface Answer {
   rows: Neighbour[];
-  neighborhood: Neighbour[];
-  center: { matches: unknown[]; disambiguation?: { n: number } };
   snippets: { name: string; source: string }[];
   truncated: boolean;
   truncation?: { rows?: boolean; files?: boolean; message: string };
@@ -34,7 +32,7 @@ interface Answer {
 
 const CALL_EDGES = ["called_by", "calls", "created_by", "creates"];
 
-describe("explore and node", () => {
+describe("explore", () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "codemap-explore-"));
   const HUB_CALLERS = 400;
 
@@ -106,7 +104,6 @@ export function callsWide() { wide(); }`,
     (name) => {
       const expected = callsIn(impact(name, "--depth", "1"));
       expect(expected).not.toBeEmpty();
-      expect(callsIn(ask("node", name).neighborhood)).toEqual(expected);
       expect(callsIn(ask("explore", name).rows)).toEqual(expected);
       expect(callsIn(ask("explore", name, "--depth", "3").rows)).toEqual(
         callsIn(impact(name, "--depth", "3")),
@@ -116,24 +113,9 @@ export function callsWide() { wide(); }`,
 
   it("narrow to one definition as impact does", () => {
     const only = ["isEmpty", "--in", "src/second.ts"];
-    expect(callsIn(ask("node", ...only).neighborhood)).toEqual(
+    expect(callsIn(ask("explore", ...only).rows)).toEqual(
       callsIn(impact(...only, "--depth", "1")),
     );
-  });
-
-  it("node follows only definitions of the asked kind", () => {
-    const { center, neighborhood } = ask("node", "Foo", "--kind", "function");
-    expect(center.matches).toHaveLength(1);
-    expect(neighborhood.map(({ edge, name }) => `${edge} ${name}`)).toEqual([
-      "called_by callsFoo",
-      "calls leaf",
-    ]);
-    expect(neighborhood).toEqual(
-      ask("node", "Foo", "--in", "src/foo-function.ts").neighborhood,
-    );
-    const none = ask("node", "Foo", "--kind", "interface");
-    expect(none).toMatchObject({ neighborhood: [], truncated: false });
-    expect(none.center.matches).toEqual([]);
   });
 
   it("show the definition of a caller, and none for the top level", () => {
@@ -159,14 +141,8 @@ export function callsWide() { wide(); }`,
   });
 
   it("show where a callee in another file is defined", () => {
-    const { neighborhood, snippets } = ask(
-      "node",
-      "isEmpty",
-      "--in",
-      "src/util.ts",
-      "--include-snippets",
-    );
-    expect(neighborhood.find(({ name }) => name === "log")).toMatchObject({
+    const { rows, snippets } = ask("explore", "isEmpty", "--in", "src/util.ts");
+    expect(rows.find(({ name }) => name === "log")).toMatchObject({
       edge: "calls",
       file_path: "src/log.ts",
       line_start: 1,
@@ -179,15 +155,17 @@ export function callsWide() { wide(); }`,
   });
 
   it("list the files next to the definition, not their exports", () => {
-    const { neighborhood } = ask("node", "log");
-    expect(neighborhood.filter(({ kind }) => kind === "file")).toEqual([
+    const { rows } = ask("explore", "log");
+    expect(rows.filter(({ kind }) => kind === "file")).toEqual([
       {
+        symbol: "log",
         edge: "depended_on_by",
         depth: 1,
         kind: "file",
         file_path: "src/store.ts",
       },
       {
+        symbol: "log",
         edge: "depended_on_by",
         depth: 1,
         kind: "file",
@@ -205,23 +183,26 @@ export function callsWide() { wide(); }`,
     ]);
   });
 
-  it.each([
-    ["explore", ["hub"]],
-    ["node", ["hub"]],
-    ["node", ["hub", "--include-snippets"]],
-    ["explore", ["hub", "isEmpty"]],
-  ])("%s %p stays in the budget and says what is missing", (verb, args) => {
-    for (const budget of [2_000, 20_000]) {
-      const answer = ask(verb, ...args, "--budget-chars", String(budget));
-      expect(JSON.stringify(answer).length).toBeLessThan(budget + 1_000);
-      expect(answer.truncated).toBe(true);
-      expect(answer.truncation?.rows).toBe(true);
-      expect(answer.truncation?.message).toMatch(
-        /\d+ of 4\d\d callers and callees/,
-      );
-      expect(answer.truncation?.message).toContain("impact");
-    }
-  });
+  it.each([[["hub"]], [["hub", "isEmpty"]]])(
+    "%p stays in the budget and says what is missing",
+    (args) => {
+      for (const budget of [2_000, 20_000]) {
+        const answer = ask(
+          "explore",
+          ...args,
+          "--budget-chars",
+          String(budget),
+        );
+        expect(JSON.stringify(answer).length).toBeLessThan(budget + 1_000);
+        expect(answer.truncated).toBe(true);
+        expect(answer.truncation?.rows).toBe(true);
+        expect(answer.truncation?.message).toMatch(
+          /\d+ of 4\d\d callers and callees/,
+        );
+        expect(answer.truncation?.message).toContain("impact");
+      }
+    },
+  );
 
   it("cut every name of a survey, not only the last", () => {
     const { rows } = ask("explore", "hub", "isEmpty", "--budget-chars", "4000");
@@ -241,14 +222,14 @@ export function callsWide() { wide(); }`,
   });
 
   it("don't say that a whole answer is cut", () => {
-    const answer = ask("node", "log");
+    const answer = ask("explore", "log");
     expect(answer.truncated).toBe(false);
     expect(answer.truncation).toBeUndefined();
   });
 
   it("shorten a long signature", () => {
-    const { neighborhood } = ask("node", "callsWide");
-    const wide = neighborhood.find(({ name }) => name === "wide");
+    const { rows } = ask("explore", "callsWide");
+    const wide = rows.find(({ name }) => name === "wide");
     expect(wide?.signature?.length).toBeLessThanOrEqual(200);
     expect(wide?.signature).toEndWith("…");
   });

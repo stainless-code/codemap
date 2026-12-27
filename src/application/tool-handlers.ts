@@ -28,14 +28,16 @@ import {
 import { affectedTestsScope } from "./affected-tests-query";
 import { answerActions } from "./answer-notes";
 import type { AnswerNotes } from "./answer-notes";
-import { applyRowSchema, applyRowsArraySchema } from "./apply-row-schema";
+import { applyRowsArraySchema } from "./apply-row-schema";
 import {
+  applyInputError,
   ApplyRunError,
   gitCommitAfterApplyIfEligible,
   runApplyFromRecipe,
   runApplyFromRows,
   runApplyUntilEmpty,
 } from "./apply-run";
+import type { ApplyRunResult } from "./apply-run";
 import { DEFAULT_CHANGE_LIMIT, withChangeFacts } from "./change-facts";
 import { renderChangeFacts } from "./change-facts-markdown";
 import { CHANGE_FACTS } from "./change-facts-name";
@@ -66,6 +68,8 @@ import {
   refuseCommittedIndex,
 } from "./gate-limits";
 import type { GateLimits } from "./gate-limits";
+import { findHitsForSql, findHitsOfRecipe, withHits } from "./hits-table";
+import type { Hits } from "./hits-table";
 import { findImpact, ImpactScopeError } from "./impact-engine";
 import type { ImpactBackend, ImpactDirection } from "./impact-engine";
 import { PartialIndexError } from "./index-coverage";
@@ -118,12 +122,9 @@ import { tryRecordRecipeRun } from "./recipe-recency";
 import { runExclusiveIndexOperation } from "./run-index";
 import { hasIndexAt, readsChurn } from "./scoped-index";
 import type { PreparedQueryScope } from "./scoped-index";
-import {
-  IndexBuildingError,
-  serverStopSignal,
-  withOneIndexWait,
-} from "./server-indexing";
-import { buildShowResult, buildSnippetResult } from "./show-engine";
+import { searchForCaller } from "./server-call";
+import { IndexBuildingError, withOneIndexWait } from "./server-indexing";
+import { buildShowResult, withSource } from "./show-engine";
 import {
   executeShowLookup,
   resolveShowLookupMode,
@@ -134,10 +135,8 @@ import type { SearchRequest } from "./text-search";
 import { SEARCH_ARGS } from "./text-search-args";
 import { SECTIONS } from "./text-search-choice";
 import { formatSearchResult } from "./text-search-format";
-import { searchTextInServer } from "./text-search-process";
 import {
   composeExploreResult,
-  composeNodeResult,
   composeTraceResult,
   executeCallPath,
 } from "./trace-engine";
@@ -176,7 +175,7 @@ export type PreparedToolResult = ToolResult & {
 };
 
 export async function withPreparedQuery(
-  query: () => ToolResult,
+  query: () => ToolResult | Promise<ToolResult>,
   scope?: PreparedQueryScope | undefined,
   needsChurn?: boolean | undefined,
 ): Promise<PreparedToolResult> {
@@ -209,9 +208,9 @@ async function withFreshLookup(
 }
 
 const withFreshness =
-  (answer: () => ToolResult) =>
-  (freshness: IndexFreshness | null): PreparedToolResult => ({
-    ...answer(),
+  (answer: () => ToolResult | Promise<ToolResult>) =>
+  async (freshness: IndexFreshness | null): Promise<PreparedToolResult> => ({
+    ...(await answer()),
     ...(freshness === null ? {} : { queryFreshness: freshness }),
   });
 
@@ -400,10 +399,33 @@ export const queryArgsSchema = toolArgs({
   format: formatEnum.optional(),
   badge_style: badgeStyleEnum.optional(),
   baseline: z.string().min(1).optional(),
+  texts: z
+    .array(z.string())
+    .min(1)
+    .optional()
+    .describe(
+      "Searches all files for these texts, as `search` does, and gives the SQL every place as the table `hits`, for this one query.",
+    ),
+  regex: z
+    .boolean()
+    .optional()
+    .describe("The `texts` are JavaScript regular expressions."),
+  ignore_case: z.boolean().optional().describe("Any case, for `texts`."),
+  whole_word: z.boolean().optional().describe("Whole words, for `texts`."),
+  in: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("Where to look for `texts`: a folder, a file or a pattern."),
 });
 
 export interface QueryArgs {
   sql: string;
+  texts?: string[];
+  regex?: boolean;
+  ignore_case?: boolean;
+  whole_word?: boolean;
+  in?: string;
   summary?: boolean;
   changed_since?: string;
   group_by?: GroupByMode;
@@ -420,10 +442,61 @@ export interface QueryArgs {
   baseline?: string;
 }
 
-export function handleQuery(args: QueryArgs, root: string): ToolResult {
-  return withNotices({ sql: args.sql }, root, (isMeasured) =>
-    answerQuery(args, root, isMeasured),
+export async function handleQuery(
+  args: QueryArgs,
+  root: string,
+): Promise<ToolResult> {
+  const { sql, texts, regex, ignore_case, whole_word, in: inPath } = args;
+  if (!texts && (regex || ignore_case || whole_word || inPath)) {
+    return err("regex, ignore_case, whole_word and in are for `texts`.");
+  }
+  const request = texts && {
+    texts,
+    regex,
+    ignoreCase: ignore_case,
+    wholeWord: whole_word,
+    inPath,
+  };
+  return answerWithHits(
+    () => findHitsForSql(sql, request),
+    (gaps) =>
+      withNotices({ sql, gaps }, root, (isMeasured) =>
+        answerQuery(args, root, isMeasured),
+      ),
   );
+}
+
+async function answerWithHits(
+  find: () => Promise<Hits | undefined>,
+  answer: (gaps: readonly string[]) => ToolResult,
+): Promise<ToolResult> {
+  let hits: Hits | undefined;
+  try {
+    hits = await find();
+  } catch (error) {
+    return err(error instanceof Error ? error.message : String(error));
+  }
+  return withHits(hits, answer);
+}
+
+function answerRecipeWithHits(
+  { recipe, params: provided }: NoticeArgs,
+  root: string,
+  answer: (gaps: readonly string[]) => ToolResult,
+): Promise<ToolResult> {
+  return answerWithHits(async () => {
+    const sql = recipe == null ? undefined : getQueryRecipeSql(recipe);
+    if (recipe == null || sql === undefined) return undefined;
+    const params = getQueryRecipeParams(recipe);
+    const resolved = resolveRecipeParams({
+      recipeId: recipe,
+      declared: params,
+      provided,
+      projectRoot: root,
+    });
+    if (!resolved.ok) return undefined;
+    return findHitsOfRecipe({ sql, params, bindValues: resolved.values });
+  }, answer);
 }
 
 function answerQuery(
@@ -580,9 +653,11 @@ export function handleQueryRecipe(
   args: QueryRecipeArgs,
   root: string,
   query?: MeasureQuery,
-): ToolResult {
-  return withNotices(args, root, (isMeasured) =>
-    answerQueryRecipe(args, root, query, isMeasured),
+): Promise<ToolResult> {
+  return answerRecipeWithHits(args, root, (gaps) =>
+    withNotices({ ...args, gaps }, root, (isMeasured) =>
+      answerQueryRecipe(args, root, query, isMeasured),
+    ),
   );
 }
 
@@ -591,10 +666,11 @@ interface NoticeArgs {
   sql?: string | undefined;
   params?: RecipeParamValues | undefined;
   changed_since?: string | undefined;
+  gaps?: readonly string[] | undefined;
 }
 
 function readNotices(
-  { recipe, sql: ownSql, params, changed_since }: NoticeArgs,
+  { recipe, sql: ownSql, params, changed_since, gaps }: NoticeArgs,
   root: string,
 ): AnswerNotices | undefined {
   const sql = recipe === undefined ? ownSql : getQueryRecipeSql(recipe);
@@ -608,7 +684,7 @@ function readNotices(
   if (sql === undefined || !resolved.ok) return undefined;
   if (changedFiles !== undefined && "error" in changedFiles) return undefined;
   return readAnswerNotices(
-    { sql, recipeId: recipe, bindValues: resolved.values, changedFiles },
+    { sql, recipeId: recipe, bindValues: resolved.values, changedFiles, gaps },
     root,
   );
 }
@@ -850,8 +926,12 @@ export interface DecisionSurfaceArgs {
 export function handleDecisionSurface(
   args: DecisionSurfaceArgs,
   root: string,
-): ToolResult {
-  return withNotices(args, root, () => answerDecisionSurface(args, root));
+): Promise<ToolResult> {
+  return answerRecipeWithHits(args, root, (gaps) =>
+    withNotices({ ...args, gaps }, root, () =>
+      answerDecisionSurface(args, root),
+    ),
+  );
 }
 
 function answerDecisionSurface(
@@ -935,7 +1015,7 @@ export interface VerifyArgs {
   text?: string;
 }
 
-export function handleVerify(args: VerifyArgs): ToolResult {
+export async function handleVerify(args: VerifyArgs): Promise<ToolResult> {
   try {
     const collected = collectInlineCitations({
       cite: args.cite,
@@ -957,7 +1037,7 @@ export function handleVerify(args: VerifyArgs): ToolResult {
     }
     const problem = validateSurfaceForVerify(surface);
     if (problem !== null) return err(problem);
-    const verified = verifySurface({
+    const verified = await verifySurface({
       surface,
       cited: collected.cited,
       commit: tryGetGitRefSafe() ?? "",
@@ -1352,7 +1432,11 @@ export interface SaveBaselineArgs {
 export function handleSaveBaseline(
   args: SaveBaselineArgs,
   root: string,
-): ToolResult {
+): Promise<ToolResult> {
+  return answerRecipeWithHits(args, root, () => saveBaseline(args, root));
+}
+
+function saveBaseline(args: SaveBaselineArgs, root: string): ToolResult {
   try {
     if ((args.sql == null) === (args.recipe == null)) {
       return err("save_baseline: pass exactly one of `sql` or `recipe`.");
@@ -1463,6 +1547,7 @@ export const showArgsSchema = toolArgs({
   in: z.string().optional(),
   query: z.string().min(1, "query must be a non-empty string").optional(),
   with_fts: z.boolean().optional(),
+  source: z.boolean().optional(),
 });
 
 export interface ShowArgs {
@@ -1471,48 +1556,33 @@ export interface ShowArgs {
   in?: string;
   query?: string;
   with_fts?: boolean;
+  source?: boolean;
 }
 
-export function handleShow(
+export async function handleShow(
   args: ShowArgs,
   root: string,
 ): Promise<PreparedToolResult> {
-  return handleShowLike("codemap show", args, root, (lookup) => {
-    const result = buildShowResult(lookup.matches);
-    if (lookup.warning !== undefined) result.warning = lookup.warning;
-    return result;
-  });
-}
+  const mode = resolveShowLookupMode(args, root);
+  if (!mode.ok) return err(mode.error, 400);
 
-export const snippetArgsSchema = toolArgs({
-  name: z.string().min(1, "name must be a non-empty string").optional(),
-  kind: z.string().optional(),
-  in: z.string().optional(),
-  query: z.string().min(1, "query must be a non-empty string").optional(),
-  with_fts: z.boolean().optional(),
-});
-
-export interface SnippetArgs {
-  name?: string;
-  kind?: string;
-  in?: string;
-  query?: string;
-  with_fts?: boolean;
-}
-
-export function handleSnippet(
-  args: SnippetArgs,
-  root: string,
-): Promise<PreparedToolResult> {
-  return handleShowLike("codemap snippet", args, root, (lookup, db) => {
-    const result = buildSnippetResult({
-      db,
-      matches: lookup.matches,
-      projectRoot: root,
-    });
-    if (lookup.warning !== undefined) result.warning = lookup.warning;
-    return result;
-  });
+  const answer = () => {
+    const db = openDb();
+    try {
+      const { matches, warning } = executeShowLookup(db, mode, {
+        withFtsCli: args.with_fts === true,
+        exactKind: args.kind,
+      });
+      const result = buildShowResult(
+        args.source === true ? withSource(db, matches, root) : matches,
+      );
+      if (warning !== undefined) result.warning = warning;
+      return ok(result);
+    } finally {
+      closeDb(db, { readonly: true });
+    }
+  };
+  return withFreshLookup("codemap show", answer, exactLookupScope(mode));
 }
 
 const wholeNumber = ({ min, needs }: { min: number; needs: string }) =>
@@ -1534,7 +1604,6 @@ export const searchArgsSchema = toolArgs({
 
 export async function handleSearch(
   args: z.infer<typeof searchArgsSchema>,
-  callSignal: AbortSignal,
 ): Promise<PreparedToolResult> {
   const { format, in: inPath, ignore_case, whole_word, ...same } = args;
   const request: SearchRequest = {
@@ -1543,16 +1612,8 @@ export async function handleSearch(
     ignoreCase: ignore_case,
     wholeWord: whole_word,
   };
-  const stopSignal = serverStopSignal();
-  const signal = stopSignal
-    ? AbortSignal.any([callSignal, stopSignal])
-    : callSignal;
   try {
-    const result = await searchTextInServer(
-      getCodemapConfig(),
-      request,
-      signal,
-    );
+    const result = await searchForCaller(getCodemapConfig(), request);
     const answer: ToolResult =
       format === "json"
         ? ok(result)
@@ -1565,33 +1626,6 @@ export async function handleSearch(
   } catch (error) {
     return err(error instanceof Error ? error.message : String(error));
   }
-}
-
-async function handleShowLike<T>(
-  read: string,
-  args: ShowArgs,
-  root: string,
-  build: (
-    lookup: ReturnType<typeof executeShowLookup>,
-    db: ReturnType<typeof openDb>,
-  ) => T,
-): Promise<PreparedToolResult> {
-  const mode = resolveShowLookupMode(args, root);
-  if (!mode.ok) return err(mode.error, 400);
-
-  const answer = () => {
-    const db = openDb();
-    try {
-      const lookup = executeShowLookup(db, mode, {
-        withFtsCli: args.with_fts === true,
-        exactKind: args.kind,
-      });
-      return ok(build(lookup, db));
-    } finally {
-      closeDb(db, { readonly: true });
-    }
-  };
-  return withFreshLookup(read, answer, exactLookupScope(mode));
 }
 
 export const affectedArgsSchema = toolArgs({
@@ -1716,7 +1750,7 @@ export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
         depth: args.depth,
         limit: args.limit,
         inPath,
-        readUnreadFilesNotice: () => missingCallsNotice(getProjectRoot()),
+        readUnreadFilesNotice: missingCallsNotice,
       });
       return ok(
         args.summary === true
@@ -1780,6 +1814,7 @@ export const exploreArgsSchema = toolArgs({
   names: z
     .array(z.string().min(1))
     .min(1, "names must contain at least one symbol"),
+  in: z.string().optional(),
   depth: z.number().int().nonnegative().optional(),
   kind: z.string().optional(),
   budget_chars: z.number().int().positive().optional(),
@@ -1787,6 +1822,7 @@ export const exploreArgsSchema = toolArgs({
 
 export interface ExploreArgs {
   names: string[];
+  in?: string;
   depth?: number;
   kind?: string;
   budget_chars?: number;
@@ -1801,6 +1837,7 @@ export function handleExplore(
       composeExploreResult({
         root,
         names: args.names,
+        inPath: args.in ? toProjectPath(root, args.in) : undefined,
         depth: args.depth,
         kind: args.kind,
         budgetChars: args.budget_chars,
@@ -1809,48 +1846,9 @@ export function handleExplore(
   });
 }
 
-export const nodeArgsSchema = toolArgs({
-  name: z.string().min(1, "name must be a non-empty string"),
-  kind: z.string().optional(),
-  in: z.string().optional(),
-  include_snippets: z.boolean().optional(),
-  budget_chars: z.number().int().positive().optional(),
-});
-
-export interface NodeArgs {
-  name: string;
-  kind?: string;
-  in?: string;
-  include_snippets?: boolean;
-  budget_chars?: number;
-}
-
-export function handleNode(
-  args: NodeArgs,
-  root: string,
-): Promise<PreparedToolResult> {
-  return withFreshLookup("codemap node", () => {
-    const inPath =
-      args.in !== undefined && args.in.length > 0
-        ? toProjectPath(root, args.in)
-        : undefined;
-    return ok(
-      composeNodeResult({
-        root,
-        name: args.name,
-        kind: args.kind,
-        inPath,
-        includeSnippets: args.include_snippets,
-        budgetChars: args.budget_chars,
-      }),
-    );
-  });
-}
-
-export { applyRowSchema };
-
 export const applyArgsSchema = toolArgs({
-  recipe: z.string().min(1, "recipe must be a non-empty string"),
+  recipe: z.string().min(1, "recipe must be a non-empty string").optional(),
+  rows: applyRowsArraySchema.optional(),
   params: z
     .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
     .optional(),
@@ -1863,7 +1861,8 @@ export const applyArgsSchema = toolArgs({
 });
 
 export interface ApplyArgs {
-  recipe: string;
+  recipe?: string;
+  rows?: z.infer<typeof applyRowsArraySchema>;
   params?: RecipeParamValues;
   dry_run?: boolean;
   yes?: boolean;
@@ -1871,26 +1870,6 @@ export interface ApplyArgs {
   until_empty?: boolean;
   max_passes?: number;
   commit_message?: string;
-}
-
-export const applyRowsArgsSchema = toolArgs({
-  rows: applyRowsArraySchema,
-  dry_run: z.boolean().optional(),
-  yes: z.boolean().optional(),
-});
-
-export interface ApplyRowsArgs {
-  rows: Array<{
-    file_path: string;
-    line_start: number;
-    before_pattern: string;
-    after_pattern: string;
-    if_hash?: string | undefined;
-    signal_id?: string | undefined;
-    evidence_hash?: string | undefined;
-  }>;
-  dry_run?: boolean;
-  yes?: boolean;
 }
 
 function assertApplyTransportConsent(
@@ -1906,71 +1885,57 @@ function assertApplyTransportConsent(
   return undefined;
 }
 
+function runApply(
+  args: ApplyArgs,
+  projectRoot: string,
+  dryRun: boolean,
+): Promise<ApplyRunResult> {
+  const { recipe, rows } = args;
+  if (rows !== undefined) {
+    return runApplyFromRows({ projectRoot, rows, dryRun });
+  }
+  const run = {
+    projectRoot,
+    recipeId: recipe!,
+    params: args.params,
+    dryRun,
+    force: args.force === true,
+    yes: args.yes === true,
+    commitMessage: args.commit_message,
+  };
+  return args.until_empty === true
+    ? runApplyUntilEmpty({ ...run, maxPasses: args.max_passes ?? 10 })
+    : runApplyFromRecipe(run);
+}
+
 export async function handleApply(
   args: ApplyArgs,
   root: string,
 ): Promise<ToolResult> {
   try {
+    const inputError = applyInputError(args, "arguments");
+    if (inputError !== undefined) return err(inputError);
     const dryRun = args.dry_run === true;
     const consentErr = assertApplyTransportConsent(dryRun, args.yes);
     if (consentErr !== undefined) return err(consentErr);
 
-    if (getQueryRecipeSql(args.recipe) === undefined) {
+    if (
+      args.recipe !== undefined &&
+      getQueryRecipeSql(args.recipe) === undefined
+    ) {
       return err(unknownQueryRecipeMessage(args.recipe), 404);
     }
 
-    const loopResult =
-      args.until_empty === true
-        ? await runApplyUntilEmpty({
-            projectRoot: root,
-            recipeId: args.recipe,
-            params: args.params,
-            dryRun,
-            force: args.force === true,
-            yes: args.yes === true,
-            maxPasses: args.max_passes ?? 10,
-            commitMessage: args.commit_message,
-          })
-        : await runApplyFromRecipe({
-            projectRoot: root,
-            recipeId: args.recipe,
-            params: args.params,
-            dryRun,
-            force: args.force === true,
-            yes: args.yes === true,
-            commitMessage: args.commit_message,
-          });
-
+    const { payload } = await runApply(args, root, dryRun);
     const gitErr =
       args.commit_message === undefined
         ? undefined
         : gitCommitAfterApplyIfEligible({
             projectRoot: root,
             message: args.commit_message,
-            payload: loopResult.payload,
+            payload,
           });
     if (gitErr !== undefined) return err(gitErr, 400);
-    return ok(loopResult.payload);
-  } catch (e) {
-    if (e instanceof ApplyRunError) return err(e.message, 400);
-    return indexReadErr(e);
-  }
-}
-
-export async function handleApplyRows(
-  args: ApplyRowsArgs,
-  root: string,
-): Promise<ToolResult> {
-  try {
-    const dryRun = args.dry_run === true;
-    const consentErr = assertApplyTransportConsent(dryRun, args.yes);
-    if (consentErr !== undefined) return err(consentErr);
-
-    const { payload } = await runApplyFromRows({
-      projectRoot: root,
-      rows: args.rows,
-      dryRun,
-    });
     return ok(payload);
   } catch (e) {
     if (e instanceof ApplyRunError) return err(e.message, 400);

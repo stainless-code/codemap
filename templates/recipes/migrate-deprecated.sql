@@ -362,5 +362,8 @@ SELECT
   e.column_start
 FROM edits e
 CROSS JOIN params p
-WHERE p.in_file IS NULL OR e.file_path LIKE p.in_file || '%'
+WHERE (p.in_file IS NULL OR e.file_path LIKE p.in_file || '%')
+  AND NOT EXISTS (
+    SELECT 1 FROM import_only_files f WHERE f.path = e.file_path
+  )
 ORDER BY e.file_path, e.line_start, e.location_kind, e.column_start;

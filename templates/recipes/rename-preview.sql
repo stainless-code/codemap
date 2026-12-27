@@ -268,4 +268,7 @@ WHERE (p.in_file IS NULL OR t.file_path LIKE p.in_file || '%')
     p.include_tests
     OR (t.file_path NOT LIKE '%test.%' AND t.file_path NOT LIKE '%spec.%')
   )
+  AND NOT EXISTS (
+    SELECT 1 FROM import_only_files f WHERE f.path = t.file_path
+  )
 ORDER BY t.file_path, t.line_start, t.location_kind, t.column_start;

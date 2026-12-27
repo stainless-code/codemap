@@ -74,6 +74,17 @@ export function applySourceCharBudget<
   return { items: out, truncated: false };
 }
 
+export function cutToJsonLength(text: string, maxLength: number): string {
+  let end = 0;
+  let used = 0;
+  for (const char of text) {
+    used += JSON.stringify(char).length - 2;
+    if (used > maxLength) break;
+    end += char.length;
+  }
+  return text.slice(0, end);
+}
+
 export function takeWithinBudget<T>(
   items: readonly T[],
   budget: number,

@@ -3,22 +3,19 @@ import {
   readFreshLookup,
   reportQueryFreshness,
 } from "../application/query-freshness";
-import { buildShowResult } from "../application/show-engine";
+import { buildShowResult, withSource } from "../application/show-engine";
 import type { ShowResult } from "../application/show-engine";
 import {
   exactLookupScope,
   executeShowLookup,
   formatShowSearchSqlForQuery,
   resolveShowLookupMode,
+  validateShowLookupArgs,
 } from "../application/show-search-mode";
 import { closeDb, openDb } from "../db";
 import { getProjectRoot } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
-import { parseShowSnippetRest } from "./show-snippet-args";
-import {
-  buildExactNameEmptyMessage,
-  emitErrorMaybeJson,
-} from "./show-snippet-render";
+import { emitErrorMaybeJson } from "./emit-tool-result";
 
 interface ShowOpts {
   root: string;
@@ -30,15 +27,16 @@ interface ShowOpts {
   query: string | undefined;
   withFts: boolean;
   printSql: boolean;
+  source: boolean;
   json: boolean;
 }
 
 export function printShowCmdHelp(): void {
-  console.log(`Usage: codemap show <name> [--kind <kind>] [--in <path>] [--json]
-       codemap show --query '<field:value …>' [--with-fts] [--print-sql] [--json]
+  console.log(`Usage: codemap show <name> [--kind <kind>] [--in <path>] [--source] [--json]
+       codemap show --query '<field:value …>' [--with-fts] [--print-sql] [--source] [--json]
 
 Look up symbol(s) by exact name and return file_path:line_start-line_end +
-signature. One-step lookup that beats composing
+signature, with --source also the code. One-step lookup that beats composing
 \`SELECT … FROM symbols WHERE name = ?\` by hand.
 
 Lookup tiers:
@@ -69,6 +67,9 @@ Flags:
                      in config and source_fts is populated).
   --print-sql        With --query, print generated SQL and exit (opens DB
                      only when FTS probe needs source_fts).
+  --source           Add the code of each symbol, read from disk. [STALE] marks
+                     a file that changed since it was indexed, so the lines may
+                     have moved; [MISSING] one that is gone.
   --kind <kind>      Filter by symbols.kind (exact-name mode only).
   --in <path>        Filter by file scope (exact-name mode only).
   --json             Emit the JSON envelope (always wrapped in {matches}).
@@ -79,10 +80,11 @@ Output (JSON, all cases):
                   name_line, name_column_start, name_column_end, ...}, ... ],
     "disambiguation"?: { "n": <count>, "by_kind": {...}, "files": [...], "hint": "..." },
     "warning"?: "<fts fallback message>" }
+With --source each match also has "source", "stale" and "missing".
 
 Examples:
   codemap show runQueryCmd
-  codemap show foo --kind function
+  codemap show foo --kind function --source
   codemap show --query 'kind:function name:Auth path:src/'
   codemap show --query 'name:"useQuery"' --json
   codemap show --query 'Auth' --with-fts
@@ -90,8 +92,94 @@ Examples:
 `);
 }
 
+const VALUE_FLAGS = {
+  "--query": "query",
+  "--kind": "kindFilter",
+  "--in": "inPath",
+} as const;
+
 export function parseShowRest(rest: string[]) {
-  return parseShowSnippetRest(rest, { verb: "show", allowPrintSql: true });
+  if (rest[0] !== "show") throw new Error("parseShowRest: expected show");
+
+  const error = (message: string) => ({
+    kind: "error" as const,
+    message: `codemap show: ${message}`,
+  });
+  const run = {
+    kind: "run" as const,
+    name: undefined as string | undefined,
+    kindFilter: undefined as string | undefined,
+    inPath: undefined as string | undefined,
+    query: undefined as string | undefined,
+    withFts: false,
+    printSql: false,
+    source: false,
+    json: false,
+  };
+
+  for (let i = 1; i < rest.length; i++) {
+    const a = rest[i]!;
+    if (a === "--help" || a === "-h") return { kind: "help" as const };
+    if (a === "--json") run.json = true;
+    else if (a === "--with-fts") run.withFts = true;
+    else if (a === "--print-sql") run.printSql = true;
+    else if (a === "--source") run.source = true;
+    else if (a === "--query" || a === "--kind" || a === "--in") {
+      const value = rest[++i];
+      if (value === undefined || value.startsWith("-")) {
+        return error(`"${a}" requires a value.`);
+      }
+      run[VALUE_FLAGS[a]] = value;
+    } else if (a.startsWith("-")) {
+      return error(
+        `unknown option "${a}". Run \`codemap show --help\` for usage.`,
+      );
+    } else if (run.name !== undefined) {
+      return error(
+        `unexpected extra argument "${a}". Pass exactly one symbol name or use --query.`,
+      );
+    } else run.name = a;
+  }
+
+  if (run.printSql && run.query === undefined) {
+    return error('"--print-sql" requires --query.');
+  }
+  const validation = validateShowLookupArgs({
+    name: run.name,
+    query: run.query,
+    kind: run.kindFilter,
+    in: run.inPath,
+  });
+  return validation.ok ? run : error(cliValidationMessage(validation.error));
+}
+
+function cliValidationMessage(error: string): string {
+  if (error === "name or query is required.") {
+    return "missing <name> or --query. Run `codemap show --help` for usage.";
+  }
+  if (error === "pass either name or query, not both.") {
+    return "pass either <name> or --query, not both.";
+  }
+  if (
+    error ===
+    "kind / in apply to exact-name lookup only; use kind: / path: / in: inside query."
+  ) {
+    return "--kind / --in apply to exact-name mode only; use kind: / path: / in: inside --query.";
+  }
+  return error;
+}
+
+function exactNameEmptyMessage(
+  name: string,
+  kind: string | undefined,
+  inPath: string | undefined,
+): string {
+  const filters = [
+    ...(kind === undefined ? [] : [`kind = "${kind}"`]),
+    ...(inPath === undefined ? [] : [`in = "${inPath}"`]),
+  ].join(", ");
+  const sqlName = name.replace(/'/g, "''");
+  return `codemap show: no symbol named "${name}"${filters && ` (filters: ${filters})`}. Try \`codemap show --query 'name:${sqlName}'\` or \`codemap query --json "SELECT name, file_path FROM symbols WHERE name LIKE '%${sqlName}%'"\` for fuzzy lookup.`;
 }
 
 export async function runShowCmd(opts: ShowOpts): Promise<void> {
@@ -130,19 +218,17 @@ export async function runShowCmd(opts: ShowOpts): Promise<void> {
           console.error(`codemap show: ${warning}`);
         }
 
-        const isQuery = mode.kind === "query";
-        renderShowMatches(matches, {
+        const shown = opts.source
+          ? withSource(db, matches, projectRoot)
+          : matches;
+        renderShowMatches(shown, {
           json: opts.json,
           warning,
-          isQuery,
-          emptyMessage: isQuery
-            ? `codemap show: no symbols matched --query "${opts.query}". Try --print-sql to inspect the generated SQL.`
-            : buildExactNameEmptyMessage(
-                "show",
-                opts.name!,
-                opts.kind,
-                mode.kind === "exact" ? mode.inPath : undefined,
-              ),
+          isQuery: mode.kind === "query",
+          emptyMessage:
+            mode.kind === "query"
+              ? `codemap show: no symbols matched --query "${opts.query}". Try --print-sql to inspect the generated SQL.`
+              : exactNameEmptyMessage(mode.name, opts.kind, mode.inPath),
         });
       } finally {
         closeDb(db, { readonly: true });
@@ -189,7 +275,7 @@ function runShowPrintSql(
 }
 
 function renderShowMatches(
-  matches: ReturnType<typeof executeShowLookup>["matches"],
+  matches: ShowResult["matches"],
   opts: {
     json: boolean;
     emptyMessage: string;
@@ -226,14 +312,22 @@ function renderTerminal(result: ShowResult): void {
   for (let i = 0; i < result.matches.length; i++) {
     const m = result.matches[i]!;
     if (i > 0) console.log("");
-    console.log(`${m.file_path}:${m.line_start}-${m.line_end}`);
+    console.log(
+      `${m.file_path}:${m.line_start}-${m.line_end}${m.stale ? " [STALE]" : ""}${m.missing ? " [MISSING]" : ""}`,
+    );
     const parent =
       result.disambiguation && m.parent_name ? ` (in ${m.parent_name})` : "";
     console.log(`  ${m.signature}${parent}`);
+    if (m.source !== undefined) console.log(m.source);
   }
   if (result.disambiguation !== undefined) {
     console.error(
       `\n# ${result.disambiguation.n} matches — ${result.disambiguation.hint}`,
+    );
+  }
+  if (result.matches.some(({ stale }) => stale)) {
+    console.error(
+      "\n# [STALE]: the file changed since it was indexed. Run `codemap` to update the index.",
     );
   }
 }

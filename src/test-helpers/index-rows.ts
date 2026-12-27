@@ -1,12 +1,22 @@
 import type { CodemapDatabase } from "../db";
 
-const NOT_COMPARED = new Set([
-  "meta",
+export const RECORDED_TABLES = [
   "query_baselines",
   "recipe_recency",
   "coverage",
   "file_churn",
-]);
+];
+
+const NOT_COMPARED = new Set(["meta", ...RECORDED_TABLES]);
+
+const TIMES_AND_PLACES = [
+  "indexed_at",
+  "files_listed_at",
+  "index_settings",
+  "index_fingerprint",
+  "project_root",
+  "tsconfig_files",
+];
 
 const NOT_COMPARED_COLUMNS = new Set([
   "id",
@@ -86,4 +96,23 @@ export function indexRows(db: CodemapDatabase): Record<string, string[]> {
   return Object.fromEntries(
     tables.map((table) => [table, read(table).toSorted()]),
   );
+}
+
+export function recordedRows(db: CodemapDatabase): Record<string, unknown> {
+  const meta = db
+    .query<{ key: string; value: string }>("SELECT key, value FROM meta")
+    .all()
+    .filter(({ key }) => !TIMES_AND_PLACES.includes(key))
+    .map(({ key, value }) => [key, value]);
+  const recorded = RECORDED_TABLES.map((table) => [
+    table,
+    db
+      .query<Record<string, unknown>>(`SELECT * FROM ${table} ORDER BY 1, 2`)
+      .all()
+      .map((row) => ({ ...row, computed_at: null })),
+  ]);
+  return {
+    ...Object.fromEntries(recorded),
+    meta: Object.fromEntries(meta),
+  };
 }

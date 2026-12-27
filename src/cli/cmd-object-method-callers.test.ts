@@ -478,13 +478,13 @@ describe("the other answers about a method", () => {
     ]);
   });
 
-  it("node lists it as a caller, and the function that creates it", () => {
+  it("explore lists it as a caller, and the function that creates it", () => {
     const edges = (name: string) =>
       (
-        JSON.parse(codemap("node", name)) as {
-          neighborhood: { name?: string; edge: string; kind?: string }[];
+        JSON.parse(codemap("explore", name)) as {
+          rows: { name?: string; edge: string; kind?: string }[];
         }
-      ).neighborhood
+      ).rows
         .filter((row) => row.kind !== "file")
         .map((row) => `${row.edge} ${row.name}`);
     expect(edges("helper")).toContain("called_by save");

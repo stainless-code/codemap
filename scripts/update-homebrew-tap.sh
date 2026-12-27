@@ -8,8 +8,8 @@ TAP_REMOTE_URL="${TAP_REMOTE_URL:-https://github.com/stainless-code/homebrew-tap
 TAP_BRANCH="${TAP_BRANCH:-main}"
 FORMULA_PATH="${FORMULA_PATH:-Formula/codemap.rb}"
 NPM_REGISTRY="${NPM_REGISTRY:-https://registry.npmjs.org}"
-WAIT_TIMEOUT_SECONDS="${WAIT_TIMEOUT_SECONDS:-300}"
-POLL_INTERVAL_SECONDS="${POLL_INTERVAL_SECONDS:-10}"
+WAIT_TIMEOUT_SECONDS="${WAIT_TIMEOUT_SECONDS:-1200}"
+POLL_INTERVAL_SECONDS="${POLL_INTERVAL_SECONDS:-60}"
 
 WORK_DIR=""
 cleanup() {
@@ -36,11 +36,19 @@ esac
 REGISTRY_BASE="${NPM_REGISTRY%/}"
 TARBALL_URL="$REGISTRY_BASE/@stainless-code/codemap/-/codemap-${VERSION}.tgz"
 
+CHECKOUT_VERSION="$(node -p 'require(process.argv[1]).version' "$ROOT/package.json")"
+
 wait_deadline=$((SECONDS + WAIT_TIMEOUT_SECONDS))
-until curl -fsSI --max-time 15 "$TARBALL_URL" >/dev/null 2>&1; do
+until status="$(curl -sSfIL --max-time 15 -o /dev/null -w '%{http_code}' "$TARBALL_URL")"; do
+  # External: npm lists a new version only minutes after it accepted it, so a
+  # missing version is wrong only when it isn't the one of this release.
+  if [ "$status" = 404 ] && [ "$VERSION" != "$CHECKOUT_VERSION" ]; then
+    die "codemap $VERSION doesn't exist: $TARBALL_URL is missing, and this checkout releases $CHECKOUT_VERSION"
+  fi
   if [ "$SECONDS" -ge "$wait_deadline" ]; then
     die "timed out after ${WAIT_TIMEOUT_SECONDS}s waiting for the npm tarball at $TARBALL_URL"
   fi
+  echo "update-homebrew-tap: waiting for npm to serve codemap $VERSION, ${SECONDS}s of at most ${WAIT_TIMEOUT_SECONDS}s"
   sleep "$POLL_INTERVAL_SECONDS"
 done
 echo "update-homebrew-tap: npm tarball for codemap $VERSION is available at $TARBALL_URL"

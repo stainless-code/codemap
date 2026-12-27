@@ -3,7 +3,7 @@ import { extname } from "node:path";
 
 import { VALID_EXTENSIONS } from "../application/index-engine";
 import { IndexLockHeldError } from "../application/index-lock";
-import { runCodemapIndex } from "../application/run-index";
+import { indexProject } from "../application/run-index";
 import { closeDb, indexedFileLookup, openDb } from "../db";
 import { PackageLoadError } from "../lazy-packages";
 import { getCodemapConfig, getProjectRoot } from "../runtime";
@@ -33,7 +33,6 @@ export async function runIndexCmd(opts: {
   const targetFiles = rawPaths === null ? null : chooseTargetFiles(rawPaths);
   if (targetFiles === undefined) return;
 
-  const db = openDb();
   try {
     if (targetFiles !== null) {
       for (const f of targetFiles) {
@@ -41,14 +40,11 @@ export async function runIndexCmd(opts: {
           console.warn(`  ${f}: non-standard extension, indexing as text`);
         }
       }
-      await runCodemapIndex(db, {
-        mode: "files",
-        files: targetFiles,
-      });
+      await indexProject({ mode: "files", files: targetFiles });
     } else {
       const fullRebuild = args.includes("--full");
       const reportPerformance = args.includes("--performance");
-      await runCodemapIndex(db, {
+      await indexProject({
         mode: fullRebuild ? "full" : "incremental",
         performance: reportPerformance,
       });
@@ -59,8 +55,6 @@ export async function runIndexCmd(opts: {
       process.exit(1);
     }
     throw err;
-  } finally {
-    closeDb(db);
   }
 }
 

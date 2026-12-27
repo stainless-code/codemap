@@ -32,10 +32,10 @@ describe("function parameters", () => {
     expect(
       symbols
         .filter(({ kind }) => kind === "param")
-        .map(({ name, type_name }) => [name, type_name]),
+        .map(({ name, value_type }) => [name, value_type]),
     ).toEqual([
-      ["a", "Store"],
-      ["b", "Log"],
+      ["a", ["Store", "new"]],
+      ["b", ["Log", "new"]],
     ]);
   });
 

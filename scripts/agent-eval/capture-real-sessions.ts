@@ -72,11 +72,11 @@ function traditionalToolArgs(
   return {};
 }
 
-function buildMcpOnSession(
+async function buildMcpOnSession(
   probes: AgentEvalProbe[],
   goldenById: Map<string, GoldenScenario>,
   fixtureRoot: string,
-): LogEntry[] {
+): Promise<LogEntry[]> {
   const entries: LogEntry[] = [];
   for (const probe of probes) {
     const golden = goldenById.get(probe.goldenId)!;
@@ -91,11 +91,11 @@ function buildMcpOnSession(
         recipe: golden.recipe!,
         ...(golden.params !== undefined ? { params: golden.params } : {}),
       };
-      result = handleQueryRecipe(callArgs, fixtureRoot);
+      result = await handleQueryRecipe(callArgs, fixtureRoot);
     } else {
       const { sql } = resolveGoldenQuery(golden);
       callArgs = { sql };
-      result = handleQuery({ sql }, fixtureRoot);
+      result = await handleQuery({ sql }, fixtureRoot);
     }
     const wallMs = performance.now() - t0;
     entries.push({
@@ -208,7 +208,11 @@ async function main(): Promise<void> {
       `Indexed ${fixtureRoot} → ${dbPath}${skipIndex ? " (skip-index)" : ""}`,
     );
 
-    const mcpOnEntries = buildMcpOnSession(probes, goldenById, fixtureRoot);
+    const mcpOnEntries = await buildMcpOnSession(
+      probes,
+      goldenById,
+      fixtureRoot,
+    );
     const mcpOffEntries = buildMcpOffSession(probes, goldenById);
 
     mkdirSync(outDir, { recursive: true });

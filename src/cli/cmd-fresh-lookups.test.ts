@@ -89,16 +89,14 @@ const LOOKUPS = [
   ["show", "removed", "--json"],
   ["show", "moved", "--json"],
   ["show", "--query", "path:src/", "--json"],
-  ["snippet", "edited", "--json"],
-  ["snippet", "removed", "--json"],
+  ["show", "edited", "--source", "--json"],
+  ["show", "removed", "--source", "--json"],
   ["impact", "target", "--direction", "up", "--json"],
   ["impact", "src/target.ts", "--direction", "up", "--json"],
   ["trace", "--from", "fresh", "--to", "target"],
   ["explore", "target"],
-  ["node", "target", "--include-snippets"],
   ["file", "src/edited.ts"],
   ["file", "src/removed.ts"],
-  ["symbols", "fresh"],
 ];
 
 const withoutTimes = (text: string) =>
@@ -342,11 +340,10 @@ describe("lookups after files changed", () => {
 
 const TOOLS: [string, (name: string) => object][] = [
   ["show", (name) => ({ name })],
-  ["snippet", (name) => ({ name })],
+  ["show", (name) => ({ name, source: true })],
   ["impact", () => ({ target: "target", direction: "up" })],
   ["trace", (name) => ({ from: name, to: "target" })],
   ["explore", () => ({ names: ["target"] })],
-  ["node", () => ({ name: "target" })],
 ];
 
 async function askAfterEdits(
@@ -368,9 +365,7 @@ async function askAfterEdits(
       answer: expect.stringContaining(name),
     });
   }
-  let name = await edit();
-  expect(await read(`codemap://symbols/${name}`)).toContain(name);
-  name = await edit();
+  const name = await edit();
   const file = encodeURIComponent("src/edited.ts");
   expect(await read(`codemap://files/${file}`)).toContain(name);
 }
@@ -495,7 +490,7 @@ describe("lookups in a server after an edit", () => {
         });
       }
       const { contents } = await client.readResource({
-        uri: "codemap://symbols/edited",
+        uri: "codemap://files/src%2Fedited.ts",
       });
       expect((contents[0] as { text: string }).text).toMatch(
         /unindexed change/,
@@ -504,14 +499,14 @@ describe("lookups in a server after an edit", () => {
   }, 60_000);
 });
 
-describe("`show` and `snippet` by exact name without an index", () => {
+describe("`show` by exact name without an index", () => {
   it.each([
     "show edited",
     "show target --kind function",
     "show target --in src/edited.ts",
     "show missing",
-    "snippet edited",
-    "snippet missing",
+    "show edited --source",
+    "show missing --source",
   ])(
     "read only the files they need: %s",
     (command) => {

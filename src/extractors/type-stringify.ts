@@ -11,6 +11,9 @@ import type {
   TSTypeQueryExprName,
 } from "oxc-parser";
 
+import type { ValueType } from "../value-type";
+import { annotatedResult } from "./value-types";
+
 function qualifiedNameOf(
   tn: TSTypeName | TSQualifiedName | TSTypeQueryExprName,
 ): string | null {
@@ -154,52 +157,13 @@ export function buildFunctionSignature(
   return sig;
 }
 
-export function typeNameOf(
-  type: TSType | null | undefined,
-): string | undefined {
-  switch (type?.type) {
-    case "TSTypeReference": {
-      return type.typeName.type === "Identifier"
-        ? type.typeName.name
-        : undefined;
-    }
-    case "TSParenthesizedType": {
-      return typeNameOf(type.typeAnnotation);
-    }
-    case "TSUnionType": {
-      const [only, ...others] = type.types.filter(
-        ({ type: kind }) =>
-          kind !== "TSNullKeyword" && kind !== "TSUndefinedKeyword",
-      );
-      return others.length === 0 ? typeNameOf(only) : undefined;
-    }
-    default: {
-      return undefined;
-    }
-  }
-}
-
-export function valueTypeName(
-  annotation: TSType | null | undefined,
-  init: Expression | null | undefined,
-): string | undefined {
-  if (annotation) return typeNameOf(annotation);
-  if (init?.type !== "NewExpression") return undefined;
-  const { callee } = init;
-  if (callee.type === "Identifier") return callee.name;
-  return callee.type === "MemberExpression" &&
-    !callee.computed &&
-    callee.object.type === "Identifier"
-    ? `${callee.object.name}.${callee.property.name}`
-    : undefined;
-}
-
 export function functionShapeColumns(
   node: Function | ArrowFunctionExpression,
 ): {
   return_type: string | null;
   is_async: number;
   is_generator: number;
+  value_type: ValueType | undefined;
 } {
   const returnType = node?.returnType?.typeAnnotation;
   const rt = returnType ? stringifyTypeNode(returnType) : null;
@@ -207,6 +171,7 @@ export function functionShapeColumns(
     return_type: rt,
     is_async: node?.async ? 1 : 0,
     is_generator: node?.generator ? 1 : 0,
+    value_type: annotatedResult(node),
   };
 }
 

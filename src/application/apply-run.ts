@@ -16,6 +16,7 @@ import {
   getCodemapConfig,
   getDatabasePath,
 } from "../runtime";
+import { SCRIPT_PART_KINDS } from "../script-parts";
 import { applyDiffPayload } from "./apply-engine";
 import type {
   ApplyDiffPayloadOpts,
@@ -27,6 +28,7 @@ import type {
 import { assertApplyAllowlist, assertApplyAutoFixable } from "./apply-policy";
 import { applyRowsError } from "./apply-row-schema";
 import { hydrateEditRows } from "./edit-rows";
+import { findHitsOfRecipe, withHits } from "./hits-table";
 import { withQueryRows } from "./index-engine";
 import { collectFiles } from "./index-engine";
 import { MIGRATE_CHECKS } from "./migrate-check";
@@ -114,47 +116,56 @@ export async function runApplyFromRecipe(
   });
   if (!resolved.ok) throw new ApplyRunError(resolved.error);
 
+  const run = {
+    sql,
+    params: getQueryRecipeParams(opts.recipeId),
+    bindValues: resolved.values,
+  };
   const outcome = await readPreparedQuery<ApplyRunResult | Refusal>(
-    () =>
-      withQueryRows(sql, resolved.values, (rows, db) => {
-        const hydrated = hydrateEditRows(rows, db, {
-          recipeId: opts.recipeId,
-          mode: "apply",
-          root: opts.projectRoot,
-        });
-        const renamed = isBundledRename
-          ? checkRenameRun(db, sql, resolved.values, rows, opts)
-          : undefined;
-        if (renamed && "refusal" in renamed) return renamed;
-        const skippedUses =
-          renamed?.skipped ??
-          migrateCheck?.({
+    async () => {
+      const hits = await findHitsOfRecipe(run);
+      return withHits(hits, () =>
+        withQueryRows(sql, resolved.values, (rows, db) => {
+          const hydrated = hydrateEditRows(rows, db, {
+            recipeId: opts.recipeId,
+            mode: "apply",
+            root: opts.projectRoot,
+          });
+          const renamed = isBundledRename
+            ? checkRenameRun(db, sql, resolved.values, rows, opts)
+            : undefined;
+          if (renamed && "refusal" in renamed) return renamed;
+          const skippedUses =
+            renamed?.skipped ??
+            migrateCheck?.({
+              db,
+              projectRoot: opts.projectRoot,
+              values: resolved.values,
+              rows: rows as ApplyInputRow[],
+            }) ??
+            [];
+          if ("refusal" in skippedUses) return skippedUses;
+          const result = applyWithIndex(
+            {
+              rows: renamed?.rows ?? hydrated,
+              projectRoot: opts.projectRoot,
+              dryRun: opts.dryRun,
+              beforeWrite:
+                opts.commitMessage === undefined
+                  ? undefined
+                  : commitBeforeWrite(
+                      opts.projectRoot,
+                      opts.commitDryRun ?? opts.dryRun,
+                      opts.commitExcludeFiles,
+                    ),
+            },
             db,
-            projectRoot: opts.projectRoot,
-            values: resolved.values,
-            rows: rows as ApplyInputRow[],
-          }) ??
-          [];
-        if ("refusal" in skippedUses) return skippedUses;
-        const result = applyWithIndex(
-          {
-            rows: renamed?.rows ?? hydrated,
-            projectRoot: opts.projectRoot,
-            dryRun: opts.dryRun,
-            beforeWrite:
-              opts.commitMessage === undefined
-                ? undefined
-                : commitBeforeWrite(
-                    opts.projectRoot,
-                    opts.commitDryRun ?? opts.dryRun,
-                    opts.commitExcludeFiles,
-                  ),
-          },
-          db,
-        );
-        if (skippedUses.length > 0) result.payload.skipped_uses = skippedUses;
-        return result;
-      }),
+          );
+          if (skippedUses.length > 0) result.payload.skipped_uses = skippedUses;
+          return result;
+        }),
+      );
+    },
     { label: "This apply" },
   );
   if ("refusal" in outcome) throw new ApplyRunError(outcome.refusal);
@@ -228,7 +239,10 @@ function checkRenameRun(
     rows: meant,
     exports: check.exports,
     unreadFiles: collectFiles({
-      config: { ...config, include: ["**/*.{vue,svelte,mdx}"] },
+      config: {
+        ...config,
+        include: [`**/*.{${SCRIPT_PART_KINDS.join(",")}}`],
+      },
     }),
   });
   if (inFile === null && tests && reExports) {
@@ -255,11 +269,41 @@ function checkRenameRun(
   };
 }
 
+const RECIPE_ONLY_FLAGS = {
+  recipe: "<recipe-id>",
+  params: "--params",
+  force: "--force",
+  until_empty: "--until-empty",
+  max_passes: "--max-passes",
+  commit_message: "--commit",
+} as const;
+
+type RecipeOnlyArg = keyof typeof RECIPE_ONLY_FLAGS;
+
+export function applyInputError(
+  given: { [name in RecipeOnlyArg | "rows"]?: unknown },
+  spelling: "arguments" | "flags",
+): string | undefined {
+  const names = Object.keys(RECIPE_ONLY_FLAGS) as RecipeOnlyArg[];
+  const [rows, spell] =
+    spelling === "flags"
+      ? ["--rows", (name: RecipeOnlyArg) => RECIPE_ONLY_FLAGS[name]]
+      : ["rows", (name: RecipeOnlyArg) => name];
+  if (given.rows === undefined) {
+    return given.recipe === undefined
+      ? `codemap apply: pass ${spell("recipe")} or ${rows}.`
+      : undefined;
+  }
+  const misplaced = names.filter((name) => given[name] !== undefined);
+  return misplaced.length === 0
+    ? undefined
+    : `codemap apply: ${rows} can't be combined with ${misplaced.map(spell).join(", ")}.`;
+}
+
 export interface ApplyFromRowsOpts {
   projectRoot: string;
   rows: Record<string, unknown>[];
   dryRun: boolean;
-  commitMessage?: string;
 }
 
 export async function runApplyFromRows(
@@ -269,21 +313,15 @@ export async function runApplyFromRows(
   if (rowsError !== undefined) {
     throw new ApplyRunError(`codemap apply: invalid apply rows — ${rowsError}`);
   }
-  const beforeWrite =
-    opts.commitMessage === undefined
-      ? undefined
-      : commitBeforeWrite(opts.projectRoot, opts.dryRun);
   const databasePath = getDatabasePath();
   if (databasePath !== ":memory:" && !existsSync(databasePath)) {
-    return { payload: applyDiffPayload({ ...opts, beforeWrite }) };
+    return { payload: applyDiffPayload(opts) };
   }
   return readPreparedQuery(
     () => {
       const db = openReadonlyDb();
       try {
-        return db.transaction(() =>
-          applyWithIndex({ ...opts, beforeWrite }, db),
-        )();
+        return db.transaction(() => applyWithIndex(opts, db))();
       } finally {
         closeDb(db, { readonly: true });
       }

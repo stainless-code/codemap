@@ -27,7 +27,7 @@ params:
     description: Edge backend — `calls` (default), `dependencies`, or `all`.
 actions:
   - type: trace-call-path
-    description: "Ordered hop rows — pair with `codemap snippet` per `file_path` + `line_start`."
+    description: "Ordered hop rows — read a caller with `codemap show <caller_name> --in <file_path> --source`."
 ---
 
 Shortest call or import hop sequence when tracing how two symbols connect.
