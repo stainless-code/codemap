@@ -24,7 +24,7 @@ inputs:
     default: ""
 
   mode:
-    description: "Run shape: 'audit' | 'changes' | 'gate' | 'recipe' | 'aggregate' | 'command'. Default: 'audit' on pull_request events. Audit and changes skip on other events without a base. 'changes' writes Markdown with facts about the pull request, for pr-comment: true. 'aggregate' is reserved and currently rejected."
+    description: "Run shape: 'audit' | 'changes' | 'gate' | 'recipe' | 'command'. Default: 'audit' on pull_request events. Audit and changes skip on other events without a base. 'changes' writes Markdown with facts about the pull request, for pr-comment: true."
     required: false
     default: "audit"
   recipe:
@@ -180,12 +180,8 @@ runs:
 
         case "$MODE" in
           audit | changes | gate | recipe | command) ;;
-          aggregate)
-            echo "::error::codemap action: mode='aggregate' is reserved for v1.x and not yet implemented. Use mode='audit' or pass a 'command:' input."
-            exit 1
-            ;;
           *)
-            echo "::error::codemap action: unknown mode '$MODE'. Expected: audit | changes | gate | recipe | aggregate | command."
+            echo "::error::codemap action: unknown mode '$MODE'. Expected: audit | changes | gate | recipe | command."
             exit 1
             ;;
         esac

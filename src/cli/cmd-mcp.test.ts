@@ -29,12 +29,6 @@ describe("parseMcpRest", () => {
     expect(parseMcpRest(["mcp", "-h"]).kind).toBe("help");
   });
 
-  it("parses --watch (no-op after default-ON flip; backwards-compat)", () => {
-    const r = parseMcpRest(["mcp", "--watch"]);
-    if (r.kind !== "run") throw new Error("expected run");
-    expect(r.watch).toBe(true);
-  });
-
   it("parses --no-watch (explicit opt-out)", () => {
     const r = parseMcpRest(["mcp", "--no-watch"]);
     if (r.kind !== "run") throw new Error("expected run");
@@ -55,23 +49,10 @@ describe("parseMcpRest", () => {
     expect(r.watch).toBe(false);
   });
 
-  it("--no-watch wins over --watch (last-write semantics)", () => {
-    const r = parseMcpRest(["mcp", "--watch", "--no-watch"]);
-    if (r.kind !== "run") throw new Error("expected run");
-    expect(r.watch).toBe(false);
-  });
-
   it("parses --debounce <ms>", () => {
     const r = parseMcpRest(["mcp", "--debounce", "500"]);
     if (r.kind !== "run") throw new Error("expected run");
     expect(r.debounceMs).toBe(500);
-  });
-
-  it("composes --watch + --debounce", () => {
-    const r = parseMcpRest(["mcp", "--watch", "--debounce", "100"]);
-    if (r.kind !== "run") throw new Error("expected run");
-    expect(r.watch).toBe(true);
-    expect(r.debounceMs).toBe(100);
   });
 
   it("rejects --debounce with non-numeric value", () => {

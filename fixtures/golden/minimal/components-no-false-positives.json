@@ -1,20 +1,32 @@
 [
   {
-    "name": "ChildCard"
+    "name": "ChildCard",
+    "props_type": "ChildCardProps",
+    "hooks_used": "[]"
   },
   {
-    "name": "MemberHost"
+    "name": "MemberHost",
+    "props_type": null,
+    "hooks_used": "[]"
   },
   {
-    "name": "PageShell"
+    "name": "PageShell",
+    "props_type": null,
+    "hooks_used": "[]"
   },
   {
-    "name": "ProductCard"
+    "name": "ProductCard",
+    "props_type": "ProductCardProps",
+    "hooks_used": "[\"usePermissions\"]"
   },
   {
-    "name": "ShopButton"
+    "name": "ShopButton",
+    "props_type": null,
+    "hooks_used": "[\"usePermissions\"]"
   },
   {
-    "name": "UsedAsJsx"
+    "name": "UsedAsJsx",
+    "props_type": null,
+    "hooks_used": "[]"
   }
 ]

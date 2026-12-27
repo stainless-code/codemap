@@ -2,13 +2,11 @@
 
 **Index:** [README.md](./README.md) · **Why an index:** [why-codemap.md](./why-codemap.md)
 
-**Two topics — pick the row that matches what you need:**
+**Pick the row that matches what you need:**
 
 | You want to…                                                                                                                                             | Read                                                                              |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | **Point Codemap at another directory** (large app clone, QA target) while hacking in **this** repo — `CODEMAP_*`, `.env`, where `.codemap/index.db` goes | [§ Indexing another project](#indexing-another-project)                           |
-| **Measure SQL vs glob+read+regex** after an index exists — `src/benchmark.ts`, scenarios, fixtures                                                       | [§ The benchmark script](#the-benchmark-script)                                   |
-| **Compare `codemap query` table vs `--json` stdout** (lines/bytes) on an existing index                                                                  | [§ Query stdout (`benchmark:query`)](#query-stdout-table-vs-json-benchmarkquery)  |
 | **Check that a change makes no job slower**, as every pull request does                                                                                  | [§ The check for time and memory](#the-check-for-time-and-memory)                 |
 | **Measure time and peak memory of a full index** on six repositories, or compare two builds of codemap                                                   | [§ Full index of six repositories](#full-index-of-six-repositories)               |
 | **Measure the everyday jobs** on the same repositories: lookups, updates, the MCP server                                                                 | [§ Everyday jobs on the six repositories](#everyday-jobs-on-the-six-repositories) |
@@ -40,165 +38,6 @@ CODEMAP_ROOT=/absolute/path/to/your-app bun src/index.ts --full
 **Agents:** Work in the **stainless-code/codemap** window with [`.agents/rules/codemap.md`](../.agents/rules/codemap.md) and the [skill](../.agents/skills/codemap/SKILL.md). Queries resolve against whatever **`CODEMAP_*`** / **`--root`** selected.
 
 ---
-
-## The benchmark script
-
-`src/benchmark.ts` compares **indexed SQL** vs a **traditional** path (glob → read → regex). It does **not** configure which project is indexed — use [§ Indexing another project](#indexing-another-project) or `CODEMAP_ROOT=fixtures/minimal` first, then run the script.
-
-### Overview
-
-1. **Indexed** — single SQL query against `.codemap/index.db`
-2. **Traditional** — glob (same implementation as the indexer — [packaging.md § Node vs Bun](./packaging.md#node-vs-bun)) → **`readFileSync`** → regex match (simulates what AI agent tools like Grep/Read/Glob do)
-
-For **repeatable** numbers, use **`fixtures/minimal/`** ([Fixtures](#fixtures)) or index your own app with **`CODEMAP_ROOT`** before running the script.
-
-### Prerequisites
-
-The database must exist (otherwise the script errors on the warmup query). Build the index once:
-
-```bash
-bun src/index.ts
-# or a clean slate:
-bun src/index.ts --full
-```
-
-From an installed package, the same commands work as `codemap` / `codemap --full` (see [README.md](../README.md)).
-
-### Running
-
-```bash
-# Summary table (includes reindex timing at the end)
-bun src/benchmark.ts
-
-# Verbose — shows per-scenario breakdown and result samples
-bun src/benchmark.ts --verbose
-```
-
-### Query stdout: table vs JSON (`benchmark:query`)
-
-After **`bun src/index.ts`** (or **`codemap`**) has created **`.codemap/index.db`** in the project you are measuring:
-
-```bash
-bun run benchmark:query
-```
-
-This runs **`scripts/benchmark-query-output.ts`**, which executes the same SQL with and without **`--json`** and prints line and byte counts. Default output uses **`console.table`**; **`--json`** emits a single JSON array — typically **smaller and easier for agents** to parse (see bundled **`templates/agents/`**). Requires a non-empty index at the repo root you run from.
-
-### Custom scenarios (`CODEMAP_BENCHMARK_CONFIG`)
-
-For a **specific** checkout (e.g. large app), you can replace or extend the eight built-in demo scenarios with JSON so the **Results** column lines up with **indexed SQL** vs **glob + regex** on the same corpus.
-
-```bash
-# Use a real checkout path — /path/to/repo in docs is a placeholder only.
-# Resolve CODEMAP_BENCHMARK_CONFIG from the shell cwd (see below).
-CODEMAP_ROOT=/absolute/path/to/your-app CODEMAP_BENCHMARK_CONFIG=fixtures/benchmark/my.local.json bun src/benchmark.ts
-```
-
-- **Tracked example:** [fixtures/benchmark/scenarios.example.json](../fixtures/benchmark/scenarios.example.json) — copy to `*.local.json` (see [.gitignore](../.gitignore); do not commit proprietary paths).
-- **`CODEMAP_BENCHMARK_CONFIG`** is passed to **`path.resolve()`** from **`process.cwd()`** — use an absolute path or a path relative to where you run the command (not relative to **`src/`**).
-- Each entry has **`name`**, **`indexedSql`**, and **`traditional`**: either **`{ "globs": [...], "regex": "...", "mode": "files" | "matches" }`** or **`{ "builtin": "fanoutImportLines" }`** (line-scan proxy paired with indexed **`--recipe fan-out`** SQL in default scenario 8 — not the same code path). **`indexedSql`** must be a **single** read-only **`SELECT`** (or **`WITH` … `SELECT`**) — mutating statements are **rejected** at load time.
-- **`traditional.regex`:** treated as trusted input from your local JSON (benchmark tooling is developer-facing). **`mode": "files"`** reuses one **`RegExp`** per scenario for efficiency.
-- **`replaceDefault`:** `true` (default) uses only this list; `false` **appends** these scenarios after the built-in eight.
-
-### Methodology
-
-Each scenario runs both approaches back-to-back on the same machine, same data. Measured:
-
-| Metric     | What it captures                                                                             |
-| ---------- | -------------------------------------------------------------------------------------------- |
-| Index Time | Wall-clock time for the SQL query                                                            |
-| Trad. Time | Wall-clock time for glob + read all matching files + regex search                            |
-| Results    | Number of matches returned                                                                   |
-| Files Read | How many **unique** files the traditional approach read (overlapping globs are deduplicated) |
-| Bytes Read | Total source bytes loaded for those unique paths (each file counted once)                    |
-| Speedup    | `traditionalMs / indexMs`                                                                    |
-
-**Important**: the traditional approach simulates best-case AI tool behavior — it reads files in-process with Bun's fast I/O. Real AI agent tool calls add network round-trips, context window serialization, and multiple turn overhead that make the gap significantly larger.
-
-### CLI and runtime startup
-
-This document measures **indexed SQL vs traditional glob/read** on an existing database — **not** process startup time or **Node vs Bun** as runtimes.
-
-- **Lazy CLI:** **`dist/index.mjs`** stays small; **`codemap --help`** / **`version`** load only bootstrap + the matching **dynamic import** chunk ([architecture.md § Layering](./architecture.md#layering)).
-- **Node vs Bun:** **`console.table`** output can differ slightly; SQL semantics match ([packaging.md § Node vs Bun](./packaging.md#node-vs-bun)). This benchmark does not compare Node vs Bun startup or wall time.
-
-**CI** runs **`node dist/index.mjs query "SELECT 1"`** after build to smoke-test the **Node + better-sqlite3** path ([`ci.yml`](../.github/workflows/ci.yml)).
-
-### Scenarios
-
-| #   | Scenario                                | What it tests                                                       |
-| --- | --------------------------------------- | ------------------------------------------------------------------- |
-| 1   | Find where `usePermissions` is defined  | Symbol lookup by name — needle in haystack                          |
-| 2   | List React components (TSX/JSX)         | AST `components` table vs export-line regex                         |
-| 3   | Files that import from `~/api/client`   | Large result set — LIKE scan vs grep                                |
-| 4   | Find all TODO/FIXME markers             | Cross-file scan — all file types                                    |
-| 5   | CSS design tokens (custom properties)   | Domain-specific extraction — structured vs raw regex                |
-| 6   | Components in `shop/` subtree           | Scoped component discovery                                          |
-| 7   | Reverse deps: who imports `utils/date`? | Dependency graph traversal                                          |
-| 8   | Top 10 by dependency fan-out            | Same SQL as **`codemap query --recipe fan-out`** vs line-scan proxy |
-
-### Recipes vs ad-hoc SQL
-
-**`codemap query --recipe <id>`** expands to the same SQL as pasting that string after **`codemap query`** ([README § CLI](../README.md#cli) — **`--print-sql`**). There is no extra query cost beyond parsing argv — **recipe vs hand-written SQL is not a separate benchmark**.
-
-- **`fan-out`** uses **`GROUP_CONCAT`** for sample targets (portable).
-
-### Results
-
-**Snapshot only — not CI-gated.** Regenerate with `bun run benchmark` or `bun src/benchmark.ts` after reindexing; numbers vary by machine, thermal state, and tree size.
-
-Example snapshot from `bun src/benchmark.ts` immediately after `bun src/index.ts --full` on **this repository** (small tree; many scenario counts are zero). Numbers vary by machine and project. Schema, indexes, and content fingerprints: [architecture.md § Schema](./architecture.md#schema).
-
-| Scenario                                | Index Time | Results | Trad. Time | Results | Files Read | Bytes Read | Speedup  |
-| --------------------------------------- | ---------- | ------- | ---------- | ------- | ---------- | ---------- | -------- |
-| Find where `usePermissions` is defined  | 55µs       | 0       | 5.65ms     | 0       | 13         | 76.3 KB    | **104×** |
-| List React components (TSX/JSX)         | 85µs       | 0       | 3.54ms     | 0       | 0          | 0 B        | **42×**  |
-| Files that import from `~/api/client`   | 69µs       | 0       | 4.32ms     | 0       | 13         | 76.3 KB    | **63×**  |
-| Find all TODO/FIXME markers             | 75µs       | 10      | 4.23ms     | 9       | 26         | 164.2 KB   | **57×**  |
-| CSS design tokens (custom properties)   | 47µs       | 0       | 2.78ms     | 0       | 0          | 0 B        | **59×**  |
-| Components in `shop/` subtree           | 40µs       | 0       | 2.61ms     | 0       | 0          | 0 B        | **66×**  |
-| Reverse deps: who imports `utils/date`? | 39µs       | 0       | 3.59ms     | 0       | 13         | 76.3 KB    | **93×**  |
-| Top 10 by dependency fan-out            | 81µs       | 2       | 15.24ms    | 10      | 56         | 163.4 KB   | **188×** |
-
-**Totals** (8 scenarios; sample run on this repo after adding scenario 8): Index ~1.1ms vs Traditional ~140ms (**~132× overall**). Traditional bytes read total ~940 KB on that run — your tree and hardware will differ. Older 7-scenario snapshots showed ~408µs / ~27ms / ~393 KB.
-
-On a **large app** indexed via `--root`, the same queries typically return non-zero rows; the indexed side stays sub-millisecond while the traditional side reads megabytes for broad globs. Repeatable numbers: [Fixtures](#fixtures).
-
-#### Run-to-run variance
-
-On a small repo, totals move with noise and thermal variance. On a large indexed tree, **per-scenario** index times stay sub-millisecond while traditional times scale with files read. Re-run `bun src/benchmark.ts` after changing code or index target.
-
-The script’s **reindex** section averages **3 internal runs** per mode; full-rebuild wall time varies with disk and CPU load.
-
-The indexed CSS scenario uses `ORDER BY name LIMIT 50`. The **fan-out** row’s indexed path uses **`getQueryRecipeSql("fan-out")`** from **`src/application/query-recipes.ts`** (same text as **`codemap query --recipe fan-out`**). Other default scenarios’ SQL lives in **`src/benchmark-default-scenarios.ts`**; custom JSON is loaded in **`src/benchmark-config.ts`** (keep **`fixtures/benchmark/scenarios.example.json`** in sync when recipe SQL changes).
-
-### Key takeaways
-
-#### Speed
-
-Indexed queries use **covering / partial indexes** on the SQLite side; the traditional path scales with **files read** and regex work. PRAGMAs and index design: [architecture.md § SQLite Performance Configuration](./architecture.md#sqlite-performance-configuration).
-
-#### Accuracy
-
-Structured parsing vs regex tradeoffs (components, CSS, markers, imports): [why-codemap.md § Accuracy Gains](./why-codemap.md#accuracy-gains).
-
-#### Token impact (AI agents)
-
-[why-codemap.md § Token Efficiency](./why-codemap.md#token-efficiency).
-
-#### Reindex cost
-
-The benchmark also measures the cost of keeping the index fresh (3 runs each, same session as the table above):
-
-| Scenario                 | Avg   | Min   | Max   |
-| ------------------------ | ----- | ----- | ----- |
-| Targeted (3 files)       | ~38ms | ~37ms | ~39ms |
-| Incremental (no changes) | ~59ms | ~57ms | ~62ms |
-| Full rebuild             | ~87ms | ~85ms | ~89ms |
-
-**Full rebuild** uses worker thread parallelism (N workers for file I/O + parsing), deferred index creation, generic `batchInsert` helper, and sorted inserts — see [architecture.md § Full Rebuild Optimizations](./architecture.md#full-rebuild-optimizations).
-
-**Targeted reindex** (`--files`) is the fastest option when the AI knows which files it modified — it skips git diff and filesystem scanning entirely. Incremental uses DB-sourced `indexedPaths` instead of a full `collectFiles()` glob scan, and passes only changed files to the indexer. Both are fast enough to run after every editing step. Full rebuild is appropriate when switching branches or after a rebase.
 
 ## Full index of six repositories
 
@@ -478,7 +317,6 @@ Small **private** package (not published) with intentional coverage of all index
 ```bash
 export CODEMAP_ROOT="$(pwd)/fixtures/minimal"
 bun run dev --full
-bun run benchmark
 ```
 
 **CI:** the **Test** job runs `bun run test:agent-eval` after `test:golden` (probe/live scripts accept `--skip-index` when `.codemap/index.db` already exists — see `run-probes.ts`; typically ~1–2 min combined).
@@ -594,4 +432,4 @@ Exploratory runs on the **codemap repo** index (not `fixtures/minimal`) — four
 
 **Tier B (local tree, not in default CI):** `bun run test:golden:external` (or `bun scripts/query-golden.ts --corpus external`) indexes **`CODEMAP_ROOT`** or **`--root`**, loads `fixtures/golden/scenarios.external.json` if present else [scenarios.external.example.json](../fixtures/golden/scenarios.external.example.json), and writes/compares goldens under `fixtures/golden/external/` (gitignored). Use **`match`** in scenarios for subset checks (`minRows`, `everyRowContains`); use **`budgetMs`** with optional **`--strict-budget`** for perf warnings. Do not commit proprietary paths or goldens from private apps.
 
-Scenario titles in the [benchmark scenarios table](#scenarios) describe latency fixtures; **agent-eval probes** are separate — [`scripts/agent-eval/scenarios.json`](../scripts/agent-eval/scenarios.json) (coverage rules in [testing-coverage.md](./testing-coverage.md)). **Indexed row counts** on the fixture are stable for a given schema. A larger second fixture is optional — see [roadmap.md](./roadmap.md).
+**Agent-eval probes** are in [`scripts/agent-eval/scenarios.json`](../scripts/agent-eval/scenarios.json) (coverage rules in [testing-coverage.md](./testing-coverage.md)). **Indexed row counts** on the fixture are stable for a given schema. A larger second fixture is optional — see [roadmap.md](./roadmap.md).

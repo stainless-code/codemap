@@ -5,7 +5,7 @@ import {
 } from "../application/watch-policy";
 import { DEFAULT_DEBOUNCE_MS } from "../application/watcher";
 import { CODEMAP_VERSION } from "../version";
-import { consumeDebounceFlag } from "./cmd-watch";
+import { consumeDebounceFlag, warnWatchFlagRemoved } from "./cmd-watch";
 
 export function parseMcpRest(rest: string[]):
   | { kind: "help" }
@@ -26,7 +26,7 @@ export function parseMcpRest(rest: string[]):
     const a = rest[i]!;
     if (a === "--help" || a === "-h") return { kind: "help" };
     if (a === "--watch") {
-      watch = true;
+      warnWatchFlagRemoved("codemap mcp");
       continue;
     }
     if (a === "--no-watch") {
@@ -56,7 +56,7 @@ Spawns an MCP (Model Context Protocol) server on stdio. Designed to be
 launched by an agent host (Claude Code, Cursor, Codex, generic MCP
 clients) — JSON-RPC on stdin/stdout, logs on stderr.
 
-Tools (25; snake_case — mirrors CLI verbs where a shell twin exists):
+Tools (22; snake_case — mirrors CLI verbs where a shell twin exists):
   query                One read-only SQL statement (optional \`baseline\` for row diff;
                        incompatible with non-json \`format\` / \`group_by\`).
   query_batch          N statements in one round-trip (CLI: codemap query batch).
@@ -71,10 +71,7 @@ Tools (25; snake_case — mirrors CLI verbs where a shell twin exists):
   list_baselines       Catalog of saved baselines.
   drop_baseline        Delete a baseline.
   ingest_coverage      Load Istanbul/LCOV/V8 coverage into the index.
-  ingest_churn         Load precomputed file_churn JSON into the index
-                       (manual rows fill only paths no derived source covers).
   context              Project bootstrap envelope.
-  validate             Hash drift rows (stale/missing/unindexed/rejected + reason).
   show                 Symbol metadata: file:line + signature.
   snippet              Same lookup + source text from disk.
   impact               Blast-radius walker; homonym symbols accept in scope.
@@ -85,7 +82,6 @@ Tools (25; snake_case — mirrors CLI verbs where a shell twin exists):
   node                 One symbol: definition, callers, callees, files.
   apply                Apply recipe diff rows to disk (confirmation gated).
   apply_rows           Apply explicit diff rows (no recipe SQL).
-  apply_diff_input     Apply unified diff text (no recipe SQL).
 
 Resources:
   Lazy-cached (constant for the server-process lifetime):
@@ -107,19 +103,14 @@ Resources:
                                  codemap symbols <name>.
 
 Output shape matches each tool's CLI JSON payload (always JSON for
-query batch, trace, explore, node, file, schema, symbols, context, ingest_coverage, ingest_churn;
-optional \`--json\` on query/show/snippet/impact/affected/validate). MCP wraps payloads
+query batch, trace, explore, node, file, schema, symbols, context, ingest_coverage;
+optional \`--json\` on query/show/snippet/impact/affected). MCP wraps payloads
 in \`{content: [{type: "text", text: …}]}\`; HTTP returns raw JSON. Run
 \`codemap skill\` for the skill topic index, or fetch \`codemap://skill\`
 (per topic: \`codemap://skill/<topic>\`; full: \`codemap://skill/full\`)
 for query examples.
 
 Flags:
-  --watch              [default ON] Boot an in-process file watcher so
-                       every tool reads a live index — eliminates the
-                       per-request reindex prelude. Default-ON since
-                       2026-05; explicit flag kept for backwards-compat
-                       with existing launch scripts.
   --no-watch           Opt out of the default watcher. Use when you
                        want one-shot tool calls without the in-process
                        chokidar loop (CI scripts that fire-and-forget,
@@ -127,7 +118,7 @@ Flags:
                        CODEMAP_WATCH=0 / "false" in the environment.
   --debounce <ms>      Coalesce burst events into one reindex after <ms>
                        of quiet (default: ${DEFAULT_DEBOUNCE_MS}). Applies when
-                       the watcher is active (default; no-op with --no-watch).
+                       the watcher is active (no-op with --no-watch).
   --help, -h           Show this help.
 
 Global flags (parsed by bootstrap, forwarded to the server):
@@ -138,8 +129,8 @@ Global flags (parsed by bootstrap, forwarded to the server):
 The server stays running until the MCP client disconnects (stdin EOF,
 stdout broken pipe, parent process exit, or SIGINT/SIGTERM). There is
 no idle timeout — silence without tool calls does not exit the process
-(the IDE host would not reliably respawn it mid-session). With --watch,
-the file watcher is drained before exit.
+(the IDE host would not reliably respawn it mid-session). The file
+watcher is drained before exit.
 
 The server answers at once and indexes in the background. A call that needs
 the index waits up to 20 seconds for it, then says that it is being built.

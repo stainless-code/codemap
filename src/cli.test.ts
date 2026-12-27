@@ -440,10 +440,8 @@ describe("CLI unknown / invalid args", () => {
     }
   });
 
-  test("agents init --targets cursor --mcp --write writes Cursor MCP and rules only", async () => {
-    const dir = mkdtempSync(
-      join(tmpdir(), "codemap-cli-agents-targets-cursor-"),
-    );
+  test("agents init --agent cursor --mcp --write writes Cursor MCP and rules only", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-agent-cursor-"));
     try {
       const { exitCode, err } = await runCli([
         "--root",
@@ -451,7 +449,7 @@ describe("CLI unknown / invalid args", () => {
         "agents",
         "init",
         "--force",
-        "--targets",
+        "--agent",
         "cursor",
         "--mcp",
         "--write",
@@ -467,8 +465,8 @@ describe("CLI unknown / invalid args", () => {
     }
   });
 
-  test("agents init --targets cursor,copilot --mcp --write writes Cursor and VS Code MCP only", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-targets-cc-"));
+  test("agents init --agent cursor,copilot --mcp --write writes Cursor and VS Code MCP only", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-agent-cc-"));
     try {
       const { exitCode, err } = await runCli([
         "--root",
@@ -476,7 +474,7 @@ describe("CLI unknown / invalid args", () => {
         "agents",
         "init",
         "--force",
-        "--targets",
+        "--agent",
         "cursor,copilot",
         "--mcp",
         "--write",
@@ -492,15 +490,15 @@ describe("CLI unknown / invalid args", () => {
     }
   });
 
-  test("agents init --targets cursor --interactive exits 1", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-targets-i-"));
+  test("agents init --agent cursor --interactive exits 1", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-agent-i-"));
     try {
       const { exitCode, err } = await runCli([
         "--root",
         dir,
         "agents",
         "init",
-        "--targets",
+        "--agent",
         "cursor",
         "--interactive",
       ]);
@@ -511,27 +509,27 @@ describe("CLI unknown / invalid args", () => {
     }
   });
 
-  test("agents init --targets nope exits 1 with valid ids", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-targets-bad-"));
+  test("agents init --agent nope exits 1 with valid ids", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-agent-bad-"));
     try {
       const { exitCode, err } = await runCli([
         "--root",
         dir,
         "agents",
         "init",
-        "--targets",
+        "--agent",
         "nope",
       ]);
       expect(exitCode).toBe(1);
-      expect(err).toContain("unknown integration");
+      expect(err).toContain("unknown agent");
       expect(err).toContain("cursor");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  test("agents init --targets windsurf --link-mode copy uses copies not symlinks", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-targets-ws-"));
+  test("agents init --agent windsurf --link-mode copy uses copies not symlinks", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-agent-ws-"));
     try {
       const { exitCode, err } = await runCli([
         "--root",
@@ -539,7 +537,7 @@ describe("CLI unknown / invalid args", () => {
         "agents",
         "init",
         "--force",
-        "--targets",
+        "--agent",
         "windsurf",
         "--link-mode",
         "copy",
@@ -554,9 +552,9 @@ describe("CLI unknown / invalid args", () => {
     }
   });
 
-  test("agents init --targets copilot --link-mode copy exits 1", async () => {
+  test("agents init --agent copilot --link-mode copy exits 1", async () => {
     const dir = mkdtempSync(
-      join(tmpdir(), "codemap-cli-agents-targets-lm-copilot-"),
+      join(tmpdir(), "codemap-cli-agents-agent-lm-copilot-"),
     );
     try {
       const { exitCode, err } = await runCli([
@@ -564,22 +562,21 @@ describe("CLI unknown / invalid args", () => {
         dir,
         "agents",
         "init",
-        "--targets",
+        "--agent",
         "copilot",
         "--link-mode",
         "copy",
       ]);
       expect(exitCode).toBe(1);
-      expect(err).toContain("--link-mode is only valid");
-      expect(err).toContain("copilot");
+      expect(err).toContain("--link-mode has no effect on copilot");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  test("agents init --link-mode symlink without --targets exits 1", async () => {
+  test("agents init --link-mode symlink without --agent exits 1", async () => {
     const dir = mkdtempSync(
-      join(tmpdir(), "codemap-cli-agents-targets-lm-alone-"),
+      join(tmpdir(), "codemap-cli-agents-agent-lm-alone-"),
     );
     try {
       const { exitCode, err } = await runCli([
@@ -597,29 +594,25 @@ describe("CLI unknown / invalid args", () => {
     }
   });
 
-  test("agents init --targets without value exits 1", async () => {
-    const dir = mkdtempSync(
-      join(tmpdir(), "codemap-cli-agents-targets-empty-"),
-    );
+  test("agents init --agent without value exits 1", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-agent-empty-"));
     try {
       const { exitCode, err } = await runCli([
         "--root",
         dir,
         "agents",
         "init",
-        "--targets",
+        "--agent",
       ]);
       expect(exitCode).toBe(1);
-      expect(err).toContain("--targets requires");
+      expect(err).toContain("--agent requires");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  test("agents init --targets cursor without --mcp wires rules only", async () => {
-    const dir = mkdtempSync(
-      join(tmpdir(), "codemap-cli-agents-targets-no-mcp-"),
-    );
+  test("agents init --agent cursor without --mcp wires rules only", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-agent-no-mcp-"));
     try {
       const { exitCode, err } = await runCli([
         "--root",
@@ -627,7 +620,7 @@ describe("CLI unknown / invalid args", () => {
         "agents",
         "init",
         "--force",
-        "--targets",
+        "--agent",
         "cursor",
       ]);
       expect(exitCode).toBe(0);
@@ -639,10 +632,8 @@ describe("CLI unknown / invalid args", () => {
     }
   });
 
-  test("agents init --targets claude-md --mcp --write writes root .mcp.json only", async () => {
-    const dir = mkdtempSync(
-      join(tmpdir(), "codemap-cli-agents-targets-claude-"),
-    );
+  test("agents init --agent claude-md --mcp --write writes root .mcp.json only", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-agent-claude-"));
     try {
       const { exitCode, err } = await runCli([
         "--root",
@@ -650,7 +641,7 @@ describe("CLI unknown / invalid args", () => {
         "agents",
         "init",
         "--force",
-        "--targets",
+        "--agent",
         "claude-md",
         "--mcp",
         "--write",
@@ -690,9 +681,9 @@ describe("CLI unknown / invalid args", () => {
     }
   });
 
-  test("agents init --targets copilot on existing .agents/ writes copilot instructions only", async () => {
+  test("agents init --agent copilot on existing .agents/ writes copilot instructions only", async () => {
     const dir = mkdtempSync(
-      join(tmpdir(), "codemap-cli-agents-targets-copilot-"),
+      join(tmpdir(), "codemap-cli-agents-agent-copilot-"),
     );
     try {
       mkdirSync(join(dir, ".agents", "rules"), { recursive: true });
@@ -715,7 +706,7 @@ describe("CLI unknown / invalid args", () => {
         dir,
         "agents",
         "init",
-        "--targets",
+        "--agent",
         "copilot",
       ]);
       expect(exitCode).toBe(0);

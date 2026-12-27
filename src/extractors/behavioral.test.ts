@@ -103,6 +103,14 @@ class C {
   });
 });
 
+it("records decorators of parameters", () => {
+  const src = "class A { m(@dec x: number) {} }";
+  const { decorators } = extractFileData("/proj/x.ts", src, "x.ts");
+  expect(
+    decorators.map(({ name, target_kind }) => [name, target_kind]),
+  ).toEqual([["dec", "parameter"]]);
+});
+
 describe("decorator target_line_start", () => {
   it("matches the symbol start line for multi-line class and member targets", () => {
     const src = `function dec(..._a: unknown[]) {}
@@ -198,6 +206,20 @@ describe("behavioralExtractor await in a loop", () => {
       ["first", 0],
     ]);
   });
+});
+
+it("marks an await inside a try block, but not the one after it", () => {
+  const src = `async function f() {
+  try { await risky(); } finally {}
+  await calm();
+}`;
+  const { asyncCalls } = extractFileData("/proj/x.ts", src, "x.ts");
+  expect(
+    asyncCalls.map((row) => [row.awaited_callee_name, row.in_try]),
+  ).toEqual([
+    ["risky", 1],
+    ["calm", 0],
+  ]);
 });
 
 describe("runtimeMarkersExtractor", () => {

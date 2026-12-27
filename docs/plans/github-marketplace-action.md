@@ -23,7 +23,6 @@ They hold for every change to the Action. Inputs and defaults live in [`action.y
 | Q2  | The package manager is detected with `package-manager-detector` ([`scripts/detect-pm.mjs`](../../scripts/detect-pm.mjs)); the `package-manager` input overrides it.                               |
 | Q3  | Which CLI runs: the `version` input, the project's pin, the installed one, the version in `package.json`, `@latest`, in this order.                                                               |
 | Q4  | The comment is one summary ([`cmd-pr-comment.ts`](../../src/cli/cmd-pr-comment.ts)). Inline review comments are deferred until someone asks for them, and then need a `max-comments` limit first. |
-| Q6  | `mode: aggregate` (several recipes in one SARIF file) is reserved and rejected. First check that Code Scanning accepts several recipes in one file.                                               |
 | Q7  | **The Action's version is not the CLI's version.** The Action starts at `v1.0.0` while the CLI is still `0.x`. Only the newest major is supported.                                                |
 
 ## Runbook for the listing
@@ -46,4 +45,4 @@ They hold for every change to the Action. Inputs and defaults live in [`action.y
 6. Follow-up pull request:
    - Change `@main` to `@v1` in the guide, and name the Action in the root README.
    - Moving `v1` after each release is a step of [`release.yml`](../../.github/workflows/release.yml), not done by hand. The step doesn't exist yet and is part of [#321](https://github.com/stainless-code/codemap/issues/321).
-   - Delete this plan and its roadmap entry. Move Q4 and Q6 to the roadmap.
+   - Delete this plan and its roadmap entry. Move Q4 to the roadmap.

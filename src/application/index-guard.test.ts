@@ -68,7 +68,6 @@ import {
   handleShow,
   handleSnippet,
   handleTrace,
-  handleValidate,
 } from "./tool-handlers";
 
 const FIXTURE = join(import.meta.dir, "../../fixtures/minimal");
@@ -186,7 +185,6 @@ describe("index guard — every whole-index reader", () => {
     { name: "node", read: () => handleNode({ name: "a" }, root) },
     { name: "audit", read: () => handleAudit({ no_index: true }) },
     { name: "context", read: () => handleContext({}) },
-    { name: "validate", read: () => handleValidate({}) },
     { name: "impact", read: () => handleImpact({ target: "a" }) },
     {
       name: "affected",
@@ -375,10 +373,10 @@ describe("index guard — unreadable index", () => {
   });
 
   it("maps an unreadable index to a client error", async () => {
-    init({ autoIndex: true });
+    init({ autoIndex: false });
     await writeScopedIndex();
     writeFileSync(getCodemapConfig().databasePath, "not a sqlite database");
-    expect(await handleValidate({})).toMatchObject({ ok: false, status: 400 });
+    expect(await handleContext({})).toMatchObject({ ok: false, status: 400 });
   });
 
   it("refuses when the index path cannot be opened at all", async () => {
@@ -440,7 +438,7 @@ describe("interrupted scoped run", () => {
     }
 
     expect(coverageState()).toBe("partial");
-    const read = await handleValidate({});
+    const read = await handleContext({});
     expect(read.ok).toBe(false);
     if (read.ok) return;
     expect(read.error).toMatch(/partial/i);

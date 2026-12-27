@@ -1,0 +1,37 @@
+[
+  {
+    "name": "smoke",
+    "kind": "describe",
+    "parent": null
+  },
+  {
+    "name": "skipped example",
+    "kind": "it",
+    "parent": "smoke"
+  },
+  {
+    "name": "focused example",
+    "kind": "it",
+    "parent": "smoke"
+  },
+  {
+    "name": "todo example",
+    "kind": "it",
+    "parent": "smoke"
+  },
+  {
+    "name": "passing",
+    "kind": "it",
+    "parent": "smoke"
+  },
+  {
+    "name": "nested suite",
+    "kind": "describe",
+    "parent": null
+  },
+  {
+    "name": "inner case",
+    "kind": "it",
+    "parent": "nested suite"
+  }
+]

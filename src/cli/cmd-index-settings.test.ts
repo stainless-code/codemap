@@ -315,15 +315,6 @@ describe("churn.lines and --with-churn-lines", () => {
       const loaded = ask(LINES);
       expect(loaded.row).toEqual({ ...counts, ...OFF });
       expect(loaded.err).toContain(FILE_LACKS);
-
-      configure({});
-      expect(ask(LINES).row).toMatchObject({ commit_count: 2 });
-      codemap("ingest-churn", "churn.json");
-      expect(ask(LINES).err).toContain(TURN_ON);
-      configure({ churn: { lines: true } });
-      const ingested = ask(LINES.replace("edited", "new"));
-      expect(ingested.row).toEqual({ ...counts, ...OFF });
-      expect(ingested.err).toContain(FILE_LACKS);
     },
     LIMIT_MS,
   );

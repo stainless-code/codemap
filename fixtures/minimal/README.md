@@ -1,6 +1,6 @@
 # Codemap in-repo test bench (corpus)
 
-Stable tree exercising every codemap surface — used by `test:golden`, `test:agent-eval`, `src/benchmark.ts`, and CI. Hub: [fixtures/README.md](../README.md). Capability map: [CAPABILITIES.json](../CAPABILITIES.json).
+Stable tree exercising every codemap surface — used by `test:golden`, `test:agent-eval`, and CI. Hub: [fixtures/README.md](../README.md). Capability map: [CAPABILITIES.json](../CAPABILITIES.json).
 
 ## What's exercised
 
@@ -50,9 +50,6 @@ CODEMAP_ROOT="$(pwd)/fixtures/minimal" bun run dev --full
 
 # Golden queries (updates goldens after fixture changes)
 bun run test:golden -- --update
-
-# Benchmark
-CODEMAP_ROOT="$(pwd)/fixtures/minimal" bun run benchmark
 
 # Coverage ingest + killer recipes
 CODEMAP_ROOT="$(pwd)/fixtures/minimal" bun src/index.ts ingest-coverage coverage/coverage-final.json

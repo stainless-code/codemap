@@ -16,6 +16,7 @@ export const traditionalSpecSchema = z.union([
 ]);
 
 export type TraditionalSpec = z.infer<typeof traditionalSpecSchema>;
+export type TraditionalRegexSpec = z.infer<typeof traditionalRegexSchema>;
 
 export const probeSchema = z.object({
   id: z.string().min(1),

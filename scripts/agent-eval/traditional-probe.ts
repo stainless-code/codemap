@@ -1,16 +1,17 @@
-import {
-  globFilesFiltered,
-  readAll,
-  traditionalFanoutImportLines,
-} from "../../src/benchmark-common";
-import { collectGlobalRegexMatches } from "../../src/benchmark-config";
-import { getProjectRoot } from "../../src/runtime";
-import type { TraditionalSpec } from "./schema";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
-export interface TraditionalProbeResult {
+import { globSync } from "../../src/glob-sync";
+import { getProjectRoot, isPathExcluded } from "../../src/runtime";
+import type { TraditionalRegexSpec, TraditionalSpec } from "./schema";
+
+interface TraditionalAnswer {
   results: unknown[];
   filesRead: number;
   bytesRead: number;
+}
+
+export interface TraditionalProbeResult extends TraditionalAnswer {
   wallMs: number;
 }
 
@@ -18,44 +19,73 @@ export function runTraditionalProbe(
   spec: TraditionalSpec,
 ): TraditionalProbeResult {
   const t0 = performance.now();
-  const raw =
-    "builtin" in spec
-      ? traditionalFanoutImportLines()
-      : runRegexTraditional(spec);
-  return { ...raw, wallMs: performance.now() - t0 };
+  const answer =
+    "builtin" in spec ? countImportLines() : runRegexTraditional(spec);
+  return { ...answer, wallMs: performance.now() - t0 };
 }
 
-function compileTraditionalRegex(regex: string): RegExp {
+function readMatchingFiles(globs: string[]): {
+  contents: Map<string, string>;
+  filesRead: number;
+  bytesRead: number;
+} {
+  const root = getProjectRoot();
+  const contents = new Map<string, string>();
+  let bytesRead = 0;
+  for (const path of globSync(globs, root)) {
+    if (isPathExcluded(path)) continue;
+    let content: string;
+    try {
+      content = readFileSync(join(root, path), "utf-8");
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      console.error(`agent-eval: skipped ${path}: ${reason}`);
+      continue;
+    }
+    contents.set(path, content);
+    bytesRead += Buffer.byteLength(content);
+  }
+  return { contents, filesRead: contents.size, bytesRead };
+}
+
+const IMPORT_LINE = /^\s*(?:import\b|export\s+[^;]*\bfrom\b|require\s*\()/;
+
+function countImportLines(): TraditionalAnswer {
+  const { contents, ...cost } = readMatchingFiles(["**/*.{ts,tsx,js,jsx}"]);
+  const results = [...contents]
+    .map(([from_path, content]) => ({
+      from_path,
+      deps: content.split("\n").filter((line) => IMPORT_LINE.test(line)).length,
+    }))
+    .filter(({ deps }) => deps > 0)
+    .sort((a, b) => b.deps - a.deps)
+    .slice(0, 10);
+  return { results, ...cost };
+}
+
+function compileTraditionalRegex(regex: string, flags?: string): RegExp {
   try {
-    return new RegExp(regex);
+    return new RegExp(regex, flags);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     throw new Error(`agent-eval: invalid traditional regex "${regex}": ${msg}`);
   }
 }
 
-function runRegexTraditional(spec: {
-  globs: string[];
-  regex: string;
-  mode: "files" | "matches";
-}): Omit<TraditionalProbeResult, "wallMs"> {
-  const cwd = getProjectRoot();
-  const files = globFilesFiltered(spec.globs, cwd);
-  const { totalBytes, contents } = readAll(files, cwd);
-  const results: unknown[] = [];
-  if (spec.mode === "matches") {
-    for (const [path, content] of contents) {
-      for (const match of collectGlobalRegexMatches(content, spec.regex)) {
-        results.push({ file_path: path, match });
-      }
-    }
-  } else {
-    for (const [path, content] of contents) {
-      if (compileTraditionalRegex(spec.regex).test(content))
-        results.push({ file_path: path });
-    }
+function runRegexTraditional(spec: TraditionalRegexSpec): TraditionalAnswer {
+  const { contents, ...cost } = readMatchingFiles(spec.globs);
+  if (spec.mode === "files") {
+    const regex = compileTraditionalRegex(spec.regex);
+    const results = [...contents]
+      .filter(([, content]) => regex.test(content))
+      .map(([file_path]) => ({ file_path }));
+    return { results, ...cost };
   }
-  return { results, filesRead: files.length, bytesRead: totalBytes };
+  const regex = compileTraditionalRegex(spec.regex, "g");
+  const results = [...contents].flatMap(([file_path, content]) =>
+    (content.match(regex) ?? []).map((match) => ({ file_path, match })),
+  );
+  return { results, ...cost };
 }
 
 export function traditionalToolSequence(filesRead: number): string[] {

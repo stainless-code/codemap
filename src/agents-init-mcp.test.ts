@@ -12,7 +12,6 @@ import {
   CODEMAP_MCP_PERMISSION_ALLOW,
   CODEMAP_MCP_SERVER_KEY,
   applyAgentsInitMcp,
-  buildMcpServerEntryForDef,
   mergeClaudeCodemapPermissions,
   mergeCodemapMcpServer,
   mergeCodemapVsCodeServer,
@@ -21,7 +20,6 @@ import {
   upsertMcpServersFile,
   verifyCodemapMcpServersFile,
 } from "./agents-init-mcp";
-import { getAgentsInitMcpTargetDef } from "./agents-init-mcp-registry";
 import { buildCodemapMcpSpawn } from "./codemap-invocation";
 import type { ResolvedCodemapInvocation } from "./codemap-invocation";
 import { tempDirs } from "./test-helpers/temp-dirs";
@@ -92,29 +90,14 @@ describe("buildCodemapMcpSpawn", () => {
   it("includes workspace root when includeWorkspaceRoot is true", () => {
     expect(buildCodemapMcpSpawn(NPM_LOCAL_INVOCATION, true)).toEqual({
       command: "npx",
-      args: ["codemap", "mcp", "--watch", "--root", "${workspaceFolder}"],
+      args: ["codemap", "mcp", "--root", "${workspaceFolder}"],
     });
   });
 
   it("omits --root for cwd-based clients", () => {
     expect(buildCodemapMcpSpawn(NPM_LOCAL_INVOCATION, false)).toEqual({
       command: "npx",
-      args: ["codemap", "mcp", "--watch"],
-    });
-  });
-
-  it("adds Amazon Q IDE transport fields for default.json", () => {
-    expect(
-      buildMcpServerEntryForDef(
-        getAgentsInitMcpTargetDef("amazon-q-default"),
-        NPM_LOCAL_INVOCATION,
-      ),
-    ).toEqual({
-      command: "npx",
-      args: ["codemap", "mcp", "--watch"],
-      transportType: "stdio",
-      disabled: false,
-      timeout: 60,
+      args: ["codemap", "mcp"],
     });
   });
 });
@@ -210,7 +193,7 @@ describe("mergeCodemapVsCodeServer", () => {
     expect(merged.servers?.[CODEMAP_MCP_SERVER_KEY]).toEqual({
       type: "stdio",
       command: "npx",
-      args: ["codemap", "mcp", "--watch", "--root", "${workspaceFolder}"],
+      args: ["codemap", "mcp", "--root", "${workspaceFolder}"],
     });
   });
 });
@@ -266,7 +249,6 @@ describe("applyAgentsInitMcp", () => {
       expect(cursor.mcpServers[CODEMAP_MCP_SERVER_KEY]?.args).toEqual([
         "codemap",
         "mcp",
-        "--watch",
         "--root",
         "${workspaceFolder}",
       ]);
@@ -296,7 +278,6 @@ describe("applyAgentsInitMcp", () => {
       expect(cursor.mcpServers[CODEMAP_MCP_SERVER_KEY]?.args).toEqual([
         "@stainless-code/codemap@^1.2.3",
         "mcp",
-        "--watch",
         "--root",
         "${workspaceFolder}",
       ]);
@@ -358,7 +339,6 @@ describe("applyAgentsInitMcp", () => {
         "exec",
         "codemap",
         "mcp",
-        "--watch",
         "--root",
         "${workspaceFolder}",
       ]);
@@ -381,7 +361,6 @@ describe("applyAgentsInitMcp", () => {
       expect(cursor.mcpServers[CODEMAP_MCP_SERVER_KEY]?.args).toEqual([
         "codemap",
         "mcp",
-        "--watch",
         "--root",
         "${workspaceFolder}",
       ]);
@@ -402,8 +381,7 @@ describe("applyAgentsInitMcp", () => {
       expect(
         existsSync(join(dir, ".continue", "mcpServers", "codemap-mcp.json")),
       ).toBe(true);
-      expect(existsSync(join(dir, ".amazonq", "mcp.json"))).toBe(true);
-      expect(existsSync(join(dir, ".amazonq", "default.json"))).toBe(true);
+      expect(existsSync(join(dir, ".amazonq"))).toBe(false);
       expect(existsSync(join(dir, ".gemini", "settings.json"))).toBe(true);
       expect(existsSync(join(dir, ".cline", "mcp.json"))).toBe(true);
       expect(existsSync(join(fakeHome, ".cline", "mcp.json"))).toBe(false);
@@ -421,82 +399,12 @@ describe("applyAgentsInitMcp", () => {
       expect(vscode.servers[CODEMAP_MCP_SERVER_KEY]?.args).toEqual([
         "codemap",
         "mcp",
-        "--watch",
         "--root",
         "${workspaceFolder}",
       ]);
-
-      const amazonDefault = JSON.parse(
-        readFileSync(join(dir, ".amazonq", "default.json"), "utf-8"),
-      ) as {
-        mcpServers: Record<
-          string,
-          {
-            command: string;
-            args?: string[];
-            transportType?: string;
-            disabled?: boolean;
-            timeout?: number;
-          }
-        >;
-      };
-      expect(amazonDefault.mcpServers[CODEMAP_MCP_SERVER_KEY]).toEqual({
-        command: "npx",
-        args: ["codemap", "mcp", "--watch"],
-        transportType: "stdio",
-        disabled: false,
-        timeout: 60,
-      });
-
-      const amazonLegacy = JSON.parse(
-        readFileSync(join(dir, ".amazonq", "mcp.json"), "utf-8"),
-      ) as {
-        mcpServers: Record<
-          string,
-          { command: string; args: string[]; transportType?: string }
-        >;
-      };
-      expect(amazonLegacy.mcpServers[CODEMAP_MCP_SERVER_KEY]).toEqual({
-        command: "npx",
-        args: ["codemap", "mcp", "--watch"],
-      });
-      expect(
-        amazonLegacy.mcpServers[CODEMAP_MCP_SERVER_KEY]?.transportType,
-      ).toBeUndefined();
     } finally {
       rmSync(dir, { recursive: true, force: true });
       rmSync(fakeHome, { recursive: true, force: true });
-    }
-  });
-
-  it("is idempotent for Amazon Q dual MCP files on re-run", async () => {
-    const dir = tempDir("codemap-agents-mcp-q-idem-");
-    try {
-      seedInstalledCodemapProject(dir);
-      await applyAgentsInitMcp({
-        projectRoot: dir,
-        targets: ["amazon-q", "amazon-q-default"],
-      });
-      const beforeLegacy = readFileSync(
-        join(dir, ".amazonq", "mcp.json"),
-        "utf-8",
-      );
-      const beforeDefault = readFileSync(
-        join(dir, ".amazonq", "default.json"),
-        "utf-8",
-      );
-      await applyAgentsInitMcp({
-        projectRoot: dir,
-        targets: ["amazon-q", "amazon-q-default"],
-      });
-      expect(readFileSync(join(dir, ".amazonq", "mcp.json"), "utf-8")).toBe(
-        beforeLegacy,
-      );
-      expect(readFileSync(join(dir, ".amazonq", "default.json"), "utf-8")).toBe(
-        beforeDefault,
-      );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -518,7 +426,7 @@ describe("applyAgentsInitMcp", () => {
       expect(vscode.servers[CODEMAP_MCP_SERVER_KEY]).toEqual({
         type: "stdio",
         command: "npx",
-        args: ["codemap", "mcp", "--watch", "--root", "${workspaceFolder}"],
+        args: ["codemap", "mcp", "--root", "${workspaceFolder}"],
       });
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -582,7 +490,6 @@ describe("applyAgentsInitMcp", () => {
       expect(claudeMcp.mcpServers[CODEMAP_MCP_SERVER_KEY]?.args).toEqual([
         "codemap",
         "mcp",
-        "--watch",
       ]);
 
       const settings = JSON.parse(
@@ -631,7 +538,6 @@ describe("applyAgentsInitMcp", () => {
       expect(parsed.servers[CODEMAP_MCP_SERVER_KEY]?.args).toEqual([
         "codemap",
         "mcp",
-        "--watch",
         "--root",
         "${workspaceFolder}",
       ]);
@@ -668,7 +574,7 @@ describe("applyAgentsInitMcp", () => {
               [CODEMAP_MCP_SERVER_KEY]: {
                 type: "stdio",
                 command: "npx",
-                args: ["codemap", "mcp", "--watch"],
+                args: ["codemap", "mcp"],
               },
             },
           },
@@ -686,7 +592,6 @@ describe("applyAgentsInitMcp", () => {
       expect(parsed.servers[CODEMAP_MCP_SERVER_KEY]?.args).toEqual([
         "codemap",
         "mcp",
-        "--watch",
         "--root",
         "${workspaceFolder}",
       ]);
@@ -747,12 +652,12 @@ describe("applyAgentsInitMcp", () => {
     try {
       const path = join(dir, "mcp.json");
       const original =
-        '{\n  "mcpServers": {\n    "codemap": { "command": "npx", "args": ["codemap", "mcp", "--watch"] } // keep me\n  }\n}\n';
+        '{\n  "mcpServers": {\n    "codemap": { "command": "npx", "args": ["codemap", "mcp"] } // keep me\n  }\n}\n';
       writeFileSync(path, original, "utf-8");
       const result = upsertMcpServersFile({
         path,
         label: "mcp.json",
-        entry: { command: "npx", args: ["codemap", "mcp", "--watch"] },
+        entry: { command: "npx", args: ["codemap", "mcp"] },
         force: false,
         boundaryRoot: dir,
       });
@@ -776,7 +681,7 @@ describe("applyAgentsInitMcp", () => {
         upsertMcpServersFile({
           path,
           label: "mcp.json",
-          entry: { command: "npx", args: ["codemap", "mcp", "--watch"] },
+          entry: { command: "npx", args: ["codemap", "mcp"] },
           force: false,
           boundaryRoot: dir,
         }),
@@ -1060,53 +965,6 @@ describe("applyAgentsInitMcp", () => {
       await expect(
         applyAgentsInitMcp({ projectRoot: dir, targets: ["claude-code"] }),
       ).rejects.toThrow(/could not write MCP config/);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("merges Amazon Q default.json without clobbering foreign keys", async () => {
-    const dir = tempDir("codemap-agents-mcp-q-");
-    try {
-      mkdirSync(join(dir, ".amazonq"), { recursive: true });
-      writeFileSync(
-        join(dir, ".amazonq", "default.json"),
-        `${JSON.stringify(
-          {
-            mcpServers: {
-              foreign: {
-                command: "node",
-                args: ["other.js"],
-                transportType: "stdio",
-              },
-            },
-            someAgentSetting: true,
-          },
-          null,
-          2,
-        )}\n`,
-        "utf-8",
-      );
-      await applyAgentsInitMcp({
-        projectRoot: dir,
-        targets: ["amazon-q-default"],
-      });
-      const parsed = JSON.parse(
-        readFileSync(join(dir, ".amazonq", "default.json"), "utf-8"),
-      ) as {
-        mcpServers: Record<string, unknown>;
-        someAgentSetting?: boolean;
-      };
-      expect(parsed.someAgentSetting).toBe(true);
-      expect(parsed.mcpServers.foreign).toEqual({
-        command: "node",
-        args: ["other.js"],
-        transportType: "stdio",
-      });
-      expect(parsed.mcpServers[CODEMAP_MCP_SERVER_KEY]).toMatchObject({
-        command: "npx",
-        transportType: "stdio",
-      });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

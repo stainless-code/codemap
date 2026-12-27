@@ -19,7 +19,7 @@ describe("mcp-tool-annotations", () => {
   });
 
   it("apply tools carry destructiveHint", () => {
-    for (const name of ["apply", "apply_rows", "apply_diff_input"] as const) {
+    for (const name of ["apply", "apply_rows"] as const) {
       expect(getMcpToolAnnotations(name)).toMatchObject({
         readOnlyHint: false,
         destructiveHint: true,
@@ -68,7 +68,6 @@ describe("mcp-tool-annotations", () => {
       "save_baseline",
       "drop_baseline",
       "ingest_coverage",
-      "ingest_churn",
     ] as const) {
       expect(getMcpToolAnnotations(name)).toMatchObject({
         readOnlyHint: false,

@@ -383,6 +383,21 @@ describe("extractFileData", () => {
       });
     });
 
+    it("takes numeric and quoted keys and marks a rest parameter", () => {
+      const { typeMembers } = extractFileData(
+        "/proj/x.ts",
+        'type Shape = { 1: string; "two": number; call(a: boolean, ...rest: string[]): void };',
+        "x.ts",
+      );
+      expect(typeMembers.map(({ name, type }) => [String(name), type])).toEqual(
+        [
+          ["1", "string"],
+          ["two", "number"],
+          ["call", "(a, ...) => void"],
+        ],
+      );
+    });
+
     it("does not extract type members from union types", () => {
       const src = `export type Status = "ok" | "error";\n`;
       const d = extractFileData("/proj/x.ts", src, "x.ts");
@@ -504,6 +519,18 @@ describe("extractFileData", () => {
       const src = `for (const k in obj) { void k; }\n`;
       const d = extractFileData("/proj/x.ts", src, "x.ts");
       expect(d.symbols.find((s) => s.name === "k")?.kind).toBe("const");
+    });
+
+    it("for-in gives its body a scope of its own", () => {
+      const { scopes, references } = extractFileData(
+        "/proj/x.ts",
+        "for (const key in all) use(key);",
+        "x.ts",
+      );
+      expect(scopes.map(({ kind }) => kind)).toEqual(["module", "for"]);
+      expect(
+        references.find(({ name }) => name === "use")?.scope_local_id,
+      ).toBe(1);
     });
 
     it("for-of destructured binding inherits the declaration keyword", () => {
@@ -1142,6 +1169,18 @@ export class C extends mixin(Base) {
   });
 
   describe("default exports in other forms", () => {
+    it("marks a symbol that is exported by its name", () => {
+      const { symbols } = extractFileData(
+        "/proj/x.ts",
+        "function run() {}\nexport default run;",
+        "x.ts",
+      );
+      expect(symbols[0]).toMatchObject({
+        is_exported: 1,
+        is_default_export: 1,
+      });
+    });
+
     it("treats `export = name` as a default export", () => {
       const { symbols } = extractFileData(
         "/proj/x.ts",

@@ -107,12 +107,11 @@ export async function main(): Promise<void> {
 Copies bundled agent templates into .agents/ under the project root. A bare run touches only .agents/ (plus codemap state under .codemap/).
   --force        Refresh only files that ship in templates/agents (merge into rules/ & skills/); with --mcp --write it also replaces your own codemap MCP entry
   --interactive  Pick IDEs (Cursor, Copilot, Windsurf, …) and symlink vs copy
-  --agent <ids>  Exact scope: comma-separated or repeated agent ids (cursor, copilot, vscode, claude-code, gemini, …)
-  --targets <ids> Comma-separated integrations (cursor, copilot, claude-md, …); wires IDE mirrors
+  --agent <ids>  Only these agents, comma-separated or repeated (cursor, copilot, vscode, claude-code, gemini, …)
   --dir <path>   Initialize exactly this directory instead of the project root
-  --all          Every integration; with --mcp/--write, every MCP target (incl. user-global Windsurf); cannot combine with --agent/--targets/--detect/--interactive
-  --detect       Only hosts that already have a setup in the project; cannot combine with --agent/--targets/--all/--interactive
-  --mcp          Print PM-aware MCP config (all defaults, or subset when --agent/--targets/--detect is set); writes no MCP files, still sets up .agents/
+  --all          Every integration; with --mcp/--write, every MCP target (incl. user-global Windsurf); cannot combine with --agent/--detect/--interactive
+  --detect       Only hosts that already have a setup in the project; cannot combine with --agent/--all/--interactive
+  --mcp          Print PM-aware MCP config (all defaults, or subset when --agent/--detect is set); writes no MCP files, still sets up .agents/
   --write        With --mcp, write the MCP config (alone it implies --mcp --write)
   --mcp-invocation <global|auto>  MCP config calls a global codemap on PATH (global) or package-manager detection (auto, default); only prints unless --write is given (global: npm install -g @stainless-code/codemap or brew install stainless-code/tap/codemap)
   --link-mode    symlink | copy — when a rule mirror is selected (default: symlink)
@@ -135,7 +134,6 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       mcp: parsed.mcp,
       write: parsed.write,
       targets: parsed.targets,
-      agents: parsed.agents,
       dir: parsed.dir,
       all: parsed.all,
       detect: parsed.detect,
@@ -193,25 +191,6 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       intent: parsed.intent,
       includeSnippets: parsed.includeSnippets,
       includeCodebaseMap: parsed.includeCodebaseMap,
-    });
-    return;
-  }
-
-  if (rest[0] === "validate") {
-    const { parseValidateRest, printValidateCmdHelp, runValidateCmd } =
-      await import("./cmd-validate.js");
-    const parsed = parseValidateRest(rest);
-    if (parsed.kind === "help") {
-      printValidateCmdHelp();
-      return;
-    }
-    if (parsed.kind === "error") exitOnParseError(parsed.message);
-    await runValidateCmd({
-      root,
-      configFile,
-      stateDir,
-      paths: parsed.paths,
-      json: parsed.json,
     });
     return;
   }
@@ -386,7 +365,6 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       force: parsed.force,
       json: parsed.json,
       rowsPath: parsed.rowsPath,
-      diffInputPath: parsed.diffInputPath,
       untilEmpty: parsed.untilEmpty,
       maxPasses: parsed.maxPasses,
       commitMessage: parsed.commitMessage,
@@ -480,25 +458,6 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       inputPath: parsed.inputPath as string,
       shape: parsed.shape,
       json: parsed.json === true,
-    });
-    return;
-  }
-
-  if (rest[0] === "ingest-churn") {
-    const { parseIngestChurnRest, printIngestChurnCmdHelp, runIngestChurnCmd } =
-      await import("./cmd-ingest-churn.js");
-    const parsed = parseIngestChurnRest(rest);
-    if (parsed.kind === "help") {
-      printIngestChurnCmdHelp();
-      return;
-    }
-    if (parsed.kind === "error") exitOnParseError(parsed.message);
-    await runIngestChurnCmd({
-      root,
-      configFile,
-      stateDir,
-      path: parsed.path,
-      json: parsed.json,
     });
     return;
   }

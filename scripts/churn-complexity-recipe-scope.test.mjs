@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { $ } from "bun";
@@ -9,10 +10,11 @@ const REPO_ROOT = join(import.meta.dir, "..");
 const fixtureRoot = isolatedMinimalFixture();
 
 async function indexAndSeedChurn() {
+  const configPath = join(fixtureRoot, ".codemap", "config.json");
+  const config = JSON.parse(readFileSync(configPath, "utf-8"));
+  config.churn = { file: "file-churn-seed.json" };
+  writeFileSync(configPath, JSON.stringify(config));
   await $`bun src/index.ts --full --root ${fixtureRoot}`.cwd(REPO_ROOT).quiet();
-  await $`bun src/index.ts ingest-churn file-churn-seed.json --root ${fixtureRoot}`
-    .cwd(REPO_ROOT)
-    .quiet();
 }
 
 describe("churn-complexity path_prefix", () => {

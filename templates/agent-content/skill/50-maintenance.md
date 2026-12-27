@@ -19,9 +19,6 @@ codemap --full
 
 # Check index freshness (index-level — HEAD drift, pending sync, disk-ahead)
 codemap context --compact | jq '.index_freshness'
-
-# Per-file staleness (content_hash drift; includes rejected paths with reason)
-codemap validate --json
 ```
 
 **Prefer `--files`** when you know which files you changed — it skips git diff and filesystem scanning for the rest of the tree. Deleted files passed to `--files` are auto-removed from the index. Paths may be project-relative, repository-relative, or absolute inside the project; paths of other packages are skipped with one summary line, a path that looks like a file of this project but does not exist warns individually, and when no path belongs to the project the run indexes nothing, says so in one sentence, and exits 0 — a commit that only touches other packages must not fail a package hook.

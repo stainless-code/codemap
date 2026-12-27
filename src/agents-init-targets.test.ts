@@ -1,40 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
-import {
-  formatAgentsInitAgentIdsForError,
-  formatAgentsInitTargetIdsForError,
-  parseAgentsInitAgents,
-  parseAgentsInitTargets,
-} from "./agents-init-targets";
+import { parseAgentsInitTargets } from "./agents-init-targets";
 
 describe("parseAgentsInitTargets", () => {
-  it("parses comma-separated and repeated segments", () => {
-    expect(parseAgentsInitTargets(["cursor,copilot", "cursor"])).toEqual([
-      "cursor",
-      "copilot",
-    ]);
-  });
-
-  it("rejects unknown ids with valid list", () => {
-    expect(() => parseAgentsInitTargets(["nope"])).toThrow(
-      /unknown integration/,
-    );
-    expect(() => parseAgentsInitTargets(["nope"])).toThrow(
-      formatAgentsInitTargetIdsForError(),
-    );
-  });
-
-  it("rejects empty segments", () => {
-    expect(() => parseAgentsInitTargets([","])).toThrow(
-      /requires at least one integration id/,
-    );
-  });
-});
-
-describe("parseAgentsInitAgents", () => {
-  it("accepts ids plus vscode/claude-code/gemini aliases, deduped", () => {
+  it("accepts ids and the names of the tools, each target once", () => {
     expect(
-      parseAgentsInitAgents([
+      parseAgentsInitTargets([
         "vscode,cursor",
         "claude-code",
         "gemini",
@@ -43,18 +14,19 @@ describe("parseAgentsInitAgents", () => {
     ).toEqual(["copilot", "cursor", "claude-md", "gemini-md"]);
   });
 
-  it("rejects unknown ids including constructor, listing valid ones", () => {
-    for (const bad of ["constructor", "nope"]) {
-      expect(() => parseAgentsInitAgents([bad])).toThrow(/unknown agent/);
-      expect(() => parseAgentsInitAgents([bad])).toThrow(
-        formatAgentsInitAgentIdsForError(),
+  it("rejects an unknown id and lists the valid ones", () => {
+    for (const unknown of ["constructor", "amazon-q"]) {
+      expect(() => parseAgentsInitTargets([unknown])).toThrow(
+        `codemap: unknown agent "${unknown}". Valid ids: cursor, claude-md, copilot, windsurf, continue, cline, agents-md, gemini-md, vscode, claude-code, gemini`,
       );
     }
   });
 
-  it("rejects empty segments", () => {
-    expect(() => parseAgentsInitAgents([""])).toThrow(
-      /requires at least one agent id/,
-    );
+  it("rejects an empty id", () => {
+    for (const raw of ["", ",", "cursor,"]) {
+      expect(() => parseAgentsInitTargets([raw])).toThrow(
+        "codemap: --agent requires at least one agent id",
+      );
+    }
   });
 });

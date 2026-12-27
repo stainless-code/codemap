@@ -281,24 +281,13 @@ describe("checkConsumerPointers (staleness detection)", () => {
     seedSkill(root, "# Pointer\n\n<!-- codemap-pointer-version: 0 -->\n");
     const [status] = checkConsumerPointers(root);
     expect(status?.presentVersion).toBe(0);
-    expect(status?.looksLegacy).toBe(false);
     expect(status!.presentVersion! < EXPECTED_POINTER_VERSION).toBe(true);
   });
 
-  it("flags a fat unstamped file as legacy", () => {
+  it("leaves out a file without a stamp, however long it is", () => {
     const root = tempDir("codemap-pointer-");
     seedSkill(root, "x\n".repeat(100));
-    const [status] = checkConsumerPointers(root);
-    expect(status?.presentVersion).toBeNull();
-    expect(status?.looksLegacy).toBe(true);
-  });
-
-  it("does not flag a short unstamped user-managed file", () => {
-    const root = tempDir("codemap-pointer-");
-    seedSkill(root, "# My own skill\n\nNothing to see here.\n");
-    const [status] = checkConsumerPointers(root);
-    expect(status?.presentVersion).toBeNull();
-    expect(status?.looksLegacy).toBe(false);
+    expect(checkConsumerPointers(root)).toEqual([]);
   });
 
   it("accepts the current bundled pointer as fresh", () => {

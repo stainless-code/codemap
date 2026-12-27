@@ -25,3 +25,19 @@ describe("jsxExtractor fragment bounds", () => {
     });
   });
 });
+
+it("keeps the namespace of an attribute", () => {
+  const { jsxAttributes } = extractFileData(
+    "/proj/x.tsx",
+    'const icon = <svg xml:lang="en" />;',
+    "x.tsx",
+  );
+  expect(
+    jsxAttributes.map((row) => [
+      row.name,
+      row.value_text,
+      row.column_start,
+      row.column_end,
+    ]),
+  ).toEqual([["xml:lang", "en", 18, 26]]);
+});

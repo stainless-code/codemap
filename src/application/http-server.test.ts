@@ -583,7 +583,7 @@ describe("http-server — POST /tool/{other tools}", () => {
     const r = await postTool(serverHandle.port, "context", {});
     expect(r.status).toBe(200);
     expect(r.json.map_id).toMatch(/^[0-9a-f]{16}$/);
-    expect(r.json.codebase_map?.cli_entry_hints?.length).toBe(12);
+    expect(r.json.codebase_map?.cli_entry_hints?.length).toBe(11);
   });
 
   it("context omits map fields when include_codebase_map is false", async () => {
@@ -595,13 +595,6 @@ describe("http-server — POST /tool/{other tools}", () => {
     expect(r.json.start_here).toBeDefined();
     expect(r.json.map_id).toBeUndefined();
     expect(r.json.codebase_map).toBeUndefined();
-  });
-
-  it("validate returns staleness rows", async () => {
-    serverHandle = await startServer();
-    const r = await postTool(serverHandle.port, "validate", {});
-    expect(r.status).toBe(200);
-    expect(Array.isArray(r.json)).toBe(true);
   });
 
   it("show returns matches envelope", async () => {
@@ -1124,54 +1117,6 @@ describe("http-server — POST /tool/{other tools}", () => {
     });
     expect(r.status).toBe(400);
     expect(r.json.error).toContain("corrupt rows_json");
-  });
-
-  it("ingest_churn returns 400 when path is missing", async () => {
-    serverHandle = await startServer();
-    const r = await postTool(serverHandle.port, "ingest_churn", {
-      path: "no-such/churn.json",
-    });
-    expect(r.status).toBe(400);
-    expect(r.json.error).toContain("churn file not found");
-  });
-
-  it("ingest_churn ingests churn JSON successfully", async () => {
-    const churnDir = join(benchDir, "fixtures");
-    mkdirSync(churnDir);
-    writeFileSync(
-      join(churnDir, "churn.json"),
-      JSON.stringify([
-        {
-          file_path: "src/a.ts",
-          commit_count: 5,
-          weighted_commits: 4,
-          lines_added: 10,
-          lines_removed: 2,
-          last_commit_at: "2026-06-01T00:00:00Z",
-          churn_trend: "stable",
-          computed_at: "2026-06-10T00:00:00Z",
-        },
-      ]),
-    );
-    serverHandle = await startServer();
-    const r = await postTool(serverHandle.port, "ingest_churn", {
-      path: "fixtures/churn.json",
-    });
-    expect(r.status).toBe(200);
-    expect(r.json).toMatchObject({
-      ingested: 1,
-      preserved_unindexed: 0,
-      shadowed: 0,
-      dropped_paths: 0,
-    });
-    const db = openDb();
-    try {
-      expect(db.query("SELECT file_path FROM file_churn_ingest").all()).toEqual(
-        [{ file_path: "src/a.ts" }],
-      );
-    } finally {
-      closeDb(db);
-    }
   });
 
   it("ingest_coverage ingests istanbul artifact successfully", async () => {
@@ -1923,29 +1868,6 @@ describe("http-server — apply tools", () => {
     }
   });
 
-  it("refuses a diff if the indexed file changed outside the hunk", async () => {
-    const changed = "export const A = 1;\n// local edit\n";
-    const path = join(benchDir, "src/a.ts");
-    writeFileSync(path, changed);
-    serverHandle = await startServer();
-    const result = await postTool(serverHandle.port, "apply_diff_input", {
-      yes: true,
-      diff_text:
-        "--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,2 +1,2 @@\n-export const A = 1;\n+export const B = 1;\n // local edit\n",
-    });
-    expect(result.status).toBe(200);
-    expect(result.json).toMatchObject({
-      applied: false,
-      conflicts: [
-        {
-          file_path: "src/a.ts",
-          reason: "file content changed since rows were computed",
-        },
-      ],
-    });
-    expect(readFileSync(path, "utf8")).toBe(changed);
-  });
-
   function seedRenameApplyTarget(): void {
     writeFileSync(
       join(benchDir, "src", "rename-target.ts"),
@@ -2034,22 +1956,6 @@ describe("http-server — apply tools", () => {
     });
     expect(r.status).toBe(200);
     expect(r.json.conflicts).toEqual([]);
-  });
-
-  it("POST /tool/apply_diff_input dry_run parses diff text", async () => {
-    seedRenameApplyTarget();
-    serverHandle = await startServer();
-    const r = await postTool(serverHandle.port, "apply_diff_input", {
-      diff_text: `--- a/src/rename-target.ts
-+++ b/src/rename-target.ts
-@@ -1,1 +1,1 @@
--export function runQuery() {}
-+export function runQry() {}
-`,
-      dry_run: true,
-    });
-    expect(r.status).toBe(200);
-    expect(r.json.summary.rows).toBeGreaterThanOrEqual(1);
   });
 
   it("POST /tool/apply without yes returns 400", async () => {
@@ -2286,16 +2192,16 @@ it("builds the full index for a churn recipe after a scoped lookup", async () =>
   expect(lookup.headers.get("X-Codemap-Auto-Indexed")).toContain(
     '"mode":"scoped","files":1',
   );
-  const imported = await postTool(port, "ingest_churn", { path: "churn.json" });
-  expect(imported.status).toBe(200);
-
+  const churnFile = { churn: { file: "churn.json" } };
   const sql = "SELECT file_path, commit_count FROM file_churn";
-  initCodemap(resolveCodemapConfig(benchDir, { autoIndex: false }));
+  initCodemap(
+    resolveCodemapConfig(benchDir, { ...churnFile, autoIndex: false }),
+  );
   const refused = await postTool(port, "query", { sql });
   expect(refused.status).toBe(400);
   expect(refused.json.error).toContain("codemap --full");
 
-  initCodemap(resolveCodemapConfig(benchDir, { autoIndex: true }));
+  initCodemap(resolveCodemapConfig(benchDir, churnFile));
   const churn = await postTool(port, "query", { sql });
   expect(churn.json).toEqual([{ file_path: "src/b.ts", commit_count: 7 }]);
   expect(churn.headers.get("X-Codemap-Auto-Indexed")).toContain(
@@ -2304,55 +2210,6 @@ it("builds the full index for a churn recipe after a scoped lookup", async () =>
 });
 
 describe("http-server — ingest payload confinement (#397)", () => {
-  it.skipIf(!canCreateSymlinks())(
-    "ingest_churn refuses payload paths that escape the project root",
-    async () => {
-      const outside = createOutsidePayload(
-        benchDir,
-        "churn.json",
-        "SECRET-CHURN-BYTES not json",
-      );
-      linkOutside(benchDir, "escalate-churn.json", outside.absPath);
-      try {
-        serverHandle = await startServer();
-        for (const path of [
-          outside.escapePath,
-          outside.absPath,
-          "escalate-churn.json",
-        ]) {
-          const r = await postTool(serverHandle.port, "ingest_churn", { path });
-          expect(r.status).toBe(400);
-          expect(r.json.error).toMatch(/project root/);
-          expect(r.json.error).not.toMatch(/not valid JSON/);
-          expect(r.json.error).not.toContain("SECRET-CHURN-BYTES");
-        }
-        const db = openDb();
-        try {
-          const rows =
-            db
-              .query<{ c: number }>("SELECT COUNT(*) AS c FROM file_churn")
-              .get()?.c ?? 0;
-          expect(rows).toBe(0);
-        } finally {
-          closeDb(db);
-        }
-      } finally {
-        rmSync(outside.dir, { recursive: true, force: true });
-      }
-    },
-  );
-
-  it("ingest_churn parse errors never echo file content", async () => {
-    writeFileSync(join(benchDir, "bad-churn.json"), "SECRET-CHURN-BYTES");
-    serverHandle = await startServer();
-    const r = await postTool(serverHandle.port, "ingest_churn", {
-      path: "bad-churn.json",
-    });
-    expect(r.status).toBe(400);
-    expect(r.json.error).toMatch(/not valid JSON/);
-    expect(r.json.error).not.toContain("SECRET-CHURN-BYTES");
-  });
-
   it.skipIf(!canCreateSymlinks())(
     "ingest_coverage refuses payload paths that escape the project root",
     async () => {

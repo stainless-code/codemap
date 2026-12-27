@@ -61,7 +61,7 @@
     {
       "id": "markers-notes-todo",
       "prompt": "TODO marker in fixture notes markdown",
-      "sql": "SELECT file_path, line_number, kind, content FROM markers WHERE file_path = 'src/notes.md' ORDER BY line_number"
+      "sql": "SELECT file_path, line_number, column_start, column_end, kind, content FROM markers WHERE file_path = 'src/notes.md' ORDER BY line_number"
     },
     {
       "id": "exports-client",
@@ -95,8 +95,8 @@
     },
     {
       "id": "components-no-false-positives",
-      "prompt": "Which components are detected (FormatPrice should not appear)?",
-      "sql": "SELECT name FROM components ORDER BY name"
+      "prompt": "Which components are detected, with their props type and hooks (FormatPrice should not appear)?",
+      "sql": "SELECT name, props_type, hooks_used FROM components ORDER BY name"
     },
     {
       "id": "type-members-client-config",
@@ -453,6 +453,16 @@
       "sql": "SELECT name, re_export_source, re_export_imported_name, is_re_export FROM exports WHERE file_path = 'src/components/shop/index.ts' ORDER BY name, re_export_source"
     },
     {
+      "id": "default-export-local-name",
+      "prompt": "Which local name does `export default ShopButton` pass on?",
+      "sql": "SELECT name, is_default, re_export_imported_name, local_line, local_column FROM exports WHERE file_path = 'src/components/shop/ShopButton.default.ts'"
+    },
+    {
+      "id": "test-suites-smoke",
+      "prompt": "Which suite holds each test of the smoke test file?",
+      "sql": "SELECT t.name, t.kind, p.name AS parent FROM test_suites t LEFT JOIN test_suites p ON p.id = t.parent_suite_id WHERE t.file_path = 'src/__tests__/smoke.test.ts' ORDER BY t.line_start"
+    },
+    {
       "id": "dependencies-from-barrel",
       "prompt": "Re-export edges from the shop barrel file.",
       "sql": "SELECT from_path, to_path FROM dependencies WHERE from_path = 'src/components/shop/index.ts' ORDER BY to_path"
@@ -465,7 +475,7 @@
     {
       "id": "cjs-require-imports",
       "prompt": "CommonJS require() yields an imports row and a dependencies edge.",
-      "sql": "SELECT i.file_path, i.source, i.resolved_path, d.to_path AS dependency_target FROM imports i LEFT JOIN dependencies d ON d.from_path = i.file_path AND d.to_path = i.resolved_path WHERE i.source LIKE '%cjs-helper%' ORDER BY i.file_path"
+      "sql": "SELECT i.file_path, i.source, i.specifiers, i.resolved_path, d.to_path AS dependency_target FROM imports i LEFT JOIN dependencies d ON d.from_path = i.file_path AND d.to_path = i.resolved_path WHERE i.source LIKE '%cjs-helper%' ORDER BY i.file_path"
     },
     {
       "id": "find-by-param-type",
@@ -634,7 +644,7 @@
     {
       "id": "jsx-attributes-product-card",
       "prompt": "JSX attribute substrate on ProductCard",
-      "sql": "SELECT a.name, a.value_kind FROM jsx_attributes a JOIN jsx_elements e ON e.id = a.element_id WHERE e.file_path = 'src/components/shop/ProductCard.tsx' ORDER BY a.name"
+      "sql": "SELECT a.name, a.value_kind, a.value_text FROM jsx_attributes a JOIN jsx_elements e ON e.id = a.element_id WHERE e.file_path = 'src/components/shop/ProductCard.tsx' ORDER BY a.name"
     },
     {
       "id": "meta-fts5-enabled",
@@ -739,7 +749,7 @@
     {
       "id": "calls-method-ping",
       "prompt": "`this.ping()` leads to the method of its class",
-      "sql": "SELECT callee_name, is_method_call, callee_symbol_id, callee_resolution_kind FROM calls WHERE file_path = 'src/bench/method-call-sites.ts' ORDER BY line_start"
+      "sql": "SELECT callee_name, column_start, column_end, is_method_call, callee_symbol_id, callee_resolution_kind FROM calls WHERE file_path = 'src/bench/method-call-sites.ts' ORDER BY line_start"
     },
     {
       "id": "try-catch-rethrow-heuristics",
