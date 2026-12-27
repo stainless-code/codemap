@@ -818,7 +818,7 @@ built_in(path) AS (
       AND name IN (
         'page.tsx', 'page.ts', 'page.jsx', 'page.js',
         'layout.tsx', 'layout.ts', 'layout.jsx', 'layout.js',
-        'route.ts', 'route.js'
+        'route.tsx', 'route.ts', 'route.jsx', 'route.js'
       )
     )
   UNION ALL
