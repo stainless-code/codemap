@@ -29,6 +29,7 @@ export interface Uses {
 
 export interface FoundUses {
   uses: Uses;
+  used_directly_in: Set<string>;
   possible_uses: CallPlace[];
 }
 
@@ -82,6 +83,7 @@ export function readUses<T extends UsedDeclaration>(
           ...new Set(bases.map((base) => `${base.parent_name}.${base.name}`)),
         ],
       },
+      used_directly_in: new Set(),
       possible_uses: [],
     });
   }
@@ -102,7 +104,15 @@ export function readUses<T extends UsedDeclaration>(
       return true;
     });
   for (const use of rows) {
-    const { file_path, line_start } = use;
+    const { symbol_id, file_path, line_start } = use;
+    for (const declaration of usedAs.get(symbol_id)!) {
+      if (
+        declaration.ids.includes(symbol_id) &&
+        !isInside(declaration, file_path, line_start)
+      ) {
+        found.get(declaration)!.used_directly_in.add(file_path);
+      }
+    }
     for (const declaration of firstInFile(use)) {
       const { places, test_files } = found.get(declaration)!.uses;
       if (testFiles.has(file_path)) test_files.push(file_path);
