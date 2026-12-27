@@ -39,11 +39,6 @@ export const MCP_TOOL_ANNOTATIONS = {
     idempotentHint: true,
   },
   context: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
-  validate: {
-    readOnlyHint: true,
-    destructiveHint: false,
-    idempotentHint: true,
-  },
   show: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   snippet: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   impact: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
@@ -82,22 +77,12 @@ export const MCP_TOOL_ANNOTATIONS = {
     destructiveHint: false,
     idempotentHint: false,
   },
-  ingest_churn: {
-    readOnlyHint: false,
-    destructiveHint: false,
-    idempotentHint: false,
-  },
   apply: {
     readOnlyHint: false,
     destructiveHint: true,
     idempotentHint: false,
   },
   apply_rows: {
-    readOnlyHint: false,
-    destructiveHint: true,
-    idempotentHint: false,
-  },
-  apply_diff_input: {
     readOnlyHint: false,
     destructiveHint: true,
     idempotentHint: false,

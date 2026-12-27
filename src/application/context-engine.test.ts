@@ -246,7 +246,7 @@ describe("composeStartHere", () => {
       );
       expect(start.index_summary.file_churn).toBe(0);
       expect(start.churn_hint).toContain("file_churn is empty");
-      expect(start.churn_hint).toContain("ingest_churn");
+      expect(start.churn_hint).toContain('"churn": { "file"');
       expect(start.churn_hint).toContain("churn-complexity");
     });
   });

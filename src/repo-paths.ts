@@ -16,11 +16,6 @@ export interface ProjectPathOpts {
   preserveUnchanged?: boolean;
 }
 
-export interface ResolvedProjectPath {
-  path: string;
-  ambiguous: boolean;
-}
-
 export function findGitTop(projectRoot: string): string | undefined {
   for (let dir = resolve(projectRoot); ; dir = dirname(dir)) {
     if (existsSync(join(dir, ".git"))) return dir;
@@ -67,39 +62,25 @@ function resolvePath(
   prefix: string,
   path: string,
   opts?: ProjectPathOpts,
-): ResolvedProjectPath {
+): string {
   if (isAbsolute(path)) {
     const rel = relativeToRoot(root, path);
     if (opts?.preserveUnchanged && (rel === ".." || rel.startsWith("../"))) {
-      return { path, ambiguous: false };
+      return path;
     }
-    return { path: rel, ambiguous: false };
+    return rel;
   }
   const candidate = normalizePosix(slashify(path));
   const unchanged = opts?.preserveUnchanged ? path : candidate;
-  if (prefix === "") return { path: unchanged, ambiguous: false };
+  if (prefix === "") return unchanged;
   const head = `${prefix}/`;
   if (candidate !== prefix && !candidate.startsWith(head)) {
-    return { path: unchanged, ambiguous: false };
+    return unchanged;
   }
-  const stripped =
-    candidate === prefix ? "" : normalizePosix(candidate.slice(head.length));
-  if (isKnown(root, candidate, opts?.knownPaths)) {
-    return {
-      path: unchanged,
-      ambiguous: stripped !== "" && isKnown(root, stripped, opts?.knownPaths),
-    };
-  }
-  return { path: stripped, ambiguous: false };
-}
-
-export function resolveProjectPath(
-  projectRoot: string,
-  path: string,
-  opts?: ProjectPathOpts,
-): ResolvedProjectPath {
-  const root = resolve(projectRoot);
-  return resolvePath(root, projectRepoPrefix(root), path, opts);
+  if (isKnown(root, candidate, opts?.knownPaths)) return unchanged;
+  return candidate === prefix
+    ? ""
+    : normalizePosix(candidate.slice(head.length));
 }
 
 export function toProjectPath(
@@ -107,7 +88,8 @@ export function toProjectPath(
   path: string,
   opts?: ProjectPathOpts,
 ): string {
-  return resolveProjectPath(projectRoot, path, opts).path;
+  const root = resolve(projectRoot);
+  return resolvePath(root, projectRepoPrefix(root), path, opts);
 }
 
 export function createProjectPathNormalizer(
@@ -120,7 +102,7 @@ export function createProjectPathNormalizer(
   return (path: string): string => {
     const hit = cache.get(path);
     if (hit !== undefined) return hit;
-    const result = resolvePath(root, prefix, path, opts).path;
+    const result = resolvePath(root, prefix, path, opts);
     cache.set(path, result);
     return result;
   };

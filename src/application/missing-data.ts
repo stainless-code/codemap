@@ -77,7 +77,10 @@ export function whyNoBase(sql: string): string | undefined {
 const COMPLETE_CLONE =
   "complete the clone with `git config --unset remote.origin.partialclonefilter` and `git fetch --refetch`, then run `codemap --full`";
 
-export const NO_FILE_LISTS = `This clone lacks the file lists of old commits, so Codemap didn't read the Git history and this answer says nothing about changes. To read it, ${COMPLETE_CLONE}. Or load the history with \`codemap ingest-churn <file>\`.`;
+export const LOAD_HISTORY =
+  'load the history from a JSON file with "churn": { "file": "<path>" } in the Codemap config';
+
+export const NO_FILE_LISTS = `This clone lacks the file lists of old commits, so Codemap didn't read the Git history and this answer says nothing about changes. To read it, ${COMPLETE_CLONE}. Or ${LOAD_HISTORY}.`;
 
 const linesNotMeasured = (reason: string, remedy: string): string =>
   `Added and removed lines are not measured in this answer (null), because ${reason}. Commit counts and dates are not affected. To measure the lines, ${remedy}.`;
@@ -258,12 +261,15 @@ function findUnmatchedEntryFiles(db: CodemapDatabase): string | undefined {
 
 function noHistoryMessage(db: CodemapDatabase): string {
   const churnFile = getChurnFilePath();
-  if (churnFile !== null && !existsSync(churnFile)) {
-    return `The configured churn file ${churnFile} does not exist, and the index has no churn rows, so this answer says nothing about changes. Run Codemap in a Git repository, or load the history with \`codemap ingest-churn <file>\`.`;
+  if (churnFile !== null) {
+    const problem = existsSync(churnFile)
+      ? "gave no rows (run `codemap` to see why)"
+      : "does not exist";
+    return `The configured churn file ${churnFile} ${problem}, so this answer says nothing about changes. Correct or remove "churn.file" in the Codemap config, then ask again.`;
   }
   return indexedDetail(db) === "commits"
     ? NO_FILE_LISTS
-    : "The index has no Git history, so this answer says nothing about changes. Run Codemap in a Git repository, or load the history with `codemap ingest-churn <file>`.";
+    : `The index has no Git history, so this answer says nothing about changes. Run Codemap in a Git repository, or ${LOAD_HISTORY}.`;
 }
 
 function whyNoLines(db: CodemapDatabase): string | undefined {

@@ -176,9 +176,7 @@ wrapper):
   POST /tool/list_baselines
   POST /tool/drop_baseline
   POST /tool/ingest_coverage
-  POST /tool/ingest_churn
   POST /tool/context
-  POST /tool/validate
   POST /tool/show
   POST /tool/snippet
   POST /tool/impact
@@ -189,7 +187,6 @@ wrapper):
   POST /tool/node
   POST /tool/apply
   POST /tool/apply_rows
-  POST /tool/apply_diff_input
   GET  /health                        Liveness probe (auth-exempt).
   GET  /tools                         Tool catalog.
   GET  /resources                     Resource catalog.

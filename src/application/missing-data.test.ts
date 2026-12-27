@@ -429,7 +429,7 @@ describe("include patterns that match nothing", () => {
   });
 });
 
-describe("a churn file that does not exist", () => {
+describe("a churn file that can't be used", () => {
   const project = createProject({ "a.ts": "export function a() {}" });
 
   it("warns on stderr when the churn file cannot be loaded", () => {
@@ -454,9 +454,27 @@ describe("a churn file that does not exist", () => {
     expect(result.stderr).toContain("nope.json");
     expect(result.stderr).toContain("does not exist");
   });
+
+  it("says that the file gave no rows when it can't be read", () => {
+    project.write({ "broken.json": "{" });
+    project.configure({ churn: { file: "broken.json" } });
+    const result = project.run(
+      "query",
+      "--json",
+      "--recipe",
+      "churn-complexity",
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stderr).toContain("broken.json gave no rows");
+  });
 });
 
 describe("features that are on", () => {
+  const FEATURES = {
+    clones: { enabled: true },
+    fts5: true,
+    churn: { file: "churn.json" },
+  };
   const project = createProject(
     {
       "a.ts": "export function a() {}\na();",
@@ -471,12 +489,11 @@ describe("features that are on", () => {
         },
       ]),
     },
-    { clones: { enabled: true }, fts5: true },
+    FEATURES,
   );
   beforeAll(() => {
     expect(project.run("--full").status).toBe(0);
     expect(project.run("ingest-coverage", "lcov.info").status).toBe(0);
-    expect(project.run("ingest-churn", "churn.json").status).toBe(0);
   });
 
   it.each([
@@ -489,8 +506,7 @@ describe("features that are on", () => {
   ])("%p is empty without a message, and its gate passes", (query) => {
     project.configure({
       ...gate(query),
-      clones: { enabled: true },
-      fts5: true,
+      ...FEATURES,
     });
     const {
       recipe,

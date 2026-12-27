@@ -197,25 +197,6 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
     return;
   }
 
-  if (rest[0] === "validate") {
-    const { parseValidateRest, printValidateCmdHelp, runValidateCmd } =
-      await import("./cmd-validate.js");
-    const parsed = parseValidateRest(rest);
-    if (parsed.kind === "help") {
-      printValidateCmdHelp();
-      return;
-    }
-    if (parsed.kind === "error") exitOnParseError(parsed.message);
-    await runValidateCmd({
-      root,
-      configFile,
-      stateDir,
-      paths: parsed.paths,
-      json: parsed.json,
-    });
-    return;
-  }
-
   if (rest[0] === "show") {
     const { parseShowRest, printShowCmdHelp, runShowCmd } =
       await import("./cmd-show.js");
@@ -386,7 +367,6 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       force: parsed.force,
       json: parsed.json,
       rowsPath: parsed.rowsPath,
-      diffInputPath: parsed.diffInputPath,
       untilEmpty: parsed.untilEmpty,
       maxPasses: parsed.maxPasses,
       commitMessage: parsed.commitMessage,
@@ -480,25 +460,6 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       inputPath: parsed.inputPath as string,
       shape: parsed.shape,
       json: parsed.json === true,
-    });
-    return;
-  }
-
-  if (rest[0] === "ingest-churn") {
-    const { parseIngestChurnRest, printIngestChurnCmdHelp, runIngestChurnCmd } =
-      await import("./cmd-ingest-churn.js");
-    const parsed = parseIngestChurnRest(rest);
-    if (parsed.kind === "help") {
-      printIngestChurnCmdHelp();
-      return;
-    }
-    if (parsed.kind === "error") exitOnParseError(parsed.message);
-    await runIngestChurnCmd({
-      root,
-      configFile,
-      stateDir,
-      path: parsed.path,
-      json: parsed.json,
     });
     return;
   }

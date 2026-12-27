@@ -6,7 +6,6 @@ const NOT_COMPARED = new Set([
   "recipe_recency",
   "coverage",
   "file_churn",
-  "file_churn_ingest",
 ]);
 
 const NOT_COMPARED_COLUMNS = new Set([

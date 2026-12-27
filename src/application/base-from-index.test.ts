@@ -42,7 +42,6 @@ const RECORDED = [
   "coverage",
   "recipe_recency",
   "file_churn",
-  "file_churn_ingest",
 ];
 const TIMES_AND_PLACES = [
   "indexed_at",
@@ -256,9 +255,6 @@ describe("the base index made from the index of the project", () => {
     editProjectIndex((db) => {
       db.run("INSERT INTO coverage VALUES ('a.ts', 'a', 1, 50, 1, 2)");
       db.run("INSERT INTO recipe_recency VALUES ('fan-in', 1, 1)");
-      db.run(
-        "INSERT INTO file_churn_ingest VALUES ('a.ts', 9, 9, 9, 9, NULL, NULL, 'now')",
-      );
       upsertQueryBaseline(db, {
         name: "saved",
         recipe_id: null,
