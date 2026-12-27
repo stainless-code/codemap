@@ -44,9 +44,7 @@ export function formatSearchResult(
   const notes = [
     ...describeOthers(sections.filter((one) => !asked.includes(one))),
     ...describeLeftOut(result),
-    ...(hits.some(isInFunction)
-      ? ["Callers: codemap impact <name> --in <file>"]
-      : []),
+    ...(hits.some(isInFunction) ? [describeCallers(hits)] : []),
   ];
   const head =
     result.lines === 0
@@ -68,6 +66,16 @@ const FUNCTION_KINDS = new Set(["function", "getter", "method", "setter"]);
 
 const isInFunction = ({ section, symbol }: SearchHit): boolean =>
   section === "code" && symbol !== null && FUNCTION_KINDS.has(symbol.kind);
+
+function describeCallers(hits: readonly SearchHit[]): string {
+  const callers = "Callers: codemap impact <name> --in <file>";
+  const isBehindAnother = hits.some(
+    ({ symbol }) => symbol?.indexed_as !== undefined && !isOneLine(symbol),
+  );
+  return isBehindAnother
+    ? `${callers}. Of "a > b" take a: b has no entry in the index.`
+    : callers;
+}
 
 const linesInFiles = ({ lines, files }: SearchCount): string =>
   `${count(lines, "line")} in ${count(files, "file")}`;
@@ -226,13 +234,20 @@ function formatHits(
 
 const TEST_NAME_LENGTH = 50;
 
-function describeSymbol({ symbol }: SearchHit) {
-  if (symbol === null || symbol.line_start === symbol.line_end) return {};
-  const { name, inside } = symbol;
+const isOneLine = ({ line_start, line_end }: EnclosingSymbol): boolean =>
+  line_start === line_end;
+
+function describeSymbol({ symbol: innermost }: SearchHit) {
+  const symbol =
+    innermost && isOneLine(innermost) ? innermost.indexed_as : innermost;
+  if (!symbol || isOneLine(symbol)) return {};
+  const { indexed_as } = symbol;
   const range = `${symbol.line_start}-${symbol.line_end}`;
-  const isLong = name.length > TEST_NAME_LENGTH;
-  const title = isLong ? `${name.slice(0, TEST_NAME_LENGTH)}…` : name;
-  const label = isTest(symbol) ? `${symbol.kind} "${title}"` : name;
+  const label =
+    indexed_as === undefined
+      ? nameSymbol(symbol)
+      : `${indexed_as ? nameSymbol(indexed_as) : "<module>"} > ${symbol.name}`;
+  const { inside } = indexed_as ?? symbol;
   return {
     heading: [label, range, inside && `in ${inside}`]
       .filter(Boolean)
@@ -241,8 +256,16 @@ function describeSymbol({ symbol }: SearchHit) {
   };
 }
 
+function nameSymbol(symbol: EnclosingSymbol): string {
+  const { name, kind } = symbol;
+  if (!isTest(symbol)) return name;
+  const isLong = name.length > TEST_NAME_LENGTH;
+  return `${kind} "${isLong ? `${name.slice(0, TEST_NAME_LENGTH)}…` : name}"`;
+}
+
 function isFirstLineOf({ symbol, line_start, cut }: SearchHit): boolean {
   if (symbol?.line_start !== line_start || cut?.column_start) return false;
+  if (symbol.indexed_as !== undefined) return false;
   return symbol.inside === null || isTest(symbol);
 }
 

@@ -3,6 +3,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
+import type { EnclosingSymbol } from "../application/enclosing-symbols";
+import type { SearchHit } from "../application/text-search";
 import {
   deterministicGitEnv,
   initGitRepository,
@@ -224,7 +226,7 @@ test("a regular expression that takes too long for three files is an error", () 
   });
 });
 
-test("impact knows every function that search names", () => {
+test("impact knows every function that search names, or the one it stands behind", () => {
   const root = project({
     "a.ts": `const obj = { nested: { deep() {
   HIT; } } };
@@ -246,9 +248,19 @@ function save() {
 }
 `,
   });
-  const names = placesOf(root, "HIT").map(([, , name]: string[]) => name);
-  expect(names).toEqual(["deep", "Box", "secret", "size", "inner", "save"]);
-  for (const name of names) {
+  const { hits } = JSON.parse(codemap(root, "search", "HIT", "--json").stdout);
+  const symbols: EnclosingSymbol[] = hits.map((hit: SearchHit) => hit.symbol);
+  expect(
+    symbols.map(({ name, indexed_as }) => [name, indexed_as?.name]),
+  ).toEqual([
+    ["deep", undefined],
+    ["Box", undefined],
+    ["secret", undefined],
+    ["size", undefined],
+    ["inner", undefined],
+    ["later", "save"],
+  ]);
+  for (const { name } of symbols.map((one) => one.indexed_as ?? one)) {
     const { stdout } = codemap(root, "impact", name, "--in", "a.ts", "--json");
     expect(JSON.parse(stdout).target).toMatchObject({
       name,

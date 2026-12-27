@@ -101,7 +101,7 @@ export const HITS_DDL = `CREATE TEMP TABLE hits (
   text TEXT NOT NULL, -- the whole line
   section TEXT NOT NULL, -- code, tests or other
   symbol_name TEXT, -- the innermost function, class or test around the line
-  symbol_id INTEGER -- symbols.id, or NULL for a test and in a file that isn't indexed
+  symbol_id INTEGER -- symbols.id, for a function without a row there the id of the one around it, or NULL for a test and in a file that isn't indexed
 ) STRICT`;
 
 let sharedReadonlyDb: CodemapDatabase | undefined;

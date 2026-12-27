@@ -18,6 +18,6 @@ If the shell doesn't know `codemap`, run it as `npx @stainless-code/codemap`, `p
 
 ## When to use something else
 
-- Search the files for text in strings, comments, docs and config. The index holds structure.
+- For the lines that contain a text, your own search is as good. Use `codemap search '<text>'` when you need the function around the hit next, for example for `codemap impact`.
 - Read the file before you change it.
 - An answer can say that something was not looked at. That is not the same as "there is none".

@@ -194,7 +194,7 @@ export const callsExtractor: TierExtractor = {
         );
       },
       "FunctionExpression:exit"(node: VisitorNode<"FunctionExpression:exit">) {
-        if (anonymousExpressions.has(node)) scopes.pop();
+        if (anonymousExpressions.has(node)) scopes.pop(node.id?.name);
       },
       CallExpression(node: VisitorNode<"CallExpression">) {
         recordCall(node, node.callee, node.arguments, false);

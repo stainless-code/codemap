@@ -581,7 +581,7 @@ The code inside of a file in another language: a `<script>` in `.vue` and `.svel
 
 ### `scopes` (table) / scope tracker
 
-Lexical scope graph per [R.11]. Composite PK `(file_path, local_id)` with module scope at `local_id = 0` and nested scopes incrementing. Kinds: `module / function / arrow / class / method / interface / type-alias / namespace / for / catch`. `parent_local_id` walks the chain. Anonymous scopes (callbacks, catch, for, class expressions) get owner*symbol_name=NULL; the tracker (`createScopeTracker`) emits `$anon*<localId>`segments in`scopeStr`so sibling anons don't collide on`calls.caller_scope`. Foundation for bindings resolution.
+Lexical scope graph per [R.11]. Composite PK `(file_path, local_id)` with module scope at `local_id = 0` and nested scopes incrementing. Kinds: `module / function / arrow / class / method / interface / type-alias / namespace / for / catch`. `parent_local_id` walks the chain. Anonymous scopes (callbacks, catch, for, class expressions) get owner*symbol_name=NULL. A function expression with its own name that no variable or member holds has that name in its row, but no symbol, and `calls` treats it as unnamed; the tracker (`createScopeTracker`) emits `$anon*<localId>`segments in`scopeStr`so sibling anons don't collide on`calls.caller_scope`. Foundation for bindings resolution.
 
 ### schema
 
