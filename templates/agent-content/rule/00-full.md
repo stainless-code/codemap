@@ -6,7 +6,7 @@ alwaysApply: true
 
 > **STOP.** Before you call Grep, Glob, SemanticSearch, or Read to answer a **structural** question about **this project** — query the Codemap SQLite index first.
 
-This project is indexed by **Codemap** — a local SQLite database (default **`.codemap/index.db`**) of structure: `files`, `symbols`, `imports`, `exports`, `dependencies`, `calls`, `components`, `markers`, `type_members`, `type_heritage`, `import_specifiers`, `scopes`, `references`, `bindings`, `function_params`, `dynamic_imports`, `jsx_elements`, `jsx_attributes`, `async_calls`, `try_catch`, `decorators`, `runtime_markers`, `test_suites`, `re_export_chains`, `module_cycles`, `file_metrics`, `file_churn` (every index pass or `codemap ingest-churn`), `css_variables`, `css_classes`, `css_keyframes`, `suppressions`, `boundary_rules`, and (after `codemap ingest-coverage <path>`) `coverage`. Full DDL: `codemap query --json "SELECT sql FROM sqlite_schema WHERE type='table'"` or MCP resource `codemap://schema`.
+This project is indexed by **Codemap** — a local SQLite database (default **`.codemap/index.db`**) of structure: `files`, `symbols`, `imports`, `exports`, `dependencies`, `calls`, `components`, `markers`, `type_members`, `type_heritage`, `import_specifiers`, `scopes`, `references`, `bindings`, `function_params`, `dynamic_imports`, `jsx_elements`, `jsx_attributes`, `async_calls`, `try_catch`, `decorators`, `runtime_markers`, `test_suites`, `re_export_chains`, `module_cycles`, `file_metrics`, `file_churn` (every index pass), `css_variables`, `css_classes`, `css_keyframes`, `suppressions`, `boundary_rules`, and (after `codemap ingest-coverage <path>`) `coverage`. Full DDL: `codemap query --json "SELECT sql FROM sqlite_schema WHERE type='table'"` or MCP resource `codemap://schema`.
 
 ## How to query
 
@@ -24,7 +24,7 @@ codemap recipes --json               # canonical list of every bundled + project
 
 **Coverage columns:** `coverage_pct` is measured coverage from `ingest-coverage`; `null` means not measured, never 0%. `symbols-by-crap-score` rows add **`crap_score`** and leave out functions without measured coverage.
 
-**Churn columns:** `churn-complexity` rows add **`churn_complexity_score`** (`weighted_commits × complexity`), **`churn_complexity_score_normalized`**, **`churn_trend`** — distinct from outcome alias **`most-imported`** → `fan-in`. Non-git: `ingest_churn` / `ingest-churn` / `churn.file`.
+**Churn columns:** `churn-complexity` rows add **`churn_complexity_score`** (`weighted_commits × complexity`), **`churn_complexity_score_normalized`**, **`churn_trend`** — distinct from outcome alias **`most-imported`** → `fan-in`. Without Git: `churn.file` in the config.
 
 **Dead-code evidence:** `exported-functions-without-callers` rows carry **`coverage_pct`** (0 = the measured tests never ran it, null = not measured) and **`is_entry_file`** (something loads the file without an import: a framework, or what `entryFiles` in the config names). This recipe and `unimported-exports` add a message when the list is cut, or unsafe because it can name code that is in use (stderr, MCP `@codemap/warning`, HTTP `X-Codemap-Warning`).
 
@@ -76,7 +76,7 @@ If the question matches any of these, use the index instead of grepping:
 | "What's complex and barely tested?"                          | `--recipe symbols-by-crap-score --params min_crap=0,min_complexity=10,max_coverage=50` (needs `ingest-coverage`)                                                         |
 | "What's cognitively complex (nesting-heavy)?"                | `--recipe functions-by-cognitive-complexity` (default `min_score=15`; `--params min_score=20` to tighten)                                                                |
 | "Structurally duplicate function bodies?"                    | `--recipe duplicates` (rename-insensitive `body_hash`; open a body with `snippet`)                                                                                       |
-| "What files churn often AND are complex?"                    | `--recipe churn-complexity` (or `--params by_symbol=true`; non-git: `ingest_churn` / `ingest-churn` / `churn.file`; alias `most-imported` → `fan-in`)                    |
+| "What files churn often AND are complex?"                    | `--recipe churn-complexity` (or `--params by_symbol=true`; without Git: `churn.file` in the config; alias `most-imported` → `fan-in`)                                    |
 
 ## Quick reference queries
 

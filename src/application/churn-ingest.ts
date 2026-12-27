@@ -3,8 +3,7 @@ import { realpathSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
 import {
-  clearDerivedFileChurn,
-  fillIngestedChurnGaps,
+  clearFileChurn,
   getMeta,
   mergeFileChurnForPaths,
   META_CHURN_CONFIG_FINGERPRINT,
@@ -24,9 +23,9 @@ import {
   getProjectRoot,
 } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
+import { loadChurnFile } from "./churn-file";
 import { lacksObjects, readLocalHistory } from "./git-tree";
 import type { LocalHistory } from "./git-tree";
-import { ingestChurnFromConfigPath } from "./ingest-churn-run";
 
 export const DEFAULT_CHURN_HALF_LIFE_DAYS = 90;
 const MIN_COMMITS_FOR_TREND = 4;
@@ -363,32 +362,6 @@ function warnOnce(message: string): void {
   console.error(message);
 }
 
-function tryConfigChurnFallback(
-  db: CodemapDatabase,
-  projectRoot: string,
-  quiet: boolean,
-  finish: (partial: Omit<ChurnIngestResult, "elapsedMs">) => ChurnIngestResult,
-  churnFile: string | null,
-): ChurnIngestResult | null {
-  if (!churnFile) return null;
-  const loaded = ingestChurnFromConfigPath(db, {
-    projectRoot,
-    churnFile,
-  });
-  if (!loaded || !loaded.ok) {
-    warnOnce(
-      `[churn] ${(loaded?.error ?? "config churn.file ingest failed").replace(/\.$/, "")}; no churn rows were loaded from it.`,
-    );
-    return null;
-  }
-  if (!quiet) {
-    console.error(
-      `[churn] file_churn loaded from config churn.file: ${loaded.ingested} files`,
-    );
-  }
-  return finish({ ok: true, rowCount: countFileChurn(db) });
-}
-
 function optionalRuntimeChurnFile(): string | null {
   try {
     return getChurnFilePath();
@@ -547,9 +520,7 @@ function pathsOfNewCommits(
 ): string[] | undefined {
   if (!prevHead) return undefined;
   const sources = db
-    .query<{ source: string }>(
-      "SELECT DISTINCT source FROM file_churn WHERE source <> 'manual'",
-    )
+    .query<{ source: string }>("SELECT DISTINCT source FROM file_churn")
     .all();
   if (sources.length !== 1 || sources[0]?.source !== "git") return undefined;
   if (prevHead === head) return [];
@@ -589,7 +560,6 @@ export function ingestFileChurnFromGit(
     halfLifeDays?: number;
     since?: string | null;
     lines?: boolean;
-    churnFile?: string | null;
     quiet?: boolean;
     scopePaths?: string[];
     head?: GitHead | null;
@@ -604,10 +574,6 @@ export function ingestFileChurnFromGit(
   const since = options.since?.trim() || null;
   const quiet = options.quiet ?? false;
   const scopePaths = options.scopePaths;
-  const churnFile =
-    options.churnFile === undefined
-      ? optionalRuntimeChurnFile()
-      : options.churnFile;
   const mode = options.mode ?? "full";
   const merge = scopePaths !== undefined && scopePaths.length > 0;
 
@@ -628,18 +594,9 @@ export function ingestFileChurnFromGit(
         ? "skipped: not a git repository"
         : `skipped: git unavailable (${probe.detail})`;
     if (!quiet) console.error(`[churn] ${reason}`);
-    const fallback = tryConfigChurnFallback(
-      db,
-      projectRoot,
-      quiet,
-      finish,
-      churnFile,
-    );
-    if (fallback) return fallback;
     if (probe.kind === "not-a-repository" && !merge && mode === "full") {
-      clearDerivedFileChurn(db);
+      clearFileChurn(db);
     }
-    fillIngestedChurnGaps(db);
     return finish({ ok: false, rowCount: countFileChurn(db), reason });
   }
 
@@ -652,7 +609,6 @@ export function ingestFileChurnFromGit(
       .map((r) => r.path),
   );
   if (indexedPaths.size === 0) {
-    fillIngestedChurnGaps(db);
     return finish({ ok: true, rowCount: countFileChurn(db) });
   }
 
@@ -705,15 +661,6 @@ export function ingestFileChurnFromGit(
   if (!log.ok || head === null) {
     const reason = `skipped: git log failed (${log.ok ? "HEAD is gone" : log.stderr})`;
     if (!quiet) console.error(`[churn] ${reason}`);
-    const fallback = tryConfigChurnFallback(
-      db,
-      projectRoot,
-      quiet,
-      finish,
-      churnFile,
-    );
-    if (fallback) return fallback;
-    fillIngestedChurnGaps(db);
     return finish({ ok: false, rowCount: countFileChurn(db), reason });
   }
 
@@ -755,23 +702,20 @@ export function refreshFileChurn(
   const halfLifeDays = options?.halfLifeDays ?? getChurnHalfLifeDays();
   const since = options?.since !== undefined ? options.since : getChurnSince();
 
-  let configChurnFile =
+  const churnFile =
     options?.churnFile === undefined
       ? optionalRuntimeChurnFile()
       : options.churnFile;
   let configFailure: string | null = null;
-  if (configChurnFile) {
-    const loaded = ingestChurnFromConfigPath(db, {
-      projectRoot,
-      churnFile: configChurnFile,
-    });
-    if (!loaded?.ok) {
-      const reason = loaded?.error ?? "config churn.file ingest failed";
+  if (churnFile) {
+    const loaded = loadChurnFile(db, { projectRoot, path: churnFile });
+    if (!loaded.ok) {
+      const reason = loaded.error;
+      const readsGit = mode === "full" && loaded.cause !== "no-indexed-rows";
       warnOnce(
-        `[churn] ${reason.replace(/\.$/, "")}; ${mode === "full" ? "using Git history instead" : "keeping the churn already in the index"}.`,
+        `[churn] ${reason.replace(/\.$/, "")}; ${readsGit ? "using Git history instead" : "keeping the churn already in the index"}.`,
       );
-      if (mode !== "full" || loaded?.cause === "no-indexed-rows") {
-        fillIngestedChurnGaps(db);
+      if (!readsGit) {
         return {
           ok: false,
           rowCount: countFileChurn(db),
@@ -781,11 +725,10 @@ export function refreshFileChurn(
       }
       db.run("DELETE FROM file_churn WHERE source = 'config'");
       configFailure = reason;
-      configChurnFile = null;
     } else {
       if (!quiet) {
         console.error(
-          `[churn] file_churn loaded from config churn.file: ${loaded.ingested} files`,
+          `[churn] file_churn loaded from config churn.file: ${loaded.loaded} files`,
         );
       }
       return {
@@ -849,7 +792,6 @@ export function refreshFileChurn(
     projectRoot,
     halfLifeDays,
     since: since ?? null,
-    churnFile: configChurnFile,
     quiet,
     mode,
     head,

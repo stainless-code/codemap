@@ -1090,69 +1090,6 @@ declare namespace N {
       ["outside", 1],
     ]);
   });
-
-  it("refuses churn ingestion on an older index and preserves its data", async () => {
-    const dbPath = join(projectRoot, ".codemap/index.db");
-    writeFileSync(join(projectRoot, "churn.json"), "[]");
-    {
-      using db = new Database(dbPath);
-      db.run("UPDATE meta SET value = '41' WHERE key = 'schema_version'");
-    }
-
-    const before = (() => {
-      using db = new Database(dbPath, { readonly: true });
-      return {
-        scopes: db
-          .query("SELECT * FROM scopes ORDER BY file_path, local_id")
-          .all(),
-        symbols: db.query("SELECT * FROM symbols ORDER BY id").all(),
-      };
-    })();
-    expect(before.scopes.length).toBeGreaterThan(0);
-    expect(before.symbols.length).toBeGreaterThan(0);
-
-    const ingest = await runCli(["ingest-churn", "churn.json", "--json"], {
-      CODEMAP_ROOT: projectRoot,
-    });
-    expect(ingest.exitCode).toBe(1);
-    expect(ingest.err).toContain("index is from an older build");
-
-    {
-      using db = new Database(dbPath, { readonly: true });
-      expect(
-        db.query("SELECT * FROM scopes ORDER BY file_path, local_id").all(),
-      ).toEqual(before.scopes);
-      expect(db.query("SELECT * FROM symbols ORDER BY id").all()).toEqual(
-        before.symbols,
-      );
-    }
-
-    writeFileSync(
-      join(projectRoot, "src", "namespace.ts"),
-      "namespace Outer {}\n",
-    );
-    const rebuilt = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
-    expect(rebuilt.exitCode).toBe(0);
-    writeFileSync(
-      join(projectRoot, "churn.json"),
-      JSON.stringify([
-        {
-          file_path: "src/namespace.ts",
-          commit_count: 2,
-          weighted_commits: 1,
-          lines_added: 3,
-          lines_removed: 0,
-          last_commit_at: null,
-          churn_trend: null,
-          computed_at: "2026-06-10T00:00:00Z",
-        },
-      ]),
-    );
-    const retried = await runCli(["ingest-churn", "churn.json", "--json"], {
-      CODEMAP_ROOT: projectRoot,
-    });
-    expect(retried.exitCode).toBe(0);
-  });
 });
 
 describe("export identifiers bind in both lookup spaces", () => {

@@ -830,15 +830,14 @@ describe("MCP server — query_recipe tool", () => {
   });
 });
 
-describe("MCP server — audit / context / validate tools", () => {
-  it("lists audit, context, validate in tools/list", async () => {
+describe("MCP server — audit / context tools", () => {
+  it("lists audit and context in tools/list", async () => {
     const { client, server } = await makeClient();
     try {
       const tools = await client.listTools();
       const names = tools.tools.map((t) => t.name);
       expect(names).toContain("audit");
       expect(names).toContain("context");
-      expect(names).toContain("validate");
     } finally {
       await server.close();
     }
@@ -1084,20 +1083,6 @@ describe("MCP server — audit / context / validate tools", () => {
       await server.close();
     }
   });
-
-  it("validate runs without error on the seeded files", async () => {
-    const { client, server } = await makeClient();
-    try {
-      const r = await client.callTool({
-        name: "validate",
-        arguments: { paths: [] },
-      });
-      const json = readJson(r);
-      expect(Array.isArray(json)).toBe(true);
-    } finally {
-      await server.close();
-    }
-  });
 });
 
 describe("MCP server — baseline tools", () => {
@@ -1303,80 +1288,6 @@ describe("MCP server — ingest_coverage tool", () => {
   });
 });
 
-describe("MCP server — ingest_churn tool", () => {
-  it("lists ingest_churn in tools/list", async () => {
-    const { client, server } = await makeClient();
-    try {
-      const tools = await client.listTools();
-      const names = tools.tools.map((t) => t.name);
-      expect(names).toContain("ingest_churn");
-    } finally {
-      await server.close();
-    }
-  });
-
-  it("ingests churn JSON and returns ingest envelope", async () => {
-    const churnDir = join(benchDir, "fixtures");
-    mkdirSync(churnDir);
-    writeFileSync(
-      join(churnDir, "churn.json"),
-      JSON.stringify([
-        {
-          file_path: "src/a.ts",
-          commit_count: 5,
-          weighted_commits: 4,
-          lines_added: 10,
-          lines_removed: 2,
-          last_commit_at: "2026-06-01T00:00:00Z",
-          churn_trend: "stable",
-          computed_at: "2026-06-10T00:00:00Z",
-        },
-      ]),
-    );
-
-    const { client, server } = await makeClient();
-    try {
-      const r = await client.callTool({
-        name: "ingest_churn",
-        arguments: { path: "fixtures/churn.json" },
-      });
-      expect((r as { isError?: boolean }).isError).toBeUndefined();
-      expect(readJson(r)).toMatchObject({
-        ingested: 1,
-        preserved_unindexed: 0,
-        shadowed: 0,
-        dropped_paths: 0,
-      });
-      const db = openDb();
-      try {
-        expect(
-          db.query("SELECT file_path FROM file_churn_ingest").all(),
-        ).toEqual([{ file_path: "src/a.ts" }]);
-      } finally {
-        closeDb(db);
-      }
-    } finally {
-      await server.close();
-    }
-  });
-
-  it("returns isError when path is missing", async () => {
-    const { client, server } = await makeClient();
-    try {
-      const r = await client.callTool({
-        name: "ingest_churn",
-        arguments: { path: "no-such/churn.json" },
-      });
-      expect((r as { isError?: boolean }).isError).toBe(true);
-      expect(readJson(r)).toMatchObject({
-        error: expect.stringContaining("churn file not found"),
-      });
-    } finally {
-      await server.close();
-    }
-  });
-});
-
 describe("MCP server — query baseline compare", () => {
   it("query with missing baseline returns isError", async () => {
     const { client, server } = await makeClient();
@@ -1471,7 +1382,7 @@ function runSkillCli(
   root: string,
   ...args: string[]
 ): {
-  exitCode: number;
+  exitCode: number | null;
   out: string;
   err: string;
 } {
@@ -2760,14 +2671,13 @@ describe("MCP server — apply tools", () => {
     }
   }
 
-  it("lists apply, apply_rows, and apply_diff_input", async () => {
+  it("lists apply and apply_rows", async () => {
     const { client, server } = await makeClient();
     try {
       const tools = await client.listTools();
       const names = tools.tools.map((t) => t.name);
       expect(names).toContain("apply");
       expect(names).toContain("apply_rows");
-      expect(names).toContain("apply_diff_input");
     } finally {
       await server.close();
     }
@@ -2861,72 +2771,6 @@ describe("MCP server — apply tools", () => {
     }
   });
 
-  it("apply_diff_input dry_run parses unified diff text", async () => {
-    seedRenameApplyTarget(benchDir);
-    const { client, server } = await makeClient();
-    try {
-      const r = await client.callTool({
-        name: "apply_diff_input",
-        arguments: {
-          diff_text: `diff --git a/src/rename-target.ts b/src/rename-target.ts
---- a/src/rename-target.ts
-+++ b/src/rename-target.ts
-@@ -1,1 +1,1 @@
--export function runQuery() {}
-+export function runQry() {}
-`,
-          dry_run: true,
-        },
-      });
-      const json = readJson(r);
-      expect(json.mode).toBe("dry-run");
-      expect(json.summary.rows).toBeGreaterThanOrEqual(1);
-    } finally {
-      await server.close();
-    }
-  });
-
-  it("apply_diff_input refuses unsupported hunks and non-diff text without writing", async () => {
-    const path = join(benchDir, "src", "diff-target.ts");
-    const source = "a\nb\n";
-    writeFileSync(path, source, "utf8");
-    const { client, server } = await makeClient();
-    try {
-      const insertion = await client.callTool({
-        name: "apply_diff_input",
-        arguments: {
-          yes: true,
-          diff_text: `--- a/src/diff-target.ts
-+++ b/src/diff-target.ts
-@@ -1,2 +1,3 @@
- a
-+inserted
- b
-`,
-        },
-      });
-      expect(insertion.isError).toBe(true);
-      const insertionText =
-        (insertion.content as { text: string }[])[0]?.text ?? "";
-      expect(insertionText).toContain("src/diff-target.ts");
-      expect(insertionText).toContain("hunk");
-      expect(insertionText).toContain("git apply");
-      expect(readFileSync(path, "utf8")).toBe(source);
-
-      const notDiff = await client.callTool({
-        name: "apply_diff_input",
-        arguments: { dry_run: true, diff_text: "this is not a diff\n" },
-      });
-      expect(notDiff.isError).toBe(true);
-      const notDiffText =
-        (notDiff.content as { text: string }[])[0]?.text ?? "";
-      expect(notDiffText).toContain("unified diff");
-      expect(readFileSync(path, "utf8")).toBe(source);
-    } finally {
-      await server.close();
-    }
-  });
-
   it("apply rejects write without yes (Q6)", async () => {
     seedRenameApplyTarget(benchDir);
     const { client, server } = await makeClient();
@@ -2985,66 +2829,6 @@ it("advertises gate as read-only and idempotent when allowlisted", async () => {
 });
 
 describe("MCP server — ingest payload confinement (#397)", () => {
-  it.skipIf(!canCreateSymlinks())(
-    "ingest_churn refuses payload paths that escape the project root",
-    async () => {
-      const outside = createOutsidePayload(
-        benchDir,
-        "churn.json",
-        "SECRET-CHURN-BYTES not json",
-      );
-      linkOutside(benchDir, "escalate-churn.json", outside.absPath);
-      const { client, server } = await makeClient();
-      try {
-        for (const path of [
-          outside.escapePath,
-          outside.absPath,
-          "escalate-churn.json",
-        ]) {
-          const r = await client.callTool({
-            name: "ingest_churn",
-            arguments: { path },
-          });
-          expect((r as { isError?: boolean }).isError).toBe(true);
-          const body = readJson(r) as { error: string };
-          expect(body.error).toMatch(/project root/);
-          expect(body.error).not.toMatch(/not valid JSON/);
-          expect(body.error).not.toContain("SECRET-CHURN-BYTES");
-        }
-        const db = openDb();
-        try {
-          const rows =
-            db
-              .query<{ c: number }>("SELECT COUNT(*) AS c FROM file_churn")
-              .get()?.c ?? 0;
-          expect(rows).toBe(0);
-        } finally {
-          closeDb(db);
-        }
-      } finally {
-        await server.close();
-        rmSync(outside.dir, { recursive: true, force: true });
-      }
-    },
-  );
-
-  it("ingest_churn parse errors never echo file content", async () => {
-    writeFileSync(join(benchDir, "bad-churn.json"), "SECRET-CHURN-BYTES");
-    const { client, server } = await makeClient();
-    try {
-      const r = await client.callTool({
-        name: "ingest_churn",
-        arguments: { path: "bad-churn.json" },
-      });
-      expect((r as { isError?: boolean }).isError).toBe(true);
-      const body = readJson(r) as { error: string };
-      expect(body.error).toMatch(/not valid JSON/);
-      expect(body.error).not.toContain("SECRET-CHURN-BYTES");
-    } finally {
-      await server.close();
-    }
-  });
-
   it.skipIf(!canCreateSymlinks())(
     "ingest_coverage refuses payload paths that escape the project root",
     async () => {

@@ -3,14 +3,25 @@ import { posix } from "node:path";
 import { packageNameOfSpecifier } from "../own-packages";
 import { isRecord } from "./package-manifests";
 import type { Manifest } from "./package-manifests";
+import {
+  commandPlacesIn,
+  commandPlacesInYaml,
+  isScript,
+  isYamlWithScripts,
+  withoutComments,
+} from "./script-commands";
 
 export type SoughtNames = ReadonlySet<string>;
-export type FirstLineByName = ReadonlyMap<string, number | null>;
+
+export interface FoundName {
+  line: number | null;
+  stands: "in a setting" | "as a command" | "in other text";
+}
+export type FoundNames = ReadonlyMap<string, FoundName>;
 
 const CODE = /\.[cm]?[jt]sx?$/;
-const RUNS_COMMANDS = /^(?:Dockerfile.*|Makefile|.*\.sh)$/i;
 const NO_CONFIG =
-  /(?:\.(?:md|mdx|mdc|txt|lock)|^(?:package-lock|npm-shrinkwrap)\.json|^pnpm-lock\.yaml)$/i;
+  /(?:\.(?:md|mdx|mdc|txt|lock)|^(?:package-lock|npm-shrinkwrap)\.json|^pnpm-(?:lock|workspace)\.yaml|^\.yarnrc\.yml)$/i;
 
 export function isConfigFile(
   path: string,
@@ -22,7 +33,7 @@ export function isConfigFile(
   const folder = posix.dirname(path);
   return (
     folder === "." ||
-    RUNS_COMMANDS.test(name) ||
+    isScript(path) ||
     isConfigName(name) ||
     /(?:^|\/)\./.test(folder) ||
     isIndexed(`${folder}/package.json`)
@@ -55,6 +66,8 @@ const FIELDS_WITHOUT_USE: ReadonlySet<string> = new Set([
   "exports",
   "bin",
   "workspaces",
+  "catalog",
+  "catalogs",
   "publishConfig",
   "dependencies",
   "devDependencies",
@@ -79,13 +92,13 @@ const STRING_OR_KEY = new RegExp(
   "g",
 );
 const CSS_PLUGIN = /@plugin\s+(?:"([^"\n]+)"|'([^'\n]+)')/g;
-const COMMENT = /(?<=^|[ \t])#.*/gm;
 const RUNNER_AND_COMMAND = /^\s*\S+(?:\s+\S+)?/;
 
 const TOOL_IN_FILE_NAME =
   /^\.?([\w-]+?)(?:rc(?:\.\w+)*|[.-]config(?:\.\w+)*|\.(?:json|ya?ml|toml))$/;
 
 export function importedName(name: string): string {
+  if (name === "bun-types") return "bun";
   return name.startsWith("@types/")
     ? name.slice("@types/".length).replace(/^([^_]+)__/, "@$1/")
     : name;
@@ -109,14 +122,23 @@ export function namesInConfigFile(
   path: string,
   text: string,
   sought: SoughtNames,
-): FirstLineByName {
-  const found = new Map<string, number | null>();
+): FoundNames {
+  const found = new Map<string, FoundName>();
   const name = posix.basename(path);
   const tool =
     isConfigName(name) || name.endsWith(".json") ? toolOf(name) : undefined;
   const lineAt = createForwardLineCounter(text);
+  const commandPlaces = isScript(path)
+    ? commandPlacesIn(text)
+    : isYamlWithScripts(path)
+      ? commandPlacesInYaml(text)
+      : undefined;
   for (const { part, start } of partsOf(name, text)) {
-    addNames(found, sought, part, tool, (index) => lineAt(start + index));
+    addNames(found, sought, part, {
+      tool,
+      commandPlaces,
+      lineOf: (index) => lineAt(start + index),
+    });
   }
   const namedAfter = name.startsWith("tsconfig.")
     ? "typescript"
@@ -126,7 +148,7 @@ export function namesInConfigFile(
     sought.has(namedAfter) &&
     !found.has(namedAfter)
   ) {
-    found.set(namedAfter, null);
+    found.set(namedAfter, { line: null, stands: "in a setting" });
   }
   return found;
 }
@@ -134,26 +156,35 @@ export function namesInConfigFile(
 export function namesInManifest(
   { text, fields }: Manifest,
   sought: SoughtNames,
-): FirstLineByName {
-  const found = new Map<string, number | null>();
+): FoundNames {
+  const found = new Map<string, FoundName>();
   for (const [field, value] of Object.entries(fields)) {
     if (FIELDS_WITHOUT_USE.has(field)) continue;
     const lineAt = createForwardLineCounter(text);
     let from = findField(text, field, value);
-    const add = (string: string, part: string, tool?: string): void => {
+    const add = (
+      string: string,
+      part: string,
+      meaning: Pick<Part, "tool" | "commandPlaces">,
+    ): void => {
       const at = text.indexOf(JSON.stringify(string), from);
       if (at !== -1) from = at;
-      addNames(found, sought, part, tool, () =>
-        at === -1 ? null : lineAt(at),
-      );
+      addNames(found, sought, part, {
+        ...meaning,
+        lineOf: () => (at === -1 ? null : lineAt(at)),
+      });
     };
     if (field === "scripts") {
       const scripts = isRecord(value) ? Object.values(value) : [];
-      for (const script of stringsIn(scripts)) add(script, script);
+      for (const script of stringsIn(scripts)) {
+        add(script, script, { commandPlaces: commandPlacesIn(script) });
+      }
       continue;
     }
     for (const string of stringsIn(value)) {
-      add(string, RUNNER_AND_COMMAND.exec(string)?.[0] ?? "", toolOf(field));
+      add(string, RUNNER_AND_COMMAND.exec(string)?.[0] ?? "", {
+        tool: toolOf(field),
+      });
     }
   }
   return found;
@@ -176,21 +207,35 @@ function findField(text: string, field: string, value: unknown): number {
   return 0;
 }
 
+interface Part {
+  tool?: string | undefined;
+  commandPlaces?: ReadonlySet<number> | undefined;
+  lineOf: (index: number) => number | null;
+}
+
 function addNames(
-  found: Map<string, number | null>,
+  found: Map<string, FoundName>,
   sought: SoughtNames,
   part: string,
-  tool: string | undefined,
-  lineOf: (index: number) => number | null,
+  { tool, commandPlaces, lineOf }: Part,
 ): void {
   const add = (name: string, index: number): void => {
-    if (sought.has(name) && !found.has(name)) found.set(name, lineOf(index));
+    if (!sought.has(name)) return;
+    const stands = placeOf(index, commandPlaces);
+    const known = found.get(name)?.stands;
+    if (
+      known === undefined ||
+      (known === "in other text" && stands !== known)
+    ) {
+      found.set(name, { line: lineOf(index), stands });
+    }
   };
   for (const { 0: word, index } of part.matchAll(WORD)) {
     const name = packageNameIn(word);
     if (
       !PACKAGE_OR_SCOPE.test(name) ||
-      part.startsWith("://", index + word.length)
+      part.startsWith("://", index + word.length) ||
+      (commandPlaces !== undefined && isAbsolutePath(part, word, index))
     ) {
       continue;
     }
@@ -199,6 +244,18 @@ function addNames(
     add(`${tool}:${name}`, index);
     if (name.startsWith("@")) add(`${tool}:${name.split("/")[0]}`, index);
   }
+}
+
+function placeOf(
+  index: number,
+  commandPlaces: ReadonlySet<number> | undefined,
+): FoundName["stands"] {
+  if (commandPlaces === undefined) return "in a setting";
+  return commandPlaces.has(index) ? "as a command" : "in other text";
+}
+
+function isAbsolutePath(part: string, word: string, index: number): boolean {
+  return part[index - 1] === "/" && !word.includes("node_modules/");
 }
 
 function packageNameIn(word: string): string {
@@ -227,10 +284,7 @@ function* partsOf(
       yield { part: RUNNER_AND_COMMAND.exec(part)?.[0] ?? "", start };
     }
   } else {
-    yield {
-      part: text.replace(COMMENT, ({ length }) => " ".repeat(length)),
-      start: 0,
-    };
+    yield { part: withoutComments(text), start: 0 };
   }
 }
 

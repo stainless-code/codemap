@@ -86,7 +86,7 @@ describe("the removed --watch of the servers", () => {
       expect(parsed).toMatchObject({ kind: "run", watch: false });
       expect(warn.mock.calls).toEqual([
         [
-          `codemap ${command}: "--watch" has no effect any more. The watcher is on by default. Delete the flag.`,
+          `codemap ${command}: "--watch" has no effect any more. The watcher is on by default, and CODEMAP_WATCH=0 or --no-watch turns it off. Delete the flag.`,
         ],
       ]);
     } finally {

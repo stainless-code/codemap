@@ -27,7 +27,7 @@ import {
   refreshFileChurn,
 } from "./churn-ingest";
 import type { ChurnRefreshMode } from "./churn-ingest";
-import { refreshInstalledCommands } from "./declared-packages";
+import { refreshInstalledPackages } from "./declared-packages";
 import { readGitTree } from "./git-tree";
 import {
   META_COVERAGE_STATE,
@@ -899,7 +899,7 @@ async function refreshIndexTables(
     previous !== undefined &&
     previous.installed !== fingerprint.installed
   ) {
-    refreshInstalledCommands(db, config.root);
+    refreshInstalledPackages(db, config.root);
   }
 
   const churnChanged = previous?.churn !== fingerprint.churn;

@@ -298,7 +298,7 @@ rm -rf "$TMPDIR/nest"
 
 #### Where the index doesn't help
 
-- **Full-text search by default** — the normal index does not store source text. Use grep/read for raw body searches, or opt in to FTS5 (`--with-fts` / `fts5: true`) when you need body matches joinable with structural tables.
+- **Full-text search by default** — the normal index does not store source text. Use `codemap search` for a text, or opt in to FTS5 (`--with-fts` / `fts5: true`) when you need body matches joinable with structural tables.
 - **Questions about code logic** — the index captures structure (names, types, locations), not semantics (what the code does)
 
 ### Fixtures
@@ -432,4 +432,4 @@ Exploratory runs on the **codemap repo** index (not `fixtures/minimal`) — four
 
 **Tier B (local tree, not in default CI):** `bun run test:golden:external` (or `bun scripts/query-golden.ts --corpus external`) indexes **`CODEMAP_ROOT`** or **`--root`**, loads `fixtures/golden/scenarios.external.json` if present else [scenarios.external.example.json](../fixtures/golden/scenarios.external.example.json), and writes/compares goldens under `fixtures/golden/external/` (gitignored). Use **`match`** in scenarios for subset checks (`minRows`, `everyRowContains`); use **`budgetMs`** with optional **`--strict-budget`** for perf warnings. Do not commit proprietary paths or goldens from private apps.
 
-Scenario titles in the [benchmark scenarios table](#scenarios) describe latency fixtures; **agent-eval probes** are separate — [`scripts/agent-eval/scenarios.json`](../scripts/agent-eval/scenarios.json) (coverage rules in [testing-coverage.md](./testing-coverage.md)). **Indexed row counts** on the fixture are stable for a given schema. A larger second fixture is optional — see [roadmap.md](./roadmap.md).
+**Agent-eval probes** are in [`scripts/agent-eval/scenarios.json`](../scripts/agent-eval/scenarios.json) (coverage rules in [testing-coverage.md](./testing-coverage.md)). **Indexed row counts** on the fixture are stable for a given schema. A larger second fixture is optional — see [roadmap.md](./roadmap.md).

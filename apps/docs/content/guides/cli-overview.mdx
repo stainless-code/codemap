@@ -7,6 +7,7 @@ search:
   keywords: ["commands", "cli", "query"]
 related:
   - /guides/getting-started
+  - /guides/search
   - /reference/cli
   - /guides/apply
 ---
@@ -19,7 +20,6 @@ Index the tree once per session, then ask structural questions with SQL or a rec
 codemap                         # incremental
 codemap --full                  # full rebuild
 codemap --files src/a.ts src/b.tsx   # targeted re-index after edits
-codemap validate --json         # stale / missing / unindexed / rejected
 ```
 
 State lives under `.codemap/` by default (`--state-dir` / `CODEMAP_STATE_DIR` overrides).
@@ -51,6 +51,15 @@ codemap least-covered --json          # → exports-by-coverage
 codemap boundaries --format sarif     # → rule-violations --params kind=boundary
 ```
 
+## Search for a text
+
+```bash
+codemap search 'Cannot read'          # every line with it, and the function it is in
+codemap search localStorage --only code --in packages/core
+```
+
+Reads the files themselves, also `.env` or `.html`, and needs no index: [Search for a text](/guides/search).
+
 ## Lookups & graphs
 
 ```bash
@@ -71,7 +80,6 @@ codemap node handleQuery
 codemap apply rename-preview --params old=foo,new=bar --dry-run
 codemap rename foo bar --kind function --dry-run
 codemap ingest-coverage coverage/coverage-final.json
-codemap ingest-churn churn.json
 ```
 
 Full workflows: [Apply](/guides/apply) · [Coverage & churn](/guides/coverage-churn).

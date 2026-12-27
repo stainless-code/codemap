@@ -1,4 +1,4 @@
-import { isAddedWithoutUseOutside } from "./change-facts";
+import { isAddedWithoutUseOutside, withMethods } from "./change-facts";
 import type { ChangeFacts, DeclarationFacts, Measured } from "./change-facts";
 import { isRemoved } from "./change-packages";
 import type { ChangedPackage, PackageFileChange } from "./change-packages";
@@ -24,7 +24,7 @@ const CLASS_MEMBER_KINDS: ReadonlySet<string> = new Set([
 export function renderChangeFacts(facts: ChangeFacts): string {
   const { base, declarations, list, left_out } = facts;
   const removed = facts.removed_without_use_outside;
-  const total = list.length + left_out;
+  const total = withMethods(list).length + left_out;
   const groups = Map.groupBy(list, (listed) =>
     isAddedWithoutUseOutside(listed, listed.used_in) ? "short" : "full",
   );
@@ -46,21 +46,20 @@ export function renderChangeFacts(facts: ChangeFacts): string {
         .join(
           ", ",
         )}. Order: files outside this change that use it, then difference in lines. (%): functions outside of tests with a smaller value.`,
-      listOf((groups.get("full") ?? []).map(describeDeclaration)),
+      listOf(
+        (groups.get("full") ?? []).map(withMethodLines(describeDeclaration)),
+      ),
     );
   }
   if (short.length > 0) {
     sections.push(
       "### Added, no use outside this change found except in tests, no package entry exports it",
-      listOf(short.map(describeAdded)),
+      listOf(short.map(withMethodLines(describeAdded))),
     );
   }
   if (removed.length > 0) {
     sections.push(
-      `Removed, and no file outside this change used or imported them, tests included: ${firstOf(
-        removed.map(({ name }) => name),
-        NAMES_LISTED,
-      )}.`,
+      `Removed, and no file outside this change used or imported them, tests included: ${describeRemoved(removed)}.`,
     );
   }
   if (left_out > 0) {
@@ -76,6 +75,21 @@ export function renderChangeFacts(facts: ChangeFacts): string {
     ],
     COMMAND,
   );
+}
+
+function describeRemoved(
+  removed: ChangeFacts["removed_without_use_outside"],
+): string {
+  const shown = removed
+    .slice(0, NAMES_LISTED)
+    .map(({ name, methods = [] }) =>
+      methods.length === 0
+        ? code(name)
+        : `${code(name)} (${plural(methods.length, "method")})`,
+    )
+    .join(", ");
+  const rest = removed.length - NAMES_LISTED;
+  return rest > 0 ? `${shown} +${rest}` : shown;
 }
 
 const listOf = (lines: string[]): CommentRows => ({
@@ -282,11 +296,12 @@ function firstLines(lines: readonly string[], what: string): string[] {
 }
 
 function describeDeclaration(facts: DeclarationFacts): string {
-  const { change, name, kind, moved_from } = facts;
+  const { change, name, kind, moved_from, renamed_from } = facts;
   const { kind_before } = facts;
   const what = [
     change === "moved" ? "" : change,
     moved_from === null ? "" : `moved from ${code(moved_from)}`,
+    renamed_from === null ? "" : `renamed from ${code(renamed_from)}`,
     kind_before === null || kind_before === kind ? "" : `was a ${kind_before}`,
     facts.signature_changed ? "other signature" : "",
     facts.export === "added" && change !== "added" ? "now exported" : "",
@@ -307,12 +322,26 @@ function describeDeclaration(facts: DeclarationFacts): string {
     .join("; ")}`;
 }
 
+const withMethodLines =
+  (describe: (facts: DeclarationFacts) => string) =>
+  (facts: DeclarationFacts): string => {
+    const { methods = [] } = facts;
+    if (methods.length === 0) return describe(facts);
+    const shown = methods.filter(hasComplexity).slice(0, LISTED);
+    const rest = shown.length < methods.length ? ", the most complex" : "";
+    return [
+      `${describe(facts)}; ${plural(methods.length, "method")}${shown.length === 0 ? "" : `${rest}:`}`,
+      ...shown.map((method) => `  - ${describePlaceAndSize(method)}`),
+    ].join("\n");
+  };
+
+const describePlaceAndSize = (facts: DeclarationFacts): string =>
+  `${code(facts.name)} ${facts.kind} ${code(placeOf(facts))}, ${describeSize(facts)}`;
+
 function describeAdded(facts: DeclarationFacts): string {
-  const { name, kind, lines, used_in } = facts;
-  const tests = used_in.test_files.length;
+  const tests = facts.used_in.test_files.length;
   return `- ${[
-    `${code(name)} ${kind} ${code(placeOf(facts))}`,
-    describeMeasured("lines", lines, "", `${lines.now}`),
+    describePlaceAndSize(facts),
     ...(tests > 0 ? [`used in ${plural(tests, "test file")}`] : []),
     ...describePossibleUses(facts),
   ].join(", ")}`;
@@ -353,12 +382,16 @@ function describePossibleUses({
   ];
 }
 
+const hasComplexity = ({
+  cognitive_complexity: { base, now },
+}: DeclarationFacts): boolean => (base ?? 0) > 0 || (now ?? 0) > 0;
+
 function describeSize(facts: DeclarationFacts): string {
   const { name, lines, cognitive_complexity: complexity } = facts;
   const parts = [
     describeMeasured("lines", lines, `${lines.base}`, `${lines.now}`),
   ];
-  if ((complexity.base ?? 0) > 0 || (complexity.now ?? 0) > 0) {
+  if (hasComplexity(facts)) {
     const { base_function, now_function } = complexity;
     const inFunction = (value: number | null, local: string | null): string =>
       local === null || local === name

@@ -895,11 +895,10 @@ Flags:
                           cache, no .gitignore / config reconciliation, no baselines,
                           no recipe recency. Same schema and recipes as a normal run,
                           so rows match for everything the index pipeline rebuilds
-                          from source and git history; rows ingested out of band
-                          (\`codemap ingest-churn\`, \`codemap ingest-coverage\`) are
-                          absent, so coverage recipes report no measured
-                          coverage (e.g. \`exports-by-coverage\` lists
-                          nothing).
+                          from source and git history; rows written by
+                          \`codemap ingest-coverage\` are absent, so coverage
+                          recipes report no measured coverage (e.g.
+                          \`exports-by-coverage\` lists nothing).
                           Never reads the persistent index. A recipe that needs
                           only some files indexes just those; every other query
                           indexes the whole project in memory. Reports the work on

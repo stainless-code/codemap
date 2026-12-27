@@ -85,7 +85,7 @@ const cliEntry = join(import.meta.dir, "../index.ts");
 const repoRoot = join(import.meta.dir, "../..");
 
 function runCli(...args: string[]): {
-  exitCode: number;
+  exitCode: number | null;
   out: string;
   err: string;
 } {

@@ -41,7 +41,7 @@ Shorthand keeps its key: `{ size }` becomes `{ size: count }`, and `const { size
 
 Some uses are not renamed: dynamic imports, `require`, test mocks, members behind a nested namespace (`z.core.fn`), `L!.fn()`, `declare module` blocks and types in JSDoc. The output lists them by file and line (`skipped_uses` with `--json`), so you can check them by hand. Strings, other comments and `obj[name]` are not checked.
 
-The rename stops with an error and changes nothing when the new name is not valid or already used there, when the old name or file is unknown, when the definition file has a syntax error, and for class members, because codemap can't find every `obj.method()` call. `codemap apply --rows` and `--diff-input` write exactly the rows they get, without these checks.
+The rename stops with an error and changes nothing when the new name is not valid or already used there, when the old name or file is unknown, when the definition file has a syntax error, and for class members, because codemap can't find every `obj.method()` call. `codemap apply --rows` writes exactly the rows it gets, without these checks.
 
 ```bash
 codemap rename usePermissions useAccess --kind function --dry-run
@@ -49,22 +49,19 @@ codemap rename helper worker --define-in lib/helper.ts --yes
 codemap rename --params old=foo,new=bar,define_in=lib/a.ts --dry-run
 ```
 
-## Rows and unified diffs
+## Rows
 
 Skip the recipe when you already have rows (agent / codemod / audit `added`):
 
 ```bash
 codemap query --recipe unused-imports --json > rows.json
 codemap apply --rows rows.json --dry-run
-codemap apply --rows - --yes < rows.json
-
-codemap apply --diff-input edits.patch --dry-run
-codemap apply --diff-input edits.patch --yes --commit "chore: drop stale imports"
+codemap apply --rows - --yes --commit "chore: drop stale imports" < rows.json
 ```
 
-`--rows` requires a non-empty JSON array of valid rows; missing fields, `line_start: 0`, or an empty `before_pattern` are refused instead of skipped, and CLI errors name the field. A gate row (or `query --surface` row) can be passed directly: its `signal_id` / `evidence_hash` are checked against the current index. An evidence-anchored `{row, evidence_hash}` wrapper must include `evidence_hash`; without it the row is refused rather than dropped. Both `--rows` and `--diff-input` input files must be valid UTF-8 and are decoded fatally.
+`--rows` requires a non-empty JSON array of valid rows; missing fields, `line_start: 0`, or an empty `before_pattern` are refused instead of skipped, and CLI errors name the field. A gate row (or `query --surface` row) can be passed directly: its `signal_id` / `evidence_hash` are checked against the current index. An evidence-anchored `{row, evidence_hash}` wrapper must include `evidence_hash`; without it the row is refused rather than dropped.
 
-`--diff-input` applies only existing-line replacements where every changed block has the same number of removed and added lines, matching context, unchanged line endings, and the same final-newline state. Context and overlap checks run in hunk order against the evolving file; hunks without the context `git apply` requires are refused. Text before the first file is ignored (so `git show` and `git format-patch` output works), a blank line inside a hunk is an empty context line, and the `-- ` format-patch signature is allowed. A line starting with `+`, `-` or space after a complete hunk, or a malformed `@@` header, is refused instead of dropped. Replacing a blank line is refused because `before_pattern` cannot be empty. Several hunks and files work, including CRLF files and quoted paths with spaces or non-ASCII characters. Insertions, deletions, newline changes, new or deleted or renamed files, mode changes, binary diffs, and text that is not a unified diff are refused before any file is written. Hunk refusals name the file, hunk and a `git apply` hint; file-level refusals name the file, and non-diff input is refused without a file.
+For a patch, use `git apply edits.patch` (`--check` only validates). The next question to Codemap updates the index. The output of `--format diff` has no context lines, so it needs `git apply --unidiff-zero`.
 
 ## Path and content checks
 
@@ -73,10 +70,10 @@ outside the project, including through a symlinked directory. Any conflict
 stops the batch before it writes files.
 
 Files that are not valid UTF-8 are refused for every apply mode, including
-`rename` and `--diff-input`, with a `file is not valid UTF-8` conflict naming the
-path; the whole batch stays untouched. A UTF-8 file with a byte order mark keeps
-it. `--rows` and `--diff-input` input files must themselves be valid UTF-8; a
-non-UTF-8 input is refused before parsing, naming the path.
+`rename`, with a `file is not valid UTF-8` conflict naming the path; the whole
+batch stays untouched. A UTF-8 file with a byte order mark keeps it. The input
+of `--rows` must itself be valid UTF-8; otherwise it is refused before parsing,
+naming the path.
 
 Apply compares the current file with its indexed SHA-256 hash when available.
 A change anywhere in the file can trigger a conflict, even if the line being
@@ -85,8 +82,8 @@ happens.
 
 For saved rows, include an optional `if_hash` with the SHA-256 hex digest of
 the file contents when you computed the row. That digest takes precedence
-over the index and still protects the row after a reindex. Unified diffs and
-rows without a digest use line validation for unindexed files.
+over the index and still protects the row after a reindex. Rows without a digest
+use line validation for unindexed files.
 
 A row that carries `column_start` must use a non-negative integer. Any other
 present value is refused with an `invalid column_start` conflict before
@@ -148,6 +145,5 @@ codemap apply rename-preview \
 | --------------------------- | ------------------- |
 | `codemap apply <recipe>`    | `apply`             |
 | `codemap apply --rows …`    | `apply_rows`        |
-| `codemap apply --diff-input`| `apply_diff_input`  |
 
 Writes still need `yes: true`. Non-`auto_fixable` recipes need `force: true`. Full tool table: [MCP](/reference/mcp).

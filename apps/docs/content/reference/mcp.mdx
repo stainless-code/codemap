@@ -22,7 +22,6 @@ More when it is needed:
 | Tool                | Role                                                                 |
 | ------------------- | -------------------------------------------------------------------- |
 | `context`           | Session bootstrap — freshness, hubs, recipe cards, optional map      |
-| `validate`          | Per-file staleness                                                   |
 | `query`             | Ad-hoc SQL                                                           |
 | `query_batch`       | N statements / one round-trip                                        |
 | `query_recipe`      | Named recipe by id; `position` and `base` add [context](/recipes#numbers-with-context) |
@@ -42,10 +41,8 @@ More when it is needed:
 | `list_baselines`    | Saved baselines                                                      |
 | `drop_baseline`     | Delete a baseline by name                                            |
 | `ingest_coverage`   | Load Istanbul / LCOV / V8 coverage                                   |
-| `ingest_churn`      | Load precomputed `file_churn` JSON                                   |
 | `apply`             | Apply a recipe’s diff rows (`yes: true` for writes)                  |
 | `apply_rows`        | Apply pre-built rows                                                 |
-| `apply_diff_input`  | Apply unified diff text                                              |
 
 ## Goal → tool (summary)
 
@@ -62,9 +59,9 @@ More when it is needed:
 | Drift vs baseline / base     | `audit`                      | —                                    |
 | Cite and check findings      | `decision_surface` / `verify` | —                                   |
 | Save / list / drop baseline  | `save_baseline` / `list_baselines` / `drop_baseline` | —              |
-| Freshness / bootstrap        | `context` / `validate`       | —                                    |
-| Coverage / churn ingest      | `ingest_coverage` / `ingest_churn` | —                              |
-| Apply recipe / rows / diff   | `apply` / `apply_rows` / `apply_diff_input` | — (writes need `yes: true`) |
+| Freshness / bootstrap        | `context`                    | —                                    |
+| Coverage ingest              | `ingest_coverage`            | —                              |
+| Apply recipe / rows          | `apply` / `apply_rows`       | — (writes need `yes: true`) |
 
 A tool refuses an argument that it doesn't have, over MCP and HTTP. The error names the argument and the ones the tool has. Parameters of a recipe go into `params`: `{"recipe": "files-largest", "params": {"row_limit": -1}}`.
 

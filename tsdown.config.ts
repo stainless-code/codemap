@@ -10,6 +10,7 @@ export default defineConfig({
     "memory-sampler-worker": "src/memory-sampler-worker.ts",
     "parse-worker-node": "src/parse-worker-node.ts",
     "parse-worker": "src/parse-worker.ts",
+    "text-search-child": "src/text-search-child.ts",
   },
   outDir,
   format: "esm",

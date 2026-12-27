@@ -1,0 +1,208 @@
+{
+  "repositories": {
+    "excalidraw": {
+      "url": "https://github.com/excalidraw/excalidraw",
+      "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c"
+    },
+    "nest": {
+      "url": "https://github.com/nestjs/nest",
+      "commit": "ae947f4d266fce1cc198a70fb145b73a69748d55"
+    }
+  },
+  "questions": [
+    {
+      "repository": "excalidraw",
+      "question": "Where does the message come from?",
+      "text": "Couldn't connect to the collab server",
+      "lines": 1,
+      "files": 1,
+      "key": ["packages/excalidraw/locales/en.json:316"]
+    },
+    {
+      "repository": "excalidraw",
+      "question": "Where is the translation key used?",
+      "text": "couldNotLoadInvalidFile",
+      "lines": 59,
+      "files": 58,
+      "key": [
+        "packages/excalidraw/components/App.tsx:10942",
+        "packages/excalidraw/components/App.tsx:11089",
+        "packages/excalidraw/locales/en.json:289"
+      ]
+    },
+    {
+      "repository": "excalidraw",
+      "question": "What reads the variable, where is it set?",
+      "text": "VITE_APP_WS_SERVER_URL",
+      "lines": 5,
+      "files": 5,
+      "key": [
+        "excalidraw-app/collab/Collab.tsx:663",
+        ".env.development:10",
+        ".env.production:15"
+      ]
+    },
+    {
+      "repository": "excalidraw",
+      "question": "Who touches the storage key?",
+      "text": "excalidraw-theme",
+      "lines": 3,
+      "files": 3,
+      "key": [
+        "excalidraw-app/app_constants.ts:54",
+        "excalidraw-app/index.html:72",
+        ".github/assets/banner/render.mjs:31"
+      ]
+    },
+    {
+      "repository": "excalidraw",
+      "question": "Where is the CSS class used?",
+      "text": "library-menu-items-container__search",
+      "lines": 2,
+      "files": 2,
+      "key": [
+        "packages/excalidraw/components/LibraryMenuItems.tsx:401",
+        "packages/excalidraw/tests/library.test.tsx:275"
+      ]
+    },
+    {
+      "repository": "excalidraw",
+      "question": "Where does the 5 minute limit come from?",
+      "text": "\\b300_?000\\b",
+      "regex": true,
+      "lines": 1,
+      "files": 1,
+      "key": ["excalidraw-app/collab/reconnectPacing.ts:13"]
+    },
+    {
+      "repository": "excalidraw",
+      "question": "Which code shows the text toolBar.freedraw?",
+      "text": "toolBar.${",
+      "lines": 5,
+      "files": 4,
+      "key": [
+        "packages/excalidraw/components/CommandPalette/CommandPalette.tsx:598",
+        "packages/excalidraw/components/MobileToolbar.tsx:90",
+        "packages/excalidraw/components/MobileToolbar.tsx:98"
+      ]
+    },
+    {
+      "repository": "excalidraw",
+      "question": "Where do comments speak of a race condition?",
+      "text": "race condition",
+      "lines": 8,
+      "files": 6,
+      "key": [
+        "packages/excalidraw/data/library.ts:355",
+        "packages/excalidraw/data/library.ts:633",
+        "packages/excalidraw/data/library.ts:635"
+      ]
+    },
+    {
+      "repository": "excalidraw",
+      "question": "Where is debounce called?",
+      "text": "\\bdebounce\\(",
+      "regex": true,
+      "lines": 10,
+      "files": 9,
+      "key": ["excalidraw-app/data/LocalData.ts:125"]
+    },
+    {
+      "repository": "excalidraw",
+      "question": "Where does the word element occur?",
+      "text": "element",
+      "lines": 18308,
+      "files": 534,
+      "key": []
+    },
+    {
+      "repository": "excalidraw",
+      "question": "What touches localStorage?",
+      "text": "localStorage",
+      "lines": 175,
+      "files": 103,
+      "key": ["excalidraw-app/useHandleAppTheme.ts:14"]
+    },
+    {
+      "repository": "excalidraw",
+      "question": "Is there something called collab_mode?",
+      "text": "collab_mode",
+      "lines": 0,
+      "files": 0,
+      "key": []
+    },
+    {
+      "repository": "nest",
+      "question": "Where is the error thrown?",
+      "text": "Nest can't resolve dependencies",
+      "lines": 16,
+      "files": 4,
+      "key": ["packages/core/errors/messages.ts:119"]
+    },
+    {
+      "repository": "nest",
+      "question": "What answers Cannot GET /foo?",
+      "text": "Cannot ${",
+      "lines": 4,
+      "files": 3,
+      "key": [
+        "packages/core/router/router-explorer.ts:442",
+        "packages/core/router/routes-resolver.ts:162",
+        "packages/platform-node/adapters/node-adapter.ts:714",
+        "packages/platform-node/adapters/node-adapter.ts:1045"
+      ]
+    },
+    {
+      "repository": "nest",
+      "question": "What does the variable do?",
+      "text": "NEST_DEBUG",
+      "lines": 1,
+      "files": 1,
+      "key": ["packages/core/injector/helpers/is-debug-mode.util.ts:2"]
+    },
+    {
+      "repository": "nest",
+      "question": "Where is the route used?",
+      "text": "'/health'",
+      "lines": 25,
+      "files": 9,
+      "key": []
+    },
+    {
+      "repository": "nest",
+      "question": "Which TODOs are open?",
+      "text": "TODO",
+      "lines": 6,
+      "files": 4,
+      "key": ["tools/gulp/tasks/samples.ts:140"]
+    },
+    {
+      "repository": "nest",
+      "question": "Where is X-Powered-By switched off?",
+      "text": "x-?powered-?by",
+      "regex": true,
+      "ignore_case": true,
+      "lines": 33,
+      "files": 9,
+      "key": ["packages/core/nest-application.ts:485"]
+    },
+    {
+      "repository": "nest",
+      "question": "Where is autoFlushLogs handled?",
+      "text": "autoflushlogs",
+      "ignore_case": true,
+      "lines": 27,
+      "files": 9,
+      "key": []
+    },
+    {
+      "repository": "nest",
+      "question": "Where is it used, without REQUEST_PATTERN_METADATA?",
+      "text": "PATTERN_METADATA",
+      "whole_word": true,
+      "lines": 44,
+      "files": 6,
+      "key": ["packages/microservices/listener-metadata-explorer.ts:64"]
+    }
+  ]
+}

@@ -67,7 +67,7 @@ const places = (rows: Row[], finding: string) =>
     );
 
 describe("declared_packages", () => {
-  it("holds each field of each package.json, with the installed commands", () => {
+  it("holds each field of each package.json, with what is installed", () => {
     const { query } = createProject({
       "package.json": manifest({
         dependencies: { react: "npm:preact@10", "@scope/cli": "catalog:" },
@@ -94,16 +94,16 @@ describe("declared_packages", () => {
       "SELECT * FROM declared_packages ORDER BY declared_in, package, kind",
     );
     expect(lines(rows)).toEqual([
-      "apps/web/package.json | react | peerDependencies | * | react | null | []",
-      'apps/web/package.json | typescript | dependencies | workspace:* | typescript | null | ["tsc4"]',
-      'apps/web/package.json | typescript | peerDependencies | >=4 | typescript | null | ["tsc4"]',
-      'package.json | @scope/cli | dependencies | catalog: | @scope/cli | null | ["cli"]',
-      "package.json | @types/babel__core | devDependencies | 7 | @babel/core | null | null",
-      "package.json | @typescript-eslint/eslint-plugin | devDependencies | 8 | @typescript-eslint/eslint-plugin | eslint:@typescript-eslint | null",
-      "package.json | eslint-plugin-react | devDependencies | 7 | eslint-plugin-react | eslint:react | null",
-      "package.json | fsevents | optionalDependencies | 2 | fsevents | null | null",
-      "package.json | react | dependencies | npm:preact@10 | react | null | []",
-      'package.json | typescript | devDependencies | ^5 | typescript | null | ["tsc","tsserver"]',
+      "apps/web/package.json | react | peerDependencies | * | react | null | [] | []",
+      'apps/web/package.json | typescript | dependencies | workspace:* | typescript | null | ["tsc4"] | []',
+      'apps/web/package.json | typescript | peerDependencies | >=4 | typescript | null | ["tsc4"] | []',
+      'package.json | @scope/cli | dependencies | catalog: | @scope/cli | null | ["cli"] | []',
+      "package.json | @types/babel__core | devDependencies | 7 | @babel/core | null | null | null",
+      "package.json | @typescript-eslint/eslint-plugin | devDependencies | 8 | @typescript-eslint/eslint-plugin | eslint:@typescript-eslint | null | null",
+      "package.json | eslint-plugin-react | devDependencies | 7 | eslint-plugin-react | eslint:react | null | null",
+      "package.json | fsevents | optionalDependencies | 2 | fsevents | null | null | null",
+      "package.json | react | dependencies | npm:preact@10 | react | null | [] | []",
+      'package.json | typescript | devDependencies | ^5 | typescript | null | ["tsc","tsserver"] | []',
     ]);
   });
 });
@@ -221,6 +221,87 @@ describe("package_mentions", () => {
   });
 });
 
+describe("words in scripts", () => {
+  const mentionsOf = (files: Record<string, string>) =>
+    lines(
+      createProject({
+        "package.json": manifest({
+          devDependencies: versions(
+            "add",
+            "eslint",
+            "remark-cli",
+            "tmp",
+            "tsx",
+            "typescript",
+          ),
+        }),
+        ...installed({
+          add: undefined,
+          eslint: "e.js",
+          "remark-cli": { remark: "r.js" },
+          tmp: undefined,
+          tsx: "t.js",
+          typescript: { tsc: "t.js" },
+        }),
+        ...files,
+      }).query(
+        "SELECT line_number, word, is_possible FROM package_mentions WHERE file_path != 'package.json' ORDER BY 1, 2",
+      ).rows,
+    );
+
+  it("count where a command stands, and are possible mentions elsewhere", () => {
+    expect(
+      mentionsOf({
+        Dockerfile: `FROM node
+RUN apk add --no-cache curl && \\
+  pnpm --filter web exec tsc -b
+COPY . /tmp/x
+RUN node --import=tsx a.ts
+CMD ["remark", "."]
+RUN echo "eslint found nothing"
+RUN gh pr list --base "main" --state eslint
+`,
+      }),
+    ).toEqual([
+      "2 | add | 1",
+      "3 | tsc | 0",
+      "5 | tsx | 1",
+      "6 | remark | 0",
+      "7 | eslint | 1",
+    ]);
+  });
+
+  it.each([
+    "eslint .",
+    "NODE_ENV=test npx --yes eslint@9 .",
+    "cd app; ./node_modules/.bin/eslint .",
+    'concurrently "vite" "eslint --watch"',
+    "dotenv -e .env -- eslint .",
+    "if ! eslint .; then exit 1; fi",
+    "nohup eslint .",
+    "timeout 60 eslint .",
+    "echo eslint\nFILES=$(eslint --list)",
+  ])("find the command in %j", (script) => {
+    const [mention] = mentionsOf({ "check.sh": script });
+    expect(mention).toEndWith("| eslint | 0");
+  });
+
+  it("count in the scripts of a workflow, and not in its settings", () => {
+    expect(
+      mentionsOf({
+        ".github/workflows/ci.yml": `jobs:
+  eslint:
+    steps:
+      - run: |
+          pnpm install
+          pnpm tsc
+        name: Run remark
+`,
+      }),
+    ).toEqual(["2 | eslint | 1", "6 | tsc | 0", "7 | remark | 1"]);
+  });
+});
+
 describe("secrets in config files", () => {
   const SECRET = "hunter2";
   const NAMES_ONLY = [
@@ -256,7 +337,10 @@ describe("secrets in config files", () => {
       },
     }),
     "docker-compose.yml": `services:\n  db:\n    image: redis\n    environment:\n      POSTGRES_PASSWORD: ${SECRET}-compose${n}\n`,
-    ".yarnrc.yml": `npmAuthToken: ${SECRET}-yarn${n}\nplugins:\n  - plugin\n`,
+    ".yarnrc.yml": `npmAuthToken: ${SECRET}-yarn${n}\ncatalog:\n  plugin: 1\n`,
+    "pnpm-workspace.yaml": `catalog:\n  plugin: npm:${SECRET}-catalog${n}@1\n`,
+    "pnpm-lock.yaml": `packages:\n  plugin@1.0.0:\n    resolution: {tarball: 'https://x?token=${SECRET}-tarball${n}'}\n    peerDependencies:\n      redis: ${SECRET}-range${n}\n      ${SECRET}-peer${n}: '*'\n`,
+    "package-lock.json": `{ "packages": { "node_modules/pm2": { "resolved": "https://x/${SECRET}-npm${n}" } } }`,
     ".github/workflows/ci.yml": `env:\n  TOKEN: ${SECRET}-ci${n}\nsteps:\n  - run: vercel deploy\n`,
     "app.config.js": `module.exports = { key: "${SECRET}-js${n}", "pm2": 1 };\n`,
     ...Object.fromEntries(
@@ -306,7 +390,6 @@ describe("secrets in config files", () => {
     const found = [
       ...NAMES_ONLY.map((path) => `${path} | pm2 | 5 | pm2`),
       ".github/workflows/ci.yml | vercel | 4 | vercel",
-      ".yarnrc.yml | plugin | 3 | plugin",
       "app.config.js | pm2 | 1 | pm2",
       "docker-compose.yml | redis | 3 | redis",
       "package.json | vercel | 3 | vercel",
@@ -320,6 +403,11 @@ describe("secrets in config files", () => {
       query("SELECT version FROM declared_packages WHERE package = 'private'")
         .rows,
     ).toEqual([{ version: "git+https://example.com" }]);
+    expect(
+      query(
+        "SELECT required_peers FROM declared_packages WHERE package = 'plugin'",
+      ).rows,
+    ).toEqual([{ required_peers: '["redis"]' }]);
 
     write(files(2));
     expect(places()).toEqual(found);
@@ -423,6 +511,51 @@ import "#alias";
     ]);
   });
 
+  it("does not count a catalog entry as a use", () => {
+    const { list } = createProject({
+      "package.json": manifest({
+        dependencies: versions("lost"),
+        catalog: versions("lost"),
+        workspaces: { catalogs: { old: versions("lost") } },
+      }),
+      "pnpm-workspace.yaml": "catalog:\n  lost: 1.0.0\n",
+      ".yarnrc.yml": "catalog:\n  lost: 1.0.0\n",
+      ...installed({ lost: undefined }),
+    });
+    expect(places(list().rows, NOT_IMPORTED)).toEqual([
+      "package.json lost: no mention found | null | 0",
+    ]);
+  });
+
+  it("says when a word belongs to another command", () => {
+    const { list } = createProject({
+      "package.json": manifest({ dependencies: versions("add") }),
+      Dockerfile: "FROM alpine\nRUN apk add curl\n",
+      ...installed({ add: undefined }),
+    });
+    const expected = ["package.json add: possible mention | Dockerfile:2 | 0"];
+    expect(places(list().rows, NOT_IMPORTED)).toEqual(expected);
+    expect(places(list("include_known_uses=false").rows, NOT_IMPORTED)).toEqual(
+      expected,
+    );
+  });
+
+  it.each(["@types/bun", "bun-types"])(
+    "takes `bun` as built in below a package.json with %s",
+    (types) => {
+      const { list } = createProject({
+        "package.json": manifest({}),
+        "b.ts": 'import { SQL } from "bun";\n',
+        "app/package.json": manifest({ devDependencies: versions(types) }),
+        "app/a.ts": 'import { SQL } from "bun";\n',
+      });
+      expect(places(list().rows, NOT_IMPORTED)).toEqual([]);
+      expect(places(list().rows, NOT_DECLARED)).toEqual([
+        "package.json bun: the import does not resolve | b.ts:1 | 1",
+      ]);
+    },
+  );
+
   it("filters by folder, finding and known uses, and says what it cut", () => {
     const { list } = createProject({
       "package.json": manifest({
@@ -431,7 +564,7 @@ import "#alias";
       }),
       "apps/a/package.json": manifest({ dependencies: versions("two") }),
       "apps/a/a.ts": 'import "three";\nimport "four";\n',
-      ...installed({ one: undefined, prettier: undefined, two: undefined }),
+      ...installed({ one: undefined, prettier: "p.js", two: undefined }),
     });
     const names = (params: string) =>
       list(params).rows.map((row) => row["package"]);
@@ -467,7 +600,7 @@ import "#alias";
     });
     const before = list();
     expect(places(before.rows, NOT_IMPORTED)).toEqual([
-      "package.json prettier: no mention found | null | 0",
+      "package.json prettier: no mention found; peers not checked | null | 0",
       "package.json typescript: not installed, so its commands are not known | null | 0",
     ]);
     expect(before.stderr).toContain(
@@ -504,8 +637,8 @@ import "#alias";
       "b/b.ts": 'import "zod";\n',
     });
     expect(places(list().rows, NOT_IMPORTED)).toEqual([
-      "a/package.json zod: used only below another package.json that declares it | b/b.ts:1 | 1",
-      "a/package.json tool: not installed, so its commands are not known | b/package.json:3 | 0",
+      "a/package.json zod: used only below another package.json that declares it; peers not checked | b/b.ts:1 | 1",
+      "a/package.json tool: not installed, so its commands are not known; peers not checked | b/package.json:3 | 0",
       "b/package.json tool: named in a script or config file | b/package.json:3 | 0",
     ]);
   });
@@ -570,6 +703,141 @@ import "#alias";
   });
 });
 
+describe("required peers", () => {
+  const dependencies = versions("maybe", "react", "waku");
+  const project = (files: Record<string, string>) =>
+    createProject({ "package.json": manifest({ dependencies }), ...files });
+  const evidenceOf = (rows: Row[], name: string) =>
+    rows.find((row) => row["package"] === name)?.["evidence"];
+
+  const peerFields = {
+    peerDependencies: { react: "19", maybe: "1", other: "1" },
+    peerDependenciesMeta: { maybe: { optional: true } },
+  };
+  const YAML_PEERS = `peerDependencies:
+      maybe: 1
+      react: 19
+    peerDependenciesMeta:
+      maybe:
+        optional: true
+`;
+  const noPeers = "  no-peers@1.0.0:\n    engines: {node: 20}\n\n";
+
+  it("are read from the installed packages", () => {
+    const { list } = project(
+      installed({ maybe: undefined, react: undefined, waku: undefined }),
+    );
+    expect(evidenceOf(list().rows, "react")).toBe("no mention found");
+
+    const { list: listWithPeers } = project({
+      ...installed({ maybe: undefined, react: undefined }),
+      "node_modules/waku/package.json": manifest(peerFields),
+    });
+    const { rows } = listWithPeers();
+    expect(evidenceOf(rows, "react")).toBe("required peer of waku");
+    expect(evidenceOf(rows, "maybe")).toBe("no mention found");
+    expect(evidenceOf(rows, "waku")).toBe("no mention found");
+    expect(
+      listWithPeers("include_known_uses=false").rows.map(
+        (row) => row["package"],
+      ),
+    ).toEqual(["maybe", "waku"]);
+  });
+
+  it.each([
+    [
+      "pnpm-lock.yaml",
+      `---\nlockfileVersion: '9.0'\n\npackages:\n\n${noPeers}---\nlockfileVersion: '9.0'\n\npackages:\n\n${noPeers}  react@19.0.0: {}\n\n  maybe@1.0.0: {}\n\n  waku@1.0.0:\n    ${YAML_PEERS}\nsnapshots:\n\n  waku@1.0.0: {}\n`,
+    ],
+    [
+      "package-lock.json",
+      JSON.stringify({
+        packages: {
+          "": {},
+          "node_modules/maybe": {},
+          "node_modules/react": {},
+          "node_modules/waku": peerFields,
+        },
+      }),
+    ],
+    [
+      "bun.lock",
+      `{ "packages": {
+  "maybe": ["maybe@1.0.0", "", {}, "sha"],
+  "react": ["react@19.0.0", "", {}, "sha"],
+  "waku": ["waku@1.0.0", "", { "peerDependencies": { "react": "19", "maybe": "1" }, "optionalPeers": ["maybe"], }, "sha"],
+} }`,
+    ],
+    [
+      "yarn.lock",
+      `__metadata:\n  version: 8\n\n"maybe@npm:1, react@npm:19":\n  version: 1\n\n"react@npm:19":\n  version: 1\n\n"waku@npm:1":\n  version: 1\n  ${YAML_PEERS.replaceAll("\n  ", "\n")}`,
+    ],
+  ])("are read from %s when nothing is installed", (lockfile, text) => {
+    const { list, write } = project({ [lockfile]: text });
+    const notInstalled = "not installed, so its commands are not known";
+    const unknownPeers =
+      "neither installed nor in a lockfile that says which peers they need";
+    const { rows, stderr } = list();
+    expect(evidenceOf(rows, "react")).toBe("required peer of waku");
+    expect(evidenceOf(rows, "maybe")).toBe(notInstalled);
+    expect(stderr).not.toContain(unknownPeers);
+
+    write({ [lockfile]: "" });
+    const after = list();
+    const unchecked = `${notInstalled}; peers not checked`;
+    expect(evidenceOf(after.rows, "react")).toBe(unchecked);
+    expect(evidenceOf(after.rows, "maybe")).toBe(unchecked);
+    expect(after.stderr).toContain(`3 declared packages are ${unknownPeers}`);
+  });
+
+  it("are not known from a lockfile with an open merge conflict", () => {
+    const { rows } = project({
+      "pnpm-lock.yaml": `lockfileVersion: '9.0'
+
+packages:
+
+  maybe@1.0.0: {}
+
+  react@19.0.0: {}
+
+  waku@1.0.0:
+    peerDependencies:
+      maybe: '1'
+<<<<<<< HEAD
+      react: '19'
+=======
+>>>>>>> other
+`,
+    }).list();
+    expect(evidenceOf(rows, "react")).toEndWith("; peers not checked");
+  });
+
+  it("are not known from a yarn.lock of version 1", () => {
+    const { rows } = project({
+      "yarn.lock": '# yarn lockfile v1\n\nwaku@^1:\n  version "1.0.0"\n',
+    }).list();
+    expect(evidenceOf(rows, "react")).toEndWith("; peers not checked");
+  });
+
+  it("are read from the project's own packages, also after an edit", () => {
+    const ui = (fields: object) => ({
+      "packages/ui/package.json": manifest({ name: "@own/ui", ...fields }),
+    });
+    const { list, write } = createProject({
+      "package.json": manifest({}),
+      "app/package.json": manifest({
+        dependencies: { "@own/ui": "workspace:*", react: "19" },
+      }),
+      ...ui({ peerDependencies: { react: "19" } }),
+      ...installed({ react: undefined }),
+    });
+    const peer = () => evidenceOf(list("path_prefix=app/").rows, "react");
+    expect(peer()).toBe("required peer of @own/ui");
+    write(ui({}));
+    expect(peer()).toBe("no mention found");
+  });
+});
+
 describe.each([
   ["mcp", startMcp],
   ["http", startHttp],
@@ -592,10 +860,11 @@ describe.each([
       JSON.parse(await ask("query_recipe", { recipe: RECIPE })) as Row[];
     const unknown = "not installed, so its commands are not known | null | 0";
     const named = "named in a script or config file";
+    const noPeers = unknown.replace(" |", "; peers not checked |");
     expect(places(await rows(), NOT_IMPORTED)).toEqual([
       `apps/web/package.json nested-cli: ${unknown}`,
-      `package.json @tools/scoped: ${unknown}`,
-      `package.json typescript: ${unknown}`,
+      `package.json @tools/scoped: ${noPeers}`,
+      `package.json typescript: ${noPeers}`,
     ]);
 
     project.write(installed({ "@tools/scoped": { scoped: "s.js" } }));
