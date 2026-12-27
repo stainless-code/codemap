@@ -235,16 +235,24 @@ it.each<[string, Files, string, Setup?]>([
     { [CONFIG]: config({ name }) },
     `^Codemap config .*config\\.json: gates\\.0.*\\(gate "${name}"\\): `,
   ],
-  [
-    "a broken recipe of the base",
-    {},
-    '^Gate "No old names" recipe: .* at \\.codemap.* is empty',
-    { base: { ...BASE, [SQL]: "" } },
-  ],
 ])("refuses %s", (_, head, reason, ...[setup]) => {
   const { code, error } = answerFor(head, setup);
   expect(code).toBe(1);
   expect(error).toMatch(new RegExp(reason));
+});
+
+it("fails a gate with a broken recipe of the base", () => {
+  expect(answerFor({}, { base: { ...BASE, [SQL]: "" } })).toMatchObject({
+    code: 1,
+    status: "fail",
+    gates: [
+      {
+        name,
+        status: "fail",
+        error: expect.stringMatching(/^recipe: .* at \.codemap.* is empty/),
+      },
+    ],
+  });
 });
 
 it("tries new gates without counting them", () => {

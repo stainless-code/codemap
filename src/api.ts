@@ -51,7 +51,12 @@ export type {
   GateSettingChange,
   GateTrial,
 } from "./application/gate-changes";
-export type { GateEnvelope, GateFormat } from "./application/gate-engine";
+export type {
+  BrokenGate,
+  CountedGate,
+  GateEnvelope,
+  GateFormat,
+} from "./application/gate-engine";
 export type { GateArgs } from "./application/tool-handlers";
 export type { RunIndexOptions as IndexOptions } from "./application/run-index";
 /**

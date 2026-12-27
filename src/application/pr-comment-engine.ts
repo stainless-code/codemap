@@ -33,12 +33,17 @@ interface SarifRule {
   properties?: { count?: number };
 }
 
+interface SarifNotification {
+  message: { text: string };
+}
+
 interface SarifDocument {
   version: string;
   runs: Array<{
     tool: { driver: { name: string; rules: SarifRule[] } };
     invocations?: Array<{
-      toolConfigurationNotifications?: Array<{ message: { text: string } }>;
+      toolExecutionNotifications?: SarifNotification[];
+      toolConfigurationNotifications?: SarifNotification[];
     }>;
     results: SarifResult[];
   }>;
@@ -118,9 +123,19 @@ function describeSarif(doc: SarifDocument): CommentSection {
   const parts: CommentParts = ["## codemap findings", ""];
 
   const { runs } = doc;
-  const notices = runs
-    .flatMap((run) => run.invocations ?? [])
-    .flatMap((run) => run.toolConfigurationNotifications ?? []);
+  const invocations = runs.flatMap((run) => run.invocations ?? []);
+  const errors = invocations.flatMap(
+    (run) => run.toolExecutionNotifications ?? [],
+  );
+  if (errors.length > 0) {
+    parts.push(
+      ...errors.map(({ message }) => `- ❌ ${code(message.text)}`),
+      "",
+    );
+  }
+  const notices = invocations.flatMap(
+    (run) => run.toolConfigurationNotifications ?? [],
+  );
   if (notices.length > 0) {
     parts.push(...notices.map(({ message }) => `- ${code(message.text)}`), "");
   }
@@ -128,8 +143,9 @@ function describeSarif(doc: SarifDocument): CommentSection {
   const results = runs.flatMap((run) => run.results ?? []);
   const [firstResult] = results;
   if (firstResult === undefined) {
-    parts.push("✅ No findings.");
-    return { parts, command: undefined, isEmpty: notices.length === 0 };
+    if (errors.length === 0) parts.push("✅ No findings.");
+    const isEmpty = errors.length + notices.length === 0;
+    return { parts, command: undefined, isEmpty };
   }
 
   const byRule = Map.groupBy(results, ({ ruleId }) => ruleId);
@@ -228,12 +244,13 @@ function describeGates(result: GateEnvelope): CommentSection {
   const failed = gates.filter((gate) => gate.status === "fail");
   const passed = gates.filter((gate) => gate.status === "pass");
   for (const gate of [...failed, ...passed]) {
-    parts.push(
-      "",
-      `### ${code(gate.name)}`,
-      "",
-      `${gate.status} (${gate.level}): ${describeGateCount(gate)}`,
-    );
+    parts.push("", `### ${code(gate.name)}`, "");
+    const verdict = `${gate.status} (${gate.level})`;
+    if ("error" in gate) {
+      parts.push(`${verdict}: can't run: ${code(gate.error)}`);
+      continue;
+    }
+    parts.push(`${verdict}: ${describeGateCount(gate)}`);
     if (gate.status === "pass") continue;
     parts.push("", firstRows(gate.rows, formatGateRow, GATE_COMMAND));
   }

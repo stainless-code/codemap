@@ -378,9 +378,11 @@ describe("a recipe of the project", () => {
     const answer = JSON.parse(
       gateOf("group:\n  column: leter\n  noun: letter\n", "--json"),
     );
-    expect(answer).toEqual({
-      error:
-        'Gate "Names" recipe: The query result has no column "leter", but the recipe\'s `group:` names it.',
-    });
+    expect(answer.gates).toMatchObject([
+      {
+        error:
+          'recipe: The query result has no column "leter", but the recipe\'s `group:` names it.',
+      },
+    ]);
   });
 });

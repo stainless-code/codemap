@@ -236,7 +236,7 @@ describe("gates on boundaries", () => {
     project.configure({ ...config, ...gate(params) });
     const gated = project.run("gate");
     expect(gated.status).toBe(1);
-    expect(gated.stderr).toContain(message);
+    expect(gated.stdout).toContain(message);
     const asked = project.run(
       "query",
       "--json",

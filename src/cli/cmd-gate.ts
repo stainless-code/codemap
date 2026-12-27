@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 
 import {
+  describeBrokenGates,
   describeGateChanges,
   describeGateCount,
 } from "../application/gate-changes";
@@ -77,7 +78,9 @@ cuts rows. It also has the messages of \`codemap query\`, for example that a lis
 is unsafe. They don't change whether a gate passes.
 
 Builds or refreshes the index before evaluating, like \`codemap query\`.
-An error-level gate exits 1 when its count exceeds its max.`);
+An error-level gate exits 1 when its count exceeds its max. A gate that can't
+run, such as one with a broken query, fails and exits 1 whatever its level. The
+other gates still run.`);
     return;
   }
 
@@ -156,6 +159,9 @@ An error-level gate exits 1 when its count exceeds its max.`);
     if (envelope.generalWarning !== undefined && format === undefined) {
       console.error(envelope.generalWarning);
     }
+    if (json || format !== undefined) {
+      for (const error of describeBrokenGates(envelope)) console.error(error);
+    }
     if (format !== undefined) {
       const payload = formatGateResult(envelope, format);
       if (payload !== "") console.log(payload);
@@ -168,9 +174,12 @@ An error-level gate exits 1 when its count exceeds its max.`);
     } else {
       console.log(`Gates: ${envelope.status}`);
       for (const [index, gate] of envelope.gates.entries()) {
-        console.log(
-          `${gate.status}  ${gate.name} (${gate.level})  ${describeGateCount(gate)}`,
-        );
+        const verdict = `${gate.status}  ${gate.name} (${gate.level})`;
+        if ("error" in gate) {
+          console.log(`${verdict}  can't run: ${gate.error}`);
+          continue;
+        }
+        console.log(`${verdict}  ${describeGateCount(gate)}`);
         for (const warning of gate.warnings ?? []) console.log(`  ${warning}`);
         const message = limits.gates[index]?.message;
         if (gate.status === "fail" && message !== undefined)

@@ -1295,7 +1295,6 @@ function gateErrorStatus(error: unknown): ErrorStatus {
     error instanceof Error &&
     (error.message.startsWith("codemap gate: no index") ||
       /requires --base/.test(error.message) ||
-      error.message.startsWith('Gate "') ||
       error.message.startsWith("ephemeral mode can't evaluate"))
   ) {
     return 400;
