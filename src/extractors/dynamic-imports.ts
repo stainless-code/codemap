@@ -3,6 +3,7 @@ import type {
   Expression,
   FunctionBody,
   PrivateIdentifier,
+  Span,
   TSImportType,
   TSType,
   VisitorObject,
@@ -10,7 +11,7 @@ import type {
 
 import type { DynamicImportRow } from "../db";
 import { offsetToLine } from "./offsets";
-import { originalOfMock, pathOfTestLoad } from "./test-loaders";
+import { pathOfMock, pathOfTestLoad } from "./test-loaders";
 import type { TierExtractor } from "./types";
 
 type VisitorNode<K extends keyof VisitorObject> = Parameters<
@@ -127,6 +128,9 @@ export const dynamicImportsExtractor: TierExtractor = {
       if (isAsyncFnNode(node)) asyncDepth--;
     };
 
+    const mocks: { path: string; end: number }[] = [];
+    const isHandedBackByMock = (path: string, { start }: Span): boolean =>
+      mocks.some((mock) => mock.path === path && start < mock.end);
     const typesTaken = new Map<number, string | undefined>();
     const addLoad = (
       start: number,
@@ -172,10 +176,13 @@ export const dynamicImportsExtractor: TierExtractor = {
         const load = pathOfTestLoad(node);
         const wholeType = wholeImport(node.typeArguments?.params[0]);
         if (load && wholeType) typesTaken.set(wholeType.start, undefined);
-        const { path = load?.value, start = load?.start } =
-          originalOfMock(node) ?? {};
-        if (path === undefined || start === undefined) return;
-        addLoad(start, { source_kind: "literal", source_text: path });
+        const mocked = pathOfMock(node);
+        if (mocked !== undefined) mocks.push({ path: mocked, end: node.end });
+        if (!load || isHandedBackByMock(load.value, load)) return;
+        addLoad(load.start, {
+          source_kind: "literal",
+          source_text: load.value,
+        });
       },
       ImportExpression(node: VisitorNode<"ImportExpression">) {
         addLoad(node.source?.start ?? node.start, {
@@ -202,10 +209,12 @@ export const dynamicImportsExtractor: TierExtractor = {
                 .slice(node.qualifier.start, node.qualifier.end)
                 .replaceAll(/\s/g, "")
             : "*";
-        if (taken === undefined) return;
+        const { value: path } = node.source;
+        const isInOwnMock = taken === "*" && isHandedBackByMock(path, node);
+        if (taken === undefined || isInOwnMock) return;
         addLoad(node.start, {
           source_kind: "type",
-          source_text: node.source.value,
+          source_text: path,
           type_taken: taken,
         });
       },
