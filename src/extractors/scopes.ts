@@ -27,6 +27,11 @@ export function createScopeTracker(filePath: string): ScopeTracker {
   let stack: { name: string; localId: number; segment: string }[] = [];
   const members = new Set<number>();
   const symbolOf = new Map<number, number>();
+  const fieldOfClass = new Map<
+    number,
+    { name: string; symbolIndex: number; hasFunction: boolean }
+  >();
+  const fieldOfFunction = new Map<number, string>();
   let scopeStr = "";
   let lexicalParent = 0;
   const recorded: ScopeRow[] = [
@@ -46,6 +51,7 @@ export function createScopeTracker(filePath: string): ScopeTracker {
     let localId = stack.at(-1)?.localId ?? 0;
     while (localId !== 0) {
       const { kind, owner_symbol_name, parent_local_id } = recorded[localId]!;
+      if (fieldOfFunction.has(localId)) return localId;
       if (owner_symbol_name && CALLER_KINDS.has(kind)) return localId;
       localId = parent_local_id ?? 0;
     }
@@ -72,6 +78,12 @@ export function createScopeTracker(filePath: string): ScopeTracker {
         line_end: lineEnd ?? 0,
         owner_symbol_name: name || null,
       });
+      const field = fieldOfClass.get(parent);
+      if (field && !name && (kind === "arrow" || kind === "function")) {
+        field.hasFunction = true;
+        fieldOfFunction.set(localId, field.name);
+        symbolOf.set(localId, field.symbolIndex);
+      }
     },
     pop(nameForRowOnly) {
       const closed = stack.pop();
@@ -104,7 +116,12 @@ export function createScopeTracker(filePath: string): ScopeTracker {
       return scopeStr;
     },
     currentCallerName() {
-      return recorded[callerId()]!.owner_symbol_name ?? "<module>";
+      const localId = callerId();
+      return (
+        fieldOfFunction.get(localId) ??
+        recorded[localId]!.owner_symbol_name ??
+        "<module>"
+      );
     },
     currentCallerSymbol() {
       return symbolOf.get(callerId());
@@ -114,6 +131,19 @@ export function createScopeTracker(filePath: string): ScopeTracker {
       if (localId !== undefined && symbolIndex !== undefined) {
         symbolOf.set(localId, symbolIndex);
       }
+    },
+    enterField(name, symbolIndex) {
+      fieldOfClass.set(stack.at(-1)!.localId, {
+        name,
+        symbolIndex,
+        hasFunction: false,
+      });
+    },
+    exitField() {
+      const classId = stack.at(-1)?.localId ?? 0;
+      const field = fieldOfClass.get(classId);
+      fieldOfClass.delete(classId);
+      return field;
     },
     top() {
       return stack[stack.length - 1]?.name;
@@ -188,6 +218,12 @@ export const scopesExtractor: TierExtractor = {
         if (name && scopes.top() === name) {
           scopes.pop();
         }
+      },
+      PropertyDefinition: enterFieldValue,
+      "Decorator:exit": enterFieldValue,
+      "PropertyDefinition:exit"() {
+        const field = scopes.exitField();
+        if (field?.hasFunction) recordCreation(field.symbolIndex);
       },
       ArrowFunctionExpression(node: VisitorNode<"ArrowFunctionExpression">) {
         const named = ctx.namedFunctions.get(node);
@@ -294,6 +330,29 @@ export const scopesExtractor: TierExtractor = {
       },
     });
 
+    function enterFieldValue(node: object) {
+      const symbolIndex = ctx.fieldValueAfter.get(node);
+      if (symbolIndex === undefined) return;
+      scopes.enterField(ctx.symbols[symbolIndex]!.name, symbolIndex);
+    }
+
+    function recordCreation(symbolIndex: number) {
+      const creator = scopes.currentCallerName();
+      if (creator === "<module>") return;
+      const symbol = ctx.symbols[symbolIndex]!;
+      ctx.calls.push({
+        file_path: ctx.relPath,
+        caller_name: creator,
+        caller_scope: scopes.scopePath(),
+        callee_name: symbol.name,
+        line_start: symbol.name_line ?? symbol.line_start,
+        column_start: symbol.name_column_start ?? 0,
+        column_end: symbol.name_column_end ?? 0,
+        provenance: "creates",
+        caller_symbol_index: scopes.currentCallerSymbol(),
+      });
+    }
+
     function enterNamedFunction(
       node:
         | VisitorNode<"ArrowFunctionExpression">
@@ -301,9 +360,7 @@ export const scopesExtractor: TierExtractor = {
       { name, lineStart, lineEnd, symbolIndex, memberKind }: NamedFunction,
       kind: "arrow" | "function",
     ) {
-      const creator = scopes.currentCallerName();
-      const creatorSymbol = scopes.currentCallerSymbol();
-      const creatorScope = scopes.scopePath();
+      if (memberKind) recordCreation(symbolIndex);
       scopes.push(
         name,
         memberKind ? "method" : kind,
@@ -313,23 +370,7 @@ export const scopesExtractor: TierExtractor = {
       );
       scopes.setSymbol(symbolIndex);
       const localId = scopes.declarationScopeId();
-      if (memberKind) {
-        const symbol = ctx.symbols[symbolIndex]!;
-        symbol.scope_local_id = localId;
-        if (creator !== "<module>") {
-          ctx.calls.push({
-            file_path: ctx.relPath,
-            caller_name: creator,
-            caller_scope: creatorScope,
-            callee_name: name,
-            line_start: symbol.name_line ?? symbol.line_start,
-            column_start: symbol.name_column_start ?? 0,
-            column_end: symbol.name_column_end ?? 0,
-            provenance: "creates",
-            caller_symbol_index: creatorSymbol,
-          });
-        }
-      }
+      if (memberKind) ctx.symbols[symbolIndex]!.scope_local_id = localId;
       pushTypeParams(node.typeParameters, localId, name, ctx);
       pushParams(
         node.params,

@@ -44,8 +44,16 @@ export function uncheckedOfTarget(
   notChecked: NotChecked,
   createdBy: readonly { name?: string; file_path: string }[],
 ): string[] {
-  const { passed_on, module_passed_on, same_name, creators, in_components } =
-    notChecked;
+  const {
+    passed_on,
+    module_passed_on,
+    same_name,
+    creators,
+    own_versions = [],
+    more_own_versions = 0,
+    in_components,
+  } = notChecked;
+  const [version] = own_versions;
   const isTarget = (entry: { name: string }): boolean => entry.name === name;
   const holders = (creators ?? []).filter((creator) =>
     createdBy.some(
@@ -81,6 +89,15 @@ export function uncheckedOfTarget(
       (holder) =>
         `\`${holder.name}\` in ${placeOf(holder)} creates an object with it, whose calls codemap doesn't follow`,
     ),
+    ...(version === undefined
+      ? []
+      : own_versions.length === 1
+        ? [
+            `${count(version.calls, "call")} of its version \`${version.name}\` in ${placeOf(version)} ${version.calls === 1 ? "isn't" : "aren't"} listed, first ${version.first_call}`,
+          ]
+        : [
+            `the calls of its versions in ${own_versions.length + more_own_versions} classes aren't listed, such as \`${version.name}\` in ${placeOf(version)}`,
+          ]),
     ...(in_components ?? [])
       .filter(isTarget)
       .map(

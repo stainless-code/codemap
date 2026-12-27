@@ -6,6 +6,7 @@ import type {
   ParamPattern,
   PropertyKey,
   TSInterfaceDeclaration,
+  TSIntersectionType,
   TSMethodSignature,
   TSType,
   TSTypeAliasDeclaration,
@@ -36,6 +37,15 @@ export function namesHere({ thisClass }: ExtractContext): Names {
 
 const LONGEST_CHAIN = 20;
 
+const SAME_MEMBERS = new Set([
+  "NonNullable",
+  "Omit",
+  "Partial",
+  "Pick",
+  "Readonly",
+  "Required",
+]);
+
 const NOTHING = new Set(["TSNullKeyword", "TSUndefinedKeyword"]);
 
 export function annotatedType(
@@ -47,11 +57,12 @@ export function annotatedType(
       if (type.typeName.type !== "Identifier") return undefined;
       const { name } = type.typeName;
       if (names.onlyInsideFunction?.has(name)) return undefined;
-      return name === "Promise"
-        ? withStep(
-            annotatedType(type.typeArguments?.params[0], names),
-            "promise",
-          )
+      const argument = type.typeArguments?.params[0];
+      if (name === "Promise") {
+        return withStep(annotatedType(argument, names), "promise");
+      }
+      return argument && SAME_MEMBERS.has(name)
+        ? annotatedType(argument, names)
         : name;
     }
     case "TSThisType": {
@@ -72,6 +83,9 @@ export function annotatedType(
     case "TSParenthesizedType": {
       return annotatedType(type.typeAnnotation, names);
     }
+    case "TSIntersectionType": {
+      return typeWithMore(type, names);
+    }
     case "TSUnionType": {
       const [only, ...others] = type.types.filter(
         ({ type: kind }) => !NOTHING.has(kind),
@@ -82,6 +96,28 @@ export function annotatedType(
       return undefined;
     }
   }
+}
+
+function typeWithMore(
+  { types }: TSIntersectionType,
+  names: Names,
+): ValueType | undefined {
+  const added = types.filter((type) => type.type === "TSTypeLiteral");
+  const [only, ...others] = types.filter(
+    (type) => type.type !== "TSTypeLiteral",
+  );
+  const type = others.length === 0 ? annotatedType(only, names) : undefined;
+  const without = added
+    .flatMap(({ members }) => members)
+    .map((member) =>
+      member.type === "TSPropertySignature" ||
+      member.type === "TSMethodSignature"
+        ? keyName(member.key, member.computed)
+        : undefined,
+    );
+  return type !== undefined && without.every((name) => name !== undefined)
+    ? [{ type, without }]
+    : undefined;
 }
 
 export function valueTypeOf(

@@ -10,7 +10,7 @@ export type ValuePath = readonly [ValueRoot, ...ValueStep[]];
 
 export type ValueRoot =
   | VariableName
-  | { readonly type: ValueType }
+  | { readonly type: ValueType; readonly without?: readonly string[] }
   | { readonly import: string }
   | { readonly this: ClassScopeId; readonly isStatic?: true }
   | FirstArgument
@@ -54,7 +54,10 @@ export function withStep(
   if (step === "await" && type.at(-1) === "promise") {
     const [root, ...steps] = type;
     const before = steps.slice(0, -1);
-    return before.length === 0 && typeof root === "object" && "type" in root
+    return before.length === 0 &&
+      typeof root === "object" &&
+      "type" in root &&
+      root.without === undefined
       ? root.type
       : [root, ...before];
   }

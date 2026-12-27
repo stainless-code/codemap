@@ -56,6 +56,14 @@ export interface NotChecked {
   more_module_passed_on?: number;
   creators?: { name: string; file_path: string; line_start: number }[];
   more_creators?: number;
+  own_versions?: {
+    name: string;
+    file_path: string;
+    line_start: number;
+    calls: number;
+    first_call: string;
+  }[];
+  more_own_versions?: number;
   in_components?: { name: string; first_import: string; files: number }[];
   more_in_components?: number;
 }
@@ -73,6 +81,7 @@ export interface OpenCalls {
     call: Pick<PlaceRow, "file_path" | "caller_name" | "caller_symbol_id">,
   ) => boolean;
   creators: NonNullable<NotChecked["creators"]>;
+  ownVersions: NonNullable<NotChecked["own_versions"]>;
 }
 
 interface FindPossibleCallsOptions {
@@ -315,7 +324,14 @@ function isNamedLikeHolder(calleeName: string, { holder }: WalkStep): boolean {
 
 export function findPossibleCalls(
   db: CodemapDatabase,
-  { steps, namedBaseMembers, unknownBareCalls, isCaller, creators }: OpenCalls,
+  {
+    steps,
+    namedBaseMembers,
+    unknownBareCalls,
+    isCaller,
+    creators,
+    ownVersions,
+  }: OpenCalls,
   { isListCut }: FindPossibleCallsOptions,
 ): { possible_calls?: PossibleCalls; not_checked?: NotChecked } {
   const passedOn = db.query<PassedOnRow>(PASSED_ON_SQL).all(
@@ -383,6 +399,7 @@ export function findPossibleCalls(
       listPassedOn(db, throughModule.unclear, steps),
     ),
     ...firstOf("creators", creators),
+    ...firstOf("own_versions", ownVersions),
     ...firstOf("in_components", listComponents(db, steps)),
   };
   return {

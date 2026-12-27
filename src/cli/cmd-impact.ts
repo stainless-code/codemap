@@ -101,6 +101,7 @@ Output with --json:
       "passed_on"?: [ {name, first_use, uses, only_tests?}, ... ],
       "module_passed_on"?: [ {name, first_use, uses, only_tests?}, ... ],
       "creators"?: [ {name, file_path, line_start}, ... ],
+      "own_versions"?: [ {name, file_path, line_start, calls, first_call}, ... ],
       "in_components"?: [ {name, first_import, files}, ... ] } }
 
 "line_start" is where the row itself is defined. "call_lines" are the lines where

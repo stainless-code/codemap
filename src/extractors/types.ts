@@ -65,6 +65,8 @@ export interface ScopeTracker {
   currentCallerName(): string;
   currentCallerSymbol(): number | undefined;
   setSymbol(symbolIndex: number | undefined): void;
+  enterField(name: string, symbolIndex: number): void;
+  exitField(): { symbolIndex: number; hasFunction: boolean } | undefined;
   top(): string | undefined;
   isMemberFunction(localId: number): boolean;
   declarationScopeId(): number;
@@ -111,6 +113,7 @@ export interface ExtractContext {
   readonly componentDetector: ComponentDetector;
   readonly nodesWithPushedScope: WeakSet<object>;
   readonly namedFunctions: WeakMap<object, NamedFunction>;
+  readonly fieldValueAfter: WeakMap<object, number>;
   readonly valuesOfThenCallbacks: WeakMap<readonly ParamPattern[], ValueType>;
 }
 

@@ -64,6 +64,19 @@ export class Keys {
   static { press(); }
   onTurn = wrap(() => { this.onTurn(); });
 }`,
+  "fields/tap.ts": `export function tap() { return 1; }
+export function count() { return 1; }`,
+  "fields/pad.ts": `import { count, tap } from "./tap";
+export class Pad {
+  onTap = wrap(() => { tap(); });
+  onHold = wrap(1, function hold() { [1].forEach(() => tap()); });
+  taps = count();
+  @logged(() => count()) label = "pad";
+  @logged(() => count()) onDrop = wrap(() => { tap(); });
+  handle() { this.onTap(); }
+}
+export function createsPad() { return new Pad(); }
+export function taps(pad: Pad) { pad.onTap(); }`,
 
   "again.ts": `export function again() { again(); }
 export function starts() { again(); }`,
@@ -334,9 +347,32 @@ describe("a caller in a field of a class", () => {
     ).toEqual(["onKey 3: 4,5", "onPlain 7: 7", "Keys 2: 8"]);
   });
 
+  it("leads on to the callers of the field, not to who creates the class", async () => {
+    const callersOf = async (target: string) =>
+      (await up(target)).matches.map(
+        ({ depth, edge, name }) => `${depth} ${edge} ${name}`,
+      );
+    expect(await callersOf("tap")).toEqual([
+      "1 called_by onTap",
+      "1 called_by onHold",
+      "1 called_by onDrop",
+      "2 called_by handle",
+      "2 called_by taps",
+      "2 created_by Pad",
+    ]);
+    expect(await callersOf("count")).toEqual([
+      "1 called_by taps",
+      "1 called_by label",
+      "1 called_by onDrop",
+      "2 called_by createsPad",
+    ]);
+  });
+
   it("isn't the function itself, but the answer says that it calls itself", async () => {
     const { answer, matches } = await up("onTurn");
-    expect(matches).toEqual([]);
+    expect(matches.map(({ edge, name }) => `${edge} ${name}`)).toEqual([
+      "created_by Keys",
+    ]);
     expect(answer).toStartWith("`onTurn` has no direct caller. It also calls");
     expect((await up("again")).answer).toBe(
       "`again` has 1 direct caller in 1 file. It also calls itself. codemap knows of no missing one.",

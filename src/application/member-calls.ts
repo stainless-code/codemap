@@ -40,7 +40,7 @@ export interface MemberCalls {
   usedFiles(): ReadonlyMap<string, ReadonlySet<string>>;
 }
 
-type Value =
+type Value = { without?: readonly string[] } & (
   | {
       kind: "instance" | "class";
       owner: Owner & { id?: number };
@@ -49,7 +49,8 @@ type Value =
   | { kind: "function"; symbol: TypedSymbol; self?: Value | undefined }
   | { kind: "object"; properties: Record<string, ValueType>; site: Site }
   | { kind: "module"; file_path: string }
-  | { kind: "promise"; settled: Value };
+  | { kind: "promise"; settled: Value }
+);
 
 interface Site extends Place {
   self?: Value | undefined;
@@ -159,7 +160,14 @@ export function createMemberCalls(
         valueOf(names.declaration(site, root, "value"))
       );
     }
-    if ("type" in root) return evaluate(root.type, site);
+    if ("type" in root) {
+      const value = evaluate(root.type, site);
+      if (value === undefined || root.without === undefined) return value;
+      return {
+        ...value,
+        without: [...root.without, ...(value.without ?? [])],
+      };
+    }
     if ("import" in root) {
       return moduleAt(names.loadedModule(site.file_path, root.import));
     }
@@ -187,6 +195,7 @@ export function createMemberCalls(
   };
 
   const propertyOf = (value: Value, name: string): Value | undefined => {
+    if (value.without?.includes(name)) return undefined;
     switch (value.kind) {
       case "instance":
       case "class": {
@@ -216,6 +225,7 @@ export function createMemberCalls(
   };
 
   const hasOwnThen = (value: Value): boolean => {
+    if (value.without?.includes("then")) return true;
     if (value.kind === "object") {
       return ownProperty(value.properties, "then") !== undefined;
     }
@@ -295,6 +305,7 @@ export function createMemberCalls(
     name: string,
     isPrivate: boolean,
   ): MemberTarget | undefined => {
+    if (receiver.without?.includes(name)) return undefined;
     if (receiver.kind === "instance" || receiver.kind === "class") {
       return memberOf(receiver, name, isPrivate);
     }

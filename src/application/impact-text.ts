@@ -139,11 +139,13 @@ function describeNotChecked({
   passed_on = [],
   module_passed_on = [],
   creators = [],
+  own_versions = [],
   in_components = [],
   more_same_name = 0,
   more_passed_on = 0,
   more_module_passed_on = 0,
   more_creators = 0,
+  more_own_versions = 0,
   more_in_components = 0,
 }: NotChecked): string {
   const more =
@@ -151,6 +153,7 @@ function describeNotChecked({
     more_passed_on +
     more_module_passed_on +
     more_creators +
+    more_own_versions +
     more_in_components;
   return [
     "Not checked:",
@@ -169,6 +172,10 @@ function describeNotChecked({
     ...creators.map(
       ({ name, file_path, line_start }) =>
         `${name} (${file_path}:${line_start}) creates an object with a function of the list: run impact for it`,
+    ),
+    ...own_versions.map(
+      ({ name, file_path, line_start, calls, first_call }) =>
+        `${name} (${file_path}:${line_start}) is a version of its own, called ${calls}x, first in ${first_call}: run impact for it`,
     ),
     ...in_components.map(
       ({ name, first_import, files }) =>
