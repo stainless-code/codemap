@@ -60,6 +60,8 @@ describe("built-in rules", () => {
     "apps/shop/app/page.tsx": component("Home"),
     "apps/shop/app/(admin)/[id]/layout.tsx": component("AdminLayout"),
     "apps/shop/app/api/pay/route.ts": component("Pay"),
+    "apps/shop/app/api/og/route.tsx": component("Image"),
+    "apps/shop/app/api/legacy/route.jsx": component("Legacy"),
     "apps/shop/app/loading.tsx": component("Loading"),
     "apps/shop/pages/api/hook.ts": component("Hook"),
     "apps/shop/instrumentation.ts": component("Register"),
