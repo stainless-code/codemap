@@ -32,7 +32,7 @@ export const facts = [
   },
   {
     title: "It says when it isn't sure",
-    text: "Codemap doesn't work out types. When a caller may be missing, it tells you and lists the places to read.",
+    text: "Codemap doesn't work out types. When it knows that a caller may be missing, it tells you and lists the places to read.",
     href: "/start/languages-and-limits#what-it-cant-tell-you",
     link: "What it can't tell you",
   },

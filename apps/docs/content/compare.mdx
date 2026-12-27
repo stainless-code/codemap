@@ -39,7 +39,7 @@ You can use several of them side by side. Codemap also [finds text](/guides/sear
 
 ## When an answer isn't complete
 
-No tool here sees every call. When Codemap can't tell where a call leads, `codemap impact` says that callers may be missing and lists the places to read. `codemap affected --json --with-summary` says when it stopped early or couldn't follow an import. codebase-memory-mcp, codegraph and fallow have warnings of this kind too.
+Codemap doesn't see every call. When it knows that callers may be missing, `codemap impact` says so and lists the places to read. It can miss a call through a computed name, such as `api[name]()`. `codemap affected --json --with-summary` says when it stopped early or couldn't follow an import. codebase-memory-mcp, codegraph and fallow have warnings of this kind too.
 
 ## What we measured
 
@@ -56,7 +56,7 @@ We asked 20 questions on [excalidraw](https://github.com/excalidraw/excalidraw) 
 | `rg --hidden -g '!.git'` | 425 | 0 | 37,627 | 22 ms | no |
 | Serena `search_for_pattern` | 425 | 0 | 42,617 | 601 ms | no |
 
-`rg` is about seven times faster. If you only need the lines, use it. Codemap prints a choice of many hits, always with the full number, and names the function around each one. `rg` leaves out hidden files unless you ask for them. Serena's time is without the start of its server.
+`rg` is about seven times faster. If you only need the lines, use it. Codemap prints a choice of many hits, always with the full number, and names the function around a hit if it knows one. `rg` leaves out hidden files unless you ask for them. Serena's time is without the start of its server.
 
 This was Codemap built from source after 0.15.0, Git 2.54.0, ripgrep 16.0.0 and Serena 2.1.0 on an Apple M1. To repeat it, run this in a clone of Codemap, with `rg` and `uvx` installed:
 
@@ -84,7 +84,7 @@ Codemap and the normal tools came out even. The tasks were easy enough that ever
 
 Each tool is here because it does one of the four jobs above, reads TypeScript, and had a release in the three months before we checked. We stopped at two for each job, to keep the table short. [GitNexus](https://github.com/abhigyanpatwari/GitNexus), [Codanna](https://github.com/bartolli/codanna), [code-review-graph](https://github.com/tirth8205/code-review-graph) and others do similar work.
 
-We make Codemap, so check us. On 27 December 2026 we read the source code of each tool in its latest version. That was knip 6.58.0, fallow 4.0.1, codebase-memory-mcp 0.13.0, Auryn 1.11.0, codegraph 1.6.7, codedb 0.2.5868 and Serena 2.1.0, next to Codemap 0.16.0. We ran only the tools in [What we measured](#what-we-measured). The first table says what each tool is built to do, not how well it does it. If a cell is wrong, [open an issue](https://github.com/stainless-code/codemap/issues).
+We make Codemap, so check us. On 27 December 2026 we read the source code of each tool in one version: knip 6.58.0, fallow 4.0.1, codebase-memory-mcp 0.13.0, Auryn 1.11.0, codegraph 1.6.7, codedb 0.2.5868 and Serena 2.1.0, next to Codemap 0.16.0. We ran only the tools in [What we measured](#what-we-measured). The first table says what each tool is built to do, not how well it does it. If a cell is wrong, [open an issue](https://github.com/stainless-code/codemap/issues).
 
 ## Same name, different product
 

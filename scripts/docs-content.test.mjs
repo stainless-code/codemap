@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import {
+  claimProblems,
   commandProblems,
   fieldProblems,
   guideWords,
@@ -11,6 +12,7 @@ import {
   proseProblems,
   referenceProblems,
   runnerProblems,
+  textsInSource,
   versionProblems,
 } from "../apps/docs/scripts/content-rules.ts";
 
@@ -288,5 +290,100 @@ describe("parts of a page that come from elsewhere", () => {
     const check = (file) => commandProblems(page({ body: body(file) }), cli);
     expect(check(".codemap/recipes/long-files.sql")).toEqual([]);
     expect(check(".codemap/recipes/other.sql")).toHaveLength(1);
+  });
+});
+
+describe("claims", () => {
+  const list = `# Claims
+
+- [\`a.test.ts\`](../a.test.ts) checks "finds all callers"
+  - It finds **every** caller.
+  - | \`tool\` | 157 ms |
+- [Measured](./numbers.md#in-short-2026)
+  - \`rg\` is seven times faster.
+`;
+  const text =
+    "It finds **every** caller. `rg` is seven times faster.\n\n| `tool` | 157 ms |\n";
+  const files = {
+    "../a.test.ts": 'it("finds all callers", () => {})',
+    "./numbers.md": "## In short, 2026\n",
+  };
+  const problems = (body, rows = list, proofs = files) =>
+    claimProblems(new Map([["README.md", body]]), rows, (path) => proofs[path]);
+
+  it("accepts a text whose claims all have a row", () => {
+    expect(problems(text)).toEqual([]);
+  });
+
+  it.each([
+    "`exhausted` means that nothing was left out.",
+    "In a new worktree of n8n it takes 8 s instead of almost 3 minutes.",
+    "The first command in a new worktree takes a few seconds.",
+    "`rg` is about twenty times faster.",
+    "Questions in **one SQL round-trip** instead of 3–5 file reads.",
+  ])("finds a claim without a row: %s", (claim) => {
+    expect(problems(`${text}\n${claim}`)).toEqual([
+      `README.md: no proof for "${claim.replaceAll("*", "")}"`,
+    ]);
+  });
+
+  it("finds a changed number, in a sentence and in a table", () => {
+    expect(problems(text.replace("seven", "nine"))).toEqual([
+      'no text says this any more: "`rg` is seven times faster."',
+      'README.md: no proof for "`rg` is nine times faster."',
+    ]);
+    expect(problems(text.replace("157", "17"))).toHaveLength(2);
+  });
+
+  it("finds a claim in a comment of an example, not in its code", () => {
+    const example = (comment) =>
+      `${text}\n\`\`\`bash\nrun --all 3 # ${comment}\n\`\`\``;
+    expect(problems(example("in memory"))).toEqual([]);
+    expect(problems(example("writes nothing"))).toHaveLength(1);
+  });
+
+  it("leaves questions, commands and conditions alone", () => {
+    const other =
+      "Who calls every one? Run `codemap impact a --depth 1`. If you only need lines, use it.";
+    expect(problems(`${text}\n${other}`)).toEqual([]);
+  });
+
+  it("finds a proof that is gone: the file, the test or the heading", () => {
+    expect(
+      problems(text, list, { ...files, "../a.test.ts": undefined }),
+    ).toEqual(["a proof is gone: ../a.test.ts"]);
+    expect(problems(text, list, { ...files, "../a.test.ts": "" })).toEqual([
+      'a proof is gone: "finds all callers" in ../a.test.ts',
+    ]);
+    expect(problems(text, list, { ...files, "./numbers.md": "" })).toEqual([
+      "a proof is gone: ./numbers.md#in-short-2026",
+    ]);
+  });
+
+  it("wants a link in each row", () => {
+    const rows = list.replace("[Measured](./numbers.md#in-short-2026)", "Sure");
+    expect(problems(text, rows)).toEqual(["a row names no proof: Sure"]);
+  });
+
+  it("reads the texts of a page in its source, without its code", () => {
+    const source = `---
+/* All of 9 comments */
+const text = \`of \${count(files)} files\`;
+const facts = [{ text: "Uploads no code.", href: "/start" }];
+---
+<p class="lead">
+  Reads your code. <b>Press one</b>
+</p>
+<style>a { width: 100% }</style>`;
+    expect(
+      textsInSource(source)
+        .split("\n\n")
+        .map((part) => part.trim()),
+    ).toEqual([
+      "of … files",
+      "Uploads no code.",
+      "Reads your code.",
+      "Press one",
+    ]);
   });
 });

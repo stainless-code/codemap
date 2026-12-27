@@ -2,10 +2,10 @@
 
 **Who uses this? What breaks if I change it?** Codemap indexes your code and lists the functions, files and tests that a change can affect. For developers, and for coding agents such as Claude Code and Cursor.
 
-Today: TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads the imports, and it finds a text in every file that Git doesn't ignore.
+Today: TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads the imports. In other files, such as Python or SCSS, it finds a text.
 
 - **Answers from the structure** of your code, and says when it knows that a caller may be missing.
-- **Also** finds a text: `codemap search 'Cannot read'` shows every line with it, and the function it is in.
+- **Also** finds a text: `codemap search 'Cannot read'` shows the lines with it, and the function around them if it knows one. Of many hits it shows a choice, and says how many there are.
 
 Codemap measures, you decide: the [tenets](https://stainless-code.com/codemap/concepts/tenets) say what it does and doesn't do, with an example for each.
 
@@ -21,7 +21,7 @@ Structural questions answered with **one query** — symbol definitions, import 
 
 ## Install
 
-With npm or Bun — the installed `codemap` command runs on Node **`>=22.14.0`**. With only Bun (**`>=1.0.31`**), run `bunx @stainless-code/codemap` instead:
+With npm or Bun — the installed `codemap` command runs on Node **`>=22.14.0`**, and on Node 23 from **`23.6.0`** on. With only Bun (**`>=1.0.31`**), run `bunx @stainless-code/codemap` instead:
 
 ```bash
 npm install -g @stainless-code/codemap
@@ -48,17 +48,15 @@ irm https://stainless-code.com/codemap/install.ps1 | iex
 
 `install.sh` needs curl, tar, find, cmp, and `sha256sum` or `shasum`; `install.ps1` needs Windows PowerShell 5.1 or PowerShell 7.
 
-Pin a version with `CODEMAP_VERSION=0.12.0` on `sh`, after the pipe (`curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_VERSION=0.12.0 sh`; in PowerShell: `$env:CODEMAP_VERSION = '0.12.0'` first). Choose the install folder with `CODEMAP_INSTALL` (default `~/.codemap-cli`, or `%LOCALAPPDATA%\codemap-cli` on Windows). Uninstall with `curl -fsSL https://stainless-code.com/codemap/install.sh | sh -s -- --uninstall`; for a custom folder, name it again: `curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_INSTALL=/your/folder sh -s -- --uninstall`. In PowerShell, uninstall with the script's `-Uninstall` switch, which leaves nothing set in your session: `& ([scriptblock]::Create((irm https://stainless-code.com/codemap/install.ps1))) -Uninstall`. If the docs site is down, both installers are also release assets: `https://github.com/stainless-code/codemap/releases/latest/download/install.sh` and `install.ps1`.
+Pin a version with `CODEMAP_VERSION=0.12.0` on `sh`, after the pipe (`curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_VERSION=0.12.0 sh`; in PowerShell: `$env:CODEMAP_VERSION = '0.12.0'` first). Choose the install folder with `CODEMAP_INSTALL` (default `~/.codemap-cli`, or `%LOCALAPPDATA%\codemap-cli` on Windows). Uninstall with `curl -fsSL https://stainless-code.com/codemap/install.sh | sh -s -- --uninstall`; for a custom folder, name it again: `curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_INSTALL=/your/folder sh -s -- --uninstall`. In PowerShell, uninstall with the script's `-Uninstall` switch: `& ([scriptblock]::Create((irm https://stainless-code.com/codemap/install.ps1))) -Uninstall`. If the docs site is down, both installers are also release assets: `https://github.com/stainless-code/codemap/releases/latest/download/install.sh` and `install.ps1`.
 
-Or try it on any project without installing or writing anything:
+Or try it first. This command writes nothing into your project:
 
 ```bash
 npx @stainless-code/codemap query --ephemeral --recipe find-references --params name=foo
 ```
 
 The npm package `codemap` without the `@stainless-code` prefix is another project.
-
-**Engines:** Node **`>=22.14.0`** and/or Bun **`>=1.0.31`**. The Homebrew formula installs Node as a dependency.
 
 ---
 
@@ -68,7 +66,7 @@ The npm package `codemap` without the `@stainless-code` prefix is another projec
 codemap                                                      # incremental index
 codemap query --json --recipe find-references --params name=foo
 codemap query --json "SELECT name, file_path FROM symbols WHERE name = 'foo'"
-codemap query --json --ephemeral "SELECT COUNT(*) FROM symbols"  # in-memory, writes nothing
+codemap query --json --ephemeral "SELECT COUNT(*) FROM symbols"  # in memory, writes nothing into the project
 codemap gate --init                                          # show gates to start with, --write adds them
 codemap gate --base origin/main --json                       # evaluate the gates for your branch
 codemap show foo

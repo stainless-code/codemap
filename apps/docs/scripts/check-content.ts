@@ -16,6 +16,7 @@ import { facts, places } from "../pages/_home/content";
 import { data, opening, wall } from "../pages/_home/opening";
 import { questions } from "../pages/_home/questions";
 import {
+  claimProblems,
   commandProblems,
   fieldProblems,
   GENERATED_PAGE,
@@ -28,6 +29,7 @@ import {
   proseProblems,
   referenceProblems,
   runnerProblems,
+  textsInSource,
   versionProblems,
 } from "./content-rules";
 import type { Cli, Page } from "./content-rules";
@@ -258,6 +260,29 @@ function checkSettings(): void {
   }
 }
 
+function checkClaims(): void {
+  const { title, description, body } = pages.find(
+    (page) => page.route === "/compare",
+  )!;
+  const home = [
+    "index.astro",
+    "_home/Wall.astro",
+    "_home/callers.ts",
+    "_home/content.ts",
+  ].map((file) => textsInSource(read(`apps/docs/pages/${file}`)));
+  const texts = new Map([
+    ["README.md", read("README.md")],
+    ["home page", home.join("\n\n")],
+    ["/compare", [title, description, body].join("\n\n")],
+  ]);
+  const file = "docs/claims.md";
+  const readProof = (path: string): string | undefined => {
+    const proof = join(root, "docs", path);
+    return existsSync(proof) ? readFileSync(proof, "utf8") : undefined;
+  };
+  report(file, claimProblems(texts, read(file), readProof));
+}
+
 const [cli, answers] = await Promise.all([readCli(), readAnswers()]);
 const next = versionOfDeploy();
 const guides = sidebar.find((group) => group.label === "Guides")!.items;
@@ -267,6 +292,7 @@ checkWall();
 checkUnique("title");
 checkUnique("description");
 checkSettings();
+checkClaims();
 for (const [route, described] of [
   ["/reference/cli", answers.cli],
   ["/concepts/index-lifecycle", answers.lifecycle],

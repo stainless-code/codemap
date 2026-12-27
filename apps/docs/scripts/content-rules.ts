@@ -444,3 +444,107 @@ export function nextVersion(version: string, changesets: string[]): string {
   if (has("minor")) return `${major}.${minor + 1}.0`;
   return has("patch") ? `${major}.${minor}.${patch + 1}` : version;
 }
+
+const CLAIM = new RegExp(
+  [
+    /(?<![\w.])\d|…/,
+    /\b(?:two|three|four|five|six|seven|eight|nine|ten|dozens?|hundreds?|thousands?|half|twice|once|\w*seconds?|minutes?)\b/,
+    /\bone (?!(?:of|is|was|for)\b)(?=\w)/,
+    /\b(?:all|each|any\w*|every\w*|always|never|no|none|nobody|nothing|without|(?<!\bif you )only)\b/,
+    /\b(?:faster|slower|fewer|less|(?<!\band )more|most|instead of|times)\b/,
+  ]
+    .map(({ source }) => source)
+    .join("|"),
+  "i",
+);
+
+const withoutMarkup = (text: string): string =>
+  text
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replaceAll("*", "")
+    .replace(/[|\s]+/g, " ")
+    .trim();
+
+const blocksOf = (body: string): string[] =>
+  body
+    .replace(FENCE, (...[, , , , code]: string[]) =>
+      [...code!.matchAll(/(?:^|\s)(?:#|\/\/) (.+)$/gm)]
+        .map(([, comment]) => comment)
+        .join("\n"),
+    )
+    .split(/\n\s*\n|\n(?=\s*(?:[-*]|\d+\.) |\||#)/)
+    .map(withoutMarkup);
+
+export const textsInSource = (source: string): string =>
+  [
+    ...source
+      .replace(/<(style|script)\b[\s\S]*?<\/\1>|\/\*[\s\S]*?\*\//g, "")
+      .matchAll(/"([^"\n]*)"|`([^`]*)`|(?<!=)>([^<>{}]+)</g),
+  ]
+    .map(([, quoted, template, markup]) => quoted ?? template ?? markup!)
+    .map((text) => text.replace(/\$\{[^}]*\}/g, "…"))
+    .filter((text) => / /.test(text) && !/^(?:codemap |--)/.test(text))
+    .join("\n\n");
+
+const slugOf = (heading: string): string =>
+  heading
+    .trim()
+    .toLowerCase()
+    .replace(/[^\w\s-]/g, "")
+    .replace(/\s/g, "-");
+
+function proofProblems(
+  proof: string,
+  read: (path: string) => string | undefined,
+): string[] {
+  const links = [...proof.matchAll(/\]\(([^)#]+)(?:#([^)]+))?\)([^[]*)/g)];
+  if (links.length === 0) return [`a row names no proof: ${proof}`];
+  return links.flatMap(([, path, heading, after]) => {
+    if (path!.startsWith("https://")) return [];
+    const text = read(path!);
+    if (text === undefined) return [`a proof is gone: ${path}`];
+    const headings = [...text.matchAll(/^#+ (.+)$/gm)].map((match) =>
+      slugOf(match[1]!),
+    );
+    return [
+      ...(heading && !headings.includes(heading)
+        ? [`a proof is gone: ${path}#${heading}`]
+        : []),
+      ...[...after!.matchAll(/"([^"]+)"/g)]
+        .filter(([, quote]) => !text.includes(quote!))
+        .map(([quote]) => `a proof is gone: ${quote} in ${path}`),
+    ];
+  });
+}
+
+export function claimProblems(
+  texts: Map<string, string>,
+  list: string,
+  read: (path: string) => string | undefined,
+): string[] {
+  const proofs = [...list.matchAll(/^- (.+)$/gm)].map((match) => match[1]!);
+  const proven = [...list.matchAll(/^ +- (.+)$/gm)]
+    .map((match) => withoutMarkup(match[1]!))
+    .toSorted((a, b) => b.length - a.length);
+  const blocks = [...texts].flatMap(([place, body]) =>
+    blocksOf(body).map((block) => ({ place, block })),
+  );
+  return [
+    ...proofs.flatMap((proof) => proofProblems(proof, read)),
+    ...proven
+      .filter((text) => !blocks.some(({ block }) => block.includes(text)))
+      .map((text) => `no text says this any more: "${text}"`),
+    ...blocks.flatMap(({ place, block }) =>
+      proven
+        .reduce((rest, text) => rest.replaceAll(text, "\n"), block)
+        .split(/\n|(?<=[.!?:]["')]*)\s+/)
+        .filter(
+          (sentence) =>
+            /[a-z]{2}/.test(sentence) &&
+            !sentence.endsWith("?") &&
+            CLAIM.test(sentence.replace(/`[^`]*[a-z][^`]*`/gi, "code")),
+        )
+        .map((sentence) => `${place}: no proof for "${sentence.trim()}"`),
+    ),
+  ];
+}

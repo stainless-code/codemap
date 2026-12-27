@@ -31,7 +31,7 @@ A pre-built SQLite index (`.codemap/index.db`) that extracts and structures code
 
 ## What we may say
 
-These hold, and a test or a measurement backs each of them:
+These hold, and a test or a measurement backs each of them. For the sentences in our texts, [claims.md](./claims.md) names it:
 
 - The answers come from the structure of the code.
 - Codemap says when it knows that a caller may be missing.
