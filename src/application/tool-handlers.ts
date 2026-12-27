@@ -148,6 +148,7 @@ import {
   composeTraceResult,
   executeCallPath,
 } from "./trace-engine";
+import { missingCallsNotice } from "./unread-files";
 import { computeValidateRows } from "./validate-engine";
 import {
   collectInlineCitations,
@@ -1779,6 +1780,7 @@ export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
         depth: args.depth,
         limit: args.limit,
         inPath,
+        readUnreadFilesNotice: () => missingCallsNotice(getProjectRoot()),
       });
       return ok(
         args.summary === true

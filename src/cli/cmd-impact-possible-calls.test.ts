@@ -86,10 +86,16 @@ export class Busy { ping() {} }`,
   "pings.ts": `
 import { Busy } from "./many";
 ${numbered(32, (n) => `export function ping${n}(b) { b.ping(); b.ping(); b.ping(); b.ping(); }`)}`,
-  "chain.ts": `
-${numbered(12, (n) => `export class Link${n} { step${n}() { new Link${n + 1}().step${n + 1}(); } }`)}
-export class Link12 { step12() {} }
-export function all(x) { ${numbered(13, (n) => `x.step${n}();`)} }`,
+  "wide.ts": `
+export class Wide { reach() {} }`,
+  ...Object.fromEntries(
+    Array.from({ length: 100 }, (_, n) => [
+      `${"long".repeat(15)}${String(n).padStart(3, "0")}.ts`,
+      `
+import { Wide } from "./wide";
+export function go(w) { w.reach(); }`,
+    ]),
+  ),
 
   "a/twin.ts": "export function twin() {}",
   "b/twin.ts": "export function twin() {}",
@@ -140,28 +146,19 @@ describe("impact: calls that may lead to a function of the walk", () => {
     const result = up("remove");
     expect(result.matches.map((m) => m.name)).toEqual(["clear", "clearAll"]);
     expect(places(result)).toEqual([
-      "account.ts:5 closeAccount orderService.clear x1 > OrderService.clear",
-      "account.ts:4 closeAccount cache.clear x1 > OrderService.clear",
+      "account.ts:5 closeAccount orderService.clear x2 > OrderService.clear",
       "audit.ts:2 audit openOrders().clear x1 > OrderService.clear",
       "lazy.ts:3 nightly orders.clear x2 > OrderService.clear",
       "account.test.ts:2 <module> mock().clear x1 > OrderService.clear",
     ]);
-    expect(result.possible_calls?.steps).toEqual([
-      {
-        name: "OrderService.clear",
-        file_path: "orders.ts",
-        calls: 8,
-        places: 5,
-      },
-    ]);
+    expect(result.not_checked).toEqual({
+      same_name: [{ name: "clear", uses: 1 }],
+    });
     expect(result.summary.terminated_by).toBe("callers_may_be_missing");
   });
 
   it("names a method with overloads once", () => {
     const { possible_calls } = up("clear");
-    expect(possible_calls?.steps.map(({ name }) => name)).toEqual([
-      "OrderService.clear",
-    ]);
     expect(possible_calls?.places[0]?.may_call).toEqual(["OrderService.clear"]);
   });
 
@@ -172,33 +169,27 @@ describe("impact: calls that may lead to a function of the walk", () => {
     expect(result.possible_calls).toBeUndefined();
   });
 
-  it("counts a call in a file that doesn't know the class, and names no place", () => {
-    const result = up("tune");
-    expect(result.possible_calls).toEqual({
-      places: [],
-      steps: [{ name: "Radio.tune", file_path: "far.ts", calls: 1, places: 0 }],
-    });
-    expect(result.summary.terminated_by).toBe("callers_may_be_missing");
-    expect(result.warning).toBe(
-      "Callers may be missing from this list. Some calls have the name of a function of the list, on an object that codemap doesn't know: `possible_calls` counts them. In files that import the function, its class or its file, they add no caller.",
-    );
+  it("names a call in a file that doesn't know the class, when few have the name", () => {
+    expect(places(up("tune"))).toEqual([
+      "near.ts:1 hum piano.tune x1 > Radio.tune",
+    ]);
   });
 
   it("names no place whose caller is in the list already", () => {
     const result = up("glow");
     expect(result.matches.map((m) => m.name)).toEqual(["light"]);
-    expect(places(result)).toEqual([]);
-    expect(result.warning).toEndWith("they add no caller.");
+    expect(result.possible_calls).toBeUndefined();
+    expect(result.summary.terminated_by).toBe("exhausted");
   });
 
-  it("counts a function taken out of an object, and points to its creator", () => {
+  it("names a function taken out of an object, and its creator", () => {
     const result = up("write");
     expect(places(result)).toEqual([
       "form.ts:2 submit save x1 > makeStore.save",
     ]);
-    expect(result.warning).toEndWith(
-      "One function creates an object that holds a function of the list (`created_by`). Who uses the object isn't listed: run impact for the creator.",
-    );
+    expect(result.not_checked?.creators).toEqual([
+      { name: "makeStore", file_path: "stores.ts", line_start: 2 },
+    ]);
   });
 
   it("looks only at functions whose callers were looked for", () => {
@@ -207,29 +198,27 @@ describe("impact: calls that may lead to a function of the walk", () => {
     expect(result.possible_calls).toBeUndefined();
   });
 
-  it("cuts long lists and counts the rest", () => {
-    const ping = up("ping").possible_calls;
-    expect(ping?.places).toHaveLength(30);
-    expect(ping?.more_places).toBe(2);
-    expect(ping?.steps).toEqual([
-      {
-        name: "Busy.ping",
-        file_path: "many.ts",
-        calls: 100,
-        more_calls: true,
-        places: 32,
-      },
+  it("names the first places in full, the next ones by file and line, and counts the rest", () => {
+    const ping = up("ping");
+    expect(ping.possible_calls?.places).toHaveLength(10);
+    expect(ping.possible_calls?.more_places).toEqual([
+      "pings.ts:12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33",
     ]);
-    const chain = up("step12", "--depth", "0").possible_calls;
-    expect(chain?.steps).toHaveLength(10);
-    expect(chain?.more_steps).toBe(3);
+    expect(ping.possible_calls?.places_left_out).toBeUndefined();
+    expect(ping.not_checked).toEqual({
+      same_name: [{ name: "ping", uses: 100, more_uses: true }],
+    });
+    const wide = up("reach").possible_calls;
+    expect(wide?.places).toHaveLength(10);
+    expect(wide?.more_places).toHaveLength(67);
+    expect(wide?.places_left_out).toBe(23);
   });
 
-  it("comes last in the terminal and first over MCP", async () => {
-    const lines = run("impact", "remove", "--direction", "up").stdout.trim();
+  it("comes first in the terminal and over MCP", async () => {
+    const lines = run("impact", "remove", "--direction", "up").stdout;
     const warning =
-      "Callers may be missing from this list. codemap can't tell what `orderService.clear` calls in account.ts:5, and 4 more places are like it. Read the places in `possible_calls`. Where one calls a function of the list, run impact for its `caller_name` too.";
-    expect(lines.split("\n").at(-1)).toBe(`# ${warning}`);
+      "Callers may be missing from this list. codemap can't tell what `orderService.clear` calls in account.ts:5, and 3 more like it. Read these places in `possible_calls`. Where one calls a function of the list, run impact for the function around it too.";
+    expect(lines.split("\n")[1]).toBe(`# ${warning}`);
     expect(lines).toContain(
       "account.ts:5 closeAccount: orderService.clear() may call OrderService.clear",
     );

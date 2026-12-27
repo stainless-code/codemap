@@ -141,7 +141,7 @@ codemap node <name>
 
 These commands, `codemap context`, and `codemap file` / `codemap symbols` build a missing index and update an outdated one before they answer, like `query`. Without an index, `show` and `snippet` by exact name index only the files that contain the name.
 
-`codemap impact` ends with `terminated_by=exhausted` only when it left no caller out. Otherwise the last line says that callers may be missing, and `possible_calls` lists where to look: calls such as `workflowService.delete()` that have the name of a function in the list, on an object whose class codemap can't tell.
+`terminated_by` says how far to trust the list of `codemap impact`. `exhausted`: nothing was left out. `callers_may_be_missing`: `possible_calls` lists where to look, calls such as `workflowService.delete()` on an object whose class codemap can't tell. `not_everything_checked`: no such call was found, and `not_checked` says what could still hide one, for example a function that is passed on without a call.
 
 `codemap affected` may build or extend the index: with no usable index it indexes the changed files' importer closure (a scoped index) and reports `coverage: partial` on stderr. Pass `--no-auto-index` for a read-only run (frozen index in CI): it reads the existing index, answers a partial index only when that index covers the run's own plan, refuses with the `codemap --full` hint otherwise, and reports a missing index instead of creating one. With `--json`, `--with-summary` prints `{matches, summary}`, where `summary.terminated_by` says whether `max_depth` cut the walk short. See [Pick tests in CI](/guides/affected#pick-tests-in-ci).
 

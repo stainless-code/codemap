@@ -1,0 +1,211 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import type { ImpactResult } from "../application/impact-engine";
+import { gitRun } from "../test-helpers/git-repo";
+import { createRenameProject } from "../test-helpers/rename-project";
+
+const others = (name: string, count: number) =>
+  Array.from(
+    { length: count },
+    (_, n) => `export function ${name}${n}(x) { x.${name}(); }`,
+  ).join("\n");
+
+const FILES: Record<string, string> = {
+  "package.json": '{"name":"@acme/own"}',
+
+  "store.ts": `function leaf() {}
+export const store = { zap() { leaf(); } };`,
+  "taken.ts": `import { store } from "./store";
+export function taken() { const { zap } = store; zap(); }
+export function given({ zap }) { zap(); }`,
+
+  "panel.ts": `function draw() {}
+export class Panel { onClick = () => { draw(); }; }`,
+  "unused.ts": `function dim() {}
+class Unused { onClick = () => { dim(); }; }`,
+  "use-panel.ts": `import { Panel } from "./panel";
+export function usePanel() { return new Panel(); }`,
+
+  "plain.ts": `export function save() {}
+export function callsSave() { save(); }`,
+  "unrelated.ts": `export function other(db, save) { db.save(); save(); }`,
+
+  "handed.ts": `export function tick() {}
+export function start(list) { list.forEach(tick); }`,
+  "app.tsx": `export function Badge() { return null; }
+export const App = () => <Badge />;`,
+
+  "module.ts": "export function pick() {}",
+  "takes-module.ts": `import * as mod from "./module";
+export function viaObject() { const own = mod; own.pick(); }`,
+  "loads-module.ts": `export async function viaImport() { const m = await import("./module"); wrap(m).pick(); }`,
+
+  "packed.ts": "export function pack() {}",
+  "renamed.ts": `import { pack as wrapUp } from "@acme/own";
+export function renamed() { wrapUp(); }`,
+
+  "registry.ts": "export class Registry { register() {} }",
+  "shared.ts": `import { Registry } from "./registry";
+export const registry = create(Registry);`,
+  "observer.ts": `import { registry } from "./shared";
+export function observer() { registry.register(); }`,
+  "far.ts": others("register", 12),
+
+  "model.ts": "export class Model { drop() {} }",
+  "pin.ts": `import { Model } from "./model";
+export class Pin extends Model {}`,
+  "unpin.ts": `import { Pin } from "./pin";
+export function unpin(pins) { first(Pin, pins).drop(); }`,
+  "far-drop.ts": others("drop", 12),
+
+  "kind.ts": `export class Kind { flip() {} }
+export function kindOf() {}`,
+  "kinds.ts": 'export * from "./kind";',
+  "flips.ts": `import { kindOf } from "./kinds";
+export function flips(all) { all.find(kindOf).flip(); }`,
+  "far-flip.ts": others("flip", 12),
+
+  "common.ts": `export class First { run() {} }
+export class Second { run() { new First().run(); } }`,
+  "far-run.ts": others("run", 12),
+};
+
+let project: ReturnType<typeof createRenameProject>;
+
+const up = async (target: string): Promise<ImpactResult> => {
+  const args = ["--direction", "up", "--depth", "0", "--json"];
+  const { out } = await project.run(["impact", target, ...args]);
+  return JSON.parse(out) as ImpactResult;
+};
+
+const placesOf = async (target: string) => {
+  const { summary, possible_calls } = await up(target);
+  return [
+    summary.terminated_by,
+    ...(possible_calls?.places ?? []).map(
+      (p) => `${p.file_path} ${p.caller_name} ${p.callee_name}`,
+    ),
+  ];
+};
+
+beforeAll(async () => {
+  project = createRenameProject();
+  await project.index(FILES);
+});
+
+afterAll(() => project.remove());
+
+describe("impact names the place", () => {
+  it("where a function was taken out of an object or a parameter", async () => {
+    expect(await placesOf("leaf")).toEqual([
+      "callers_may_be_missing",
+      "taken.ts taken zap",
+      "taken.ts given zap",
+    ]);
+  });
+
+  it("where the object comes from a module that made it", async () => {
+    expect(await placesOf("register")).toEqual([
+      "callers_may_be_missing",
+      "observer.ts observer registry.register",
+    ]);
+  });
+
+  it("where the file knows a class that inherits the method", async () => {
+    expect(await placesOf("drop")).toEqual([
+      "callers_may_be_missing",
+      "unpin.ts unpin first().drop",
+    ]);
+  });
+
+  it("where the file imports something else from a barrel of the class", async () => {
+    expect(await placesOf("flip")).toEqual([
+      "callers_may_be_missing",
+      "flips.ts flips find().flip",
+    ]);
+  });
+
+  it("where a module is taken as an object", async () => {
+    expect(await placesOf("pick")).toEqual([
+      "callers_may_be_missing",
+      "loads-module.ts viaImport wrap().pick",
+      "takes-module.ts viaObject own.pick",
+    ]);
+  });
+
+  it("where an import that can't be followed has another name", async () => {
+    expect(await placesOf("pack")).toEqual([
+      "callers_may_be_missing",
+      "renamed.ts renamed wrapUp",
+    ]);
+  });
+});
+
+describe("impact says that nothing is left out", () => {
+  it("for a function that is only called, whatever else has its name", async () => {
+    const result = await up("save");
+    expect(result.summary.terminated_by).toBe("exhausted");
+    expect(result).not.toHaveProperty("warning");
+    expect(result).not.toHaveProperty("note");
+  });
+});
+
+describe("impact says in another word what it could not check", () => {
+  it("counts a common name once, with the functions that have it", async () => {
+    const { summary, warning, note, possible_calls, not_checked } =
+      await up("run");
+    expect(summary.terminated_by).toBe("not_everything_checked");
+    expect(warning).toBeUndefined();
+    expect(possible_calls).toBeUndefined();
+    expect(not_checked).toEqual({ same_name: [{ name: "run", uses: 12 }] });
+    expect(note).toBe(
+      "No missing call was found, but codemap couldn't check everything: see `not_checked`.",
+    );
+  });
+
+  it("names where a function is passed on without a call", async () => {
+    const { summary, not_checked } = await up("tick");
+    expect(summary.terminated_by).toBe("not_everything_checked");
+    expect(not_checked).toEqual({
+      passed_on: [{ name: "tick", first_use: "handed.ts:2", uses: 1 }],
+    });
+    expect((await up("Badge")).not_checked?.passed_on).toEqual([
+      { name: "Badge", first_use: "app.tsx:2", uses: 1 },
+    ]);
+  });
+
+  it("names the class that holds the function, when somebody uses it", async () => {
+    const { summary, not_checked } = await up("draw");
+    expect(summary.terminated_by).toBe("not_everything_checked");
+    expect(not_checked).toEqual({
+      creators: [{ name: "Panel", file_path: "panel.ts", line_start: 2 }],
+    });
+    expect((await up("dim")).summary.terminated_by).toBe("exhausted");
+  });
+
+  it("names the files that it doesn't read", async () => {
+    writeFileSync(join(project.root, "App.vue"), "<script></script>");
+    gitRun(project.root, "init", "-q");
+    gitRun(project.root, "add", "App.vue");
+    const { summary, note } = await up("save");
+    expect(summary.terminated_by).toBe("not_everything_checked");
+    expect(note).toEndWith(
+      "This list is unsafe: 1 .vue file isn't read, so calls in them are missing.",
+    );
+  });
+});
+
+describe("impact in the terminal", () => {
+  it("says it before the list", async () => {
+    const { out } = await project.run(["impact", "leaf", "--direction", "up"]);
+    expect(out.split("\n")[1]).toStartWith("# Callers may be missing");
+  });
+
+  it("refuses an empty --in", async () => {
+    const { exitCode, err } = await project.run(["impact", "leaf", "--in", ""]);
+    expect(exitCode).toBe(1);
+    expect(err).toContain('"--in" requires a path prefix or file path.');
+  });
+});

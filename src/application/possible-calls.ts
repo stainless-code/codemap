@@ -1,12 +1,17 @@
 import type { CodemapDatabase } from "../db";
+import { NOT_IMPORT_OR_EXPORT_SQL } from "./reference-sql";
 
-const MAX_PLACES = 30;
-const MAX_STEPS = 10;
-const MAX_COUNTED_CALLS = 100;
+const MAX_PLACES = 10;
+const MAX_CHARS_OF_MORE_PLACES = 4500;
+const MAX_NAMES = 3;
+const MAX_FUNCTIONS = 3;
+const MAX_COUNTED_USES = 100;
+const FEW_USES = 5;
 
 export interface WalkStep {
+  ids: number[];
   name: string;
-  owner?: string | undefined;
+  holder?: string | undefined;
   file_path: string;
 }
 
@@ -21,58 +26,167 @@ export interface PossibleCallPlace {
 
 export interface PossibleCalls {
   places: PossibleCallPlace[];
-  more_places?: number;
-  steps: {
-    name: string;
-    file_path: string;
-    calls: number;
-    more_calls?: true;
-    places: number;
-  }[];
-  more_steps?: number;
+  more_places?: string[];
+  places_left_out?: number;
 }
 
-const UNKNOWN_CLASS_SQL = `
-  CROSS JOIN calls c ON c.file_path = r.file_path
-    AND c.line_start = r.line_start AND c.column_start = r.column_start
-    AND c.callee_symbol_id IS NULL AND c.provenance = 'ast'`;
+export interface NotChecked {
+  same_name?: { name: string; uses: number; more_uses?: true }[];
+  more_same_name?: number;
+  passed_on?: { name: string; first_use: string; uses: number }[];
+  more_passed_on?: number;
+  creators?: { name: string; file_path: string; line_start: number }[];
+  more_creators?: number;
+}
+
+export interface OpenCalls {
+  steps: readonly WalkStep[];
+  unknownBareCalls: ReadonlyMap<number, string>;
+  isCaller: (call: PlaceRow) => boolean;
+  creators: NonNullable<NotChecked["creators"]>;
+}
 
 export const CALLS_ON_UNKNOWN_CLASS_SQL = `
   FROM json_each(?) wanted
   CROSS JOIN "references" r ON r.name = wanted.value AND r.kind = 'member'
-  ${UNKNOWN_CLASS_SQL}`;
+  CROSS JOIN calls c ON c.file_path = r.file_path
+    AND c.line_start = r.line_start AND c.column_start = r.column_start
+    AND c.callee_symbol_id IS NULL AND c.provenance = 'ast'`;
+
+const PASSED_ON_SQL = `
+  SELECT step.key AS step, r.file_path, r.line_start, r.kind = 'jsx' AS is_jsx
+  FROM json_each(?) step
+  CROSS JOIN json_each(step.value, '$.ids') id
+  CROSS JOIN bindings b ON b.resolved_symbol_id = id.value
+  CROSS JOIN "references" r ON r.id = b.reference_id
+  WHERE r.kind IN ('value', 'jsx') AND r.is_write = 0
+    AND NOT EXISTS (
+      SELECT 1 FROM calls c
+      WHERE c.file_path = r.file_path AND c.line_start = r.line_start
+        AND c.column_start = r.column_start)
+    AND ${NOT_IMPORT_OR_EXPORT_SQL}
+  GROUP BY step.key, r.file_path, r.line_start
+  ORDER BY step.key, r.file_path, r.line_start`;
+
+const USES_OF_NAME_SQL = `
+  SELECT wanted.value AS name, (
+    SELECT json_group_array(call_id) FROM (
+      SELECT c.id AS call_id FROM "references" r
+      LEFT JOIN calls c ON c.file_path = r.file_path
+        AND c.line_start = r.line_start AND c.column_start = r.column_start
+      WHERE r.name = wanted.value AND r.kind = 'member' AND r.is_write = 0
+        AND c.callee_symbol_id IS NULL
+      LIMIT ${MAX_COUNTED_USES + 1}
+    )
+  ) AS call_ids
+  FROM json_each(?) wanted`;
 
 const PLACES_SQL = `
-  WITH steps(id, name, owner, file_path) AS MATERIALIZED (
-    SELECT key, value ->> 'name', COALESCE(value ->> 'owner', value ->> 'name'),
-           value ->> 'file_path'
-    FROM json_each(?)
+  WITH RECURSIVE
+  params(holders, steps, passed_on, calls) AS MATERIALIZED (SELECT ?, ?, ?, ?),
+  holders(id, name, file_path, is_class, is_in_objects) AS MATERIALIZED (
+    SELECT key, value ->> 'name', value ->> 'file_path', value ->> 'is_class',
+           value ->> 'is_in_objects'
+    FROM params CROSS JOIN json_each(params.holders)
   ),
-  knows(step, file_path) AS MATERIALIZED (
-    SELECT s.id, i.file_path
-    FROM steps s CROSS JOIN import_specifiers i ON i.imported_name = s.owner
+  steps(id, name, holder, is_in_objects, has_few_uses, is_listed) AS MATERIALIZED (
+    SELECT key, value ->> 'name', value ->> 'holder', h.is_in_objects,
+           value ->> 'has_few_uses', value ->> 'is_listed'
+    FROM params CROSS JOIN json_each(params.steps) CROSS JOIN holders h ON h.id = value ->> 'holder'
+  ),
+  owners(holder, name, file_path) AS (
+    SELECT id, name, file_path FROM holders
     UNION
-    SELECT s.id, i.file_path
-    FROM steps s CROSS JOIN imports i ON i.resolved_path = s.file_path
+    SELECT o.holder, h.child_name, h.child_file_path
+    FROM owners o
+    CROSS JOIN holders own ON own.id = o.holder AND own.is_class
+    CROSS JOIN type_heritage h
+      ON h.base_simple_name = o.name AND h.base_file_path = o.file_path
+  ),
+  modules(holder, file_path) AS MATERIALIZED (
+    SELECT holder, file_path FROM owners
     UNION
-    SELECT s.id, d.file_path
-    FROM steps s CROSS JOIN dynamic_imports d ON d.resolved_path = s.file_path
+    SELECT o.holder, r.from_file
+    FROM owners o
+    CROSS JOIN re_export_chains r ON r.to_file = o.file_path AND r.to_name = o.name
+  ),
+  knows(holder, file_path) AS MATERIALIZED (
+    SELECT m.holder, d.file_path
+    FROM modules m CROSS JOIN dynamic_imports d ON d.resolved_path = m.file_path
     UNION
-    SELECT id, file_path FROM steps
+    SELECT m.holder, i.file_path
+    FROM modules m
+    CROSS JOIN holders h ON h.id = m.holder
+    CROSS JOIN imports i ON i.resolved_path = m.file_path
+    WHERE h.is_in_objects OR i.kind = 'require' OR EXISTS (
+      SELECT 1 FROM import_specifiers p
+      WHERE p.import_id = i.id AND p.kind = 'namespace')
+    UNION
+    SELECT m.holder, p.file_path
+    FROM modules m
+    CROSS JOIN dependencies d ON d.to_path = m.file_path
+    CROSS JOIN exports e ON e.file_path = d.from_path AND e.is_re_export = 1
+      AND e.re_export_resolved_path = m.file_path
+      AND e.re_export_imported_name IS NULL AND e.name != '*'
+    CROSS JOIN import_specifiers p ON p.imported_name = e.name
+    UNION
+    SELECT o.holder, p.file_path
+    FROM owners o
+    CROSS JOIN holders h ON h.id = o.holder AND h.is_in_objects
+    CROSS JOIN import_specifiers p ON p.imported_name = o.name
+    UNION
+    SELECT o.holder, o.file_path
+    FROM owners o CROSS JOIN holders h ON h.id = o.holder AND h.is_in_objects
+    UNION
+    SELECT value ->> 'holder', value ->> 'file_path' FROM params CROSS JOIN json_each(params.passed_on)
+    UNION
+    SELECT value ->> 'holder', i.file_path
+    FROM params CROSS JOIN json_each(params.passed_on) CROSS JOIN imports i ON i.resolved_path = value ->> 'file_path'
+  ),
+  candidates(step, call_id, file_path, object) AS MATERIALIZED (
+    SELECT s.id, c.id, c.file_path,
+           rtrim(substr(c.callee_name, 1, instr(c.callee_name, '.') - 1), '()')
+    FROM params CROSS JOIN json_each(params.calls) named
+    CROSS JOIN steps s ON s.name = named.key
+    CROSS JOIN json_each(named.value) call
+    CROSS JOIN calls c ON c.id = call.value
   ),
   possible(step, call_id) AS (
-    SELECT s.id, c.id
-    FROM steps s
-    CROSS JOIN knows k ON k.step = s.id
-    CROSS JOIN "references" r
-      ON r.name = s.name AND r.file_path = k.file_path AND r.kind = 'member'
-    ${UNKNOWN_CLASS_SQL}
+    SELECT a.step, a.call_id
+    FROM candidates a CROSS JOIN steps s ON s.id = a.step AND s.has_few_uses
+    UNION
+    SELECT a.step, a.call_id
+    FROM candidates a
+    CROSS JOIN steps s ON s.id = a.step
+    CROSS JOIN knows k ON k.holder = s.holder AND k.file_path = a.file_path
+    UNION
+    SELECT a.step, a.call_id
+    FROM candidates a
+    CROSS JOIN steps s ON s.id = a.step AND s.is_in_objects
+    CROSS JOIN import_specifiers p ON p.local_name = a.object
+      AND p.file_path = a.file_path AND p.is_type_only = 0
+    CROSS JOIN imports i ON i.id = p.import_id
+    CROSS JOIN knows k ON k.holder = s.holder AND k.file_path = i.resolved_path
     UNION
     SELECT s.id, c.id
-    FROM json_each(?) bare
-    CROSS JOIN calls c ON c.id = bare.value
-    CROSS JOIN steps s ON s.name = c.callee_name
-    CROSS JOIN knows k ON k.step = s.id AND k.file_path = c.file_path
+    FROM steps s
+    CROSS JOIN knows k ON k.holder = s.holder
+    CROSS JOIN "references" r
+      ON r.name = s.name AND r.file_path = k.file_path AND r.kind = 'member'
+    CROSS JOIN calls c ON c.file_path = r.file_path
+      AND c.line_start = r.line_start AND c.column_start = r.column_start
+      AND c.callee_symbol_id IS NULL
+    WHERE NOT s.is_listed
+    UNION
+    -- \`import { save as store }\` from a package that can't be followed.
+    SELECT s.id, c.id
+    FROM steps s
+    CROSS JOIN holders h ON h.id = s.holder AND NOT h.is_class
+    CROSS JOIN import_specifiers p
+      ON p.imported_name = s.name AND p.local_name != s.name
+    CROSS JOIN calls c ON c.callee_name = p.local_name AND c.file_path = p.file_path
+      AND c.callee_symbol_id IS NULL
+      AND c.callee_resolution_kind IN ('imported', 're-exported')
   )
   SELECT p.step, c.file_path, c.caller_name, c.caller_symbol_id, c.callee_name,
          MIN(c.line_start) AS line_start, COUNT(*) AS calls,
@@ -91,149 +205,273 @@ interface PlaceRow {
   is_test: number;
 }
 
-interface RankedPlace extends PossibleCallPlace {
-  rank: [isTest: number, isOtherName: number, callsOfName: number];
+interface PassedOnRow {
+  step: number;
+  file_path: string;
+  line_start: number;
+  is_jsx: number;
 }
 
-const labelOf = ({ owner, name }: WalkStep): string =>
-  owner === undefined ? name : `${owner}.${name}`;
+type Rank = [isTest: number, isOtherName: number, usesOfName: number];
 
-function isNamedLikeOwner(calleeName: string, { owner }: WalkStep): boolean {
+interface RankedCaller extends PossibleCallPlace {
+  rank: Rank;
+}
+
+const labelOf = ({ holder, name }: WalkStep): string =>
+  holder ? `${holder}.${name}` : name;
+
+function isNamedLikeHolder(calleeName: string, { holder }: WalkStep): boolean {
   const receiver = calleeName.split(".").at(-2)?.replace("()", "");
-  return receiver?.toLowerCase() === owner?.toLowerCase();
+  return receiver?.toLowerCase() === holder?.toLowerCase();
 }
 
 export function findPossibleCalls(
   db: CodemapDatabase,
-  {
-    steps,
+  { steps, unknownBareCalls, isCaller, creators }: OpenCalls,
+): { possible_calls?: PossibleCalls; not_checked?: NotChecked } {
+  const passedOn = db.query<PassedOnRow>(PASSED_ON_SQL).all(
+    JSON.stringify(
+      steps.map(({ holder, ids }) => ({
+        ids: holder === undefined ? ids : [],
+      })),
+    ),
+  );
+  const asValue = passedOn.filter(({ is_jsx }) => is_jsx === 0);
+  const stepsInObjects = new Set(asValue.map(({ step }) => step));
+  steps.forEach(({ holder }, step) => {
+    if (holder !== undefined) stepsInObjects.add(step);
+  });
+  const usesOfName = findUsesOfNames(
+    db,
+    [...stepsInObjects].map((step) => steps[step]!.name),
     unknownBareCalls,
+  );
+  const rows = findPlaceRows(db, {
+    steps,
+    stepsInObjects,
+    usesOfName,
+    asValue,
+  });
+  const { possible_calls, placedCalls } = rankPlaces(
+    rows,
+    steps,
+    usesOfName,
     isCaller,
-  }: {
-    steps: readonly WalkStep[];
-    unknownBareCalls: ReadonlyMap<number, string>;
-    isCaller: (call: PlaceRow) => boolean;
-  },
-): PossibleCalls | undefined {
-  const callsByName = countCallsByName(db, steps, unknownBareCalls);
-  const stepsWithoutOverloads = new Map(
-    steps.map((step) => [`${labelOf(step)}\0${step.file_path}`, step]),
   );
-  const open = [...stepsWithoutOverloads.values()].filter(({ name }) =>
-    callsByName.has(name),
-  );
-  if (open.length === 0) return undefined;
+  const not_checked: NotChecked = {
+    ...firstOf("same_name", listOtherUses(usesOfName, placedCalls)),
+    ...firstOf("passed_on", listPassedOn(passedOn, steps)),
+    ...firstOf("creators", creators),
+  };
+  return {
+    ...(possible_calls.places.length > 0 && { possible_calls }),
+    ...(Object.keys(not_checked).length > 0 && { not_checked }),
+  };
+}
 
-  const places = new Map<string, RankedPlace>();
-  const placesOfStep = open.map(() => 0);
-  for (const row of db
-    .query<PlaceRow>(PLACES_SQL)
-    .all(JSON.stringify(open), JSON.stringify([...unknownBareCalls.keys()]))) {
-    if (isCaller(row)) continue;
-    const step = open[row.step]!;
-    placesOfStep[row.step]! += 1;
-    const rank: RankedPlace["rank"] = [
-      row.is_test,
-      Number(!isNamedLikeOwner(row.callee_name, step)),
-      callsByName.get(step.name)!,
-    ];
-    const { caller_name, callee_name, file_path, line_start, calls } = row;
-    const key = `${file_path}\0${row.caller_symbol_id ?? caller_name}\0${callee_name}`;
-    const known = places.get(key);
-    places.set(key, {
-      caller_name,
-      callee_name,
-      file_path,
-      line_start,
-      calls,
-      may_call: [...(known?.may_call ?? []), labelOf(step)],
-      rank: known && compareRanks(known.rank, rank) <= 0 ? known.rank : rank,
+const firstOf = <Key extends string, Item>(
+  key: Key,
+  items: readonly Item[],
+) => ({
+  ...(items.length > 0 && { [key]: items.slice(0, MAX_NAMES) }),
+  ...(items.length > MAX_NAMES && {
+    [`more_${key}`]: items.length - MAX_NAMES,
+  }),
+});
+
+type UsesOfNames = Map<string, { uses: number; calls: number[] }>;
+
+function findUsesOfNames(
+  db: CodemapDatabase,
+  names: readonly string[],
+  unknownBareCalls: ReadonlyMap<number, string>,
+): UsesOfNames {
+  const found: UsesOfNames = new Map();
+  for (const { name, call_ids } of db
+    .query<{ name: string; call_ids: string }>(USES_OF_NAME_SQL)
+    .all(JSON.stringify([...new Set(names)]))) {
+    const ids = JSON.parse(call_ids) as (number | null)[];
+    found.set(name, {
+      uses: ids.length,
+      calls: ids.filter((id) => id !== null),
     });
   }
+  for (const [id, name] of unknownBareCalls) {
+    const known = found.get(name);
+    if (known === undefined) found.set(name, { uses: 0, calls: [id] });
+    else {
+      known.uses += 1;
+      known.calls.push(id);
+    }
+  }
+  return found;
+}
 
-  const ranked = [...places.values()].sort(
+function findPlaceRows(
+  db: CodemapDatabase,
+  open: {
+    steps: readonly WalkStep[];
+    stepsInObjects: ReadonlySet<number>;
+    usesOfName: UsesOfNames;
+    asValue: readonly PassedOnRow[];
+  },
+): PlaceRow[] {
+  const { steps, stepsInObjects, usesOfName, asValue } = open;
+  const holderIds = new Map<string, number>();
+  const holders: object[] = [];
+  const stepRows = steps.map((step, index) => {
+    const { holder, name, file_path } = step;
+    const isClass = holder !== undefined;
+    const key = `${isClass} ${holder ?? name}\0${file_path}`;
+    let id = holderIds.get(key);
+    if (id === undefined) {
+      id = holders.push({
+        name: holder ?? name,
+        file_path,
+        is_class: Number(isClass),
+        is_in_objects: Number(stepsInObjects.has(index)),
+      });
+      id -= 1;
+      holderIds.set(key, id);
+    }
+    const uses = usesOfName.get(name)?.uses ?? 0;
+    return {
+      name,
+      holder: id,
+      has_few_uses: Number(stepsInObjects.has(index) && uses <= FEW_USES),
+      is_listed: Number(stepsInObjects.has(index) && uses <= MAX_COUNTED_USES),
+    };
+  });
+  return db.query<PlaceRow>(PLACES_SQL).all(
+    JSON.stringify(holders),
+    JSON.stringify(stepRows),
+    JSON.stringify(
+      asValue.map(({ step, file_path }) => ({
+        holder: stepRows[step]!.holder,
+        file_path,
+      })),
+    ),
+    JSON.stringify(
+      Object.fromEntries(
+        [...usesOfName].map(([name, { calls }]) => [name, calls]),
+      ),
+    ),
+  );
+}
+
+function rankPlaces(
+  rows: readonly PlaceRow[],
+  steps: readonly WalkStep[],
+  usesOfName: UsesOfNames,
+  isCaller: OpenCalls["isCaller"],
+): { possible_calls: PossibleCalls; placedCalls: Map<string, number> } {
+  const callers = new Map<string, RankedCaller>();
+  const placedCalls = new Map<string, number>();
+  const seen = new Set<string>();
+  const ranked = rows
+    .map((row) => {
+      const step = steps[row.step]!;
+      const rank: Rank = [
+        row.is_test,
+        Number(!isNamedLikeHolder(row.callee_name, step)),
+        usesOfName.get(step.name)?.uses ?? 0,
+      ];
+      return { ...row, step, rank };
+    })
+    .sort(
+      (a, b) => compareRanks(a.rank, b.rank) || a.line_start - b.line_start,
+    );
+  for (const { step, rank, ...row } of ranked) {
+    const { caller_name, callee_name, file_path, line_start, calls } = row;
+    const caller = `${file_path}\0${row.caller_symbol_id ?? caller_name}`;
+    const isNew = !seen.has(`${caller}\0${callee_name}`);
+    seen.add(`${caller}\0${callee_name}`);
+    if (isNew) {
+      placedCalls.set(step.name, (placedCalls.get(step.name) ?? 0) + calls);
+    }
+    if (isCaller({ step: 0, ...row })) continue;
+    const known = callers.get(caller);
+    if (known === undefined) {
+      callers.set(caller, {
+        caller_name,
+        callee_name,
+        file_path,
+        line_start,
+        calls,
+        may_call: [labelOf(step)],
+        rank,
+      });
+      continue;
+    }
+    if (isNew) known.calls += calls;
+    const label = labelOf(step);
+    if (
+      known.may_call.length < MAX_FUNCTIONS &&
+      !known.may_call.includes(label)
+    ) {
+      known.may_call.push(label);
+    }
+  }
+  const places = [...callers.values()].sort(
     (a, b) =>
       compareRanks(a.rank, b.rank) ||
       a.file_path.localeCompare(b.file_path) ||
       a.line_start - b.line_start,
   );
-  const listedSteps = open
-    .map((step, index) => ({
-      name: labelOf(step),
-      file_path: step.file_path,
-      calls: Math.min(callsByName.get(step.name)!, MAX_COUNTED_CALLS),
-      ...(callsByName.get(step.name)! > MAX_COUNTED_CALLS && {
-        more_calls: true as const,
-      }),
-      places: placesOfStep[index]!,
-    }))
-    .sort((a, b) => Number(a.places === 0) - Number(b.places === 0));
+  return { placedCalls, possible_calls: listPlaces(places) };
+}
+
+function listPlaces(callers: readonly RankedCaller[]): PossibleCalls {
+  const places = callers
+    .slice(0, MAX_PLACES)
+    .map(({ rank: _rank, ...place }) => place);
+  const linesOfFile = Map.groupBy(
+    callers.slice(MAX_PLACES),
+    ({ file_path }) => file_path,
+  );
+  const more_places: string[] = [];
+  let listed = places.length;
+  let chars = 0;
+  for (const [file_path, inFile] of linesOfFile) {
+    const lines = inFile.map(({ line_start }) => line_start).join();
+    chars += file_path.length + lines.length;
+    if (chars > MAX_CHARS_OF_MORE_PLACES) break;
+    more_places.push(`${file_path}:${lines}`);
+    listed += inFile.length;
+  }
+  const leftOut = callers.length - listed;
   return {
-    places: ranked
-      .slice(0, MAX_PLACES)
-      .map(({ rank: _rank, ...place }) => place),
-    ...(ranked.length > MAX_PLACES && {
-      more_places: ranked.length - MAX_PLACES,
-    }),
-    steps: listedSteps.slice(0, MAX_STEPS),
-    ...(listedSteps.length > MAX_STEPS && {
-      more_steps: listedSteps.length - MAX_STEPS,
-    }),
+    places,
+    ...(more_places.length > 0 && { more_places }),
+    ...(leftOut > 0 && { places_left_out: leftOut }),
   };
 }
 
-function countCallsByName(
-  db: CodemapDatabase,
-  steps: readonly WalkStep[],
-  unknownBareCalls: ReadonlyMap<number, string>,
-): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const { name, count } of db
-    .query<{ name: string; count: number }>(
-      `SELECT wanted.value AS name, (
-         SELECT COUNT(*) FROM (
-           SELECT 1 FROM "references" r ${UNKNOWN_CLASS_SQL}
-           WHERE r.name = wanted.value AND r.kind = 'member'
-           LIMIT ${MAX_COUNTED_CALLS + 1}
-         )
-       ) AS count
-       FROM json_each(?) wanted`,
-    )
-    .all(JSON.stringify([...new Set(steps.map(({ name }) => name))]))) {
-    if (count > 0) counts.set(name, count);
-  }
-  for (const name of unknownBareCalls.values()) {
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-  }
-  return counts;
-}
-
-function compareRanks(a: RankedPlace["rank"], b: RankedPlace["rank"]): number {
+function compareRanks(a: Rank, b: Rank): number {
   return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 }
 
-export function missingCallersWarning(
-  possible: PossibleCalls | undefined,
-  objectCreators: number,
-): string | undefined {
-  if (possible === undefined && objectCreators === 0) return undefined;
-  const sentences = ["Callers may be missing from this list."];
-  const [first, ...others] = possible?.places ?? [];
-  if (first !== undefined) {
-    const more = others.length + (possible?.more_places ?? 0);
-    sentences.push(
-      `codemap can't tell what \`${first.callee_name}\` calls in ${first.file_path}:${first.line_start}${more === 0 ? "" : more === 1 ? ", and 1 more place is like it" : `, and ${more} more places are like it`}.`,
-      "Read the places in `possible_calls`. Where one calls a function of the list, run impact for its `caller_name` too.",
-    );
-  } else if (possible !== undefined) {
-    sentences.push(
-      "Some calls have the name of a function of the list, on an object that codemap doesn't know: `possible_calls` counts them. In files that import the function, its class or its file, they add no caller.",
-    );
-  }
-  if (objectCreators > 0) {
-    sentences.push(
-      `${objectCreators === 1 ? "One function creates" : `${objectCreators} functions create`} an object that holds a function of the list (\`created_by\`). Who uses the object isn't listed: run impact for the creator.`,
-    );
-  }
-  return sentences.join(" ");
+function listOtherUses(
+  usesOfName: UsesOfNames,
+  placedCalls: ReadonlyMap<string, number>,
+) {
+  return [...usesOfName].flatMap(([name, { uses }]) => {
+    if (uses > MAX_COUNTED_USES) {
+      return { name, uses: MAX_COUNTED_USES, more_uses: true as const };
+    }
+    const others = uses - (placedCalls.get(name) ?? 0);
+    return others > 0 ? { name, uses: others } : [];
+  });
+}
+
+function listPassedOn(
+  passedOn: readonly PassedOnRow[],
+  steps: readonly WalkStep[],
+) {
+  return [...Map.groupBy(passedOn, ({ step }) => step)].map(([step, uses]) => ({
+    name: steps[step]!.name,
+    first_use: `${uses[0]!.file_path}:${uses[0]!.line_start}`,
+    uses: uses.length,
+  }));
 }
