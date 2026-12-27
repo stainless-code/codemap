@@ -128,6 +128,7 @@ import { hasIndexAt, readsChurn } from "./scoped-index";
 import type { PreparedQueryScope } from "./scoped-index";
 import {
   IndexBuildingError,
+  serverStopSignal,
   withinIndexWait,
   withOneIndexWait,
 } from "./server-indexing";
@@ -138,6 +139,11 @@ import {
   exactLookupScope,
 } from "./show-search-mode";
 import { STATE_CONFIG_BASENAMES } from "./state-dir";
+import type { SearchRequest } from "./text-search";
+import { SEARCH_ARGS } from "./text-search-args";
+import { SECTIONS } from "./text-search-choice";
+import { formatSearchResult } from "./text-search-format";
+import { searchTextInServer } from "./text-search-process";
 import {
   composeExploreResult,
   composeNodeResult,
@@ -164,7 +170,8 @@ export type ToolResult =
             | "mermaid"
             | "diff"
             | "diff-json"
-            | "codeclimate";
+            | "codeclimate"
+            | "text";
           payload: string;
         }
       | { format: "badge"; payload: string; badgeStyle: BadgeStyle }
@@ -1600,6 +1607,58 @@ export function handleSnippet(
     if (lookup.warning !== undefined) result.warning = lookup.warning;
     return result;
   });
+}
+
+const wholeNumber = ({ min, needs }: { min: number; needs: string }) =>
+  z.int(needs).min(min, needs);
+
+export const searchArgsSchema = toolArgs({
+  texts: z
+    .array(z.string(), SEARCH_ARGS.texts.needs)
+    .min(1, SEARCH_ARGS.texts.needs),
+  regex: z.boolean().optional(),
+  ignore_case: z.boolean().optional(),
+  whole_word: z.boolean().optional(),
+  in: z.string().min(1, SEARCH_ARGS.in.needs).optional(),
+  only: z.enum(SECTIONS, SEARCH_ARGS.only.needs).optional(),
+  context: wholeNumber(SEARCH_ARGS.context).optional(),
+  limit: wholeNumber(SEARCH_ARGS.limit).optional(),
+  format: z.enum(["text", "json"]).optional(),
+});
+
+export async function handleSearch(
+  args: z.infer<typeof searchArgsSchema>,
+  callSignal: AbortSignal,
+): Promise<PreparedToolResult> {
+  const { format, in: inPath, ignore_case, whole_word, ...same } = args;
+  const request: SearchRequest = {
+    ...same,
+    inPath,
+    ignoreCase: ignore_case,
+    wholeWord: whole_word,
+  };
+  const stopSignal = serverStopSignal();
+  const signal = stopSignal
+    ? AbortSignal.any([callSignal, stopSignal])
+    : callSignal;
+  try {
+    const result = await searchTextInServer(
+      getCodemapConfig(),
+      request,
+      signal,
+    );
+    const answer: ToolResult =
+      format === "json"
+        ? ok(result)
+        : {
+            ok: true,
+            format: "text",
+            payload: formatSearchResult(result, request),
+          };
+    return { ...answer, freshnessSettled: true };
+  } catch (error) {
+    return err(error instanceof Error ? error.message : String(error));
+  }
 }
 
 async function handleShowLike<T>(
