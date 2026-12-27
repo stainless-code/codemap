@@ -120,13 +120,21 @@ function walk(node: unknown, parts: string[], normalizeNullish = false): void {
 
   parts.push(n.type);
   const record = node as Record<string, unknown>;
-  const keys = Object.keys(record)
-    .filter((k) => k !== "type" && !SKIP_KEYS.has(k))
-    .sort();
-  for (const key of keys) {
+  for (const key of hashedKeysOf(n.type, record)) {
     parts.push(key);
     walk(record[key], parts, normalizeNullish);
   }
+}
+
+const keysByShape = new Map<string, { count: number; hashed: string[] }>();
+
+function hashedKeysOf(type: string, node: Record<string, unknown>): string[] {
+  const keys = Object.keys(node);
+  const known = keysByShape.get(type);
+  if (known?.count === keys.length) return known.hashed;
+  const hashed = keys.filter((k) => k !== "type" && !SKIP_KEYS.has(k)).sort();
+  keysByShape.set(type, { count: keys.length, hashed });
+  return hashed;
 }
 
 function literalKind(node: {

@@ -106,11 +106,13 @@ import {
   filesAskingForNames,
   filesImporting,
   filesImportingNames,
+  loadBindingIndexContext,
   persistBindings,
   persistReExportChains,
   rebuildBindings,
   resolveBindings,
 } from "./bindings-engine";
+import type { BindingIndexContext } from "./bindings-engine";
 import { isBundledFile } from "./bundled-files";
 import { resolveCalls } from "./call-resolver";
 import {
@@ -1606,9 +1608,11 @@ export async function indexFiles(
     update?.filesMoved ?? true,
   );
 
+  let wholeIndex: BindingIndexContext | undefined;
   if (update === undefined) {
     phases?.enter("bindings");
-    rebuildBindings(db);
+    wholeIndex = loadBindingIndexContext(db);
+    rebuildBindings(db, wholeIndex);
   } else if (update.bindings.length > 0) {
     phases?.enter("bindings");
     persistBindings(db, resolveBindings(db, update.bindings), update.bindings);
@@ -1649,7 +1653,7 @@ export async function indexFiles(
       resolvesAllCalls || callResolveScope!.length > MAX_CALL_SCOPE_FILES
         ? undefined
         : callResolveScope;
-    resolveCalls(db, { filePaths });
+    resolveCalls(db, { filePaths, wholeIndex });
   }
 
   if (fullRebuild) {

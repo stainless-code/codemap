@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 50;
+export const SCHEMA_VERSION = 51;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -361,6 +361,7 @@ export function createTables(db: CodemapDatabase) {
       caller_symbol_id INTEGER,
       this_class_scope_id INTEGER,
       this_is_static INTEGER NOT NULL DEFAULT 0,
+      scope_local_id INTEGER,
       receiver_type TEXT,
       receiver_symbol_id INTEGER
     ) STRICT;
@@ -1987,12 +1988,13 @@ export interface CallRow {
   provenance?: "ast" | "creates" | null;
   caller_symbol_index?: number;
   this_class?: { scopeId: number; isStatic: boolean } | undefined;
+  scope_local_id?: number;
   receiver_type?: ValueType | undefined;
 }
 
 const INSERT_CALLS =
-  "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, is_optional_member, provenance, this_class_scope_id, this_is_static, receiver_type, caller_symbol_id)";
-const CALL_VALUES = "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+  "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, is_optional_member, provenance, this_class_scope_id, this_is_static, scope_local_id, receiver_type, caller_symbol_id)";
+const CALL_VALUES = "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
 
 export function insertCalls(
   db: CodemapDatabase,

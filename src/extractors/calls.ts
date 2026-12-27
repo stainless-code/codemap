@@ -164,6 +164,7 @@ export const callsExtractor: TierExtractor = {
           is_optional_member: isOptionalMember(callee) ? 1 : 0,
           provenance: "ast",
           caller_symbol_index: scopes.currentCallerSymbol(),
+          scope_local_id: scopes.lookupScopeId(),
           this_class: /^(this|super)\./.test(calleeName)
             ? ctx.thisClass.current()
             : undefined,

@@ -380,6 +380,22 @@ export function extractFileData(
   };
 }
 
+const SPACE = 32;
+const SLASH = 47;
+const STAR = 42;
+
+const isWhitespace = (code: number): boolean =>
+  code === SPACE ||
+  (code >= 9 && code <= 13) ||
+  (code >= 160 && /\s/.test(String.fromCharCode(code)));
+
+function startsComment(source: string, at: number): boolean {
+  const code = source.charCodeAt(at);
+  if (code === STAR) return true;
+  const next = source.charCodeAt(at + 1);
+  return code === SLASH && (next === SLASH || next === STAR);
+}
+
 function computeFileMetrics(
   filePath: string,
   source: string,
@@ -391,19 +407,11 @@ function computeFileMetrics(
   let blank = 0;
   let comment = 0;
   for (let i = 0; i < lineMap.length; i++) {
-    const start = lineMap[i]!;
     const end = i + 1 < lineMap.length ? lineMap[i + 1]! : source.length;
-    const line = source.slice(start, end).trim();
-    if (line.length === 0) {
-      blank++;
-    } else if (
-      line.startsWith("//") ||
-      line.startsWith("/*") ||
-      line.startsWith("*") ||
-      line.startsWith("*/")
-    ) {
-      comment++;
-    }
+    let at = lineMap[i]!;
+    while (at < end && isWhitespace(source.charCodeAt(at))) at++;
+    if (at === end) blank++;
+    else if (startsComment(source, at)) comment++;
   }
   const code = totalLines - blank - comment;
   let fn = 0;
