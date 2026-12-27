@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { resolveCodemapConfig } from "../config";
+import { DEFAULT_EXCLUDE_DIR_NAMES, resolveCodemapConfig } from "../config";
 import type { CodemapUserConfig } from "../config";
 import { fixtureGitEnv } from "../test-helpers/git-env";
 import { canCreateSymlinks } from "../test/symlink-capable";
@@ -247,6 +247,18 @@ describe("computeIndexFingerprint", () => {
       }
     },
   );
+
+  test("changes the extraction fingerprint when the config repeats the default list of folder names", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-fp-names-"));
+    try {
+      const excludeDirNames = [...DEFAULT_EXCLUDE_DIR_NAMES];
+      expect(extractionFingerprint(root, { excludeDirNames })).not.toBe(
+        extractionFingerprint(root),
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   test("changes the extraction fingerprint when a nearest manifest above the root changes", () => {
     const parent = mkdtempSync(join(tmpdir(), "codemap-fingerprint-scope-"));

@@ -407,7 +407,6 @@ export function withBaseIndex<T>(
         computeIndexFingerprint(indexed, sha, {
           fingerprint: "",
           installed: "",
-          tsconfigFiles: [],
         }),
         indexed.clones,
       ]),

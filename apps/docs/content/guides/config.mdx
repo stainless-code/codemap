@@ -28,7 +28,6 @@ import { defineConfig } from "@stainless-code/codemap";
 
 export default defineConfig({
   include: ["src/**/*.{ts,tsx}", "src/**/*.css"],
-  excludeDirNames: ["node_modules", ".git", "dist", "build"],
   boundaries: [
     {
       name: "ui-cant-touch-server",
@@ -60,6 +59,8 @@ An auto-indexing query waits up to 30 seconds for pending watcher work. Set `wat
 
 `entryFiles` names files that something loads without an import, for example migrations that a tool runs by their folder. Codemap knows such files of a few frameworks by itself; this adds yours. The patterns are SQLite GLOB, as in `boundaries`: `*` and `**` match `/` too, and `**/*.credentials.ts` doesn't match a file in the project root. `unimported-exports` and `exported-functions-without-callers` list these files last, with `is_entry_file` = 1 and `entry_rule` = `setting` (`built-in` for a file that Codemap knows by itself). Your own recipes get both from the view `framework_entry_files` (`path`, `rule`). A pattern that matches no indexed file is named in a message. A change counts from the next query on, also in a running server.
 
+Files that Git ignores are not indexed. Below a folder called `build`, `dist`, `coverage`, `vendor`, `storybook-static`, `.next`, `.output`, `.turbo`, `.cache` or `.parcel-cache`, a file is indexed only if Git tracks it: `src/build/` with source files is in the index, build output isn't. A new file there counts after `git add`. In a project without Git, these folders are left out. `node_modules` always is. Set `excludeDirNames` to use your own names instead. They leave out tracked files too, so name `dist` there if you commit a build that isn't minified.
+
 `.yarn/releases/`, `.pnp.*`, `*.min.js`, `*.min.css`, and JS or CSS files of 4 KB or more with very long lines (over 500 bytes on average, in the first 64 KB) are not indexed. A full index says how many it left out. Set `skipBundledFiles: false` to index them.
 
 Each file is resolved with its nearest `tsconfig.json`, so in a monorepo `@/` can mean something else in every app. Set `tsconfigPath` to use one tsconfig for all files instead. Its `references` are not followed then, neither for aliases nor for `customConditions`, so don't point it to a file that only references others.
@@ -75,7 +76,7 @@ Import resolution depends on every `tsconfig.json` in and above the project (or 
 | `root`             | Project root; usually CLI `--root` / cwd (optional in config)        |
 | `databasePath`     | SQLite path (rel. to root or absolute); default `<state-dir>/index.db` |
 | `include`          | Globs relative to project root (replaces defaults when set). The defaults leave out files that often hold credentials, such as `.npmrc`, `.envrc`, `.bashrc` and `secrets.toml` |
-| `excludeDirNames`  | Directory name segments to skip (replaces defaults when set)         |
+| `excludeDirNames`  | Directory name segments to skip, also for files that Git tracks (replaces defaults when set) |
 | `skipBundledFiles` | Leave out bundled tool files and minified code (default `true`)     |
 | `tsconfigPath`     | One tsconfig for all aliases (default: nearest); `null` disables     |
 | `fts5`             | Opt-in full-text (`source_fts`); CLI `--with-fts` wins until this changes. It stores the whole text of every indexed file, config files too, so a password in one of them is then in the index |

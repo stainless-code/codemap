@@ -123,7 +123,7 @@ export const codemapUserConfigSchema = z
       .array(z.string())
       .optional()
       .describe(
-        "Directory name segments to skip; replaces default exclude list when set.",
+        "Directory name segments to skip, also for files that Git tracks. Replaces the default list when set. The default list skips only untracked files, except below `node_modules` and `.git`.",
       ),
     skipBundledFiles: z
       .boolean()

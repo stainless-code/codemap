@@ -83,6 +83,12 @@ export const DEFAULT_EXCLUDE_DIR_NAMES = [
   "vendor",
 ] as const;
 
+const EXCLUDE_TRACKED_DIR_NAMES = [
+  "node_modules",
+  ".git",
+  "audit-cache",
+] as const;
+
 /**
  * One config-declared rule pack with defaults filled in. `from` was
  * normalised to `from_glob: "*"` and `message` to `null`.
@@ -133,6 +139,11 @@ export interface ResolvedCodemapConfig {
   readonly include: readonly string[];
   /** Directory **names** (any segment) to skip — either user-supplied or `DEFAULT_EXCLUDE_DIR_NAMES`. */
   readonly excludeDirNames: ReadonlySet<string>;
+  /**
+   * The names that also leave out files Git tracks: all user-supplied ones, by
+   * default only `node_modules`, `.git` and `audit-cache`.
+   */
+  readonly excludeTrackedDirNames: ReadonlySet<string>;
   readonly skipBundledFiles: boolean;
   /** Absolute path of one tsconfig for all files, `"auto"` for the nearest one of each file, or `null` for no aliases. */
   readonly tsconfigPath: string | null;
@@ -269,9 +280,10 @@ export function resolveCodemapConfig(
       ? expandFolderPatterns(user.include, absRoot)
       : [...DEFAULT_INCLUDE_PATTERNS];
   const excludeDirNames = new Set<string>(
-    user?.excludeDirNames !== undefined
-      ? user.excludeDirNames
-      : DEFAULT_EXCLUDE_DIR_NAMES,
+    user?.excludeDirNames ?? DEFAULT_EXCLUDE_DIR_NAMES,
+  );
+  const excludeTrackedDirNames = new Set<string>(
+    user?.excludeDirNames ?? EXCLUDE_TRACKED_DIR_NAMES,
   );
   let tsconfigPath: string | null;
   if (user?.tsconfigPath === null) {
@@ -371,6 +383,7 @@ export function resolveCodemapConfig(
     ephemeral,
     include,
     excludeDirNames,
+    excludeTrackedDirNames,
     skipBundledFiles: user?.skipBundledFiles !== false,
     tsconfigPath,
     fts5,

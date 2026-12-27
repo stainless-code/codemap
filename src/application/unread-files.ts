@@ -5,6 +5,7 @@ import type { CodemapDatabase } from "../db";
 import { packageNameOfSpecifier } from "../own-packages";
 import { getCodemapConfig, isPathExcluded } from "../runtime";
 import type { CallPlace } from "./change-uses";
+import { listTrackedFiles } from "./git-tree";
 import { collectFiles, listGitFiles } from "./index-engine";
 
 export const UNREAD_KINDS = ["astro", "mdx", "svelte", "vue"] as const;
@@ -14,12 +15,12 @@ const STYLE_FILE = new RegExp(`\\.(?:${STYLE_KINDS.join("|")})$`);
 
 export function findUnreadFiles(
   kinds: readonly string[] = UNREAD_KINDS,
-  inGit = listGitFiles(getCodemapConfig().root),
+  inGit: Iterable<string> | null = listGitFiles(getCodemapConfig()),
 ): string[] {
   const config = getCodemapConfig();
-  const { root, excludeDirNames } = config;
+  const { root, excludeTrackedDirNames } = config;
   const files =
-    inGit === undefined
+    inGit === null
       ? collectFiles({
           config: { ...config, include: [`**/*.{${kinds.join(",")}}`] },
         })
@@ -27,7 +28,7 @@ export function findUnreadFiles(
           .filter(
             (path) =>
               kinds.some((kind) => path.endsWith(`.${kind}`)) &&
-              !isPathExcluded(path, excludeDirNames) &&
+              !isPathExcluded(path, excludeTrackedDirNames) &&
               lstatSync(join(root, path), {
                 throwIfNoEntry: false,
               })?.isFile(),
@@ -70,7 +71,7 @@ export function createUnreadSearch(
     files ??= [
       ...findUnreadFiles(
         [...UNREAD_KINDS, ...STYLE_KINDS],
-        listGitFiles(root, "tracked")?.union(changedPaths),
+        listTrackedOrChanged(root, changedPaths),
       ),
       ...findBrokenFiles(db),
     ];
@@ -89,6 +90,18 @@ export function createUnreadSearch(
       return index === -1 ? [] : [{ file_path, line_start: index + 1 }];
     });
   };
+}
+
+function listTrackedOrChanged(
+  root: string,
+  changedPaths: ReadonlySet<string>,
+): Set<string> | undefined {
+  const { excludeDirNames } = getCodemapConfig();
+  const changed = [...changedPaths].filter(
+    (path) => !isPathExcluded(path, excludeDirNames),
+  );
+  const tracked = listTrackedFiles(root);
+  return tracked && new Set([...tracked, ...changed]);
 }
 
 const findBrokenFiles = (db: CodemapDatabase): string[] =>

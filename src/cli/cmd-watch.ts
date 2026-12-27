@@ -114,8 +114,9 @@ Examples:
 What gets watched: the files \`include\` in your config matches, those that
 decide where imports lead (package.json, tsconfig.json and what it extends),
 and project-local recipes under \`<state-dir>/recipes/\` (default
-\`.codemap/recipes/\`). node_modules / .git / dist / build (and the
-configured excludeDirNames) are skipped, and so are files Git ignores.
+\`.codemap/recipes/\`). Files Git ignores are skipped, and so are
+node_modules, the configured excludeDirNames, and untracked files in folders
+such as dist and build.
 
 The process runs until SIGINT/SIGTERM (drains pending edits + closes the
 file watcher). When a watcher is active on \`codemap mcp\` / \`codemap serve\`,
@@ -149,6 +150,7 @@ export async function runWatchCmd(opts: WatchOpts): Promise<void> {
     const handle = runWatchLoop({
       root,
       excludeDirNames: getExcludeDirNames(),
+      excludeTrackedDirNames: getCodemapConfig().excludeTrackedDirNames,
       include: getCodemapConfig().include,
       recipesWatchPrefix: resolveRecipesWatchPrefix(root),
       debounceMs: opts.debounceMs,
