@@ -1,4 +1,4 @@
-import { readdirSync, readlinkSync } from "node:fs";
+import { readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { isAbsolute, join, posix } from "node:path";
 
 import { getMeta, setMeta } from "../db";
@@ -9,6 +9,7 @@ import type { ModuleResolver } from "../resolver";
 import { CHANGED_SINCE_READ, fileState, fileStateBefore } from "./outer-files";
 
 const META_IMPORT_FOLDERS = "import_folders";
+const EDITOR_OR_SYSTEM_FILE = /^\.DS_Store$|^\.#|[~#]$|\.sw[a-p]$/;
 
 interface FolderState {
   state: string;
@@ -51,14 +52,17 @@ function readOtherNames(
   const prefix = folder === "." ? "" : `${folder}/`;
   try {
     const names = readdirSync(absolute, { withFileTypes: true })
-      .filter(({ name }) => !isIndexed(prefix + name))
+      .filter(
+        ({ name }) =>
+          !EDITOR_OR_SYSTEM_FILE.test(name) && !isIndexed(prefix + name),
+      )
       .map((entry) => {
         if (entry.isDirectory()) return `${entry.name}/`;
         return entry.isSymbolicLink()
           ? `${entry.name}>${readlinkSync(join(absolute, entry.name))}`
           : entry.name;
       });
-    return hashContent(names.sort().join("\n"));
+    return hashContent([realpathSync(absolute), ...names.sort()].join("\n"));
   } catch {
     return CHANGED_SINCE_READ;
   }

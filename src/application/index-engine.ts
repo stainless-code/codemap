@@ -151,6 +151,7 @@ import type { FoldersLook, ImportFolders } from "./import-folders";
 import { readMeta } from "./index-coverage";
 import { reportIndexProgress } from "./index-lock";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
+import { TIME_STEP_MS } from "./outer-files";
 import type { PhaseRecorder } from "./phase-recorder";
 import type { QueryBindValue } from "./query-engine";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
@@ -419,8 +420,6 @@ export function normalizeTargets(
 }
 
 export const META_FILES_LISTED_AT = "files_listed_at";
-/** External: some file systems store times in steps of two seconds. */
-const FOLDER_TIME_STEP_MS = 2_000;
 
 export interface IndexedFilesLook {
   files: { path: string; last_modified: number; mtime: number | undefined }[];
@@ -500,7 +499,7 @@ function spellGitFiles(
       const time = folderChangedAt(folder);
       result =
         time !== undefined &&
-        time < listedAt - FOLDER_TIME_STEP_MS &&
+        time < listedAt - TIME_STEP_MS &&
         (folder === "" || isUnchanged(folderOf(folder)));
       unchanged.set(folder, result);
     }

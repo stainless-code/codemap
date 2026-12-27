@@ -3,6 +3,8 @@ import type { Stats } from "node:fs";
 
 const POLL_MS = 2_000;
 export const CHANGED_SINCE_READ = "changed since read";
+/** External: some file systems store times in steps of two seconds. */
+export const TIME_STEP_MS = 2_000;
 
 function statOf(path: string) {
   try {
@@ -27,7 +29,8 @@ export function fileStateBefore(
 ): string | undefined {
   const stat = statOf(path);
   if (stat === undefined) return undefined;
-  return stat.ctimeMs < readAt ? stateOf(stat) : CHANGED_SINCE_READ;
+  const step = stat.ctimeMs % 1_000 === 0 ? TIME_STEP_MS : 0;
+  return stat.ctimeMs + step < readAt ? stateOf(stat) : CHANGED_SINCE_READ;
 }
 
 export type OuterFiles = ReturnType<typeof createOuterFiles>;

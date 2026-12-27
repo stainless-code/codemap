@@ -6,6 +6,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import * as fs from "node:fs";
 import { dirname, join } from "node:path";
 
 import { resolveCodemapConfig } from "../config";
@@ -160,6 +161,12 @@ describe("an updated index", () => {
   );
 });
 
+type MovingImport = [
+  source: string,
+  files: Record<string, string>,
+  ...steps: [go: () => void, target: string | null][],
+];
+
 describe.each(["files", "incremental"] as const)(
   "a file outside the index that comes and goes, with an update of mode %s,",
   (mode) => {
@@ -171,72 +178,83 @@ describe.each(["files", "incremental"] as const)(
       (path: string, text = "export const g = 1;") =>
       () =>
         write(path, text);
+    const link = (folder: string) => () => {
+      rmSync(at("src/link"), { recursive: true, force: true });
+      symlinkSync(at(folder), at("src/link"), "junction");
+    };
     const TSCONFIG = JSON.stringify({
       compilerOptions: { paths: { "@/*": ["./dist/*", "./stubs/*"] } },
     });
 
-    it.each<[string, Record<string, string>, ...[() => void, string | null][]]>(
+    it.each<MovingImport>([
       [
-        [
-          "./x.scss",
-          {},
-          [add("src/x.scss", "a {}"), "src/x.scss"],
-          [remove("src/x.scss"), null],
-        ],
-        [
-          "./dist/g",
-          {},
-          [add("src/dist/g.ts"), "src/dist/g.ts"],
-          [remove("src/dist"), null],
-          [add("src/dist/g/index.ts"), "src/dist/g/index.ts"],
-          [add("src/dist/g.js"), "src/dist/g.js"],
-        ],
-        [
-          "./linked/g",
-          {},
-          [add("dist/g.ts"), null],
-          [
-            () => symlinkSync(at("dist"), at("src/linked"), "junction"),
-            "dist/g.ts",
-          ],
-          [remove("dist/g.ts"), null],
-        ],
-        [
-          "@/g",
-          { "tsconfig.json": TSCONFIG, "stubs/g.ts": "export const g = 0;" },
-          [add("dist/g.ts"), "dist/g.ts"],
-          [remove("dist"), "stubs/g.ts"],
-        ],
-        [
-          "@own/ui/g",
-          {
-            "package.json": '{"private":true,"workspaces":["own/*"]}',
-            "own/ui/package.json":
-              '{"name":"@own/ui","exports":{"./*":"./dist/*.js"}}',
-          },
-          [add("own/ui/dist/g.js"), "own/ui/dist/g.js"],
-          [remove("own/ui/dist"), null],
-        ],
-        [
-          "#g",
-          { "package.json": '{"name":"app","imports":{"#g":"./dist/g.js"}}' },
-          [add("dist/g.js"), "dist/g.js"],
-          [remove("dist"), null],
-        ],
-        [
-          "later",
-          {},
-          [
-            () => {
-              install("later", {});
-              write("node_modules/later/index.js", "");
-            },
-            "node_modules/later/index.js",
-          ],
-          [remove("node_modules/later"), null],
-        ],
+        "./x.scss",
+        {},
+        [add("src/x.scss", "a {}"), "src/x.scss"],
+        [remove("src/x.scss"), null],
       ],
-    )("moves the import of %s", async (source, files, ...steps) => {
+      [
+        "./dist/g",
+        {},
+        [add("src/dist/g.ts"), "src/dist/g.ts"],
+        [remove("src/dist"), null],
+        [add("src/dist/g/index.ts"), "src/dist/g/index.ts"],
+        [add("src/dist/g.js"), "src/dist/g.js"],
+      ],
+      [
+        "./linked/g",
+        {},
+        [add("dist/g.ts"), null],
+        [
+          () => symlinkSync(at("dist"), at("src/linked"), "junction"),
+          "dist/g.ts",
+        ],
+        [remove("dist/g.ts"), null],
+      ],
+      ...["g", "sub/g"].map((name): MovingImport => [
+        `./link/${name}`,
+        {},
+        [add(`dist/one/${name}.ts`), null],
+        [add(`dist/two/${name}.ts`), null],
+        [link("dist/one"), `dist/one/${name}.ts`],
+        [link("dist/two"), `dist/two/${name}.ts`],
+        [link("dist/one"), `dist/one/${name}.ts`],
+      ]),
+      [
+        "@/g",
+        { "tsconfig.json": TSCONFIG, "stubs/g.ts": "export const g = 0;" },
+        [add("dist/g.ts"), "dist/g.ts"],
+        [remove("dist"), "stubs/g.ts"],
+      ],
+      [
+        "@own/ui/g",
+        {
+          "package.json": '{"private":true,"workspaces":["own/*"]}',
+          "own/ui/package.json":
+            '{"name":"@own/ui","exports":{"./*":"./dist/*.js"}}',
+        },
+        [add("own/ui/dist/g.js"), "own/ui/dist/g.js"],
+        [remove("own/ui/dist"), null],
+      ],
+      [
+        "#g",
+        { "package.json": '{"name":"app","imports":{"#g":"./dist/g.js"}}' },
+        [add("dist/g.js"), "dist/g.js"],
+        [remove("dist"), null],
+      ],
+      [
+        "later",
+        {},
+        [
+          () => {
+            install("later", {});
+            write("node_modules/later/index.js", "");
+          },
+          "node_modules/later/index.js",
+        ],
+        [remove("node_modules/later"), null],
+      ],
+    ])("moves the import of %s", async (source, files, ...steps) => {
       const run = () =>
         runCodemapIndex(updated, { mode, files: [], quiet: true });
       const use = { "src/use.ts": `import { g } from "${source}";\ng;` };
@@ -258,6 +276,32 @@ describe.each(["files", "incremental"] as const)(
       }
     });
 
+    it("is noticed on a disk that stores times in steps of two seconds", async () => {
+      const { statSync } = fs;
+      const inSteps = (time: number) => Math.floor(time / 2_000) * 2_000;
+      const coarse = (path: string, options: fs.StatSyncOptions) => {
+        const stat = statSync(path, options);
+        if (stat?.isDirectory() !== true) return stat;
+        return Object.assign(stat, {
+          size: 0,
+          mtimeMs: inSteps(Number(stat.mtimeMs)),
+          ctimeMs: inSteps(Number(stat.ctimeMs)),
+        });
+      };
+      const spy = spyOn(fs, "statSync").mockImplementation(coarse as never);
+      try {
+        write("src/use.ts", 'import "./x.scss";');
+        await update(["src/use.ts"]);
+        for (const go of [add("src/x.scss"), remove("src/x.scss")]) {
+          go();
+          await runCodemapIndex(updated, { mode, files: [], quiet: true });
+          expect(await differences()).toEqual({});
+        }
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     it("does so for a re-export and a dynamic import, too", async () => {
       write("src/again.ts", 'export * from "./dist/g";');
       write("src/late.ts", 'export const late = () => import("./dist/g");');
@@ -270,6 +314,25 @@ describe.each(["files", "incremental"] as const)(
     });
   },
 );
+
+it("an update resolves nothing again for a swap file or `.DS_Store`", async () => {
+  write("src/use.ts", 'import "./dist/g";');
+  await update(["src/use.ts"]);
+  await update([]);
+  const looksAnew = async (name: string) => {
+    write(`src/${name}`, "");
+    const run = await runCodemapIndex(updated, {
+      mode: "files",
+      files: [],
+      quiet: true,
+    });
+    return run.idle !== true;
+  };
+  for (const name of [".DS_Store", ".use.ts.swp", ".#use.ts", "use.ts~"]) {
+    expect([name, await looksAnew(name)]).toEqual([name, false]);
+  }
+  expect(await looksAnew("dist.png")).toBe(true);
+});
 
 describe("the packages of an updated index", () => {
   it("get their commands from an install that changes no file", async () => {

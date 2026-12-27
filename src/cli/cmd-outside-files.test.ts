@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { renameSync, rmSync } from "node:fs";
+import { existsSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -69,13 +69,15 @@ describe("the next command after a file outside the index", () => {
     expect(targets(root)).toEqual([null, SCSS]);
   }, 60_000);
 
-  it("changes only the case of its name agrees with a rebuild", () => {
+  it("changes only the case of its name uses the name on disk", () => {
     const root = project();
     expect(targets(root)).toEqual([null, SCSS]);
     renameSync(join(root, SCSS), join(root, "src/X.scss"));
-    const updated = targets(root);
+    const ignoresCase = existsSync(join(root, SCSS));
+    const renamed = [null, ignoresCase ? "src/X.scss" : null];
+    expect(targets(root)).toEqual(renamed);
     codemap(root, "--full");
-    expect(updated).toEqual(targets(root));
+    expect(targets(root)).toEqual(renamed);
   }, 60_000);
 
   it("comes sees it after a look with --no-auto-index", () => {
