@@ -4,27 +4,27 @@ description: Let a check fail when a pull request adds an import cycle, an unuse
 sidebar:
   label: Fail a pull request
 search:
-  tags: ["guide", "gates", "ci", "sql"]
+  boost: 2
+  keywords: ["gates", "quality gate", "ci", "circular dependencies", "import cycle", "complexity limit", "threshold", "block merge"]
 related:
-  - /reference/cli
-  - /guides/config
-  - /guides/changes
+  - /guides/github-action
+  - /guides/unused-code
+  - /guides/import-rules
+  - /reference/gates
 ---
 
-Codemap ships no default gates and no built-in policy. You choose the queries, limits, and levels. Nothing on this page counts until it is in your config.
+A gate is a question with a limit. When the pull request brings more than the limit, the check fails. Codemap checks nothing until you put a gate into your config.
 
 ## Start with two gates
 
 ```bash
-codemap gate --init           # shows the gates and what each one asks, writes nothing
-codemap gate --init --write   # adds them to .codemap/config.json
-codemap gate --base origin/main
+codemap gate --init --write
 ```
+
+This adds two gates to `.codemap/config.json`:
 
 - **New import cycles** (`circular-imports`, `error`): Which import cycles are new, or have a file that was in none before?
 - **New complex functions** (`functions-by-cognitive-complexity`, `warning`): Which functions have a cognitive complexity of 25 or more now and hadn't before?
-
-This is what `--write` adds. It is plain config, so change or delete any line:
 
 ```json
 {
@@ -50,151 +50,37 @@ This is what `--write` adds. It is plain config, so change or delete any line:
 }
 ```
 
-- Your own gates and settings stay as they are. A gate whose name or recipe your config already has is skipped, and the answer says so. A second run changes nothing.
-- A `config.ts` or `config.js` is code, so Codemap doesn't change it and shows what to add. With `--write` it exits with code 1 then, because nothing was written.
-- `--json` gives the same as data: `{config_file, can_write, written, add, skipped}`.
-- The gates count once the config is on the base branch. The pull request that adds them learns what they [find after the merge](#limits-come-from-the-base-branch).
+Leave one out when your linter checks the same, such as `import/no-cycle` of ESLint or the complexity rule of Sonar. Both together took about 4 seconds in [excalidraw](https://github.com/excalidraw/excalidraw), about 1,000 files, on a laptop and without an index.
 
-### When to leave one out
+Commit the file and merge it. From then on, the gates count for every other pull request.
 
-- **New import cycles**, when ESLint already runs `import/no-cycle`.
-- **New complex functions**, when Sonar or `eslint-plugin-sonarjs` already checks it. Take another `min_score` when 25 doesn't fit your code.
+## Run them
 
-### What they found in real projects
-
-On 80 merged changes of cal.com, excalidraw and nest, we looked at every row and asked whether a maintainer would want to see it:
-
-| Gate                  | Rows | Not worth a look |
-| --------------------- | ---: | ---------------: |
-| New import cycles     |    0 |                0 |
-| New complex functions |    8 |                2 |
-
-- **The cycle gate never fired.** It is in the set because a missed cycle is serious and gets harder to undo with every change, not because we saw it catch one.
-- **Complexity starts at 25.** At 15, the default of the recipe, there were 21 rows. Of the 19 that two people judged, one found 9 not worth a look.
-- **Three gates are not in the set.** Unused exports (`unimported-exports` without known uses) and `exported-functions-without-callers` found nothing in the 80 changes. `package-mismatches` found one package, and it was a false alarm.
-
-### How long they take
-
-On [cal.com](https://github.com/calcom/cal.com) (6,108 files), for a pull request with 13 changed files, measured on an Apple M2 Pro with Node 26:
-
-| Run                             |  Time |
-| ------------------------------- | ----: |
-| The first one, without an index |  13 s |
-| The next pull request           |   4 s |
-| The same one again              | 0.2 s |
-
-In GitHub Actions every run is a first one, unless you [keep the index between runs](/guides/github-action#keep-the-index-between-runs).
-
-## Try a preset
-
-Copy one JSON object below into `.codemap/config.json`, or merge its `gates` array into your existing config. To combine presets, put their gate objects in one array.
+With the [GitHub Action](/guides/github-action) you are done: it runs the gates of the project by itself. In another CI, or on your machine, run this. It needs the history up to the base branch:
 
 ```bash
-codemap gate --list
-codemap gate --base origin/main --json
+npx --yes @stainless-code/codemap gate --base origin/main
 ```
 
-`gate` builds or refreshes the index itself, like `query`. `--list` only reads config, and a scoped gate set without `--base` is refused before any index work.
+## A failure
 
-Without `--base`, the config and recipes of your working tree count. With `--base`, those of the [merge base](#limits-come-from-the-base-branch) count.
-
-Fetch `origin/main` and enough history to resolve its merge base with `HEAD`. Both `introduced` and `changed` require `--base`; an `all` gate can run without it. Scope defaults to `all`, and `max` defaults to zero.
-
-## Limits come from the base branch
-
-`codemap gate --base origin/main` takes the gates, the project recipes they use, and all other settings from the merge base. A pull request can't pass by raising its own limit, removing a gate, or changing the SQL behind it.
-
-What the pull request does to the gates is part of the answer:
+In excalidraw, `point.ts` already imports `vector.ts`. A branch that also imports `point.ts` in `vector.ts` gets this answer, and exit code 1:
 
 ```text
 Gates: fail
-fail  Dead-code review budget (error)  23 found, your limit is 20
-Gate "Dead-code review budget": limit 20 → 50 in this change. It counts after the merge: 23 found, limit 50.
+fail  New import cycles (error)  1 cycle, 2 rows, your limit is 0
+pass  New complex functions (warning)  0 found, your limit is 0
 ```
 
-- **Raise a limit** in its own pull request, before the code that needs it. While the count is above the old limit, the pull request fails, also when it raises the limit.
-- **Add a gate** in any pull request, also the first one. It doesn't count yet. Codemap tries it anyway, like a changed gate, and says what it will find after the merge, or why it can't run. Fix that before you merge, because from then on it counts for every pull request.
-- **Change other settings**, such as `include`, `rules`, or `boundaries`, and the answer names them. The gates still count with the old ones, and new gates are tried with them. When a pull request moves code to a folder that the old `include` leaves out, change `include` first.
+With `--format markdown` or `--json`, and in the comment of the Action, you also see the places: `packages/math/src/point.ts` and `packages/math/src/vector.ts`.
 
-With `--base`, Codemap never runs a `config.ts` or `config.js` of the pull request. It reads the new limits from the text of the file. It must hold plain values in `export default { … }`, with or without `defineConfig`. When a value comes from a variable, an import, or a function, the answer says that Codemap can't tell what changed, and new gates are not tried. The version at the merge base may do that: Codemap then runs it on a copy of that commit. There it can import files of your repository, the modules built into Node, and `@stainless-code/codemap`. It can't import an installed package, because these belong to the pull request.
+Remove one of the two imports, and the gate passes. If the cycle is wanted, raise `max` in a pull request of its own and merge that one first.
 
-With `--base`, the config file and the state directory must be inside the repository, and Git must not track what Codemap writes itself, such as `.codemap/index.db`. Otherwise the run fails.
+## Add your own
 
-In a workflow for pull requests you don't trust, run Codemap with Node (`npx`), because `bunx` reads the `bunfig.toml` of the checkout, which can start code. The Codemap version comes from the checkout too, from `.codemap/version` or `package.json`, so look for a change of it in the diff, or [set the version in the workflow](/guides/github-action#run-gates-on-pull-requests).
+Two more are ready to copy: [new unused exports](/guides/unused-code#keep-new-ones-out) and [imports between folders](/guides/import-rules#check-it-in-ci).
 
-A `// codemap-ignore-next-line <recipe>` or `// codemap-ignore-file <recipe>` comment is code, not config. It counts right away for recipes that read these comments, such as `exported-functions-without-callers`, so look for new ones in the diff. For a gate that ignores them, write your own SQL.
-
-`codemap serve`, `codemap mcp`, and the library use the index of your working tree. When settings that decide what a gate counts differ from the merge base, they refuse `base` and name the settings. Run the command line then.
-
-## All rows count
-
-Many recipes show only the first rows, such as 50, unless you pass `row_limit`, or `group_limit` for `clones` and `duplicates`. A gate counts all rows, for an `introduced` gate also at the base. Other parameters, such as `min_lines`, keep their default, because they say what counts.
-
-A limit that you set in the gate's own `params` stays. When it cuts rows, the answer says so:
-
-```text
-pass  Unused exports (error)  50 found, your limit is 60
-  unimported-exports shows 50 of 367 rows. For the rest, raise the parameter row_limit (-1 for all) or pass a folder as path_prefix.
-```
-
-A [project recipe](/recipes#recipes-that-show-only-the-first-rows) names the value that shows all rows. Without it, its default counts, and the answer says when that cuts rows.
-
-## One cycle is one finding
-
-In three recipes, several rows are one finding: all files of an import cycle (`circular-imports`), and all places of the same code (`duplicates` and `clones`). There a gate counts cycles or groups, and `max` is a number of cycles or groups. The answer still lists every row:
-
-```text
-fail  Import cycles (error)  2 cycles, 7 rows, your limit is 1
-```
-
-With `scope: "introduced"`, a cycle or group counts once, however many rows are new in it:
-
-| What the change does                                       | Counts | Rows listed        |
-| ---------------------------------------------------------- | -----: | ------------------ |
-| A new cycle, or the first copy of a function               |      1 | all of the new one |
-| More files in an old cycle, or more copies in an old group |      1 | the new ones       |
-| A cycle splits in two                                      |      0 | none               |
-| A file leaves a cycle, or a copy is removed                |      0 | none               |
-| All copies of a function change in the same way            |      0 | none               |
-| Git sees the files as renamed                              |      0 | none               |
-| Two old cycles become one, without another file            |      0 | none               |
-
-With scope `all`, a cycle that splits in two counts as two. A [project recipe](/recipes#recipes-with-several-rows-for-one-finding) can group its rows too. All other recipes, and your own SQL, count rows.
-
-## Messages of a gate
-
-A gate shows the same messages as `codemap query` on its recipe or SQL. They don't change whether it passes, but read them before you act on a failure:
-
-```text
-fail  Unused exports (error)  392 found, your limit is 0
-  This list is unsafe: 36 imports of the project's own packages can't be followed to the source, so code that only they use is listed as unused. Top: fastify (18), mongoose (15), fastify/lib/reply.js (1), fastify/lib/symbols.js (1), serve-static (1). If the dependencies aren't installed, install them. Then run `codemap --full`.
-```
-
-With `--json` they are the list `warnings` of the gate. SARIF, annotations, Markdown and the pull request comment say each message once and name its gates.
-
-When data is missing that the query can't do without, the gate [fails with an error](#gates-that-cant-see-anything) instead.
-
-## Block introduced circular imports
-
-```json
-{
-  "gates": [
-    {
-      "name": "No introduced circular imports",
-      "recipe": "circular-imports",
-      "scope": "introduced",
-      "max": 0,
-      "level": "error"
-    }
-  ]
-}
-```
-
-This counts [cycles](#one-cycle-is-one-finding) with a file that was in none at the base. Type-only imports do not count. A file that was already in a cycle does not count again when it gets another one, or when one of its imports becomes lazy or stops being lazy.
-
-## New files, new dependencies and deprecated code
-
-One line of SQL is enough for a gate. This one counts files that weren't there at the base:
+Any [recipe](/recipes) or line of SQL can be a gate. This one warns when a pull request adds more than 20 files:
 
 ```json
 {
@@ -210,163 +96,29 @@ One line of SQL is enough for a gate. This one counts files that weren't there a
 }
 ```
 
-For other lists, change the name and one line:
+For something else, change `name`, `max` and the `sql` line:
 
-| Gate                           | Line                                                              |
-| ------------------------------ | ----------------------------------------------------------------- |
-| New files                      | `"sql": "SELECT path FROM files"`                                 |
-| New dependencies between files | `"sql": "SELECT from_path, to_path FROM dependencies"`            |
-| Newly deprecated code          | `"recipe": "deprecated-symbols"`                                  |
-| New uses of deprecated code    | `"recipe": "deprecated-symbols", "params": { "places": true }`    |
+| What is new | Line |
+| --- | --- |
+| Imports from file to file | `"sql": "SELECT from_path, to_path FROM dependencies"` |
+| Imports of packages | `"sql": "SELECT DISTINCT file_path, package FROM package_imports"` |
+| Code marked `@deprecated` | `"recipe": "deprecated-symbols"` |
+| Uses of deprecated code | `"recipe": "deprecated-symbols", "params": { "places": true }` |
+| `localStorage` outside of `src/data` | `"recipe": "find-text", "params": { "text": "localStorage", "outside": "src/data", "code_only": true }` |
 
-- A dependency is an import from one file of the project to another. For packages, use `SELECT DISTINCT file_path, package FROM package_imports`.
-- `deprecated-symbols` lists what is marked `@deprecated`. With `places`, it lists each place that uses it.
-- These gates count what came. For what is gone, use `codemap changes` or a [saved list](/guides/changes#without-a-commit).
+To see what a gate would count, ask its question first, for example `codemap query "SELECT path FROM files"`.
 
-## Report functions that became too complex
+## What to change in a gate
 
-```json
-{
-  "gates": [
-    {
-      "name": "New complex functions",
-      "recipe": "functions-by-cognitive-complexity",
-      "params": { "min_score": 15 },
-      "scope": "introduced",
-      "max": 0,
-      "level": "warning"
-    }
-  ]
-}
-```
+- **`scope`** says which rows count. `introduced` takes only what wasn't there at the base. `changed` takes everything in the files that the pull request changes. `all` takes the whole project.
+- **`max`** is the largest number that still passes.
+- **`level`** is `error`, `warning` or `note`. Only `error` fails the check.
 
-This counts functions that reach `min_score` now and didn't at the base.
+## Good to know
 
-A function that was over the limit before isn't introduced, whether its number falls or rises. So this gate doesn't report a function that gets worse. To see what a branch did to the numbers, put them next to those of the base:
+- **A pull request can't change its own gates.** They [come from the base branch](/reference/gates#limits-come-from-the-base-branch). When a pull request adds or changes one, the answer says what it will find after the merge.
+- **What was there before doesn't count** with `introduced`. A function that was over the limit and gets worse isn't new either.
+- **A renamed file can look new.** In 0.16.0, its old findings can count as introduced.
+- **A gate that can't run fails,** for example when it needs coverage and none is loaded.
 
-```bash
-codemap query --recipe functions-by-cognitive-complexity --changed-since origin/main --position --base origin/main
-```
-
-`base_value` is the number at the merge base ([Numbers with context](/recipes#numbers-with-context)).
-
-All recipes that measure something work like this. Recipes for files compare by file, `exports-by-coverage` by file and name, and the other recipes for functions by file, name, and the class or function around it (`parent_name`). So a function counts as introduced when it is renamed, or moved to another file, class or function. Two functions with the same name in the same place are told apart by count: with one at the base and two now, one row is introduced, and it can be either of the two.
-
-The other recipes compare by what they found too, and not by the details next to it. An old export without an importer isn't introduced when its own file starts to use it, and a new copy in a file counts, but not another length of an old one.
-
-For `duplicates`, a row is a function that has a copy, and all copies of it are [one finding](#one-cycle-is-one-finding). The first copy of a function gives two rows, the copy and the original, so that you see what was copied. A function that was a copy already and becomes a copy of something else isn't introduced.
-
-Codemap has coverage and Git history for the current code only. An `introduced` gate on `exports-by-coverage`, `files-by-coverage`, `symbols-by-crap-score` or `churn-complexity` has nothing to compare with, so it can't run, and the answer says why. Use `changed` or `all` there.
-
-## Keep a text in one folder
-
-No `localStorage` outside of `src/data/`:
-
-```json
-{
-  "gates": [
-    {
-      "name": "No localStorage outside of src/data",
-      "recipe": "find-text",
-      "params": {
-        "text": "localStorage",
-        "outside": "src/data",
-        "code_only": true
-      },
-      "scope": "introduced",
-      "max": 0,
-      "level": "error"
-    }
-  ]
-}
-```
-
-This counts lines with the text that are new since the merge base, whose files are searched too. Lines that were there before don't count, also when they move inside their file. A line that you edit, or whose file you rename, does count.
-
-`code_only` leaves out tests and files such as Markdown or JSON, so also the config file that has the text in its gate. More parameters are `in` (search only in this folder or pattern), `regex`, `ignore_case` and `whole_word`. A folder in `in` or `outside` is relative to the project root.
-
-What wasn't searched, such as binary files, is in the messages of the gate. An `in` without files, such as a folder that the pull request deletes, counts as zero lines, and a message says so.
-
-## Limit exported functions without callers
-
-```json
-{
-  "gates": [
-    {
-      "name": "Exported functions without callers",
-      "recipe": "exported-functions-without-callers",
-      "scope": "all",
-      "max": 20,
-      "level": "warning",
-      "message": "More exported functions without callers than agreed."
-    }
-  ]
-}
-```
-
-A function without measured coverage is listed with `coverage_pct` null, and caller matching is name-based. Choose a budget after inspecting `codemap query --recipe exported-functions-without-callers --json` on your project.
-
-## Review complex functions in changed files
-
-```json
-{
-  "gates": [
-    {
-      "name": "Complex functions in changed files",
-      "sql": "SELECT name, file_path, line_start FROM symbols WHERE complexity >= 10",
-      "scope": "changed",
-      "max": 0,
-      "level": "warning"
-    }
-  ]
-}
-```
-
-This includes existing complex functions when their file changes. It does not mean the function itself changed. The projected `file_path` lets Codemap match rows to changed files. Rows without a recognized path column are excluded from `changed` scope.
-
-## Gates that can't see anything
-
-A gate fails with an error and exit code 1, whatever its `level`, when Codemap doesn't have what the query needs:
-
-- copied-code detection (`clones`) is off
-- no coverage data is loaded, or there is no Git history
-- a recipe asks about exports, and more files use `module.exports` or `exports.name` than ES exports
-- the recipe `rule-violations` is asked, and the config has no `boundaries` or `rules` of the asked kind
-
-`codemap query … --ci` exits with 1 in the same cases. For your own SQL, Codemap looks at the tables after `FROM` and `JOIN`. A table that an outer join can leave out, as in `LEFT JOIN coverage`, counts as optional. The recipe `exported-functions-without-callers` also works without coverage data.
-
-## Build a gate from a query
-
-Start with `codemap recipes --json` to find a recipe, then inspect its rows with `codemap query --recipe <id> --json`. A gate's `recipe` can also name a project-local recipe. Supply its declared parameters in `params`, for example `"params": { "name": "entry" }` for a recipe declaring a `name` parameter. See [config and local recipes](/guides/config).
-
-For a project-specific predicate, run `codemap query '<SQL>' --json` first, then copy that SQL into `sql`. Each gate needs a unique descriptive `name`, exactly one of `recipe` or `sql`, and a `level`. `params` requires a recipe. Inline SQL must be read-only. Project stable identifiers such as file path and symbol name for `introduced` comparisons; line numbers are excluded from default row identity so line shifts alone do not introduce findings. The bundled `unused-imports` recipe declares its own identity columns (`file_path` + `source` + `unused_names`), so used-name edits and line moves do not introduce findings there; gate rows carry the same filled fields and ids as `query --surface` and can be passed to `apply --rows`.
-
-Choose `all` for a repository budget, `introduced` for rows absent at the merge base, or `changed` for findings in touched files. Set `max` to the largest acceptable number of rows, or of cycles and groups for [recipes that group their rows](#one-cycle-is-one-finding). A failed gate shows both, as in "23 found, your limit is 20". An exceeded `error` gate makes the completed run exit `1`; exceeded `warning` and `note` gates report `warn` and exit `0`. Invalid config and query errors also exit `1`.
-
-Use `codemap gate --base origin/main --format sarif` for SARIF findings, `--format annotations` for GitHub Actions annotations, or `--format markdown` for a PR summary. These are output modes over your queries. The Markdown always [fits in a GitHub comment](/guides/github-action#length-of-the-comment). See the [gate CLI reference](/reference/cli#gate) for the result envelope and scope details.
-
-## Cite gate findings
-
-Every gate row carries `signal_id` and `evidence_hash`, equal to what `codemap query --surface` gives for the same recipe or SQL, the same params (defaults included, `row_limit` and `group_limit` left out), and the same row. Copy the id from gate output and check it with a surface for that query.
-
-```bash
-codemap query --recipe <id> --params <name>=<value> --surface surface.json
-codemap gate --base origin/main --json
-codemap verify --surface surface.json --cite <signal_id>
-```
-
-- `gate` refreshes the index like `query`; evidence can still be old with `--no-auto-index` or `autoIndex: false`.
-- Make the surface together with the gate run, before any file changes. An id stays the same when its code is edited, so a surface made later can report an old finding as `valid`. To be sure, check that the gate row's `evidence_hash` is also in the surface, on a row with the same id. If it isn't, the finding is out of date.
-- Use the gate's own recipe and `params`. If the recipe has a `row_limit` or `group_limit` that the gate doesn't set, pass -1, for example `--params row_limit=-1`, so that the surface has all rows too. For a gate with `sql`, use `codemap query --surface surface.json '<SQL>'`.
-- A surface covers one query with its `params`. Gates that use the same query and `params` share ids and can share a surface. Make another surface for any other gate, because its ids are `unknown` in this one.
-
-When all the failed gates share one query and `params`, you can check a whole report at once:
-
-```bash
-codemap gate --base origin/main --format markdown > gate.md
-codemap verify --surface surface.json --doc gate.md
-```
-
-This also works with `--format annotations` and `--format sarif`.
-
-Over MCP, call `gate` for the rows, `decision_surface` with the same recipe or SQL to build the surface inline, and `verify` with that surface and the ids from `gate` in `cite` or `text`. The same rule about when to make the surface applies. A gate row whose recipe already emits `signal_id` or `evidence_hash` keeps the computed values: the recipe values are evidence inputs except for those anchor names, and the computed id wins so it never points at a different row.
+All settings, the counting rules and the formats are in [Gate settings](/reference/gates).

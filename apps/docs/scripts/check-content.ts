@@ -30,8 +30,6 @@ const NOT_REWRITTEN = new Set([
   "/concepts/index-lifecycle",
   "/concepts/schema-overview",
   "/guides/config",
-  "/guides/gates",
-  "/guides/github-action",
   "/guides/programmatic",
   "/recipes",
   "/reference/api",

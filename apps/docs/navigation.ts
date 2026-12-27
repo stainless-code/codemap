@@ -48,6 +48,8 @@ export const sidebar = [
       "/recipes",
       "/concepts/schema-overview",
       "/guides/config",
+      "/reference/gates",
+      "/reference/github-action",
       "/reference/env",
       "/reference/mcp",
       "/reference/formats",

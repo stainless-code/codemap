@@ -292,7 +292,7 @@ The change starts where the branch left `--base` and ends with the files on your
 
 First come declarations that the most files outside the change use, then those with the largest difference in lines. Added ones that nothing else uses come last, in a group of their own. A class that is new or gone is one entry. Markdown names its three most complex methods, and JSON has all of them in `methods`.
 
-The list stops at 30 entries. Markdown can be shorter still, so that it [fits in a GitHub comment](/guides/github-action#length-of-the-comment), and names up to three places of use.
+The list stops at 30 entries. Markdown can be shorter still, so that it [fits in a GitHub comment](/reference/github-action#length-of-the-comment), and names up to three places of use.
 
 Beside the list, JSON has:
 
@@ -396,61 +396,20 @@ codemap pr-comment <report>... [--json]
 
 `codemap ingest-coverage` reads Istanbul JSON and LCOV by the ending of the file, and a folder of V8 reports with `--runtime`. The index has to exist. Paths in the report can be written from the project folder, from the repository, or absolute. `unmatched_files` counts files that aren't in the index. When none belongs to the project, nothing is loaded, and the answer says so.
 
-`codemap pr-comment` writes one Markdown comment from the output of `codemap changes --json`, `codemap gate --json` or a command with `--format sarif`. `-` reads from stdin. The comment has the reports in the given order and [fits in a GitHub comment](/guides/github-action#length-of-the-comment). `--json` prints `{markdown, is_empty}`: `is_empty` is `true` when the reports say nothing about the change.
+`codemap pr-comment` writes one Markdown comment from the output of `codemap changes --json`, `codemap gate --json` or a command with `--format sarif`. `-` reads from stdin. The comment has the reports in the given order and [fits in a GitHub comment](/reference/github-action#length-of-the-comment). `--json` prints `{markdown, is_empty}`: `is_empty` is `true` when the reports say nothing about the change.
 
 ## gate
 
 ```bash
 codemap gate --list
-codemap gate --base origin/main --json
-codemap gate --json                 # only when no gate compares with a base (scope "all")
-codemap gate --base origin/main --format sarif
-codemap gate --base origin/main --no-auto-index --json
-codemap gate --init
+codemap gate --base origin/main
+codemap gate --base origin/main --format markdown
 codemap gate --init --write
 ```
 
-`--init` shows [gates to start with](/guides/gates#start-with-two-gates) and what each one asks, and writes nothing. With `--write` it adds them to `config.json`, or to the file of `--config`, and keeps everything else in it. A gate whose name or recipe is there already is skipped. `--json` prints `{config_file, can_write, written, add, skipped}`: `add` lists `{asks, gate}`, `skipped` lists `{name, reason}`. A `config.ts` or `config.js` is never edited: `can_write` is `false`, and with `--write` the command exits with code `1` when there is something to add. `--init` needs no index and takes no other gate option.
+Checks the gates of your config and ends with exit code 1 when one with the level `error` is over its limit. `--base` takes gates and limits from the base branch. The formats are `json`, `sarif`, `annotations` and `markdown`. `--init` shows two gates to start with, and `--write` adds them.
 
-`gate` builds or refreshes the index before evaluating, like `codemap query`, and prints the same `Auto-indexed (…)` line on stderr. `--no-auto-index` reads the existing index without refreshing it; when the refresh check finds it stale (including uncommitted edits), it warns on stderr and still prints the verdict. `autoIndex: false` in config opts out as well, except with `--base`: the index then has to match the settings of the merge base. With the option off, a missing index is refused with `codemap gate: no index …` and a way out (`codemap --full`, or dropping `--no-auto-index` / setting `autoIndex: true` when config opted out); it is not reported as an SQL error. If the refresh fails, the command exits `1` with the reason and no verdict. `--list`, an empty gate list, invalid arguments, and a scoped gate set without `--base` are handled before any index work.
-
-Without `--base`, the config and recipes of the working tree count. With `--base <ref>`, the gates, the project recipes they use, and all other settings come from the merge base of that ref and `HEAD`, and no `config.ts` of the change runs. The answer says what the change does to the gates, for example `limit 20 → 50 in this change`. The new version counts after the merge, and the answer says what it finds now. See [Limits come from the base branch](/guides/gates#limits-come-from-the-base-branch).
-
-Use `--format sarif` for SARIF 2.1.0 findings with each failed gate’s name and level. Use `--format annotations` for GitHub Actions annotations, or `--format markdown` for a PR summary that lists failed gates first. All of them say `23 found, your limit is 20` for a failed gate and name the gates that the change alters. SARIF has the count and limit in the gate's rule, and the changes in `toolConfigurationNotifications`.
-
-Add a `gates` array to your Codemap config. Each gate takes a recipe ID and optional `params`, or an inline SQL query.
-
-```json
-{
-  "gates": [
-    {
-      "name": "Deprecated symbols",
-      "recipe": "deprecated-symbols",
-      "scope": "all",
-      "level": "error",
-      "max": 2
-    },
-    {
-      "name": "Large files",
-      "sql": "SELECT path FROM files WHERE line_count > 1000",
-      "level": "warning",
-      "message": "Review files over 1000 lines."
-    }
-  ]
-}
-```
-
-`--list` prints each name and its recipe ID or SQL without running the query. `--json` prints `{status, changes?, gates}`, with `{name, level, status, count, counted?, max, warnings?, actions?, rows}` for each gate; `counted` is there when [several rows are one finding](/guides/gates#one-cycle-is-one-finding) and says both numbers, as in `2 cycles, 7 rows`; `actions` come from the recipe and are for every row. A gate counts all rows, also where the recipe shows only the first ones by default. `warnings` is a list with the messages that `codemap query` has for the same recipe or SQL, for example that a list is unsafe, and says when a `row_limit` or `group_limit` in the gate's `params` cuts rows. All formats show them, and they don't change `status`. Every row carries `signal_id` and `evidence_hash`, equal to what `codemap query --surface` gives for the same recipe or SQL, the same resolved params (defaults included, `row_limit` and `group_limit` left out), and the same row. Ids are computed from the hydrated query row (filled from disk for edit recipes) on every scope, and always describe the current index. Rows that share a row key share a `signal_id` but keep their own `evidence_hash`, as a surface does. A recipe column named `signal_id` or `evidence_hash` is overwritten with the computed values, so the id in gate output is always the surface id. Make the surface together with the gate run, before any file changes. An id stays the same when its code is edited, so a surface made later can report an old finding as `valid`. To be sure, check that the gate row's `evidence_hash` is also in the surface, on a row with the same id. If it isn't, the finding is out of date. A gate row has the same fields as the filled query row, so it can be passed directly to `apply --rows`. With `--format sarif`, each result carries both values in `partialFingerprints` — rule ids, levels, locations, and messages stay as they were. With `--format annotations` and `--format markdown`, each listed finding shows its `signal_id` so `codemap verify --surface <file> --doc <file>` finds it in that text. Gates are cheapest when their rows cite few files: hashes are read for only the files the rows cite, not the whole index. See [Cite gate findings](/guides/gates#cite-gate-findings) for the commands.
-
-With `--base`, `changes` is `{gates, settings}`. Each entry of `gates` has a `name` and a `change` of `added`, `removed`, or `changed`; a changed one lists its `settings` as `{setting, from, to}`. `sql`, `message`, and `recipe_file`, the project recipe behind the gate, come without `from` and `to`. Added and changed gates are also tried on the current code, without counting: `after_merge` is `{count, counted?, max, warnings?}`, or `{error}` when the gate can't run. `settings` names the other settings that differ and decide what a gate counts. When Codemap would have to run a `config.ts` of the change to compare it, `changes` is `{unread}` with the reason.
-
-- `all` (default) counts every row the query returns.
-- `introduced` counts head rows that exceed the base count for their identity key. If a key occurs once at the base and twice at head, one row counts as introduced. For recipes that group their rows, it counts the groups with such a row, and a file that Git sees as renamed is the same file. It runs the same SQL with the same parameters on both indexes and uses the same identity rules as `query --with-row-keys`. For inline SQL, project stable identifiers such as a file path and symbol name. A query that needs coverage or Git history can't run with this scope, because Codemap has both for the current code only.
-- `changed` counts rows with a matching project-relative path in `path`, `file_path`, `from_path`, `to_path`, or `resolved_path`. It includes files changed on the branch and working-tree changes.
-
-Both `introduced` and `changed` require `--base <ref>` and compare against the same merge base. In a shallow clone, fetch enough history for Git to find their common ancestor.
-
-A gate passes when its `count` is at most `max`, which defaults to `0`. The overall status is `fail` when an `error` gate exceeds its limit, `warn` when only `warning` or `note` gates exceed their limits, and `pass` otherwise. A completed run exits with code `1` for `fail` and `0` for `pass` or `warn`. Config and query errors also exit with code `1`. An optional `message` appears in terminal output when the gate exceeds its limit.
+How to set it up: [Fail a pull request](/guides/gates). Fields, counting, exit codes and the JSON: [Gate settings](/reference/gates).
 
 ## Agents & transports
 
