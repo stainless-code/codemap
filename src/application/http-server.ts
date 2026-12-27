@@ -48,7 +48,6 @@ import {
   indexErrorStatus,
   applyArgsSchema,
   applyRowsArgsSchema,
-  auditArgsSchema,
   changesArgsSchema,
   gateArgsSchema,
   contextArgsSchema,
@@ -60,7 +59,6 @@ import {
   exploreArgsSchema,
   handleApply,
   handleApplyRows,
-  handleAudit,
   handleChanges,
   handleAffected,
   handleContext,
@@ -530,12 +528,6 @@ async function dispatchTool(
       const r = validate(gateArgsSchema, args, "gate");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
       result = await withPreparedGate(r.value);
-      break;
-    }
-    case "audit": {
-      const r = validate(auditArgsSchema, args, "audit");
-      if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = await handleAudit(r.value);
       break;
     }
     case "context": {

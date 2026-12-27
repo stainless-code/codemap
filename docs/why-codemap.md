@@ -131,7 +131,7 @@ Several tools pre-index repos for AI agents (tree-sitter or AST parsers → SQLi
 | Query API        | **SQL + recipes** (predicate-as-API)            | Pre-baked MCP graph verbs or GraphRAG → Cypher                 |
 | Semantic layer   | **Pure structural** — no LLM in the box         | Task-context bundling or NL Q&A over the index                 |
 | Extraction depth | **JS/TS/CSS-ecosystem** via oxc + Lightning CSS | Broader language count; often shallower per-language substrate |
-| CI substrate     | SARIF, audit, baselines, GitHub Action          | Usually absent                                                 |
+| CI substrate     | SARIF, gates, baselines, GitHub Action          | Usually absent                                                 |
 
 | Scenario                                            | Reach for                                               |
 | --------------------------------------------------- | ------------------------------------------------------- |

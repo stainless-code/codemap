@@ -36,13 +36,6 @@ import {
   runApplyFromRows,
   runApplyUntilEmpty,
 } from "./apply-run";
-import {
-  collapseAuditEnvelopeForSummary,
-  makeWorktreeReindex,
-  resolveAuditBaselines,
-  runAudit,
-  runAuditFromRef,
-} from "./audit-engine";
 import { DEFAULT_CHANGE_LIMIT, withChangeFacts } from "./change-facts";
 import { renderChangeFacts } from "./change-facts-markdown";
 import { CHANGE_FACTS } from "./change-facts-name";
@@ -99,7 +92,6 @@ import { executeQuery } from "./query-engine";
 import {
   assertSchemaIsCurrent,
   checkIndexFreshness,
-  isWatchedIndexCurrent,
   readFreshLookup,
   readPreparedQuery,
 } from "./query-freshness";
@@ -123,14 +115,10 @@ import type {
   ResolvedRecipeParamValue,
 } from "./recipe-params";
 import { tryRecordRecipeRun } from "./recipe-recency";
-import { refreshStaleIndex, runExclusiveIndexOperation } from "./run-index";
+import { runExclusiveIndexOperation } from "./run-index";
 import { hasIndexAt, readsChurn } from "./scoped-index";
 import type { PreparedQueryScope } from "./scoped-index";
-import {
-  IndexBuildingError,
-  withinIndexWait,
-  withOneIndexWait,
-} from "./server-indexing";
+import { IndexBuildingError, withOneIndexWait } from "./server-indexing";
 import { buildShowResult, buildSnippetResult } from "./show-engine";
 import {
   executeShowLookup,
@@ -150,7 +138,6 @@ import {
   verifySurface,
   describeVersion,
 } from "./verify-engine";
-import { isIndexFreshForCall } from "./watcher";
 
 export type ToolResult =
   | ((
@@ -1245,90 +1232,6 @@ export async function handleGate(args: GateArgs): Promise<GateToolResult> {
     return failure.status === 503
       ? failure
       : { ok: false, error: failure.error };
-  }
-}
-
-export const auditArgsSchema = toolArgs({
-  baseline_prefix: z.string().optional(),
-  base: z.string().optional(),
-  baselines: toolArgs({
-    files: z.string().optional(),
-    dependencies: z.string().optional(),
-    deprecated: z.string().optional(),
-  }).optional(),
-  summary: z.boolean().optional(),
-  no_index: z.boolean().optional(),
-});
-
-export interface AuditArgs {
-  baseline_prefix?: string;
-  /** Git committish (origin/main, HEAD~5, sha, tag…). Mutually exclusive with baseline_prefix. */
-  base?: string;
-  baselines?: { files?: string; dependencies?: string; deprecated?: string };
-  summary?: boolean;
-  no_index?: boolean;
-}
-
-export function handleAudit(args: AuditArgs): Promise<ToolResult> {
-  return withOneWait(() => answerAudit(args));
-}
-
-async function answerAudit(args: AuditArgs): Promise<ToolResult> {
-  if (args.base !== undefined && args.baseline_prefix !== undefined) {
-    return err(
-      "codemap audit: `base` and `baseline_prefix` are mutually exclusive. Use `base` for ad-hoc git-ref comparison; `baseline_prefix` for saved snapshots. Per-delta `baselines.<key>` overrides compose with either.",
-    );
-  }
-  try {
-    const isCurrent =
-      args.no_index ??
-      (isIndexFreshForCall() && (await isWatchedIndexCurrent()));
-    if (!isCurrent) {
-      await withinIndexWait(refreshStaleIndex);
-    }
-    return await withCompleteIndex(
-      "codemap audit",
-      async () => {
-        const db = openDb();
-        try {
-          const perDelta: Record<string, string> = {};
-          if (args.baselines) {
-            for (const [k, v] of Object.entries(args.baselines)) {
-              if (typeof v === "string") perDelta[k] = v;
-            }
-          }
-          const result =
-            args.base !== undefined
-              ? await runAuditFromRef({
-                  db,
-                  ref: args.base,
-                  perDeltaOverrides: perDelta,
-                  projectRoot: getProjectRoot(),
-                  reindex: makeWorktreeReindex(),
-                })
-              : runAudit({
-                  db,
-                  baselines: resolveAuditBaselines({
-                    db,
-                    baselinePrefix: args.baseline_prefix,
-                    perDelta,
-                  }),
-                });
-          if ("error" in result) {
-            return err(result.error);
-          }
-          if (args.summary) {
-            return ok(collapseAuditEnvelopeForSummary(result));
-          }
-          return ok(result);
-        } finally {
-          closeDb(db, { readonly: true });
-        }
-      },
-      { allowUpgrade: false },
-    );
-  } catch (e) {
-    return indexReadErr(e);
   }
 }
 

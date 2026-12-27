@@ -91,11 +91,11 @@ Codemap development uses **only** the committed bench ([fixtures/README.md](../f
 
 ## Intentionally not in bench goldens
 
-| Surface           | Why                  | Where tested                                                |
-| ----------------- | -------------------- | ----------------------------------------------------------- |
-| `query_baselines` | User/session data    | `db.test.ts`, `audit-worktree.test.ts`, `cmd-audit.test.ts` |
-| `recipe_recency`  | Side effect of query | `recipe-recency.test.ts`, MCP/HTTP query tests              |
-| Proprietary trees | Policy               | Tier B: `test:golden:external` (gitignored goldens)         |
+| Surface           | Why                  | Where tested                                            |
+| ----------------- | -------------------- | ------------------------------------------------------- |
+| `query_baselines` | User/session data    | `db.test.ts`, `cmd-query.test.ts`, `mcp-server.test.ts` |
+| `recipe_recency`  | Side effect of query | `recipe-recency.test.ts`, MCP/HTTP query tests          |
+| Proprietary trees | Policy               | Tier B: `test:golden:external` (gitignored goldens)     |
 
 ---
 

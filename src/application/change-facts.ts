@@ -4,8 +4,8 @@ import type { ChangedFile } from "../git-changed";
 import { isInFolder } from "../own-packages";
 import { toProjectPath } from "../repo-paths";
 import { getCodemapConfig, getStateDir } from "../runtime";
-import { resolveMergeBase } from "./audit-cache";
-import { withBaseIndex } from "./audit-engine";
+import { resolveMergeBase } from "./base-cache";
+import { withBaseIndex } from "./base-index";
 import { compareDeclarations, readSide } from "./change-declarations";
 import type {
   ComparedSide,
@@ -152,9 +152,7 @@ export async function withChangeFacts<T>(
 }
 
 const changeFactsError = (message: string): Error =>
-  new Error(
-    message.replace(/^(?:codemap(?: audit)?: )?(?:--base: )?/, "codemap: "),
-  );
+  new Error(`codemap: ${message.replace(/^--base: /, "")}`);
 
 function describeChange(
   now: ComparedSide,

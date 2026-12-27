@@ -1,7 +1,7 @@
 import { code } from "./markdown-code";
 
-/** External: GitHub refuses a comment with more than 65,536 characters ("Body is too long"). The newline that a command prints at the end counts too. */
-const MAX_LENGTH = 65_536 - 1;
+/** External: GitHub refuses a comment with more than 65,536 characters ("Body is too long"). The lines that the GitHub Action puts above the report count too. */
+const MAX_LENGTH = 65_536 - 512;
 const MAX_ROWS = 50;
 
 export interface CommentRows {

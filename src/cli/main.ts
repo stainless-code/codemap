@@ -431,47 +431,9 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
     return;
   }
 
-  if (rest[0] === "audit") {
-    const { parseAuditRest, printAuditCmdHelp, runAuditCmd } =
-      await import("./cmd-audit.js");
-    const parsed = parseAuditRest(rest);
-    if (parsed.kind === "help") {
-      printAuditCmdHelp();
-      return;
-    }
-    if (parsed.kind === "error") exitOnParseError(parsed.message);
-    await runAuditCmd({
-      root,
-      configFile,
-      stateDir,
-      baselinePrefix: parsed.baselinePrefix,
-      base: parsed.base,
-      perDelta: parsed.perDelta,
-      format: parsed.format,
-      ci: parsed.ci,
-      summary: parsed.summary,
-      noIndex: parsed.noIndex,
-    });
-    return;
-  }
-
   if (rest[0] === "pr-comment") {
-    const { parsePrCommentRest, printPrCommentCmdHelp, runPrCommentCmd } =
-      await import("./cmd-pr-comment.js");
-    const parsed = parsePrCommentRest(rest);
-    if (parsed.kind === "help") {
-      printPrCommentCmdHelp();
-      return;
-    }
-    if (parsed.kind === "error") exitOnParseError(parsed.message);
-    await runPrCommentCmd({
-      root,
-      configFile,
-      stateDir,
-      inputPath: parsed.inputPath as string,
-      shape: parsed.shape,
-      json: parsed.json === true,
-    });
+    const { runPrCommentCmd } = await import("./cmd-pr-comment.js");
+    runPrCommentCmd(rest.slice(1));
     return;
   }
 

@@ -29,7 +29,7 @@ import type { CodemapUserConfig, ConfigLocation, GateConfig } from "../config";
 import { canonicalFsPath, isWithinProjectRoot } from "../path-containment";
 import { RENAMED_RECIPES } from "../renames";
 import { findGitTop } from "../repo-paths";
-import { extractCommitFiles } from "./audit-snapshot";
+import { extractCommitFiles } from "./commit-files";
 import { readConfigText } from "./config-text";
 import type { GateSource } from "./gate-changes";
 import { missingFilesMessage, runGit } from "./git-tree";
@@ -88,7 +88,7 @@ export async function readBaseSource(
       destRoot: copy,
       indexPath: join(scratch, "index"),
     });
-    if (error !== null) throw new Error(error.replace(/^codemap audit: /, ""));
+    if (error !== null) throw new Error(error);
   };
 
   try {

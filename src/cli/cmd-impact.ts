@@ -97,7 +97,7 @@ Examples:
   codemap impact handleQuery
   codemap impact dup --in src/a.ts --via calls
   codemap impact src/db.ts --direction up
-  codemap impact handleAudit --depth 1 --via calls
+  codemap impact handleGate --depth 1 --via calls
   codemap impact runWatchLoop --json --summary
 `);
 }

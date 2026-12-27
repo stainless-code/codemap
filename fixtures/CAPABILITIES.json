@@ -293,7 +293,7 @@
     },
     {
       "id": "cli.mcp.http",
-      "description": "MCP/HTTP handlers and audit baselines — unit-tested",
+      "description": "MCP/HTTP handlers and saved baselines — unit-tested",
       "fixtureFiles": [],
       "goldenScenarios": [],
       "unitTests": [

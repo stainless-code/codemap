@@ -891,8 +891,8 @@ Flags:
                           stale warning covers commits after the index and pending
                           sync only; uncommitted edits are not mentioned.
   --ephemeral             Answer from an in-memory index and write nothing: no
-                          <state-dir>/index.db, no WAL/SHM, no index.lock, no audit
-                          cache, no .gitignore / config reconciliation, no baselines,
+                          <state-dir>/index.db, no WAL/SHM, no index.lock, no base
+                          index, no .gitignore / config reconciliation, no baselines,
                           no recipe recency. Same schema and recipes as a normal run,
                           so rows match for everything the index pipeline rebuilds
                           from source and git history; rows written by
