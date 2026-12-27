@@ -510,6 +510,19 @@ function findDefinitions(
   return byName;
 }
 
+function findDefinitionsById(
+  db: CodemapDatabase,
+  ids: readonly number[],
+): Definition[] {
+  return db
+    .query<Definition>(
+      `SELECT ${DEFINITION_SQL}
+       FROM json_each(?) wanted
+       CROSS JOIN symbols s ON s.id = wanted.value`,
+    )
+    .all(JSON.stringify(ids));
+}
+
 function remember<Key, Row>(
   find: (keys: readonly Key[]) => readonly Row[],
   keyOf: (row: Row) => Key,
@@ -938,7 +951,6 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
     targetStep,
     stepFrom,
     callersOf,
-    definitionsNamed,
     unknownBareCalls,
   };
 }
@@ -1007,7 +1019,13 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): CallerWalk {
       ]),
     ).values(),
   ];
-  const byId = indexById(search.definitionsNamed(rows.map((row) => row.name)));
+  const definitions = findDefinitionsById(
+    db,
+    rows.flatMap(({ symbolId }) => symbolId ?? []),
+  );
+  const byId = new Map<number | null, Definition>(
+    definitions.map((definition) => [definition.id, definition]),
+  );
   const nodes = rows.map((row) => {
     const node: WalkedNode = {
       depth: row.depth,
@@ -1147,13 +1165,7 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
         ? [callee_symbol_id]
         : [],
     );
-    for (const definition of db
-      .query<Definition>(
-        `SELECT ${DEFINITION_SQL}
-         FROM json_each(?) wanted
-         CROSS JOIN symbols s ON s.id = wanted.value`,
-      )
-      .all(JSON.stringify(unknownIds))) {
+    for (const definition of findDefinitionsById(db, unknownIds)) {
       byId.set(definition.id, definition);
     }
 

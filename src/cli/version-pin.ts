@@ -13,7 +13,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { isatty } from "node:tty";
 
@@ -23,6 +22,7 @@ import {
   resolveVersionPinPath,
 } from "../application/version-pin";
 import { isProcessAlive } from "../process-alive";
+import { userCacheFolder } from "../user-cache";
 import { CODEMAP_VERSION } from "../version";
 
 const PIN_ENV = "CODEMAP_PIN_RESOLVED";
@@ -62,17 +62,7 @@ function runsFromProjectNodeModules(root: string): boolean {
   return false;
 }
 
-function versionsDir(): string {
-  const absolute = (name: string) => {
-    const v = process.env[name];
-    return v && isAbsolute(v) ? v : undefined;
-  };
-  const base =
-    process.platform === "win32"
-      ? (absolute("LOCALAPPDATA") ?? join(homedir(), "AppData", "Local"))
-      : (absolute("XDG_CACHE_HOME") ?? join(homedir(), ".cache"));
-  return join(resolve(base), "codemap", "versions");
-}
+const versionsDir = (): string => join(userCacheFolder(), "versions");
 
 function platformNames(): { goos: string; goarch: string } | null {
   const goos =
