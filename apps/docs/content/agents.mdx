@@ -27,7 +27,7 @@ codemap agents install --agent codex --mcp
 
 For Codex, the command only shows the MCP entry. Copy it into `.codex/config.toml` yourself.
 
-For several agents, write `--agent claude-code,cursor`. With `--detect` instead of `--agent`, Codemap looks which of them your project uses already.
+For several agents, write `--agent claude-code,cursor`. With `--detect` instead of `--agent`, Codemap sets up the agents that already have files in your project. If it finds none, it writes only the skill, without an MCP entry, and says so. Then name your agent.
 
 Start your agent again and ask it something, for example "Who calls `yourFunction`, and which tests cover it?"
 

@@ -10,6 +10,9 @@ export interface Page {
   body: string;
 }
 
+/** Written by `docs:api`, so it isn't there in every checkout. */
+export const GENERATED_PAGE = "/reference/api/modules";
+
 export interface Recipe {
   id: string;
   params: string[];
@@ -38,7 +41,7 @@ const FENCE = /^( {0,3})(`{3,}|~{3,})([^\n]*)\n([\s\S]*?)^\1\2[ \t]*$/gm;
 export function headProblems(page: Page): string[] {
   const { title, description, seoTitle } = page;
   const problems: string[] = [];
-  for (const text of [title, seoTitle ?? title]) {
+  for (const text of new Set([title, seoTitle ?? title])) {
     if (text.length < TITLE_LENGTH.min || text.length > TITLE_LENGTH.max) {
       problems.push(
         `the title "${text}" has ${text.length} characters, not ${TITLE_LENGTH.min} to ${TITLE_LENGTH.max}`,
@@ -226,7 +229,7 @@ export function commandProblems(page: Page, cli: Cli): string[] {
 /** After an install into the project, the shell finds `npx codemap` and not `codemap`. */
 export function runnerProblems(page: Page): string[] {
   const install = page.body.search(
-    /^(?:npm i(?:nstall)? -D|bun add -d) @stainless-code\/codemap/m,
+    /^(?:npm (?:i|install|add)|(?:pnpm|yarn|bun) (?:i|install|add))(?!.* (?:-g|--global)\b) .*@stainless-code\/codemap/m,
   );
   if (install === -1) return [];
   return [...page.body.slice(install).matchAll(/^codemap .*$/gm)].map(
@@ -252,7 +255,17 @@ export function versionProblems(page: Page, released: string): string[] {
 
 export const linksIn = (body: string): string[] =>
   [
-    ...body
-      .replace(FENCE, "")
-      .matchAll(/(?:\]\(|href="|^ {2}- )(\/[a-z][^)"#\s]*)/gm),
+    ...body.replace(FENCE, "").matchAll(/(?:\]\(|href=")(\/[a-z][^)"#\s]*)/g),
   ].map((match) => match[1]!);
+
+/** The version after `version`, when these changesets are released. */
+export function nextVersion(version: string, changesets: string[]): string {
+  const [major = 0, minor = 0, patch = 0] = toNumbers(version);
+  const has = (bump: string): boolean =>
+    changesets.some((changeset) =>
+      new RegExp(`^["'].+["']: ${bump}$`, "m").test(changeset),
+    );
+  if (has("major")) return `${major + 1}.0.0`;
+  if (has("minor")) return `${major}.${minor + 1}.0`;
+  return has("patch") ? `${major}.${minor}.${patch + 1}` : version;
+}

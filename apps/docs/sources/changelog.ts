@@ -20,6 +20,15 @@ const isBefore012 = (version: string): boolean => {
   return major === 0 && minor < 12;
 };
 
+/** The page shows its title as the one H1. A `#` line in a code block is a comment and stays. */
+const withoutSecondTitle = (notes: string): string =>
+  notes
+    .split(/(^```[\s\S]*?^```)/m)
+    .map((part) =>
+      part.startsWith("```") ? part : part.replace(/^# /gm, "## "),
+    )
+    .join("");
+
 /** GitHub releases as pages. `llms.txt` leaves out all of them, search engines those before 0.12. */
 export function changelogSource(
   options: GithubReleasesSourceOptions,
@@ -42,17 +51,16 @@ export function changelogSource(
           const version = versionOf(release);
           const data = {
             ...release,
+            title: `Release ${version}`,
             ai: { exclude: true },
-            seo: {
-              ...release.seo,
-              title: `Release ${version}`,
-              noindex: isBefore012(version),
-            },
+            seo: { ...release.seo, noindex: isBefore012(version) },
           };
+          const text = withoutSecondTitle(entry.body.text);
           return {
             ...entry,
             data,
-            raw: `---\n${JSON.stringify(data)}\n---\n\n${entry.body.text}\n`,
+            body: { ...entry.body, text },
+            raw: `---\n${JSON.stringify(data)}\n---\n\n${text}\n`,
           };
         }),
       };

@@ -24,6 +24,8 @@ The scripts work on macOS with Apple silicon or Intel, on Linux with glibc on x6
 
 If this site is down, you find both scripts next to the [latest release](https://github.com/stainless-code/codemap/releases/latest).
 
+Node 23 is an exception: there you need 23.6 or newer. With 23.0 to 23.5, Codemap stops with a message.
+
 ## Options of the scripts
 
 The script puts Codemap into `~/.codemap-cli`, on Windows into `%LOCALAPPDATA%\codemap-cli`. If that folder isn't in your PATH, the script adds it. In fish it prints the command for you instead.
@@ -49,6 +51,10 @@ echo 0.16.0 > .codemap/version
 ```
 
 Every `codemap` that starts in the root folder of the project then runs this version, also as a server for your agent. `codemap --version` shows it.
+
+:::warning
+In a subfolder, Codemap doesn't see the pin and runs its own version, without a message. Start it in the root folder, or name that folder: `codemap --root .. --version`.
+:::
 
 - **If you don't have it yet,** Codemap downloads it from GitHub once, checks it, and keeps it for all your projects.
 - **A Codemap in `node_modules`** always runs itself. There the pin does nothing.

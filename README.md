@@ -2,7 +2,7 @@
 
 **Who uses this? What breaks if I change it?** Codemap indexes your code and lists the functions, files and tests that a change can affect. For developers, and for coding agents such as Claude Code and Cursor.
 
-Today: TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads the imports, and it finds a text in every file.
+Today: TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads the imports, and it finds a text in every file that Git doesn't ignore.
 
 - **Answers from the structure** of your code, and says when it knows that a caller may be missing.
 - **Also** finds a text: `codemap search 'Cannot read'` shows every line with it, and the function it is in.
@@ -56,7 +56,7 @@ Or try it on any project without installing or writing anything:
 npx @stainless-code/codemap query --ephemeral --recipe find-references --params name=foo
 ```
 
-The npm package `codemap` and the Homebrew formula `codemap` without the `stainless-code` prefix are other projects.
+The npm package `codemap` without the `@stainless-code` prefix is another project.
 
 **Engines:** Node **`>=22.14.0`** and/or Bun **`>=1.0.31`**. The Homebrew formula installs Node as a dependency.
 

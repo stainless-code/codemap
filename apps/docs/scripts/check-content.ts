@@ -13,10 +13,12 @@ import { header, sidebar } from "../navigation";
 import { questions, facts, limits, places } from "../pages/_home/content";
 import {
   commandProblems,
+  GENERATED_PAGE,
   GUIDE_WORDS,
   guideWords,
   headProblems,
   linksIn,
+  nextVersion,
   proseProblems,
   runnerProblems,
   versionProblems,
@@ -44,9 +46,6 @@ const NOT_REWRITTEN = new Set([
   "/reference/formats",
   "/reference/mcp",
 ]);
-/** Written by `docs:api`, so it isn't there in every checkout. */
-const GENERATED = "/reference/api/modules";
-
 const root = join(import.meta.dirname, "../../..");
 const content = join(import.meta.dirname, "../content");
 const read = (file: string): string => readFileSync(join(root, file), "utf8");
@@ -76,7 +75,7 @@ const pages: Page[] = readdirSync(content, {
       body,
     };
   })
-  .filter((page) => page.route !== GENERATED);
+  .filter((page) => page.route !== GENERATED_PAGE);
 
 async function codemap(...args: string[]): Promise<string> {
   const child = spawn("bun", ["src/index.ts", ...args], { cwd: root });
@@ -117,16 +116,12 @@ async function readCli(): Promise<Cli> {
 }
 
 /** The version that a deploy of this checkout goes with: the pending changesets make the next one. */
-function nextVersion(): string {
+function versionOfDeploy(): string {
   const { version } = JSON.parse(read("package.json")) as { version: string };
-  const [major = 0, minor = 0, patch = 0] = version.split(".").map(Number);
   const changesets = readdirSync(join(root, ".changeset"))
     .filter((file) => file.endsWith(".md") && file !== "README.md")
     .map((file) => read(`.changeset/${file}`));
-  if (changesets.length === 0) return version;
-  return changesets.some((changeset) => /: minor$/m.test(changeset))
-    ? `${major}.${minor + 1}.0`
-    : `${major}.${minor}.${patch + 1}`;
+  return nextVersion(version, changesets);
 }
 
 const problems = new Map<string, string[]>();
@@ -141,7 +136,7 @@ function checkNavigation(): void {
     ...sidebar.flatMap((group) => group.items),
     ...header.map((entry) => entry.path).filter((path) => path !== "/"),
   ];
-  const own = new Set(["/changelog", GENERATED]);
+  const own = new Set(["/changelog", GENERATED_PAGE]);
   const routes = new Set(pages.map((page) => page.route));
   for (const route of new Set(listed)) {
     if (!routes.has(route) && !own.has(route)) {
@@ -204,7 +199,7 @@ function checkCatalog(recipes: Recipe[]): void {
 }
 
 const cli = await readCli();
-const next = nextVersion();
+const next = versionOfDeploy();
 const guides = sidebar.find((group) => group.label === "Guides")!.items;
 
 checkNavigation();

@@ -9,14 +9,14 @@ import { changelogSource } from "./sources/changelog";
 
 const title = "Codemap";
 const description =
-  "Codemap indexes your code and answers who uses a function, what a change can affect and which tests to run. For developers and coding agents. Free and open source.";
+  "Codemap indexes your code and answers who uses a function, what a change can affect and which tests to run. For developers and coding agents. Free, MIT.";
 const site = "https://stainless-code.com";
 const repository = "https://github.com/stainless-code/codemap";
 
 /** What an agent needs before it reads a page. `llms.txt` shows it above the list of pages. */
 const forAgents = `Use Codemap when you need to know who calls or imports something, what a change reaches, which tests cover it, or which exports nothing uses. For the lines that contain a text, your own search is as good.
 
-Today it reads TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads only the imports. \`codemap search\` finds a text in every file.
+Today it reads TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads only the imports. \`codemap search\` finds a text in every file that Git doesn't ignore.
 
 Without an install, run \`npx @stainless-code/codemap\` in place of \`codemap\`. The npm package \`codemap\` is another project.
 

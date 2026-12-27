@@ -55,12 +55,12 @@ irm https://stainless-code.com/codemap/install.ps1 | iex
 The other pages write only `codemap`. If you installed it in one project, write `npx codemap` instead. All the ways to install it, with a proxy or in another folder, are in [Install, pin, remove](/reference/install).
 
 :::note
-Take the whole name. The npm package `codemap` and the Homebrew formula `codemap` without `stainless-code` are other projects. So `npx codemap` is right only in a project where you installed Codemap. Everywhere else, write `npx @stainless-code/codemap`.
+Take the whole name. The npm package `codemap` is another project. So `npx codemap` is right only in a project where you installed Codemap. Everywhere else, write `npx @stainless-code/codemap`.
 :::
 
 ## Ask your first question
 
-Who calls this function?
+Who calls this function? The example is from [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`. In your project, write the name of one of your own functions in place of `bumpVersion`:
 
 ```bash
 npx codemap impact bumpVersion --direction up --depth 1
@@ -76,7 +76,7 @@ Auto-indexed (full) 1039 file(s) in 2653ms.
 # nodes=8 max_depth=1 terminated_by=depth
 ```
 
-This is [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`, shortened to three of the eight callers. `--direction up` means "who calls this", and `--depth 1` stops at the direct callers. With `--depth 2` you also see who calls those.
+The answer has eight callers, and three of them are shown here. `--direction up` means "who calls this", and `--depth 1` stops at the direct callers. With `--depth 2` you also see who calls those.
 
 The first line is there only once. Codemap read the project and saved its index in `.codemap/index.db`. After an edit, the next question [updates the index by itself](/concepts/index-lifecycle).
 
@@ -98,11 +98,11 @@ A row of `unimported-exports` is a place to look at, not a proof. Something outs
 npx codemap agents install --detect --mcp
 ```
 
-This sets up each agent that your project already uses. If you know which one you want, name it, for example `--agent claude-code`. [What it writes, and what your agent can ask](/agents).
+This sets up each agent that already has files in your project. If it finds none, it writes only the skill and no MCP entry, and says so. Then name your agent in place of `--detect`, for example `--agent claude-code`. [What it writes, and what your agent can ask](/agents).
 
 ## Pin a version for the project
 
-A version in `package.json` is enough when everybody installs with a package manager. If some of you use Homebrew or the script, write the version into `.codemap/version` and commit the file. Each of those installs then runs this version. [How a pin works](/reference/install#pin-a-version).
+A version in `package.json` is enough when everybody installs with a package manager. If some of you use Homebrew or the script, write the version into `.codemap/version` and commit the file. Each of those installs then runs this version when you start it in the root folder of the project. From a subfolder, the pin has no effect. [How a pin works](/reference/install#pin-a-version).
 
 ## Remove it
 

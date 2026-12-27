@@ -5,6 +5,7 @@ import {
   guideWords,
   headProblems,
   linksIn,
+  nextVersion,
   proseProblems,
   runnerProblems,
   versionProblems,
@@ -40,7 +41,7 @@ describe("titles and descriptions", () => {
   });
 
   it("finds a length that doesn't fit, also in the title for search engines", () => {
-    expect(headProblems(page({ title: "CLI" }))).toHaveLength(2);
+    expect(headProblems(page({ title: "CLI" }))).toHaveLength(1);
     expect(headProblems(page({ seoTitle: "CLI" }))).toHaveLength(1);
     expect(headProblems(page({ description: "Short." }))).toHaveLength(1);
   });
@@ -127,6 +128,17 @@ describe("commands", () => {
       "```package-install\nnpm i -D @stainless-code/codemap\n```\n";
     const use = (line) => `\n\`\`\`bash\n${line}\n\`\`\`\n`;
     const problems = (body) => runnerProblems(page({ body }));
+    for (const command of [
+      "npm install --save-dev",
+      "pnpm add -D",
+      "yarn add -D",
+      "bun add -d",
+    ]) {
+      const body = `\`\`\`bash\n${command} @stainless-code/codemap\n\`\`\`\n`;
+      expect(problems(body + use("codemap impact a"))).toHaveLength(1);
+    }
+    const global = "```bash\nnpm i -g @stainless-code/codemap\n```\n";
+    expect(problems(global + use("codemap impact a"))).toEqual([]);
     expect(problems(install + use("npx codemap impact a"))).toEqual([]);
     expect(problems(use("codemap impact a") + install)).toEqual([]);
     expect(problems(install + use("codemap impact a"))).toHaveLength(1);
@@ -146,4 +158,13 @@ it("collects the pages that a text links to", () => {
   const body =
     '[a](/guides/gates#start) <Card href="/agents">\n```\n[b](/not/this)\n```';
   expect(linksIn(body)).toEqual(["/guides/gates", "/agents"]);
+});
+
+it("works out the next version from the changesets", () => {
+  const changeset = (bump) => `---\n"@stainless-code/codemap": ${bump}\n---\n`;
+  const next = (...bumps) => nextVersion("0.15.2", bumps.map(changeset));
+  expect(next()).toBe("0.15.2");
+  expect(next("patch")).toBe("0.15.3");
+  expect(next("patch", "minor")).toBe("0.16.0");
+  expect(next("minor", "major")).toBe("1.0.0");
 });

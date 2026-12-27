@@ -1,12 +1,15 @@
 /**
  * Checks the addresses of the built site: each one in the sitemap has a page whose
- * canonical link is the same address, moved pages lead to a page, every address of
- * the live site still has a page or a redirect, and links to the site from the home
- * page, the README and the texts of the program lead to a page and a heading.
+ * canonical link is the same address, moved pages lead to a page, every page that this
+ * branch removes has a redirect, and links to the site from the home page, the README and
+ * the texts of the program lead to a page and a heading. An address that only the live
+ * site has is a warning: main may have deployed it after this branch started.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+
+import { GENERATED_PAGE } from "./content-rules";
 
 const SITE = "https://stainless-code.com";
 const HOME = `${SITE}/codemap/`;
@@ -50,6 +53,35 @@ for (const address of addresses) {
   }
 }
 
+const repository = join(import.meta.dirname, "../../..");
+const git = (...args: string[]): string =>
+  spawnSync("git", args, { cwd: repository, encoding: "utf8" }).stdout.trim();
+
+const warnings: string[] = [];
+const isGone = (address: string): boolean =>
+  !hasPage(address) &&
+  !movedFrom.has(address) &&
+  address !== HOME.slice(0, -1) &&
+  address !== HOME + GENERATED_PAGE.slice(1);
+
+const CONTENT = "apps/docs/content/";
+const start = git("merge-base", "HEAD", "origin/main");
+if (start === "") {
+  warnings.push("there is no origin/main, so removed pages were not checked");
+}
+const pagesAtStart = start
+  ? git("ls-tree", "-r", "--name-only", start, CONTENT)
+      .split("\n")
+      .filter((file) => file.endsWith(".mdx"))
+  : [];
+for (const file of pagesAtStart) {
+  const address =
+    HOME + file.slice(CONTENT.length).replace(/(?:\/index)?\.mdx$/, "");
+  if (isGone(address)) {
+    problems.push(`${address} has no page any more: add it to redirects.ts`);
+  }
+}
+
 const live = await fetch(`${HOME}sitemap.xml`, {
   signal: AbortSignal.timeout(20_000),
 })
@@ -57,20 +89,10 @@ const live = await fetch(`${HOME}sitemap.xml`, {
   .catch(() => "");
 const liveAddresses = addressesIn(live);
 if (liveAddresses.length === 0) {
-  console.warn(
-    "check-addresses: the live sitemap can't be read, so removed pages were not checked",
-  );
+  warnings.push("the live sitemap can't be read, so it was not compared");
 }
-for (const address of liveAddresses) {
-  if (
-    !hasPage(address) &&
-    !movedFrom.has(address) &&
-    address !== HOME.slice(0, -1)
-  ) {
-    problems.push(
-      `${address} is on the live site, and has no page now: add it to redirects.ts`,
-    );
-  }
+for (const address of liveAddresses.filter(isGone)) {
+  warnings.push(`${address} is on the live site and has no page here`);
 }
 
 function checkLink(from: string, link: string): void {
@@ -92,22 +114,39 @@ for (const page of ["index.html", "404.html"]) {
   }
 }
 
-const inRepository = spawnSync(
-  "git",
-  ["grep", "-hoE", `${SITE}/codemap/[a-z][A-Za-z0-9/._#-]*`, "--"].concat([
-    "README.md",
-    "action.yml",
-    "docs/*.md",
-    "src",
-    "templates",
-    "scripts",
-  ]),
-  { cwd: join(import.meta.dirname, "../../.."), encoding: "utf8" },
-).stdout;
-for (const link of new Set(inRepository.trim().split("\n"))) {
+const inRepository = git(
+  "grep",
+  "-hoE",
+  `${SITE}/codemap/[a-z][A-Za-z0-9/._#-]*`,
+  "--",
+  "README.md",
+  "action.yml",
+  "docs/*.md",
+  "src",
+  "templates",
+  "scripts",
+);
+for (const link of new Set(inRepository.split("\n"))) {
   checkLink("the repository", link.replace(/[.]$/, ""));
 }
 
+const { description } = JSON.parse(
+  readFileSync(join(repository, "package.json"), "utf8"),
+) as { description: string };
+if (
+  !read("index.html").includes(
+    `<meta content="${description}" name="description"`,
+  )
+) {
+  problems.push("the home page and package.json have different descriptions");
+}
+if (description.length > 155) {
+  problems.push(
+    `the description has ${description.length} characters, not at most 155`,
+  );
+}
+
+for (const line of warnings) console.warn(`check-addresses: warning: ${line}`);
 if (problems.length > 0) {
   console.error(problems.map((line) => `check-addresses: ${line}`).join("\n"));
   process.exit(1);
