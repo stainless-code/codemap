@@ -29,7 +29,7 @@ See **language adapter**.
 
 ### affected summary (`--with-summary`)
 
-Says whether an `affected` test list is complete: `{tests, max_depth_reached, terminated_by, coverage}`. `terminated_by` is `depth` only when a file past `max_depth` was left unvisited, `unresolved` when an import could not be checked against a deleted file, or a `package.json` above an affected file could not be read, else `exhausted`. `coverage` is the `index_freshness.coverage` shape with `anchors` replaced by `anchor_count`, the same on CLI, MCP and HTTP. CLI: `codemap affected --json --with-summary` prints `{matches, summary}`. MCP: last block, `@codemap/affected_summary`. HTTP: `X-Codemap-Affected-Summary`. The row array never changes.
+Says whether an `affected` test list is complete: `{tests, max_depth_reached, terminated_by, coverage}`. `terminated_by` is `depth` only when a file past `max_depth` was left unvisited, `unresolved` when an import could not be checked against a deleted file, or a `package.json` above an affected file could not be read, else `exhausted`. `coverage` is the `index_freshness.coverage` shape with `anchors` replaced by `anchor_count`, the same on CLI, MCP and HTTP. CLI: `codemap affected --json --with-summary` prints `{answer, actions?, matches, summary}`. MCP: last block, `@codemap/affected_summary`. HTTP: `X-Codemap-Affected-Summary`. The row array never changes.
 
 ### package fallback (`package_fallback`)
 

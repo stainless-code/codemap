@@ -110,7 +110,7 @@ export function findImpact(
       target.kind === "symbol" &&
       walked.length + target.matched_in.length === 0
     ) {
-      throw notDefined(target.name);
+      throw notDefined(db, target.name);
     }
     const noFunction =
       callers && !certain && !via_base && !by_name

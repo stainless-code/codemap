@@ -1,8 +1,8 @@
 -- Exports with no resolved importer, including consumers through barrels.
 -- Incomplete or unconsumed barrel paths and unresolved named imports are
 -- evidence for review. Default exports are skipped as possible entry points.
-WITH RECURSIVE params(path_prefix, row_limit, include_known_uses, count_test_imports) AS (
-  SELECT ?, ?, ?, ?
+WITH RECURSIVE params(path_prefix, row_limit, include_known_uses, count_test_imports, file_path) AS (
+  SELECT ?, ?, ?, ?, ?
 ),
 ignored_files AS MATERIALIZED (
   SELECT t.path FROM params p CROSS JOIN test_files t WHERE p.count_test_imports = 0
@@ -112,6 +112,7 @@ unimported AS (
     AND e.file_path NOT IN (SELECT path FROM ignored_files)
     AND s.id IS NULL
     AND substr(e.file_path, 1, length(p.path_prefix)) = p.path_prefix
+    AND p.file_path IN ('', e.file_path)
 ),
 outside_readers AS MATERIALIZED (
   SELECT id,

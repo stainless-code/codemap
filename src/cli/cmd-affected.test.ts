@@ -361,7 +361,7 @@ describe("codemap affected — --no-auto-index", () => {
         ["affected", changed, "--json", "--no-auto-index"],
         { env: { CODEMAP_ROOT: root } },
       );
-      expect(r.err).toMatch(/^@codemap\/actions .+\n$/);
+      expect(r.err).toMatch(/^1 test file imports .+\n@codemap\/actions .+\n$/);
       expect(r.exitCode).toBe(0);
       const rows = JSON.parse(r.out) as Array<{ test_path: string }>;
       expect(rows.map((row) => row.test_path)).toEqual([
