@@ -8,6 +8,7 @@ import {
   projectRelativePathFromResolved,
 } from "../path-containment";
 import { findGitTop, projectRepoPrefix } from "../repo-paths";
+import { baseCacheDir } from "./base-cache";
 import { runGit } from "./git-tree";
 import { compareIndex, copyIndex, removeIndex } from "./index-copy";
 import type { IndexFit, IndexGoal } from "./index-copy";
@@ -40,7 +41,7 @@ export function startFromWorktreeIndexLocked(
 
 function putCopyInPlace(from: string, config: ResolvedCodemapConfig): void {
   const { databasePath, stateDir } = config;
-  const unfinished = join(stateDir, "audit-cache", "index.db");
+  const unfinished = join(baseCacheDir(stateDir), "index.db");
   try {
     copyIndex(from, unfinished);
     removeIndex(databasePath);

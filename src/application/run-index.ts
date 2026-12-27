@@ -653,9 +653,12 @@ async function runCodemapIndexBody(
   }
 }
 
-function removeOldIndex(db: CodemapDatabase, { root }: { root: string }): void {
+function removeOldIndex(
+  db: CodemapDatabase,
+  { stateDir }: { stateDir: string },
+): void {
   eraseOldIndex(db);
-  tidyBaseCache(root);
+  tidyBaseCache(stateDir);
 }
 
 function listGitFilesOrLeaveErrorToCollect(

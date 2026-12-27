@@ -102,10 +102,11 @@ export function baseConfigError(sha: string, error: unknown): Error {
 
 export function refuseCommittedIndex({
   root,
+  stateDir,
   databasePath,
 }: ResolvedCodemapConfig): void {
   const top = findGitTop(root) ?? root;
-  const paths = [databasePath, `${databasePath}-wal`, baseCacheDir(root)]
+  const paths = [databasePath, `${databasePath}-wal`, baseCacheDir(stateDir)]
     .flatMap((path) => [path, canonicalFsPath(path)])
     .filter((path) => isWithinProjectRoot(top, path));
   const { status, stdout, stderr } = spawnSync(

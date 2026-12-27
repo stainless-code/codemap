@@ -79,7 +79,7 @@ function readBase(db: CodemapDatabase): Base {
 }
 
 async function baseOf(ref: string, userConfig: CodemapUserConfig = {}) {
-  _wipeCacheForTests(root);
+  _wipeCacheForTests(join(root, ".codemap"));
   const base = await withBaseIndex(
     { sha: gitRun(root, "rev-parse", ref), userConfig },
     readBase,

@@ -20,7 +20,7 @@ import { pathRealpathEscapesProjectRoot } from "../path-containment";
 import { toProjectPath } from "../repo-paths";
 import { includeMatcher } from "./git-tree";
 import { listGitFiles } from "./index-engine";
-import { STATE_GENERATED_FILES } from "./state-dir";
+import { STATE_DIR_DEFAULT, STATE_GENERATED_FILES } from "./state-dir";
 import type { SearchRequest } from "./text-search";
 
 export type SearchSection = "code" | "tests" | "other";
@@ -77,10 +77,11 @@ function createGeneratedCheck({
   stateDir,
 }: ResolvedCodemapConfig): (path: string) => boolean {
   const folder = toProjectPath(root, stateDir);
-  const generated = STATE_GENERATED_FILES.map((name) =>
-    posix.join(folder, name),
-  );
-  return (path) => generated.some((name) => path.startsWith(name));
+  const generated = STATE_GENERATED_FILES.flatMap((name) => [
+    `/${posix.join(folder, name)}`,
+    `/${STATE_DIR_DEFAULT}/${name}`,
+  ]);
+  return (path) => generated.some((name) => `/${path}`.startsWith(name));
 }
 
 function listFolder(

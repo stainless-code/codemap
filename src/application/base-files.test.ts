@@ -309,8 +309,10 @@ describe("a commit with names that differ only in case", () => {
   }
 
   async function writeAll(root: string, sha: string) {
+    const stateDir = join(root, ".codemap");
     const entry = await populateWorktree({
       projectRoot: root,
+      stateDir,
       sha,
       reindex: async (path) => {
         mkdirSync(join(path, ".codemap"), { recursive: true });
@@ -318,7 +320,12 @@ describe("a commit with names that differ only in case", () => {
     });
     if ("error" in entry) throw new Error(entry.error);
     const baseRoot = entry.worktreePath;
-    const all = writeWholeCommit({ projectRoot: root, sha, baseRoot });
+    const all = writeWholeCommit({
+      projectRoot: root,
+      stateDir,
+      sha,
+      baseRoot,
+    });
     return { baseRoot, all };
   }
 

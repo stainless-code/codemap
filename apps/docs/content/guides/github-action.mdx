@@ -155,7 +155,7 @@ A GitHub runner takes longer for both, and it has to download the cache: here 33
 - The answers are the same with an old cache or none. Codemap compares the content of every file with it, and makes it from nothing when the settings or the stored format differ.
 - Install packages in both runs or in neither, because the index says where imports lead.
 - If `state-dir` or `databasePath` is set, use that path instead. With `working-directory`, put it in front.
-- Leave `.codemap/audit-cache/` out. It holds a copy of the files and the index for each base commit.
+- Leave `<state-dir>/audit-cache/` out (default `.codemap/audit-cache/`). It holds a copy of the files and the index for each base commit.
 
 ## Length of the comment
 

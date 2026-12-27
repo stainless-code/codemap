@@ -41,16 +41,16 @@ import {
 } from "./commit-files";
 import { count, namePaths } from "./name-paths";
 
-const CACHE_DIR_NAME = ".codemap/audit-cache";
 const MAX_CACHE_ENTRIES = 5;
 const MAX_CACHE_BYTES = 500 * 1024 * 1024;
 
-export function baseCacheDir(projectRoot: string): string {
-  return join(projectRoot, CACHE_DIR_NAME);
+export function baseCacheDir(stateDir: string): string {
+  return join(stateDir, "audit-cache");
 }
 
 export interface WorktreeCacheOpts {
   projectRoot: string;
+  stateDir: string;
   settings?: string;
 }
 
@@ -67,7 +67,7 @@ function cacheEntryPath(sha: string, opts: WorktreeCacheOpts): string {
       ? ""
       : `-${createHash("sha256").update(identity).digest("hex").slice(0, 16)}`;
   return join(
-    baseCacheDir(opts.projectRoot),
+    baseCacheDir(opts.stateDir),
     `${entryNamePrefix()}${sha}${suffix}`,
   );
 }
@@ -242,7 +242,7 @@ async function populateWorktreeAndUse<T>(
   use: (entry: PopulatedCacheEntry) => T | Promise<T>,
 ): Promise<T | WorktreeError> {
   if (isEphemeralMode()) return ephemeralCacheRefusal();
-  const cacheRoot = baseCacheDir(opts.projectRoot);
+  const cacheRoot = baseCacheDir(opts.stateDir);
   mkdirSync(cacheRoot, { recursive: true });
 
   const tmpPath = join(cacheRoot, temporaryName(opts.sha));
@@ -306,7 +306,7 @@ async function populateWorktreeAndUse<T>(
     if (cleanup) removeTreeBestEffort(tmpPath);
   }
 
-  tidyBaseCache(opts.projectRoot, finalPath);
+  tidyBaseCache(opts.stateDir, finalPath);
 
   const worktreePath = join(finalPath, ...segments);
   return use({
@@ -357,11 +357,10 @@ const WHOLE_COMMIT_REL = join(".codemap", "whole-commit");
 
 export function writeWholeCommit({
   projectRoot,
+  stateDir,
   sha,
   baseRoot,
-}: {
-  projectRoot: string;
-  sha: string;
+}: Pick<PopulateOpts, "projectRoot" | "stateDir" | "sha"> & {
   baseRoot: string;
 }): { paths: string[]; unwritten: string[] } {
   const top = findGitTop(projectRoot) ?? projectRoot;
@@ -371,7 +370,7 @@ export function writeWholeCommit({
   const marker = join(baseRoot, WHOLE_COMMIT_REL);
   if (existsSync(marker)) return { paths, unwritten: [] };
 
-  const tmpPath = join(baseCacheDir(projectRoot), temporaryName(sha));
+  const tmpPath = join(baseCacheDir(stateDir), temporaryName(sha));
   const missing = [...own].filter(([path]) => {
     const stat = lstatSync(join(baseRoot, path), { throwIfNoEntry: false });
     return stat === undefined || (stat.isFile() && stat.size === 0);
@@ -437,8 +436,8 @@ interface CacheEntryInfo {
   sizeBytes: number;
 }
 
-export function tidyBaseCache(projectRoot: string, protectPath?: string): void {
-  const cacheRoot = baseCacheDir(projectRoot);
+export function tidyBaseCache(stateDir: string, protectPath?: string): void {
+  const cacheRoot = baseCacheDir(stateDir);
   if (!existsSync(cacheRoot)) return;
 
   const now = Date.now();
@@ -503,8 +502,8 @@ function dirSizeBytes(path: string): number {
   return total;
 }
 
-export function _wipeCacheForTests(projectRoot: string): void {
-  const cacheRoot = baseCacheDir(projectRoot);
+export function _wipeCacheForTests(stateDir: string): void {
+  const cacheRoot = baseCacheDir(stateDir);
   if (!existsSync(cacheRoot)) return;
   for (const name of readdirSync(cacheRoot)) {
     removeTreeBestEffort(join(cacheRoot, name));

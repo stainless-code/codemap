@@ -54,7 +54,7 @@ When the query fails or something is missing, `added` is `null`, and the script 
 
 ## The first run with a base
 
-`gate --base`, `changes --base` and `query --base` need an index of the base commit. The first run copies your index and updates the files that differ in the copy. Your own index stays as it is, and nothing you haven't committed gets into the copy. Later runs with the same base commit read the result from `.codemap/audit-cache/`.
+`gate --base`, `changes --base` and `query --base` need an index of the base commit. The first run copies your index and updates the files that differ in the copy. Your own index stays as it is, and nothing you haven't committed gets into the copy. Later runs with the same base commit read the result from `<state-dir>/audit-cache/` (default `.codemap/audit-cache/`).
 
 Codemap indexes the base commit from nothing, which takes as long as a full index, in the same cases in which it would index your project again:
 

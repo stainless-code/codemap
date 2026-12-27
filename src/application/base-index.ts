@@ -76,6 +76,7 @@ export function withBaseIndex<T>(
   return withWorktreeSnapshot(
     {
       projectRoot: indexed.root,
+      stateDir: indexed.stateDir,
       sha,
       settings: JSON.stringify([
         computeIndexFingerprint(indexed, sha, {

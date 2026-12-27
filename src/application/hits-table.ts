@@ -125,8 +125,10 @@ export async function fillHitsOfCommit(
 ): Promise<Pick<Hits, "gaps"> & Pick<UnpackedCommit, "unwritten">> {
   const request = searchOfRecipe(run);
   if (request === undefined) return { gaps: [], unwritten: known };
+  const { root: projectRoot, stateDir } = getCodemapConfig();
   const { paths, unwritten } = writeWholeCommit({
-    projectRoot: getCodemapConfig().root,
+    projectRoot,
+    stateDir,
     sha,
     baseRoot: root,
   });

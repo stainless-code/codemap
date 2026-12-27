@@ -38,7 +38,7 @@ test files are not listed.
 Flags:
   --base <ref>   Branch, tag or commit (default HEAD: uncommitted work only).
                  The first run for a base commit builds its index under
-                 .codemap/audit-cache/; later runs reuse it.
+                 <state-dir>/audit-cache/; later runs reuse it.
   --limit <N>    Declarations to list (default ${DEFAULT_CHANGE_LIMIT}, -1 for all). The last line says
                  how many are missing, methods of new classes included.
   --json         JSON with every place of use, instead of Markdown.
