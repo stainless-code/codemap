@@ -1,0 +1,9 @@
+vite-env-prefix.1 2 impact ['small', 'calls'] 705 248 {"target":{"kind":"symbol","name":"resolveEnvPrefix","matche
+vite-env-prefix.2 2 impact ['small', 'calls'] 705 248 {"target":{"kind":"symbol","name":"resolveEnvPrefix","matche
+vite-env-prefix.3 2 impact ['small', 'calls'] 705 248 {"target":{"kind":"symbol","name":"resolveEnvPrefix","matche
+vite-lock.1 2 impact ['small', 'calls'] 411 256 {"target":{"kind":"symbol","name":"scanCommandLocks","matche
+vite-lock.2 2 impact ['small', 'uses', 'calls'] 636 256 {"note":"No missing call was found, but codemap couldn't che
+nest-duplicate-route.1 2 impact ['small', 'calls'] 430 266 {"target":{"kind":"symbol","name":"describeConflict","matche
+nest-duplicate-route.2 2 impact ['small', 'calls'] 430 266 {"target":{"kind":"symbol","name":"describeConflict","matche
+Counter({('search', 'same'): 32, ('impact', 'changed'): 7, ('show', 'same'): 3})
+sessions 14 all calls ok on small 7 first bad call Counter({2: 7})

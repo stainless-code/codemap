@@ -1,0 +1,111 @@
+noise []
+query_recipe:call-path | calls small
+query_recipe:churn-complexity | -
+query_recipe:circular-imports | -
+query_recipe:clones | -
+query_recipe:copies-of-file | -
+query_recipe:deprecated-symbols | uses types small
+query_recipe:duplicates | -
+query_recipe:env-var-audit | behaviour small
+query_recipe:exported-functions-without-callers | uses calls small
+query_recipe:exports-by-coverage | -
+query_recipe:fan-in | -
+query_recipe:fan-out | -
+query_recipe:files-by-coverage | -
+query_recipe:files-by-duplicated-tokens | -
+query_recipe:files-largest | -
+query_recipe:find-await-in-loop | behaviour small
+query_recipe:find-barrel-files | -
+query_recipe:find-by-param-type | types small
+query_recipe:find-call-sites | calls small
+query_recipe:find-console-calls | behaviour small
+query_recipe:find-decorator-usage | -
+query_recipe:find-dynamic-imports | -
+query_recipe:find-export-sites | -
+query_recipe:find-import-sites | -
+query_recipe:find-jsx-usages | jsx small
+query_recipe:find-references | uses small
+query_recipe:find-skipped-tests | tests
+query_recipe:find-swallowed-errors | behaviour small
+query_recipe:find-symbol-references | uses small
+query_recipe:find-text | -
+query_recipe:functions-by-cognitive-complexity | -
+query_recipe:importers-of-file | -
+query_recipe:index-summary | uses calls components types small
+query_recipe:large-functions | -
+query_recipe:migrate-deprecated | uses calls small
+query_recipe:migrate-import-source | -
+query_recipe:migrate-jsx-prop | jsx small
+query_recipe:package-mismatches | -
+query_recipe:package-usage | -
+query_recipe:public-api | -
+query_recipe:rename-preview | uses calls small
+query_recipe:rule-violations | -
+query_recipe:symbols-by-crap-score | -
+query_recipe:tests-by-file | tests
+query_recipe:type-ancestors | -
+query_recipe:type-descendants | types small
+query_recipe:unimported-exports | uses small
+query_recipe:unused-imports | uses jsx small
+query_recipe:visibility-tags | -
+query_recipe:params:row_limit-all unimported | uses small
+show:name | -
+show:source | -
+show:query | -
+search:text | tests
+search:regex | tests
+impact:up | uses calls tests small
+impact:down | uses calls small
+impact:both | uses calls tests small
+impact:up depth1 | uses calls tests small
+impact:file | -
+impact:file down | -
+impact:via dependencies | -
+impact:type | uses calls types tests small
+affected:paths | -
+affected:since | -
+changes:json | uses small
+changes:md | uses small
+trace:calls | -
+trace:deps | -
+trace:all | -
+explore:fn | uses calls small
+explore:comp | calls small
+explore:class | calls small
+context:full | components notes small
+context:compact | -
+context:intent | components notes small
+context:snip | components notes small
+gate:head | -
+gate:base | -
+decision_surface:cycles | -
+decision_surface:sql | -
+query:symbols | -
+query:deps | -
+query_batch:x | -
+save_baseline:s | -
+query_recipe:baseline | -
+list_baselines:l | -
+drop_baseline:d | -
+apply:rename dry | uses small
+apply:import source dry | -
+verify:cycles | -
+resource:files | -
+resource:files/packages/element/src/mutateElement.ts | -
+resource:schema | -
+resource:recipes | -
+cli:file | -
+cli:schema | -
+cli:rename | uses small
+cli:gate init | -
+cli:gate | -
+cli:changes | uses small
+cli:context | -
+cli:no-callers | uses calls small
+cli:deprecated | uses types small
+cli:boundaries | -
+cli:most-imported | -
+cli:least-covered | -
+cli:query summary | -
+cli:recipes | -
+cli:skill | -

@@ -1,0 +1,203 @@
+noise []
+query:golden#files-count | -
+query:golden#typescript-namespace | -
+query:golden#symbol-usePermissions | -
+query_recipe:rename-preview#rename-preview | uses calls small
+query_recipe:rename-preview#rename-preview-product-card | uses small
+query_recipe:index-summary#index-summary | uses calls components tests small
+query:golden#index-table-stats | uses calls jsx behaviour components types notes css tests small
+query:golden#imports-consumer-alias | -
+query:golden#dependencies-from-consumer | -
+query:golden#markers-notes-todo | -
+query:golden#exports-client | -
+query:golden#css-variables | css small
+query:golden#css-classes-module | css small
+query:golden#css-keyframes | css small
+query:golden#css-imports | -
+query:golden#markers-all-kinds | notes small
+query:golden#components-no-false-positives | components small
+query:golden#type-members-client-config | types small
+query:golden#calls-consumer | calls small
+query_recipe:find-call-sites#find-call-sites | calls small
+query_recipe:find-text#find-text | -
+query_recipe:call-path#call-path | calls small
+query_recipe:call-path#call-path-via-all | calls small
+query_recipe:call-path#call-path-via-dependencies | -
+query_recipe:call-path#call-path-via-dependencies-same-file | -
+query_recipe:call-path#call-path-max-depth | -
+query_recipe:call-path#call-path-no-path | -
+query_recipe:type-ancestors#type-ancestors-dog | types small
+query_recipe:type-descendants#type-descendants-animal | types small
+query_recipe:type-descendants#type-descendants-pet-class | types small
+query_recipe:type-ancestors#type-ancestors-unknown | -
+query_recipe:type-ancestors#type-ancestors-max-depth | types small
+query_recipe:type-ancestors#type-ancestors-kind-filter | -
+query_recipe:type-ancestors#type-ancestors-homonym | types small
+query_recipe:type-descendants#type-descendants-max-depth | types small
+query_recipe:type-ancestors#type-ancestors-cycle | types small
+query_recipe:type-ancestors#type-ancestors-both | types small
+query_recipe:type-ancestors#type-ancestors-generic-both | types small
+query_recipe:type-ancestors#type-ancestors-imported-mammal | types small
+query_recipe:type-ancestors#type-ancestors-qualified-child | uses types small
+query_recipe:type-descendants#type-descendants-unknown | -
+query_recipe:type-descendants#type-descendants-homonym-empty | -
+query_recipe:type-descendants#type-descendants-homonym-scoped | types small
+query_recipe:find-dynamic-imports#find-dynamic-imports | -
+query_recipe:find-barrel-files#find-barrel-files | -
+query:golden#files-with-side-effects | -
+query:golden#bindings-re-exported | uses small
+query_recipe:find-jsx-usages#find-jsx-usages | jsx small
+query_recipe:find-await-in-loop#find-await-in-loop | behaviour small
+query_recipe:find-swallowed-errors#find-swallowed-errors | behaviour small
+query_recipe:find-decorator-usage#find-decorator-usage | behaviour small
+query_recipe:find-export-sites#find-export-sites | -
+query_recipe:find-import-sites#find-import-sites | -
+query_recipe:find-references#find-references | uses small
+query_recipe:find-references#find-references-writes-only | uses small
+query_recipe:find-symbol-references#find-symbol-references | uses small
+query_recipe:large-functions#large-functions | -
+query_recipe:functions-by-cognitive-complexity#functions-by-cognitive-complexity | -
+query_recipe:functions-by-cognitive-complexity#functions-by-cognitive-complexity-min-nesting | -
+query_recipe:public-api#public-api | -
+query_recipe:package-usage#package-usage | -
+query_recipe:package-mismatches#package-mismatches | -
+query:golden#package-mentions | -
+query_recipe:importers-of-file#importers-of-file | -
+query_recipe:copies-of-file#copies-of-file | -
+query_recipe:duplicates#duplicates | -
+query_recipe:clones#clones | -
+query_recipe:files-by-duplicated-tokens#files-by-duplicated-tokens | -
+query_recipe:churn-complexity#churn-complexity | -
+query_recipe:churn-complexity#churn-complexity-by-symbol | -
+query_recipe:churn-complexity#churn-complexity-path-prefix | -
+query_recipe:circular-imports#circular-imports | -
+query:golden#re-export-forms | -
+query:golden#default-export-local-name | -
+query:golden#test-suites-smoke | tests
+query:golden#dependencies-from-barrel | -
+query:golden#dependencies-dynamic | -
+query:golden#cjs-require-imports | -
+query_recipe:find-by-param-type#find-by-param-type | types small
+query_recipe:find-console-calls#find-console-calls | behaviour small
+query_recipe:env-var-audit#env-var-audit | behaviour small
+query_recipe:find-skipped-tests#find-skipped-tests | tests
+query_recipe:tests-by-file#tests-by-file | tests
+query_recipe:deprecated-symbols#deprecated-symbols | uses small
+query_recipe:deprecated-symbols#deprecated-symbols-places | uses components small
+query_recipe:visibility-tags#visibility-tags | -
+query:golden#coverage-rows-after-ingest | -
+query:golden#call-attribution | calls small
+query_recipe:exported-functions-without-callers#exported-functions-without-callers | uses calls small
+query_recipe:exported-functions-without-callers#exported-functions-without-callers-no-ingest | uses calls small
+query_recipe:files-by-coverage#files-by-coverage | -
+query_recipe:exports-by-coverage#exports-by-coverage | -
+query_recipe:rule-violations#rule-violations-boundary | -
+query_recipe:rule-violations#rule-violations | calls small
+query_recipe:unimported-exports#unimported-exports | uses small
+query_recipe:unimported-exports#unimported-exports-public-api | -
+query_recipe:unimported-exports#unimported-exports-stories | -
+query_recipe:unimported-exports#unimported-exports-export-star-as | -
+query_recipe:unimported-exports#unimported-exports-only-tests | -
+query_recipe:files-largest#files-largest | -
+query_recipe:fan-in#fan-in | -
+query_recipe:fan-out#fan-out | -
+query_recipe:symbols-by-crap-score#symbols-by-crap-score | -
+query_recipe:symbols-by-crap-score#symbols-by-crap-score-complex-untested | -
+query:golden#suppressions-orphan | -
+query:golden#enum-order-status | -
+query:golden#jsx-attributes-product-card | jsx small
+query:golden#meta-clones-enabled | -
+query:golden#file-metrics-complexity-fixture | -
+query:golden#scopes-product-card | uses small
+query:golden#references-product-card-perms | uses small
+query:golden#bindings-createClient | uses small
+query:golden#import-specifiers-consumer | -
+query:golden#async-calls-prefetch | -
+query:golden#decorators-sealed | behaviour small
+query:golden#dynamic-imports-prefetch | -
+query:golden#module-cycles-cache-store | -
+query:golden#re-export-chains-product-card | -
+query:golden#runtime-markers-env | behaviour small
+query:golden#function-params-createClient | types small
+query:golden#framework-entry-files | -
+query:golden#boundary-rules-ui-no-api | -
+query:golden#rule-tables-persisted | -
+query_recipe:shop-symbols#shop-symbols-recipe | -
+query:golden#calls-unresolved | uses calls tests small
+query:golden#calls-createClient-resolved | calls small
+query:golden#calls-method-ping | calls small
+query:golden#try-catch-rethrow-heuristics | behaviour small
+query_recipe:migrate-deprecated#migrate-deprecated | uses calls small
+query_recipe:unused-imports#unused-imports | uses small
+query_recipe:unused-imports#unused-imports-multi-specifier | uses small
+query_recipe:migrate-import-source#migrate-import-source | -
+query_recipe:rename-preview#rename-preview-jsx-member | uses jsx small
+query_recipe:rename-preview#rename-preview-namespace-member | uses small
+query_recipe:rename-preview#rename-preview-namespace-star-barrel | uses small
+query_recipe:rename-preview#rename-preview-namespace-star-barrel-unscoped | uses small
+query_recipe:rename-preview#rename-preview-same-line | uses calls small
+query_recipe:rename-preview#rename-preview-homonym-scoped | uses calls small
+query_recipe:rename-preview#rename-preview-homonym-unscoped | uses calls small
+query_recipe:migrate-jsx-prop#migrate-jsx-prop-product-card | jsx small
+query_recipe:params:row_limit-all unimported | uses small
+show:name | -
+show:source | -
+show:query | -
+search:text | -
+search:regex | -
+impact:up | uses calls small
+impact:down | calls small
+impact:both | uses calls small
+impact:up depth1 | calls small
+impact:file | -
+impact:file down | -
+impact:via dependencies | -
+impact:type | -
+affected:paths | -
+affected:since | -
+changes:json | tests small
+changes:md | tests
+trace:calls | calls small
+trace:deps | -
+trace:all | calls small
+explore:fn | calls small
+explore:comp | calls small
+explore:class | -
+context:full | components notes small
+context:compact | -
+context:intent | components notes small
+context:snip | components notes small
+gate:head | -
+gate:base | uses calls small
+decision_surface:cycles | -
+decision_surface:sql | -
+query:symbols | -
+query:deps | -
+query_batch:x | -
+save_baseline:s | -
+query_recipe:baseline | -
+list_baselines:l | -
+drop_baseline:d | -
+apply:rename dry | uses small
+apply:import source dry | -
+ingest_coverage:c | -
+verify:cycles | -
+resource:files | -
+resource:files/src/api/client.ts | -
+resource:schema | -
+resource:recipes | -
+cli:file | -
+cli:schema | -
+cli:rename | uses small
+cli:gate init | -
+cli:gate | -
+cli:changes | tests small
+cli:context | -
+cli:no-callers | uses calls small
+cli:deprecated | uses small
+cli:boundaries | -
+cli:most-imported | -
+cli:least-covered | -
+cli:query summary | -
+cli:recipes | -
+cli:skill | -

@@ -1,0 +1,267 @@
+-- Exports with no resolved importer, including consumers through barrels.
+-- Incomplete or unconsumed barrel paths and unresolved named imports are
+-- evidence for review. Default exports are skipped as possible entry points.
+WITH RECURSIVE params(path_prefix, row_limit, include_known_uses, count_test_imports) AS (
+  SELECT ?, ?, ?, ?
+),
+ignored_files AS MATERIALIZED (
+  SELECT t.path FROM params p CROSS JOIN test_files t WHERE p.count_test_imports = 0
+),
+specifiers AS MATERIALIZED (
+  SELECT DISTINCT i.resolved_path AS path, s.imported_name AS name, s.kind = 'namespace' AS is_whole
+  FROM imports i
+  JOIN import_specifiers s ON s.import_id = i.id
+  WHERE i.resolved_path IS NOT NULL
+    AND s.kind != 'side-effect'
+    AND i.file_path NOT IN (SELECT path FROM ignored_files)
+),
+entry_files AS MATERIALIZED (
+  SELECT path, rule FROM framework_entry_files
+),
+re_exports AS MATERIALIZED (
+  SELECT file_path, name, re_export_resolved_path AS source_path,
+    COALESCE(re_export_imported_name, '*') AS source_name
+  FROM exports
+  WHERE is_re_export = 1 AND re_export_resolved_path IS NOT NULL
+),
+-- Who reads a name of a file, also through barrels. The name '*' is all of them.
+reads(path, name, reader) AS (
+  SELECT path, iif(is_whole, '*', name), 'import' FROM specifiers
+  UNION
+  SELECT resolved_path, '*', 'lazy import'
+  FROM dynamic_imports
+  WHERE resolved_path IS NOT NULL
+    AND file_path NOT IN (SELECT path FROM ignored_files)
+  UNION
+  SELECT file_path, '*', iif(is_private, 'private package', 'public package')
+  FROM package_entries
+  WHERE kind = 'export' AND file_path IS NOT NULL
+  UNION
+  SELECT path, '*', 'entry file' FROM entry_files
+  UNION
+  SELECT x.source_path, iif(x.name = '*' AND r.name != '*', r.name, x.source_name), r.reader
+  FROM reads r
+  JOIN re_exports x ON x.file_path = r.path
+   AND (
+     r.name IN ('*', x.name)
+     OR (x.name = '*' AND EXISTS (
+       SELECT 1 FROM exports o
+       WHERE o.name IN (r.name, '*') AND o.file_path = x.source_path
+     ))
+   )
+),
+read_exports(id, reader) AS MATERIALIZED (
+  SELECT e.id, r.reader
+  FROM reads r
+  JOIN exports e ON e.file_path = r.path
+   AND (
+     r.name IN ('*', e.name)
+     OR (e.name = '*' AND NOT EXISTS (
+       SELECT 1 FROM exports o WHERE o.file_path = r.path AND o.name = r.name
+     ))
+   )
+  WHERE r.reader != 'lazy import' OR e.is_type_only = 0
+),
+unresolved_specifiers AS MATERIALIZED (
+  SELECT i.file_path, i.source, s.imported_name
+  FROM imports i
+  JOIN import_specifiers s ON s.import_id = i.id
+  WHERE i.resolved_path IS NULL
+    AND s.kind = 'named'
+),
+unimported AS (
+  -- File-scope suppressions only — `exports` has no line_number column.
+  SELECT
+    e.id,
+    e.name,
+    e.kind,
+    e.file_path,
+    e.is_default,
+    e.re_export_source,
+    e.is_re_export,
+    e.used_in_file AS flag_used,
+    COALESCE(e.re_export_imported_name, e.name) AS local_name
+  FROM exports e
+  CROSS JOIN params p
+  LEFT JOIN suppressions s
+    ON s.file_path = e.file_path
+   AND s.recipe_id = 'unimported-exports'
+   AND s.line_number = 0
+  WHERE e.id NOT IN (SELECT id FROM read_exports WHERE reader IN ('import', 'lazy import'))
+    AND e.is_default = 0
+    AND e.file_path NOT IN (SELECT path FROM ignored_files)
+    AND s.id IS NULL
+    AND substr(e.file_path, 1, length(p.path_prefix)) = p.path_prefix
+),
+outside_readers AS MATERIALIZED (
+  SELECT id,
+    CASE
+      WHEN MAX(reader = 'public package') THEN 'public package'
+      WHEN MAX(reader = 'entry file') THEN 'entry file'
+      ELSE 'private package'
+    END AS exported_by
+  FROM read_exports
+  WHERE reader IN ('public package', 'entry file', 'private package')
+  GROUP BY id
+),
+marked AS (
+  SELECT
+    u.*,
+    u.is_re_export = 0 AND COALESCE(u.flag_used, 0) = 1 AS used_in_file,
+    o.exported_by,
+    ef.path IS NOT NULL AS is_entry_file,
+    ef.rule AS entry_rule
+  FROM unimported u
+  LEFT JOIN outside_readers o ON o.id = u.id
+  LEFT JOIN entry_files ef ON ef.path = u.file_path
+),
+ranked AS (
+  SELECT *,
+    CASE
+      WHEN is_entry_file THEN 3
+      WHEN exported_by IN ('public package', 'entry file') THEN 2
+      ELSE used_in_file
+    END AS known_use
+  FROM marked
+),
+-- Cut the list before the costly evidence of each row.
+listed AS MATERIALIZED (
+  SELECT r.*
+  FROM ranked r
+  CROSS JOIN params p
+  WHERE p.include_known_uses = 1 OR r.known_use = 0
+  ORDER BY r.known_use, r.file_path, r.name, r.re_export_source
+  LIMIT (SELECT row_limit FROM params)
+)
+SELECT
+  u.name,
+  u.kind,
+  u.file_path,
+  u.is_default,
+  u.re_export_source,
+  u.used_in_file,
+  u.exported_by,
+  u.is_entry_file,
+  u.entry_rule,
+  CASE
+    WHEN EXISTS (
+      SELECT 1
+      FROM re_export_chains r
+      WHERE r.to_file = u.file_path
+        AND r.to_name = u.name
+    )
+    THEN 'reexport_chain_possible'
+    WHEN EXISTS (
+      SELECT 1
+      FROM unresolved_specifiers
+      WHERE imported_name = u.name
+    )
+    THEN 'unresolved_import_blind_spot'
+    ELSE 'no_direct_import'
+  END AS reason,
+  CASE
+    WHEN EXISTS (
+      SELECT 1
+      FROM re_export_chains r
+      WHERE r.to_file = u.file_path
+        AND r.to_name = u.name
+    )
+    THEN COALESCE(
+      (
+        SELECT
+          CASE
+            WHEN chain_total > 3
+            THEN json_insert(chain_hops, '$[#]', json_object('truncated', json('true')))
+            ELSE chain_hops
+          END
+        FROM (
+          SELECT
+            (
+              SELECT COUNT(*)
+              FROM re_export_chains r
+              WHERE r.to_file = u.file_path
+                AND r.to_name = u.name
+            ) AS chain_total,
+            COALESCE(
+              (
+                SELECT json_group_array(
+                  json_object(
+                    'kind',
+                    'reexport',
+                    'from_file',
+                    from_file,
+                    'to_file',
+                    to_file,
+                    'hops',
+                    hops,
+                    'truncated',
+                    truncated
+                  )
+                )
+                FROM (
+                  SELECT r.from_file, r.to_file, r.hops, r.truncated
+                  FROM re_export_chains r
+                  WHERE r.to_file = u.file_path
+                    AND r.to_name = u.name
+                  ORDER BY r.from_file, r.hops
+                  LIMIT 3
+                )
+              ),
+              '[]'
+            ) AS chain_hops
+        )
+      ),
+      '[]'
+    )
+    WHEN EXISTS (
+      SELECT 1
+      FROM unresolved_specifiers
+      WHERE imported_name = u.name
+    )
+    THEN COALESCE(
+      (
+        SELECT
+          CASE
+            WHEN hop_total > 3
+            THEN json_insert(unresolved_hops, '$[#]', json_object('truncated', json('true')))
+            ELSE unresolved_hops
+          END
+        FROM (
+          SELECT
+            (
+              SELECT COUNT(*)
+              FROM unresolved_specifiers
+              WHERE imported_name = u.name
+            ) AS hop_total,
+            COALESCE(
+              (
+                SELECT json_group_array(
+                  json_object(
+                    'kind',
+                    'unresolved_import',
+                    'file_path',
+                    file_path,
+                    'source',
+                    source,
+                    'specifier',
+                    specifier
+                  )
+                )
+                FROM (
+                  SELECT file_path, source, imported_name AS specifier
+                  FROM unresolved_specifiers
+                  WHERE imported_name = u.name
+                  ORDER BY file_path, source, specifier
+                  LIMIT 3
+                )
+              ),
+              '[]'
+            ) AS unresolved_hops
+        )
+      ),
+      '[]'
+    )
+    ELSE '[]'
+  END AS evidence_json
+FROM listed u
+ORDER BY u.known_use, u.file_path, u.name, u.re_export_source
