@@ -51,13 +51,29 @@ codemap query --recipe unreached-files --params path_prefix=apps/web/,row_limit=
 
 Every text file of the project is searched for names of the files that no import reaches: scripts in a `package.json`, workflows, Dockerfiles, configs and strings in code. `scripts/release.mjs`, `./worker`, `dist/main.js` for `src/main.ts`, `@site/src/components/Card` and `` `./locales/${name}.ts` `` all lead to files. When several files have the name, it counts only if exactly one of them is in the same package. A use counts wherever it is: files that `include` or `excludeDirNames` leave out of the index are searched too. Only files that Git ignores aren't, and in a project without Git the usual folders of packages and builds, such as `node_modules` and `dist`.
 
+Code and commands that load files by a pattern or a folder count too:
+
+- `import.meta.glob` and `globEager` of Vite, with one or several patterns, `!`, `base` and an alias such as `@/pages/**/*.tsx`, and `require.context` of webpack with its folder and expression: exactly the files that fit.
+- `import()` and `require()` of a path with variables: `` `./locales/${language}/${part}.ts` `` or `"./parts/" + name`. Each variable is one name, so `` `./${name}` `` means every file directly in that folder, and the `index` file of each folder in it.
+- Paths from the folder of the file or from the working folder: `join(__dirname, "setups", name, "setup.mjs")`, `new URL("./work.ts", import.meta.url)`, also over a `const` or an object of paths in the same file.
+- A folder or pattern that code reads with `readdir`, `glob`, `fast-glob`, `globby` or `Bun.Glob`, if the same file also imports or starts a file by a variable.
+- Settings that name files to load: `entities`, `migrations`, `subscribers`, `seeds`, `seeders`, `factories`, `entry` and `entryPoints` in code, and `dir` of `@fastify/autoload`.
+- Commands: `node jobs/nightly` runs `jobs/nightly/index.js`, `tsx jobs/*.ts` runs every file that fits. The same for `bun`, `deno`, `ts-node`, `nodemon`, `esbuild`, `tsup` and similar ones.
+- `handler` in a config or in code, with the path and the name of an export: `handler: src/jobs/clean.run` in `serverless.yml`.
+
+With a variable in a glob pattern, all files below its fixed start count. A pattern or folder that means the whole package, such as `**/*.ts`, names no file in particular and counts for nothing; one that spans several packages counts only for files that belong to none of them.
+
 - A name in an unreached file reaches nothing.
 - A comment, also one after code, or a document (`.md`, `.mdx`, `.txt`, `.rst`, ignore files, `CODEOWNERS`) loads nothing. The file stays in the list, with the place in `named_in`. Where it isn't certain that a text is a comment, it counts as a use. So does a comment that loads a file, such as `/** @type {import("./a").A} */`.
 - Source maps, snapshots, `.tsbuildinfo` files and the saved lists of other tools (`*baseline*.json`, `*suppressions*.json`) are not searched, and no file of more than 1 MB.
 
 ## What it can't know
 
-- A path that code puts together, such as `join("setups", name, "setup.mjs")`, or a folder that a program reads: name the files in `entryFiles`.
+- A path or pattern that comes from a parameter, another file or a setting that isn't named above, and a folder that a framework or a plugin reads by itself, such as the `dirs` of a Vite plugin: name the files in `entryFiles`.
+- A folder that one file reads when another file loads what is in it, or when code only reads the texts.
+- A folder in a command that runs somewhere else, such as `cd packages/api && node jobs/nightly`. With the name of a file, `node jobs/nightly/index.js`, it is known.
+- A `handler` whose path starts in a folder that another key names, such as `CodeUri` in a template of AWS SAM.
+- `files` and `include` of a tsconfig or a `package.json`, and the patterns of linters, test tools and Knip, say what is checked or published, not what is used. Patterns there don't count, but a file that is named does.
 - A string that names a folder and means the `index` file in it, such as `@site/src/components/Home`. An import of the folder is known.
 - A script that people start by hand is listed when only a comment or nothing names it.
 - Names count only as they are written: not with spaces, in other capital letters, through a linked folder, or with an alias that fits two files.

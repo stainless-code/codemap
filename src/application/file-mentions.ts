@@ -4,9 +4,12 @@ import { DEFAULT_EXCLUDE_DIR_NAMES } from "../config";
 import type { ResolvedCodemapConfig } from "../config";
 import { changeTempTables, dropTempTable, FILE_MENTIONS_DDL } from "../db";
 import type { CodemapDatabase } from "../db";
+import { globPaths } from "../glob-sync";
 import { toProjectPath } from "../repo-paths";
 import { hasScriptParts } from "../script-parts";
 import { createCommentCheck } from "./comments";
+import type { LookupsInOrder } from "./file-lookups";
+import { findInCode, findInText, mayLoadFiles } from "./file-patterns";
 import { readsTable } from "./sql-sources";
 import { createFileReader, listSearchFiles } from "./text-search-files";
 
@@ -16,6 +19,7 @@ const VIEW = "unlinked_files";
 const CODE_ENDING = /(?:\.d)?\.[cm]?[jt]sx?$/;
 const DOCUMENT =
   /(?:\.(?:mdc?|mdx|rst|txt)|(?:^|\/)(?:CODEOWNERS|\.\w+ignore))$/i;
+const WITHOUT_COMMANDS = /\.(?:css|less|lock|s[ac]ss|svg)$|[-.]lock\.\w+$/;
 const RECORD_OF_A_TOOL =
   /\.(?:map|snap|tsbuildinfo)$|(?:baseline|suppressions)[^/]*\.json$/;
 const BUILD_FOLDER = /^(?:build|cjs|dist|esm|lib|out)\//;
@@ -76,6 +80,7 @@ type NameLookup = ReturnType<typeof createNameLookup>;
 interface Place {
   index: number;
   paths: readonly string[];
+  isFirstPlaceEnough: boolean;
 }
 
 function findFileMentions(
@@ -106,6 +111,7 @@ function findFileMentions(
     return toMentions(text, namedIn, [
       ...findNames(text, namedIn, names),
       ...(isScript(namedIn) ? findNamesWithVariable(text, namedIn, names) : []),
+      ...findPatterns(text, namedIn, names),
     ]);
   });
 }
@@ -116,19 +122,34 @@ function toMentions(text: string, namedIn: string, places: Place[]): Mention[] {
     ? () => true
     : createCommentCheck(namedIn, text);
   const lineAt = createLineCounter(text);
-  const seen = { notes: new Set<Place["paths"]>(), uses: new Set() };
+  const notes = createPlaceFilter();
+  const uses = createPlaceFilter();
   return places
     .sort((a, b) => a.index - b.index)
-    .flatMap(({ index, paths }) => {
-      const isNote = isComment(index);
-      const found = isNote ? seen.notes : seen.uses;
-      if (found.has(paths)) return [];
-      found.add(paths);
-      const line = lineAt(index);
-      return paths
+    .flatMap((place) => {
+      const isNote = isComment(place.index);
+      const line = lineAt(place.index);
+      return (isNote ? notes : uses)(place, line)
         .filter((path) => path !== namedIn)
         .map((path): Mention => [path, namedIn, line, isNote ? 1 : 0]);
     });
+}
+
+function createPlaceFilter() {
+  const lines = new Map<string, number>();
+  const groups = new Set<readonly string[]>();
+  return (
+    { paths, isFirstPlaceEnough }: Place,
+    line: number,
+  ): readonly string[] => {
+    if (groups.has(paths)) return [];
+    if (isFirstPlaceEnough) groups.add(paths);
+    const found = paths.filter((path) =>
+      isFirstPlaceEnough ? !lines.has(path) : lines.get(path) !== line,
+    );
+    for (const path of found) lines.set(path, line);
+    return found;
+  };
 }
 
 function* findNames(
@@ -140,7 +161,7 @@ function* findNames(
     if (!match.startsWith(".") && !names.isSought(match.slice(1))) continue;
     const path = pathBefore(text, index + match.length);
     const paths = names.filesNamed(withoutPunctuation(path), namedIn);
-    if (paths.length > 0) yield { index, paths };
+    if (paths.length > 0) yield { index, paths, isFirstPlaceEnough: false };
   }
 }
 
@@ -155,7 +176,28 @@ function* findNamesWithVariable(
     if (!/^[^/]+\//.test(start)) continue;
     if (!CODE_ENDING.test(end) && !(isRelative && /\w\//.test(start))) continue;
     const paths = names.filesBetween(start, end, namedIn);
-    if (paths.length > 0) yield { index, paths };
+    if (paths.length > 0) yield { index, paths, isFirstPlaceEnough: true };
+  }
+}
+
+function* findPatterns(
+  text: string,
+  namedIn: string,
+  names: NameLookup,
+): Generator<Place> {
+  const isCode = isScript(namedIn);
+  if (isCode ? !mayLoadFiles(text) : WITHOUT_COMMANDS.test(namedIn)) return;
+  const home = {
+    folder: posix.dirname(namedIn),
+    packageFolder: names.packageOf(namedIn),
+    packageOf: names.packageOf,
+  };
+  for (const { index, lookups } of [
+    ...findInText(text, home, isCode || DOCUMENT.test(namedIn)),
+    ...(isCode ? findInCode(namedIn, text, home) : []),
+  ]) {
+    const paths = names.filesOf(lookups);
+    if (paths.length > 0) yield { index, paths, isFirstPlaceEnough: true };
   }
 }
 
@@ -190,13 +232,14 @@ function createNameLookup(db: CodemapDatabase) {
       .map(({ path }) => path);
   const unlinked = new Set(readPaths(`SELECT path FROM ${VIEW}`));
   const sought = new Set([...unlinked].map(nameOf));
+  const firstLetters = new Set([...sought].map((name) => name[0]));
   const byStem = new Map<string, string[]>();
-  const byName = new Map<string, string[]>();
+  const byName = new Map<string, { path: string; stem: string }[]>();
   const files = readPaths("SELECT path FROM files");
   for (const path of files) {
     if (!CODE_ENDING.test(path) || !sought.has(nameOf(path))) continue;
     push(byStem, stemOf(path), path);
-    push(byName, nameOf(path), path);
+    push(byName, nameOf(path), { path, stem: `/${stemOf(path)}` });
   }
   const filesAround = createAroundLookup(unlinked);
   const packageFolders = new Set(
@@ -222,10 +265,12 @@ function createNameLookup(db: CodemapDatabase) {
     return found.includes(path) ? [path] : found;
   };
 
-  const filesEndingWith = (end: string): string[] =>
-    (byName.get(nameOf(end)) ?? []).filter((path) =>
-      `/${stemOf(path)}`.endsWith(`/${stemOf(end)}`),
-    );
+  const filesEndingWith = (path: string): string[] => {
+    const end = `/${stemOf(path)}`;
+    return (byName.get(nameOf(path)) ?? [])
+      .filter(({ stem }) => stem.endsWith(end))
+      .map((file) => file.path);
+  };
   const inPackageOf = (namedIn: string, paths: string[]): string[] => {
     const home = packageOf(namedIn);
     return paths.filter((path) => packageOf(path) === home);
@@ -261,10 +306,34 @@ function createNameLookup(db: CodemapDatabase) {
     return [];
   }
 
+  const filesByGlob = createGlobLookup(unlinked);
+  const fileAt = (path: string): string[] => {
+    const file = at(path);
+    return file.length > 0 ? file : at(posix.join(path, "index"));
+  };
+
   return {
     isEmpty: unlinked.size === 0,
+    packageOf,
+    filesOf(lookups: LookupsInOrder): readonly string[] {
+      for (const lookup of lookups) {
+        if ("path" in lookup) {
+          const files = fileAt(lookup.path);
+          if (files.length === 0) continue;
+          return files.filter((path) => unlinked.has(path));
+        }
+        const { matches } = lookup;
+        const files =
+          "pattern" in lookup
+            ? [...unlinked].filter((path) => lookup.pattern.test(path))
+            : filesByGlob(lookup.globs);
+        if (files.length === 0) continue;
+        return matches === undefined ? files : files.filter(matches);
+      }
+      return [];
+    },
     isSought: (name: string): boolean =>
-      sought.has(stemOf(withoutPunctuation(name))),
+      firstLetters.has(name[0]) && sought.has(stemOf(withoutPunctuation(name))),
     filesNamed(name: string, namedIn: string): string[] {
       const found = resolve(name, namedIn).filter(
         (path) => unlinked.has(path) && path !== namedIn,
@@ -280,6 +349,24 @@ function createNameLookup(db: CodemapDatabase) {
       }
       return [];
     },
+  };
+}
+
+function createGlobLookup(paths: ReadonlySet<string>) {
+  const all = [...paths];
+  const known = new Map<string, string[]>();
+  return (globs: readonly string[]): string[] => {
+    const key = globs.join("\n");
+    let found = known.get(key);
+    if (found === undefined) {
+      const start = /^(?:[^()[\]{}!*?+@|\\]|\\.)*/
+        .exec(globs[0]!)![0]
+        .replace(/\\(.)/g, "$1");
+      const isPossible = all.some((path) => path.startsWith(start));
+      found = isPossible ? globPaths(globs, all) : [];
+      known.set(key, found);
+    }
+    return found;
   };
 }
 
@@ -321,7 +408,7 @@ const isScript = (path: string): boolean =>
 const stemOf = (path: string): string => path.replace(CODE_ENDING, "");
 const nameOf = (path: string): string => posix.basename(stemOf(path));
 
-function push(map: Map<string, string[]>, key: string, value: string): void {
+function push<T>(map: Map<string, T[]>, key: string, value: T): void {
   const values = map.get(key);
   if (values === undefined) map.set(key, [value]);
   else values.push(value);
