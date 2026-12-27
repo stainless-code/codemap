@@ -183,7 +183,8 @@ const PLACES_SQL = `
     CROSS JOIN steps s ON s.name = named.key
     CROSS JOIN json_each(named.value) call
     CROSS JOIN calls c ON c.id = call.value
-      AND (c.callee_symbol_id IS NULL OR s.may_replace_others)
+      AND (c.callee_symbol_id IS NULL OR s.may_replace_others
+        OR instr(c.callee_name, '.') = 0)
   ),
   possible(step, call_id) AS (
     SELECT a.step, a.call_id
