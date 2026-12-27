@@ -42,7 +42,7 @@ Named imports count by their exported name, including when the consumer uses an 
 
 After `import * as radio from "./radio"`, only what the code takes from `radio` counts:
 
-- `radio.play`, `radio["play"]`, `const { play } = radio`, `spyOn(radio, "play")`, `vi.mocked(radio).play` and `{ play } as Partial<typeof radio>` count for `play`.
+- `radio.play`, `radio["play"]`, `const { play } = radio`, `(radio as any).play`, `spyOn(radio, "play")`, `vi.mocked(radio).play` and `{ play } as Partial<typeof radio>` count for `play`.
 - A place that hands on the whole object counts for all its exports except the types: `use(radio)`, `{ ...radio }`, `radio[key]`, `typeof radio` as a type. Codemap can't tell what is used there. A message says how many exports are left out for that reason alone, and names the places.
 - `export { radio }`, or `export * as radio from "./radio"`, counts for what the importers take from it.
 

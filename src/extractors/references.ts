@@ -126,11 +126,12 @@ export const referencesExtractor: TierExtractor = {
     }
     function markMember(node: MemberExpression): void {
       const [mocked] = argumentsOf("mocked", node.object);
-      if (mocked ?? node.computed) {
-        markTaken(mocked ?? node.object, () => [
-          node.computed ? textInBrackets(node) : node.property.name,
-        ]);
-      }
+      const object = mocked ?? unwrapTypes(node.object);
+      const nextTo = object.end + (node.optional ? "?." : ".").length;
+      if (!node.computed && node.property.start === nextTo) return;
+      markTaken(object, () => [
+        node.computed ? textInBrackets(node) : node.property.name,
+      ]);
     }
     function markWrite({ start }: Span, suppressRead: boolean): void {
       writePositions.add(start);

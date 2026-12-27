@@ -135,7 +135,7 @@ const PASSED_ON_SQL = `
   ORDER BY step.key, r.file_path, r.line_start`;
 
 const CALLED_REFERENCES_SQL = `
-  SELECT r.id
+  SELECT r.id, IIF(c.callee_symbol_id IS NULL, c.id, NULL) AS open_call_id
   FROM json_each(?) wanted
   CROSS JOIN "references" r ON r.id = wanted.value
   CROSS JOIN calls c ON c.file_path = r.file_path AND c.line_start = r.line_start
@@ -147,7 +147,7 @@ const LINES_OF_CALLS_SQL = `
 
 const IMPORTED_IN_COMPONENTS_SQL = `
   WITH loaded(file_path) AS MATERIALIZED (
-    SELECT i.resolved_path
+    SELECT DISTINCT i.resolved_path
     FROM import_only_files f CROSS JOIN imports i ON i.file_path = f.path
     WHERE i.resolved_path IS NOT NULL
   ),
@@ -426,6 +426,7 @@ export function findPossibleCalls(
     ),
     ...findCallsThroughKeys(db, members),
     ...findFewCallsFromObjects(steps, usesOfName, unknownBareCalls),
+    ...throughModule.openCalls,
   ];
   const rows = findPlaceRows(db, {
     steps,
@@ -435,8 +436,8 @@ export function findPossibleCalls(
     foundCalls,
   });
   for (const { step, call_id } of foundCalls) {
-    const known = usesOfName.get(steps[step]!.name)!;
-    if (known.calls.includes(call_id)) continue;
+    const known = usesOfName.get(steps[step]!.name);
+    if (known === undefined || known.calls.includes(call_id)) continue;
     known.calls.push(call_id);
     known.uses += 1;
   }
@@ -521,6 +522,7 @@ function findFewCallsFromObjects(
 interface UsesThroughModule {
   uses: StepUseWithoutCall[];
   unclear: StepUse[];
+  openCalls: StepCall[];
   references: number[];
 }
 
@@ -540,7 +542,7 @@ function findUsesThroughModule(
   const symbolIds = [...stepOf.keys()];
   const found = findModuleObjectUses(db, symbolIds);
   if (found.uses.length + found.unclear.length === 0) {
-    return { uses: [], unclear: [], references: [] };
+    return { uses: [], unclear: [], openCalls: [], references: [] };
   }
   const withStep = <Place extends Use>(place: Place) => ({
     ...place,
@@ -549,18 +551,25 @@ function findUsesThroughModule(
   const lineOf = ({ step, file_path, line_start }: StepUse): string =>
     `${step} ${line_start} ${file_path}`;
   const references = found.uses.flatMap(({ id }) => id ?? []);
-  const called = new Set(
+  const called = new Map(
     db
-      .query<{ id: number | undefined }>(CALLED_REFERENCES_SQL)
+      .query<{ id: number; open_call_id: number | null }>(CALLED_REFERENCES_SQL)
       .all(JSON.stringify(references))
-      .map(({ id }) => id),
+      .map(({ id, open_call_id }) => [id, open_call_id]),
   );
+  const openCalls = found.uses.flatMap(({ id, symbol_id }) => {
+    const call_id = id === undefined ? undefined : called.get(id);
+    return call_id == null ? [] : [{ step: stepOf.get(symbol_id)!, call_id }];
+  });
   const calls = db
     .query<Use>(LINES_OF_CALLS_SQL)
     .all(JSON.stringify(symbolIds));
   const linesOfCalls = new Set(calls.map(withStep).map(lineOf));
   const uses = found.uses
-    .filter(({ id, is_closing_tag }) => !called.has(id) && !is_closing_tag)
+    .filter(
+      ({ id, is_closing_tag }) =>
+        (id === undefined || !called.has(id)) && !is_closing_tag,
+    )
     .map(withStep)
     .filter((use) => use.id !== undefined || !linesOfCalls.has(lineOf(use)));
   const seen = new Set([
@@ -570,7 +579,7 @@ function findUsesThroughModule(
   const unclear = found.unclear
     .map(withStep)
     .filter((place) => !seen.has(lineOf(place)));
-  return { uses, unclear, references };
+  return { uses, unclear, openCalls, references };
 }
 
 type UsesOfNames = Map<string, { uses: number; calls: number[] }>;
