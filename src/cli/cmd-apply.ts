@@ -159,16 +159,14 @@ export function parseApplyRest(rest: string[]):
     }
     if (a === "--commit") {
       const next = rest[i + 1];
-      if (next === undefined) {
+      if (next === undefined || next.startsWith("-")) {
         return {
           kind: "error",
           message: `codemap apply: "--commit" requires a message string.`,
         };
       }
-      if (!next.startsWith("-")) {
-        commitMessage = next;
-        i++;
-      }
+      commitMessage = next;
+      i++;
       continue;
     }
     if (a === "--params") {
