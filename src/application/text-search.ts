@@ -204,12 +204,17 @@ function countInAnyCase(
 
 function openIndex(path: string): CodemapDatabase | undefined {
   if (!existsSync(path)) return undefined;
-  const db = openCodemapDatabase(path, true);
-  const hasFiles = db
-    .query("SELECT 1 FROM sqlite_schema WHERE name = 'test_files'")
-    .get();
-  if (hasFiles && !schemaNeedsRebuild(db)) return db;
-  closeDb(db, { readonly: true });
+  let db: CodemapDatabase | undefined;
+  try {
+    db = openCodemapDatabase(path, true);
+    const hasFiles = db
+      .query("SELECT 1 FROM sqlite_schema WHERE name = 'test_files'")
+      .get();
+    if (hasFiles && !schemaNeedsRebuild(db)) return db;
+  } catch {
+    // External: SQLite throws for a damaged file; the project's files still have the answer.
+  }
+  if (db) closeDb(db, { readonly: true });
   return undefined;
 }
 

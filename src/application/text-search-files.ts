@@ -72,6 +72,8 @@ function keepFilesIn(root: string, files: string[], inPath: string): string[] {
 
 export const MAX_FILE_MB = 20;
 const BINARY_HEAD_BYTES = 8_000;
+// External: without O_NONBLOCK, opening a named pipe waits for a writer. Windows has neither.
+const READ_ONLY = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0);
 
 export type FileRead =
   | { bytes: Buffer }
@@ -94,7 +96,7 @@ export function createFileReader(root: string): (path: string) => FileRead {
     const absolute = join(root, path);
     let file: number;
     try {
-      file = openSync(absolute, constants.O_RDONLY);
+      file = openSync(absolute, READ_ONLY);
     } catch {
       return { problem: whyNotOpened(absolute) };
     }

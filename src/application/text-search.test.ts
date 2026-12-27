@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -102,6 +103,16 @@ describe("the files", () => {
       symlinkSync("a.ts", join(root, "link.ts"));
       const outside = project({ "c.ts": "// HIT" });
       symlinkSync(join(outside, "c.ts"), join(root, "outside.ts"));
+      expect(placesOf(search(root))).toEqual(["a.ts:1:3"]);
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "behind a link to a named pipe aren't waited for",
+    () => {
+      const root = project({ "a.ts": "// HIT" });
+      expect(spawnSync("mkfifo", [join(root, "pipe")]).status).toBe(0);
+      symlinkSync("pipe", join(root, "link.txt"));
       expect(placesOf(search(root))).toEqual(["a.ts:1:3"]);
     },
   );
@@ -250,4 +261,14 @@ test("the pattern is announced for each file, in the choice too", () => {
     "a.ts",
     undefined,
   ]);
+});
+
+test("a damaged index is like none", () => {
+  const files = { "a.ts": "function save() {\n  HIT;\n}" };
+  const root = project({
+    ...files,
+    ".codemap/index.db": "damaged ".repeat(500),
+  });
+  const { hits } = search(root, { only: "code" });
+  expect(hits.map(({ symbol }) => symbol?.full_name)).toEqual(["save"]);
 });

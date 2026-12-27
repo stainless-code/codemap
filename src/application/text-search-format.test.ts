@@ -246,3 +246,18 @@ test("files that weren't searched are named, also beside hits", () => {
     "Not searched, the expression takes too long there: slow.txt",
   ]);
 });
+
+test("a text that is only in generated files isn't called built from parts", () => {
+  const { left_out } = nothing;
+  const result = {
+    ...nothing,
+    left_out: { ...left_out, generated: ["x.min.js"] },
+  };
+  expect(formatSearchResult(result, request)).toBe(
+    lines(
+      'No line contains "HIT". Searched 1,234 text files, case-sensitive.',
+      "",
+      "Only in generated files: x.min.js",
+    ),
+  );
+});

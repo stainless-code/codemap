@@ -105,7 +105,9 @@ function describeNothing(result: SearchResult, request: SearchRequest): string {
     `No line ${verb} ${describeWanted(request)}${describeRules(request)}. Searched ${count(searched_files, "text file")}${request.ignoreCase ? "" : ", case-sensitive"}.`,
   ];
   if (any_case) sentences.push(`In any case (-i): ${linesInFiles(any_case)}.`);
-  if (result.sections.length === 0 && !any_case && !request.regex) {
+  const isNowhere =
+    result.sections.length === 0 && left_out.generated.length === 0;
+  if (isNowhere && !any_case && !request.regex) {
     sentences.push(
       "A text built from parts isn't found as a whole: try a shorter part.",
     );
@@ -129,9 +131,12 @@ function describeOthers(sections: readonly SearchSectionCount[]): string[] {
   return [`Lines elsewhere: ${others.join(", ")}.`];
 }
 
-function describeLeftOut({ left_out }: SearchResult): string[] {
+function describeLeftOut({ left_out, sections }: SearchResult): string[] {
   const reasons = [
-    ["Also in generated files", left_out.generated],
+    [
+      `${sections.length > 0 ? "Also" : "Only"} in generated files`,
+      left_out.generated,
+    ],
     ["Not searched, too big", left_out.too_big],
     ["Not searched, can't be read", left_out.unreadable],
     ["Not searched, the expression takes too long there", left_out.too_slow],
