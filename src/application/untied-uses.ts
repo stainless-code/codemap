@@ -1,6 +1,10 @@
 import type { CodemapDatabase } from "../db";
 import { findImpact } from "./impact-answer";
-import { missingCallersWarnings, uncheckedOfTarget } from "./impact-notes";
+import {
+  missingCallersWarnings,
+  placeOf,
+  uncheckedOfTarget,
+} from "./impact-notes";
 import { count, namePaths } from "./name-paths";
 import type { QueryBindValue } from "./query-engine";
 import type { RecipeParam } from "./recipes-loader";
@@ -40,17 +44,20 @@ export function untiedUsesNotice(
       `${file} defines no \`${name}\`, so this list is empty.${others.length > 0 ? ` Defined in: ${namePaths(others)}.` : ""}`,
     ];
   }
-  const usesWith = (values: readonly QueryBindValue[]): number =>
-    readUserSql<{ n: number }>(
+  const usesWith = (values: readonly QueryBindValue[]) =>
+    readUserSql<{ file_path: string; line_start: number }>(
       db,
-      `SELECT COUNT(*) AS n FROM (${sql.replace(/;\s*$/, "")}\n)`,
+      `SELECT file_path, line_start FROM (${sql.replace(/;\s*$/, "")}\n)`,
       values,
-    )[0]!.n;
+    ).map(placeOf);
   const allRows = bindValues.with(at("row_limit"), -1);
-  const isEmpty = usesWith(allRows) === 0;
+  const listed = new Set(usesWith(allRows));
+  const isEmpty = listed.size === 0;
   const prefix = bindValues[at("path_prefix")];
   const everywhere =
-    isEmpty && prefix ? usesWith(allRows.with(at("path_prefix"), "")) : 0;
+    isEmpty && prefix
+      ? usesWith(allRows.with(at("path_prefix"), "")).length
+      : 0;
   if (everywhere > 0) {
     return [
       `No file under ${prefix} uses \`${name}\` of ${file}. Without \`path_prefix\` this list has ${count(everywhere, "use")}.`,
@@ -62,13 +69,30 @@ export function untiedUsesNotice(
     inPath: file,
     direction: "up",
     depth: 1,
+    limit: Number.MAX_SAFE_INTEGER,
   });
+  const byName = matches.filter(({ by_name }) => by_name);
+  const certain = matches.length - byName.length;
+  const unlisted = byName
+    .flatMap(({ file_path, line_start, call_lines }) =>
+      (call_lines ?? [line_start ?? 1]).map((line) =>
+        placeOf({ file_path, line_start: line }),
+      ),
+    )
+    .filter(
+      (place) => place.startsWith(String(prefix ?? "")) && !listed.has(place),
+    );
   const unknown = uncheckedOfTarget(name, not_checked ?? {}, []);
-  const found = isEmpty ? matches.length : 0;
+  const found = isEmpty ? certain : 0;
   const doubts = [
     ...(found > 0
       ? [
-          `\`impact\` for \`${name}\` finds ${count(found, "place")}, first in ${matches[0]!.file_path}.`,
+          `\`impact\` for \`${name}\` finds ${count(found, "place")}, first in ${matches.find(({ by_name }) => !by_name)!.file_path}.`,
+        ]
+      : []),
+    ...(unlisted.length > 0
+      ? [
+          `${count(unlisted.length, "place")} ${unlisted.length === 1 ? "uses" : "use"} something with that name that codemap can't resolve, so it may be something else: ${namePaths(unlisted)}. Look at ${unlisted.length === 1 ? "it" : "them"}.`,
         ]
       : []),
     ...(possible_calls?.direct

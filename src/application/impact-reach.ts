@@ -219,7 +219,7 @@ function describeBehind({ walk, rows }: Reach): string[] {
     ...(target.kind === "file"
       ? []
       : [
-          `A caller further up need not run \`${labelOf(target)}\`: a function in between can stop at a condition before it.`,
+          `codemap doesn't know whether a caller further up runs \`${labelOf(target)}\`, because it reads no conditions.`,
         ]),
   ];
 }

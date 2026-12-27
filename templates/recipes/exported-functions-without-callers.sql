@@ -1,6 +1,6 @@
 -- Honors `// codemap-ignore-{next-line,file} exported-functions-without-callers` via the suppressions LEFT JOIN.
-WITH params(path_prefix, row_limit) AS (
-  SELECT ?, ?
+WITH params(path_prefix, row_limit, file_path) AS (
+  SELECT ?, ?, ?
 ),
 taken(module, name) AS MATERIALIZED (
   SELECT module, name FROM module_object_uses
@@ -45,6 +45,7 @@ WHERE s.kind = 'function'
   AND s.body_line_count IS NOT NULL
   AND s.is_exported = 1
   AND substr(s.file_path, 1, length(p.path_prefix)) = p.path_prefix
+  AND p.file_path IN ('', s.file_path)
   AND NOT EXISTS (
     SELECT 1 FROM calls
     WHERE (provenance IS NULL OR provenance = 'ast')

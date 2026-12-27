@@ -89,7 +89,7 @@ it("deprecated-symbols looks up unresolved imports by name", () => {
 
 it.each([
   ["unimported-exports", 5],
-  ["exported-functions-without-callers", 2],
+  ["exported-functions-without-callers", 3],
 ])("%s looks up the files of a framework folder by path", (recipe, params) => {
   withSchema((db) => {
     expect(tableAccess(db, recipe, params, "p")).toContain(

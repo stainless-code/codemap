@@ -311,6 +311,55 @@ describe("affected says what its list is", () => {
       "No test file imports `src/alone.ts`, directly or through other files.",
     );
   });
+
+  const FROM_CALC = 'import { calc } from "../src/calc";\ncalc();\n';
+  const CALC = {
+    "src/calc.ts": "export const calc = () => 1;\n",
+    "src/mid.ts":
+      'import { calc } from "./calc";\nexport const mid = () => calc();\n',
+    "test/calc.test.ts": FROM_CALC,
+    "test/reads.test.ts": FROM_CALC,
+    "test/top.test.ts": 'import { mid } from "../src/mid";\nmid();\n',
+    ".codemap/config.json": JSON.stringify({
+      testReads: [{ test: "test/reads.test.ts", globs: ["src/calc.ts"] }],
+    }),
+  };
+
+  it("counts a test that imports the file and is in testReads as an importer", () => {
+    const root = indexed(CALC);
+    expect(answers(root, "src/calc.ts")).toBe(
+      `3 test files import \`src/calc.ts\`, directly or through other files. ${DOUBT}`,
+    );
+    expect(answers(root, "src/calc.ts", "--params", "max_depth=1")).toBe(
+      `2 test files import \`src/calc.ts\`, directly or through other files. The search stopped at \`max_depth\` 1, so there may be more. ${DOUBT}`,
+    );
+  });
+
+  it("counts a test in testReads that codemap finds through its package", () => {
+    const root = indexed({
+      "lib/package.json": '{ "name": "@me/lib", "main": "dist/i.js" }',
+      "lib/src/i.ts": "export const x = 1;\n",
+      "app/a.test.ts": 'import { x } from "@me/lib";\nx;\n',
+      ".codemap/config.json": JSON.stringify({
+        testReads: [{ test: "app/a.test.ts", globs: ["lib/src/i.ts"] }],
+      }),
+    });
+    expect(answers(root, "lib/src/i.ts")).toBe(
+      `1 test file imports \`lib/src/i.ts\`, directly or through other files. For 1 of them codemap only knows the package that they import (\`package_fallback\`). ${DOUBT_ONE}`,
+    );
+  });
+
+  it("says which files count when a glob leaves some out", () => {
+    const root = indexed(CALC);
+    const withGlob = ["src/calc.ts", "--params", "test_glob=test/t*"];
+    expect(answers(root, ...withGlob)).toBe(
+      `Counting only files that match \`test/t*\` or in which codemap finds a test, 1 test file imports \`src/calc.ts\`, directly or through other files. ${DOUBT_ONE}`,
+    );
+    withGlob[2] = "test_glob=e2e/*";
+    expect(answers(root, ...withGlob, "--test-glob-only")).toBe(
+      "Counting only files that match `e2e/*`, no test file imports `src/calc.ts`, directly or through other files.",
+    );
+  });
 });
 
 describe("affected --with-summary usage", () => {

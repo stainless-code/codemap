@@ -16,6 +16,11 @@ params:
     default: 100
     no_limit: -1
     description: Maximum rows to return (default 100; -1 for all)
+  - name: file_path
+    type: string
+    required: false
+    default: ""
+    description: Only the functions of this file (default "" for all files)
 actions:
   - type: review-uses
     auto_fixable: false
@@ -47,6 +52,7 @@ Exports that a file sets with `module.exports` or `exports.name` are not known. 
 ```bash
 codemap query --recipe exported-functions-without-callers
 codemap query --recipe exported-functions-without-callers --params path_prefix=apps/web/,row_limit=200
+codemap query --recipe exported-functions-without-callers --params file_path=src/utils.ts
 ```
 
 ## Entry files

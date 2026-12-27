@@ -359,6 +359,11 @@ type OtherNames<Shape> = Partial<
   Record<Extract<keyof Shape, string>, readonly string[]>
 >;
 
+/**
+ * External: this wraps zod's internal `_zod.run` (zod is pinned to 4.6.7). The MCP SDK lists the
+ * arguments only of an object schema. `z.preprocess` keeps that list, but when a required
+ * argument is missing, its error doesn't name the unknown argument first.
+ */
 function toolArgs<Shape extends z.ZodRawShape>(
   shape: Shape,
   otherNames: OtherNames<Shape> = {},
