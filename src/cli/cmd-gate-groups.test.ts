@@ -315,6 +315,65 @@ describe("a recipe of the project", () => {
     );
   });
 
+  const functionsBy = (identity: string): Files => ({
+    ".codemap/recipes/functions.sql":
+      "SELECT file_path, name, is_exported AS exported FROM symbols WHERE kind = 'function'",
+    ".codemap/recipes/functions.md": `---\n${identity}group:\n  column: exported\n  noun: kind\n---\nFunctions.\n`,
+  });
+  const exportBoth = (identity: string): Change => ({
+    before: {
+      ...functionsBy(identity),
+      "src/a.ts": "function a() {}\nfunction b() {}\n",
+    },
+    after: {
+      "src/a.ts": "export function a() {}\nexport function b() {}\n",
+    },
+  });
+
+  it("isn't introduced when only its group changes, unless the identity says so", () => {
+    const counted = (identity: string) =>
+      introducedGate(newRoot(), { recipe: "functions" }, exportBoth(identity))
+        .counted;
+    expect(counted("")).toBe("0 kinds, 0 rows");
+    expect(counted("identity:\n  - name\n  - exported\n")).toBe(
+      "1 kind, 2 rows",
+    );
+  });
+
+  it("has the same id in a gate, a surface, verify and a baseline", () => {
+    const root = newRoot();
+    commitChange(
+      root,
+      [{ name: "g", recipe: "functions", level: "note" }],
+      exportBoth(""),
+    );
+    const ask = (...args: string[]) => JSON.parse(runCli(root, ...args));
+    const query = ["query", "--json", "--recipe", "functions"];
+    const surface = join(makeDir("codemap-gate-surface-"), "surface.json");
+
+    const ids = ask("gate", "--json").gates[0].rows.map(
+      ({ signal_id }: { signal_id: string }) => signal_id,
+    );
+    ask(...query, "--surface", surface, "--with-row-keys").forEach(
+      ({ row_key }: { row_key: string }, i: number) =>
+        expect(row_key).toBe(`{"file_path":"src/a.ts","name":"${"ab"[i]}"}`),
+    );
+    runCli(root, ...query, "--save-baseline");
+    writeProjectFiles(root, {
+      "src/a.ts": "function a() {}\nfunction b() {}\n",
+    });
+    const cited = ids.flatMap((id: string) => ["--cite", id]);
+    expect(
+      ask("verify", "--json", "--surface", surface, ...cited).citations,
+    ).toMatchObject(
+      ids.map((signal_id: string) => ({ signal_id, status: "stale" })),
+    );
+    expect(ask(...query, "--baseline", "--summary")).toMatchObject({
+      added: 0,
+      removed: 0,
+    });
+  });
+
   it("gets one clear error for a column that isn't there", () => {
     const answer = JSON.parse(
       gateOf("group:\n  column: leter\n  noun: letter\n", "--json"),

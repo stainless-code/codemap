@@ -726,6 +726,25 @@ describe("group", () => {
       );
     }
   });
+
+  it.each([
+    ["group", "group needs the keys column and noun"],
+    ["measure", "measure needs the keys column, things and path"],
+  ])("rejects %s with a value on the same line", (key, message) => {
+    for (const block of ["letter", "letter\n  column: letter"]) {
+      expect(() =>
+        extractFrontmatterAndBody(`---\n${key}: ${block}\n---\nbody\n`),
+      ).toThrow(message);
+    }
+  });
+
+  it("allows a comment after the key", () => {
+    expect(
+      extractFrontmatterAndBody(
+        "---\ngroup: # one per letter\n  column: letter\n  noun: letter\n---\nbody\n",
+      ).group,
+    ).toEqual({ column: "letter", noun: "letter" });
+  });
 });
 
 describe("extractFrontmatterAndBody — planner hints", () => {

@@ -1,3 +1,5 @@
+export type RowIdentity = readonly string[] | { except: string };
+
 export function projectRow(row: unknown, columns: readonly string[]): unknown {
   if (typeof row !== "object" || row === null) return row;
   const source = row as Record<string, unknown>;
@@ -8,6 +10,13 @@ const SCOPE_NUMBER = /(\$anon|\$member)_\d+/g;
 
 export function rowKey(row: unknown, columns: readonly string[]): string {
   return JSON.stringify(projectRow(row, columns)).replace(SCOPE_NUMBER, "$1");
+}
+
+export function isRowIdentity(value: unknown): value is RowIdentity {
+  if (typeof value !== "object" || value === null) return false;
+  return Array.isArray(value)
+    ? value.every((column) => typeof column === "string")
+    : "except" in value && typeof value.except === "string";
 }
 
 const POSITION_COLUMN =
@@ -26,12 +35,13 @@ export function isIntegerIdColumn(column: string, value: unknown): boolean {
   );
 }
 
-function defaultIdentityColumns(row: unknown): string[] {
-  if (typeof row !== "object" || row === null) return [];
+function defaultIdentityColumns(row: object, except?: string): string[] {
   return Object.entries(row)
     .filter(
       ([column, value]) =>
-        !isPositionColumn(column) && !isIntegerIdColumn(column, value),
+        column !== except &&
+        !isPositionColumn(column) &&
+        !isIntegerIdColumn(column, value),
     )
     .map(([column]) => column)
     .sort();
@@ -39,10 +49,13 @@ function defaultIdentityColumns(row: unknown): string[] {
 
 export function queryRowKey(
   row: unknown,
-  identity: readonly string[] | undefined,
+  identity: RowIdentity | undefined,
 ): string {
   if (typeof row !== "object" || row === null) return rowKey(row, []);
-  const columns = identity ?? defaultIdentityColumns(row);
+  const columns =
+    identity === undefined || "except" in identity
+      ? defaultIdentityColumns(row, identity?.except)
+      : identity;
   for (const column of columns) {
     if (!Object.hasOwn(row, column)) {
       throw new Error(
@@ -55,7 +68,7 @@ export function queryRowKey(
 
 export function withRowKey(
   row: unknown,
-  identity: readonly string[] | undefined,
+  identity: RowIdentity | undefined,
 ): unknown {
   if (typeof row !== "object" || row === null) return row;
   return { ...row, row_key: queryRowKey(row, identity) };

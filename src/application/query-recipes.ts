@@ -20,6 +20,7 @@ import type {
   RecipeMeasure,
   RecipePlanHints,
 } from "./recipes-loader";
+import type { RowIdentity } from "./row-identity";
 import type { PreparedQueryScope } from "./scoped-index";
 import { resolveStateDir } from "./state-dir";
 
@@ -348,9 +349,7 @@ export function isMentionsOnlyRecipe(
   return crossFile === undefined || !params?.[crossFile];
 }
 
-export function getQueryRecipeIdentity(
-  id: string,
-): readonly string[] | undefined {
+export function getQueryRecipeIdentity(id: string): RowIdentity | undefined {
   return findRecipe(id)?.identity;
 }
 

@@ -144,9 +144,9 @@ group:
   noun: cycle # singular; more than one gets an "s"
 ```
 
-Then a [gate](/guides/gates#one-cycle-is-one-finding), `--summary`, `--group-by` and `--format badge` count groups, and a gate says both numbers: `2 cycles, 7 rows`. All rows are still listed. A row without a value counts on its own. When the result has no such column, counting fails and names it.
+Then a [gate](/guides/gates#one-cycle-is-one-finding), `--summary`, `--group-by` and `--format badge` count groups, and a gate says both numbers: `2 cycles, 7 rows`. All rows are still listed. With `--group-by`, a finding with rows in two folders counts in both, so the parts can add up to more than the total. A row without a value counts on its own. When the result has no such column, counting fails and names it.
 
-The value may change with every index, because an `introduced` gate finds new rows by their `identity:` and then counts the groups they are in now. The bundled recipes `circular-imports`, `duplicates` and `clones` use it.
+The value may change with every index, because an `introduced` gate finds new rows by their `identity:` and then counts the groups they are in now. Without an `identity:`, all other columns that aren't positions say what a row is, so a row that only changes its group isn't new. The bundled recipes `circular-imports`, `duplicates` and `clones` use it.
 
 ## Anchors and `--print-plan`
 
