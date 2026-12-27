@@ -44,7 +44,7 @@ const presets = [...blocksIn(guide), ...others, ...lines]
 const makeDir = tempDirs();
 
 it("finds the gates to copy in the guides", () => {
-  expect(lines).toHaveLength(5);
+  expect(lines).toHaveLength(6);
   expect(presets).toHaveLength(lines.length + 3);
   expect(presets.every((preset) => preset.gates?.length === 1)).toBe(true);
 });
