@@ -1382,7 +1382,7 @@ function runSkillCli(
   root: string,
   ...args: string[]
 ): {
-  exitCode: number;
+  exitCode: number | null;
   out: string;
   err: string;
 } {
