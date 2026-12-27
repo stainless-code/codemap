@@ -7,6 +7,7 @@ import { indexProject } from "../application/run-index";
 import { closeDb, indexedFileLookup, openDb } from "../db";
 import { PackageLoadError } from "../lazy-packages";
 import { getCodemapConfig, getProjectRoot } from "../runtime";
+import type { TypedPaths } from "../typed-paths";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 import { parseIndexFilesArgs } from "./bootstrap.js";
 import { selectIndexFiles } from "./index-files-selection";
@@ -18,6 +19,7 @@ export async function runIndexCmd(opts: {
   clonesCli?: boolean | undefined;
   churnLinesCli?: boolean | undefined;
   churnSinceCli?: string | undefined;
+  typed: TypedPaths;
   rest: string[];
 }): Promise<void> {
   try {
@@ -29,7 +31,10 @@ export async function runIndexCmd(opts: {
 
   const args = opts.rest;
   const rawPaths = parseIndexFilesArgs(args);
-  const targetFiles = rawPaths === null ? null : chooseTargetFiles(rawPaths);
+  const targetFiles =
+    rawPaths === null
+      ? null
+      : chooseTargetFiles(rawPaths.map(opts.typed.inProject));
   if (targetFiles === undefined) return;
 
   try {

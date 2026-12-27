@@ -19,6 +19,8 @@ codemap query "<SQL>"                   # console.table (terminal-friendly)
 codemap --root /path/to/project ...     # or CODEMAP_ROOT — index another tree
 ```
 
+From a subfolder, `codemap` answers from the project around it and names it on stderr. Paths in answers count from the project. Paths you pass count from your current folder, and a path copied from an answer works too, unless your folder has one of the same name: then run it from the project's folder. `--root .` makes the current folder a project of its own.
+
 If `codemap` isn't on `PATH`: `npx @stainless-code/codemap`, `pnpm dlx @stainless-code/codemap`, `yarn dlx @stainless-code/codemap`, or `bunx @stainless-code/codemap` — same flags everywhere.
 
 ## Query output contract

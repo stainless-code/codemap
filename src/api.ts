@@ -1,5 +1,3 @@
-import { resolve } from "node:path";
-
 import {
   assertEphemeralReadable,
   closeEphemeral,
@@ -25,6 +23,7 @@ import { loadUserConfig, resolveCodemapConfig } from "./config";
 import { parseCodemapUserConfig } from "./config-schema";
 import type { CodemapUserConfig } from "./config-schema";
 import { EPHEMERAL_NO_AUTO_INDEX_MESSAGE } from "./db";
+import { chooseProjectRoot } from "./project-root";
 import { configureResolver } from "./resolver";
 import {
   getDatabasePath,
@@ -62,7 +61,7 @@ export type { CodemapDatabase } from "./db";
 /**
  * Options for {@link createCodemap}.
  *
- * @property root - Project root. When omitted: `CODEMAP_ROOT`, then `process.cwd()`.
+ * @property root - Project root. When omitted: `CODEMAP_ROOT`, then the project around `process.cwd()`, as on the command line.
  * @property configFile - Explicit path to `.codemap/config.{ts,js,json}` (same as CLI `--config`).
  * @property config - Inline overrides merged on top of the file-based config from the project root.
  */
@@ -109,13 +108,7 @@ export interface CodemapInitOptions {
 export async function createCodemap(
   options: CodemapInitOptions = {},
 ): Promise<Codemap> {
-  const envRoot = process.env.CODEMAP_ROOT;
-  const root =
-    options.root !== undefined
-      ? resolve(options.root)
-      : envRoot
-        ? resolve(envRoot)
-        : process.cwd();
+  const { root } = chooseProjectRoot({ given: options.root });
 
   const loaded = await loadUserConfig(root, options.configFile);
   const overrides = options.config && parseCodemapUserConfig(options.config);

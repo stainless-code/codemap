@@ -106,6 +106,7 @@ import {
 interface ServerOpts {
   version: string;
   root: string;
+  isAboveHere?: boolean;
   configFile?: string | undefined;
   stateDir?: string | undefined;
   env?: NodeJS.ProcessEnv | undefined;
@@ -160,6 +161,13 @@ function wrapToolResult(r: PreparedToolResult, preserveEnvelope = false) {
   return { content };
 }
 
+function instructionsFor({ root, isAboveHere }: ServerOpts): string {
+  const project = isAboveHere
+    ? `The project is ${root}, a folder above the one this server started in. Paths in arguments and answers count from there.\n\n`
+    : "";
+  return project + readMcpInstructions();
+}
+
 export function createMcpServer(opts: ServerOpts): McpServer {
   const allowlistResolved = resolveMcpToolAllowlist(opts.env ?? process.env);
   const server = new McpServer(
@@ -168,7 +176,7 @@ export function createMcpServer(opts: ServerOpts): McpServer {
       version: opts.version,
     },
     {
-      instructions: readMcpInstructions(),
+      instructions: instructionsFor(opts),
     },
   );
 

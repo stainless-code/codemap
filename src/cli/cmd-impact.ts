@@ -50,8 +50,8 @@ blast radius — every symbol or file reachable in N hops. Replaces composing
 \`WITH RECURSIVE\` queries by hand.
 
 Args:
-  <target>            Symbol name (exact, case-sensitive) OR project-relative
-                      file path (auto-detected by '/' or by matching an
+  <target>            Symbol name (exact, case-sensitive) OR file path, from
+                      the current folder or the project (auto-detected by '/' or by matching an
                       indexed files.path row). Symbol homonyms (same name in
                       multiple files): unscoped walks union per-defining-file
                       call graphs; use --in to pick one definition.

@@ -116,7 +116,7 @@ Flags:
   --help, -h           Show this help.
 
 Global flags (parsed by bootstrap, forwarded to the server):
-  --root <dir>      Project root (defaults to cwd; respects CODEMAP_ROOT).
+  --root <dir>      Project folder (default: see codemap --help; respects CODEMAP_ROOT).
   --config <file>   Config file path (defaults to <state-dir>/config.{ts,js,json},
                     i.e. .codemap/config.{ts,js,json} unless --state-dir overrides).
 
@@ -133,6 +133,7 @@ the index waits up to 20 seconds for it, then says that it is being built.
 
 export async function runMcpCmd(opts: {
   root: string;
+  isAboveHere: boolean;
   configFile: string | undefined;
   stateDir?: string | undefined;
   watch: boolean;
@@ -146,6 +147,7 @@ export async function runMcpCmd(opts: {
   await runMcpServer({
     version: CODEMAP_VERSION,
     root: opts.root,
+    isAboveHere: opts.isAboveHere,
     configFile: opts.configFile,
     stateDir: opts.stateDir,
     watch,

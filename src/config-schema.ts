@@ -106,7 +106,9 @@ export const codemapUserConfigSchema = z
     root: z
       .string()
       .optional()
-      .describe("Project root. Defaults via CLI `--root` or `process.cwd()`."),
+      .describe(
+        "Project root. Set with `--root`, `CODEMAP_ROOT`, or the folder codemap runs in.",
+      ),
     databasePath: z
       .string()
       .optional()

@@ -1,7 +1,9 @@
 import { resolve } from "node:path";
 
 import { CHANGE_FACTS } from "../application/change-facts-name";
+import { chooseProjectRoot } from "../project-root";
 import { RENAMED_COMMANDS, removedMessage, renamedMessage } from "../renames";
+import { createTypedPaths } from "../typed-paths";
 import { CODEMAP_VERSION } from "../version";
 
 /**
@@ -10,7 +12,7 @@ import { CODEMAP_VERSION } from "../version";
 export function printCliUsage(): void {
   console.log(`Usage: codemap [options] [command]
 
-Index (default): update .codemap/index.db for the project root (\`--root\` or cwd).
+Index (default): update .codemap/index.db of the project.
   codemap [--root DIR] [--config FILE] [--full]
   codemap [--root DIR] [--config FILE] --files <paths...>
 
@@ -93,9 +95,15 @@ Other:
   codemap version
   codemap --version, -V
 
+Paths you type are read from the current folder, or else from the project.
+Paths in answers count from the project.
+
 Environment: CODEMAP_ROOT (same as --root), CODEMAP_STATE_DIR (same as --state-dir)
 
 Options:
+  --root DIR      Project folder. Default: the nearest folder, from the current one
+                  up to the root of the Git repository, with an index or a config
+                  in .codemap/, else the root of the repository
   --full          Full rebuild
   --state-dir DIR State directory for codemap-managed files (default .codemap/ under root)
   --performance   Print time and peak memory of each phase, and the 10 slowest
@@ -209,8 +217,7 @@ export function validateIndexModeArgs(rest: string[]): void {
 }
 
 export function parseBootstrapArgs(argv: string[]) {
-  const envRoot = process.env.CODEMAP_ROOT;
-  let root = envRoot ? resolve(envRoot) : undefined;
+  let given: string | undefined;
   let configFile: string | undefined;
   let stateDir: string | undefined;
   let clonesCli: boolean | undefined;
@@ -224,11 +231,11 @@ export function parseBootstrapArgs(argv: string[]) {
       break;
     }
     if (a === "--root" && argv[i + 1]) {
-      root = resolve(argv[++i]);
+      given = argv[++i];
       continue;
     }
     if (a === "--config" && argv[i + 1]) {
-      configFile = resolve(argv[++i]);
+      configFile = argv[++i];
       continue;
     }
     if (a === "--state-dir" && argv[i + 1]) {
@@ -252,11 +259,14 @@ export function parseBootstrapArgs(argv: string[]) {
     }
     rest.push(a);
   }
-  if (!root) root = process.cwd();
   if (!stateDir) stateDir = process.env.CODEMAP_STATE_DIR;
+  const { root, isAboveHere } = chooseProjectRoot({ given, stateDir });
+  const typed = createTypedPaths(root);
   return {
     root,
-    configFile,
+    isAboveHere,
+    typed,
+    configFile: configFile && resolve(typed.toOpen(configFile)),
     stateDir,
     clonesCli,
     churnLinesCli,

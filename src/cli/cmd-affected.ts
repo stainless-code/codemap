@@ -17,6 +17,7 @@ import {
   reportQueryFreshness,
 } from "../application/query-freshness";
 import { getCodemapConfig, getProjectRoot } from "../runtime";
+import type { TypedPaths } from "../typed-paths";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 
 export {
@@ -37,18 +38,13 @@ export interface AffectedOpts {
   noAutoIndex?: boolean | undefined;
 }
 
-export async function readChangedPathsFromStdin(
-  root: string,
-): Promise<string[]> {
+async function readPathsFromStdin(): Promise<string[]> {
   const chunks: Buffer[] = [];
   for await (const chunk of input) {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   }
   const text = Buffer.concat(chunks).toString("utf8");
-  return projectRelativeChangedPaths(
-    root,
-    text.split(/\r?\n/).map((line) => line.trim()),
-  );
+  return text.split(/\r?\n/).map((line) => line.trim());
 }
 
 export function printAffectedCmdHelp(): void {
@@ -66,9 +62,10 @@ Path sources (first match wins):
   3. --changed-since    git diff + working tree vs <ref>
   4. (default)          same as --changed-since HEAD
 
-Paths may be project-relative, repository-relative (as \`git diff
---name-only\` prints them, also for deleted files), or absolute inside
-the project. Paths of other packages are ignored.
+Paths may be relative to the current folder, project-relative,
+repository-relative (as \`git diff --name-only\` prints them, also for
+deleted files), or absolute inside the project. Paths of other packages
+are ignored.
 
 Flags:
   --params key=value    Pass recipe params (repeatable). Supported: test_glob,
@@ -263,15 +260,20 @@ async function resolveChangedPaths(opts: {
   stdin: boolean;
   changedSince: string | undefined;
   positionalPaths: string[];
+  typed: TypedPaths;
 }): Promise<{ ok: true; paths: string[] } | { ok: false; error: string }> {
-  if (opts.positionalPaths.length > 0) {
+  if (opts.positionalPaths.length > 0 || opts.stdin) {
+    const paths =
+      opts.positionalPaths.length > 0
+        ? opts.positionalPaths
+        : await readPathsFromStdin();
     return {
       ok: true,
-      paths: projectRelativeChangedPaths(opts.root, opts.positionalPaths),
+      paths: projectRelativeChangedPaths(
+        opts.root,
+        paths.map(opts.typed.inProject),
+      ),
     };
-  }
-  if (opts.stdin) {
-    return { ok: true, paths: await readChangedPathsFromStdin(opts.root) };
   }
   return resolveAffectedChangedPaths({
     root: opts.root,
@@ -404,6 +406,7 @@ export async function runAffectedFromParsed(opts: {
   root: string;
   configFile: string | undefined;
   stateDir?: string | undefined;
+  typed: TypedPaths;
   parsed: Extract<ReturnType<typeof parseAffectedRest>, { kind: "run" }>;
 }): Promise<void> {
   const pathsResult = await resolveChangedPaths({
@@ -411,6 +414,7 @@ export async function runAffectedFromParsed(opts: {
     stdin: opts.parsed.stdin,
     changedSince: opts.parsed.changedSince,
     positionalPaths: opts.parsed.positionalPaths,
+    typed: opts.typed,
   });
   if (!pathsResult.ok) {
     if (opts.parsed.json) {
@@ -427,7 +431,8 @@ export async function runAffectedFromParsed(opts: {
     configFile: opts.configFile,
     stateDir: opts.stateDir,
     changedPaths: pathsResult.paths,
-    testGlob: opts.parsed.testGlob,
+    testGlob:
+      opts.parsed.testGlob && opts.typed.inProject(opts.parsed.testGlob),
     maxDepth: opts.parsed.maxDepth,
     testGlobOnly: opts.parsed.testGlobOnly,
     json: opts.parsed.json,

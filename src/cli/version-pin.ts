@@ -537,12 +537,12 @@ function delegateToPinned(
   launch: Launch,
   version: string,
   pinPath: string,
-  isMcp: boolean,
+  { root, isMcp }: { root: string; isMcp: boolean },
 ): Promise<never> {
   return new Promise<never>(() => {
     const child = spawn(launch.node, [launch.entry, ...process.argv.slice(2)], {
       stdio: "inherit",
-      env: { ...process.env, [PIN_ENV]: "1" },
+      env: { ...process.env, CODEMAP_ROOT: root, [PIN_ENV]: "1" },
     });
     const isTty = process.stdin.isTTY === true || process.stdout.isTTY === true;
     const signals: NodeJS.Signals[] = ["SIGINT", "SIGTERM"];
@@ -602,7 +602,7 @@ export async function runVersionPin(opts: {
   if (pin === CODEMAP_VERSION) return;
   const launch =
     launchIn(versionCachePath(pin)) ?? (await fetchPinnedVersion(pin, pinPath));
-  await delegateToPinned(launch, pin, pinPath, opts.isMcp);
+  await delegateToPinned(launch, pin, pinPath, opts);
 }
 
 function nativeRealPathOrResolved(path: string): string {

@@ -73,7 +73,7 @@ Import resolution depends on every `tsconfig.json` in and above the project (or 
 
 | Field              | Role                                                                 |
 | ------------------ | -------------------------------------------------------------------- |
-| `root`             | Project root; usually CLI `--root` / cwd (optional in config)        |
+| `root`             | Project root; usually from `--root` or [found by Codemap](/reference/cli#which-folder-is-the-project) (optional in config) |
 | `databasePath`     | SQLite path (rel. to root or absolute); default `<state-dir>/index.db` |
 | `include`          | Globs relative to project root (replaces defaults when set). The defaults leave out files that often hold credentials, such as `.npmrc`, `.envrc`, `.bashrc` and `secrets.toml` |
 | `excludeDirNames`  | Directory name segments to skip, also for files that Git tracks (replaces defaults when set) |
