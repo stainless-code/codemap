@@ -239,6 +239,15 @@ function resolveOneCall(
   isLibraryName: LibraryNames,
   isTestGlobal: ReturnType<typeof createTestGlobalCheck>,
 ): CallTarget {
+  if (call.is_method_call && call.callee_name.endsWith("]")) {
+    const { target, objectId } = memberCalls.resolveKey(
+      call,
+      call.scope_local_id,
+    );
+    return target
+      ? leadTo(call, target)
+      : { symbolId: null, kind: "key", receiverId: objectId };
+  }
   if (call.is_method_call) {
     const [receiver, member, ...rest] = call.callee_name.split(".");
     if (!receiver || !member) return UNKNOWN;

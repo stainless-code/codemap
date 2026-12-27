@@ -30,6 +30,10 @@ export interface MemberTarget {
 
 export interface MemberCalls {
   resolve(call: MemberCall, scope: number): MemberTarget | undefined;
+  resolveKey(
+    call: MemberCall,
+    scope: number,
+  ): { target?: MemberTarget | undefined; objectId?: number | undefined };
   loadedExport(variable: Declaration): MemberTarget | undefined;
   usedFiles(): ReadonlyMap<string, ReadonlySet<string>>;
 }
@@ -301,7 +305,48 @@ export function createMemberCalls(
       : undefined;
   };
 
+  const idOfClass = (value: Value): number | undefined =>
+    "owner" in value ? classMembers.symbolIdOf(value.owner) : undefined;
+
+  const constantValue = db.query<{ value: string | null }>(
+    "SELECT value FROM symbols WHERE id = ? AND kind = 'const'",
+  );
+  const constantKey = (call: MemberCall, scope: number): string | undefined => {
+    const { file_path, callee_name } = call;
+    const key = callee_name.slice(callee_name.lastIndexOf("[") + 1, -1);
+    const found = names.declaration({ file_path, scope }, key, "value");
+    const constant = found && names.onlyDeclaration(found);
+    return (constant && constantValue.get(constant.id)?.value) ?? undefined;
+  };
+
+  const objectVariable = (
+    call: MemberCall,
+    scope: number,
+  ): Declaration | undefined => {
+    const type = parseValueType(call.receiver_type);
+    if (type === undefined || !isValuePath(type)) return undefined;
+    const [name, ...steps] = type;
+    return typeof name === "string" && steps.length === 0
+      ? names.declaration({ file_path: call.file_path, scope }, name, "value")
+      : undefined;
+  };
+
   return {
+    resolveKey: (call, scope) =>
+      names.readFor(call.file_path, () => {
+        const receiver =
+          call.receiver_type === null ? undefined : receiverOf(call, scope);
+        const key = constantKey(call, scope);
+        const target =
+          receiver && key !== undefined
+            ? functionIn(receiver, key, false)
+            : undefined;
+        const classId = receiver && idOfClass(receiver);
+        return {
+          target: target && { ...target, receiverId: classId },
+          objectId: classId ?? objectVariable(call, scope)?.id,
+        };
+      }),
     resolve: (call, scope) =>
       names.readFor(call.file_path, () => {
         const receiver = receiverOf(call, scope);
@@ -318,10 +363,7 @@ export function createMemberCalls(
         return (
           target && {
             ...target,
-            receiverId:
-              "owner" in receiver
-                ? classMembers.symbolIdOf(receiver.owner)
-                : undefined,
+            receiverId: idOfClass(receiver),
           }
         );
       }),

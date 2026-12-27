@@ -42,6 +42,8 @@ codemap query --recipe find-call-sites --params callee=Date.now
 codemap query --recipe find-call-sites --params callee=this.foo
 ```
 
+`store["save"]()` is listed as `store.save`. `store[key]()` is a row with `callee_name` `store[key]`, so a search for `save` doesn't find it. `codemap impact` names it where it may call the function.
+
 A common name has thousands of calls. Ask for one folder, or for all rows:
 
 ```bash

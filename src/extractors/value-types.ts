@@ -14,6 +14,7 @@ import type {
 
 import { withStep } from "../value-type";
 import type { ValueRoot, ValueType } from "../value-type";
+import { keyInBrackets } from "./member-key";
 import type { ExtractContext } from "./types";
 
 export interface Names {
@@ -110,7 +111,10 @@ export function valueTypeOf(
       return names.self && [names.self];
     }
     case "MemberExpression": {
-      if (node.computed) return undefined;
+      if (node.computed) {
+        const key = keyInBrackets(node);
+        return key && withStep(inner(node.object), `.${key.name}`);
+      }
       const hash = node.property.type === "PrivateIdentifier" ? "#" : "";
       return withStep(inner(node.object), `.${hash}${node.property.name}`);
     }

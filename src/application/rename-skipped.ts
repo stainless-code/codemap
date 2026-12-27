@@ -45,8 +45,18 @@ function nodes(value: unknown): AstNode[] {
 function textOf(value: unknown): string | undefined {
   const at = node(value);
   if (at?.type === "Literal" && typeof at.value === "string") return at.value;
+  if (at?.type === "TemplateLiteral" && nodes(at.expressions).length === 0) {
+    const [text] = nodes(at.quasis);
+    return (text?.value as { cooked?: string } | undefined)?.cooked;
+  }
   return typeof at?.name === "string" ? at.name : undefined;
 }
+
+const isOpenKey = ({ computed, property }: AstNode): boolean =>
+  computed === true &&
+  node(property)?.type !== "Literal" &&
+  (node(property)?.type !== "TemplateLiteral" ||
+    textOf(property) === undefined);
 
 interface BoundName {
   name: string;
@@ -171,7 +181,7 @@ function moduleUses(
       }
       case "MemberExpression":
       case "JSXMemberExpression": {
-        const name = textOf(at.property);
+        const name = isOpenKey(at) ? undefined : textOf(at.property);
         const of = evaluate(at.object);
         return of && name !== undefined ? member(of, name) : undefined;
       }
@@ -352,11 +362,10 @@ function moduleUses(
         break;
       }
       case "MemberExpression": {
-        const isName =
-          at.computed !== true || node(at.property)?.type === "Literal";
-        if (isName && textOf(at.property) === oldName) {
+        const property = node(at.property);
+        if (isOpenKey(at)) report(evaluate(at.object), property);
+        else if (textOf(property) === oldName) {
           const of = evaluate(at.object);
-          const property = node(at.property);
           report(of, property);
           if (!of && property && node(at.object)?.type === "Identifier") {
             unknownReceivers.push(property);

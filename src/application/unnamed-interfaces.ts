@@ -17,32 +17,35 @@ const IS_PUBLIC_SQL = (symbol: string): string =>
   `(${symbol}.signature NOT GLOB 'private *' AND ${symbol}.signature NOT GLOB 'protected *'
       AND ${symbol}.name_column_end - ${symbol}.name_column_start != length(${symbol}.name) + 1)`;
 
-const CALLS_THROUGH_UNNAMED_INTERFACES_SQL = `
-WITH RECURSIVE
-params(steps, named) AS MATERIALIZED (SELECT ?, ?),
-named(member_id) AS MATERIALIZED (
-  SELECT value FROM params CROSS JOIN json_each(params.named)
-),
+const SAME_NAME_SQL = `
+WITH
 class_methods AS MATERIALIZED (
   SELECT step.value ->> 'step' AS step, mine.name, own.id AS class_id,
-         own.file_path AS class_file, ${IS_STATIC_SQL("mine")} AS is_static
-  FROM params CROSS JOIN json_each(params.steps) step
+         ${IS_STATIC_SQL("mine")} AS is_static
+  FROM json_each(?) step
   CROSS JOIN json_each(step.value, '$.ids') id
   CROSS JOIN symbols mine ON mine.id = id.value AND ${IS_PUBLIC_SQL("mine")}
   CROSS JOIN symbols own ON own.name = mine.parent_name AND own.file_path = mine.file_path
     AND own.class_scope_id = mine.class_scope_id AND own.kind != 'interface'
 ),
 interface_members AS MATERIALIZED (
-  SELECT wanted.name, wanted.id AS member_id, i.id AS interface_id, i.file_path AS interface_file
+  SELECT wanted.name, wanted.id AS member_id, i.id AS interface_id
   FROM (SELECT DISTINCT name FROM class_methods) c
   CROSS JOIN symbols wanted ON wanted.name = c.name AND wanted.kind IN ('method', 'property')
   CROSS JOIN symbols i ON i.name = wanted.parent_name AND i.kind = 'interface'
     AND i.file_path = wanted.file_path AND i.class_scope_id = wanted.class_scope_id
   WHERE EXISTS (SELECT 1 FROM calls c WHERE c.callee_symbol_id = wanted.id)
-    AND wanted.id NOT IN (SELECT member_id FROM named)
-),
+)
+SELECT step, class_id, is_static, member_id, interface_id
+FROM interface_members CROSS JOIN class_methods USING (name)`;
+
+const CALLS_OF_FITTING_INTERFACES_SQL = `
+WITH RECURSIVE
 same_name AS MATERIALIZED (
-  SELECT * FROM interface_members CROSS JOIN class_methods USING (name)
+  SELECT value ->> 'step' AS step, value ->> 'class_id' AS class_id,
+         value ->> 'is_static' AS is_static, value ->> 'member_id' AS member_id,
+         value ->> 'interface_id' AS interface_id
+  FROM json_each(?)
 ),
 above(owner_id, id) AS (
   SELECT class_id, class_id FROM same_name
@@ -73,7 +76,7 @@ fitting AS MATERIALIZED (
         SELECT m.name, m.is_static FROM class_members m WHERE m.class_id = n.class_id))
 ),
 class_files(class_id, file_path) AS (
-  SELECT class_id, class_file FROM fitting
+  SELECT f.class_id, s.file_path FROM fitting f CROSS JOIN symbols s ON s.id = f.class_id
   UNION
   SELECT f.class_id, r.file_path
   FROM (SELECT DISTINCT class_id FROM fitting) f
@@ -81,7 +84,7 @@ class_files(class_id, file_path) AS (
   CROSS JOIN "references" r ON r.id = b.reference_id
 ),
 interface_files(member_id, file_path) AS (
-  SELECT member_id, interface_file FROM fitting
+  SELECT f.member_id, s.file_path FROM fitting f CROSS JOIN symbols s ON s.id = f.member_id
   UNION
   SELECT f.member_id, r.file_path
   FROM (SELECT DISTINCT member_id, interface_id FROM fitting) f
@@ -113,13 +116,19 @@ WHERE EXISTS (
   CROSS JOIN near_interface i ON i.member_id = f.member_id AND i.file_path = k.file_path
   WHERE k.class_id = f.class_id)`;
 
-export const findCallsThroughUnnamedInterfaces = (
+export function findCallsThroughUnnamedInterfaces(
   db: CodemapDatabase,
   steps: readonly ClassMemberStep[],
   namedMembers: ReadonlySet<number>,
-): StepCall[] =>
-  steps.length === 0
+): StepCall[] {
+  if (steps.length === 0) return [];
+  const sameName = db
+    .query<{ member_id: number }>(SAME_NAME_SQL)
+    .all(JSON.stringify(steps))
+    .filter(({ member_id }) => !namedMembers.has(member_id));
+  return sameName.length === 0
     ? []
     : db
-        .query<StepCall>(CALLS_THROUGH_UNNAMED_INTERFACES_SQL)
-        .all(JSON.stringify(steps), JSON.stringify([...namedMembers]));
+        .query<StepCall>(CALLS_OF_FITTING_INTERFACES_SQL)
+        .all(JSON.stringify(sameName));
+}

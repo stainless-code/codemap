@@ -114,10 +114,10 @@ something else. Rows without a mark come first, and those with "by_name" last.
 
 "terminated_by" says how far to trust the list:
   exhausted               Codemap knows of no missing call. It doesn't see a
-                          call through a key, such as x["run"](), on a module
-                          with a computed name, such as import(name), or on an
-                          object passed as an interface its class doesn't name,
-                          unless a file uses both.
+                          call through a key that is only known at run time on
+                          an object of unknown class, such as any[key](), or on
+                          an object passed as an interface its class doesn't
+                          name, unless a file uses both.
   callers_may_be_missing  Look at "possible_calls": calls that may lead to a
                           function of the list, where codemap can't tell.
                           Code comes before tests. Or at the rows with

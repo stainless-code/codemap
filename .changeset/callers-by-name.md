@@ -18,4 +18,4 @@ $ codemap impact setDayCount --direction up
 - **An object can be passed as an interface that its class doesn't name:** `take(new Service())` with `function take(it: Startable) { it.start(); }`. The list for `Service.start` was called `exhausted`. Now `possible_calls` has the line with `it.start()`, when the class has every required member of the interface and a file uses both.
 - **Functions in a `namespace` or `declare module`** get `possible_calls` like methods. A call such as `utils.Rule.create()` that codemap can't follow was left out without a word.
 
-Compared with the TypeScript compiler on nest, excalidraw and typescript-eslint, 2 of about 9,100 functions and methods have a list that is called `exhausted` and lacks a caller, 7 before. Both are called through a key (`x["run"]()`), which codemap still doesn't see.
+Compared with the TypeScript compiler on nest, excalidraw and typescript-eslint, 5 of about 9,100 functions and methods had a list that was called `exhausted` and lacked a caller because of these calls. Now none has.
