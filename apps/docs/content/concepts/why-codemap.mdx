@@ -7,7 +7,7 @@ search:
 
 Agents discover code by globbing, grepping, and reading files. On medium TypeScript trees that often means 3–5 tool calls and multi-MB context per structural question. AST-backed facts in `.codemap/index.db` make the answer one SQL (or recipe) round-trip.
 
-Not grep semantics by default — use ripgrep / your IDE for raw text. Opt-in FTS5 (`--with-fts` / `fts5: true`) when body matches need to JOIN with `symbols` / `coverage` / `markers`.
+For a text instead of a name, [`codemap search`](/guides/search) reads the files and says which function each line is in. Opt-in FTS5 (`--with-fts` / `fts5: true`) is for body matches that need to JOIN with `symbols` / `coverage` / `markers`.
 
 ## What you get
 
@@ -16,6 +16,7 @@ Not grep semantics by default — use ripgrep / your IDE for raw text. Opt-in FT
 | Where is `UserService` defined?  | Glob + Read + filter                  | `show`                |
 | Who imports `~/utils/date`?      | Grep + resolve aliases by hand        | `dependencies` / `impact`                         |
 | Components using `useQuery`      | Grep + filter to components           | `components` table / recipes                      |
+| Where does this error come from? | Grep + read to find the function      | `search`                                          |
 | Heaviest import hubs             | Impractical without a graph           | `fan-in`                                          |
 
 Indexed structural queries stay sub-millisecond on typical trees; the real win for agents is **token cost** — rows instead of whole-file reads, compounded across a session.

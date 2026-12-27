@@ -126,6 +126,14 @@ Browse bundled and project-local recipes by category. A term matches the recipe 
 
 `--json` returns an array in recipe ID order with the same fields as the MCP and HTTP resource `codemap://recipes/{id}`. (`codemap://recipes` is a short list: id, one sentence and parameters.) The entries include category, example, SQL, any declared params, and the planner `anchor` (`symbol` / `file` / `global`). An empty search result returns `[]`.
 
+## search
+
+```bash
+codemap search <text>… [--regex] [-i] [-w] [--in <path>] [--only code|tests|other] [-C <N>] [--limit <N>] [--json]
+```
+
+Every line with one of the texts, and the function it is in. It reads the files that Git doesn't ignore, indexed or not, and never builds or updates an index. Everything after `--` is a text. Exit code 0, also when nothing was found. Guide: [Search for a text](/guides/search).
+
 ## Lookups & graphs
 
 ```bash
