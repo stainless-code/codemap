@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const NETWORK =
-  /\bfetch\(|\b(?:WebSocket|EventSource|XMLHttpRequest)\b|(?:from|import\(|require\()\s*["'](?:node:)?(?:https?|http2|net|tls|dgram|undici)["']/;
+  /\bfetch\s*\(|\bBun\.(?:connect|listen|serve|udpSocket)\b|\b(?:WebSocket|EventSource|XMLHttpRequest)\b|(?:from|import\(|require\()\s*["'](?:node:)?(?:https?|http2|net|tls|dgram|undici)["']/;
 
 test("only the download of a pinned version and the server on this machine use the network", () => {
   const files = readdirSync(import.meta.dirname, {

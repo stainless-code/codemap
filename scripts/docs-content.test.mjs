@@ -323,14 +323,14 @@ describe("claims", () => {
     "Questions in **one SQL round-trip** instead of 3–5 file reads.",
   ])("finds a claim without a row: %s", (claim) => {
     expect(problems(`${text}\n${claim}`)).toEqual([
-      `README.md: no proof for "${claim.replaceAll("*", "")}"`,
+      `README.md: no proof for "${claim.replaceAll("*", "")}". Add a row with its proof to docs/claims.md`,
     ]);
   });
 
   it("finds a changed number, in a sentence and in a table", () => {
     expect(problems(text.replace("seven", "nine"))).toEqual([
       'no text says this any more: "`rg` is seven times faster."',
-      'README.md: no proof for "`rg` is nine times faster."',
+      'README.md: no proof for "`rg` is nine times faster.". Add a row with its proof to docs/claims.md',
     ]);
     expect(problems(text.replace("157", "17"))).toHaveLength(2);
   });

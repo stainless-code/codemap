@@ -544,7 +544,10 @@ export function claimProblems(
             !sentence.endsWith("?") &&
             CLAIM.test(sentence.replace(/`[^`]*[a-z][^`]*`/gi, "code")),
         )
-        .map((sentence) => `${place}: no proof for "${sentence.trim()}"`),
+        .map(
+          (sentence) =>
+            `${place}: no proof for "${sentence.trim()}". Add a row with its proof to docs/claims.md`,
+        ),
     ),
   ];
 }

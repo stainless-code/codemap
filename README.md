@@ -2,7 +2,7 @@
 
 **Who uses this? What breaks if I change it?** Codemap indexes your code and lists the functions, files and tests that a change can affect. For developers, and for coding agents such as Claude Code and Cursor.
 
-Today: TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads the imports. In other files, such as Python or SCSS, it finds a text.
+Today: TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads the imports. In other files, such as Python or SCSS, `codemap search` finds a text.
 
 - **Answers from the structure** of your code, and says when it knows that a caller may be missing.
 - **Also** finds a text: `codemap search 'Cannot read'` shows the lines with it, and the function around them if it knows one. Of many hits it shows a choice, and says how many there are.

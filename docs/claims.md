@@ -26,9 +26,14 @@ A row is the proof, and below it the sentences as they stand in the text. `…` 
 - [`codemap` on npm](https://www.npmjs.com/package/codemap)
   - The npm package `codemap` without the `@stainless-code` prefix is another project.
 
+- [Languages and limits](../apps/docs/content/start/languages-and-limits.mdx#file-type-by-file-type) says it for each file type; [`script-parts.test.ts`](../src/script-parts.test.ts) reads Vue, Svelte, Astro and MDX
+  - Today: TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads the imports. In other files, such as Python or SCSS, `codemap search` finds a text.
+- [`text-search-choice.test.ts`](../src/application/text-search-choice.test.ts) "of more hits it is 50 in code, 10 in tests and 10 in other files", [`text-search-format.test.ts`](../src/application/text-search-format.test.ts) "a choice says how many lines there are, what is missing and how to get it"
+  - shows the lines with it, and the function around them if it knows one. Of many hits it shows a choice, and says how many there are.
+
 ## Home
 
-- [`wall-data.ts`](../apps/docs/scripts/wall-data.ts) runs the commands of the page and compares every answer, last on the date in [the benchmark](./benchmark.md#numbers-on-the-website)
+- [`wall-data.ts`](../apps/docs/scripts/wall-data.ts) runs the commands of the page and compares the callers of every name with `codemap impact`, last on the date in [the benchmark](./benchmark.md#numbers-on-the-website)
   - … Below, a wall of dots, one for each function and class of excalidraw, and the answer: … callers of ….
   - each dot is a function or a class.
   - of … test files reach
@@ -49,6 +54,9 @@ A row is the proof, and below it the sentences as they stand in the text. `…` 
   - Codemap uploads no code and no usage data.
   - No account.
 
+- [What it can't tell you](../apps/docs/content/start/languages-and-limits.mdx#what-it-cant-tell-you), with a command to repeat
+  - When it knows that a caller may be missing, it tells you and lists the places to read.
+
 ## Comparison: Codemap
 
 - The same code gives the same rows: [Tenets](../apps/docs/content/concepts/tenets.mdx#codemap-measures-you-decide), commands to repeat
@@ -56,19 +64,21 @@ A row is the proof, and below it the sentences as they stand in the text. `…` 
 - [`unused-export-recipes.test.ts`](../src/application/unused-export-recipes.test.ts) "lists only exports without a resolved consumer", [`declared-packages.test.ts`](../src/application/declared-packages.test.ts) "counts every kind of import, and @types/x for x"
   - Codemap lists exports and packages that nothing imports.
 - [The catalog](../apps/docs/content/recipes/index.mdx) has no such recipe, [`cmd-apply.test.ts`](../src/cli/cmd-apply.test.ts) "rejects non-TTY apply without --yes / --dry-run"
-  - It has no recipe for unused files and removes nothing by itself.
+  - It has no recipe for unused files, and it deletes none of what it lists.
 - [`output-formatters.test.ts`](../src/application/output-formatters.test.ts) "rejects unbounded inputs (> MERMAID_MAX_EDGES)". Embeddings: `git grep -i embedding src` finds none
   - Codemap has no embeddings, and draws only small Mermaid charts.
-- [Languages and limits](../apps/docs/content/start/languages-and-limits.mdx#file-type-by-file-type), [`network.test.ts`](../src/network.test.ts)
+- [Languages and limits](../apps/docs/content/start/languages-and-limits.mdx#file-type-by-file-type), [`network.test.ts`](../src/network.test.ts), [Rename](../apps/docs/content/guides/rename.mdx), [Write your own gates](../apps/docs/content/guides/gates.mdx), [GitHub Action](../apps/docs/content/guides/github-action.mdx)
   - | **Codemap** | TypeScript, JavaScript, CSS, and imports in Vue, Svelte, Astro, MDX | SQL, recipes, commands | Renames, and edits you give it | [Your own gates](/guides/gates), SARIF, pull request comment, [affected tests](/guides/tests-to-run) | Nothing |
 - [Tenets](../apps/docs/content/concepts/tenets.mdx#honest-about-its-limits): 21337 of 56466 calls are unresolved
   - Codemap doesn't see every call.
+- [What it can't tell you](../apps/docs/content/start/languages-and-limits.mdx#what-it-cant-tell-you), with a command to repeat
+  - When it knows that callers may be missing, `codemap impact` says so and lists the places to read. It can miss a call through a computed name, such as `api[name]()`.
 - [`text-search-choice.test.ts`](../src/application/text-search-choice.test.ts) "of more hits it is 50 in code, 10 in tests and 10 in other files", [`text-search-format.test.ts`](../src/application/text-search-format.test.ts) "a choice says how many lines there are, what is missing and how to get it"
   - Codemap prints a choice of many hits, always with the full number
 
 ## Comparison: measured
 
-- [`search-questions.ts`](../scripts/search-questions.ts) prints this table, last run on 2026-12-27. 157 ms are 7.1 times 22 ms
+- [`search-questions.ts`](../scripts/search-questions.ts) prints this table without its last column, last run on 2026-12-27. 157 ms are 7.1 times 22 ms
   - We asked 20 questions on [excalidraw](https://github.com/excalidraw/excalidraw) and [nest](https://github.com/nestjs/nest), such as "where does this error come from?", on 27 December 2026. The table counts the 19 texts with fewer than 10,000 hits.
   - | Tool | Right places printed, of 425 | Wrong | Characters | Median time | Names the function |
   - | `codemap search` | 273, and counts all 425 | 0 | 31,860 | 157 ms | yes |
