@@ -175,6 +175,25 @@ describe("MCP server — initialize instructions", () => {
     }
   });
 
+  it("promises row_limit only for recipes that take it", async () => {
+    const { client, server } = await makeClient();
+    try {
+      const text = client.getInstructions()!;
+      expect(text).toContain(
+        "The recipes named here show the first rows. `params: {row_limit: -1}` gives all.",
+      );
+      const named = listQueryRecipeCatalog().filter(({ id }) =>
+        text.includes(`\`${id}\``),
+      );
+      expect(named.map(({ id }) => id)).toContain("find-symbol-references");
+      const limitOf = ({ params }: (typeof named)[number]) =>
+        params?.find(({ name }) => name === "row_limit")?.no_limit;
+      expect(named.filter((recipe) => limitOf(recipe) !== -1)).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
+
   it("keeps every tool description below the shortest documented cut", async () => {
     const { client, server } = await makeClient();
     try {
@@ -1532,7 +1551,11 @@ describe("MCP server — resources", () => {
       ).toEqual({
         id: "find-call-sites",
         description: expect.any(String),
-        params: [{ name: "callee", type: "string", required: true }],
+        params: [
+          { name: "callee", type: "string", required: true },
+          { name: "path_prefix", type: "string", required: false, default: "" },
+          { name: "row_limit", type: "number", required: false, default: 200 },
+        ],
       });
     } finally {
       await server.close();

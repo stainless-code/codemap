@@ -137,6 +137,52 @@ describe("every call has its own row", () => {
   );
 
   it(
+    "lists the calls in one folder, and the first ones with row_limit",
+    () => {
+      const sites = (params: string, id = "find-call-sites") => {
+        const { stdout, stderr } = Bun.spawnSync(
+          [
+            process.execPath,
+            indexTs,
+            "query",
+            "--json",
+            "--recipe",
+            id,
+            "--params",
+            params,
+          ],
+          { env: { ...process.env, CODEMAP_ROOT: root }, stderr: "pipe" },
+        );
+        return {
+          lines: (
+            JSON.parse(stdout.toString()) as { line_start: number }[]
+          ).map((row) => row.line_start),
+          messages: stderr.toString(),
+        };
+      };
+      expect(sites("callee=save,path_prefix=chain").lines).toEqual([]);
+      expect(sites("callee=save,path_prefix=app").lines).toEqual([3, 4, 5]);
+      expect(sites("callee=save,row_limit=-1").lines).toEqual([3, 4, 5]);
+      const cut = sites("callee=save,row_limit=2");
+      expect(cut.lines).toEqual([3, 4]);
+      expect(cut.messages).toContain(
+        "find-call-sites shows 2 of 3 rows. For the rest, raise the parameter row_limit (-1 for all) or pass a folder as path_prefix.",
+      );
+      expect(sites("callee=save").messages).not.toContain("find-call-sites");
+
+      const uses = (params: string) =>
+        sites(`name=save,file_path=lib.ts,${params}`, "find-symbol-references");
+      expect(uses("path_prefix=chain").lines).toEqual([]);
+      expect(uses("path_prefix=app").lines).toEqual([1, 3, 4, 5]);
+      expect(uses("row_limit=1").lines).toEqual([1]);
+      expect(uses("row_limit=1").messages).toContain(
+        "find-symbol-references shows 1 of 4 rows.",
+      );
+    },
+    LIMIT_MS,
+  );
+
+  it(
     "records calls on the result of a call",
     () => {
       expect(
