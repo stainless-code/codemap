@@ -66,7 +66,10 @@ const CASES: Record<
   "an argument": [`${X}use(x);`, EVERY_VALUE],
   "a spread": [`${X}use({ ...x });`, EVERY_VALUE],
   "another name": [`${X}const y = x;`, EVERY_VALUE],
-  "a cast": [`${X}use((x as any).a);`, EVERY_VALUE],
+  "a cast": [`${X}use((x as any).a);`, only("a")],
+  "a non-null assertion": [`${X}use(x!.a);`, only("a")],
+  "a value on the next line": [`${X}use(x\n  .a);`, only("a")],
+  "a member of what a call returns": [`${X}use(f(x).a);`, EVERY_VALUE],
   "a member and the whole": [`${X}use(x.a ?? x);`, EVERY_VALUE],
   typeof: [`${X}let v: typeof x;`, EVERY_VALUE],
   "keyof typeof": [`${X}type K = keyof typeof x;`, EVERY_VALUE],
@@ -259,6 +262,27 @@ busy();`,
     ).toBeUndefined();
   });
 
+  it("counts each export once, at its first place", () => {
+    const many = createProject({
+      ...Object.fromEntries(
+        ["a", "b", "c", "d", "e"].map((name) => [
+          `${name}.ts`,
+          `export const ${name}1 = 1;\nexport const ${name}2 = 2;`,
+        ]),
+      ),
+      "barrel.ts": 'export * from "./a";\nexport * from "./b";',
+      "main.ts": ["barrel", "a", "b", "c", "d", "e"]
+        .map((name) => `import * as ${name} from "./${name}";\nuse(${name});`)
+        .join("\n"),
+    });
+    expect(many("--recipe", "unimported-exports").notice).toBe(
+      say(
+        "10 exports are",
+        "barrel.ts (4) in main.ts:2, c.ts (2) in main.ts:8, d.ts (2) in main.ts:10 and 2 in 1 more module",
+      ),
+    );
+  });
+
   it("counts only functions without a call for the list of functions", () => {
     expect(noticeOf("exported-functions-without-callers")).toBe(
       say("1 function is", "ui/passed.ts (1) in ui/main.ts:4"),
@@ -376,5 +400,112 @@ describe("a gate on unimported-exports", () => {
     const { status, rows } = gate();
     expect(status).toBe("fail");
     expect(rows.map((row: Row) => row["name"])).toEqual(["a", "kept"]);
+  });
+});
+
+describe("a module object through two barrels", () => {
+  const TO_OBJECT: Record<string, (from: string) => string> = {
+    "export * as": (from) => `export * as ns from "./${from}";`,
+    "export { ns }": (from) =>
+      `import * as ns from "./${from}";\nexport { ns };`,
+    "export { a as ns }": (from) =>
+      `import * as a from "./${from}";\nexport { a as ns };`,
+  };
+  const TO_NAMES: Record<string, (from: string) => string> = {
+    "export *": (from) => `export * from "./${from}";`,
+    "export { ns } from": (from) => `export { ns } from "./${from}";`,
+  };
+  const MIXES = Object.entries(TO_OBJECT).flatMap(([first, inner]) => [
+    ...Object.entries(TO_OBJECT).map(
+      ([second, outer]) =>
+        [`${second} behind ${first}`, inner, outer, "ns.ns"] as const,
+    ),
+    ...Object.entries(TO_NAMES).map(
+      ([second, outer]) =>
+        [`${second} behind ${first}`, inner, outer, "ns"] as const,
+    ),
+  ]);
+  const root = realpathSync(makeDir("codemap-two-barrels-"));
+  initGitRepository(root);
+  commitProjectFiles(
+    root,
+    "base",
+    Object.fromEntries(
+      MIXES.flatMap(([, inner, outer, object], i) =>
+        Object.entries({
+          "lib.ts": `export function target${i}() {}\nexport function spare() {}`,
+          "b1.ts": inner("lib"),
+          "b2.ts": outer("b1"),
+          "c.ts": `import { ns } from "./b2";\n${object}.target${i}();`,
+          "d.ts": `import * as all from "./b2";\nuse(all.${object}.target${i});`,
+        }).map(([file, text]) => [`${i}/${file}`, `${text}\n`]),
+      ),
+    ),
+  );
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, [CLI, "--root", root, ...args], {
+      encoding: "utf8",
+    }).stdout;
+  const cases = MIXES.map(([name], i) => [name, i] as const);
+  const rowsOf = (recipe: string) =>
+    JSON.parse(
+      run("query", "--json", "--recipe", recipe, "--params", "row_limit=-1"),
+    ) as Row[];
+  const unused = [
+    "unimported-exports",
+    "exported-functions-without-callers",
+  ].map(rowsOf);
+
+  it.each(cases)("%s: the recipes list only the rest", (_name, i) => {
+    for (const rows of unused) {
+      const inLib = rows.filter((row) => row["file_path"] === `${i}/lib.ts`);
+      expect(inLib.map((row) => row["name"])).toEqual(["spare"]);
+    }
+  });
+
+  it.each(cases)("%s: impact names the uses", (_name, i) => {
+    const answer = JSON.parse(run("impact", `target${i}`, "--json"));
+    const placesIn = (rows: Row[]) =>
+      rows.map((row) => `${row["file_path"]}:${row["line_start"]}`);
+    expect(placesIn(answer.possible_calls.places)).toEqual([`${i}/c.ts:2`]);
+    expect(placesIn(answer.matches)).toEqual([`${i}/d.ts:2`]);
+  });
+
+  it("codemap changes knows the uses, and when the last one is gone", () => {
+    const changed = (files: (i: number) => Record<string, string>) => {
+      writeProjectFiles(
+        root,
+        Object.assign({}, ...MIXES.map((_mix, i) => files(i))),
+      );
+      return JSON.parse(run("changes", "--json", "--limit", "100"));
+    };
+    const edited = changed((i) => ({
+      [`${i}/lib.ts`]: `export function target${i}() {\n  return 1;\n}\nexport function spare() {}\n`,
+    }));
+    const uses = (edited.list as Row[]).map((row) => [
+      row["name"],
+      (row["used_in"] as { places: unknown }).places,
+    ]);
+    expect(Object.fromEntries(uses)).toEqual(
+      Object.fromEntries(
+        MIXES.map((_mix, i) => [
+          `target${i}`,
+          [
+            { file_path: `${i}/c.ts`, line_start: 2 },
+            { file_path: `${i}/d.ts`, line_start: 2 },
+          ],
+        ]),
+      ),
+    );
+    const removed = changed((i) => ({
+      [`${i}/lib.ts`]: `export function target${i}() {}\nexport function spare() {}\n`,
+      [`${i}/c.ts`]: "",
+      [`${i}/d.ts`]: "",
+    }));
+    const lost = (removed.lost_last_use as Row[]).map((row) => row["name"]);
+    expect(lost).toEqual(
+      expect.arrayContaining(MIXES.map((_mix, i) => `target${i}`)),
+    );
+    expect(lost).not.toContain("spare");
   });
 });

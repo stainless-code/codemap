@@ -47,12 +47,12 @@ const IS_MOCK_SQL = `EXISTS (
       AND c.column_end + length('(import(') = d.column_start
   )`;
 
-export const NAMESPACES_SQL = `own_namespaces(file_path, name, module) AS (
-  SELECT file_path, name, re_export_resolved_path
+export const NAMESPACES_SQL = `own_namespaces(file_path, name, local_name, module) AS (
+  SELECT file_path, name, name, re_export_resolved_path
   FROM exports
   WHERE is_re_export = 1 AND re_export_imported_name IS NULL AND name != '*'
   UNION
-  SELECT e.file_path, e.name, i.resolved_path
+  SELECT e.file_path, e.name, s.local_name, i.resolved_path
   FROM import_specifiers s
   CROSS JOIN imports i ON i.id = s.import_id AND i.resolved_path IS NOT NULL
   CROSS JOIN exports e ON e.file_path = s.file_path AND e.is_re_export = 0
@@ -60,11 +60,12 @@ export const NAMESPACES_SQL = `own_namespaces(file_path, name, module) AS (
   WHERE s.kind = 'namespace'
 ),
 namespaces(file_path, name, module) AS MATERIALIZED (
-  SELECT * FROM own_namespaces
+  SELECT file_path, name, module FROM own_namespaces
   UNION
   SELECT r.from_file, r.from_name, n.module
   FROM own_namespaces n
-  CROSS JOIN re_export_chains r ON r.to_file = n.file_path AND r.to_name = n.name
+  CROSS JOIN re_export_chains r ON r.to_file = n.file_path
+    AND r.to_name IN (n.name, n.local_name)
   UNION
   SELECT from_file, from_name, to_file
   FROM re_export_chains
@@ -407,7 +408,8 @@ function findUses<Item extends { space: Space | null }>(
           .filter((item) => item.space === null || item.space === space)
           .map((item) => ({ item, ...named }));
       uses.push(...at(names.ends, { ...place, id, is_closing_tag }));
-      if (object.taken_members !== null) {
+      const member = members.get(object.id);
+      if (member === undefined && object.taken_members !== null) {
         for (const name of JSON.parse(object.taken_members) as string[]) {
           const taken = names.member(name);
           uses.push(...at(taken?.ends ?? [], place));
@@ -415,7 +417,6 @@ function findUses<Item extends { space: Space | null }>(
         }
         return [];
       }
-      const member = members.get(object.id);
       if (member === undefined) {
         unclear.push(...at(names.below, place));
         return [];
