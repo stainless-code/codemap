@@ -64,6 +64,13 @@ export const REMOVED_TABLE_HINTS: ReadonlyMap<string, string> = new Map([
   ],
 ]);
 
+export const REMOVED_COLUMN_HINTS: ReadonlyMap<string, string> = new Map([
+  [
+    "type_name",
+    `\`symbols.value_type\` has the type as JSON. What \`type_name = 'Repo'\` found, \`value_type IN ('"Repo"', '["Repo","new"]')\` finds`,
+  ],
+]);
+
 export const REMOVED_SETTING_REASONS: ReadonlyMap<string, string> = new Map([
   [
     "fts5",

@@ -37,6 +37,12 @@ const cases = [
     built: true,
   },
   {
+    name: "removed column",
+    sql: "SELECT s.type_name FROM symbols s",
+    hint: `value_type IN ('"Repo"', '["Repo","new"]')`,
+    built: true,
+  },
+  {
     name: "unknown column in a schema-qualified table",
     sql: "SELECT paht FROM main.files",
     hint: "path",
