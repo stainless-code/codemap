@@ -119,6 +119,7 @@ export function resolveAffectedChangedPaths(opts: {
   root: string;
   paths?: string[] | undefined;
   changedSince?: string | undefined;
+  stateDir?: string | undefined;
   errorStyle?: "cli" | "agent";
 }): { ok: true; paths: string[] } | { ok: false; error: string } {
   if (opts.paths !== undefined) {
@@ -130,6 +131,7 @@ export function resolveAffectedChangedPaths(opts: {
   const ref = opts.changedSince ?? "HEAD";
   const result = getFilesChangedSince(ref, opts.root, undefined, {
     renamesAsChanges: true,
+    stateDir: opts.stateDir,
   });
   if (!result.ok) {
     return {

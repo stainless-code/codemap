@@ -80,7 +80,7 @@ For files in these places, use `entryFiles`:
 Other limits:
 
 - `files` and `include` of a tsconfig or a `package.json`, and the patterns of linters and test tools, say what is checked or published, not what is used. Patterns there don't count, but a file that is named does.
-- A string that names a folder and means the `index` file in it, such as `@site/src/components/Home`. An import of the folder is known.
+- A string that names a folder and means the `index` file in it, such as `@site/src/components/Home`. An import of the folder is known, also through an alias that codemap can't follow when the path has two slashes or more.
 - A script that people start by hand is listed when only a comment or nothing names it.
 - Names count only as they are written: not with spaces, in other capital letters, through a linked folder, or with an alias that fits two files.
 - A file that shares its name with a used file can stay out of the list because a text means the other one.

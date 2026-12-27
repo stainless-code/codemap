@@ -321,18 +321,19 @@ describe("what counts as a change", () => {
     );
   });
 
-  it("doesn't count its state folder, nor that of a project below the root", async () => {
+  it("counts the config and recipes in a state folder, not what codemap writes there", async () => {
     const facts = await change(
       { "app/.codemap/config.json": "{}\n", "a.ts": "export const a = 1;\n" },
       {
         "app/.codemap/config.json": '{"autoIndex":true}\n',
         "app/.codemap/recipes/one.sql": "SELECT 1\n",
         ".codemap/recipes/one.sql": "SELECT 1\n",
-        ".codemap/notes.md": "own\n",
+        "app/.codemap/.gitignore": "index.db\n",
+        "app/.codemap/errors.log": "x\n",
         "a.ts": "export const a = 2;\n",
       },
     );
-    expect(facts.files.changed).toBe(1);
+    expect(facts.files.changed).toBe(4);
   });
 
   it("follows a renamed file, not its copy in the cache of a project below the root", async () => {

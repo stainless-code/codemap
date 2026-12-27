@@ -1,5 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, posix, resolve } from "node:path";
+
+import { toProjectPath } from "../repo-paths";
 
 export const STATE_DIR_DEFAULT = ".codemap";
 
@@ -48,21 +50,17 @@ export const STATE_GITIGNORE_BODY = `# Managed by codemap — overwritten on nex
 ${STATE_GENERATED_FILES.join("\n")}
 `;
 
-const NAMES_IN_STATE_DIR = [
-  STATE_GITIGNORE_NAME,
-  ...STATE_CONFIG_BASENAMES,
-  ...STATE_GENERATED_FILES,
-  "recipes/",
-  "version",
-];
-
-export function isStateOfNestedProject(path: string): boolean {
-  const [, ...inside] = `/${path}`.split(`/${STATE_DIR_DEFAULT}/`);
-  return inside.some((rest) =>
-    NAMES_IN_STATE_DIR.some((name) =>
-      name.endsWith("/") ? rest.startsWith(name) : rest === name,
-    ),
-  );
+export function createWrittenByCodemapCheck(
+  root: string,
+  stateDir: string,
+): (path: string) => boolean {
+  const folder = toProjectPath(root, stateDir);
+  const names = [...STATE_GENERATED_FILES, STATE_GITIGNORE_NAME];
+  const here = names.map((name) => `/${posix.join(folder, name)}`);
+  const below = names.map((name) => `/${STATE_DIR_DEFAULT}/${name}`);
+  return (path) =>
+    here.some((own) => `/${path}`.startsWith(own)) ||
+    below.some((own) => `/${path}`.includes(own));
 }
 
 export interface EnsureStateGitignoreResult {
