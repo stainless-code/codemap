@@ -21,20 +21,20 @@ Query:
   codemap recipes [<term>] [--json]   # browse or search recipes
   codemap query batch [--stdin | --file <path>] [--summary | --no-summary] [--changed-since <ref>] [--group-by <mode>] [--compact]
 
-Outcome aliases (thin wrappers around \`query --recipe <id>\`; pass-through flags):
+Short names for some recipes (they take the flags of query):
   codemap no-callers        # query --recipe exported-functions-without-callers
   codemap deprecated        # query --recipe deprecated-symbols
   codemap boundaries        # query --recipe rule-violations --params kind=boundary
   codemap most-imported     # query --recipe fan-in
   codemap least-covered     # query --recipe exports-by-coverage
 
-Context (project snapshot envelope for any agent):
+Context (an overview of the project as JSON, for agents):
   codemap context [--compact] [--for "<intent>"] [--include-snippets]
 
 Facts about a change (what it touches, who uses that, size, tests):
   codemap ${CHANGE_FACTS} [--base <ref>] [--limit N] [--json]
 
-Verify (check citations against a decision surface and the current index):
+Verify (check that rows cited from \`query --surface <file>\` are still true):
   codemap verify --surface <file> --cite <signal_id> | --doc <path> [--json]
 
 Gates (evaluate configured SQL and recipe thresholds; refreshes the index like query):
@@ -66,20 +66,20 @@ Text search (every place in the real files, with the function around it):
 
 Targeted reads (precise lookup by symbol name):
   codemap show <name> [--kind <k>] [--in <path>] [--source] [--json]   # file:line + signature, or the code too
-  codemap file <path> [--compact]                                      # per-file roll-up (MCP codemap://files twin)
-  codemap schema [--compact]                                           # index DDL (MCP codemap://schema twin)
+  codemap file <path> [--compact]                                      # symbols, imports, exports and coverage of one file
+  codemap schema [--compact]                                           # tables and columns of the index
 
-Graph composers (MCP trace / explore twins):
+How functions are connected (with their code):
   codemap trace --from <sym> --to <sym> [--max-depth N] [--via <b>] [--budget-chars N] [--compact]
   codemap explore <name>... [--in <path>] [--depth N] [--kind <k>] [--budget-chars N] [--compact]
 
-Impact analysis (graph walk for refactor blast-radius):
+Impact (who calls a function or imports a file, and what it calls or imports itself):
   codemap impact <target> [--in <path>] [--direction up|down|both] [--depth N] [--via <b>] [--limit N] [--skip-via-base] [--summary] [--json]
 
-Affected tests (reverse dep walk → test files to run):
+Affected tests (the test files that import what changed):
   codemap affected [--stdin] [--changed-since <ref>] [--json] [<path>...]
 
-Apply (substrate-shaped fix executor; diff-json row contract):
+Apply (write the edits of a recipe, or your own, to the files):
   codemap apply <recipe-id> [--params k=v[,k=v]] [--dry-run] [--yes] [--json]
   codemap apply --rows -|<file.json>
   codemap rename <old> <new> [--define-in <file_path> [--define-line <n>]] [--in-file <prefix>] [--kind <k>] [apply flags...]   # or: rename --params old=…,new=… — alias → apply rename-preview
@@ -106,6 +106,7 @@ Options:
   --with-churn-lines
                   Count added and removed lines per file in Git's history
                   (until churn.lines changes in the config)
+  --with-clones   Look for copied code (until clones changes in the config)
   --help, -h      Show this help
 `);
 }

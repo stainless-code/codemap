@@ -218,8 +218,8 @@ export function printRenameAliasHelp(): void {
   codemap rename <old> <new> [--define-in <file_path> [--define-line <n>]] [--in-file <prefix>] [--kind <k>] [apply flags...]
   codemap rename --params old=<old>,new=<new>[,define_in=<file_path>] [apply flags...]
 
-Alias for \`codemap apply rename-preview\` — homonym-safe renames pass \`--define-in\`
-to anchor the file where the symbol is defined; when that file has several definitions
+Alias for \`codemap apply rename-preview\` — with \`--define-in\` you say
+which file defines the symbol; when that file has several definitions
 of the name, the rename stops and lists them, and \`--define-line\` picks one.
 \`--in-file\` only narrows output row paths.
 

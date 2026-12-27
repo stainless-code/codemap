@@ -15,7 +15,7 @@ interface ContextOpts {
 export function printContextCmdHelp(): void {
   console.log(`Usage: codemap context [--compact] [--for "<intent>"] [--include-snippets] [--no-codebase-map]
 
-Emit a JSON envelope describing the current index — project metadata, a
+Print an overview of the project and its index as JSON: project metadata, a
 sample of markers, session-start shortcuts (start_here, with the top files by
 fan-in), map_id / codebase_map routing card, and the recipe catalog (bundled +
 project-local). Designed for agents and editors that want a single-command

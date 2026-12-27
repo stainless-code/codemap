@@ -55,13 +55,13 @@ Flags:
                        their evidence no longer matches the index.
   --dry-run            Phase-1 validate only.
   --yes                Skip TTY confirmation (required for non-TTY).
-  --json               Structured envelope on stdout.
+  --json               Print the result as JSON.
   --help, -h           This help.
 
 With a recipe only:
   --params k=v[,k=v]   Parametrised recipes.
   --force              Bypass auto_fixable and apply.autoApplyRecipes gates.
-  --until-empty        Fixpoint loop: apply → reindex → repeat.
+  --until-empty        Apply, index again and repeat until no edits are left.
   --max-passes N       Cap for --until-empty (default 10).
   --commit "<msg>"     git add touched files + commit after clean apply.
                        Refuses when a touched file has uncommitted changes.

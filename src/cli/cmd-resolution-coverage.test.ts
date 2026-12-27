@@ -112,7 +112,7 @@ describe("CLI resolution coverage — unresolvable fixture", () => {
 
   it("trace warns when the call path is empty", async () => {
     const r = await runCli(
-      ["trace", "--from", "isolatedFn", "--to", "missingFn", "--compact"],
+      ["trace", "--from", "isolatedFn", "--to", "entry", "--compact"],
       { env: envFor(brokenRoot) },
     );
     expect(r.exitCode).toBe(0);
@@ -170,7 +170,7 @@ describe("CLI resolution coverage — healthy fixture", () => {
     ).toBeUndefined();
 
     const trace = await runCli(
-      ["trace", "--from", "isolatedFn", "--to", "missingFn", "--compact"],
+      ["trace", "--from", "isolatedFn", "--to", "entry", "--compact"],
       { env: envFor(healthyRoot) },
     );
     expect(trace.exitCode).toBe(0);

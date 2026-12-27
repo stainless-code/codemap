@@ -964,8 +964,8 @@ Flags:
                           --print-plan, or --print-sql.
   --json                  Alias for --format json. Default success shape: JSON
                           array of row objects (or {"count": N} with --summary,
-                          {group_by, groups} with --group-by, baseline diff
-                          envelope with --baseline). On error, prints
+                          {group_by, groups} with --group-by, the diff as an
+                          object with --baseline). On error, prints
                           {"error":"<message>"} to stdout. The actions of a
                           recipe come once: for the array as one stderr line
                           that starts with "@codemap/actions", for a --group-by
@@ -981,12 +981,14 @@ Flags:
                             mermaid      Mermaid flowchart from rows shaped as {from, to, label?, kind?}.
                             diff         Unified diff from rows shaped as {file_path, line_start,
                                          before_pattern, after_pattern}.
-                            diff-json    Structured diff envelope for agents.
+                            diff-json    The same edits as JSON, for agents.
                             codeclimate  GitLab Code Quality JSON array (severity minor; stable fingerprints).
                             badge        One line with the number of rows: codemap: N found,
                                          or codemap: not measured (say, no coverage is loaded).
                           Formatted outputs require a flat row list — incompatible with --summary,
                           --group-by, --save-baseline, --baseline (parser rejects at parse time).
+  --ci                    For CI: --format sarif, and exit code 1 when there are rows or when Codemap
+                          doesn't have what the query needs. Not with --json or another --format.
   --badge-style <style>   With --format badge only: markdown (default) or json (for a shields.io endpoint
                           badge, plus count: N, or null when not measured).
                           Agents triage via query JSON rows — badge is presentation for README / CI paste.

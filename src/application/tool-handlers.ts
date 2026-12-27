@@ -196,10 +196,18 @@ async function withFreshLookup(
   scope?: PreparedQueryScope,
   needsChurn?: boolean,
 ): Promise<PreparedToolResult> {
+  const answerOrNameError = (): ToolResult => {
+    try {
+      return answer();
+    } catch (error) {
+      if (error instanceof ImpactScopeError) return indexReadErr(error);
+      throw error;
+    }
+  };
   try {
     return await readFreshLookup(
       tool,
-      withFreshness(answer),
+      withFreshness(answerOrNameError),
       scope,
       needsChurn,
     );
@@ -1802,6 +1810,7 @@ export function handleTrace(
       root,
       from: args.from,
       to: args.to,
+      maxDepth: args.max_depth,
       via: args.via,
       path: pathResult.rows,
       budgetChars: args.budget_chars,

@@ -173,7 +173,7 @@ describe("MCP resolution coverage — unresolvable fixture", () => {
       const trace = readJson(
         await client.callTool({
           name: "trace",
-          arguments: { from: "isolatedFn", to: "missingFn" },
+          arguments: { from: "isolatedFn", to: "entry" },
         }),
       );
       expect(trace.path).toEqual([]);

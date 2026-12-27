@@ -444,16 +444,12 @@ describe("the other walks over callers", () => {
     expect(note).toBe(
       "`main` reaches `archive` only through a call of an interface or a base class, which trace doesn't follow. impact for `archive` with direction up does, and marks these callers with `via_base`.",
     );
-    for (const [from, to] of [
-      ["run", "archive"],
-      ["shutDown", "archive"],
-      ["nothing", "archive"],
-      ["main", "nothing"],
-    ] as const) {
-      expect(await trace(from, to)).not.toHaveProperty("note");
-    }
+    expect(await trace("run", "archive")).not.toHaveProperty("note");
+    const unconnected = await trace("shutDown", "archive");
+    expect(unconnected.note).toStartWith("Codemap found no path");
     const cut = await trace("behindDirect", "step", "--max-depth", "1");
     expect(cut.path).toEqual([]);
-    expect(cut).not.toHaveProperty("note");
+    expect((await trace("behindDirect", "step")).path).toHaveLength(2);
+    expect(cut.note).toEndWith("Try `max_depth` 2.");
   });
 });
