@@ -4,6 +4,7 @@ import { join, posix, relative } from "node:path";
 import type { DiskAnswers } from "./disk-answers";
 import {
   entryOf,
+  exportedFiles,
   isDeclarationFile,
   isInBuildFolder,
   isInFolder,
@@ -25,6 +26,8 @@ const FORMAT_FOLDERS: ReadonlySet<string> = new Set([
   "prod",
 ]);
 
+export type SourceFinder = ReturnType<typeof createSourceFinder>;
+
 export function createSourceFinder(
   root: string,
   tsconfigs: () => TsconfigReader,
@@ -43,37 +46,57 @@ export function createSourceFinder(
     return [];
   }
 
+  const compiledNames = ({ directory }: OwnPackage, path: string): string[] =>
+    tsconfigs()
+      .sourcesOf(join(root, directory), join(root, withoutExtension(path)))
+      .map((source) => relative(root, source).replaceAll("\\", "/"))
+      .filter((source) => !source.startsWith(".."));
+
   function compiledFrom(
-    { directory }: OwnPackage,
+    ownPackage: OwnPackage,
     path: string,
   ): readonly string[] {
-    return answers.get(`compiled\0${directory}\0${path}`, () =>
-      filesNamed(
-        tsconfigs()
-          .sourcesOf(join(root, directory), join(root, withoutExtension(path)))
-          .map((source) => relative(root, source).replaceAll("\\", "/"))
-          .filter((source) => !source.startsWith("..")),
-      ),
+    return answers.get(`compiled\0${ownPackage.directory}\0${path}`, () =>
+      filesNamed(compiledNames(ownPackage, path)),
     );
   }
 
-  function sameNamed(ownPackage: OwnPackage, path: string): string[] {
+  function sameNames(ownPackage: OwnPackage, path: string): string[] {
     const { directory } = ownPackage;
     const segments = posix.relative(directory, withoutExtension(path));
     const [first = "", ...rest] = segments.split("/");
     if (first === ".." || first === "src" || rest.length === 0) return [];
-    const isBuild = isInBuildFolder(ownPackage, path);
-    if (!isBuild && isFile(path)) return [];
     const names = [rest];
     if (rest.length > 1 && FORMAT_FOLDERS.has(rest[0]!)) {
       names.push(rest.slice(1));
     }
-    return filesNamed(
-      names.flatMap((name) => [
-        posix.join(directory, "src", ...name),
-        ...(isBuild ? [posix.join(directory, ...name)] : []),
-      ]),
-    );
+    const isBuild = isInBuildFolder(ownPackage, path);
+    return names.flatMap((name) => [
+      posix.join(directory, "src", ...name),
+      ...(isBuild ? [posix.join(directory, ...name)] : []),
+    ]);
+  }
+
+  const sameNamed = (ownPackage: OwnPackage, path: string): string[] =>
+    !isInBuildFolder(ownPackage, path) && isFile(path)
+      ? []
+      : filesNamed(sameNames(ownPackage, path));
+
+  function placesOf(ownPackage: OwnPackage, subpath: string): string[] {
+    const { directory, exports, main, module, types } = ownPackage;
+    const { entry, rest } = exports
+      ? entryOf(exports, subpath)
+      : {
+          entry: subpath === "." ? [main, module, types, "."] : subpath,
+          rest: "",
+        };
+    return exportedFiles(entry)
+      .map((file) => posix.join(directory, file.replaceAll("*", rest)))
+      .flatMap((path) => [
+        path,
+        ...compiledNames(ownPackage, path),
+        ...sameNames(ownPackage, path),
+      ]);
   }
 
   function isBuilt(ownPackage: OwnPackage, path: string): boolean {
@@ -124,7 +147,7 @@ export function createSourceFinder(
     return onlyOne(found);
   }
 
-  return { isBuilt, sourceOf };
+  return { isBuilt, sourceOf, placesOf };
 }
 
 function withoutExtension(path: string): string {

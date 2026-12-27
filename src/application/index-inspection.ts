@@ -149,6 +149,7 @@ function inspectChanges(
   const isBehind =
     isMoved ||
     haveFilesChanged(changes) ||
+    haveImportFoldersChanged(changes) ||
     isConfiguredAnew(db, config) ||
     previous.boundaries !== current.boundaries ||
     previous.rules !== current.rules ||
@@ -174,6 +175,10 @@ function haveFilesChanged({ changed, deleted }: ChangedFiles): boolean {
   return changed.length > 0 || deleted.length > 0;
 }
 
+function haveImportFoldersChanged({ importFolders }: ChangedFiles): boolean {
+  return importFolders !== undefined && importFolders.changed.size > 0;
+}
+
 export type PlanIndexFreshness = "current" | "inputs-only" | "stale";
 
 export function inspectPlanIndex(
@@ -188,7 +193,9 @@ export function inspectPlanIndex(
     const check = inspectChanges(db, usable, listedAt, tree);
     if (check.mode === undefined) return "current";
     const { snapshot } = check;
-    return snapshot === undefined || haveFilesChanged(snapshot.changes)
+    return snapshot === undefined ||
+      haveFilesChanged(snapshot.changes) ||
+      haveImportFoldersChanged(snapshot.changes)
       ? "stale"
       : "inputs-only";
   } catch {

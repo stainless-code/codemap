@@ -7,6 +7,7 @@ import type { ImportKind, ImportRow, DependencyRow } from "./db";
 import { DiskAnswers } from "./disk-answers";
 import { createDiskSpelling } from "./disk-spelling";
 import type { DiskSpelling } from "./disk-spelling";
+import { createImportFolderFinder } from "./import-places";
 import { oxcResolver } from "./lazy-packages";
 import {
   createOwnPackages,
@@ -59,18 +60,39 @@ const DECLARATION_OPTIONS = {
   modules: [],
 };
 
+export function isFirstChoice(
+  kind: ImporterKind,
+  place: string,
+  found: string | null,
+): boolean {
+  const extension = extname(place);
+  const [first] = EXTENSION_ALIAS[kind][extension] ?? [];
+  return first === undefined
+    ? found === place || found === `${place}.ts`
+    : found === place.slice(0, -extension.length) + first;
+}
+
 const JS_IMPORTER_EXTENSIONS = new Set([".js", ".jsx", ".mjs", ".cjs"]);
 
 export function isStylesheet(filePath: string): boolean {
   return extname(filePath).toLowerCase() === ".css";
 }
 
-function isCssFileSpecifier(source: string): boolean {
+export function isCssFileSpecifier(source: string): boolean {
   return /^(?:\.\.?\/|[^@/#~:][^:]*\.css(?:[?#]|$))/i.test(source);
 }
 
-function isPackageSpecifier(source: string): boolean {
+export function isDependencyPath(path: string): boolean {
+  return /(?:^|\/)node_modules\//.test(path);
+}
+
+export function isPackageSpecifier(source: string): boolean {
   return /^(?:@[^/]+\/)?[^./#@:][^/:]*(?:\/|$)/.test(source);
+}
+
+export function withoutQuery(specifier: string): string {
+  // `./icon.svg?raw` and `./worker?worker` use the file before the `?`.
+  return specifier.replace(/\?.*$/, "");
 }
 
 export function importerKind(absoluteFilePath: string): ImporterKind {
@@ -113,6 +135,7 @@ const unconfiguredModuleResolver: ModuleResolver = {
   resolveModuleSpecifier: unconfiguredResolver,
   conditionsFor: unconfiguredResolver,
   createLocalModuleResolver: unconfiguredResolver,
+  createImportFolders: unconfiguredResolver,
   refreshModuleResolution: () => {},
   syncResolverInputs: () => {},
   keepAnswers: () => () => {},
@@ -194,23 +217,25 @@ export function createModuleResolver(
   const tsconfigReader = (): TsconfigReader =>
     (tsconfigs ??= createTsconfigReader(tsconfigPath, remapPrefixes));
   const answers = new DiskAnswers();
-  const { isBuilt, sourceOf } = createSourceFinder(
+  const { isBuilt, sourceOf, placesOf } = createSourceFinder(
     root,
     tsconfigReader,
     answers,
   );
   let installChanges = 0;
 
+  const ownPackageReader = (): OwnPackages =>
+    (ownPackages ??= createOwnPackages(root, answers, () => installChanges++));
+
   function ownPackageOf(file: string, source: string): OwnPackage | undefined {
     if (!isPackageSpecifier(source)) return undefined;
     const path = projectRelativePathFromResolved(root, file);
     if (path === null) return undefined;
-    ownPackages ??= createOwnPackages(root, answers, () => installChanges++);
-    return ownPackages.packageOfImport(path, source);
+    return ownPackageReader().packageOfImport(path, source);
   }
 
   function spell(path: string): string {
-    if (/(?:^|\/)node_modules\//.test(path)) return path;
+    if (isDependencyPath(path)) return path;
     diskSpelling ??= { spell: createDiskSpelling(root) };
     return diskSpelling.spell?.(path) ?? path;
   }
@@ -335,8 +360,7 @@ export function createModuleResolver(
       specifier: string,
       importKind: ImportKind = "import",
     ): string | null => {
-      // `./icon.svg?raw` and `./worker?worker` use the file before the `?`.
-      const source = specifier.replace(/\?.*$/, "");
+      const source = withoutQuery(specifier);
       const query = {
         file,
         importKind,
@@ -454,9 +478,15 @@ export function createModuleResolver(
     };
   }
 
+  const createImportFolders = () =>
+    createImportFolderFinder(root, tsconfigReader(), ownPackageReader(), {
+      placesOf,
+    });
+
   return {
     resolveImports,
     resolveModuleSpecifier,
+    createImportFolders,
     conditionsFor,
     refreshModuleResolution,
     syncResolverInputs,

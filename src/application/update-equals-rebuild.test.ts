@@ -1,8 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 
 import { resolveCodemapConfig } from "../config";
+import { NEAREST_TSCONFIG } from "../constants";
 import type { CodemapDatabase } from "../db";
 import { configureResolver } from "../resolver";
 import { initCodemap } from "../runtime";
@@ -152,6 +159,117 @@ describe("an updated index", () => {
     120_000,
   );
 });
+
+describe.each(["files", "incremental"] as const)(
+  "a file outside the index that comes and goes, with an update of mode %s,",
+  (mode) => {
+    beforeEach(() => configureResolver(root, NEAREST_TSCONFIG));
+    const at = (path: string) => join(root, path);
+    const remove = (path: string) => () =>
+      rmSync(at(path), { recursive: true });
+    const add =
+      (path: string, text = "export const g = 1;") =>
+      () =>
+        write(path, text);
+    const TSCONFIG = JSON.stringify({
+      compilerOptions: { paths: { "@/*": ["./dist/*", "./stubs/*"] } },
+    });
+
+    it.each<[string, Record<string, string>, ...[() => void, string | null][]]>(
+      [
+        [
+          "./x.scss",
+          {},
+          [add("src/x.scss", "a {}"), "src/x.scss"],
+          [remove("src/x.scss"), null],
+        ],
+        [
+          "./dist/g",
+          {},
+          [add("src/dist/g.ts"), "src/dist/g.ts"],
+          [remove("src/dist"), null],
+          [add("src/dist/g/index.ts"), "src/dist/g/index.ts"],
+          [add("src/dist/g.js"), "src/dist/g.js"],
+        ],
+        [
+          "./linked/g",
+          {},
+          [add("dist/g.ts"), null],
+          [
+            () => symlinkSync(at("dist"), at("src/linked"), "junction"),
+            "dist/g.ts",
+          ],
+          [remove("dist/g.ts"), null],
+        ],
+        [
+          "@/g",
+          { "tsconfig.json": TSCONFIG, "stubs/g.ts": "export const g = 0;" },
+          [add("dist/g.ts"), "dist/g.ts"],
+          [remove("dist"), "stubs/g.ts"],
+        ],
+        [
+          "@own/ui/g",
+          {
+            "package.json": '{"private":true,"workspaces":["own/*"]}',
+            "own/ui/package.json":
+              '{"name":"@own/ui","exports":{"./*":"./dist/*.js"}}',
+          },
+          [add("own/ui/dist/g.js"), "own/ui/dist/g.js"],
+          [remove("own/ui/dist"), null],
+        ],
+        [
+          "#g",
+          { "package.json": '{"name":"app","imports":{"#g":"./dist/g.js"}}' },
+          [add("dist/g.js"), "dist/g.js"],
+          [remove("dist"), null],
+        ],
+        [
+          "later",
+          {},
+          [
+            () => {
+              install("later", {});
+              write("node_modules/later/index.js", "");
+            },
+            "node_modules/later/index.js",
+          ],
+          [remove("node_modules/later"), null],
+        ],
+      ],
+    )("moves the import of %s", async (source, files, ...steps) => {
+      const run = () =>
+        runCodemapIndex(updated, { mode, files: [], quiet: true });
+      const use = { "src/use.ts": `import { g } from "${source}";\ng;` };
+      for (const [path, text] of Object.entries({ ...files, ...use })) {
+        write(path, text);
+      }
+      await update([...Object.keys(files), ...Object.keys(use)]);
+      for (const [go, target] of steps) {
+        go();
+        await run();
+        expect(
+          updated
+            .query(
+              "SELECT resolved_path FROM imports WHERE file_path = 'src/use.ts'",
+            )
+            .get(),
+        ).toEqual({ resolved_path: target });
+        expect(await differences()).toEqual({});
+      }
+    });
+
+    it("does so for a re-export and a dynamic import, too", async () => {
+      write("src/again.ts", 'export * from "./dist/g";');
+      write("src/late.ts", 'export const late = () => import("./dist/g");');
+      await update(["src/again.ts", "src/late.ts"]);
+      for (const go of [add("src/dist/g.ts"), remove("src/dist")]) {
+        go();
+        await runCodemapIndex(updated, { mode, files: [], quiet: true });
+        expect(await differences()).toEqual({});
+      }
+    });
+  },
+);
 
 describe("the packages of an updated index", () => {
   it("get their commands from an install that changes no file", async () => {
