@@ -72,16 +72,34 @@ describe("the files", () => {
     expect(result.left_out.binary).toBe(0);
   });
 
+  test.each([true, false])(
+    "don't include it in the project's own folder either (Git: %p)",
+    (git) => {
+      const files = {
+        "errors.log": "HIT",
+        "index.db": "HIT",
+        "a.ts": "// HIT",
+      };
+      const root = project(files, { git });
+      const config = resolveCodemapConfig(root, undefined, { stateDir: root });
+      expect(searchFiles(config, { texts: ["HIT"] }).searched_files).toBe(1);
+    },
+  );
+
   test("without Git don't include installed packages", () => {
     const root = project(
       {
         "a.ts": "// HIT",
         "node_modules/x/index.js": "// HIT",
+        ".codemap/audit-cache/abc/a.ts": "// HIT",
         ".codemap/config.json": "HIT",
       },
       { git: false },
     );
-    expect(placesOf(search(root))).toEqual(["a.ts:1:3"]);
+    expect(placesOf(search(root))).toEqual([
+      "a.ts:1:3",
+      ".codemap/config.json:1:0",
+    ]);
   });
 
   test("that can't be searched are counted or named", () => {

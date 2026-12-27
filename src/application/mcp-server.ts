@@ -413,7 +413,7 @@ function registerSearchTool(server: McpServer): void {
     "search",
     withToolAnnotations("search", {
       description:
-        'Find every line that contains a text, in any file of the project, and the function each line is in. For an error message, a setting, an environment variable, a storage key, a CSS class, a comment. Reads the files as they are now, also `.env`, `.vue`, `.html`, `.md`. Not for a name: `show` finds where it is defined, `impact` who calls it. Several `texts` find the lines with any of them; `regex: true` makes them JavaScript regular expressions. `in` takes a folder, a file or a pattern such as `*.vue`. The answer is a short text, code first, with the full number in its first line; `limit: -1` shows all lines, `format: "json"` gives rows.',
+        'Find every line that contains a text, in any file of the project, and the function each line is in. For an error message, a setting, an environment variable, a storage key, a CSS class, a comment. Reads the files as they are now, also `.env`, `.vue`, `.html`, `.md`. Not for a name: `show` finds where it is defined, `impact` who calls it. Several `texts` find the lines with any of them; `regex: true` makes them JavaScript regular expressions. `in` takes a folder, a file or a pattern such as `*.vue`. The answer is a short text, code first, with the full number in its first line; `limit: -1` shows all lines, at most 10,000, `format: "json"` gives rows.',
       inputSchema: searchArgsSchema,
     }),
     async (args, { signal }) =>

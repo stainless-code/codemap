@@ -54,10 +54,10 @@ export async function searchTextInServer(
   request: SearchRequest,
   signal: AbortSignal,
 ): Promise<SearchResult> {
+  signal.throwIfAborted();
   if (running < MAX_SERVER_SEARCHES) running++;
-  else await new Promise<void>((start) => waiting.push(start));
+  else await waitForTurn(signal);
   try {
-    signal.throwIfAborted();
     return await searchInChild(
       { config, request, maxLines: MAX_SERVER_LINES },
       signal,
@@ -67,6 +67,18 @@ export async function searchTextInServer(
     if (startNext) startNext();
     else running--;
   }
+}
+
+function waitForTurn(signal: AbortSignal): Promise<void> {
+  return new Promise((start, reject) => {
+    waiting.push(start);
+    signal.addEventListener("abort", () => {
+      const place = waiting.indexOf(start);
+      if (place === -1) return;
+      waiting.splice(place, 1);
+      reject(signal.reason);
+    });
+  });
 }
 
 async function searchInChild(

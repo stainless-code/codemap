@@ -164,13 +164,14 @@ function assertAnswerFits(
   { limit, context = 0 }: SearchRequest,
   maxLines: number,
 ): void {
-  if (limit === undefined) return;
-  const hits = limit === -1 ? found : Math.min(limit, found);
+  // Without a limit, the length of the text decides, and one hit is always shown.
+  const asked = limit === -1 ? found : (limit ?? 1);
+  const hits = Math.min(asked, found);
   const lines = hits * (1 + 2 * context);
   if (lines <= maxLines) return;
-  const [asked, most] = [lines, maxLines].map((n) => n.toLocaleString("en-US"));
+  const [many, most] = [lines, maxLines].map((n) => n.toLocaleString("en-US"));
   throw new Error(
-    `${asked} lines are too many for one answer, at most ${most}. Set a lower "limit" or "context", or narrow with "in" or "only".`,
+    `${many} lines are too many for one answer, at most ${most}. Set a lower "limit" or "context", or narrow with "in" or "only".`,
   );
 }
 

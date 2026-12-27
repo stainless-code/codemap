@@ -8,7 +8,7 @@ when: Use when you look for a text, such as an error message, a setting or a CSS
 - **Use it for** an error message, an environment variable, a storage key, a CSS class, a comment, and for files without symbols: `.env`, `.vue`, `.html`, `.md`.
 - **Not for a name.** `show` finds where it is defined, `impact` who calls it, also where the call is written in another way.
 - **Several texts** find the lines with any of them. `regex: true` makes them JavaScript regular expressions, line by line.
-- **Too many lines?** The first line has the full number. Narrow with `in` (a folder, a file or a pattern such as `*.vue`) or `only` (`code`, `tests` or `other`). `limit: -1` shows all.
+- **Too many lines?** The first line has the full number. Narrow with `in` (a folder, a file or a pattern such as `*.vue`) or `only` (`code`, `tests` or `other`). `limit: -1` shows all, at most 10,000.
 - **Nothing found?** The answer says how many lines match in any case and which files weren't searched. A text that the code puts together isn't found as a whole: try a shorter part.
 - **The next step:** `impact` with the name of the function and `in` with its file.
 

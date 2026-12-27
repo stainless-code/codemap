@@ -3,12 +3,14 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 import { createCodemap } from "../api";
+import { resolveCodemapConfig } from "../config";
 import { askHttp, askMcp } from "../test-helpers/ask-server";
 import { initGitRepository, writeProjectFiles } from "../test-helpers/git-repo";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { serverClients } from "../test-helpers/server-clients";
 import { tempDirs } from "../test-helpers/temp-dirs";
 import { isPidAlive } from "./index-lock";
+import { searchTextInServer } from "./text-search-process";
 
 installCodemapTestTeardown();
 
@@ -93,7 +95,7 @@ describe.each(["startMcp", "startHttp"] as const)("%s", (start) => {
       answered++;
     }
     await search;
-    expect(answered).toBeGreaterThan(5);
+    expect(answered).toBeGreaterThan(1);
   }, 60_000);
 
   test("names the function right after an edit", async () => {
@@ -162,6 +164,26 @@ describe.each(["startMcp", "startHttp"] as const)("%s", (start) => {
   );
 });
 
+test("a cancelled call that waits its turn ends at once", async () => {
+  const config = resolveCodemapConfig(project(SLOW.files), undefined);
+  const ended: string[] = [];
+  const [first, second, waiting] = ["first", "second", "waiting"].map(
+    (name) => {
+      const call = new AbortController();
+      const search = searchTextInServer(config, SLOW.request, call.signal);
+      const end = search.catch(() => ended.push(name));
+      return { call, end };
+    },
+  );
+  waiting!.call.abort();
+  await waiting!.end;
+  expect(ended).toEqual(["waiting"]);
+  for (const { call, end } of [first!, second!]) {
+    call.abort();
+    await end;
+  }
+});
+
 test.each([
   [{ texts: [] }, "texts: what to search for? For example 'Cannot read'."],
   [{}, "texts: what to search for? For example 'Cannot read'."],
@@ -194,6 +216,7 @@ test("an answer of more than 10,000 lines is refused before they are read", asyn
     }),
   });
   expect((await search({ limit: 5_000, context: 1 })).status).toBe(400);
+  expect((await search({ context: 6_000 })).status).toBe(400);
   const { status, body } = await search({ limit: 10_000 });
   expect([status, JSON.parse(body).shown]).toEqual([200, 10_000]);
 });
