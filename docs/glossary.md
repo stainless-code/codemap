@@ -248,7 +248,7 @@ TS shape for one row of the `dependencies` table.
 
 ### `dynamic_imports` (table)
 
-One row per `import()` expression, per `vi.importActual("./x")`, `jest.requireActual("./x")` and the like outside a mock of `./x`, and per `import("./x")` in a type. `source_kind` is `literal` / `template` / `expression` / `type`; `resolved_path` filled when literal and resolvable. Resolved literals also insert a `dependencies` edge with `kind = 'dynamic'`. `in_async_fn` flags dynamic imports inside async functions. Powers `find-dynamic-imports`.
+One row per `import()` expression, per `vi.importActual("./x")`, `jest.requireActual("./x")` and the like, per `importOriginal()` in a mock, and per `import("./x")` in a type. `returned_to = 'vi.mock'` marks what a mock loads of its own module. `source_kind` is `literal` / `template` / `expression` / `type`; `resolved_path` filled when literal and resolvable. Resolved literals also insert a `dependencies` edge with `kind = 'dynamic'`. `in_async_fn` flags dynamic imports inside async functions. Powers `find-dynamic-imports`.
 
 ---
 
