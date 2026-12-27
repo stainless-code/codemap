@@ -100,14 +100,14 @@ export function buildMultiplexedVisitor(
   extractors: readonly TierExtractor[],
   ctx: ExtractContext,
 ): VisitorObject {
-  type Handler = (...args: never[]) => void;
+  type Handler = (node: Node) => void;
   const merged: Record<string, Handler[]> = {};
   for (const extractor of extractors) {
     const scratch: VisitorObject = {};
     extractor.register(scratch, ctx);
     for (const [key, fn] of Object.entries(scratch)) {
       if (typeof fn !== "function") continue;
-      (merged[key] ??= []).push(fn);
+      (merged[key] ??= []).push(fn as Handler);
     }
   }
 
@@ -127,7 +127,7 @@ export function buildMultiplexedVisitor(
       writable: true,
       configurable: true,
       value: (node: Node) => {
-        for (const fn of fns) Reflect.apply(fn, undefined, [node]);
+        for (const fn of fns) fn(node);
       },
     });
   }

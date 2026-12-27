@@ -150,18 +150,19 @@ function findUses(
     .all(target.id, symbol);
 }
 
-const findImportOnlyUsers = (
+function findImportOnlyUsers(
   db: CodemapDatabase,
   targets: readonly Declaration[],
-): string[] =>
-  db
+): string[] {
+  const uses = db
     .query<{ file_path: string }>(
-      `SELECT DISTINCT u.file_path
+      `SELECT u.file_path
        FROM json_each(?) wanted
        CROSS JOIN import_only_uses u ON u.symbol_id = wanted.value`,
     )
-    .all(JSON.stringify(targets.map(({ id }) => id)))
-    .map(({ file_path }) => file_path);
+    .all(JSON.stringify(targets.map(({ id }) => id)));
+  return [...new Set(uses.map(({ file_path }) => file_path))];
+}
 
 function findBarrels(
   db: CodemapDatabase,
