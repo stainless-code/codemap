@@ -348,6 +348,36 @@ jobs:
           pr-comment: "false"
           fail-on: "any"
 
+  changes:
+    name: 🧭 Changes
+    needs: skip-ci
+    if: github.event_name == 'pull_request' && needs['skip-ci'].outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Build
+        run: bun run build
+
+      - name: Install the build where the Action looks for Codemap
+        run: |
+          mkdir -p node_modules/@stainless-code node_modules/.bin
+          ln -s ../.. node_modules/@stainless-code/codemap
+          ln -s ../../dist/index.mjs node_modules/.bin/codemap
+
+      - name: Comment on the pull request
+        uses: ./
+
   ci-complete:
     name: CI complete
     needs:
@@ -366,6 +396,7 @@ jobs:
         dedupe,
         speed,
         action-smoke,
+        changes,
       ]
     if: always()
     runs-on: ubuntu-latest
@@ -385,7 +416,8 @@ jobs:
             needs.audit.result != 'success' ||
             needs.dedupe.result != 'success' ||
             (github.event_name == 'pull_request' && needs.speed.result != 'success') ||
-            needs['action-smoke'].result != 'success'
+            needs['action-smoke'].result != 'success' ||
+            (github.event_name == 'pull_request' && needs.changes.result != 'success')
           )
         run: exit 1
 
