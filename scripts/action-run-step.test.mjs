@@ -458,6 +458,35 @@ describe("with the real codemap", () => {
     },
   );
 
+  it.each([
+    [".", "", ""],
+    ["./", "", ""],
+    ["./packages/my app/", "packages/my%20app/", "codemap/packages/my app"],
+  ])(
+    "uploads paths from the root of the repository: %p",
+    (folder, start, category) => {
+      const { root } = project({
+        [`${folder}/entry.ts`]:
+          "/** @deprecated no */\nexport const old = 1;\n",
+      });
+      const result = run(
+        {
+          mode: "recipe",
+          recipe: "deprecated-symbols",
+          "working-directory": folder,
+        },
+        { exec: CODEMAP, workspace: root },
+      );
+      const [sarif] = JSON.parse(readFileSync(uploadOf(result), "utf8")).runs;
+      expect(
+        sarif.results.map(
+          ({ locations }) => locations[0].physicalLocation.artifactLocation.uri,
+        ),
+      ).toEqual([`${start}entry.ts`]);
+      expect(result.usedActions.at(-1).with.category).toBe(category);
+    },
+  );
+
   it("makes one report and one base index for changes and gates", () => {
     const source = changeWith([gate("error")]);
     source.change();
