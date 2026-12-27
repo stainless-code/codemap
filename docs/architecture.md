@@ -460,7 +460,7 @@ Every call is a row: if `foo` calls `bar` three times, there are three rows, eac
 | `{"store": ["Store", "new"]}`            | An object literal or object type with its known properties                                                                                                                                                     |
 | `[{"argument": ["Constructor"]}, "new"]` | `get<T>(type: Constructor<T>): T` returns an instance of the class it gets. `[{"constructs": []}]` on `Constructor` says that its values are constructors. No container is known by name                       |
 
-`Pick`, `Omit`, `Partial`, `Required`, `Readonly` and `NonNullable` of a type count as the type itself. `Store & { id: string }` is `[{"type": "Store", "without": ["id"]}]`: a name in `without` leads nowhere, any other one to `Store`. A function without a written return type has the type of its only `return`. Names declared inside that function are written out, so a change in there shows in the row and reaches the callers. Chains of more than 20 steps are left out.
+`Pick`, `Omit`, `Partial`, `Required`, `Readonly` and `NonNullable` of a type count as the type itself, whatever keys they name. They are known by name, so a type of the project called `Pick` is read the same way. `Store & { id: string }` is `[{"type": "Store", "without": ["id"]}]`: a name in `without` leads nowhere, any other one to `Store`. A function without a written return type has the type of its only `return`. Names declared inside that function are written out, so a change in there shows in the row and reaches the callers. Chains of more than 20 steps are left out.
 
 ### `call_sources` — Files that decide where calls lead (`STRICT, WITHOUT ROWID`)
 

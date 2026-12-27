@@ -330,6 +330,9 @@ describe("a version of the method in another class", () => {
   clear(): void {}
   static make(): void {}
   own(): void {}
+  load(count: number): void;
+  load(name: string): void;
+  load(what: unknown): void {}
 }
 export interface Rack { fill(): void; }`,
     "wood.ts": `import { Shelf, type Rack } from "./shelf";
@@ -341,6 +344,9 @@ export class Wood extends Shelf implements Rack {
   make(): void {}
   #own(): void {}
   useOwn(): void { this.#own(); }
+  load(count: number): void;
+  load(name: string): void;
+  load(what: unknown): void {}
 }
 export class Oak extends Wood { list(): void {} }`,
     "shop.ts": `import type { Shelf } from "./shelf";
@@ -351,7 +357,11 @@ export function sorts(wood: Wood) { wood.sort(); wood.sort(); }
 export function clears(wood: Wood) { wood.clear(); }
 export function fills(wood: Wood) { wood.fill(); }
 export function makes(wood: Wood) { wood.make(); }
-export function both(shelf: Shelf, wood: Wood) { shelf.sort(); wood.sort(); }`,
+export function both(shelf: Shelf, wood: Wood) { shelf.sort(); wood.sort(); }
+export function loads(wood: Wood) { wood.load(1); }`,
+    "wood.test.ts": `import { Shelf } from "./shelf";
+class FakeShelf extends Shelf { list(): void {} sort(): void {} }
+test("sorts", () => { const fake = new FakeShelf(); fake.sort(); fake.list(); });`,
   };
   let versions: ReturnType<typeof createRenameProject>;
   beforeAll(async () => {
@@ -374,7 +384,7 @@ export function both(shelf: Shelf, wood: Wood) { shelf.sort(); wood.sort(); }`,
     expect(answer).toBe("`sort` has 1 direct caller in 1 file.");
     expect(matches.map(({ name }) => name)).toEqual(["both"]);
     expect(note).toBe(
-      "No missing caller was found, but 2 calls of its version `Wood.sort` in wood.ts:4 aren't listed, first shop.ts:5 (`not_checked`).",
+      "No missing caller was found, but 3 calls of its version `Wood.sort` in wood.ts:4 aren't listed, first shop.ts:5 (`not_checked`).",
     );
     expect(summary.terminated_by).toBe("not_everything_checked");
     expect(not_checked).toEqual({
@@ -383,7 +393,7 @@ export function both(shelf: Shelf, wood: Wood) { shelf.sort(); wood.sort(); }`,
           name: "Wood.sort",
           file_path: "wood.ts",
           line_start: 4,
-          calls: 2,
+          calls: 3,
           first_call: "shop.ts:5",
         },
       ],
@@ -400,8 +410,16 @@ export function both(shelf: Shelf, wood: Wood) { shelf.sort(); wood.sort(); }`,
       { name: "Oak.list", calls: 2, first_call: "shop.ts:4" },
     ]);
     expect(await ask("list")).toContain(
-      "\nOak.list (wood.ts:11) is a version of its own, called 2x, first in shop.ts:4: run impact for it\n",
+      "\nOak.list (wood.ts:14) is a version of its own, called 2x, first in shop.ts:4: run impact for it\n",
     );
+  });
+
+  it("counts once for each class, however many signatures it has", async () => {
+    const { note, not_checked } = await up("load");
+    expect(note).toBe(
+      "No missing caller was found, but 1 call of its version `Wood.load` in wood.ts:12 isn't listed, first shop.ts:10 (`not_checked`).",
+    );
+    expect(not_checked?.own_versions).toHaveLength(1);
   });
 
   it("is named for a member of an interface", async () => {
