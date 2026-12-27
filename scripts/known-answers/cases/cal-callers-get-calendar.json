@@ -1,0 +1,38 @@
+{
+  "question": "Which functions, tests left out, call `getCalendar` (packages/app-store/_utils/getCalendar.ts)?",
+  "project": "cal.com",
+  "ask": {
+    "codemap": [
+      "impact",
+      "getCalendar",
+      "--in",
+      "packages/app-store/_utils/getCalendar.ts",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    [
+      "packages/features/calendars/lib/CalendarManager.ts#getCalendarCredentials",
+      "packages/features/calendars/lib/CalendarManager.ts#calendar"
+    ],
+    "packages/app-store/vital/lib/reschedule.ts#Reschedule",
+    "packages/app-store/wipemycalother/lib/reschedule.ts#Reschedule",
+    "packages/features/availability/lib/getUserAvailability.ts#UserAvailabilityService.getTimezoneFromDelegatedCalendars",
+    "packages/features/bookings/lib/EventManager.ts#EventManager.updateAllCalendarEvents",
+    "packages/features/bookings/lib/handleSeats/cancel/cancelAttendeeSeat.ts#cancelAttendeeSeat",
+    "packages/features/bookings/lib/handleSeats/lib/lastAttendeeDeleteBooking.ts#lastAttendeeDeleteBooking",
+    "packages/features/calendars/lib/CalendarManager.ts#createEvent",
+    "packages/features/calendars/lib/CalendarManager.ts#deleteEvent",
+    "packages/features/calendars/lib/CalendarManager.ts#updateEvent",
+    "packages/features/calendars/lib/getCalendarsEvents.ts#getCalendarsEvents",
+    "packages/features/calendars/lib/getCalendarsEvents.ts#getCalendarsEventsWithTimezones",
+    "packages/features/credentials/handleDeleteCredential.ts#handleDeleteCredential",
+    "packages/trpc/server/routers/viewer/bookings/requestReschedule.handler.ts#requestRescheduleHandler"
+  ],
+  "found": "TypeScript language service (all references, step by step)"
+}

@@ -1,0 +1,18 @@
+{
+  "question": "On which lines is the word `moveArrowBelowBindable`?",
+  "project": "excalidraw",
+  "ask": {
+    "codemap": [
+      "search",
+      "moveArrowBelowBindable",
+      "-w",
+      "--limit",
+      "-1",
+      "--json"
+    ]
+  },
+  "unit": "lines",
+  "with_tests": true,
+  "answer": [],
+  "found": "git grep -w: nowhere"
+}

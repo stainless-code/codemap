@@ -1,0 +1,23 @@
+{
+  "question": "Which files, tests left out, use the component `EventTypeDescription` (apps/web/modules/event-types/components/EventTypeDescription.tsx)?",
+  "project": "cal.com",
+  "ask": {
+    "codemap": [
+      "impact",
+      "EventTypeDescription",
+      "--in",
+      "apps/web/modules/event-types/components/EventTypeDescription.tsx",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "apps/web/modules/event-types/components/index.ts",
+    "apps/web/modules/event-types/views/event-types-listing-view.tsx"
+  ],
+  "found": "TypeScript language service, checked with git grep; used with `lazy` or `dynamic` and `import()`"
+}

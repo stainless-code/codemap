@@ -1,0 +1,21 @@
+{
+  "question": "Which files in packages/ have an import that they never use, types included?",
+  "project": "nest",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "unused-imports",
+      "--params",
+      "in_file=packages/,include_type_only=true"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "packages/microservices/context/rpc-context-creator.ts",
+    "packages/websockets/test/web-sockets-controller.spec.ts"
+  ],
+  "found": "TypeScript language service (unused names), read by hand"
+}

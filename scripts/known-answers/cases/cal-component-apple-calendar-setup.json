@@ -1,0 +1,20 @@
+{
+  "question": "Which files, tests left out, use the component `AppleCalendarSetup` (apps/web/components/apps/applecalendar/Setup.tsx)?",
+  "project": "cal.com",
+  "ask": {
+    "codemap": [
+      "impact",
+      "AppleCalendarSetup",
+      "--in",
+      "apps/web/components/apps/applecalendar/Setup.tsx",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": ["apps/web/components/apps/AppSetupPage.tsx"],
+  "found": "TypeScript language service, checked with git grep; used with `lazy` or `dynamic` and `import()`"
+}

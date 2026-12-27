@@ -1,0 +1,20 @@
+{
+  "question": "Which files, tests left out, use the component `AlbyPaymentComponent` (apps/web/components/apps/alby/AlbyPaymentComponent.tsx)?",
+  "project": "cal.com",
+  "ask": {
+    "codemap": [
+      "impact",
+      "AlbyPaymentComponent",
+      "--in",
+      "apps/web/components/apps/alby/AlbyPaymentComponent.tsx",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": ["apps/web/app/(use-page-wrapper)/payment/[uid]/PaymentPage.tsx"],
+  "found": "TypeScript language service, checked with git grep; used with `lazy` or `dynamic` and `import()`"
+}

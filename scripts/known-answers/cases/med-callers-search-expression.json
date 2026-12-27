@@ -1,0 +1,32 @@
+{
+  "question": "Which functions, tests left out, call `getSearchExpression` (packages/core/src/search/match.ts), over at most three steps?",
+  "project": "medplum",
+  "ask": {
+    "codemap": [
+      "impact",
+      "getSearchExpression",
+      "--in",
+      "packages/core/src/search/match.ts",
+      "--direction",
+      "up",
+      "--depth",
+      "3",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    [
+      "packages/core/src/search/match.ts#matchesSearchFilter",
+      "packages/core/src/search/match.ts#matches"
+    ],
+    "packages/core/src/access.ts#matchesResourcePolicyFilters",
+    "packages/core/src/search/match.ts#matchesSearchRequest",
+    "packages/core/src/subscriptions/index.ts#resourceMatchesSubscriptionCriteria",
+    "packages/fhir-router/src/repo.ts#MemoryRepository.searchSync",
+    "packages/fhir-router/src/repo.ts#matchesChainedFilter",
+    "packages/server/src/fhir/operations/confirm.ts#appointmentConfirmHandler",
+    "packages/server/src/workers/subscription.ts#getSubscriptions"
+  ],
+  "found": "TypeScript language service (all references, step by step)"
+}

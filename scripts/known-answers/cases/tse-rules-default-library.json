@@ -1,0 +1,35 @@
+{
+  "question": "Which rule files depend on `isSymbolFromDefaultLibrary` (packages/type-utils/src/isSymbolFromDefaultLibrary.ts), over any number of steps?",
+  "project": "typescript-eslint",
+  "ask": {
+    "codemap": [
+      "impact",
+      "isSymbolFromDefaultLibrary",
+      "--in",
+      "packages/type-utils/src/isSymbolFromDefaultLibrary.ts",
+      "--direction",
+      "up",
+      "--depth",
+      "0",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "only": "^packages/eslint-plugin/src/rules/",
+  "answer": [
+    "packages/eslint-plugin/src/rules/await-thenable.ts",
+    "packages/eslint-plugin/src/rules/no-base-to-string.ts",
+    "packages/eslint-plugin/src/rules/no-floating-promises.ts",
+    "packages/eslint-plugin/src/rules/no-implied-eval.ts",
+    "packages/eslint-plugin/src/rules/no-misused-promises.ts",
+    "packages/eslint-plugin/src/rules/no-misused-spread.ts",
+    "packages/eslint-plugin/src/rules/no-unsafe-call.ts",
+    "packages/eslint-plugin/src/rules/no-unsafe-return.ts",
+    "packages/eslint-plugin/src/rules/no-unused-destructure-type-properties.ts",
+    "packages/eslint-plugin/src/rules/only-throw-error.ts",
+    "packages/eslint-plugin/src/rules/prefer-at.ts",
+    "packages/eslint-plugin/src/rules/prefer-promise-reject-errors.ts",
+    "packages/eslint-plugin/src/rules/unbound-method.ts"
+  ],
+  "found": "TypeScript language service (all references, step by step)"
+}

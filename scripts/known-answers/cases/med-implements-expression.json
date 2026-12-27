@@ -1,0 +1,32 @@
+{
+  "question": "Which classes, tests left out, name the interface `Expression` (packages/server/src/fhir/sql.ts) after `implements`?",
+  "project": "medplum",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "type-descendants",
+      "--params",
+      "symbol_name=Expression,file_path=packages/server/src/fhir/sql.ts,kind=class,max_depth=1"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "packages/server/src/fhir/lookups/reference.ts#RowsInArrays",
+    "packages/server/src/fhir/sql.ts#ArraySubquery",
+    "packages/server/src/fhir/sql.ts#Column",
+    "packages/server/src/fhir/sql.ts#Condition",
+    "packages/server/src/fhir/sql.ts#Connective",
+    "packages/server/src/fhir/sql.ts#Constant",
+    "packages/server/src/fhir/sql.ts#Executable",
+    "packages/server/src/fhir/sql.ts#IsNull",
+    "packages/server/src/fhir/sql.ts#Negation",
+    "packages/server/src/fhir/sql.ts#Parameter",
+    "packages/server/src/fhir/sql.ts#SqlFunction",
+    "packages/server/src/fhir/sql.ts#Subquery",
+    "packages/server/src/fhir/sql.ts#Union",
+    "packages/server/src/fhir/sql.ts#ValuesQuery"
+  ],
+  "found": "TypeScript language service (type of each `implements`)"
+}

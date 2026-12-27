@@ -1,0 +1,27 @@
+{
+  "question": "Which exports of packages/element/src/frame.ts does no other file use, tests counted?",
+  "project": "excalidraw",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "unimported-exports",
+      "--params",
+      "path_prefix=packages/element/src/frame.ts,row_limit=-1"
+    ]
+  },
+  "unit": "names",
+  "answer": [
+    "getElementsCompletelyInFrame",
+    "getElementsIntersectingFrame",
+    "groupsAreAtLeastIntersectingTheFrame",
+    "groupsAreCompletelyOutOfFrame",
+    "isArrowEndInFrame",
+    "isElementContainingFrame",
+    "isElementIntersectingFrame",
+    "omitGroupsContainingFrameLikes",
+    "omitPartialGroups"
+  ],
+  "found": "TypeScript language service (all references); compared with git grep -w"
+}

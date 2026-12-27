@@ -1,0 +1,35 @@
+{
+  "question": "On which lines is the word `buttonList`, comments and styles included?",
+  "project": "excalidraw",
+  "ask": {
+    "codemap": ["search", "buttonList", "-w", "--limit", "-1", "--json"]
+  },
+  "unit": "lines",
+  "with_tests": true,
+  "answer": [
+    "packages/excalidraw/actions/actionProperties.tsx:652",
+    "packages/excalidraw/actions/actionProperties.tsx:742",
+    "packages/excalidraw/actions/actionProperties.tsx:799",
+    "packages/excalidraw/actions/actionProperties.tsx:891",
+    "packages/excalidraw/actions/actionProperties.tsx:935",
+    "packages/excalidraw/actions/actionProperties.tsx:1036",
+    "packages/excalidraw/actions/actionProperties.tsx:1941",
+    "packages/excalidraw/actions/actionProperties.tsx:2040",
+    "packages/excalidraw/actions/actionProperties.tsx:2146",
+    "packages/excalidraw/actions/actionProperties.tsx:2355",
+    "packages/excalidraw/actions/actionProperties.tsx:2618",
+    "packages/excalidraw/components/Actions.scss:300",
+    "packages/excalidraw/components/Actions.tsx:85",
+    "packages/excalidraw/components/Actions.tsx:110",
+    "packages/excalidraw/components/Actions.tsx:217",
+    "packages/excalidraw/components/Actions.tsx:579",
+    "packages/excalidraw/components/FontPicker/FontPicker.scss:75",
+    "packages/excalidraw/components/FontPicker/FontPicker.tsx:210",
+    "packages/excalidraw/css/styles.scss:208",
+    "packages/excalidraw/css/styles.scss:246",
+    "packages/excalidraw/css/styles.scss:264",
+    "packages/excalidraw/css/styles.scss:281",
+    "packages/excalidraw/css/styles.scss:1223"
+  ],
+  "found": "git grep -w"
+}

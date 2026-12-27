@@ -1,0 +1,28 @@
+{
+  "question": "Which rule files depend on `getStaticStringValue` (packages/eslint-plugin/src/util/getStaticStringValue.ts), over any number of steps?",
+  "project": "typescript-eslint",
+  "ask": {
+    "codemap": [
+      "impact",
+      "getStaticStringValue",
+      "--in",
+      "packages/eslint-plugin/src/util/getStaticStringValue.ts",
+      "--direction",
+      "up",
+      "--depth",
+      "0",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "only": "^packages/eslint-plugin/src/rules/",
+  "answer": [
+    "packages/eslint-plugin/src/rules/member-ordering.ts",
+    "packages/eslint-plugin/src/rules/no-require-imports.ts",
+    "packages/eslint-plugin/src/rules/no-unnecessary-parameter-property-assignment.ts",
+    "packages/eslint-plugin/src/rules/no-useless-default-assignment.ts",
+    "packages/eslint-plugin/src/rules/no-var-requires.ts",
+    "packages/eslint-plugin/src/rules/prefer-literal-enum-member.ts"
+  ],
+  "found": "TypeScript language service (all references, step by step)"
+}

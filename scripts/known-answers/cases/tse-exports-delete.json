@@ -1,0 +1,31 @@
+{
+  "question": "Which of the exports in `among` does no code use, tests and their own file included?",
+  "project": "typescript-eslint",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "unimported-exports",
+      "--params",
+      "path_prefix=packages/,row_limit=-1,include_known_uses=false"
+    ]
+  },
+  "unit": "names",
+  "among": [
+    "objectMapKey",
+    "hasBaseTypes",
+    "getBaseTypesOfClassMember",
+    "findLastIndex",
+    "maybeGetESLintCoreRule",
+    "isReadonlyTypeLike",
+    "objectForEachKey",
+    "objectReduceKey",
+    "isLogicalOperator",
+    "isReadonlyErrorLike",
+    "isTypeBigIntLiteralType",
+    "typeIsOrHasBaseType"
+  ],
+  "answer": ["hasBaseTypes", "maybeGetESLintCoreRule", "objectMapKey"],
+  "found": "TypeScript language service: unused; compared with git grep -w for each name"
+}

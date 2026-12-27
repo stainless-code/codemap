@@ -1,0 +1,27 @@
+{
+  "question": "Which rule files depend on `getOperatorPrecedence` (packages/eslint-plugin/src/util/getOperatorPrecedence.ts), over any number of steps?",
+  "project": "typescript-eslint",
+  "ask": {
+    "codemap": [
+      "impact",
+      "getOperatorPrecedence",
+      "--in",
+      "packages/eslint-plugin/src/util/getOperatorPrecedence.ts",
+      "--direction",
+      "up",
+      "--depth",
+      "0",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "only": "^packages/eslint-plugin/src/rules/",
+  "answer": [
+    "packages/eslint-plugin/src/rules/consistent-type-assertions.ts",
+    "packages/eslint-plugin/src/rules/no-misused-spread.ts",
+    "packages/eslint-plugin/src/rules/non-nullable-type-assertion-style.ts",
+    "packages/eslint-plugin/src/rules/prefer-optional-chain.ts",
+    "packages/eslint-plugin/src/rules/return-await.ts"
+  ],
+  "found": "TypeScript language service (all references, step by step)"
+}

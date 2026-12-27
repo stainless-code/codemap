@@ -1,0 +1,40 @@
+{
+  "question": "Which files, tests left out, use `isTypeAnyType` of the type-utils package? The plugin has another function with this name.",
+  "project": "typescript-eslint",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "find-symbol-references",
+      "--params",
+      "name=isTypeAnyType,file_path=packages/type-utils/src/predicates.ts"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "packages/eslint-plugin/src/rules/await-thenable.ts",
+    "packages/eslint-plugin/src/rules/no-redundant-type-constituents.ts",
+    "packages/eslint-plugin/src/rules/no-unnecessary-condition.ts",
+    "packages/eslint-plugin/src/rules/no-unnecessary-type-assertion.ts",
+    "packages/eslint-plugin/src/rules/no-unsafe-argument.ts",
+    "packages/eslint-plugin/src/rules/no-unsafe-assignment.ts",
+    "packages/eslint-plugin/src/rules/no-unsafe-call.ts",
+    "packages/eslint-plugin/src/rules/no-unsafe-member-access.ts",
+    "packages/eslint-plugin/src/rules/no-unsafe-never.ts",
+    "packages/eslint-plugin/src/rules/no-unsafe-operand.ts",
+    "packages/eslint-plugin/src/rules/no-unsafe-return.ts",
+    "packages/eslint-plugin/src/rules/no-unsafe-type-assertion.ts",
+    "packages/eslint-plugin/src/rules/no-useless-default-assignment.ts",
+    "packages/eslint-plugin/src/rules/only-throw-error.ts",
+    "packages/eslint-plugin/src/rules/prefer-destructuring.ts",
+    "packages/eslint-plugin/src/rules/prefer-promise-reject-errors.ts",
+    "packages/eslint-plugin/src/rules/restrict-plus-operands.ts",
+    "packages/eslint-plugin/src/rules/restrict-template-expressions.ts",
+    "packages/eslint-plugin/src/util/needsToBeAwaited.ts",
+    "packages/type-utils/src/discriminateAnyType.ts",
+    "packages/type-utils/src/isUnsafeAssignment.ts",
+    "packages/type-utils/src/predicates.ts"
+  ],
+  "found": "TypeScript language service (all references, step by step)"
+}

@@ -24,13 +24,14 @@
 
 ## How this fits other tooling
 
-| Piece                     | Role                                                                        |
-| ------------------------- | --------------------------------------------------------------------------- |
-| `fixtures/minimal/`       | Tier **A** corpus; stable for CI                                            |
-| `scripts/agent-eval/`     | Tier **A** agent-eval harness (`test:agent-eval`; reuses golden `goldenId`) |
-| `bun run measure`         | Time and memory, not row equality                                           |
-| `bun test`                | Unit tests for parsers, CLI, DB                                             |
-| `CODEMAP_ROOT` / `--root` | Index **any** tree; Tier **B** uses env + optional gitignore                |
+| Piece                     | Role                                                                         |
+| ------------------------- | ---------------------------------------------------------------------------- |
+| `fixtures/minimal/`       | Tier **A** corpus; stable for CI                                             |
+| `scripts/agent-eval/`     | Tier **A** agent-eval harness (`test:agent-eval`; reuses golden `goldenId`)  |
+| `bun run measure`         | Time and memory, not row equality                                            |
+| `bun run known-answers`   | Answers about public projects that don't come from codemap, before a release |
+| `bun test`                | Unit tests for parsers, CLI, DB                                              |
+| `CODEMAP_ROOT` / `--root` | Index **any** tree; Tier **B** uses env + optional gitignore                 |
 
 ---
 

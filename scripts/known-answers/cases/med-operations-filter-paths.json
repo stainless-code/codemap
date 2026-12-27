@@ -1,0 +1,29 @@
+{
+  "question": "Which operation files depend on `filterWithPaths` (packages/server/src/util/withpath.ts), over any number of steps?",
+  "project": "medplum",
+  "ask": {
+    "codemap": [
+      "impact",
+      "filterWithPaths",
+      "--in",
+      "packages/server/src/util/withpath.ts",
+      "--direction",
+      "up",
+      "--depth",
+      "0",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "only": "^packages/server/src/fhir/operations/",
+  "answer": [
+    "packages/server/src/fhir/operations/book.ts",
+    "packages/server/src/fhir/operations/find.ts",
+    "packages/server/src/fhir/operations/hold.ts",
+    "packages/server/src/fhir/operations/reschedule.ts",
+    "packages/server/src/fhir/operations/utils/recurrence.ts",
+    "packages/server/src/fhir/operations/utils/scheduling-parameters.ts",
+    "packages/server/src/fhir/operations/utils/scheduling.ts"
+  ],
+  "found": "TypeScript language service (all references, step by step)"
+}

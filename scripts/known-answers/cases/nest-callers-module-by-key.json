@@ -1,0 +1,36 @@
+{
+  "question": "Which functions, tests left out, call `NestContainer.getModuleByKey` (packages/core/injector/container.ts), directly or through one of those functions?",
+  "project": "nest",
+  "ask": {
+    "codemap": [
+      "impact",
+      "getModuleByKey",
+      "--in",
+      "packages/core/injector/container.ts",
+      "--direction",
+      "up",
+      "--depth",
+      "2",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "packages/core/inspector/graph-inspector.ts#GraphInspector.insertEnhancerEdge",
+    "packages/core/inspector/graph-inspector.ts#GraphInspector.inspectModules",
+    "packages/core/middleware/container.ts#MiddlewareContainer.getMiddlewareCollection",
+    "packages/core/middleware/container.ts#MiddlewareContainer.insertConfig",
+    "packages/core/middleware/middleware-module.ts#MiddlewareModule.registerMiddleware",
+    "packages/core/middleware/middleware-module.ts#MiddlewareModule.registerMiddlewareConfig",
+    "packages/core/middleware/middleware-module.ts#MiddlewareModule.registerRouteMiddleware",
+    "packages/core/middleware/resolver.ts#MiddlewareResolver.resolveInstances",
+    "packages/core/nest-application.ts#NestApplication.registerMiddleware",
+    "packages/core/router/router-explorer.ts#RouterExplorer.applyCallbackToRouter",
+    "packages/core/router/router-explorer.ts#RouterExplorer.applyPathsToRouterProxy",
+    "packages/microservices/listeners-controller.ts#ListenersController.registerPatternHandlers",
+    "packages/microservices/microservices-module.ts#MicroservicesModule.bindListeners",
+    "packages/websockets/web-sockets-controller.ts#WebSocketsController.connectGatewayToServer",
+    "packages/websockets/web-sockets-controller.ts#WebSocketsController.subscribeToServerEvents"
+  ],
+  "found": "TypeScript language service (all references, step by step)"
+}

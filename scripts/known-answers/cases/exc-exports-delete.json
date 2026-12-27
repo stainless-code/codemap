@@ -1,0 +1,40 @@
+{
+  "question": "Which of the exports in `among` does no other file use, tests counted?",
+  "project": "excalidraw",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "unimported-exports",
+      "--params",
+      "path_prefix=packages/,row_limit=-1"
+    ]
+  },
+  "unit": "names",
+  "among": [
+    "supportsResizeObserver",
+    "isBuiltInFontFamily",
+    "headingIsVertical",
+    "getMinCharWidth",
+    "omitPartialGroups",
+    "OMIT_SIDES_FOR_FRAME",
+    "editGroupForSelectedElement",
+    "segmentIntersectRectangleElement",
+    "ellipseAxes",
+    "pointInEllipse",
+    "arrayToMapWithIndex",
+    "isPrimitive"
+  ],
+  "answer": [
+    "arrayToMapWithIndex",
+    "editGroupForSelectedElement",
+    "ellipseAxes",
+    "getMinCharWidth",
+    "headingIsVertical",
+    "omitPartialGroups",
+    "segmentIntersectRectangleElement",
+    "supportsResizeObserver"
+  ],
+  "found": "TypeScript language service (all references); compared with git grep -w"
+}
