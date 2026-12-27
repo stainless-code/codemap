@@ -3,11 +3,14 @@ import { Database } from "bun:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { MCP_TOOL_NAMES } from "../../../src/application/mcp-tool-allowlist";
 import { loadAllRecipes } from "../../../src/application/recipes-loader";
+import * as handlers from "../../../src/application/tool-handlers";
 import { createTables } from "../../../src/db";
 import { recipeGroups } from "./recipe-questions";
 import { tableGroups } from "./table-notes";
 import type { Table } from "./table-notes";
+import { toolGroups } from "./tool-notes";
 
 const root = join(import.meta.dirname, "../../..");
 const FILES = "https://github.com/stainless-code/codemap/blob/main/templates";
@@ -110,13 +113,7 @@ function recipeText(
 function catalog(): string {
   const byId = new Map(recipes.map((recipe) => [recipe.id, recipe]));
   const asked = recipeGroups.flatMap((group) => Object.keys(group.recipes));
-  const missing = [...byId.keys()].filter((id) => !asked.includes(id));
-  const gone = asked.filter((id) => !byId.has(id));
-  if (missing.length + gone.length > 0) {
-    throw new Error(
-      `recipe-questions.ts has no question for: ${missing.join(", ") || "-"}; and one for recipes that are gone: ${gone.join(", ") || "-"}`,
-    );
-  }
+  compareNames("recipe-questions.ts", [...byId.keys()], asked);
   return recipeGroups
     .flatMap(({ title, anchor, intro, recipes: entries }) => [
       `## ${title}${anchor ? ` \\{#${anchor}\\}` : ""}`,
@@ -174,13 +171,7 @@ function tableText(name: string, table: Table, columns: string[]): string {
 function tables(): string {
   const columns = readColumns();
   const told = tableGroups.flatMap((group) => Object.keys(group.tables));
-  const missing = [...columns.keys()].filter((name) => !told.includes(name));
-  const gone = told.filter((name) => !columns.has(name));
-  if (missing.length + gone.length > 0) {
-    throw new Error(
-      `table-notes.ts doesn't name: ${missing.join(", ") || "-"}; and names tables that are gone: ${gone.join(", ") || "-"}`,
-    );
-  }
+  compareNames("table-notes.ts", [...columns.keys()], told);
   return tableGroups
     .flatMap((group) => [
       `## ${group.title}`,
@@ -191,7 +182,57 @@ function tables(): string {
     .join("\n\n");
 }
 
-const parts: Record<string, () => string> = { catalog, measured, tables };
+/** Throws unless the notes name exactly what is there. */
+function compareNames(file: string, there: string[], named: string[]): void {
+  const missing = there.filter((name) => !named.includes(name));
+  const gone = named.filter((name) => !there.includes(name));
+  if (missing.length + gone.length > 0) {
+    throw new Error(
+      `${file} doesn't name: ${missing.join(", ") || "-"}; and names what is gone: ${gone.join(", ") || "-"}`,
+    );
+  }
+}
+
+function argumentsOfTool(tool: string): string {
+  const name = `${tool.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase())}ArgsSchema`;
+  const schema = (handlers as Record<string, unknown>)[name] as {
+    shape: Record<
+      string,
+      { safeParse: (value: unknown) => { success: boolean } }
+    >;
+  };
+  return Object.entries(schema.shape)
+    .map(([argument, type]) =>
+      type.safeParse(undefined).success
+        ? `\`${argument}\``
+        : `**\`${argument}\`**`,
+    )
+    .join(", ");
+}
+
+function tools(): string {
+  compareNames(
+    "tool-notes.ts",
+    [...MCP_TOOL_NAMES],
+    toolGroups.flatMap((group) => Object.keys(group.tools)),
+  );
+  return toolGroups
+    .map(({ title, tools: entries }) => {
+      const rows = Object.entries(entries).map(
+        ([name, text]) =>
+          `| \`${name}\` | ${text} | ${argumentsOfTool(name)} |`,
+      );
+      return `### ${title}\n\n| Tool | Gives you | Arguments |\n| --- | --- | --- |\n${rows.join("\n")}`;
+    })
+    .join("\n\n");
+}
+
+const parts: Record<string, () => string> = {
+  catalog,
+  measured,
+  tables,
+  tools,
+};
 
 /** The page with its generated parts as they are now. */
 export function withGeneratedParts(text: string): string {

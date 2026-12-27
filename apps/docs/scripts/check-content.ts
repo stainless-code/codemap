@@ -8,6 +8,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 
+import { z } from "zod";
+
 import { codemapUserConfigSchema } from "../../../src/config-schema";
 import { header, sidebar } from "../navigation";
 import { questions, facts, limits, places } from "../pages/_home/content";
@@ -27,14 +29,10 @@ import {
 import type { Cli, Page } from "./content-rules";
 import { withGeneratedParts } from "./generated";
 
-/** Pages from before the rework (#775): their problems are warnings. Take a page out as soon as it has none. */
-const NOT_REWRITTEN = new Set([
-  "/concepts/index-lifecycle",
-  "/guides/config",
-  "/guides/programmatic",
-  "/reference/api",
-  "/reference/formats",
-  "/reference/mcp",
+/** Set by Codemap itself, or only for our own measurements. */
+const INTERNAL_VARIABLES = new Set([
+  "CODEMAP_PERFORMANCE_JSON",
+  "CODEMAP_PIN_RESOLVED",
 ]);
 const root = join(import.meta.dirname, "../../..");
 const content = join(import.meta.dirname, "../content");
@@ -148,13 +146,6 @@ function checkNavigation(): void {
       );
     if (!linked) report(route, ["no other page links to it in its text"]);
   }
-  for (const route of NOT_REWRITTEN) {
-    if (!routes.has(route)) {
-      report("check-content.ts", [
-        `NOT_REWRITTEN names ${route}, which is gone`,
-      ]);
-    }
-  }
 }
 
 function checkUnique(field: "title" | "description"): void {
@@ -166,15 +157,60 @@ function checkUnique(field: "title" | "description"): void {
   }
 }
 
+interface Setting {
+  properties?: Record<string, Setting>;
+  items?: Setting;
+  oneOf?: Setting[];
+}
+
+/** Names of all settings, also those inside of others: `clones.enabled`, `boundaries[].name`. */
+function settingNames({
+  properties = {},
+  items,
+  oneOf = [],
+}: Setting): string[] {
+  const own = Object.entries(properties).flatMap(([name, setting]) => [
+    name,
+    ...(name === "gates"
+      ? []
+      : settingNames(setting).map((inner) =>
+          setting.properties ? `${name}.${inner}` : inner,
+        )),
+  ]);
+  return [
+    ...own,
+    ...(items ? settingNames(items) : []),
+    ...oneOf.flatMap(settingNames),
+  ];
+}
+
 function checkSettings(): void {
-  const settings = pages.find((page) => page.route === "/guides/config")!;
-  const unnamed = Object.keys(codemapUserConfigSchema.shape).filter(
-    (name) => !new RegExp(`[\`"]${name}\\b`).test(settings.body),
+  const { body } = pages.find((page) => page.route === "/reference/config")!;
+  const names = [
+    ...new Set(
+      settingNames(z.toJSONSchema(codemapUserConfigSchema) as Setting),
+    ),
+  ];
+  const parents = new Set(
+    names.filter((name) => names.some((other) => other.startsWith(`${name}.`))),
   );
-  if (unnamed.length > 0) {
-    report("/guides/config", [
-      `settings that the page doesn't name: ${unnamed.join(", ")}`,
-    ]);
+  const variables = readdirSync(join(root, "src"), {
+    recursive: true,
+    encoding: "utf8",
+  })
+    .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
+    .flatMap((file) => [
+      ...read(`src/${file}`).matchAll(/\benv(?:\.|\[")(CODEMAP_[A-Z_]+)/g),
+    ])
+    .map((match) => match[1]!);
+  const missing = [
+    ...names.filter((name) => !parents.has(name)),
+    ...new Set(variables.filter((name) => !INTERNAL_VARIABLES.has(name))),
+  ].filter(
+    (name) => !body.includes(`\`${name}\``) && !body.includes(`"${name}"`),
+  );
+  if (missing.length > 0) {
+    report("/reference/config", [`doesn't name: ${missing.join(", ")}`]);
   }
 }
 
@@ -212,20 +248,9 @@ for (const page of pages) {
   }
 }
 
-const verbose = process.argv.includes("--verbose");
-let errors = 0;
-let warnings = 0;
-for (const [route, found] of [...problems].toSorted()) {
-  if (NOT_REWRITTEN.has(route)) {
-    warnings += found.length;
-    if (!verbose) continue;
-  } else {
-    errors += found.length;
-  }
-  const kind = NOT_REWRITTEN.has(route) ? "warning" : "error";
-  console.log(found.map((line) => `${kind} ${route}: ${line}`).join("\n"));
-}
-console.log(
-  `check-content: ${pages.length} pages, ${errors} errors, ${warnings} warnings on pages that aren't rewritten yet${verbose || warnings === 0 ? "" : " (--verbose shows them)"}`,
-);
-process.exit(errors > 0 ? 1 : 0);
+const lines = [...problems]
+  .toSorted()
+  .flatMap(([route, found]) => found.map((problem) => `${route}: ${problem}`));
+for (const line of lines) console.log(line);
+console.log(`check-content: ${pages.length} pages, ${lines.length} problems`);
+process.exit(lines.length > 0 ? 1 : 0);

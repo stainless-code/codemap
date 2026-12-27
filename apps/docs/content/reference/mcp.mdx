@@ -1,172 +1,175 @@
 ---
 title: MCP tools and the HTTP server
-description: The tools and resources that codemap mcp gives an agent, the same over HTTP with codemap serve, and what both do while the index is built.
+description: The tools and resources that codemap mcp gives an agent, the same over HTTP with codemap serve, and what both answer when something is wrong.
 sidebar:
   label: MCP and HTTP
 search:
-  tags: ["reference", "mcp"]
+  boost: 2
+  keywords: ["mcp", "tools", "resources", "http", "server", "token", "serve", "curl", "bearer", "model context protocol"]
+related:
+  - /agents
+  - /reference/cli
+  - /concepts/index-lifecycle
 ---
 
-Start with `codemap agents install --detect --mcp`, then `codemap mcp` (stdio; watcher default-ON). HTTP twin: `codemap serve` → `POST /tool/{name}`. How to set it up: [Agents](/agents).
+`codemap mcp` gives an agent Codemap's commands as tools. [Set up Codemap for your agent](/agents) writes the entry for it:
 
-## Session start
+```bash
+codemap agents install --detect --mcp
+```
 
-The server sends your agent a short start text: what Codemap is good for, which question goes to which tool, the rules against wrong answers, and how to read more. It has at most 2,000 characters, because clients such as Claude Code cut longer ones. Read it at **`codemap://mcp-instructions`**.
-
-More when it is needed:
-
-- **`context`** — an overview of the project: languages, most imported files, recipe ids, `index_freshness`.
-- **`codemap://recipes`** — every recipe with its parameters; **`codemap://schema`** — the tables for SQL.
-- **`codemap://skill`** — the skill's topics; one topic at **`codemap://skill/<topic>`**, all at **`codemap://skill/full`**.
+A program that speaks HTTP gets the same tools from [`codemap serve`](#over-http).
 
 ## Tools
 
-| Tool                | Role                                                                 |
-| ------------------- | -------------------------------------------------------------------- |
-| `context`           | Session bootstrap — freshness, hubs, recipe cards, optional map      |
-| `query`             | Ad-hoc SQL                                                           |
-| `query_batch`       | N statements / one round-trip                                        |
-| `query_recipe`      | Named recipe by id; `position` and `base` add [context](/reference/cli#numbers-with-context) |
-| `show`              | Exact / field-qualified symbol lookup; `source: true` adds the code |
-| `impact`            | Blast radius (callers / dependents)                                  |
-| `trace`             | Call path + snippets                                                 |
-| `explore`           | One or more symbols with code, callers, callees and files around them |
-| `changes`           | Facts about a change: uses, size, tests, exports ([guide](/guides/changes)) |
-| `affected`          | Changed sources → tests                                              |
-| `gate`              | Evaluate gates defined in project config                            |
-| `decision_surface`  | Result rows with a stable `signal_id` for citing findings            |
-| `verify`            | Check cited `signal_id`s against a decision surface                  |
-| `save_baseline`     | Snapshot rows (`{name, sql? \| recipe?, params?}`)                   |
-| `list_baselines`    | Saved baselines                                                      |
-| `drop_baseline`     | Delete a baseline by name                                            |
-| `ingest_coverage`   | Load Istanbul / LCOV / V8 coverage                                   |
-| `apply`             | Apply diff rows of a `recipe`, or your own `rows` (`yes: true` for writes) |
-| `search`            | Lines with a text in any file, and the function around each ([guide](#search)) |
+The arguments are the options of the command with the same name, written with `_`. Required ones are bold.
 
-## Goal → tool (summary)
+{/* generated: tools */}
 
-| Goal                         | Tool                         | Recipe twin (when applicable)        |
-| ---------------------------- | ---------------------------- | ------------------------------------ |
-| Exact symbol                 | `show`                       | — |
-| Text in any file             | `search`                     | —                                    |
-| Ad-hoc SQL                   | `query` / `query_batch`      | —                                    |
-| Named pattern                | `query_recipe`               | any catalog id                       |
-| Blast radius                 | `impact`                     | `fan-in` (file hubs)                 |
-| Call path                    | `trace`                      | `call-path`                          |
-| Callers and callees with source | `explore` | none (`impact` for a complete list) |
-| Review a change              | `changes`                    | —                     |
-| Tests to run                 | `affected`                   | —                     |
-| Compare with a baseline      | `query` / `query_recipe` with `baseline` | any catalog id           |
-| Limits against a commit      | `gate` with `base`           | —                                    |
-| Cite and check findings      | `decision_surface` / `verify` | —                                   |
-| Save / list / drop baseline  | `save_baseline` / `list_baselines` / `drop_baseline` | —              |
-| Freshness / bootstrap        | `context`                    | —                                    |
-| Coverage ingest              | `ingest_coverage`            | —                              |
-| Apply recipe / rows          | `apply`                      | — (writes need `yes: true`) |
+### Ask about code
 
-`query` takes `texts` (a list), `regex`, `ignore_case`, `whole_word` and `in`: the files are searched, and the SQL reads every line from the table [`hits`](/reference/cli#the-table-hits). For example `{"texts": ["localStorage"], "sql": "SELECT file_path, line_start FROM hits"}`. What wasn't searched is in the `@codemap/warning` block (HTTP: `X-Codemap-Warning`).
+| Tool | Gives you | Arguments |
+| --- | --- | --- |
+| `context` | An overview of the project, to start with | `compact`, `intent`, `include_snippets`, `include_codebase_map` |
+| `show` | Where a name is defined, with `source` also the code | `name`, `kind`, `in`, `query`, `source` |
+| `impact` | Who uses a function, class or file, and what it uses | **`target`**, `direction`, `via`, `depth`, `limit`, `in`, `skip_via_base`, `summary` |
+| `trace` | The shortest way from one function to another | **`from`**, **`to`**, `max_depth`, `via`, `budget_chars` |
+| `explore` | A function with its callers and what it calls, with their code | **`names`**, `in`, `depth`, `kind`, `budget_chars` |
+| `search` | Lines with a text in any file, and the function around each | **`texts`**, `regex`, `ignore_case`, `whole_word`, `in`, `only`, `context`, `limit`, `format` |
 
-A tool refuses an argument that it doesn't have, over MCP and HTTP. The error names the argument and the ones the tool has. Parameters of a recipe go into `params`: `{"recipe": "files-largest", "params": {"row_limit": -1}}`.
+### Ask with recipes and SQL
 
-MCP sends array results directly in the first content block. Array tools and `gate` append a second block prefixed `@codemap/index_freshness` when there is freshness to report (for `gate`: indexing ran or the index is stale/old); a current, untouched index adds no freshness block. Other object tools include freshness in the result object. Empty `impact` / `trace` results include a `warning` when the index's import-resolution ratio is high; empty `affected` arrays carry the same warning in a third `@codemap/graph_warning` block (HTTP: `X-Codemap-Graph-Warning` header). Queries and recipes add an `@codemap/warning` block (HTTP: `X-Codemap-Warning` header) when they need something that is off or missing, such as copied-code detection or coverage data. An empty array with this block is not a clean result. The recipes `unimported-exports`, `exported-functions-without-callers`, `clones` and `duplicates` also add it when their list is cut or unsafe. `query_recipe` and `affected` send the recipe's `actions` once, in an `@codemap/actions` block (HTTP: `X-Codemap-Actions` header, percent-encoded): see [Actions](/reference/cli#actions-of-a-recipe). `affected` always ends with an `@codemap/affected_summary` block (HTTP: `X-Codemap-Affected-Summary` header) that says whether the list is [complete](/reference/cli#affected).
+| Tool | Gives you | Arguments |
+| --- | --- | --- |
+| `query_recipe` | One of the [recipes](/recipes) | **`recipe`**, `summary`, `changed_since`, `group_by`, `format`, `badge_style`, `baseline`, `params`, `position`, `base` |
+| `query` | Your own [SQL](/concepts/schema-overview) | **`sql`**, `summary`, `changed_since`, `group_by`, `format`, `badge_style`, `baseline`, `texts`, `regex`, `ignore_case`, `whole_word`, `in` |
+| `query_batch` | Several queries at once | **`statements`**, `summary`, `changed_since`, `group_by` |
 
-The `query`, `query_recipe`, `query_batch`, `affected`, `decision_surface`, `verify`, and `gate` tools build a missing index or refresh a stale one before running. `show`, `impact`, `trace`, `explore`, `context` and the `codemap://files` resource do the same, or rely on the running watcher. If the watcher has queued or active changes, the query waits for them to finish. If they are still pending after `watchSyncTimeoutMs`, the query returns an error. The other tools rebuild an index that is missing, unfinished or from another codemap version before they answer. Set `autoIndex: false` in the project config to read the existing index over MCP or HTTP; `gate` and the lookup tools then warn when the refresh check says the index is stale (including uncommitted edits), and `gate` refuses a missing index with the `codemap --full` / config way out. Every tool refuses an unusable index with a hint to run `codemap --full`. The watcher then keeps a usable index up to date but never builds one. With auto-indexing disabled, `pending_sync` signals that the answer may reflect the previous snapshot.
+### Check a change
 
-When the query indexes files, `index_freshness.auto_indexed` includes the `mode`, number of files indexed (`files`), and `elapsed_ms`. For MCP, array and formatted responses carry this metadata in the `@codemap/index_freshness` content block when there is something to report (`gate` omits it on a current index). HTTP returns array results directly and includes `index_freshness` in object results such as query summaries and gate envelopes when that metadata applies; on a current `gate` envelope there is no extra key, so it still matches `codemap gate --json`. When indexing runs, HTTP sets `X-Codemap-Auto-Indexed` to the JSON-encoded indexing report on array, object, and formatted responses.
+| Tool | Gives you | Arguments |
+| --- | --- | --- |
+| `changes` | What a branch changed, and who uses that | `base`, `limit`, `format` |
+| `affected` | The tests to run | `paths`, `changed_since`, `test_glob`, `max_depth`, `test_glob_only` |
+| `gate` | Whether the [gates](#gate-evaluation) are within their limits | `base`, `format` |
+| `decision_surface` | Rows with ids that a review [can cite](#citing-findings) | `recipe`, `sql`, `params`, `changed_since` |
+| `verify` | Whether cited rows are still true | **`surface`**, `cite`, `text` |
 
-### While the index is being built
+### Write something
 
-`codemap mcp` and `codemap serve` answer at once: `initialize`, the tool list, resources that need no index, and HTTP `/health`, `/tools` and `/resources` don't wait for indexing. The first index run goes on in the background.
+| Tool | Gives you | Arguments |
+| --- | --- | --- |
+| `apply` | Writes edits into your files, from a recipe or your own `rows`. [Apply edits](/reference/apply) | `recipe`, `rows`, `params`, `dry_run`, `yes`, `force`, `until_empty`, `max_passes`, `commit_message` |
+| `ingest_coverage` | Loads a [coverage report](/guides/coverage-churn) | **`path`**, `runtime` |
+| `save_baseline` | Saves the rows of a query as a [list](/reference/cli#saved-lists) | **`name`**, `sql`, `recipe`, `params` |
+| `list_baselines` | Names the saved lists |  |
+| `drop_baseline` | Deletes one | **`name`** |
 
-A call that needs the index waits for it, up to 20 seconds. If the index isn't ready by then, the call returns an error like this one:
+{/* end */}
 
-```text
-The index is being built: 3500 of 6105 files after 21 s. Repeat the same call in a few seconds.
-```
+`params` holds the parameters of a recipe: `{ "recipe": "files-largest", "params": { "row_limit": -1 } }`. An argument that a tool doesn't have is an error that names the right ones.
 
-Over HTTP the status is `503` with a `Retry-After` header. A call that returned this error changed nothing. If the index can't be built, the error says why.
+Only `apply` changes your files, and it needs `yes: true`. The tools for saved lists and coverage write into the index.
 
-One case still blocks the server: `changes` and `gate` with a `base` index that commit inside the server process the first time, and other requests wait until this is done.
+## Search and SQL over the hits
 
-No call reads a half-built index, also not when you run `codemap --full` in a terminal while a server is running. It reads the previous index or waits for the new one.
-
-Saved lists: [Saved lists](/reference/cli#saved-lists). Edits: [Apply edits from rows](/reference/apply). Coverage: [Coverage & churn](/guides/coverage-churn).
-
-Allowlist: `CODEMAP_MCP_TOOLS` — see [Env](/reference/env).
-
-## Search
-
-The tool `search` gives the same answer as [`codemap search`](/guides/search), as text or as JSON:
+`search` answers as text, or with `"format": "json"` as JSON:
 
 ```json
 { "texts": ["Cannot read", "Cannot find"], "only": "code", "in": "packages/core" }
 ```
 
-| Argument | Command |
-| --- | --- |
-| `texts` | The texts, as a list |
-| `regex`, `ignore_case`, `whole_word` | `--regex`, `-i`, `-w` |
-| `in`, `only`, `context`, `limit` | `--in`, `--only`, `-C`, `--limit` |
-| `format` | `"text"` (default) or `"json"` |
+It needs no index. An answer of more than 10,000 lines is refused.
 
-- It doesn't wait for the index, and other calls are answered meanwhile.
-- Two searches run at a time, and more wait their turn. A cancelled call stops its search.
-- An answer of more than 10,000 lines is refused. For the table `hits`, the limit is 200,000 lines or 30 million characters.
+With `texts`, `query` searches the files too, and your SQL reads every line from the table [`hits`](/reference/cli#the-table-hits):
+
+```json
+{ "texts": ["localStorage"], "sql": "SELECT file_path, line_start FROM hits" }
+```
+
+## What comes with an answer
+
+Over MCP, the first content block is the answer. Blocks after it start with a name:
+
+| Block | HTTP header | Says |
+| --- | --- | --- |
+| `@codemap/warning` | `X-Codemap-Warning` | Something is missing or cut, so the list isn't complete. An empty list with this isn't a clean result |
+| `@codemap/actions` | `X-Codemap-Actions` | [What to do with a row](/reference/cli#actions-of-a-recipe) |
+| `@codemap/affected_summary` | `X-Codemap-Affected-Summary` | Whether the list of tests [is complete](/reference/cli#affected) |
+| `@codemap/graph_warning` | `X-Codemap-Graph-Warning` | Many imports lead nowhere, so users may be missing |
+| `@codemap/index_freshness` | `X-Codemap-Pending-Sync`, `X-Codemap-Commit-Drift`, `X-Codemap-Auto-Indexed` | [How current the index is](/concepts/index-lifecycle#how-current-is-it) |
+
+When the answer is an object and not a list, some of this is a field in it, such as `warning` or `index_freshness`.
 
 ## Gate evaluation
 
-Call `gate` over MCP or send the same arguments as JSON to `POST /tool/gate`. Both build or refresh the index like `query` (respecting `autoIndex: false`), accept an optional `base` git ref and an optional `format` of `json`, `sarif`, `annotations`, or `markdown`, and attach `index_freshness` only when there is something to report (indexing ran, or opt-out found the index stale). A current index adds no freshness block or field. The default JSON payload matches `codemap gate --json` when no freshness metadata applies. Every row carries `signal_id` and `evidence_hash`, equal to what `decision_surface` gives for the same recipe or SQL, the same params (defaults included), and the same row. With `format: "sarif"`, each result carries both values in `partialFingerprints` — rule ids, levels, locations, and messages stay as they were. With `format: "annotations"` and `"markdown"`, each listed finding shows its `signal_id` so `verify` finds it in that text. With `base`, the gates, limits, and project recipes [come from the merge base](/reference/gates#limits-come-from-the-base-branch), and `changes` says what the working tree does to them. When settings that decide what a gate counts differ from the merge base, the call is refused with their names, because the server's index follows the working tree. A failed threshold appears in the verdict. HTTP returns status 200 for a completed evaluation, with `application/sarif+json` for SARIF and `text/plain` for annotations and markdown.
+`gate` checks the [gates](/reference/gates) of the project. With `base`, gates and limits come [from the base branch](/reference/gates#limits-come-from-the-base-branch). If another setting that decides what counts differs there, the call is refused. Use the command line then, which reads the base branch with its own settings.
 
-The programmatic API accepts the same arguments in `await codemap.gate({ base: "origin/main" })` after `createCodemap()`. It refreshes the persistent index like `queryAsync` before evaluating; config `autoIndex: false` or `{ noAutoIndex: true }` reads the existing index and refuses a missing one. Ephemeral mode stays in memory. It returns the JSON envelope by default or a string for formatted output; the JSON envelope carries `index_freshness` only when indexing ran or the index was stale, and has no extra key otherwise, so the return type stays the gate envelope. Cite gate findings the same way as surface findings: build the surface with `decision_surface` for the gate's recipe or SQL and params, then `verify` with the ids from `gate`. Make the surface together with the gate run, before any file changes. An id stays the same when its code is edited, so a surface made later can report an old finding as `valid`. To be sure, check that the gate row's `evidence_hash` is also in the surface, on a row with the same id. If it isn't, the finding is out of date.
+A gate over its limit is an answer, not an error. Over HTTP the status is 200, and `status` in the answer says `fail`.
+
+The first `changes` or `gate` with a new `base` indexes that commit, and other calls wait until this is done.
 
 ## Citing findings
 
-1. Call `decision_surface` with `recipe` (and optional `params`) or with `sql`. Add `changed_since` to keep only rows in files changed since a git ref. The tool returns the decision surface, and every row has a `signal_id`.
-2. Cite findings by `signal_id`.
-3. Before posting, call `verify` with that `surface` and the ids in `cite`, or the review text in `text` (it is scanned for `sig_` ids).
+A review can name the row it is based on, so that anybody can check it:
 
-| Result    | Meaning                                                    | What to do                                       |
-| --------- | ---------------------------------------------------------- | ------------------------------------------------ |
-| `valid`   | The row is there and its evidence is unchanged             | Post it                                          |
-| `stale`   | The cited code changed                                     | Make a new surface, read it, and verify that one |
-| `unknown` | The id is malformed, not in the surface, or the row is no longer there | Cite an id from a new surface, or drop the finding if it is gone |
+1. `decision_surface` with a `recipe` or `sql` gives the rows, each with a `signal_id`.
+2. Write these ids into the review.
+3. `verify` with the answer of step 1 as `surface`, and the ids in `cite` or the review in `text`, says for each one whether it is still true.
 
-Copy ids whole. An id has `sig_` and 32 characters (`0-9`, `a-f`). Most broken ids in `text` — a truncated, lengthened, uppercased or mistyped `sig_` token — are reported `unknown` with `reason: "malformed"` instead of being skipped; ordinary words like `sig_made_up` are ignored, and a malformed `cite` is an error. Some broken ids can't be told from ordinary words, such as one cut to fewer than 8 characters after `sig_` or split by other punctuation, so always copy the whole id. If there is no valid or broken id to check, the call is an error. `stale` and `unknown` are results, not errors. Neither tool takes a file path. Over HTTP, `verify` accepts a body of up to 16 MiB, and the other tools accept 1 MiB. CLI twins: `codemap query --surface` and `codemap verify` — see [CLI](/reference/cli).
+| Result | Meaning | What to do |
+| --- | --- | --- |
+| `valid` | The row is there and unchanged | Post it |
+| `stale` | The file changed since | Start again at step 1 |
+| `unknown` | The id is broken, invented, or its row is gone | Take the finding out, or start again |
+
+The ids of `gate` are the same as those of `decision_surface` for the same question. Get both before a file changes. More about the ids: [`verify`](/reference/cli#verify).
 
 ## Resources
 
-| URI                         | Content                                      |
-| --------------------------- | -------------------------------------------- |
-| `codemap://rule`            | Always-on priming rule                       |
-| `codemap://skill`           | Skill topic index (same as `codemap skill`)  |
-| `codemap://skill/<topic>`   | One skill topic (listed per section)         |
-| `codemap://skill/full`      | Full skill (recipes + schema + patterns)     |
-| `codemap://schema`          | Live DDL                                     |
-| `codemap://recipes`         | Every recipe: id, one sentence, parameters   |
-| `codemap://recipes/{id}`    | One recipe with everything, SQL included     |
-| `codemap://mcp-instructions`| The start text                               |
-| `codemap://files/{path}`    | Live file card                               |
+An agent can read these without calling a tool:
+
+| Address | Content |
+| --- | --- |
+| `codemap://mcp-instructions` | The short text that the server sends at the start: which question goes to which tool |
+| `codemap://recipes` | All recipes with one sentence and their parameters |
+| `codemap://recipes/{id}` | One recipe with everything, also its SQL |
+| `codemap://schema` | The tables for SQL |
+| `codemap://files/{path}` | What is in one file |
+| `codemap://skill` | The topics of the text for agents |
+| `codemap://skill/{topic}`, `codemap://skill/full` | One topic, or all |
+| `codemap://rule` | A short text for the rules file of an agent |
+
+## Offer only some tools
+
+Each tool takes room in the context of your agent. `CODEMAP_MCP_TOOLS` names the ones to offer:
+
+```json
+{
+  "mcpServers": {
+    "codemap": {
+      "command": "npx",
+      "args": ["codemap", "mcp"],
+      "env": { "CODEMAP_MCP_TOOLS": "show,impact,affected,query_recipe" }
+    }
+  }
+}
+```
+
+It has no effect on `codemap serve`.
 
 ## Which Codemap the entry starts
 
 `codemap agents install --mcp` writes an entry that starts the Codemap of your project:
 
-- **Installed** (`@stainless-code/codemap` is in `node_modules` in the project folder or above, or a Yarn PnP project declares it): the local copy, with `npx codemap`, `pnpm exec codemap`, `yarn exec codemap` or `bunx codemap`.
-- **In `package.json` but not installed:** that version, with `npx`, `pnpm dlx`, `yarn dlx` or `bunx`. It must be a full version such as `0.16.0`, with or without `^` or `~` in front.
-- **Any other `package.json`:** `@stainless-code/codemap@latest`. This includes `workspace:`, `file:`, Git addresses, ranges such as `>=0.15.0` and tags such as `next`.
+- **Installed in the project:** that copy, with `npx codemap`, `pnpm exec codemap`, `yarn exec codemap` or `bunx codemap`.
+- **In `package.json` and not installed:** that version, when it is a full one such as `0.16.0`, also with `^` or `~`.
+- **Another `package.json`:** the latest release. This includes `workspace:`, ranges such as `>=0.15.0` and tags such as `next`.
 - **No `package.json`:** the `codemap` on your PATH.
 
-A version that you [pinned](/reference/install#pin-a-version) isn't in the entry. The `codemap` that the entry starts follows the pin.
-
-To see the entry first, without writing it:
-
-```bash
-codemap agents install --detect --mcp --print
-```
+A [pinned version](/reference/install#pin-a-version) isn't in the entry, but the `codemap` that it starts follows the pin. `--print` shows the entry and writes nothing.
 
 ## Over HTTP
-
-`codemap serve` gives the same tools to a program that speaks HTTP and not MCP:
 
 ```bash
 TOKEN=$(openssl rand -hex 32)
@@ -179,7 +182,42 @@ In another terminal, with the same `TOKEN`:
 curl -s -X POST http://127.0.0.1:7878/tool/impact \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
-  -d '{"target": "yourFunction", "direction": "up", "depth": 1}'
+  -d '{"target": "bumpVersion", "direction": "up", "depth": 1}'
 ```
 
-It answers only your own machine. With another `--host` it needs a `--token`. `GET /tools` lists the tools, and `GET /resources/{uri}` returns a [resource](#resources), with its address percent-encoded.
+The answer is the JSON of the command, here shortened:
+
+```json
+{
+  "target": { "kind": "symbol", "name": "bumpVersion" },
+  "matches": [{ "depth": 1, "edge": "called_by", "name": "duplicateElement", "file_path": "packages/element/src/duplicate.ts", "line_start": 100 }]
+}
+```
+
+| Route | What it does |
+| --- | --- |
+| `POST /tool/{name}` | Calls a [tool](#tools), with its arguments as JSON |
+| `GET /tools` | Lists the tools |
+| `GET /resources` | Lists the resources |
+| `GET /resources/{address}` | Reads one, with its address encoded: `/resources/codemap%3A%2F%2Fschema` |
+| `GET /health` | Says that the server runs. Needs no token |
+
+### Who can reach it
+
+It listens on `127.0.0.1`, so only your machine can ask. For another address, `--host` needs a `--token`. There is no encryption, so put a server with HTTPS in front when it leaves your machine.
+
+A web page can't use it: requests with a foreign `Origin` or `Host` are refused. On your own machine, any program can ask unless you set a `--token`.
+
+### Status codes
+
+| Status | Meaning |
+| --- | --- |
+| 200 | An answer. It can be empty, as `{"matches": []}` for a name that doesn't exist |
+| 400 | Something in the request is wrong, for example the SQL or an argument |
+| 401 | The token is missing or wrong |
+| 403 | The request came from a web page |
+| 404 | No such tool, recipe, saved list or route |
+| 500 | An error in Codemap |
+| 503 | [The index is being built](/concepts/index-lifecycle#the-first-question-of-a-server). Try again after the seconds in `Retry-After` |
+
+Errors are `{"error": "…"}`. A request can have up to 1 MiB, and 16 MiB for `verify`.

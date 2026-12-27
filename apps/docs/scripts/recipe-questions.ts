@@ -16,7 +16,7 @@ interface Group {
 const NEEDS_COVERAGE =
   "Load a [coverage report](/guides/coverage-churn) first.";
 const NEEDS_CLONES =
-  'Needs `{ "clones": { "enabled": true } }` in the [settings](/guides/config).';
+  'Needs `{ "clones": { "enabled": true } }` in the [settings](/reference/config).';
 
 export const recipeGroups: Group[] = [
   {

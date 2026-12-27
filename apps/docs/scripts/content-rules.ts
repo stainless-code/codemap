@@ -213,6 +213,14 @@ export function commandProblems(page: Page, cli: Cli): string[] {
   }));
   return commandLines(page.body).flatMap((line) => {
     const args = argumentsOf(line);
+    const sql = args.findIndex((arg) => /^(?:SELECT|WITH)\b/i.test(arg));
+    const late =
+      sql === -1
+        ? []
+        : args.slice(sql + 1).filter((arg) => arg.startsWith("-"));
+    if (args[0] === "query" && late.length > 0) {
+      return [`${late[0]} has no effect after the SQL: ${line}`];
+    }
     const both = args.slice(0, 2).join(" ");
     const first = args[0]?.startsWith("-") ? undefined : args[0];
     const command = cli.commands.has(both) ? both : first;

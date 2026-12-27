@@ -170,6 +170,15 @@ it("works out the next version from the changesets", () => {
   expect(next("minor", "major")).toBe("1.0.0");
 });
 
+describe("queries", () => {
+  it("finds an option after the SQL, where it has no effect", () => {
+    expect(commands('codemap query --json "SELECT 1"')).toEqual([]);
+    expect(commands('codemap query "SELECT 1" --json')).toEqual([
+      '--json has no effect after the SQL: codemap query "SELECT 1" --json',
+    ]);
+  });
+});
+
 describe("the page of all commands", () => {
   const help = (...options) =>
     ["Usage: …", ...options.map((option) => `  ${option}  Text`)].join("\n");

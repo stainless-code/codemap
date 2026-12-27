@@ -242,7 +242,7 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
       },
       file_churn: {
         holds:
-          "Commits of each file, from [the Git history](/guides/config#git-history).",
+          "Commits of each file, from [the Git history](/reference/config#git-history).",
         columns: {
           weighted_commits: "Older commits count less: half after 90 days",
           churn_trend: "`accelerating`, `stable` or `cooling`",
@@ -297,7 +297,7 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
     tables: {
       clone_groups: {
         holds:
-          "Blocks of code that stand in several places. Empty until the [setting `clones`](/guides/config) is on.",
+          "Blocks of code that stand in several places. Empty until the [setting `clones`](/reference/config) is on.",
         columns: { token_length: "Length in words and signs of the code" },
       },
       clone_instances: {

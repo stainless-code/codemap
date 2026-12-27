@@ -4,78 +4,77 @@ description: You don't have to run anything after an edit. When the index is upd
 sidebar:
   label: How answers stay current
 search:
-  tags: ["concept"]
+  boost: 2
+  keywords: ["index", "stale", "outdated", "watch", "autoIndex", "there is no index", "update", "worktree", "lock"]
+related:
+  - /reference/config
+  - /reference/cli
+  - /reference/mcp
 ---
 
-Default `codemap` is **incremental** — re-parse what changed, keep the rest.
+**You don't have to run anything after an edit.** Each command first looks which files changed, reads only those, and then answers. If there is no index yet, it makes one. The index is the file `.codemap/index.db`.
 
-## Modes
+After you installed other packages, run `codemap --full`. Codemap doesn't watch `node_modules`. The same command helps if an answer is clearly wrong.
 
-```bash
-codemap                         # incremental (git-aware when available)
-codemap --full                  # wipe + rebuild
-codemap --files src/a.ts …      # targeted paths after edits
+## While you edit
+
+`codemap mcp` and `codemap serve` keep running and follow your edits. An answer counts every edit, new file and deleted file that was saved before the question arrived.
+
+- **A question during a large update** waits for the changes from before it. After 30 seconds, it ends with a message to try again, and never with an old answer.
+- **If the system is slow to report changes,** the server checks the files itself.
+- **On a network folder,** the system may not report what another computer changed. Start the server with `--no-watch` there, so that it checks the files for each question.
+- **On a Windows drive in WSL** (`/mnt/c`) it does that by itself.
+
+`--no-watch` or `CODEMAP_WATCH=0` turns following off. The answers stay current.
+
+## The first question of a server
+
+The server answers at once and builds the index in the background. A question that needs it waits up to 20 seconds. If the index isn't ready then, the answer says how far it is and asks to repeat the call:
+
+```text
+The index is being built: 3500 of 6105 files after 21 s. Repeat the same call in a few seconds.
 ```
 
-A full rebuild replaces the index in one step. Until it is complete, commands and servers read the previous index or wait, and an interrupted rebuild leaves the previous index as it was. It needs free disk space of about the size of `.codemap/index.db`, because the previous index stays until the new one is complete. The same goes for an update of changed files: if it is killed, the previous index stays.
+## A new worktree or a copy
 
-Queries and lookups such as `show` or `impact` update an outdated index before they answer. With `autoIndex: false` they answer from the index as it is, and the lookups say when it is outdated or missing.
+The first index of a new Git worktree starts from that of another worktree of the same repository, and only updates what differs. Codemap prints a line that says so.
 
-### New worktrees and copies
+It starts from nothing when the other index has other settings, comes from another version or isn't complete, or when too many files differ.
 
-The first index of a new Git worktree starts from the index of another worktree of the same repository, and only updates what differs. codemap prints one line that says which index it copied, or why it made a new one. A new one is made when the other index has other settings, comes from another version of codemap or isn't complete, or when so many files differ that an update would take longer.
+[Saved lists](/reference/cli#saved-lists) and coverage don't come along, because they belong to the files of the other worktree. When you copy or move a project folder together with `.codemap/`, they do.
 
-The result is the same as a full index of the new worktree. It has no saved baselines and no coverage: they were recorded for the files of the other worktree. Save or ingest them again where you need them.
+## After an update of Codemap
 
-A project folder that you copy or move together with its `.codemap/` folder keeps its index too, with baselines and coverage. The next command updates it.
+If the new version stores the index in another form, the next command builds it again by itself.
 
-### After an upgrade or another setting
+## When a run is stopped
 
-After an upgrade that changes the index format, the next command or server call rebuilds the index by itself. With `autoIndex: false`, it asks you to run `codemap --full`.
+A killed run leaves the previous index as it was. So does a full rebuild, which replaces the index only at the end. Until then it needs about the size of `.codemap/index.db` again on your disk.
 
-A change of `clones` or `churn.lines` in the config takes effect with the next command. `--with-clones` and `--with-churn-lines` last until that setting changes in the config; to end them, set `clones: { enabled: false }` or `churn: { lines: false }`, or remove that line if the config says so already. A running server reads the config when it starts, and follows an index that a later command built with another setting. A change of `entryFiles` it reads by itself, before the next answer. When a `config.ts` imports the globs from another file, save `config.ts` too.
+Only one process writes at a time. If the next run says that one is already running although none is, use [`codemap unlock`](/reference/cli#unlock).
 
-Use `--full` when the index is clearly wrong.
+## Files with a syntax error
 
-`--files` refreshes only the paths you list. On a project without an index it leaves a partial index: whole-project reads rebuild it when automatic indexing is on, or refuse with the `codemap --full` hint when it is off. On an existing full index it stays full. Symbolic links, and paths through them, are skipped by full, incremental, `--files`, watcher, and scoped indexing alike, and replacing an indexed file with a link removes its old rows. `--files` and watcher paths are normalized before comparison or storage, extending a partial index recounts its include set, and `query --print-plan` skips symlinked anchors with a note while reading the tree without writing to the state directory.
+Codemap can't read their functions and imports, so these are missing in every answer. It names such a file when it reads it. Later you find all of them in the table [`parse_errors`](/concepts/schema-overview#parse_errors) and in `.codemap/errors.log`.
 
-## Watcher
+## Without automatic updates
 
-`codemap mcp` and `codemap serve` embed a debounced file watcher by default (≈250ms). Standalone: `codemap watch`. Opt out: `--no-watch` or `CODEMAP_WATCH=0`. codemap turns it off on WSL `/mnt/*` mounts; queries still update an outdated index before they answer (see [Modes](#modes)).
+`"autoIndex": false` in the [settings](/reference/config), or `--no-auto-index` for one command, answers from the index as it is. That is for a CI job that builds the index once, for example.
 
-### What a server guarantees
+- **No index:** the command ends with `There is no index. Run codemap --full.` Do that, or take the setting out.
+- **An old index:** run `codemap` before you trust an answer. Commands such as `show` and `impact` warn you. `query` does so only when the index is from another commit, not for edits that you haven't committed.
+- **A running server** still follows your edits, but never makes a new index.
 
-An answer over MCP or HTTP counts every edit, new file and deleted file that was saved before the call arrived. This holds with and without the watcher:
+`codemap --files src/a.ts` updates only the files you name. In a project without an index, it then has only them, and questions about the whole project ask for `codemap --full`.
 
-- **With the watcher**, `show`, `impact`, `trace`, `explore` and `changes` ask it whether it has seen everything up to now. Changes that it holds go into the index first, without the 250 ms wait. A question while many files change waits only for the changes from before it. If their update takes longer than `watchSyncTimeoutMs`, the call fails with a message to try again, instead of giving an old answer.
-- **When the watcher can't tell**, for example because the system is slow to report, the call checks the files itself, as each command on the command line does.
-- **Queries, recipes, `affected`, `gate`, `verify` and `context`** always check the files themselves.
+## How current is it?
 
-The question to the watcher takes as long as the system needs to report a change.
+`codemap context` says it for programs, in `index_freshness`. MCP answers have the same.
 
-What a server can't promise:
-
-- A file that a program still writes, or holds open with unsaved changes, counts from the moment it is saved.
-- On a network folder, the system may not report what another computer changes. Start the server with `--no-watch` there, so that each call checks the files.
-- With `autoIndex: false`, only the watcher updates the index. If it can't tell, the answer comes from the index as it is, with a warning when that is outdated.
-
-After a very large burst of changes the system may not report every one. codemap then checks the whole project and prints one line about it. If the watcher fails, codemap says so once and goes on as with `--no-watch`; restart it to watch again.
-
-Concurrent indexers coordinate via `<state-dir>/index.lock`. After a crash: `codemap unlock`. Per-file parse failures append to `<state-dir>/errors.log`.
-
-## Freshness signals
-
-Session bootstrap (`codemap context` / MCP `context`) exposes `index_freshness`:
-
-| Field           | Meaning                                              |
-| --------------- | ---------------------------------------------------- |
-| `pending_sync`  | Debounce queue or in-flight reindex                  |
-| `commit_drift`  | `HEAD` ≠ `last_indexed_commit`                       |
-| `resolution_coverage` | Resolved / external / unresolved import counts + ratio |
-| `warning`       | Single agent-readable line when something is off     |
-
-By default there is nothing to do: commands and servers update the index before they answer. With `autoIndex: false`, wait briefly and retry if `pending_sync` is set, and run `codemap` before you trust an answer if `commit_drift` or `warning` is. Snippet rows may set `stale: true` when disk drifted past indexed line ranges.
-
-`resolution_coverage` explains empty graph results: when most local imports fail to resolve, `impact` / `affected` / `trace` carry a `warning` naming the unresolved ratio instead of silently returning nothing. The same snapshot sits at the top level of `codemap context`; the index summary prints the counts and top unresolved specifiers.
-
-State dir details: [Config](/guides/config). Env knobs: [Env](/reference/env).
+| Field | Meaning |
+| --- | --- |
+| `pending_sync` | `true` while an update is waiting or running |
+| `commit_drift` | `true` when the index is from another commit than the one you are on |
+| `coverage` | `full`, or `partial` when only some files are in the index |
+| `resolution_coverage` | How many imports lead to a file. With few, lists of users have gaps |
+| `warning` | One sentence when something is off, else `null` |

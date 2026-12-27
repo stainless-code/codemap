@@ -11,8 +11,11 @@ export const redirects = [
   { from: "/guides/audit-baselines", to: "/guides/changes" },
   { from: "/guides/baselines", to: "/guides/changes" },
   { from: "/guides/cli-overview", to: "/reference/cli" },
+  { from: "/guides/config", to: "/reference/config" },
   { from: "/guides/getting-started", to: "/start/quickstart" },
+  { from: "/guides/programmatic", to: "/reference/api" },
   { from: "/recipes/fan-in", to: "/recipes" },
   { from: "/reference", to: "/reference/cli" },
+  { from: "/reference/env", to: "/reference/config" },
   { from: "/reference/roadmap", to: "/concepts/tenets" },
 ];

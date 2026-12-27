@@ -8,7 +8,7 @@ search:
   keywords: ["cli", "options", "flags", "exit codes", "help", "command line"]
 related:
   - /recipes
-  - /guides/config
+  - /reference/config
   - /reference/mcp
 ---
 
@@ -43,7 +43,7 @@ Without a command, it builds the index in `.codemap/index.db` or updates it. You
 | `--full` | Read every file again, for example after you reinstalled packages |
 | `--files <path>…` | Update only these files. Without an index, it then has only them |
 | `--with-clones` | Also find [copied code](/recipes#clones), until the setting `clones` changes |
-| `--with-churn-lines` | Also count [added and removed lines](/guides/config#git-history), until the setting `churn.lines` changes |
+| `--with-churn-lines` | Also count [added and removed lines](/reference/config#git-history), until the setting `churn.lines` changes |
 | `--churn-since <ref>` | Count only commits after this one |
 | `--performance` | Print time and memory of each step, and the slowest files |
 
@@ -278,7 +278,7 @@ Over MCP the summary is the last content block, with `@codemap/affected_summary`
 
 These cases can miss a test, although the summary says `exhausted`:
 
-- A test reads a file without importing it, and there is no entry in [`testReads`](/guides/config#tests-that-read-files).
+- A test reads a file without importing it, and there is no entry in [`testReads`](/reference/config#tests-that-read-files).
 - An import goes into build output by a relative path, such as `../dist/index.js`, or Codemap takes a committed build for source. It recognizes a build in `dist`, `build` or `out`, in a file that Git ignores, and in a JavaScript file with the name of a TypeScript file in the same package.
 - `x.d.ts` changed, and `x.js` is next to it. An import of `./x` leads to `x.js`.
 - `--no-auto-index` or `autoIndex: false`, and the index is older than the files.
@@ -421,7 +421,7 @@ codemap query "SELECT path, line_count FROM files ORDER BY line_count DESC LIMIT
 codemap query --recipe find-call-sites --params callee=createClient
 ```
 
-Runs your SQL on [the tables](/concepts/schema-overview), or one of the [recipes](/recipes). SQL can only read. It gives all rows unless you write a `LIMIT`.
+Runs your SQL on [the tables](/concepts/schema-overview), or one of the [recipes](/recipes). SQL can only read. It gives all rows unless you write a `LIMIT`. The SQL comes last: options after it have no effect.
 
 | Option | Meaning |
 | --- | --- |

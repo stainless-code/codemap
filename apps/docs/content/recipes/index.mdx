@@ -781,7 +781,7 @@ codemap query --recipe clones
 | `include_tests` | Include copies in test files (test suites, *.test.* / *.test-d.* / *.spec.* / *.e2e.*, and test, tests, __tests__ or __mocks__ folders) Default: `false`. |
 | `group_limit` | Maximum groups to return (default 50; -1 for all) |
 
-Needs `{ "clones": { "enabled": true } }` in the [settings](/guides/config). [All about `clones`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/clones.md)
+Needs `{ "clones": { "enabled": true } }` in the [settings](/reference/config). [All about `clones`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/clones.md)
 
 ### Where else is the code of this file? \{#copies-of-file\}
 
@@ -800,7 +800,7 @@ codemap query --recipe copies-of-file --params target=src/bench/clone-block-a.ts
 | `target` | Required. Project-relative file |
 | `row_limit` | Maximum rows to return (default 30; -1 for all) |
 
-Needs `{ "clones": { "enabled": true } }` in the [settings](/guides/config). [All about `copies-of-file`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/copies-of-file.md)
+Needs `{ "clones": { "enabled": true } }` in the [settings](/reference/config). [All about `copies-of-file`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/copies-of-file.md)
 
 ### Which files have the most copied code? \{#files-by-duplicated-tokens\}
 
@@ -821,7 +821,7 @@ codemap query --recipe files-by-duplicated-tokens
 | `row_limit` | Maximum files to return (default 20) |
 | `include_tests` | Include copies in test files (test suites, *.test.* / *.test-d.* / *.spec.* / *.e2e.*, and test, tests, __tests__ or __mocks__ folders) Default: `false`. |
 
-Needs `{ "clones": { "enabled": true } }` in the [settings](/guides/config). [All about `files-by-duplicated-tokens`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/files-by-duplicated-tokens.md)
+Needs `{ "clones": { "enabled": true } }` in the [settings](/reference/config). [All about `files-by-duplicated-tokens`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/files-by-duplicated-tokens.md)
 
 ## Errors, waiting, logging and settings
 

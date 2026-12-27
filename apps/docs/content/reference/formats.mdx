@@ -4,39 +4,112 @@ description: Print the rows of a query as a table, JSON, SARIF for Code Scanning
 sidebar:
   label: Output formats
 search:
-  tags: ["reference", "formats"]
+  boost: 2
+  keywords: ["format", "json", "sarif", "annotations", "gitlab", "code quality", "badge", "mermaid", "diff", "shields.io"]
+related:
+  - /reference/cli
+  - /reference/gates
+  - /reference/github-action
 ---
 
-`--format` (and `--ci`) apply to flat row lists — not `--summary` / `--group-by` / baseline envelopes. Use JSON for triage and SARIF or annotations in CI. Full set: `text` | `json` | `sarif` | `annotations` | `mermaid` | `diff` | `diff-json` | `codeclimate` | `badge`.
-
-| Format         | Use                                                              |
-| -------------- | ---------------------------------------------------------------- |
-| `text`         | Human table / text (CLI default)                                 |
-| `json`         | Machine shape (`--json`); agents and automation                  |
-| `sarif`        | SARIF 2.1.0 → GitHub Code Scanning                               |
-| `annotations`  | GitHub Actions `::notice` lines                                  |
-| `mermaid`      | Graph edges — needs `{from, to, …}` rows; rejects >50 edges      |
-| `diff`         | Unified edit preview from `{file_path, line_start, before_pattern, after_pattern}` |
-| `diff-json`    | The same edits as JSON, by file and hunk, to look at. [`apply --rows`](/reference/apply#from-your-own-rows) takes the rows of `--json`, not this |
-| `codeclimate`  | GitLab Code Quality artifact (locatable rows; flat `minor`)      |
-| `badge`        | One line with the number of findings ([Badge](#badge))           |
+`codemap query` prints a table for people. For a program or a CI job, choose another format:
 
 ```bash
-codemap query --recipe deprecated-symbols --format sarif
-codemap query --recipe deprecated-symbols --ci
-codemap query --recipe rule-violations --format codeclimate
-codemap query --recipe rule-violations --format badge --badge-style json
-codemap gate --base origin/main --format sarif
+codemap query --recipe find-console-calls --format sarif
+codemap query --format annotations "SELECT path, line_count FROM files WHERE line_count > 1000"
 ```
 
-`rule.id` is `codemap.<recipe-id>` (or `codemap.adhoc`). SARIF / annotations / codeclimate auto-detect path columns (`file_path` / `path` / `to_path` / `from_path`). Gate SARIF results also carry the gate row's `signal_id` and `evidence_hash` in `partialFingerprints`; gate annotations and gate markdown list each finding's `signal_id` in the text, so [verify](/reference/cli#verify) finds it. Each failed gate says `23 found, your limit is 20`: in the `fullDescription` of its SARIF rule, in an annotation of its own, and in markdown. CI wiring: [GitHub Action](/guides/github-action).
+Put the options in front of the SQL. After it, they have no effect.
+
+| `--format` | For | Needs |
+| --- | --- | --- |
+| `text` | People. The default | |
+| `json` | Programs and agents. `--json` is the same | |
+| `sarif` | [GitHub Code Scanning](#sarif) and other tools | A column with a path |
+| `annotations` | [Lines in a GitHub pull request](#annotations) | A column with a path |
+| `codeclimate` | [GitLab Code Quality](#gitlab-code-quality) | A column with a path |
+| `mermaid` | [A diagram](#mermaid) | The columns `from` and `to` |
+| `diff`, `diff-json` | [Edits, before and after](#diff) | Rows of a [recipe that changes code](/recipes#change-code) |
+| `badge` | [One line with the number](#badge) | |
+
+A column with a path is `file_path`, `path`, `to_path` or `from_path`. A row without one is left out, and a message says so.
+
+These formats print rows, so all except `json` and `badge` refuse `--summary`, `--group-by` and saved lists. `codemap gate` has [its own formats](/reference/gates#output-formats).
+
+## JSON
+
+An array with one object per row:
+
+```json
+[{ "file_path": "excalidraw-app/App.tsx", "line_start": 711, "column_start": 10, "method": "warn" }]
+```
+
+Messages go to stderr, so stdout is always valid JSON. After an error it is `{"error": "…"}`, and the exit code is 1. With `--summary` it is `{"count": 20}`.
+
+## SARIF
+
+SARIF 2.1.0, with one rule per recipe. The rule is called `codemap.<recipe>`, or `codemap.adhoc` for your own SQL. Each row is a result with the level `note`.
+
+`--ci` prints SARIF too, and ends with exit code 1 when there is a row. In GitHub, the [Action](/reference/github-action#code-scanning) uploads it for you.
+
+## Annotations
+
+```text
+::notice file=excalidraw-app/App.tsx,line=711::column_start=10, method=warn
+```
+
+GitHub Actions reads these lines from the log and shows them in the pull request, [at most 10 per step](/reference/github-action#annotations).
+
+## GitLab Code Quality
+
+`codeclimate` prints the JSON that GitLab reads. Every row has the severity `minor`:
+
+```yaml
+codemap:
+  image: node:24
+  script:
+    - npx --yes @stainless-code/codemap query --recipe find-console-calls --format codeclimate > codequality.json
+  artifacts:
+    reports:
+      codequality: codequality.json
+```
+
+GitLab tells findings apart by their text. A row whose numbers change counts as a new one there.
+
+## Mermaid
+
+A diagram of what leads where, for Markdown files and tools that draw Mermaid:
+
+```bash
+codemap query --format mermaid "SELECT from_path AS \"from\", to_path AS \"to\" FROM dependencies WHERE from_path LIKE 'src/ui/%' LIMIT 50"
+```
+
+It takes at most 50 rows and refuses more. The columns `label` and `kind` are optional.
+
+## Diff
+
+`diff` shows the edits of a recipe as a patch. `diff-json` has the same by file and place:
+
+```bash
+codemap query --recipe unused-imports --format diff
+```
+
+To write them, use [`codemap apply`](/reference/apply). It takes the recipe, or the rows of `--json`, but not `diff-json`.
 
 ## Badge
 
-`--format badge` prints the count of `--summary`, as in `codemap: 23 found`, or `codemap: not measured` when Codemap doesn't have what the query needs, such as coverage. `--badge-style json` prints the same for a [shields.io endpoint badge](https://shields.io/badges/endpoint-badge), plus `count`:
+```bash
+codemap query --recipe find-console-calls --format badge
+```
+
+```text
+codemap: 23 found
+```
+
+`--badge-style json` prints the same for a [shields.io endpoint badge](https://shields.io/badges/endpoint-badge):
 
 ```json
 { "schemaVersion": 1, "label": "codemap", "message": "23 found", "color": "blue", "count": 23 }
 ```
 
-When it wasn't measured, `count` is `null` and the colour is `lightgrey`. The colour never says whether a number is good. For a limit, write a [gate](/guides/gates).
+When something wasn't measured, such as coverage, it says `codemap: not measured`, and `count` is `null`. The colour never says whether a number is good. For a limit, write a [gate](/guides/gates).

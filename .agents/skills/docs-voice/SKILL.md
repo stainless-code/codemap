@@ -51,8 +51,8 @@ Say what each tool is made for, and where it is better than Codemap. Check it in
 
 - [`navigation.ts`](../../../apps/docs/navigation.ts) is the one list of pages. A page is in it exactly once.
 - A page that moves or goes gets a line in [`redirects.ts`](../../../apps/docs/redirects.ts). `guides/gates.mdx` and `guides/search.mdx` keep file and address, and `/install.sh` and `/install.ps1` never move: released versions and other sites point there.
-- A page from before the rework is in `NOT_REWRITTEN` in [`check-content.ts`](../../../apps/docs/scripts/check-content.ts), where its problems are only warnings. Rewrite it whole and take it out. The list has to become empty.
-- The recipe catalog and the tables for SQL are generated, between `{/* generated: … */}` and `{/* end */}`. Change [`recipe-questions.ts`](../../../apps/docs/scripts/recipe-questions.ts), [`table-notes.ts`](../../../apps/docs/scripts/table-notes.ts) or the recipe file, then run `bun run docs:generate`. A new recipe or table without a text there fails `docs:content`.
+- A new setting or variable needs a line in [`reference/config.mdx`](../../../apps/docs/content/reference/config.mdx), and a new MCP tool a text in [`tool-notes.ts`](../../../apps/docs/scripts/tool-notes.ts). `docs:content` compares both with the code.
+- The recipe catalog, the tables for SQL and the MCP tools are generated, between `{/* generated: … */}` and `{/* end */}`. Change [`recipe-questions.ts`](../../../apps/docs/scripts/recipe-questions.ts), [`table-notes.ts`](../../../apps/docs/scripts/table-notes.ts) or the recipe file, then run `bun run docs:generate`. A new recipe or table without a text there fails `docs:content`.
 - A new command or option needs a heading or a line in [`reference/cli.mdx`](../../../apps/docs/content/reference/cli.mdx). `docs:content` compares the page with `--help`.
 - No sidebar icon on a page, unless every page of its group has one.
 - Nothing about how this repository works inside: [`consumer-surfaces`](../../rules/consumer-surfaces.md).

@@ -18,7 +18,7 @@ No [recipe](/recipes) fits? The index is a SQLite database, and you can ask it a
 codemap query "SELECT path, line_count FROM files ORDER BY line_count DESC LIMIT 5"
 ```
 
-SQL can only read, so you can't break anything. If you use a query often, [save it as a recipe](/reference/own-recipes).
+SQL can only read, so you can't break anything. If you use a query often, [save it as a recipe](/reference/own-recipes). A script in Node or Bun can ask [through the library](/reference/api).
 
 ## Examples
 
@@ -398,7 +398,7 @@ Columns: `file_path`, `name`, `line_start`, `coverage_pct`, `hit_statements`, `t
 
 ### file_churn
 
-Commits of each file, from [the Git history](/guides/config#git-history).
+Commits of each file, from [the Git history](/reference/config#git-history).
 
 Columns: `file_path`, `commit_count`, `weighted_commits`, `lines_added`, `lines_removed`, `last_commit_at`, `churn_trend`, `computed_at`, `source`, `commit_days`
 
@@ -481,7 +481,7 @@ Columns: `id`, `file_path`, `name`, `line_number`
 
 ### clone_groups
 
-Blocks of code that stand in several places. Empty until the [setting `clones`](/guides/config) is on.
+Blocks of code that stand in several places. Empty until the [setting `clones`](/reference/config) is on.
 
 Columns: `id`, `mode`, `token_length`, `instance_count`
 
