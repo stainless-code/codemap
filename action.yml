@@ -169,9 +169,6 @@ runs:
         if [ -z "$PR_COMMENT" ] && [ "$MODE" = "pull-request" ]; then
           PR_COMMENT=true
         fi
-        # GitHub takes only one upload of a tool per category in a job.
-        CATEGORY=""
-        [ "$WORKING_DIRECTORY" = "." ] || CATEGORY="codemap/$WORKING_DIRECTORY"
         {
           echo "mode=$MODE"
           echo "skip=$SKIP"
@@ -179,7 +176,6 @@ runs:
           echo "writes-markdown=$WRITES_MARKDOWN"
           echo "output-path=$OUTPUT_PATH"
           echo "comment=$PR_COMMENT"
-          echo "category=$CATEGORY"
         } >> "$GITHUB_OUTPUT"
 
     - name: Setup Node.js (for the package-manager-detector wrapper)
@@ -350,6 +346,8 @@ runs:
             exit 1
           fi
           [ -s "$OUTPUT_PATH" ] && echo "has-findings-file=true" >> "$GITHUB_OUTPUT"
+          # GitHub takes only one upload of a tool per category in a job.
+          [ -n "$FOLDER" ] && echo "category=codemap/${FOLDER%/}" >> "$GITHUB_OUTPUT"
           if [ "$FORMAT" = "annotations" ]; then
             sed -n -e "s|^\(::[a-z]* file=\)|\1$FOLDER|" -e '/^::/p' "$REPORTS/findings.json"
           fi
@@ -366,7 +364,7 @@ runs:
       uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
       with:
         sarif_file: ${{ steps.start.outputs.output-path }}
-        category: ${{ steps.start.outputs.category }}
+        category: ${{ steps.run.outputs.category }}
         token: ${{ inputs.token != '' && inputs.token || github.token }}
 
     - name: Report on the pull request

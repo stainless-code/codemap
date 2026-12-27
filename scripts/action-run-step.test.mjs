@@ -459,19 +459,21 @@ describe("with the real codemap", () => {
   );
 
   it.each([
-    ["", ""],
-    ["packages/my app/", "codemap/packages/my app/"],
+    [".", "", ""],
+    ["./", "", ""],
+    ["./packages/my app/", "packages/my%20app/", "codemap/packages/my app"],
   ])(
     "uploads paths from the root of the repository: %p",
-    (folder, category) => {
+    (folder, start, category) => {
       const { root } = project({
-        [`${folder}entry.ts`]: "/** @deprecated no */\nexport const old = 1;\n",
+        [`${folder}/entry.ts`]:
+          "/** @deprecated no */\nexport const old = 1;\n",
       });
       const result = run(
         {
           mode: "recipe",
           recipe: "deprecated-symbols",
-          "working-directory": folder || ".",
+          "working-directory": folder,
         },
         { exec: CODEMAP, workspace: root },
       );
@@ -480,7 +482,7 @@ describe("with the real codemap", () => {
         sarif.results.map(
           ({ locations }) => locations[0].physicalLocation.artifactLocation.uri,
         ),
-      ).toEqual([`${encodeURI(folder)}entry.ts`]);
+      ).toEqual([`${start}entry.ts`]);
       expect(result.usedActions.at(-1).with.category).toBe(category);
     },
   );
