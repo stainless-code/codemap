@@ -43,15 +43,18 @@ export function readNoFunction(
   if (what === undefined || kinds.some(({ kind }) => kind !== first?.kind)) {
     return undefined;
   }
+  const mayHoldFunction = kinds.some(
+    ({ may_be_called }) => may_be_called === 1,
+  );
   const uses = [
     ...db
       .query<{ file_path: string; line_start: number }>(USES_SQL)
       .all(targets),
-    ...findModuleObjectUses(db, symbolIds).uses,
+    ...(mayHoldFunction ? [] : findModuleObjectUses(db, symbolIds).uses),
   ].map(({ file_path, line_start }) => ({ file_path, line_start }));
   return {
     what,
-    mayHoldFunction: kinds.some(({ may_be_called }) => may_be_called === 1),
+    mayHoldFunction,
     uses: [...new Map(uses.map((use) => [placeOf(use), use])).values()].sort(
       (a, b) =>
         a.file_path.localeCompare(b.file_path) || a.line_start - b.line_start,

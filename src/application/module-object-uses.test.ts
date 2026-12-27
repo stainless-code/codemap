@@ -622,6 +622,8 @@ describe("names that only a type, a test or a path with a variable takes", () =>
     "types.d.ts": 'declare const v: import("./lib").T;\n',
     "lib.test.ts":
       'const { a } = await vi.importActual<typeof import("./lib")>("./lib");\nuse(a);\n',
+    "made.ts": "export const made = create();\n",
+    "uses-made.ts": 'import * as x from "./made";\nuse(x.made);\n',
     "langs/en.ts": "export function hello() {}\n",
     "main.ts": "(await import(`./langs/${lang}.ts`)).hello();\n",
   });
@@ -665,6 +667,9 @@ describe("names that only a type, a test or a path with a variable takes", () =>
     expect(run("impact", "T", "--json").answer).toContain(
       "1 line in 1 file uses it, first types.d.ts:1",
     );
+    expect(run("impact", "made", "--json").answer).toBe(
+      "`made` is a constant, and codemap knows of no call of it. It is used without a call in 1 line of 1 file.",
+    );
     expect(
       run("impact", "hello", "--json").not_checked.module_passed_on,
     ).toEqual([{ name: "hello", uses: 1, places: ["main.ts:1"] }]);
@@ -693,5 +698,12 @@ describe("names that only a type, a test or a path with a variable takes", () =>
       [],
       [{ file_path: "main.ts", line_start: 1 }],
     ]);
+  });
+
+  it("codemap changes says that a type lost its last use", () => {
+    gitRun(root, "checkout", "-q", "--", ".");
+    writeProjectFiles(root, { "types.d.ts": "declare const v: 1;\n" });
+    const lost = run("changes", "--json").lost_last_use as Row[];
+    expect(lost.map((row) => row["name"])).toEqual(["T"]);
   });
 });

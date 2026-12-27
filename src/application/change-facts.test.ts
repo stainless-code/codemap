@@ -1053,7 +1053,6 @@ describe("lost its last use", () => {
       inBroken: ["src/broken.ts:2", whole],
       taken: [whole],
       unresolved: ["src/missing.ts:1", whole],
-      Typed: ["src/type.ts:1", whole],
       sure: [whole],
     });
     const of = (name: string) =>
@@ -1066,7 +1065,7 @@ describe("lost its last use", () => {
       "- Lost the last use: file `app/page.tsx` (framework entry)",
     );
     expect(lines).toContain(
-      "- Lost the last known use, but may be used in: `offered` `lib/parts.ts:1` (`src/whole.ts:2`, package export), `inVue` `lib/parts.ts:2` (`src/View.vue:5` +1), `inBroken` `lib/parts.ts:3` (`src/broken.ts:2` +1), `taken` `lib/parts.ts:4` (`src/whole.ts:2`), `unresolved` `lib/parts.ts:5` (`src/missing.ts:1` +1), `Typed` `lib/parts.ts:6` (`src/type.ts:1` +1), `sure` `lib/parts.ts:7` (`src/whole.ts:2`)",
+      "- Lost the last known use, but may be used in: `offered` `lib/parts.ts:1` (`src/whole.ts:2`, package export), `inVue` `lib/parts.ts:2` (`src/View.vue:5` +1), `inBroken` `lib/parts.ts:3` (`src/broken.ts:2` +1), `taken` `lib/parts.ts:4` (`src/whole.ts:2`), `unresolved` `lib/parts.ts:5` (`src/missing.ts:1` +1), `sure` `lib/parts.ts:7` (`src/whole.ts:2`)",
     );
     expect(lines).toContain(
       "- Uses of package exports outside this repository",

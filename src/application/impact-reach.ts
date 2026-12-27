@@ -21,7 +21,7 @@ export interface Reach {
 }
 
 export function describeReach(reach: Reach): string {
-  const { walk, noFunction } = reach;
+  const { walk, direct, noFunction } = reach;
   const { target, direction, skipped_backends = [] } = walk;
   const [skipped] = skipped_backends;
   if (skipped !== undefined) return `Nothing to follow: ${skipped.reason}.`;
@@ -34,7 +34,7 @@ export function describeReach(reach: Reach): string {
           ...(isFile
             ? describeImporters(reach)
             : noFunction
-              ? describeNoFunction(target.name, noFunction)
+              ? describeNoFunction(target.name, noFunction, direct.uses)
               : describeCallers(reach)),
           ...describeUses(reach),
           ...describeSubtypes(reach),
@@ -112,10 +112,12 @@ function describeCallers(reach: Reach): string[] {
 function describeNoFunction(
   name: string,
   { what, mayHoldFunction, uses }: NoFunction,
+  usesWithoutCall: Reach["direct"]["uses"] = [],
 ): string[] {
   if (mayHoldFunction) {
+    const isUsed = uses.length + usesWithoutCall.length > 0;
     return [
-      `\`${name}\` is ${what}, and codemap knows of no ${uses.length === 0 ? "use" : "call"} of it.`,
+      `\`${name}\` is ${what}, and codemap knows of no ${isUsed ? "call" : "use"} of it.`,
     ];
   }
   const files = new Set(uses.map(({ file_path }) => file_path)).size;
