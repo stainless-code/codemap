@@ -1,5 +1,425 @@
 # @stainless-code/codemap
 
+## 0.16.0
+
+### Minor Changes
+
+- [#746](https://github.com/stainless-code/codemap/pull/746) [`a4c83d5`](https://github.com/stainless-code/codemap/commit/a4c83d54886ef92a3dd07f541230e96f720c7b06) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **`codemap agents install` replaces `codemap agents init`, and two other leftovers are gone.** It writes one small skill instead of rules, mirrors and sections for nine tools. `agents status` says whether it is up to date, and `agents uninstall` takes it out again, byte for byte.
+
+  In each project where you ran `agents init`, run `codemap agents uninstall` first. It removes what 0.12 to 0.15 wrote, and keeps and names what you changed. Then:
+
+  | Before                                                  | Now                                                              |
+  | ------------------------------------------------------- | ---------------------------------------------------------------- |
+  | `codemap agents init`                                   | `codemap agents install`                                         |
+  | `codemap agents init --force`                           | `codemap agents install`                                         |
+  | `codemap agents init --interactive`                     | `codemap agents install --detect`                                |
+  | `codemap agents init --detect --mcp --write`            | `codemap agents install --detect --mcp`                          |
+  | `codemap agents init --agent claude-code --mcp --write` | `codemap agents install --agent claude-code --mcp`               |
+  | `codemap agents init --targets <ids>`                   | `codemap agents install --agent <ids>`                           |
+  | `codemap agents init --mcp`                             | `codemap agents install --detect --mcp --print`                  |
+  | `codemap agents init --dir <project>`                   | `codemap --root <project> agents install`                        |
+  | `--all`                                                 | nothing: `--detect`, or name the tools with `--agent`            |
+  | `--mcp-invocation global`                               | nothing: a project without a `package.json` gets plain `codemap` |
+  | `--link-mode`                                           | nothing: there are no copies of rules any more                   |
+  | `--agent windsurf`, `continue`, `cline`, and Amazon Q   | `--dir <skills folder of the tool>`, and its MCP entry by hand   |
+  | `--watch` of `codemap mcp` and `codemap serve`          | nothing: the watcher is on by default, `--no-watch` stays        |
+  | `mode: aggregate` of the GitHub Action                  | nothing: it was reserved and always failed                       |
+  - **Claude Code doesn't read `.agents/skills`.** A plain `codemap agents install` says so when Claude Code is set up in the project. `--detect` and `--agent claude-code` write to `.claude/skills`.
+  - **GitHub Copilot's MCP entry goes to `.mcp.json`** instead of `.vscode/mcp.json`, as its docs say now.
+  - **Codemap no longer adds `mcp__codemap__*` to the permissions of Claude Code.** Claude Code asks you the first time.
+  - **Your MCP config keeps working.** Configs written until now start codemap with `--watch`. The server starts as before and asks you to delete the flag. If you set `CODEMAP_WATCH=0`, that now counts even next to `--watch`.
+  - `codemap` no longer warns at the start about old skill and rule files. `codemap agents status` names them.
+
+- [#746](https://github.com/stainless-code/codemap/pull/746) [`3e4229d`](https://github.com/stainless-code/codemap/commit/3e4229dcdb418cb3619cf275a6e4480abb7710be) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **The GitHub Action writes one comment on a pull request and keeps it up to date.** Without any input, it has the facts of `codemap changes` and the result of your gates. Only a gate fails the check. The command `codemap audit` is gone, with its MCP tool and HTTP route.
+
+  Workflow before:
+
+  ```yaml
+  permissions:
+    contents: read
+    pull-requests: write
+    security-events: write
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: stainless-code/codemap@main
+      with:
+        mode: audit
+        pr-comment: "true"
+  ```
+
+  Workflow now:
+
+  ```yaml
+  permissions:
+    contents: read
+    pull-requests: write
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: stainless-code/codemap@v0
+  ```
+
+  - **Use `@v0` instead of `@main`.** The tag moves with each release, so the Action and the CLI fit together.
+  - **The comment is on by default.** It needs `pull-requests: write`. Without it, and on pull requests from forks, the run says so and passes, and the report is in the summary of the run. Turn it off with `pr-comment: "false"`.
+  - **`mode: audit` fails with a message that says what to write.** Delete the line.
+  - **`base` replaces `audit-base` and `gate-base`.** GitHub warns about the old names and ignores them.
+  - **Code Scanning** gets the gates from a step with `mode: gate`, as before. The default mode uploads nothing.
+  - **The comment has only the changes of the pull request**, also when the base branch has moved on: the Action compares with the base branch as GitHub merged it. `fetch-depth: 2` is enough for that.
+  - **`format: annotations` now shows in the pull request.** Before, the lines only went into the file.
+  - **Findings of a subfolder show at the right file** in Code Scanning. The paths in the SARIF file started at `working-directory`, and GitHub looks for them from the root of the repository. Each folder has its own category now.
+  - **`output-path` can be absolute** with the upload to Code Scanning, and the output `output-file` is always absolute.
+  - The default mode needs this version of Codemap or a later one.
+
+  What to use instead of `codemap audit`:
+
+  | Before                                               | Now                                                                                |
+  | ---------------------------------------------------- | ---------------------------------------------------------------------------------- |
+  | `codemap audit --base main`                          | `codemap changes --base main` for the facts, `codemap gate --base main` for limits |
+  | `codemap audit --base main --ci` or `--format sarif` | `codemap gate --base main --format sarif`                                          |
+  | `codemap audit --baseline before`                    | `codemap query --baseline=before-files "SELECT path FROM files"`, once per list    |
+  | `codemap audit --deprecated-baseline before`         | `codemap query --baseline=before --recipe deprecated-symbols`                      |
+  | `codemap audit --no-index`                           | `codemap gate --no-auto-index`                                                     |
+  | tool `audit` with `base`                             | tool `changes` or `gate` with `base`                                               |
+  | tool `audit` with `baseline_prefix` or `baselines`   | tool `query` or `query_recipe` with `baseline`                                     |
+
+  These gates count the same rows as `audit --base` did:
+
+  ```json
+  {
+    "gates": [
+      {
+        "name": "New files",
+        "sql": "SELECT path FROM files",
+        "scope": "introduced",
+        "level": "error"
+      },
+      {
+        "name": "New dependencies",
+        "sql": "SELECT from_path, to_path FROM dependencies",
+        "scope": "introduced",
+        "level": "error"
+      },
+      {
+        "name": "Newly deprecated code",
+        "recipe": "deprecated-symbols",
+        "scope": "introduced",
+        "level": "error"
+      }
+    ]
+  }
+  ```
+
+  - A gate lists what came. For what is gone, use a saved baseline or `codemap changes`. Saved baselines stay as they are.
+  - Gates come from the merge base, so they count from the first pull request after the one that adds them.
+  - In SARIF, the rule `codemap.audit.files-added` becomes `codemap.gate.<name of the gate>`. Code Scanning closes the old alerts and opens new ones. A result with only a path now has the path as its message.
+  - `codemap pr-comment` takes several reports: the JSON of `changes` and `gate`, and SARIF. `--shape` is gone. `--json` prints `{markdown, is_empty}` instead of `{markdown, findings_count, kind}`.
+
+- [#746](https://github.com/stainless-code/codemap/pull/746) [`5ee0f94`](https://github.com/stainless-code/codemap/commit/5ee0f94d26bd7a03da864da74459c702991602cd) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **The recipes for call sites and uses take `path_prefix` and `row_limit`.** `find-call-sites` and `find-symbol-references` show the first 200 rows, and a message says how many there are. `callee=get` returned 9.2 million characters in n8n.
+
+  ```bash
+  codemap query --recipe find-call-sites --params callee=get,path_prefix=src/api/
+  codemap query --recipe find-call-sites --params callee=get,row_limit=-1
+  ```
+
+  - `find-call-sites` is faster, because it compares each called name once instead of every call.
+  - **`rename-preview` says why it lists nothing**, or why `codemap rename` would refuse, for example because the name is a class member. Before, the answer was only `[]`.
+  - The text that the MCP server sends at the start names `find-symbol-references` for all uses of a symbol. All recipes that it names take `row_limit`.
+  - A decision surface saved from one of the two recipes has to be made again.
+
+- [#746](https://github.com/stainless-code/codemap/pull/746) [`84737ef`](https://github.com/stainless-code/codemap/commit/84737efde041cc644b5fd99377423d8dfbcdffa0) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **`impact` says how far you can trust its list.** `terminated_by: "exhausted"` stood under lists that left callers out. Now it means that codemap knows of no missing call, and there are two other words:
+
+  - **`callers_may_be_missing`**: calls may lead to a function of the list, and codemap can't tell. `possible_calls` names the places to read, code before tests, for every function of the walk. The answer starts with a sentence that names the first one.
+  - **`not_everything_checked`**: no such call was found, and `not_checked` says what could still hide one. The function is passed on without a call or used through its whole module (`<Dialog.Root />`, `lazy(() => import("./page"))`), the same name is used on unknown objects elsewhere, a function or class creates an object that holds it, or a `.vue`, `.svelte`, `.astro` or `.mdx` file imports it, where codemap reads no calls.
+
+  ```text
+  # Callers may be missing from this list. codemap can't tell what `workflowService.delete` calls in src/project.service.ts:269, and 12 more like it. …
+  # possible_calls
+    src/project.service.ts:269 deleteProject: workflowService.delete() may call WorkflowService.delete
+  ```
+
+  Compared with the TypeScript compiler on 280 random functions and methods of MobX, Ky, Outline and Vite: no list said `exhausted` with a caller missing, and 470 of 494 missing callers are named.
+
+  Some calls still go unseen: through a key (`x["run"]()`), on a module with a computed name (`import(name)`), and on an object that is passed as an interface its class doesn't name.
+
+  - `possible_calls` has a new shape: `{places, more_places?, places_left_out?}` instead of `{name, count}`.
+  - **A name that no file has is an error,** not an empty list.
+  - **`--in` (`in`) that matches no definition is an error** that names the files that do define the symbol. Before, the answer was an empty list. `skipped_scope` is gone. A plain file name such as `--in store.ts` works when one definition has it.
+
+- [#753](https://github.com/stainless-code/codemap/pull/753) [`05bc22e`](https://github.com/stainless-code/codemap/commit/05bc22e42415655b3abbdd5a7df0561c347207bd) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **`impact` says which callers go through an interface or a base class.** A caller that calls an interface or a base class may run another class. Only the call itself said so, and not the callers behind it. Now each of these rows has `via_base: true`:
+
+  ```text
+  $ codemap impact archive --in src/flow.ts --direction up
+    [1] up called_by nightly (src/jobs.ts)
+    [1] up called_via_base deleteFolder (src/folder.ts) (via base)
+    [2] up called_by removeProject (src/project.ts) (via base)
+  ```
+
+  - **Rows without the mark come first,** also when `--limit` cuts, and a caller that is reachable both ways is one of them.
+  - **A member that many classes implement ends the walk.** With more than 5 classes outside tests, its callers are listed with `not_followed: true`, and the answer says `callers_may_be_missing`. Run `impact` for such a caller to go on.
+  - **`--skip-via-base` (`skip_via_base` on MCP and HTTP)** leaves these callers out.
+  - **More of them are found, and fewer that can't happen.** In nest, 295 calls of `app.close()` now lead to `NestApplicationContext.close`, which only a subclass ties to the interface. A call on an object of another branch of classes isn't listed any more: compared with the TypeScript compiler, 7 of 864 such callers of 300 methods in nest can't happen (271 of 1,129 before), and in TypeORM none of 813 (24 of 835).
+  - **Names that only look the same.** Two files can have a constant with one name, such as `export const Roles = Reflector.createDecorator()`. `impact Roles --in <file>` now lists the callers of that one only. A parameter with the name of a function in its file is no caller either. When that function is passed on somewhere, the call is in `possible_calls`.
+  - **Class expressions count too.** `export const Dog = class extends Animal { … }` has its callers through `Animal`, and `type_heritage` has a row for it.
+  - **An object that may stand in for an interface is no longer `exhausted`.** For a function of an object literal, `possible_calls` or `not_checked` now has the calls of an interface or base member with its name.
+  - `explore` has the same marks. `trace` doesn't enter the methods behind an interface, and says so when that is the only way.
+  - `via_base` at the top of the answer is now `base_members`. `calls` has the new column `receiver_symbol_id`, the class of the object, and `type_heritage` has `child_class_scope_id`. The index is rebuilt once.
+
+- [#746](https://github.com/stainless-code/codemap/pull/746) [`ac0ac9c`](https://github.com/stainless-code/codemap/commit/ac0ac9ca46f9a4de188ed477715406e8495f5e57) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **Calls on a required module lead to the function.** After `const lib = require("./lib")`, the call `lib.run()` now has a target, like after `import * as lib from "./lib"`, also through a barrel and under an exported name. In MobX, whose tests are written like this, `impact` finds hundreds of callers more.
+
+  Codemap rebuilds your index once.
+
+- [#750](https://github.com/stainless-code/codemap/pull/750) [`7b28f27`](https://github.com/stainless-code/codemap/commit/7b28f27f7c23ca8caca3ed5496920db4604602e5) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **Codemap reads the imports of `.vue`, `.svelte`, `.astro` and `.mdx` files.** Code that only these files use no longer looks unused. In n8n, `unimported-exports` lists 6,965 exports instead of 8,072, and `exported-functions-without-callers` 368 functions instead of 833.
+
+  - `affected`, `impact` on a file, `importers-of-file`, `fan-in`, `circular-imports`, `package-usage`, boundaries and banned imports follow them like the imports of a `.ts` file: aliases, `tsconfig` paths, workspace packages, and an import that leads to such a file.
+  - It reads static imports, `export … from`, `import("./x")` and `<script src="./x.ts">` in every script part, in the frontmatter of Astro and between the text of MDX.
+  - **It reads nothing else there:** no components, no templates, no symbols, no calls. An import counts as a use. A name that only a template uses, for example a component that Nuxt imports by itself, is still not known.
+  - `codemap rename` and `migrate-deprecated` still don't edit these files and list the lines with the name. `rename` now lists `.astro` files too, and `migrate-deprecated` lists all four. `migrate-import-source` changes the source of an import there.
+  - The message "This list is unsafe: … aren't read" only comes when `include` in your config leaves these files out. **If you set `include`,** add `"**/*.{vue,svelte,astro,mdx}"`.
+  - Recipes of your own can ask the views `import_only_files` and `import_only_uses`. A recipe that takes a missing row in `references` for "unused" needs them.
+  - Gates can count more or fewer rows, because more files are in the index.
+
+  The next command builds the index again by itself.
+
+- [#746](https://github.com/stainless-code/codemap/pull/746) [`4976e97`](https://github.com/stainless-code/codemap/commit/4976e9775aae51c60ee9a14c055035cf12ad638a) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **Codemap no longer changes your `.codemap/config.json`.** Before, every command sorted its keys, formatted it again and deleted keys that it didn't know. Now it only reads the file. `codemap gate --init --write` is the one command that adds to it.
+
+  **A key that isn't a setting is now an error in `config.json` too**, as it was in `config.ts` and `config.js`. A misspelled `gates` no longer means "no gates":
+
+  ```text
+  Codemap config /app/.codemap/config.json: "gate" is not a setting. Did you mean `gates`? Correct the name or delete it. The settings are gates, root, …
+  ```
+
+  - **If you see this after the update,** correct the name in the file that the message names, or delete the key. Codemap never used it. This includes notes of your own. `$schema` is allowed, for your editor.
+  - A setting that Codemap removed, such as `synthesis`, still only gives a warning. Codemap doesn't delete it from the file any more, so delete it yourself.
+  - With `--base`, a wrong key in the config of the base commit only gives a warning. A pull request that corrects it passes.
+  - `defineConfig` only gives types now, and Codemap checks the config when it loads the file. To check an object yourself, use `parseCodemapUserConfig`.
+  - A `config.json` that isn't valid JSON is named in the error. One with a byte order mark works with Node too.
+
+- [#753](https://github.com/stainless-code/codemap/pull/753) [`b5e267b`](https://github.com/stainless-code/codemap/commit/b5e267b6d29257e2fe40395f16d5bf59ff4a8c0d) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **A gate counts one finding for one import cycle and one group of copies.** Before, a cycle of five files counted five times. The answer still lists every row:
+
+  ```text
+  fail  Import cycles (error)  2 cycles, 7 rows, your limit is 1
+  ```
+
+  - **Look at `max` in your gates** on `circular-imports`, `duplicates` and `clones`: it is now a number of cycles or groups. A limit made for rows is too high.
+  - **With `scope: "introduced"`**, a cycle or group counts once when it is new or got a new file or copy. It doesn't count when Git sees its files as renamed.
+  - **`--summary`, `--group-by` and `--format badge`** count the same way for these recipes. In the JSON of a gate, `count` is the number of cycles or groups, and the new `counted` says both numbers in words.
+  - **Your own recipes** can do this too, with a `group:` block that names the column and the noun:
+
+    ```yaml
+    group:
+      column: cycle_id
+      noun: cycle
+    ```
+
+  - **`codemap changes`** no longer calls an old cycle new when only the kind of an import in it changed, such as from `import()` to a static import. Gates never did.
+
+- [#746](https://github.com/stainless-code/codemap/pull/746) [`370f308`](https://github.com/stainless-code/codemap/commit/370f3081e4fbea533bde08aa9f1bbd2b343a8ecb) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **`impact` no longer takes a function that creates an object for a caller of what the object can do.** With `function toTarget() { return { publish() { send(); } }; }`, everything that used `toTarget()` was listed as reaching `send()`, also code that never publishes.
+
+  - `toTarget` is still in the list, with `edge: "created_by"` (downwards `"creates"`), and the walk ends there. To see who uses the object, ask `codemap impact toTarget`.
+  - `explore` lists the same callers. `trace` still goes through such an object and marks the hop `creates`.
+
+- [#753](https://github.com/stainless-code/codemap/pull/753) [`9478221`](https://github.com/stainless-code/codemap/commit/9478221ce148b45f7316b40def22a8357d127dee) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **The full-text index is gone. `codemap search <text>` replaces it.** It reads the files as they are now, needs no setting and no index, and says which function each line is in. The old search listed every symbol of a file that contained the text.
+
+  | Removed                                                  | Use instead                                                                                             |
+  | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+  | `codemap show --query 'text' --with-fts`, also `snippet` | `codemap search 'text'`                                                                                 |
+  | `with_fts` of the tools `show` and `snippet`             | the tool `search` with `{ "texts": ["text"] }`                                                          |
+  | `codemap --with-fts`, `"fts5": true` in the config       | nothing. Delete the setting; until then Codemap warns that it has no effect                             |
+  | `source_fts` in your own SQL, recipes and gates          | the table `hits`: `codemap query --text 'text' "SELECT * FROM hits"`. It has each line, not whole files |
+  - `show --query` looks for names only. Its answer no longer has the field `warning`.
+  - **The old texts are deleted.** With `fts5` on, the index had a copy of every file, with any password in it. Turning the setting off left parts of it in `index.db`. The first command that updates the index now removes the old index completely, and the snapshots of older versions in `.codemap/audit-cache/`. Your saved baselines, loaded coverage and the run counts of recipes stay.
+  - **Restart your editors and Codemap servers after the update, and delete `fts5` from the config.** An older server that still runs writes the texts into the index again with its next call.
+  - If an older Codemap server is reading the index at that moment, the command stops and asks you to stop the server first.
+  - Codemap can't clean copies that you made of the index, such as a cache in CI or a backup.
+  - The index still has short parts of your code: signatures, doc comments, values of constants, notes such as `TODO`, and what a `throw` throws. With `--with-clones`, it no longer has all strings of the code, only short hashes of them.
+
+- [#750](https://github.com/stainless-code/codemap/pull/750) [`741f1e4`](https://github.com/stainless-code/codemap/commit/741f1e45ae95c6cea2a7bfc0a1558e998f848752) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **`codemap query --text <text>` gives your SQL every line with that text as the table `hits`.** So you can join a text search with functions, coverage and Git history:
+
+  ```bash
+  codemap query --text localStorage "
+    SELECT h.file_path, h.line_start, s.name, s.complexity
+    FROM hits h JOIN symbols s ON s.id = h.symbol_id"
+  ```
+
+  - `--regex`, `-i`, `-w` and `--in` work as in `codemap search`. Over MCP and HTTP, `query` takes `texts`, `regex`, `ignore_case`, `whole_word` and `in`.
+  - The table exists for this one query and is never stored. What wasn't searched, such as binary files, is said next to the rows, and so are files that are newer than the index.
+  - A server refuses more than 200,000 lines or 30 million characters, and says how to narrow the search. The command has no limit.
+  - The new recipe `find-text` lists the lines without SQL, and a gate can use it: [no `localStorage` outside of `src/data`](https://github.com/stainless-code/codemap/blob/main/apps/docs/content/guides/gates.mdx), counted only where a pull request adds it.
+  - Your own recipes can do the same: read `hits` and declare a parameter `text`, with a `?` for it in the SQL as for every parameter: `WITH params(text) AS (SELECT ?) SELECT file_path, line_start FROM hits`.
+
+- [#753](https://github.com/stainless-code/codemap/pull/753) [`14653e3`](https://github.com/stainless-code/codemap/commit/14653e3e0145af3512b4db90f9c9a6b19052d1e8) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **After a large `git pull`, codemap makes a new index when that is faster.** In n8n (38,000 files) an update after 3,000 changed files took 10 minutes on a laptop. Now the same command makes a new index, in less than 4.
+
+  - The measure is the size of the changed files: from 40 % of all bytes on, codemap makes a new index, in large projects sooner: from 25 % in cal.com and from 10 % in n8n. Fewer than 50 files are always updated. Before, it waited for a third of the number of files. The copy for a new worktree and the base of a gate follow the same rule.
+  - Updates that stay updates are faster too: 5 s instead of 8 s after 100 changed files in cal.com. Codemap no longer looks through all JSX elements for each deleted one, asks Git for the history in one go, and follows a changed type only to the calls that go through it.
+
+  The next command builds the index again by itself.
+
+- [#744](https://github.com/stainless-code/codemap/pull/744) [`c81d953`](https://github.com/stainless-code/codemap/commit/c81d953a1dcf7f20f31c5c91f48ad80929f4ab08) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - `codemap changes` shows the methods of a class that is new or gone. Before, only the class had a line, so the most complex new code of a change could stay invisible:
+
+  ```md
+  - `ChatService` class `server/chat/ChatService.ts:34`, lines 541, used in 3 test files; 15 methods, the most complex:
+    - `ChatService.handleLinksShared` method `server/chat/ChatService.ts:163`, lines 79 (94.8%), cognitive complexity 17 (98.6%)
+  ```
+
+  - The class and its methods are one entry of the list and take one place of `--limit`. Markdown shows the three most complex methods. JSON has all of them in `methods`, with the same facts as other declarations. `methods` in `removed_without_use_outside` has their names.
+  - `declarations` and `left_out` count these methods too, so their numbers are higher than before.
+  - A class with methods that got another name is `changed` with `renamed_from`, when at least half of its lines are the same, ten or more. Before, it was removed and added. Its methods are compared with those of the old class.
+  - A gone class is in the list, not in `removed_without_use_outside`, when a file outside the change called one of its methods.
+  - The short lines of added declarations show the cognitive complexity.
+
+- [#750](https://github.com/stainless-code/codemap/pull/750) [`bda5bf1`](https://github.com/stainless-code/codemap/commit/bda5bf10a9d2d5a8d28117c23a4c43f628a2a9a1) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **More calls lead to the method they call.** `impact`, `trace`, `explore` and `changes` now follow an object through the code that hands it on:
+
+  ```ts
+  const { agents } = await services(); // a function with one `return`, or a written return type
+  await agents.findById(id);
+
+  await Container.get(Runner).run(); // any `get<T>(type: Constructor<T>): T` in the project
+
+  const { WorkflowService } = await import("./workflow.service");
+  import("./lib").then((m) => m.load());
+  ```
+
+  - In n8n, `impact` finds 39 of 41 endpoints that reach one method (27 before), and 154 of 157 uses of five methods (135 before). Over 43,000 more calls have a target there. Compared with the TypeScript compiler, none of the new ones is wrong in n8n, nest and cal.com.
+  - Also followed: `x.a.method()`, object types and type aliases, `x as Store`, destructured parameters, `Promise.all([import(…), …])`, and methods that return one of these.
+  - What isn't certain stays without a target and is counted in `possible_calls`: a container from `node_modules`, a function with several `return`s and no written type, type parameters.
+  - `changes` finds what the callback of `import("./lib").then(…)` uses, and names taken with `const { load: run } = await import("./lib")`.
+  - **`symbols.type_name` is now `value_type`**, as JSON: `"Store"` for `x: Store`, `["Store","new"]` for `= new Store()`, and the way to the value for the rest. A class of a namespace is `["db",".Store","new"]`, and a function now has what it returns. In your own SQL, `type_name = 'Store'` becomes `value_type IN ('"Store"', '["Store","new"]') AND kind NOT IN ('function', 'method')`. `gate --base` takes your gates from the base commit, so the pull request that updates such a gate still fails there once. `calls` has the new column `receiver_type`. The index is rebuilt once.
+
+- [#750](https://github.com/stainless-code/codemap/pull/750) [`813e302`](https://github.com/stainless-code/codemap/commit/813e3025def8892b8dad985792e6e5839329d1fc) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **One command for each lookup.** `snippet`, `node`, `symbols` and the tool `apply_rows` are gone. The old names give an error that says what to use. In an MCP client, the tools and the resource are no longer in the list.
+
+  | Removed                                              | Use instead                                                                                |
+  | ---------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+  | `codemap snippet <name>`                             | `codemap show <name> --source`, with the same rows and the same note `[STALE]`             |
+  | Tool `snippet`                                       | Tool `show` with `source: true`                                                            |
+  | `codemap node <name>`, tool `node`                   | `codemap explore <name>`, tool `explore`. `center` is now in `snippets`                    |
+  | `codemap symbols <name>`, `codemap://symbols/{name}` | `codemap show <name> --json`, tool `show`. An unknown name is an error on the command line |
+  | Tool `apply_rows`                                    | Tool `apply` with `rows`, with the same checks                                             |
+  - `explore` takes `--in <path>` (`in`), shows the source of the asked names first, and says when a name has no definition.
+  - `explore --kind` filters the neighbours. To see one kind of definition, use `show --kind`.
+  - `explore` cuts a very long definition to leave room for its neighbours. For `App` in Excalidraw, the source was one character.
+  - **`codemap apply --rows` refuses `--commit`, `--force` and `--max-passes`**, as MCP and HTTP do. Until now it ignored the last two. Commit rows with `git commit` after the run.
+  - The JavaScript API is unchanged.
+
+- [#744](https://github.com/stainless-code/codemap/pull/744) [`155f103`](https://github.com/stainless-code/codemap/commit/155f1037d3e53cd6c102991519a5a436fe30a362) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **`package-mismatches` tells a use from a name that only stands somewhere.** In directus, 74 of 199 rows had a wrong or no longer needed reason, most of them the catalog in `pnpm-workspace.yaml`.
+
+  - A catalog entry (`pnpm-workspace.yaml`, `.yarnrc.yml`, `catalog` in a `package.json`) declares a package and is no use of it.
+  - `required peer of x` is new: a package that `x` of the same `package.json` needs. The peers come from the installed packages, else from the lockfile of pnpm, npm, Bun or Yarn (from version 2). Without either, a row ends with `; peers not checked`.
+  - `possible mention` is new: a script has the word, but not where a command stands, as `add` in `apk add curl`. `include_known_uses=false` keeps these rows, because nobody knows yet. So a gate can find more rows than before.
+  - `bun` counts as built in when `@types/bun` or `bun-types` is declared.
+
+  `declared_packages` has the new column `required_peers`, and `package_mentions` has `is_possible`. The next run builds the index again.
+
+- [#744](https://github.com/stainless-code/codemap/pull/744) [`be9894e`](https://github.com/stainless-code/codemap/commit/be9894e3a6e7c939344605744abdf48cec445720) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **`codemap search <text>` finds a text in all your files and says which function each line is in.** For an error message, an environment variable, a storage key or a CSS class.
+
+  ```text
+  $ codemap search 'Cannot ${'
+  4 lines in 3 files contain "Cannot ${".
+  code
+  packages/core/router/router-explorer.ts
+    applyHostFilter  360-447  in RouterExplorer
+      442: () => new NotFoundException(`Cannot ${method} ${url}`),
+  ...
+  ```
+
+  - It reads the files as they are now, also the ones that aren't in the index: `.env`, `.vue`, `.html`. It needs no index and no setup.
+  - Code comes first, then tests, then other files. The first line always has the full number. Of more than 50 hits you see a short choice, and what is missing is counted per folder. What wasn't searched, such as binary files or a submodule, is in one line at the end.
+  - The function is the innermost one with a name, also when it is returned or passed on. Compared with the TypeScript compiler, 99.8 % of 4,059 hits in vite have the right one. `outer > inner` means that `inner` has no row of its own in the index: ask `codemap impact` for `outer`.
+  - `--regex`, `-i`, `-w`, `--in <path>`, `--only code|tests|other`, `-C <N>`, `--limit <N>` and `--json` do what you expect. A regular expression that never ends is stopped after a second, and the file is named.
+  - A search in n8n (40,000 files) takes 0.5 to 1.3 seconds. [The guide](https://github.com/stainless-code/codemap/blob/main/apps/docs/content/guides/search.mdx) says what it doesn't find.
+
+- [#746](https://github.com/stainless-code/codemap/pull/746) [`3c85df6`](https://github.com/stainless-code/codemap/commit/3c85df6ae77c6046b31dc56ab1d65e2905ee2a5e) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **`search` is now a tool over MCP and HTTP, with the same answer as `codemap search`.** Your agent finds an error message, a setting or a CSS class in any file and sees which function each line is in.
+
+  ```json
+  { "texts": ["Cannot read"], "only": "code", "in": "packages/core" }
+  ```
+
+  - The answer is the short text of the command, or the object of `--json` with `format: "json"`.
+  - It reads the files as they are now and doesn't wait for the index. Other tools go on answering while it searches.
+  - Two searches run at a time, more wait their turn. A cancelled call stops its search. An answer of more than 10,000 lines is refused.
+  - It is for the times when you need that function next, for example for `impact`. For the lines alone, an agent's own search is as good. `codemap skill search` says more.
+
+- [#742](https://github.com/stainless-code/codemap/pull/742) [`c1e918e`](https://github.com/stainless-code/codemap/commit/c1e918e7a0959463261ac54978dfde37fc39dd0f) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **`ingest-churn`, `validate` and `apply --diff-input` are gone**, with their MCP tools and HTTP routes. The old names give an error that says what to use. In an MCP client, the tools are no longer in the list.
+
+  | Removed                                  | Use instead                                                                           |
+  | ---------------------------------------- | ------------------------------------------------------------------------------------- |
+  | `codemap ingest-churn`, `ingest_churn`   | `"churn": { "file": "churn.json" }` in the config, with the same JSON                 |
+  | `codemap validate`, `validate`           | nothing: every question updates the index first. `git status` lists the changed files |
+  | `apply --diff-input`, `apply_diff_input` | `git apply`. A diff from `--format diff` needs `git apply --unidiff-zero`             |
+  - **Rows that `ingest-churn` loaded are dropped with this version.** Keep the JSON file and name it in the config. Codemap reads it again when it changes.
+  - `churn.file` replaces Git's history. `ingest-churn` only filled the files that Git doesn't know. So the JSON must name every file that you want to rank.
+  - When a `churn.file` gives no rows, the message of `churn-complexity` says so.
+  - `file_churn.source` is `git` or `config`, no longer `manual`. The table `file_churn_ingest` is gone.
+
+  The index format changed. The next command builds the index again by itself.
+
+- [#746](https://github.com/stainless-code/codemap/pull/746) [`b4c1832`](https://github.com/stainless-code/codemap/commit/b4c183279d107a16a8d705942d7ffa7639f865b0) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **Source files in folders called `build`, `dist` or `vendor` are in the index when Git tracks them.** Before, Codemap left out these folders by name, so in n8n it didn't know the 12 files in `packages/modules/apps/backend/src/build/`, and in vscode it knew nothing in `build/`.
+
+  - The list of names still counts for untracked files and for projects without Git. A new file in such a folder is indexed after `git add`, also by a running server.
+  - `node_modules` stays out, and so does minified code.
+  - `excludeDirNames` in your config leaves out tracked files too, as before. **If you commit a build that isn't minified,** such as the `dist/index.js` of a GitHub Action, set it: `"excludeDirNames": ["node_modules", ".git", "dist"]`.
+  - Gates can count more rows, because more files are in the index.
+
+  The next command builds the index again by itself.
+
+- [#744](https://github.com/stainless-code/codemap/pull/744) [`a4a33f6`](https://github.com/stainless-code/codemap/commit/a4a33f6426bc94864e039f371d428bd900aef21e) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **`unimported-exports` knows what entry files re-export, and lists unused re-exports.**
+
+  - What an entry file exports counts as used, through any number of re-exports, `export *` included. `exported_by` says `entry file`, and `include_known_uses=false` leaves the row out. So `"entryFiles": ["db/index.ts"]` is enough for a schema that a tool reads through that file.
+  - A re-export that no import goes through has a row of its own, with `kind` = `re-export` and the module in `re_export_source`. `export * from` has the name `*`.
+  - `count_test_imports=false` leaves out what test files and test folders export.
+
+  `re_export_source` is now part of what makes a row the same in a baseline or gate. On cal.com the list without known uses grows from 990 to 1,465 rows by the re-exports. With `count_test_imports=false` it loses 122 exports of test files.
+
+- [#750](https://github.com/stainless-code/codemap/pull/750) [`42774bf`](https://github.com/stainless-code/codemap/commit/42774bfd6b1b03351b56ab9dabfa0b8a31241afa) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **A new Git worktree starts from an index that exists.** The first command copies the index of another worktree and updates what differs. In a new worktree of n8n (38,000 files) on the same commit it takes 13 s instead of 2 minutes and 19 s on a laptop.
+
+  - The result has the same rows as a full index, also when the worktrees differ in files, `package.json`, `tsconfig.json` or installed packages.
+  - Saved baselines and coverage stay in the worktree where they were recorded.
+  - One line on stderr names the index that was copied, or says why a new one was made: other settings, another version of codemap, an index that isn't complete, or too many changed files.
+  - A project that you copy or move together with `.codemap/` keeps its index. Before, codemap built it again from nothing.
+  - The base of a gate is ready sooner, also when a `package.json` or `tsconfig.json` changed since the base: 3.1 s instead of 4.3 s in typescript-eslint, 5 commits back.
+
+  The next command builds the index again by itself.
+
+### Patch Changes
+
+- [#753](https://github.com/stainless-code/codemap/pull/753) [`7b15762`](https://github.com/stainless-code/codemap/commit/7b15762524a717f47bcce76a778430aa1811d994) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **A file with very many blank lines no longer slows down the index.** The search for `codemap-ignore-…` comments took a time that grew with the square of the number of blank lines. An index with `reallyLargeFile_test.go` of TypeScript, 584 kB of mostly blank lines, took 40 s.
+
+- [#778](https://github.com/stainless-code/codemap/pull/778) [`805caaa`](https://github.com/stainless-code/codemap/commit/805caaa2fd4c217488d85e0b37055be9d032ec22) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **An update after many changed files reads less of the Git history.** With more than 30 changed files (200 with `churn.lines`), codemap asks Git only for the folders that hold them, if ten folders are enough, and otherwise for the whole project. In n8n, with 100 changed files in one package, Git needs 0.5 instead of 1.9 seconds for it and prints 5 instead of 24 MB. The churn numbers stay the same.
+
+- [#750](https://github.com/stainless-code/codemap/pull/750) [`581de5c`](https://github.com/stainless-code/codemap/commit/581de5cbd739e4ab9859935cd23761ee5f6f2c1a) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - `codemap apply` and `codemap rename` refuse `--commit` without a message, such as `--commit --yes`. They changed the files and left out the commit without a word.
+
+- [#782](https://github.com/stainless-code/codemap/pull/782) [`bb9f265`](https://github.com/stainless-code/codemap/commit/bb9f2652504d3e517db03a07befe9d89028d2491) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - `impact` answers faster in projects where many functions share a name. In vscode, it needs a sixth less computing time and half the memory of 0.15.
+
+- [#782](https://github.com/stainless-code/codemap/pull/782) [`bb9f265`](https://github.com/stainless-code/codemap/commit/bb9f2652504d3e517db03a07befe9d89028d2491) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - Every command starts a little faster with Node, about 7 ms on an Apple M4 Max. Codemap keeps its compiled code in `~/.cache/codemap/compiled` (in `$XDG_CACHE_HOME/codemap/compiled` when that is set), on Windows in `%LOCALAPPDATA%\codemap\compiled`. That is about 1 MB for each version. You can delete it, and `NODE_DISABLE_COMPILE_CACHE=1` turns it off.
+
+- [#782](https://github.com/stainless-code/codemap/pull/782) [`94eedeb`](https://github.com/stainless-code/codemap/commit/94eedeb128ad0b5c61c15b5534fa07d841c810be) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - `codemap pr-comment -` waits for its input. When the command before the pipe took longer than its own start, it ended with "stdin isn't valid JSON". The same could happen to `codemap apply --rows -` in a project that pins another version.
+
+- [#755](https://github.com/stainless-code/codemap/pull/755) [`ef4c42c`](https://github.com/stainless-code/codemap/commit/ef4c42c44ebf72a421bf2f3b6ded69d2337b3925) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **An index run respects the run of another user.** When two users of one machine share a project folder, codemap took the lock of the other one's running process for abandoned. Now `codemap` stops and names the process, and a question on the command line waits for it, up to 30 seconds.
+
+- [#753](https://github.com/stainless-code/codemap/pull/753) [`ade4a55`](https://github.com/stainless-code/codemap/commit/ade4a556167ecb5e06d38573cdccd3e47d06732f) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **A JSON or config file with one very long string no longer stops the index.** From about 9 MB on, Node ended with "Maximum call stack size exceeded", and Bun missed the names of packages behind such a string.
+
+  A list of more than about 120,000 values inside a `catch` block no longer leaves its file without symbols.
+
+- [#750](https://github.com/stainless-code/codemap/pull/750) [`fb221a0`](https://github.com/stainless-code/codemap/commit/fb221a0ad47a87679e5088f2381babe14b8e09d0) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - `codemap apply migrate-deprecated` works under Node again when it checks named imports. It ended with "Too many parameter values were provided".
+
+- [#750](https://github.com/stainless-code/codemap/pull/750) [`2038296`](https://github.com/stainless-code/codemap/commit/20382962d8741a9f3c30701ca3e9c3db487dce97) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **`route.tsx` and `route.jsx` below an `app/` folder count as entry files,** as `route.ts` and `route.js` already did. Next.js loads all four. `unimported-exports` and `exported-functions-without-callers` now mark the exports of such a file, for example an `ImageResponse` route, with `is_entry_file` = 1 and list them last.
+
+  The next command builds the index again by itself.
+
+- [#753](https://github.com/stainless-code/codemap/pull/753) [`dbed4a6`](https://github.com/stainless-code/codemap/commit/dbed4a6a8d6fb9785949d73e3c76bdf73f8c272a) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **Lists of unused code say when an alias of the project can't be followed.** On a fresh clone of open-webui, `unimported-exports` listed 1,567 exports without a word, because SvelteKit had not written the `tsconfig` that explains `$lib/…`. With that file there are 212. Now `unimported-exports`, `exported-functions-without-callers` and a gate on them say:
+
+  ```text
+  This list is unsafe: 5,005 imports through aliases can't be followed to the source, so code that only they use is listed as unused. Top: $lib/stores (383), … The tsconfig needs `.svelte-kit/tsconfig.json`, which doesn't exist. Installing the dependencies usually creates it. Then run `codemap --full`.
+  ```
+
+  - It counts `$lib/…`, `~/…`, `@/…` and `#…`, and names that `paths` in a `tsconfig.json` declares, when a code file of the project has that path. A package that isn't installed is no alias. Neither are modules that a framework makes up, such as `$app/…` or `#imports`.
+  - **Aliases of Nuxt 4 work in `.vue` files.** Codemap now uses the `paths` of a referenced `tsconfig`, such as `.nuxt/tsconfig.app.json`, for every file that its `include` covers.
+  - **More entry files:** `middleware` and `proxy` of Next.js, and `src/hooks`, `src/hooks.server`, `src/hooks.client`, `src/params` and `src/params/` of SvelteKit.
+
+  After the update the next command builds the index again by itself.
+
 ## 0.15.0
 
 ### Minor Changes
