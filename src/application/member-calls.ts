@@ -29,6 +29,7 @@ export interface MemberTarget {
 
 export interface MemberCalls {
   resolve(call: MemberCall, scope: number): MemberTarget | undefined;
+  loadedExport(variable: Declaration): MemberTarget | undefined;
   usedFiles(): ReadonlyMap<string, ReadonlySet<string>>;
 }
 
@@ -45,6 +46,7 @@ type Value =
 
 interface Site extends Place {
   self?: Value | undefined;
+  argument?: (() => Value | undefined) | undefined;
 }
 
 const moduleAt = (file_path: string | undefined): Value | undefined =>
@@ -72,7 +74,7 @@ export function createMemberCalls(
   const beingFollowed = new Set<number>();
   const typeOf = (
     symbol: TypedSymbol,
-    from: Pick<Site, "self"> = {},
+    from: Pick<Site, "self" | "argument"> = {},
   ): Value | undefined => {
     const type = writtenType(symbol);
     if (type === undefined || beingFollowed.has(symbol.id)) return undefined;
@@ -122,6 +124,26 @@ export function createMemberCalls(
     return owner && { kind: "instance", owner };
   };
 
+  const areConstructors = (site: Site, typeNames: readonly string[]): boolean =>
+    typeNames.every((typeName) => {
+      const symbol = names.declaration(site, typeName, "type");
+      const typed =
+        symbol && classMembers.typedSymbol(symbol.file_path, symbol.id);
+      const type = typed && writtenType(typed);
+      if (!type || !isValuePath(type) || beingFollowed.has(typed.id))
+        return false;
+      const [root] = type;
+      if (typeof root === "string" || !("constructs" in root)) return false;
+      beingFollowed.add(typed.id);
+      const { file_path, scope_local_id } = typed;
+      const isConstructor = areConstructors(
+        { file_path, scope: scope_local_id },
+        root.constructs,
+      );
+      beingFollowed.delete(typed.id);
+      return isConstructor;
+    });
+
   const rootOf = (root: ValueRoot, site: Site): Value | undefined => {
     if (root === "this") return site.self;
     if (typeof root === "string") {
@@ -131,10 +153,18 @@ export function createMemberCalls(
       );
     }
     if ("type" in root) return evaluate(root.type, site);
-    return {
-      kind: root.isStatic ? "class" : "instance",
-      owner: { file_path: site.file_path, class_scope_id: root.this },
-    };
+    if ("import" in root) {
+      return moduleAt(names.loadedModule(site.file_path, root.import));
+    }
+    if ("this" in root) {
+      return {
+        kind: root.isStatic ? "class" : "instance",
+        owner: { file_path: site.file_path, class_scope_id: root.this },
+      };
+    }
+    return "argument" in root && areConstructors(site, root.argument)
+      ? site.argument?.()
+      : undefined;
   };
 
   const memberOf = (
@@ -178,7 +208,11 @@ export function createMemberCalls(
     }
   };
 
-  const follow = (value: Value, step: ValueStep): Value | undefined => {
+  const follow = (
+    value: Value,
+    step: ValueStep,
+    site: Site,
+  ): Value | undefined => {
     if (step === "await") {
       return value.kind === "promise" ? value.settled : value;
     }
@@ -193,8 +227,13 @@ export function createMemberCalls(
         : undefined;
     }
     if (isProperty(step)) return propertyOf(value, step.slice(1));
+    const [argument] = step;
     return value.kind === "function"
-      ? typeOf(value.symbol, { self: value.self })
+      ? typeOf(value.symbol, {
+          self: value.self,
+          argument: () =>
+            argument === undefined ? undefined : evaluate(argument, site),
+        })
       : undefined;
   };
 
@@ -205,7 +244,7 @@ export function createMemberCalls(
     let value = rootOf(root, site);
     for (const step of steps) {
       if (value === undefined) return undefined;
-      value = follow(value, step);
+      value = follow(value, step, site);
     }
     return value;
   };
@@ -265,6 +304,22 @@ export function createMemberCalls(
             isPrivateName(name, call.column_start, call.column_end),
           )
         );
+      }),
+    loadedExport: (variable) =>
+      names.readFor(variable.file_path, () => {
+        const { id, file_path, kind } = variable;
+        if (!VARIABLE_KINDS.has(kind) || !names.onlyDeclaration(variable)) {
+          return undefined;
+        }
+        const typed = classMembers.typedSymbol(file_path, id);
+        const type = typed && writtenType(typed);
+        if (!type || !isValuePath(type) || type.length !== 2) return undefined;
+        const [root, step] = type;
+        if (typeof root === "string" || !("import" in root)) return undefined;
+        const module = names.loadedModule(file_path, root.import);
+        return module !== undefined && isProperty(step!)
+          ? names.exportOf(module, step.slice(1))
+          : undefined;
       }),
     usedFiles: names.usedFiles,
   };

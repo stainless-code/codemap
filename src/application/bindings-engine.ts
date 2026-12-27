@@ -1289,6 +1289,8 @@ export function filesAskingForNames(
        takes_all(file_path) AS (
          SELECT i.file_path FROM modules CROSS JOIN imports i ON i.resolved_path = path
          CROSS JOIN import_specifiers s ON s.import_id = i.id AND s.imported_name = '*'
+         UNION
+         SELECT d.file_path FROM modules CROSS JOIN dynamic_imports d ON d.resolved_path = path
        ),
        linked(file_path) AS (
          SELECT i.file_path FROM modules CROSS JOIN imports i ON i.resolved_path = path

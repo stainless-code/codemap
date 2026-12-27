@@ -1,5 +1,6 @@
 import type {
   ArrowFunctionExpression,
+  CallExpression,
   CatchClause,
   Expression,
   Function,
@@ -130,6 +131,7 @@ export const functionResultsExtractor: TierExtractor = {
       TSEnumDeclaration: declareName,
       TSInterfaceDeclaration: declareName,
       TSTypeAliasDeclaration: declareName,
+      CallExpression: (node) => noteValueOfThenCallback(ctx, node),
     } satisfies VisitorObject);
   },
 };
@@ -141,4 +143,21 @@ const isExpression = (
 function symbolOf({ complexity, symbols }: ExtractContext, node: FunctionNode) {
   const index = complexity.getArrowSymbol(node);
   return index === undefined ? undefined : symbols[index];
+}
+
+function noteValueOfThenCallback(
+  ctx: ExtractContext,
+  { callee, arguments: [callback] }: CallExpression,
+): void {
+  if (
+    callee.type !== "MemberExpression" ||
+    callee.computed ||
+    callee.property.name !== "then" ||
+    (callback?.type !== "ArrowFunctionExpression" &&
+      callback?.type !== "FunctionExpression")
+  ) {
+    return;
+  }
+  const type = withStep(valueTypeOf(callee.object, namesHere(ctx)), "await");
+  if (type !== undefined) ctx.valuesOfThenCallbacks.set(callback.params, type);
 }

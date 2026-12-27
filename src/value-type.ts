@@ -11,11 +11,24 @@ export type ValuePath = readonly [ValueRoot, ...ValueStep[]];
 export type ValueRoot =
   | VariableName
   | { readonly type: ValueType }
-  | { readonly this: ClassScopeId; readonly isStatic?: true };
+  | { readonly import: string }
+  | { readonly this: ClassScopeId; readonly isStatic?: true }
+  | FirstArgument
+  | TypeOfConstructors;
 
 type VariableName = string;
 
 type ClassScopeId = number;
+
+interface FirstArgument {
+  readonly argument: ConstructorTypes;
+}
+
+interface TypeOfConstructors {
+  readonly constructs: ConstructorTypes;
+}
+
+type ConstructorTypes = readonly TypeName[];
 
 type PropertyStep = `.${string}`;
 
@@ -78,6 +91,8 @@ export function namesIn(type: ValueType): string[] {
   );
   if (typeof root === "string") return [root, ...names];
   if ("type" in root) return [...namesIn(root.type), ...names];
+  if ("argument" in root) return [...root.argument, ...names];
+  if ("constructs" in root) return [...root.constructs, ...names];
   return names;
 }
 

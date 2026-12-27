@@ -41,6 +41,7 @@ import {
   aliasedType,
   annotatedResult,
   annotatedType,
+  constructedByInterface,
   MEMBER_NAMES,
   namesHere,
   valueTypeOf,
@@ -573,6 +574,7 @@ function registerSymbolHandlers(
         visibility: null,
         ...nameTokenColumns(node.id, interfaceLineStart, lineMap),
         scope_local_id: scopes.declarationScopeId(),
+        value_type: constructedByInterface(node),
       };
       symbols.push(child);
       interfaces.set(node.body, child);

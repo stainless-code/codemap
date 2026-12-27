@@ -100,6 +100,27 @@ export function createNameLookup(
     return resolution_kind === "imported" ? target : undefined;
   };
 
+  const loadedModules = new Map<string, Map<string, string>>();
+  const loadsOf = db.query<{ source_text: string; resolved_path: string }>(
+    `SELECT source_text, resolved_path FROM dynamic_imports
+     WHERE file_path = ? AND source_kind = 'literal' AND resolved_path IS NOT NULL`,
+  );
+  const loadedModule = (file: string, source: string): string | undefined => {
+    let modules = loadedModules.get(file);
+    if (modules === undefined) {
+      modules = new Map(
+        loadsOf
+          .all(file)
+          .map(({ source_text, resolved_path }) => [
+            source_text,
+            resolved_path,
+          ]),
+      );
+      loadedModules.set(file, modules);
+    }
+    return modules.get(source);
+  };
+
   const exportOf = (module: string, name: string): Declaration | undefined => {
     reading.add(module);
     const context = contextOf(module);
@@ -138,6 +159,7 @@ export function createNameLookup(
     declaration,
     exportOf,
     importedModule,
+    loadedModule,
     noteRead,
     onlyDeclaration,
     readFor,

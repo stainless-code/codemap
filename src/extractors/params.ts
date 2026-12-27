@@ -205,7 +205,13 @@ export function pushParams(
       p && "decorators" in p && !named?.type.endsWith("Pattern")
         ? p.decorators?.[0]
         : undefined;
-    const type = p && patternType(p, names);
+    const type =
+      p &&
+      patternType(
+        p,
+        names,
+        i === 0 ? ctx.valuesOfThenCallbacks.get(params) : undefined,
+      );
     for (const parsed of walkPattern(p)) {
       const { id, typeAnnotation, isRest, isOptional } = parsed;
       const lineStart = offsetToLine(lineMap, id.start);

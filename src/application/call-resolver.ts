@@ -414,6 +414,12 @@ function resolveOneCall(
       : UNRESOLVED;
   }
   const { resolved_symbol_id: symbolId, resolution_kind } = result;
+  const variable = symbolId === null ? undefined : ctx.symbolsById(symbolId);
+  const loaded =
+    variable?.file_path === call.file_path
+      ? memberCalls.loadedExport(variable)
+      : undefined;
+  if (loaded) return leadTo(call, loaded);
   return {
     symbolId,
     kind: isLibraryName(call.file_path, bindingName, symbolId)

@@ -11,6 +11,9 @@ const LONGEST_PATH = 3;
 
 const IS_PLAIN_SQL = "(t.signature GLOB t.kind || ' *')";
 
+const LOADED_EXPORT_SQL = `CASE WHEN json_extract(t.value_type, '$[0].import') = l.source
+           THEN COALESCE(substr(json_extract(t.value_type, '$[1]'), 2), '*') END`;
+
 export const NAMESPACES_SQL = `own_namespaces(file_path, name, module) AS (
   SELECT file_path, name, re_export_resolved_path
   FROM exports
@@ -57,12 +60,12 @@ module_imports(import_id, module, is_resolved) AS (
   CROSS JOIN package_entries e ON e.file_path = m.file_path AND e.kind = 'export'
   CROSS JOIN imports i ON i.source = ${ENTRY_NAME_SQL} AND i.resolved_path IS NULL
 ),
-loads(module, file_path, line_start, column_start, scope_local_id) AS MATERIALIZED (
-  SELECT m.file_path, d.file_path, d.line_start, d.column_start, d.scope_local_id
+loads(module, file_path, line_start, column_start, scope_local_id, source) AS MATERIALIZED (
+  SELECT m.file_path, d.file_path, d.line_start, d.column_start, d.scope_local_id, d.source_text
   FROM modules m CROSS JOIN dynamic_imports d ON d.resolved_path = m.file_path
   UNION
   SELECT m.file_path, i.file_path, i.line_number,
-         IIF(COUNT(r.id) = 1, MIN(r.column_start), NULL), MIN(r.scope_local_id)
+         IIF(COUNT(r.id) = 1, MIN(r.column_start), NULL), MIN(r.scope_local_id), NULL
   FROM modules m
   CROSS JOIN imports i ON i.resolved_path = m.file_path AND i.kind = 'require'
   LEFT JOIN "references" r ON r.file_path = i.file_path
@@ -71,7 +74,8 @@ loads(module, file_path, line_start, column_start, scope_local_id) AS MATERIALIZ
 ),
 load_targets AS MATERIALIZED (
   SELECT l.*, t.id AS symbol_id, t.name AS local_name,
-         CASE WHEN w.is_shorthand = 1 THEN t.name WHEN ${IS_PLAIN_SQL} THEN '*' END AS taken
+         COALESCE(${LOADED_EXPORT_SQL},
+           CASE WHEN w.is_shorthand = 1 THEN t.name WHEN ${IS_PLAIN_SQL} THEN '*' END) AS taken
   FROM loads l
   CROSS JOIN "references" w ON w.file_path = l.file_path AND w.is_write = 1
     AND w.scope_local_id = l.scope_local_id
@@ -103,6 +107,20 @@ load_targets AS MATERIALIZED (
       ORDER BY r.line_start, r.column_start
       LIMIT 1
     )
+  UNION
+  SELECT l.*, t.id, t.name, ${LOADED_EXPORT_SQL}
+  FROM loads l
+  CROSS JOIN symbols p ON p.file_path = l.file_path AND p.kind = 'param'
+    AND json_extract(p.value_type, '$[0].import') = l.source
+    AND (p.line_start, p.name_column_start) > (l.line_start, l.column_start)
+  CROSS JOIN symbols t ON t.file_path = p.file_path AND t.kind = 'param'
+    AND t.scope_local_id = p.scope_local_id
+  WHERE NOT EXISTS (
+    SELECT 1 FROM dynamic_imports d
+    WHERE d.file_path = l.file_path
+      AND (d.line_start, d.column_start) > (l.line_start, l.column_start)
+      AND (d.line_start, d.column_start) < (p.line_start, p.name_column_start)
+  )
 ),
 open_loads AS (
   SELECT l.module, l.file_path, l.line_start
@@ -165,7 +183,9 @@ const LOCAL_REFERENCES_SQL = `
   CROSS JOIN bindings b ON b.reference_id = r.id
     AND b.resolved_symbol_id IS json_extract(wanted.value, '$[2]')
     AND (b.resolved_symbol_id IS NOT NULL OR b.resolution_kind IN ('imported', 're-exported'))
-  WHERE ${NOT_IMPORT_OR_EXPORT_SQL}`;
+  LEFT JOIN symbols t ON t.id = b.resolved_symbol_id
+  WHERE (t.name_line, t.name_column_start) IS NOT (r.line_start, r.column_start)
+    AND ${NOT_IMPORT_OR_EXPORT_SQL}`;
 
 const MEMBERS_SQL = `
   SELECT r.id AS object_id, m.id, m.name, m.line_start
