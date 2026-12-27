@@ -1,5 +1,5 @@
 ---
-title: Find unused exports, functions, imports and packages
+title: "Find unused code: exports, imports and packages"
 description: List the code that nothing uses, tell real leftovers from public API, check a row before you delete it, and keep new ones out.
 sidebar:
   label: Unused code
@@ -24,13 +24,13 @@ In [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`, t
 | `debounce` | `examples/with-script-in-browser/utils.ts` | 0 | |
 | `EncryptedData` | `excalidraw-app/data/index.ts` | 0 | |
 | `libraryItems` | `dev-docs/src/initialData.js` | 1 | |
-| `DrawingSurface` | `packages/sloppy/src/core.ts` | 0 | public package |
+| `ForwardRef` | `packages/common/src/utility-types.ts` | 0 | public package |
 
 - **`used_in_file` is 0:** nothing uses it, not even its own file. Look at these first.
-- **`used_in_file` is 1:** the file needs the code. Only the word `export` is too much.
+- **`used_in_file` is 1:** its own file still needs the code. You can remove the word `export`, but not the code.
 - **`exported_by` says "public package":** other projects can import it from your package.
 
-To see only the first kind, without an importer, a use or a way out of the project:
+To see only what has no use at all, and that no package offers to others:
 
 ```bash
 codemap query --recipe unimported-exports --params include_known_uses=false

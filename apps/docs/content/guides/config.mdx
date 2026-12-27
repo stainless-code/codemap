@@ -49,7 +49,7 @@ In `.codemap/config.json` ([what `boundaries` and `rules` do](/guides/import-rul
 }
 ```
 
-The same in `.codemap/config.ts` or `config.js` is `export default { … }`, without an import. When `@stainless-code/codemap` is a dependency of the project, `defineConfig` gives you types in the editor. With only a global install, Homebrew or the standalone installer, this import fails:
+The same in `.codemap/config.ts` or `config.js` is `export default { … }`, without an import. When `@stainless-code/codemap` is a dependency of the project, `defineConfig` gives you types in the editor. Otherwise leave this import out, because it fails:
 
 ```ts
 import { defineConfig } from "@stainless-code/codemap";
