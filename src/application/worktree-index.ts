@@ -13,6 +13,11 @@ import { compareIndex, copyIndex, removeIndex } from "./index-copy";
 import type { IndexFit, IndexGoal } from "./index-copy";
 import { getCurrentCommit } from "./index-engine";
 
+export function canStartFromWorktree(config: ResolvedCodemapConfig): boolean {
+  const nearest = findNearestIndex(config);
+  return nearest !== undefined && "changedFiles" in nearest.fit;
+}
+
 export function startFromWorktreeIndexLocked(
   config: ResolvedCodemapConfig,
 ): void {

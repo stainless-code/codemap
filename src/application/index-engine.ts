@@ -139,6 +139,7 @@ import {
   expandHeritageResolveScope,
   withBarrels,
 } from "./heritage-resolver";
+import { readMeta } from "./index-coverage";
 import { reportIndexProgress } from "./index-lock";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
 import type { PhaseRecorder } from "./phase-recorder";
@@ -576,7 +577,7 @@ export interface ChangedFiles {
 const META_PROJECT_ROOT = "project_root";
 
 export function isMovedIndex(db: CodemapDatabase, root: string): boolean {
-  const indexedRoot = getMeta(db, META_PROJECT_ROOT);
+  const indexedRoot = readMeta(db, META_PROJECT_ROOT);
   return indexedRoot !== undefined && indexedRoot !== root;
 }
 

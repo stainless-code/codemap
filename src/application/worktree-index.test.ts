@@ -44,7 +44,10 @@ import {
 import { tempDirs } from "../test-helpers/temp-dirs";
 import { seededRandom } from "../test-helpers/workspace-variants";
 import { canCreateSymlinks } from "../test/symlink-capable";
+import { withCompleteIndex } from "./index-guard";
+import { readFreshLookup } from "./query-freshness";
 import { indexProject, refreshStaleIndex } from "./run-index";
+import { exactLookupScope } from "./show-search-mode";
 
 installCodemapTestTeardown();
 const makeFolder = tempDirs();
@@ -287,6 +290,38 @@ describe("the first index of a new worktree", () => {
     expect((await expectRowsOfFullIndex(worktree)).isCopied).toBe(true);
   });
 
+  it("is copied before a lookup that would index only a few files", async () => {
+    commit(WORKSPACE_FILES);
+    const lookUp = async (project: string) => {
+      use(project);
+      return readFreshLookup(
+        "show",
+        (freshness) => freshness?.coverage,
+        exactLookupScope({
+          ok: true,
+          kind: "exact",
+          name: "helper",
+          inPath: undefined,
+        }),
+      );
+    };
+    expect(await lookUp(main)).toMatchObject({ coverage: "partial" });
+    await indexAsSource();
+    expect(await lookUp(addWorktree())).toMatchObject({ coverage: "full" });
+  });
+
+  it("is up to date for a command that only needs a complete one", async () => {
+    commit({ "a.ts": "export const a = 1;" });
+    await indexAsSource();
+    const worktree = addWorktree();
+    writeProjectFiles(worktree, { "a.ts": "export const other = 1;" });
+    use(worktree);
+    const names = await withCompleteIndex("This test", () =>
+      withIndex((db) => db.query("SELECT name FROM symbols").all()),
+    );
+    expect(names).toEqual([{ name: "other" }]);
+  });
+
   it("works for a project in a subfolder", async () => {
     commit({ "packages/app/a.ts": "export const a = 1;", "b.ts": "" });
     await indexAsSource(join(main, "packages", "app"));
@@ -351,6 +386,25 @@ describe("the first index of a new worktree", () => {
     expect((await expectRowsOfFullIndex(addWorktree())).isCopied).toBe(false);
     expect(messages).toEqual([FROM_NOTHING]);
   });
+
+  it.skipIf(process.platform === "win32")(
+    "is made from nothing when the other one is deleted meanwhile",
+    async () => {
+      commit(WORKSPACE_FILES);
+      await indexAsSource();
+      commit({ "app/late.ts": "export const late = 1;" });
+      const worktree = addWorktree();
+      const state = join(main, ".codemap");
+      const restore = replaceGit("*--name-only*", `rm -rf '${state}'`);
+      try {
+        const { isCopied } = await expectRowsOfFullIndex(worktree);
+        expect(isCopied).toBe(false);
+      } finally {
+        restore();
+      }
+      expect(messages).toEqual([FROM_NOTHING]);
+    },
+  );
 
   it("is made from nothing while another process locks the other one", async () => {
     commit(WORKSPACE_FILES);

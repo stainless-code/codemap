@@ -516,7 +516,9 @@ export function runCodemapIndexIfNeeded<T>(
         let mode: "full" | "incremental" | undefined;
         let hasWritten = false;
         try {
-          const checked = await check(db, context);
+          const checked = isMovedIndex(db, context.config.root)
+            ? await inspectIndex(db, context)
+            : await check(db, context);
           mode = checked.mode;
           if (mode !== undefined && !(mode === "full" && useChild)) {
             hasWritten = true;
