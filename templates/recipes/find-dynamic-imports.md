@@ -15,7 +15,7 @@ Dynamic import sites with resolution details when inspecting lazy module loading
 
 List every dynamic `import()` in the indexed project. `resolved_path` is the file it loads, when the path is a plain string that can be resolved. A path joined with `+` is shown as the template that means the same: `"./pages/" + name` as `` `./pages/${name}` ``.
 
-`vi.importActual("./x")`, `jest.requireActual("./x")` and the like are in the list too, and `vi.mock("./x", async (importOriginal) => …)`, because the function can load the original. So is `require(path)` with a path that isn't a plain string, unless the file has a `require` of its own.
+`vi.importActual("./x")`, `jest.requireActual("./x")` and the like are in the list too, except inside a mock of the same path. `require(path)` is too, when the path isn't a plain string and the file has no `require` of its own.
 
 ```bash
 codemap query --recipe find-dynamic-imports

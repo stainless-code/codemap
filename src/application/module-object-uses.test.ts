@@ -180,19 +180,31 @@ const CASES: Record<
   "a mock with options": ['vi.mock("./lib", { spy: true });', NOTHING],
   "a mock with a function from elsewhere": [
     'vi.mock("./lib", mockLib);',
-    EVERY_VALUE,
+    NOTHING,
   ],
   "a mock that loads the original": [
     'vi.mock(import("./lib"), async (load) => ({ ...(await load()), b: 1 }));',
-    EVERY_VALUE,
+    NOTHING,
   ],
   "a mock by path that loads the original": [
-    'vi.mock("./lib", async function (load) { return load(); });',
+    'vi.mock("./lib", async (load) => ({ ...(await load<typeof import("./lib")>()) }));',
+    NOTHING,
+  ],
+  "a mock by path that loads the original with vi.importActual": [
+    'vi.doMock("./lib", async () => { const m = await vi.importActual("./lib"); return { ...m, a: m.a }; });',
+    NOTHING,
+  ],
+  "a mock that names a type of the module": [
+    'vi.mock("./lib", () => ({ a: {} as import("./lib").T }));',
+    only("T"),
+  ],
+  "a mock of another module": [
+    'vi.mock("./other", async () => ({ ...(await vi.importActual("./lib")) }));',
     EVERY_VALUE,
   ],
-  "a mock by path that replaces everything": [
-    'vi.mock("./lib", () => ({}));',
-    NOTHING,
+  "vi.importActual after a mock": [
+    'vi.mock("./lib", () => ({}));\nuse(await vi.importActual("./lib"));',
+    EVERY_VALUE,
   ],
   "vi.importActual": [
     'const m = await vi.importActual("./lib");\nuse(m.a);',
@@ -217,7 +229,7 @@ const CASES: Record<
   ],
   "jest.requireActual in a mock": [
     'jest.mock("./lib", () => ({ ...jest.requireActual("./lib"), b: 1 }));',
-    EVERY_VALUE,
+    NOTHING,
   ],
   "jest.requireActual with the type of the module": [
     'const { a } = jest.requireActual<typeof import("./lib")>("./lib");',
