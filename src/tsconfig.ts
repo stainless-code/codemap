@@ -41,6 +41,7 @@ export function createTsconfigReader(
   remapPrefixes?: readonly PathRemap[],
 ) {
   const parsed = new Map<string, TsconfigFile | undefined>();
+  const references = new Map<string, string[]>();
   const mergedConfigs = new Map<string, MergedTsconfig>();
   const mappings = new Map<string, PathMapping>();
   const projects = new Map<string, Project[]>();
@@ -93,10 +94,17 @@ export function createTsconfigReader(
   }
 
   function referencesOf(path: string): string[] {
-    return (read(path)?.references ?? []).map((reference) => {
-      const target = resolve(dirname(path), reference);
-      return target.endsWith(".json") ? target : join(target, "tsconfig.json");
-    });
+    let found = references.get(path);
+    if (found === undefined) {
+      found = (read(path)?.references ?? []).map((reference) => {
+        const target = resolve(dirname(path), reference);
+        return target.endsWith(".json")
+          ? target
+          : join(target, "tsconfig.json");
+      });
+      references.set(path, found);
+    }
+    return found;
   }
 
   function merge(path: string, active: ReadonlySet<string>): MergedTsconfig {
