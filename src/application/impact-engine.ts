@@ -827,19 +827,21 @@ function createBaseCalls(db: CodemapDatabase) {
       targets: readonly Definition[],
       isCaller: OpenCalls["isCaller"],
     ): OpenCalls["ownVersions"] {
-      const versions = targets
+      const ofEachSignature = targets
         .filter(({ kind }) => isMemberKind(kind))
-        .flatMap(({ file_path, id }) => calledVersionsBelow(file_path, id))
-        .filter(
-          ({ id, name, file_path }) =>
-            !isCaller({ file_path, caller_name: name, caller_symbol_id: id }),
-        );
+        .flatMap(({ file_path, id }) => calledVersionsBelow(file_path, id));
+      const versions = [
+        ...new Map(ofEachSignature.map((found) => [found.id, found])).values(),
+      ].filter(
+        ({ id, name, file_path }) =>
+          !isCaller({ file_path, caller_name: name, caller_symbol_id: id }),
+      );
       const callsOfVersions = callsOf(versions.map(({ id }) => id));
       return versions.flatMap(
         ({ id, name, parent_name, file_path, line_start }) => {
           const calls = callsOfVersions
             .get(id)!
-            .filter((call) => !call.creates && !isCaller(call))
+            .filter((call) => !call.creates)
             .sort(
               (a, b) =>
                 a.file_path.localeCompare(b.file_path) ||

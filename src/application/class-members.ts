@@ -191,7 +191,8 @@ export function createClassMembers(
      CROSS JOIN symbols version ON version.name = base.name
        AND version.file_path = below.file_path
        AND version.class_scope_id = below.class_scope_id AND version.id != base.id
-     WHERE EXISTS (SELECT 1 FROM calls c WHERE c.callee_symbol_id = version.id)`,
+     WHERE EXISTS (SELECT 1 FROM calls c WHERE c.callee_symbol_id = version.id)
+       AND NOT EXISTS (SELECT 1 FROM test_files t WHERE t.path = below.file_path)`,
   );
   const files = new Map<string, FileMembers>();
   const heritage = new Map<string, Heritage[]>();
