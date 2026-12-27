@@ -646,6 +646,23 @@ describe("extractFileData", () => {
       expect(expr?.in_async_fn).toBe(0);
     });
 
+    it("records a joined path like a template", () => {
+      const sourceOf = (path: string) =>
+        extractFileData("/proj/x.ts", `import(${path});`, "x.ts")
+          .dynamicImports.map((r) => [r.source_kind, r.source_text])
+          .flat();
+      expect(sourceOf('"./pages/" + n')).toEqual([
+        "template",
+        "`./pages/${n}`",
+      ]);
+      expect(sourceOf('dir + "/" + (i + 1) + `-${n}.ts`')).toEqual([
+        "template",
+        "`${dir}/${i + 1}-${n}.ts`",
+      ]);
+      expect(sourceOf("a + b")).toEqual(["expression", "a + b"]);
+      expect(sourceOf('n - "1"')).toEqual(["expression", 'n - "1"']);
+    });
+
     it("flags module-level side effects", () => {
       const src = `import { x } from "./m";\nx();\nfunction f() { y(); }\n`;
       const d = extractFileData("/proj/x.ts", src, "x.ts");

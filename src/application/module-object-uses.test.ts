@@ -238,6 +238,10 @@ const CASES: Record<
     { "c.d.ts": 'declare const a: typeof import("./lib")["a"];' },
     only("a"),
   ],
+  "the type of an import with a name in brackets": [
+    'type A = import("./lib")["T"];',
+    only("T"),
+  ],
   "the type of an import through a barrel": [
     {
       "c.ts": 'export type { T as U } from "./lib";',
@@ -263,6 +267,26 @@ const CASES: Record<
   "a load with a variable that leads elsewhere": [
     "use(await import(`./langs/${name}.ts`));",
     NOTHING,
+  ],
+  "a load of a joined path": ['use(await import("./l" + name));', EVERY_VALUE],
+  "a load of a joined path without a variable": [
+    'use(await import("./" + "lib"));',
+    EVERY_VALUE,
+  ],
+  "a load of a joined path that leads elsewhere": [
+    'use(await import("./langs/" + name + ".ts"));',
+    NOTHING,
+  ],
+  "a load of a joined path that starts with a constant": [
+    {
+      "main/c.ts":
+        'const dir = "..";\nuse(await import(dir + "/" + (n + 1) + ".ts"));',
+    },
+    EVERY_VALUE,
+  ],
+  "a load of a path in backticks that starts with a constant": [
+    'const dir = "./";\nuse(await import(`${dir}l${name}.ts`));',
+    EVERY_VALUE,
   ],
   "a load of a path in a constant": [
     'const p = "./lib";\nuse(await import(p));',
