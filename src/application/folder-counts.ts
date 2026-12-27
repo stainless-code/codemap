@@ -1,4 +1,4 @@
-const FOLDERS_NAMED = 8;
+export const FOLDERS_NAMED = 8;
 const DEEPEST_FOLDER = 6;
 const SHALLOWEST_FOLDER = 2;
 
@@ -7,7 +7,7 @@ export interface FolderItems<Item> {
   items: Item[];
 }
 
-export function topFolders<Item>(
+export function groupByFolder<Item>(
   items: readonly Item[],
   pathOf: (item: Item) => string,
   sizeOf: (items: readonly Item[]) => number,
@@ -25,6 +25,5 @@ export function topFolders<Item>(
     .sort(
       (a, b) =>
         sizeOf(b.items) - sizeOf(a.items) || (a.folder < b.folder ? -1 : 1),
-    )
-    .slice(0, FOLDERS_NAMED);
+    );
 }

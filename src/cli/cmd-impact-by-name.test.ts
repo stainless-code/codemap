@@ -150,7 +150,7 @@ describe("callers that only have the name in common with the target", () => {
       "up",
     ]);
     expect(out).toStartWith(
-      "2 files define `setDays`, and this covers all of them: `in` picks one, such as form.ts. `setDays` has 1 direct caller in 1 file. 1 more caller calls something with that name that codemap can't resolve, so it may be something else (`by_name`). codemap knows of no missing one.",
+      "2 files define `setDays`: store.ts (1 caller), form.ts (0 callers). This covers all of them, `--in <file>` picks one (`in` over MCP and HTTP). `setDays` has 1 direct caller in 1 file. 1 more caller calls something with that name that codemap can't resolve, so it may be something else (`by_name`). codemap knows of no missing one.",
     );
     expect(out).toContain(`Direct callers:
 store.ts

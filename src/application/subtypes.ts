@@ -1,9 +1,6 @@
 import type { CodemapDatabase } from "../db";
 import type { ImpactNode } from "./impact-engine";
 
-export const isSubtype = ({ edge }: ImpactNode): boolean =>
-  edge === "extended_by" || edge === "implemented_by";
-
 const SUBTYPES_SQL = `
   SELECT s.id, h.child_name AS name, h.child_file_path AS file_path,
          h.child_line_start AS line_start, h.relation

@@ -81,7 +81,8 @@ Output with --json:
   { "answer": "\`save\` has 14 direct callers in 9 files. ...",
     "warning"?: "2 more places may call it, codemap can't tell: ...",
     "note"?: "No missing caller was found, but ...",
-    "folders"?: [ {folder, direct}, ... ],
+    "folders"?: [ {folder, direct, uncertain?}, ... ],
+    "more_folders"?: {folders, direct, uncertain?},
     "target": {...}, "direction": "...", "via": [...], "depth_limit": N,
     "matches": [ {depth, direction, edge, kind, name?, file_path, line_start?,
                   via_base?, by_name?, not_followed?, call_lines?, calls?,
@@ -103,11 +104,17 @@ Output with --json:
       "in_components"?: [ {name, first_import, files}, ... ] } }
 
 "line_start" is where the row itself is defined. "call_lines" are the lines where
-a direct caller calls, up to 5 of them, and "calls" is their number when there
-are more. "call" is the code in the first line. It is left out when the file
-changed after the last index, and the note names the file. "folders" counts the
-direct callers by folder when there are more than 10. "summary.nodes" counts all
-rows, also those that --limit leaves out.
+a direct caller calls, up to 5 of them, and "calls" is the number of its calls
+when there is more than one. "call" is the code in the first line. It is left out
+when the file changed after the last index or is gone, and the note names the
+file. "folders" counts the direct callers by folder when there are more than 10,
+"more_folders" those of the folders it doesn't name. "uncertain" are callers that
+only call an interface or a base class, or that were found by name only.
+"summary.nodes" counts all rows, also those that --limit leaves out.
+
+When several files define the name, the answer names them with the callers of
+each. For a type, an enum or a constant it says so and counts the lines that use
+it.
 
 "extended_by" and "implemented_by" are the classes and interfaces that extend or
 implement the target.
@@ -339,8 +346,12 @@ export async function runImpactCmd(opts: ImpactOpts): Promise<void> {
 
     // The walk needs the tree's edges, which a scoped index never wrote for
     // most files; the shared guard upgrades or refuses.
-    const result = await readFreshLookup("codemap impact", (freshness) => {
-      reportQueryFreshness(freshness);
+    const answer = await readFreshLookup("codemap impact", (freshness) => {
+      reportQueryFreshness(
+        opts.json || freshness === null
+          ? freshness
+          : { ...freshness, warning: null },
+      );
       const db = openReadonlyDb();
       try {
         const inPath =
@@ -355,7 +366,9 @@ export async function runImpactCmd(opts: ImpactOpts): Promise<void> {
           limit: opts.limit,
           inPath,
           skipViaBase: opts.skipViaBase,
+          summary: opts.summary,
           root: getProjectRoot(),
+          indexWarning: freshness?.warning ?? undefined,
           readUnreadFilesNotice: missingCallsNotice,
         });
       } finally {
@@ -363,7 +376,6 @@ export async function runImpactCmd(opts: ImpactOpts): Promise<void> {
       }
     });
 
-    const answer = opts.summary ? { ...result, matches: [] } : result;
     console.log(opts.json ? JSON.stringify(answer) : formatImpact(answer));
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

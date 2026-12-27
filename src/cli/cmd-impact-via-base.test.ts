@@ -368,12 +368,15 @@ describe("skip_via_base", () => {
   const summaryOf = (answer: ImpactResult) => ({
     rows: rows(answer),
     terminated_by: answer.summary.terminated_by,
+    answer: answer.answer,
     note: answer.note,
   });
 
   const SKIPPED: ReturnType<typeof summaryOf> = {
     rows: CERTAIN_CALLERS_OF_ARCHIVE,
     terminated_by: "not_everything_checked",
+    answer:
+      "`archive` has 2 direct callers in 2 files. 3 more callers are behind these, up to 4 steps away.",
     note: "Callers that call an interface or a base class are left out (`skip_via_base`).",
   };
 

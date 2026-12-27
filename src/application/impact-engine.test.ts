@@ -365,6 +365,25 @@ describe("findImpact — limit", () => {
     expect(r.answer).toContain("Shown: the nearest 3 of 10 rows");
   });
 
+  it("doesn't call a list complete when many imports lead to no file", () => {
+    seedFile("src/root.ts");
+    seedFile("src/caller.ts");
+    seedSymbol("root", "src/root.ts");
+    seedSymbol("caller", "src/caller.ts");
+    seedCall("src/caller.ts", "caller", "root");
+    for (let i = 0; i < 6; i++) seedImport("src/caller.ts", `./gone${i}`, null);
+    const { answer, note } = findImpact(db, {
+      target: "root",
+      direction: "up",
+    });
+    expect(answer).toBe(
+      "`root` has no certain direct caller. 1 caller calls something with that name that codemap can't resolve, so it may be something else (`by_name`).",
+    );
+    expect(note).toBe(
+      "A caller may be missing: 6 imports of the project lead to no file in the index, such as `./gone0`.",
+    );
+  });
+
   it("counts all direct callers, and stops the walk behind them when there are many", () => {
     seedFile("src/root.ts");
     seedSymbol("root", "src/root.ts");
@@ -386,8 +405,8 @@ describe("findImpact — limit", () => {
       "Shown: the nearest 50 of at least 600 rows, a higher `limit` shows more.",
     );
     expect(r.folders).toEqual([
-      { folder: "src/many", direct: 400 },
-      { folder: "src/few", direct: 200 },
+      { folder: "src/many", direct: 0, uncertain: 400 },
+      { folder: "src/few", direct: 0, uncertain: 200 },
     ]);
   });
 

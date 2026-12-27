@@ -1,6 +1,7 @@
 import type { CodemapDatabase } from "../db";
 import { createClassMembers, memberNameOf } from "./class-members";
 import type { Member } from "./class-members";
+import { groupOf } from "./impact-groups";
 import { MAX_CLASSES_PER_BASE_MEMBER, unfollowedWarning } from "./impact-notes";
 import type { OpenCalls, UnknownBareCalls, WalkStep } from "./possible-calls";
 import { readSnapshot } from "./read-snapshot";
@@ -9,7 +10,7 @@ import {
   readResolutionCoverage,
 } from "./resolution-coverage";
 import { looksLikeDirectory } from "./show-engine";
-import { findSubtypes, isSubtype } from "./subtypes";
+import { findSubtypes } from "./subtypes";
 
 export type ImpactDirection = "up" | "down" | "both";
 
@@ -43,8 +44,9 @@ export interface ImpactNode {
 }
 
 export interface CallsOfCaller {
-  callee_name: string;
   lines: readonly number[];
+  first_column: number;
+  callee_ids: ReadonlySet<number | null>;
 }
 
 export interface WalkedNode extends ImpactNode {
@@ -173,7 +175,7 @@ export function walkImpact(
         callers = walkCallers(db, walkOpts);
         rows = [
           ...callers.nodes,
-          ...findSubtypes(db, callers.targetIds, depthLimit),
+          ...findSubtypes(db, callers.fileOfTarget.keys(), depthLimit),
         ];
       }
       for (const r of rows) {
@@ -195,7 +197,7 @@ export function walkImpact(
   );
   const dedupedMap = new Map<string, WalkedNode>();
   for (const n of allNodes) {
-    const key = `${isSubtype(n)}|${n.direction}|${n.kind}|${n.name ?? ""}|${n.file_path}|${n.line_start ?? ""}`;
+    const key = `${groupOf(n) === "subtypes"}|${n.direction}|${n.kind}|${n.name ?? ""}|${n.file_path}|${n.line_start ?? ""}`;
     if (!dedupedMap.has(key)) dedupedMap.set(key, n);
   }
   const matches = [...dedupedMap.values()];
@@ -424,6 +426,7 @@ interface CallSite {
   id: number;
   file_path: string;
   line_start: number;
+  column_start: number;
   caller_name: string;
   caller_symbol_id: number | null;
   callee_name: string;
@@ -572,7 +575,7 @@ function findCallSites(
   if (wanted.length === 0) return [];
   return db
     .query<CallSite>(
-      `SELECT c.id, c.file_path, c.line_start, c.caller_name, c.caller_symbol_id, c.callee_name,
+      `SELECT c.id, c.file_path, c.line_start, c.column_start, c.caller_name, c.caller_symbol_id, c.callee_name,
               c.callee_symbol_id, c.callee_resolution_kind, c.receiver_symbol_id,
               COALESCE(c.provenance = 'creates', 0) AS creates,
               ${KIND_SQL} AS callee_kind
@@ -676,7 +679,7 @@ interface CallerStep {
 
 export interface CallerWalk extends OpenCalls {
   nodes: WalkedNode[];
-  targetIds: ReadonlySet<number>;
+  fileOfTarget: ReadonlyMap<number, string>;
   isRecursive: boolean;
   baseMembers: BaseMember[];
   hasSkippedBases: boolean;
@@ -1131,7 +1134,7 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): CallerWalk {
       ],
       { mayReplaceOthers, targetIds },
     ),
-    targetIds,
+    fileOfTarget: new Map(targets.map(({ id, file_path }) => [id, file_path])),
     isRecursive,
     namedBaseMembers,
     unknownBareCalls: search.unknownBareCalls,
@@ -1173,10 +1176,13 @@ function createFieldSplit(db: CodemapDatabase) {
 }
 
 function describeCalls(calls: readonly CallSite[]): CallsOfCaller {
-  const inOrder = calls.toSorted((a, b) => a.line_start - b.line_start);
+  const inOrder = calls.toSorted(
+    (a, b) => a.line_start - b.line_start || a.column_start - b.column_start,
+  );
   return {
-    callee_name: inOrder[0]!.callee_name,
     lines: inOrder.map(({ line_start }) => line_start),
+    first_column: inOrder[0]!.column_start,
+    callee_ids: new Set(calls.map(({ callee_symbol_id }) => callee_symbol_id)),
   };
 }
 

@@ -75,15 +75,19 @@ const ANSWERS = [
   ["impact", "target", "--direction", "up", "--json"],
   ["query", "--json", "--no-auto-index", "--recipe", "fan-in"],
 ];
-const CHANGED_FILE =
-  '"note":"The code of these calls is left out, because the file changed after the last index: src/caller.ts.",';
+const rowsOf = (stdout: string) => {
+  const { target, matches, summary } = JSON.parse(stdout);
+  return {
+    target,
+    nodes: summary.nodes,
+    matches: matches.map(({ call: _call, ...row }: { call?: string }) => row),
+  };
+};
 const answersOf = (state: string) =>
   ANSWERS.map((args) => {
     const { exitCode, stdout } = codemap(state, ...args);
-    const withoutCode = stdout
-      .replace(CHANGED_FILE, "")
-      .replace(/,"call":"[^"]*"/, "");
-    return { args, exitCode, stdout: withoutCode };
+    const answer = args[0] === "impact" ? rowsOf(stdout) : stdout;
+    return { args, exitCode, answer };
   });
 
 beforeAll(() => {

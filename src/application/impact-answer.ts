@@ -1,6 +1,6 @@
 import type { CodemapDatabase } from "../db";
 import { cutLine } from "./cut-line";
-import { topFolders } from "./folder-counts";
+import { FOLDERS_NAMED, groupByFolder } from "./folder-counts";
 import {
   compareCertainty,
   definingFiles,
@@ -15,18 +15,20 @@ import type {
   WalkedNode,
   WalkOptions,
 } from "./impact-engine";
+import { groupDirectRows, groupOf } from "./impact-groups";
+import type { DirectRows } from "./impact-groups";
 import {
-  changedFilesNote,
-  describeReach,
-  isDirectCaller,
-  isDirectImporter,
+  HOLDS_FUNCTION_NOTE,
+  leftOutCodeNotes,
   missingCallersWarnings,
+  outdatedIndexNote,
   SKIPPED_BASES_NOTE,
   uncheckedNote,
   uncheckedOfTarget,
   unfollowedImportsNote,
   unresolvedSubtypesNote,
 } from "./impact-notes";
+import { describeReach } from "./impact-reach";
 import { findPossibleCalls } from "./possible-calls";
 import type { NotChecked, PossibleCalls } from "./possible-calls";
 import { readSnapshot } from "./read-snapshot";
@@ -35,7 +37,9 @@ import {
   readResolutionCoverage,
 } from "./resolution-coverage";
 import { createSourceReader } from "./show-engine";
-import { findUnresolvedSubtypes, isSubtype } from "./subtypes";
+import { findUnresolvedSubtypes } from "./subtypes";
+import { readNoFunction } from "./target-kind";
+import type { NoFunction } from "./target-kind";
 import { findTestFiles } from "./test-files";
 
 const DEFAULT_SHOWN = 50;
@@ -50,6 +54,11 @@ export interface ImpactMatch extends ImpactNode {
   call?: string;
 }
 
+interface CallerCount {
+  direct: number;
+  uncertain?: number;
+}
+
 export interface ImpactResult extends Omit<
   WalkedImpact,
   "matches" | "warning"
@@ -57,7 +66,8 @@ export interface ImpactResult extends Omit<
   answer: string;
   warning?: string;
   note?: string;
-  folders?: { folder: string; direct: number }[];
+  folders?: ({ folder: string } & CallerCount)[];
+  more_folders?: { folders: number } & CallerCount;
   matches: ImpactMatch[];
   possible_calls?: PossibleCalls;
   not_checked?: NotChecked;
@@ -66,6 +76,8 @@ export interface ImpactResult extends Omit<
 export interface FindImpactOpts extends Omit<WalkOptions, "files"> {
   inPath?: string | undefined;
   root?: string | undefined;
+  summary?: boolean | undefined;
+  indexWarning?: string | undefined;
   readUnreadFilesNotice?:
     | ((db: CodemapDatabase) => string | undefined)
     | undefined;
@@ -76,6 +88,8 @@ export function findImpact(
   {
     inPath,
     root,
+    summary: isSummary = false,
+    indexWarning,
     readUnreadFilesNotice,
     limit = DEFAULT_SHOWN,
     ...opts
@@ -102,49 +116,55 @@ export function findImpact(
       walked.map(({ file_path }) => file_path),
     );
     const rows = walked.toSorted(nearestFirst(target, tests));
-    const shown = rows.slice(0, limit);
+    const direct = groupDirectRows(rows);
+    const { certain, via_base, by_name } = direct;
+    const noFunction =
+      callers && !certain && !via_base && !by_name
+        ? readNoFunction(db, callers.fileOfTarget.keys())
+        : undefined;
     const isIndexed =
       target.kind === "symbol" || isFileIndexed(db, target.name);
+    const gaps = [
+      indexWarning && outdatedIndexNote(indexWarning),
+      callers && readUnreadFilesNotice?.(db),
+    ];
     const doubts =
       callers === undefined
-        ? checkImporters(db, walk, isIndexed)
-        : checkCallers(db, walk, callers, [
-            readUnreadFilesNotice?.(db),
-            walked.length > 0 ? unfollowedCallersNote(db) : undefined,
-          ]);
-    const { matches, changedFiles } = withCalls(db, shown, root);
+        ? checkImporters(db, walk, { isIndexed, gaps })
+        : checkCallers(db, walk, callers, {
+            noFunction,
+            gaps: [
+              ...gaps,
+              walked.length > 0 ? unfollowedCallersNote(db) : undefined,
+            ],
+          });
+    const shown = isSummary ? [] : rows.slice(0, limit);
+    const { matches, leftOut } = withCalls(db, shown, root);
     const answer = [
       describeReach({
         walk,
         rows,
+        direct,
         tests,
+        fileOfTarget: callers?.fileOfTarget ?? new Map(),
         isIndexed,
-        selfCall: callers?.isRecursive
-          ? callers.targetIds.size === 1
-            ? "itself"
-            : "a namesake"
-          : undefined,
+        isRecursive: callers?.isRecursive ?? false,
         isSure: isIndexed && !isGraphBroken && doubts.ofTarget.length === 0,
+        noFunction,
       }),
-      ...(shown.length < rows.length
-        ? [
+      ...(isSummary || shown.length === rows.length
+        ? []
+        : [
             summary.terminated_by === "limit"
               ? `Shown: the nearest ${shown.length} of at least ${rows.length} rows, a higher \`limit\` shows more.`
               : `Shown: the nearest ${shown.length} of ${rows.length} rows, \`limit\` ${rows.length} shows all.`,
-          ]
-        : []),
+          ]),
     ];
-    const warnings = [...doubts.warnings, warning];
-    const notes = [
-      ...doubts.notes,
-      changedFiles.length > 0 ? changedFilesNote(changedFiles) : undefined,
-    ];
-    const folders = countFolders(rows);
     return {
       answer: answer.join(" "),
-      ...joined("warning", warnings),
-      ...joined("note", notes),
-      ...(folders.length > 0 && { folders }),
+      ...joined("warning", [...doubts.warnings, warning]),
+      ...joined("note", [...doubts.notes, ...leftOutCodeNotes(leftOut)]),
+      ...countFolders(direct),
       ...rest,
       matches,
       summary: { ...summary, terminated_by: doubts.terminated_by },
@@ -173,8 +193,17 @@ function checkCallers(
   db: CodemapDatabase,
   { matches, target, summary: { terminated_by } }: WalkedImpact,
   callers: CallerWalk,
-  gaps: readonly (string | undefined)[],
+  {
+    noFunction,
+    gaps,
+  }: {
+    noFunction: NoFunction | undefined;
+    gaps: readonly (string | undefined)[];
+  },
 ): Doubts {
+  if (noFunction?.mayHoldFunction === false) {
+    return { ofTarget: [], warnings: [], notes: gaps, terminated_by };
+  }
   const isOpen = terminated_by === "exhausted";
   const { possible_calls, not_checked } = findPossibleCalls(db, callers, {
     isListCut: !isOpen,
@@ -189,20 +218,13 @@ function checkCallers(
   const warnings = possible_calls ? missingCallersWarnings(possible_calls) : [];
   const unchecked = uncheckedOfTarget(
     target.name,
-    not_checked ?? {},
-    matches.filter(
-      (row) =>
-        row.depth === 1 &&
-        !callers.steps.some(
-          ({ is_target, holder, file_path }) =>
-            is_target && holder === row.name && file_path === row.file_path,
-        ),
-    ),
+    noFunction ? { ...not_checked, passed_on: [] } : (not_checked ?? {}),
+    matches.filter((row) => row.depth === 1 && !isOwnClass(db, row, callers)),
   );
   const [first, ...others] = findUnresolvedSubtypes(
     db,
     target.name,
-    callers.targetIds,
+    callers.fileOfTarget.keys(),
   );
   return {
     ofTarget: [
@@ -212,6 +234,9 @@ function checkCallers(
     ],
     warnings,
     notes: [
+      noFunction && noFunction.uses.length > 0
+        ? HOLDS_FUNCTION_NOTE
+        : undefined,
       unchecked.length > 0
         ? uncheckedNote(unchecked, (possible_calls?.direct ?? 0) > 0)
         : undefined,
@@ -229,6 +254,19 @@ function checkCallers(
   };
 }
 
+const isOwnClass = (
+  db: CodemapDatabase,
+  { name, file_path, symbolId = -1 }: WalkedNode,
+  { steps }: CallerWalk,
+): boolean =>
+  steps.some(
+    (step) =>
+      step.is_target && step.holder === name && step.file_path === file_path,
+  ) &&
+  db
+    .query("SELECT 1 FROM symbols WHERE id = ? AND kind = 'class'")
+    .get(symbolId) != null;
+
 function unfollowedCallersNote(db: CodemapDatabase): string | undefined {
   const coverage = readResolutionCoverage(db);
   return graphEmptyWarning(coverage) === null
@@ -239,16 +277,21 @@ function unfollowedCallersNote(db: CodemapDatabase): string | undefined {
 function checkImporters(
   db: CodemapDatabase,
   { target, direction, summary: { terminated_by } }: WalkedImpact,
-  isIndexed: boolean,
+  {
+    isIndexed,
+    gaps,
+  }: { isIndexed: boolean; gaps: readonly (string | undefined)[] },
 ): Doubts {
   const coverage = readResolutionCoverage(db);
-  const notes =
+  const isOpen =
     target.kind === "file" &&
     direction !== "down" &&
     isIndexed &&
-    coverage.unresolved > 0
-      ? [unfollowedImportsNote("importer", coverage)]
-      : [];
+    coverage.unresolved > 0;
+  const notes = [
+    ...gaps,
+    isOpen ? unfollowedImportsNote("importer", coverage) : undefined,
+  ].filter((text) => text !== undefined);
   return { ofTarget: notes, warnings: [], notes, terminated_by };
 }
 
@@ -279,8 +322,7 @@ function nearestFirst(
   return (a, b) =>
     a.depth - b.depth ||
     Number(a.direction === "down") - Number(b.direction === "down") ||
-    Number(!isCall(a)) - Number(!isCall(b)) ||
-    Number(isSubtype(a)) - Number(isSubtype(b)) ||
+    rankOf(a) - rankOf(b) ||
     compareCertainty(a, b) ||
     Number(tests.has(a.file_path)) - Number(tests.has(b.file_path)) ||
     foldersInCommon(b.file_path) - foldersInCommon(a.file_path) ||
@@ -289,39 +331,63 @@ function nearestFirst(
     (a.name ?? "").localeCompare(b.name ?? "");
 }
 
-const isCall = (row: ImpactNode): boolean =>
-  row.edge !== "created_by" && !isSubtype(row);
+const AFTER_CALLERS = ["holders", "subtypes"];
 
-function countFolders(
-  rows: readonly WalkedNode[],
-): NonNullable<ImpactResult["folders"]> {
-  const direct = rows.filter(
-    (row) => isDirectCaller(row) || isDirectImporter(row),
-  );
-  if (direct.length <= FEW_ROWS) return [];
-  return topFolders(
-    direct,
+const rankOf = (row: ImpactNode): number => AFTER_CALLERS.indexOf(groupOf(row));
+
+function countFolders({
+  certain = [],
+  via_base = [],
+  by_name = [],
+  importers = [],
+}: DirectRows<WalkedNode>): Pick<ImpactResult, "folders" | "more_folders"> {
+  const all = [...certain, ...via_base, ...by_name, ...importers];
+  if (all.length <= FEW_ROWS) return {};
+  const folders = groupByFolder(
+    all,
     ({ file_path }) => file_path,
     (inside) => inside.length,
-  ).map(({ folder, items }) => ({ folder, direct: items.length }));
+  );
+  const others = folders.slice(FOLDERS_NAMED);
+  return {
+    folders: folders
+      .slice(0, FOLDERS_NAMED)
+      .map(({ folder, items }) => ({ folder, ...countCertain(items) })),
+    ...(others.length > 0 && {
+      more_folders: {
+        folders: others.length,
+        ...countCertain(others.flatMap(({ items }) => items)),
+      },
+    }),
+  };
+}
+
+function countCertain(rows: readonly WalkedNode[]): CallerCount {
+  const uncertain = rows.filter(({ edge }) =>
+    ["called_via_base", "called_by_name"].includes(edge),
+  ).length;
+  return {
+    direct: rows.length - uncertain,
+    ...(uncertain > 0 && { uncertain }),
+  };
 }
 
 function withCalls(
   db: CodemapDatabase,
   rows: readonly WalkedNode[],
   root: string | undefined,
-): { matches: ImpactMatch[]; changedFiles: string[] } {
+): { matches: ImpactMatch[]; leftOut: Map<string, "changed" | "gone"> } {
   const readLine =
     root === undefined ? undefined : createSourceReader(db, root);
-  const changed = new Set<string>();
+  const leftOut = new Map<string, "changed" | "gone">();
   const matches = rows.map(({ symbolId: _symbolId, calls, ...node }) => {
     if (calls === undefined || node.depth > 1) return node;
-    const { lines, callee_name } = calls;
+    const { lines, first_column } = calls;
     const line_start = lines[0]!;
     const match: ImpactMatch = {
       ...node,
       call_lines: [...new Set(lines)].slice(0, LINES_NAMED),
-      ...(lines.length > LINES_NAMED && { calls: lines.length }),
+      ...(lines.length > 1 && { calls: lines.length }),
     };
     const code = readLine?.({
       file_path: node.file_path,
@@ -330,17 +396,21 @@ function withCalls(
     });
     if (code === undefined) return match;
     if (code.stale || code.source === undefined) {
-      changed.add(node.file_path);
+      leftOut.set(node.file_path, code.missing ? "gone" : "changed");
       return match;
     }
-    return { ...match, call: shorten(code.source.trim(), callee_name) };
+    return { ...match, call: shorten(code.source, first_column) };
   });
-  return { matches, changedFiles: [...changed] };
+  return { matches, leftOut };
 }
 
-function shorten(line: string, calleeName: string): string {
-  const name = calleeName.split(".").at(-1)!;
-  const { text, cut } = cutLine(line, line.indexOf(name), CALL_CHARS);
+function shorten(source: string, column: number): string {
+  const line = source.trimStart();
+  const { text, cut } = cutLine(
+    line.trimEnd(),
+    column - (source.length - line.length),
+    CALL_CHARS,
+  );
   if (cut === undefined) return text;
   const isCutAtEnd = cut.column_start + text.length < cut.line_length;
   return `${cut.column_start > 0 ? "…" : ""}${text}${isCutAtEnd ? "…" : ""}`;

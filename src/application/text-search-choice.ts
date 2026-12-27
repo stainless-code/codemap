@@ -1,6 +1,6 @@
 import { appendRows } from "../append-rows";
 import type { EnclosingSymbol } from "./enclosing-symbols";
-import { topFolders } from "./folder-counts";
+import { FOLDERS_NAMED, groupByFolder } from "./folder-counts";
 import type {
   FoundFile,
   SearchCount,
@@ -137,11 +137,13 @@ export function countSections(
 function countFolders(
   files: readonly { path: string; lines: number }[],
 ): SearchSectionCount["not_shown"]["folders"] {
-  const counted = topFolders(
+  const counted = groupByFolder(
     files,
     ({ path }) => path,
     (inside) => countOf(inside).lines,
-  ).map(({ folder, items }) => ({ folder, ...countOf(items) }));
+  )
+    .slice(0, FOLDERS_NAMED)
+    .map(({ folder, items }) => ({ folder, ...countOf(items) }));
   let chars = 0;
   const tooLong = counted.findIndex(
     ({ folder }) => (chars += folder.length) > FOLDER_CHARS,

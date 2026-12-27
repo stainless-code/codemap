@@ -97,6 +97,9 @@ export function kindOf() {}`,
 export function flips(all) { all.find(kindOf).flip(); }`,
   "far-flip.ts": others("flip", 12),
 
+  "holds.ts": `export function toLock() { return { unlock() {} }; }
+export const lock = toLock();`,
+
   "common.ts": `export class First { run() {} }
 export class Second { run() { new First().run(); } }`,
   "far-run.ts": others("run", 12),
@@ -240,6 +243,32 @@ describe("impact says in another word what it could not check", () => {
     expect((await up("dim")).summary.terminated_by).toBe("exhausted");
   });
 
+  it.each([
+    [
+      "run",
+      "`run` has no direct caller. Functions with that name also call one another or themselves.\nNo missing caller was found, but 12 uses of the name `run` are on objects codemap doesn't know (`not_checked`).",
+    ],
+    [
+      "tick",
+      "`tick` has no direct caller.\nNo missing caller was found, but `tick` is used without a call in handed.ts:2 (`not_checked`).",
+    ],
+    [
+      "Late",
+      "2 files define `Late`: late.tsx, lazy.tsx. This covers all of them, `--in <file>` picks one (`in` over MCP and HTTP). `Late` has no direct caller.\nNo missing caller was found, but the whole module of `Late` is passed on in loads-late.tsx:2 (`not_checked`).",
+    ],
+    [
+      "unlock",
+      "`unlock` has no direct caller.\nNo missing caller was found, but `toLock` in holds.ts:1 creates an object with it, whose calls codemap doesn't follow (`not_checked`).",
+    ],
+    [
+      "pick",
+      "`pick` has no direct caller.\n2 more places may call it, codemap can't tell: `wrap().pick` in loads-module.ts:1, `own.pick` in takes-module.ts:2. Look at them.\nNot checked either: the whole module of `pick` is passed on in 2 lines, first loads-module.ts:1 (`not_checked`).",
+    ],
+  ])("doesn't call the list of %s complete", async (name, sentences) => {
+    const { answer, warning, note } = await up(name);
+    expect([answer, warning, note].filter(Boolean).join("\n")).toBe(sentences);
+  });
+
   it("names the component files that import it, or the class that has it", async () => {
     const script = (code: string) => `<script setup>\n${code}\n</script>`;
     writeFileSync(
@@ -252,6 +281,10 @@ describe("impact says in another word what it could not check", () => {
     );
     const shown = await up("shown");
     expect(shown.summary.terminated_by).toBe("not_everything_checked");
+    expect(shown.answer).toBe("`shown` has no direct caller.");
+    expect(shown.note).toBe(
+      "No missing caller was found, but 1 file whose calls codemap doesn't read imports it, first A.vue:2 (`not_checked`).",
+    );
     expect(shown.not_checked).toEqual({
       in_components: [{ name: "shown", first_import: "A.vue:2", files: 1 }],
     });

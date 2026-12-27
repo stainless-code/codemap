@@ -193,7 +193,7 @@ export async function withPreparedQuery(
 
 async function withFreshLookup(
   tool: string,
-  answer: () => ToolResult,
+  answer: (freshness: IndexFreshness | null) => ToolResult,
   scope?: PreparedQueryScope,
   needsChurn?: boolean,
 ): Promise<PreparedToolResult> {
@@ -210,9 +210,13 @@ async function withFreshLookup(
 }
 
 const withFreshness =
-  (answer: () => ToolResult | Promise<ToolResult>) =>
+  (
+    answer: (
+      freshness: IndexFreshness | null,
+    ) => ToolResult | Promise<ToolResult>,
+  ) =>
   async (freshness: IndexFreshness | null): Promise<PreparedToolResult> => ({
-    ...(await answer()),
+    ...(await answer(freshness)),
     ...(freshness === null ? {} : { queryFreshness: freshness }),
   });
 
@@ -1729,14 +1733,14 @@ export const impactArgsSchema = toolArgs({
 export function handleImpact(
   args: z.infer<typeof impactArgsSchema>,
 ): Promise<PreparedToolResult> {
-  return withFreshLookup("codemap impact", () => {
+  return withFreshLookup("codemap impact", (freshness) => {
     const db = openReadonlyDb();
     try {
       const inPath =
         args.in !== undefined && args.in.length > 0
           ? toProjectPath(getProjectRoot(), args.in)
           : undefined;
-      const result = findImpact(db, {
+      const answer = findImpact(db, {
         target: args.target,
         direction: args.direction,
         via: args.via,
@@ -1744,11 +1748,11 @@ export function handleImpact(
         limit: args.limit,
         inPath,
         skipViaBase: args.skip_via_base,
+        summary: args.summary,
         root: getProjectRoot(),
+        indexWarning: freshness?.warning ?? undefined,
         readUnreadFilesNotice: missingCallsNotice,
       });
-      const answer =
-        args.summary === true ? { ...result, matches: [] } : result;
       return args.format === "json"
         ? ok(answer)
         : { ok: true, format: "text", payload: formatImpact(answer) };

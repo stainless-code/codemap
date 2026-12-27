@@ -163,10 +163,12 @@ Callers, step 2:
 packages/router/route-table.ts add, reportIfShadowed, lookupFirst
 ```
 
-The first lines say how many, how sure and where. With more than 10 direct callers a line counts them by folder. Then comes each direct caller with the line and the code of its call, code before tests and near files first, and the steps behind it by name. `--limit` is the number of rows it lists, 50 by default. The counts are of all rows.
+The first lines say how many, how sure and where. When several files define the name, they are named with the callers of each, and `--in <file>` picks one. With more than 10 direct callers a line counts them by folder. Then comes each direct caller with the line and the code of its call, code before tests and near files first, and the steps behind it by name. `--limit` is the number of rows it lists, 50 by default. The counts are of all rows.
 
 **How sure.** `codemap knows of no missing one` is about the direct callers. codemap doesn't see a call through a key that is only known at run time on an object of unknown class (`any[key]()`), or on an object that is passed as an interface its class doesn't name, unless a file uses both. When something else could hide a caller, the answer names it instead: a call such as `workflowService.delete()` on an object whose class codemap can't tell, or a function that is passed on without a call.
 
+- **An outdated index** is named in the text, and then no list is called complete.
+- **Types, enums and constants** have no callers. The answer says so and counts the lines that use them.
 - **Classes and interfaces.** For a class or an interface, `impact` also lists what extends or implements it, directly and through others.
 - **`via base`** marks a caller that only calls an interface or a base class, so the call may run another class. When more than 5 classes implement what a caller calls, it is `not followed`: the walk ends there, and `codemap impact` for that caller goes on. `--skip-via-base` leaves all of these rows out.
 - **`by name`** is a guess: codemap can't resolve the call, and only its name leads to the function, as with `save()` after `const { save } = useStore()`.

@@ -1,14 +1,15 @@
 import type { ImpactMatch, ImpactResult } from "./impact-answer";
+import { groupOf, headingOf } from "./impact-groups";
+import { count } from "./name-paths";
 import type { NotChecked, PossibleCalls } from "./possible-calls";
-import { isSubtype } from "./subtypes";
 
 export function formatImpact(result: ImpactResult): string {
   const { answer, warning, note, folders, matches } = result;
-  const { possible_calls, not_checked } = result;
+  const { more_folders, possible_calls, not_checked } = result;
   const groups = Map.groupBy(matches, headingOf);
   return [
     [answer, warning, note].filter(Boolean).join("\n"),
-    folders && describeFolders(folders),
+    folders && describeFolders(folders, more_folders),
     ...[...groups].map(([heading, rows]) => listRows(heading, rows)),
     possible_calls && describePossibleCalls(possible_calls),
     not_checked && describeNotChecked(not_checked),
@@ -17,51 +18,37 @@ export function formatImpact(result: ImpactResult): string {
     .join("\n\n");
 }
 
-const describeFolders = (
+function describeFolders(
   folders: NonNullable<ImpactResult["folders"]>,
-): string =>
-  `By folder: ${folders.map(({ folder, direct }) => `${folder} ${direct}`).join(", ")}`;
-
-const DIRECT_HEADINGS: Record<ImpactMatch["edge"], string> = {
-  called_by: "Direct callers",
-  called_via_base:
-    "Through an interface or a base class, may run another class",
-  called_by_name: "Only the name fits, may call something else",
-  created_by: "Creates the object that holds it",
-  calls: "Calls",
-  creates: "Calls",
-  depended_on_by: "Imported in",
-  imported_by: "Imported in",
-  depends_on: "Imports",
-  imports: "Imports",
-  extended_by: "Extended or implemented by",
-  implemented_by: "Extended or implemented by",
-};
-
-const HEADINGS_BEHIND: Partial<Record<ImpactMatch["edge"], string>> = {
-  called_via_base: "Callers",
-  called_by_name: "Callers",
-  called_by: "Callers",
-  created_by: "Callers",
-};
-
-const headingOf = ({ depth, edge }: ImpactMatch): string =>
-  depth === 1
-    ? DIRECT_HEADINGS[edge]
-    : `${HEADINGS_BEHIND[edge] ?? DIRECT_HEADINGS[edge]}, step ${depth}`;
+  others: ImpactResult["more_folders"],
+): string {
+  const amount = ({
+    direct,
+    uncertain = 0,
+  }: (typeof folders)[number] | NonNullable<typeof others>) =>
+    uncertain === 0 ? `${direct}` : `${direct} (+${uncertain} uncertain)`;
+  const named = folders.map((entry) => `${entry.folder} ${amount(entry)}`);
+  if (others !== undefined) {
+    named.push(
+      `and ${count(others.folders, "more folder")} with ${amount(others)}`,
+    );
+  }
+  return `By folder: ${named.join(", ")}`;
+}
 
 function listRows(heading: string, rows: readonly ImpactMatch[]): string {
-  const { kind, call_lines } = rows[0]!;
-  if (call_lines !== undefined)
+  const [first] = rows;
+  if (first!.call_lines !== undefined) {
     return listByFile(heading, rows, describeCaller);
-  if (isSubtype(rows[0]!)) {
+  }
+  if (groupOf(first!) === "subtypes") {
     return listByFile(
       heading,
       rows,
       ({ line_start, name }) => `${line_start} ${name}`,
     );
   }
-  return kind === "file"
+  return first!.kind === "file"
     ? listNames(heading, rows, splitPath)
     : listNames(heading, rows, (row) => [
         row.file_path,
@@ -72,14 +59,17 @@ function listRows(heading: string, rows: readonly ImpactMatch[]): string {
 function describeCaller(row: ImpactMatch): string {
   const { name, call_lines = [], call, calls = 0, not_followed } = row;
   const [first, ...others] = call_lines;
-  const more = calls - call_lines.length;
+  const notes = [
+    others.length === 0
+      ? ""
+      : `also line${others.length === 1 ? "" : "s"} ${others.join(", ")}`,
+    calls > call_lines.length ? `${calls} calls in all` : "",
+  ].filter(Boolean);
   return [
     `${first} ${name}`,
     not_followed ? " (not followed)" : "",
     call === undefined ? "" : `: ${call}`,
-    others.length === 0
-      ? ""
-      : ` (also line${others.length === 1 ? "" : "s"} ${others.join(", ")}${more > 0 ? ` and ${more} more` : ""})`,
+    notes.length === 0 ? "" : ` (${notes.join("; ")})`,
   ].join("");
 }
 
@@ -136,7 +126,11 @@ function describePossibleCalls({
       ({ caller_name, callee_name, file_path, line_start, may_call }) =>
         `${file_path}:${line_start} ${caller_name}: ${callee_name}() may call ${may_call.join(", ")}`,
     ),
-    ...(more > 0 ? [`and ${more} more, first ${more_places[0]}`] : []),
+    ...(more > 0
+      ? [
+          `and ${more} more${more_places[0] === undefined ? "" : `, first ${more_places[0]}`}`,
+        ]
+      : []),
   ].join("\n");
 }
 

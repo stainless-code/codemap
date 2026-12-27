@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 
 import type { ImpactResult } from "../application/impact-answer";
 import { askHttp, askMcp } from "../test-helpers/ask-server";
@@ -73,6 +75,47 @@ export function fourth() { third(); }
 export const handlers = [first, second, third, fourth];`,
   "any.ts": `${Array.from({ length: 6 }, (_, n) => `export function other${n}(any) { any.target(); any.first(); any.second(); any.third(); any.fourth(); }`).join("\n")}`,
 
+  "wide/column.ts": `import { save } from "../lib/save";
+export function wide() { const savepoint = "${"b".repeat(150)}é"; save(42); }`,
+  ...Object.fromEntries(
+    Array.from({ length: 12 }, (_, n) => [
+      `spread/f${n}/user.ts`,
+      `import { spread } from "../../spread";\nexport function use${n}() { spread(); }`,
+    ]),
+  ),
+  "spread.ts": "export function spread() {}",
+  "unsure/hooks.ts": "export function pick() {}",
+  "unsure/sure.ts": `import { pick } from "./hooks";
+${Array.from({ length: 9 }, (_, n) => `export function sure${n}() { pick(); }`).join("\n")}`,
+  "unsure/guess.ts": `import { useHooks } from "some-package";
+const { pick } = useHooks();
+${Array.from({ length: 4 }, (_, n) => `export function guess${n}() { pick(); }`).join("\n")}`,
+
+  ...Object.fromEntries(
+    ["a", "b", "c", "d", "e", "f"].map((name) => [
+      `same/${name}.ts`,
+      `export function same() {}${name < "c" ? "\nexport function few() {}" : ""}`,
+    ]),
+  ),
+  "same/use.ts": `import { same as a, few } from "./a";
+import { same as b } from "./b";
+import { same as e } from "./e";
+export function one() { a(); few(); }
+export function two() { a(); b(); }
+export function three() { e(); }
+export function four() { b(); }
+export function five() { b(); }`,
+
+  "plain/kinds.ts": `export const LIMIT = 5;
+export const made = make();
+export type Id = string;
+export enum Color { Red }
+export const unused = 1;`,
+  "plain/read.ts": `import { type Id, Color, LIMIT, made } from "./kinds";
+export const twice = LIMIT * 2;
+export function read(id: Id) { return LIMIT + Color.Red; }
+export const handlers = [made];`,
+
   "handed.ts": `export function tick() {}
 export const timer = setInterval(tick, 5);`,
 };
@@ -100,13 +143,15 @@ beforeAll(async () => {
 
 afterAll(() => project.remove());
 
-const SAVE = `\`save\` has 3 direct callers (4 calls) in 3 files, 1 of them a test file. codemap knows of no missing one. 1 more caller is behind these, up to 2 steps away.
+const SAVE = `\`save\` has 4 direct callers (5 calls) in 4 files, 1 of them a test file. codemap knows of no missing one. 1 more caller is behind these, up to 2 steps away.
 
 Direct callers:
 lib/near.ts
   3 near: save(1); (also line 4)
 app/far.ts
   3 far: …${"x".repeat(86)}"; save(text);
+wide/column.ts
+  2 wide: …${"b".repeat(85)}é"; save(42); }
 lib/save.test.ts
   2 <module>: test("saves", () => { save(); });
 
@@ -139,6 +184,7 @@ describe("impact answers in words", () => {
       file_path: "lib/near.ts",
       line_start: 2,
       call_lines: [3, 4],
+      calls: 2,
       call: "save(1);",
     });
   });
@@ -159,6 +205,47 @@ By folder: src/many 300, src/few 100
     );
     expect(out.length).toBeLessThan(5_000);
     expect((await up("hub", "--limit", "400")).matches).toHaveLength(400);
+  });
+
+  it("counts every folder, also the ones it doesn't name", async () => {
+    const { folders, more_folders } = await up("spread");
+    expect(folders).toHaveLength(8);
+    expect(more_folders).toEqual({ folders: 4, direct: 4 });
+    const { out } = await project.run(["impact", "spread"]);
+    expect(out).toContain("spread/f5 1, and 4 more folders with 4\n");
+  });
+
+  it("counts uncertain callers of a folder on their own", async () => {
+    const { answer, folders } = await up("pick", "--in", "unsure/hooks.ts");
+    expect(answer).toContain("has 9 direct callers in 1 file. 4 more callers");
+    expect(folders).toEqual([{ folder: "unsure", direct: 9, uncertain: 4 }]);
+    const { out } = await project.run([
+      "impact",
+      "pick",
+      "--in",
+      "unsure/hooks.ts",
+    ]);
+    expect(out).toContain("By folder: unsure 9 (+4 uncertain)\n");
+  });
+
+  it("names the files that define the name, with the callers of each", async () => {
+    expect((await up("few")).answer).toStartWith(
+      "2 files define `few`: same/a.ts (1 caller), same/b.ts (0 callers). This covers all of them, `--in <file>` picks one (`in` over MCP and HTTP). `few` has 1 direct caller",
+    );
+    expect((await up("same")).answer).toStartWith(
+      "6 files define `same`: same/b.ts (3 callers), same/a.ts (2 callers), same/e.ts (1 caller) and 3 more files. This covers",
+    );
+    expect((await up("same", "--in", "same/a.ts")).answer).toStartWith(
+      "`same` has 2 direct callers in 1 file.",
+    );
+  });
+
+  it("leaves the rows out with --summary, without a word about shown rows", async () => {
+    const { answer, matches, summary } = await up("hub", "--summary");
+    expect(answer).toBe(
+      "`hub` has 400 direct callers in 400 files. codemap knows of no missing one.",
+    );
+    expect([matches, summary.nodes]).toEqual([[], 400]);
   });
 
   it("starts the same way for a file", async () => {
@@ -185,16 +272,51 @@ src/few/ user300.ts, user301.ts`,
     );
   });
 
-  it("names the first lines of many calls, and says when a name has several definitions", async () => {
-    const { answer, matches } = await up("often");
-    expect(answer).toStartWith(
-      "2 files define `often`, and this covers all of them: `in` picks one, such as often/one.ts. `often` has 1 direct caller (7 calls) in 1 file.",
-    );
+  it("names the first lines of many calls", async () => {
+    const { matches } = await up("often");
     expect(matches[0]).toMatchObject({ call_lines: [2, 3, 4, 5, 6], calls: 7 });
     const { out } = await project.run(["impact", "often"]);
     expect(out).toContain(
-      "  2 uses: often(); (also lines 3, 4, 5, 6 and 2 more)",
+      "  2 uses: often(); (also lines 3, 4, 5, 6; 7 calls in all)",
     );
+  });
+});
+
+describe("a target that is no function", () => {
+  it.each([
+    [
+      "LIMIT",
+      "a constant, so nothing calls it. 2 lines in 1 file use it, first plain/read.ts:2.",
+    ],
+    [
+      "Id",
+      "a type, so nothing calls it. 1 line in 1 file uses it, first plain/read.ts:3.",
+    ],
+    [
+      "Color",
+      "an enum, so nothing calls it. 1 line in 1 file uses it, first plain/read.ts:3.",
+    ],
+    [
+      "unused",
+      "a constant, so nothing calls it. codemap knows of no use of it.",
+    ],
+  ])("%s is named as what it is, with its uses", async (name, answer) => {
+    const result = await up(name);
+    expect(result.answer).toBe(`\`${name}\` is ${answer}`);
+    expect(result.summary.terminated_by).toBe("exhausted");
+    expect(result).not.toHaveProperty("note");
+    expect(result).not.toHaveProperty("not_checked");
+  });
+
+  it("can hold a function when its value isn't written out", async () => {
+    const { answer, note, summary } = await up("made");
+    expect(answer).toBe(
+      "`made` is a constant, and codemap knows of no call of it. 1 line in 1 file uses it, first plain/read.ts:4.",
+    );
+    expect(note).toBe(
+      "If it holds a function, such a line may lead to a call (`not_checked`).",
+    );
+    expect(summary.terminated_by).toBe("not_everything_checked");
   });
 });
 
@@ -232,7 +354,7 @@ describe("impact of a class or an interface", () => {
   it("lists what extends or implements it, also through others", async () => {
     const { answer, matches } = await up("Shape");
     expect(answer).toBe(
-      "`Shape` has no direct caller. codemap knows of no place that may call it. Classes and interfaces: 1 extends it, 1 implements it, 1 more is below these.",
+      "`Shape` is an interface, so nothing calls it. 2 lines in 2 files use it, first types/shape.ts:2. Classes and interfaces: 1 extends it, 1 implements it, 1 more extends or implements one of those.",
     );
     expect(
       matches.map(
@@ -245,13 +367,13 @@ describe("impact of a class or an interface", () => {
       "2 extended_by Tile types/shapes.ts:3",
     ]);
     const { out } = await project.run(["impact", "Shape"]);
-    expect(out).toContain(`Extended or implemented by:
+    expect(out).toContain(`Extend or implement it:
 types/shape.ts
   2 Solid
 types/shapes.ts
   2 Square
 
-Extended or implemented by, step 2:
+Extend or implement one of those, step 2:
 types/shapes.ts
   3 Tile`);
   });
@@ -267,33 +389,48 @@ types/shapes.ts
   });
 });
 
-describe("the code of a call", () => {
-  it("is left out when the file changed after the last index", async () => {
-    const changed = createRenameProject();
-    try {
-      await changed.index({
-        "package.json": "{}",
-        ".codemap/config.json": '{ "autoIndex": false }',
-        "a.ts": `export function save() {}\nexport function one() { save(); }`,
-        "b.ts": `import { save } from "./a";\nexport function two() { save(); }`,
-      });
-      changed.write({ "b.ts": `import { save } from "./a";\n\n\n// save()` });
-      const { out } = await changed.run([
-        "impact",
-        "save",
-        "--direction",
-        "up",
-      ]);
-      expect(out).toContain(
-        "The code of these calls is left out, because the file changed after the last index: b.ts.",
-      );
-      expect(out).toContain(`a.ts
+describe("an index that is older than the files", () => {
+  let changed: ReturnType<typeof createRenameProject>;
+
+  beforeAll(async () => {
+    changed = createRenameProject();
+    await changed.index({
+      "package.json": "{}",
+      ".codemap/config.json": '{ "autoIndex": false }',
+      "a.ts": `export function save() {}\nexport function one() { save(); }`,
+      "b.ts": `import { save } from "./a";\nexport function two() { save(); }`,
+      "c.ts": `import { save } from "./a";\nexport function three() { save(); }`,
+    });
+    changed.write({ "b.ts": `import { save } from "./a";\n\n\n// save()` });
+    rmSync(join(changed.root, "c.ts"));
+  });
+
+  afterAll(() => changed.remove());
+
+  const OUTDATED = `\`save\` has 3 direct callers in 3 files.
+The index may be outdated, so something can be missing here. Working tree has 2 unindexed change(s); run \`codemap\` or enable watch before trusting structural queries. The code of some calls is left out, because the file changed after the last index: b.ts. The code of some calls is left out, because the file is gone or can't be read: c.ts.
+
+Direct callers:
+a.ts
   2 one: export function one() { save(); }
 b.ts
   2 two
-`);
-    } finally {
-      changed.remove();
-    }
+c.ts
+  2 three`;
+
+  it("is said in the text on every surface, once in the terminal", async () => {
+    const terminal = await changed.run(["impact", "save", "--direction", "up"]);
+    expect(terminal.out.trimEnd()).toBe(OUTDATED);
+    expect(terminal.err).toBe("");
+    const args = { target: "save", direction: "up" };
+    expect((await askMcp(changed.root, "impact", args))[0]).toBe(OUTDATED);
+    expect((await askHttp(changed.root, "impact", args)).body).toBe(OUTDATED);
+  });
+
+  it("is said for a file, too", async () => {
+    const { out } = await changed.run(["impact", "a.ts", "--direction", "up"]);
+    expect(out).toStartWith(
+      "`a.ts` has direct imports in 2 files.\nThe index may be outdated",
+    );
   });
 });
