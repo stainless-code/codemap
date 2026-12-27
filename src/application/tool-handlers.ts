@@ -39,9 +39,14 @@ import {
   runApplyUntilEmpty,
 } from "./apply-run";
 import type { ApplyRunResult } from "./apply-run";
-import { DEFAULT_CHANGE_LIMIT, withChangeFacts } from "./change-facts";
+import {
+  DEFAULT_CHANGE_BASE,
+  DEFAULT_CHANGE_LIMIT,
+  withChangeFacts,
+} from "./change-facts";
 import { renderChangeFacts } from "./change-facts-markdown";
 import { CHANGE_FACTS } from "./change-facts-name";
+import type { SettingsOfChange } from "./change-settings";
 import { buildContextEnvelope } from "./context-engine";
 import {
   buildDecisionSurfaceForQuery,
@@ -1358,12 +1363,17 @@ export interface ChangesArgs {
 }
 
 export function handleChanges(
-  { base = "HEAD", limit = DEFAULT_CHANGE_LIMIT, format }: ChangesArgs,
+  {
+    base = DEFAULT_CHANGE_BASE,
+    limit = DEFAULT_CHANGE_LIMIT,
+    format,
+  }: ChangesArgs,
   root: string,
+  settings?: SettingsOfChange,
 ): Promise<PreparedToolResult> {
   const answer = async () => {
     try {
-      return await withChangeFacts({ base, limit, root }, (read) =>
+      return await withChangeFacts({ base, limit, root, settings }, (read) =>
         withFreshLookup(`codemap ${CHANGE_FACTS}`, () => {
           const db = openReadonlyDb();
           try {

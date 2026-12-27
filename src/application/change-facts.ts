@@ -32,7 +32,7 @@ import {
 } from "./change-files";
 import { findChangedPackages } from "./change-packages";
 import type { ChangedPackage } from "./change-packages";
-import { compareSettingsWithBase } from "./change-settings";
+import { readSettingsOfLoadedConfig } from "./change-settings";
 import type { SettingsOfChange } from "./change-settings";
 import { readUses } from "./change-uses";
 import type { CallPlace, FoundUses, Uses } from "./change-uses";
@@ -46,6 +46,7 @@ import { createExternalImportCheck } from "./resolution-coverage";
 import { STATE_DIR_DEFAULT } from "./state-dir";
 import { createUnreadSearch } from "./unread-files";
 
+export const DEFAULT_CHANGE_BASE = "HEAD";
 export const DEFAULT_CHANGE_LIMIT = 30;
 
 const TYPE_KINDS: ReadonlySet<string> = new Set([
@@ -124,14 +125,17 @@ export interface ChangeFactsOptions {
   base: string;
   limit: number;
   root: string;
+  settings?: SettingsOfChange | undefined;
 }
 
 export async function withChangeFacts<T>(
-  { base, limit, root }: ChangeFactsOptions,
+  { base, limit, root, settings: known }: ChangeFactsOptions,
   answer: (read: (db: CodemapDatabase) => ChangeFacts) => Promise<T>,
 ): Promise<T> {
-  const sha = resolveBaseOfChange(base, root);
-  const settings = await compareSettingsWithBase(sha);
+  const settings =
+    known ??
+    (await readSettingsOfLoadedConfig(resolveBaseOfChange(base, root)));
+  const { sha } = settings;
   const result = await withBaseIndex(
     { sha, userConfig: getCodemapConfig().origin.user },
     async (baseDb, baseRoot) => ({

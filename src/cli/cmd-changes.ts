@@ -1,16 +1,17 @@
 import {
+  DEFAULT_CHANGE_BASE,
   DEFAULT_CHANGE_LIMIT,
   resolveBaseOfChange,
 } from "../application/change-facts";
 import { CHANGE_FACTS } from "../application/change-facts-name";
-import { readConfigWithoutRunning } from "../application/config-text";
-import { readBaseSource, unusableBaseConfig } from "../application/gate-source";
+import { readSettingsOfChange } from "../application/change-settings";
 import { resolveStateDir } from "../application/state-dir";
 import { handleChanges } from "../application/tool-handlers";
 import { canonicalFsPath } from "../path-containment";
-import { getProjectRoot } from "../runtime";
-import type { BootstrapCodemapOpts } from "./bootstrap-codemap";
-import { bootstrapCodemap } from "./bootstrap-codemap";
+import {
+  assertProjectFolderExists,
+  bootstrapCodemap,
+} from "./bootstrap-codemap";
 import { emitJsonError, emitToolResult } from "./emit-tool-result";
 import { splitFlag } from "./split-flag";
 
@@ -105,29 +106,6 @@ export function parseChangesRest(
   return { kind: "run", ...run };
 }
 
-async function bootstrapWithoutRunningConfig(
-  opts: BootstrapCodemapOpts,
-  base = "HEAD",
-): Promise<void> {
-  const root = canonicalFsPath(opts.root);
-  const stateDir = resolveStateDir({ root, cliFlag: opts.stateDir });
-  const location = { root, stateDir, configFile: opts.configFile };
-  const head = await readConfigWithoutRunning(location);
-  if (head !== undefined) {
-    return bootstrapCodemap({ ...opts, userConfig: head });
-  }
-  const sha = resolveBaseOfChange(base, root);
-  try {
-    const { config } = await readBaseSource(sha, location);
-    const userConfig = { ...config, autoIndex: true };
-    await bootstrapCodemap({ ...opts, userConfig });
-  } catch (error) {
-    throw new Error(`${COMMAND}: ${unusableBaseConfig(sha, error)}`, {
-      cause: error,
-    });
-  }
-}
-
 export async function runChangesCmd(
   opts: ChangesRun & {
     root: string;
@@ -135,12 +113,20 @@ export async function runChangesCmd(
     stateDir?: string | undefined;
   },
 ): Promise<void> {
-  const { base, limit, json } = opts;
+  const { base = DEFAULT_CHANGE_BASE, limit, json, configFile } = opts;
   try {
-    await bootstrapWithoutRunningConfig(opts, base);
+    const root = canonicalFsPath(opts.root);
+    assertProjectFolderExists(root);
+    const stateDir = resolveStateDir({ root, cliFlag: opts.stateDir });
+    const { configForBothSides, ...settings } = await readSettingsOfChange(
+      resolveBaseOfChange(base, root),
+      { root, stateDir, configFile },
+    );
+    await bootstrapCodemap({ ...opts, userConfig: configForBothSides });
     const result = await handleChanges(
       { base, limit, format: json ? "json" : "markdown" },
-      getProjectRoot(),
+      root,
+      settings,
     );
     emitToolResult(result, { json, pretty: false });
   } catch (error) {

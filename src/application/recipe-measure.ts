@@ -275,7 +275,7 @@ async function readSameSettings(sha: string): Promise<CodemapUserConfig> {
       `codemap: no base value: ${unusableBaseConfig(sha, error)}`,
     );
   });
-  const changed = changedSettings(base.config, user);
+  const changed = changedSettings(root, base.config, user);
   if (changed.length > 0) {
     throw new Error(
       `codemap: no base value: the merge base ${sha.slice(0, 10)} has other settings (${changed.join(", ")}), so the values can't be compared.`,

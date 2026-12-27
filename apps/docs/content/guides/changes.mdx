@@ -149,13 +149,15 @@ A test that reads a file instead of importing it doesn't count as reaching it.
 The first run for a base commit [copies your index and updates the copy](/guides/baselines#the-first-run-with-a-base) to that commit. The result stays in `.codemap/audit-cache/` and is shared with `codemap query --base`.
 ## Which settings count
 
-Both sides are read with the settings of your working tree. So a changed `include` alone is no change of the code, and the files that it adds are compared like all others. The answer names it:
+Both sides are read with the settings of your working tree, or in a running server with those that it loaded when it started. So a changed `include` alone is no change of the code, and the files that it adds are compared like all others. The answer names it:
 
 ```md
 - Changed settings of Codemap: `include`
 ```
 
 `codemap changes` never runs a `config.ts` or `config.js` of the change. It reads plain values from the text of the file. When it would have to run the file, both sides are read with the settings of the merge base, and `Unknown` says so. See [A config that is code](/guides/config#a-config-that-is-code).
+
+Codemap reads the settings of the merge base from Git, so the config file and the state directory must be inside the repository. Otherwise `Unknown` says that Codemap can't tell whether a setting changed.
 
 ## On a pull request
 

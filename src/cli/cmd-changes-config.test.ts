@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { ChangeFacts } from "../application/change-facts";
@@ -55,10 +57,13 @@ function project(base: Record<string, string>, head: Record<string, string>) {
 const FILES = { sql: "SELECT path FROM files" };
 const hasRun = (root: string) => existsSync(join(root, "ran"));
 
-function changes(root: string, ...args: string[]) {
+const changes = (root: string, ...args: string[]) =>
+  changesFrom(root, root, ...args);
+
+function changesFrom(cwd: string, root: string, ...args: string[]) {
   const { exitCode, stdout } = Bun.spawnSync(
     [process.execPath, CLI, "--root", root, ...args],
-    { cwd: root, env: { ...process.env } },
+    { cwd, env: { ...process.env }, timeout: 20_000 },
   );
   return { code: exitCode, out: stdout.toString().trimEnd() };
 }
@@ -134,6 +139,58 @@ describe("codemap changes", () => {
     expect(changes(root, "changes", "--base", "main").out).toContain(
       "- Changed settings of Codemap: `include`, `excludeDirNames`, `boundaries`\n",
     );
+  });
+
+  it.each(["changes", "gate"])(
+    "%s compares the settings the same way from another folder",
+    (command) => {
+      const root = project(
+        { [JSON_FILE]: jsonConfig({ include: ["old"] }) },
+        { [JSON_FILE]: jsonConfig({ include: ["old/**"] }) },
+      );
+      const args = [command, "--base", "main", "--json"];
+      const { out } = changesFrom(tmpdir(), root, ...args);
+      const { changed_settings, changes: ofGates } = JSON.parse(out);
+      expect(changed_settings ?? ofGates.settings).toEqual([]);
+    },
+  );
+
+  const putFolder = (path: string) => mkdirSync(path);
+  const putPipe = (path: string) => {
+    expect(spawnSync("mkfifo", [path]).status).toBe(0);
+  };
+
+  it.each([
+    ["changes", "folder", putFolder],
+    ["gate", "folder", putFolder],
+    ...(process.platform === "win32"
+      ? []
+      : [
+          ["changes", "pipe", putPipe] as const,
+          ["gate", "pipe", putPipe] as const,
+        ]),
+  ])("%s says that the config.ts is a %s", (command, _, put) => {
+    const root = project({}, {});
+    mkdirSync(join(root, ".codemap"), { recursive: true });
+    put(join(root, TS_FILE));
+    const { code, out } = changes(root, command, "--base", "main", "--json");
+    expect(code).toBe(1);
+    expect(JSON.parse(out).error).toContain("isn't a regular file");
+    expect(JSON.parse(out).error).toContain(join(".codemap", "config.ts"));
+  });
+
+  it("describes a change with an absurdly nested config.ts", () => {
+    const deep = "[".repeat(20_000) + "]".repeat(20_000);
+    const root = project(
+      { [JSON_FILE]: jsonConfig(old) },
+      { [TS_FILE]: `export default { include: ${deep} };\n` },
+    );
+    expect(askJson(root)).toEqual({
+      names: ["inOld"],
+      changed_settings: null,
+      unknown: BASE_COUNTS,
+    });
+    expect(changes(root, "gate", "--base", "main").code).toBe(0);
   });
 
   const NEEDS_PACKAGE =

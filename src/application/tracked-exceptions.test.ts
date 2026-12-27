@@ -123,7 +123,7 @@ describe("a folder name that is left out by default", () => {
     const own = { excludeDirNames: [...DEFAULT_EXCLUDE_DIR_NAMES] };
     use(own);
     expect(await check()).toBe("full");
-    expect(changedSettings({}, own)).toEqual(["excludeDirNames"]);
+    expect(changedSettings(".", {}, own)).toEqual(["excludeDirNames"]);
   });
 
   it.each([[["src/**/*.ts"]], [["src/{build,lib}/**/*.ts"]]])(

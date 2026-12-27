@@ -53,8 +53,11 @@ export interface GateSource {
   recipes: LoadedRecipes;
 }
 
-function countedSettings({ tsconfigPath, ...user }: CodemapUserConfig) {
-  const config = resolveCodemapConfig(".", user);
+function countedSettings(
+  root: string,
+  { tsconfigPath, ...user }: CodemapUserConfig,
+) {
+  const config = resolveCodemapConfig(root, user);
   return {
     include: config.include,
     excludeDirNames: [config.excludeDirNames, config.excludeTrackedDirNames],
@@ -69,16 +72,21 @@ function countedSettings({ tsconfigPath, ...user }: CodemapUserConfig) {
 }
 
 export function changedSettings(
+  root: string,
   from: CodemapUserConfig,
   to: CodemapUserConfig,
 ): string[] {
-  const after = new Map(Object.entries(countedSettings(to)));
-  return Object.entries(countedSettings(from))
+  const after = new Map(Object.entries(countedSettings(root, to)));
+  return Object.entries(countedSettings(root, from))
     .filter(([key, value]) => !isDeepStrictEqual(value, after.get(key)))
     .map(([key]) => key);
 }
 
-export function compareGates(base: GateSource, head: GateSource): GateChanges {
+export function compareGates(
+  root: string,
+  base: GateSource,
+  head: GateSource,
+): GateChanges {
   const before = new Map(base.config.gates?.map((gate) => [gate.name, gate]));
   const after = new Map(head.config.gates?.map((gate) => [gate.name, gate]));
   const gates: GateChange[] = [];
@@ -97,7 +105,7 @@ export function compareGates(base: GateSource, head: GateSource): GateChanges {
   for (const name of after.keys()) {
     if (!before.has(name)) gates.push({ name, change: "added" });
   }
-  return { gates, settings: changedSettings(base.config, head.config) };
+  return { gates, settings: changedSettings(root, base.config, head.config) };
 }
 
 export function newGates(

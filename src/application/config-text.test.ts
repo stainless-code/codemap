@@ -51,3 +51,19 @@ it.each([
 ])("doesn't guess what this means: %s", (text) => {
   expect(read(text)).toBeUndefined();
 });
+
+it("reads a config with many entries", () => {
+  const rules = Array.from({ length: 200 }, (_, i) => [`rule ${i}`]);
+  expect(read(`export default ${JSON.stringify({ rules })};`)).toEqual({
+    rules,
+  });
+});
+
+it.each([
+  [14_000, "[", "]"],
+  [7_000, "{a:", "}"],
+  [20_000, "a=", ""],
+])("doesn't parse %i times %s", (count, open, close) => {
+  const nested = `${open.repeat(count)}1${close.repeat(count)}`;
+  expect(read(`export default ${nested};`)).toBeUndefined();
+});

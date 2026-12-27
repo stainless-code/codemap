@@ -65,7 +65,7 @@ export async function readBaseLimits(
             "The version at the merge base counts until the merge.",
           ),
         }
-      : compareGates(base, head);
+      : compareGates(location.root, base, head);
   return {
     gates: base.config.gates ?? [],
     recipes: base.recipes,
@@ -92,7 +92,7 @@ export async function readBaseLimitsForLoadedConfig(
     configFile,
     overrides,
   });
-  const changed = changedSettings(limits.base.config, user);
+  const changed = changedSettings(root, limits.base.config, user);
   if (changed.length > 0) {
     throw new GatePreflightError(
       `codemap gate: this index is built with other settings than the merge base has (${changed.join(", ")}). Run \`codemap gate --base ${ref}\` on the command line; it uses the settings of the merge base.`,

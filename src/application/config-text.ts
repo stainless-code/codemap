@@ -5,6 +5,9 @@ import type { CodemapUserConfig, ConfigLocation } from "../config";
 import { isAstNode, parseSource } from "./rename-source";
 import type { AstNode } from "./rename-source";
 
+const MAX_BRACKETS = 500;
+const MAX_LENGTH = 30_000;
+
 class NeedsRunning extends Error {}
 
 export async function readConfigWithoutRunning(
@@ -22,6 +25,7 @@ export function unreadConfigMessage(what: string, whatCounts: string): string {
 
 export function readConfigText(file: string, text: string): unknown {
   if (file.endsWith(".json")) return parseJsonConfig(file, text);
+  if (isTooMuchToParse(text)) return undefined;
   const source = parseSource(file, text);
   if (source === undefined || source.hasErrors) return undefined;
   const statements = nodesOf(source.program.body);
@@ -33,6 +37,15 @@ export function readConfigText(file: string, text: string): unknown {
     if (error instanceof NeedsRunning) return undefined;
     throw error;
   }
+}
+
+/**
+ * External: oxc-parser ends the whole process on code that is nested some
+ * thousand levels deep, and no `catch` sees it.
+ */
+function isTooMuchToParse(text: string): boolean {
+  const brackets = text.match(/[[({<]|=>/g) ?? [];
+  return brackets.length > MAX_BRACKETS || text.length > MAX_LENGTH;
 }
 
 function nodesOf(value: unknown): AstNode[] {

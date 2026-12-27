@@ -59,8 +59,10 @@ export interface RenderedComment {
 
 export function renderReports(reports: readonly unknown[]): RenderedComment {
   const withGates = reports.filter((report) => !isWithoutGates(report));
-  const [first, ...others] = (withGates.length > 0 ? withGates : reports).map(
-    describeReport,
+  const shown = withGates.length > 0 ? withGates : reports;
+  const inGates = new Set(shown.flatMap(settingsNamedByGates));
+  const [first, ...others] = shown.map((report) =>
+    describeReport(report, inGates),
   );
   if (first === undefined) throw new Error("no report to render.");
   const parts: CommentParts = [
@@ -90,12 +92,24 @@ function isWithoutGates(report: unknown): boolean {
     : changes.gates.length === 0;
 }
 
-function describeReport(report: unknown): CommentSection {
+const settingsNamedByGates = (report: unknown): string[] =>
+  isGateReport(report) && report.changes && "gates" in report.changes
+    ? report.changes.settings
+    : [];
+
+function describeReport(
+  report: unknown,
+  namedByGates: ReadonlySet<string>,
+): CommentSection {
   if (isGateReport(report)) return describeGates(report);
   if (hasKey(report, "runs") && Array.isArray(report.runs))
     return describeSarif(report as unknown as SarifDocument);
   if (hasKey(report, "declarations") && hasKey(report, "lost_last_use")) {
-    const facts = report as unknown as ChangeFacts;
+    const all = report as unknown as ChangeFacts;
+    const settings = all.changed_settings?.filter(
+      (name) => !namedByGates.has(name),
+    );
+    const facts = { ...all, changed_settings: settings ?? null };
     return {
       parts: describeChanges(facts),
       command: CHANGES_COMMAND,
