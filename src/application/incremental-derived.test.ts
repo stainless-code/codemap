@@ -37,7 +37,7 @@ for (const mode of ["incremental", "files"] as const) {
       const result = spawnSync("git", args, { cwd: root, env });
       if (result.status !== 0) throw new Error(result.stderr.toString());
     };
-    const recipe = (id: string, ...params: string[]) =>
+    const recipe = (id: string, ...params: (string | number)[]) =>
       db
         .query<Record<string, unknown>>(
           readFileSync(
@@ -46,6 +46,8 @@ for (const mode of ["incremental", "files"] as const) {
           ),
         )
         .all(...params);
+    const usesOfValue = (file: string) =>
+      recipe("find-symbol-references", "value", file, "", -1);
     const chains = () =>
       db
         .query<Record<string, unknown>>(
@@ -146,7 +148,7 @@ for (const mode of ["incremental", "files"] as const) {
       await update("a.ts");
       expect(recipe("circular-imports")).toEqual([]);
       // Unchanged importers must bind to the replacement symbol id.
-      expect(recipe("find-symbol-references", "value", "a.ts")).toEqual(
+      expect(usesOfValue("a.ts")).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ file_path: "b.ts" }),
           expect.objectContaining({ file_path: "consumer.ts" }),
@@ -158,14 +160,14 @@ for (const mode of ["incremental", "files"] as const) {
       );
       await update("b.ts");
       expect(
-        recipe("find-symbol-references", "value", "a.ts").filter(
+        usesOfValue("a.ts").filter(
           (r) => r.file_path === "b.ts" && r.line_start === 2,
         ),
       ).toHaveLength(2);
       put("b.ts", "export const b = 0;\n");
       await update("b.ts");
       expect(
-        recipe("find-symbol-references", "value", "a.ts").filter(
+        usesOfValue("a.ts").filter(
           (r) => r.file_path === "b.ts" && r.line_start === 2,
         ),
       ).toHaveLength(0);
@@ -183,7 +185,7 @@ for (const mode of ["incremental", "files"] as const) {
           hops: 1,
         }),
       ]);
-      expect(recipe("find-symbol-references", "value", "other.ts")).toEqual(
+      expect(usesOfValue("other.ts")).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ file_path: "consumer.ts" }),
         ]),

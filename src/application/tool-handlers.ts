@@ -67,7 +67,7 @@ import {
   refuseCommittedIndex,
 } from "./gate-limits";
 import type { GateLimits } from "./gate-limits";
-import { findImpact } from "./impact-engine";
+import { findImpact, ImpactScopeError } from "./impact-engine";
 import type { ImpactBackend, ImpactDirection } from "./impact-engine";
 import { PartialIndexError } from "./index-coverage";
 import { getCurrentCommit } from "./index-engine";
@@ -119,7 +119,11 @@ import { tryRecordRecipeRun } from "./recipe-recency";
 import { runExclusiveIndexOperation } from "./run-index";
 import { hasIndexAt, readsChurn } from "./scoped-index";
 import type { PreparedQueryScope } from "./scoped-index";
-import { IndexBuildingError, withOneIndexWait } from "./server-indexing";
+import {
+  IndexBuildingError,
+  serverStopSignal,
+  withOneIndexWait,
+} from "./server-indexing";
 import { buildShowResult, withSource } from "./show-engine";
 import {
   executeShowLookup,
@@ -127,11 +131,17 @@ import {
   exactLookupScope,
 } from "./show-search-mode";
 import { STATE_CONFIG_BASENAMES } from "./state-dir";
+import type { SearchRequest } from "./text-search";
+import { SEARCH_ARGS } from "./text-search-args";
+import { SECTIONS } from "./text-search-choice";
+import { formatSearchResult } from "./text-search-format";
+import { searchTextInServer } from "./text-search-process";
 import {
   composeExploreResult,
   composeTraceResult,
   executeCallPath,
 } from "./trace-engine";
+import { missingCallsNotice } from "./unread-files";
 import {
   collectInlineCitations,
   validateSurfaceForVerify,
@@ -150,7 +160,8 @@ export type ToolResult =
             | "mermaid"
             | "diff"
             | "diff-json"
-            | "codeclimate";
+            | "codeclimate"
+            | "text";
           payload: string;
         }
       | { format: "badge"; payload: string; badgeStyle: BadgeStyle }
@@ -244,6 +255,7 @@ export function indexErrorStatus(error: unknown): ErrorStatus {
   if (error instanceof IndexBuildingError) return 503;
   if (error instanceof IndexLockHeldError) return 503;
   if (error instanceof PartialIndexError) return 400;
+  if (error instanceof ImpactScopeError) return 400;
   return error instanceof RecipeError ? 404 : 500;
 }
 
@@ -1489,6 +1501,58 @@ export async function handleShow(
   return withFreshLookup("codemap show", answer, exactLookupScope(mode));
 }
 
+const wholeNumber = ({ min, needs }: { min: number; needs: string }) =>
+  z.int(needs).min(min, needs);
+
+export const searchArgsSchema = toolArgs({
+  texts: z
+    .array(z.string(), SEARCH_ARGS.texts.needs)
+    .min(1, SEARCH_ARGS.texts.needs),
+  regex: z.boolean().optional(),
+  ignore_case: z.boolean().optional(),
+  whole_word: z.boolean().optional(),
+  in: z.string().min(1, SEARCH_ARGS.in.needs).optional(),
+  only: z.enum(SECTIONS, SEARCH_ARGS.only.needs).optional(),
+  context: wholeNumber(SEARCH_ARGS.context).optional(),
+  limit: wholeNumber(SEARCH_ARGS.limit).optional(),
+  format: z.enum(["text", "json"]).optional(),
+});
+
+export async function handleSearch(
+  args: z.infer<typeof searchArgsSchema>,
+  callSignal: AbortSignal,
+): Promise<PreparedToolResult> {
+  const { format, in: inPath, ignore_case, whole_word, ...same } = args;
+  const request: SearchRequest = {
+    ...same,
+    inPath,
+    ignoreCase: ignore_case,
+    wholeWord: whole_word,
+  };
+  const stopSignal = serverStopSignal();
+  const signal = stopSignal
+    ? AbortSignal.any([callSignal, stopSignal])
+    : callSignal;
+  try {
+    const result = await searchTextInServer(
+      getCodemapConfig(),
+      request,
+      signal,
+    );
+    const answer: ToolResult =
+      format === "json"
+        ? ok(result)
+        : {
+            ok: true,
+            format: "text",
+            payload: formatSearchResult(result, request),
+          };
+    return { ...answer, freshnessSettled: true };
+  } catch (error) {
+    return err(error instanceof Error ? error.message : String(error));
+  }
+}
+
 export const affectedArgsSchema = toolArgs({
   paths: z.array(z.string()).optional(),
   changed_since: z.string().optional(),
@@ -1611,6 +1675,7 @@ export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
         depth: args.depth,
         limit: args.limit,
         inPath,
+        readUnreadFilesNotice: () => missingCallsNotice(getProjectRoot()),
       });
       return ok(
         args.summary === true

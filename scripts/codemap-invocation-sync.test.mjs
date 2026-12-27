@@ -10,15 +10,11 @@ import {
   resolveVersionPinPath,
 } from "../src/application/version-pin.ts";
 import {
-  buildCodemapMcpSpawn as spawnFromTs,
-  formatCodemapExec as execFromTs,
   normalizeSpawnCommand as normalizeFromTs,
   resolveCodemapCliInvocation as resolveFromTs,
   SAFE_CODEMAP_VERSION_RE as versionReFromTs,
 } from "../src/codemap-invocation.ts";
 import {
-  buildCodemapMcpSpawn as spawnFromMjs,
-  formatCodemapExec as execFromMjs,
   normalizeSpawnCommand as normalizeFromMjs,
   PIN_VERSION_RE as pinReFromMjs,
   resolveCodemapCliInvocation as resolveFromMjs,
@@ -360,17 +356,6 @@ describe("codemap-invocation TS ↔ mjs sync", () => {
     expect(normalizeFromMjs("pnpm", ["exec", "codemap"])).toEqual(
       normalizeFromTs("pnpm", ["exec", "codemap"]),
     );
-  });
-
-  it("buildCodemapMcpSpawn matches", () => {
-    const prefix = { command: "npx", args: ["codemap"] };
-    expect(spawnFromMjs(prefix, true)).toEqual(spawnFromTs(prefix, true));
-    expect(spawnFromMjs(prefix, false)).toEqual(spawnFromTs(prefix, false));
-  });
-
-  it("formatCodemapExec matches", () => {
-    const prefix = { command: "pnpm", args: ["exec", "codemap"] };
-    expect(execFromMjs(prefix)).toEqual(execFromTs(prefix));
   });
 
   it("SAFE_CODEMAP_VERSION_RE matches", () => {

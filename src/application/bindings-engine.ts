@@ -1277,6 +1277,43 @@ export function filesImportingNames(
   return [...files];
 }
 
+export function filesAskingForNames(
+  db: CodemapDatabase,
+  modules: readonly string[],
+  names: ReadonlySet<string>,
+): string[] {
+  return db
+    .query<{ file_path: string }>(
+      `WITH modules(path) AS (SELECT value FROM json_each(?)),
+       wanted(name) AS (SELECT value FROM json_each(?)),
+       takes_all(file_path) AS (
+         SELECT i.file_path FROM modules CROSS JOIN imports i ON i.resolved_path = path
+         CROSS JOIN import_specifiers s ON s.import_id = i.id AND s.imported_name = '*'
+         UNION
+         SELECT d.file_path FROM modules CROSS JOIN dynamic_imports d ON d.resolved_path = path
+       ),
+       linked(file_path) AS (
+         SELECT i.file_path FROM modules CROSS JOIN imports i ON i.resolved_path = path
+         UNION
+         SELECT c.file_path FROM modules CROSS JOIN call_sources c ON c.source_path = path
+         UNION
+         SELECT file_path FROM takes_all
+       )
+       SELECT file_path FROM linked WHERE EXISTS (
+         SELECT 1 FROM wanted CROSS JOIN "references" r
+           ON r.name = wanted.name AND r.file_path = linked.file_path
+       )
+       UNION
+       SELECT file_path FROM takes_all WHERE EXISTS (
+         SELECT 1 FROM wanted CROSS JOIN symbols s
+           ON s.file_path = takes_all.file_path
+           AND instr(s.value_type, '".' || wanted.name || '"')
+       )`,
+    )
+    .all(JSON.stringify(modules), JSON.stringify([...names]))
+    .map((row) => row.file_path);
+}
+
 export function canHideNames(
   db: CodemapDatabase,
   path: string,

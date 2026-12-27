@@ -1,6 +1,6 @@
 # Roadmap
 
-Forward-looking plans only — **not** a mirror of `src/`. **Doc index:** [README.md](./README.md). **Design / ship:** [architecture.md](./architecture.md), [packaging.md](./packaging.md). **Shipped features** (adapters, fixtures, `codemap agents init` — [agents.md](./agents.md)) live in `src/` and linked docs — not enumerated here.
+Forward-looking plans only — **not** a mirror of `src/`. **Doc index:** [README.md](./README.md). **Design / ship:** [architecture.md](./architecture.md), [packaging.md](./packaging.md). **Shipped features** (adapters, fixtures, `codemap agents install` — [agents.md](./agents.md)) live in `src/` and linked docs — not enumerated here.
 
 **Public curated subset** (user-facing): [`apps/docs/content/reference/roadmap.mdx`](../apps/docs/content/reference/roadmap.mdx) → `/reference/roadmap`. Keep this file as the maintainer SSOT; trim the public page by hand when Next / Backlog / non-goals move.
 
@@ -9,7 +9,7 @@ Forward-looking plans only — **not** a mirror of `src/`. **Doc index:** [READM
 ## Next
 
 - **Community language adapters** — optional packages (e.g. Tree-sitter) with a **peerDependency** on `@stainless-code/codemap` and a public **registration** API beyond built-ins in [`src/adapters/`](../src/adapters/).
-- **Agent tooling** — evaluate [TanStack Intent](https://tanstack.com/intent/latest/docs/overview) for versioned skills in `node_modules` (optional; **`codemap agents init`** remains the default).
+- **Agent tooling** — evaluate [TanStack Intent](https://tanstack.com/intent/latest/docs/overview) for versioned skills in `node_modules` (optional; **`codemap agents install`** remains the default).
 
 ---
 
@@ -71,7 +71,6 @@ Prioritized agent & indexing ops queue (2026-05). Reference: [agents.md](./agent
 Long-running MCP / HTTP sessions dominate agent workflows; one-shot CLI keeps the sub-100ms cold-start floor ([§ Floors — No daemon for one-shot CLI](./roadmap.md#floors-v1-product-shape)). Items here apply to **`mcp` / `serve` / `watch` only** unless noted.
 
 - [ ] **MCP shared daemon per project** — one watcher + one SQLite writer per indexed root; Unix socket / named pipe so concurrent agent sessions share a live index instead of each spawning watchers and contending on WAL. Complements the read-only connection pool below but is a separate write-side + lifecycle concern. Effort: L.
-- [ ] **`agents init` uninstall (teardown)** — symmetric inverse of init for failed pilots, template mistakes, or leaving a repo: remove codemap-managed MCP entries, pointer sections, and IDE symlinks only (same scoped paths as init; never delete user-authored `.agents/` siblings). `--target` filter, `--yes` non-interactive. Not the happy-path docs story — adoption stays `init --mcp` + committed `.agents/`. Effort: S.
 
 ### Distribution & evaluation depth
 

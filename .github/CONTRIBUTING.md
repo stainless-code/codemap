@@ -68,7 +68,7 @@ Releases: **[@changesets/cli](https://github.com/changesets/changesets)** — ru
 
 ## Agent rules and skills (`.agents/`)
 
-**Upstream** skill and rules in this repo (e.g. `codemap`) stay **generic** — placeholder SQL and triggers, no product-specific paths. Consumer projects can run **`codemap agents init`** (ships **`templates/agents`** on npm; see [docs/agents.md](../docs/agents.md)) or **copy/symlink** manually, then **edit their copy** for team aliases and queries. Customization always belongs in the **consumer** repo.
+**Upstream** skill and rules in this repo (e.g. `codemap`) stay **generic** — placeholder SQL and triggers, no product-specific paths. Consumer projects run **`codemap agents install`** (see [docs/agents.md](../docs/agents.md)) and put team aliases and queries into a **skill or rule of their own**. Customization always belongs in the **consumer** repo.
 
 Rules live under **`.agents/rules/`** as `.md` files; skills under **`.agents/skills/<name>/SKILL.md`**. Symlink rules into **`.cursor/rules/`** with `.mdc` extension (Cursor requires `.mdc` for frontmatter parsing and loads skills from `.agents/skills/` natively; see [agents-first-convention.md](../.agents/rules/agents-first-convention.md)). Full rule inventory and tier system: [docs/agents.md](../docs/agents.md) and [agents-tier-system.md](../.agents/rules/agents-tier-system.md).
 

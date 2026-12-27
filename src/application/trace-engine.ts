@@ -365,15 +365,25 @@ function findNeighbourhood(
   opts: {
     name: string;
     depth: number;
-    inPath?: string | undefined;
+    /** Only the definitions in these files. */
+    files?: readonly string[] | undefined;
   },
 ): Neighbourhood {
+  if (opts.files?.length === 0) {
+    return {
+      calls: [],
+      files: [],
+      fileCount: 0,
+      isOpen: false,
+      warning: undefined,
+    };
+  }
   const { matches, summary, target, warning } = findWalkedImpact(db, {
     target: opts.name,
     via: "calls",
     depth: opts.depth,
     limit: MAX_WALKED_NODES,
-    inPath: opts.inPath,
+    files: opts.files,
   });
   const definitions = new Map(
     db
@@ -541,19 +551,22 @@ export function composeExploreResult(opts: {
     return readSnapshot(db, () => {
       const budget = resolveEffectiveAnswerBudget(db, opts.budgetChars);
       const found = names.map((symbol) => {
+        const definitions = findSymbolsByName(db, {
+          name: symbol,
+          inPath: opts.inPath,
+        });
         const neighbourhood = findNeighbourhood(db, {
           name: symbol,
           depth: opts.depth ?? 1,
-          inPath: opts.inPath,
+          files: opts.inPath
+            ? definitions.map(({ file_path }) => file_path)
+            : undefined,
         });
         const tag = (row: Neighbour) => ({ symbol, ...row });
         return {
           ...neighbourhood,
           symbol,
-          definitions: findSymbolsByName(db, {
-            name: symbol,
-            inPath: opts.inPath,
-          }),
+          definitions,
           calls: neighbourhood.calls.filter(isWanted).map(tag),
           files: neighbourhood.files.filter(isWanted).map(tag),
         };

@@ -1,6 +1,6 @@
 ---
 topic: resources
-when: Use when listing MCP/HTTP resources, wiring `agents init`, or copying SQL examples.
+when: Use when listing MCP/HTTP resources, wiring `agents install`, or copying SQL examples.
 ---
 
 **Resources** — same URI set over MCP **and** HTTP (`GET /resources/{encoded-uri}` against `codemap serve`); identical resource bodies on both transports. Freshness split: `schema` / `skill` (index, topics, full) / `rule` / `mcp-instructions` lazy-cache per server process; `recipes` / `recipes/{id}` / `files/{path}` read live every call so recency fields and index mutations by the watcher stay fresh.
@@ -12,7 +12,7 @@ when: Use when listing MCP/HTTP resources, wiring `agents init`, or copying SQL 
 - **`codemap://mcp-instructions`** — the short text that the MCP server sends at the start (`instructions`).
 - **`codemap://files/{path}`** — per-file roll-up `{path, language, line_count, symbols, imports, exports, coverage}`; URI-encode path segments (MCP template uses `{+path}`). The path may be project-relative, repository-relative, or absolute inside the project. CLI twin: `codemap file <path>`. Live.
 
-**Launching:** prefer **`codemap agents init --mcp --write`** — writes PM-aware spawn config: the installed copy (`npx codemap`, `pnpm exec codemap`, `yarn exec codemap`, `bunx codemap`), else a dlx run of the `package.json` version (`x.y.z` or a pre-release, optionally `^` / `~`) or `@latest`. In CI or sandboxes, add **`--agent cursor,copilot`** (comma-separated) to write only those IDE configs; combine with **`--link-mode copy`** when rule mirrors must be copies. For machines with a global install, **`--mcp --write --mcp-invocation global`** writes configs that call plain `codemap` on PATH instead. Manual wiring: stdio command + args `mcp`; spawn `cwd` is the project root unless `--root` overrides. Do not assume global `codemap` on PATH.
+**Launching:** prefer **`codemap agents install --detect --mcp`** — writes a PM-aware MCP entry for each tool that is set up in the project: the installed copy (`npx codemap`, `pnpm exec codemap`, `yarn exec codemap`, `bunx codemap`), else a dlx run of the `package.json` version (`x.y.z` or a pre-release, optionally `^` / `~`) or `@latest`. In CI or sandboxes, use **`--agent cursor,copilot`** (comma-separated) instead of `--detect` to write only those. **`--print`** shows the entries and writes nothing. A project without a `package.json` gets plain `codemap`, from PATH. Manual wiring: stdio command + args `mcp`; spawn `cwd` is the project root unless `--root` overrides. Do not assume global `codemap` on PATH.
 
 **Determinism:** Bundled recipes use stable secondary **`ORDER BY`** tie-breakers (and ordered inner **`LIMIT`** samples where applicable). Prefer **`--recipe`** over pasting SQL when you need the maintained ordering. **Canonical SQL** is whatever **`codemap query --print-sql <id>`** or **`codemap recipes --json`** returns (single source in the CLI).
 

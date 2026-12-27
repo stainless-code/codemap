@@ -38,6 +38,9 @@ steps:
 - **`mode: audit` fails with a message that says what to write.** Delete the line.
 - **`base` replaces `audit-base` and `gate-base`.** GitHub warns about the old names and ignores them.
 - **Code Scanning** gets the gates from a step with `mode: gate`, as before. The default mode uploads nothing.
+- **The comment has only the changes of the pull request**, also when the base branch has moved on: the Action compares with the base branch as GitHub merged it. `fetch-depth: 2` is enough for that.
+- **`format: annotations` now shows in the pull request.** Before, the lines only went into the file.
+- **`output-path` can be absolute** with the upload to Code Scanning, and the output `output-file` is always absolute.
 - The default mode needs this version of Codemap or a later one.
 
 What to use instead of `codemap audit`:

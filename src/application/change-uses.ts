@@ -3,12 +3,10 @@ import type { CodemapDatabase } from "../db";
 import type { ComparedSide, Declaration } from "./change-declarations";
 import { compareText } from "./change-files";
 import { createClassMembers } from "./class-members";
-import { CALLS_ON_UNKNOWN_CLASS_SQL } from "./impact-engine";
-import {
-  findModuleObjectUses,
-  NOT_IMPORT_OR_EXPORT_SQL,
-} from "./module-object-uses";
+import { findModuleObjectUses } from "./module-object-uses";
 import type { Use } from "./module-object-uses";
+import { CALLS_ON_UNKNOWN_CLASS_SQL } from "./possible-calls";
+import { NOT_IMPORT_OR_EXPORT_SQL } from "./reference-sql";
 
 type UsedDeclaration = Pick<
   Declaration,

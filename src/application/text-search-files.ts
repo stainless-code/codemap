@@ -10,7 +10,7 @@ import {
   statSync,
 } from "node:fs";
 import type { Dirent } from "node:fs";
-import { extname, join } from "node:path";
+import { extname, join, posix } from "node:path";
 
 import type { ResolvedCodemapConfig } from "../config";
 import { TEST_PATH_GLOBS } from "../db";
@@ -20,6 +20,7 @@ import { pathRealpathEscapesProjectRoot } from "../path-containment";
 import { toProjectPath } from "../repo-paths";
 import { includeMatcher } from "./git-tree";
 import { listGitFiles } from "./index-engine";
+import { STATE_GENERATED_FILES } from "./state-dir";
 
 export type SearchSection = "code" | "tests" | "other";
 
@@ -52,16 +53,33 @@ export function listSearchFiles(
   inPath: string | undefined,
 ): string[] {
   const { root } = config;
+  const isGenerated = createGeneratedCheck(config);
   const inGit = listGitFiles({ root, excludeDirNames: new Set() });
-  const files = [...(inGit ?? listFolder(config, ""))].sort();
+  const listed = inGit ?? listFolder(config, isGenerated, "");
+  const files = [...listed].filter((path) => !isGenerated(path)).sort();
   if (inPath === undefined) return files;
   const wanted = keepFilesIn(root, files, toProjectPath(root, inPath));
   if (wanted.length === 0) throw new Error(`No files in "${inPath}".`);
   return wanted;
 }
 
-function listFolder(config: ResolvedCodemapConfig, folder: string): string[] {
-  const { root, stateDir, excludeDirNames } = config;
+function createGeneratedCheck({
+  root,
+  stateDir,
+}: ResolvedCodemapConfig): (path: string) => boolean {
+  const folder = toProjectPath(root, stateDir);
+  const generated = STATE_GENERATED_FILES.map((name) =>
+    posix.join(folder, name),
+  );
+  return (path) => generated.some((name) => path.startsWith(name));
+}
+
+function listFolder(
+  config: ResolvedCodemapConfig,
+  isGenerated: (path: string) => boolean,
+  folder: string,
+): string[] {
+  const { root, excludeDirNames } = config;
   let entries: Dirent[];
   try {
     entries = readdirSync(join(root, folder), { withFileTypes: true });
@@ -72,8 +90,8 @@ function listFolder(config: ResolvedCodemapConfig, folder: string): string[] {
     const path = folder + entry.name;
     if (!entry.isDirectory()) return [path];
     if (excludeDirNames.has(entry.name)) return [];
-    if (join(root, path) === stateDir) return [];
-    return listFolder(config, `${path}/`);
+    if (isGenerated(`${path}/`)) return [];
+    return listFolder(config, isGenerated, `${path}/`);
   });
 }
 

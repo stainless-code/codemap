@@ -82,6 +82,7 @@ import {
   handleQueryBatch,
   answerPreparedRecipe,
   handleSaveBaseline,
+  handleSearch,
   handleShow,
   impactArgsSchema,
   ingestCoverageArgsSchema,
@@ -90,6 +91,7 @@ import {
   queryBatchArgsSchema,
   queryRecipeArgsSchema,
   saveBaselineArgsSchema,
+  searchArgsSchema,
   showArgsSchema,
 } from "./tool-handlers";
 import type { PreparedToolResult } from "./tool-handlers";
@@ -208,6 +210,7 @@ export function createMcpServer(opts: ServerOpts): McpServer {
     registerDecisionSurfaceTool(server, opts),
   );
   maybeRegister("verify", () => registerVerifyTool(server));
+  maybeRegister("search", () => registerSearchTool(server));
   registerResources(server);
   logMcpToolAllowlist(allowlistResolved, registered);
 
@@ -380,6 +383,19 @@ function registerShowTool(server: McpServer, opts: ServerOpts): void {
   );
 }
 
+function registerSearchTool(server: McpServer): void {
+  server.registerTool(
+    "search",
+    withToolAnnotations("search", {
+      description:
+        'Find every line that contains a text, in any file of the project, and the function each line is in. For an error message, a setting, an environment variable, a storage key, a CSS class, a comment. Reads the files as they are now, also `.env`, `.vue`, `.html`, `.md`. Not for a name: `show` finds where it is defined, `impact` who calls it. Several `texts` find the lines with any of them; `regex: true` makes them JavaScript regular expressions. `in` takes a folder, a file or a pattern such as `*.vue`. The answer is a short text, code first, with the full number in its first line; `limit: -1` shows all lines, at most 10,000, `format: "json"` gives rows.',
+      inputSchema: searchArgsSchema,
+    }),
+    async (args, { signal }) =>
+      wrapToolResult(await handleSearch(args, signal)),
+  );
+}
+
 function registerAffectedTool(server: McpServer, opts: ServerOpts): void {
   server.registerTool(
     "affected",
@@ -409,7 +425,7 @@ function registerImpactTool(server: McpServer): void {
     "impact",
     withToolAnnotations("impact", {
       description:
-        "Walk the dependency / calls / imports graph from <target> and return the blast radius. Replaces composing `WITH RECURSIVE` queries by hand. Args: target (symbol name or file path), direction (up|down|both, default both), via (dependencies|calls|imports|all, default all — symbol targets walk calls; file targets walk dependencies+imports; mismatched explicit choices land in skipped_backends), depth (default 3, 0=unbounded but cycle-detected and limit-capped), limit (default 500), in (disambiguate symbol homonyms by defining file — prefix/exact like show), summary (returns target+summary only). Homonym symbols without in union per-defining-file call graphs. Result envelope: {target, direction, via, depth_limit, matches: [{depth, direction, edge, kind, name?, file_path, line_start?}], summary: {nodes, max_depth_reached, by_kind, terminated_by: 'depth'|'limit'|'exhausted'}, skipped_scope?}. `line_start` is where the match itself is defined, not where it calls: recipe `find-call-sites` with `params: {callee}` gives the line of each call.",
+        "Walk the dependency / calls / imports graph from <target> and return the blast radius. Replaces composing `WITH RECURSIVE` queries by hand. Args: target (symbol name or file path), direction (up|down|both, default both), via (dependencies|calls|imports|all, default all — symbol targets walk calls; file targets walk dependencies+imports; mismatched explicit choices land in skipped_backends), depth (default 3, 0=unbounded but cycle-detected and limit-capped), limit (default 500), in (file or folder of the definition, when several files define the name; a plain file name is enough when one of them has it; no match is an error that names the files), summary (leaves `matches` out). Homonym symbols without in union per-defining-file call graphs. Result envelope: {target, direction, via, depth_limit, matches: [{depth, direction, edge, kind, name?, file_path, line_start?}], summary: {nodes, max_depth_reached, by_kind, terminated_by: 'depth'|'limit'|'callers_may_be_missing'|'not_everything_checked'|'exhausted'}, warning?, note?, possible_calls?, not_checked?}. Only `exhausted` means that nothing was left out. `callers_may_be_missing`: read the places in `possible_calls`, codemap can't tell what they call. `not_everything_checked`: no such call was found, `not_checked` says what could hide one. `line_start` is where the match itself is defined, not where it calls: recipe `find-call-sites` with `params: {callee}` gives the line of each call.",
       inputSchema: impactArgsSchema,
     }),
     async (args) => wrapToolResult(await handleImpact(args)),

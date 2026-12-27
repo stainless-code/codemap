@@ -56,7 +56,7 @@ Spawns an MCP (Model Context Protocol) server on stdio. Designed to be
 launched by an agent host (Claude Code, Cursor, Codex, generic MCP
 clients) — JSON-RPC on stdin/stdout, logs on stderr.
 
-Tools (18; snake_case — mirrors CLI verbs where a shell twin exists):
+Tools (19; snake_case — mirrors CLI verbs where a shell twin exists):
   query                One read-only SQL statement (optional \`baseline\` for row diff;
                        incompatible with non-json \`format\` / \`group_by\`).
   query_batch          N statements in one round-trip (CLI: codemap query batch).
@@ -79,6 +79,7 @@ Tools (18; snake_case — mirrors CLI verbs where a shell twin exists):
   explore              Symbols with their source, callers, callees, files.
   apply                Apply diff rows of a recipe, or your own, to disk
                        (confirmation gated).
+  search               Lines with a text in any file, and the function around each.
 
 Resources:
   Lazy-cached (constant for the server-process lifetime):

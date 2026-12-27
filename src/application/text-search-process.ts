@@ -10,6 +10,7 @@ export interface SearchChildInput {
   config: ResolvedCodemapConfig;
   request: SearchRequest;
   tooSlow: string[];
+  maxLines?: number | undefined;
 }
 
 export type SearchChildReply =
@@ -37,13 +38,56 @@ export async function searchText(
   config: ResolvedCodemapConfig,
   request: SearchRequest,
 ): Promise<SearchResult> {
-  if (!request.regex) {
-    const { searchFiles } = await import("./text-search");
-    return searchFiles(config, request);
+  if (request.regex) return searchInChild({ config, request });
+  const { searchFiles } = await import("./text-search");
+  return searchFiles(config, request);
+}
+
+const MAX_SERVER_SEARCHES = 2;
+const MAX_SERVER_LINES = 10_000;
+
+let running = 0;
+const waiting: (() => void)[] = [];
+
+export async function searchTextInServer(
+  config: ResolvedCodemapConfig,
+  request: SearchRequest,
+  signal: AbortSignal,
+): Promise<SearchResult> {
+  signal.throwIfAborted();
+  if (running < MAX_SERVER_SEARCHES) running++;
+  else await waitForTurn(signal);
+  try {
+    return await searchInChild(
+      { config, request, maxLines: MAX_SERVER_LINES },
+      signal,
+    );
+  } finally {
+    const startNext = waiting.shift();
+    if (startNext) startNext();
+    else running--;
   }
+}
+
+function waitForTurn(signal: AbortSignal): Promise<void> {
+  return new Promise((start, reject) => {
+    waiting.push(start);
+    signal.addEventListener("abort", () => {
+      const place = waiting.indexOf(start);
+      if (place === -1) return;
+      waiting.splice(place, 1);
+      reject(signal.reason);
+    });
+  });
+}
+
+async function searchInChild(
+  input: Omit<SearchChildInput, "tooSlow">,
+  signal?: AbortSignal,
+): Promise<SearchResult> {
   const tooSlow: string[] = [];
   for (;;) {
-    const answer = await searchInChild({ config, request, tooSlow });
+    const answer = await runChild({ ...input, tooSlow }, signal);
     if ("result" in answer) return answer.result;
     tooSlow.push(answer.slowFile);
     if (tooSlow.length === MAX_SLOW_FILES) {
@@ -54,8 +98,9 @@ export async function searchText(
   }
 }
 
-function searchInChild(
+function runChild(
   input: SearchChildInput,
+  signal: AbortSignal | undefined,
 ): Promise<{ result: SearchResult } | { slowFile: string }> {
   return new Promise((resolve, reject) => {
     const child = fork(CHILD_PATH, [String(process.pid)], {
@@ -64,6 +109,8 @@ function searchInChild(
       stdio: ["ignore", "pipe", "inherit", "ipc"],
       // External: Without it, Windows opens a console for the child.
       windowsHide: true,
+      killSignal: "SIGKILL",
+      ...(signal && { signal }),
     });
     let slowFile = "";
     child.stdout!.setEncoding("utf8").on("data", (chunk: string) => {
@@ -75,7 +122,7 @@ function searchInChild(
       else reject(new Error(reply.error));
       child.kill("SIGKILL");
     });
-    child.once("error", reject);
+    child.on("error", reject);
     child.once("close", (code, signal) => {
       if (slowFile) resolve({ slowFile });
       const reason = signal ?? `exit code ${code}`;

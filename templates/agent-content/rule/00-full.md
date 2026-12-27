@@ -121,6 +121,4 @@ This rule covers priming. For the full CLI / recipes / schema DDL / MCP + HTTP /
 - **MCP:** read resource `codemap://skill` → topic index (`codemap://skill/<topic>` per topic, `codemap://skill/full` for the full skill)
 - **HTTP:** `GET /resources/{encoded-uri}` against `codemap serve`
 
-This rule itself is also served live: **`codemap rule`** / **`codemap://rule`** / the HTTP equivalent. The on-disk `.agents/rules/codemap.md` and `.agents/skills/codemap/SKILL.md` are thin pointers — `bun update @stainless-code/codemap` auto-refreshes the served content without re-running `agents init`.
-
-<!-- codemap-pointer-version: 2 -->
+This rule itself is also served live: **`codemap rule`** / **`codemap://rule`** / the HTTP equivalent. The skill file that `codemap agents install` writes only points here, so `bun update @stainless-code/codemap` refreshes the served content without running it again.

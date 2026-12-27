@@ -34,14 +34,18 @@ export function resolveStateDir(opts: ResolveStateDirOpts): string {
   return isAbsolute(raw) ? raw : resolve(opts.root, raw);
 }
 
+export const STATE_GENERATED_FILES = [
+  "index.db",
+  "index.db-shm",
+  "index.db-wal",
+  "index.lock",
+  "errors.log",
+  "audit-cache/",
+] as const;
+
 export const STATE_GITIGNORE_BODY = `# Managed by codemap — overwritten on next run.
 # Generated artifacts only; user-authored config (config.*, recipes/) stays tracked.
-index.db
-index.db-shm
-index.db-wal
-index.lock
-errors.log
-audit-cache/
+${STATE_GENERATED_FILES.join("\n")}
 `;
 
 export interface EnsureStateGitignoreResult {

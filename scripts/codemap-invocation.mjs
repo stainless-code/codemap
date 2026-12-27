@@ -7,7 +7,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { resolveCommand } from "package-manager-detector/commands";
 import { detect } from "package-manager-detector/detect";
 
-/** @typedef {"project-installed" | "dlx-pinned" | "dlx-latest" | "global"} CodemapInstallMethod */
+/** @typedef {"project-installed" | "dlx-pinned" | "dlx-latest"} CodemapInstallMethod */
 /** @typedef {"version-input" | "project-pin" | "project-installed" | "package.json-declared" | "latest"} CodemapVersionSource */
 /** @typedef {{ command: string; args: string[]; installMethod: CodemapInstallMethod; agent: string; versionSource?: CodemapVersionSource; pinPath?: string; installedVia?: "node_modules" | "pnp" }} ResolvedCodemapInvocation */
 /** @typedef {Pick<ResolvedCodemapInvocation, "command" | "args">} CodemapInvocationPrefix */
@@ -268,27 +268,6 @@ export async function resolveCodemapCliInvocation(opts) {
       ? { pinPath }
       : {}),
     ...(installedVia === undefined ? {} : { installedVia }),
-  };
-}
-
-/** @param {boolean | undefined} includeWorkspaceRoot @returns {string[]} */
-function codemapMcpTailArgs(includeWorkspaceRoot) {
-  const args = ["mcp"];
-  if (includeWorkspaceRoot === true) {
-    args.push("--root", "${workspaceFolder}");
-  }
-  return args;
-}
-
-/**
- * @param {CodemapInvocationPrefix} invocation
- * @param {boolean | undefined} includeWorkspaceRoot
- * @returns {{ command: string; args: string[] }}
- */
-export function buildCodemapMcpSpawn(invocation, includeWorkspaceRoot) {
-  return {
-    command: invocation.command,
-    args: [...invocation.args, ...codemapMcpTailArgs(includeWorkspaceRoot)],
   };
 }
 

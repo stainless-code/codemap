@@ -14,7 +14,8 @@ import {
 import { compareText } from "./change-files";
 import { readUses } from "./change-uses";
 import type { CallPlace, Uses } from "./change-uses";
-import { NAMESPACES_SQL, NOT_IMPORT_OR_EXPORT_SQL } from "./module-object-uses";
+import { NAMESPACES_SQL } from "./module-object-uses";
+import { NOT_IMPORT_OR_EXPORT_SQL } from "./reference-sql";
 import { createExternalImportCheck } from "./resolution-coverage";
 import { importOfFile, wordInCode } from "./unread-files";
 import type { SearchUnread } from "./unread-files";

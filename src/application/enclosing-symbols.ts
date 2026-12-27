@@ -3,6 +3,7 @@ import { extname, join } from "node:path";
 import { getAdapterForExtension } from "../adapters/builtin";
 import type { CodemapDatabase, SymbolRow, TestSuiteRow } from "../db";
 import { hashContent } from "../hash";
+import { readSnapshot } from "./read-snapshot";
 
 export interface EnclosingSymbol {
   name: string;
@@ -75,7 +76,7 @@ function createIndexReader(
   const findTests = db.query<DeclaredTest>(
     "SELECT name, kind, line_start, line_end FROM test_suites WHERE file_path = ?",
   );
-  return (path, hash) => {
+  const readFile = (path: string, hash: string): FileSymbols | undefined => {
     const file = findFile.get(path, hash);
     if (!file) return undefined;
     return {
@@ -84,6 +85,7 @@ function createIndexReader(
       isBroken: file.isBroken === 1,
     };
   };
+  return (path, hash) => readSnapshot(db, () => readFile(path, hash));
 }
 
 function parseSymbols(root: string, path: string, source: string): FileSymbols {

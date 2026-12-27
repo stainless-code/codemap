@@ -13,10 +13,6 @@ import {
 } from "./bootstrap.js";
 import { emitJsonError } from "./emit-tool-result.js";
 
-/**
- * Command bodies are dynamically imported so `codemap --help` / `version` /
- * `agents init` avoid pulling in the indexer, parser, and workers.
- */
 function exitOnParseError(
   message: string | undefined,
   hint?: string,
@@ -66,13 +62,6 @@ export async function main(): Promise<void> {
     await import("../application/query-recipes.js");
   setQueryRecipesProjectRoot(root, stateDir);
 
-  // Once-per-process stderr nag if the consumer's pointer files are out
-  // of date relative to `EXPECTED_POINTER_VERSION`. Polite to stdout
-  // (warning is stderr only).
-  const { maybeWarnStalePointers } =
-    await import("../application/agent-content.js");
-  maybeWarnStalePointers(root);
-
   if (rest[0] && isOutcomeAlias(rest[0])) {
     if (rest.includes("--help") || rest.includes("-h")) {
       printOutcomeAliasHelp(rest[0]);
@@ -100,47 +89,10 @@ export async function main(): Promise<void> {
     }
   }
 
-  if (rest[0] === "agents" && rest[1] === "init") {
-    if (rest.includes("--help") || rest.includes("-h")) {
-      console.log(`Usage: codemap agents init [options]
-
-Copies bundled agent templates into .agents/ under the project root. A bare run touches only .agents/ (plus codemap state under .codemap/).
-  --force        Refresh only files that ship in templates/agents (merge into rules/ & skills/); with --mcp --write it also replaces your own codemap MCP entry
-  --interactive  Pick IDEs (Cursor, Copilot, Windsurf, …) and symlink vs copy
-  --agent <ids>  Only these agents, comma-separated or repeated (cursor, copilot, vscode, claude-code, gemini, …)
-  --dir <path>   Initialize exactly this directory instead of the project root
-  --all          Every integration; with --mcp/--write, every MCP target (incl. user-global Windsurf); cannot combine with --agent/--detect/--interactive
-  --detect       Only hosts that already have a setup in the project; cannot combine with --agent/--all/--interactive
-  --mcp          Print PM-aware MCP config (all defaults, or subset when --agent/--detect is set); writes no MCP files, still sets up .agents/
-  --write        With --mcp, write the MCP config (alone it implies --mcp --write)
-  --mcp-invocation <global|auto>  MCP config calls a global codemap on PATH (global) or package-manager detection (auto, default); only prints unless --write is given (global: npm install -g @stainless-code/codemap or brew install stainless-code/tap/codemap)
-  --link-mode    symlink | copy — when a rule mirror is selected (default: symlink)
-`);
-      return;
-    }
-    const initRest = rest.slice(2);
-    const { parseAgentsInitRest, runAgentsInitCmd } =
-      await import("./cmd-agents.js");
-    const parsed = parseAgentsInitRest(initRest);
-    if (parsed.kind === "error")
-      exitOnParseError(
-        parsed.message,
-        "Run codemap agents init --help for usage.",
-      );
-    const ok = await runAgentsInitCmd({
-      projectRoot: root,
-      force: parsed.force,
-      interactive: parsed.interactive,
-      mcp: parsed.mcp,
-      write: parsed.write,
-      targets: parsed.targets,
-      dir: parsed.dir,
-      all: parsed.all,
-      detect: parsed.detect,
-      linkMode: parsed.linkMode,
-      mcpInvocation: parsed.mcpInvocation,
-    });
-    if (!ok) process.exit(1);
+  if (rest[0] === "agents") {
+    const { runAgentsCmd } = await import("./cmd-agents.js");
+    const isAsAsked = await runAgentsCmd(root, rest.slice(1));
+    if (!isAsAsked) process.exitCode = 1;
     return;
   }
 

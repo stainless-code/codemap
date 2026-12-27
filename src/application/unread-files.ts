@@ -2,10 +2,11 @@ import { lstatSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
 import type { CodemapDatabase } from "../db";
+import { formatCount } from "../format-count";
 import { packageNameOfSpecifier } from "../own-packages";
 import { getCodemapConfig, isPathExcluded } from "../runtime";
 import type { CallPlace } from "./change-uses";
-import { listTrackedFiles } from "./git-tree";
+import { listTrackedFiles, takeCheckedFiles } from "./git-tree";
 import { collectFiles, listGitFiles } from "./index-engine";
 
 export const UNREAD_KINDS = ["astro", "mdx", "svelte", "vue"] as const;
@@ -18,25 +19,60 @@ export function findUnreadFiles(
   inGit: Iterable<string> | null = listGitFiles(getCodemapConfig()),
 ): string[] {
   const config = getCodemapConfig();
-  const { root, excludeTrackedDirNames } = config;
   const files =
     inGit === null
       ? collectFiles({
           config: { ...config, include: [`**/*.{${kinds.join(",")}}`] },
         })
-      : [...inGit]
-          .filter(
-            (path) =>
-              kinds.some((kind) => path.endsWith(`.${kind}`)) &&
-              !isPathExcluded(path, excludeTrackedDirNames) &&
-              lstatSync(join(root, path), {
-                throwIfNoEntry: false,
-              })?.isFile(),
-          )
-          .sort();
-  return files.filter(
-    (path) => !path.endsWith(".mdx") || hasImport(join(root, path)),
+      : ofKinds(kinds, inGit).filter((path) =>
+          lstatSync(join(config.root, path), {
+            throwIfNoEntry: false,
+          })?.isFile(),
+        );
+  return withoutPlainMdx(files.sort());
+}
+
+function ofKinds(kinds: readonly string[], files: Iterable<string>) {
+  const { excludeTrackedDirNames } = getCodemapConfig();
+  const isWanted = new RegExp(`\\.(?:${kinds.join("|")})$`);
+  const wanted: string[] = [];
+  for (const path of files) {
+    if (isWanted.test(path) && !isPathExcluded(path, excludeTrackedDirNames)) {
+      wanted.push(path);
+    }
+  }
+  return wanted;
+}
+
+const withoutPlainMdx = (files: readonly string[]): string[] =>
+  files.filter(
+    (path) =>
+      !path.endsWith(".mdx") || hasImport(join(getCodemapConfig().root, path)),
   );
+
+export function unreadFilesNotice(
+  files: readonly string[],
+  effect: string,
+): string | undefined {
+  const counts = UNREAD_KINDS.flatMap((kind) => {
+    const n = files.filter((path) => path.endsWith(`.${kind}`)).length;
+    return n === 0
+      ? []
+      : [`${formatCount(n)} .${kind} ${n === 1 ? "file" : "files"}`];
+  });
+  if (counts.length === 0) return undefined;
+  const verb = files.length === 1 ? "isn't" : "aren't";
+  const listed = counts.join(", ").replace(/, ([^,]*)$/, " and $1");
+  return `This list is unsafe: ${listed} ${verb} read, ${effect}.`;
+}
+
+export function missingCallsNotice(root: string): string | undefined {
+  const checked = takeCheckedFiles(root);
+  const files =
+    checked === undefined
+      ? findUnreadFiles(UNREAD_KINDS, listTrackedFiles(root) ?? null)
+      : withoutPlainMdx(ofKinds(UNREAD_KINDS, checked));
+  return unreadFilesNotice(files, "so calls in them are missing");
 }
 
 function hasImport(file: string): boolean {
