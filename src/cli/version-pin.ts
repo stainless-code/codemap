@@ -13,8 +13,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
+import { isatty } from "node:tty";
 
 import { STDIO_PARENT_POLL_MS } from "../application/session-lifecycle";
 import {
@@ -22,6 +22,7 @@ import {
   resolveVersionPinPath,
 } from "../application/version-pin";
 import { isProcessAlive } from "../process-alive";
+import { userCacheFolder } from "../user-cache";
 import { CODEMAP_VERSION } from "../version";
 
 const PIN_ENV = "CODEMAP_PIN_RESOLVED";
@@ -61,17 +62,7 @@ function runsFromProjectNodeModules(root: string): boolean {
   return false;
 }
 
-function versionsDir(): string {
-  const absolute = (name: string) => {
-    const v = process.env[name];
-    return v && isAbsolute(v) ? v : undefined;
-  };
-  const base =
-    process.platform === "win32"
-      ? (absolute("LOCALAPPDATA") ?? join(homedir(), "AppData", "Local"))
-      : (absolute("XDG_CACHE_HOME") ?? join(homedir(), ".cache"));
-  return join(resolve(base), "codemap", "versions");
-}
+const versionsDir = (): string => join(userCacheFolder(), "versions");
 
 function platformNames(): { goos: string; goarch: string } | null {
   const goos =
@@ -544,7 +535,8 @@ function delegateToPinned(
       stdio: "inherit",
       env: { ...process.env, [PIN_ENV]: "1" },
     });
-    const isTty = process.stdin.isTTY === true || process.stdout.isTTY === true;
+    // External: in Node, `process.stdin` makes a pipe non-blocking, also for the child that reads it.
+    const isTty = isatty(0) || isatty(1);
     const signals: NodeJS.Signals[] = ["SIGINT", "SIGTERM"];
     if (process.platform !== "win32") signals.push("SIGHUP", "SIGQUIT");
     const forwarders: [NodeJS.Signals, () => void][] = [];
@@ -593,15 +585,16 @@ export async function runVersionPin(opts: {
     env: process.env.CODEMAP_STATE_DIR,
   });
   let pin: string | undefined;
+  let versionDir: string;
   try {
     pin = readVersionPin(pinPath);
+    if (pin === undefined || pin === CODEMAP_VERSION) return;
+    versionDir = versionCachePath(pin);
   } catch (err) {
     fail(err instanceof Error ? err.message : String(err));
   }
-  if (pin === undefined) return;
-  if (pin === CODEMAP_VERSION) return;
   const launch =
-    launchIn(versionCachePath(pin)) ?? (await fetchPinnedVersion(pin, pinPath));
+    launchIn(versionDir) ?? (await fetchPinnedVersion(pin, pinPath));
   await delegateToPinned(launch, pin, pinPath, opts.isMcp);
 }
 
