@@ -97,6 +97,37 @@ const POSITION = ["rev-parse", "--show-prefix", "HEAD"];
 
 const TRACKED = ["ls-files", "--stage", "-v", "-z"];
 
+export const LISTED = [
+  "ls-files",
+  "--cached",
+  "--others",
+  "--exclude-standard",
+  "-t",
+  "-z",
+];
+
+export function parseListedFiles(
+  stdout: string,
+  excludeDirNames: ReadonlySet<string>,
+): Set<string> {
+  const files = new Set<string>();
+  for (const record of stdout.split("\0")) {
+    const path = record.slice(2);
+    const isLeftOut =
+      record.startsWith("? ") && isPathExcluded(path, excludeDirNames);
+    if (path !== "" && !isLeftOut) files.add(path);
+  }
+  return files;
+}
+
+export function listTrackedFiles(root: string): string[] | undefined {
+  return git(root, ["ls-files", "-z"])?.stdout.split("\0").filter(Boolean);
+}
+
+export function findGitIndexFile(root: string): string | undefined {
+  return findRepository(root)?.index;
+}
+
 const STATUS = [
   "status",
   "--porcelain",
@@ -114,6 +145,16 @@ const STATUS_WITH_IGNORED = [
 ];
 
 const MAX_LOOKS = 3;
+
+let lastChecked: { root: string; files: ReadonlySet<string> } | undefined;
+
+export function takeCheckedFiles(
+  root: string,
+): ReadonlySet<string> | undefined {
+  const checked = lastChecked;
+  lastChecked = undefined;
+  return checked?.root === root ? checked.files : undefined;
+}
 
 export function readGitTree(
   config: ResolvedCodemapConfig,
@@ -150,7 +191,10 @@ export async function startGitTree<T>(
     const seen = look();
     const [position, status] = await answers;
     const tree = position && toGitTree(config, position, staged, status);
-    if (repositoryState(root) === before) return { tree, seen };
+    if (repositoryState(root) === before) {
+      lastChecked = tree && { root, files: tree.files };
+      return { tree, seen };
+    }
   }
   const tree = readGitTree(config, 1);
   return { tree, seen: look() };
@@ -205,7 +249,7 @@ function toGitTree(
   const head = lines.slice(headStart);
   const prefix = lines.slice(0, Math.max(0, headStart - 1));
   if (!staged || !status || staged.isIncomplete || status.isIncomplete) {
-    return readGitTreeSlowly(config.root, head, prefix);
+    return readGitTreeSlowly(config, head, prefix);
   }
 
   const files = new Set<string>();
@@ -224,17 +268,15 @@ function toGitTree(
   for (const [code, path] of statusRecords(status.stdout, prefix)) {
     if (path === "" || path.endsWith("/")) closedFolders.push(path);
     else if (code === "!!") ignored.push(path);
-    else {
+    else if (code !== "??") {
       dirty.push(path);
-      if (code === "??") files.add(path);
-      else if (/^[^DU]D$/.test(code)) files.delete(path);
+      if (/^[^DU]D$/.test(code)) files.delete(path);
+    } else if (!isPathExcluded(path, config.excludeDirNames)) {
+      dirty.push(path);
+      files.add(path);
     }
   }
-  const manifests = findManifests(
-    config,
-    [...files, ...ignored],
-    closedFolders,
-  );
+  const manifests = findManifests(config, files, ignored, closedFolders);
   return { head, files, dirty, unwatched, manifests };
 }
 
@@ -290,22 +332,16 @@ export function findOuterIgnoreFiles(root: string): string[] {
 }
 
 function readGitTreeSlowly(
-  root: string,
+  { root, excludeDirNames }: ResolvedCodemapConfig,
   head: string,
   prefix: string,
 ): GitTree | undefined {
-  const listed = git(root, [
-    "ls-files",
-    "--cached",
-    "--others",
-    "--exclude-standard",
-    "-z",
-  ]);
+  const listed = git(root, LISTED);
   const status = listed && git(root, [...STATUS, "--", "."]);
   if (!status) return undefined;
   return {
     head,
-    files: new Set(listed.stdout.split("\0").filter(Boolean)),
+    files: parseListedFiles(listed.stdout, excludeDirNames),
     dirty: statusRecords(status.stdout, prefix).map(([, path]) => path),
   };
 }
@@ -321,24 +357,33 @@ function statusRecords(stdout: string, prefix: string): [string, string][] {
     .map((record) => [record.slice(0, 2), record.slice(3 + prefix.length)]);
 }
 
+export const MANIFEST_NAME = /^(?:package|tsconfig)\.json$/;
+
 function findManifests(
-  { root, excludeDirNames }: ResolvedCodemapConfig,
-  files: string[],
+  { root, excludeDirNames, excludeTrackedDirNames }: ResolvedCodemapConfig,
+  files: ReadonlySet<string>,
+  ignored: string[],
   closedFolders: string[],
 ): string[] | undefined {
   const skip = new Set([...excludeDirNames, "node_modules"]);
   const ignore = [...skip].map((name) => `**/${name}/**`);
   const safeDirs = new Set<string>();
-  const candidates = files.filter((path) =>
-    /(?:package|tsconfig)\.json$/i.test(path),
-  );
   const spell = createDiskSpelling(root) ?? ((path: string) => path);
-  const manifests = [...new Set(candidates.map(spell))].filter(
-    (path) =>
-      /^(?:package|tsconfig)\.json$/.test(posix.basename(path)) &&
-      !isPathExcluded(path, skip) &&
-      indexablePathStat(root, path, safeDirs)?.isFile() === true,
-  );
+  const pick = (paths: Iterable<string>, skipped: ReadonlySet<string>) => {
+    const candidates = [...paths].filter((path) =>
+      /(?:package|tsconfig)\.json$/i.test(path),
+    );
+    return [...new Set(candidates.map(spell))].filter(
+      (path) =>
+        MANIFEST_NAME.test(posix.basename(path)) &&
+        !isPathExcluded(path, skipped) &&
+        indexablePathStat(root, path, safeDirs)?.isFile() === true,
+    );
+  };
+  const manifests = [
+    ...pick(files, new Set([...excludeTrackedDirNames, "node_modules"])),
+    ...pick(ignored, skip),
+  ];
   const spellFolder = (folder: string): string =>
     folder === "" ? "" : `${spell(folder.slice(0, -1))}/`;
   try {
@@ -364,7 +409,7 @@ function findManifests(
 const SIMPLE_INCLUDE =
   /^(!)?(?:\.\/)?(?!!)((?:[^/*?[\]{}()|\\]+\/)*)(\*\*\/)?([^/]+)$/;
 
-function escapeRegExpText(text: string): string {
+export function escapeRegExpText(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 

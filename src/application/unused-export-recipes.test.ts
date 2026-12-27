@@ -83,6 +83,7 @@ use(Direct.Title, Outer.Inner);
 import("./lazy-barrel").then(use);`,
     });
     expect(placesOf(project.list())).toEqual([
+      "barrel.ts Other",
       "lazy.ts Erased",
       "other.ts Other",
       "passed.ts kept",
@@ -146,6 +147,9 @@ export const direct = 1;`,
       both: "public package",
       inGroup: "public package",
       hidden: null,
+      "*": "public package",
+      Group: "public package",
+      Public: "public package",
       own: "private package",
     };
     expect(exportedBy()).toEqual(expected);
@@ -154,6 +158,89 @@ export const direct = 1;`,
     expect(exportedBy()).toEqual({ ...expected, own: "public package" });
     project.write(closed({ name: undefined }));
     expect(exportedBy()).toEqual(expected);
+  });
+
+  it("counts what an entry file exports as used, through any number of barrels", () => {
+    const project = createProject({
+      ".codemap/config.json": '{"entryFiles":["db/index.ts"]}',
+      "db/index.ts": `export { users } from "./users";
+export * from "./all";
+export * as billing from "./billing";`,
+      "db/users.ts": "export const users = 1;\nexport const forgotten = 1;",
+      "db/all.ts": 'export * from "./more";\nexport { a as b } from "./a";',
+      "db/more.ts": "export const posts = 1;",
+      "db/a.ts": "export const a = 1;\nexport const notPassedOn = 1;",
+      "db/billing.ts": "export const invoices = 1;",
+      "app/page.tsx": 'export { metadata } from "../meta";',
+      "meta.ts": "export const metadata = {};",
+      "closed/package.json": '{"private":true,"main":"index.ts"}',
+      "closed/index.ts": 'export { users } from "../db/users";',
+    });
+    const readBy = (params?: string) =>
+      project
+        .list(params)
+        .map(
+          (row) => `${row["file_path"]} ${row["name"]} ${row["exported_by"]}`,
+        );
+    const unexplained = [
+      "closed/index.ts users private package",
+      "db/a.ts notPassedOn null",
+      "db/users.ts forgotten null",
+    ];
+    expect(readBy("include_known_uses=false")).toEqual(unexplained);
+    expect(readBy()).toEqual([
+      ...unexplained,
+      "db/a.ts a entry file",
+      "db/all.ts * entry file",
+      "db/all.ts b entry file",
+      "db/billing.ts invoices entry file",
+      "db/more.ts posts entry file",
+      "db/users.ts users entry file",
+      "meta.ts metadata entry file",
+      "app/page.tsx metadata entry file",
+      "db/index.ts * entry file",
+      "db/index.ts billing entry file",
+      "db/index.ts users entry file",
+    ]);
+  });
+
+  it("lists a re-export that no import goes through", () => {
+    const project = createProject({
+      "code.ts": "export const used = 1;\nexport const lost = 1;",
+      "outer.ts": 'export { used as Renamed, lost } from "./inner";',
+      "inner.ts": 'export { used, lost } from "./code";',
+      "second.ts": 'export { used } from "./code";',
+      "star.ts":
+        'export * from "./code";\nexport { used as own } from "./code";',
+      "unread-star.ts": 'export * from "./code";\nexport * from "./inner";',
+      "outside.ts": 'export { z } from "zod";\nexport * from "react";',
+      "through.ts": 'export * from "./outside";',
+      "whole.ts": 'export * as code from "./code";',
+      "imported.ts": 'import { used } from "./code";\nexport { used };',
+      "main.ts": `import { Renamed } from "./outer";
+import { own } from "./star";
+import { useState } from "./through";
+use(Renamed, own, useState);`,
+    });
+    expect(
+      project
+        .list()
+        .map(
+          (row) =>
+            `${row["file_path"]} ${row["name"]} ${row["kind"]} ${row["re_export_source"]} ${row["used_in_file"]}`,
+        ),
+    ).toEqual([
+      "code.ts lost value null 0",
+      "imported.ts used re-export ./code 0",
+      "inner.ts lost re-export ./code 0",
+      "outer.ts lost re-export ./inner 0",
+      "outside.ts z re-export zod 0",
+      "second.ts used re-export ./code 0",
+      "star.ts * re-export ./code 0",
+      "unread-star.ts * re-export ./code 0",
+      "unread-star.ts * re-export ./inner 0",
+      "whole.ts code re-export ./code 0",
+    ]);
   });
 
   it("lists rows with a known use last, and leaves them out only when asked", () => {
@@ -184,7 +271,7 @@ export const direct = 1;`,
     );
   });
 
-  it("treats imports from tests as no use when asked", () => {
+  it("leaves out tests, their imports and their helpers when asked", () => {
     const project = createProject({
       "code.ts":
         "export const reset = 1;\nexport const run = 1;\nexport const lazy = 1;",
@@ -199,10 +286,10 @@ import("./loaded").then(use);`,
     });
     expect(placesOf(project.list())).toEqual(["code.ts lazy"]);
     expect(placesOf(project.list("count_test_imports=false"))).toEqual([
+      "barrel.ts *",
       "code.ts lazy",
       "code.ts reset",
       "loaded.ts loaded",
-      "tests/helper.ts setUp",
     ]);
   });
 });

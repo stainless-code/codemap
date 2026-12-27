@@ -104,6 +104,15 @@ export const bind = function (n: number): number {
     expect(run?.cognitive_complexity).toBeGreaterThan(run!.complexity!);
   });
 
+  it("counts an arrow function in a class field for the field", () => {
+    const src =
+      "class A { handler = (n: number) => { if (n > 0) return n; return 0; }; }";
+    const { symbols } = extractFileData("/proj/x.ts", src, "x.ts");
+    const handler = symbols.find(({ name }) => name === "handler");
+    expect(handler?.complexity).toBe(2);
+    expect(handler?.cognitive_complexity).toBe(1);
+  });
+
   it("non-function symbols stay NULL for cognitive_complexity", () => {
     const src = `export interface Row { id: string }\nexport const X = 1;\n`;
     const d = extractFileData("/proj/x.ts", src, "x.ts");

@@ -57,7 +57,7 @@ function countedSettings({ tsconfigPath, ...user }: CodemapUserConfig) {
   const config = resolveCodemapConfig(".", user);
   return {
     include: config.include,
-    excludeDirNames: config.excludeDirNames,
+    excludeDirNames: [config.excludeDirNames, config.excludeTrackedDirNames],
     skipBundledFiles: config.skipBundledFiles,
     tsconfigPath,
     fts5: config.fts5,

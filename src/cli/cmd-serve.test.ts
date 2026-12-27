@@ -153,12 +153,6 @@ describe("parseServeRest", () => {
     expect(() => parseServeRest(["query"])).toThrow();
   });
 
-  it("parses --watch (no-op after default-ON flip; backwards-compat)", () => {
-    const r = parseServeRest(["serve", "--watch"]);
-    if (r.kind !== "run") throw new Error("expected run");
-    expect(r.watch).toBe(true);
-  });
-
   it("parses --no-watch (explicit opt-out)", () => {
     const r = parseServeRest(["serve", "--no-watch"]);
     if (r.kind !== "run") throw new Error("expected run");
@@ -186,31 +180,10 @@ describe("parseServeRest", () => {
     expect(r.watch).toBe(true);
   });
 
-  it("--no-watch wins over --watch (last-write semantics)", () => {
-    const r = parseServeRest(["serve", "--watch", "--no-watch"]);
-    if (r.kind !== "run") throw new Error("expected run");
-    expect(r.watch).toBe(false);
-  });
-
   it("parses --debounce <ms>", () => {
     const r = parseServeRest(["serve", "--debounce", "500"]);
     if (r.kind !== "run") throw new Error("expected run");
     expect(r.debounceMs).toBe(500);
-  });
-
-  it("composes --watch + --debounce + --port", () => {
-    const r = parseServeRest([
-      "serve",
-      "--watch",
-      "--debounce",
-      "100",
-      "--port",
-      "9000",
-    ]);
-    if (r.kind !== "run") throw new Error("expected run");
-    expect(r.watch).toBe(true);
-    expect(r.debounceMs).toBe(100);
-    expect(r.port).toBe(9000);
   });
 
   it("rejects --debounce with non-numeric value", () => {

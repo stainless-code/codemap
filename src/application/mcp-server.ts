@@ -57,7 +57,6 @@ import {
   affectedArgsSchema,
   withAnyIndex,
   applyArgsSchema,
-  applyDiffInputArgsSchema,
   applyRowsArgsSchema,
   auditArgsSchema,
   changesArgsSchema,
@@ -69,14 +68,12 @@ import {
   handleVerify,
   dropBaselineArgsSchema,
   handleApply,
-  handleApplyDiffInput,
   handleApplyRows,
   handleAudit,
   handleChanges,
   handleAffected,
   handleContext,
   handleDropBaseline,
-  handleIngestChurn,
   handleIngestCoverage,
   exploreArgsSchema,
   handleExplore,
@@ -94,9 +91,7 @@ import {
   handleSaveBaseline,
   handleShow,
   handleSnippet,
-  handleValidate,
   impactArgsSchema,
-  ingestChurnArgsSchema,
   ingestCoverageArgsSchema,
   listBaselinesArgsSchema,
   queryArgsSchema,
@@ -105,7 +100,6 @@ import {
   saveBaselineArgsSchema,
   showArgsSchema,
   snippetArgsSchema,
-  validateArgsSchema,
 } from "./tool-handlers";
 import type { PreparedToolResult } from "./tool-handlers";
 import {
@@ -207,14 +201,12 @@ export function createMcpServer(opts: ServerOpts): McpServer {
     );
   });
   maybeRegister("context", () => registerContextTool(server));
-  maybeRegister("validate", () => registerValidateTool(server));
   maybeRegister("save_baseline", () => registerSaveBaselineTool(server, opts));
   maybeRegister("list_baselines", () => registerListBaselinesTool(server));
   maybeRegister("drop_baseline", () => registerDropBaselineTool(server));
   maybeRegister("ingest_coverage", () =>
     registerIngestCoverageTool(server, opts),
   );
-  maybeRegister("ingest_churn", () => registerIngestChurnTool(server, opts));
   maybeRegister("show", () => registerShowTool(server, opts));
   maybeRegister("snippet", () => registerSnippetTool(server, opts));
   maybeRegister("impact", () => registerImpactTool(server));
@@ -225,9 +217,6 @@ export function createMcpServer(opts: ServerOpts): McpServer {
   maybeRegister("node", () => registerNodeTool(server, opts));
   maybeRegister("apply", () => registerApplyTool(server, opts));
   maybeRegister("apply_rows", () => registerApplyRowsTool(server, opts));
-  maybeRegister("apply_diff_input", () =>
-    registerApplyDiffInputTool(server, opts),
-  );
   maybeRegister("decision_surface", () =>
     registerDecisionSurfaceTool(server, opts),
   );
@@ -344,18 +333,6 @@ function registerContextTool(server: McpServer): void {
   );
 }
 
-function registerValidateTool(server: McpServer): void {
-  server.registerTool(
-    "validate",
-    withToolAnnotations("validate", {
-      description:
-        "Compare on-disk SHA-256 of indexed files to the indexed `files.content_hash` column. Returns only out-of-sync rows with status `stale` / `missing` / `unindexed` / `rejected` (fresh paths omitted; `rejected` includes optional `reason`: path escapes project root | path escapes via symlink | path resolves outside project root). Output `path` keys are project-relative POSIX paths. Empty `paths` validates every indexed file. Useful for 'codemap doctor' agents that diagnose a stale index before issuing structural queries.",
-      inputSchema: validateArgsSchema,
-    }),
-    async (args) => wrapToolResult(await handleValidate(args)),
-  );
-}
-
 function registerSaveBaselineTool(server: McpServer, opts: ServerOpts): void {
   server.registerTool(
     "save_baseline",
@@ -396,23 +373,6 @@ function registerIngestCoverageTool(server: McpServer, opts: ServerOpts): void {
       wrapToolResult(
         await withAnyIndex("ingest_coverage", () =>
           handleIngestCoverage(args, opts.root),
-        ),
-      ),
-  );
-}
-
-function registerIngestChurnTool(server: McpServer, opts: ServerOpts): void {
-  server.registerTool(
-    "ingest_churn",
-    withToolAnnotations("ingest_churn", {
-      description:
-        "Import precomputed git churn metrics into `file_churn` for non-git repos or CI fixtures. Same JSON envelope as `codemap ingest-churn` (no `--json` flag on MCP — payload is always JSON). Requires a prior index. Rows are preserved as manual churn and fill only paths no derived source covers (a Git/config row is never overridden); re-ingesting updates manual values immediately, and `shadowed` reports preserved rows a derived row currently covers. Rows for paths the index does not list are kept and apply once the path is indexed, and `dropped_paths` reports payload rows path normalization discarded. Enables `churn-complexity`. Args: `path` (required, must resolve inside the project root).",
-      inputSchema: ingestChurnArgsSchema,
-    }),
-    async (args) =>
-      wrapToolResult(
-        await withAnyIndex("ingest_churn", () =>
-          handleIngestChurn(args, opts.root),
         ),
       ),
   );
@@ -486,7 +446,7 @@ function registerImpactTool(server: McpServer): void {
     "impact",
     withToolAnnotations("impact", {
       description:
-        "Walk the dependency / calls / imports graph from <target> and return the blast radius. Replaces composing `WITH RECURSIVE` queries by hand. Args: target (symbol name or file path), direction (up|down|both, default both), via (dependencies|calls|imports|all, default all — symbol targets walk calls; file targets walk dependencies+imports; mismatched explicit choices land in skipped_backends), depth (default 3, 0=unbounded but cycle-detected and limit-capped), limit (default 500), in (file or folder of the definition, when several files define the name; a plain file name is enough when one of them has it; no match is an error that names the files), summary (leaves `matches` out). Homonym symbols without in union per-defining-file call graphs. Result envelope: {target, direction, via, depth_limit, matches: [{depth, direction, edge, kind, name?, file_path, line_start?}], summary: {nodes, max_depth_reached, by_kind, terminated_by: 'depth'|'limit'|'callers_may_be_missing'|'exhausted'}, warning?, possible_calls?}. Only `exhausted` means that no call is left out (a function passed on without a call is no caller). Otherwise read the calls in `possible_calls.places`: codemap can't tell what they call. `line_start` is where the match itself is defined, not where it calls: recipe `find-call-sites` with `params: {callee}` gives the line of each call.",
+        "Walk the dependency / calls / imports graph from <target> and return the blast radius. Replaces composing `WITH RECURSIVE` queries by hand. Args: target (symbol name or file path), direction (up|down|both, default both), via (dependencies|calls|imports|all, default all — symbol targets walk calls; file targets walk dependencies+imports; mismatched explicit choices land in skipped_backends), depth (default 3, 0=unbounded but cycle-detected and limit-capped), limit (default 500), in (file or folder of the definition, when several files define the name; a plain file name is enough when one of them has it; no match is an error that names the files), summary (leaves `matches` out). Homonym symbols without in union per-defining-file call graphs. Result envelope: {target, direction, via, depth_limit, matches: [{depth, direction, edge, kind, name?, file_path, line_start?}], summary: {nodes, max_depth_reached, by_kind, terminated_by: 'depth'|'limit'|'callers_may_be_missing'|'not_everything_checked'|'exhausted'}, warning?, note?, possible_calls?, not_checked?}. Only `exhausted` means that nothing was left out. `callers_may_be_missing`: read the places in `possible_calls`, codemap can't tell what they call. `not_everything_checked`: no such call was found, `not_checked` says what could hide one. `line_start` is where the match itself is defined, not where it calls: recipe `find-call-sites` with `params: {callee}` gives the line of each call.",
       inputSchema: impactArgsSchema,
     }),
     async (args) => wrapToolResult(await handleImpact(args)),
@@ -538,18 +498,6 @@ function registerApplyTool(server: McpServer, opts: ServerOpts): void {
       inputSchema: applyArgsSchema,
     }),
     async (args) => wrapToolResult(await handleApply(args, opts.root)),
-  );
-}
-
-function registerApplyDiffInputTool(server: McpServer, opts: ServerOpts): void {
-  server.registerTool(
-    "apply_diff_input",
-    withToolAnnotations("apply_diff_input", {
-      description:
-        "Apply a unified diff (git-style `-`/`+` hunks) to disk — same row contract and executor as `apply_rows`, but `diff_text` is parsed into diff rows (CLI twin: codemap apply --diff-input). Args: diff_text, dry_run, yes (required for writes), commit_message (optional git commit after clean apply; refused before writing when a touched file has uncommitted changes). No recipe policy gates.",
-      inputSchema: applyDiffInputArgsSchema,
-    }),
-    async (args) => wrapToolResult(await handleApplyDiffInput(args, opts.root)),
   );
 }
 
@@ -718,10 +666,11 @@ export async function runMcpServer(opts: ServerOpts): Promise<void> {
   let watchSession: ManagedWatchSession | undefined;
   if (opts.watch === true) {
     // eslint-disable-next-line no-console -- intentional bootstrap log on stderr
-    console.error("codemap mcp: --watch enabled, booting file watcher...");
+    console.error("codemap mcp: starting the file watcher...");
     watchSession = createManagedWatchSession({
       root: getProjectRoot(),
       excludeDirNames: getExcludeDirNames(),
+      excludeTrackedDirNames: getCodemapConfig().excludeTrackedDirNames,
       include: getCodemapConfig().include,
       recipesWatchPrefix: resolveRecipesWatchPrefix(getProjectRoot()),
       debounceMs: opts.debounceMs ?? DEFAULT_DEBOUNCE_MS,

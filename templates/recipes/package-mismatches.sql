@@ -35,12 +35,26 @@ importers AS MATERIALIZED (
   WHERE package NOT IN (SELECT package_name FROM manifests WHERE package_name IS NOT NULL)
   GROUP BY package, file_path
 ),
-uses(package, file_path, line_number, is_import) AS (
-  SELECT d.package, i.file_path, i.line_number, 1
+-- The first package.json entry that needs each package as a peer.
+needed_as_peer AS MATERIALIZED (
+  SELECT d.declared_in, p.value AS package, MIN(d.package) AS needed_by
+  FROM declared_packages d
+  CROSS JOIN json_each(d.required_peers) p
+  WHERE d.package != p.value
+  GROUP BY d.declared_in, p.value
+),
+unknown_peers AS MATERIALIZED (
+  SELECT declared_in, MIN(package) AS first_package, MAX(package) AS last_package
+  FROM declared_packages
+  WHERE required_peers IS NULL
+  GROUP BY declared_in
+),
+uses(package, file_path, line_number, kind) AS (
+  SELECT d.package, i.file_path, i.line_number, 'import'
   FROM (SELECT DISTINCT package, imported_as FROM declared) d
   JOIN importers i ON i.package = d.imported_as
   UNION ALL
-  SELECT package, file_path, line_number, 0
+  SELECT package, file_path, line_number, iif(is_possible, 'possible mention', 'mention')
   FROM package_mentions
 ),
 -- With one MIN or MAX, SQLite takes the other columns from the same row.
@@ -49,23 +63,26 @@ counted AS MATERIALIZED (
   FROM uses u
   LEFT JOIN declared d
     ON d.package = u.package AND substr(u.file_path, 1, length(d.folder)) = d.folder
-  GROUP BY u.package, u.file_path, u.is_import
+  GROUP BY u.package, u.file_path, u.kind
 ),
 first_uses AS MATERIALIZED (
-  SELECT package, counts_for, is_import, file_path, line_number, COUNT(*) AS files,
+  SELECT package, counts_for, kind, file_path, line_number, COUNT(*) AS files,
     MIN((file_path IS NOT counts_for) || file_path)
   FROM counted
-  GROUP BY package, counts_for, is_import
+  GROUP BY package, counts_for, kind
 ),
 -- How close each use is to the package.json that declares the package.
 places AS (
   SELECT d.declared_in, d.package, d.kinds, d.is_not_installed,
-    c.file_path, c.line_number, c.is_import * c.files AS import_files,
+    c.file_path, c.line_number, iif(c.kind = 'import', c.files, 0) AS import_files,
     CASE
       WHEN c.package IS NULL THEN 'none'
-      WHEN c.counts_for IS NULL THEN iif(c.is_import, '1 undeclared import', '2 mention')
-      WHEN c.counts_for = d.declared_in THEN iif(c.is_import, '0 import', '2 mention')
-      ELSE iif(c.is_import, '3 elsewhere', '4 elsewhere')
+      WHEN c.kind = 'import' AND c.counts_for IS NULL THEN '1 undeclared import'
+      WHEN c.kind = 'import' AND c.counts_for = d.declared_in THEN '0 import'
+      WHEN c.kind = 'import' THEN '4 elsewhere'
+      WHEN c.counts_for != d.declared_in THEN '5 elsewhere'
+      WHEN c.kind = 'mention' THEN '2 mention'
+      ELSE '3 possible mention'
     END AS place
   FROM declared d
   LEFT JOIN first_uses c ON c.package = d.package
@@ -97,29 +114,43 @@ undeclared AS MATERIALIZED (
   WHERE i.package != 'node' AND NOT EXISTS (
     SELECT 1 FROM declared d
     WHERE d.imported_as = i.package
-      AND (d.package = i.package OR i.is_type_only = 1)
+      AND (d.package = i.package OR i.is_type_only = 1 OR i.package = 'bun')
       AND substr(i.file_path, 1, length(d.folder)) = d.folder
   )
 ),
-findings(file_path, package, finding, declared_as, evidence, found_at, import_files, rank) AS (
-  SELECT declared_in, package, 'not imported', kinds,
+explained AS (
+  SELECT c.*, n.needed_by,
     CASE
       WHEN place = '1 undeclared import' THEN 'imported where it is not declared'
       WHEN place = '2 mention' THEN 'named in a script or config file'
-      WHEN place != '3 elsewhere' AND is_not_installed = 1 THEN 'not installed, so its commands are not known'
+      WHEN n.needed_by IS NOT NULL THEN 'required peer of ' || n.needed_by
+      WHEN place = '3 possible mention' THEN 'possible mention'
+      WHEN place != '4 elsewhere' AND is_not_installed = 1 THEN 'not installed, so its commands are not known'
       WHEN place = 'none' THEN 'no mention found'
       ELSE 'used only below another package.json that declares it'
-    END,
-    file_path || ifnull(':' || line_number, ''),
-    ifnull(all_import_files, 0),
+    END AS evidence,
     CASE
-      WHEN place = '1 undeclared import' THEN 4
-      WHEN place = '2 mention' THEN 5
-      WHEN place != '3 elsewhere' AND is_not_installed = 1 THEN 3
+      WHEN place = '1 undeclared import' THEN 5
+      WHEN place = '2 mention' THEN 6
+      WHEN n.needed_by IS NOT NULL THEN 7
+      WHEN place = '3 possible mention' THEN 4
+      WHEN place != '4 elsewhere' AND is_not_installed = 1 THEN 3
       ELSE place != 'none'
-    END
-  FROM closest
+    END AS rank,
+    -- A package can't be a peer of itself.
+    u.first_package != c.package OR u.last_package != c.package AS has_unknown_peers
+  FROM closest c
+  LEFT JOIN needed_as_peer n ON n.declared_in = c.declared_in AND n.package = c.package
+  LEFT JOIN unknown_peers u ON u.declared_in = c.declared_in
   WHERE position = 1 AND place != '0 import'
+),
+findings(file_path, package, finding, declared_as, evidence, found_at, import_files, rank) AS (
+  SELECT declared_in, package, 'not imported', kinds,
+    evidence || iif(rank < 5 AND has_unknown_peers, '; peers not checked', ''),
+    iif(rank = 7, NULL, file_path || ifnull(':' || line_number, '')),
+    ifnull(all_import_files, 0),
+    rank
+  FROM explained
   UNION ALL
   SELECT manifest, package, 'not declared', NULL,
     CASE
@@ -138,6 +169,6 @@ FROM findings f
 CROSS JOIN params p
 WHERE substr(f.file_path, 1, length(p.path_prefix)) = p.path_prefix
   AND (p.finding = '' OR f.finding = p.finding)
-  AND (p.include_known_uses = 1 OR f.rank < 4)
+  AND (p.include_known_uses = 1 OR f.rank < 5)
 ORDER BY f.rank, f.file_path, f.package
 LIMIT (SELECT row_limit FROM params)

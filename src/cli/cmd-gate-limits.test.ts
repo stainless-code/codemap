@@ -231,6 +231,11 @@ it.each<[string, Files, string, Setup?]>([
     { base: { "old.json": "{}", [CONFIG]: '{ "tsconfigPath": "old.json" }' } },
   ],
   [
+    "a gate of the change that can't be valid",
+    { [CONFIG]: config({ name }) },
+    `^Codemap config .*config\\.json: gates\\.0.*\\(gate "${name}"\\): `,
+  ],
+  [
     "a broken recipe of the base",
     {},
     '^Gate "No old names" recipe: .* at \\.codemap.* is empty',

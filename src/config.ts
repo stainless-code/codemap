@@ -10,7 +10,11 @@ import {
   STATE_CONFIG_BASENAMES,
   STATE_DB_NAME,
 } from "./application/state-dir";
-import type { CodemapUserConfig, GateConfig } from "./config-schema";
+import type {
+  CodemapUserConfig,
+  ConfigSource,
+  GateConfig,
+} from "./config-schema";
 import { DEFAULT_MIN_CLONE_TOKENS, NEAREST_TSCONFIG } from "./constants";
 import { canonicalFsPath } from "./path-containment";
 import { isReadableTsconfig } from "./tsconfig";
@@ -18,22 +22,6 @@ import { isReadableTsconfig } from "./tsconfig";
 export type { CodemapUserConfig, GateConfig } from "./config-schema";
 
 const require = createRequire(import.meta.url);
-
-/** Without a config file nobody needs the schema, and zod takes a while to load. */
-export async function validateUserConfig(
-  config: unknown,
-): Promise<CodemapUserConfig> {
-  const { parseCodemapUserConfig } = await import("./config-schema");
-  return parseCodemapUserConfig(config);
-}
-
-async function readJsonFile(filePath: string): Promise<unknown> {
-  if (typeof Bun !== "undefined") {
-    return Bun.file(filePath).json();
-  }
-  const text = await readFile(filePath, "utf-8");
-  return JSON.parse(text) as unknown;
-}
 
 /**
  * Default glob patterns for indexing (relative to project root).
@@ -95,6 +83,12 @@ export const DEFAULT_EXCLUDE_DIR_NAMES = [
   "vendor",
 ] as const;
 
+const EXCLUDE_TRACKED_DIR_NAMES = [
+  "node_modules",
+  ".git",
+  "audit-cache",
+] as const;
+
 /**
  * One config-declared rule pack with defaults filled in. `from` was
  * normalised to `from_glob: "*"` and `message` to `null`.
@@ -145,6 +139,11 @@ export interface ResolvedCodemapConfig {
   readonly include: readonly string[];
   /** Directory **names** (any segment) to skip — either user-supplied or `DEFAULT_EXCLUDE_DIR_NAMES`. */
   readonly excludeDirNames: ReadonlySet<string>;
+  /**
+   * The names that also leave out files Git tracks: all user-supplied ones, by
+   * default only `node_modules`, `.git` and `audit-cache`.
+   */
+  readonly excludeTrackedDirNames: ReadonlySet<string>;
   readonly skipBundledFiles: boolean;
   /** Absolute path of one tsconfig for all files, `"auto"` for the nearest one of each file, or `null` for no aliases. */
   readonly tsconfigPath: string | null;
@@ -281,9 +280,10 @@ export function resolveCodemapConfig(
       ? expandFolderPatterns(user.include, absRoot)
       : [...DEFAULT_INCLUDE_PATTERNS];
   const excludeDirNames = new Set<string>(
-    user?.excludeDirNames !== undefined
-      ? user.excludeDirNames
-      : DEFAULT_EXCLUDE_DIR_NAMES,
+    user?.excludeDirNames ?? DEFAULT_EXCLUDE_DIR_NAMES,
+  );
+  const excludeTrackedDirNames = new Set<string>(
+    user?.excludeDirNames ?? EXCLUDE_TRACKED_DIR_NAMES,
   );
   let tsconfigPath: string | null;
   if (user?.tsconfigPath === null) {
@@ -383,6 +383,7 @@ export function resolveCodemapConfig(
     ephemeral,
     include,
     excludeDirNames,
+    excludeTrackedDirNames,
     skipBundledFiles: user?.skipBundledFiles !== false,
     tsconfigPath,
     fts5,
@@ -480,13 +481,13 @@ export function findConfigFile({
 export async function loadUserConfig(
   root: string,
   configFile?: string,
-  opts: { stateDir?: string | undefined } = {},
+  opts: { stateDir?: string | undefined; baseCommit?: string | undefined } = {},
 ): Promise<CodemapUserConfig | undefined> {
   const file = findConfigFile({
     stateDir: opts.stateDir ?? resolveStateDir({ root }),
     configFile,
   });
-  return file === undefined ? undefined : loadConfigFile(file);
+  return file === undefined ? undefined : loadConfigFile(file, opts.baseCommit);
 }
 
 export function fileVersion(file: string): string {
@@ -494,29 +495,50 @@ export function fileVersion(file: string): string {
   return `${ctimeMs}-${size}`;
 }
 
-export async function loadConfigFile(file: string): Promise<CodemapUserConfig> {
-  if (file.endsWith(".json"))
-    return validateUserConfig(await readJsonFile(file));
+export async function loadConfigFile(
+  file: string,
+  baseCommit?: string,
+): Promise<CodemapUserConfig> {
+  return checkConfig({ file, baseCommit }, await readConfigFile(file));
+}
+
+async function readConfigFile(file: string): Promise<unknown> {
+  if (file.endsWith(".json")) {
+    return parseJsonConfig(file, await readFile(file, "utf8"));
+  }
   // External: Bun before 1.5 ignores the version in the URL, and every runtime
   // keeps a CommonJS module that way. The key isn't always the real path
   // (`/var` on macOS, `RUNNER~1` on Windows), so the resolver names it.
   delete require.cache[require.resolve(file)];
   const url = `${pathToFileURL(file).href}?${fileVersion(file)}`;
   const { default: exported } = await import(url);
-  return validateExportedConfig(
-    file,
-    typeof exported === "function" ? await exported() : exported,
-  );
+  return typeof exported === "function" ? await exported() : exported;
 }
 
-export function validateExportedConfig(
-  file: string,
-  config: unknown,
-): Promise<CodemapUserConfig> {
-  if (typeof config !== "object" || config === null || Array.isArray(config)) {
-    throw new TypeError(
-      `Codemap config: ${file} has no default export. Add one, for example: export default { include: ["src/**/*.ts"] };`,
+export function parseJsonConfig(file: string, text: string): unknown {
+  try {
+    return JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new SyntaxError(
+      `Codemap config ${file} isn't plain JSON, where comments aren't allowed: ${reason}`,
+      { cause: error },
     );
   }
-  return validateUserConfig(config);
+}
+
+/** Without a config file nobody needs the schema, and zod takes a while to load. */
+export async function checkConfig(
+  source: ConfigSource & { file: string },
+  config: unknown,
+): Promise<CodemapUserConfig> {
+  const isObject =
+    typeof config === "object" && config !== null && !Array.isArray(config);
+  if (!isObject && !source.file.endsWith(".json")) {
+    throw new TypeError(
+      `Codemap config: ${source.file} has no default export. Add one, for example: export default { include: ["src/**/*.ts"] };`,
+    );
+  }
+  const { parseConfigFrom } = await import("./config-schema");
+  return parseConfigFrom(source, config);
 }

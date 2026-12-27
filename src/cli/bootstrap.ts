@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 
 import { CHANGE_FACTS } from "../application/change-facts-name";
-import { RENAMED_COMMANDS, renamedMessage } from "../renames";
+import { RENAMED_COMMANDS, removedMessage, renamedMessage } from "../renames";
 import { CODEMAP_VERSION } from "../version";
 
 /**
@@ -28,9 +28,6 @@ Outcome aliases (thin wrappers around \`query --recipe <id>\`; pass-through flag
   codemap most-imported     # query --recipe fan-in
   codemap least-covered     # query --recipe exports-by-coverage
 
-Validate (compare on-disk SHA-256 to indexed hash):
-  codemap validate [--json] [paths...]
-
 Context (project snapshot envelope for any agent):
   codemap context [--compact] [--for "<intent>"] [--include-snippets]
 
@@ -56,7 +53,7 @@ PR comment renderer (audit/SARIF → markdown summary):
   codemap pr-comment <file> [--shape audit|sarif] [--json]   # - for stdin
 
 MCP server (Model Context Protocol — for agent hosts):
-  codemap mcp                                        # stdio JSON-RPC (25 tools; watcher default-ON)
+  codemap mcp                                        # stdio JSON-RPC (22 tools; watcher default-ON)
   # CLI parity: query batch, trace, explore, node, file, schema, symbols, context --include-snippets
 
 HTTP server (for non-MCP consumers — CI scripts, curl, IDE plugins):
@@ -66,6 +63,9 @@ Watch mode (long-running; keeps .codemap/index.db fresh on file edits):
   codemap watch [--debounce 250] [--quiet]
   codemap mcp · codemap serve                        # transport + watcher (default-ON since 2026-05)
   codemap mcp --no-watch · CODEMAP_WATCH=0           # opt out for one-shot calls
+
+Text search (every place in the real files, with the function around it):
+  codemap search <text>... [--regex] [-i] [-w] [--in <path>] [--only code|tests|other] [-C <N>] [--limit <N>] [--json]
 
 Targeted reads (precise lookup by symbol name):
   codemap show <name> [--kind <k>] [--in <path>] [--json]      # metadata: file:line + signature
@@ -87,15 +87,12 @@ Affected tests (reverse dep walk → test files to run):
 
 Apply (substrate-shaped fix executor; diff-json row contract):
   codemap apply <recipe-id> [--params k=v[,k=v]] [--dry-run] [--yes] [--json]
-  codemap apply --rows -|<file.json>   codemap apply --diff-input <file>
+  codemap apply --rows -|<file.json>
   codemap rename <old> <new> [--define-in <file_path> [--define-line <n>]] [--in-file <prefix>] [--kind <k>] [apply flags...]   # or: rename --params old=…,new=… — alias → apply rename-preview
   (see codemap apply --help for --force, --until-empty, --commit; codemap rename --help)
 
 Coverage ingest (Istanbul JSON or LCOV from any test runner):
   codemap ingest-coverage <path> [--json]      # path = file or dir; format auto-detected
-
-Churn ingest (precomputed file_churn JSON for non-git repos or fixtures):
-  codemap ingest-churn <path> [--json]
 
 Other:
   codemap unlock [--force]     Remove stale cross-process index lock
@@ -153,7 +150,6 @@ export function validateIndexModeArgs(rest: string[]): void {
     process.exit(1);
   }
   if (rest[0] === "query") return;
-  if (rest[0] === "validate") return;
   if (rest[0] === "context") return;
   if (rest[0] === "audit") return;
   if (rest[0] === "verify") return;
@@ -161,6 +157,7 @@ export function validateIndexModeArgs(rest: string[]): void {
   if (rest[0] === "mcp") return;
   if (rest[0] === "serve") return;
   if (rest[0] === "watch") return;
+  if (rest[0] === "search") return;
   if (rest[0] === "show") return;
   if (rest[0] === "snippet") return;
   if (rest[0] === "impact") return;
@@ -168,7 +165,6 @@ export function validateIndexModeArgs(rest: string[]): void {
   if (rest[0] === CHANGE_FACTS) return;
   if (rest[0] === "apply") return;
   if (rest[0] === "ingest-coverage") return;
-  if (rest[0] === "ingest-churn") return;
   if (rest[0] === "pr-comment") return;
   if (rest[0] === "trace") return;
   if (rest[0] === "explore") return;
@@ -224,7 +220,7 @@ export function validateIndexModeArgs(rest: string[]): void {
       process.exit(1);
     }
     console.error(
-      `codemap: ${renamedMessage(RENAMED_COMMANDS, a) ?? `unexpected argument "${a}"`}`,
+      `codemap: ${renamedMessage(RENAMED_COMMANDS, a) ?? removedMessage(a) ?? `unexpected argument "${a}"`}`,
     );
     console.error("Run codemap --help for usage.");
     process.exit(1);
@@ -243,6 +239,10 @@ export function parseBootstrapArgs(argv: string[]) {
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === "--") {
+      rest.push(...argv.slice(i));
+      break;
+    }
     if (a === "--root" && argv[i + 1]) {
       root = resolve(argv[++i]);
       continue;

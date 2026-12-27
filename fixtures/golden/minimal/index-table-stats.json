@@ -1,6 +1,6 @@
 [
   {
-    "files": 70,
+    "files": 71,
     "symbols": 187,
     "imports": 36,
     "exports": 93,
@@ -31,7 +31,7 @@
     "jsx_attributes": 10,
     "boundary_rules": 1,
     "suppressions": 1,
-    "file_churn": 70,
+    "file_churn": 71,
     "parse_errors": 0
   }
 ]

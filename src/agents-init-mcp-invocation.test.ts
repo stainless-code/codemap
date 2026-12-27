@@ -119,7 +119,7 @@ describe("agents init --mcp-invocation (real CLI)", () => {
       expect(servers.foreign).toBeDefined();
       expect(servers.codemap).toEqual({
         command: "codemap",
-        args: ["mcp", "--watch"],
+        args: ["mcp"],
       });
 
       expect(globalRun.stdout).not.toContain("no codemap on PATH");

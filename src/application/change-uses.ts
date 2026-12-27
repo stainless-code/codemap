@@ -3,12 +3,10 @@ import type { CodemapDatabase } from "../db";
 import type { ComparedSide, Declaration } from "./change-declarations";
 import { compareText } from "./change-files";
 import { createClassMembers } from "./class-members";
-import {
-  findModuleObjectUses,
-  NOT_IMPORT_OR_EXPORT_SQL,
-} from "./module-object-uses";
+import { findModuleObjectUses } from "./module-object-uses";
 import type { Use } from "./module-object-uses";
 import { CALLS_ON_UNKNOWN_CLASS_SQL } from "./possible-calls";
+import { NOT_IMPORT_OR_EXPORT_SQL } from "./reference-sql";
 
 type UsedDeclaration = Pick<
   Declaration,
@@ -29,6 +27,7 @@ export interface Uses {
 
 export interface FoundUses {
   uses: Uses;
+  used_directly_in: Set<string>;
   possible_uses: CallPlace[];
 }
 
@@ -82,6 +81,7 @@ export function readUses<T extends UsedDeclaration>(
           ...new Set(bases.map((base) => `${base.parent_name}.${base.name}`)),
         ],
       },
+      used_directly_in: new Set(),
       possible_uses: [],
     });
   }
@@ -102,7 +102,15 @@ export function readUses<T extends UsedDeclaration>(
       return true;
     });
   for (const use of rows) {
-    const { file_path, line_start } = use;
+    const { symbol_id, file_path, line_start } = use;
+    for (const declaration of usedAs.get(symbol_id)!) {
+      if (
+        declaration.ids.includes(symbol_id) &&
+        !isInside(declaration, file_path, line_start)
+      ) {
+        found.get(declaration)!.used_directly_in.add(file_path);
+      }
+    }
     for (const declaration of firstInFile(use)) {
       const { places, test_files } = found.get(declaration)!.uses;
       if (testFiles.has(file_path)) test_files.push(file_path);

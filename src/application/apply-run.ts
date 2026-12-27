@@ -16,7 +16,6 @@ import {
   getCodemapConfig,
   getDatabasePath,
 } from "../runtime";
-import { parseUnifiedDiffToRows } from "./apply-diff-input";
 import { applyDiffPayload } from "./apply-engine";
 import type {
   ApplyDiffPayloadOpts,
@@ -261,8 +260,6 @@ export interface ApplyFromRowsOpts {
   rows: Record<string, unknown>[];
   dryRun: boolean;
   commitMessage?: string;
-  commitExcludeFiles?: ReadonlySet<string>;
-  commitDryRun?: boolean;
 }
 
 export async function runApplyFromRows(
@@ -275,11 +272,7 @@ export async function runApplyFromRows(
   const beforeWrite =
     opts.commitMessage === undefined
       ? undefined
-      : commitBeforeWrite(
-          opts.projectRoot,
-          opts.commitDryRun ?? opts.dryRun,
-          opts.commitExcludeFiles,
-        );
+      : commitBeforeWrite(opts.projectRoot, opts.dryRun);
   const databasePath = getDatabasePath();
   if (databasePath !== ":memory:" && !existsSync(databasePath)) {
     return { payload: applyDiffPayload({ ...opts, beforeWrite }) };
@@ -319,32 +312,6 @@ function applyWithIndex(
         : opts,
     ),
   };
-}
-
-export async function runApplyFromDiffText(opts: {
-  projectRoot: string;
-  diffText: string;
-  dryRun: boolean;
-  commitMessage?: string;
-  commitExcludeFiles?: ReadonlySet<string>;
-  commitDryRun?: boolean;
-}): Promise<ApplyRunResult> {
-  let rows: ReturnType<typeof parseUnifiedDiffToRows>;
-  try {
-    rows = parseUnifiedDiffToRows(opts.diffText, opts.projectRoot);
-  } catch (error) {
-    throw new ApplyRunError(
-      error instanceof Error ? error.message : String(error),
-    );
-  }
-  return runApplyFromRows({
-    projectRoot: opts.projectRoot,
-    rows,
-    dryRun: opts.dryRun,
-    commitMessage: opts.commitMessage,
-    commitExcludeFiles: opts.commitExcludeFiles,
-    commitDryRun: opts.commitDryRun,
-  });
 }
 
 function mergeApplyFiles(

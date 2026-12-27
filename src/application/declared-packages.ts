@@ -1,9 +1,11 @@
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, posix } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { indexedFileLookup, insertPackageMentions } from "../db";
 import type { CodemapDatabase, PackageMention } from "../db";
 import { DEPENDENCY_FIELDS } from "../own-packages";
+import { createPackageReader } from "./installed-packages";
+import type { PackageReader } from "./installed-packages";
 import { insertPackageEntries } from "./package-entries";
 import {
   createManifestReader,
@@ -18,7 +20,7 @@ import {
   namesInManifest,
   shortNameOf,
 } from "./package-mentions";
-import type { FirstLineByName, SoughtNames } from "./package-mentions";
+import type { FoundNames, SoughtNames } from "./package-mentions";
 
 export function persistPackages(
   db: CodemapDatabase,
@@ -46,6 +48,7 @@ export function persistPackages(
     (path) => !known.has(path) || !indexed.has(path),
   );
 
+  const ownNamesBefore = readOwnNames(db, changedManifests);
   db.transaction(() => {
     for (const path of filesMoved
       ? [...indexed].filter(isManifest)
@@ -56,11 +59,18 @@ export function persistPackages(
     }
 
     const namesBefore = readNames(db);
-    const commandsOf = createCommandReader(root);
+    const factsOf = createPackageReader(db, root, read);
+    refreshPackageFacts(
+      db,
+      factsOf,
+      haveManifestsMoved
+        ? undefined
+        : [...ownNamesBefore, ...readOwnNames(db, changedManifests)],
+    );
     for (const path of changedManifests) {
       db.run("DELETE FROM declared_packages WHERE declared_in = ?", [path]);
       const manifest = indexed.has(path) ? read(path) : undefined;
-      if (manifest) insertDeclaredPackages(db, manifest, commandsOf);
+      if (manifest) insertDeclaredPackages(db, manifest, factsOf);
     }
 
     const names = readNames(db);
@@ -81,26 +91,14 @@ export function persistPackages(
   })();
 }
 
-export function refreshInstalledCommands(
+export function refreshInstalledPackages(
   db: CodemapDatabase,
   root: string,
 ): void {
   const namesBefore = readNames(db);
-  const commandsOf = createCommandReader(root);
-  const rows = db
-    .query<{ declared_in: string; package: string; commands: string | null }>(
-      "SELECT DISTINCT declared_in, package, commands FROM declared_packages",
-    )
-    .all();
+  const read = createManifestReader(root);
   db.transaction(() => {
-    for (const row of rows) {
-      const commands = commandsOf(row.declared_in, row.package);
-      if (commands === row.commands) continue;
-      db.run(
-        "UPDATE declared_packages SET commands = ? WHERE declared_in = ? AND package = ?",
-        [commands, row.declared_in, row.package],
-      );
-    }
+    refreshPackageFacts(db, createPackageReader(db, root, read));
     const names = readNames(db);
     if (!haveDeclaredPackagesOtherNames(namesBefore, names)) return;
     const indexed = readPaths(db, "SELECT path FROM files");
@@ -111,12 +109,56 @@ export function refreshInstalledCommands(
       root,
       [...indexed].filter((path) => isConfigFile(path, isIndexed)),
       names,
-      createManifestReader(root),
+      read,
     );
   })();
 }
 
-type NamesByPackage = ReadonlyMap<string, ReadonlySet<string>>;
+function readOwnNames(
+  db: CodemapDatabase,
+  manifests: readonly string[],
+): string[] {
+  return db
+    .query<{ name: string }>(
+      `SELECT package_name AS name FROM package_entries
+       WHERE kind = 'package' AND package_name IS NOT NULL
+         AND declared_in IN (SELECT value FROM json_each(?))`,
+    )
+    .all(JSON.stringify(manifests))
+    .map(({ name }) => name);
+}
+
+function refreshPackageFacts(
+  db: CodemapDatabase,
+  factsOf: PackageReader,
+  onlyNames?: readonly string[],
+): void {
+  const rows = db
+    .query<{
+      declared_in: string;
+      package: string;
+      commands: string | null;
+      required_peers: string | null;
+    }>(
+      `SELECT DISTINCT declared_in, package, commands, required_peers
+       FROM declared_packages
+       ${onlyNames === undefined ? "" : "WHERE package IN (SELECT value FROM json_each(?))"}`,
+    )
+    .all(...(onlyNames === undefined ? [] : [JSON.stringify(onlyNames)]));
+  for (const row of rows) {
+    const { commands, required_peers } = factsOf(row.declared_in, row.package);
+    if (commands === row.commands && required_peers === row.required_peers) {
+      continue;
+    }
+    db.run(
+      "UPDATE declared_packages SET commands = ?, required_peers = ? WHERE declared_in = ? AND package = ?",
+      [commands, required_peers, row.declared_in, row.package],
+    );
+  }
+}
+
+type CanBeRun = boolean;
+type NamesByPackage = ReadonlyMap<string, ReadonlyMap<string, CanBeRun>>;
 
 function readNames(db: CodemapDatabase): NamesByPackage {
   const rows = db
@@ -129,16 +171,21 @@ function readNames(db: CodemapDatabase): NamesByPackage {
       "SELECT package, imported_as, short_name, commands FROM declared_packages",
     )
     .all();
-  const namesOf = new Map<string, Set<string>>();
+  const namesOf = new Map<string, Map<string, CanBeRun>>();
   for (const row of rows) {
     let names = namesOf.get(row.package);
     if (names === undefined) {
-      names = new Set([row.package, row.imported_as]);
-      if (row.short_name !== null) names.add(row.short_name);
+      names = new Map([
+        [row.imported_as, false],
+        [row.package, false],
+      ]);
+      if (row.short_name !== null) names.set(row.short_name, false);
       namesOf.set(row.package, names);
     }
+    const canBeRunByItsName = row.commands !== "[]";
+    if (canBeRunByItsName) names.set(row.package, true);
     for (const command of JSON.parse(row.commands ?? "[]") as string[]) {
-      names.add(command);
+      names.set(command, true);
     }
   }
   return namesOf;
@@ -151,7 +198,8 @@ function haveDeclaredPackagesOtherNames(
   return [...now].some(([name, names]) => {
     const old = before.get(name);
     return (
-      old?.size !== names.size || [...names].some((word) => !old.has(word))
+      old?.size !== names.size ||
+      [...names].some(([word, canBeRun]) => old.get(word) !== canBeRun)
     );
   });
 }
@@ -163,21 +211,25 @@ function insertMentions(
   namesByPackage: NamesByPackage,
   read: ManifestReader,
 ): void {
-  const packagesOf = new Map<string, string[]>();
+  const packagesOf = new Map<string, { name: string; canBeRun: CanBeRun }[]>();
   for (const [name, names] of namesByPackage) {
-    for (const word of names) {
+    for (const [word, canBeRun] of names) {
       const packages = packagesOf.get(word);
-      if (packages) packages.push(name);
-      else packagesOf.set(word, [name]);
+      if (packages) packages.push({ name, canBeRun });
+      else packagesOf.set(word, [{ name, canBeRun }]);
     }
   }
   const sought = new Set(packagesOf.keys());
   for (const path of configs) {
     const mentions = new Map<string, PackageMention>();
-    for (const [word, line] of namesIn(root, path, read, sought)) {
-      for (const name of packagesOf.get(word)!) {
-        if (!mentions.has(name)) {
-          mentions.set(name, { package: name, line, word });
+    for (const [word, { line, stands }] of namesIn(root, path, read, sought)) {
+      for (const { name, canBeRun } of packagesOf.get(word)!) {
+        const isPossible =
+          stands === "in other text" ||
+          (stands === "as a command" && !canBeRun);
+        const known = mentions.get(name);
+        if (known === undefined || (known.isPossible && !isPossible)) {
+          mentions.set(name, { package: name, line, word, isPossible });
         }
       }
     }
@@ -195,7 +247,7 @@ function namesIn(
   path: string,
   read: ManifestReader,
   sought: SoughtNames,
-): FirstLineByName {
+): FoundNames {
   if (isManifest(path)) {
     const manifest = read(path);
     return manifest ? namesInManifest(manifest, sought) : new Map();
@@ -213,15 +265,16 @@ function namesIn(
 function insertDeclaredPackages(
   db: CodemapDatabase,
   { path, fields }: Manifest,
-  commandsOf: CommandReader,
+  factsOf: PackageReader,
 ): void {
   for (const kind of DEPENDENCY_FIELDS) {
     const declared = fields[kind];
     if (!isRecord(declared)) continue;
     for (const [name, version] of Object.entries(declared)) {
       if (typeof version !== "string") continue;
+      const { commands, required_peers } = factsOf(path, name);
       db.run(
-        "INSERT INTO declared_packages (declared_in, package, kind, version, imported_as, short_name, commands) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO declared_packages (declared_in, package, kind, version, imported_as, short_name, commands, required_peers) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         [
           path,
           name,
@@ -229,7 +282,8 @@ function insertDeclaredPackages(
           withoutUrlDetails(version),
           importedName(name),
           shortNameOf(name),
-          commandsOf(path, name),
+          commands,
+          required_peers,
         ],
       );
     }
@@ -239,55 +293,4 @@ function insertDeclaredPackages(
 /** `git+https://user:token@host/x#main` becomes `git+https://host`. */
 function withoutUrlDetails(version: string): string {
   return version.replace(/(?<=:\/\/)(?:[^/]*@)?([\w.-]*).*/s, "$1");
-}
-
-type JsonList = string;
-type CommandReader = (manifest: string, name: string) => JsonList | null;
-
-function createCommandReader(root: string): CommandReader {
-  const installFolders = new Map<string, string[]>();
-  const known = new Map<string, string | null>();
-
-  function installFoldersAbove(folder: string): string[] {
-    let folders = installFolders.get(folder);
-    if (folders === undefined) {
-      const own = join(folder, "node_modules");
-      const parent = dirname(folder);
-      folders = [
-        ...(existsSync(own) ? [own] : []),
-        ...(parent === folder ? [] : installFoldersAbove(parent)),
-      ];
-      installFolders.set(folder, folders);
-    }
-    return folders;
-  }
-
-  return (manifest, name) => {
-    for (const folder of installFoldersAbove(join(root, dirname(manifest)))) {
-      const file = join(folder, name, "package.json");
-      let commands = known.get(file);
-      if (commands === undefined) {
-        commands = readCommands(file, name);
-        known.set(file, commands);
-      }
-      if (commands !== null) return commands;
-    }
-    return null;
-  };
-}
-
-function readCommands(file: string, name: string): string | null {
-  if (!existsSync(file)) return null;
-  let manifest: unknown;
-  try {
-    manifest = JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-  const bin = isRecord(manifest) ? manifest.bin : undefined;
-  const commands =
-    typeof bin === "string"
-      ? [posix.basename(name)]
-      : Object.keys(isRecord(bin) ? bin : {});
-  return JSON.stringify(commands.sort());
 }

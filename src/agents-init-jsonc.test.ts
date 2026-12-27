@@ -606,7 +606,7 @@ describe("agents init MCP JSON prove-it (300 seeded files)", () => {
           oursLines = [
             `${u}${u}"codemap": {`,
             `${u}${u}${u}"command": "npx",`,
-            `${u}${u}${u}"args": ["codemap", "mcp", "--watch"]`,
+            `${u}${u}${u}"args": ["codemap", "mcp"]`,
             `${u}${u}}`,
           ];
           blocks.push(oursLines);
@@ -721,7 +721,7 @@ describe("agents init MCP JSON prove-it (300 seeded files)", () => {
 });
 
 describe("entryIsCodemapWritten (exact written forms only)", () => {
-  const tail = ["mcp", "--watch"];
+  const tail = ["mcp"];
   const cases: { name: string; entry: unknown; ours: boolean }[] = [
     {
       name: "bare codemap",
@@ -820,7 +820,7 @@ describe("entryIsCodemapWritten (exact written forms only)", () => {
       ours: true,
     },
     {
-      name: "amazonq extra keys (non-Amazon host)",
+      name: "keys that codemap never writes",
       entry: {
         command: "npx",
         args: ["codemap", ...tail],
@@ -867,9 +867,17 @@ describe("entryIsCodemapWritten (exact written forms only)", () => {
       ours: false,
     },
     {
-      name: "missing --watch",
-      entry: { command: "codemap", args: ["mcp"] },
-      ours: false,
+      name: "with --watch, as written until 0.15",
+      entry: { command: "npx", args: ["codemap", "mcp", "--watch"] },
+      ours: true,
+    },
+    {
+      name: "with --watch and the workspace, as written until 0.15",
+      entry: {
+        command: "npx",
+        args: ["codemap", "mcp", "--watch", "--root", "${workspaceFolder}"],
+      },
+      ours: true,
     },
     {
       name: "not mcp",
@@ -918,57 +926,21 @@ describe("entryIsCodemapWritten (exact written forms only)", () => {
     });
   }
 
-  it("amazonQExtras: codemap's own extra values are ours, the user's are not", () => {
-    const base = {
-      command: "npx",
-      args: ["codemap", "mcp", "--watch"],
-      transportType: "stdio",
-      disabled: false,
-      timeout: 60,
-    };
-    expect(entryIsCodemapWritten(base, { amazonQExtras: true })).toBe(true);
-    expect(
-      entryIsCodemapWritten(
-        { ...base, disabled: true },
-        { amazonQExtras: true },
-      ),
-    ).toBe(false);
-    expect(
-      entryIsCodemapWritten({ ...base, timeout: 120 }, { amazonQExtras: true }),
-    ).toBe(false);
-    expect(
-      entryIsCodemapWritten(
-        { ...base, transportType: "http" },
-        { amazonQExtras: true },
-      ),
-    ).toBe(false);
-    expect(
-      entryIsCodemapWritten(
-        {
-          command: "npx",
-          args: ["codemap", "mcp", "--watch"],
-          disabled: true,
-        },
-        { amazonQExtras: true },
-      ),
-    ).toBe(false);
-  });
-
   it("runner paths and tag specs are the user's, kept without force", () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-jsonc-runners-"));
     try {
       const entries = [
         {
           command: "node",
-          args: ["./tools/x.js", "mcp", "--watch"],
+          args: ["./tools/x.js", "mcp"],
         },
         {
           command: "node_modules/.bin/codemap",
-          args: ["mcp", "--watch"],
+          args: ["mcp"],
         },
         {
           command: "npx",
-          args: ["@stainless-code/codemap", "mcp", "--watch"],
+          args: ["@stainless-code/codemap", "mcp"],
         },
       ];
       for (const entry of entries) {
@@ -978,7 +950,7 @@ describe("entryIsCodemapWritten (exact written forms only)", () => {
         const kept = upsertMcpServersFile({
           path,
           label: "mcp.json",
-          entry: { command: "npx", args: ["codemap", "mcp", "--watch"] },
+          entry: { command: "npx", args: ["codemap", "mcp"] },
           force: false,
           boundaryRoot: dir,
         });
@@ -1000,7 +972,7 @@ describe("entryIsCodemapWritten (exact written forms only)", () => {
       const kept = upsertMcpServersFile({
         path,
         label: "mcp.json",
-        entry: { command: "npx", args: ["codemap", "mcp", "--watch"] },
+        entry: { command: "npx", args: ["codemap", "mcp"] },
         force: false,
         boundaryRoot: dir,
       });
@@ -1009,7 +981,7 @@ describe("entryIsCodemapWritten (exact written forms only)", () => {
       const replaced = upsertMcpServersFile({
         path,
         label: "mcp.json",
-        entry: { command: "npx", args: ["codemap", "mcp", "--watch"] },
+        entry: { command: "npx", args: ["codemap", "mcp"] },
         force: true,
         boundaryRoot: dir,
       });
@@ -1034,9 +1006,9 @@ describe("duplicate members and indent detection", () => {
 });
 
 describe("insert keeps a same-line trailing comment with its member", () => {
-  const entry = { command: "codemap", args: ["mcp", "--watch"] };
+  const entry = { command: "codemap", args: ["mcp"] };
   const renderedMember =
-    '    "codemap": {\n      "command": "codemap",\n      "args": [\n        "mcp",\n        "--watch"\n      ]\n    }';
+    '    "codemap": {\n      "command": "codemap",\n      "args": [\n        "mcp"\n      ]\n    }';
 
   it("comma before a line comment", () => {
     const input =

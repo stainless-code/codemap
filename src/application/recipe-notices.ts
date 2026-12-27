@@ -20,7 +20,7 @@ import { isListLimit } from "./recipe-params";
 import type { RecipeParam } from "./recipes-loader";
 import { checkRenameRecipe } from "./rename-recipe";
 import { topSpecifiers } from "./resolution-coverage";
-import { findUnreadFiles, UNREAD_KINDS } from "./unread-files";
+import { findUnreadFiles, unreadFilesNotice } from "./unread-files";
 
 const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
   "unimported-exports",
@@ -179,21 +179,6 @@ function oldIgnoreCommentsNotice(
   if (first === undefined) return undefined;
   const others = files.length > 1 ? ` and ${files.length - 1} more` : "";
   return `Ignore comments with the old name "${old}" have no effect. Write "${recipeId}" in ${first.file_path}${others}.`;
-}
-
-function unreadFilesNotice(
-  files: readonly string[],
-  effect: string,
-): string | undefined {
-  const counts = UNREAD_KINDS.flatMap((kind) => {
-    const n = files.filter((path) => path.endsWith(`.${kind}`)).length;
-    return n === 0
-      ? []
-      : [`${n.toLocaleString("en-US")} .${kind} ${n === 1 ? "file" : "files"}`];
-  });
-  if (counts.length === 0) return undefined;
-  const verb = files.length === 1 ? "isn't" : "aren't";
-  return `This list is unsafe: ${new Intl.ListFormat("en-GB").format(counts)} ${verb} read, ${effect}.`;
 }
 
 export function cutNotice(

@@ -46,7 +46,7 @@ function numbersThatCanBeMissing() {
       name: "file_churn",
       fill: (value) =>
         `INSERT OR REPLACE INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, computed_at, source)
-         SELECT path, ${value}, ${value}, ${value}, ${value}, '', 'manual' FROM files`,
+         SELECT path, ${value}, ${value}, ${value}, ${value}, '', 'config' FROM files`,
       remove: "DELETE FROM file_churn",
       hasNames: false,
     },

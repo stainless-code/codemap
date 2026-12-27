@@ -28,7 +28,6 @@ Same schema and CLI; implementation differs by runtime. Details: [architecture.m
 | SQLite        | **`bun:sqlite`** (`sqlite-db.ts`) | **`better-sqlite3`**                          |
 | Workers       | **`Worker`** → `parse-worker.ts`  | **`worker_threads`** → `parse-worker-node.ts` |
 | Include globs | **`tinyglobby`** (`glob-sync.ts`) | **`tinyglobby`** (`glob-sync.ts`)             |
-| JSON config   | **`Bun.file(…).json()`**          | **`readFile` + `JSON.parse`** (`config.ts`)   |
 
 **`db.ts`** does not import **`bun:sqlite`**. Upstream API: [Bun SQLite](https://bun.com/docs/api/sqlite). No **`bun build --compile`** shipping — see [§ Standalone archives](#standalone-archives).
 
@@ -80,4 +79,4 @@ Pending **`.changeset/*.md`** files are turned into **`CHANGELOG.md`** entries a
 
 - [architecture.md](./architecture.md) — schema, layering, API, user config.
 - [agents.md](./agents.md) — **`templates/agents`**, **`codemap agents init`** (CLI flags and file behavior documented there), published **`files`** surface above.
-- [benchmark.md](./benchmark.md) — external roots, **`CODEMAP_ROOT`**, benchmark script.
+- [benchmark.md](./benchmark.md) — external roots, **`CODEMAP_ROOT`**, time and memory.

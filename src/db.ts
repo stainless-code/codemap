@@ -13,7 +13,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 46;
+export const SCHEMA_VERSION = 47;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -123,16 +123,16 @@ export function closeDb(db: CodemapDatabase, opts?: { readonly?: boolean }) {
   }
 }
 
-const CREATE_FILE_CHURN_INGEST = `CREATE TABLE IF NOT EXISTS file_churn_ingest (
-      file_path        TEXT PRIMARY KEY,
-      commit_count     INTEGER NOT NULL,
-      weighted_commits REAL NOT NULL,
-      lines_added      INTEGER,
-      lines_removed    INTEGER,
-      last_commit_at   TEXT,
-      churn_trend      TEXT,
-      computed_at      TEXT NOT NULL
-    ) STRICT;`;
+export const TEST_PATH_GLOBS = [
+  "*/__tests__/*",
+  "*/__mocks__/*",
+  "*/test/*",
+  "*/tests/*",
+  "*.test.*",
+  "*.test-d.*",
+  "*.spec.*",
+  "*.e2e.*",
+] as const;
 
 export function createTables(db: CodemapDatabase) {
   db.run(`
@@ -213,7 +213,7 @@ export function createTables(db: CodemapDatabase) {
       last_commit_at TEXT,
       churn_trend TEXT,
       computed_at TEXT NOT NULL,
-      source TEXT NOT NULL CHECK (source IN ('git', 'config', 'manual')),
+      source TEXT NOT NULL CHECK (source IN ('git', 'config')),
       commit_days TEXT
     ) STRICT;
 
@@ -594,8 +594,6 @@ export function createTables(db: CodemapDatabase) {
       PRIMARY KEY (file_path, name, line_start)
     ) STRICT, WITHOUT ROWID;
 
-    ${CREATE_FILE_CHURN_INGEST}
-
     CREATE TABLE IF NOT EXISTS recipe_recency (
       recipe_id   TEXT PRIMARY KEY,
       last_run_at INTEGER NOT NULL,
@@ -668,6 +666,7 @@ export function createTables(db: CodemapDatabase) {
       imported_as TEXT NOT NULL,
       short_name  TEXT,
       commands    TEXT,
+      required_peers TEXT,
       PRIMARY KEY (declared_in, package, kind)
     ) STRICT, WITHOUT ROWID;
 
@@ -676,6 +675,7 @@ export function createTables(db: CodemapDatabase) {
       package     TEXT NOT NULL,
       line_number INTEGER,
       word        TEXT NOT NULL,
+      is_possible INTEGER NOT NULL,
       PRIMARY KEY (file_path, package)
     ) STRICT, WITHOUT ROWID;
 
@@ -828,14 +828,7 @@ built_in(path) AS (
     CREATE VIEW IF NOT EXISTS test_files AS
     SELECT f.path
     FROM files f
-    WHERE '/' || f.path GLOB '*/__tests__/*'
-      OR '/' || f.path GLOB '*/__mocks__/*'
-      OR '/' || f.path GLOB '*/test/*'
-      OR '/' || f.path GLOB '*/tests/*'
-      OR f.path GLOB '*.test.*'
-      OR f.path GLOB '*.test-d.*'
-      OR f.path GLOB '*.spec.*'
-      OR f.path GLOB '*.e2e.*'
+    WHERE ${TEST_PATH_GLOBS.map((glob) => `'/' || f.path GLOB '${glob}'`).join("\n      OR ")}
       OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path);
   `);
 
@@ -1086,23 +1079,6 @@ export function dropAll(db: CodemapDatabase) {
     DROP TABLE IF EXISTS files;
     DROP TABLE IF EXISTS meta;
   `);
-  allowIngestedChurnWithoutLines(db);
-}
-
-function allowIngestedChurnWithoutLines(db: CodemapDatabase): void {
-  const needsLines = db
-    .query(
-      `SELECT 1 FROM pragma_table_info('file_churn_ingest')
-       WHERE name = 'lines_added' AND "notnull" = 1`,
-    )
-    .get();
-  if (needsLines == null) return;
-  db.run(`
-    ALTER TABLE file_churn_ingest RENAME TO older_file_churn_ingest;
-    ${CREATE_FILE_CHURN_INGEST}
-    INSERT INTO file_churn_ingest SELECT * FROM older_file_churn_ingest;
-    DROP TABLE older_file_churn_ingest;
-  `);
 }
 
 export function clearRecordedData(db: CodemapDatabase): void {
@@ -1110,7 +1086,6 @@ export function clearRecordedData(db: CodemapDatabase): void {
     DELETE FROM query_baselines;
     DELETE FROM coverage;
     DELETE FROM recipe_recency;
-    DELETE FROM file_churn_ingest;
     DELETE FROM file_churn;
     DELETE FROM meta WHERE key LIKE 'churn_%';
   `);
@@ -1461,6 +1436,7 @@ export interface PackageMention {
   package: string;
   line: number | null;
   word: string;
+  isPossible: boolean;
 }
 
 export function insertPackageMentions(
@@ -1471,10 +1447,16 @@ export function insertPackageMentions(
   batchInsert(
     db,
     mentions,
-    "INSERT INTO package_mentions (file_path, package, line_number, word)",
-    "(?,?,?,?)",
+    "INSERT INTO package_mentions (file_path, package, line_number, word, is_possible)",
+    "(?,?,?,?,?)",
     (mention, out) =>
-      out.push(filePath, mention.package, mention.line, mention.word),
+      out.push(
+        filePath,
+        mention.package,
+        mention.line,
+        mention.word,
+        mention.isPossible ? 1 : 0,
+      ),
   );
 }
 
@@ -2331,25 +2313,7 @@ export interface FileChurnRow {
   commit_days?: string;
 }
 
-export type ChurnSource = "git" | "config" | "manual";
-export type DerivedChurnSource = Exclude<ChurnSource, "manual">;
-
-const FILE_CHURN_COLUMNS =
-  "file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at";
-const FILE_CHURN_PROVENANCE_COLUMNS = `${FILE_CHURN_COLUMNS}, source`;
-
-function pushFileChurnValues(r: FileChurnRow, v: BindValues) {
-  v.push(
-    r.file_path,
-    r.commit_count,
-    r.weighted_commits,
-    r.lines_added,
-    r.lines_removed,
-    r.last_commit_at,
-    r.churn_trend,
-    r.computed_at,
-  );
-}
+export type ChurnSource = "git" | "config";
 
 export function insertFileChurn(
   db: CodemapDatabase,
@@ -2359,49 +2323,32 @@ export function insertFileChurn(
   batchInsert(
     db,
     rows,
-    `INSERT OR REPLACE INTO file_churn (${FILE_CHURN_PROVENANCE_COLUMNS}, commit_days)`,
+    "INSERT OR REPLACE INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at, source, commit_days)",
     "(?,?,?,?,?,?,?,?,?,?)",
-    (r, v) => {
-      pushFileChurnValues(r, v);
-      v.push(source, r.commit_days ?? null);
-    },
+    (r, v) =>
+      v.push(
+        r.file_path,
+        r.commit_count,
+        r.weighted_commits,
+        r.lines_added,
+        r.lines_removed,
+        r.last_commit_at,
+        r.churn_trend,
+        r.computed_at,
+        source,
+        r.commit_days ?? null,
+      ),
   );
-}
-
-export function fillIngestedChurnGaps(db: CodemapDatabase) {
-  db.run(
-    `INSERT OR IGNORE INTO file_churn (${FILE_CHURN_PROVENANCE_COLUMNS}) SELECT ${FILE_CHURN_COLUMNS}, 'manual' FROM file_churn_ingest WHERE file_path IN (SELECT path FROM files)`,
-  );
-}
-
-export function replaceIngestedFileChurn(
-  db: CodemapDatabase,
-  rows: FileChurnRow[],
-) {
-  const persist = db.transaction(() => {
-    db.run("DELETE FROM file_churn_ingest");
-    batchInsert(
-      db,
-      rows,
-      `INSERT INTO file_churn_ingest (${FILE_CHURN_COLUMNS})`,
-      "(?,?,?,?,?,?,?,?)",
-      pushFileChurnValues,
-    );
-    db.run("DELETE FROM file_churn WHERE source = 'manual'");
-    fillIngestedChurnGaps(db);
-  });
-  persist();
 }
 
 export function replaceFileChurn(
   db: CodemapDatabase,
   rows: FileChurnRow[],
-  source: DerivedChurnSource,
+  source: ChurnSource,
 ) {
   const persist = db.transaction(() => {
-    clearDerivedFileChurn(db);
+    clearFileChurn(db);
     insertFileChurn(db, rows, source);
-    fillIngestedChurnGaps(db);
   });
   persist();
 }
@@ -2414,23 +2361,19 @@ export function mergeFileChurnForPaths(
   db: CodemapDatabase,
   rows: FileChurnRow[],
   scopePaths: Iterable<string>,
-  source: DerivedChurnSource,
+  source: ChurnSource,
 ) {
   const persist = db.transaction(() => {
     for (const p of scopePaths) {
-      db.run(
-        "DELETE FROM file_churn WHERE file_path = ? AND source <> 'manual'",
-        [p],
-      );
+      db.run("DELETE FROM file_churn WHERE file_path = ?", [p]);
     }
     insertFileChurn(db, rows, source);
-    fillIngestedChurnGaps(db);
   });
   persist();
 }
 
-export function clearDerivedFileChurn(db: CodemapDatabase) {
-  db.run("DELETE FROM file_churn WHERE source <> 'manual'");
+export function clearFileChurn(db: CodemapDatabase) {
+  db.run("DELETE FROM file_churn");
 }
 
 export function pruneFileChurnOrphans(db: CodemapDatabase) {

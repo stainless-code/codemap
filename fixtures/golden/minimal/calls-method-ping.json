@@ -1,6 +1,8 @@
 [
   {
     "callee_name": "this.ping",
+    "column_start": 16,
+    "column_end": 20,
     "is_method_call": 1,
     "callee_symbol_id": 84,
     "callee_resolution_kind": "same-file"

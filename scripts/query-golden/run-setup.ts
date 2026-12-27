@@ -1,11 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 
+import { parseChurnJsonPayload } from "../../src/application/churn-file";
 import {
   ingestIstanbul,
   ingestLcov,
 } from "../../src/application/coverage-engine";
-import { parseChurnJsonPayload } from "../../src/application/ingest-churn-run";
 import { closeDb, openDb, replaceFileChurn } from "../../src/db";
 import type { FileChurnRow } from "../../src/db";
 import type { GoldenSetupStep } from "./schema";

@@ -4,7 +4,7 @@ import type { AgentsInitLinkMode } from "../agents-init";
 import { runAgentsInit } from "../agents-init";
 import type { AgentsInitTarget } from "../agents-init-targets";
 import {
-  parseAgentsInitAgents,
+  AGENTS_INIT_SYMLINK_TARGETS,
   parseAgentsInitTargets,
   targetsNeedLinkMode,
 } from "../agents-init-targets";
@@ -31,7 +31,6 @@ export type ParseAgentsInitRestResult =
       mcp?: boolean;
       write: boolean;
       targets?: AgentsInitTarget[];
-      agents?: AgentsInitTarget[];
       dir?: string;
       all: boolean;
       detect: boolean;
@@ -67,7 +66,6 @@ function consumeInitFlagValue(
 export function parseAgentsInitRest(
   initRest: string[],
 ): ParseAgentsInitRestResult {
-  const targetsRaw: string[] = [];
   const agentsRaw: string[] = [];
   let linkMode: AgentsInitLinkMode | undefined;
   let dir: string | undefined;
@@ -81,24 +79,26 @@ export function parseAgentsInitRest(
 
   for (let i = 0; i < initRest.length; i++) {
     const a = initRest[i];
-    if (a === "--targets" || a === "--agent" || a === "--dir") {
+    if (a === "--targets" || a.startsWith("--targets=")) {
+      return {
+        kind: "error",
+        message:
+          "codemap: --targets was removed. Use --agent, with the same ids.",
+      };
+    }
+    if (a === "--agent" || a === "--dir") {
       const value = consumeInitFlagValue(initRest, i, a);
       if (typeof value === "object" && "error" in value) {
         return { kind: "error", message: value.error };
       }
-      if (a === "--targets") targetsRaw.push(value);
-      else if (a === "--agent") agentsRaw.push(value);
+      if (a === "--agent") agentsRaw.push(value);
       else if (value.trim() === "") {
         return { kind: "error", message: "codemap: --dir requires a value" };
       } else dir = value;
       i++;
       continue;
     }
-    if (
-      a.startsWith("--targets=") ||
-      a.startsWith("--agent=") ||
-      a.startsWith("--dir=")
-    ) {
+    if (a.startsWith("--agent=") || a.startsWith("--dir=")) {
       const eq = a.indexOf("=");
       const name = a.slice(0, eq);
       const value = a.slice(eq + 1).trim();
@@ -108,11 +108,10 @@ export function parseAgentsInitRest(
           message:
             name === "--dir"
               ? "codemap: --dir requires a value"
-              : `codemap: ${name} requires at least one ${name === "--agent" ? "agent" : "integration"} id`,
+              : "codemap: --agent requires at least one agent id",
         };
       }
-      if (name === "--targets") targetsRaw.push(value);
-      else if (name === "--agent") agentsRaw.push(value);
+      if (name === "--agent") agentsRaw.push(value);
       else dir = a.slice(eq + 1);
       continue;
     }
@@ -177,17 +176,11 @@ export function parseAgentsInitRest(
   if (write) mcp = true;
   if (mcpInvocation !== undefined && !interactive) mcp = true;
 
-  if (all && targetsRaw.length > 0) {
-    return combo("codemap: --all cannot be combined with --targets.");
-  }
   if (all && agentsRaw.length > 0) {
     return combo("codemap: --all cannot be combined with --agent.");
   }
   if (interactive && all) {
     return combo("codemap: --all cannot be combined with --interactive.");
-  }
-  if (detect && targetsRaw.length > 0) {
-    return combo("codemap: --detect cannot be combined with --targets.");
   }
   if (detect && agentsRaw.length > 0) {
     return combo("codemap: --detect cannot be combined with --agent.");
@@ -204,61 +197,33 @@ export function parseAgentsInitRest(
     );
   }
 
-  let targets: AgentsInitTarget[] | undefined;
-  if (targetsRaw.length > 0) {
-    try {
-      targets = parseAgentsInitTargets(targetsRaw);
-    } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : typeof err === "string"
-            ? err
-            : String(err);
-      return { kind: "error", message };
-    }
-  }
-  let agents: AgentsInitTarget[] | undefined;
-  if (agentsRaw.length > 0) {
-    try {
-      agents = parseAgentsInitAgents(agentsRaw);
-    } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : typeof err === "string"
-            ? err
-            : String(err);
-      return { kind: "error", message };
-    }
-  }
-
-  if (interactive && targets !== undefined && targets.length > 0) {
-    return combo(
-      "codemap: --targets cannot be combined with --interactive. Use one selection mechanism per run.",
-    );
-  }
-  if (interactive && agents !== undefined && agents.length > 0) {
+  if (interactive && agentsRaw.length > 0) {
     return combo(
       "codemap: --agent cannot be combined with --interactive. Use one selection mechanism per run.",
     );
   }
 
-  if (linkMode !== undefined) {
-    const explicitAll = [...(targets ?? []), ...(agents ?? [])];
-    const needLink = targetsNeedLinkMode(explicitAll) || all || detect;
-    if (!needLink) {
-      const mirrorIds = "cursor, windsurf, continue, cline, amazon-q";
-      const flagNames = [
-        ...(targets !== undefined ? ["--targets"] : []),
-        ...(agents !== undefined ? ["--agent"] : []),
-      ].join("/");
-      const hint =
-        explicitAll.length === 0
-          ? `pass ${flagNames || "--targets/--agent"} with a rule-mirror integration (${mirrorIds}) or --all`
-          : `${flagNames} (${explicitAll.join(", ")}) has no rule-mirror integrations; use ${mirrorIds} with --link-mode`;
-      return combo(`codemap: --link-mode is only valid when ${hint}`);
+  let targets: AgentsInitTarget[] | undefined;
+  if (agentsRaw.length > 0) {
+    try {
+      targets = parseAgentsInitTargets(agentsRaw);
+    } catch (err) {
+      return combo(err instanceof Error ? err.message : String(err));
     }
+  }
+
+  if (
+    linkMode !== undefined &&
+    !all &&
+    !detect &&
+    !targetsNeedLinkMode(targets ?? [])
+  ) {
+    const mirrorIds = AGENTS_INIT_SYMLINK_TARGETS.join(", ");
+    return combo(
+      targets === undefined
+        ? `codemap: --link-mode is only valid with --agent and one of ${mirrorIds}, or with --all or --detect`
+        : `codemap: --link-mode has no effect on ${targets.join(", ")}: only ${mirrorIds} get copies or links of the rules`,
+    );
   }
 
   return {
@@ -268,7 +233,6 @@ export function parseAgentsInitRest(
     mcp,
     write,
     targets,
-    agents,
     dir,
     all,
     detect,
@@ -284,7 +248,6 @@ export interface RunAgentsInitCmdOptions {
   mcp?: boolean;
   write?: boolean;
   targets?: AgentsInitTarget[];
-  agents?: AgentsInitTarget[];
   dir?: string;
   all?: boolean;
   detect?: boolean;
@@ -322,7 +285,6 @@ export async function runAgentsInitCmd(
       mcp: mcpRequested ? true : undefined,
       mcpWrite: mcpRequested ? opts.write === true : undefined,
       targets: opts.targets,
-      agents: opts.agents,
       dir: opts.dir,
       all: opts.all,
       detect: opts.detect,

@@ -1,114 +1,51 @@
-export type AgentsInitTarget =
-  | "cursor"
-  | "claude-md"
-  | "copilot"
-  | "windsurf"
-  | "continue"
-  | "cline"
-  | "amazon-q"
-  | "agents-md"
-  | "gemini-md";
-
-export const AGENTS_INIT_TARGET_IDS: readonly AgentsInitTarget[] = [
+export const AGENTS_INIT_TARGET_IDS = [
   "cursor",
   "claude-md",
   "copilot",
   "windsurf",
   "continue",
   "cline",
-  "amazon-q",
   "agents-md",
   "gemini-md",
 ] as const;
 
-const AGENTS_INIT_TARGET_ID_SET = new Set<string>(AGENTS_INIT_TARGET_IDS);
+export type AgentsInitTarget = (typeof AGENTS_INIT_TARGET_IDS)[number];
 
 export const AGENTS_INIT_SYMLINK_TARGETS: readonly AgentsInitTarget[] = [
   "cursor",
   "windsurf",
   "continue",
   "cline",
-  "amazon-q",
-] as const;
+];
 
 export function targetsNeedLinkMode(targets: AgentsInitTarget[]): boolean {
   return targets.some((t) => AGENTS_INIT_SYMLINK_TARGETS.includes(t));
 }
 
-export function isAgentsInitTarget(id: string): id is AgentsInitTarget {
-  return AGENTS_INIT_TARGET_ID_SET.has(id);
-}
-
-export function formatAgentsInitTargetIdsForError(): string {
-  return AGENTS_INIT_TARGET_IDS.join(", ");
-}
-
-export const AGENTS_INIT_AGENT_ALIASES: ReadonlyMap<string, AgentsInitTarget> =
-  new Map<string, AgentsInitTarget>([
-    ["vscode", "copilot"],
-    ["claude-code", "claude-md"],
-    ["gemini", "gemini-md"],
-  ]);
-
-export function formatAgentsInitAgentIdsForError(): string {
-  return [...AGENTS_INIT_TARGET_IDS, ...AGENTS_INIT_AGENT_ALIASES.keys()].join(
-    ", ",
-  );
-}
-
-export function parseAgentsInitAgents(raw: string[]): AgentsInitTarget[] {
-  const out: AgentsInitTarget[] = [];
-  const seen = new Set<AgentsInitTarget>();
-  for (const segment of raw) {
-    for (const part of segment.split(",")) {
-      const id = part.trim();
-      if (id.length === 0) {
-        throw new Error("codemap: --agent requires at least one agent id");
-      }
-      const resolved: AgentsInitTarget | undefined = isAgentsInitTarget(id)
-        ? id
-        : AGENTS_INIT_AGENT_ALIASES.get(id);
-      if (resolved === undefined) {
-        throw new Error(
-          `codemap: unknown agent ${JSON.stringify(id)}. Valid ids: ${formatAgentsInitAgentIdsForError()}`,
-        );
-      }
-      if (!seen.has(resolved)) {
-        seen.add(resolved);
-        out.push(resolved);
-      }
-    }
-  }
-  if (out.length === 0) {
-    throw new Error("codemap: --agent requires at least one agent id");
-  }
-  return out;
-}
+const TARGET_BY_AGENT_ID: ReadonlyMap<string, AgentsInitTarget> = new Map<
+  string,
+  AgentsInitTarget
+>([
+  ...AGENTS_INIT_TARGET_IDS.map((id) => [id, id] as const),
+  ["vscode", "copilot"],
+  ["claude-code", "claude-md"],
+  ["gemini", "gemini-md"],
+]);
 
 export function parseAgentsInitTargets(raw: string[]): AgentsInitTarget[] {
-  const out: AgentsInitTarget[] = [];
-  const seen = new Set<AgentsInitTarget>();
-  for (const segment of raw) {
-    for (const part of segment.split(",")) {
-      const id = part.trim();
-      if (id.length === 0) {
-        throw new Error(
-          "codemap: --targets requires at least one integration id",
-        );
-      }
-      if (!isAgentsInitTarget(id)) {
-        throw new Error(
-          `codemap: unknown integration ${JSON.stringify(id)}. Valid ids: ${formatAgentsInitTargetIdsForError()}`,
-        );
-      }
-      if (!seen.has(id)) {
-        seen.add(id);
-        out.push(id);
-      }
+  const targets = new Set<AgentsInitTarget>();
+  for (const part of raw.flatMap((value) => value.split(","))) {
+    const id = part.trim();
+    if (id === "") {
+      throw new Error("codemap: --agent requires at least one agent id");
     }
+    const target = TARGET_BY_AGENT_ID.get(id);
+    if (target === undefined) {
+      throw new Error(
+        `codemap: unknown agent ${JSON.stringify(id)}. Valid ids: ${[...TARGET_BY_AGENT_ID.keys()].join(", ")}`,
+      );
+    }
+    targets.add(target);
   }
-  if (out.length === 0) {
-    throw new Error("codemap: --targets requires at least one integration id");
-  }
-  return out;
+  return [...targets];
 }

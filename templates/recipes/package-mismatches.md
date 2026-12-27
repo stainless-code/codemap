@@ -20,7 +20,7 @@ params:
     type: boolean
     required: false
     default: true
-    description: When false, leave out declared packages that a script or config file names, or that a file imports where they are not declared.
+    description: When false, leave out declared packages that a script or config file names, that another declared package requires as a peer, or that a file imports where they are not declared.
   - name: row_limit
     type: number
     required: false
@@ -30,7 +30,7 @@ params:
 actions:
   - type: review-packages
     auto_fixable: false
-    description: "`evidence` says what was found and `found_at` where. `not imported` with `no mention found`: no import, script or config file in the project names the package. Something can still need it: a peer dependency, a plugin that its tool finds by itself, or a command that code starts. `not declared`: no package.json above the file declares the package."
+    description: "`evidence` says what was found and `found_at` where. `not imported` with `no mention found`: no import, script or config file in the project names the package. Something can still need it: a plugin that its tool finds by itself, or a command that code starts. `possible mention`: look at `found_at`, the word can belong to another command. `; peers not checked`: another package can need it as a peer. `not declared`: no package.json above the file declares the package."
 ---
 
 Packages that a `package.json` declares and no file imports, and packages that are imported and not declared, with what was found.
@@ -47,7 +47,8 @@ An import, a script or a config file counts for the nearest `package.json` above
 
 - `dependencies`, `devDependencies`, `peerDependencies` and `optionalDependencies` are read. `declared_as` names them.
 - Imports, `export … from`, `require` and literal `import()` count, also of a sub-path. An import of `x` counts for `@types/x` too.
-- The project's own packages, `workspace:` versions and Node built-ins are left out.
+- The project's own packages, `workspace:` versions and Node built-ins are left out. `bun` counts as built in when a `package.json` above the import declares `@types/bun` or `bun-types`.
+- A catalog (`pnpm-workspace.yaml`, `.yarnrc.yml`, `catalog` in a `package.json`) declares packages. It is no use.
 
 `evidence` for `not imported`:
 
@@ -55,7 +56,11 @@ An import, a script or a config file counts for the nearest `package.json` above
 - **`used only below another package.json that declares it`**: no use counts for this `package.json`, but another part of the project declares and uses the package, at `found_at`.
 - **`not installed, so its commands are not known`**: no import was found and nothing below this `package.json` names it, but a script can run a command with another name, as `tsc` of `typescript`.
 - **`imported where it is not declared`**: a file imports it, and no `package.json` above that file declares it.
-- **`named in a script or config file`**: `found_at` is the first place.
+- **`named in a script or config file`**: `found_at` is the first place. In a script the word has to stand where a command stands, as `tsc` in `cd app && npx tsc`.
+- **`possible mention`**: a script has the word, but not as a command of this package. `typedoc --plugin typedoc-plugin-markdown` uses the package `typedoc-plugin-markdown`, `apk add curl` doesn't use the package `add`. `found_at` is the place to look at.
+- **`required peer of x`**: the same `package.json` declares `x`, and `x` needs this package beside itself. Optional peers don't count. When `x` itself has no use, both can go. Of several, the first by name is shown.
+
+`; peers not checked` at the end: some package of this `package.json` is not installed, and no lockfile says which peers it needs. So this row can be a required peer of it. Codemap reads the installed packages, then `pnpm-lock.yaml`, `package-lock.json`, `npm-shrinkwrap.json`, `bun.lock` or `yarn.lock` (from Yarn 2).
 
 `import_files` counts the files in the whole project that import the package.
 
@@ -65,10 +70,10 @@ An import, a script or a config file counts for the nearest `package.json` above
 
 - A command that code starts, for example `spawn("biome")`, and a path into `node_modules` in code outside of config files.
 - `import("x").T` in a type, `/// <reference types="x" />`, and `require.resolve("x")` outside of config files.
-- A plugin or peer dependency that another package loads without a config that names it.
+- A plugin or an optional peer dependency that another package loads without a config that names it.
 - Files that aren't indexed. Messages name `.vue`, `.svelte`, `.astro` and `.mdx` files, packages that aren't installed, and a `package.json` that can't be read. The command line prints them to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`, and a gate has them in `warnings`.
 
-Config files are indexed files next to a `package.json`, at the root, below a folder that starts with a dot, or with a name that starts with a dot or contains `config`, and every `Dockerfile`, `Makefile` and `.sh` file. In CSS files only `@plugin` counts. Comments that start with `#`, Markdown and lock files don't count.
+Config files are indexed files next to a `package.json`, at the root, below a folder that starts with a dot, or with a name that starts with a dot or contains `config`, and every `Dockerfile`, `Makefile` and `.sh` file. In CSS files only `@plugin` counts. In YAML files below `.github/` and in Compose files, only what stands in `run`, `command` and `entrypoint` counts as a script; other words are possible mentions. Comments that start with `#`, Markdown and lock files don't count.
 
 ## As a gate
 
@@ -91,4 +96,4 @@ This one finds a package that a pull request adds and doesn't import, and an imp
 
 ## Your own SQL
 
-`declared_packages` holds each declared package with its kind, version and commands. `package_mentions` holds the first line of each script or config file that names a package: only these names, never another word or value of the file. The view `package_imports` holds each import of a package.
+`declared_packages` holds each declared package with its kind, version, commands and `required_peers`. `package_mentions` holds the first line of each script or config file that names a package, with `is_possible` = 1 for a possible mention: only these names, never another word or value of the file. The view `package_imports` holds each import of a package.

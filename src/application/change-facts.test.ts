@@ -185,6 +185,117 @@ describe("what counts as a change", () => {
     ]);
   });
 
+  describe("a class with methods", () => {
+    const method = (name: string, steps: number, isStatic = false) =>
+      `  ${isStatic ? "static " : ""}${name}() {\n${Array.from({ length: steps }, (_, i) => `    ${name}Step${i}();\n`).join("")}  }\n`;
+    const classOf = (name: string, ...methods: string[]) =>
+      `export class ${name} {\n${methods.join("")}}\n`;
+    const methods = [method("open", 3), method("read", 4), method("close", 2)];
+
+    it("isn't new with another name, and neither are its methods, when half of its lines came along", async () => {
+      const facts = await change(
+        {
+          "same-file.ts": classOf("OldName", ...methods),
+          "old-file.ts": classOf("Helper", ...methods, method("find", 3, true)),
+        },
+        {
+          "same-file.ts": classOf("NewName", ...methods, method("retry", 1)),
+          "new-file.ts": classOf("Provider", ...methods, method("find", 3)),
+        },
+        ["old-file.ts"],
+      );
+      expect(
+        facts.list
+          .map(({ change, name, renamed_from, moved_from }) => [
+            change,
+            name,
+            renamed_from,
+            moved_from,
+          ])
+          .sort(),
+      ).toEqual([
+        ["added", "NewName.retry", null, null],
+        ["changed", "NewName", "OldName", null],
+        ["changed", "Provider", "Helper", "old-file.ts"],
+        ["changed", "Provider.find", null, "old-file.ts"],
+      ]);
+      expect(facts.removed_without_use_outside).toEqual([]);
+    });
+
+    it("has another signature only when more than its name differs", async () => {
+      const facts = await change(
+        {
+          "a.ts": classOf("OldName", ...methods),
+          "b.ts": classOf("OldChild", ...methods),
+        },
+        {
+          "a.ts": classOf("NewName", ...methods),
+          "b.ts": classOf("NewChild extends NewName", ...methods),
+        },
+      );
+      expect(find(facts, "NewName").signature_changed).toBe(false);
+      expect(find(facts, "NewChild").signature_changed).toBe(true);
+    });
+
+    it("names the size of a method before its class got another name without the old class", async () => {
+      const branch = (size: number) =>
+        classOf(
+          "Reader",
+          ...methods,
+          `  pick() {\n    if (a) return ${size};\n    return 0;\n  }\n`,
+        );
+      const { root } = createProject(
+        { "a.ts": branch(1).replace("Reader", "OldReader") },
+        { "a.ts": branch(2).replace("if (a)", "if (a && b)") },
+      );
+      expect(await answer(root, {})).toMatch(
+        /\*\*`Reader\.pick`\*\* method `a\.ts:17`: changed; .*cognitive complexity 1 → 2;/,
+      );
+    });
+
+    it("isn't taken for a gone class that only shares a short method", async () => {
+      const facts = await change(
+        {
+          "alpha.ts":
+            "export class Alpha {\n  render() {\n    return 1;\n  }\n}\n",
+        },
+        {
+          "beta.ts":
+            "export class Beta {\n  render() {\n    return 1;\n  }\n}\n",
+        },
+        ["alpha.ts"],
+      );
+      expect(summary(facts)).toEqual(["added Beta"]);
+      expect(facts.removed_without_use_outside).toEqual([
+        { name: "Alpha", file_path: "alpha.ts", methods: ["Alpha.render"] },
+      ]);
+    });
+
+    it("is new next to one that is gone when they share less than half of their lines", async () => {
+      const facts = await change(
+        { "a.ts": classOf("Old", ...methods) },
+        { "a.ts": classOf("New", methods[0]!, method("other", 9)) },
+      );
+      expect(summary(facts)).toEqual(["added New"]);
+      expect(facts.removed_without_use_outside).toEqual([
+        {
+          name: "Old",
+          file_path: "a.ts",
+          methods: ["Old.read", "Old.open", "Old.close"],
+        },
+      ]);
+    });
+
+    it("keeps its methods as they were when it only moved", async () => {
+      const facts = await change(
+        { "old.ts": classOf("Kept", ...methods) },
+        { "new.ts": classOf("Kept", ...methods) },
+        ["old.ts"],
+      );
+      expect(summary(facts)).toEqual(["moved Kept"]);
+    });
+  });
+
   it("says both when a declaration moved and changed, also with its renamed file", async () => {
     const lines = (last: string) =>
       `export function steps() {\n  one();\n  two();\n  ${last}();\n}\n`;
@@ -1140,6 +1251,22 @@ describe("packages that a change adds and removes", () => {
     ]);
   });
 
+  it("take `bun` as built in when its types stay", async () => {
+    const { root } = createProject(
+      {
+        "package.json": manifest({
+          dependencies: { bun: "1" },
+          devDependencies: { "@types/bun": "1" },
+        }),
+        "a.ts": 'import { SQL } from "bun";\n',
+      },
+      { "package.json": manifest({ devDependencies: { "@types/bun": "1" } }) },
+    );
+    expect(await linesOf(root)).toEqual([
+      "- Package `bun` removed from `package.json`: still imported by 1 file",
+    ]);
+  });
+
   it("say that no import was found there when another package.json has the package", async () => {
     const { root } = createProject(
       {
@@ -1504,6 +1631,148 @@ describe("added declarations", () => {
   });
 });
 
+describe("a class that is new or gone", () => {
+  const nested = `  parse(rows: string[]) {
+    for (const row of rows) {
+      if (row) {
+        if (row === "a") one();
+        else two();
+      }
+    }
+  }
+`;
+  const shop = `export class Shop {
+  open() {
+    return this.isOpen ? 1 : 2;
+  }
+  get isOpen() {
+${"    step();\n".repeat(8)}    return true;
+  }
+${nested}}
+`;
+
+  it("has its methods below it, the most complex first, with their size and place", async () => {
+    const { root } = createProject(
+      { "a.ts": "export const old = 1;\n" },
+      { "a.ts": `export const old = 1;\n${shop}` },
+    );
+    const text = (await answer(root, {})) as string;
+    expect(text).toContain("\n4 added. Order:");
+    expect(text).toContain(
+      [
+        "- `Shop` class `a.ts:2`, lines 24; 3 methods, the most complex:",
+        "  - `Shop.parse` method `a.ts:17`, lines 8, cognitive complexity 7",
+        "  - `Shop.open` method `a.ts:3`, lines 3, cognitive complexity 1",
+        "",
+      ].join("\n"),
+    );
+    const facts = await ask(root);
+    expect(summary(facts)).toEqual(["added Shop"]);
+    expect(
+      find(facts, "Shop").methods!.map(
+        ({ change, name, kind, line_start, lines, cognitive_complexity }) => [
+          change,
+          name,
+          kind,
+          line_start,
+          lines.now,
+          cognitive_complexity.now,
+        ],
+      ),
+    ).toEqual([
+      ["added", "Shop.parse", "method", 17, 8, 7],
+      ["added", "Shop.open", "method", 3, 3, 1],
+      ["added", "Shop.isOpen", "getter", 6, 11, 0],
+    ]);
+  });
+
+  it("takes one place of the limit and three lines, however many methods it has", async () => {
+    const many = Array.from(
+      { length: 40 },
+      (_, i) => `  m${i}() {\n    return a ? ${i} : 0;\n  }\n`,
+    );
+    const { root } = createProject(
+      { "a.ts": "export const old = 1;\n" },
+      {
+        "b.ts": `export class Large {\n${many.join("")}}\nexport const one = 1;\nexport const two = 2;\n`,
+      },
+    );
+    const text = (await answer(root, { limit: 2 })) as string;
+    expect(text.split("\n").filter((line) => /^ *- `/.test(line))).toEqual([
+      "- `Large` class `b.ts:1`, lines 122; 40 methods, the most complex:",
+      "  - `Large.m0` method `b.ts:2`, lines 3 (0%), cognitive complexity 1 (0%)",
+      "  - `Large.m1` method `b.ts:5`, lines 3 (0%), cognitive complexity 1 (0%)",
+      "  - `Large.m2` method `b.ts:8`, lines 3 (0%), cognitive complexity 1 (0%)",
+      "- `one` const `b.ts:123`, lines 1",
+    ]);
+    expect(text).toContain(
+      "\nLeft out: 1 of 43 declarations. The limit -1 lists all.\n",
+    );
+    expect((await ask(root, { limit: 1 })).list[0]!.methods).toHaveLength(40);
+    expect((await ask(root, { limit: 0 })).left_out).toBe(43);
+  });
+
+  it("has them too when it is gone, in the list or in the line of what nothing outside used", async () => {
+    const { root } = createProject(
+      {
+        "used.ts": shop,
+        "unused.ts": shop.replace("Shop", "Unused"),
+        "user.ts": 'import { Shop } from "./used";\nnew Shop().open();\n',
+      },
+      {},
+      ["used.ts", "unused.ts"],
+    );
+    const text = (await answer(root, {})) as string;
+    expect(text).toContain("\n8 removed. Order:");
+    expect(text).toContain(
+      "lines 24; 3 methods, the most complex:\n  - `Shop.parse` method `used.ts:16`, lines 8, cognitive complexity 7\n  - `Shop.open`",
+    );
+    expect(text).toContain("tests included: `Unused` (3 methods).");
+  });
+
+  it("is in the list when a file outside the change called a method on it, not when the call goes to a base class or an unknown one", async () => {
+    const job = (name: string) =>
+      `import { Job } from "./job";\nexport class ${name} extends Job {\n  run() {\n    return 2;\n  }\n}\n`;
+    const { root } = createProject(
+      {
+        "job.ts": "export class Job {\n  run() {\n    return 1;\n  }\n}\n",
+        "worker.ts":
+          'import { Job } from "./job";\nexport const work = (job: Job, other) => job.run() + other.run();\n',
+        "cleanup.ts": job("Cleanup"),
+        "gone.ts": "export class Gone {\n  stop() {\n    return 1;\n  }\n}\n",
+        "made.ts":
+          'import { Gone } from "./gone";\nexport const made = new Gone();\n',
+        "user.ts": 'import { made } from "./made";\nmade.stop();\n',
+        "called.ts": job("Called"),
+        "tested.ts": job("Tested"),
+        "jobs.ts":
+          'import { Called } from "./called";\nimport { Tested } from "./tested";\nexport const called = new Called();\nexport const tested = new Tested();\n',
+        "both.ts":
+          'import type { Job } from "./job";\nimport { called } from "./jobs";\nexport const both = (job: Job) => job.run();\ncalled.run();\n',
+        "tested.test.ts":
+          'import { tested } from "./jobs";\ntest("run", () => tested.run());\n',
+      },
+      {
+        "made.ts": "export const made = 1;\n",
+        "jobs.ts": "export const called = 1;\nexport const tested = 1;\n",
+      },
+      ["cleanup.ts", "gone.ts", "called.ts", "tested.ts"],
+    );
+    const facts = await ask(root);
+    expect(summary(facts).sort()).toEqual([
+      "changed called",
+      "changed made",
+      "changed tested",
+      "removed Called",
+      "removed Gone",
+      "removed Tested",
+    ]);
+    expect(facts.removed_without_use_outside).toEqual([
+      { name: "Cleanup", file_path: "cleanup.ts", methods: ["Cleanup.run"] },
+    ]);
+  });
+});
+
 describe("a large change", () => {
   it("stays short for a change of 200 files, and says so", async () => {
     const files = (size: number): Files =>
@@ -1698,6 +1967,7 @@ Left out: 1 of 2 declarations. The limit -1 lists all.
             ...place,
             kind_before: "const",
             moved_from: name,
+            renamed_from: name,
             signature_changed: true,
             export: "kept",
             package_entries: [name],

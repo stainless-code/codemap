@@ -77,7 +77,10 @@ export function whyNoBase(sql: string): string | undefined {
 const COMPLETE_CLONE =
   "complete the clone with `git config --unset remote.origin.partialclonefilter` and `git fetch --refetch`, then run `codemap --full`";
 
-export const NO_FILE_LISTS = `This clone lacks the file lists of old commits, so Codemap didn't read the Git history and this answer says nothing about changes. To read it, ${COMPLETE_CLONE}. Or load the history with \`codemap ingest-churn <file>\`.`;
+export const LOAD_HISTORY =
+  'load the history from a JSON file with "churn": { "file": "<path>" } in the Codemap config';
+
+export const NO_FILE_LISTS = `This clone lacks the file lists of old commits, so Codemap didn't read the Git history and this answer says nothing about changes. To read it, ${COMPLETE_CLONE}. Or ${LOAD_HISTORY}.`;
 
 const linesNotMeasured = (reason: string, remedy: string): string =>
   `Added and removed lines are not measured in this answer (null), because ${reason}. Commit counts and dates are not affected. To measure the lines, ${remedy}.`;
@@ -188,9 +191,8 @@ export function findMissingData(
     }
   }
   if (reported.has("package_mentions")) {
-    const uninstalled = uninstalledPackagesMessage(db);
-    if (uninstalled !== undefined) {
-      missing.push({ message: uninstalled, isBlind: false });
+    for (const message of uninstalledPackagesMessages(db)) {
+      missing.push({ message, isBlind: false });
     }
   }
   const include = missingInclude(db);
@@ -231,15 +233,30 @@ export function findManifests(db: CodemapDatabase): {
   };
 }
 
-function uninstalledPackagesMessage(db: CodemapDatabase): string | undefined {
-  const { missing, declared } = db
-    .query<{ missing: number | null; declared: number }>(
-      `SELECT COUNT(*) AS declared, SUM(is_missing) AS missing
-       FROM (SELECT MAX(commands IS NULL) AS is_missing FROM declared_packages GROUP BY declared_in, package)`,
+function uninstalledPackagesMessages(db: CodemapDatabase): string[] {
+  const { missing, declared, unknownPeers } = db
+    .query<{ missing: number; declared: number; unknownPeers: number }>(
+      `SELECT COUNT(*) AS declared, TOTAL(has_no_commands) AS missing,
+         TOTAL(has_unknown_peers) AS unknownPeers
+       FROM (
+         SELECT MAX(commands IS NULL) AS has_no_commands,
+           MAX(required_peers IS NULL) AS has_unknown_peers
+         FROM declared_packages GROUP BY declared_in, package
+       )`,
     )
     .get()!;
-  if (missing === null || missing === 0) return undefined;
-  return `${missing.toLocaleString("en-US")} of ${declared.toLocaleString("en-US")} declared packages aren't installed, so their commands aren't known. A script that runs such a command is not counted as a use, unless the command has the name of the package. Install them, then ask again.`;
+  const messages: string[] = [];
+  if (missing > 0) {
+    messages.push(
+      `${missing.toLocaleString("en-US")} of ${declared.toLocaleString("en-US")} declared packages aren't installed, so their commands aren't known. A script that runs such a command is not counted as a use, unless the command has the name of the package. Install them, then ask again.`,
+    );
+  }
+  if (unknownPeers > 0) {
+    messages.push(
+      `${unknownPeers.toLocaleString("en-US")} declared ${unknownPeers === 1 ? "package is" : "packages are"} neither installed nor in a lockfile that says which peers they need, so the list can name a package that one of them needs. Such rows say "peers not checked". Install the packages, then ask again.`,
+    );
+  }
+  return messages;
 }
 
 function findUnmatchedEntryFiles(db: CodemapDatabase): string | undefined {
@@ -258,12 +275,15 @@ function findUnmatchedEntryFiles(db: CodemapDatabase): string | undefined {
 
 function noHistoryMessage(db: CodemapDatabase): string {
   const churnFile = getChurnFilePath();
-  if (churnFile !== null && !existsSync(churnFile)) {
-    return `The configured churn file ${churnFile} does not exist, and the index has no churn rows, so this answer says nothing about changes. Run Codemap in a Git repository, or load the history with \`codemap ingest-churn <file>\`.`;
+  if (churnFile !== null) {
+    const problem = existsSync(churnFile)
+      ? "gave no rows (run `codemap` to see why)"
+      : "does not exist";
+    return `The configured churn file ${churnFile} ${problem}, so this answer says nothing about changes. Correct or remove "churn.file" in the Codemap config, then ask again.`;
   }
   return indexedDetail(db) === "commits"
     ? NO_FILE_LISTS
-    : "The index has no Git history, so this answer says nothing about changes. Run Codemap in a Git repository, or load the history with `codemap ingest-churn <file>`.";
+    : `The index has no Git history, so this answer says nothing about changes. Run Codemap in a Git repository, or ${LOAD_HISTORY}.`;
 }
 
 function whyNoLines(db: CodemapDatabase): string | undefined {

@@ -6,7 +6,6 @@ import { z } from "zod";
 import type { GateConfig } from "../config";
 import {
   closeDb,
-  createSchema,
   deleteQueryBaseline,
   EPHEMERAL_NO_AUTO_INDEX_MESSAGE,
   listQueryBaselines,
@@ -29,12 +28,10 @@ import {
 import { affectedTestsScope } from "./affected-tests-query";
 import { answerActions } from "./answer-notes";
 import type { AnswerNotes } from "./answer-notes";
-import type { ApplyJsonPayload } from "./apply-engine";
 import { applyRowSchema, applyRowsArraySchema } from "./apply-row-schema";
 import {
   ApplyRunError,
   gitCommitAfterApplyIfEligible,
-  runApplyFromDiffText,
   runApplyFromRecipe,
   runApplyFromRows,
   runApplyUntilEmpty,
@@ -84,7 +81,6 @@ import type { IndexFreshness } from "./index-freshness";
 import { computeIndexFreshness } from "./index-freshness";
 import { assertReadableIndex, withCompleteIndex } from "./index-guard";
 import { IndexLockHeldError } from "./index-lock";
-import { ingestChurnFromJsonFile } from "./ingest-churn-run";
 import { runIngestCoverageOnDb } from "./ingest-coverage-run";
 import type { McpToolName } from "./mcp-tool-allowlist";
 import type { BadgeStyle } from "./output-formatters";
@@ -148,7 +144,7 @@ import {
   composeTraceResult,
   executeCallPath,
 } from "./trace-engine";
-import { computeValidateRows } from "./validate-engine";
+import { missingCallsNotice } from "./unread-files";
 import {
   collectInlineCitations,
   validateSurfaceForVerify,
@@ -1426,30 +1422,6 @@ export function handleContext(args: ContextArgs): Promise<PreparedToolResult> {
   return withFreshLookup("codemap context", answer, undefined, true);
 }
 
-export const validateArgsSchema = toolArgs({
-  paths: z.array(z.string()).optional(),
-});
-
-export interface ValidateArgs {
-  paths?: string[];
-}
-
-export async function handleValidate(args: ValidateArgs): Promise<ToolResult> {
-  try {
-    const rows = await withCompleteIndex("codemap validate", () => {
-      const db = openDb();
-      try {
-        return computeValidateRows(db, getProjectRoot(), args.paths ?? []);
-      } finally {
-        closeDb(db, { readonly: true });
-      }
-    });
-    return ok(rows);
-  } catch (e) {
-    return indexReadErr(e);
-  }
-}
-
 export const saveBaselineArgsSchema = toolArgs({
   name: z.string().min(1, "name must be a non-empty string"),
   sql: z.string().optional(),
@@ -1779,6 +1751,7 @@ export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
         depth: args.depth,
         limit: args.limit,
         inPath,
+        readUnreadFilesNotice: () => missingCallsNotice(getProjectRoot()),
       });
       return ok(
         args.summary === true
@@ -1935,20 +1908,6 @@ export interface ApplyArgs {
   commit_message?: string;
 }
 
-export const applyDiffInputArgsSchema = toolArgs({
-  diff_text: z.string().min(1),
-  dry_run: z.boolean().optional(),
-  yes: z.boolean().optional(),
-  commit_message: z.string().min(1).optional(),
-});
-
-export interface ApplyDiffInputArgs {
-  diff_text: string;
-  dry_run?: boolean;
-  yes?: boolean;
-  commit_message?: string;
-}
-
 export const applyRowsArgsSchema = toolArgs({
   rows: applyRowsArraySchema,
   dry_run: z.boolean().optional(),
@@ -1980,19 +1939,6 @@ function assertApplyTransportConsent(
     return `codemap apply: this tool writes files. Pass {yes: true} for non-interactive runs, or {dry_run: true} for preview.`;
   }
   return undefined;
-}
-
-function maybeGitCommitAfterApply(
-  payload: ApplyJsonPayload,
-  commitMessage: string | undefined,
-  projectRoot: string,
-): string | undefined {
-  if (commitMessage === undefined) return undefined;
-  return gitCommitAfterApplyIfEligible({
-    projectRoot,
-    message: commitMessage,
-    payload,
-  });
 }
 
 export async function handleApply(
@@ -2030,37 +1976,16 @@ export async function handleApply(
             commitMessage: args.commit_message,
           });
 
-    const gitErr = maybeGitCommitAfterApply(
-      loopResult.payload,
-      args.commit_message,
-      root,
-    );
+    const gitErr =
+      args.commit_message === undefined
+        ? undefined
+        : gitCommitAfterApplyIfEligible({
+            projectRoot: root,
+            message: args.commit_message,
+            payload: loopResult.payload,
+          });
     if (gitErr !== undefined) return err(gitErr, 400);
     return ok(loopResult.payload);
-  } catch (e) {
-    if (e instanceof ApplyRunError) return err(e.message, 400);
-    return indexReadErr(e);
-  }
-}
-
-export async function handleApplyDiffInput(
-  args: ApplyDiffInputArgs,
-  root: string,
-): Promise<ToolResult> {
-  try {
-    const dryRun = args.dry_run === true;
-    const consentErr = assertApplyTransportConsent(dryRun, args.yes);
-    if (consentErr !== undefined) return err(consentErr);
-
-    const { payload } = await runApplyFromDiffText({
-      projectRoot: root,
-      diffText: args.diff_text,
-      dryRun,
-      commitMessage: args.commit_message,
-    });
-    const gitErr = maybeGitCommitAfterApply(payload, args.commit_message, root);
-    if (gitErr !== undefined) return err(gitErr, 400);
-    return ok(payload);
   } catch (e) {
     if (e instanceof ApplyRunError) return err(e.message, 400);
     return indexReadErr(e);
@@ -2117,52 +2042,6 @@ export async function handleIngestCoverage(
     }
     if (!outcome.ok) return err(outcome.error);
     return ok(outcome.result);
-  } catch (e) {
-    return err(e instanceof Error ? e.message : String(e), 500);
-  }
-}
-
-export const ingestChurnArgsSchema = toolArgs({
-  path: z.string().min(1, "path must be a non-empty string"),
-});
-
-export interface IngestChurnArgs {
-  path: string;
-}
-
-export function handleIngestChurn(
-  args: IngestChurnArgs,
-  root: string,
-): ToolResult {
-  try {
-    const db = openDb();
-    try {
-      createSchema(db);
-      const indexedCount =
-        db.query<{ n: number }>("SELECT COUNT(*) AS n FROM files").get()?.n ??
-        0;
-      if (indexedCount === 0) {
-        return err(
-          "codemap ingest-churn: no indexed files — run `codemap` or `codemap --full` first",
-        );
-      }
-      const outcome = ingestChurnFromJsonFile(db, {
-        projectRoot: root,
-        path: args.path,
-        manual: true,
-        confineToRoot: true,
-      });
-      if (!outcome.ok) return err(outcome.error);
-      return ok({
-        ingested: outcome.ingested,
-        preserved_unindexed: outcome.preserved_unindexed,
-        shadowed: outcome.shadowed,
-        dropped_paths: outcome.dropped_paths,
-        sourcePath: outcome.sourcePath,
-      });
-    } finally {
-      closeDb(db);
-    }
   } catch (e) {
     return err(e instanceof Error ? e.message : String(e), 500);
   }

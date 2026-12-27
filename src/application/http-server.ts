@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ZodType } from "zod";
 
 import { loadUserConfig, resolveCodemapConfig } from "../config";
+import { removedMessage } from "../renames";
 import { configureResolver } from "../resolver";
 import {
   getExcludeDirNames,
@@ -46,7 +47,6 @@ import {
   withAnyIndex,
   indexErrorStatus,
   applyArgsSchema,
-  applyDiffInputArgsSchema,
   applyRowsArgsSchema,
   auditArgsSchema,
   changesArgsSchema,
@@ -59,14 +59,12 @@ import {
   dropBaselineArgsSchema,
   exploreArgsSchema,
   handleApply,
-  handleApplyDiffInput,
   handleApplyRows,
   handleAudit,
   handleChanges,
   handleAffected,
   handleContext,
   handleDropBaseline,
-  handleIngestChurn,
   handleIngestCoverage,
   handleExplore,
   handleImpact,
@@ -81,9 +79,7 @@ import {
   handleSaveBaseline,
   handleShow,
   handleSnippet,
-  handleValidate,
   impactArgsSchema,
-  ingestChurnArgsSchema,
   ingestCoverageArgsSchema,
   nodeArgsSchema,
   traceArgsSchema,
@@ -94,7 +90,6 @@ import {
   saveBaselineArgsSchema,
   showArgsSchema,
   snippetArgsSchema,
-  validateArgsSchema,
 } from "./tool-handlers";
 import type { PreparedToolResult } from "./tool-handlers";
 import {
@@ -128,6 +123,7 @@ export async function runHttpServer(opts: HttpServerOpts): Promise<void> {
     managedWatchSession = createManagedWatchSession({
       root: getProjectRoot(),
       excludeDirNames: getExcludeDirNames(),
+      excludeTrackedDirNames: getCodemapConfig().excludeTrackedDirNames,
       include: getCodemapConfig().include,
       recipesWatchPrefix: resolveRecipesWatchPrefix(getProjectRoot()),
       debounceMs: opts.debounceMs ?? DEFAULT_DEBOUNCE_MS,
@@ -347,7 +343,7 @@ async function dispatchRequest(
         res,
         404,
         {
-          error: `codemap serve: unknown tool "${name}". GET /tools for the catalog.`,
+          error: `codemap serve: ${removedMessage(name) ?? `unknown tool "${name}".`} GET /tools for the catalog.`,
         },
         opts.version,
       );
@@ -548,12 +544,6 @@ async function dispatchTool(
       result = await handleContext(r.value);
       break;
     }
-    case "validate": {
-      const r = validate(validateArgsSchema, args, "validate");
-      if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = await handleValidate(r.value);
-      break;
-    }
     case "show": {
       const r = validate(showArgsSchema, args, "show");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
@@ -614,12 +604,6 @@ async function dispatchTool(
       result = await handleApplyRows(r.value, opts.root);
       break;
     }
-    case "apply_diff_input": {
-      const r = validate(applyDiffInputArgsSchema, args, "apply_diff_input");
-      if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = await handleApplyDiffInput(r.value, opts.root);
-      break;
-    }
     case "save_baseline": {
       const r = validate(saveBaselineArgsSchema, args, "save_baseline");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
@@ -647,14 +631,6 @@ async function dispatchTool(
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
       result = await withAnyIndex("ingest_coverage", () =>
         handleIngestCoverage(r.value, opts.root),
-      );
-      break;
-    }
-    case "ingest_churn": {
-      const r = validate(ingestChurnArgsSchema, args, "ingest_churn");
-      if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = await withAnyIndex("ingest_churn", () =>
-        handleIngestChurn(r.value, opts.root),
       );
       break;
     }

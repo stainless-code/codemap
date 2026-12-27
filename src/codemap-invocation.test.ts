@@ -470,7 +470,7 @@ describe("buildCodemapMcpSpawn", () => {
       buildCodemapMcpSpawn({ command: "bunx", args: ["codemap"] }, true),
     ).toEqual({
       command: "bunx",
-      args: ["codemap", "mcp", "--watch", "--root", "${workspaceFolder}"],
+      args: ["codemap", "mcp", "--root", "${workspaceFolder}"],
     });
   });
 
@@ -479,7 +479,7 @@ describe("buildCodemapMcpSpawn", () => {
       buildCodemapMcpSpawn({ command: "npx", args: ["codemap"] }, false),
     ).toEqual({
       command: "npx",
-      args: ["codemap", "mcp", "--watch"],
+      args: ["codemap", "mcp"],
     });
   });
 });

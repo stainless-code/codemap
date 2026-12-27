@@ -1,3 +1,4 @@
+import { removedMessage } from "../renames";
 import { CHANGE_FACTS } from "./change-facts-name";
 
 export const MCP_TOOL_NAMES = [
@@ -7,7 +8,6 @@ export const MCP_TOOL_NAMES = [
   "audit",
   "gate",
   "context",
-  "validate",
   "save_baseline",
   "list_baselines",
   "drop_baseline",
@@ -21,9 +21,7 @@ export const MCP_TOOL_NAMES = [
   "node",
   "apply",
   "apply_rows",
-  "apply_diff_input",
   "ingest_coverage",
-  "ingest_churn",
   "decision_surface",
   "verify",
 ] as const;
@@ -73,7 +71,7 @@ export function logMcpToolAllowlist(
   for (const name of resolved.unknown) {
     // eslint-disable-next-line no-console -- intentional MCP bootstrap log on stderr
     console.error(
-      `codemap mcp: ignoring unknown CODEMAP_MCP_TOOLS entry "${name}"`,
+      `codemap mcp: ignoring CODEMAP_MCP_TOOLS entry: ${removedMessage(name) ?? `unknown tool "${name}".`}`,
     );
   }
   if (resolved.allowlist !== null) {

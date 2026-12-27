@@ -570,3 +570,14 @@ describe("extractCssData custom property lines", () => {
     ]);
   });
 });
+
+it("keeps a percentage as a fraction", () => {
+  const { variables } = extractCssData(
+    "/proj/a.css",
+    ":root { --width: 50%; }",
+    "a.css",
+  );
+  expect(variables.map(({ name, value }) => [name, value])).toEqual([
+    ["--width", "0.5"],
+  ]);
+});

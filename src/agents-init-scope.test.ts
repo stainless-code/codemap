@@ -303,7 +303,6 @@ describe("agents init scope part 1 (real CLI)", () => {
       writeProjectFile(dir, join(".windsurf", "rules", "mine.md"), "# mine\n");
       writeProjectFile(dir, join(".continue", "rules", "mine.md"), "# mine\n");
       writeProjectFile(dir, join(".clinerules", "mine.md"), "# mine\n");
-      writeProjectFile(dir, join(".amazonq", "rules", "mine.md"), "# mine\n");
       writeProjectFile(dir, "AGENTS.md", "# Mine\n");
       writeProjectFile(dir, "GEMINI.md", "# Mine\n");
       const r = runCli(dir, home, ["--detect", "--mcp", "--write"]);
@@ -315,7 +314,6 @@ describe("agents init scope part 1 (real CLI)", () => {
         ".windsurf/rules/mine.md",
         ".continue/rules/mine.md",
         ".clinerules/mine.md",
-        ".amazonq/rules/mine.md",
         "AGENTS.md",
         "GEMINI.md",
       ]) {
@@ -328,7 +326,6 @@ describe("agents init scope part 1 (real CLI)", () => {
         join(".vscode", "mcp.json"),
         join(".continue", "mcpServers", "codemap-mcp.json"),
         join(".cline", "mcp.json"),
-        join(".amazonq", "mcp.json"),
         join(".gemini", "settings.json"),
         join(".windsurf", "rules", "codemap.md"),
       ]) {
@@ -464,12 +461,11 @@ describe("agents init scope part 1 (real CLI)", () => {
     }
   });
 
-  it("--detect is refused with --agent, --targets, --all and --interactive", () => {
+  it("--detect is refused with --agent, --all and --interactive", () => {
     const { dir, home } = makeProject();
     try {
       for (const args of [
         ["--detect", "--agent", "cursor"],
-        ["--detect", "--targets", "cursor"],
         ["--detect", "--all"],
         ["--detect", "--interactive"],
       ]) {

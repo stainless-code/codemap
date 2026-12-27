@@ -6,7 +6,7 @@ describe("parseAgentsInitRest", () => {
   it("parses flags and targets", () => {
     const r = parseAgentsInitRest([
       "--force",
-      "--targets",
+      "--agent",
       "cursor,copilot",
       "--mcp",
     ]);
@@ -17,17 +17,22 @@ describe("parseAgentsInitRest", () => {
     expect(r.mcp).toBe(true);
   });
 
-  it("rejects --targets with empty value", () => {
-    const r = parseAgentsInitRest(["--targets"]);
-    expect(r.kind).toBe("error");
-    if (r.kind === "error") {
-      expect(r.message).toContain("--targets requires a value");
+  it("rejects --agent without an id", () => {
+    for (const args of [["--agent"], ["--agent="]]) {
+      const r = parseAgentsInitRest(args);
+      expect(r.kind).toBe("error");
+      if (r.kind === "error") expect(r.message).toContain("--agent requires");
     }
   });
 
-  it("rejects --targets= with empty string", () => {
-    const r = parseAgentsInitRest(["--targets="]);
-    expect(r.kind).toBe("error");
+  it("says that --agent replaces --targets", () => {
+    for (const args of [["--targets", "cursor"], ["--targets=cursor"]]) {
+      expect(parseAgentsInitRest(args)).toEqual({
+        kind: "error",
+        message:
+          "codemap: --targets was removed. Use --agent, with the same ids.",
+      });
+    }
   });
 
   it("parses --agent aliases, --dir, --all and --write", () => {
@@ -41,7 +46,7 @@ describe("parseAgentsInitRest", () => {
     ]);
     expect(r.kind).toBe("run");
     if (r.kind !== "run") return;
-    expect(r.agents).toEqual(["copilot", "cursor", "gemini-md"]);
+    expect(r.targets).toEqual(["copilot", "cursor", "gemini-md"]);
     expect(r.dir).toBe("sub");
     expect(r.write).toBe(true);
     expect(r.mcp).toBe(true);
@@ -73,7 +78,7 @@ describe("parseAgentsInitRest", () => {
     }
   });
 
-  it("--link-mode error names --agent when --agent was typed", () => {
+  it("refuses --link-mode for a target without rule files", () => {
     const r = parseAgentsInitRest([
       "--agent",
       "claude-code",
@@ -82,8 +87,7 @@ describe("parseAgentsInitRest", () => {
     ]);
     expect(r.kind).toBe("error");
     if (r.kind === "error") {
-      expect(r.message).toContain("--agent (claude-md)");
-      expect(r.message).not.toContain("--targets (");
+      expect(r.message).toContain("--link-mode has no effect on claude-md");
     }
   });
 
@@ -115,23 +119,19 @@ describe("parseAgentsInitRest", () => {
     expect(missing.kind).toBe("error");
   });
 
-  it("refuses --all with --agent or --targets", () => {
+  it("refuses --all with --agent", () => {
     expect(parseAgentsInitRest(["--all", "--agent", "cursor"]).kind).toBe(
-      "error",
-    );
-    expect(parseAgentsInitRest(["--all", "--targets", "cursor"]).kind).toBe(
       "error",
     );
   });
 
-  it("parses --detect and refuses it with --agent, --targets, --all and --interactive", () => {
+  it("parses --detect and refuses it with --agent, --all and --interactive", () => {
     const r = parseAgentsInitRest(["--detect", "--mcp"]);
     expect(r.kind).toBe("run");
     if (r.kind === "run") expect(r.detect).toBe(true);
 
     for (const args of [
       ["--detect", "--agent", "cursor"],
-      ["--detect", "--targets", "cursor"],
       ["--detect", "--all"],
       ["--detect", "--interactive"],
     ]) {

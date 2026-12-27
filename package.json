@@ -49,8 +49,6 @@
   },
   "scripts": {
     "audit:check": "bun scripts/check-audit.mjs",
-    "benchmark": "bun src/benchmark.ts",
-    "benchmark:query": "bun scripts/benchmark-query-output.ts",
     "build": "tsdown && bun scripts/write-third-party-licences.ts",
     "changeset": "changeset",
     "check": "bun run build && bun run --parallel format:check lint:ci test test:scripts typecheck dedupe:check && bun run test:golden && bun run test:agent-eval",
@@ -80,10 +78,8 @@
     "lint:fix:changes": "bun scripts/run-on-changed-files.ts lint:fix",
     "measure": "bun scripts/measure-full-index.ts",
     "pack": "bun run build && npm pack",
-    "perf:star-routes": "bun scripts/star-route-cache-memory.ts",
     "prepare": "husky || true",
     "prepublishOnly": "(test -n \"$CODEMAP_PUBLISH_CHECKED\" || bun run check) && bun run check:pack",
-    "qa:external": "bun scripts/qa-external-repo.ts",
     "release": "changeset publish",
     "test": "bun test --isolate --timeout 30000 ./src",
     "test:agent-eval": "bun test --isolate scripts/agent-eval",
@@ -113,7 +109,7 @@
     "@changesets/changelog-github": "1.0.1",
     "@changesets/cli": "3.0.3",
     "@types/better-sqlite3": "9.6.0",
-    "@types/bun": "1.4.4",
+    "@types/bun": "1.5.0",
     "@types/node": "26.6.5",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "husky": "9.1.7",
@@ -148,6 +144,6 @@
     "bun": ">=1.0.31",
     "node": ">=22.14.0"
   },
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "contributing": ".github/CONTRIBUTING.md"
 }

@@ -372,6 +372,18 @@ function resolveOneCall(
       name: receiver,
       scope_local_id: scopeLookup.localIdFor(call),
     });
+    const required = requireTarget(
+      ctx,
+      moduleNames,
+      call.file_path,
+      receiver,
+      binding,
+    );
+    const requiredExport =
+      required && resolveExportedSymbol(ctx, required, member)?.symbol;
+    if (requiredExport) {
+      return { symbolId: requiredExport.id, kind: "imported" };
+    }
     const boundSymbol =
       binding.resolved_symbol_id == null
         ? undefined

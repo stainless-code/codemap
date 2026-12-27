@@ -60,6 +60,7 @@ test("a lookup in a fresh index of a Git project loads no parser, resolver, watc
     ["show", "start", "--json"],
     ["impact", "start", "--json"],
     ["query", "--json", "SELECT path FROM files"],
+    ["search", "start", "--json"],
   ]) {
     expect([lookup[0], packagesOf(root, ...lookup)]).toEqual([lookup[0], []]);
   }

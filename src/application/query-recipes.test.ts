@@ -106,7 +106,7 @@ const ROW_IDENTITIES = {
   "tests-by-file": "file_path framework",
   "type-ancestors": "ancestor_file_path ancestor_name relation",
   "type-descendants": "descendant_file_path descendant_name relation",
-  "unimported-exports": "file_path name kind",
+  "unimported-exports": "file_path name kind re_export_source",
   "unused-imports": "file_path source unused_names",
   "visibility-tags": "file_path name kind visibility",
 };

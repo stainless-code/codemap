@@ -34,7 +34,6 @@ import { _resetRecipesCacheForTests } from "./query-recipes";
 import {
   applyRowsArgsSchema,
   handleApply,
-  handleApplyDiffInput,
   handleApplyRows,
   handleContext,
   handleImpact,
@@ -44,7 +43,6 @@ import {
   handleQueryRecipe,
   handleShow,
   handleSnippet,
-  handleValidate,
 } from "./tool-handlers";
 
 installCodemapTestTeardown();
@@ -1155,54 +1153,6 @@ describe("handleApply commit_message", () => {
   });
 });
 
-describe("handleApplyDiffInput", () => {
-  it("rejects a write request without yes", async () => {
-    const result = await handleApplyDiffInput(
-      {
-        diff_text: `--- a/src/query.ts
-+++ b/src/query.ts
-@@ -1,1 +1,1 @@
--runQuery
-+runQry
-`,
-      },
-      projectRoot,
-    );
-    expect(result).toMatchObject({
-      ok: false,
-      error: expect.stringContaining("yes: true"),
-    });
-  });
-
-  it("returns dry-run envelope for unified diff text", async () => {
-    writeFileSync(
-      join(projectRoot, "src", "query.ts"),
-      "export function runQuery() {}\n",
-      "utf8",
-    );
-    const result = await handleApplyDiffInput(
-      {
-        diff_text: `diff --git a/src/query.ts b/src/query.ts
---- a/src/query.ts
-+++ b/src/query.ts
-@@ -1,1 +1,1 @@
--export function runQuery() {}
-+export function runQry() {}
-`,
-        dry_run: true,
-      },
-      projectRoot,
-    );
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.payload).toMatchObject({
-        mode: "dry-run",
-        applied: false,
-      });
-    }
-  });
-});
-
 describe("handleContext", () => {
   it("returns the bootstrap envelope with start_here", async () => {
     const result = await handleContext({});
@@ -1252,7 +1202,7 @@ describe("handleContext", () => {
         codebase_map?: { cli_entry_hints: unknown[] };
       };
       expect(payload.map_id).toMatch(/^[0-9a-f]{16}$/);
-      expect(payload.codebase_map?.cli_entry_hints.length).toBe(12);
+      expect(payload.codebase_map?.cli_entry_hints.length).toBe(11);
     }
   });
 
@@ -1347,15 +1297,6 @@ describe("partial-index refusals", () => {
     if (!result.ok) expect(result.error).toMatch(/partial/i);
   });
 
-  it("maps a validate refusal on a partial index to a 400", async () => {
-    markPartial(["src/query.ts"]);
-    initCodemap(resolveCodemapConfig(projectRoot, { autoIndex: false }));
-    expect(await handleValidate({ paths: ["src/query.ts"] })).toMatchObject({
-      ok: false,
-      status: 400,
-    });
-  });
-
   it("maps an impact refusal on a partial index to a 400", async () => {
     markPartial(["src/query.ts"]);
     initCodemap(resolveCodemapConfig(projectRoot, { autoIndex: false }));
@@ -1374,8 +1315,12 @@ describe("partial-index refusals", () => {
   });
 
   it("answers a whole-index read after upgrading the partial index when auto-index is on", async () => {
+    writeFileSync(
+      join(projectRoot, "src/query.ts"),
+      "export function runQuery() {}\n",
+    );
     markPartial(["src/query.ts"]);
-    const result = await handleValidate({ paths: ["src/query.ts"] });
+    const result = await handleImpact({ target: "runQuery" });
     expect(result.ok).toBe(true);
     const db = openDb();
     try {

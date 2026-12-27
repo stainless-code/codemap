@@ -65,7 +65,6 @@ import {
   handleExplore,
   handleGate,
   handleImpact,
-  handleIngestChurn,
   handleIngestCoverage,
   handleListBaselines,
   handleNode,
@@ -73,7 +72,6 @@ import {
   handleShow,
   handleSnippet,
   handleTrace,
-  handleValidate,
   withPreparedGate,
   withPreparedQuery,
 } from "./tool-handlers";
@@ -379,7 +377,6 @@ describe("an index another version wrote", () => {
     ["node", () => handleNode({ name: "greet" }, root)],
     ["impact", () => handleImpact({ target: "greet" })],
     ["context", () => handleContext({})],
-    ["validate", () => handleValidate({})],
     ["affected", () => handleAffected({ paths: ["src/a.ts"] }, root)],
     ["schema", () => readResourceGuarded("codemap://schema")],
     ["file", () => readResourceGuarded("codemap://files/src%2Fa.ts")],
@@ -541,14 +538,6 @@ it("keeps the state directory free of a lock after a normal run", async () => {
 });
 
 describe("limits and edge cases of a server", () => {
-  const churnFile = () => {
-    writeFileSync(
-      join(root, "churn.json"),
-      JSON.stringify([{ file_path: "src/a.ts", commit_count: 2 }]),
-    );
-    return { path: "churn.json" };
-  };
-
   it("affected with an empty change set rebuilds or refuses an old index", async () => {
     init();
     await writeOldIndex();
@@ -597,8 +586,8 @@ describe("limits and edge cases of a server", () => {
     init();
     expect(
       (
-        await withAnyIndex("ingest_churn", () =>
-          handleIngestChurn(churnFile(), root),
+        await withAnyIndex("ingest_coverage", () =>
+          handleIngestCoverage({ path: "missing.json" }, root),
         )
       ).ok,
     ).toBe(false);
@@ -625,7 +614,6 @@ describe("limits and edge cases of a server", () => {
   it.each([
     ["list_baselines", () => handleListBaselines()],
     ["drop_baseline", () => handleDropBaseline({ name: "keep" })],
-    ["ingest_churn", () => handleIngestChurn(churnFile(), root)],
     [
       "ingest_coverage",
       () => handleIngestCoverage({ path: "missing.json" }, root),

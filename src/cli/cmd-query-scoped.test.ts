@@ -455,7 +455,7 @@ describe("churn after a scoped lookup", () => {
     });
   });
 
-  it("keeps imported churn, also for files that are not indexed yet", () => {
+  it("counts the rows of churn.file, also for files that were not indexed yet", () => {
     run("find-references", "name=target");
     write(
       "churn.json",
@@ -463,29 +463,9 @@ describe("churn after a scoped lookup", () => {
         { file_path: "src/b.ts", commit_count: 7, weighted_commits: 7 },
       ]),
     );
-    const imported = cli("ingest-churn", "churn.json", "--json");
-    expect(imported.exitCode).toBe(0);
-    expect(JSON.parse(imported.out)).toMatchObject({ ingested: 1 });
-
-    expect(run("find-references", "name=other").coverage?.indexed).toBe(2);
+    write(".codemap/config.json", '{ "churn": { "file": "churn.json" } }');
     expect(JSON.parse(cli("query", "--json", AD_HOC).out)).toEqual([
       { file_path: "src/b.ts", commit_count: 7 },
     ]);
-  });
-
-  it("still refuses imported churn that names no file of the project", () => {
-    run("find-references", "name=target");
-    write("dist/bundle.js", "export const built = 1;\n");
-    write(
-      "churn.json",
-      JSON.stringify([
-        { file_path: "lib/x.ts", commit_count: 7, weighted_commits: 7 },
-        { file_path: "dist/bundle.js", commit_count: 7, weighted_commits: 7 },
-        { file_path: "src", commit_count: 7, weighted_commits: 7 },
-      ]),
-    );
-    const imported = cli("ingest-churn", "churn.json", "--json");
-    expect(imported.exitCode).toBe(1);
-    expect(imported.out + imported.err).toContain("Nothing was replaced");
   });
 });

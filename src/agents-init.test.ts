@@ -103,25 +103,6 @@ describe("runAgentsInit", () => {
     }
   });
 
-  it("runAgentsInit with amazon-q target writes both Amazon Q MCP files", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-"));
-    try {
-      expect(
-        await runAgentsInit({
-          projectRoot: dir,
-          force: true,
-          targets: ["amazon-q"],
-          mcp: true,
-        }),
-      ).toBe(true);
-      expect(existsSync(join(dir, ".amazonq", "mcp.json"))).toBe(true);
-      expect(existsSync(join(dir, ".amazonq", "default.json"))).toBe(true);
-      expect(existsSync(join(dir, ".cursor", "mcp.json"))).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   it("runAgentsInit with mcp writes default project-local MCP configs", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-agents-"));
     try {
@@ -139,8 +120,6 @@ describe("runAgentsInit", () => {
 
       expect(existsSync(join(dir, ".mcp.json"))).toBe(true);
       expect(existsSync(join(dir, ".vscode", "mcp.json"))).toBe(true);
-      expect(existsSync(join(dir, ".amazonq", "mcp.json"))).toBe(true);
-      expect(existsSync(join(dir, ".amazonq", "default.json"))).toBe(true);
       expect(existsSync(join(dir, ".claude", "settings.json"))).toBe(true);
       const settings = JSON.parse(
         readFileSync(join(dir, ".claude", "settings.json"), "utf-8"),
@@ -179,7 +158,7 @@ describe("runAgentsInit", () => {
     }
   });
 
-  it("runAgentsInit --mcp --targets cursor on existing .agents/ composes MCP and wiring", async () => {
+  it("runAgentsInit --mcp --agent cursor on existing .agents/ composes MCP and wiring", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-agents-"));
     try {
       mkdirSync(join(dir, ".agents", "rules"), { recursive: true });

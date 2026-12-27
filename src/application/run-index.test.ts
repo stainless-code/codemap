@@ -43,7 +43,6 @@ import * as bindingsEngine from "./bindings-engine";
 import { upsertCoverageRows } from "./coverage-engine";
 import * as indexEngine from "./index-engine";
 import { computeIndexFreshness } from "./index-freshness";
-import { ingestChurnFromJsonFile } from "./ingest-churn-run";
 import * as resolutionCoverage from "./resolution-coverage";
 import {
   formatBytes,
@@ -52,8 +51,6 @@ import {
   refreshStaleIndex,
   runCodemapIndex,
 } from "./run-index";
-import { handleValidate } from "./tool-handlers";
-import { computeValidateRows } from "./validate-engine";
 
 const tempDir = tempDirs();
 
@@ -373,108 +370,6 @@ describe("runCodemapIndex", () => {
     }
   });
 
-  test("ingest-churn refuses an older index and preserves indexed files", async () => {
-    const root = tempDir("codemap-old-churn-index-");
-    try {
-      writeFileSync(join(root, "source.ts"), "export const value = 1;");
-      writeFileSync(join(root, "churn.json"), "[]");
-      initCodemap(resolveCodemapConfig(root, {}));
-      configureResolver(root, null);
-      const db = openDb();
-      try {
-        await runCodemapIndex(db, { mode: "full", quiet: true });
-        setMeta(db, "schema_version", "41");
-
-        const ingest = Bun.spawnSync([
-          process.execPath,
-          "src/index.ts",
-          "--root",
-          root,
-          "ingest-churn",
-          "churn.json",
-          "--json",
-        ]);
-        expect(ingest.exitCode).toBe(1);
-        expect(
-          db.query("SELECT path FROM files WHERE path = 'source.ts'").all(),
-        ).toEqual([{ path: "source.ts" }]);
-        expect(ingest.stderr.toString()).toContain(
-          "index is from an older build",
-        );
-      } finally {
-        closeDb(db);
-      }
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test("the CLI ingest-churn command writes the preserved set", async () => {
-    const root = tempDir("codemap-cli-ingest-churn-");
-    try {
-      writeFileSync(join(root, "source.ts"), "export const value = 1;");
-      writeFileSync(
-        join(root, "churn.json"),
-        JSON.stringify([
-          {
-            file_path: "source.ts",
-            commit_count: 5,
-            weighted_commits: 4,
-            lines_added: 1,
-            lines_removed: 0,
-            last_commit_at: null,
-            churn_trend: null,
-            computed_at: "2026-06-10T00:00:00Z",
-          },
-        ]),
-      );
-      initCodemap(resolveCodemapConfig(root, {}));
-      configureResolver(root, null);
-      const db = openDb();
-      try {
-        await runCodemapIndex(db, { mode: "full", quiet: true });
-      } finally {
-        closeDb(db);
-      }
-
-      const ingest = Bun.spawnSync([
-        process.execPath,
-        "src/index.ts",
-        "--root",
-        root,
-        "ingest-churn",
-        "churn.json",
-        "--json",
-      ]);
-      expect(ingest.exitCode, ingest.stderr.toString()).toBe(0);
-      expect(JSON.parse(ingest.stdout.toString())).toMatchObject({
-        ingested: 1,
-        preserved_unindexed: 0,
-        shadowed: 0,
-      });
-
-      const after = openDb();
-      try {
-        expect(
-          after
-            .query("SELECT file_path, commit_count FROM file_churn_ingest")
-            .all(),
-        ).toEqual([{ file_path: "source.ts", commit_count: 5 }]);
-        expect(
-          after
-            .query(
-              "SELECT source FROM file_churn WHERE file_path = 'source.ts'",
-            )
-            .get(),
-        ).toEqual({ source: "manual" });
-      } finally {
-        closeDb(after);
-      }
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
   test.each([
     { mode: "--full", args: ["--full"] },
     { mode: "--files", args: ["--files", "b.ts"] },
@@ -699,7 +594,6 @@ describe("runCodemapIndex", () => {
             { path: "package.json" },
           ]);
           expect(search()).toEqual([]);
-          expect(computeValidateRows(db, projectRoot, [])).toEqual([]);
           expect(
             computeIndexFreshness(db, { include_disk_drift: true })
               .disk_ahead_of_index,
@@ -725,12 +619,6 @@ describe("runCodemapIndex", () => {
       try {
         await runCodemapIndex(db, { mode: "full", quiet: true });
         const liveConfig = getCodemapConfig();
-        const liveValidate = await handleValidate({ paths: ["base.ts"] });
-        expect(liveValidate).toEqual({
-          ok: true,
-          format: "json",
-          payload: [],
-        });
         const parsing = Promise.withResolvers<void>();
         const resume = Promise.withResolvers<void>();
         const parseFiles = workerPool.parseFilesParallel;
@@ -752,9 +640,6 @@ describe("runCodemapIndex", () => {
           expect(spy).toHaveBeenCalled();
           expect(getProjectRoot()).toBe(liveConfig.root);
           expect(getCodemapConfig()).toBe(liveConfig);
-          expect(await handleValidate({ paths: ["base.ts"] })).toEqual(
-            liveValidate,
-          );
         } finally {
           resume.resolve();
           spy.mockRestore();
@@ -827,9 +712,6 @@ describe("runCodemapIndex", () => {
           const freshnessBefore = computeIndexFreshness(db, {
             include_disk_drift: true,
           });
-          expect(computeValidateRows(db, projectRoot, [])).toEqual([
-            { path: oldPath, status: "missing" },
-          ]);
           const result = await runCodemapIndex(db, {
             mode: "incremental",
             quiet: true,
@@ -843,7 +725,6 @@ describe("runCodemapIndex", () => {
             disk_ahead_of_index: true,
             unindexed_change_count: renamed ? 2 : 1,
           });
-          expect(computeValidateRows(db, projectRoot, [])).toEqual([]);
           expect(
             computeIndexFreshness(db, { include_disk_drift: true }),
           ).toMatchObject({
@@ -1375,7 +1256,7 @@ describe("runCodemapIndex", () => {
     ];
 
     test.each(rebuildTriggers)(
-      "keeps ingested churn and coverage through $name",
+      "keeps ingested coverage through $name",
       async ({ arm, options }) => {
         const root = tempDir("codemap-preserve-ingest-");
         try {
@@ -1388,28 +1269,6 @@ describe("runCodemapIndex", () => {
           try {
             await runCodemapIndex(db, { mode: "full", quiet: true });
 
-            writeFileSync(
-              join(root, "churn.json"),
-              JSON.stringify([
-                {
-                  file_path: "a.ts",
-                  commit_count: 42,
-                  weighted_commits: 40.5,
-                  lines_added: 7,
-                  lines_removed: 2,
-                  last_commit_at: "2026-06-01T00:00:00Z",
-                  churn_trend: "stable",
-                  computed_at: "2026-06-10T00:00:00Z",
-                },
-              ]),
-            );
-            const ingest = ingestChurnFromJsonFile(db, {
-              projectRoot: root,
-              path: "churn.json",
-              manual: true,
-            });
-            expect(ingest.ok).toBe(true);
-
             upsertCoverageRows({
               db,
               projectRoot: root,
@@ -1421,20 +1280,6 @@ describe("runCodemapIndex", () => {
             arm(db);
             await runCodemapIndex(db, { ...options, quiet: true });
 
-            expect(
-              db
-                .query(
-                  "SELECT commit_count, lines_added, source FROM file_churn WHERE file_path = 'a.ts'",
-                )
-                .get(),
-            ).toEqual({ commit_count: 42, lines_added: 7, source: "manual" });
-            expect(
-              db
-                .query<{ n: number }>(
-                  "SELECT COUNT(*) AS n FROM file_churn WHERE file_path = 'a.ts'",
-                )
-                .get(),
-            ).toEqual({ n: 1 });
             expect(
               db
                 .query(
@@ -1495,90 +1340,7 @@ describe("runCodemapIndex", () => {
             quiet: true,
           });
 
-          expect(db.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
           expect(db.query("SELECT 1 FROM file_churn").get()).toBeNull();
-        } finally {
-          closeDb(db);
-        }
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    });
-
-    test("keeps manual churn for an untracked file through a git-repo rebuild", async () => {
-      const root = tempDir("codemap-git-untracked-");
-      projectRoot = root;
-      try {
-        git(["init", "-q", "-b", "main"]);
-        git(["config", "user.email", "t@example.com"]);
-        git(["config", "user.name", "T"]);
-        git(["config", "commit.gpgsign", "false"]);
-        writeFileSync(join(root, "a.ts"), "export const a = 1;");
-        writeFileSync(join(root, "manual.ts"), "export const m = 1;");
-        initCodemap(resolveCodemapConfig(root, {}));
-        configureResolver(root, null);
-        git(["add", "a.ts"]);
-        git(["commit", "-m", "seed", "--no-gpg-sign"]);
-
-        const db = openCodemapDatabase(":memory:");
-        try {
-          await runCodemapIndex(db, { mode: "full", quiet: true });
-          writeFileSync(
-            join(root, "churn.json"),
-            JSON.stringify([
-              {
-                file_path: "manual.ts",
-                commit_count: 42,
-                weighted_commits: 40.5,
-                lines_added: 7,
-                lines_removed: 2,
-                last_commit_at: null,
-                churn_trend: null,
-                computed_at: "2026-06-10T00:00:00Z",
-              },
-            ]),
-          );
-          expect(
-            ingestChurnFromJsonFile(db, {
-              projectRoot: root,
-              path: "churn.json",
-              manual: true,
-            }).ok,
-          ).toBe(true);
-          expect(
-            db
-              .query(
-                "SELECT commit_count, source FROM file_churn WHERE file_path = 'manual.ts'",
-              )
-              .get(),
-          ).toEqual({ commit_count: 42, source: "manual" });
-
-          setMeta(db, "schema_version", "41");
-          await runCodemapIndex(db, {
-            mode: "files",
-            files: ["a.ts"],
-            quiet: true,
-          });
-
-          expect(
-            db
-              .query(
-                "SELECT commit_count, source FROM file_churn WHERE file_path = 'manual.ts'",
-              )
-              .get(),
-          ).toEqual({ commit_count: 42, source: "manual" });
-          expect(
-            db
-              .query("SELECT source FROM file_churn WHERE file_path = 'a.ts'")
-              .get(),
-          ).toEqual({ source: "git" });
-          expect(
-            db
-              .query(
-                "SELECT file_path FROM file_churn_ingest ORDER BY file_path",
-              )
-              .all(),
-          ).toEqual([{ file_path: "manual.ts" }]);
         } finally {
           closeDb(db);
         }
@@ -1622,7 +1384,6 @@ describe("runCodemapIndex", () => {
             await runCodemapIndex(db, { mode: "full", quiet: true });
 
             db.run("ALTER TABLE file_churn DROP COLUMN source");
-            db.run("DROP TABLE file_churn_ingest");
             db.run("UPDATE file_churn SET commit_count = 7");
             db.run(
               "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('manual.ts', 42, 42, 1, 0, NULL, NULL, '2026-06-10T00:00:00Z')",
@@ -1636,9 +1397,6 @@ describe("runCodemapIndex", () => {
                 .query("SELECT file_path, commit_count, source FROM file_churn")
                 .all(),
             ).toEqual([{ file_path: "a.ts", commit_count: 1, source: "git" }]);
-            expect(db.query("SELECT * FROM file_churn_ingest").all()).toEqual(
-              [],
-            );
             expect(
               db.query("SELECT path FROM files ORDER BY path").all(),
             ).toEqual([{ path: "a.ts" }, { path: "manual.ts" }]);
@@ -1650,136 +1408,6 @@ describe("runCodemapIndex", () => {
         }
       },
     );
-
-    test("a manual re-ingest for a momentarily unindexed path is preserved", async () => {
-      const root = tempDir("codemap-reingest-unindexed-");
-      try {
-        writeFileSync(join(root, "a.ts"), "export const a = 1;");
-        writeFileSync(join(root, "manual.ts"), "export const m = 1;");
-        initCodemap(resolveCodemapConfig(root, {}));
-        configureResolver(root, null);
-
-        const db = openCodemapDatabase(":memory:");
-        try {
-          await runCodemapIndex(db, { mode: "full", quiet: true });
-
-          initCodemap(resolveCodemapConfig(root, { include: ["a.ts"] }));
-          await runCodemapIndex(db, { mode: "full", quiet: true });
-          expect(
-            db.query("SELECT path FROM files ORDER BY path").all(),
-          ).toEqual([{ path: "a.ts" }]);
-
-          writeFileSync(
-            join(root, "churn.json"),
-            JSON.stringify(
-              [
-                ["a.ts", 5],
-                ["manual.ts", 42],
-              ].map(([file_path, commit_count]) => ({
-                file_path,
-                commit_count,
-                weighted_commits: 40.5,
-                lines_added: 7,
-                lines_removed: 2,
-                last_commit_at: null,
-                churn_trend: null,
-                computed_at: "2026-06-10T00:00:00Z",
-              })),
-            ),
-          );
-          const ingest = ingestChurnFromJsonFile(db, {
-            projectRoot: root,
-            path: "churn.json",
-            manual: true,
-          });
-          expect(ingest.ok).toBe(true);
-          if (!ingest.ok) return;
-          expect(ingest.ingested).toBe(2);
-          expect(
-            db
-              .query("SELECT 1 FROM file_churn WHERE file_path = 'manual.ts'")
-              .get(),
-          ).toBeNull();
-
-          initCodemap(resolveCodemapConfig(root, {}));
-          await runCodemapIndex(db, { mode: "full", quiet: true });
-          expect(
-            db
-              .query(
-                "SELECT commit_count, source FROM file_churn WHERE file_path = 'manual.ts'",
-              )
-              .get(),
-          ).toEqual({ commit_count: 42, source: "manual" });
-        } finally {
-          closeDb(db);
-        }
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    });
-
-    test("a --full include that matches nothing keeps file_churn_ingest intact", async () => {
-      const root = tempDir("codemap-thin-full-");
-      try {
-        writeFileSync(join(root, "a.ts"), "export const a = 1;");
-        initCodemap(resolveCodemapConfig(root, {}));
-        configureResolver(root, null);
-
-        const db = openCodemapDatabase(":memory:");
-        try {
-          await runCodemapIndex(db, { mode: "full", quiet: true });
-          writeFileSync(
-            join(root, "churn.json"),
-            JSON.stringify([
-              {
-                file_path: "a.ts",
-                commit_count: 42,
-                weighted_commits: 40.5,
-                lines_added: 7,
-                lines_removed: 2,
-                last_commit_at: null,
-                churn_trend: null,
-                computed_at: "2026-06-10T00:00:00Z",
-              },
-            ]),
-          );
-          expect(
-            ingestChurnFromJsonFile(db, {
-              projectRoot: root,
-              path: "churn.json",
-              manual: true,
-            }).ok,
-          ).toBe(true);
-
-          initCodemap(resolveCodemapConfig(root, { include: ["src/**/*.ts"] }));
-          await runCodemapIndex(db, { mode: "full", quiet: true });
-          expect(
-            db.query<{ n: number }>("SELECT COUNT(*) AS n FROM files").get(),
-          ).toEqual({ n: 0 });
-          expect(
-            db
-              .query<{ n: number }>(
-                "SELECT COUNT(*) AS n FROM file_churn_ingest",
-              )
-              .get(),
-          ).toEqual({ n: 1 });
-
-          initCodemap(resolveCodemapConfig(root, {}));
-          await runCodemapIndex(db, { mode: "full", quiet: true });
-          expect(
-            db
-              .query(
-                "SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'",
-              )
-              .get(),
-          ).toEqual({ commit_count: 42 });
-        } finally {
-          closeDb(db);
-        }
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    });
   });
 });
 
