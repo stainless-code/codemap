@@ -52,7 +52,7 @@ These count too:
 
 - **In types:** `import("./radio").Station` counts for `Station`, `typeof import("./radio")` for all values.
 - **In tests:** `vi.importActual("./radio")` and `jest.requireActual("./radio")` count like `import()`. `vi.mock("./radio", async (importOriginal) => …)` counts for all values. `count_test_imports=0` leaves these out.
-- **Paths with a variable:** ``import(`./stations/${name}.ts`)`` counts for all values of every file that it can load. The same goes for `import(path)` after `const path = "./radio"` in the same file. Only paths that start with `./` or `../` are followed, and a variable stands for one part of the path. Any other path, such as `import(settings.path)`, can load a file that is listed here.
+- **Paths with a variable:** ``import(`./stations/${name}.ts`)`` counts for all values of every file that it can load, also written as `"./stations/" + name + ".ts"`. The same goes for `import(path)` after `const path = "./radio"` in the same file. Only paths that start with `./` or `../` are followed, and a variable stands for one part of the path. Any other path, such as `import(settings.path)`, can load a file that is listed here.
 
 In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports and nothing else, so an import there counts as a use. A name that only a template uses, such as a component that a plugin or Nuxt imports by itself, is not known: its export is listed here.
 

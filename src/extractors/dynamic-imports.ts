@@ -1,4 +1,10 @@
-import type { TSImportType, TSType, VisitorObject } from "oxc-parser";
+import type {
+  Expression,
+  PrivateIdentifier,
+  TSImportType,
+  TSType,
+  VisitorObject,
+} from "oxc-parser";
 
 import type { DynamicImportRow } from "../db";
 import { offsetToLine } from "./offsets";
@@ -13,6 +19,35 @@ type AsyncFunctionNode =
   | VisitorNode<"FunctionExpression">
   | VisitorNode<"ArrowFunctionExpression">;
 
+function templateOf(
+  node: Expression | PrivateIdentifier,
+  source: string,
+): string | undefined {
+  switch (node.type) {
+    case "Literal": {
+      return typeof node.value === "string" ? node.value : undefined;
+    }
+    case "TemplateLiteral": {
+      return source.slice(node.start + 1, node.end - 1);
+    }
+    case "BinaryExpression": {
+      if (node.operator !== "+") return undefined;
+      const sides = [node.left, node.right];
+      const texts = sides.map((side) => templateOf(side, source));
+      if (texts.every((text) => text === undefined)) return undefined;
+      return texts
+        .map(
+          (text, i) =>
+            text ?? `\${${source.slice(sides[i]!.start, sides[i]!.end)}}`,
+        )
+        .join("");
+    }
+    default: {
+      return undefined;
+    }
+  }
+}
+
 function classifySource(
   source: string,
   node: VisitorNode<"ImportExpression">,
@@ -24,11 +59,9 @@ function classifySource(
   if (src?.type === "Literal" && typeof src.value === "string") {
     return { source_kind: "literal", source_text: src.value };
   }
-  if (src?.type === "TemplateLiteral") {
-    return {
-      source_kind: "template",
-      source_text: source.slice(src.start, src.end),
-    };
+  const template = src && templateOf(src, source);
+  if (template !== undefined) {
+    return { source_kind: "template", source_text: `\`${template}\`` };
   }
   if (src) {
     return {
@@ -39,11 +72,10 @@ function classifySource(
   return { source_kind: "expression", source_text: "" };
 }
 
-function importOfTypeof(type: TSType | undefined): TSImportType | undefined {
-  return type?.type === "TSTypeQuery" &&
-    type.exprName.type === "TSImportType" &&
-    !type.exprName.qualifier
-    ? type.exprName
+function wholeImport(type: TSType | undefined): TSImportType | undefined {
+  const module = type?.type === "TSTypeQuery" ? type.exprName : type;
+  return module?.type === "TSImportType" && !module.qualifier
+    ? module
     : undefined;
 }
 
@@ -103,7 +135,7 @@ export const dynamicImportsExtractor: TierExtractor = {
       },
       CallExpression(node: VisitorNode<"CallExpression">) {
         const load = pathOfTestLoad(node);
-        const wholeType = importOfTypeof(node.typeArguments?.params[0]);
+        const wholeType = wholeImport(node.typeArguments?.params[0]);
         if (load && wholeType) typesTaken.set(wholeType.start, undefined);
         const { path = load?.value, start = load?.start } =
           originalOfMock(node) ?? {};
@@ -111,7 +143,7 @@ export const dynamicImportsExtractor: TierExtractor = {
         addLoad(start, { source_kind: "literal", source_text: path });
       },
       TSIndexedAccessType(node: VisitorNode<"TSIndexedAccessType">) {
-        const module = importOfTypeof(node.objectType);
+        const module = wholeImport(node.objectType);
         const { indexType } = node;
         if (
           module &&

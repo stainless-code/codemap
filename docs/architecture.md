@@ -736,18 +736,18 @@ Three things that aren't written as `import()` have rows here too:
 - `vi.mock("./x", async (importOriginal) => …)`, also with `import("./x")` as the path. The row stands at the parameter, because the function can load the original with it.
 - `import("./x").Shape` and `typeof import("./x")` in a type, with `source_kind = 'type'`. Nothing is loaded, so they add no edge to `dependencies`. They aren't in `imports`, because a `.d.ts` file with only such types still declares globals.
 
-| Column         | Type       | Description                                                                                                 |
-| -------------- | ---------- | ----------------------------------------------------------------------------------------------------------- |
-| id             | INTEGER PK | Auto-increment row id                                                                                       |
-| file_path      | TEXT FK    | Containing file                                                                                             |
-| line_start     | INTEGER    | 1-based line of the module specifier token                                                                  |
-| column_start   | INTEGER    | 0-based column of the specifier start                                                                       |
-| source_kind    | TEXT       | `literal` / `template` / `expression` / `type`                                                              |
-| source_text    | TEXT       | Specifier text (literal value, template source, or expression source)                                       |
-| resolved_path  | TEXT       | Project-relative path for `literal` and `type`, when resolvable                                             |
-| in_async_fn    | INTEGER    | 1 when the import sits inside an async function body                                                        |
-| scope_local_id | INTEGER    | Enclosing scope (joins `scopes.local_id`; `0` = module)                                                     |
-| type_taken     | TEXT       | What a type takes: `Shape`, `Shapes.Box`, or `*` for the whole module. NULL when `source_kind` isn't `type` |
+| Column         | Type       | Description                                                                                                                                 |
+| -------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| id             | INTEGER PK | Auto-increment row id                                                                                                                       |
+| file_path      | TEXT FK    | Containing file                                                                                                                             |
+| line_start     | INTEGER    | 1-based line of the module specifier token                                                                                                  |
+| column_start   | INTEGER    | 0-based column of the specifier start                                                                                                       |
+| source_kind    | TEXT       | `literal` / `template` / `expression` / `type`                                                                                              |
+| source_text    | TEXT       | Specifier text (literal value, template source, or expression source). A path joined with `+` is stored as the template that means the same |
+| resolved_path  | TEXT       | Project-relative path for `literal` and `type`, when resolvable                                                                             |
+| in_async_fn    | INTEGER    | 1 when the import sits inside an async function body                                                                                        |
+| scope_local_id | INTEGER    | Enclosing scope (joins `scopes.local_id`; `0` = module)                                                                                     |
+| type_taken     | TEXT       | What a type takes: `Shape`, `Shapes.Box`, or `*` for the whole module. NULL when `source_kind` isn't `type`                                 |
 
 ### `jsx_elements` / `jsx_attributes` — JSX substrate (`STRICT`)
 
