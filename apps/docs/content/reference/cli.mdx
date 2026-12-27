@@ -28,7 +28,7 @@ These options work with every command: `--root <dir>` for another project folder
 
 The exit code is 0 when a command did its work, and 1 after an error. An empty list is no error. A name or file that `show`, `impact` or `file` doesn't know is one. The sections name what else differs.
 
-### Which folder is the project
+## Which folder is the project
 
 You can start Codemap in a subfolder. It then uses the project around it, and a line on stderr names it. The first of these counts:
 
@@ -104,6 +104,8 @@ Who uses a function, class or file, and what it uses itself. Guide: [Who uses th
 The first lines say how many callers there are, how sure that is, and where they are. Then comes each direct caller with the line and the code of its call, code before tests, and the steps behind it by name.
 
 - **Several files with the name** are named with the callers of each, and `--in` picks one.
+- **`Class.method` or `Class#method`** asks for the method of one class. When the class doesn't have it itself, the answer says so and names what the class extends. `show` and `explore` take such a name too, and `trace` when nothing else has the name of the method.
+- **Callers of callers** may never run the function, because Codemap reads no conditions. The answer says so.
 - **Uses without a call** come after the direct callers, one row for each line: `<Save />`, a function that is passed on, or a component that `lazy`, `next/dynamic` or `@loadable/component` loads. They are counted on their own and not followed. In JSON they have the `edge` `used_by`, and `summary.uses_without_call` is their number.
 - **For a class or an interface,** the answer also lists what extends or implements it, directly and through others.
 - **A type, an enum or a constant** has no callers. The answer says so and counts the lines that use it.
@@ -111,7 +113,7 @@ The first lines say how many callers there are, how sure that is, and where they
 
 ### Is the list complete? \{#lookups--graphs\}
 
-"codemap knows of no missing one" is about the direct callers. When something could hide one, the answer names it instead: a call such as `workflowService.delete()` on an object whose class Codemap can't tell, or a line that passes on the whole module of the function.
+"codemap knows of no missing one" is about the direct callers. When something could hide one, the answer names it instead: a call such as `workflowService.delete()` on an object whose class Codemap can't tell, or a line that passes on the whole module or object with the function.
 
 It can't warn you about two kinds of calls:
 
@@ -140,7 +142,7 @@ With `--json`, `summary.terminated_by` is about the whole list, also the steps b
 
 Rows without a mark come first in each step.
 
-When a subclass has its own version of a method, calls of that version aren't callers of the method you asked about. The answer says how many there are and names the first place.
+When a subclass in another file has its own version of a method, calls of that version aren't callers of the method you asked about. The answer says how many there are and names the first place.
 
 ## show
 
@@ -295,7 +297,9 @@ Without a path, `--stdin` or `--changed-since`, it takes what you haven't commit
 | `--params max_depth=<n>` | `max_depth` | 50 | How many imports to follow. 0 gives only test files that changed |
 | `--no-auto-index` | | off | Read the index as it is, and build none |
 
-`--json` prints one row per test: `test_path`, `impact_depth` (0 when the test file itself changed), and sometimes [`package_fallback`](#packages-that-export-a-build). With `--with-summary` it prints `{actions?, matches, summary}`:
+The answer starts with a sentence that says what the list is, for example "2 test files import `src/lib/cache.ts`, directly or through other files". Codemap doesn't know which of them run a certain function. For that, `codemap impact <function>` lists its callers, also those in tests. In the terminal, the sentence goes to stderr and the list to stdout, which stays empty when there is no such test.
+
+`--json` prints one row per test: `test_path`, `impact_depth` (0 when the test file itself changed), and sometimes [`package_fallback`](#packages-that-export-a-build). With `--with-summary` it prints `{answer, actions?, matches, summary}`:
 
 | Field of `summary` | Meaning |
 | --- | --- |
@@ -305,7 +309,7 @@ Without a path, `--stdin` or `--changed-since`, it takes what you haven't commit
 | `coverage.coverage` | `full`, or `partial` when only some files are in the index. Without an index, Codemap reads only the changed files and what imports them |
 | `warnings` | Only when a path or an entry of `testReads` leads nowhere |
 
-Over MCP the summary is the last content block, with `@codemap/affected_summary` in front. Over HTTP it is the header `X-Codemap-Affected-Summary`.
+`answer` is the sentence. Over MCP it is the first content block, the array is the second, and the summary is the last, with `@codemap/affected_summary` in front. Over HTTP the array is the body, the sentence is the header `X-Codemap-Answer`, and the summary is `X-Codemap-Affected-Summary`.
 
 These cases can miss a test, although the summary says `exhausted`:
 

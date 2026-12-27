@@ -109,7 +109,7 @@ With `texts`, `query` searches the files too, and your SQL reads every line from
 
 ## What comes with an answer
 
-Over MCP, the first content block is the answer. Blocks after it start with a name:
+Over MCP, the first content block is the answer. With `affected`, it is a sentence that says what the list is, and the list is the second block. Over HTTP, that sentence is the header `X-Codemap-Answer`. The other blocks start with a name:
 
 | Block | HTTP header | Says |
 | --- | --- | --- |

@@ -30,12 +30,13 @@ So for a project with a Vue frontend and Python services, Codemap answers for th
 **The type of a value.** In `app.save()`, Codemap often can't know what `app` is. It then says that callers may be missing, and lists the places to read:
 
 ```text
-$ codemap impact onMagicframeToolSelect --direction up --depth 1
-`onMagicframeToolSelect` has no direct caller.
-2 more places may call it, codemap can't tell: `app.onMagicframeToolSelect` in packages/excalidraw/components/MobileToolbar.tsx:362, `app.onMagicframeToolSelect` in packages/excalidraw/components/Toolbar.tsx:242. Look at them.
+$ codemap impact History.undo --direction up --depth 1
+`History.undo` has no direct caller.
+2 more places may call it, codemap can't tell: `history.undo` in packages/excalidraw/actions/actionHistory.tsx:79, `h.history.undo` in packages/excalidraw/tests/history.test.tsx:272. Look at them.
+…
 ```
 
-**A call through a name that only the running program knows.** Codemap reads `api["save"]()` like `api.save()`. With `api[key]()`, it lists the line as a place that may call one of the functions of `api`. When it knows neither the key nor what `api` is, it can't warn you.
+**A call through a name that only the running program knows.** Codemap reads `api["save"]()` like `api.save()`. With `api[key]()`, it names the line for every function of `api`, as a place to look at. When it knows neither the key nor what `api` is, it can't warn you.
 
 **What happens in another repository.** The index holds one project. If you publish a package, you don't see who uses it elsewhere.
 

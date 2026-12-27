@@ -101,6 +101,7 @@ A row is the proof, and below it the sentences as they stand in the text. `…` 
   - | Tool calls, median | 5 | 5 | 4 |
   - | Seconds, median | 11 | 12 | 12 |
   - | Cost, all | $1.76 | $1.74 | $2.33 |
+  - The smaller number of characters doesn't count as a lead: with Codemap, the agents read less in only 5 of the 10 tasks.
   - The tasks were easy enough that everybody got them right. CodeGraph sends whole functions with the question, so its agents read more.
 
 ## Comparison: other tools

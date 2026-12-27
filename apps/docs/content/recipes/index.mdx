@@ -67,7 +67,7 @@ codemap query --recipe find-symbol-references --params name=createClient,file_pa
 | `path_prefix` | Only uses in files with this path prefix, for example a folder such as apps/web/ (default ""; a literal prefix, not a LIKE pattern) |
 | `row_limit` | Maximum rows to return (default 200; -1 for all) |
 
-Other things with the same name are left out. [All about `find-symbol-references`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-symbol-references.md)
+Other things with the same name are left out. When Codemap can't tie a use to the definition, a message says how many there are. [All about `find-symbol-references`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-symbol-references.md)
 
 ### Where does a name stand, whatever it means? \{#find-references\}
 
@@ -213,6 +213,7 @@ codemap query --recipe unimported-exports
 | `row_limit` | Maximum rows to return (default 50; -1 for all) |
 | `include_known_uses` | When false, leave out rows with used_in_file = 1, is_entry_file = 1, or exported_by 'public package' or 'entry file'. Default: `true`. |
 | `count_test_imports` | When false, an import from a test file is no use, so exports that only tests import are listed too. Exports of test files are left out. Default: `true`. |
+| `file_path` | Only the exports of this file (default "" for all files) |
 
 [All about `unimported-exports`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/unimported-exports.md)
 
@@ -232,6 +233,7 @@ codemap query --recipe exported-functions-without-callers
 | --- | --- |
 | `path_prefix` | Optional file_path prefix, for example a folder such as apps/web/ (default ""; a literal prefix, not a LIKE pattern) |
 | `row_limit` | Maximum rows to return (default 100; -1 for all) |
+| `file_path` | Only the functions of this file (default "" for all files) |
 
 [All about `exported-functions-without-callers`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/exported-functions-without-callers.md)
 

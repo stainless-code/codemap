@@ -4,7 +4,7 @@ alwaysApply: true
 
 # Codemap
 
-> **STOP.** Before you call Grep, Glob, SemanticSearch, or Read to answer a **structural** question about **this project** — query the Codemap SQLite index first.
+> For a **structural** question about **this project**, such as who calls or imports something, you can ask the Codemap index. Your own search and reading the files work too.
 
 This project is indexed by **Codemap** — a local SQLite database (default **`.codemap/index.db`**) of structure: `files`, `symbols`, `imports`, `exports`, `dependencies`, `calls`, `components`, `markers`, `type_members`, `type_heritage`, `import_specifiers`, `scopes`, `references`, `bindings`, `function_params`, `dynamic_imports`, `jsx_elements`, `jsx_attributes`, `async_calls`, `try_catch`, `decorators`, `runtime_markers`, `test_suites`, `re_export_chains`, `module_cycles`, `file_metrics`, `file_churn` (every index pass), `css_variables`, `css_classes`, `css_keyframes`, `suppressions`, `boundary_rules`, and (after `codemap ingest-coverage <path>`) `coverage`. Full DDL: `codemap query --json "SELECT sql FROM sqlite_schema WHERE type='table'"` or MCP resource `codemap://schema`.
 
@@ -32,7 +32,7 @@ codemap recipes --json               # canonical list of every bundled + project
 
 ## Trigger patterns
 
-If the question matches any of these, use the index instead of grepping:
+The index has an answer for these questions:
 
 | Question shape                                               | Table(s) / Recipe                                                                                                                                                        |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

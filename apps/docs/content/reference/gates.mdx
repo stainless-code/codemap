@@ -103,7 +103,7 @@ Many recipes show only the first rows, such as 50. A gate counts all of them. On
 
 ```text
 pass  Unused exports (error)  50 found, your limit is 60
-  unimported-exports shows 50 of 376 rows. For the rest, raise the parameter row_limit (-1 for all) or pass a folder as path_prefix.
+  unimported-exports shows 50 of 404 rows. For the rest, raise the parameter row_limit (-1 for all) or pass a folder as path_prefix.
 ```
 
 A recipe of your own [names the value that shows all rows](/reference/own-recipes#show-only-the-first-rows).
@@ -178,7 +178,7 @@ Two more things to know:
 A gate shows the same messages as `codemap query`. They don't change the result, but read them before you act on it:
 
 ```text
-fail  Unused exports (error)  376 found, your limit is 0
+fail  Unused exports (error)  404 found, your limit is 0
   This list is unsafe: 3 imports of the project's own packages can't be followed to the source, so code that only they use is listed as unused. …
 ```
 

@@ -31,7 +31,7 @@ Codemap is meant to support more languages.
 
 - A sentence of the README, the home page or the comparison with a number, a comparison, or a word such as "all", "never" or "nothing" needs a row in [`docs/claims.md`](../../../docs/claims.md). Change a claim, change its row. `docs:content` checks it.
 - Every number needs a line in [`docs/benchmark.md` § Numbers on the website](../../../docs/benchmark.md#numbers-on-the-website) with source, version and date. Without a line, it goes.
-- Nothing about saved tokens, saved cost or fewer tool calls. Our own trial found no winner.
+- Nothing that says or suggests that agents answer better, faster or cheaper with Codemap, and nothing about saved tokens or fewer tool calls. Our own trials with agents didn't show it.
 - No popularity, no praise ("fast", "powerful", "production-grade"). Give the measured time of a whole command.
 - What Codemap decides and what it leaves to the user: [`product-tenets`](../product-tenets/SKILL.md).
 

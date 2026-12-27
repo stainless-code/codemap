@@ -92,7 +92,7 @@ codemap apply rename-preview \
   --yes --commit "refactor: rename foo to bar"
 ```
 
-`--until-empty` writes, updates the index and asks the recipe again, until no rows come.
+`--until-empty` writes, updates the index and asks the recipe again, until no rows come. `migrate-import-source` also changes `@import url(old.css)` in CSS.
 
 `--commit` commits the files that were written. If one of them has changes of yours that aren't committed, the run stops before it writes and names the file. If the commit itself fails, for example in a hook, the edits stay on your disk, and the error lists the files.
 

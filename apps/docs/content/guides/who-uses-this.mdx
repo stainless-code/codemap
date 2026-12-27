@@ -19,7 +19,7 @@ codemap impact bumpVersion --direction up --depth 1
 
 ```text
 `bumpVersion` has 8 direct callers (12 calls) in 4 files.
-No missing caller was found, but the whole module of `bumpVersion` is passed on in 6 lines, first dev-docs/src/theme/ReactLiveScope/index.js:10 (`not_checked`).
+No missing caller was found, but the whole module or object with `bumpVersion` is passed on in 6 lines, first dev-docs/src/theme/ReactLiveScope/index.js:10 (`not_checked`).
 
 Direct callers:
 packages/element/src/duplicate.ts
@@ -35,7 +35,7 @@ First comes how many callers there are and how sure that is, then each caller wi
 
 ## How far does it go?
 
-`--depth 2` adds the callers of the callers. That makes 36 functions here. If you change what `bumpVersion` returns, these are the places to think about. Without `--depth`, Codemap goes three steps.
+`--depth 2` adds the callers of the callers. That makes 36 functions here. If you change what `bumpVersion` returns, these are the places to think about. Codemap reads no conditions, so it doesn't know whether a caller further up really runs `bumpVersion`. Without `--depth`, Codemap goes three steps.
 
 The answer lists the nearest 50 and counts all of them. A higher `--limit` shows more.
 
@@ -87,6 +87,8 @@ Say which one you mean:
 codemap impact mutateElement --in packages/element/src/mutateElement.ts --direction up --depth 1
 ```
 
+For a method, you can write its class in front: `codemap impact Scene.mutateElement` or `Scene#mutateElement`. `show` and `explore` take that too.
+
 `codemap show <name> --source` also prints the code.
 
 ## Who imports this file?
@@ -123,14 +125,15 @@ This is the shortest way from one to the other. There can be longer ones. The an
 Codemap doesn't work out types. In `app.save()`, it can't always know what `app` is. Then it says so, and lists the places to read:
 
 ```text
-$ codemap impact onMagicframeToolSelect --direction up --depth 1
-`onMagicframeToolSelect` has no direct caller.
-2 more places may call it, codemap can't tell: `app.onMagicframeToolSelect` in packages/excalidraw/components/MobileToolbar.tsx:362, `app.onMagicframeToolSelect` in packages/excalidraw/components/Toolbar.tsx:242. Look at them.
+$ codemap impact History.undo --direction up --depth 1
+`History.undo` has no direct caller.
+2 more places may call it, codemap can't tell: `history.undo` in packages/excalidraw/actions/actionHistory.tsx:79, `h.history.undo` in packages/excalidraw/tests/history.test.tsx:272. Look at them.
+…
 ```
 
-Read these places before you decide that nobody uses it. When nothing can hide a direct caller, the first line ends with "codemap knows of no missing one". Two more things can hide one, and Codemap names them under "Not checked":
+Read these places before you decide that nobody uses it. When nothing can hide a direct caller, the first line ends with "codemap knows of no missing one". Other places that can hide one are under "Not checked". For example:
 
-- Code passes on the whole module with the function, as in `use(module)`.
+- Code passes on the function, or the whole module or object with it, as in `use(module)` or `register(handlers)`.
 - A `.vue`, `.svelte`, `.astro` or `.mdx` file imports it. Codemap doesn't read the calls there.
 
 A caller marked `by name` is a guess: only the name fits.

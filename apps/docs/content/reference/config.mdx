@@ -77,7 +77,7 @@ export default defineConfig({
 
 `codemap changes` and `codemap gate --base` never run the config of the working tree, so a pull request can't run code through it. They read plain values from the text of the file: in `export default { … }`, with or without `defineConfig`, or in `module.exports = { … }`.
 
-When a value needs a variable, an import or a function, or the file has more than 30,000 characters or 500 opening brackets, the config at the merge base counts, and the answer says so. Codemap may run that one, on a copy of that commit where installed packages aren't there. So a config that imports one stops these two commands with an error.
+Some configs can't be read that way: a value needs a variable, an import or a function, or the file has more than 30,000 characters or 500 opening brackets. Then Codemap uses the config from the merge base instead, and the answer says so. It may run that copy, but installed packages aren't there. So a config that imports one stops these two commands with an error.
 
 Every other command that reads the config runs the file, and `codemap mcp`, `codemap serve` and `createCodemap` do when they start. For their `changes` and `gate`, what they loaded then counts.
 

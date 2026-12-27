@@ -1,13 +1,13 @@
 ---
 name: codemap
-description: Query codebase structure via SQLite instead of scanning files. Use when exploring code, finding symbols, tracing dependencies, or auditing a project indexed by Codemap.
+description: Ask questions about the structure of a codebase, from an index in SQLite. Use when exploring code, finding symbols, tracing dependencies, or auditing a project indexed by Codemap.
 topic: overview
 when: Start here for query commands, the output contract, customising the skill, and writing reports from results.
 ---
 
 # Codemap
 
-Query codebase structure via SQLite instead of scanning files. Use when exploring code, finding symbols, tracing dependencies, or auditing a project indexed by **Codemap**.
+Ask questions about the structure of a codebase, from an index in SQLite. Use when exploring code, finding symbols, tracing dependencies, or auditing a project indexed by **Codemap**.
 
 Examples below use **placeholders** (`'...'`, `getConfig`, `~/lib/api`) — the shipped content is project-agnostic. To customise, write your own rule or skill beside `.agents/skills/codemap/SKILL.md` (e.g. `.agents/rules/my-team-conventions.md`); this text refreshes on `bun update @stainless-code/codemap`.
 

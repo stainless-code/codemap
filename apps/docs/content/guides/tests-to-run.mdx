@@ -18,6 +18,7 @@ codemap affected --changed-since main
 ```
 
 ```text
+1 changed file is a test file itself. 89 other test files import one of the 2 changed files, directly or through other files. …
 packages/platform-fastify/test/adapters/fastify-adapter.spec.ts	(depth 0)
 packages/platform-fastify/test/adapters/fastify-async-hooks.spec.ts	(depth 1)
 packages/platform-fastify/test/adapters/fastify-custom-constraints.spec.ts	(depth 1)
@@ -57,6 +58,8 @@ fi
 `"exhausted"` means that Codemap followed every import it could find. If the command fails, for example because a shallow checkout has no `origin/main`, all tests run.
 
 ## What it can't know
+
+**Which of the tests run your function.** The list comes from the imports. `codemap impact <function> --direction up` lists the callers, also those in tests.
 
 **Tests that read a file instead of importing it.** Run all tests when a config, SQL or fixture file changes, or name the files in `.codemap/config.json`:
 

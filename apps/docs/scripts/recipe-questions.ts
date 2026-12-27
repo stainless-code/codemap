@@ -27,7 +27,7 @@ export const recipeGroups: Group[] = [
       "find-call-sites": { question: "On which lines is a function called?" },
       "find-symbol-references": {
         question: "Where is exactly this definition used?",
-        note: "Other things with the same name are left out.",
+        note: "Other things with the same name are left out. When Codemap can't tie a use to the definition, a message says how many there are.",
       },
       "find-references": {
         question: "Where does a name stand, whatever it means?",

@@ -1,11 +1,11 @@
 ---
 name: codemap
-description: Answers questions about the structure of this code base from an index, without searching file by file. Use it to find where something is defined, who imports, calls or uses it, what a change touches, which tests cover it, or to list components, hooks, CSS variables, import cycles, copied code and exports nobody imports.
+description: Answers questions about the structure of this code base from an index. Use it to find where something is defined, who imports, calls or uses it, what a change touches, which test files import it, or to list components, hooks, CSS variables, import cycles, copied code and exports nobody imports.
 ---
 
 # Codemap
 
-Codemap keeps an index of this project: symbols, imports, exports, calls, references, components and CSS. One command answers what would take many searches, and the answer names the file and the line.
+Codemap keeps an index of this project: symbols, imports, exports, calls, references, components and CSS. An answer names the file and the line.
 
 ## Start here
 

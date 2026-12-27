@@ -4,7 +4,7 @@
 
 ## The Problem
 
-People and coding agents find their way in code by listing folders, searching for a text and reading files. A text search finds the word, also in comments and strings, and misses a use that goes through another name or a re-export. Who calls this function, what a change reaches and which tests cover it are questions about the structure of the code.
+People and coding agents find their way in code by listing folders, searching for a text and reading files. A text search finds the word, also in comments and strings, and misses a use that goes through another name or a re-export. Who calls this function, what a change reaches and which test files import it are questions about the structure of the code.
 
 ## When to reach for something else
 
@@ -38,11 +38,11 @@ These hold, and a test or a measurement backs each of them. For the sentences in
 - No code leaves the machine.
 - Times of whole commands, from [benchmark.md § Numbers on the website](./benchmark.md#numbers-on-the-website).
 
-Codemap makes no claim about saved tokens, saved cost or fewer tool calls. Our own trial with agents found no winner.
+Codemap makes no claim that agents answer better, faster or cheaper with it, and none about saved tokens or fewer tool calls. Our own trials with agents didn't show it.
 
-## Accuracy Gains
+## What parsing adds to a text search
 
-Structured parsing produces better results than naive regex for many questions:
+The index holds parsed rows. A pattern over the text finds lines:
 
 | Scenario     | Index                          | Traditional (naive regex)      |
 | ------------ | ------------------------------ | ------------------------------ |
@@ -53,9 +53,9 @@ Structured parsing produces better results than naive regex for many questions:
 
 The index uses **AST-level parsing** where applicable — see [architecture.md § Parsers](./architecture.md#parsers) for how each file type is parsed.
 
-## Structural Queries Not Possible with File Scanning
+## Questions that take one query
 
-Some queries are trivial with the index but impractical (or slow) with traditional scanning:
+The same questions with the index, and with a text search:
 
 | Query                                | Index (1 SQL)                                                                          | Traditional                                                                          |
 | ------------------------------------ | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |

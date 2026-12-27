@@ -11,7 +11,7 @@ search:
   keywords: ["mcp", "claude code", "cursor", "codex", "copilot", "gemini", "skill", "agents"]
 ---
 
-Your agent changes a function and has to know who calls it. With Codemap it asks once and gets the list, with the file of each caller and a warning when one may be missing.
+Your agent can ask Codemap the same questions as you: who calls this function, which test files import this file, what did the branch change. The answer names the file of each caller, and says when it knows that one may be missing.
 
 ## Set it up
 
@@ -29,7 +29,7 @@ For Codex, the command only shows the MCP entry. Copy it into `.codex/config.tom
 
 For several agents, write `--agent claude-code,cursor`. With `--detect` instead of `--agent`, Codemap sets up the agents that already have files in your project. If it finds none, it writes only the skill, without an MCP entry, and says so. Then name your agent.
 
-Start your agent again and ask it something, for example "Who calls `yourFunction`, and which tests cover it?"
+Start your agent again and ask it something, for example "Who calls `yourFunction`? Ask Codemap."
 
 ## What it writes
 
@@ -77,7 +77,7 @@ Claude Code doesn't read that folder. It needs `--agent claude-code` or `--detec
 
 There are 19 tools in all. [The whole list](/reference/mcp#tools).
 
-Agents also find their way without Codemap. In [our trial with ten tasks](/compare#agents-at-work), agents with it and agents without it did equally well.
+Agents also find their way without Codemap. In [our trial with ten tasks](/compare#agents-at-work), agents with it and agents without it did equally well. If your agent doesn't ask Codemap by itself, tell it to.
 
 ## Check it, or take it out
 
