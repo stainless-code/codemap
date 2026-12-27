@@ -354,8 +354,9 @@ export function isInBuildFolder(
   { directory }: OwnPackage,
   path: string,
 ): boolean {
-  const [first = ""] = posix.relative(directory, path).split("/");
-  return BUILD_OUTPUT_SEGMENTS.has(first);
+  if (!isInFolder(directory, path)) return false;
+  const inside = directory === "." ? path : path.slice(directory.length + 1);
+  return BUILD_OUTPUT_SEGMENTS.has(inside.split("/", 1)[0]!);
 }
 
 export function ownImportLacksSourceEdge(

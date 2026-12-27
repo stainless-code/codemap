@@ -19,6 +19,7 @@ apps/web/modules/event-types/components/EventTypeWebWrapper.tsx
 - **A wrapper of your own** around `import()` stays under `Not checked`, because codemap can't tell what it takes from the file. Every line is named there now, not only the first.
 - **`impact` doesn't follow a use.** For `const Page = lazy(() => import("./page"))`, ask for `Page` to see who shows it.
 - **`changes`** counts such a default export as used in that file, and no longer as "unknown in 1 file that takes the whole module".
+- **`unimported-exports`** does the same, so the other exports of that file can be in its list now.
 
 In 27 questions about components of cal.com, all 41 uses are listed. In 0.16.0 it was none.
 

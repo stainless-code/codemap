@@ -82,6 +82,16 @@ export const Card = styled(Base);`,
   "wrap/uses.tsx": `import { Card } from "./memo";
 export const Cards = () => <Card />;`,
 
+  "keys/save.ts": "export function save() {}",
+  "keys/use.ts": `import * as own from "./save";
+export function viaKey() { own["save"](); }
+export function taken() { const { save } = own; return save; }`,
+
+  "alone/panel.tsx": `export default function Panel() { return null; }
+export function beside() {}`,
+  "alone/load.tsx": `import { lazy } from "react";
+export const LazyPanel = lazy(() => import("./panel"));`,
+
   "names/total.ts": `export function total() {}
 export const handlers = [total];`,
   "names/local.ts": `export function local(items) {
@@ -242,6 +252,14 @@ describe("uses without a call", () => {
     expect(out).toContain("  3: return [total]; (by name)");
   });
 
+  it("don't include a call through a key", async () => {
+    const { matches } = await ask("save");
+    expect(matches.map(({ edge, line_start }) => [edge, line_start])).toEqual([
+      ["called_by", 2],
+      ["used_by", 3],
+    ]);
+  });
+
   it("are listed for a constant that may hold a component", async () => {
     const { answer, matches, note } = await ask("Card");
     expect(answer).toBe(
@@ -263,6 +281,19 @@ describe("a default export that loads on demand", () => {
       "lazy/react.tsx:4",
     ]);
     expect(await usesOf("Row")).toEqual(["lazy/react.tsx:6"]);
+  });
+
+  it("counts as used in the lists of unused code, and what is beside it doesn't", async () => {
+    const { out } = await project.run([
+      "query",
+      "--json",
+      "--recipe",
+      "unimported-exports",
+      "--params",
+      "path_prefix=alone/panel",
+    ]);
+    const rows = JSON.parse(out) as { name: string }[];
+    expect(rows.map(({ name }) => name)).toEqual(["beside"]);
   });
 
   it("stays a place to look at when something else takes the module", async () => {

@@ -59,6 +59,7 @@ import {
 } from "./extractors/this-class";
 import type { ExtractContext, TierExtractor } from "./extractors/types";
 import { oxcParser } from "./lazy-packages";
+import { parseScript } from "./parse-script";
 
 interface ExtractedData {
   parseErrors: import("./db").ParseErrorRow[];
@@ -162,13 +163,13 @@ export function extractFileData(
           : "js",
   } = options;
 
-  let result = oxcParser().parseSync(filePath, source, {
+  let result = parseScript(filePath, source, {
     lang,
     preserveParens: false,
   });
   let usedJsx = lang === "jsx" || lang === "tsx";
   if (lang === "js" && result.errors.length > 0) {
-    const jsxResult = oxcParser().parseSync(filePath, source, {
+    const jsxResult = parseScript(filePath, source, {
       lang: "jsx",
       preserveParens: false,
     });

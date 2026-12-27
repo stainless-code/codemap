@@ -555,15 +555,18 @@ function findUsesThroughModule(
       .all(JSON.stringify(references))
       .map(({ id }) => id),
   );
-  const uses = found.uses
-    .filter(({ id, is_closing_tag }) => !called.has(id) && !is_closing_tag)
-    .map(withStep);
   const calls = db
     .query<Use>(LINES_OF_CALLS_SQL)
     .all(JSON.stringify(symbolIds));
-  const seen = new Set(
-    [...knownUses, ...uses, ...calls.map(withStep)].map(lineOf),
-  );
+  const linesOfCalls = new Set(calls.map(withStep).map(lineOf));
+  const uses = found.uses
+    .filter(({ id, is_closing_tag }) => !called.has(id) && !is_closing_tag)
+    .map(withStep)
+    .filter((use) => use.id !== undefined || !linesOfCalls.has(lineOf(use)));
+  const seen = new Set([
+    ...linesOfCalls,
+    ...[...knownUses, ...uses].map(lineOf),
+  ]);
   const unclear = found.unclear
     .map(withStep)
     .filter((place) => !seen.has(lineOf(place)));

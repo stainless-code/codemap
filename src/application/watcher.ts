@@ -527,19 +527,29 @@ export function runWatchLoop(opts: WatchLoopOpts): {
     );
   };
   const stateFolder = posix.dirname(recipesPrefix);
-  const markers = createMarkers(join(opts.root, stateFolder));
   let saidCheckAll = false;
+  const checkWholeProject = (): void => {
+    if (!saidCheckAll) {
+      saidCheckAll = true;
+      // eslint-disable-next-line no-console -- intentional: say why the whole project is checked
+      console.error(
+        "codemap watch: the system may not have reported every change, so codemap checks the whole project.",
+      );
+    }
+    debouncer.trigger("");
+  };
+  const markers = createMarkers(
+    join(opts.root, stateFolder),
+    checkWholeProject,
+  );
   backend.start({
     root: opts.root,
     onSeen: markers.onSeen,
     onEvent: (kind, absPath) => {
       const rel = toRelativePosix(opts.root, absPath);
-      if (rel === "" && kind === "tree" && !saidCheckAll) {
-        saidCheckAll = true;
-        // eslint-disable-next-line no-console -- intentional: say why the whole project is checked
-        console.error(
-          "codemap watch: the system may not have reported every change, so codemap checks the whole project.",
-        );
+      if (rel === "" && kind === "tree") {
+        checkWholeProject();
+        return;
       }
       if (posix.basename(rel) === ".gitignore" && !isIgnored(rel)) {
         debouncer.trigger("");
@@ -645,19 +655,40 @@ function toRelativePosix(root: string, absPath: string): string {
 }
 
 const MARKER_WAIT_MS = 250;
-let markerCount = 0;
+const DISTRUST_MS = 10 * 60_000;
 
 /**
  * External: the systems report changes in the order in which they were made.
  * Once the watcher reports a folder that was made just now, it has reported
- * every earlier change. Git doesn't list empty folders.
+ * every earlier change. Git doesn't list empty folders. An overloaded macOS
+ * leaves out changes, in our test also about half of these folders.
  */
-function createMarkers(folder: string) {
+function createMarkers(folder: string, checkWholeProject: () => void) {
+  const prefix = `seen-${process.pid}-`;
   const arrivals = new Map<string, () => void>();
+  let made = 0;
+  let lastSeen = 0;
+  let lostOneAt: number | undefined;
+
+  const mayMissChanges = (): boolean => {
+    if (lostOneAt === undefined) return false;
+    if (performance.now() - lostOneAt < DISTRUST_MS) return true;
+    lostOneAt = undefined;
+    checkWholeProject();
+    return false;
+  };
+
   return {
-    onSeen: (absPath: string) => arrivals.get(basename(absPath))?.(),
+    onSeen(absPath: string): void {
+      const name = basename(absPath);
+      if (!name.startsWith(prefix)) return;
+      const number = Number(name.slice(prefix.length));
+      if (number > lastSeen + 1) lostOneAt = performance.now();
+      lastSeen = Math.max(lastSeen, number);
+      arrivals.get(name)?.();
+    },
     async isReported(): Promise<boolean> {
-      const name = `seen-${process.pid}-${++markerCount}`;
+      const name = `${prefix}${made + 1}`;
       const path = join(folder, name);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const arrival = new Promise<boolean>((resolve) => {
@@ -668,8 +699,9 @@ function createMarkers(folder: string) {
       });
       try {
         mkdirSync(path);
+        made++;
         rmdirSync(path);
-        return await arrival;
+        return !mayMissChanges() && (await arrival) && !mayMissChanges();
       } catch {
         return false;
       } finally {

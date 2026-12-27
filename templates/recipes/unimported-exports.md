@@ -38,7 +38,15 @@ Exports without a detectable importer, with evidence for reviewing candidates.
 
 For a report, save the surface with `codemap query --surface .codemap/surfaces/review.json --recipe unimported-exports`, put each finding's `[codemap:sig_...]` token next to its claim in the report itself, and check with `codemap verify` (see `codemap skill citations`).
 
-Named imports count by their exported name, including when the consumer uses an alias. Imports through named and star re-exports count when the barrel chain resolves to the original export. A resolved namespace import conservatively counts every export exposed by that module, including through resolved barrel chains, even if the consumer never references a particular member. A lazy import (`import("./module")`) counts the same way, except for types, which it can't load. `export * as Radio from "./radio"` counts as a namespace import of `./radio` once something imports `Radio`.
+Named imports count by their exported name, including when the consumer uses an alias. Imports through named and star re-exports count when the barrel chain resolves to the original export.
+
+After `import * as radio from "./radio"`, only what the code takes from `radio` counts:
+
+- `radio.play`, `radio["play"]`, `const { play } = radio`, `spyOn(radio, "play")`, `vi.mocked(radio).play` and `{ play } as Partial<typeof radio>` count for `play`.
+- A place that hands on the whole object counts for all its exports except the types: `use(radio)`, `{ ...radio }`, `radio[key]`, `typeof radio` as a type. Codemap can't tell what is used there. A message says how many exports are left out for that reason alone, and names the places.
+- `export { radio }`, or `export * as radio from "./radio"`, counts for what the importers take from it.
+
+The same goes for `await import("./radio")`, `import("./radio").then(…)` and `require("./radio")`. When the loaded module isn't in a variable of its own, as in `lazy(() => import("./radio"))`, it counts as handed on. `vi.mock(import("./radio"))` uses only the path.
 
 In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports and nothing else, so an import there counts as a use. A name that only a template uses, such as a component that a plugin or Nuxt imports by itself, is not known: its export is listed here.
 

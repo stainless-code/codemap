@@ -105,6 +105,19 @@ describe("the list", () => {
     ]);
   });
 
+  it("survives a name in a file that is nested too deeply to parse", () => {
+    const deep = `${"[".repeat(100_000)}"./told.ts"${"]".repeat(100_000)};\n`;
+    const { rows } = ask(
+      createProject({ ...emptyFiles(["old/told.ts"]), "old/deep.ts": deep }),
+    );
+    expect(rows).toContainEqual({
+      file_path: "old/told.ts",
+      line_count: 2,
+      unreached_importers: 0,
+      named_in: "old/deep.ts:1",
+    });
+  });
+
   it("takes a folder and a limit, and says what the limit cuts", () => {
     const root = createProject(
       emptyFiles(["a/one.ts", "a/two.ts", "b/three.ts"]),

@@ -483,8 +483,10 @@ describe("uses", () => {
           'import type * as z from "./index";\n\nexport type S = z.Shape;\n',
         "alias.ts":
           'import * as lib from "./lib";\n\nlib.shown();\nlib.hidden();\n',
-        "whole.ts":
+        "destructured.ts":
           'import * as z from "./checks";\n\nconst { trim } = z;\ntrim();\n',
+        "whole.ts":
+          'import * as z from "./checks";\n\nconst all = { ...z };\nall.trim();\n',
       },
       { "lib.ts": lib(2) },
     );
@@ -493,6 +495,7 @@ describe("uses", () => {
         "component.tsx:3",
         "deep.ts:3",
         "default.ts:4",
+        "destructured.ts:3",
         "named.ts:3",
         "star.ts:3",
         "value.ts:3",
@@ -1022,7 +1025,7 @@ describe("lost its last use", () => {
         "src/broken.ts":
           'import * as parts from "../lib/parts";\nparts.inBroken;\nconst = 1;\n',
         "src/whole.ts":
-          'import * as parts from "../lib/parts";\nconst { taken } = parts;\n',
+          'import * as parts from "../lib/parts";\nconst all = { ...parts };\n',
         "src/missing.ts":
           'import { unresolved } from "@/parts";\nunresolved;\n',
         "src/external.ts": 'import { sure } from "sure";\nsure;\n',

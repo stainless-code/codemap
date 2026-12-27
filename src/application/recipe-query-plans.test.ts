@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import { createSchema } from "../db";
+import { createSchema, MODULE_OBJECT_USES_DDL } from "../db";
 import type { CodemapDatabase } from "../db";
 import { openCodemapDatabase } from "../sqlite-db";
 
@@ -9,6 +9,7 @@ function withSchema(run: (db: CodemapDatabase) => void): void {
   const db = openCodemapDatabase(":memory:");
   try {
     createSchema(db);
+    db.run(MODULE_OBJECT_USES_DDL);
     run(db);
   } finally {
     db.close();

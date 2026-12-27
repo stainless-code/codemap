@@ -114,7 +114,20 @@ export const FILE_MENTIONS_DDL = `CREATE TEMP TABLE file_mentions (
   is_note INTEGER NOT NULL -- 1 in documentation or a comment, which loads nothing
 ) STRICT`;
 
-const QUERY_TABLES = ["hits", "file_mentions", "unlinked_files"];
+export const MODULE_OBJECT_USES_DDL = `CREATE TEMP TABLE module_object_uses (
+  -- Only in a query that reads it: what code takes from a module that it has as an object (import * as x, import(), require()). Never stored.
+  module TEXT NOT NULL, -- the file that is imported
+  name TEXT NOT NULL, -- the export that is taken, or '*' where the code hands on the whole object, so it can use any value in it
+  file_path TEXT NOT NULL,
+  line_start INTEGER NOT NULL -- of the first such place in the file
+) STRICT`;
+
+const QUERY_TABLES = [
+  "hits",
+  "file_mentions",
+  "unlinked_files",
+  "module_object_uses",
+];
 
 export function dropTempTable(db: CodemapDatabase, table: string): void {
   db.run(`DROP TABLE IF EXISTS temp.${table}`);
@@ -452,7 +465,8 @@ export function createTables(db: CodemapDatabase) {
       is_optional_member INTEGER NOT NULL DEFAULT 0,
       is_shorthand INTEGER NOT NULL DEFAULT 0,
       unindexed_scope_local_id INTEGER,
-      is_qualifier INTEGER NOT NULL DEFAULT 0
+      is_qualifier INTEGER NOT NULL DEFAULT 0,
+      taken_members TEXT
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS bindings (
@@ -2351,11 +2365,12 @@ export interface ReferenceRow {
   is_shorthand?: number;
   unindexed_scope_local_id?: number | null;
   is_qualifier?: number;
+  taken_members?: string;
 }
 
 const INSERT_REFERENCES =
-  'INSERT INTO "references" (file_path, name, line_start, column_start, column_end, kind, scope_local_id, is_write, is_optional_member, is_shorthand, unindexed_scope_local_id, is_qualifier)';
-const REFERENCE_VALUES = "(?,?,?,?,?,?,?,?,?,?,?,?)";
+  'INSERT INTO "references" (file_path, name, line_start, column_start, column_end, kind, scope_local_id, is_write, is_optional_member, is_shorthand, unindexed_scope_local_id, is_qualifier, taken_members)';
+const REFERENCE_VALUES = "(?,?,?,?,?,?,?,?,?,?,?,?,?)";
 
 export function insertReferences(db: CodemapDatabase, rows: ReferenceRow[]) {
   batchInsert(db, rows, INSERT_REFERENCES, REFERENCE_VALUES, (r, v) => {

@@ -1,0 +1,380 @@
+import { describe, expect, it } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { join } from "node:path";
+
+import {
+  commitProjectFiles,
+  gitRun,
+  initGitRepository,
+  writeProjectFiles,
+} from "../test-helpers/git-repo";
+import { tempDirs } from "../test-helpers/temp-dirs";
+
+const CLI = join(import.meta.dir, "../index.ts");
+const makeDir = tempDirs();
+
+type Row = Record<string, unknown>;
+
+function createProject(files: Record<string, string>) {
+  const root = realpathSync(makeDir("codemap-module-objects-"));
+  writeProjectFiles(root, files);
+  return (...args: string[]) => {
+    const { status, stdout, stderr } = spawnSync(
+      process.execPath,
+      [CLI, "--root", root, "query", "--json", ...args],
+      { encoding: "utf8" },
+    );
+    expect(status, stderr || stdout).toBe(0);
+    return {
+      rows: JSON.parse(stdout) as Row[],
+      notice: stderr
+        .split("\n")
+        .find((line) => line.includes("hands on the whole module")),
+    };
+  };
+}
+
+const LIB =
+  "export const a: any = 1;\nexport const b = 2;\nexport interface T { q: 1 }\n";
+const X = 'import * as x from "./lib";\n';
+const LOAD = 'await import("./lib")';
+
+const only = (...names: string[]) =>
+  ["a", "b", "T"].filter((name) => !names.includes(name));
+const EVERY_VALUE = ["T"];
+const NOTHING = ["a", "b", "T"];
+
+const CASES: Record<
+  string,
+  [code: string | Record<string, string>, unused: string[]]
+> = {
+  "a member": [`${X}use(x.a);`, only("a")],
+  "an optional member": [`${X}use(x?.a);`, only("a")],
+  "a member on the next line": [`${X}x\n  .a();`, only("a")],
+  "a component": [`${X}export const c = () => <x.a />;`, only("a")],
+  "a type": [`${X}let v: x.T;`, only("T")],
+  "a known key": [`${X}use(x["a"]);`, only("a")],
+  "an unknown key": [`${X}use(x[key]);`, EVERY_VALUE],
+  destructuring: [`${X}const { a } = x;`, only("a")],
+  "destructuring with another name": [`${X}const { a: c } = x;`, only("a")],
+  "destructuring with a rest": [`${X}const { a, ...rest } = x;`, EVERY_VALUE],
+  "destructuring with an unknown key": [
+    `${X}const { [key]: c } = x;`,
+    EVERY_VALUE,
+  ],
+  "an argument": [`${X}use(x);`, EVERY_VALUE],
+  "a spread": [`${X}use({ ...x });`, EVERY_VALUE],
+  "another name": [`${X}const y = x;`, EVERY_VALUE],
+  "a cast": [`${X}use((x as any).a);`, EVERY_VALUE],
+  "a member and the whole": [`${X}use(x.a ?? x);`, EVERY_VALUE],
+  typeof: [`${X}let v: typeof x;`, EVERY_VALUE],
+  "keyof typeof": [`${X}type K = keyof typeof x;`, EVERY_VALUE],
+  "a spy": [`${X}vi.spyOn(x, "a");`, only("a")],
+  "a spy with an unknown key": [`${X}vi.spyOn(x, key);`, EVERY_VALUE],
+  "a mocked member": [`${X}vi.mocked(x).a = 1;`, only("a")],
+  "a mocked member with an unknown key": [
+    `${X}vi.mocked(x)[key] = 1;`,
+    EVERY_VALUE,
+  ],
+  "a literal of the type": [
+    `${X}const m = { a: 1 } as Partial<typeof x>;`,
+    only("a"),
+  ],
+  "a literal that satisfies the type": [
+    `${X}const m = { a: 1 } satisfies typeof x;`,
+    only("a"),
+  ],
+  "a literal with a spread": [
+    `${X}const m = { ...y, a: 1 } as typeof x;`,
+    EVERY_VALUE,
+  ],
+  "a parameter with the same name": [`${X}function f(x) { use(x); }`, NOTHING],
+  "no use": [X, NOTHING],
+  "an export without an importer": [`${X}export { x };`, NOTHING],
+  "an export with an importer": [
+    {
+      "c.ts": `${X}export { x as y };`,
+      "d.ts": 'import { y } from "./c";\nuse(y.a);',
+    },
+    only("a"),
+  ],
+  "a default export that is handed on": [
+    {
+      "c.ts": `${X}export default x;`,
+      "d.ts": 'import z from "./c";\nuse(z);',
+    },
+    EVERY_VALUE,
+  ],
+  "export * as": [
+    {
+      "c.ts": 'export * as x from "./lib";',
+      "d.ts": 'import * as c from "./c";\nuse(c.x.a);',
+    },
+    only("a"),
+  ],
+  "export * as, behind another barrel": [
+    {
+      "c.ts": 'export * as x from "./lib";',
+      "d.ts": 'export * from "./c";',
+      "e.ts": 'import { x } from "./d";\nuse(x.a);',
+    },
+    only("a"),
+  ],
+  "export * as in an object that is handed on": [
+    {
+      "c.ts": 'export * as x from "./lib";',
+      "d.ts": 'import * as c from "./c";\nuse(c);',
+    },
+    EVERY_VALUE,
+  ],
+  "a barrel": [
+    {
+      "c.ts": 'export { a as q, b } from "./lib";',
+      "d.ts": 'import * as c from "./c";\nuse(c.q);',
+    },
+    only("a"),
+  ],
+  "a barrel that is handed on": [
+    {
+      "c.ts": 'export { a, type T } from "./lib";',
+      "d.ts": 'import * as c from "./c";\nuse(c);',
+    },
+    only("a"),
+  ],
+  "a load": [`const m = ${LOAD};\nuse(m.a);`, only("a")],
+  "a load that is destructured": [`const { a } = ${LOAD};`, only("a")],
+  "a load that is destructured with a rest": [
+    `const { a, ...rest } = ${LOAD};`,
+    EVERY_VALUE,
+  ],
+  "a load in then": ['import("./lib").then((m) => m.a);', only("a")],
+  "a load that is handed on": ['import("./lib").then(use);', EVERY_VALUE],
+  "a promise of a load": [
+    'const p = import("./lib");\nuse((await p).a);',
+    EVERY_VALUE,
+  ],
+  "a load in an object": [
+    `const o = { m: ${LOAD} };\nuse(o.m.a);`,
+    EVERY_VALUE,
+  ],
+  "a load that is exported": [`export const m = ${LOAD};`, EVERY_VALUE],
+  "a lazy component": ['const L = lazy(() => import("./lib"));', EVERY_VALUE],
+  require: [{ "c.js": 'const m = require("./lib");\nuse(m.a);' }, only("a")],
+  "require that is destructured": [
+    { "c.js": 'const { a } = require("./lib");' },
+    only("a"),
+  ],
+  "require that is handed on": [
+    { "c.js": 'use(require("./lib"));' },
+    EVERY_VALUE,
+  ],
+  "a mock with only the path": ['vi.mock(import("./lib"));', NOTHING],
+  "a mock that replaces a name": [
+    'vi.mock(import("./lib"), async (load) => ({ ...(await load()), b: (await load()).b }));',
+    only("b"),
+  ],
+  "a component file": [
+    {
+      "c.vue": `<script setup lang="ts">\n${X}</script>\n<template><x.a /></template>`,
+    },
+    [],
+  ],
+};
+
+describe("what counts as a use of a module object", () => {
+  const folderOf = (name: string) => name.replaceAll(/\W+/g, "-");
+  const query = createProject(
+    Object.fromEntries(
+      Object.entries(CASES).flatMap(([name, [code]]) =>
+        Object.entries({
+          "lib.ts": LIB,
+          ...(typeof code === "string" ? { "c.tsx": code } : code),
+        }).map(([file, text]) => [`${folderOf(name)}/${file}`, `${text}\n`]),
+      ),
+    ),
+  );
+  const { rows } = query(
+    "--recipe",
+    "unimported-exports",
+    "--params",
+    "row_limit=-1",
+  );
+
+  it.each(
+    Object.entries(CASES).map(([name, [, unused]]) => [name, unused] as const),
+  )("%s", (name, unused) => {
+    const found = rows
+      .filter(({ file_path }) => file_path === `${folderOf(name)}/lib.ts`)
+      .map((row) => String(row["name"]));
+    expect(found.toSorted()).toEqual(unused.toSorted());
+  });
+});
+
+describe("the message about modules that are handed on", () => {
+  const query = createProject({
+    "package.json": '{ "name": "app", "private": true }',
+    "ui/passed.ts": `export const one = 1;
+export const two = 2;
+export const used = 3;
+export type Three = 3;
+export function idle() {}
+export function busy() {}
+busy();`,
+    "ui/main.ts":
+      'import * as passed from "./passed";\nimport { used } from "./passed";\nuse(used, passed.two);\nuse(passed);',
+    "lib/mocked.ts": "export const real = 1;",
+    "lib/mocked.test.ts": 'import * as all from "./mocked";\nuse(all);',
+  });
+  const noticeOf = (recipe: string, ...params: string[]) =>
+    query(
+      "--recipe",
+      recipe,
+      ...(params.length > 0 ? ["--params", params.join()] : []),
+    ).notice;
+  const say = (subject: string, places: string) =>
+    `${subject} left out that may be unused. The code hands on the whole module as an object, so Codemap can't tell what is used of it: ${places}.`;
+  const inUi = "ui/passed.ts (3) in ui/main.ts:4";
+  const inLib = "lib/mocked.ts (1) in lib/mocked.test.ts:2";
+
+  it("counts the exports that nothing takes by name", () => {
+    expect(noticeOf("unimported-exports")).toBe(
+      say("4 exports are", `${inUi}, ${inLib}`),
+    );
+  });
+
+  it("asks for the same rows as the list", () => {
+    expect(noticeOf("unimported-exports", "path_prefix=lib/")).toBe(
+      say("1 export is", inLib),
+    );
+    expect(noticeOf("unimported-exports", "count_test_imports=false")).toBe(
+      say("3 exports are", inUi),
+    );
+    expect(
+      noticeOf(
+        "unimported-exports",
+        "path_prefix=lib/",
+        "count_test_imports=false",
+      ),
+    ).toBeUndefined();
+  });
+
+  it("counts only functions without a call for the list of functions", () => {
+    expect(noticeOf("exported-functions-without-callers")).toBe(
+      say("1 function is", "ui/passed.ts (1) in ui/main.ts:4"),
+    );
+  });
+
+  it("says nothing with other recipes", () => {
+    expect(noticeOf("fan-in")).toBeUndefined();
+  });
+
+  it("has the places in a table for your own SQL", () => {
+    expect(
+      query("SELECT * FROM module_object_uses ORDER BY module, name").rows,
+    ).toEqual([
+      {
+        module: "lib/mocked.ts",
+        name: "*",
+        file_path: "lib/mocked.test.ts",
+        line_start: 2,
+      },
+      {
+        module: "ui/passed.ts",
+        name: "*",
+        file_path: "ui/main.ts",
+        line_start: 4,
+      },
+      {
+        module: "ui/passed.ts",
+        name: "two",
+        file_path: "ui/main.ts",
+        line_start: 3,
+      },
+    ]);
+  });
+});
+
+describe("exported-functions-without-callers", () => {
+  it("leaves out what the code takes from a module object", () => {
+    const query = createProject({
+      "api.ts":
+        "export function taken() {}\nexport function idle() {}\nexport default function main() {}",
+      "barrel.ts":
+        'export { taken as renamed, idle, default as main } from "./api";',
+      "main.ts":
+        'import * as all from "./barrel";\nconst { renamed, main } = all;',
+      "in-template.ts": "export function shown() {}\nexport function lost() {}",
+      "View.vue":
+        '<script setup>\nimport { shown } from "./in-template";\n</script>\n<template>{{ shown() }}</template>',
+    });
+    expect(
+      query("--recipe", "exported-functions-without-callers").rows.map(
+        ({ name }) => name,
+      ),
+    ).toEqual(["idle", "lost"]);
+  });
+});
+
+describe("unused-imports", () => {
+  it("doesn't take a property with the same name for a use", () => {
+    const query = createProject({
+      "colors.ts":
+        "export const RED = 1;\nexport const BLUE = 2;\nexport enum Kind { RED, BLUE }",
+      "main.ts":
+        'import { BLUE, Kind, RED } from "./colors";\nuse(Kind.RED, Kind.BLUE, { BLUE });',
+    });
+    expect(
+      query("--recipe", "unused-imports").rows.map(
+        (row) => row["unused_names"],
+      ),
+    ).toEqual(['["RED"]']);
+  });
+});
+
+describe("a gate on unimported-exports", () => {
+  it("compares with the module objects of the base commit", () => {
+    const root = realpathSync(makeDir("codemap-module-objects-gate-"));
+    initGitRepository(root);
+    commitProjectFiles(root, "base", {
+      ".codemap/config.json": JSON.stringify({
+        gates: [
+          {
+            name: "Unused",
+            recipe: "unimported-exports",
+            scope: "introduced",
+            level: "error",
+          },
+        ],
+      }),
+      "lib.ts": "export const a = 1;\nexport const old = 2;\n",
+      "passed.ts": "export const kept = 1;\n",
+      "main.ts":
+        'import * as lib from "./lib";\nimport * as passed from "./passed";\nuse(lib.a, passed);\n',
+    });
+    gitRun(root, "switch", "-q", "-c", "change");
+    commitProjectFiles(root, "head", {
+      "main.ts":
+        'import * as lib from "./lib";\nimport * as passed from "./passed";\nuse(lib, passed);\nuse(lib.a);\n',
+    });
+    const gate = () =>
+      JSON.parse(
+        spawnSync(
+          process.execPath,
+          [CLI, "--root", root, "gate", "--base", "main", "--json"],
+          { encoding: "utf8" },
+        ).stdout,
+      ).gates[0];
+    expect(gate()).toMatchObject({ status: "pass" });
+    expect(gate().warnings.join()).toContain(
+      "2 exports are left out that may be unused.",
+    );
+    commitProjectFiles(root, "unused", {
+      "main.ts":
+        'import * as passed from "./passed";\nuse(passed.other);\nimport "./lib";\n',
+    });
+    const { status, rows } = gate();
+    expect(status).toBe("fail");
+    expect(rows.map((row: Row) => row["name"])).toEqual(["a", "kept"]);
+  });
+});

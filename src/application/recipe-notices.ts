@@ -26,6 +26,7 @@ import type { RecipeGroup, RecipeParam } from "./recipes-loader";
 import { checkRenameRecipe } from "./rename-recipe";
 import { topSpecifiers } from "./resolution-coverage";
 import { countFindings, countFindingsSql } from "./row-groups";
+import { unclearExportsNotice } from "./unclear-exports";
 import { findUnfollowedAliases } from "./unfollowed-aliases";
 import {
   findCodeNotCheckedOut,
@@ -147,6 +148,7 @@ export function findAnswerNotices(
       ...missing.map(({ message }) => message),
       ...unsafeListNotices(db, query.recipeId),
       ...unreachedFolderNotice(db, query),
+      ...unclearExportsNotice(db, query),
       ...(query.recipeId === undefined ? memberCallNotices(db, query.sql) : []),
       ...(query.gaps ?? []),
     ],

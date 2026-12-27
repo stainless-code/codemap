@@ -1,4 +1,4 @@
-import { oxcParser } from "../lazy-packages";
+import { parseScript } from "../parse-script";
 import type { ScriptLang } from "../parser";
 import { readScriptCode, scriptPartKind } from "../script-parts";
 
@@ -50,7 +50,7 @@ function findComments(path: string, text: string): Span[] | undefined {
 }
 
 function parseComments(code: string, lang: ScriptLang): Span[] {
-  const { comments, errors } = oxcParser().parseSync("a", code, { lang });
+  const { comments, errors } = parseScript("a", code, { lang });
   if (errors.length > 0) return [];
   return comments.filter(({ value }) => !LOADS_A_FILE.test(value));
 }

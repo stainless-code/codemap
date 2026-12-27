@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -66,16 +67,55 @@ describe("node dist --full exit delay", () => {
   );
 });
 
+const commands = [
+  {
+    runtime: "node",
+    command: ["node", distEntry],
+    isThere: existsSync(distEntry),
+  },
+  {
+    runtime: "bun",
+    command: [process.execPath, join(import.meta.dir, "index.ts")],
+    isThere: true,
+  },
+];
+
+describe("a file that is nested too deeply", () => {
+  for (const { runtime, command, isThere } of commands) {
+    test.skipIf(!isThere).each([1, 2 * WORKER_POOL_FILES_PER_WORKER])(
+      `is named, and ${runtime} indexes the other %i`,
+      async (others) => {
+        const root = mkdtempSync(join(tmpdir(), "codemap-deep-"));
+        try {
+          const deep = `x = ${"[".repeat(20_000)}${"]".repeat(20_000)};`;
+          writeFileSync(join(root, "deep.ts"), deep);
+          for (let file = 0; file < others; file++) {
+            writeFileSync(join(root, `f${file}.ts`), "export const a = 1;\n");
+          }
+          const proc = Bun.spawn([...command, "--root", root, "--full"], {
+            stdout: "pipe",
+            stderr: "pipe",
+          });
+          const [stdout, stderr] = await Promise.all([
+            new Response(proc.stdout).text(),
+            new Response(proc.stderr).text(),
+          ]);
+          expect(await proc.exited).toBe(0);
+          expect(stdout).toContain(`${others + 1} files indexed`);
+          expect(stderr).toContain("1 file(s) with parse errors: deep.ts");
+          expect(
+            readFileSync(join(root, ".codemap", "errors.log"), "utf8"),
+          ).toContain("nested too deeply to parse");
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      },
+      30_000,
+    );
+  }
+});
+
 describe("a write that fails while the workers parse ahead", () => {
-  const source = join(import.meta.dir, "index.ts");
-  const commands = [
-    {
-      runtime: "node",
-      command: ["node", distEntry],
-      isThere: existsSync(distEntry),
-    },
-    { runtime: "bun", command: [process.execPath, source], isThere: true },
-  ];
   for (const { runtime, command, isThere } of commands) {
     test.skipIf(!isThere || process.platform === "win32")(
       `ends ${runtime} with the error of the write`,
