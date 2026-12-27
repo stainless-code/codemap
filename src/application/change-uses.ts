@@ -49,8 +49,9 @@ FROM (
   WHERE ${CALLS_AST_ONLY_SQL} AND c.callee_resolution_kind IS NOT 'library'
   UNION
   SELECT u.symbol_id, u.file_path, u.line_start
-  FROM import_only_uses u
-  WHERE u.symbol_id IN (SELECT id FROM wanted) AND u.is_whole_module = 0
+  FROM wanted
+  CROSS JOIN import_only_uses u ON u.symbol_id = wanted.id
+  WHERE u.is_whole_module = 0
   UNION
   SELECT json_extract(value, '$.symbol_id'), json_extract(value, '$.file_path'),
          json_extract(value, '$.line_start')

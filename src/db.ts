@@ -841,28 +841,31 @@ built_in(path) AS (
     SELECT path FROM files WHERE language IN (${SCRIPT_PART_KINDS.map((kind) => `'${kind}'`).join()});
 
     CREATE VIEW IF NOT EXISTS import_only_uses AS
-    WITH offers(symbol_id, file_path, name) AS (
-      SELECT s.id, e.file_path, e.name
-      FROM symbols s
-      JOIN exports e ON e.file_path = s.file_path AND e.is_re_export = 0
-        AND COALESCE(e.re_export_imported_name, e.name) = s.name
-      WHERE s.is_exported = 1 AND s.scope_local_id = 0
-      UNION ALL
-      SELECT s.id, r.from_file, r.from_name
-      FROM symbols s
-      JOIN re_export_chains r ON r.to_file = s.file_path
-        AND (r.to_name = s.name OR s.is_default_export = 1 AND r.to_name = 'default')
-      WHERE s.is_exported = 1 AND s.scope_local_id = 0
-    )
-    SELECT DISTINCT o.symbol_id, i.file_path,
+    SELECT s.id AS symbol_id, i.file_path,
       COALESCE(p.imported_line, p.line) AS line_start,
       COALESCE(p.imported_column, p.column_start) AS column_start,
       p.kind = 'namespace' AS is_whole_module
-    FROM import_only_files f
-    CROSS JOIN imports i ON i.file_path = f.path
+    FROM symbols s
+    CROSS JOIN exports e ON e.file_path = s.file_path AND e.is_re_export = 0
+      AND COALESCE(e.re_export_imported_name, e.name) = s.name
+    CROSS JOIN imports i ON i.resolved_path = e.file_path
     CROSS JOIN import_specifiers p ON p.import_id = i.id
-    JOIN offers o ON o.file_path = i.resolved_path
-      AND (o.name = p.imported_name OR p.kind = 'namespace');
+      AND (p.imported_name = e.name OR p.kind = 'namespace')
+    CROSS JOIN import_only_files f ON f.path = i.file_path
+    WHERE s.is_exported = 1 AND s.scope_local_id = 0
+    UNION ALL
+    SELECT s.id, i.file_path,
+      COALESCE(p.imported_line, p.line),
+      COALESCE(p.imported_column, p.column_start),
+      p.kind = 'namespace'
+    FROM symbols s
+    CROSS JOIN re_export_chains r ON r.to_file = s.file_path
+      AND (r.to_name = s.name OR s.is_default_export = 1 AND r.to_name = 'default')
+    CROSS JOIN imports i ON i.resolved_path = r.from_file
+    CROSS JOIN import_specifiers p ON p.import_id = i.id
+      AND (p.imported_name = r.from_name OR p.kind = 'namespace')
+    CROSS JOIN import_only_files f ON f.path = i.file_path
+    WHERE s.is_exported = 1 AND s.scope_local_id = 0;
   `);
 
   db.run(

@@ -156,8 +156,9 @@ const findImportOnlyUsers = (
 ): string[] =>
   db
     .query<{ file_path: string }>(
-      `SELECT DISTINCT file_path FROM import_only_uses
-       WHERE symbol_id IN (SELECT value FROM json_each(?))`,
+      `SELECT DISTINCT u.file_path
+       FROM json_each(?) wanted
+       CROSS JOIN import_only_uses u ON u.symbol_id = wanted.value`,
     )
     .all(JSON.stringify(targets.map(({ id }) => id)))
     .map(({ file_path }) => file_path);

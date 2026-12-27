@@ -104,7 +104,7 @@ uses AS MATERIALIZED (
   UNION
   SELECT t.decl_id, u.file_path, u.line_start, u.column_start
   FROM targets t
-  JOIN import_only_uses u ON u.symbol_id = t.symbol_id
+  CROSS JOIN import_only_uses u ON u.symbol_id = t.symbol_id
   WHERE u.is_whole_module = 0
 ),
 counts AS (
@@ -156,7 +156,7 @@ judged AS (
         WHERE p.decl_id = d.id
       ) OR EXISTS (
         SELECT 1 FROM targets t
-        JOIN import_only_uses u ON u.symbol_id = t.symbol_id
+        CROSS JOIN import_only_uses u ON u.symbol_id = t.symbol_id
         WHERE t.decl_id = d.id AND u.is_whole_module = 1
       ) THEN 'unfollowed_import'
       -- A file with no import and no export declares globals.
