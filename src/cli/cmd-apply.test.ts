@@ -22,7 +22,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { gitSpawnEnv } from "../git-env";
-import { writeRenameMarkerRecipe } from "../test-helpers/project-recipe";
+import {
+  writeProjectRecipe,
+  writeRenameMarkerRecipe,
+} from "../test-helpers/project-recipe";
 import { parseApplyRest } from "./cmd-apply";
 
 const repoRoot = join(import.meta.dir, "..", "..");
@@ -1852,6 +1855,133 @@ export function staleOne(): number { return 2; }
       expect(env.passes).toBeGreaterThanOrEqual(2);
       expect(readFile("src/marked.ts")).toContain("// XXX:");
       expect(readFile("src/marked.ts")).not.toContain("FIXME");
+    });
+  });
+
+  describe("a file that somebody saves while apply writes the others", () => {
+    const reason = "file content changed since rows were computed";
+    const edit = "// mine\n";
+
+    async function runWithEdit(args: string[], during: string, edited: string) {
+      const preload = join(projectRoot, "edit-during-apply.cjs");
+      writeFileSync(
+        preload,
+        `const fs = require("node:fs");
+const { basename } = require("node:path");
+const rename = fs.renameSync;
+fs.renameSync = (from, to) => {
+  rename(from, to);
+  if (basename(to) === ${JSON.stringify(during)}) {
+    fs.appendFileSync(${JSON.stringify(join(projectRoot, "src", edited))}, ${JSON.stringify(edit)});
+  }
+};
+require("node:module").syncBuiltinESMExports();
+`,
+      );
+      const proc = Bun.spawn(
+        [process.execPath, "--preload", preload, indexTs, ...args],
+        {
+          cwd: projectRoot,
+          stdout: "pipe",
+          stderr: "pipe",
+          env: { ...gitSpawnEnv(), CODEMAP_ROOT: projectRoot },
+        },
+      );
+      const [out, exitCode] = await Promise.all([
+        new Response(proc.stdout).text(),
+        proc.exited,
+      ]);
+      return { out, exitCode };
+    }
+
+    async function indexSources(files: Record<string, string>) {
+      for (const [file, text] of Object.entries(files)) {
+        writeFileSync(join(projectRoot, "src", file), text);
+      }
+      const idx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(idx.exitCode).toBe(0);
+    }
+
+    it("apply names the written files and the one it left alone", async () => {
+      const marker = "// FIXME: one\n// FIXME: two\n";
+      writeRenameMarkerRecipe(projectRoot);
+      await indexSources({ "a.ts": marker, "b.ts": marker, "c.ts": marker });
+      const r = await runWithEdit(
+        [
+          "apply",
+          "rename-marker",
+          "--params",
+          "from_kind=FIXME,to_kind=XXX",
+          "--yes",
+        ],
+        "a.ts",
+        "b.ts",
+      );
+      expect(r).toEqual({
+        exitCode: 1,
+        out: `apply rename-marker: modified 2 files, applied 4 rows, left 1 file alone.
+Modified:
+  - src/a.ts
+  - src/c.ts
+Left alone:
+  - src/b.ts: ${reason}
+`,
+      });
+      expect(readFile("src/b.ts")).toBe(marker + edit);
+    });
+
+    it("rename names them too", async () => {
+      const r = await runWithEdit(
+        ["rename", "helper", "worker", "--yes"],
+        "entry.ts",
+        "helper.ts",
+      );
+      expect(r).toEqual({
+        exitCode: 1,
+        out: `apply rename-preview: modified 1 files, applied 2 rows, left 1 file alone.
+Modified:
+  - src/entry.ts
+Left alone:
+  - src/helper.ts: ${reason}
+`,
+      });
+      expect(readFile("src/helper.ts")).toBe(helperSource + edit);
+    });
+
+    it("--until-empty names the files of all passes and the pass that stopped", async () => {
+      const step = (file: string, from: string, to: string, needs: string) =>
+        `SELECT 'src/${file}' AS file_path, 1 AS line_start, '${from}' AS before_pattern, '${to}' AS after_pattern WHERE EXISTS (SELECT 1 FROM symbols WHERE name = '${needs}')`;
+      writeProjectRecipe(
+        projectRoot,
+        "two-step",
+        [
+          step("a.ts", "alpha", "ready", "alpha"),
+          step("b.ts", "beta", "done", "ready"),
+          step("c.ts", "gamma", "done", "ready"),
+        ].join("\nUNION ALL\n"),
+        "---\nactions:\n  - type: two-step\n    auto_fixable: true\n---\n\nTwo steps.\n",
+      );
+      await indexSources({
+        "a.ts": "export const alpha = 1;\n",
+        "b.ts": "export const beta = 1;\n",
+        "c.ts": "export const gamma = 1;\n",
+      });
+      const r = await runWithEdit(
+        ["apply", "two-step", "--until-empty", "--yes"],
+        "b.ts",
+        "c.ts",
+      );
+      expect(r).toEqual({
+        exitCode: 1,
+        out: `apply two-step: modified 2 files, applied 2 rows, left 1 file alone. The loop stopped in pass 2.
+Modified:
+  - src/a.ts
+  - src/b.ts
+Left alone in pass 2:
+  - src/c.ts: ${reason}
+`,
+      });
+      expect(readFile("src/c.ts")).toBe(`export const gamma = 1;\n${edit}`);
     });
   });
 
