@@ -1,73 +1,72 @@
 ---
 import CodeBlock from "blume/components/content/CodeBlock.astro";
 import { contentHref } from "blume/components/content/base-href.ts";
-import InstallBox from "./InstallBox.astro";
-import { cliSnippet } from "./source-snippets.ts";
+import { example, facts } from "./content.ts";
+
+const button =
+  "inline-flex items-center rounded-blume px-5 py-2.5 font-medium text-sm transition-colors";
 ---
 
-<section class="landing-gutter pt-16 pb-14 sm:pt-24 sm:pb-24">
-  <div class="mx-auto max-w-[1160px] text-center">
+<section class="landing-gutter pt-12 pb-14 sm:pt-16 sm:pb-20">
+  <div class="mx-auto max-w-[1160px]">
     <h1
-      class="mx-auto max-w-3xl text-balance font-medium text-4xl tracking-tight sm:text-5xl lg:text-6xl"
+      class="mx-auto max-w-4xl text-balance text-center font-medium text-4xl tracking-tight sm:text-5xl"
     >
-      <span class="block">Stop scanning for one symbol.</span>
-      <span class="block text-accent">Query your codebase.</span>
+      <span class="block">Who uses this?</span>
+      <span class="block text-accent">What breaks if I change it?</span>
     </h1>
 
-    <p class="mx-auto mt-6 max-w-2xl text-balance text-foreground text-lg">
-      Local codebase intelligence for AI agents — a SQLite index of symbols,
-      imports, and calls. SQL and recipes instead of scanning the tree.
+    <p
+      class="mx-auto mt-5 max-w-2xl text-balance text-center text-foreground text-lg"
+    >
+      Codemap indexes your code and lists the functions, files and tests that a
+      change can affect. For developers, and for coding agents such as Claude
+      Code and Cursor.
     </p>
 
     <div
-      class="mx-auto mt-8 w-max max-w-full text-left [&_.prose]:contents [&_figure]:m-0 [&_figure]:w-max [&_figure]:max-w-full [&_pre]:!m-0 [&_pre]:w-max [&_pre]:max-w-full"
+      class="mx-auto mt-8 max-w-4xl text-left [&_figure]:m-0 [&_pre]:!m-0 [&_pre]:text-xs sm:[&_pre]:text-[13px]"
     >
-      <CodeBlock code={cliSnippet.code} lang={cliSnippet.lang} />
+      <CodeBlock code={example.code} lang={example.lang} />
+      <p class="mt-3 text-center text-muted-foreground text-sm">
+        Eight functions call <code>bumpVersion</code> in excalidraw, a project
+        with about 1,000 files. The first question took 3 seconds, because it
+        built the index. The next one took 0.1 seconds (Apple M4 Max).
+      </p>
     </div>
 
-    <div class="mt-9"><InstallBox /></div>
-
-    <div class="mt-7 flex items-center justify-center gap-6 text-sm">
+    <div class="mt-7 flex flex-wrap items-center justify-center gap-3">
       <a
-        class="inline-flex items-center gap-1 rounded-blume bg-accent px-5 py-2.5 font-medium text-accent-foreground text-sm transition-opacity hover:opacity-90"
-        href={contentHref("/guides/getting-started")}
+        class={`${button} bg-accent text-accent-foreground hover:opacity-90`}
+        href={contentHref("/start/quickstart")}
       >
         Get started
-        <svg
-          class="size-3.5"
-          fill="none"
-          height="14"
-          stroke="currentColor"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="2"
-          viewBox="0 0 24 24"
-          width="14"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <path d="m9 18 6-6-6-6"></path>
-        </svg>
       </a>
       <a
-        class="inline-flex items-center gap-1 font-medium text-muted-foreground transition-colors hover:text-foreground"
-        href={contentHref("/recipes")}
+        class={`${button} border border-border text-foreground hover:border-foreground`}
+        href={contentHref("/agents")}
       >
-        Browse recipes
-        <svg
-          class="size-3.5"
-          fill="none"
-          height="14"
-          stroke="currentColor"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="2"
-          viewBox="0 0 24 24"
-          width="14"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <path d="m9 18 6-6-6-6"></path>
-        </svg>
+        Set it up for your agent
       </a>
     </div>
+
+    <dl class="mx-auto mt-10 grid max-w-4xl gap-6 sm:grid-cols-3">
+      {
+        facts.map((fact) => (
+          <div>
+            <dt class="font-medium text-foreground text-sm">{fact.label}</dt>
+            <dd class="mt-1 text-muted-foreground text-sm">
+              {fact.text}{" "}
+              <a
+                class="text-accent underline-offset-4 hover:underline"
+                href={contentHref(fact.href)}
+              >
+                {fact.link}
+              </a>
+            </dd>
+          </div>
+        ))
+      }
+    </dl>
   </div>
 </section>

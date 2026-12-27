@@ -1,6 +1,8 @@
 # Codemap
 
-**Query your codebase.** Local codebase intelligence for AI agents — a SQLite index of symbols, imports, calls, and more structural metadata so agents answer “where / what / who” with **SQL** and recipes instead of scanning the tree.
+**Who uses this? What breaks if I change it?** Codemap indexes your code and lists the functions, files and tests that a change can affect. For developers, and for coding agents such as Claude Code and Cursor.
+
+Today: TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads the imports, and it finds a text in every file.
 
 - **Answers from the structure** of your code, and says when it knows that a caller may be missing.
 - **Also** finds a text: `codemap search 'Cannot read'` shows every line with it, and the function it is in.

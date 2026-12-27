@@ -3,8 +3,7 @@
 .blume-verify/
 dist/
 
-# TypeDoc-generated API reference (meta.ts stays tracked)
+# TypeDoc-generated API reference
 content/reference/api/**/*.mdx
 content/reference/api/**/*.md
-!content/reference/api/meta.ts
 !content/reference/api/index.mdx

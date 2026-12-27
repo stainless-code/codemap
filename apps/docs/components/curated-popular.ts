@@ -1,13 +1,11 @@
-/** Shared Cmd+K (`search.popular`) + 404 destinations — not sidebar order. */
+/** What the search shows before you type, and the 404 page below its text. */
 export const CURATED_POPULAR = [
-  { route: "/guides/getting-started", label: "Getting started" },
-  { route: "/recipes", label: "Recipe catalog" },
-  { route: "/guides/agents-mcp", label: "Agents & MCP" },
-  { route: "/guides/apply", label: "Apply & rename" },
-  { route: "/guides/gates", label: "Write your own gates" },
-  { route: "/concepts/why-codemap", label: "Why Codemap" },
-  { route: "/reference/cli", label: "CLI reference" },
-  { route: "/guides/affected", label: "Affected tests" },
-  { route: "/guides/github-action", label: "GitHub Action" },
-  { route: "/concepts/schema-overview", label: "Schema overview" },
+  { route: "/start/quickstart", label: "Quickstart" },
+  { route: "/agents", label: "Set it up for your agent" },
+  { route: "/guides/affected", label: "Which tests to run" },
+  { route: "/guides/changes", label: "What a branch changed" },
+  { route: "/guides/github-action", label: "Comment on pull requests" },
+  { route: "/start/languages-and-limits", label: "Languages and limits" },
+  { route: "/reference/cli", label: "Commands" },
+  { route: "/recipes", label: "Recipes" },
 ] as const;

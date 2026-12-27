@@ -1,0 +1,124 @@
+---
+title: Install Codemap and ask your first question
+description: Try Codemap on your project without installing it. Then install it with npm, Homebrew or a script, and ask who uses a function.
+sidebar:
+  label: Quickstart
+search:
+  boost: 3
+  keywords: ["install", "setup", "getting started", "uninstall", "npx"]
+related:
+  - /start/languages-and-limits
+  - /agents
+---
+
+## Try it without installing
+
+New here? Read [What Codemap is](/start/introduction) first.
+
+Go to a project and replace `yourFunction` with a name from your code:
+
+```bash
+npx @stainless-code/codemap query --ephemeral --recipe find-call-sites --params callee=yourFunction
+```
+
+You get a table of every call: the file, the function around it and the line. `--ephemeral` means that Codemap keeps its index in memory, so it leaves no files in your project. You need Node 22.14 or newer.
+
+## Install
+
+**In one project,** so that the whole team has the same version:
+
+```package-install
+npm i -D @stainless-code/codemap
+```
+
+The command is then `npx codemap`. With other package managers it is `pnpm exec codemap`, `yarn codemap` or `bunx codemap`.
+
+**On your machine,** for all projects. The command is then `codemap`:
+
+```bash
+# with Node
+npm i -g @stainless-code/codemap
+
+# with Homebrew, on macOS and Linux
+brew install stainless-code/tap/codemap
+
+# without Node, on macOS and Linux
+curl -fsSL https://stainless-code.com/codemap/install.sh | sh
+```
+
+On Windows, without Node:
+
+```powershell
+irm https://stainless-code.com/codemap/install.ps1 | iex
+```
+
+The other pages write only `codemap`. If you installed it in one project, write `npx codemap` instead. All the ways to install it, with a proxy or in another folder, are in [Install, pin, remove](/reference/install).
+
+:::note
+Take the whole name. The npm package `codemap` and the Homebrew formula `codemap` without `stainless-code` are other projects.
+:::
+
+## Ask your first question
+
+Who calls this function?
+
+```bash
+npx codemap impact bumpVersion --direction up --depth 1
+```
+
+```text
+Auto-indexed (full) 1039 file(s) in 2653ms.
+# impact symbol:bumpVersion direction=up via=calls depth=1
+  [1] up called_by duplicateElement (packages/element/src/duplicate.ts)
+  [1] up called_by reconcileDuplicatedElements (packages/element/src/duplicate.ts)
+  [1] up called_by convertElementType (packages/excalidraw/components/ConvertElementTypePopup.tsx)
+  …
+# nodes=8 max_depth=1 terminated_by=depth
+```
+
+This is [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`, shortened to three of the eight callers. `--direction up` means "who calls this", and `--depth 1` stops at the direct callers. With `--depth 2` you also see who calls those.
+
+The first line is there only once. Codemap read the project and saved its index in `.codemap/index.db`. After an edit, the next question [updates the index by itself](/concepts/index-lifecycle).
+
+## Ask more
+
+```bash
+npx codemap show yourFunction                          # where is it, and what does it take?
+npx codemap affected --changed-since main              # which tests can my branch affect?
+npx codemap changes --base main                        # what did my branch change, and who uses that?
+npx codemap search 'Failed to fetch'                   # which function shows this error?
+npx codemap query --recipe unimported-exports          # which exports does nobody import?
+```
+
+A row of `unimported-exports` is a place to look at, not a proof. Something outside of your project may use the export. Read the notes below the list before you delete anything.
+
+## Tell your coding agent
+
+```bash
+npx codemap agents install --detect --mcp
+```
+
+This sets up each agent that your project already uses. If you know which one you want, name it, for example `--agent claude-code`. [What it writes, and what your agent can ask](/agents).
+
+## Pin a version for the project
+
+A version in `package.json` is enough when everybody installs with a package manager. If some of you use Homebrew or the script, write the version into `.codemap/version` and commit the file. Each of those installs then runs this version. [How a pin works](/reference/install#pin-a-version).
+
+## Remove it
+
+```bash
+npx codemap agents uninstall                 # takes out the skill and the MCP entry
+npm uninstall @stainless-code/codemap        # the same with -g if you installed it on your machine
+```
+
+Then delete the folder `.codemap`. It holds the index. If your team wrote settings or recipes, they are in there too.
+
+With Homebrew, run `brew uninstall codemap`. After the script on macOS or Linux:
+
+```bash
+curl -fsSL https://stainless-code.com/codemap/install.sh | sh -s -- --uninstall
+```
+
+On Windows, and for versions that a pin downloaded, see [Remove Codemap](/reference/install#remove-codemap).
+
+Codemap is young. The API may change between minor releases, so pin your version.

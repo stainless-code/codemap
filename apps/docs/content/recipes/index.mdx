@@ -1,6 +1,8 @@
 ---
-title: Recipes
-description: Bundled query recipes — find references, call sites, fan-in, and more.
+title: "All recipes: ready-made questions"
+description: "The built-in recipes, grouped by what you want to know: who uses something, import cycles, unused exports, coverage, copied code and more."
+sidebar:
+  label: Recipes
 search:
   tags: ["recipe"]
   boost: 2
@@ -13,7 +15,7 @@ Hand-rolling joins across `symbols`, `calls`, and `dependencies` is slow. Recipe
 
 | Recipe                                                      | Outcome                                          |
 | ----------------------------------------------------------- | ------------------------------------------------ |
-| [fan-in](/recipes/fan-in) | Top files by how many others depend on them |
+| [fan-in](#graphs--types) | Top files by how many others depend on them |
 
 A definition by name is `codemap show <name>`; the tests to run after a change are [`codemap affected`](/guides/affected).
 

@@ -145,7 +145,7 @@ const clickScript = `(()=>{const dr=()=>{const h=document.querySelector("[data-b
             />
           ) : (
             <a
-              aria-current={tab === activeTab ? "page" : undefined}
+              aria-current={tab === activeTab && route !== "/" ? "page" : undefined}
               class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-medium text-muted-foreground text-sm transition-colors hover:bg-muted hover:text-foreground aria-[current=page]:text-foreground"
               href={withMountedBase(tab.href ?? tab.path)}
             >

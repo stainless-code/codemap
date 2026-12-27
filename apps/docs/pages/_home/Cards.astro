@@ -1,0 +1,28 @@
+---
+import Card from "blume/components/content/Card.astro";
+import { contentHref } from "blume/components/content/base-href.ts";
+
+interface Props {
+  title: string;
+  cards: { title: string; text: string; href: string }[];
+}
+
+const { title, cards } = Astro.props;
+---
+
+<section class="landing-gutter border-border border-t py-16 sm:py-20">
+  <div class="mx-auto max-w-[1160px]">
+    <h2 class="text-center font-medium text-3xl tracking-tight sm:text-4xl">
+      {title}
+    </h2>
+    <div class="mt-10 grid gap-4 sm:grid-cols-3">
+      {
+        cards.map((card) => (
+          <Card arrow href={contentHref(card.href)} title={card.title}>
+            {card.text}
+          </Card>
+        ))
+      }
+    </div>
+  </div>
+</section>

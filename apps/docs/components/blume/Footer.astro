@@ -24,67 +24,27 @@ const year = new Date().getFullYear();
 // renders instead of coming out blank — the PageActions pattern.
 const strings = { ...EN_UI, ...ui };
 
-// Grouped, intentional columns (not derived from the flat `navigation.tabs`
-// list). Base-path-correct links come from `contentHref`.
-const groups: {
-  label: string;
-  links: { href: string; label: string; external?: boolean }[];
-}[] = [
+// The groups of the sidebar (navigation.ts), then the other pages of the header.
+const groups = [
+  ...navigation.sidebar.flatMap((group) =>
+    group.kind === "group"
+      ? [
+          {
+            label: group.label,
+            links: group.children.flatMap((page) =>
+              page.kind === "page"
+                ? [{ href: contentHref(page.route), label: page.label }]
+                : [],
+            ),
+          },
+        ]
+      : [],
+  ),
   {
-    label: "Guides",
-    links: [
-      {
-        href: contentHref("/guides/getting-started"),
-        label: "Getting started",
-      },
-      { href: contentHref("/guides/agents-mcp"), label: "Agents & MCP" },
-      { href: contentHref("/guides"), label: "All guides" },
-    ],
-  },
-  {
-    label: "Recipes",
-    links: [
-      { href: contentHref("/recipes"), label: "Catalog" },
-      { href: contentHref("/recipes/fan-in"), label: "fan-in" },
-      { href: contentHref("/guides/affected"), label: "Affected tests" },
-    ],
-  },
-  {
-    label: "Concepts",
-    links: [
-      { href: contentHref("/concepts/tenets"), label: "Tenets" },
-      { href: contentHref("/concepts/why-codemap"), label: "Why Codemap" },
-      { href: contentHref("/concepts/comparison"), label: "Comparison" },
-      {
-        href: contentHref("/concepts/schema-overview"),
-        label: "Schema overview",
-      },
-      { href: contentHref("/concepts"), label: "All concepts" },
-    ],
-  },
-  {
-    label: "Reference",
-    links: [
-      { href: contentHref("/reference/cli"), label: "CLI" },
-      { href: contentHref("/reference/mcp"), label: "MCP" },
-      { href: contentHref("/reference/api"), label: "API" },
-      { href: contentHref("/reference/roadmap"), label: "Roadmap" },
-    ],
-  },
-  {
-    label: "Project",
-    links: [
-      { href: contentHref("/changelog"), label: "Changelog" },
-      ...(repoUrl
-        ? [{ href: repoUrl, label: "GitHub", external: true as const }]
-        : [
-            {
-              href: "https://github.com/stainless-code/codemap",
-              label: "GitHub",
-              external: true as const,
-            },
-          ]),
-    ],
+    label: "More",
+    links: navigation.tabs
+      .filter((tab) => tab.path !== "/")
+      .map((tab) => ({ href: contentHref(tab.path), label: tab.label })),
   },
 ];
 ---
@@ -126,7 +86,7 @@ const groups: {
 
       <nav
         aria-label={strings.nav.navigation}
-        class="grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-3 lg:grid-cols-5"
+        class="grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-3"
       >
         {
           groups.map((group) => (
@@ -140,9 +100,6 @@ const groups: {
                     <a
                       class="text-muted-foreground text-sm transition-colors hover:text-foreground"
                       href={link.href}
-                      {...(link.external
-                        ? { rel: "noreferrer", target: "_blank" }
-                        : {})}
                     >
                       {link.label}
                     </a>

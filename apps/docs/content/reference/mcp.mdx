@@ -1,11 +1,13 @@
 ---
-title: MCP
-description: Codemap MCP tools and resources for agent sessions.
+title: MCP tools and the HTTP server
+description: The tools and resources that codemap mcp gives an agent, the same over HTTP with codemap serve, and what both do while the index is built.
+sidebar:
+  label: MCP and HTTP
 search:
   tags: ["reference", "mcp"]
 ---
 
-Start with `codemap agents install --detect --mcp`, then `codemap mcp` (stdio; watcher default-ON). HTTP twin: `codemap serve` → `POST /tool/{name}`. Wiring guide: [Agents & MCP](/guides/agents-mcp).
+Start with `codemap agents install --detect --mcp`, then `codemap mcp` (stdio; watcher default-ON). HTTP twin: `codemap serve` → `POST /tool/{name}`. How to set it up: [Agents](/agents).
 
 ## Session start
 
@@ -125,3 +127,40 @@ Copy ids whole. An id has `sig_` and 32 characters (`0-9`, `a-f`). Most broken i
 | `codemap://recipes/{id}`    | One recipe with everything, SQL included     |
 | `codemap://mcp-instructions`| The start text                               |
 | `codemap://files/{path}`    | Live file card                               |
+
+## Which Codemap the entry starts
+
+`codemap agents install --mcp` writes an entry that starts the Codemap of your project:
+
+- **Installed** (`@stainless-code/codemap` is in `node_modules` in the project folder or above, or a Yarn PnP project declares it): the local copy, with `npx codemap`, `pnpm exec codemap`, `yarn exec codemap` or `bunx codemap`.
+- **In `package.json` but not installed:** that version, with `npx`, `pnpm dlx`, `yarn dlx` or `bunx`. It must be a full version such as `0.16.0`, with or without `^` or `~` in front.
+- **Any other `package.json`:** `@stainless-code/codemap@latest`. This includes `workspace:`, `file:`, Git addresses, ranges such as `>=0.15.0` and tags such as `next`.
+- **No `package.json`:** the `codemap` on your PATH.
+
+A version that you [pinned](/reference/install#pin-a-version) isn't in the entry. The `codemap` that the entry starts follows the pin.
+
+To see the entry first, without writing it:
+
+```bash
+codemap agents install --detect --mcp --print
+```
+
+## Over HTTP
+
+`codemap serve` gives the same tools to a program that speaks HTTP and not MCP:
+
+```bash
+TOKEN=$(openssl rand -hex 32)
+codemap serve --port 7878 --token "$TOKEN"
+```
+
+In another terminal, with the same `TOKEN`:
+
+```bash
+curl -s -X POST http://127.0.0.1:7878/tool/impact \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"target": "yourFunction", "direction": "up", "depth": 1}'
+```
+
+It answers only your own machine. With another `--host` it needs a `--token`. `GET /tools` lists the tools, and `GET /resources/{uri}` returns a [resource](#resources), with its address percent-encoded.

@@ -1,0 +1,58 @@
+---
+title: What Codemap reads, and what it can't tell you
+description: Which languages and file types Codemap reads today, which questions it can't answer, and when ripgrep, your editor or knip is the better tool.
+sidebar:
+  label: Languages and limits
+search:
+  boost: 2
+  keywords: ["languages", "python", "vue", "svelte", "scss", "limits", "supported"]
+---
+
+**Today:** TypeScript, JavaScript and CSS in full, the imports of Vue, Svelte, Astro and MDX files, and a text search in every file.
+
+## File type by file type
+
+| Files | What Codemap knows |
+| --- | --- |
+| TypeScript and JavaScript: `.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs` | Functions, classes, types, React components, tests, imports, exports, and who calls what |
+| `.css` | Variables, classes, keyframes and `@import` |
+| `.vue` `.svelte` `.astro` `.mdx` | What the file imports. Not the template, and not what its scripts define |
+| `.md` `.mdc` `.json` `.yaml` `.yml` `.sh` `.txt` | The number of lines, and notes such as `TODO` |
+| Everything else, for example Python, Go, Java or SCSS | Nothing in the index. [`codemap search`](/guides/search) still finds a text in these files |
+
+So for a project with a Vue frontend and Python services, Codemap answers for the `.ts` and `.js` files. It knows which components import them. It can't say which function a template calls, and it knows nothing about the Python code except its text.
+
+## What it can't tell you
+
+**The type of a value.** In `app.save()`, Codemap often can't know what `app` is. It then says that callers may be missing, and lists the places to read:
+
+```text
+$ codemap impact onMagicframeToolSelect --direction up --depth 1
+# Callers may be missing from this list. codemap can't tell what `app.onMagicframeToolSelect` calls in packages/excalidraw/components/MobileToolbar.tsx:362, and 1 more like it. […]
+  [1] up created_by App (packages/excalidraw/components/App.tsx)
+# possible_calls
+  packages/excalidraw/components/MobileToolbar.tsx:362 MobileToolbar: app.onMagicframeToolSelect() may call App.onMagicframeToolSelect
+  packages/excalidraw/components/Toolbar.tsx:242 ExtraToolsDropdown: app.onMagicframeToolSelect() may call App.onMagicframeToolSelect
+```
+
+**A call through a computed name.** Codemap doesn't see who `api["save"]()` or `import(name)` leads to, and it can't warn you about it.
+
+**What happens in another repository.** The index holds one project. If you publish a package, you don't see who uses it elsewhere.
+
+**Which lines your tests run.** It knows that only after you [load a coverage report](/guides/coverage-churn).
+
+**Whether something is good or bad.** You get numbers and places. The limits are [yours](/guides/gates).
+
+## When another tool is better
+
+| You want to | Take |
+| --- | --- |
+| See the lines that contain a text, and nothing more | `rg`. It is faster. [We measured it](/compare#finding-a-text) |
+| Find a text that goes over several lines, or replace text | `rg` or your editor |
+| See types while you write, or rename a method of a class | Your editor. Codemap [renames](/guides/apply#rename-alias) functions, types and variables |
+| Know what a Vue, Svelte or Astro template uses | The language server of the framework |
+| Remove unused files, exports and packages in one go | [knip](/compare). Codemap lists unused exports and packages, and you decide |
+| Search by meaning ("where do we handle payments?") | A tool with embeddings. [Compare](/compare) names two |
+| Ask who calls what in many languages | A tool for many languages. [Compare](/compare) names some |
+
+You can use several of them next to each other.

@@ -1,8 +1,14 @@
 ---
-title: Comparison
+title: "Codemap and other tools: knip, rg, CodeGraph, Serena"
 description: When to take Codemap, when knip, fallow, Serena or another code tool fits better, and what each one reads, changes and sends out.
+mode: center
+seo:
+  title: Compare with knip, rg, CodeGraph and Serena
+sidebar:
+  label: Compare
 search:
-  tags: ["concept", "comparison"]
+  boost: 2
+  keywords: ["alternatives", "comparison", "vs", "knip", "fallow", "serena", "codegraph", "ripgrep"]
 ---
 
 **Use Codemap** when you want to ask your own questions about the structure of your code. Today it reads TypeScript, JavaScript and CSS. [Who imports this file?](/reference/cli) [Which tests does this change reach?](/guides/affected) [Which functions got longer?](/guides/changes) You ask with [SQL, recipes](/recipes) or commands. Codemap answers with facts that anyone can reproduce, and you or your agent decide what they mean.
@@ -14,7 +20,7 @@ search:
 - **Hand an agent the code in one call.** [codegraph](https://github.com/colbymchenry/codegraph) returns the source of the symbols an agent names, and how they call each other. [codedb](https://github.com/justrach/codedb) starts from a task in plain words.
 - **Follow types, or rename a method.** [Serena](https://github.com/oraios/serena) gives agents a language server. Codemap doesn't work out types, and [`codemap rename`](/guides/apply#rename-alias) refuses class members.
 
-You can use several of them side by side. Codemap also [finds text](/guides/search) and names the function around it. For text over several lines, or help in your editor, see [When to skip](/concepts/when-to-skip).
+You can use several of them side by side. Codemap also [finds text](/guides/search) and names the function around it. For text over several lines, or help in your editor, see [Languages and limits](/start/languages-and-limits#when-another-tool-is-better).
 
 ## What differs
 

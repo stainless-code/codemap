@@ -46,8 +46,7 @@ const popular = CURATED_POPULAR.map(({ route, label }) => ({
         Page not found
       </h1>
       <p class="text-muted-foreground">
-        No doc at this path. Check the URL, use search, or start from Getting
-        started.
+        There is no page at this address. Try the search, or one of these.
       </p>
     </div>
     <div class="flex flex-wrap items-center justify-center gap-3">
@@ -59,9 +58,9 @@ const popular = CURATED_POPULAR.map(({ route, label }) => ({
       </a>
       <a
         class="rounded-blume border border-border px-4 py-2 text-foreground text-sm font-medium transition-colors hover:border-foreground"
-        href={contentHref("/guides/getting-started")}
+        href={contentHref("/start/quickstart")}
       >
-        Getting started
+        Quickstart
       </a>
     </div>
     <nav

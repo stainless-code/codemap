@@ -1,19 +1,20 @@
 ---
 import PageLayout from "../components/blume/PageLayout.astro";
 import data from "blume:data";
-import Batteries from "./_home/Batteries.astro";
-import FinalCta from "./_home/FinalCta.astro";
+import Cards from "./_home/Cards.astro";
+import { limits, places } from "./_home/content.ts";
 import Hero from "./_home/Hero.astro";
-import HowItWorks from "./_home/HowItWorks.astro";
-import UseCases from "./_home/UseCases.astro";
+import Questions from "./_home/Questions.astro";
+import Try from "./_home/Try.astro";
 import Footer from "../components/blume/Footer.astro";
 
 const { config } = data;
 // The server sends /codemap to /codemap/. Every other address has no slash at the end.
 const homeUrl = `${config.site}${import.meta.env.BASE_URL.replace(/\/?$/, "/")}`;
-const pageTitle = `${config.title} — Query your codebase.`;
+const pageTitle =
+  "Codemap: who uses this code, and what breaks if I change it";
 
-const copyScript = `(()=>{const CHECK='<svg class="size-4" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="M20 6 9 17l-5-5"/></svg>';document.addEventListener("click",async(e)=>{const b=e.target.closest("[data-blume-copy-install]");if(!b){return;}try{await navigator.clipboard.writeText(b.dataset.command);}catch{return;}const o=b.innerHTML;b.innerHTML=CHECK;setTimeout(()=>{b.innerHTML=o;},1500);});})();`;
+const copyScript = `(()=>{const CHECK='<svg class="size-4" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="M20 6 9 17l-5-5"/></svg>';document.addEventListener("click",async(e)=>{const b=e.target.closest("[data-copy-command]");if(!b){return;}try{await navigator.clipboard.writeText(b.dataset.command);}catch{return;}const o=b.innerHTML;b.innerHTML=CHECK;setTimeout(()=>{b.innerHTML=o;},1500);});})();`;
 ---
 
 <PageLayout
@@ -34,10 +35,10 @@ const copyScript = `(()=>{const CHECK='<svg class="size-4" fill="none" height="1
   x={config.x}
 >
   <Hero />
-  <UseCases />
-  <HowItWorks />
-  <Batteries />
-  <FinalCta />
+  <Questions />
+  <Cards cards={places} title="Where you use it" />
+  <Cards cards={limits} title="What to know before you start" />
+  <Try />
   <script is:inline set:html={copyScript} />
   <Footer
     navigation={data.navigation}

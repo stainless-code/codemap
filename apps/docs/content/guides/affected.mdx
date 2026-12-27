@@ -1,6 +1,8 @@
 ---
-title: Affected tests
-description: Find tests likely affected by changed source paths.
+title: Which tests do I run for my change?
+description: List only the test files that your branch can affect, and use the list in CI with a safe way back to all tests.
+sidebar:
+  label: Which tests to run
 ---
 
 Reverse dependency walk from changed sources → test files that import them (or match test detection). Not a verdict — CI composes the runner and exit policy.

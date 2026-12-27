@@ -1,0 +1,149 @@
+import { describe, expect, it } from "bun:test";
+
+import {
+  commandProblems,
+  guideWords,
+  headProblems,
+  linksIn,
+  proseProblems,
+  runnerProblems,
+  versionProblems,
+} from "../apps/docs/scripts/content-rules.ts";
+
+const page = (parts) => ({
+  route: "/start/example",
+  title: "Install it and ask a question",
+  description:
+    "Try it on your project without installing it, then install it and ask who uses one of your functions.",
+  body: "",
+  ...parts,
+});
+
+const cli = {
+  help: "codemap [--full] [--files <paths>]",
+  commands: new Map([
+    ["impact", "--direction <d> --depth <N>"],
+    ["query", "--recipe <id> --params <k=v> --json --print-sql"],
+    ["query batch", "--file <path>"],
+    ["apply", "--dry-run --yes"],
+    ["rename", "--kind <k>"],
+    ["deprecated", ""],
+  ]),
+  recipes: [{ id: "find-call-sites", params: ["callee", "row_limit"] }],
+};
+const commands = (...lines) =>
+  commandProblems(page({ body: ["```bash", ...lines, "```"].join("\n") }), cli);
+
+describe("titles and descriptions", () => {
+  it("accepts a page that fits", () => {
+    expect(headProblems(page())).toEqual([]);
+  });
+
+  it("finds a length that doesn't fit, also in the title for search engines", () => {
+    expect(headProblems(page({ title: "CLI" }))).toHaveLength(2);
+    expect(headProblems(page({ seoTitle: "CLI" }))).toHaveLength(1);
+    expect(headProblems(page({ description: "Short." }))).toHaveLength(1);
+  });
+
+  it("finds a title that names one language", () => {
+    const title = "Find all callers of a TypeScript function";
+    expect(headProblems(page({ title }))).toEqual([
+      "title or description names TypeScript: Codemap isn't made for one language",
+    ]);
+  });
+});
+
+describe("wording", () => {
+  const prose = (body) => proseProblems(page({ body }));
+
+  it("finds dashes, arrows and unclear words", () => {
+    expect(prose("One — two → three.")).toEqual([
+      "1 long dashes in the text",
+      "1 arrows (→) in the text",
+    ]);
+    expect(prose("The blast radius of a Surface.")).toEqual([
+      "words that need an explanation: blast radius, surface",
+    ]);
+  });
+
+  it("doesn't read code, link targets and table rows as sentences", () => {
+    expect(
+      prose(
+        `Run \`a — b\` or [this](/blast-radius).\n\n\`\`\`bash\na → b — c\n\`\`\`\n\n| ${"word ".repeat(50)} |`,
+      ),
+    ).toEqual([]);
+  });
+
+  it("counts the words of a sentence and of a paragraph", () => {
+    expect(prose(`${"word ".repeat(35)}.`)).toEqual([]);
+    expect(prose(`${"word ".repeat(36)}.`)).toHaveLength(1);
+    expect(prose("Five words are in here. ".repeat(18))).toEqual([]);
+    expect(prose("Five words are in here. ".repeat(19))).toHaveLength(1);
+    expect(prose("- Five words are in here.\n".repeat(19))).toEqual([]);
+    expect(guideWords(page({ body: "Two words.\n\n## And three" }))).toBe(4);
+  });
+});
+
+describe("commands", () => {
+  it("accepts what the program has", () => {
+    expect(
+      commands(
+        "$ npx codemap impact save --direction up --depth 1  # --who",
+        "codemap query --recipe find-call-sites --params callee=save,row_limit=5 | jq --raw",
+        "codemap query batch --file a.json",
+        "codemap rename a b --dry-run",
+        "codemap deprecated --json",
+        "codemap --full --root app",
+        "codemap <command> --help",
+        "codemap: this project pins 0.16.0",
+      ),
+    ).toEqual([]);
+  });
+
+  it("finds a command, an option, a recipe or a parameter that doesn't exist", () => {
+    expect(commands("codemap audit")).toEqual([
+      'no command "audit": codemap audit',
+    ]);
+    expect(commands("codemap impact a \\", "  --level 1")).toEqual([
+      '"impact" has no --level: codemap impact a --level 1',
+    ]);
+    expect(commands("codemap query --recipe callers")).toEqual([
+      'no recipe "callers": codemap query --recipe callers',
+    ]);
+    expect(
+      commands("codemap query --recipe find-call-sites --params name=a"),
+    ).toEqual([
+      'the recipe "find-call-sites" has no parameter "name": codemap query --recipe find-call-sites --params name=a',
+    ]);
+  });
+
+  it("reads commands in the text and in tables too", () => {
+    const body = "| Who? | `codemap impakt <name>` |";
+    expect(commandProblems(page({ body }), cli)).toHaveLength(1);
+  });
+
+  it("wants npx after an install into the project", () => {
+    const install =
+      "```package-install\nnpm i -D @stainless-code/codemap\n```\n";
+    const use = (line) => `\n\`\`\`bash\n${line}\n\`\`\`\n`;
+    const problems = (body) => runnerProblems(page({ body }));
+    expect(problems(install + use("npx codemap impact a"))).toEqual([]);
+    expect(problems(use("codemap impact a") + install)).toEqual([]);
+    expect(problems(install + use("codemap impact a"))).toHaveLength(1);
+  });
+});
+
+it("finds a version that isn't released with the site", () => {
+  const body = "It needs [Codemap](/start/quickstart) 0.17 or later.";
+  expect(versionProblems(page({ body }), "0.16.0")).toEqual([
+    "needs Codemap 0.17, but 0.16.0 comes next",
+  ]);
+  expect(versionProblems(page({ body }), "0.17.0")).toEqual([]);
+  expect(versionProblems(page({ body }), "1.0.0")).toEqual([]);
+});
+
+it("collects the pages that a text links to", () => {
+  const body =
+    '[a](/guides/gates#start) <Card href="/agents">\n```\n[b](/not/this)\n```';
+  expect(linksIn(body)).toEqual(["/guides/gates", "/agents"]);
+});

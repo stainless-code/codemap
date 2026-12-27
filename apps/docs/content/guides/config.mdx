@@ -1,12 +1,14 @@
 ---
-title: Config
-description: Project config for Codemap — include/exclude globs, boundaries, and churn.
+title: Settings of a project in .codemap/config
+description: Choose which files Codemap reads, forbid imports between folders, name entry files, and turn on copied-code detection or Git history.
+sidebar:
+  label: Settings
 search:
   tags: ["guide", "config"]
 related:
   - /guides/programmatic
   - /reference/env
-  - /guides/getting-started
+  - /start/quickstart
 ---
 
 Optional config lives at `<state-dir>/config.{ts,js,json}` (default `.codemap/config.*`). Default export: a plain object or an async factory.
