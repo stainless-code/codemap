@@ -17,7 +17,7 @@ Start with the exports that nobody imports:
 codemap query --recipe unimported-exports
 ```
 
-In [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`, the first rows are these, shortened to four columns:
+In [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`, these are four of the rows, with four of the columns:
 
 | `name` | `file_path` | `used_in_file` | `exported_by` |
 | --- | --- | --- | --- |
@@ -53,9 +53,14 @@ A row is a place to look at, not a proof.
 ## Other leftovers
 
 ```bash
-codemap query --recipe exported-functions-without-callers   # exported functions that nothing calls
-codemap query --recipe unused-imports                       # imported names that the file doesn't use
-codemap query --recipe package-mismatches                   # packages that nothing imports, or that nobody declared
+# exported functions that nothing calls
+codemap query --recipe exported-functions-without-callers
+
+# imported names that the file doesn't use
+codemap query --recipe unused-imports
+
+# packages that nothing imports, or that no package.json declares
+codemap query --recipe package-mismatches
 ```
 
 Codemap can take out unused imports for you. Look at the list first, then run:

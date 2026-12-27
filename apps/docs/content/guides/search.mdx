@@ -38,14 +38,14 @@ If you only need the lines, take `rg`. It is [faster](/compare#finding-a-text).
 ## Ask for less, or for more
 
 ```bash
-codemap search 'Cannot read' 'Cannot find'       # lines with one of the texts
-codemap search -i localstorage                   # any case
-codemap search -w id                             # not in "width"
-codemap search --regex '\bdebounce\('            # a JavaScript regular expression
-codemap search localStorage --in packages/core   # a folder, a file, or a pattern such as '*.vue'
-codemap search localStorage --only code          # or: tests, other
-codemap search localStorage -C 2                 # two lines around each hit
-codemap search localStorage --limit -1           # all hits
+codemap search 'Cannot read' 'Cannot find'   # one of these texts
+codemap search -i localstorage               # any case
+codemap search -w id                         # not in "width"
+codemap search --regex '\bdebounce\('        # a regular expression
+codemap search localStorage --in src/data    # a folder, a file, or '*.vue'
+codemap search localStorage --only code      # or tests, or other
+codemap search localStorage -C 2             # two lines around each hit
+codemap search localStorage --limit -1       # all hits
 ```
 
 Put the text in single quotes, so that your shell leaves it alone. `$`, `(` and `.` mean themselves, except with `--regex`.

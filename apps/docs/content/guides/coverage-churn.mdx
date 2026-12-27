@@ -14,12 +14,12 @@ related:
 Run your tests with coverage, then load the report:
 
 ```bash
-npx vitest run --coverage --coverage.reporter=json   # or any tool that writes Istanbul JSON or LCOV
+npx vitest run --coverage --coverage.reporter=json
 codemap ingest-coverage coverage/coverage-final.json
 codemap query --recipe symbols-by-crap-score
 ```
 
-In [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`, the list starts like this, shortened to four columns:
+Any tool that writes Istanbul JSON or LCOV will do. In [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`, the list starts like this, shortened to four columns:
 
 | `name` | `complexity` | `coverage_pct` | `crap_score` |
 | --- | --: | --: | --: |

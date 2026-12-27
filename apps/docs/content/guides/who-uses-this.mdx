@@ -31,13 +31,16 @@ Eight functions call it, and three are shown here. `--direction up` means "who c
 
 `--depth 2` adds the callers of the callers. That makes 36 functions here. If you change what `bumpVersion` returns, these are the places to think about. Without `--depth`, Codemap goes three steps.
 
-To see what a function calls itself, use `--direction down`.
+`--direction down` shows the other way: what the function itself calls.
 
 ## Where exactly?
 
 ```bash
-codemap query --recipe find-call-sites --params callee=bumpVersion   # the line of each call
-codemap query --recipe find-references --params name=bumpVersion     # every use, also imports
+# the line of each call
+codemap query --recipe find-call-sites --params callee=bumpVersion
+
+# every use, also imports
+codemap query --recipe find-references --params name=bumpVersion
 ```
 
 ## Several things have this name
