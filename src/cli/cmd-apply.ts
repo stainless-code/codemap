@@ -548,6 +548,11 @@ function renderOutcome(
       );
     }
     if (result.hint !== undefined) console.log(result.hint);
+    if (result.applied) {
+      console.log(
+        `Already modified: ${result.files.map((file) => file.file_path).join(", ")}`,
+      );
+    }
     return;
   }
   if (result.terminated_by !== undefined) {
