@@ -55,7 +55,7 @@ What wasn't searched, such as binary files, is said in a message next to the row
 
 `text` is the line without the space around it. Of a line over 200 characters you see the part around the first place.
 
-A line counts as the same one while its file and `text` stay the same. In a gate with `scope: introduced`, a line that only moves inside its file isn't new, but a line that is edited is.
+A line counts as the same one while its file and `text` stay the same. In a gate with `scope: introduced`, a line that only moves inside its file or whose file is renamed isn't new, but a line that is edited is.
 
 For other columns, or to join with coverage or Git history, search in your own SQL. The places are in the table `hits` then:
 

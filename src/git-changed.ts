@@ -1,12 +1,26 @@
 import { spawnSync } from "node:child_process";
+import {
+  copyFileSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  utimesSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import {
+  findGitIndexFile,
   GIT_PATH_BUFFER_BYTES,
   missingFilesMessage,
+  runGit,
 } from "./application/git-tree";
+import { STATE_DIR_DEFAULT } from "./application/state-dir";
 import { createDiskSpelling } from "./disk-spelling";
 import { gitSpawnEnv } from "./git-env";
-import { projectRepoPrefix } from "./repo-paths";
+import { isInFolder } from "./own-packages";
+import { projectRepoPrefix, toProjectPath } from "./repo-paths";
+import { getStateDir } from "./runtime";
 
 export function getFilesChangedSince(
   ref: string,
@@ -106,36 +120,83 @@ export function movedPaths(files: readonly ChangedFile[]): Map<string, string> {
   );
 }
 
+function readGitPaths(
+  root: string,
+  args: string[],
+  options?: { env: NodeJS.ProcessEnv; input?: Buffer },
+): string[] {
+  const { status, stdout, stderr } = runGit(root, args, options);
+  if (status !== 0) {
+    throw new Error(`codemap: git ${args[0]} failed (${stderr.trim()})`);
+  }
+  return stdout.split("\0").filter(Boolean);
+}
+
+function withFilesInIndex<T>(
+  root: string,
+  commit: string,
+  untracked: readonly string[],
+  read: (env: NodeJS.ProcessEnv) => T,
+): T {
+  const index = findGitIndexFile(root);
+  if (untracked.length === 0 || index === undefined) return read({});
+  const folder = mkdtempSync(join(tmpdir(), "codemap-git-"));
+  try {
+    const env = { GIT_INDEX_FILE: join(folder, "index") };
+    const written = statSync(index, { throwIfNoEntry: false })?.mtimeMs;
+    if (written !== undefined) {
+      copyFileSync(index, env.GIT_INDEX_FILE);
+      // https://git-scm.com/docs/racy-git: a newer index hides edits.
+      const seconds = Math.floor(written / 1000);
+      utimesSync(env.GIT_INDEX_FILE, seconds, seconds);
+    }
+    // External: Git reads such a file from the disk, so any object ID will do.
+    const entries = untracked.map((path) => `100644 ${commit}\t${path}\0`);
+    readGitPaths(root, ["update-index", "-z", "--index-info"], {
+      env,
+      input: Buffer.from(entries.join("")),
+    });
+    return read(env);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
 export function readFilesChangedToWorkingTree(
   commit: string,
   root: string,
 ): { files: ChangedFile[]; outside_project: number } {
-  const run = (args: string[]): string[] => {
-    const { status, stdout, stderr } = spawnSync("git", args, {
-      cwd: root,
-      maxBuffer: GIT_PATH_BUFFER_BYTES,
-      env: { ...gitSpawnEnv(root), GIT_OPTIONAL_LOCKS: "0" },
-    });
-    if (status !== 0) {
-      throw new Error(
-        `codemap: git ${args[0]} failed (${stderr.toString().trim()})`,
-      );
-    }
-    return stdout.toString().split("\0").filter(Boolean);
-  };
-  const records = run([
-    "diff",
-    "--name-status",
+  const stateDir = toProjectPath(root, getStateDir());
+  const isState = (path: string): boolean =>
+    isInFolder(stateDir, path) || `/${path}`.includes(`/${STATE_DIR_DEFAULT}/`);
+  const untracked = readGitPaths(root, [
+    "ls-files",
+    "--others",
+    "--exclude-standard",
     "-z",
-    "--find-renames=50%",
-    "-l1000",
-    "--no-ext-diff",
-    "--ignore-submodules=dirty",
-    commit,
-  ]);
-  const untracked = run(["ls-files", "--others", "--exclude-standard", "-z"]);
-
+  ]).filter((path) => !isState(path));
   const prefix = projectRepoPrefix(root);
+  const records = withFilesInIndex(
+    root,
+    commit,
+    untracked.map((path) => (prefix === "" ? path : `${prefix}/${path}`)),
+    (env) =>
+      readGitPaths(
+        root,
+        [
+          "diff",
+          "--name-status",
+          "-z",
+          "--find-renames=50%",
+          "-l1000",
+          "--no-ext-diff",
+          "--ignore-submodules=dirty",
+          commit,
+        ],
+        { env },
+      ),
+  );
+
   const inProject = (path: string): string | undefined => {
     if (prefix === "") return path;
     return path.startsWith(`${prefix}/`)
@@ -143,7 +204,8 @@ export function readFilesChangedToWorkingTree(
       : undefined;
   };
   const spell = createDiskSpelling(root) ?? ((path: string) => path);
-  const files: ChangedFile[] = untracked.map((path) => ({
+  const repositories = untracked.filter((path) => path.endsWith("/"));
+  const files: ChangedFile[] = repositories.map((path) => ({
     after: spell(path),
   }));
   let outside = 0;
@@ -155,8 +217,9 @@ export function readFilesChangedToWorkingTree(
     const file: ChangedFile = {};
     if (first !== undefined && status !== "A") file.before = first;
     if (second !== undefined && status !== "D") file.after = spell(second);
-    if (file.before === undefined && file.after === undefined) outside++;
-    else files.push(file);
+    const path = file.after ?? file.before;
+    if (path === undefined) outside++;
+    else if (!isState(path)) files.push(file);
   }
   return { files, outside_project: outside };
 }

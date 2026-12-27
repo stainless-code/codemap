@@ -164,10 +164,13 @@ describe("what counts as a change", () => {
       {
         "old.ts": `${steps("three")}export interface Props {\n  before: string;\n}\n`,
         "renamed.ts": "export function kept() {\n  return 1;\n}\n",
+        "new.ts": "export const one = 1;\n",
+        "other-name.ts": "export const two = 2;\n",
       },
       {
-        "new.ts": `${steps("four")}export interface Props {\n  after: number;\n}\n`,
-        "other-name.ts": "export function kept() {\n  return 1;\n}\n",
+        "new.ts": `export const one = 1;\n${steps("four")}export interface Props {\n  after: number;\n}\n`,
+        "other-name.ts":
+          "export const two = 2;\nexport function kept() {\n  return 1;\n}\n",
       },
       ["old.ts", "renamed.ts"],
     );
@@ -288,7 +291,7 @@ describe("what counts as a change", () => {
 
     it("keeps its methods as they were when it only moved", async () => {
       const facts = await change(
-        { "old.ts": classOf("Kept", ...methods) },
+        { "old.ts": classOf("Kept", ...methods), "new.ts": "" },
         { "new.ts": classOf("Kept", ...methods) },
         ["old.ts"],
       );
@@ -1320,6 +1323,7 @@ describe("packages that a change adds and removes", () => {
         "bumped/package.json": manifest({ dependencies: { a: "1" } }),
         "broken/package.json": manifest({ dependencies: { a: "1" } }),
         "gone/package.json": manifest({ dependencies: { a: "1" } }),
+        "new/package.json": manifest({}),
       },
       {
         "package.json": manifest({ dependencies: { b: "1" } }),

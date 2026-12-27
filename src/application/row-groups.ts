@@ -1,5 +1,4 @@
 import { diffRows } from "../diff-rows";
-import { PATH_COLUMNS } from "../git-changed";
 import type { LoadedRecipe, RecipeGroup } from "./recipes-loader";
 import { queryRowKey } from "./row-identity";
 
@@ -52,9 +51,9 @@ export function findIntroducedRows(
 ): unknown[] {
   const keyOf = (row: unknown) => queryRowKey(row, recipe?.identity);
   const group = recipe?.group;
-  if (group === undefined) return diffRows(baseRows, rows, keyOf).added;
 
   const compare = (before: readonly unknown[]) => {
+    if (group === undefined) return diffRows(before, rows, keyOf);
     const sameGroup = diffRows(before, rows, (row) =>
       JSON.stringify([keyOf(row), groupOf(row, group)]),
     );
@@ -63,17 +62,19 @@ export function findIntroducedRows(
   const { added, removed } = compare(baseRows);
   if (added.length === 0 || removed.length === 0) return added;
   const moved = readMovedFiles();
+  if (moved.size === 0) return added;
   return compare(baseRows.map((row) => withPathsNow(row, moved))).added;
 }
 
 function withPathsNow(
   row: unknown,
-  moved: ReadonlyMap<string, string>,
+  moved: ReadonlyMap<unknown, string>,
 ): unknown {
   if (typeof row !== "object" || row === null) return row;
-  const paths = PATH_COLUMNS.flatMap((column) => {
-    const path = moved.get(String(Reflect.get(row, column)));
-    return path === undefined ? [] : [[column, path]];
-  });
-  return { ...row, ...Object.fromEntries(paths) };
+  return Object.fromEntries(
+    Object.entries(row).map(([column, value]) => [
+      column,
+      moved.get(value) ?? value,
+    ]),
+  );
 }

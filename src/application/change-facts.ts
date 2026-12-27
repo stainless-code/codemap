@@ -1,9 +1,7 @@
 import type { CodemapDatabase } from "../db";
 import { readFilesChangedToWorkingTree } from "../git-changed";
 import type { ChangedFile } from "../git-changed";
-import { isInFolder } from "../own-packages";
-import { toProjectPath } from "../repo-paths";
-import { getCodemapConfig, getStateDir } from "../runtime";
+import { getCodemapConfig } from "../runtime";
 import { resolveMergeBase } from "./base-cache";
 import { withBaseIndex } from "./base-index";
 import { compareDeclarations, readSide } from "./change-declarations";
@@ -41,7 +39,6 @@ import type { NearestTest } from "./nearest-test";
 import { readSnapshot } from "./read-snapshot";
 import { readFunctionPositions } from "./recipe-measure";
 import { createExternalImportCheck } from "./resolution-coverage";
-import { STATE_DIR_DEFAULT } from "./state-dir";
 import { createUnreadSearch } from "./unread-files";
 
 export const DEFAULT_CHANGE_LIMIT = 30;
@@ -162,18 +159,10 @@ function describeChange(
 ): ChangeFacts {
   const { db, root } = now;
   const baseDb = before.db;
-  const { files: all, outside_project } = readFilesChangedToWorkingTree(
+  const { files, outside_project } = readFilesChangedToWorkingTree(
     base.commit,
     root,
   );
-  const stateDir = toProjectPath(root, getStateDir());
-  const files = all.filter(({ before, after }) => {
-    const path = (after ?? before)!;
-    return (
-      !isInFolder(stateDir, path) &&
-      !`/${path}`.includes(`/${STATE_DIR_DEFAULT}/`)
-    );
-  });
   const changedPaths = new Set(
     files.flatMap(({ before, after }) => [before ?? [], after ?? []].flat()),
   );

@@ -364,6 +364,23 @@ describe("with the real codemap", () => {
   });
 
   it.each(["gate", "pull-request"])(
+    "passes when the change only renames a file, in mode %s",
+    (mode) => {
+      const source = changeWith([gate("error")]);
+      gitRun(source.root, "mv", "entry.ts", "renamed.ts");
+      commitProjectFiles(source.root, "rename");
+      const renamed = runReal(source, { mode });
+      expect([renamed.status, renamed.summary]).toEqual([
+        0,
+        expect.not.stringContaining("findingBase"),
+      ]);
+
+      commitProjectFiles(source.root, "change", { "renamed.ts": NEW_FINDING });
+      expect(runReal(source, { mode }).status).toBe(1);
+    },
+  );
+
+  it.each(["gate", "pull-request"])(
     "fails on warnings only with fail-on warning in mode %s",
     (mode) => {
       const warning = changeWith([gate("warning")]);
