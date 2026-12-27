@@ -58,20 +58,69 @@ export const CALLS_ON_UNKNOWN_CLASS_SQL = `
     AND c.line_start = r.line_start AND c.column_start = r.column_start
     AND c.callee_symbol_id IS NULL AND c.provenance = 'ast'`;
 
-const PASSED_ON_SQL = `
-  SELECT step.key AS step, r.file_path, r.line_start, r.kind = 'jsx' AS is_jsx
-  FROM json_each(?) step
-  CROSS JOIN json_each(step.value, '$.ids') id
-  CROSS JOIN bindings b ON b.resolved_symbol_id = id.value
-  CROSS JOIN "references" r ON r.id = b.reference_id
-  WHERE r.kind IN ('value', 'jsx') AND r.is_write = 0
-    AND NOT EXISTS (
+const NOT_CALLED_SQL = `NOT EXISTS (
       SELECT 1 FROM calls c
       WHERE c.file_path = r.file_path AND c.line_start = r.line_start
-        AND c.column_start = r.column_start)
-    AND ${NOT_IMPORT_OR_EXPORT_SQL}
-  GROUP BY step.key, r.file_path, r.line_start
-  ORDER BY step.key, r.file_path, r.line_start`;
+        AND c.column_start = r.column_start)`;
+
+const PASSED_ON_SQL = `
+  WITH functions(step, id) AS MATERIALIZED (
+    SELECT step.key, id.value
+    FROM json_each(?) step CROSS JOIN json_each(step.value) id
+  ),
+  own_exports(step, id, file_path, name) AS (
+    SELECT f.step, s.id, s.file_path, s.name
+    FROM functions f CROSS JOIN symbols s ON s.id = f.id
+    WHERE s.is_exported = 1 AND s.scope_local_id = 0
+    UNION ALL
+    SELECT f.step, s.id, s.file_path, 'default'
+    FROM functions f CROSS JOIN symbols s ON s.id = f.id
+    WHERE s.is_default_export = 1
+  ),
+  exported(step, id, file_path, name) AS MATERIALIZED (
+    SELECT * FROM own_exports
+    UNION
+    SELECT e.step, e.id, r.from_file, r.from_name
+    FROM own_exports e
+    CROSS JOIN re_export_chains r ON r.to_file = e.file_path AND r.to_name = e.name
+  ),
+  passed_on(step, file_path, line_start, is_value) AS (
+    SELECT f.step, r.file_path, r.line_start, r.kind = 'value'
+    FROM functions f
+    CROSS JOIN bindings b ON b.resolved_symbol_id = f.id
+    CROSS JOIN "references" r ON r.id = b.reference_id
+    WHERE r.kind IN ('value', 'jsx') AND r.is_write = 0
+      AND ${NOT_CALLED_SQL} AND ${NOT_IMPORT_OR_EXPORT_SQL}
+    UNION ALL
+    -- \`<Dialog.Root />\` with \`import * as Dialog\`, \`import("./page").then((m) => m.Page)\`
+    SELECT e.step, r.file_path, r.line_start, 0
+    FROM exported e
+    CROSS JOIN dependencies d ON d.to_path = e.file_path
+    CROSS JOIN "references" r ON r.file_path = d.from_path
+      AND r.name = e.name AND r.kind = 'member'
+    WHERE ${NOT_CALLED_SQL} AND (
+      EXISTS (
+        SELECT 1 FROM dynamic_imports m
+        WHERE m.file_path = r.file_path AND m.resolved_path = e.file_path)
+      OR EXISTS (
+        SELECT 1 FROM imports m
+        WHERE m.file_path = r.file_path AND m.resolved_path = e.file_path
+          AND (m.kind = 'require' OR EXISTS (
+            SELECT 1 FROM import_specifiers p
+            WHERE p.import_id = m.id AND p.kind = 'namespace' AND p.is_type_only = 0))))
+    UNION ALL
+    -- \`lazy(() => import("./page"))\`
+    SELECT e.step, m.file_path, m.line_start, 0
+    FROM exported e
+    CROSS JOIN dynamic_imports m ON m.resolved_path = e.file_path
+    WHERE e.name = 'default' AND NOT EXISTS (
+      SELECT 1 FROM calls c
+      WHERE c.file_path = m.file_path AND c.callee_symbol_id = e.id)
+  )
+  SELECT step, file_path, line_start, MAX(is_value) AS is_value
+  FROM passed_on
+  GROUP BY step, file_path, line_start
+  ORDER BY step, file_path, line_start`;
 
 const IMPORTED_IN_COMPONENTS_SQL = `
   WITH steps AS MATERIALIZED (SELECT key AS step, value FROM json_each(?)),
@@ -247,7 +296,7 @@ interface StepUse {
 }
 
 interface PassedOnRow extends StepUse {
-  is_jsx: number;
+  is_value: number;
 }
 
 type Rank = [isTest: number, isOtherName: number, usesOfName: number];
@@ -268,14 +317,14 @@ export function findPossibleCalls(
   db: CodemapDatabase,
   { steps, unknownBareCalls, isCaller, creators }: OpenCalls,
 ): { possible_calls?: PossibleCalls; not_checked?: NotChecked } {
-  const passedOn = db.query<PassedOnRow>(PASSED_ON_SQL).all(
-    JSON.stringify(
-      steps.map(({ holder, ids }) => ({
-        ids: holder === undefined ? ids : [],
-      })),
-    ),
-  );
-  const asValue = passedOn.filter(({ is_jsx }) => is_jsx === 0);
+  const passedOn = db
+    .query<PassedOnRow>(PASSED_ON_SQL)
+    .all(
+      JSON.stringify(
+        steps.map(({ holder, ids }) => (holder === undefined ? ids : [])),
+      ),
+    );
+  const asValue = passedOn.filter(({ is_value }) => is_value === 1);
   const stepsInObjects = new Set(asValue.map(({ step }) => step));
   steps.forEach(({ holder }, step) => {
     if (holder !== undefined) stepsInObjects.add(step);
