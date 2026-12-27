@@ -5,7 +5,7 @@ import { formatSearchResult } from "../application/text-search-format";
 import { searchText } from "../application/text-search-process";
 import { getCodemapConfig } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
-import { emitErrorMaybeJson } from "./show-snippet-render";
+import { emitErrorMaybeJson } from "./emit-tool-result";
 import { splitFlag } from "./split-flag";
 
 const COMMAND = "codemap search";

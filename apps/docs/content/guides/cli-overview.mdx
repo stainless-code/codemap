@@ -65,13 +65,12 @@ Reads the files themselves, also `.env` or `.html`, and needs no index: [Search 
 ```bash
 codemap show runQueryCmd
 codemap show foo --kind function --in src/cli
-codemap snippet runQueryCmd --json
+codemap show runQueryCmd --source     # with its code
 codemap impact handleQuery            # blast radius (callers / dependents)
 codemap changes --base main           # facts about a change, for a review
 codemap affected --json               # changed sources → tests to run
 codemap trace --from createCodemap --to openDatabase
 codemap explore handleQuery executeQuery --depth 1
-codemap node handleQuery
 ```
 
 ## Apply / ingest (one-liners)
@@ -89,10 +88,9 @@ Full workflows: [Apply](/guides/apply) · [Coverage & churn](/guides/coverage-ch
 ```bash
 codemap file src/db.ts
 codemap schema
-codemap symbols handleQuery
 ```
 
-Same JSON as `codemap://files/…`, `codemap://schema`, `codemap://symbols/…`.
+Same JSON as `codemap://files/…` and `codemap://schema`.
 
 ## Agents & transports
 

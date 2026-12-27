@@ -226,7 +226,7 @@ describe("impact", () => {
     ]);
   });
 
-  it("node lists callers through a base class after the direct ones", () => {
+  it("explore lists callers through a base class after the direct ones", () => {
     write({
       "leaf.ts": [
         'import { Store } from "./store";',
@@ -235,11 +235,11 @@ describe("impact", () => {
         "export function alpha(s: Store) { s.load(); }",
       ].join("\n"),
     });
-    const { neighborhood } = json<{
-      neighborhood: { name: string; edge: string }[];
-    }>("node", "load", "--in", "src/leaf.ts");
+    const { rows } = json<{
+      rows: { name: string; edge: string }[];
+    }>("explore", "load", "--in", "src/leaf.ts");
     expect(
-      neighborhood
+      rows
         .filter((row) => row.edge.startsWith("called"))
         .map((row) => `${row.edge} ${row.name}`),
     ).toEqual([

@@ -16,7 +16,7 @@ FROM symbols WHERE name = 'getConfig';
 SELECT name, kind, file_path, line_start
 FROM symbols WHERE name LIKE '%Config%' ORDER BY name;
 
--- Field-qualified search — CLI: `codemap show --query '…'`; MCP/HTTP `show` / `snippet` with `{query: …}`:
+-- Field-qualified search — CLI: `codemap show --query '…'`; MCP/HTTP `show` with `{query: …}`:
 -- Fast tier (equality index): positional `codemap show hashContent` or lone `name:Token` (no % wildcard, no kind/path/in/free text) → `name = ?`
 -- Slow tier (broader scan): `name:` with % as wildcard (`name:Auth%`, `name:%Auth%`); multi-field `kind:… name:… path:…`; free text → name LIKE or source_fts with --with-fts
 -- Examples: `codemap show --query 'name:hashContent' --print-sql` (fast); `codemap show --query 'kind:function name:Auth path:src/' --print-sql` (slow)

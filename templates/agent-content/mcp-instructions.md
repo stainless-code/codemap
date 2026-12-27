@@ -4,9 +4,9 @@ An index of this project's code: symbols, imports, calls, references, types, com
 
 ## Question → tool
 
-- Where is X: `show`. With source: `snippet`. By part of a name: their `query`.
+- Where is X: `show`, its code with `source: true`. By part of a name: its `query`.
 - Who uses X, what does a change to it reach: `impact`. The line of each call: recipe `find-call-sites` with `callee: X`.
-- Several symbols with source: `explore`. One and its neighbours: `node`. How A reaches B: `trace`.
+- One or more symbols with code, callers and callees: `explore`. How A reaches B: `trace`.
 - Review or continue a change: `changes`. Which tests to run: `affected`. The project's limits: `gate`.
 - Unused or deprecated code, type hierarchy, coverage, complexity, copies, import cycles, packages, renames and more: `query_recipe`. `context` lists the ids, `codemap://recipes` also the parameters, `codemap://recipes/<id>` all about one.
 - No recipe fits: `query` with SQL. Tables: `codemap://schema`.

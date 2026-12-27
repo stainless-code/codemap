@@ -1283,9 +1283,10 @@ describe("MCP server — resources", () => {
       const templateUris = templates.resourceTemplates.map(
         (t) => t.uriTemplate,
       );
-      expect(templateUris).toContain("codemap://files/{+path}");
-      expect(templateUris).toContain("codemap://symbols/{name}{?in}");
-      expect(templateUris).toContain("codemap://symbols/{name}");
+      expect(templateUris).toEqual([
+        "codemap://recipes/{id}",
+        "codemap://files/{+path}",
+      ]);
     } finally {
       await server.close();
     }
@@ -1440,142 +1441,9 @@ describe("MCP server — resources", () => {
       await server.close();
     }
   });
-
-  it("codemap://symbols/{name} plain address answers without ?in", async () => {
-    const db = openDb();
-    try {
-      db.run(
-        `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export)
-         VALUES ('src/a.ts', 'create', 'function', 1, 1, 'create', 1, 0),
-                ('src/b.ts', 'create', 'function', 1, 1, 'create', 1, 0)`,
-      );
-    } finally {
-      closeDb(db);
-    }
-    const { client, server } = await makeClient();
-    try {
-      const r = await client.readResource({ uri: "codemap://symbols/create" });
-      const parsed = JSON.parse(readResourceText(r));
-      expect(
-        (parsed.matches as Array<{ file_path: string }>).map(
-          (m) => m.file_path,
-        ),
-      ).toEqual(["src/a.ts", "src/b.ts"]);
-    } finally {
-      await server.close();
-    }
-  });
-
-  it("codemap://symbols/{name} keeps a raw + in ?in and decodes encoded forms", async () => {
-    const db = openDb();
-    try {
-      db.run(
-        `INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
-         VALUES ('src/routes/+page.ts', 'hp', 10, 1, 'typescript', 1, 1),
-                ('src/other.ts', 'ho', 10, 1, 'typescript', 1, 1)`,
-      );
-      db.run(
-        `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export)
-         VALUES ('src/routes/+page.ts', 'load', 'function', 1, 1, 'load', 1, 0),
-                ('src/other.ts', 'load', 'function', 1, 1, 'load', 1, 0)`,
-      );
-    } finally {
-      closeDb(db);
-    }
-    const { client, server } = await makeClient();
-    try {
-      for (const uri of [
-        "codemap://symbols/load?in=src/routes/+page.ts",
-        "codemap://symbols/load?in=src%2Froutes%2F%2Bpage.ts",
-      ]) {
-        const r = await client.readResource({ uri });
-        const parsed = JSON.parse(readResourceText(r));
-        expect(
-          (parsed.matches as Array<{ file_path: string }>).map(
-            (m) => m.file_path,
-          ),
-          uri,
-        ).toEqual(["src/routes/+page.ts"]);
-      }
-      const all = await client.readResource({
-        uri: "codemap://symbols/load?in=",
-      });
-      expect(JSON.parse(readResourceText(all)).matches).toHaveLength(2);
-    } finally {
-      await server.close();
-    }
-  });
-
-  it("codemap://symbols/{name} reads names with /, #, %, $ and unknown names", async () => {
-    const db = openDb();
-    try {
-      db.run(
-        `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export)
-         VALUES ('src/a.ts', 'a/b', 'const', 1, 1, 'x', 1, 0),
-                ('src/a.ts', '#hash', 'const', 2, 2, 'x', 1, 0),
-                ('src/a.ts', '100%', 'const', 3, 3, 'x', 1, 0),
-                ('src/a.ts', '$dollar', 'const', 4, 4, 'x', 1, 0)`,
-      );
-    } finally {
-      closeDb(db);
-    }
-    const { client, server } = await makeClient();
-    try {
-      const cases: Array<[string, string]> = [
-        ["codemap://symbols/a%2Fb?in=src/a.ts", "a/b"],
-        ["codemap://symbols/%23hash?in=src/a.ts", "#hash"],
-        ["codemap://symbols/#hash?in=src/a.ts", "#hash"],
-        ["codemap://symbols/100%25?in=src/a.ts", "100%"],
-        ["codemap://symbols/100%?in=src/a.ts", "100%"],
-        ["codemap://symbols/%24dollar?in=src/a.ts", "$dollar"],
-        ["codemap://symbols/$dollar?in=src/a.ts", "$dollar"],
-      ];
-      for (const [uri, name] of cases) {
-        const r = await client.readResource({ uri });
-        const parsed = JSON.parse(readResourceText(r));
-        expect(parsed.matches, uri).toHaveLength(1);
-        expect(parsed.matches[0].name, uri).toBe(name);
-      }
-      const unknown = await client.readResource({
-        uri: "codemap://symbols/nope",
-      });
-      const parsedUnknown = JSON.parse(readResourceText(unknown));
-      expect(parsedUnknown.matches).toEqual([]);
-    } finally {
-      await server.close();
-    }
-  });
-
-  it("codemap://symbols/{name} resolves indexed symbols", async () => {
-    const db = openDb();
-    try {
-      db.run(
-        `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export)
-         VALUES ('src/a.ts', 'A', 'const', 1, 1, 'const A', 1, 0),
-                ('src/b.ts', 'A', 'const', 1, 1, 'const A', 1, 0)`,
-      );
-    } finally {
-      closeDb(db);
-    }
-    const { client, server } = await makeClient();
-    try {
-      const r = await client.readResource({
-        uri: "codemap://symbols/A?in=src/a.ts",
-      });
-      const parsed = JSON.parse(readResourceText(r));
-      expect(parsed.matches).toEqual([
-        expect.objectContaining({
-          name: "A",
-          file_path: "src/a.ts",
-        }),
-      ]);
-    } finally {
-      await server.close();
-    }
-  });
 });
 
-describe("MCP server — show + snippet tools", () => {
+describe("MCP server — show", () => {
   function seedSymbol(opts: {
     file: string;
     name: string;
@@ -1601,18 +1469,6 @@ describe("MCP server — show + snippet tools", () => {
       closeDb(db);
     }
   }
-
-  it("lists show + snippet in tools/list", async () => {
-    const { client, server } = await makeClient();
-    try {
-      const tools = await client.listTools();
-      const names = tools.tools.map((t) => t.name);
-      expect(names).toContain("show");
-      expect(names).toContain("snippet");
-    } finally {
-      await server.close();
-    }
-  });
 
   it("show returns {matches} envelope for single match", async () => {
     seedSymbol({ file: "src/a.ts", name: "myFn", lineStart: 5, lineEnd: 10 });
@@ -1722,7 +1578,7 @@ describe("MCP server — show + snippet tools", () => {
     }
   });
 
-  it("snippet with query field search returns source for matches", async () => {
+  it("show with query and source returns the source of the matches", async () => {
     seedSymbol({
       file: "src/a.ts",
       name: "AuthService",
@@ -1734,8 +1590,8 @@ describe("MCP server — show + snippet tools", () => {
     const { client, server } = await makeClient();
     try {
       const r = await client.callTool({
-        name: "snippet",
-        arguments: { query: "kind:class name:Auth" },
+        name: "show",
+        arguments: { query: "kind:class name:Auth", source: true },
       });
       const json = readJson(r);
       expect(json.matches).toHaveLength(1);
@@ -1767,22 +1623,6 @@ describe("MCP server — show + snippet tools", () => {
     try {
       const r = await client.callTool({
         name: "show",
-        arguments: { query: "secretToken", with_fts: true },
-      });
-      expect(r.isError).not.toBe(true);
-      const json = readJson(r);
-      expect(json.matches).toEqual([]);
-      expect(json.warning).toContain("source_fts is empty");
-    } finally {
-      await server.close();
-    }
-  });
-
-  it("snippet with with_fts and empty source_fts returns warning", async () => {
-    const { client, server } = await makeClient();
-    try {
-      const r = await client.callTool({
-        name: "snippet",
         arguments: { query: "secretToken", with_fts: true },
       });
       expect(r.isError).not.toBe(true);
@@ -1833,7 +1673,7 @@ describe("MCP server — show + snippet tools", () => {
     }
   });
 
-  it("snippet returns source text from disk + stale: false on fresh file", async () => {
+  it("show with source returns source text from disk + stale: false on fresh file", async () => {
     seedSymbol({
       file: "src/a.ts",
       name: "A",
@@ -1856,8 +1696,8 @@ describe("MCP server — show + snippet tools", () => {
     const { client, server } = await makeClient();
     try {
       const r = await client.callTool({
-        name: "snippet",
-        arguments: { name: "A" },
+        name: "show",
+        arguments: { name: "A", source: true },
       });
       const json = readJson(r);
       expect(json.matches).toHaveLength(1);
@@ -1869,13 +1709,13 @@ describe("MCP server — show + snippet tools", () => {
     }
   });
 
-  it("snippet flags stale: true when on-disk content drifts from indexed hash", async () => {
+  it("show with source flags stale: true when on-disk content drifts from indexed hash", async () => {
     seedSymbol({ file: "src/a.ts", name: "A", lineStart: 1, lineEnd: 1 });
     const { client, server } = await makeClient();
     try {
       const r = await client.callTool({
-        name: "snippet",
-        arguments: { name: "A" },
+        name: "show",
+        arguments: { name: "A", source: true },
       });
       const json = readJson(r);
       expect(json.matches[0].stale).toBe(true);
@@ -1885,13 +1725,13 @@ describe("MCP server — show + snippet tools", () => {
     }
   });
 
-  it("snippet flags missing: true when file is gone on disk", async () => {
+  it("show with source flags missing: true when file is gone on disk", async () => {
     seedSymbol({ file: "src/b.ts", name: "B", lineStart: 1, lineEnd: 1 });
     const { client, server } = await makeClient();
     try {
       const r = await client.callTool({
-        name: "snippet",
-        arguments: { name: "B" },
+        name: "show",
+        arguments: { name: "B", source: true },
       });
       const json = readJson(r);
       expect(json.matches[0].missing).toBe(true);
@@ -2228,7 +2068,6 @@ describe("MCP server — trace / explore / node tools", () => {
       const names = tools.tools.map((t) => t.name);
       expect(names).toContain("trace");
       expect(names).toContain("explore");
-      expect(names).toContain("node");
     } finally {
       await server.close();
     }
@@ -2267,27 +2106,6 @@ describe("MCP server — trace / explore / node tools", () => {
       const json = readJson(r) as { names: string[]; rows: unknown[] };
       expect(json.names).toEqual(["foo", "bar"]);
       expect(json.rows.length).toBeGreaterThan(0);
-    } finally {
-      await server.close();
-    }
-  });
-
-  it("node returns center + neighborhood", async () => {
-    seedTraceGraph();
-    const { client, server } = await makeClient();
-    try {
-      const r = await client.callTool({
-        name: "node",
-        arguments: { name: "foo", include_snippets: true },
-      });
-      const json = readJson(r) as {
-        center: { matches: { name: string }[] };
-        neighborhood: { name: string }[];
-        snippets: unknown[];
-      };
-      expect(json.center.matches[0]?.name).toBe("foo");
-      expect(json.neighborhood.some((row) => row.name === "bar")).toBe(true);
-      expect(json.snippets.length).toBeGreaterThan(0);
     } finally {
       await server.close();
     }
@@ -2385,25 +2203,6 @@ describe("MCP server — trace / explore / node tools", () => {
       expect(JSON.stringify(json).length).toBeLessThan(16_000);
       expect(json.rows.length).toBeLessThan(130);
       expect(json.truncation?.rows).toBe(true);
-    } finally {
-      await server.close();
-    }
-  });
-
-  it("node sets truncated when budget_chars is tiny", async () => {
-    seedTraceGraph();
-    const { client, server } = await makeClient();
-    try {
-      const r = await client.callTool({
-        name: "node",
-        arguments: { name: "foo", include_snippets: true, budget_chars: 1 },
-      });
-      const json = readJson(r) as {
-        truncated: boolean;
-        truncation?: { snippets?: boolean };
-      };
-      expect(json.truncated).toBe(true);
-      expect(json.truncation?.snippets).toBe(true);
     } finally {
       await server.close();
     }
@@ -2534,18 +2333,6 @@ describe("MCP server — apply tools", () => {
     }
   }
 
-  it("lists apply and apply_rows", async () => {
-    const { client, server } = await makeClient();
-    try {
-      const tools = await client.listTools();
-      const names = tools.tools.map((t) => t.name);
-      expect(names).toContain("apply");
-      expect(names).toContain("apply_rows");
-    } finally {
-      await server.close();
-    }
-  });
-
   it("apply dry_run returns the apply envelope", async () => {
     seedRenameApplyTarget(benchDir);
     const { client, server } = await makeClient();
@@ -2567,12 +2354,12 @@ describe("MCP server — apply tools", () => {
     }
   });
 
-  it("apply_rows dry_run returns the apply envelope", async () => {
+  it("apply with rows and dry_run returns the apply envelope", async () => {
     seedRenameApplyTarget(benchDir);
     const { client, server } = await makeClient();
     try {
       const r = await client.callTool({
-        name: "apply_rows",
+        name: "apply",
         arguments: {
           rows: [
             {
@@ -2593,7 +2380,7 @@ describe("MCP server — apply tools", () => {
     }
   });
 
-  it("apply_rows keeps extra recipe columns — an anchored row applies", async () => {
+  it("apply keeps extra recipe columns — an anchored row applies", async () => {
     const source = "export const A = 1;\n";
     writeFileSync(join(benchDir, "src", "a.ts"), source);
     const hash = hashContent(source);
@@ -2623,7 +2410,7 @@ describe("MCP server — apply tools", () => {
     const { client, server } = await makeClient();
     try {
       const r = await client.callTool({
-        name: "apply_rows",
+        name: "apply",
         arguments: { rows: [anchored], dry_run: true },
       });
       const json = readJson(r);

@@ -70,35 +70,42 @@ export function looksLikeDirectory(p: string): boolean {
   return !tail.includes(".");
 }
 
-export interface ReadSourceResult {
+interface SymbolSource {
   source: string | undefined;
   stale: boolean;
   missing: boolean;
 }
 
-export interface ReadSymbolSourceOpts {
-  match: Pick<SymbolMatch, "file_path" | "line_start" | "line_end">;
-  projectRoot: string;
-  indexedContentHash?: string | undefined;
-}
-
-export function readSymbolSource(opts: ReadSymbolSourceOpts): ReadSourceResult {
-  const read = readUtf8WithinProjectRoot(
-    opts.projectRoot,
-    opts.match.file_path,
-  );
-  if (!read.ok) {
-    return { source: undefined, stale: true, missing: true };
-  }
-  const content = read.content;
-  const stale =
-    opts.indexedContentHash !== undefined &&
-    hashContent(content) !== opts.indexedContentHash;
-  const lines = content.split("\n");
-  const start = Math.max(0, opts.match.line_start - 1);
-  const end = Math.min(lines.length, opts.match.line_end);
-  const source = lines.slice(start, end).join("\n");
-  return { source, stale, missing: false };
+export function createSourceReader(
+  db: CodemapDatabase,
+  projectRoot: string,
+): (
+  match: Pick<SymbolMatch, "file_path" | "line_start" | "line_end">,
+) => SymbolSource {
+  const files = new Map<string, { lines: string[]; stale: boolean } | null>();
+  const readFile = (path: string) => {
+    const read = readUtf8WithinProjectRoot(projectRoot, path);
+    if (!read.ok) return null;
+    const indexedHash = getIndexedContentHash(db, path);
+    return {
+      lines: read.content.split("\n"),
+      stale:
+        indexedHash !== undefined && hashContent(read.content) !== indexedHash,
+    };
+  };
+  return ({ file_path, line_start, line_end }) => {
+    let file = files.get(file_path);
+    if (file === undefined) {
+      file = readFile(file_path);
+      files.set(file_path, file);
+    }
+    if (file === null) return { source: undefined, stale: true, missing: true };
+    return {
+      source: file.lines.slice(line_start - 1, line_end).join("\n"),
+      stale: file.stale,
+      missing: false,
+    };
+  };
 }
 
 export function getIndexedContentHash(
@@ -111,8 +118,21 @@ export function getIndexedContentHash(
   return row?.content_hash;
 }
 
+export interface SnippetMatch extends SymbolMatch, SymbolSource {
+  source_truncated?: boolean;
+}
+
+export function withSource(
+  db: CodemapDatabase,
+  matches: SymbolMatch[],
+  projectRoot: string,
+): SnippetMatch[] {
+  const readSource = createSourceReader(db, projectRoot);
+  return matches.map((match) => ({ ...match, ...readSource(match) }));
+}
+
 export interface ShowResult {
-  matches: SymbolMatch[];
+  matches: (SymbolMatch & Partial<SymbolSource>)[];
   disambiguation?: {
     n: number;
     by_kind: Record<string, number>;
@@ -122,7 +142,7 @@ export interface ShowResult {
   warning?: string;
 }
 
-export function buildShowResult(matches: SymbolMatch[]): ShowResult {
+export function buildShowResult(matches: ShowResult["matches"]): ShowResult {
   if (matches.length <= 1) return { matches };
   const byKind: Record<string, number> = {};
   for (const m of matches) byKind[m.kind] = (byKind[m.kind] ?? 0) + 1;
@@ -131,59 +151,6 @@ export function buildShowResult(matches: SymbolMatch[]): ShowResult {
     matches,
     disambiguation: {
       n: matches.length,
-      by_kind: byKind,
-      files,
-      hint: "Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.",
-    },
-  };
-}
-
-export interface SnippetMatch extends SymbolMatch {
-  source_truncated?: boolean;
-  source: string | undefined;
-  stale: boolean;
-  missing: boolean;
-}
-
-export interface SnippetResult {
-  matches: SnippetMatch[];
-  disambiguation?: {
-    n: number;
-    by_kind: Record<string, number>;
-    files: string[];
-    hint: string;
-  };
-  warning?: string;
-}
-
-export function buildSnippetResult(opts: {
-  db: CodemapDatabase;
-  matches: SymbolMatch[];
-  projectRoot: string;
-}): SnippetResult {
-  const enriched: SnippetMatch[] = opts.matches.map((m) => {
-    const indexedHash = getIndexedContentHash(opts.db, m.file_path);
-    const read = readSymbolSource({
-      match: m,
-      projectRoot: opts.projectRoot,
-      indexedContentHash: indexedHash,
-    });
-    return {
-      ...m,
-      source: read.source,
-      stale: read.stale,
-      missing: read.missing,
-    };
-  });
-
-  if (enriched.length <= 1) return { matches: enriched };
-  const byKind: Record<string, number> = {};
-  for (const m of enriched) byKind[m.kind] = (byKind[m.kind] ?? 0) + 1;
-  const files = Array.from(new Set(enriched.map((m) => m.file_path))).sort();
-  return {
-    matches: enriched,
-    disambiguation: {
-      n: enriched.length,
       by_kind: byKind,
       files,
       hint: "Multiple matches. Narrow with --kind <kind>, --in <path>, or --query 'kind:… name:… path:…'.",

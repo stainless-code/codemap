@@ -25,12 +25,10 @@ More when it is needed:
 | `query`             | Ad-hoc SQL                                                           |
 | `query_batch`       | N statements / one round-trip                                        |
 | `query_recipe`      | Named recipe by id; `position` and `base` add [context](/recipes#numbers-with-context) |
-| `show`              | Exact / field-qualified symbol lookup                                |
-| `snippet`           | Same rows as `show` + disk text                                      |
+| `show`              | Exact / field-qualified symbol lookup; `source: true` adds the code |
 | `impact`            | Blast radius (callers / dependents)                                  |
 | `trace`             | Call path + snippets                                                 |
-| `explore`           | Callers, callees and files around several symbols, with source        |
-| `node`              | One-hop symbol card                                                  |
+| `explore`           | One or more symbols with code, callers, callees and files around them |
 | `changes`           | Facts about a change: uses, size, tests, exports ([guide](/guides/changes)) |
 | `affected`          | Changed sources → tests                                              |
 | `gate`              | Evaluate gates defined in project config                            |
@@ -40,19 +38,18 @@ More when it is needed:
 | `list_baselines`    | Saved baselines                                                      |
 | `drop_baseline`     | Delete a baseline by name                                            |
 | `ingest_coverage`   | Load Istanbul / LCOV / V8 coverage                                   |
-| `apply`             | Apply a recipe’s diff rows (`yes: true` for writes)                  |
-| `apply_rows`        | Apply pre-built rows                                                 |
+| `apply`             | Apply diff rows of a `recipe`, or your own `rows` (`yes: true` for writes) |
 
 ## Goal → tool (summary)
 
 | Goal                         | Tool                         | Recipe twin (when applicable)        |
 | ---------------------------- | ---------------------------- | ------------------------------------ |
-| Exact symbol                 | `show` / `snippet`           | — |
+| Exact symbol                 | `show`                       | — |
 | Ad-hoc SQL                   | `query` / `query_batch`      | —                                    |
 | Named pattern                | `query_recipe`               | any catalog id                       |
 | Blast radius                 | `impact`                     | `fan-in` (file hubs)                 |
 | Call path                    | `trace`                      | `call-path`                          |
-| Callers and callees with source | `explore` / `node` | none (`impact` for a complete list) |
+| Callers and callees with source | `explore` | none (`impact` for a complete list) |
 | Review a change              | `changes`                    | —                     |
 | Tests to run                 | `affected`                   | —                     |
 | Compare with a baseline      | `query` / `query_recipe` with `baseline` | any catalog id           |
@@ -61,13 +58,13 @@ More when it is needed:
 | Save / list / drop baseline  | `save_baseline` / `list_baselines` / `drop_baseline` | —              |
 | Freshness / bootstrap        | `context`                    | —                                    |
 | Coverage ingest              | `ingest_coverage`            | —                              |
-| Apply recipe / rows          | `apply` / `apply_rows`       | — (writes need `yes: true`) |
+| Apply recipe / rows          | `apply`                      | — (writes need `yes: true`) |
 
 A tool refuses an argument that it doesn't have, over MCP and HTTP. The error names the argument and the ones the tool has. Parameters of a recipe go into `params`: `{"recipe": "files-largest", "params": {"row_limit": -1}}`.
 
 MCP sends array results directly in the first content block. Array tools and `gate` append a second block prefixed `@codemap/index_freshness` when there is freshness to report (for `gate`: indexing ran or the index is stale/old); a current, untouched index adds no freshness block. Other object tools include freshness in the result object. Empty `impact` / `trace` results include a `warning` when the index's import-resolution ratio is high; empty `affected` arrays carry the same warning in a third `@codemap/graph_warning` block (HTTP: `X-Codemap-Graph-Warning` header). Queries and recipes add an `@codemap/warning` block (HTTP: `X-Codemap-Warning` header) when they need something that is off or missing, such as copied-code detection or coverage data. An empty array with this block is not a clean result. The recipes `unimported-exports`, `exported-functions-without-callers`, `clones` and `duplicates` also add it when their list is cut or unsafe. `query_recipe` and `affected` send the recipe's `actions` once, in an `@codemap/actions` block (HTTP: `X-Codemap-Actions` header, percent-encoded): see [Actions](/recipes#actions). `affected` always ends with an `@codemap/affected_summary` block (HTTP: `X-Codemap-Affected-Summary` header) that says whether the list is [complete](/guides/affected#pick-tests-in-ci).
 
-The `query`, `query_recipe`, `query_batch`, `affected`, `decision_surface`, `verify`, and `gate` tools build a missing index or refresh a stale one before running. `show`, `snippet`, `impact`, `trace`, `explore`, `node`, `context` and the `codemap://files` and `codemap://symbols` resources do the same, or rely on the running watcher. If the watcher has queued or active changes, the query waits for them to finish. If they are still pending after `watchSyncTimeoutMs`, the query returns an error. The other tools rebuild an index that is missing, unfinished or from another codemap version before they answer. Set `autoIndex: false` in the project config to read the existing index over MCP or HTTP; `gate` and the lookup tools then warn when the refresh check says the index is stale (including uncommitted edits), and `gate` refuses a missing index with the `codemap --full` / config way out. Every tool refuses an unusable index with a hint to run `codemap --full`. The watcher then keeps a usable index up to date but never builds one. With auto-indexing disabled, `pending_sync` signals that the answer may reflect the previous snapshot.
+The `query`, `query_recipe`, `query_batch`, `affected`, `decision_surface`, `verify`, and `gate` tools build a missing index or refresh a stale one before running. `show`, `impact`, `trace`, `explore`, `context` and the `codemap://files` resource do the same, or rely on the running watcher. If the watcher has queued or active changes, the query waits for them to finish. If they are still pending after `watchSyncTimeoutMs`, the query returns an error. The other tools rebuild an index that is missing, unfinished or from another codemap version before they answer. Set `autoIndex: false` in the project config to read the existing index over MCP or HTTP; `gate` and the lookup tools then warn when the refresh check says the index is stale (including uncommitted edits), and `gate` refuses a missing index with the `codemap --full` / config way out. Every tool refuses an unusable index with a hint to run `codemap --full`. The watcher then keeps a usable index up to date but never builds one. With auto-indexing disabled, `pending_sync` signals that the answer may reflect the previous snapshot.
 
 When the query indexes files, `index_freshness.auto_indexed` includes the `mode`, number of files indexed (`files`), and `elapsed_ms`. For MCP, array and formatted responses carry this metadata in the `@codemap/index_freshness` content block when there is something to report (`gate` omits it on a current index). HTTP returns array results directly and includes `index_freshness` in object results such as query summaries and gate envelopes when that metadata applies; on a current `gate` envelope there is no extra key, so it still matches `codemap gate --json`. When indexing runs, HTTP sets `X-Codemap-Auto-Indexed` to the JSON-encoded indexing report on array, object, and formatted responses.
 
@@ -124,4 +121,3 @@ Copy ids whole. An id has `sig_` and 32 characters (`0-9`, `a-f`). Most broken i
 | `codemap://recipes/{id}`    | One recipe with everything, SQL included     |
 | `codemap://mcp-instructions`| The start text                               |
 | `codemap://files/{path}`    | Live file card                               |
-| `codemap://symbols/{name}`  | Live symbol card                             |

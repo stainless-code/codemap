@@ -56,7 +56,7 @@ Spawns an MCP (Model Context Protocol) server on stdio. Designed to be
 launched by an agent host (Claude Code, Cursor, Codex, generic MCP
 clients) — JSON-RPC on stdin/stdout, logs on stderr.
 
-Tools (21; snake_case — mirrors CLI verbs where a shell twin exists):
+Tools (18; snake_case — mirrors CLI verbs where a shell twin exists):
   query                One read-only SQL statement (optional \`baseline\` for row diff;
                        incompatible with non-json \`format\` / \`group_by\`).
   query_batch          N statements in one round-trip (CLI: codemap query batch).
@@ -71,16 +71,14 @@ Tools (21; snake_case — mirrors CLI verbs where a shell twin exists):
   drop_baseline        Delete a baseline.
   ingest_coverage      Load Istanbul/LCOV/V8 coverage into the index.
   context              Project bootstrap envelope.
-  show                 Symbol metadata: file:line + signature.
-  snippet              Same lookup + source text from disk.
+  show                 A symbol: file:line + signature, with source its code.
   impact               Blast-radius walker; homonym symbols accept in scope.
   changes              Facts about a change: uses, size, tests, exports.
   affected             Reverse-dependency walk to test paths.
   trace                Shortest call path + budget-capped snippets.
-  explore              Callers and callees of several symbols, with source.
-  node                 One symbol: definition, callers, callees, files.
-  apply                Apply recipe diff rows to disk (confirmation gated).
-  apply_rows           Apply explicit diff rows (no recipe SQL).
+  explore              Symbols with their source, callers, callees, files.
+  apply                Apply diff rows of a recipe, or your own, to disk
+                       (confirmation gated).
 
 Resources:
   Lazy-cached (constant for the server-process lifetime):
@@ -96,14 +94,10 @@ Resources:
     codemap://files/{path}       Per-file roll-up (symbols, imports,
                                  exports, coverage). URI-encode the path.
                                  CLI: codemap file <path>.
-    codemap://symbols/{name}     Symbol lookup; \`?in=<path-prefix>\`
-                                 mirrors \`show --in <path>\`. Returns
-                                 {matches, disambiguation?}. CLI:
-                                 codemap symbols <name>.
 
 Output shape matches each tool's CLI JSON payload (always JSON for
-query batch, trace, explore, node, file, schema, symbols, context, ingest_coverage;
-optional \`--json\` on query/show/snippet/impact/affected). MCP wraps payloads
+query batch, trace, explore, file, schema, context, ingest_coverage;
+optional \`--json\` on query/show/impact/affected). MCP wraps payloads
 in \`{content: [{type: "text", text: …}]}\`; HTTP returns raw JSON. Run
 \`codemap skill\` for the skill topic index, or fetch \`codemap://skill\`
 (per topic: \`codemap://skill/<topic>\`; full: \`codemap://skill/full\`)

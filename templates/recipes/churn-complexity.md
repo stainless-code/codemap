@@ -13,7 +13,7 @@ identity:
 actions:
   - type: review-churn-complexity
     auto_fixable: false
-    description: "A file (or function, with `by_symbol=true`) that changes and branches: `churn_complexity_score` = `weighted_commits` × complexity. Read it with `codemap snippet`; `fan-in` says how many files import it."
+    description: "A file (or function, with `by_symbol=true`) that changes and branches: `churn_complexity_score` = `weighted_commits` × complexity. `fan-in` says how many files import it."
 params:
   - name: row_limit
     type: number

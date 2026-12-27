@@ -26,18 +26,19 @@ export function emitJsonError(message: string): void {
   process.exitCode = 1;
 }
 
+export function emitErrorMaybeJson(message: string, json: boolean): void {
+  if (json) return emitJsonError(message);
+  console.error(message);
+  process.exitCode = 1;
+}
+
 export function emitToolResult(
   result: PreparedToolResult,
   opts: EmitToolResultOpts,
 ): void {
   reportQueryFreshness(result.queryFreshness ?? null);
   if (!result.ok) {
-    if (opts.json) {
-      console.log(JSON.stringify({ error: result.error }));
-    } else {
-      console.error(result.error);
-    }
-    process.exitCode = 1;
+    emitErrorMaybeJson(result.error, opts.json);
     return;
   }
 

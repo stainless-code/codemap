@@ -60,15 +60,15 @@ export function exactLookupScope(
   };
 }
 
-export interface ShowSnippetLookupArgs {
+export interface ShowLookupArgs {
   name?: string | undefined;
   query?: string | undefined;
   kind?: string | undefined;
   in?: string | undefined;
 }
 
-export function validateShowSnippetLookupArgs(
-  args: ShowSnippetLookupArgs,
+export function validateShowLookupArgs(
+  args: ShowLookupArgs,
 ): { ok: true } | { ok: false; error: string } {
   const hasName = args.name !== undefined && args.name.length > 0;
   const hasQuery = args.query !== undefined && args.query.length > 0;
@@ -237,10 +237,10 @@ export function resolveSearchWithFts(
 }
 
 export function resolveShowLookupMode(
-  args: ShowSnippetLookupArgs,
+  args: ShowLookupArgs,
   root: string,
 ): ShowLookupMode {
-  const validation = validateShowSnippetLookupArgs(args);
+  const validation = validateShowLookupArgs(args);
   if (!validation.ok) return validation;
 
   const hasQuery = args.query !== undefined && args.query.length > 0;

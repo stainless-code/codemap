@@ -1,10 +1,7 @@
-import { resolve } from "node:path";
-
 import { getMeta, SCHEMA_VERSION } from "../db";
 import type { CodemapDatabase } from "../db";
 import { hashContent } from "../hash";
 import { OUTCOME_ALIASES } from "../outcome-aliases";
-import { pathEscapesProjectRoot } from "../path-containment";
 import { CODEMAP_VERSION } from "../version";
 import { indexedDetail } from "./churn-ingest";
 import { computeIndexFreshness } from "./index-freshness";
@@ -12,7 +9,7 @@ import type { IndexFreshness } from "./index-freshness";
 import { LOAD_HISTORY, NO_FILE_LISTS } from "./missing-data";
 import { QUERY_RECIPES } from "./query-recipes";
 import type { ResolutionCoverage } from "./resolution-coverage";
-import { getIndexedContentHash, readSymbolSource } from "./show-engine";
+import { createSourceReader } from "./show-engine";
 
 const START_HERE_RECIPE_LIMIT = 4;
 const DEFAULT_MARKER_LIMIT = 20;
@@ -23,7 +20,6 @@ export const SESSION_START_MCP_TOOLS = [
   "query_recipe",
   "trace",
   "explore",
-  "node",
 ] as const;
 
 export interface ContextCliEntryHint {
@@ -171,8 +167,7 @@ export function buildCliEntryHints(): ContextCliEntryHint[] {
     show: "exact symbol lookup",
     query_recipe: "bundled SQL recipes",
     trace: "call path + snippets",
-    explore: "callers and callees of several symbols",
-    node: "one-hop symbol card",
+    explore: "symbols with source, callers and callees",
   };
   for (const tool of SESSION_START_MCP_TOOLS) {
     const note = mcpNotes[tool];
@@ -560,6 +555,7 @@ function readHubSignatures(
     line_end: number;
   }[];
 
+  const readSource = createSourceReader(db, opts.projectRoot);
   return rows.map((row) => {
     const sig: ContextHubSignature = {
       name: row.name,
@@ -567,54 +563,19 @@ function readHubSignatures(
       signature: truncateSignature(row.signature, opts.signatureMaxChars),
     };
     if (opts.includeSnippets) {
-      const snippet = readHubExportSnippet({
-        projectRoot: opts.projectRoot,
-        filePath,
-        lineStart: row.line_start,
-        indexedContentHash: getIndexedContentHash(db, filePath),
+      const { source, stale, missing } = readSource({
+        file_path: filePath,
+        line_start: row.line_start,
+        line_end: row.line_start,
       });
-      if (snippet.snippet !== undefined) {
-        sig.snippet = truncateSignature(
-          snippet.snippet,
-          opts.signatureMaxChars,
-        );
+      if (source !== undefined) {
+        sig.snippet = truncateSignature(source, opts.signatureMaxChars);
       }
-      if (snippet.stale === true) sig.stale = true;
-      if (snippet.missing === true) sig.missing = true;
+      if (missing) sig.missing = true;
+      else if (stale) sig.stale = true;
     }
     return sig;
   });
-}
-
-function readHubExportSnippet(opts: {
-  projectRoot: string;
-  filePath: string;
-  lineStart: number;
-  indexedContentHash?: string;
-}): { snippet?: string; stale?: boolean; missing?: boolean } {
-  if (pathEscapesProjectRoot(resolve(opts.projectRoot), opts.filePath)) {
-    return { missing: true };
-  }
-  try {
-    const read = readSymbolSource({
-      projectRoot: opts.projectRoot,
-      match: {
-        file_path: opts.filePath,
-        line_start: opts.lineStart,
-        line_end: opts.lineStart,
-      },
-      indexedContentHash: opts.indexedContentHash,
-    });
-    if (read.missing === true) return { missing: true };
-    const line = read.source?.split("\n")[0];
-    if (line === undefined) return { missing: true };
-    return {
-      snippet: line,
-      ...(read.stale === true ? { stale: true } : {}),
-    };
-  } catch {
-    return { missing: true };
-  }
 }
 
 function truncateSignature(signature: string, maxChars: number): string {

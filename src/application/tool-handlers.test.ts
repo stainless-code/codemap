@@ -32,9 +32,8 @@ import {
 } from "./index-coverage";
 import { _resetRecipesCacheForTests } from "./query-recipes";
 import {
-  applyRowsArgsSchema,
+  applyArgsSchema,
   handleApply,
-  handleApplyRows,
   handleContext,
   handleImpact,
   handleIngestCoverage,
@@ -42,7 +41,6 @@ import {
   withPreparedQuery,
   handleQueryRecipe,
   handleShow,
-  handleSnippet,
 } from "./tool-handlers";
 
 installCodemapTestTeardown();
@@ -610,7 +608,7 @@ describe("handleQueryRecipe params", () => {
   });
 });
 
-describe("handleShow / handleSnippet — field-qualified query", () => {
+describe("handleShow — field-qualified query", () => {
   it("show query zero-match returns {matches:[]} not error", async () => {
     const result = await handleShow(
       { query: "name:NoSuchSymbol" },
@@ -631,16 +629,6 @@ describe("handleShow / handleSnippet — field-qualified query", () => {
     const payload = result.payload as { matches: unknown[]; warning?: string };
     expect(payload.matches).toEqual([]);
     expect(payload.warning).toContain("source_fts is empty");
-  });
-
-  it("snippet query zero-match returns {matches:[]} not error", async () => {
-    const result = await handleSnippet(
-      { query: "name:NoSuchSymbol" },
-      projectRoot,
-    );
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.payload).toEqual({ matches: [] });
   });
 });
 
@@ -851,7 +839,7 @@ describe("handleApply", () => {
   });
 });
 
-describe("handleApplyRows", () => {
+describe("handleApply with rows", () => {
   it("refuses commit_message over a dirty ./-spelled row file", async () => {
     const realRoot = realpathSync(projectRoot);
     const source = "export function runQuery() {}\n";
@@ -912,6 +900,28 @@ describe("handleApplyRows", () => {
     expect(readFileSync(path, "utf8")).toBe(changed);
   });
 
+  it.each([
+    [{ recipe: "rename-preview" }, "recipe"],
+    [{ params: { old: "a" }, force: true }, "params, force"],
+    [{ until_empty: true, max_passes: 2 }, "until_empty, max_passes"],
+    [{ commit_message: "rename" }, "commit_message"],
+  ])("refuses rows together with %p", async (extra, names) => {
+    const args = { rows: [], yes: true, ...extra };
+    expect(await handleApply(args, projectRoot)).toEqual({
+      ok: false,
+      error: `codemap apply: rows can't be combined with ${names}.`,
+      status: 400,
+    });
+  });
+
+  it("asks for a recipe or rows", async () => {
+    expect(await handleApply({ yes: true }, projectRoot)).toEqual({
+      ok: false,
+      error: "codemap apply: pass recipe or rows.",
+      status: 400,
+    });
+  });
+
   it("refuses a stale explicit row even when the target line still matches", async () => {
     const source = "export function runQuery() {}\n";
     const changed = source + "// local edit\n";
@@ -929,7 +939,7 @@ describe("handleApplyRows", () => {
         },
       ],
     };
-    expect(await handleApplyRows(args, projectRoot)).toMatchObject({
+    expect(await handleApply(args, projectRoot)).toMatchObject({
       ok: true,
       payload: {
         applied: false,
@@ -940,14 +950,14 @@ describe("handleApplyRows", () => {
     });
     expect(readFileSync(path, "utf8")).toBe(changed);
     writeFileSync(path, source);
-    expect(await handleApplyRows(args, projectRoot)).toMatchObject({
+    expect(await handleApply(args, projectRoot)).toMatchObject({
       ok: true,
       payload: { applied: true, conflicts: [] },
     });
   });
 
   it("rejects a write request without yes", async () => {
-    const result = await handleApplyRows(
+    const result = await handleApply(
       {
         rows: [
           {
@@ -972,7 +982,7 @@ describe("handleApplyRows", () => {
       "export function runQuery() {}\n",
       "utf8",
     );
-    const result = await handleApplyRows(
+    const result = await handleApply(
       {
         rows: [
           {
@@ -1001,7 +1011,7 @@ describe("handleApplyRows", () => {
       "export function runQuery() {}\n",
       "utf8",
     );
-    const result = await handleApplyRows(
+    const result = await handleApply(
       {
         rows: [
           {
@@ -1044,7 +1054,7 @@ describe("handleApplyRows", () => {
     };
 
     expect(
-      await handleApplyRows({ rows: [anchored], dry_run: true }, projectRoot),
+      await handleApply({ rows: [anchored], dry_run: true }, projectRoot),
     ).toMatchObject({ ok: true, payload: { applied: false, conflicts: [] } });
 
     writeFileSync(path, edited);
@@ -1058,7 +1068,7 @@ describe("handleApplyRows", () => {
     }
 
     expect(
-      await handleApplyRows({ rows: [anchored], yes: true }, projectRoot),
+      await handleApply({ rows: [anchored], yes: true }, projectRoot),
     ).toMatchObject({
       ok: true,
       payload: {
@@ -1098,11 +1108,11 @@ describe("handleApplyRows", () => {
         fileHashes: new Map([["src/query.ts", hashContent(source)]]),
       }),
     };
-    const parsed = applyRowsArgsSchema.parse({
+    const parsed = applyArgsSchema.parse({
       rows: [anchored],
       dry_run: true,
     });
-    expect(await handleApplyRows(parsed, projectRoot)).toMatchObject({
+    expect(await handleApply(parsed, projectRoot)).toMatchObject({
       ok: true,
       payload: { applied: false, conflicts: [] },
     });
@@ -1202,7 +1212,7 @@ describe("handleContext", () => {
         codebase_map?: { cli_entry_hints: unknown[] };
       };
       expect(payload.map_id).toMatch(/^[0-9a-f]{16}$/);
-      expect(payload.codebase_map?.cli_entry_hints.length).toBe(11);
+      expect(payload.codebase_map?.cli_entry_hints.length).toBe(10);
     }
   });
 

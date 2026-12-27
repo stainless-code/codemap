@@ -118,15 +118,7 @@ describe("validateIndexModeArgs", () => {
   });
 
   test("allows CLI parity verbs", () => {
-    for (const verb of [
-      "trace",
-      "explore",
-      "node",
-      "file",
-      "schema",
-      "symbols",
-      "unlock",
-    ]) {
+    for (const verb of ["trace", "explore", "file", "schema", "unlock"]) {
       expect(() => validateIndexModeArgs([verb])).not.toThrow();
     }
     expect(() =>
@@ -161,13 +153,6 @@ describe("CLI parity verb dispatch", () => {
     const { exitCode, out, err } = await runCli(["explore", "--help"]);
     expect(exitCode).toBe(0);
     expect(out).toContain("codemap explore");
-    expect(err).not.toContain("unexpected argument");
-  });
-
-  test("node --help reaches command help", async () => {
-    const { exitCode, out, err } = await runCli(["node", "--help"]);
-    expect(exitCode).toBe(0);
-    expect(out).toContain("codemap node");
     expect(err).not.toContain("unexpected argument");
   });
 
@@ -218,22 +203,6 @@ describe("CLI parity verb dispatch", () => {
     expect(exitCode).toBe(1);
     expect(JSON.parse(out)).toEqual({
       error: expect.stringContaining("unknown option"),
-    });
-    expect(err).toBe("");
-  });
-
-  test("symbols --help reaches command help", async () => {
-    const { exitCode, out, err } = await runCli(["symbols", "--help"]);
-    expect(exitCode).toBe(0);
-    expect(out).toContain("codemap symbols");
-    expect(err).not.toContain("unexpected argument");
-  });
-
-  test("symbols parse error emits JSON envelope on stdout", async () => {
-    const { exitCode, out, err } = await runCli(["symbols"]);
-    expect(exitCode).toBe(1);
-    expect(JSON.parse(out)).toEqual({
-      error: expect.stringContaining("missing <name>"),
     });
     expect(err).toBe("");
   });

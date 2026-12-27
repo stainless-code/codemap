@@ -97,20 +97,16 @@ export function findImpact(
   };
 }
 
-interface WalkedImpactOpts extends FindImpactOpts {
-  files?: readonly string[] | undefined;
-}
-
 export function findWalkedImpact(
   db: CodemapDatabase,
-  opts: WalkedImpactOpts,
+  opts: FindImpactOpts,
 ): ImpactResult<WalkedNode> {
   return readSnapshot(db, () => answerImpact(db, opts));
 }
 
 function answerImpact(
   db: CodemapDatabase,
-  opts: WalkedImpactOpts,
+  opts: FindImpactOpts,
 ): ImpactResult<WalkedNode> {
   const direction: ImpactDirection = opts.direction ?? "both";
   const viaOpt: ImpactBackend = opts.via ?? "all";
@@ -147,13 +143,6 @@ function answerImpact(
     }
     target = { ...target, matched_in: scoped };
   }
-  if (opts.files !== undefined) {
-    const files = new Set(opts.files);
-    target = {
-      ...target,
-      matched_in: target.matched_in.filter((file) => files.has(file)),
-    };
-  }
   const directions: Array<"up" | "down"> =
     direction === "both" ? ["up", "down"] : [direction];
 
@@ -161,9 +150,7 @@ function answerImpact(
   let maxDepth = 0;
   let depthCapped = false;
 
-  const scoped =
-    opts.files !== undefined ||
-    (opts.inPath !== undefined && opts.inPath.length > 0);
+  const scoped = opts.inPath !== undefined && opts.inPath.length > 0;
 
   for (const dir of directions) {
     for (const backend of backends) {
