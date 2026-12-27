@@ -43,13 +43,23 @@ At the end, list the tests to run:
 codemap affected
 ```
 
+## Several things with the same name
+
+**A plain rename takes them all.** In excalidraw, two files have a function `getRelevantAppStateProps`, and `codemap rename getRelevantAppStateProps getProps` changes both. Say in which file yours is defined:
+
+```bash
+codemap rename getRelevantAppStateProps getProps --define-in packages/excalidraw/components/canvases/StaticCanvas.tsx --dry-run
+```
+
+If the name has several definitions in that file, the rename stops and lists them. Choose one with `--define-line` and its line, or with `--kind` when only one has that kind.
+
 ## What it changes
 
 The definition, imports, calls, types, JSX tags and re-exports, in all TypeScript and JavaScript files. A shorthand keeps its key: `{ size }` becomes `{ size: count }`.
 
 ## What you check by hand
 
-**The places that the output lists.** Codemap found the name there and left it alone: in test mocks, `import()`, `require`, `declare module` and types in JSDoc, and in `.vue`, `.svelte`, `.astro` and `.mdx` files.
+**The places that the output lists.** Codemap found the name there and left it alone: in test mocks, `import()`, `require`, `declare module`, types in JSDoc and names behind two namespaces (`z.core.parse`), and in `.vue`, `.svelte`, `.astro` and `.mdx` files.
 
 **Other strings, comments and `obj[name]`.** Codemap doesn't look at them, so the output doesn't list them. Search for the old name afterwards:
 
@@ -62,7 +72,6 @@ codemap search saveAsJSON
 The rename changes nothing and tells you why:
 
 - **The new name is taken** in one of the places, or isn't a valid name.
-- **Several things have the old name.** Say in which file yours is defined: `--define-in packages/excalidraw/data/json.ts`. If the file has several too, add `--define-line 72`.
 - **It is a method or another member of a class.** Codemap can't find every `obj.method()`. Your editor can do this one.
 
 To commit the result at once, use the longer form. It refuses files that have changes of yours:

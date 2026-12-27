@@ -24,7 +24,7 @@ packages/platform-fastify/test/adapters/fastify-custom-constraints.spec.ts	(dept
 …
 ```
 
-This is commit `80e3d50` of [nest](https://github.com/nestjs/nest), a change of the Fastify adapter and its test. Codemap lists 90 of the 786 test files. It follows the imports backwards, from the changed files to the tests. `depth` is the number of steps, and 0 means that the test file itself changed. Changes that you haven't committed count too.
+This is commit `80e3d50` of [nest](https://github.com/nestjs/nest), a change of the Fastify adapter and its test. Codemap lists 90 of the 735 test files. It follows the imports backwards, from the changed files to the tests. `depth` is the number of steps, and 0 means that the test file itself changed. Changes that you haven't committed count too.
 
 If many tests import one big file, a change there still lists most of them.
 
@@ -33,8 +33,11 @@ If many tests import one big file, a change there still lists most of them.
 Put your own test runner at the end:
 
 ```bash
-codemap affected --changed-since main --json | jq -r '.[].test_path' | xargs -r npx vitest run
+tests=$(codemap affected --changed-since main --json) &&
+  jq -r '.[].test_path' <<<"$tests" | xargs -r npx vitest run
 ```
+
+Keep the `&&`. When Codemap fails, for example because there is no branch `main`, the line then ends with an error. In one pipe it would run no test and still look fine. `echo "$tests"` shows the reason.
 
 You can also ask for files instead of a branch: `codemap affected src/cache.ts`.
 
