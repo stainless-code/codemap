@@ -32,6 +32,7 @@ jobs:
 
 It needs Codemap 0.16 or later. On an event without a pull request it does nothing, unless you set `base`.
 
+- **`fetch-depth: 2` is enough** and faster to download, as long as `actions/checkout` takes the commit it takes by default and you don't set `base`. Keep `0` when a gate uses the Git history, such as `churn-complexity`: with less history it counts too few commits.
 - **Only a gate can fail the check.** What `codemap changes` finds never does. The check also fails when Codemap can't run at all, for example when the checkout doesn't have the base commit.
 - **No gates yet?** Then the comment has only the facts.
 
@@ -62,7 +63,7 @@ A gate with level `error` fails the check. Set `fail-on: warning` to fail on war
 
 Without the input `version`, the Action takes the CLI version from the checkout, so a pull request can choose an older one. Set `version: "0.16.0"` or later in the workflow: it wins over the project pin.
 
-The Action compares with the base commit of the pull request. Set `base` to use another one or to run on another event, for example `base: origin/main` on a feature branch. The checkout must contain that commit and the history up to it.
+By default, `actions/checkout` takes the commit in which GitHub merged the pull request into the base branch. The Action compares it with that base branch, so the comment has only the changes of the pull request, also when others have merged since. With another commit, for example `ref: ${{ github.event.pull_request.head.sha }}`, it compares with the base commit that GitHub names for the pull request. Set `base` to use another one or to run on another event, for example `base: origin/main` on a feature branch. The checkout must contain that commit and the history up to it.
 
 ### Show gates in Code Scanning
 
@@ -88,6 +89,20 @@ jobs:
 ```
 
 It writes no comment unless you set `pr-comment: "true"`. The SARIF has the count and the limit of each failed gate, and the gates that the pull request changes. Set `upload-sarif: "false"` when Code Scanning isn't available.
+
+### Annotations
+
+With `format: annotations`, GitHub shows each finding at its line in the pull request, without Code Scanning and without a permission:
+
+```yaml
+- uses: stainless-code/codemap@main
+  with:
+    mode: recipe
+    recipe: deprecated-symbols
+    format: annotations
+```
+
+GitHub shows [at most 10 of each level per step](https://github.com/actions/toolkit/blob/main/docs/problem-matchers.md#limitations). The log and the file have all of them. With `command`, for example `gate --format annotations`, set the input `format: annotations` as well.
 
 ## Keep the index between runs
 
@@ -173,9 +188,9 @@ Only `pull-request` writes a comment by itself. The others do with `pr-comment: 
 | `mode` / `recipe`   | See Modes                                                              |
 | `params`            | Multiline `key=value` for parametrised recipes (`mode: recipe`); lines starting with `#` are skipped |
 | `baseline`          | Saved baseline name → `query --baseline` (`mode: recipe`)              |
-| `base`              | Git ref to compare with, for `pull-request`, `changes` and `gate`. Empty → the base commit of the pull request |
-| `format`            | For `recipe`: `sarif` (default), `json`, `annotations`, … `gate` takes only `sarif` |
-| `output-path`       | Where the report goes. Empty → `codemap.sarif`, and a temporary file for the Markdown of `pull-request` and `changes` |
+| `base`              | Git ref to compare with, for `pull-request`, `changes` and `gate`. Empty → [the base of the pull request](#run-gates-on-pull-requests) |
+| `format`            | For `recipe`: `sarif` (default), `json`, `annotations` (see [Annotations](#annotations)), … `gate` takes only `sarif` |
+| `output-path`       | Where the report goes, absolute or from the working directory. Empty → `codemap.sarif`, and a temporary file for the Markdown of `pull-request` and `changes` |
 | `upload-sarif`      | Default `true`, for `gate`, `recipe` and `command`. Needs Advanced Security on private repos |
 | `pr-comment`        | Keeps one comment up to date. Empty → `true` for `pull-request`, `false` for the others |
 | `fail-on`           | With gates: `any` (default, same as `error`), `error` or `warning`. Other modes accept `any` or `never` |
@@ -200,7 +215,7 @@ With no `version` and no pin, an installed `@stainless-code/codemap` runs. If it
 | `agent`          | Resolved package manager                           |
 | `exec`           | Shell-ready invoke string                          |
 | `install_method` | `project-installed` / `dlx-pinned` (version input, project pin, or package.json) / `dlx-latest` |
-| `output-file`    | Path of the report, from the working directory     |
+| `output-file`    | Absolute path of the report                        |
 
 Recipe example:
 

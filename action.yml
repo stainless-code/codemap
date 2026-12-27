@@ -40,7 +40,7 @@ inputs:
     required: false
     default: ""
   base:
-    description: "Git ref to compare with (mode=pull-request, changes or gate). The gates and their limits come from its merge base with HEAD. Empty = the base commit of the pull request."
+    description: "Git ref to compare with (mode=pull-request, changes or gate). The gates and their limits come from its merge base with HEAD. Empty = the base branch as GitHub merged it into the checkout, or the base commit of the pull request in any other checkout."
     required: false
     default: ""
   changed-since:
@@ -57,11 +57,11 @@ inputs:
     default: ""
 
   format:
-    description: "Output format when mode=recipe: 'sarif' (default) | 'json' | 'annotations' | 'mermaid' | 'diff'. mode=gate takes only 'sarif', the first two modes always write Markdown."
+    description: "Output format when mode=recipe: 'sarif' (default) | 'json' | 'annotations' | 'mermaid' | 'diff'. 'annotations' also prints them to the log, where GitHub reads them. mode=gate takes only 'sarif', the first two modes always write Markdown."
     required: false
     default: "sarif"
   output-path:
-    description: "Where to write the report. Empty = 'codemap.sarif', and a temporary file for the Markdown of mode=pull-request and mode=changes. The output 'output-file' has the path."
+    description: "Where to write the report, absolute or from the working directory. Empty = 'codemap.sarif', and a temporary file for the Markdown of mode=pull-request and mode=changes. The output 'output-file' has the path."
     required: false
     default: ""
   upload-sarif:
@@ -92,7 +92,7 @@ outputs:
     description: "How codemap was located: 'project-installed' | 'dlx-pinned' (version input, project pin, or package.json) | 'dlx-latest'."
     value: ${{ steps.detect-pm.outputs.install_method }}
   output-file:
-    description: "Path of the report, from the working directory."
+    description: "Absolute path of the report."
     value: ${{ steps.start.outputs.output-path }}
 
 runs:
@@ -108,6 +108,7 @@ runs:
         FORMAT: ${{ inputs.format }}
         FAIL_ON: ${{ inputs.fail-on }}
         OUTPUT_PATH: ${{ inputs.output-path }}
+        WORKING_DIRECTORY: ${{ inputs.working-directory }}
         PR_COMMENT: ${{ inputs.pr-comment }}
         BASE: ${{ inputs.base != '' && inputs.base || github.event.pull_request.base.sha }}
       run: |
@@ -160,6 +161,11 @@ runs:
             [ -n "$BASE" ] || fail "set 'base' when the event has no pull request."
             ;;
         esac
+        OUTPUT_PATH="${OUTPUT_PATH:-codemap.sarif}"
+        case "$OUTPUT_PATH" in
+          /* | [A-Za-z]:*) ;;
+          *) OUTPUT_PATH="$GITHUB_WORKSPACE/$WORKING_DIRECTORY/$OUTPUT_PATH" ;;
+        esac
         if [ -z "$PR_COMMENT" ] && [ "$MODE" = "pull-request" ]; then
           PR_COMMENT=true
         fi
@@ -168,7 +174,7 @@ runs:
           echo "skip=$SKIP"
           echo "reports=$REPORTS"
           echo "writes-markdown=$WRITES_MARKDOWN"
-          echo "output-path=${OUTPUT_PATH:-codemap.sarif}"
+          echo "output-path=$OUTPUT_PATH"
           echo "comment=$PR_COMMENT"
         } >> "$GITHUB_OUTPUT"
 
@@ -220,7 +226,9 @@ runs:
         RECIPE: ${{ inputs.recipe }}
         PARAMS: ${{ inputs.params }}
         BASELINE: ${{ inputs.baseline }}
-        BASE: ${{ inputs.base != '' && inputs.base || github.event.pull_request.base.sha }}
+        BASE: ${{ inputs.base }}
+        PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
+        PULL_REQUEST_HEAD: ${{ github.event.pull_request.head.sha }}
         CHANGED_SINCE: ${{ inputs.changed-since }}
         GROUP_BY: ${{ inputs.group-by }}
         COMMAND: ${{ inputs.command }}
@@ -266,6 +274,14 @@ runs:
           echo "::warning::codemap action: 'changed-since' input has no effect in mode '$MODE'; it is only passed in recipe mode."
         fi
         if [ "$MODE" = "pull-request" ] || [ "$MODE" = "changes" ] || [ "$MODE" = "gate" ]; then
+          if [ -z "$BASE" ]; then
+            BASE="$PULL_REQUEST_BASE"
+            # GitHub makes its merge commit with the newest base branch, which
+            # can be newer than the base commit in the event.
+            if [ "$(git rev-parse --verify --quiet HEAD^2)" = "$PULL_REQUEST_HEAD" ]; then
+              BASE="HEAD^1"
+            fi
+          fi
           if ! BASE_SHA="$(git rev-parse --verify --end-of-options "${BASE}^{commit}" 2>/dev/null)"; then
             echo "::error::codemap action: this checkout doesn't have the base commit '$BASE'. Use actions/checkout with fetch-depth: 0, and check 'base' if you set it."
             exit 1
@@ -311,6 +327,11 @@ runs:
             exit 1
           fi
           [ -s "$OUTPUT_PATH" ] && echo "has-findings-file=true" >> "$GITHUB_OUTPUT"
+          if [ "$FORMAT" = "annotations" ]; then
+            # GitHub looks for `file` from the root of the repository.
+            FOLDER="$(git rev-parse --show-prefix 2>/dev/null)"
+            sed -n -e "s|^\(::[a-z]* file=\)|\1$FOLDER|" -e '/^::/p' "$REPORTS/findings.json"
+          fi
         fi
         if [ "$EXIT" -eq 0 ] && [ "$FAIL_ON" = "warning" ] && [ -n "$GATE_REPORT" ] && has_warnings "$GATE_REPORT"; then
           echo "::error::codemap action: a gate with level warning is over its limit."
@@ -323,7 +344,7 @@ runs:
       if: "!cancelled() && inputs.upload-sarif == 'true' && inputs.format == 'sarif' && steps.run.outputs.has-findings-file == 'true'"
       uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
       with:
-        sarif_file: ${{ inputs.working-directory }}/${{ steps.start.outputs.output-path }}
+        sarif_file: ${{ steps.start.outputs.output-path }}
         token: ${{ inputs.token != '' && inputs.token || github.token }}
 
     - name: Report on the pull request

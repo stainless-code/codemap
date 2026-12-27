@@ -56,6 +56,19 @@ export function commitProjectFiles(
   return gitRun(root, "rev-parse", "HEAD");
 }
 
+export function fetchShallow(
+  source: string,
+  target: string,
+  ref: string,
+  depth: number,
+): void {
+  initGitRepository(target);
+  // External: with a plain path Git copies the repository and ignores the depth.
+  const url = pathToFileURL(source).href;
+  gitRun(target, "fetch", "-q", `--depth=${depth}`, url, ref);
+  gitRun(target, "checkout", "-q", "--detach", "FETCH_HEAD");
+}
+
 export function clonePartially(
   source: string,
   target: string,
