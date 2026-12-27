@@ -125,7 +125,13 @@ import { appendIndexError } from "./error-log";
 import { persistFileBarrelFlags } from "./file-graph-flags";
 import { planReplacement } from "./file-surface";
 import type { FileReplacement } from "./file-surface";
-import { GIT_PATH_BUFFER_BYTES, includeMatcher, readGitTree } from "./git-tree";
+import {
+  GIT_PATH_BUFFER_BYTES,
+  includeMatcher,
+  LISTED,
+  parseListedFiles,
+  readGitTree,
+} from "./git-tree";
 import type { GitTree } from "./git-tree";
 import {
   persistTypeHeritageResolution,
@@ -141,6 +147,7 @@ import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
 import type { RecipeAction } from "./recipes-loader";
 import { haveTestGlobalsChanged } from "./test-globals";
+import { findTrackedExceptions } from "./tracked-exceptions";
 import type { IndexRunStats, IndexTableStats } from "./types";
 
 export interface CommitArchive {
@@ -250,27 +257,21 @@ function persistTierSubstrate(
     insertDecorators(db, relPath, data.decorators, stored);
 }
 
-export function listGitFiles(
-  root: string,
-  which: "all" | "tracked" = "all",
-): Set<string> | undefined {
-  const result = spawnSync(
-    "git",
-    [
-      "ls-files",
-      "--cached",
-      ...(which === "all" ? ["--others", "--exclude-standard"] : []),
-      "-z",
-    ],
-    {
-      cwd: root,
-      encoding: "utf8",
-      env: { ...process.env, LC_ALL: "C" },
-      maxBuffer: GIT_PATH_BUFFER_BYTES,
-    },
-  );
+export function listGitFiles({
+  root,
+  excludeDirNames,
+}: Pick<
+  ResolvedCodemapConfig,
+  "root" | "excludeDirNames"
+>): Set<string> | null {
+  const result = spawnSync("git", LISTED, {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C" },
+    maxBuffer: GIT_PATH_BUFFER_BYTES,
+  });
   if (result.status === 0)
-    return new Set(result.stdout.split("\0").filter(Boolean));
+    return parseListedFiles(result.stdout, excludeDirNames);
   if (
     (result.error &&
       "code" in result.error &&
@@ -278,7 +279,7 @@ export function listGitFiles(
     result.stderr?.includes("not a git repository") ||
     result.stderr?.includes("this operation must be run in a work tree")
   ) {
-    return undefined;
+    return null;
   }
   throw (
     result.error ?? new Error(`git ls-files failed: ${result.stderr.trim()}`)
@@ -312,42 +313,58 @@ function sharedFolderIsLinked(root: string, files: readonly string[]): boolean {
   return false;
 }
 
+const belowFolders = (names: ReadonlySet<string>): string[] =>
+  [...names].map((name) => `**/${name}/**`);
+
 export function collectFiles({
   config,
   archive,
   bundled,
-  treeFiles,
+  gitFiles = archive ? null : listGitFiles(config),
 }: Pick<IndexContext, "config" | "archive"> & {
   bundled?: string[];
-  treeFiles?: ReadonlySet<string>;
+  gitFiles?: ReadonlySet<string> | null | undefined;
 }): string[] {
-  const { root, include, excludeDirNames } = config;
-  const gitFiles = archive ? undefined : (treeFiles ?? listGitFiles(root));
-  // Route excludeDirNames into the glob layer as `**/<name>/**` ignores —
-  // tinyglobby prunes those subtrees up-front instead of walking + post-
-  // filtering.
-  const ignore: string[] = [];
-  for (const name of excludeDirNames) ignore.push(`**/${name}/**`);
+  const { root, include } = config;
+  const excluded = archive
+    ? config.excludeTrackedDirNames
+    : config.excludeDirNames;
   const patterns = isDefaultInclude(include) ? DEFAULT_INCLUDE_GLOBS : include;
-  const matches = globSync(patterns, root, { ignore });
+  const matches = globSync(patterns, root, { ignore: belowFolders(excluded) });
   if (sharedFolderIsLinked(root, matches)) return [];
-  const files = matches.filter(
-    (path) => !isPathExcluded(path, excludeDirNames),
-  );
+  const files = matches.filter((path) => !isPathExcluded(path, excluded));
+  const exceptions = gitFiles
+    ? pickIncluded(config, findTrackedExceptions(config, gitFiles))
+    : [];
   const kept = new Set<string>();
-  for (const path of new Set(keepGitFiles(root, files, gitFiles))) {
+  for (const path of new Set([
+    ...keepGitFiles(root, files, gitFiles),
+    ...exceptions,
+  ])) {
     if (isBundledFile(config, path)) bundled?.push(path);
     else kept.add(path);
   }
   return [...kept].sort();
 }
 
+function pickIncluded(
+  { root, include, excludeTrackedDirNames }: ResolvedCodemapConfig,
+  paths: string[],
+): string[] {
+  if (paths.length === 0) return paths;
+  const isIncluded = includeMatcher(include);
+  if (isIncluded !== undefined) return paths.filter(isIncluded);
+  const ignore = belowFolders(excludeTrackedDirNames);
+  const matches = new Set(globSync(include, root, { ignore }));
+  return paths.filter((path) => matches.has(path));
+}
+
 function keepGitFiles(
   root: string,
   paths: readonly string[],
-  gitFiles: ReadonlySet<string> | undefined,
+  gitFiles: ReadonlySet<string> | null,
 ): string[] {
-  if (gitFiles === undefined) return [...paths];
+  if (gitFiles === null) return [...paths];
   const files: string[] = [];
   const unlisted: string[] = [];
   for (const path of paths) {
@@ -371,7 +388,7 @@ export function keepIncludedFiles(
     return keepGitFiles(
       root,
       paths.filter(isIncluded),
-      listGitFiles(root),
+      listGitFiles(config),
     ).filter((path) => !isBundledFile(config, path));
   }
   const all = new Set(collectFiles({ config }));
@@ -409,7 +426,7 @@ export interface IndexedFilesLook {
  */
 export function lookAtIndexedFiles(
   db: CodemapDatabase,
-  { root, excludeDirNames }: ResolvedCodemapConfig,
+  { root, excludeTrackedDirNames }: ResolvedCodemapConfig,
 ): IndexedFilesLook {
   const safeDirs = new Set<string>();
   const folders = new Map<string, number | undefined>();
@@ -430,11 +447,11 @@ export function lookAtIndexedFiles(
     const folder = folderOf(path);
     let result = excluded.get(folder);
     if (result === undefined) {
-      result = isPathExcluded(folder, excludeDirNames);
+      result = isPathExcluded(folder, excludeTrackedDirNames);
       excluded.set(folder, result);
     }
     const name = folder === "" ? path : path.slice(folder.length + 1);
-    return result || excludeDirNames.has(name);
+    return result || excludeTrackedDirNames.has(name);
   };
   const timeOf = (path: string): number | undefined => {
     if (isExcluded(path)) return undefined;
@@ -501,21 +518,21 @@ function findNewFiles(
   indexed: ReadonlySet<string>,
   leftOut: string[],
 ): string[] {
-  const { root, include, excludeDirNames } = config;
+  const { root, include, excludeTrackedDirNames } = config;
   const safeDirs = new Set<string>();
   const isIncluded = includeMatcher(include);
   if (isIncluded === undefined) {
     return collectFiles({
       config,
       bundled: leftOut,
-      treeFiles: tree.files,
+      gitFiles: tree.files,
     }).filter((path) => !indexed.has(path));
   }
   return [...tree.files].filter((path) => {
     const isNew =
       !indexed.has(path) &&
       isIncluded(path) &&
-      !isPathExcluded(path, excludeDirNames) &&
+      !isPathExcluded(path, excludeTrackedDirNames) &&
       indexablePathStat(root, path, safeDirs)?.isFile() === true;
     if (!isNew || !isBundledFile(config, path)) return isNew;
     leftOut.push(path);
@@ -567,7 +584,7 @@ export function getChangedFiles(
 
   try {
     const resolved = config ?? getCodemapConfig();
-    const { root, excludeDirNames } = resolved;
+    const { root, excludeTrackedDirNames } = resolved;
     const diffDeletedFromCommit: string[] = [];
     let diffFiles: string[] = [];
     let snapshotPaths: Set<string> | undefined;
@@ -636,7 +653,7 @@ export function getChangedFiles(
       snapshotPaths ??
       new Set(
         diffFiles.filter((path) => {
-          if (isPathExcluded(path, excludeDirNames)) return false;
+          if (isPathExcluded(path, excludeTrackedDirNames)) return false;
           return indexed.has(path) || isIncluded?.(path) === true;
         }),
       );

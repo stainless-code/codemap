@@ -670,6 +670,7 @@ export async function runMcpServer(opts: ServerOpts): Promise<void> {
     watchSession = createManagedWatchSession({
       root: getProjectRoot(),
       excludeDirNames: getExcludeDirNames(),
+      excludeTrackedDirNames: getCodemapConfig().excludeTrackedDirNames,
       include: getCodemapConfig().include,
       recipesWatchPrefix: resolveRecipesWatchPrefix(getProjectRoot()),
       debounceMs: opts.debounceMs ?? DEFAULT_DEBOUNCE_MS,

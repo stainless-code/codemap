@@ -17,7 +17,12 @@ import { closeDb, openDb } from "../db";
 import type { CodemapDatabase } from "../db";
 import { chokidar } from "../lazy-packages";
 import { isInFolder } from "../own-packages";
-import { getCodemapConfig, getProjectRoot, getStateDir } from "../runtime";
+import {
+  getCodemapConfig,
+  getProjectRoot,
+  getStateDir,
+  isPathExcluded,
+} from "../runtime";
 import { findOuterIgnoreFiles, includeMatcher } from "./git-tree";
 import { hasIndexTables } from "./index-coverage";
 import { keepIncludedFiles } from "./index-engine";
@@ -43,6 +48,7 @@ import {
 } from "./server-indexing";
 import { createSettlingPaths } from "./settling-paths";
 import { STATE_DIR_DEFAULT } from "./state-dir";
+import { followTrackedExceptions } from "./tracked-exceptions";
 
 function includeMatcherForAnyFolder(
   include: readonly string[],
@@ -78,31 +84,16 @@ export function shouldIndexPath(
   excludeDirNames: ReadonlySet<string>,
   recipesPrefix: string = DEFAULT_RECIPES_WATCH_PREFIX,
   mayBeIncluded: (path: string) => boolean = matchesDefaultInclude,
+  isException: (path: string) => boolean = () => false,
 ): boolean {
   if (relPath === "" || relPath === ".") return false;
-  if (hasExcludedSegment(relPath, excludeDirNames)) return false;
+  if (isPathExcluded(relPath, excludeDirNames) && !isException(relPath)) {
+    return false;
+  }
   if (mayBeIncluded(relPath)) return true;
   const ext = extname(relPath);
   if ((ext === ".sql" || ext === ".md") && relPath.startsWith(recipesPrefix)) {
     return true;
-  }
-  return false;
-}
-
-// Path-segment scan, hand-rolled (no .split('/')) so we don't allocate per call.
-function hasExcludedSegment(
-  relPath: string,
-  excludeDirNames: ReadonlySet<string>,
-): boolean {
-  let start = 0;
-  for (let i = 0; i <= relPath.length; i++) {
-    const ch = i < relPath.length ? relPath.charCodeAt(i) : 0;
-    if (ch === 47 || ch === 92 || i === relPath.length) {
-      if (i > start && excludeDirNames.has(relPath.slice(start, i))) {
-        return true;
-      }
-      start = i + 1;
-    }
   }
   return false;
 }
@@ -112,11 +103,12 @@ const ALWAYS_IGNORED = new Set(["node_modules", ".git"]);
 export function createWatchIgnore(
   excludeDirNames: ReadonlySet<string>,
   recipesPrefix: string,
+  isException: (path: string) => boolean = () => false,
 ): (relPath: string) => boolean {
   const statePrefix = recipesPrefix.replace(/recipes\/$/, "");
   return (relPath) =>
-    hasExcludedSegment(relPath, ALWAYS_IGNORED) ||
-    hasExcludedSegment(relPath, excludeDirNames) ||
+    isPathExcluded(relPath, ALWAYS_IGNORED) ||
+    (isPathExcluded(relPath, excludeDirNames) && !isException(relPath)) ||
     (relPath.startsWith(statePrefix) &&
       !`${relPath}/`.startsWith(recipesPrefix));
 }
@@ -405,6 +397,7 @@ export function createReindexOnChange(opts: {
 export interface WatchLoopOpts {
   root: string;
   excludeDirNames: ReadonlySet<string>;
+  excludeTrackedDirNames?: ReadonlySet<string>;
   include?: readonly string[];
   onChange: (paths: ReadonlySet<string>) => void | Promise<void>;
   recipesWatchPrefix?: string;
@@ -423,6 +416,7 @@ export interface WatchBackend {
     onError: (err: Error) => void;
   }): void;
   whenReady?(): Promise<void>;
+  watchToo?(absPaths: readonly string[]): void;
   seesMarkers?(): boolean;
   flush?(): void;
   stop(): Promise<void>;
@@ -434,7 +428,16 @@ export function runWatchLoop(opts: WatchLoopOpts): {
 } {
   const debounceMs = opts.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   const recipesPrefix = opts.recipesWatchPrefix ?? DEFAULT_RECIPES_WATCH_PREFIX;
-  const isIgnored = createWatchIgnore(opts.excludeDirNames, recipesPrefix);
+  const exceptions = followTrackedExceptions({
+    root: opts.root,
+    excludeDirNames: opts.excludeDirNames,
+    excludeTrackedDirNames: opts.excludeTrackedDirNames ?? opts.excludeDirNames,
+  });
+  const isIgnored = createWatchIgnore(
+    opts.excludeDirNames,
+    recipesPrefix,
+    exceptions.hasFileOrFolder,
+  );
   const mayBeIncluded = includeMatcherForAnyFolder(
     opts.include ?? DEFAULT_INCLUDE_PATTERNS,
   );
@@ -472,10 +475,22 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       : createChokidarBackend;
   const backend: WatchBackend = opts.backend ?? createBackend(isIgnored);
 
+  const { indexFile } = exceptions;
   const outerFiles = createOuterFiles(
-    [...findOuterIgnoreFiles(opts.root), ...ancestorManifestPaths(opts.root)],
-    () => debouncer.trigger(""),
+    [
+      ...findOuterIgnoreFiles(opts.root),
+      ...ancestorManifestPaths(opts.root),
+      ...(indexFile === undefined ? [] : [indexFile]),
+    ],
+    (changed) => {
+      const { hasChanged, added } = exceptions.readAgain();
+      backend.watchToo?.(added.map((path) => join(opts.root, path)));
+      if (hasChanged || changed.some((path) => path !== indexFile)) {
+        debouncer.trigger("");
+      }
+    },
   );
+  exceptions.readAgain();
   watchOuterFiles = outerFiles;
   watchTsconfigFiles = (files, readAt) => {
     tsconfigFiles = files;
@@ -525,6 +540,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
               opts.excludeDirNames,
               recipesPrefix,
               mayBeIncluded,
+              exceptions.hasFileOrFolder,
             ) ||
             (decidesWhereImportsLead(rel) && !isIgnored(rel));
       if (isRelevant) debouncer.trigger(rel);
@@ -739,6 +755,7 @@ function createChokidarBackend(
       });
     },
     whenReady: () => ready ?? Promise.resolve(),
+    watchToo: (paths) => watcher?.add([...paths]),
     seesMarkers: () => watcher?.options.usePolling === false,
     flush: () => settling?.flush(),
     async stop() {

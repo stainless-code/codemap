@@ -32,8 +32,7 @@
 
 1. Update `codemapUserConfigSchema` default `fts5: true`
 2. Update README quickstart to mention opt-out
-3. Ensure `ensureStateConfig` doesn't overwrite user false
-4. Golden tests unchanged (FTS-specific recipes already gated)
+3. Golden tests unchanged (FTS-specific recipes already gated)
 
 ---
 

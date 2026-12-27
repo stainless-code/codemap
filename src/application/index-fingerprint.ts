@@ -24,14 +24,18 @@ import {
   linksOwnPackage,
 } from "../own-packages";
 import { applyPathRemaps } from "../path-containment";
+import { isPathExcluded } from "../runtime";
 import { createTsconfigReader } from "../tsconfig";
+import { MANIFEST_NAME } from "./git-tree";
 import type { GitTree } from "./git-tree";
 import type { CommitArchive, IndexContext } from "./index-engine";
 import { LOCKFILE_NAMES } from "./lockfile-peers";
 import { fileState } from "./outer-files";
+import { findTrackedExceptions } from "./tracked-exceptions";
 
 const META_INDEX_FINGERPRINT = "index_fingerprint";
 const META_TSCONFIG_FILES = "tsconfig_files";
+const META_TRACKED_MANIFESTS = "tracked_manifests";
 
 export const RESOLVER_FILE_NAMES: ReadonlySet<string> = new Set([
   "package.json",
@@ -43,7 +47,12 @@ export interface ResolverInputs {
   fingerprint: string;
   installed: string;
   tsconfigFiles: string[];
+  trackedManifests: string[];
 }
+
+export type GitListing = Pick<GitTree, "manifests"> & {
+  files: Iterable<string>;
+};
 
 export interface IndexFingerprint {
   extraction: string;
@@ -278,18 +287,29 @@ function realPathOf(path: string): string {
   }
 }
 
-function discoverManifestPaths(config: ResolvedCodemapConfig): {
+function discoverManifestPaths(
+  config: ResolvedCodemapConfig,
+  gitFiles: Iterable<string>,
+  archive?: CommitArchive,
+): {
   paths: string[];
   readable: boolean;
 } {
-  const { root, excludeDirNames } = config;
+  const { root, excludeDirNames, excludeTrackedDirNames } = config;
+  const excluded = archive ? excludeTrackedDirNames : excludeDirNames;
   const ignore = [
     "**/node_modules/**",
-    ...[...excludeDirNames].map((name) => `**/${name}/**`),
+    ...[...excluded].map((name) => `**/${name}/**`),
   ];
   try {
+    const exceptions = findTrackedExceptions(config, gitFiles).filter((path) =>
+      MANIFEST_NAME.test(basename(path)),
+    );
     return {
-      paths: globSync(["**/{package,tsconfig}.json"], root, { ignore }),
+      paths: [
+        ...globSync(["**/{package,tsconfig}.json"], root, { ignore }),
+        ...exceptions,
+      ],
       readable: true,
     };
   } catch (error) {
@@ -318,7 +338,7 @@ function ancestorFolders(root: string): string[] {
 
 export function readResolverInputs(
   config: ResolvedCodemapConfig,
-  tree?: GitTree,
+  git?: GitListing,
   archive?: CommitArchive,
 ): ResolverInputs {
   const { root, tsconfigPath } = config;
@@ -327,9 +347,9 @@ export function readResolverInputs(
     inputKey(projectRoot, pathInProject(path, archive));
   const files = new Map<string, string | null>();
 
-  const manifests = tree?.manifests
-    ? { paths: tree.manifests, readable: true }
-    : discoverManifestPaths(config);
+  const manifests = git?.manifests
+    ? { paths: git.manifests, readable: true }
+    : discoverManifestPaths(config, git?.files ?? [], archive);
   const tsconfigs = [join(root, "tsconfig.json")];
   const parsed: ProjectManifest[] = [];
   for (const manifest of manifests.paths) {
@@ -417,19 +437,28 @@ export function readResolverInputs(
       ].flatMap(lockfilesIn),
     ),
     tsconfigFiles: tsconfigFiles.sort(),
+    trackedManifests: manifests.paths.filter((path) =>
+      isPathExcluded(path, config.excludeDirNames),
+    ),
   };
 }
 
 export function computeIndexFingerprint(
   config: ResolvedCodemapConfig,
   head: string,
-  { fingerprint, installed }: ResolverInputs = readResolverInputs(config),
+  {
+    fingerprint,
+    installed,
+  }: Pick<ResolverInputs, "fingerprint" | "installed"> = readResolverInputs(
+    config,
+  ),
   archive?: CommitArchive,
 ): IndexFingerprint {
   const {
     root,
     include,
     excludeDirNames,
+    excludeTrackedDirNames,
     skipBundledFiles,
     tsconfigPath,
     fts5,
@@ -441,6 +470,7 @@ export function computeIndexFingerprint(
         pathInProject(root, archive),
         include,
         [...excludeDirNames].sort(),
+        [...excludeTrackedDirNames].sort(),
         skipBundledFiles,
         tsconfigPath && pathInProject(tsconfigPath, archive),
         fingerprint,
@@ -467,9 +497,9 @@ export function computeIndexFingerprint(
 export function readIndexInputs(
   { config, archive }: Pick<IndexContext, "config" | "archive">,
   head: string,
-  tree?: GitTree,
+  git?: GitListing,
 ): { resolverInputs: ResolverInputs; fingerprint: IndexFingerprint } {
-  const resolverInputs = readResolverInputs(config, tree, archive);
+  const resolverInputs = readResolverInputs(config, git, archive);
   return {
     resolverInputs,
     fingerprint: computeIndexFingerprint(config, head, resolverInputs, archive),
@@ -498,11 +528,16 @@ export function persistIndexFingerprint(
   );
 }
 
-export function persistTsconfigFiles(
+export function persistResolverFiles(
   db: CodemapDatabase,
-  { tsconfigFiles }: ResolverInputs,
+  { tsconfigFiles, trackedManifests }: ResolverInputs,
 ): void {
   setMeta(db, META_TSCONFIG_FILES, JSON.stringify(tsconfigFiles));
+  setMeta(db, META_TRACKED_MANIFESTS, JSON.stringify(trackedManifests));
+}
+
+export function readTrackedManifests(db: CodemapDatabase): string[] {
+  return JSON.parse(getMeta(db, META_TRACKED_MANIFESTS) ?? "[]") as string[];
 }
 
 export function readTsconfigFiles(db: CodemapDatabase): string[] {

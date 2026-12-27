@@ -52,7 +52,8 @@ export function listSearchFiles(
   inPath: string | undefined,
 ): string[] {
   const { root } = config;
-  const files = [...(listGitFiles(root) ?? listFolder(config, ""))].sort();
+  const inGit = listGitFiles({ root, excludeDirNames: new Set() });
+  const files = [...(inGit ?? listFolder(config, ""))].sort();
   if (inPath === undefined) return files;
   const wanted = keepFilesIn(root, files, toProjectPath(root, inPath));
   if (wanted.length === 0) throw new Error(`No files in "${inPath}".`);
