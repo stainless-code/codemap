@@ -27,11 +27,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # the base commit and the history up to it
-      - uses: stainless-code/codemap@main # pin a tag or SHA in production
+      - uses: stainless-code/codemap@v0
 ```
 
 It needs Codemap 0.16 or later. On an event without a pull request it does nothing, unless you set `base`.
 
+- **`v0` moves with each release** of Codemap. Until 1.0, a release can change what the Action does; the changelog says so. To decide yourself when it changes, pin the commit of a release: `stainless-code/codemap@<full commit SHA>`.
 - **`fetch-depth: 2` is enough** and faster to download, as long as `actions/checkout` takes the commit it takes by default and you don't set `base`. Keep `0` when a gate uses the Git history, such as `churn-complexity`: with less history it counts too few commits.
 - **Only a gate can fail the check.** What `codemap changes` finds never does. The check also fails when Codemap can't run at all, for example when the checkout doesn't have the base commit.
 - **No gates yet?** Then the comment has only the facts.
@@ -83,10 +84,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: stainless-code/codemap@main # pin a tag or SHA in production
+      - uses: stainless-code/codemap@v0
         with:
           mode: gate
 ```
+
+With `working-directory`, the paths in the file start at the root of the repository, where GitHub looks for them, and each folder has its own category, so one job can upload the findings of several folders.
 
 It writes no comment unless you set `pr-comment: "true"`. The SARIF has the count and the limit of each failed gate, and the gates that the pull request changes. Set `upload-sarif: "false"` when Code Scanning isn't available.
 
@@ -95,7 +98,7 @@ It writes no comment unless you set `pr-comment: "true"`. The SARIF has the coun
 With `format: annotations`, GitHub shows each finding at its line in the pull request, without Code Scanning and without a permission:
 
 ```yaml
-- uses: stainless-code/codemap@main
+- uses: stainless-code/codemap@v0
   with:
     mode: recipe
     recipe: deprecated-symbols
@@ -130,7 +133,7 @@ jobs:
           key: codemap-${{ github.sha }}
           restore-keys: codemap-
       - if: github.event_name == 'pull_request'
-        uses: stainless-code/codemap@main # pin a tag or SHA in production
+        uses: stainless-code/codemap@v0
       - if: github.event_name == 'push'
         run: npx --yes @stainless-code/codemap
       - if: github.event_name == 'push'
@@ -220,7 +223,7 @@ With no `version` and no pin, an installed `@stainless-code/codemap` runs. If it
 Recipe example:
 
 ```yaml
-- uses: stainless-code/codemap@main
+- uses: stainless-code/codemap@v0
   with:
     mode: recipe
     recipe: deprecated-symbols
@@ -232,11 +235,11 @@ Recipe example:
 Comment for two folders of a monorepo:
 
 ```yaml
-- uses: stainless-code/codemap@main
+- uses: stainless-code/codemap@v0
   with:
     working-directory: apps/web
 - if: "!cancelled()" # also when a gate fails in the folder above
-  uses: stainless-code/codemap@main
+  uses: stainless-code/codemap@v0
   with:
     working-directory: packages/api
 ```
