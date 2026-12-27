@@ -44,17 +44,30 @@ export function countFindingsSql(
   return `COUNT(DISTINCT ${column}) + COUNT(*) - COUNT(${column})`;
 }
 
+const PATH_COLUMNS_OF_RECIPE: Readonly<Record<string, readonly string[]>> = {
+  "call-path": ["caller_name", "callee_name"],
+  "copies-of-file": ["copy_file"],
+  "rule-violations": ["matched_value"],
+  "type-ancestors": ["ancestor_file_path"],
+  "type-descendants": ["descendant_file_path"],
+};
+
+export const pathColumnsOf = (recipeId: string | undefined): string[] => [
+  ...PATH_COLUMNS,
+  ...(PATH_COLUMNS_OF_RECIPE[recipeId ?? ""] ?? []),
+];
+
 export function findIntroducedRows(
   baseRows: readonly unknown[],
   rows: readonly unknown[],
-  recipe: Pick<LoadedRecipe, "identity" | "group"> | undefined,
+  recipe: Pick<LoadedRecipe, "id" | "identity" | "group"> | undefined,
   readMovedFiles: () => ReadonlyMap<string, string>,
 ): unknown[] {
   const keyOf = (row: unknown) => queryRowKey(row, recipe?.identity);
   const group = recipe?.group;
-  if (group === undefined) return diffRows(baseRows, rows, keyOf).added;
 
   const compare = (before: readonly unknown[]) => {
+    if (group === undefined) return diffRows(before, rows, keyOf);
     const sameGroup = diffRows(before, rows, (row) =>
       JSON.stringify([keyOf(row), groupOf(row, group)]),
     );
@@ -63,15 +76,19 @@ export function findIntroducedRows(
   const { added, removed } = compare(baseRows);
   if (added.length === 0 || removed.length === 0) return added;
   const moved = readMovedFiles();
-  return compare(baseRows.map((row) => withPathsNow(row, moved))).added;
+  if (moved.size === 0) return added;
+  const columns = pathColumnsOf(recipe?.id);
+  return compare(baseRows.map((row) => withPathsNow(row, columns, moved)))
+    .added;
 }
 
 function withPathsNow(
   row: unknown,
+  columns: readonly string[],
   moved: ReadonlyMap<string, string>,
 ): unknown {
   if (typeof row !== "object" || row === null) return row;
-  const paths = PATH_COLUMNS.flatMap((column) => {
+  const paths = columns.flatMap((column) => {
     const path = moved.get(String(Reflect.get(row, column)));
     return path === undefined ? [] : [[column, path]];
   });

@@ -1,4 +1,5 @@
 import type { CodemapUserConfig } from "../config";
+import { movedPaths, readFilesChangedToWorkingTree } from "../git-changed";
 import { getCodemapConfig } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
 import { resolveMergeBase } from "./base-cache";
@@ -259,7 +260,12 @@ async function readBaseValues(
   };
   const values = await withBaseIndex({ sha, userConfig }, readBase);
   if ("error" in values) throw baseError(values.error);
-  return values;
+  const moved = movedPaths(readFilesChangedToWorkingTree(sha, root).files);
+  return values.map(({ path, name, value }) => [
+    moved.get(path) ?? path,
+    name,
+    value,
+  ]);
 }
 
 async function readSameSettings(sha: string): Promise<CodemapUserConfig> {
@@ -285,19 +291,22 @@ async function readSameSettings(sha: string): Promise<CodemapUserConfig> {
   return base.config;
 }
 
+interface BaseValue {
+  path: string;
+  name: string;
+  value: number | null;
+}
+
 function readValues(
   db: CodemapDatabase,
   { id, measure, everything }: MeasuringRecipe,
-): unknown[][] {
+): BaseValue[] {
   const { path, name, value } = thingSql(measureAlias(id), measure);
   const sql = `SELECT ${path} AS path, ${name} AS name, ${value} AS value FROM (
 ${everything}
 ) AS ${quoteName(measureAlias(id))} GROUP BY 1, 2 HAVING COUNT(*) = 1`;
   try {
-    return db
-      .query<{ path: string; name: string; value: number | null }>(sql)
-      .all()
-      .map((row) => [row.path, row.name, row.value]);
+    return db.query<BaseValue>(sql).all();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(enrichQueryError(message, db, sql));

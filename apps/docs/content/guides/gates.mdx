@@ -159,6 +159,19 @@ With `scope: "introduced"`, a cycle or group counts once, however many rows are 
 
 With scope `all`, a cycle that splits in two counts as two. A [project recipe](/recipes#recipes-with-several-rows-for-one-finding) can group its rows too. All other recipes, and your own SQL, count rows.
 
+## A renamed file keeps its findings
+
+With `scope: "introduced"`, the findings of a renamed file stay old, committed or not, and also when a whole folder moves. A finding that is new in the renamed file counts. Codemap takes the renames from Git, which calls a file renamed when at least half of its content is the same. On a disk that ignores case, such as on macOS and Windows, Git misses a rename that changes only the case. Codemap follows it there too.
+
+These count as new:
+
+- **Findings of a copy**, because the first file is still there.
+- **What Git doesn't call a rename**: a file that changed too much, two files that swap their names, or a file that replaces another one. Under a name that the base has too, only the findings that this name had there are old.
+- **A finding that comes from the new place**, such as an import that a [boundary](/guides/config) forbids in the new folder.
+- **A finding whose text has the old path in it**, such as a comment or the `"./old-name"` of an unused import.
+
+In your own SQL and recipes, Codemap follows the old path in the columns `path`, `file_path`, `from_path`, `to_path`, and `resolved_path`, when it is the whole value. With another column name, such as `SELECT file_path AS file`, the findings of a renamed file count as new.
+
 ## Messages of a gate
 
 A gate shows the same messages as `codemap query` on its recipe or SQL. They don't change whether it passes, but read them before you act on a failure:
@@ -248,7 +261,7 @@ codemap query --recipe functions-by-cognitive-complexity --changed-since origin/
 
 `base_value` is the number at the merge base ([Numbers with context](/recipes#numbers-with-context)).
 
-All recipes that measure something work like this. Recipes for files compare by file, `exports-by-coverage` by file and name, and the other recipes for functions by file, name, and the class or function around it (`parent_name`). So a function counts as introduced when it is renamed, or moved to another file, class or function. Two functions with the same name in the same place are told apart by count: with one at the base and two now, one row is introduced, and it can be either of the two.
+All recipes that measure something work like this. Recipes for files compare by file, `exports-by-coverage` by file and name, and the other recipes for functions by file, name, and the class or function around it (`parent_name`). So a function counts as introduced when it is renamed, or moved to another file, class or function, but not when [its whole file is renamed](#a-renamed-file-keeps-its-findings). Two functions with the same name in the same place are told apart by count: with one at the base and two now, one row is introduced, and it can be either of the two.
 
 The other recipes compare by what they found too, and not by the details next to it. An old export without an importer isn't introduced when its own file starts to use it, and a new copy in a file counts, but not another length of an old one.
 

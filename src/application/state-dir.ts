@@ -48,6 +48,23 @@ export const STATE_GITIGNORE_BODY = `# Managed by codemap — overwritten on nex
 ${STATE_GENERATED_FILES.join("\n")}
 `;
 
+const NAMES_IN_STATE_DIR = [
+  STATE_GITIGNORE_NAME,
+  ...STATE_CONFIG_BASENAMES,
+  ...STATE_GENERATED_FILES,
+  "recipes/",
+  "version",
+];
+
+export function isStateOfNestedProject(path: string): boolean {
+  const [, ...inside] = `/${path}`.split(`/${STATE_DIR_DEFAULT}/`);
+  return inside.some((rest) =>
+    NAMES_IN_STATE_DIR.some((name) =>
+      name.endsWith("/") ? rest.startsWith(name) : rest === name,
+    ),
+  );
+}
+
 export interface EnsureStateGitignoreResult {
   before: string | undefined;
   after: string;
