@@ -125,6 +125,11 @@ ${Array.from({ length: 6 }, (_, n) => `export function turn${n}(dial: Dial) { di
 export function pushSolo(solo: Solo) { solo.push(); }`,
   "button.ts": "export const button = { push() {} };",
 
+  "tap.ts": `export interface Tap { open(): void; }
+export class Drain implements Tap { open() { leak(); } }
+export function leak() {}
+export function pour(tap: Tap) { tap.open(); }`,
+
   "idle.ts": `export interface Idle { rest(): void; }
 export class Cat implements Idle { rest() {} }
 export class Lynx extends Cat { rest() { super.rest(); } }`,
@@ -444,6 +449,8 @@ describe("the other walks over callers", () => {
     expect(note).toBe(
       "`main` reaches `archive` only through a call of an interface or a base class, which trace doesn't follow. impact for `archive` with direction up does, and marks these callers with `via_base`.",
     );
+    const imports = await trace("pour", "leak", "--via", "dependencies");
+    expect(imports.note).toContain("through file imports");
     expect(await trace("run", "archive")).not.toHaveProperty("note");
     const unconnected = await trace("shutDown", "archive");
     expect(unconnected.note).toStartWith("Codemap found no path");

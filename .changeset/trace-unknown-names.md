@@ -9,7 +9,8 @@ $ codemap trace --from saveOrder --to sendMial
 {"error":"No indexed file defines \"sendMial\"."}
 ```
 
-- **Between two known names without a path, `note` says what was looked for,** for example "Codemap found no path from `a` to `b` through calls with `max_depth` 10". When a longer path exists, it gives the `max_depth` to try.
+- **Between two known names without a path, `note` says what was looked for,** for example "Codemap found no path from `a` to `b` through calls with `max_depth` 10". When `impact` knows a longer way, it gives the `max_depth` to try.
 - `codemap trace --help` said that `--via` is `all` by default. It is `calls`.
 - `codemap --help` lists `--with-clones`, and `codemap query --help` lists `--ci`.
 - The help texts say in plain words what they called "blast radius", "envelope" or "substrate".
+- Over MCP and HTTP, the error of `impact` for an unknown name says when the index is outdated.

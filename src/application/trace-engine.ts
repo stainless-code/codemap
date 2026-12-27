@@ -281,10 +281,12 @@ function assertKnownNames(db: CodemapDatabase, names: string[]): void {
   if (unknown.length > 0) throw notDefined(...unknown);
 }
 
-function noPathNote(
+function callWayNote(
   db: CodemapDatabase,
-  { from, to, maxDepth = DEFAULT_MAX_DEPTH, via = "calls" }: TraceSearch,
-): string {
+  from: string,
+  to: string,
+  maxDepth: number,
+): string | undefined {
   const { matches } = findWalkedImpact(db, {
     target: to,
     direction: "up",
@@ -299,8 +301,19 @@ function noPathNote(
     return `\`${from}\` reaches \`${to}\` only through a call of an interface or a base class, which trace doesn't follow. impact for \`${to}\` with direction up does, and marks these callers with \`via_base\`.`;
   }
   const nearest = Math.min(...steps);
-  if (via !== "dependencies" && steps.length > 0 && nearest > maxDepth) {
+  if (steps.length > 0 && nearest > maxDepth) {
     return `\`${from}\` reaches \`${to}\` in ${nearest} steps according to impact, more than \`max_depth\` ${maxDepth}. Try \`max_depth\` ${nearest}.`;
+  }
+  return undefined;
+}
+
+function noPathNote(
+  db: CodemapDatabase,
+  { from, to, maxDepth = DEFAULT_MAX_DEPTH, via = "calls" }: TraceSearch,
+): string {
+  if (via !== "dependencies") {
+    const note = callWayNote(db, from, to, maxDepth);
+    if (note !== undefined) return note;
   }
   const doubt =
     "It can't see every call or import, so this doesn't prove that there is none.";
