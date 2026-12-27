@@ -16,6 +16,7 @@ import {
   getCodemapConfig,
   getDatabasePath,
 } from "../runtime";
+import { SCRIPT_PART_KINDS } from "../script-parts";
 import { parseUnifiedDiffToRows } from "./apply-diff-input";
 import { applyDiffPayload } from "./apply-engine";
 import type {
@@ -246,7 +247,10 @@ function checkRenameRun(
     rows: meant,
     exports: check.exports,
     unreadFiles: collectFiles({
-      config: { ...config, include: ["**/*.{vue,svelte,mdx}"] },
+      config: {
+        ...config,
+        include: [`**/*.{${SCRIPT_PART_KINDS.join(",")}}`],
+      },
     }),
   });
   if (inFile === null && tests && reExports) {

@@ -39,6 +39,7 @@ WHERE s.kind = 'function'
   AND s.is_exported = 1
   AND substr(s.file_path, 1, length(p.path_prefix)) = p.path_prefix
   AND s.id NOT IN (SELECT id FROM lazily_loaded)
+  AND s.id NOT IN (SELECT symbol_id FROM import_only_uses)
   AND NOT EXISTS (
     SELECT 1 FROM calls
     WHERE (provenance IS NULL OR provenance = 'ast')

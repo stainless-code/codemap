@@ -7,6 +7,7 @@ import { createOwnPackages, isDeclarationFile } from "../own-packages";
 import type { NamedImport, OwnPackage } from "../own-packages";
 import { RENAMED_RECIPES } from "../renames";
 import { isStylesheet } from "../resolver";
+import { SCRIPT_PART_KINDS } from "../script-parts";
 import { findMissingData } from "./missing-data";
 import { createUnfollowedImports, indexedGraph } from "./package-fallback";
 import type { ImportGraph } from "./package-fallback";
@@ -16,7 +17,7 @@ import { getQueryRecipeParams } from "./query-recipes";
 import { isListLimit } from "./recipe-params";
 import type { RecipeParam } from "./recipes-loader";
 import { topSpecifiers } from "./resolution-coverage";
-import { findUnreadFiles, UNREAD_KINDS } from "./unread-files";
+import { findFilesLeftOutByInclude } from "./unread-files";
 
 const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
   "unimported-exports",
@@ -112,23 +113,23 @@ export type UnsafeListNotices = (
 
 export function createUnsafeListNotices(root: string): UnsafeListNotices {
   let unfollowed: NamedImport[] | undefined;
-  let unread: string[] | undefined;
+  let leftOut: string[] | undefined;
   return (db, recipeId) => {
     if (recipeId === "package-mismatches") {
-      unread ??= findUnreadFiles();
-      const notice = unreadFilesNotice(
-        unread,
+      leftOut ??= findFilesLeftOutByInclude(db);
+      const notice = leftOutFilesNotice(
+        leftOut,
         "so a package that only they import is listed as not imported",
       );
       return notice === undefined ? [] : [notice];
     }
     if (recipeId === undefined || !DEAD_CODE_RECIPES.has(recipeId)) return [];
     unfollowed ??= findUnfollowedImports(db, root);
-    unread ??= findUnreadFiles();
+    leftOut ??= findFilesLeftOutByInclude(db);
     return [
       unfollowedImportsNotice(unfollowed, recipeId),
-      unreadFilesNotice(
-        unread,
+      leftOutFilesNotice(
+        leftOut,
         "so code that only they use is listed as unused",
       ),
       oldIgnoreCommentsNotice(db, recipeId),
@@ -153,19 +154,20 @@ function oldIgnoreCommentsNotice(
   return `Ignore comments with the old name "${old}" have no effect. Write "${recipeId}" in ${first.file_path}${others}.`;
 }
 
-function unreadFilesNotice(
+function leftOutFilesNotice(
   files: readonly string[],
   effect: string,
 ): string | undefined {
-  const counts = UNREAD_KINDS.flatMap((kind) => {
+  const counts = SCRIPT_PART_KINDS.flatMap((kind) => {
     const n = files.filter((path) => path.endsWith(`.${kind}`)).length;
     return n === 0
       ? []
       : [`${n.toLocaleString("en-US")} .${kind} ${n === 1 ? "file" : "files"}`];
   });
   if (counts.length === 0) return undefined;
-  const verb = files.length === 1 ? "isn't" : "aren't";
-  return `This list is unsafe: ${new Intl.ListFormat("en-GB").format(counts)} ${verb} read, ${effect}.`;
+  const [verb, them] =
+    files.length === 1 ? ["isn't", "it"] : ["aren't", "them"];
+  return `This list is unsafe: ${new Intl.ListFormat("en-GB").format(counts)} ${verb} read, ${effect}. \`include\` in the Codemap config leaves ${them} out.`;
 }
 
 export function cutNotice(

@@ -86,7 +86,11 @@ interface ExtractedData {
   cloneTokens?: CloneTokenStream;
 }
 
+export type ScriptLang = "ts" | "tsx" | "js" | "jsx";
+
 export interface ExtractFileOptions {
+  lang?: ScriptLang;
+  extractors?: readonly TierExtractor[];
   collectCloneTokens?: boolean;
   captureEditPositions?: boolean;
 }
@@ -155,14 +159,16 @@ export function extractFileData(
   options: ExtractFileOptions = {},
 ): ExtractedData {
   const ext = extname(filePath).toLowerCase();
-  const lang: "ts" | "tsx" | "js" | "jsx" =
-    ext === ".tsx"
+  const {
+    extractors = EXTRACTORS_IN_CALL_ORDER,
+    lang = ext === ".tsx"
       ? "tsx"
       : ext === ".jsx"
         ? "jsx"
         : ext === ".ts" || ext === ".mts" || ext === ".cts"
           ? "ts"
-          : "js";
+          : "js",
+  } = options;
 
   let result = oxcParser().parseSync(filePath, source, {
     lang,
@@ -308,11 +314,11 @@ export function extractFileData(
   };
 
   const multiplexedVisitor = new (oxcParser().Visitor)(
-    buildMultiplexedVisitor(EXTRACTORS_IN_CALL_ORDER, ctx),
+    buildMultiplexedVisitor(extractors, ctx),
   );
   multiplexedVisitor.visit(result.program);
 
-  for (const extractor of EXTRACTORS_IN_CALL_ORDER) {
+  for (const extractor of extractors) {
     extractor.finalize?.(ctx);
   }
 

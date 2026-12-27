@@ -10,7 +10,7 @@ export type FirstLineByName = ReadonlyMap<string, number | null>;
 const CODE = /\.[cm]?[jt]sx?$/;
 const RUNS_COMMANDS = /^(?:Dockerfile.*|Makefile|.*\.sh)$/i;
 const NO_CONFIG =
-  /(?:\.(?:md|mdx|mdc|txt|lock)|^(?:package-lock|npm-shrinkwrap)\.json|^pnpm-lock\.yaml)$/i;
+  /(?:\.(?:md|mdx|mdc|txt|lock|vue|svelte|astro)|^(?:package-lock|npm-shrinkwrap)\.json|^pnpm-lock\.yaml)$/i;
 
 export function isConfigFile(
   path: string,

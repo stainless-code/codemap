@@ -65,7 +65,7 @@ function messagesOfQuery(root: string, recipe: string): string[] {
 }
 
 it("shows the messages of query in every format", async () => {
-  const root = project(gatesOn(DEAD_CODE));
+  const root = project(gatesOn(DEAD_CODE, { include: ["**/*.{ts,js,json}"] }));
   run(root, "--full");
   const [ofExports, ofFunctions] = DEAD_CODE.map((id) =>
     messagesOfQuery(root, id),

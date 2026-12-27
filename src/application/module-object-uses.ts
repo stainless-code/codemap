@@ -122,7 +122,12 @@ FROM load_targets
 WHERE taken IS NOT NULL
 UNION
 SELECT module, '*', 1, file_path, NULL, NULL, line_start
-FROM open_loads`;
+FROM open_loads
+UNION
+SELECT i.module, '*', i.is_resolved, s.file_path, NULL, NULL, s.line
+FROM module_imports i
+CROSS JOIN import_specifiers s ON s.import_id = i.import_id AND s.kind = 'namespace'
+CROSS JOIN import_only_files f ON f.path = s.file_path`;
 
 type Space = "type" | "value";
 

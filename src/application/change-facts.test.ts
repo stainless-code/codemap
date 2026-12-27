@@ -831,7 +831,7 @@ describe("lost its last use", () => {
     ]);
   });
 
-  it("says what can still use it: a package entry, a framework, and files that aren't read", async () => {
+  it("says what can still use it: a package entry, a framework, and what isn't read", async () => {
     const lib = (...names: string[]) =>
       names.map((name) => `export const ${name} = 1;\n`).join("");
     const names = [
@@ -852,7 +852,7 @@ describe("lost its last use", () => {
         "src/keep.ts": 'import { kept } from "../lib/parts";\nkept;\n',
         "src/user.ts": `import { ${names.join(", ")} } from "../lib/parts";\nimport "../lib/Button";\nimport "../app/page";\nconsole.log(${names.join(", ")});\n`,
         "src/View.vue":
-          '<script setup>\nimport { inVue } from "../lib/parts";\nimport B from "../lib/Button";\nconst insure = 1;\n</script>\n',
+          '<script setup>\nimport "../lib/Button";\nconst insure = 1;\n</script>\n<template>{{ inVue }}</template>\n',
         "src/broken.ts":
           'import * as parts from "../lib/parts";\nparts.inBroken;\nconst = 1;\n',
         "src/whole.ts":
@@ -879,9 +879,8 @@ describe("lost its last use", () => {
     const whole = "src/whole.ts:2";
     expect(rows).toEqual({
       "app/page.tsx": [],
-      "lib/Button.ts": ["src/View.vue:3"],
       offered: [whole],
-      inVue: ["src/View.vue:2", whole],
+      inVue: ["src/View.vue:5", whole],
       inBroken: ["src/broken.ts:2", whole],
       taken: [whole],
       unresolved: ["src/missing.ts:1", whole],
@@ -898,7 +897,7 @@ describe("lost its last use", () => {
       "- Lost the last use: file `app/page.tsx` (framework entry)",
     );
     expect(lines).toContain(
-      "- Lost the last known use, but may be used in: file `lib/Button.ts` (`src/View.vue:3`), `offered` `lib/parts.ts:1` (`src/whole.ts:2`, package export), `inVue` `lib/parts.ts:2` (`src/View.vue:2` +1), `inBroken` `lib/parts.ts:3` (`src/broken.ts:2` +1), `taken` `lib/parts.ts:4` (`src/whole.ts:2`), `unresolved` `lib/parts.ts:5` (`src/missing.ts:1` +1), `Typed` `lib/parts.ts:6` (`src/type.ts:1` +1), `sure` `lib/parts.ts:7` (`src/whole.ts:2`)",
+      "- Lost the last known use, but may be used in: `offered` `lib/parts.ts:1` (`src/whole.ts:2`, package export), `inVue` `lib/parts.ts:2` (`src/View.vue:5` +1), `inBroken` `lib/parts.ts:3` (`src/broken.ts:2` +1), `taken` `lib/parts.ts:4` (`src/whole.ts:2`), `unresolved` `lib/parts.ts:5` (`src/missing.ts:1` +1), `Typed` `lib/parts.ts:6` (`src/type.ts:1` +1), `sure` `lib/parts.ts:7` (`src/whole.ts:2`)",
     );
     expect(lines).toContain(
       "- Uses of package exports outside this repository",
@@ -1127,11 +1126,11 @@ describe("packages that a change adds and removes", () => {
     ]);
   });
 
-  it("say where a file that isn't read may import them", async () => {
+  it("say where a style file may import them", async () => {
     const { root } = createProject(
       {
         "package.json": manifest({ dependencies: { gone: "1", used: "1" } }),
-        "View.vue": '<script setup>\nimport a from "gone/sub";\n</script>\n',
+        "View.vue": '<script setup>\nimport a from "used/sub";\n</script>\n',
         "Text.vue": "<template>gone used</template>\n",
         "a.ts": uses("used"),
       },
@@ -1141,8 +1140,8 @@ describe("packages that a change adds and removes", () => {
       },
     );
     expect(await linesOf(root)).toEqual([
-      "- Package `used` removed from `package.json`: still imported by 1 file without a declaration: `a.ts`",
-      "- Package `gone` removed from `package.json`: no import found, may be imported in `View.vue:2`, `style.scss:3`",
+      "- Package `used` removed from `package.json`: still imported by 2 files without a declaration: `View.vue`, `a.ts`",
+      "- Package `gone` removed from `package.json`: no import found, may be imported in `style.scss:3`",
     ]);
   });
 

@@ -110,7 +110,7 @@ codemap query --recipe index-summary --json
 ```
 
 - Codemap couldn't resolve 22145 of these 56466 calls. Most are methods called on a value, where you need the type to know the target. Codemap doesn't work out types.
-- It reads the structure of TypeScript, JavaScript and CSS. In shell, Markdown, JSON and YAML files it only counts lines and finds notes such as `TODO`. It doesn't read other languages, or the code in `.vue`, `.svelte`, `.astro` and `.mdx` files.
+- It reads the structure of TypeScript, JavaScript and CSS. In shell, Markdown, JSON and YAML files it only counts lines and finds notes such as `TODO`. In `.vue`, `.svelte`, `.astro` and `.mdx` files it reads the imports, and nothing else: not the templates, the components or what the scripts declare. It doesn't read other languages.
 - It knows coverage only when you [load a report](/guides/coverage-churn).
 
 For renames, types, text search or many languages, other tools are better. [When to skip](/concepts/when-to-skip) says which, and [Comparison](/concepts/comparison) names similar ones.

@@ -461,7 +461,6 @@ import "#alias";
         scripts: { build: "tsc" },
         dependencies: versions("typescript", "prettier"),
       }),
-      "App.vue": "<script>import 'prettier'</script>",
       "broken/package.json": '{ "dependencies": {',
       ...installed({ prettier: undefined }),
     });
@@ -475,9 +474,6 @@ import "#alias";
     );
     expect(before.stderr).toContain(
       "Codemap can't read broken/package.json, so the packages declared there are missing in this answer. Fix the JSON.",
-    );
-    expect(before.stderr).toContain(
-      "This list is unsafe: 1 .vue file isn't read, so a package that only they import is listed as not imported.",
     );
 
     write({
