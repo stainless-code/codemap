@@ -25,4 +25,4 @@ codemap context --compact | jq '.index_freshness'
 
 Same flags as **`npx @stainless-code/codemap`**, **`pnpm dlx @stainless-code/codemap`**, etc. **`codemap --root /path/to/project`** indexes another working tree.
 
-**Full-text search (opt-in):** pass **`--with-fts`** to an index run (it lasts until `fts5` changes in the config), or set **`fts5: true`** in `.codemap/config.ts` — populates the `source_fts` virtual table for `show --query` / `snippet --query` / MCP `show` / `snippet` when `with_fts: true`. Default OFF on index runs; enable when you need FTS-backed field search.
+**Full-text search (opt-in):** pass **`--with-fts`** to an index run (it lasts until `fts5` changes in the config), or set **`fts5: true`** in `.codemap/config.ts` — populates the `source_fts` virtual table for `show --query` / MCP `show` when `with_fts: true`. Default OFF on index runs; enable when you need FTS-backed field search.

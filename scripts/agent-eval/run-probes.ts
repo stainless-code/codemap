@@ -178,12 +178,12 @@ function runMcpOffArm(prompt: string, probe: AgentEvalProbe): ArmRunMetrics {
   };
 }
 
-export function runProbeOnce(
+export async function runProbeOnce(
   probe: AgentEvalProbe,
   goldenById: Map<string, GoldenScenario>,
   mode: AgentEvalMode = "probe",
   fixtureRoot?: string,
-): ScenarioComparison {
+): Promise<ScenarioComparison> {
   const golden = goldenById.get(probe.goldenId);
   if (golden === undefined) {
     throw new Error(
@@ -196,7 +196,7 @@ export function runProbeOnce(
     if (fixtureRoot === undefined) {
       throw new Error("runProbeOnce: fixtureRoot required when mode is live");
     }
-    mcpOn = runLiveMcpArm(golden, fixtureRoot, prompt);
+    mcpOn = await runLiveMcpArm(golden, fixtureRoot, prompt);
   } else {
     const { sql, bindValues } = resolveGoldenQuery(golden);
     mcpOn = runMcpOnArm(prompt, sql, bindValues, golden.recipe, fixtureRoot);
@@ -331,16 +331,18 @@ Live mode sets CODEMAP_MCP_TOOLS=query,query_recipe when unset or blank.
       runGoldenSetup(goldenSetup, args.fixtureRoot);
     }
 
-    const aggregated: ScenarioComparison[] = probes.map((probe) => {
+    const aggregated: ScenarioComparison[] = [];
+    for (const probe of probes) {
       const samples: ScenarioComparison[] = [];
       for (let i = 0; i < args.runs; i++) {
         samples.push(
-          runProbeOnce(probe, goldenById, args.mode, args.fixtureRoot),
+          await runProbeOnce(probe, goldenById, args.mode, args.fixtureRoot),
         );
       }
-      if (args.runs === 1) return samples[0]!;
-      return averageSamples(probe.id, samples);
-    });
+      aggregated.push(
+        args.runs === 1 ? samples[0]! : averageSamples(probe.id, samples),
+      );
+    }
 
     const report: AgentEvalComparison = {
       generatedAt: new Date().toISOString(),

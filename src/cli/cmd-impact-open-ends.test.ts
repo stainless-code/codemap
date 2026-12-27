@@ -3,7 +3,6 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { ImpactResult } from "../application/impact-engine";
-import { gitRun } from "../test-helpers/git-repo";
 import { createRenameProject } from "../test-helpers/rename-project";
 
 const others = (name: string, count: number) =>
@@ -33,6 +32,9 @@ export function callsSave() { save(); }`,
   "unrelated.ts": `export function other(db, save) { db.save(); save(); }
 export function another(save) { save(); }`,
 
+  "shown.ts": `export function shown() {}
+export class Cart { pay() {} }`,
+
   "handed.ts": `export function tick() {}
 export function start(list) { list.forEach(tick); }`,
   "app.tsx": `export function Badge() { return null; }
@@ -40,7 +42,7 @@ export const App = () => <Badge />;`,
 
   "module.ts": "export function pick() {}",
   "takes-module.ts": `import * as mod from "./module";
-export function viaObject() { const own = mod; own.pick(); }`,
+export function viaObject() { const own = wrap(mod); own.pick(); }`,
   "loads-module.ts": `export async function viaImport() { const m = await import("./module"); wrap(m).pick(); }`,
 
   "packed.ts": "export function pack() {}",
@@ -186,15 +188,25 @@ describe("impact says in another word what it could not check", () => {
     expect((await up("dim")).summary.terminated_by).toBe("exhausted");
   });
 
-  it("names the files that it doesn't read", async () => {
-    writeFileSync(join(project.root, "App.vue"), "<script></script>");
-    gitRun(project.root, "init", "-q");
-    gitRun(project.root, "add", "App.vue");
-    const { summary, note } = await up("save");
-    expect(summary.terminated_by).toBe("not_everything_checked");
-    expect(note).toEndWith(
-      "This list is unsafe: 1 .vue file isn't read, so calls in them are missing.",
+  it("names the component files that import it, or the class that has it", async () => {
+    const script = (code: string) => `<script setup>\n${code}\n</script>`;
+    writeFileSync(
+      join(project.root, "A.vue"),
+      script('import { shown } from "./shown";\nshown();'),
     );
+    writeFileSync(
+      join(project.root, "b.svelte"),
+      script('import { Cart } from "./shown";\nnew Cart().pay();'),
+    );
+    const shown = await up("shown");
+    expect(shown.summary.terminated_by).toBe("not_everything_checked");
+    expect(shown.not_checked).toEqual({
+      in_components: [{ name: "shown", first_import: "A.vue:2", files: 1 }],
+    });
+    expect((await up("pay")).not_checked?.in_components).toEqual([
+      { name: "pay", first_import: "b.svelte:2", files: 1 },
+    ]);
+    expect((await up("save")).summary.terminated_by).toBe("exhausted");
   });
 });
 

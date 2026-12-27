@@ -9,7 +9,7 @@ import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 installCodemapTestTeardown();
 
 import { resolveCodemapConfig } from "../config";
-import { closeDb, createTables, openDb } from "../db";
+import { closeDb, createTables, HITS_DDL, openDb } from "../db";
 import { getDatabasePath, initCodemap } from "../runtime";
 import {
   _resetRecipesCacheForTests,
@@ -95,6 +95,7 @@ const ROW_IDENTITIES = {
   "find-swallowed-errors":
     "file_path catch_param catch_is_empty catch_logs_only",
   "find-symbol-references": "file_path kind is_write scope_kind scope_owner",
+  "find-text": "file_path text",
   "functions-by-cognitive-complexity": "file_path parent_name name",
   "importers-of-file": "file_path kind",
   "index-summary": EVERY_COLUMN,
@@ -133,6 +134,7 @@ describe("bundled recipes", () => {
       closeDb(db);
     }
     const index = new Database(getDatabasePath(), { readonly: true });
+    index.run(HITS_DDL);
     try {
       const missing = listQueryRecipeIds().flatMap((id) => {
         const { columnNames } = index.query(getQueryRecipeSql(id) ?? "");

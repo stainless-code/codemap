@@ -1,12 +1,16 @@
 import type { CodemapDatabase } from "../db";
 import {
-  loadBindingIndexContext,
-  resolveExportedSymbol,
-  resolveNameAtSite,
-} from "./bindings-engine";
+  isProperty,
+  isValuePath,
+  ownProperty,
+  parseValueType,
+} from "../value-type";
+import type { ValuePath, ValueRoot, ValueStep, ValueType } from "../value-type";
 import type { BindingIndexContext } from "./bindings-engine";
 import { createClassMembers, isPrivateName } from "./class-members";
-import type { Member, Owner } from "./class-members";
+import type { Member, Owner, TypedSymbol } from "./class-members";
+import { createNameLookup } from "./name-lookup";
+import type { Declaration, Place } from "./name-lookup";
 
 interface MemberCall {
   file_path: string;
@@ -15,238 +19,319 @@ interface MemberCall {
   column_end: number;
   this_class_scope_id: number | null;
   this_is_static: number;
+  receiver_type: string | null;
+}
+
+export interface MemberTarget {
+  id: number;
+  file_path: string;
 }
 
 export interface MemberCalls {
-  resolve(call: MemberCall, scopeOf: () => number): Member | undefined;
+  resolve(call: MemberCall, scope: number): MemberTarget | undefined;
+  loadedExport(variable: Declaration): MemberTarget | undefined;
   usedFiles(): ReadonlyMap<string, ReadonlySet<string>>;
 }
 
-interface Receiver {
-  owner: Owner;
-  isStatic: boolean;
+type Value =
+  | {
+      kind: "instance" | "class";
+      owner: Owner & { id?: number };
+      onlyInherited?: boolean;
+    }
+  | { kind: "function"; symbol: TypedSymbol; self?: Value | undefined }
+  | { kind: "object"; properties: Record<string, ValueType>; site: Site }
+  | { kind: "module"; file_path: string }
+  | { kind: "promise"; settled: Value };
+
+interface Site extends Place {
+  self?: Value | undefined;
+  argument?: (() => Value | undefined) | undefined;
 }
 
-const VALUE_KINDS = new Set([
-  "const",
-  "let",
-  "var",
-  "param",
-  "function",
-  "class",
-]);
+const moduleAt = (file_path: string | undefined): Value | undefined =>
+  file_path === undefined ? undefined : { kind: "module", file_path };
 
-const CREATED = /^new ([\w$]+)\(\)$/;
+const VARIABLE_KINDS = new Set(["const", "let", "var", "param"]);
 
 export function createMemberCalls(
   db: CodemapDatabase,
   ctx: BindingIndexContext,
   scopedFiles: ReadonlySet<string> | undefined,
 ): MemberCalls {
-  const used = new Map<string, Set<string>>();
-  let reading = new Set<string>();
+  const names = createNameLookup(db, ctx, scopedFiles);
+  const classMembers = createClassMembers(db, names.noteRead);
 
-  const lazyContexts = new Map<string, BindingIndexContext>();
-  const contextOf = (file: string): BindingIndexContext => {
-    if (scopedFiles === undefined || scopedFiles.has(file)) return ctx;
-    let context = lazyContexts.get(file);
-    if (context === undefined) {
-      context = loadBindingIndexContext(db, [file]);
-      lazyContexts.set(file, context);
-    }
-    return context;
+  const types = new Map<number, ValueType | undefined>();
+  const writtenType = ({
+    id,
+    value_type,
+  }: TypedSymbol): ValueType | undefined => {
+    if (!types.has(id)) types.set(id, parseValueType(value_type));
+    return types.get(id);
   };
 
-  const importedFrom = (file: string, name: string) => {
-    const context = contextOf(file);
-    const spec = context.importsByFile.get(file)?.get(name);
-    if (spec === undefined) return undefined;
-    return spec.resolved_path === undefined
-      ? context.depsByFile.get(file)?.get(spec.source)
-      : (spec.resolved_path ?? undefined);
-  };
-
-  const classMembers = createClassMembers(db, (file, importedName) => {
-    reading.add(file);
-    if (importedName === undefined) return;
-    const target = importedFrom(file, importedName);
-    if (target !== undefined) reading.add(target);
-  });
-
-  const declaration = (
-    file: string,
-    name: string,
-    scope: number,
-    kind: "type" | "value",
-  ) => {
-    const target = importedFrom(file, name);
-    if (target !== undefined) reading.add(target);
-    const context = contextOf(file);
-    const { resolved_symbol_id } = resolveNameAtSite(context, {
-      file_path: file,
-      name,
-      scope_local_id: scope,
-      kind,
+  const beingFollowed = new Set<number>();
+  const typeOf = (
+    symbol: TypedSymbol,
+    from: Pick<Site, "self" | "argument"> = {},
+  ): Value | undefined => {
+    const type = writtenType(symbol);
+    if (type === undefined || beingFollowed.has(symbol.id)) return undefined;
+    beingFollowed.add(symbol.id);
+    const value = evaluate(type, {
+      ...from,
+      file_path: symbol.file_path,
+      scope: symbol.scope_local_id,
     });
-    return resolved_symbol_id === null
-      ? undefined
-      : context.symbolsById(resolved_symbol_id);
+    beingFollowed.delete(symbol.id);
+    return value;
   };
 
-  const namespaceExport = (file: string, written: string, scope: number) => {
-    const [root = "", name = ""] = written.split(".");
-    const context = contextOf(file);
-    const spec = context.importsByFile.get(file)?.get(root);
-    const target = importedFrom(file, root);
-    if (spec?.imported_name !== "*" || target === undefined) return undefined;
-    reading.add(target);
-    const { resolution_kind } = resolveNameAtSite(context, {
-      file_path: file,
-      name: root,
-      scope_local_id: scope,
-      kind: "value",
-    });
-    if (resolution_kind !== "imported") return undefined;
-    const exported = resolveExportedSymbol(context, target, name)?.symbol;
-    return exported && context.symbolsById(exported.id);
-  };
-
-  /** Blocks have no scope of their own, so a second `const s` hides which one is meant. */
-  const isOnlyDeclaration = (symbol: {
-    file_path: string;
-    name: string;
-    scope_local_id: number;
-  }): boolean =>
-    (contextOf(symbol.file_path)
-      .symbolsInFile(symbol.file_path)
-      ?.get(symbol.name)
-      ?.filter(
-        (other) =>
-          other.scope_local_id === symbol.scope_local_id &&
-          VALUE_KINDS.has(other.kind),
-      ).length ?? 0) === 1;
-
-  const typeOwner = (
-    file: string,
-    typeName: string,
-    scope: number,
-  ): Owner | undefined => {
-    const symbol = typeName.includes(".")
-      ? namespaceExport(file, typeName, scope)
-      : declaration(file, typeName, scope, "type");
+  const valueOf = (found: Declaration | undefined): Value | undefined => {
+    const symbol = found && names.onlyDeclaration(found);
     if (symbol === undefined) return undefined;
-    return symbol.kind === "class" || symbol.kind === "interface"
-      ? classMembers.ownerOf(symbol.file_path, symbol.id)
-      : symbol.kind === "const" || symbol.kind === "function"
-        ? classMembers.ownerNamed(
-            symbol.file_path,
-            symbol.name,
-            symbol.scope_local_id,
-          )
-        : undefined;
+    const { id, file_path, name, kind, scope_local_id } = symbol;
+    if (kind === "class") {
+      const owner = classMembers.ownerOf(file_path, id);
+      return owner && { kind: "class", owner };
+    }
+    const typed = classMembers.typedSymbol(file_path, id);
+    if (kind === "function") {
+      return {
+        kind: "function",
+        symbol: typed ?? { id, file_path, scope_local_id, value_type: null },
+      };
+    }
+    if (!VARIABLE_KINDS.has(kind)) return undefined;
+    if (typed) return typeOf(typed);
+    const owner = classMembers.ownerNamed(file_path, name, scope_local_id);
+    return owner && { kind: "class", owner };
   };
 
-  const classNamed = (
-    file: string,
-    name: string,
-    scope: number,
-  ): Owner | undefined => {
-    const symbol = declaration(file, name, scope, "value");
-    return symbol?.kind === "class" && isOnlyDeclaration(symbol)
-      ? classMembers.ownerOf(symbol.file_path, symbol.id)
+  const instanceOf = (site: Site, typeName: string): Value | undefined => {
+    const symbol = names.declaration(site, typeName, "type");
+    if (symbol === undefined) return undefined;
+    const { id, file_path, name, kind, scope_local_id } = symbol;
+    if (kind === "type") {
+      const alias = classMembers.typedSymbol(file_path, id);
+      return alias && typeOf(alias);
+    }
+    const owner =
+      kind === "class" || kind === "interface"
+        ? classMembers.ownerOf(file_path, id)
+        : classMembers.ownerNamed(file_path, name, scope_local_id);
+    return owner && { kind: "instance", owner };
+  };
+
+  const areConstructors = (site: Site, typeNames: readonly string[]): boolean =>
+    typeNames.every((typeName) => {
+      const symbol = names.declaration(site, typeName, "type");
+      const typed =
+        symbol && classMembers.typedSymbol(symbol.file_path, symbol.id);
+      const type = typed && writtenType(typed);
+      if (!type || !isValuePath(type) || beingFollowed.has(typed.id))
+        return false;
+      const [root] = type;
+      if (typeof root === "string" || !("constructs" in root)) return false;
+      beingFollowed.add(typed.id);
+      const { file_path, scope_local_id } = typed;
+      const isConstructor = areConstructors(
+        { file_path, scope: scope_local_id },
+        root.constructs,
+      );
+      beingFollowed.delete(typed.id);
+      return isConstructor;
+    });
+
+  const rootOf = (root: ValueRoot, site: Site): Value | undefined => {
+    if (root === "this") return site.self;
+    if (typeof root === "string") {
+      return (
+        moduleAt(names.importedModule(site, root)) ??
+        valueOf(names.declaration(site, root, "value"))
+      );
+    }
+    if ("type" in root) return evaluate(root.type, site);
+    if ("import" in root) {
+      return moduleAt(names.loadedModule(site.file_path, root.import));
+    }
+    if ("this" in root) {
+      return {
+        kind: root.isStatic ? "class" : "instance",
+        owner: { file_path: site.file_path, class_scope_id: root.this },
+      };
+    }
+    return "argument" in root && areConstructors(site, root.argument)
+      ? site.argument?.()
       : undefined;
   };
 
-  const instance = (owner: Owner | undefined): Receiver | undefined =>
-    owner && { owner, isStatic: false };
-
-  const namedReceiver = (
-    file: string,
+  const memberOf = (
+    value: Extract<Value, { owner: Owner }>,
     name: string,
-    scope: number,
-  ): Receiver | undefined => {
-    const created = CREATED.exec(name)?.[1];
-    if (created !== undefined)
-      return instance(classNamed(file, created, scope));
-    if (name.includes("(")) return undefined;
-    const symbol = declaration(file, name, scope, "value");
-    if (symbol === undefined || !isOnlyDeclaration(symbol)) return undefined;
-    if (symbol.kind === "class") {
-      const owner = classMembers.ownerOf(symbol.file_path, symbol.id);
-      return owner && { owner, isStatic: true };
-    }
-    const typed = classMembers.typedSymbol(symbol.file_path, symbol.id);
-    return typed?.type_name == null
-      ? undefined
-      : instance(
-          typeOwner(typed.file_path, typed.type_name, typed.scope_local_id),
+    isPrivate: boolean,
+  ): Member | undefined => {
+    const lookup = value.onlyInherited
+      ? classMembers.findAbove
+      : classMembers.find;
+    const isStatic = value.kind === "class";
+    return lookup(value.owner, { name, isPrivate, isStatic });
+  };
+
+  const propertyOf = (value: Value, name: string): Value | undefined => {
+    switch (value.kind) {
+      case "instance":
+      case "class": {
+        const isPrivate = name.startsWith("#");
+        const member = memberOf(
+          value,
+          isPrivate ? name.slice(1) : name,
+          isPrivate,
         );
+        if (member === undefined) return undefined;
+        const self: Value = { kind: value.kind, owner: value.owner };
+        return member.kind === "method"
+          ? { kind: "function", symbol: member, self }
+          : typeOf(member, { self });
+      }
+      case "module": {
+        return valueOf(names.exportOf(value.file_path, name));
+      }
+      case "object": {
+        const type = ownProperty(value.properties, name);
+        return type === undefined ? undefined : evaluate(type, value.site);
+      }
+      default: {
+        return undefined;
+      }
+    }
+  };
+
+  const hasOwnThen = (value: Value): boolean => {
+    if (value.kind === "object") {
+      return ownProperty(value.properties, "then") !== undefined;
+    }
+    return (
+      (value.kind === "instance" || value.kind === "class") &&
+      memberOf(value, "then", false) !== undefined
+    );
   };
 
   const follow = (
-    call: MemberCall,
-    scopeOf: () => number,
-  ): Member | undefined => {
-    const [root, ...names] = call.callee_name.split(".");
-    if (root === undefined || names.length === 0) return undefined;
-    const nameOf = (index: number, isStatic: boolean) => ({
-      name: names[index]!,
-      isStatic,
-      isPrivate:
-        index === names.length - 1 &&
-        isPrivateName(names[index]!, call.column_start, call.column_end),
-    });
-
-    let receiver: Receiver | undefined;
-    let next = 0;
-    if (root === "this" || root === "super") {
-      if (call.this_class_scope_id === null) return undefined;
-      receiver = {
-        owner: {
-          file_path: call.file_path,
-          class_scope_id: call.this_class_scope_id,
-        },
-        isStatic: call.this_is_static === 1,
-      };
-    } else {
-      receiver = namedReceiver(call.file_path, root, scopeOf());
+    value: Value,
+    step: ValueStep,
+    site: Site,
+  ): Value | undefined => {
+    if (step === "await") {
+      if (value.kind === "promise") return value.settled;
+      return hasOwnThen(value) ? undefined : value;
     }
-
-    while (receiver !== undefined) {
-      const isLast: boolean = next === names.length - 1;
-      const { owner, isStatic }: Receiver = receiver;
-      const lookup =
-        root === "super" && next === 0
-          ? classMembers.findAbove
-          : classMembers.find;
-      const wanted = nameOf(next, isStatic);
-      const member: Member | undefined = lookup(owner, wanted);
-      if (isLast) return member;
-      const hidden: Member | undefined = lookup(owner, {
-        ...wanted,
-        isPrivate: true,
-      });
-      // Only the last name keeps its `#` in the index.
-      const link = member ?? hidden;
-      if (link === undefined || link.type_name === null) return undefined;
-      if (member && hidden && member.type_name !== hidden.type_name) {
-        return undefined;
-      }
-      receiver = instance(
-        typeOwner(link.file_path, link.type_name, link.scope_local_id),
-      );
-      next += 1;
+    if (step === "promise") {
+      return value.kind === "promise"
+        ? value
+        : { kind: "promise", settled: value };
     }
-    return undefined;
+    if (step === "new") {
+      return value.kind === "class"
+        ? { ...value, kind: "instance" }
+        : undefined;
+    }
+    if (isProperty(step)) return propertyOf(value, step.slice(1));
+    const [argument] = step;
+    return value.kind === "function"
+      ? typeOf(value.symbol, {
+          self: value.self,
+          argument: () =>
+            argument === undefined ? undefined : evaluate(argument, site),
+        })
+      : undefined;
+  };
+
+  const evaluate = (type: ValueType, site: Site): Value | undefined => {
+    if (typeof type === "string") return instanceOf(site, type);
+    if (!isValuePath(type)) return { kind: "object", properties: type, site };
+    const [root, ...steps] = type;
+    let value = rootOf(root, site);
+    for (const step of steps) {
+      if (value === undefined) return undefined;
+      value = follow(value, step, site);
+    }
+    return value;
+  };
+
+  const receiverOf = (call: MemberCall, scope: number): Value | undefined => {
+    const site: Site = { file_path: call.file_path, scope };
+    const written = parseValueType(call.receiver_type);
+    if (written !== undefined) return evaluate(written, site);
+    const [root = "", ...properties] = call.callee_name.split(".").slice(0, -1);
+    const self: Value | undefined =
+      call.this_class_scope_id === null
+        ? undefined
+        : {
+            kind: call.this_is_static === 1 ? "class" : "instance",
+            owner: {
+              file_path: call.file_path,
+              class_scope_id: call.this_class_scope_id,
+            },
+            ...(root === "super" && { onlyInherited: true }),
+          };
+    const path: ValuePath = [
+      root === "super" ? "this" : root,
+      ...properties.map((name): ValueStep => `.${name}`),
+    ];
+    return evaluate(path, { ...site, self });
+  };
+
+  const functionIn = (
+    receiver: Value,
+    name: string,
+    isPrivate: boolean,
+  ): MemberTarget | undefined => {
+    if (receiver.kind === "instance" || receiver.kind === "class") {
+      return memberOf(receiver, name, isPrivate);
+    }
+    if (receiver.kind === "module")
+      return names.exportOf(receiver.file_path, name);
+    const value = propertyOf(receiver, name);
+    if (value?.kind === "function") return value.symbol;
+    return value?.kind === "class" && value.owner.id !== undefined
+      ? { id: value.owner.id, file_path: value.owner.file_path }
+      : undefined;
   };
 
   return {
-    resolve(call, scopeOf) {
-      reading = used.get(call.file_path) ?? new Set();
-      const member = follow(call, scopeOf);
-      if (reading.size > 0) used.set(call.file_path, reading);
-      return member;
-    },
-    usedFiles: () => used,
+    resolve: (call, scope) =>
+      names.readFor(call.file_path, () => {
+        const receiver = receiverOf(call, scope);
+        const name = call.callee_name.slice(
+          call.callee_name.lastIndexOf(".") + 1,
+        );
+        return (
+          receiver &&
+          functionIn(
+            receiver,
+            name,
+            isPrivateName(name, call.column_start, call.column_end),
+          )
+        );
+      }),
+    loadedExport: (variable) =>
+      names.readFor(variable.file_path, () => {
+        const { id, file_path, kind } = variable;
+        if (!VARIABLE_KINDS.has(kind) || !names.onlyDeclaration(variable)) {
+          return undefined;
+        }
+        const typed = classMembers.typedSymbol(file_path, id);
+        const type = typed && writtenType(typed);
+        if (!type || !isValuePath(type) || type.length !== 2) return undefined;
+        const [root, step] = type;
+        if (typeof root === "string" || !("import" in root)) return undefined;
+        const module = names.loadedModule(file_path, root.import);
+        return module !== undefined && isProperty(step!)
+          ? names.exportOf(module, step.slice(1))
+          : undefined;
+      }),
+    usedFiles: names.usedFiles,
   };
 }

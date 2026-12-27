@@ -65,7 +65,7 @@ function messagesOfQuery(root: string, recipe: string): string[] {
 }
 
 it("shows the messages of query in every format", async () => {
-  const root = project(gatesOn(DEAD_CODE));
+  const root = project(gatesOn(DEAD_CODE, { include: ["**/*.{ts,js,json}"] }));
   run(root, "--full");
   const [ofExports, ofFunctions] = DEAD_CODE.map((id) =>
     messagesOfQuery(root, id),
@@ -135,6 +135,7 @@ const PARAMS: Record<string, Record<string, string>> = {
     name: "price",
     file_path: "packages/lib/src/index.ts",
   },
+  "find-text": { text: "price" },
   "importers-of-file": { target: "packages/web/shop.ts" },
   "migrate-deprecated": { symbol: "price", replacement: "cost" },
   "migrate-import-source": { old_source: "@acme/lib", new_source: "lib" },

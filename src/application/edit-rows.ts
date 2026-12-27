@@ -2,6 +2,7 @@ import type { CodemapDatabase } from "../db";
 import { hashContent } from "../hash";
 import { readUtf8WithinProjectRoot } from "../path-containment";
 import { getProjectRoot } from "../runtime";
+import { readScriptCode, scriptPartKind } from "../script-parts";
 import { getQueryRecipeCatalogEntry } from "./query-recipes";
 import type { LoadedRecipe } from "./recipes-loader";
 import { childNodes, isAstNode, parseSource } from "./rename-source";
@@ -435,7 +436,11 @@ function findImportSources(
   text: string,
 ): Map<string, SourcePlace[]> {
   const places = new Map<string, SourcePlace[]>();
-  const source = parseSource(filePath, text);
+  const kind = scriptPartKind(filePath);
+  const script = kind && readScriptCode(kind, text);
+  const source = script
+    ? parseSource(`script.${script.lang}`, script.code)
+    : parseSource(filePath, text);
   if (!source || !isAstNode(source.program)) return places;
   const add = (statement: AstNode, name: unknown) => {
     if (!isAstNode(name) || typeof name.value !== "string") return;

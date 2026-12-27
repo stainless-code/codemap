@@ -106,20 +106,6 @@ describe("CLI parity e2e — fixtures/minimal", () => {
     });
   });
 
-  it("symbols returns the same JSON as codemap://symbols/{name}", async () => {
-    const r = await runCli(["symbols", "usePermissions", "--compact"], {
-      env: { CODEMAP_ROOT: minimalRoot },
-    });
-    expect(r.exitCode).toBe(0);
-    initCodemap(resolveCodemapConfig(minimalRoot, undefined));
-    const fromCli = JSON.parse(r.out) as { matches: unknown[] };
-    const fromResource = JSON.parse(
-      readResource("codemap://symbols/usePermissions")!.text,
-    ) as { matches: unknown[] };
-    expect(fromCli).toEqual(fromResource);
-    expect(fromCli.matches.length).toBeGreaterThan(0);
-  });
-
   it("schema returns the same JSON as codemap://schema", async () => {
     const r = await runCli(["schema", "--compact"], {
       env: { CODEMAP_ROOT: minimalRoot },
@@ -169,20 +155,6 @@ describe("CLI parity e2e — fixtures/minimal", () => {
     expect(Array.isArray(payload.rows)).toBe(true);
   });
 
-  it("node returns center + neighborhood on success", async () => {
-    const r = await runCli(["node", "usePermissions", "--compact"], {
-      env: { CODEMAP_ROOT: minimalRoot },
-    });
-    expect(r.exitCode).toBe(0);
-    expect(r.err).toBe("");
-    const payload = JSON.parse(r.out) as {
-      center: { matches: unknown[] };
-      neighborhood: unknown[];
-    };
-    expect(payload.center.matches.length).toBeGreaterThan(0);
-    expect(Array.isArray(payload.neighborhood)).toBe(true);
-  });
-
   it("returns a marked partial snippet for an oversized function", async () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-large-snippet-"));
     try {
@@ -192,10 +164,9 @@ describe("CLI parity e2e — fixtures/minimal", () => {
       );
       const env = { CODEMAP_ROOT: root };
       expect((await runCli(["--full"], { env })).exitCode).toBe(0);
-      const result = await runCli(
-        ["node", "enormous", "--include-snippets", "--compact"],
-        { env },
-      );
+      const result = await runCli(["explore", "enormous", "--compact"], {
+        env,
+      });
       expect(result.exitCode).toBe(0);
       const payload = JSON.parse(result.out) as {
         truncated: boolean;
@@ -240,20 +211,13 @@ describe("CLI parity e2e — partial index guard", () => {
     );
   }, 180_000);
 
-  it.each([
-    ["file", anchor],
-    ["symbols", "deeplyNested"],
-  ])(
-    "%s refuses a partial index with automatic indexing off",
-    async (verb, arg) => {
-      const r = await runCli([verb, arg, "--compact"], {
-        env: { CODEMAP_ROOT: partialRoot },
-      });
-      expect(r.exitCode).toBe(1);
-      const payload = JSON.parse(r.out) as { error: string };
-      expect(payload.error).toMatch(/partial/i);
-      expect(payload.error).toContain("codemap --full");
-    },
-    120_000,
-  );
+  it("file refuses a partial index with automatic indexing off", async () => {
+    const r = await runCli(["file", anchor, "--compact"], {
+      env: { CODEMAP_ROOT: partialRoot },
+    });
+    expect(r.exitCode).toBe(1);
+    const payload = JSON.parse(r.out) as { error: string };
+    expect(payload.error).toMatch(/partial/i);
+    expect(payload.error).toContain("codemap --full");
+  }, 120_000);
 });

@@ -38,7 +38,7 @@ params:
 actions:
   - type: review-duplicate-bodies
     auto_fixable: false
-    description: "These function bodies have the same structure; names and literal values may differ. Compare them with `codemap snippet`."
+    description: "These function bodies have the same structure; names and literal values may differ. Compare them with `codemap show <name> --source`."
 ---
 
 Functions whose bodies have the same structure, grouped, most repeated lines first; 20 groups by default.
@@ -52,4 +52,4 @@ codemap query --recipe duplicates --params min_body_lines=2
 codemap query --recipe duplicates --params include_tests=true
 ```
 
-Unrelated functions can share a group when their control flow has the same shape, and so can a sync and an async function with the same body; `codemap snippet` shows the source. The groups with the most repeated lines come first (the lines of all copies but one). Results cap at `group_limit` groups (default 20) and 10 places per group; `duplicate_count` is the real number of places, and `group_limit=-1` lists all of them. If groups are cut, a message names the total. A gate, `--summary` and `--group-by` count groups, not places. Tests are left out unless `include_tests=true`.
+Unrelated functions can share a group when their control flow has the same shape, and so can a sync and an async function with the same body; `codemap show <name> --source` shows the code. The groups with the most repeated lines come first (the lines of all copies but one). Results cap at `group_limit` groups (default 20) and 10 places per group; `duplicate_count` is the real number of places, and `group_limit=-1` lists all of them. If groups are cut, a message names the total. A gate, `--summary` and `--group-by` count groups, not places. Tests are left out unless `include_tests=true`.

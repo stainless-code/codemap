@@ -1,5 +1,6 @@
 import { formatCount } from "../format-count";
 import type { EnclosingSymbol } from "./enclosing-symbols";
+import { count, namePaths } from "./name-paths";
 import type {
   SearchCount,
   SearchHit,
@@ -13,8 +14,6 @@ const SECTION_NAMES = {
   tests: "tests",
   other: "other files",
 } as const;
-
-const PATHS_NAMED = 3;
 
 export interface SearchStyle {
   path(text: string): string;
@@ -70,10 +69,6 @@ const FUNCTION_KINDS = new Set(["function", "getter", "method", "setter"]);
 const isInFunction = ({ section, symbol }: SearchHit): boolean =>
   section === "code" && symbol !== null && FUNCTION_KINDS.has(symbol.kind);
 
-function count(amount: number, one: string): string {
-  return `${formatCount(amount)} ${one}${amount === 1 ? "" : "s"}`;
-}
-
 const linesInFiles = ({ lines, files }: SearchCount): string =>
   `${count(lines, "line")} in ${count(files, "file")}`;
 
@@ -125,6 +120,18 @@ function describeOthers(sections: readonly SearchSectionCount[]): string[] {
   return [`Lines elsewhere: ${others.join(", ")}.`];
 }
 
+export function describeGaps(result: SearchResult): string[] {
+  const { unparsed } = result;
+  return [
+    ...describeLeftOut(result),
+    ...(unparsed.length > 0
+      ? [
+          `Functions are unknown in ${count(unparsed.length, "file")} with a syntax error (${namePaths(unparsed)}).`,
+        ]
+      : []),
+  ].map((gap) => (gap.endsWith(".") ? gap : `${gap}.`));
+}
+
 function describeLeftOut(result: SearchResult): string[] {
   const { left_out, sections, languages_without_functions } = result;
   const languages = languages_without_functions.join(", ");
@@ -161,12 +168,6 @@ function describeLeftOut(result: SearchResult): string[] {
       `${where} in generated files: ${namePaths(left_out.generated)}`,
     notSearched.length > 0 && `Not searched: ${notSearched.join(", ")}.`,
   ].filter((line): line is string => Boolean(line));
-}
-
-function namePaths(paths: readonly string[]): string {
-  const more = paths.length - PATHS_NAMED;
-  const named = paths.slice(0, PATHS_NAMED).join(", ");
-  return more > 0 ? `${named} and ${more} more` : named;
 }
 
 function formatHits(

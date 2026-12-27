@@ -37,7 +37,7 @@ params:
 actions:
   - type: review-clone-span
     auto_fixable: false
-    description: "The same run of tokens stands in every place of the group. Compare them with `codemap snippet`."
+    description: "The same run of tokens stands in every place of the group. Compare them."
 ---
 
 Copy-pasted token spans grouped across files, so duplicated blocks surface even when they sit inside different larger functions.

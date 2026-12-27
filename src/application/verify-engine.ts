@@ -7,10 +7,12 @@ import {
 } from "./decision-surface";
 import type { DecisionSurfaceDocument } from "./decision-surface";
 import { hydrateEditRows } from "./edit-rows";
+import { findHitsOfRecipe, withHits } from "./hits-table";
 import { withQueryRows } from "./index-engine";
 import type { QueryBindValue } from "./query-engine";
 import { getQueryRecipeParams } from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
+import type { RecipeParam } from "./recipes-loader";
 import { isRowIdentity } from "./row-identity";
 
 /**
@@ -331,7 +333,11 @@ function isValidSurfaceRow(row: unknown): boolean {
 }
 
 export type ResolvedSurfaceBinds =
-  | { ok: true; values: QueryBindValue[] }
+  | {
+      ok: true;
+      params?: readonly RecipeParam[];
+      values: QueryBindValue[];
+    }
   | { ok: false; error: string };
 
 function readRecordedParamOrder(surface: DecisionSurfaceDocument): unknown {
@@ -413,7 +419,7 @@ export function resolveSurfaceBinds(
       error: `codemap verify: the surface's params do not match recipe "${recipeId}": ${resolved.error}`,
     };
   }
-  return { ok: true, values: resolved.values };
+  return { ok: true, params: ordered, values: resolved.values };
 }
 
 export const VERIFY_SIGNAL_ID = /^sig_[0-9a-f]{32}$/;
@@ -484,13 +490,13 @@ export type VerifySurfaceResult =
   | { ok: true; report: VerifyReport }
   | { ok: false; error: string };
 
-export function verifySurface(opts: {
+export async function verifySurface(opts: {
   surface: DecisionSurfaceDocument;
   cited: readonly CitedSignal[];
   commit: string;
   label: string;
-}): VerifySurfaceResult {
-  const rerun = rerunSurfaceRows({
+}): Promise<VerifySurfaceResult> {
+  const rerun = await rerunSurfaceRows({
     surface: opts.surface,
     commit: opts.commit,
   });
@@ -517,17 +523,20 @@ export type RerunSurfaceRowsResult =
     }
   | { ok: false; error: string };
 
-export function rerunSurfaceRows(opts: {
+export async function rerunSurfaceRows(opts: {
   surface: DecisionSurfaceDocument;
   commit: string;
-}): RerunSurfaceRowsResult {
+}): Promise<RerunSurfaceRowsResult> {
   const binds = resolveSurfaceBinds(opts.surface);
   if (!binds.ok) return binds;
   try {
-    const doc = withQueryRows(
-      opts.surface.recipe.sql,
-      binds.values,
-      (rows, db) =>
+    const hits = await findHitsOfRecipe({
+      sql: opts.surface.recipe.sql,
+      params: binds.params,
+      bindValues: binds.values,
+    });
+    const doc = withHits(hits, () =>
+      withQueryRows(opts.surface.recipe.sql, binds.values, (rows, db) =>
         buildDecisionSurface({
           recipeId: opts.surface.recipe.id,
           sql: opts.surface.recipe.sql,
@@ -540,6 +549,7 @@ export function rerunSurfaceRows(opts: {
           fileHashes: getAllFileHashes(db),
           index: readIndexRevision(db, opts.commit),
         }),
+      ),
     );
     const evidence = new Map<string, string[]>();
     for (const row of doc.rows) {

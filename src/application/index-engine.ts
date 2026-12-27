@@ -106,6 +106,7 @@ import type { StoredSymbols } from "./behavioral-persist";
 import {
   canHideNames,
   createBindingResolveScope,
+  filesAskingForNames,
   filesImportingNames,
   persistBindings,
   persistReExportChains,
@@ -139,6 +140,7 @@ import {
   expandHeritageResolveScope,
   withBarrels,
 } from "./heritage-resolver";
+import { readMeta } from "./index-coverage";
 import { reportIndexProgress } from "./index-lock";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
 import type { PhaseRecorder } from "./phase-recorder";
@@ -152,15 +154,10 @@ import { haveTestGlobalsChanged } from "./test-globals";
 import { findTrackedExceptions } from "./tracked-exceptions";
 import type { IndexRunStats, IndexTableStats } from "./types";
 
-export interface CommitArchive {
-  readonly repositoryTop: string;
-  readonly archiveTop: string;
-}
-
 export interface IndexContext {
   readonly config: ResolvedCodemapConfig;
   readonly resolver: ModuleResolver;
-  readonly archive?: CommitArchive | undefined;
+  readonly isExtractedCommit?: boolean | undefined;
 }
 
 export function runtimeIndexContext(): IndexContext {
@@ -320,15 +317,15 @@ const belowFolders = (names: ReadonlySet<string>): string[] =>
 
 export function collectFiles({
   config,
-  archive,
+  isExtractedCommit,
   bundled,
-  gitFiles = archive ? null : listGitFiles(config),
-}: Pick<IndexContext, "config" | "archive"> & {
+  gitFiles = isExtractedCommit ? null : listGitFiles(config),
+}: Pick<IndexContext, "config" | "isExtractedCommit"> & {
   bundled?: string[];
   gitFiles?: ReadonlySet<string> | null | undefined;
 }): string[] {
   const { root, include } = config;
-  const excluded = archive
+  const excluded = isExtractedCommit
     ? config.excludeTrackedDirNames
     : config.excludeDirNames;
   const patterns = isDefaultInclude(include) ? DEFAULT_INCLUDE_GLOBS : include;
@@ -563,6 +560,11 @@ function persistDynamicImports(
   return rows;
 }
 
+export interface TouchedFile {
+  path: string;
+  last_modified: number;
+}
+
 export interface ChangedFiles {
   changed: string[];
   deleted: string[];
@@ -572,6 +574,14 @@ export interface ChangedFiles {
   readonly existingHashes: Map<string, string>;
   leftOut?: string[];
   unreadable?: UnreadableFile[];
+  touched?: TouchedFile[];
+}
+
+const META_PROJECT_ROOT = "project_root";
+
+export function isMovedIndex(db: CodemapDatabase, root: string): boolean {
+  const indexedRoot = readMeta(db, META_PROJECT_ROOT);
+  return indexedRoot !== undefined && indexedRoot !== root;
 }
 
 export function getChangedFiles(
@@ -579,7 +589,7 @@ export function getChangedFiles(
   config?: ResolvedCodemapConfig,
   tree?: GitTree,
   look?: IndexedFilesLook,
-  archive?: CommitArchive,
+  isExtractedCommit = false,
 ): ChangedFiles | null {
   const lastCommit = getMeta(db, "last_indexed_commit");
   if (lastCommit === undefined) return null;
@@ -591,10 +601,10 @@ export function getChangedFiles(
     let diffFiles: string[] = [];
     let snapshotPaths: Set<string> | undefined;
     const leftOut: string[] = [];
-    if (archive || lastCommit === "") {
-      if (!archive && getCurrentCommit(root) !== "") return null;
+    if (isExtractedCommit || lastCommit === "") {
+      if (!isExtractedCommit && getCurrentCommit(root) !== "") return null;
       snapshotPaths = new Set(
-        collectFiles({ config: resolved, archive, bundled: leftOut }),
+        collectFiles({ config: resolved, isExtractedCommit, bundled: leftOut }),
       );
     } else {
       tree ??= readGitTree(resolved);
@@ -682,6 +692,8 @@ export function getChangedFiles(
       snapshotPaths === undefined &&
       unwatched?.has(path) !== false &&
       statSafe(path) === null;
+    const isMoved = isMovedIndex(db, root);
+    const touchedAt = new Map<string, number>();
     for (const { path, last_modified, mtime } of look.files) {
       if (
         mtime === undefined ||
@@ -694,10 +706,12 @@ export function getChangedFiles(
       }
 
       deleted.delete(path);
-      if (checkCleanPaths && Math.floor(mtime) !== last_modified)
-        candidates.add(path);
+      const isTouched = Math.floor(mtime) !== last_modified;
+      if (isTouched) touchedAt.set(path, Math.floor(mtime));
+      if (isMoved || (checkCleanPaths && isTouched)) candidates.add(path);
     }
     const sourceCache: ChangedSourceCache = new Map();
+    const touched: TouchedFile[] = [];
 
     for (const f of candidates) {
       if (ignored.has(f)) continue;
@@ -724,6 +738,9 @@ export function getChangedFiles(
       if (existingHashes().get(f) !== hash) {
         changed.push(f);
         sourceCache.set(f, { source, hash });
+      } else {
+        const time = touchedAt.get(f);
+        if (time !== undefined) touched.push({ path: f, last_modified: time });
       }
     }
 
@@ -743,6 +760,7 @@ export function getChangedFiles(
       },
       leftOut,
       unreadable,
+      touched,
     };
   } catch {
     return null;
@@ -832,7 +850,8 @@ function refreshUnchangedModuleEdges(
   addedPaths: Set<string>,
   indexedPaths: Set<string>,
   leftOutAdded: ReadonlySet<string>,
-  { config, resolver, archive }: IndexContext,
+  isMoved: boolean,
+  { config, resolver }: IndexContext,
 ): string[] {
   const { root } = config;
   const changed = new Set<string>();
@@ -863,12 +882,12 @@ function refreshUnchangedModuleEdges(
     changedPackages.has(packageNameOfSpecifier(specifier));
   const resolveLocal = resolver.createLocalModuleResolver(isChangedPackage);
   const canLeadElsewhere = (file: string, specifier: string): boolean =>
-    archive !== undefined || isStylesheet(file) || isChangedPackage(specifier);
+    isMoved || isStylesheet(file) || isChangedPackage(specifier);
   for (const { candidates, update, resolve } of [
     {
       candidates: `SELECT id, file_path, source, resolved_path, kind FROM imports`,
       update: "UPDATE imports SET resolved_path = ? WHERE id = ?",
-      resolve: archive ? resolver.resolveModuleSpecifier : resolveLocal,
+      resolve: isMoved ? resolver.resolveModuleSpecifier : resolveLocal,
     },
     {
       candidates: `SELECT id, file_path, source_text AS source, resolved_path, 'import' AS kind FROM dynamic_imports
@@ -1301,6 +1320,7 @@ export async function indexFiles(
   } else {
     createSchema(db);
   }
+  const isMoved = !fullRebuild && isMovedIndex(db, root);
   const fts5WasEmpty = fullRebuild && fts5 && !quiet && countFts5Rows(db) === 0;
 
   const safeFilePaths = fullRebuild ? filePaths : [];
@@ -1517,7 +1537,7 @@ export async function indexFiles(
       phases?.enter("other");
       indexed += inserted.indexed;
       unreadable.push(...inserted.unreadable);
-      return fileSetChanged || context.archive
+      return fileSetChanged || isMoved
         ? refreshUnchangedModuleEdges(
             db,
             parsedPaths,
@@ -1525,6 +1545,7 @@ export async function indexFiles(
             addedPaths,
             indexedPaths,
             leftOutAdded,
+            isMoved,
             context,
           )
         : [];
@@ -1548,7 +1569,8 @@ export async function indexFiles(
     const seenByAll = [...comeOrGone, ...refreshedModulePaths];
     const seenByName = new Map<string, ReadonlySet<string>>();
     const seenByCalls: string[] = [];
-    for (const { path, names, movedNames, typesChanged } of changes) {
+    for (const change of changes) {
+      const { path, names, movedNames, newNames, typesChanged } = change;
       if (names === "all") {
         seenByAll.push(path);
         continue;
@@ -1556,6 +1578,9 @@ export async function indexFiles(
       seenByName.set(path, names);
       if (typesChanged || canHideNames(db, path, movedNames)) {
         seenByCalls.push(path);
+      } else if (newNames.size > 0) {
+        const modules = [...withBarrels(db, [path])];
+        seenByCalls.push(...filesAskingForNames(db, modules, newNames));
       }
     }
     const expand = (paths: readonly string[]): string[] =>
@@ -1598,7 +1623,7 @@ export async function indexFiles(
     .query<{ c: number }>("SELECT COUNT(*) as c FROM files")
     .get()!.c;
   setMeta(db, "file_count", String(fileCount));
-  setMeta(db, "project_root", root);
+  setMeta(db, META_PROJECT_ROOT, root);
 
   persistFileBarrelFlags(db, update?.parsed);
   persistPackages(

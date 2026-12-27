@@ -21,7 +21,7 @@ export type FoundNames = ReadonlyMap<string, FoundName>;
 
 const CODE = /\.[cm]?[jt]sx?$/;
 const NO_CONFIG =
-  /(?:\.(?:md|mdx|mdc|txt|lock)|^(?:package-lock|npm-shrinkwrap)\.json|^pnpm-(?:lock|workspace)\.yaml|^\.yarnrc\.yml)$/i;
+  /(?:\.(?:md|mdx|mdc|txt|lock|vue|svelte|astro)|^(?:package-lock|npm-shrinkwrap)\.json|^pnpm-(?:lock|workspace)\.yaml|^\.yarnrc\.yml)$/i;
 
 export function isConfigFile(
   path: string,

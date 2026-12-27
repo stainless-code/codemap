@@ -90,7 +90,8 @@ Output (JSON, all cases):
     "not_checked"?: {
       "same_name"?: [ {name, uses, more_uses?}, ... ],
       "passed_on"?: [ {name, first_use, uses}, ... ],
-      "creators"?: [ {name, file_path, line_start}, ... ] } }
+      "creators"?: [ {name, file_path, line_start}, ... ],
+      "in_components"?: [ {name, first_import, files}, ... ] } }
 
 "line_start" is where the match itself is defined. For the line of each call:
 codemap query --recipe find-call-sites --params callee=<name>
@@ -108,7 +109,8 @@ another class.
                           could hide one: the same name on unknown objects, a
                           function passed on without a call, a function or
                           class that creates an object with a function of the
-                          list. The note names files that codemap doesn't read.
+                          list, a .vue, .svelte, .astro or .mdx file that
+                          imports one. codemap reads no calls in these files.
 
 A scoped (partial) index covers only the files earlier scoped runs needed; the
 walk needs edges for the whole tree, so impact refuses and asks for a complete
@@ -310,7 +312,7 @@ export async function runImpactCmd(opts: ImpactOpts): Promise<void> {
             depth: opts.depth,
             limit: opts.limit,
             inPath,
-            readUnreadFilesNotice: () => missingCallsNotice(getProjectRoot()),
+            readUnreadFilesNotice: missingCallsNotice,
           });
         } finally {
           closeDb(db, { readonly: true });
@@ -366,7 +368,12 @@ function renderTerminal(result: ImpactResult, summaryOnly: boolean): void {
 }
 
 function renderNotChecked(notChecked: NotChecked): void {
-  const { same_name = [], passed_on = [], creators = [] } = notChecked;
+  const {
+    same_name = [],
+    passed_on = [],
+    creators = [],
+    in_components = [],
+  } = notChecked;
   console.log("# not_checked");
   for (const { name, uses, more_uses } of same_name) {
     console.log(
@@ -383,12 +390,19 @@ function renderNotChecked(notChecked: NotChecked): void {
       `  ${name} (${file_path}:${line_start}) creates an object with a function of the list: run impact for it`,
     );
   }
+  for (const { name, first_import, files } of in_components) {
+    console.log(
+      `  ${name}: imported by ${files} files whose calls codemap doesn't read, first in ${first_import}`,
+    );
+  }
   const {
     more_same_name = 0,
     more_passed_on = 0,
     more_creators = 0,
+    more_in_components = 0,
   } = notChecked;
-  const more = more_same_name + more_passed_on + more_creators;
+  const more =
+    more_same_name + more_passed_on + more_creators + more_in_components;
   if (more > 0) console.log(`  and ${more} more`);
 }
 

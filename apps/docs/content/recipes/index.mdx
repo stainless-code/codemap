@@ -210,7 +210,7 @@ codemap query --json --recipe find-references --params name=usePermissions
 # stderr: Index coverage: partial — 3 of 5210 files indexed (scoped to usePermissions).
 ```
 
-`codemap affected`, and `unused-imports` with `in_file`, do the same with the files around the paths you pass. Add `--ephemeral` to get the answer without writing an index to disk. `codemap show <name>` and `codemap snippet <name>` also index only the files that contain the name.
+`codemap affected`, and `unused-imports` with `in_file`, do the same with the files around the paths you pass. Add `--ephemeral` to get the answer without writing an index to disk. `codemap show <name>` also indexes only the files that contain the name.
 
 The next name adds its files to the same index. The first recipe that needs the whole repo builds the full index. The other symbol recipes always do, because they follow imports or walk a graph, and so do your project recipes by name and every recipe that reads Git churn. Codemap also builds the full index for the name `default`, for names that are not plain identifiers, and in larger repos for a name that more than a quarter of the files mention.
 
@@ -221,6 +221,7 @@ The next name adds its files to the same index. The first recipe that needs the 
 | `find-symbol-references`   | Binding-resolved references to a definition (name + defining file)      |
 | `find-references`          | Every identifier use matching a name; `writes_only=true` lists only the writes |
 | `find-call-sites`          | Parse-resolved call sites of a named function (AST provenance only)     |
+| `find-text`                | Every line with a text, in all files, with the function around it; `outside` leaves out a folder |
 | `find-export-sites`        | Exports and re-exports of a name, and where each re-export ends |
 | `find-import-sites`        | Import sites of a named binding, optionally from one module |
 | `find-jsx-usages`          | JSX element rows for a component / tag name                             |

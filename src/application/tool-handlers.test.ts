@@ -32,9 +32,8 @@ import {
 } from "./index-coverage";
 import { _resetRecipesCacheForTests } from "./query-recipes";
 import {
-  applyRowsArgsSchema,
+  applyArgsSchema,
   handleApply,
-  handleApplyRows,
   handleContext,
   handleImpact,
   handleIngestCoverage,
@@ -42,7 +41,6 @@ import {
   withPreparedQuery,
   handleQueryRecipe,
   handleShow,
-  handleSnippet,
 } from "./tool-handlers";
 
 installCodemapTestTeardown();
@@ -73,7 +71,7 @@ afterEach(() => {
 });
 
 describe("handleQuery baseline", () => {
-  it("diffs against a saved baseline", () => {
+  it("diffs against a saved baseline", async () => {
     const db = openDb();
     try {
       upsertQueryBaseline(db, {
@@ -88,7 +86,7 @@ describe("handleQuery baseline", () => {
     } finally {
       closeDb(db);
     }
-    const result = handleQuery(
+    const result = await handleQuery(
       {
         sql: "SELECT name FROM symbols",
         baseline: "pre",
@@ -105,8 +103,8 @@ describe("handleQuery baseline", () => {
     });
   });
 
-  it("rejects baseline + format=sarif", () => {
-    const result = handleQuery(
+  it("rejects baseline + format=sarif", async () => {
+    const result = await handleQuery(
       { sql: "SELECT 1", baseline: "pre", format: "sarif" },
       projectRoot,
     );
@@ -116,8 +114,8 @@ describe("handleQuery baseline", () => {
     });
   });
 
-  it("format=codeclimate returns GitLab-shaped JSON array", () => {
-    const result = handleQuery(
+  it("format=codeclimate returns GitLab-shaped JSON array", async () => {
+    const result = await handleQuery(
       {
         sql: "SELECT file_path, line_start, name FROM symbols",
         format: "codeclimate",
@@ -135,8 +133,8 @@ describe("handleQuery baseline", () => {
     });
   });
 
-  it("format=badge returns markdown summary", () => {
-    const result = handleQuery(
+  it("format=badge returns markdown summary", async () => {
+    const result = await handleQuery(
       {
         sql: "SELECT file_path, line_start, name FROM symbols",
         format: "badge",
@@ -151,8 +149,8 @@ describe("handleQuery baseline", () => {
     });
   });
 
-  it("format=badge badge_style=json returns a shields.io badge", () => {
-    const result = handleQuery(
+  it("format=badge badge_style=json returns a shields.io badge", async () => {
+    const result = await handleQuery(
       {
         sql: "SELECT file_path, line_start, name FROM symbols",
         format: "badge",
@@ -170,8 +168,8 @@ describe("handleQuery baseline", () => {
     });
   });
 
-  it("rejects badge_style without format=badge", () => {
-    const result = handleQuery(
+  it("rejects badge_style without format=badge", async () => {
+    const result = await handleQuery(
       { sql: "SELECT 1", format: "sarif", badge_style: "json" },
       projectRoot,
     );
@@ -183,8 +181,8 @@ describe("handleQuery baseline", () => {
     });
   });
 
-  it("rejects badge_style=json when format is omitted", () => {
-    const result = handleQuery(
+  it("rejects badge_style=json when format is omitted", async () => {
+    const result = await handleQuery(
       { sql: "SELECT 1", badge_style: "json" },
       projectRoot,
     );
@@ -196,8 +194,8 @@ describe("handleQuery baseline", () => {
     });
   });
 
-  it("rejects format=codeclimate + summary", () => {
-    const result = handleQuery(
+  it("rejects format=codeclimate + summary", async () => {
+    const result = await handleQuery(
       {
         sql: "SELECT file_path FROM symbols",
         format: "codeclimate",
@@ -211,8 +209,8 @@ describe("handleQuery baseline", () => {
     });
   });
 
-  it("rejects format=badge + group_by", () => {
-    const result = handleQuery(
+  it("rejects format=badge + group_by", async () => {
+    const result = await handleQuery(
       {
         sql: "SELECT file_path FROM symbols",
         format: "badge",
@@ -226,8 +224,8 @@ describe("handleQuery baseline", () => {
     });
   });
 
-  it("rejects baseline + format=codeclimate", () => {
-    const result = handleQuery(
+  it("rejects baseline + format=codeclimate", async () => {
+    const result = await handleQuery(
       { sql: "SELECT 1", baseline: "pre", format: "codeclimate" },
       projectRoot,
     );
@@ -239,8 +237,8 @@ describe("handleQuery baseline", () => {
     });
   });
 
-  it("rejects baseline + format=badge", () => {
-    const result = handleQuery(
+  it("rejects baseline + format=badge", async () => {
+    const result = await handleQuery(
       { sql: "SELECT 1", baseline: "pre", format: "badge" },
       projectRoot,
     );
@@ -250,8 +248,8 @@ describe("handleQuery baseline", () => {
     });
   });
 
-  it("rejects format=codeclimate + group_by", () => {
-    const result = handleQuery(
+  it("rejects format=codeclimate + group_by", async () => {
+    const result = await handleQuery(
       {
         sql: "SELECT file_path FROM symbols",
         format: "codeclimate",
@@ -265,10 +263,10 @@ describe("handleQuery baseline", () => {
     });
   });
 
-  it("emits stderr warning for aggregate rows with format=codeclimate", () => {
+  it("emits stderr warning for aggregate rows with format=codeclimate", async () => {
     const stderr = spyOn(console, "error").mockImplementation(() => {});
     try {
-      const result = handleQuery(
+      const result = await handleQuery(
         {
           sql: "SELECT COUNT(*) AS count FROM symbols",
           format: "codeclimate",
@@ -284,8 +282,8 @@ describe("handleQuery baseline", () => {
     }
   });
 
-  it("handleQueryRecipe format=codeclimate uses recipe check_name", () => {
-    const result = handleQueryRecipe(
+  it("handleQueryRecipe format=codeclimate uses recipe check_name", async () => {
+    const result = await handleQueryRecipe(
       { recipe: "fan-in", format: "codeclimate" },
       projectRoot,
     );
@@ -297,8 +295,8 @@ describe("handleQuery baseline", () => {
     }
   });
 
-  it("rejects baseline + group_by", () => {
-    const result = handleQuery(
+  it("rejects baseline + group_by", async () => {
+    const result = await handleQuery(
       { sql: "SELECT 1", baseline: "pre", group_by: "directory" },
       projectRoot,
     );
@@ -308,8 +306,8 @@ describe("handleQuery baseline", () => {
     });
   });
 
-  it("returns 404 for missing baseline", () => {
-    const result = handleQuery(
+  it("returns 404 for missing baseline", async () => {
+    const result = await handleQuery(
       { sql: "SELECT 1", baseline: "missing-baseline" },
       projectRoot,
     );
@@ -320,7 +318,7 @@ describe("handleQuery baseline", () => {
     });
   });
 
-  it("returns 400 for corrupt baseline rows_json", () => {
+  it("returns 400 for corrupt baseline rows_json", async () => {
     const db = openDb();
     try {
       upsertQueryBaseline(db, {
@@ -335,7 +333,7 @@ describe("handleQuery baseline", () => {
     } finally {
       closeDb(db);
     }
-    const result = handleQuery(
+    const result = await handleQuery(
       { sql: "SELECT 1", baseline: "bad" },
       projectRoot,
     );
@@ -353,7 +351,7 @@ describe("handleQueryRecipe baseline", () => {
     _resetRecipesCacheForTests();
   });
 
-  it("diffs recipe rows with the actions next to added", () => {
+  it("diffs recipe rows with the actions next to added", async () => {
     const db = openDb();
     try {
       upsertQueryBaseline(db, {
@@ -368,7 +366,7 @@ describe("handleQueryRecipe baseline", () => {
     } finally {
       closeDb(db);
     }
-    const result = handleQueryRecipe(
+    const result = await handleQueryRecipe(
       {
         recipe: "symbols-by-kind",
         params: { kind: "function", name_pattern: "%Query%" },
@@ -389,8 +387,8 @@ describe("handleQueryRecipe baseline", () => {
     ]);
   });
 
-  it("returns 404 for missing baseline", () => {
-    const result = handleQueryRecipe(
+  it("returns 404 for missing baseline", async () => {
+    const result = await handleQueryRecipe(
       {
         recipe: "symbols-by-kind",
         params: { kind: "function", name_pattern: "%Query%" },
@@ -405,8 +403,8 @@ describe("handleQueryRecipe baseline", () => {
     });
   });
 
-  it("rejects baseline + group_by", () => {
-    const result = handleQueryRecipe(
+  it("rejects baseline + group_by", async () => {
+    const result = await handleQueryRecipe(
       {
         recipe: "symbols-by-kind",
         baseline: "funcs",
@@ -564,8 +562,8 @@ describe("handleQueryRecipe params", () => {
     _resetRecipesCacheForTests();
   });
 
-  it("binds nested params object for query_recipe", () => {
-    const result = handleQueryRecipe(
+  it("binds nested params object for query_recipe", async () => {
+    const result = await handleQueryRecipe(
       {
         recipe: "symbols-by-kind",
         params: { kind: "function", name_pattern: "%Query%" },
@@ -595,8 +593,8 @@ describe("handleQueryRecipe params", () => {
     }
   });
 
-  it("returns validation error for missing required params", () => {
-    const result = handleQueryRecipe(
+  it("returns validation error for missing required params", async () => {
+    const result = await handleQueryRecipe(
       {
         recipe: "symbols-by-kind",
         params: { kind: "function" },
@@ -610,7 +608,7 @@ describe("handleQueryRecipe params", () => {
   });
 });
 
-describe("handleShow / handleSnippet — field-qualified query", () => {
+describe("handleShow — field-qualified query", () => {
   it("show query zero-match returns {matches:[]} not error", async () => {
     const result = await handleShow(
       { query: "name:NoSuchSymbol" },
@@ -631,16 +629,6 @@ describe("handleShow / handleSnippet — field-qualified query", () => {
     const payload = result.payload as { matches: unknown[]; warning?: string };
     expect(payload.matches).toEqual([]);
     expect(payload.warning).toContain("source_fts is empty");
-  });
-
-  it("snippet query zero-match returns {matches:[]} not error", async () => {
-    const result = await handleSnippet(
-      { query: "name:NoSuchSymbol" },
-      projectRoot,
-    );
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.payload).toEqual({ matches: [] });
   });
 });
 
@@ -851,7 +839,7 @@ describe("handleApply", () => {
   });
 });
 
-describe("handleApplyRows", () => {
+describe("handleApply with rows", () => {
   it("refuses commit_message over a dirty ./-spelled row file", async () => {
     const realRoot = realpathSync(projectRoot);
     const source = "export function runQuery() {}\n";
@@ -912,6 +900,28 @@ describe("handleApplyRows", () => {
     expect(readFileSync(path, "utf8")).toBe(changed);
   });
 
+  it.each([
+    [{ recipe: "rename-preview" }, "recipe"],
+    [{ params: { old: "a" }, force: true }, "params, force"],
+    [{ until_empty: true, max_passes: 2 }, "until_empty, max_passes"],
+    [{ commit_message: "rename" }, "commit_message"],
+  ])("refuses rows together with %p", async (extra, names) => {
+    const args = { rows: [], yes: true, ...extra };
+    expect(await handleApply(args, projectRoot)).toEqual({
+      ok: false,
+      error: `codemap apply: rows can't be combined with ${names}.`,
+      status: 400,
+    });
+  });
+
+  it("asks for a recipe or rows", async () => {
+    expect(await handleApply({ yes: true }, projectRoot)).toEqual({
+      ok: false,
+      error: "codemap apply: pass recipe or rows.",
+      status: 400,
+    });
+  });
+
   it("refuses a stale explicit row even when the target line still matches", async () => {
     const source = "export function runQuery() {}\n";
     const changed = source + "// local edit\n";
@@ -929,7 +939,7 @@ describe("handleApplyRows", () => {
         },
       ],
     };
-    expect(await handleApplyRows(args, projectRoot)).toMatchObject({
+    expect(await handleApply(args, projectRoot)).toMatchObject({
       ok: true,
       payload: {
         applied: false,
@@ -940,14 +950,14 @@ describe("handleApplyRows", () => {
     });
     expect(readFileSync(path, "utf8")).toBe(changed);
     writeFileSync(path, source);
-    expect(await handleApplyRows(args, projectRoot)).toMatchObject({
+    expect(await handleApply(args, projectRoot)).toMatchObject({
       ok: true,
       payload: { applied: true, conflicts: [] },
     });
   });
 
   it("rejects a write request without yes", async () => {
-    const result = await handleApplyRows(
+    const result = await handleApply(
       {
         rows: [
           {
@@ -972,7 +982,7 @@ describe("handleApplyRows", () => {
       "export function runQuery() {}\n",
       "utf8",
     );
-    const result = await handleApplyRows(
+    const result = await handleApply(
       {
         rows: [
           {
@@ -1001,7 +1011,7 @@ describe("handleApplyRows", () => {
       "export function runQuery() {}\n",
       "utf8",
     );
-    const result = await handleApplyRows(
+    const result = await handleApply(
       {
         rows: [
           {
@@ -1044,7 +1054,7 @@ describe("handleApplyRows", () => {
     };
 
     expect(
-      await handleApplyRows({ rows: [anchored], dry_run: true }, projectRoot),
+      await handleApply({ rows: [anchored], dry_run: true }, projectRoot),
     ).toMatchObject({ ok: true, payload: { applied: false, conflicts: [] } });
 
     writeFileSync(path, edited);
@@ -1058,7 +1068,7 @@ describe("handleApplyRows", () => {
     }
 
     expect(
-      await handleApplyRows({ rows: [anchored], yes: true }, projectRoot),
+      await handleApply({ rows: [anchored], yes: true }, projectRoot),
     ).toMatchObject({
       ok: true,
       payload: {
@@ -1098,11 +1108,11 @@ describe("handleApplyRows", () => {
         fileHashes: new Map([["src/query.ts", hashContent(source)]]),
       }),
     };
-    const parsed = applyRowsArgsSchema.parse({
+    const parsed = applyArgsSchema.parse({
       rows: [anchored],
       dry_run: true,
     });
-    expect(await handleApplyRows(parsed, projectRoot)).toMatchObject({
+    expect(await handleApply(parsed, projectRoot)).toMatchObject({
       ok: true,
       payload: { applied: false, conflicts: [] },
     });
@@ -1202,7 +1212,7 @@ describe("handleContext", () => {
         codebase_map?: { cli_entry_hints: unknown[] };
       };
       expect(payload.map_id).toMatch(/^[0-9a-f]{16}$/);
-      expect(payload.codebase_map?.cli_entry_hints.length).toBe(11);
+      expect(payload.codebase_map?.cli_entry_hints.length).toBe(10);
     }
   });
 

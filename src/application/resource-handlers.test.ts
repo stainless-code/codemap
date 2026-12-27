@@ -14,8 +14,6 @@ import {
   _resetResourceCachesForTests,
   buildFileRollup,
   buildSchemaCatalog,
-  buildSymbolLookup,
-  decodeEscapes,
   listResources,
   readResource,
 } from "./resource-handlers";
@@ -128,58 +126,10 @@ describe("readResource — codemap://files/{path}", () => {
   });
 });
 
-describe("readResource — codemap://symbols/{name}", () => {
-  it("returns single match envelope when the name is unique", () => {
-    const r = readResource("codemap://symbols/helper");
-    expect(r).toBeDefined();
-    const payload = JSON.parse(r!.text);
-    expect(payload.matches).toHaveLength(1);
-    expect(payload.matches[0].name).toBe("helper");
-    expect(payload.disambiguation).toBeUndefined();
-  });
-
-  it("returns disambiguation envelope on multi-match", () => {
-    const r = readResource("codemap://symbols/foo");
-    expect(r).toBeDefined();
-    const payload = JSON.parse(r!.text);
-    expect(payload.matches).toHaveLength(2);
-    expect(payload.disambiguation).toBeDefined();
-    expect(payload.disambiguation.n).toBe(2);
-    expect(payload.disambiguation.files).toContain("src/foo.ts");
-    expect(payload.disambiguation.files).toContain("src/legacy/foo.ts");
-  });
-
-  it("filters by ?in=<path-prefix>", () => {
-    const r = readResource("codemap://symbols/foo?in=src/legacy");
-    expect(r).toBeDefined();
-    const payload = JSON.parse(r!.text);
-    expect(payload.matches).toHaveLength(1);
-    expect(payload.matches[0].file_path).toBe("src/legacy/foo.ts");
-  });
-
-  it("decodes escapes next to a literal %", () => {
-    expect(decodeEscapes("src/50%%20off/%2Ba.ts")).toBe("src/50% off/+a.ts");
-    expect(decodeEscapes("100%")).toBe("100%");
-    expect(decodeEscapes("%E9")).toBe("%E9");
-  });
-
-  it("returns empty matches for unknown name", () => {
-    const r = readResource("codemap://symbols/no-such-symbol");
-    expect(r).toBeDefined();
-    expect(JSON.parse(r!.text).matches).toEqual([]);
-  });
-
-  it("returns undefined when name is empty", () => {
-    expect(readResource("codemap://symbols/")).toBeUndefined();
-  });
-});
-
 describe("listResources", () => {
-  it("advertises the new files / symbols templates", () => {
-    const list = listResources();
-    const uris = list.map((r) => r.uri);
+  it("advertises the files template", () => {
+    const uris = listResources().map((r) => r.uri);
     expect(uris).toContain("codemap://files/{path}");
-    expect(uris).toContain("codemap://symbols/{name}");
   });
 });
 
@@ -221,22 +171,6 @@ describe("CLI builder parity with readResource", () => {
     const fromBuilder = buildFileRollup("src/foo.ts");
     const fromResource = JSON.parse(
       readResource("codemap://files/src/foo.ts")!.text,
-    );
-    expect(fromBuilder).toEqual(fromResource);
-  });
-
-  it("buildSymbolLookup matches codemap://symbols/{name}", () => {
-    const fromBuilder = buildSymbolLookup("foo");
-    const fromResource = JSON.parse(
-      readResource("codemap://symbols/foo")!.text,
-    );
-    expect(fromBuilder).toEqual(fromResource);
-  });
-
-  it("buildSymbolLookup matches codemap://symbols/{name}?in=", () => {
-    const fromBuilder = buildSymbolLookup("foo", "src/");
-    const fromResource = JSON.parse(
-      readResource("codemap://symbols/foo?in=src%2F")!.text,
     );
     expect(fromBuilder).toEqual(fromResource);
   });

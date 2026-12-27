@@ -19,6 +19,16 @@ A full rebuild replaces the index in one step. Until it is complete, commands an
 
 Queries and lookups such as `show` or `impact` update an outdated index before they answer. With `autoIndex: false` they answer from the index as it is, and the lookups say when it is outdated or missing.
 
+### New worktrees and copies
+
+The first index of a new Git worktree starts from the index of another worktree of the same repository, and only updates what differs. codemap prints one line that says which index it copied, or why it made a new one. A new one is made when the other index has other settings, comes from another version of codemap or isn't complete, or when so many files differ that an update would take longer.
+
+The result is the same as a full index of the new worktree. It has no saved baselines and no coverage: they were recorded for the files of the other worktree. Save or ingest them again where you need them.
+
+A project folder that you copy or move together with its `.codemap/` folder keeps its index too, with baselines and coverage. The next command updates it.
+
+### After an upgrade or another setting
+
 After an upgrade that changes the index format, the next command or server call rebuilds the index by itself. With `autoIndex: false`, it asks you to run `codemap --full`.
 
 A change of `fts5`, `clones` or `churn.lines` in the config takes effect with the next command. `--with-fts`, `--with-clones` and `--with-churn-lines` last until that setting changes in the config; to end them, set `fts5: false`, `clones: { enabled: false }` or `churn: { lines: false }`, or remove that line if the config says so already. A running server reads the config when it starts, and follows an index that a later command built with another setting. A change of `entryFiles` it reads by itself, before the next answer. When a `config.ts` imports the globs from another file, save `config.ts` too.
@@ -35,7 +45,7 @@ Use `--full` when the index is clearly wrong.
 
 An answer over MCP or HTTP counts every edit, new file and deleted file that was saved before the call arrived. This holds with and without the watcher:
 
-- **With the watcher**, `show`, `snippet`, `impact`, `trace`, `explore`, `node` and `changes` ask it whether it has seen everything up to now. Changes that it holds go into the index first, without the 250 ms wait. A question while many files change waits only for the changes from before it. If their update takes longer than `watchSyncTimeoutMs`, the call fails with a message to try again, instead of giving an old answer.
+- **With the watcher**, `show`, `impact`, `trace`, `explore` and `changes` ask it whether it has seen everything up to now. Changes that it holds go into the index first, without the 250 ms wait. A question while many files change waits only for the changes from before it. If their update takes longer than `watchSyncTimeoutMs`, the call fails with a message to try again, instead of giving an old answer.
 - **When the watcher can't tell**, for example because the system is slow to report, the call checks the files itself, as each command on the command line does.
 - **Queries, recipes, `affected`, `gate`, `verify` and `context`** always check the files themselves.
 

@@ -37,6 +37,8 @@ export interface NotChecked {
   more_passed_on?: number;
   creators?: { name: string; file_path: string; line_start: number }[];
   more_creators?: number;
+  in_components?: { name: string; first_import: string; files: number }[];
+  more_in_components?: number;
 }
 
 export interface OpenCalls {
@@ -67,6 +69,22 @@ const PASSED_ON_SQL = `
     AND ${NOT_IMPORT_OR_EXPORT_SQL}
   GROUP BY step.key, r.file_path, r.line_start
   ORDER BY step.key, r.file_path, r.line_start`;
+
+const IMPORTED_IN_COMPONENTS_SQL = `
+  WITH steps AS MATERIALIZED (SELECT key AS step, value FROM json_each(?)),
+  imported(step, symbol_id) AS (
+    SELECT step, id.value
+    FROM steps CROSS JOIN json_each(steps.value, '$.ids') id
+    WHERE steps.value ->> 'holder' IS NULL
+    UNION
+    SELECT step, s.id
+    FROM steps CROSS JOIN symbols s ON s.name = steps.value ->> 'holder'
+      AND s.file_path = steps.value ->> 'file_path' AND s.scope_local_id = 0
+  )
+  SELECT i.step, u.file_path, MIN(u.line_start) AS line_start
+  FROM imported i CROSS JOIN import_only_uses u ON u.symbol_id = i.symbol_id
+  GROUP BY i.step, u.file_path
+  ORDER BY i.step, u.file_path`;
 
 const USES_OF_NAME_SQL = `
   SELECT wanted.value AS name, (
@@ -205,10 +223,13 @@ interface PlaceRow {
   is_test: number;
 }
 
-interface PassedOnRow {
+interface StepUse {
   step: number;
   file_path: string;
   line_start: number;
+}
+
+interface PassedOnRow extends StepUse {
   is_jsx: number;
 }
 
@@ -263,6 +284,7 @@ export function findPossibleCalls(
     ...firstOf("same_name", listOtherUses(usesOfName, placedCalls)),
     ...firstOf("passed_on", listPassedOn(passedOn, steps)),
     ...firstOf("creators", creators),
+    ...firstOf("in_components", listComponents(db, steps)),
   };
   return {
     ...(possible_calls.places.length > 0 && { possible_calls }),
@@ -467,13 +489,33 @@ function listOtherUses(
   });
 }
 
-function listPassedOn(
+const groupByName = <Use extends StepUse>(
+  uses: readonly Use[],
+  steps: readonly WalkStep[],
+) =>
+  [...Map.groupBy(uses, ({ step }) => step)].map(([step, found]) => ({
+    name: steps[step]!.name,
+    first: `${found[0]!.file_path}:${found[0]!.line_start}`,
+    count: found.length,
+  }));
+
+const listPassedOn = (
   passedOn: readonly PassedOnRow[],
   steps: readonly WalkStep[],
-) {
-  return [...Map.groupBy(passedOn, ({ step }) => step)].map(([step, uses]) => ({
-    name: steps[step]!.name,
-    first_use: `${uses[0]!.file_path}:${uses[0]!.line_start}`,
-    uses: uses.length,
+) =>
+  groupByName(passedOn, steps).map(({ name, first, count }) => ({
+    name,
+    first_use: first,
+    uses: count,
+  }));
+
+function listComponents(db: CodemapDatabase, steps: readonly WalkStep[]) {
+  const imports = db
+    .query<StepUse>(IMPORTED_IN_COMPONENTS_SQL)
+    .all(JSON.stringify(steps));
+  return groupByName(imports, steps).map(({ name, first, count }) => ({
+    name,
+    first_import: first,
+    files: count,
   }));
 }
