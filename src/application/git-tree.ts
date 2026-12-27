@@ -364,7 +364,7 @@ function findManifests(
 const SIMPLE_INCLUDE =
   /^(!)?(?:\.\/)?(?!!)((?:[^/*?[\]{}()|\\]+\/)*)(\*\*\/)?([^/]+)$/;
 
-function escapeRegExpText(text: string): string {
+export function escapeRegExpText(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 

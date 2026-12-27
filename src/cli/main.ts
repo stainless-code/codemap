@@ -240,6 +240,19 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
     return;
   }
 
+  if (rest[0] === "search") {
+    const { parseSearchRest, printSearchCmdHelp, runSearchCmd } =
+      await import("./cmd-search.js");
+    const parsed = parseSearchRest(rest);
+    if (parsed.kind === "help") {
+      printSearchCmdHelp();
+      return;
+    }
+    if (parsed.kind === "error") exitOnParseError(parsed.message);
+    await runSearchCmd({ root, configFile, stateDir, ...parsed });
+    return;
+  }
+
   if (rest[0] === "snippet") {
     const { parseSnippetRest, printSnippetCmdHelp, runSnippetCmd } =
       await import("./cmd-snippet.js");
