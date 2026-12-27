@@ -26,6 +26,7 @@ const ARMS = ["a", "b", "c"] as const;
 const RUNS = [1, 2, 3];
 const AT_ONCE = 2;
 const TIME_LIMIT_MS = 10 * 60_000;
+const NODE = dirname(Bun.which("node") ?? process.execPath);
 const TOOLS = ["Bash", "Read", "Grep", "Glob", "Skill", "ToolSearch"];
 
 type Arm = (typeof ARMS)[number];
@@ -64,9 +65,7 @@ function environment(arm: Arm): Record<string, string> {
   return {
     HOME: homedir(),
     USER,
-    PATH: [join(folder, "bin", arm), dirname(process.execPath), ...system].join(
-      delimiter,
-    ),
+    PATH: [join(folder, "bin", arm), NODE, ...system].join(delimiter),
     ...(CLAUDE_CONFIG_DIR && { CLAUDE_CONFIG_DIR }),
   };
 }
@@ -85,16 +84,19 @@ function prepare(): void {
       ];
       if (arm === "a") {
         steps.push(
-          ["codemap", "agents", "install", "--agent", "claude-code", "--mcp"],
+          ["codemap", "agents", "install", "--agent", "claude-code"],
           ["codemap"],
         );
-      } else if (arm === "b") {
-        writeFileSync(join(cwd, ".mcp.json"), '{"mcpServers":{}}\n');
-      } else {
+      } else if (arm === "c") {
         steps.push(
           // prettier-ignore
           ["codegraph", "install", "--target=claude", "--location=local", "--yes", "--init"],
         );
+      }
+      if (arm !== "c") {
+        const codemap = { type: "stdio", command: "codemap", args: ["mcp"] };
+        const mcpServers = arm === "a" ? { codemap } : {};
+        writeFileSync(join(cwd, ".mcp.json"), JSON.stringify({ mcpServers }));
       }
       for (const [program = "", ...args] of steps) {
         const { status } = spawnSync(program, args, {
