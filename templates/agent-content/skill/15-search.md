@@ -14,11 +14,12 @@ when: Use when you look for a text, such as an error message, a setting or a CSS
 
 ```text
 $ codemap search 'Cannot ${' --only code
-3 lines in 2 files contain "Cannot ${" in code.
+4 lines in 3 files contain "Cannot ${" in code.
 code
 packages/core/router/router-explorer.ts
   applyHostFilter  360-447  in RouterExplorer
     442: () => new NotFoundException(`Cannot ${method} ${url}`),
+...
 ```
 
 `360-447` are the lines of the function, and `RouterExplorer` is the class around it. `format: "json"` (`--json`) gives rows with `file_path`, `line_start`, `text` and `symbol`.
