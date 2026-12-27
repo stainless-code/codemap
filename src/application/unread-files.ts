@@ -2,6 +2,7 @@ import { lstatSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
 import type { CodemapDatabase } from "../db";
+import { formatCount } from "../format-count";
 import { packageNameOfSpecifier } from "../own-packages";
 import { getCodemapConfig, isPathExcluded } from "../runtime";
 import type { CallPlace } from "./change-uses";
@@ -57,7 +58,7 @@ export function unreadFilesNotice(
     const n = files.filter((path) => path.endsWith(`.${kind}`)).length;
     return n === 0
       ? []
-      : [`${n.toLocaleString("en-US")} .${kind} ${n === 1 ? "file" : "files"}`];
+      : [`${formatCount(n)} .${kind} ${n === 1 ? "file" : "files"}`];
   });
   if (counts.length === 0) return undefined;
   const verb = files.length === 1 ? "isn't" : "aren't";
