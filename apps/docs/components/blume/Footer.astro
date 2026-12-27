@@ -1,18 +1,37 @@
 ---
-const makers = [
-  ["Persist", "persist"],
-  ["Layers", "layers"],
-  ["Lossless", "lossless"],
-  ["Verdict", "verdict"],
+import { contentHref } from "blume/components/content/base-href.ts";
+
+import Signature from "./Signature.astro";
+
+const groups = [
+  {
+    label: "Codemap",
+    links: [
+      ["Changelog", contentHref("/changelog")],
+      ["GitHub", "https://github.com/stainless-code/codemap"],
+    ],
+  },
+  {
+    label: "Other tools of Stainless Code",
+    links: ["Persist", "Layers", "Lossless", "Verdict"].map((name) => [
+      name,
+      `https://stainless-code.com/${name.toLowerCase()}`,
+    ]),
+  },
 ];
-const site = "https://stainless-code.com";
 ---
 
-<footer>
-  <a href={site}>Made by Stainless Code</a>
-  <nav aria-label="Other tools of Stainless Code">
-    {makers.map(([name, path]) => <a href={`${site}/${path}`}>{name}</a>)}
-  </nav>
+<footer data-blume-footer>
+  <Signature />
+  {
+    groups.map(({ label, links }) => (
+      <nav aria-label={label}>
+        {links.map(([name, href]) => (
+          <a href={href}>{name}</a>
+        ))}
+      </nav>
+    ))
+  }
 </footer>
 
 <style>
@@ -20,20 +39,37 @@ const site = "https://stainless-code.com";
   nav {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem 1.75rem;
+    align-items: center;
+    gap: 0.75rem 1.75rem;
   }
 
   footer {
-    justify-content: space-between;
+    margin-inline: var(--gutter);
     padding-block: 1.75rem;
     border-top: 1px solid var(--cm-rule);
     color: var(--cm-label);
     font: 0.8125rem var(--blume-font-mono);
   }
 
-  a:hover {
+  nav:last-child {
+    margin-inline-start: auto;
+  }
+
+  nav a:hover {
     color: var(--cm-ink);
     text-decoration: underline;
     text-underline-offset: 0.35em;
+  }
+
+  @media (max-width: 47rem) {
+    footer {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 1.25rem;
+    }
+
+    nav:last-child {
+      margin-inline-start: 0;
+    }
   }
 </style>

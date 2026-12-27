@@ -45,11 +45,12 @@ import {
   SWAP_STYLESHEET_INIT_SCRIPT,
   THEME_INIT_SCRIPT,
 } from "blume/components/layout/head-scripts.ts";
+import Footer from "./Footer.astro";
 import Header from "./Header.astro";
+import ThemeSwitch from "./ThemeSwitch.astro";
 import { currentTabForRoute } from "blume/components/layout/nav-utils.ts";
 import NavTabMenu from "blume/components/layout/NavTabMenu.astro";
 import DrawerSwitchers from "blume/components/layout/DrawerSwitchers.astro";
-import SiteFooter from "blume/components/layout/SiteFooter.astro";
 import SiteMetatags from "blume/components/layout/SiteMetatags.astro";
 import WebMcp from "blume/components/layout/WebMcp.astro";
 
@@ -133,7 +134,10 @@ const description = page?.description ?? site.description;
 const route =
   page?.route ??
   stripBase(import.meta.env.BASE_URL ?? "/", Astro.url.pathname);
-const activeTab = currentTabForRoute(navigation.tabs, route, navigation.root);
+// The home page and the 404 page are in no section.
+const activeTab = ["/", "/404"].includes(route)
+  ? undefined
+  : currentTabForRoute(navigation.tabs, route, navigation.root);
 
 const markdownMirror = route === "/" ? withMountedBase("/index.md") : null;
 
@@ -317,18 +321,7 @@ const localeRedirect = localeTargets
       transparent={transparentHeader}
     />
     <main id="blume-content"><slot /></main>
-    {
-      Astro.slots.has("footer") ? (
-        <slot name="footer" />
-      ) : (
-        <SiteFooter
-          footer={data.config.footer}
-          locale={locale}
-          navigation={navigation}
-          ui={strings}
-        />
-      )
-    }
+    <Footer />
     <WebMcp />
     {
       consent?.kind === "native" && (
@@ -380,6 +373,9 @@ const localeRedirect = localeTargets
                 ))}
               </ul>
             </nav>
+            <div class="mt-6">
+              <ThemeSwitch id="menu" labels />
+            </div>
           </aside>
           <button
             aria-label={navStrings.closeNavigation}

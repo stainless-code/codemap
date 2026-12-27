@@ -1,0 +1,21 @@
+---
+/** The signature of the maker, the same file as on stainless-code.com. */
+import { withBase } from "blume/components/islands/base-path.ts";
+
+const { class: className } = Astro.props;
+---
+
+<a class:list={["signature shrink-0", className]} href="https://stainless-code.com">
+  <img
+    alt="by Stainless Code"
+    height="28"
+    src={withBase("/brand/by-stainless-code.svg")}
+    width="174"
+  />
+  <img
+    alt="by Stainless Code"
+    height="28"
+    src={withBase("/brand/by-stainless-code-dark.svg")}
+    width="174"
+  />
+</a>

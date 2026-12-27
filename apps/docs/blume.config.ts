@@ -37,16 +37,6 @@ export default defineConfig({
 
   logo: { image: "/logo.svg", text: "Codemap" },
 
-  footer: {
-    links: [
-      { label: "Changelog", href: "/changelog" },
-      { label: "Website", href: site },
-    ],
-    socials: {
-      github: repository,
-    },
-  },
-
   github: {
     owner: "stainless-code",
     repo: "codemap",

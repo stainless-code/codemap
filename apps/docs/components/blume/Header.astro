@@ -20,6 +20,9 @@ import NavTabMenu from "blume/components/layout/NavTabMenu.astro";
 import { resolveSlot } from "blume/components/layout/overrides.ts";
 import Search from "blume/components/layout/Search.astro";
 
+import Signature from "./Signature.astro";
+import ThemeSwitch from "./ThemeSwitch.astro";
+
 interface Props {
   site: { title: string };
   logo?: {
@@ -77,10 +80,14 @@ const LogoSlot = resolveSlot(layout.Logo, Logo);
 const SearchSlot = resolveSlot(layout.Search, Search);
 
 const showNavToggle = hasDrawer && (hasSidebar || navigation.tabs.length > 0);
-const activeTab = currentTabForRoute(navigation.tabs, route, navigation.root);
-const tabsNavClass = hasSidebar
-  ? "hidden shrink-0 gap-1 md:flex"
-  : "hidden shrink-0 gap-1 lg:flex";
+// The home page and the 404 page are in no section.
+const activeTab = ["/", "/404"].includes(route)
+  ? undefined
+  : currentTabForRoute(navigation.tabs, route, navigation.root);
+const tabsNavClass = "hidden shrink-0 gap-1 md:flex";
+// An ink pill marks the current tab.
+const tabClass =
+  "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 font-medium font-mono text-foreground text-xs transition-colors hover:bg-foreground/10 aria-[current=page]:bg-foreground aria-[current=page]:text-background";
 
 const iconButton =
   "inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground";
@@ -98,30 +105,17 @@ const ctaClass = [
 
 const transparentScript = `(()=>{const sync=()=>{const h=document.querySelector("[data-blume-header-transparent]");if(h){h.toggleAttribute("data-blume-header-scrolled",scrollY>8);}};sync();if(window.__blumeTransparentHeader){return;}window.__blumeTransparentHeader=true;addEventListener("scroll",sync,{passive:true});document.addEventListener("astro:after-swap",sync);})();`;
 
-const clickScript = `(()=>{const dr=()=>{const h=document.querySelector("[data-blume-header]");if(h){document.documentElement.style.setProperty("--blume-drawer-top",h.getBoundingClientRect().bottom+"px");}};const save=(k,v)=>{try{localStorage.setItem(k,v);}catch{}};document.addEventListener("click",(e)=>{const t=e.target.closest("[data-blume-theme-toggle]");if(t){const d=document.documentElement;const next=d.dataset.theme==="dark"?"light":"dark";const s=document.createElement("style");s.appendChild(document.createTextNode("*,*::before,*::after{transition:none!important}"));document.head.appendChild(s);d.dataset.theme=next;window.getComputedStyle(d).opacity;setTimeout(()=>document.head.removeChild(s),1);save("blume-theme",next);}const n=e.target.closest("[data-blume-nav-toggle]");if(n){const d=document.documentElement;const open=d.toggleAttribute("data-blume-nav-open");if(open){dr();}}const b=e.target.closest("[data-blume-banner-dismiss]");if(b){document.documentElement.setAttribute("data-blume-banner-hidden","");requestAnimationFrame(dr);const bar=b.closest("[data-blume-banner]");const k=bar&&bar.getAttribute("data-banner-key");if(k){save("blume-banner:"+k,"1");}}});addEventListener("resize",()=>{const d=document.documentElement;if(!d.hasAttribute("data-blume-nav-open")){return;}if(matchMedia("(min-width:64rem)").matches){d.removeAttribute("data-blume-nav-open");}else{dr();}});})();`;
+const clickScript = `(()=>{const dr=()=>{const h=document.querySelector("[data-blume-header]");if(h){document.documentElement.style.setProperty("--blume-drawer-top",h.getBoundingClientRect().bottom+"px");}};const save=(k,v)=>{try{localStorage.setItem(k,v);}catch{}};document.addEventListener("click",(e)=>{const n=e.target.closest("[data-blume-nav-toggle]");if(n){const d=document.documentElement;const open=d.toggleAttribute("data-blume-nav-open");if(open){dr();}}const b=e.target.closest("[data-blume-banner-dismiss]");if(b){document.documentElement.setAttribute("data-blume-banner-hidden","");requestAnimationFrame(dr);const bar=b.closest("[data-blume-banner]");const k=bar&&bar.getAttribute("data-banner-key");if(k){save("blume-banner:"+k,"1");}}});addEventListener("resize",()=>{const d=document.documentElement;if(!d.hasAttribute("data-blume-nav-open")){return;}if(matchMedia("(min-width:64rem)").matches){d.removeAttribute("data-blume-nav-open");}else{dr();}});})();`;
 ---
 
 <header
-  class="sticky top-0 z-40 flex h-16 items-center gap-2 bg-background/90 px-4 backdrop-blur sm:gap-3 md:px-6 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)]"
+  class="sticky top-0 z-40 flex h-16 items-center gap-2 px-(--gutter) sm:gap-3"
   data-blume-header
   data-blume-header-transparent={transparent ? "" : undefined}
 >
-  <div class="flex min-w-0 items-center gap-2 sm:gap-3 lg:col-start-1">
-    {
-      showNavToggle && (
-        <button
-          aria-controls="blume-nav-drawer"
-          aria-expanded="false"
-          aria-label={n.toggleNavigation}
-          class={`${iconButton} lg:hidden`}
-          data-blume-nav-toggle
-          type="button"
-        >
-          <Icon name="menu" size={20} />
-        </button>
-      )
-    }
+  <div class="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
     <LogoSlot locale={locale} logo={logo} site={site} />
+    <Signature class="ms-1 max-sm:hidden" />
     {
       navigation.selectors.length > 0 && (
         <div class:list={["flex items-center gap-1.5", switcherClass]}>
@@ -134,7 +128,7 @@ const clickScript = `(()=>{const dr=()=>{const h=document.querySelector("[data-b
   </div>
   {
     navigation.tabs.length > 0 && (
-      <nav aria-label={n.sections} class:list={[tabsNavClass, "lg:col-start-2"]}>
+      <nav aria-label={n.sections} class={tabsNavClass}>
         {navigation.tabs.map((tab) =>
           tab.items && tab.items.length > 0 ? (
             <NavTabMenu
@@ -145,8 +139,8 @@ const clickScript = `(()=>{const dr=()=>{const h=document.querySelector("[data-b
             />
           ) : (
             <a
-              aria-current={tab === activeTab && route !== "/" ? "page" : undefined}
-              class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-medium font-mono text-[0.8125rem] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground aria-[current=page]:text-foreground"
+              aria-current={tab === activeTab ? "page" : undefined}
+              class={tabClass}
               href={withMountedBase(tab.href ?? tab.path)}
             >
               {tab.icon && (
@@ -159,8 +153,7 @@ const clickScript = `(()=>{const dr=()=>{const h=document.querySelector("[data-b
       </nav>
     )
   }
-  <div class="flex-1 lg:hidden"></div>
-  <div class="flex shrink-0 items-center gap-1 lg:col-start-3 lg:justify-self-end">
+  <div class="flex shrink-0 items-center gap-1">
     {
       versionSelector && (
         <div class={switcherClass}>
@@ -218,7 +211,7 @@ const clickScript = `(()=>{const dr=()=>{const h=document.querySelector("[data-b
       repoUrl && (
         <a
           aria-label={n.githubRepository}
-          class={iconButton}
+          class:list={[iconButton, "max-lg:hidden"]}
           data-blume-tooltip={n.githubRepository}
           href={repoUrl}
           {...newTabAttrs(repoUrl)}
@@ -227,16 +220,23 @@ const clickScript = `(()=>{const dr=()=>{const h=document.querySelector("[data-b
         </a>
       )
     }
-    <button
-      aria-label={n.toggleTheme}
-      class={iconButton}
-      data-blume-theme-toggle
-      data-blume-tooltip={n.toggleTheme}
-      type="button"
-    >
-      <span class="inline-flex dark:hidden"><Icon name="sun" size={18} /></span>
-      <span class="hidden dark:inline-flex"><Icon name="moon" size={18} /></span>
-    </button>
+    <div class="ms-2 hidden lg:block">
+      <ThemeSwitch id="header" />
+    </div>
+    {
+      showNavToggle && (
+        <button
+          aria-controls="blume-nav-drawer"
+          aria-expanded="false"
+          aria-label={n.toggleNavigation}
+          class={`${iconButton} menu-button -me-2 lg:hidden`}
+          data-blume-nav-toggle
+          type="button"
+        >
+          <span aria-hidden="true" />
+        </button>
+      )
+    }
     {assistantEnabled && <Ask strings={assistantStrings} />}
   </div>
 </header>
@@ -244,10 +244,79 @@ const clickScript = `(()=>{const dr=()=>{const h=document.querySelector("[data-b
 {transparent && <script is:inline set:html={transparentScript} />}
 
 <style is:global>
+  /* Clear over the paper at the top, filled once content is under it. Without scroll
+     timelines it is always filled. */
+  [data-blume-header] {
+    background-color: color-mix(
+      in srgb,
+      var(--blume-background) 92%,
+      transparent
+    );
+    backdrop-filter: blur(8px);
+  }
+  @supports (animation-timeline: scroll()) {
+    [data-blume-header] {
+      background-color: transparent;
+      backdrop-filter: none;
+      /* Longhands: given the shorthand, the minifier folds the timeline into
+         it, and browsers reject the whole declaration. */
+      animation-name: header-fill;
+      animation-timing-function: linear;
+      animation-fill-mode: both;
+      animation-timeline: scroll(root);
+      animation-range: 0 3rem;
+    }
+  }
+  @keyframes header-fill {
+    to {
+      background-color: color-mix(
+        in srgb,
+        var(--blume-background) 92%,
+        transparent
+      );
+      backdrop-filter: blur(8px);
+    }
+  }
+  /* Two bars that cross into an X. */
+  .menu-button span,
+  .menu-button span::before {
+    display: block;
+    width: 1.125rem;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--blume-foreground);
+    transition:
+      rotate 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      translate 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .menu-button span {
+    translate: 0 -3px;
+  }
+  .menu-button span::before {
+    content: "";
+    translate: 0 6px;
+  }
+  [data-blume-nav-open] .menu-button span {
+    rotate: 45deg;
+    translate: none;
+  }
+  [data-blume-nav-open] .menu-button span::before {
+    rotate: -90deg;
+    translate: none;
+  }
   [data-blume-header] a:has(.logo-svg) {
-    font-size: 1.125rem;
-    font-weight: 800;
-    letter-spacing: -0.03em;
+    gap: 0.625rem;
+    font-size: 1.0625rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  [data-blume-header] span:has(> .logo-svg),
+  [data-blume-header] .logo-svg {
+    height: 1.5rem;
+  }
+  [data-blume-nav-open] [data-blume-header] {
+    background-color: var(--blume-background);
+    animation: none;
   }
   [data-blume-tooltip] {
     position: relative;
