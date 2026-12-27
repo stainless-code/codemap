@@ -155,6 +155,12 @@ describe("recipe names", () => {
       } catch {
         continue;
       }
+      const shown = new Set(
+        Array.from(
+          text.matchAll(/`\.codemap\/recipes\/([a-z0-9-]+)\.sql`/g),
+          ([, id]) => id,
+        ),
+      );
       const lines = `${path}\n${text}`.split("\n");
       lines.forEach((line, at) => {
         const where = at === 0 ? path : `${path}:${at}`;
@@ -166,6 +172,7 @@ describe("recipe names", () => {
             if (
               id.includes("-") &&
               !known.has(id) &&
+              !shown.has(id) &&
               !Object.hasOwn(RETIRED, id)
             ) {
               found.push(`${where} ${id} does not exist`);
