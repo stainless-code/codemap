@@ -147,7 +147,7 @@ const LINES_OF_CALLS_SQL = `
 
 const IMPORTED_IN_COMPONENTS_SQL = `
   WITH loaded(file_path) AS MATERIALIZED (
-    SELECT i.resolved_path
+    SELECT DISTINCT i.resolved_path
     FROM import_only_files f CROSS JOIN imports i ON i.file_path = f.path
     WHERE i.resolved_path IS NOT NULL
   ),
