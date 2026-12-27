@@ -459,7 +459,6 @@ interface CallSite {
   callee_symbol_id: number | null;
   callee_kind: string | null;
   callee_resolution_kind: string | null;
-  callee_is_local: number;
   receiver_symbol_id: number | null;
   creates: number;
 }
@@ -566,10 +565,10 @@ const UNKNOWN_VALUE_SQL = `s.kind IN ('param', 'const', 'let', 'var')
           AND o.kind IN ('function', 'method', 'class')
           -- An abstract method has no body to go on from.
           AND NOT (o.kind = 'method' AND o.body_line_count IS NULL)) != 1)
-  AND NOT EXISTS (
+  AND (s.kind = 'param' OR NOT EXISTS (
     SELECT 1 FROM symbols here
     WHERE here.file_path = s.file_path AND here.name = s.name
-      AND here.kind IN ('function', 'class'))
+      AND here.kind IN ('function', 'class')))
   AND NOT EXISTS (
     SELECT 1 FROM dynamic_imports d
     WHERE d.file_path = s.file_path
@@ -604,8 +603,7 @@ function findCallSites(
       `SELECT c.id, c.file_path, c.line_start, c.caller_name, c.caller_symbol_id, c.callee_name,
               c.callee_symbol_id, c.callee_resolution_kind, c.receiver_symbol_id,
               COALESCE(c.provenance = 'creates', 0) AS creates,
-              ${KIND_SQL} AS callee_kind,
-              COALESCE(s.file_path = c.file_path, 0) AS callee_is_local
+              ${KIND_SQL} AS callee_kind
        FROM json_each(?) wanted
        CROSS JOIN calls c ON c.${column} = wanted.value
        LEFT JOIN symbols s ON s.id = c.callee_symbol_id`,
@@ -620,10 +618,8 @@ function createUnknownValueCheck(
     `SELECT 1 FROM symbols s WHERE s.id = ? AND ${UNKNOWN_VALUE_SQL}`,
   );
   const known = new Map<number, boolean>();
-  return ({ callee_symbol_id: id, callee_is_local, callee_kind }) => {
-    if (id === null || !callee_is_local || isDefinition(callee_kind)) {
-      return false;
-    }
+  return ({ callee_symbol_id: id, callee_kind }) => {
+    if (id === null || isDefinition(callee_kind)) return false;
     let isUnknown = known.get(id);
     if (isUnknown === undefined) {
       isUnknown = find.get(id) != null;

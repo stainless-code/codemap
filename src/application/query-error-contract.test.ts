@@ -351,12 +351,9 @@ describe("read-only driver-error translation", () => {
   });
 });
 
-it.each(["many", "few"])(
-  "too %s values for a recipe's SQL say what each parameter needs",
-  (amount) => {
-    const message = `Too ${amount} parameter values were provided`;
-    expect(enrichQueryError(message)).toStartWith(
-      `${message}. The SQL needs one \`?\` for each parameter`,
-    );
-  },
-);
+it("too many values for a recipe's SQL say what each parameter needs", () => {
+  const message = "Too many parameter values were provided";
+  expect(enrichQueryError(message)).toStartWith(
+    `${message}. The SQL needs one \`?\` for each parameter`,
+  );
+});

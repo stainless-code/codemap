@@ -61,7 +61,7 @@ export function enrichQueryError(
   }
   if (/more than one statement/i.test(message))
     return `${message}. ${batchHint}`;
-  if (/^too (many|few) parameter values/i.test(message))
+  if (/^too many parameter values/i.test(message))
     return `${message}. ${PLACEHOLDER_HINT}`;
   const measure = unknownMeasureColumn(message);
   if (measure !== undefined) return measure;

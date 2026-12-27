@@ -1,5 +1,6 @@
 import type { CssColor, SelectorList, TokenOrValue } from "lightningcss";
 
+import { appendRows } from "./append-rows";
 import type {
   CssVariableRow,
   CssClassRow,
@@ -181,7 +182,7 @@ export function extractCssData(
     lineSources: astImportLineSources,
   });
 
-  markers.push(...extractMarkers(source, relPath));
+  appendRows(markers, extractMarkers(source, relPath));
 
   return { variables, classes, keyframes, markers, importSources };
 }
