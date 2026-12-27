@@ -144,7 +144,7 @@ function toContainers(file: FileSymbols, text: string): Container[] {
     const column = name_column_start ?? 0;
     containers.push({ name, kind, line_start, line_end, column, role });
   }
-  containers.push(...findUnindexed(file.functionScopes, containers, text));
+  containers.push(...findUnindexed(file, text));
   return containers.sort(
     (a, b) =>
       a.line_start - b.line_start ||
@@ -154,24 +154,28 @@ function toContainers(file: FileSymbols, text: string): Container[] {
 }
 
 function findUnindexed(
-  scopes: readonly NamedScope[],
-  indexed: readonly Container[],
+  { symbols, tests, functionScopes }: FileSymbols,
   text: string,
 ): Container[] {
-  if (scopes.length === 0) return [];
-  const known = new Set(
-    indexed.flatMap(({ name, role, line_start, line_end }) => {
-      const range = `${line_start} ${line_end}`;
-      if (role === "test") return [range];
-      return role === "function" ? [`${range} ${name}`] : [];
-    }),
+  if (functionScopes.length === 0) return [];
+  const rangeOf = ({
+    line_start,
+    line_end,
+  }: Pick<EnclosingSymbol, "line_start" | "line_end">) =>
+    `${line_start} ${line_end}`;
+  const callbacksOfTests = new Set(tests.map(rangeOf));
+  const functions = new Set(
+    symbols
+      .filter(({ kind }) => kind === "function")
+      .map((symbol) => `${rangeOf(symbol)} ${symbol.name}`),
   );
-  const unindexed = scopes.filter(
-    ({ owner_symbol_name, line_start, line_end }) => {
-      const range = `${line_start} ${line_end}`;
-      return !known.has(range) && !known.has(`${range} ${owner_symbol_name}`);
-    },
-  );
+  const unindexed = functionScopes.filter((scope) => {
+    const range = rangeOf(scope);
+    return (
+      !callbacksOfTests.has(range) &&
+      !functions.has(`${range} ${scope.owner_symbol_name}`)
+    );
+  });
   if (unindexed.length === 0) return [];
   const lines = text.split("\n");
   return unindexed.map(({ owner_symbol_name, line_start, line_end }) => {
@@ -204,7 +208,8 @@ function findIn(containers: readonly Container[]): FindEnclosing {
       (one) =>
         one.line_start <= line.number &&
         line.number <= one.line_end &&
-        (one.line_start < line.number || isBegun(one, line.text, column)),
+        (one.line_start < line.number || isBegun(one, line.text, column)) &&
+        (line.number < one.line_end || !isEnded(one, line.text, column)),
     );
     const innermost = findInnermost(around);
     if (innermost === undefined) return null;
@@ -241,6 +246,12 @@ const DECLARATION_START =
 
 function isBegun({ column }: Container, text: string, at: number): boolean {
   return at >= column || DECLARATION_START.test(text.slice(0, column));
+}
+
+function isEnded(one: Container, text: string, at: number): boolean {
+  if (!one.isUnindexed) return false;
+  const bodyStart = one.line_start === one.line_end ? one.column : 0;
+  return at > text.indexOf("}", bodyStart);
 }
 
 function keepOneOnLine(around: readonly Container[]): Container[] {

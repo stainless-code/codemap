@@ -193,6 +193,28 @@ test("a function that is passed on begins at its first word", () => {
   expect(nameAt(text, "failed")).toEqual(["failed", "start"]);
 });
 
+test("a function that is passed on ends at its brace", () => {
+  const text = `function start() {
+  trace(function run() {
+    save();
+  }, "after");
+  each(function one() { INSIDE; }, "beside");
+}`;
+  expect(nameAt(text, '}, "after')).toEqual(["run", "start"]);
+  expect(nameAt(text, "after")).toEqual(["start", null]);
+  expect(nameAt(text, "INSIDE")).toEqual(["one", "start"]);
+  expect(nameAt(text, "beside")).toEqual(["start", null]);
+});
+
+test("a declaration without a body is no function without an entry", () => {
+  const text = `declare module "store" {
+  export function save(HIT: string): void;
+}
+export function load(ALSO: string): void;`;
+  expect(symbolAt(text, "HIT")).toMatchObject({ name: "store", inside: null });
+  expect(symbolAt(text, "ALSO")).toBeNull();
+});
+
 test("the callback of a test has the name of the test, also when it has its own", () => {
   const text = `it("saves", async function saving() {\n  HIT;\n});`;
   expect(nameAt(text, "HIT", "src/a.test.ts")).toEqual(["saves", null]);
