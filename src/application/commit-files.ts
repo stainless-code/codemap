@@ -1,4 +1,5 @@
-import { sep } from "node:path";
+import { lstatSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, posix, sep } from "node:path";
 
 import { missingFilesMessage, readLocalHistory, runGit } from "./git-tree";
 
@@ -16,107 +17,153 @@ const CHECKOUT_OPTIONS = [
   "filter.lfs.clean=cat",
   "-c",
   "core.longpaths=true",
+  "-c",
+  "checkout.workers=0",
 ];
 
-export function extractCommitFiles(opts: {
+export interface CommitFile {
+  path: string;
+  kind: "file" | "link" | "repository";
+  treeRecord: string;
+}
+
+export interface Commit {
   gitTop: string;
   sha: string;
-  prefixSegments: string[];
-  withJsonOutsidePrefix: boolean;
-  destRoot: string;
-  indexPath: string;
-}): string | null {
-  const failed = (stage: string, stderr: string): string => {
-    const missing = missingFilesMessage(opts.sha.slice(0, 10), stderr);
-    if (missing !== undefined) return missing;
-    const reason = stderr.trim();
-    return `git ${stage} failed for sha ${opts.sha}${
-      reason ? ` (${reason})` : ""
-    }.`;
-  };
-  const env = { GIT_INDEX_FILE: opts.indexPath };
+  files: CommitFile[];
+}
 
-  const readTree = runGit(opts.gitTop, ["read-tree", opts.sha], { env });
-  if (readTree.status !== 0) return failed("read-tree", readTree.stderr);
+type ForbiddenFiles = CommitFile[];
 
+const KINDS: Record<string, CommitFile["kind"]> = {
+  "120000": "link",
+  "160000": "repository",
+};
+
+export function readCommit(gitTop: string, sha: string): Commit {
   // External: latin1 maps every byte to one character and back, so a name
   // with non-ASCII, a line break or a leading `-` reaches checkout-index
   // verbatim; `-z` keeps git from quoting.
-  const listing = runGit(
-    opts.gitTop,
-    ["ls-tree", "-r", "-z", "--name-only", opts.sha],
+  const { status, stdout, stderr } = runGit(
+    gitTop,
+    ["ls-tree", "-r", "-z", "--full-tree", sha],
     { encoding: "latin1" },
   );
-  if (listing.status !== 0) return failed("ls-tree", listing.stderr);
-  const prefix = Buffer.from(opts.prefixSegments.join("/"), "utf8").toString(
-    "latin1",
-  );
-  const underPrefix = (name: string): boolean =>
-    opts.prefixSegments.length === 0 ||
-    name === prefix ||
-    name.startsWith(`${prefix}/`);
-  const names = listing.stdout
+  if (status !== 0) throw gitError(sha, "ls-tree", stderr);
+  const files = stdout
     .split("\0")
-    .filter(
-      (name) =>
-        name !== "" &&
-        (underPrefix(name) ||
-          (opts.withJsonOutsidePrefix && name.endsWith(".json"))),
-    );
-  if (!names.some(underPrefix)) return null;
-
-  if (readLocalHistory(opts.gitTop) !== "contents") {
-    const download = downloadContents(opts);
-    if (download.status !== 0) return failed("diff-tree", download.stderr);
-  }
-
-  const prefixPath = `${opts.destRoot.split(sep).join("/")}/`;
-  const input = Buffer.from(
-    names.map((name) => `${name}\0`).join(""),
-    "latin1",
-  );
-  const checkout = runGit(
-    opts.gitTop,
-    [
-      ...CHECKOUT_OPTIONS,
-      "checkout-index",
-      "-f",
-      "-z",
-      "--stdin",
-      `--prefix=${prefixPath}`,
-    ],
-    { env, input },
-  );
-  return checkout.status === 0
-    ? null
-    : failed("checkout-index", checkout.stderr);
+    .filter(Boolean)
+    .map((record) => ({
+      path: Buffer.from(nameIn(record), "latin1").toString("utf8"),
+      kind: KINDS[record.slice(0, 6)] ?? "file",
+      treeRecord: record,
+    }));
+  return { gitTop, sha, files };
 }
 
-/**
- * External: in a partial clone `git checkout-index` downloads the missing files
- * one by one, a diff downloads them all at once.
- */
-function downloadContents(opts: {
-  gitTop: string;
-  sha: string;
-  prefixSegments: string[];
-  withJsonOutsidePrefix: boolean;
-}) {
-  const emptyTree = runGit(opts.gitTop, [
-    "hash-object",
-    "-t",
-    "tree",
-    "--stdin",
-  ]).stdout.trim();
-  const prefix = opts.prefixSegments.join("/");
-  return runGit(opts.gitTop, [
-    "diff-tree",
-    "-r",
-    "--shortstat",
-    emptyTree,
-    opts.sha,
-    "--",
-    prefix === "" ? "." : `:(literal)${prefix}`,
-    ...(opts.withJsonOutsidePrefix ? [":(glob)**/*.json"] : []),
-  ]);
+const nameIn = (record: string): string =>
+  record.slice(record.indexOf("\t") + 1);
+
+function gitError(sha: string, stage: string, stderr: string): Error {
+  const reason = stderr.trim();
+  return new Error(
+    missingFilesMessage(sha.slice(0, 10), stderr) ??
+      `git ${stage} failed for sha ${sha}${reason ? ` (${reason})` : ""}.`,
+  );
+}
+
+export function writeCommitFiles(
+  { gitTop, sha, files: all }: Commit,
+  files: readonly CommitFile[],
+  destRoot: string,
+): ForbiddenFiles {
+  if (files.length === 0) return [];
+  const indexPath = `${destRoot}.index`;
+  const git = (args: string[], lines: string[] = []) =>
+    runGit(gitTop, args, {
+      env: { GIT_INDEX_FILE: indexPath },
+      input: Buffer.from(lines.map((line) => `${line}\0`).join(""), "latin1"),
+    });
+  const prefix = `--prefix=${destRoot.split(sep).join("/")}/`;
+  const checkOut = (wanted: readonly CommitFile[]) =>
+    git(
+      [...CHECKOUT_OPTIONS, "checkout-index", "-f", "-z", "--stdin", prefix],
+      wanted.map(({ treeRecord }) => nameIn(treeRecord)),
+    );
+
+  try {
+    const attributes = all.filter(
+      ({ path }) => posix.basename(path) === ".gitattributes",
+    );
+    const listed = git(
+      ["update-index", "-z", "--index-info"],
+      [...attributes, ...files].map(({ treeRecord }) => treeRecord),
+    );
+    if (listed.status !== 0) throw gitError(sha, "update-index", listed.stderr);
+    if (readLocalHistory(gitTop) !== "contents") {
+      // External: in a partial clone `git checkout-index` downloads the missing
+      // files one by one, a diff downloads them all at once.
+      const emptyTree = git(["hash-object", "-t", "tree", "--stdin"]).stdout;
+      const download = git([
+        "diff-index",
+        "--cached",
+        "--shortstat",
+        emptyTree.trim(),
+      ]);
+      if (download.status !== 0) {
+        throw gitError(sha, "diff-index", download.stderr);
+      }
+    }
+
+    const checkout = checkOut(files);
+    if (checkout.status === 0) return [];
+    const missing = files.filter(
+      ({ path }) =>
+        lstatSync(join(destRoot, path), { throwIfNoEntry: false }) ===
+        undefined,
+    );
+    const forbidden = new Set(
+      missing.filter(({ path }) => isWriteForbidden(join(destRoot, path))),
+    );
+    const { status, stderr } =
+      forbidden.size === 0
+        ? checkout
+        : checkOut(missing.filter((file) => !forbidden.has(file)));
+    if (status !== 0) throw gitError(sha, "checkout-index", stderr);
+    return [...forbidden];
+  } finally {
+    rmSync(indexPath, { force: true });
+    rmSync(`${indexPath}.lock`, { force: true });
+  }
+}
+
+const FORBIDDEN: ReadonlySet<unknown> = new Set(["EPERM", "EACCES", "EROFS"]);
+
+function createEmptyFile(path: string): "created" | "exists" | "forbidden" {
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, "", { flag: "wx" });
+    return "created";
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (FORBIDDEN.has(code)) return "forbidden";
+    // External: a commit can hold names that are one name on a disk that ignores case.
+    if (code === "EEXIST" || code === "ENOTDIR") return "exists";
+    throw error;
+  }
+}
+
+export function isWriteForbidden(path: string): boolean {
+  const result = createEmptyFile(path);
+  if (result === "created") rmSync(path);
+  return result === "forbidden";
+}
+
+export function writeEmptyFiles(
+  files: readonly CommitFile[],
+  destRoot: string,
+): ForbiddenFiles {
+  return files.filter(
+    ({ path }) => createEmptyFile(join(destRoot, path)) === "forbidden",
+  );
 }

@@ -12,7 +12,7 @@ import {
 } from "node:path";
 
 import { DEFAULT_INCLUDE_PATTERNS, isDefaultInclude } from "../config";
-import type { ResolvedCodemapConfig } from "../config";
+import type { FileSettings, ResolvedCodemapConfig } from "../config";
 import { LANG_MAP } from "../constants";
 import {
   openReadonlyDb,
@@ -73,7 +73,7 @@ import { createDiskSpelling, foldPath } from "../disk-spelling";
 import type { DiskSpelling } from "../disk-spelling";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { gitSpawnEnv } from "../git-env";
-import { globSync } from "../glob-sync";
+import { globPaths, globSync } from "../glob-sync";
 import { hashContent } from "../hash";
 import { PackageLoadError } from "../lazy-packages";
 import { createOwnPackages, packageNameOfSpecifier } from "../own-packages";
@@ -113,7 +113,7 @@ import {
   resolveBindings,
 } from "./bindings-engine";
 import type { BindingIndexContext } from "./bindings-engine";
-import { isBundledFile } from "./bundled-files";
+import { isBundledByName, isBundledFile } from "./bundled-files";
 import { resolveCalls } from "./call-resolver";
 import {
   cacheCloneTokenStream,
@@ -348,15 +348,29 @@ export function collectFiles({
 }
 
 function pickIncluded(
-  { root, include, excludeTrackedDirNames }: ResolvedCodemapConfig,
+  {
+    include,
+    excludeTrackedDirNames,
+  }: Pick<FileSettings, "include" | "excludeTrackedDirNames">,
   paths: string[],
 ): string[] {
   if (paths.length === 0) return paths;
   const isIncluded = includeMatcher(include);
   if (isIncluded !== undefined) return paths.filter(isIncluded);
   const ignore = belowFolders(excludeTrackedDirNames);
-  const matches = new Set(globSync(include, root, { ignore }));
+  const matches = new Set(globPaths(include, paths, { ignore }));
   return paths.filter((path) => matches.has(path));
+}
+
+export function pickFilesToRead(
+  settings: FileSettings,
+  paths: string[],
+): string[] {
+  return pickIncluded(settings, paths).filter(
+    (path) =>
+      !isPathExcluded(path, settings.excludeTrackedDirNames) &&
+      !isBundledByName(settings, path),
+  );
 }
 
 function keepGitFiles(

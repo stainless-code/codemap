@@ -104,6 +104,8 @@ function parseText(ctx: ParseContext): ParsedFilePayload {
   };
 }
 
+const TEXT_ADAPTER = "builtin.text";
+
 /**
  * Built-in adapters (oxc TS/JS, Lightning CSS, script parts, text/markers). Order matters for the first match.
  */
@@ -124,11 +126,15 @@ export const BUILTIN_ADAPTERS: readonly LanguageAdapter[] = [
     parse: (ctx: ParseContext) => parseScriptParts(kind, ctx),
   })),
   {
-    id: "builtin.text",
+    id: TEXT_ADAPTER,
     extensions: [".md", ".mdc", ".yml", ".yaml", ".txt", ".json", ".sh"],
     parse: parseText,
   },
 ];
+
+export const IMPORTING_EXTENSIONS: readonly string[] = BUILTIN_ADAPTERS.filter(
+  ({ id }) => id !== TEXT_ADAPTER,
+).flatMap(({ extensions }) => extensions);
 
 // WeakMap-keyed so future plugin-registered adapter arrays also memoise without
 // leaking refs.

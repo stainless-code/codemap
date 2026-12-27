@@ -5,7 +5,7 @@ import { resolveMergeBase } from "./base-cache";
 import { withBaseIndex } from "./base-index";
 import { changedSettings } from "./gate-changes";
 import { readBaseSource } from "./gate-source";
-import { fillHitsOfCommit } from "./hits-table";
+import { fillHitsOfCommit, readsHits } from "./hits-table";
 import type { RecipeRun } from "./hits-table";
 import { findMissingData, whyNoBase } from "./missing-data";
 import { enrichQueryError, measureAlias } from "./query-errors";
@@ -239,6 +239,7 @@ async function readBaseValues(
     db: CodemapDatabase,
     baseRoot: string,
     databasePath: string,
+    unwritten: readonly string[],
   ) => {
     const blind = findMissingData(db, {
       sql: recipe.sql,
@@ -254,10 +255,14 @@ async function readBaseValues(
       root: baseRoot,
       databasePath,
       db,
+      unwritten,
     });
     return readValues(db, recipe);
   };
-  const values = await withBaseIndex({ sha, userConfig }, readBase);
+  const values = await withBaseIndex(
+    { sha, userConfig, withAllFiles: readsHits(recipe.sql) },
+    readBase,
+  );
   if ("error" in values) throw baseError(values.error);
   return values;
 }

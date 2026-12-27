@@ -3,7 +3,8 @@ import type { CodemapUserConfig } from "../config";
 import { HITS_DDL, shareReadonlyDb } from "../db";
 import type { CodemapDatabase } from "../db";
 import { getCodemapConfig, isPathExcluded } from "../runtime";
-import { includeMatcher, runGit } from "./git-tree";
+import { warnUnwrittenFiles, writeWholeCommit } from "./base-cache";
+import { includeMatcher } from "./git-tree";
 import { count, namePaths } from "./name-paths";
 import type { QueryBindValue } from "./query-engine";
 import type { RecipeParam } from "./recipes-loader";
@@ -33,7 +34,7 @@ const INSERT_PLACES = `INSERT INTO temp.${TABLE}
        AND line_start = place ->> 8 AND line_end = place ->> 9)
   FROM (SELECT value AS place FROM json_each(?))`;
 
-const readsHits = (sql: string): boolean =>
+export const readsHits = (sql: string): boolean =>
   sqlSources(sql).some(({ table }) => table === TABLE);
 
 async function findHits(
@@ -115,31 +116,29 @@ export interface UnpackedCommit {
   root: string;
   databasePath: string;
   db: CodemapDatabase;
+  unwritten: readonly string[];
 }
 
 export async function fillHitsOfCommit(
   run: RecipeRun,
-  { sha, userConfig, root, databasePath, db }: UnpackedCommit,
-): Promise<Hits["gaps"]> {
+  { sha, userConfig, root, databasePath, db, unwritten: known }: UnpackedCommit,
+): Promise<Pick<Hits, "gaps"> & Pick<UnpackedCommit, "unwritten">> {
   const request = searchOfRecipe(run);
-  if (request === undefined) return [];
+  if (request === undefined) return { gaps: [], unwritten: known };
+  const { paths, unwritten } = writeWholeCommit({
+    projectRoot: getCodemapConfig().root,
+    sha,
+    baseRoot: root,
+  });
+  warnUnwrittenFiles(unwritten.filter((path) => !known.includes(path)));
   const hits = await findHits(
-    { ...request, files: listCommitFiles(sha), allowNoFiles: true },
+    { ...request, files: paths, allowNoFiles: true },
     { ...resolveCodemapConfig(root, userConfig), databasePath },
   );
-  return changeTempTables(db, () => fillHits(db, hits));
-}
-
-function listCommitFiles(sha: string): string[] {
-  const { status, stdout, stderr } = runGit(getCodemapConfig().root, [
-    "ls-tree",
-    "-r",
-    "-z",
-    "--name-only",
-    sha,
-  ]);
-  if (status !== 0) throw new Error(`git ls-tree failed: ${stderr.trim()}`);
-  return stdout.split("\0").filter(Boolean);
+  return {
+    gaps: changeTempTables(db, () => fillHits(db, hits)),
+    unwritten: [...known, ...unwritten],
+  };
 }
 
 function changeTempTables<T>(db: CodemapDatabase, change: () => T): T {

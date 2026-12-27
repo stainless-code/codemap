@@ -412,7 +412,7 @@ describe("populateWorktree + lookupCacheEntry", () => {
     expect(populated).toMatchObject({ sha: baseSha });
     const worktreePath = (populated as { worktreePath: string }).worktreePath;
     expect(worktreePath.split(/[\\/]/).at(-1)).toMatch(
-      /^v\d+\.3-[0-9a-f]{40}$/,
+      /^v\d+\.4-[0-9a-f]{40}$/,
     );
   });
 
@@ -913,7 +913,7 @@ describe("project in a subfolder of its repository", () => {
     ]);
     const cacheRoot = join(pkgRoot, ".codemap", "audit-cache");
     expect(readdirSync(cacheRoot)).toEqual([
-      expect.stringMatching(/^v\d+\.3-[0-9a-f]{40}-[0-9a-f]{16}$/),
+      expect.stringMatching(/^v\d+\.4-[0-9a-f]{40}-[0-9a-f]{16}$/),
     ]);
 
     const renamed = join(repoRoot, "packages", "web");
@@ -966,6 +966,8 @@ describe("subfolder archive edge cases", () => {
     const { repo, project, sha } = buildRepo(
       {
         "tsconfig.base.json": '{"compilerOptions":{}}\n',
+        [join(pkg, "tsconfig.json")]:
+          '{"extends":"../../tsconfig.base.json"}\n',
         [join(pkg, "src", "a.ts")]: "export const a = 1;\n",
         "other.txt": "other\n",
       },
@@ -1216,8 +1218,8 @@ describe("snapshot extraction edge cases", () => {
       run(["config", "commit.gpgsign", "false"]);
       const pointer =
         "version https://git-lfs.github.com/spec/v1\noid sha256:abc123\nsize 999\n";
-      writeFileSync(join(repo, "big.bin"), pointer);
-      writeFileSync(join(repo, ".gitattributes"), "*.bin filter=lfs\n");
+      writeFileSync(join(repo, "big.json"), pointer);
+      writeFileSync(join(repo, ".gitattributes"), "*.json filter=lfs\n");
       writeFileSync(join(repo, "a.ts"), "export const a = 1;\n");
       run([
         "-c",
@@ -1240,7 +1242,7 @@ describe("snapshot extraction edge cases", () => {
         projectRoot: repo,
         sha,
         reindex: async (worktreePath) => {
-          seen = readFileSync(join(worktreePath, "big.bin"), "utf8");
+          seen = readFileSync(join(worktreePath, "big.json"), "utf8");
           await fakeReindex(worktreePath);
         },
       });

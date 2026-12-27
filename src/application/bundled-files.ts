@@ -12,13 +12,22 @@ const MINIFIED_MEAN_LINE_BYTES = 500;
 
 const head = Buffer.alloc(HEAD_BYTES);
 
-export function isBundledFile(
-  { root, skipBundledFiles }: ResolvedCodemapConfig,
+export function isBundledByName(
+  { skipBundledFiles }: Pick<ResolvedCodemapConfig, "skipBundledFiles">,
   path: string,
 ): boolean {
-  if (!skipBundledFiles) return false;
-  if (BUNDLED_PATH_RE.test(path.replaceAll("\\", "/"))) return true;
-  return MAY_BE_MINIFIED_RE.test(path) && hasVeryLongLines(join(root, path));
+  return skipBundledFiles && BUNDLED_PATH_RE.test(path.replaceAll("\\", "/"));
+}
+
+export function isBundledFile(
+  config: ResolvedCodemapConfig,
+  path: string,
+): boolean {
+  if (!config.skipBundledFiles) return false;
+  if (isBundledByName(config, path)) return true;
+  return (
+    MAY_BE_MINIFIED_RE.test(path) && hasVeryLongLines(join(config.root, path))
+  );
 }
 
 function hasVeryLongLines(file: string): boolean {

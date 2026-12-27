@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { globSync as tinyglobbySync } from "tinyglobby";
 
-import { globSync } from "./glob-sync";
+import { globPaths, globSync } from "./glob-sync";
 
 const FIXTURE = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -40,3 +40,22 @@ test("globSync ignore prunes matching subtrees", () => {
   expect(withIgnore.length).toBeLessThan(noIgnore.length);
   expect(withIgnore.some((p) => p.includes("/styles/"))).toBe(false);
 });
+
+test.each([
+  ["**/*.{ts,tsx}"],
+  ["src/**"],
+  ["package.json"],
+  [["src/**/*.ts", "!**/*.d.ts"]],
+  ["**/*"],
+  ["none/**"],
+])(
+  "globPaths finds in a list what globSync finds on disk for %p",
+  (pattern) => {
+    const paths = globSync("**/*", FIXTURE);
+    for (const options of [{}, { ignore: ["**/styles/**"] }]) {
+      expect(globPaths(pattern, paths, options).toSorted()).toEqual(
+        globSync(pattern, FIXTURE, options).toSorted(),
+      );
+    }
+  },
+);
