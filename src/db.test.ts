@@ -13,7 +13,6 @@ import {
   deleteFileData,
   deleteQueryBaseline,
   dropAll,
-  fillIngestedChurnGaps,
   getMeta,
   getAllFileHashes,
   getEphemeralDatabase,
@@ -28,9 +27,7 @@ import {
   markEphemeralIndexBuilt,
   openReadonlyDb,
   replaceFileChurn,
-  replaceIngestedFileChurn,
   replaceSymbols,
-  pruneFileChurnOrphans,
   SCHEMA_VERSION,
   schemaNeedsRebuild,
   setMeta,
@@ -471,119 +468,7 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
-  it("file_churn_ingest survives dropAll() and fills only the gaps", () => {
-    const db = openCodemapDatabase(":memory:");
-    try {
-      createTables(db);
-      createIndexes(db);
-      insertFile(db, {
-        path: "a.ts",
-        content_hash: "h-a.ts",
-        size: 1,
-        line_count: 1,
-        language: "ts",
-        last_modified: 0,
-        indexed_at: 0,
-      });
-
-      replaceIngestedFileChurn(db, [
-        {
-          file_path: "a.ts",
-          commit_count: 7,
-          weighted_commits: 6.5,
-          lines_added: 20,
-          lines_removed: 3,
-          last_commit_at: "2026-06-01T00:00:00Z",
-          churn_trend: "stable",
-          computed_at: "2026-06-10T00:00:00Z",
-        },
-      ]);
-      expect(
-        db
-          .query("SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'")
-          .get(),
-      ).toEqual({ commit_count: 7 });
-
-      dropAll(db);
-      createTables(db);
-      createIndexes(db);
-      const ingestCount = () =>
-        (
-          db
-            .query<{ n: number }>("SELECT COUNT(*) AS n FROM file_churn_ingest")
-            .get() as { n: number }
-        ).n;
-      expect(ingestCount()).toBe(1);
-
-      insertFile(db, {
-        path: "a.ts",
-        content_hash: "h-a.ts",
-        size: 1,
-        line_count: 1,
-        language: "ts",
-        last_modified: 0,
-        indexed_at: 0,
-      });
-
-      replaceFileChurn(db, [], "git");
-      expect(
-        db
-          .query("SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'")
-          .get(),
-      ).toEqual({ commit_count: 7 });
-      expect(ingestCount()).toBe(1);
-
-      replaceFileChurn(
-        db,
-        [
-          {
-            file_path: "a.ts",
-            commit_count: 3,
-            weighted_commits: 2.5,
-            lines_added: 11,
-            lines_removed: 4,
-            last_commit_at: "2026-06-02T00:00:00Z",
-            churn_trend: null,
-            computed_at: "2026-06-11T00:00:00Z",
-          },
-        ],
-        "git",
-      );
-      expect(
-        db
-          .query("SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'")
-          .get(),
-      ).toEqual({ commit_count: 3 });
-
-      fillIngestedChurnGaps(db);
-      expect(
-        db
-          .query("SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'")
-          .get(),
-      ).toEqual({ commit_count: 3 });
-
-      replaceFileChurn(db, [], "git");
-      fillIngestedChurnGaps(db);
-      expect(
-        db
-          .query("SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'")
-          .get(),
-      ).toEqual({ commit_count: 7 });
-      expect(
-        (
-          db
-            .query<{ n: number }>("SELECT COUNT(*) AS n FROM file_churn")
-            .get() as {
-            n: number;
-          }
-        ).n,
-      ).toBe(1);
-    } finally {
-      closeDb(db);
-    }
-  });
-
-  it("rolls back both churn tables when a row fails mid-write", () => {
+  it("rolls back file_churn when a row fails mid-write", () => {
     const db = openCodemapDatabase(":memory:");
     try {
       createTables(db);
@@ -609,88 +494,21 @@ describe("SQLite layer (in-memory)", () => {
         churn_trend: null,
         computed_at: "2026-06-10T00:00:00Z",
       });
-      replaceIngestedFileChurn(db, [row("a.ts", 7), row("b.ts", 8)]);
+      replaceFileChurn(db, [row("a.ts", 7), row("b.ts", 8)], "git");
 
-      const snapshot = () => ({
-        ingest: db
+      expect(() =>
+        replaceFileChurn(db, [row("a.ts", 99), row("gone.ts", 98)], "git"),
+      ).toThrow();
+      expect(
+        db
           .query(
-            "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
+            "SELECT file_path, commit_count FROM file_churn ORDER BY file_path",
           )
           .all(),
-        churn: db
-          .query(
-            "SELECT file_path, commit_count, source FROM file_churn ORDER BY file_path",
-          )
-          .all(),
-      });
-      const before = snapshot();
-      expect(before.ingest).toEqual([
+      ).toEqual([
         { file_path: "a.ts", commit_count: 7 },
         { file_path: "b.ts", commit_count: 8 },
       ]);
-      expect(before.churn).toHaveLength(2);
-
-      expect(() =>
-        replaceIngestedFileChurn(db, [row("b.ts", 99), row("b.ts", 98)]),
-      ).toThrow();
-      expect(snapshot()).toEqual(before);
-    } finally {
-      closeDb(db);
-    }
-  });
-
-  it("never prunes file_churn_ingest against a thin files snapshot", () => {
-    const db = openCodemapDatabase(":memory:");
-    try {
-      createTables(db);
-      createIndexes(db);
-      insertFile(db, {
-        path: "a.ts",
-        content_hash: "h-a.ts",
-        size: 1,
-        line_count: 1,
-        language: "ts",
-        last_modified: 0,
-        indexed_at: 0,
-      });
-      replaceIngestedFileChurn(db, [
-        {
-          file_path: "a.ts",
-          commit_count: 7,
-          weighted_commits: 6.5,
-          lines_added: 20,
-          lines_removed: 3,
-          last_commit_at: null,
-          churn_trend: null,
-          computed_at: "2026-06-10T00:00:00Z",
-        },
-      ]);
-
-      db.run("DELETE FROM files");
-      pruneFileChurnOrphans(db);
-      fillIngestedChurnGaps(db);
-      expect(
-        db.query("SELECT 1 FROM file_churn WHERE file_path = 'a.ts'").get(),
-      ).toBeNull();
-      expect(
-        db
-          .query("SELECT 1 FROM file_churn_ingest WHERE file_path = 'a.ts'")
-          .get(),
-      ).not.toBeNull();
-
-      insertFile(db, {
-        path: "a.ts",
-        content_hash: "h-a.ts",
-        size: 1,
-        line_count: 1,
-        language: "ts",
-        last_modified: 0,
-        indexed_at: 0,
-      });
-      fillIngestedChurnGaps(db);
-      expect(db.query("SELECT commit_count FROM file_churn").get()).toEqual({
-        commit_count: 7,
-      });
     } finally {
       closeDb(db);
     }
@@ -834,47 +652,6 @@ it("dropAll() drops the removed tables of an older index", () => {
 });
 
 describe("tables that dropAll() keeps", () => {
-  it("let ingested churn of an older index stay, and take rows without lines", () => {
-    const db = openCodemapDatabase(":memory:");
-    const row = {
-      commit_count: 7,
-      weighted_commits: 6.5,
-      last_commit_at: null,
-      churn_trend: null,
-      computed_at: "2026-06-10T00:00:00Z",
-    };
-    const old = {
-      ...row,
-      file_path: "a.ts",
-      lines_added: 20,
-      lines_removed: 3,
-    };
-    const added = {
-      ...row,
-      file_path: "b.ts",
-      lines_added: null,
-      lines_removed: null,
-    };
-    const stored = () => db.query("SELECT * FROM file_churn_ingest").all();
-    try {
-      db.run(
-        "CREATE TABLE file_churn_ingest (file_path TEXT PRIMARY KEY, commit_count INTEGER NOT NULL, weighted_commits REAL NOT NULL, lines_added INTEGER NOT NULL, lines_removed INTEGER NOT NULL, last_commit_at TEXT, churn_trend TEXT, computed_at TEXT NOT NULL) STRICT",
-      );
-      db.run(
-        "INSERT INTO file_churn_ingest VALUES ('a.ts', 7, 6.5, 20, 3, NULL, NULL, '2026-06-10T00:00:00Z')",
-      );
-      for (let rebuild = 0; rebuild < 2; rebuild++) {
-        dropAll(db);
-        createTables(db);
-        expect(stored()).toEqual([old]);
-      }
-      replaceIngestedFileChurn(db, [added]);
-      expect(stored()).toEqual([added]);
-    } finally {
-      closeDb(db);
-    }
-  });
-
   it("have the shape that every released index gets, so another shape needs a migration", () => {
     const db = openCodemapDatabase(":memory:");
     try {
@@ -889,7 +666,6 @@ describe("tables that dropAll() keeps", () => {
         .toMatchInlineSnapshot(`
         [
           "CREATE TABLE coverage ( file_path TEXT NOT NULL, name TEXT NOT NULL, line_start INTEGER NOT NULL, coverage_pct REAL, hit_statements INTEGER NOT NULL, total_statements INTEGER NOT NULL, PRIMARY KEY (file_path, name, line_start) ) STRICT, WITHOUT ROWID",
-          "CREATE TABLE file_churn_ingest ( file_path TEXT PRIMARY KEY, commit_count INTEGER NOT NULL, weighted_commits REAL NOT NULL, lines_added INTEGER, lines_removed INTEGER, last_commit_at TEXT, churn_trend TEXT, computed_at TEXT NOT NULL ) STRICT",
           "CREATE TABLE query_baselines ( name TEXT PRIMARY KEY, recipe_id TEXT, sql TEXT NOT NULL, rows_json TEXT NOT NULL, row_count INTEGER NOT NULL, git_ref TEXT, created_at INTEGER NOT NULL ) STRICT",
           "CREATE TABLE recipe_recency ( recipe_id TEXT PRIMARY KEY, last_run_at INTEGER NOT NULL, run_count INTEGER NOT NULL DEFAULT 1 ) STRICT, WITHOUT ROWID",
         ]

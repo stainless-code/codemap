@@ -262,7 +262,7 @@ export const codemapUserConfigSchema = z
           .min(1)
           .optional()
           .describe(
-            "JSON array of `file_churn` rows (relative to project root). Used when git churn is unavailable; also loadable via `codemap ingest-churn`.",
+            "JSON array of `file_churn` rows, such as for a project without Git (path relative to the project root). It replaces Git's history for all files, and Codemap reads it again when it changes.",
           ),
       })
       .strict()

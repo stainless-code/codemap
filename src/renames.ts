@@ -15,8 +15,26 @@ export const RENAMED_COMMANDS: ReadonlyMap<string, string> = new Map([
   ["hotspots", "most-imported"],
 ]);
 
+const LOAD_CHURN_FILE =
+  'set "churn": { "file": "<path>" } in the Codemap config, which reads the same JSON';
+const USE_GIT_APPLY = "use `git apply`";
+const NO_VALIDATE =
+  "every question updates the index first, and `git status` lists the changed files";
+
+const REMOVED_NAMES: ReadonlyMap<string, string> = new Map([
+  ["--diff-input", USE_GIT_APPLY],
+  ["apply_diff_input", USE_GIT_APPLY],
+  ["ingest-churn", LOAD_CHURN_FILE],
+  ["ingest_churn", LOAD_CHURN_FILE],
+  ["validate", NO_VALIDATE],
+]);
+
 export const REMOVED_TABLE_HINTS: ReadonlyMap<string, string> = new Map([
   ["evented_calls", "Codemap no longer guesses calls through event names"],
+  [
+    "file_churn_ingest",
+    "the rows of the setting `churn.file` are in `file_churn`",
+  ],
   ["jsdoc_tags", "read the tags in `symbols.doc_comment`"],
   [
     "unresolved_calls",
@@ -30,6 +48,11 @@ export const REMOVED_SETTING_REASONS: ReadonlyMap<string, string> = new Map([
     "Codemap no longer guesses calls, because no command and no recipe used them",
   ],
 ]);
+
+export function removedMessage(name: string): string | undefined {
+  const instead = REMOVED_NAMES.get(name);
+  return instead && `"${name}" was removed: ${instead}.`;
+}
 
 export function renamedMessage(
   renamed: ReadonlyMap<string, string>,

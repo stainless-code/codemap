@@ -182,18 +182,25 @@ describe("apply and rename on an older index", () => {
     expectSourcesUnchanged(root);
   });
 
-  it("applies a plain diff without building an index", async () => {
-    const root = await indexedProject("diff-no-index");
+  it("applies rows without building an index", async () => {
+    const root = await indexedProject("rows-no-index");
     rmSync(join(root, ".codemap"), { recursive: true, force: true });
-    const diff = join(root, "change.diff");
+    const rows = join(root, "rows.json");
     writeFileSync(
-      diff,
-      "--- a/src/helper.ts\n+++ b/src/helper.ts\n@@ -1,3 +1,3 @@\n export function helper(): number {\n-  return 1;\n+  return 2;\n }\n",
+      rows,
+      JSON.stringify([
+        {
+          file_path: "src/helper.ts",
+          line_start: 2,
+          before_pattern: "return 1;",
+          after_pattern: "return 2;",
+        },
+      ]),
     );
     const result = await runCli(root, [
       "apply",
-      "--diff-input",
-      diff,
+      "--rows",
+      rows,
       "--yes",
       "--json",
     ]);

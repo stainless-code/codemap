@@ -13,12 +13,11 @@ Default `codemap` is **incremental** — re-parse what changed, keep the rest. A
 codemap                         # incremental (git-aware when available)
 codemap --full                  # wipe + rebuild
 codemap --files src/a.ts …      # targeted paths after edits
-codemap validate --json         # per-file stale / missing / unindexed / rejected
 ```
 
 A full rebuild replaces the index in one step. Until it is complete, commands and servers read the previous index or wait, and an interrupted rebuild leaves the previous index as it was. It needs free disk space of about the size of `.codemap/index.db`, because the previous index stays until the new one is complete. The same goes for an update of changed files: if it is killed, the previous index stays.
 
-Queries and lookups such as `show` or `impact` update an outdated index before they answer. With `autoIndex: false` they answer from the index as it is, and the lookups say when it is outdated or missing. `validate` only compares the index with the disk.
+Queries and lookups such as `show` or `impact` update an outdated index before they answer. With `autoIndex: false` they answer from the index as it is, and the lookups say when it is outdated or missing.
 
 After an upgrade that changes the index format, the next command or server call rebuilds the index by itself. With `autoIndex: false`, it asks you to run `codemap --full`.
 
@@ -47,7 +46,6 @@ What a server can't promise:
 - A file that a program still writes, or holds open with unsaved changes, counts from the moment it is saved.
 - On a network folder, the system may not report what another computer changes. Start the server with `--no-watch` there, so that each call checks the files.
 - With `autoIndex: false`, only the watcher updates the index. If it can't tell, the answer comes from the index as it is, with a warning when that is outdated. `audit` still updates the index then.
-- `validate` doesn't update the index: it compares it with the files.
 
 After a very large burst of changes the system may not report every one. codemap then checks the whole project and prints one line about it. If the watcher fails, codemap says so once and goes on as with `--no-watch`; restart it to watch again.
 
@@ -64,7 +62,7 @@ Session bootstrap (`codemap context` / MCP `context`) exposes `index_freshness`:
 | `resolution_coverage` | Resolved / external / unresolved import counts + ratio |
 | `warning`       | Single agent-readable line when something is off     |
 
-If `pending_sync`, wait briefly and retry (or call `validate`). If `commit_drift` / `warning`, run `codemap` (or rely on watch) before trusting structural queries. Snippet rows may set `stale: true` when disk drifted past indexed line ranges.
+If `pending_sync`, wait briefly and retry. If `commit_drift` / `warning`, run `codemap` (or rely on watch) before trusting structural queries. Snippet rows may set `stale: true` when disk drifted past indexed line ranges.
 
 `resolution_coverage` explains empty graph results: when most local imports fail to resolve, `impact` / `affected` / `trace` carry a `warning` naming the unresolved ratio instead of silently returning nothing. The same snapshot sits at the top level of `codemap context`; the index summary prints the counts and top unresolved specifiers.
 

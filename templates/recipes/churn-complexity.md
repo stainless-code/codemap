@@ -44,16 +44,15 @@ params:
 
 Files or functions by Git churn times cyclomatic complexity, highest first; top 20 by default.
 
-Not the alias `codemap most-imported`, which counts importers (`fan-in`). Without Git history or ingested churn the list is empty and a message says so.
+Not the alias `codemap most-imported`, which counts importers (`fan-in`). Without Git history or a `churn.file` the list is empty and a message says so.
 
-Default: git refresh every index (`churn.halfLifeDays`, `churn.since` / `--churn-since`). When config `churn.file` is set, that JSON loads on every index and **skips** git log (including in git repos). Manual twin: `codemap ingest-churn <file.json>` for non-git repos and CI fixtures.
+Default: git refresh every index (`churn.halfLifeDays`, `churn.since` / `--churn-since`). When config `churn.file` is set, that JSON loads on every index and **skips** git log (including in git repos). Use it for a project without Git: `"churn": { "file": "churn.json" }`.
 
 ```bash
 codemap query --recipe churn-complexity
 codemap query --recipe churn-complexity --params min_complexity=10,row_limit=10
 codemap query --recipe churn-complexity --params by_symbol=true
 codemap query --recipe churn-complexity --params path_prefix=src/lib/
-codemap ingest-churn churn-metrics.json
 ```
 
 `weighted_commits` counts the commits that changed the file. A commit counts less the older it is, in whole days (UTC) before the day of the newest commit (HEAD): half after `churn.halfLifeDays` (default 90). So the same commit gives the same number whenever you run it.
@@ -64,7 +63,7 @@ codemap ingest-churn churn-metrics.json
 
 **Output columns:** shared — `file_path`, `weighted_commits`, `commit_count`, `lines_added`, `lines_removed`, `churn_trend`, `churn_complexity_score`, `churn_complexity_score_normalized`. File grain (`by_symbol=false`, default) — `symbol_name`/`symbol_kind`/`parent_name`/`line_start` null; `max_complexity`, `avg_complexity`. Symbol grain (`by_symbol=true`) — `symbol_name`, `symbol_kind`, `parent_name` (the class or function around it), `line_start`; `max_complexity` = symbol complexity. `churn_trend` is `accelerating`, `stable`, or `cooling`: it compares the weight of the commits from the last 45 days before HEAD (half of `churn.halfLifeDays`) with that of the older ones. It is null below 4 commits.
 
-**Ingest JSON** (`ingest-churn` / `ingest_churn` / `churn.file`): array of `{file_path, commit_count, weighted_commits, lines_added?, lines_removed?, last_commit_at?, churn_trend?, computed_at?}`. Manual ingest keeps rows for paths the index does not currently list (they apply once indexed); config `churn.file` applies to indexed paths only.
+**JSON of `churn.file`:** array of `{file_path, commit_count, weighted_commits, lines_added?, lines_removed?, last_commit_at?, churn_trend?, computed_at?}`. Only `file_path` is required, but the score needs `weighted_commits`. A project file that the JSON doesn't name has no churn. Codemap reads the file again when it or the index changes.
 
 `--position` adds where `churn_complexity_score` stands among all files, or with `by_symbol=true` all functions, that have Git history and a function in the project, tests apart from other code. `codemap skill recipes` defines the columns.
 

@@ -250,7 +250,6 @@ describe("lookups after files changed", () => {
     for (const args of [
       ...LOOKUPS,
       ["context"],
-      ["validate"],
       ["query", "--json", "SELECT name FROM symbols"],
       ["query", "--recipe", "fan-in"],
       ["query", "--json", "--no-auto-index", "SELECT 1"],

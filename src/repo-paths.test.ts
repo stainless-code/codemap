@@ -6,7 +6,6 @@ import {
   createProjectPathNormalizer,
   findGitTop,
   projectRepoPrefix,
-  resolveProjectPath,
   toProjectPath,
 } from "./repo-paths";
 import { tempDirs } from "./test-helpers/temp-dirs";
@@ -168,25 +167,5 @@ describe("preserveUnchanged", () => {
     expect(toProjectPath(web, outside, { preserveUnchanged: true })).toBe(
       outside,
     );
-  });
-});
-
-describe("resolveProjectPath", () => {
-  it("reports ambiguity when both spellings exist", () => {
-    mkdirSync(join(web, "apps", "web", "src"), { recursive: true });
-    writeFileSync(join(web, "apps", "web", "src", "main.ts"), "nested\n");
-    const resolved = resolveProjectPath(web, "apps/web/src/main.ts");
-    expect(resolved.path).toBe("apps/web/src/main.ts");
-    expect(resolved.ambiguous).toBe(true);
-  });
-
-  it("is not ambiguous when only the stripped path exists", () => {
-    const resolved = resolveProjectPath(web, "apps/web/src/main.ts");
-    expect(resolved).toEqual({ path: "src/main.ts", ambiguous: false });
-  });
-
-  it("is not ambiguous for deleted files", () => {
-    const resolved = resolveProjectPath(web, "apps/web/src/gone.ts");
-    expect(resolved).toEqual({ path: "src/gone.ts", ambiguous: false });
   });
 });

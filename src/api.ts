@@ -77,10 +77,10 @@ export interface CodemapInitOptions {
    * same recipes, and the same rows a normal run gets for everything the index
    * pipeline rebuilds from source and git history.
    *
-   * Rows ingested out of band are the exception: an ephemeral run neither reads
-   * nor writes the persistent index, so rows written by `codemap ingest-churn` /
-   * `codemap ingest-coverage` are absent, and coverage recipes report no
-   * measured coverage (for example, `exports-by-coverage` lists nothing).
+   * Coverage is the exception: an ephemeral run neither reads nor writes the
+   * persistent index, so rows written by `codemap ingest-coverage` are absent,
+   * and coverage recipes report no measured coverage (for example,
+   * `exports-by-coverage` lists nothing).
    *
    * Ephemeral is a process-wide mode chosen here: once enabled, every database
    * open in this process lands on the in-memory handle and the persistent index

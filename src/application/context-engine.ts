@@ -9,7 +9,7 @@ import { CODEMAP_VERSION } from "../version";
 import { indexedDetail } from "./churn-ingest";
 import { computeIndexFreshness } from "./index-freshness";
 import type { IndexFreshness } from "./index-freshness";
-import { NO_FILE_LISTS } from "./missing-data";
+import { LOAD_HISTORY, NO_FILE_LISTS } from "./missing-data";
 import { QUERY_RECIPES } from "./query-recipes";
 import type { ResolutionCoverage } from "./resolution-coverage";
 import { getIndexedContentHash, readSymbolSource } from "./show-engine";
@@ -24,7 +24,6 @@ export const SESSION_START_MCP_TOOLS = [
   "trace",
   "explore",
   "node",
-  "validate",
 ] as const;
 
 export interface ContextCliEntryHint {
@@ -174,7 +173,6 @@ export function buildCliEntryHints(): ContextCliEntryHint[] {
     trace: "call path + snippets",
     explore: "callers and callees of several symbols",
     node: "one-hop symbol card",
-    validate: "per-file index drift",
   };
   for (const tool of SESSION_START_MCP_TOOLS) {
     const note = mcpNotes[tool];
@@ -420,7 +418,7 @@ export function composeStartHere(
     start.churn_hint =
       indexedDetail(db) === "commits"
         ? NO_FILE_LISTS
-        : "file_churn is empty — run `codemap` (git history) or `ingest_churn` / `codemap ingest-churn <json>` / config `churn.file` before `churn-complexity`.";
+        : `file_churn is empty — run \`codemap\` in a Git repository, or ${LOAD_HISTORY}, before \`churn-complexity\`.`;
   }
   return start;
 }

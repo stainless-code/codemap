@@ -283,7 +283,7 @@
     },
     {
       "id": "cli.bench-smoke",
-      "description": "Spawned CLI smoke on fixtures/minimal (show, snippet, impact, validate, SARIF)",
+      "description": "Spawned CLI smoke on fixtures/minimal (show, snippet, impact, SARIF)",
       "fixtureFiles": [],
       "goldenScenarios": [],
       "unitTests": [

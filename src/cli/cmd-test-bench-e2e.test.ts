@@ -73,12 +73,6 @@ describe("in-repo test bench CLI smoke — fixtures/minimal", () => {
     expect(payload.matches.length).toBeGreaterThan(0);
   });
 
-  it("validate reports no drift on a fresh index", async () => {
-    const r = await runCli(["validate", "--json"]);
-    expect(r.exitCode).toBe(0);
-    expect(JSON.parse(r.out)).toEqual([]);
-  });
-
   it("query --recipe shop-symbols returns project-local recipe rows", async () => {
     const r = await runCli(["query", "--recipe", "shop-symbols", "--json"]);
     expect(r.exitCode).toBe(0);

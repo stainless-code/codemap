@@ -6,7 +6,6 @@ import type { ApplyJsonPayload } from "../application/apply-engine";
 import {
   ApplyRunError,
   gitCommitAfterApplyIfEligible,
-  runApplyFromDiffText,
   runApplyFromRecipe,
   runApplyFromRows,
   runApplyUntilEmpty,
@@ -22,6 +21,7 @@ import {
   resolveRecipeParams,
 } from "../application/recipe-params";
 import type { RecipeParamValues } from "../application/recipe-params";
+import { removedMessage } from "../renames";
 import { getProjectRoot } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 
@@ -36,7 +36,6 @@ interface ApplyOpts {
   force: boolean;
   json: boolean;
   rowsPath?: string;
-  diffInputPath?: string;
   untilEmpty: boolean;
   maxPasses: number;
   commitMessage?: string;
@@ -46,7 +45,6 @@ export function printApplyCmdHelp(): void {
   console.log(`Usage:
   codemap apply <recipe-id> [--params k=v[,k=v]] [--dry-run] [--yes] [--force] [--json]
   codemap apply --rows -|<file.json> [--dry-run] [--yes] [--json]
-  codemap apply --diff-input <file> [--dry-run] [--yes] [--json]
 
 Apply diff hunks ({file_path, line_start, before_pattern, after_pattern}) to disk.
 
@@ -55,7 +53,6 @@ Flags:
   --rows -|<path>      JSON array of apply rows (stdin when -). Rows carrying an
                        evidence_hash (from \`query --surface\`) are refused when
                        their evidence no longer matches the index.
-  --diff-input <file>  Unified diff → row contract.
   --dry-run            Phase-1 validate only.
   --yes                Skip TTY confirmation (required for non-TTY).
   --force              Bypass auto_fixable and apply.autoApplyRecipes gates.
@@ -82,7 +79,6 @@ export function parseApplyRest(rest: string[]):
       force: boolean;
       json: boolean;
       rowsPath?: string;
-      diffInputPath?: string;
       untilEmpty: boolean;
       maxPasses: number;
       commitMessage?: string;
@@ -98,7 +94,6 @@ export function parseApplyRest(rest: string[]):
   let force = false;
   let json = false;
   let rowsPath: string | undefined;
-  let diffInputPath: string | undefined;
   let untilEmpty = false;
   let maxPasses = 10;
   let commitMessage: string | undefined;
@@ -135,18 +130,6 @@ export function parseApplyRest(rest: string[]):
         };
       }
       rowsPath = next;
-      i++;
-      continue;
-    }
-    if (a === "--diff-input") {
-      const next = rest[i + 1];
-      if (next === undefined) {
-        return {
-          kind: "error",
-          message: `codemap apply: "--diff-input" requires a file path.`,
-        };
-      }
-      diffInputPath = next;
       i++;
       continue;
     }
@@ -200,7 +183,7 @@ export function parseApplyRest(rest: string[]):
     if (a.startsWith("-")) {
       return {
         kind: "error",
-        message: `codemap apply: unknown option "${a}". Run \`codemap apply --help\` for usage.`,
+        message: `codemap apply: ${removedMessage(a) ?? `unknown option "${a}".`} Run \`codemap apply --help\` for usage.`,
       };
     }
     if (recipeId !== undefined) {
@@ -212,20 +195,16 @@ export function parseApplyRest(rest: string[]):
     recipeId = a;
   }
 
-  const modeCount =
-    (recipeId !== undefined ? 1 : 0) +
-    (rowsPath !== undefined ? 1 : 0) +
-    (diffInputPath !== undefined ? 1 : 0);
-  if (modeCount === 0) {
+  if (recipeId === undefined && rowsPath === undefined) {
     return {
       kind: "error",
-      message: `codemap apply: pass <recipe-id>, --rows, or --diff-input. Run \`codemap apply --help\`.`,
+      message: `codemap apply: pass <recipe-id> or --rows. Run \`codemap apply --help\`.`,
     };
   }
-  if (modeCount > 1) {
+  if (recipeId !== undefined && rowsPath !== undefined) {
     return {
       kind: "error",
-      message: `codemap apply: choose one of <recipe-id>, --rows, or --diff-input.`,
+      message: `codemap apply: choose one of <recipe-id> or --rows.`,
     };
   }
   if (params !== undefined && recipeId === undefined) {
@@ -256,7 +235,6 @@ export function parseApplyRest(rest: string[]):
     force,
     json,
     rowsPath,
-    diffInputPath,
     untilEmpty,
     maxPasses,
     commitMessage,
@@ -281,18 +259,6 @@ export async function runApplyCmd(opts: ApplyOpts): Promise<void> {
     if (parsed.rowsPath !== undefined) {
       await runRowsApply({
         rowsPath: parsed.rowsPath,
-        dryRun: parsed.dryRun,
-        yes: parsed.yes,
-        json: parsed.json,
-        commitMessage: parsed.commitMessage,
-        projectRoot,
-      });
-      return;
-    }
-
-    if (parsed.diffInputPath !== undefined) {
-      await runDiffApply({
-        diffInputPath: parsed.diffInputPath,
         dryRun: parsed.dryRun,
         yes: parsed.yes,
         json: parsed.json,
@@ -461,7 +427,7 @@ async function runRecipeApply(opts: {
   await finishApply(payload, opts);
 }
 
-function readUtf8ApplyInput(source: string, flag: string): string {
+function readUtf8Rows(source: string): string {
   const fromStdin = source === "-";
   const bytes = fromStdin ? readFileSync(0) : readFileSync(source);
   try {
@@ -471,7 +437,7 @@ function readUtf8ApplyInput(source: string, flag: string): string {
     }).decode(bytes);
   } catch {
     throw new ApplyRunError(
-      `codemap apply: ${flag} ${fromStdin ? "stdin" : source} is not valid UTF-8.`,
+      `codemap apply: --rows ${fromStdin ? "stdin" : source} is not valid UTF-8.`,
     );
   }
 }
@@ -484,7 +450,7 @@ async function runRowsApply(opts: {
   commitMessage?: string;
   projectRoot: string;
 }): Promise<void> {
-  const text = readUtf8ApplyInput(opts.rowsPath, "--rows");
+  const text = readUtf8Rows(opts.rowsPath);
   let rows: unknown;
   try {
     rows = JSON.parse(text) as unknown;
@@ -515,39 +481,6 @@ async function runRowsApply(opts: {
   });
   await finishApply(payload, {
     recipeId: "--rows",
-    dryRun: opts.dryRun,
-    json: opts.json,
-    commitMessage: opts.commitMessage,
-    projectRoot: opts.projectRoot,
-  });
-}
-
-async function runDiffApply(opts: {
-  diffInputPath: string;
-  dryRun: boolean;
-  yes: boolean;
-  json: boolean;
-  commitMessage?: string;
-  projectRoot: string;
-}): Promise<void> {
-  const diffText = readUtf8ApplyInput(opts.diffInputPath, "--diff-input");
-  const canPrompt =
-    process.stdin.isTTY === true && process.stderr.isTTY === true;
-  if (!canPrompt && !opts.yes && !opts.dryRun) {
-    emitError(
-      `codemap apply: pass --yes for non-interactive --diff-input apply.`,
-      opts.json,
-    );
-    return;
-  }
-  const { payload } = await runApplyFromDiffText({
-    projectRoot: opts.projectRoot,
-    diffText,
-    dryRun: opts.dryRun,
-    commitMessage: opts.commitMessage,
-  });
-  await finishApply(payload, {
-    recipeId: "--diff-input",
     dryRun: opts.dryRun,
     json: opts.json,
     commitMessage: opts.commitMessage,
