@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 
-import type { ImpactResult } from "../application/impact-engine";
+import type { ImpactResult } from "../application/impact-answer";
 import type { ExploreComposeResult } from "../application/trace-engine";
 import { askHttp, askMcp } from "../test-helpers/ask-server";
 import { createRenameProject } from "../test-helpers/rename-project";
@@ -90,12 +90,12 @@ const rows = ({ matches }: Pick<ImpactResult, "matches">) =>
 
 const CALLERS_OF_SET_DAYS = [
   "1 called_by sure",
+  "1 called_by_name onChange by name",
   "2 called_by behindSure",
   "2 called_by mixed",
-  "1 called_by_name onChange by name",
-  "2 called_by behindBoth by name",
-  "2 called_by both by name",
   "2 called_by page by name",
+  "2 called_by both by name",
+  "2 called_by behindBoth by name",
 ];
 
 beforeAll(async () => {
@@ -106,7 +106,7 @@ beforeAll(async () => {
 afterAll(() => project.remove());
 
 describe("callers that only have the name in common with the target", () => {
-  it("are marked with the callers behind them, after the certain ones", async () => {
+  it("are marked with the callers behind them, after the certain ones of the same step", async () => {
     expect(rows(await impact("setDays"))).toEqual(CALLERS_OF_SET_DAYS);
     expect(rows(await impact("setDays", "--in", "store.ts"))).toEqual(
       CALLERS_OF_SET_DAYS,
@@ -116,13 +116,13 @@ describe("callers that only have the name in common with the target", () => {
   it("are certain when the target is the local name itself", async () => {
     const result = await impact("setDays", "--in", "form.ts", "--depth", "1");
     expect(rows(result)).toEqual(["1 called_by onChange"]);
-    expect(result).not.toHaveProperty("note");
+    expect(result.answer).not.toContain("by_name");
   });
 
   it("are certain when the project doesn't define the name", async () => {
     const result = await impact("useJobs");
     expect(rows(result)).toEqual(["1 called_by <module>"]);
-    expect(result).not.toHaveProperty("note");
+    expect(result.answer).not.toContain("by_name");
   });
 
   it("come after the callers through an interface", async () => {
@@ -149,24 +149,34 @@ describe("callers that only have the name in common with the target", () => {
       "--direction",
       "up",
     ]);
-    expect(out.split("\n").slice(1, 6)).toEqual([
-      "# `onChange` in form.ts is found by a name only and may call something else (`by_name`). 3 callers behind it have the mark too.",
-      "  [1] up called_by sure (store.ts)",
-      "  [2] up called_by behindSure (store.ts)",
-      "  [2] up called_by mixed (sure-too.ts)",
-      "  [1] up called_by_name onChange (form.ts) (by name)",
-    ]);
-    const { note, summary } = await impact("begin");
-    expect(note).toBe(
-      "`schedule` in scheduler.ts is found by a name only and may call something else (`by_name`).",
+    expect(out).toStartWith(
+      "2 files define `setDays`: store.ts (1 caller), form.ts (0 callers). This covers all of them, `--in <file>` picks one (`in` over MCP and HTTP). `setDays` has 1 direct caller in 1 file. 1 more caller calls something with that name that codemap can't resolve, so it may be something else (`by_name`). codemap knows of no missing one.",
+    );
+    expect(out).toContain(`Direct callers:
+store.ts
+  2 sure: export function sure() { setDays(); }
+
+Only the name fits, may call something else:
+form.ts
+  3 onChange: export function onChange() { setDays(); }
+
+Callers, step 2:
+store.ts behindSure
+sure-too.ts mixed
+form.ts page (by name), both (by name), behindBoth (by name)`);
+    const { answer, summary } = await impact("begin");
+    expect(answer).toContain(
+      "`begin` has no certain direct caller. 1 caller calls something with that name",
     );
     expect(summary.terminated_by).toBe("exhausted");
   });
 
-  it("don't bring a note when there are none", async () => {
+  it("aren't named when there are none", async () => {
     const result = await impact("alone");
     expect(rows(result)).toEqual(["1 called_by callsAlone"]);
-    expect(result).not.toHaveProperty("note");
+    expect(result.answer).toBe(
+      "`alone` has 1 direct caller in 1 file. codemap knows of no missing one.",
+    );
   });
 
   it("have the mark in explore, over MCP and over HTTP", async () => {
@@ -180,7 +190,7 @@ describe("callers that only have the name in common with the target", () => {
       neighbours.flatMap(({ name, by_name }) => (by_name ? [name] : [])),
     ).toEqual(["onChange"]);
 
-    const args = { target: "setDays", direction: "up" };
+    const args = { target: "setDays", direction: "up", format: "json" };
     const [mcp] = await askMcp(project.root, "impact", args);
     expect(rows(JSON.parse(mcp!) as ImpactResult)).toEqual(CALLERS_OF_SET_DAYS);
     const http = await askHttp(project.root, "impact", args);

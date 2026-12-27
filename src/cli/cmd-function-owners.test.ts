@@ -112,7 +112,7 @@ describe("a function in a class property", () => {
     ) as { name: string }[];
     expect(ranked.map((row) => row.name)).toContain("save");
     expect(codemap("impact", "leaf", "--direction", "up")).toContain(
-      "called_by save",
+      "Direct callers:\nsrc/editor.ts\n  5 save: leaf(item);",
     );
     expect(
       rows(`SELECT s.name, s.kind FROM decorators d

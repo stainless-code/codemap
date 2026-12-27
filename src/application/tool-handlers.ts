@@ -81,8 +81,9 @@ import {
   withQueryTables,
 } from "./hits-table";
 import type { Hits } from "./hits-table";
-import { findImpact, ImpactScopeError } from "./impact-engine";
-import type { ImpactBackend, ImpactDirection } from "./impact-engine";
+import { findImpact } from "./impact-answer";
+import { ImpactScopeError } from "./impact-engine";
+import { formatImpact } from "./impact-text";
 import { PartialIndexError } from "./index-coverage";
 import { getCurrentCommit } from "./index-engine";
 import type { IndexFreshness } from "./index-freshness";
@@ -202,13 +203,13 @@ export async function withPreparedQuery(
 
 async function withFreshLookup(
   tool: string,
-  answer: () => ToolResult,
+  answer: (freshness: IndexFreshness | null) => ToolResult,
   scope?: PreparedQueryScope,
   needsChurn?: boolean,
 ): Promise<PreparedToolResult> {
-  const answerOrNameError = (): ToolResult => {
+  const answerOrNameError = (freshness: IndexFreshness | null): ToolResult => {
     try {
-      return answer();
+      return answer(freshness);
     } catch (error) {
       if (error instanceof ImpactScopeError) return indexReadErr(error);
       throw error;
@@ -227,9 +228,13 @@ async function withFreshLookup(
 }
 
 const withFreshness =
-  (answer: () => ToolResult | Promise<ToolResult>) =>
+  (
+    answer: (
+      freshness: IndexFreshness | null,
+    ) => ToolResult | Promise<ToolResult>,
+  ) =>
   async (freshness: IndexFreshness | null): Promise<PreparedToolResult> => ({
-    ...(await answer()),
+    ...(await answer(freshness)),
     ...(freshness === null ? {} : { queryFreshness: freshness }),
   });
 
@@ -1752,28 +1757,20 @@ export const impactArgsSchema = toolArgs({
   in: z.string().min(1).optional(),
   skip_via_base: z.boolean().optional(),
   summary: z.boolean().optional(),
+  format: z.enum(["text", "json"]).optional(),
 });
 
-export interface ImpactArgs {
-  target: string;
-  direction?: ImpactDirection;
-  via?: ImpactBackend;
-  depth?: number;
-  limit?: number;
-  in?: string;
-  skip_via_base?: boolean;
-  summary?: boolean;
-}
-
-export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
-  return withFreshLookup("codemap impact", () => {
+export function handleImpact(
+  args: z.infer<typeof impactArgsSchema>,
+): Promise<PreparedToolResult> {
+  return withFreshLookup("codemap impact", (freshness) => {
     const db = openReadonlyDb();
     try {
       const inPath =
         args.in !== undefined && args.in.length > 0
           ? toProjectPath(getProjectRoot(), args.in)
           : undefined;
-      const result = findImpact(db, {
+      const answer = findImpact(db, {
         target: args.target,
         direction: args.direction,
         via: args.via,
@@ -1781,13 +1778,14 @@ export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
         limit: args.limit,
         inPath,
         skipViaBase: args.skip_via_base,
+        summary: args.summary,
+        root: getProjectRoot(),
+        indexWarning: freshness?.warning ?? undefined,
         readUnreadFilesNotice: missingCallsNotice,
       });
-      return ok(
-        args.summary === true
-          ? { ...result, matches: [] as typeof result.matches }
-          : result,
-      );
+      return args.format === "json"
+        ? ok(answer)
+        : { ok: true, format: "text", payload: formatImpact(answer) };
     } finally {
       closeDb(db, { readonly: true });
     }

@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import type { ImpactResult } from "../application/impact-engine";
+import type { ImpactResult } from "../application/impact-answer";
 
 const indexTs = join(import.meta.dir, "..", "index.ts");
 const LIMIT_MS = 60_000;

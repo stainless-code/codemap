@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 
-import type { ImpactResult } from "../application/impact-engine";
+import type { ImpactResult } from "../application/impact-answer";
 import type {
   ExploreComposeResult,
   TraceComposeResult,
@@ -179,32 +179,38 @@ beforeAll(async () => {
 afterAll(() => project.remove());
 
 describe("callers through an interface or a base class", () => {
-  it("are marked with every caller behind them, after the certain ones", async () => {
+  it("are marked with every caller behind them, after the certain ones of the same step", async () => {
     const { matches, base_members } = await impact("archive", "flow.ts");
     expect(rows({ matches })).toEqual([
-      ...CERTAIN_CALLERS_OF_ARCHIVE,
+      "1 called_by direct",
+      "1 called_by run",
       "1 called_via_base deleteFolder *",
+      "2 called_by farAway",
       "2 called_by route *",
       "2 called_via_base start *",
+      "3 called_by both",
       "3 called_by main *",
+      "4 called_by behindBoth",
     ]);
     expect(base_members).toEqual([
       { member: "Handler.archive", file_path: "handler.ts", line_start: 1 },
     ]);
   });
 
-  it("make room for the certain ones when the list is cut", async () => {
+  it("make room for the certain ones of their step when the list is cut", async () => {
     const { matches, summary } = await impact(
       "archive",
       "flow.ts",
       "--limit",
-      "6",
+      "4",
     );
     expect(rows({ matches })).toEqual([
-      ...CERTAIN_CALLERS_OF_ARCHIVE,
+      "1 called_by direct",
+      "1 called_by run",
       "1 called_via_base deleteFolder *",
+      "2 called_by farAway",
     ]);
-    expect(summary.terminated_by).toBe("limit");
+    expect(summary.nodes).toBe(9);
   });
 
   it("have a mark in the printed list", async () => {
@@ -217,14 +223,13 @@ describe("callers through an interface or a base class", () => {
         "--direction",
         "up",
       ]);
-      return out.split("\n").filter((line) => line.startsWith("  ["));
+      return out.split("\n");
     };
     expect(await printed("archive", "flow.ts")).toContain(
-      "  [2] up called_by route (folder.ts) (via base)",
+      "folder.ts route (via base)",
     );
-    expect(await printed("step", "six-classes/own.ts")).toContain(
-      "  [1] up called_via_base takeStep (six-classes/base.ts) (via base) (not followed)",
-    );
+    const ofStep = await printed("step", "six-classes/own.ts");
+    expect(ofStep.join("\n")).toMatch(/^ {2}\d+ takeStep \(not followed\): /m);
   });
 
   it("aren't listed when the call can't run this class", async () => {
@@ -338,9 +343,9 @@ describe("a base member that many classes implement", () => {
     );
     expect(rows({ matches })).toEqual([
       "1 called_by stepOwn",
+      "1 called_via_base takeStep * end",
       "2 called_by alsoDirect",
       "3 called_by behindDirect",
-      "1 called_via_base takeStep * end",
     ]);
     expect(summary.terminated_by).toBe("callers_may_be_missing");
     expect(warning).toBe(
@@ -368,12 +373,15 @@ describe("skip_via_base", () => {
   const summaryOf = (answer: ImpactResult) => ({
     rows: rows(answer),
     terminated_by: answer.summary.terminated_by,
+    answer: answer.answer,
     note: answer.note,
   });
 
   const SKIPPED: ReturnType<typeof summaryOf> = {
     rows: CERTAIN_CALLERS_OF_ARCHIVE,
     terminated_by: "not_everything_checked",
+    answer:
+      "`archive` has 2 direct callers in 2 files. 3 more callers are behind these, up to 4 steps away.",
     note: "Callers that call an interface or a base class are left out (`skip_via_base`).",
   };
 
@@ -384,6 +392,7 @@ describe("skip_via_base", () => {
       direction: "up",
       depth: 0,
       skip_via_base: true,
+      format: "json",
     };
     const [mcp] = await askMcp(project.root, "impact", args);
     const http = await askHttp(project.root, "impact", args);

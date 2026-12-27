@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 
-import type { ImpactResult } from "../application/impact-engine";
+import type { ImpactResult } from "../application/impact-answer";
 import { createRenameProject } from "../test-helpers/rename-project";
 
 const FILES: Record<string, string> = {
@@ -124,12 +124,12 @@ afterAll(() => project.remove());
 describe("a call through a key that is written out", () => {
   it("is read like the property", async () => {
     expect(await callersOf("open", "literal/box.ts")).toEqual([
-      "called_by created",
-      "called_by escaped",
-      "called_by inTemplate",
-      "called_by joined",
-      "called_by optional",
       "called_by quoted",
+      "called_by inTemplate",
+      "called_by optional",
+      "called_by created",
+      "called_by joined",
+      "called_by escaped",
     ]);
     expect(await callersOf("seal", "literal/box.ts")).toEqual([
       "called_by sealed",
@@ -162,9 +162,9 @@ describe("a call through a constant", () => {
       "<module>",
       "sameValue",
       "atTop",
-      "imported",
-      "local",
       "ofEnum",
+      "local",
+      "imported",
       "otherClass",
     ]);
     expect(await callersOf("mute", "constant/bell.ts")).toEqual([
@@ -189,8 +189,8 @@ describe("a call through a constant", () => {
     const names = "constant/names.ts";
     project.write({ [names]: FILES[names]!.replaceAll('"ring"', '"mute"') });
     expect(await callersOf("mute", "constant/bell.ts")).toEqual([
-      "called_by imported",
       "called_by ofEnum",
+      "called_by imported",
       "called_by otherKey",
     ]);
     project.write({ [names]: FILES[names]! });

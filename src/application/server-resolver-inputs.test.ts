@@ -30,7 +30,11 @@ function project() {
 }
 
 async function importsOf(ask: Ask, file: string): Promise<(string | null)[]> {
-  const answer = await ask("impact", { target: file, direction: "down" });
+  const answer = await ask("impact", {
+    target: file,
+    direction: "down",
+    format: "json",
+  });
   const { matches } = JSON.parse(answer) as {
     matches?: { file_path: string }[];
   };

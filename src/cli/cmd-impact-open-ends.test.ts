@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { ImpactResult } from "../application/impact-engine";
+import type { ImpactResult } from "../application/impact-answer";
 import { createRenameProject } from "../test-helpers/rename-project";
 
 const others = (name: string, count: number) =>
@@ -97,6 +97,9 @@ export function kindOf() {}`,
 export function flips(all) { all.find(kindOf).flip(); }`,
   "far-flip.ts": others("flip", 12),
 
+  "holds.ts": `export function toLock() { return { unlock() {} }; }
+export const lock = toLock();`,
+
   "common.ts": `export class First { run() {} }
 export class Second { run() { new First().run(); } }`,
   "far-run.ts": others("run", 12),
@@ -184,8 +187,8 @@ describe("impact says that nothing is left out", () => {
   it("for a function that is only called, whatever else has its name", async () => {
     const result = await up("save");
     expect(result.summary.terminated_by).toBe("exhausted");
+    expect(result.answer).toContain("codemap knows of no missing one.");
     expect(result).not.toHaveProperty("warning");
-    expect(result).not.toHaveProperty("note");
   });
 });
 
@@ -198,7 +201,7 @@ describe("impact says in another word what it could not check", () => {
     expect(possible_calls).toBeUndefined();
     expect(not_checked).toEqual({ same_name: [{ name: "run", uses: 12 }] });
     expect(note).toBe(
-      "No missing call was found, but codemap couldn't check everything: see `not_checked`.",
+      "No missing caller was found, but 12 uses of the name `run` are on objects codemap doesn't know (`not_checked`).",
     );
   });
 
@@ -214,17 +217,20 @@ describe("impact says in another word what it could not check", () => {
   });
 
   it("names where a function is used through its whole module", async () => {
-    const passedOn = async (name: string) =>
-      (await up(name)).not_checked?.passed_on;
-    expect(await passedOn("Root")).toEqual([
-      { name: "Root", first_use: "lazy.tsx:2", uses: 5 },
-    ]);
-    expect(await passedOn("Page")).toEqual([
-      { name: "Page", first_use: "lazy.tsx:2", uses: 2 },
-    ]);
-    expect(await passedOn("Late")).toEqual([
-      { name: "Late", first_use: "loads-late.tsx:2", uses: 1 },
-    ]);
+    const notChecked = async (name: string) => (await up(name)).not_checked;
+    expect(await notChecked("Root")).toEqual({
+      passed_on: [{ name: "Root", first_use: "lazy.tsx:3", uses: 4 }],
+      module_passed_on: [{ name: "Root", first_use: "lazy.tsx:2", uses: 1 }],
+    });
+    expect(await notChecked("Page")).toEqual({
+      passed_on: [{ name: "Page", first_use: "through-barrel.tsx:2", uses: 1 }],
+      module_passed_on: [{ name: "Page", first_use: "lazy.tsx:2", uses: 1 }],
+    });
+    expect(await notChecked("Late")).toEqual({
+      module_passed_on: [
+        { name: "Late", first_use: "loads-late.tsx:2", uses: 1 },
+      ],
+    });
     expect((await up("open")).summary.terminated_by).toBe("exhausted");
   });
 
@@ -235,6 +241,32 @@ describe("impact says in another word what it could not check", () => {
       creators: [{ name: "Panel", file_path: "panel.ts", line_start: 2 }],
     });
     expect((await up("dim")).summary.terminated_by).toBe("exhausted");
+  });
+
+  it.each([
+    [
+      "run",
+      "`run` has no direct caller. Functions with that name also call one another or themselves.\nNo missing caller was found, but 12 uses of the name `run` are on objects codemap doesn't know (`not_checked`).",
+    ],
+    [
+      "tick",
+      "`tick` has no direct caller.\nNo missing caller was found, but `tick` is used without a call in handed.ts:2 (`not_checked`).",
+    ],
+    [
+      "Late",
+      "2 files define `Late`: late.tsx, lazy.tsx. This covers all of them, `--in <file>` picks one (`in` over MCP and HTTP). `Late` has no direct caller.\nNo missing caller was found, but the whole module of `Late` is passed on in loads-late.tsx:2 (`not_checked`).",
+    ],
+    [
+      "unlock",
+      "`unlock` has no direct caller.\nNo missing caller was found, but `toLock` in holds.ts:1 creates an object with it, whose calls codemap doesn't follow (`not_checked`).",
+    ],
+    [
+      "pick",
+      "`pick` has no direct caller.\n2 more places may call it, codemap can't tell: `wrap().pick` in loads-module.ts:1, `own.pick` in takes-module.ts:2. Look at them.\nNot checked either: the whole module of `pick` is passed on in 2 lines, first loads-module.ts:1 (`not_checked`).",
+    ],
+  ])("doesn't call the list of %s complete", async (name, sentences) => {
+    const { answer, warning, note } = await up(name);
+    expect([answer, warning, note].filter(Boolean).join("\n")).toBe(sentences);
   });
 
   it("names the component files that import it, or the class that has it", async () => {
@@ -249,6 +281,10 @@ describe("impact says in another word what it could not check", () => {
     );
     const shown = await up("shown");
     expect(shown.summary.terminated_by).toBe("not_everything_checked");
+    expect(shown.answer).toBe("`shown` has no direct caller.");
+    expect(shown.note).toBe(
+      "No missing caller was found, but 1 file whose calls codemap doesn't read imports it, first A.vue:2 (`not_checked`).",
+    );
     expect(shown.not_checked).toEqual({
       in_components: [{ name: "shown", first_import: "A.vue:2", files: 1 }],
     });
@@ -262,7 +298,9 @@ describe("impact says in another word what it could not check", () => {
 describe("impact in the terminal", () => {
   it("says it before the list", async () => {
     const { out } = await project.run(["impact", "leaf", "--direction", "up"]);
-    expect(out.split("\n")[1]).toStartWith("# Callers may be missing");
+    expect(out.split("\n")[1]).toStartWith(
+      "Further up, callers may be missing: ",
+    );
   });
 
   it("refuses an empty --in", async () => {

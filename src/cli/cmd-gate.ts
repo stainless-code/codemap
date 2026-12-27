@@ -173,7 +173,7 @@ other gates still run.`);
       emitJsonPayload(envelope);
     } else {
       console.log(`Gates: ${envelope.status}`);
-      for (const [index, gate] of envelope.gates.entries()) {
+      for (const gate of envelope.gates) {
         const verdict = `${gate.status}  ${gate.name} (${gate.level})`;
         if ("error" in gate) {
           console.log(`${verdict}  can't run: ${gate.error}`);
@@ -181,9 +181,8 @@ other gates still run.`);
         }
         console.log(`${verdict}  ${describeGateCount(gate)}`);
         for (const warning of gate.warnings ?? []) console.log(`  ${warning}`);
-        const message = limits.gates[index]?.message;
-        if (gate.status === "fail" && message !== undefined)
-          console.log(`  ${message}`);
+        if (gate.status === "fail" && gate.message !== undefined)
+          console.log(`  ${gate.message}`);
       }
       for (const line of describeGateChanges(envelope.changes))
         console.log(line);

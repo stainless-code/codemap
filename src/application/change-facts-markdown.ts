@@ -121,6 +121,15 @@ function describeBase({ ref, commit }: ChangeFacts["base"]): string {
   return commit === ref ? short : `${code(ref)} (${short})`;
 }
 
+export const describeCycle = ({
+  kind,
+  files,
+  path,
+}: Pick<
+  ChangeFacts["import_cycles"][number],
+  "kind" | "files" | "path"
+>): string => `import cycle (${kind}, ${files} files): ${code(path)}`;
+
 const placeOf = ({ file_path, line_start }: CallPlace): string =>
   `${file_path}:${line_start}`;
 
@@ -172,8 +181,7 @@ function describeExports(facts: ChangeFacts): string {
       `${code(name)} is no longer exported by ${code(file_path)}, but still imported by ${firstOf(files_outside_change, LISTED)}`,
   );
   const cycles = facts.import_cycles.map(
-    ({ kind, files, path }) =>
-      `New import cycle (${kind}, ${files} files): ${code(path)}`,
+    (cycle) => `New ${describeCycle(cycle)}`,
   );
   return [
     ...(settings.length === 0

@@ -3,6 +3,7 @@ import { findCallsThroughKeys } from "./calls-through-keys";
 import { findModuleObjectUses } from "./module-object-uses";
 import type { Use } from "./module-object-uses";
 import { NOT_IMPORT_OR_EXPORT_SQL } from "./reference-sql";
+import { findTestFiles } from "./test-files";
 import { findCallsThroughUnnamedInterfaces } from "./unnamed-interfaces";
 import type { StepCall } from "./unnamed-interfaces";
 
@@ -15,6 +16,7 @@ const FEW_USES = 5;
 
 export interface WalkStep {
   ids: number[];
+  is_target: boolean;
   name: string;
   holder?: string | undefined;
   file_path: string;
@@ -32,16 +34,26 @@ export interface PossibleCallPlace {
 }
 
 export interface PossibleCalls {
+  total: number;
+  direct: number;
   places: PossibleCallPlace[];
   more_places?: string[];
-  places_left_out?: number;
+}
+
+interface PassedOn {
+  name: string;
+  first_use: string;
+  uses: number;
+  only_tests?: true;
 }
 
 export interface NotChecked {
   same_name?: { name: string; uses: number; more_uses?: true }[];
   more_same_name?: number;
-  passed_on?: { name: string; first_use: string; uses: number }[];
+  passed_on?: PassedOn[];
   more_passed_on?: number;
+  module_passed_on?: PassedOn[];
+  more_module_passed_on?: number;
   creators?: { name: string; file_path: string; line_start: number }[];
   more_creators?: number;
   in_components?: { name: string; first_import: string; files: number }[];
@@ -85,6 +97,10 @@ const PASSED_ON_SQL = `
       SELECT 1 FROM calls c
       WHERE c.file_path = r.file_path AND c.line_start = r.line_start
         AND c.column_start = r.column_start)
+    AND NOT EXISTS (
+      SELECT 1 FROM type_heritage h
+      WHERE h.base_symbol_id = id.value AND h.child_file_path = r.file_path
+        AND h.child_line_start = r.line_start)
     AND ${NOT_IMPORT_OR_EXPORT_SQL}
   GROUP BY step.key, r.file_path, r.line_start
   ORDER BY step.key, r.file_path, r.line_start`;
@@ -278,7 +294,12 @@ interface PassedOnRow extends StepUse {
   is_jsx: number;
 }
 
-type Rank = [isTest: number, isOtherName: number, usesOfName: number];
+type Rank = [
+  isBehindTarget: number,
+  isTest: number,
+  isOtherName: number,
+  usesOfName: number,
+];
 
 interface RankedCaller extends PossibleCallPlace {
   rank: Rank;
@@ -345,17 +366,21 @@ export function findPossibleCalls(
     usesOfName,
     isCaller,
   );
-  const throughModule = isListCut ? [] : findUsesThroughModule(db, steps);
+  const throughModule = findUsesThroughModule(
+    db,
+    steps,
+    ({ is_target }) => is_target || !isListCut,
+  );
+  const firstOf = createFirstOf(steps);
   const not_checked: NotChecked = {
     ...firstOf("same_name", listOtherUses(usesOfName, placedCalls)),
     ...firstOf(
       "passed_on",
-      listPassedOn(
-        [...passedOn, ...throughModule].sort(
-          (a, b) => a.step - b.step || comparePlaces(a, b),
-        ),
-        steps,
-      ),
+      listPassedOn(db, [...passedOn, ...throughModule.uses], steps),
+    ),
+    ...firstOf(
+      "module_passed_on",
+      listPassedOn(db, throughModule.unclear, steps),
     ),
     ...firstOf("creators", creators),
     ...firstOf("in_components", listComponents(db, steps)),
@@ -366,15 +391,27 @@ export function findPossibleCalls(
   };
 }
 
-const firstOf = <Key extends string, Item>(
-  key: Key,
-  items: readonly Item[],
-) => ({
-  ...(items.length > 0 && { [key]: items.slice(0, MAX_NAMES) }),
-  ...(items.length > MAX_NAMES && {
-    [`more_${key}`]: items.length - MAX_NAMES,
-  }),
-});
+const createFirstOf = (steps: readonly WalkStep[]) => {
+  const targetNames = new Set(
+    steps.filter(({ is_target }) => is_target).map(({ name }) => name),
+  );
+  return <Key extends string, Item extends { name: string }>(
+    key: Key,
+    items: readonly Item[],
+  ) => ({
+    ...(items.length > 0 && {
+      [key]: items
+        .toSorted(
+          (a, b) =>
+            Number(targetNames.has(b.name)) - Number(targetNames.has(a.name)),
+        )
+        .slice(0, MAX_NAMES),
+    }),
+    ...(items.length > MAX_NAMES && {
+      [`more_${key}`]: items.length - MAX_NAMES,
+    }),
+  });
+};
 
 function findFewCallsFromObjects(
   steps: readonly WalkStep[],
@@ -395,27 +432,31 @@ function findFewCallsFromObjects(
 function findUsesThroughModule(
   db: CodemapDatabase,
   steps: readonly WalkStep[],
-): StepUse[] {
+  isAsked: (step: WalkStep) => boolean,
+): { uses: StepUse[]; unclear: StepUse[] } {
   const stepOf = new Map(
-    steps.flatMap(({ holder, ids }, step) =>
-      holder === undefined ? ids.map((id) => [id, step] as const) : [],
+    steps.flatMap((walkStep, step) =>
+      walkStep.holder === undefined && isAsked(walkStep)
+        ? walkStep.ids.map((id) => [id, step] as const)
+        : [],
     ),
   );
   const symbolIds = [...stepOf.keys()];
   const { uses, unclear } = findModuleObjectUses(db, symbolIds);
-  const found = [...uses, ...unclear];
-  if (found.length === 0) return [];
+  if (uses.length + unclear.length === 0) return { uses: [], unclear: [] };
   const lineOf = ({ symbol_id, file_path, line_start }: Use): string =>
     `${symbol_id} ${line_start} ${file_path}`;
   const calls = db
     .query<Use>(LINES_OF_CALLS_SQL)
     .all(JSON.stringify(symbolIds));
   const seen = new Set(calls.map(lineOf));
-  return found.flatMap((use) => {
-    if (seen.has(lineOf(use))) return [];
-    seen.add(lineOf(use));
-    return { ...use, step: stepOf.get(use.symbol_id)! };
-  });
+  const toStepUses = (found: readonly Use[]): StepUse[] =>
+    found.flatMap((use) => {
+      if (seen.has(lineOf(use))) return [];
+      seen.add(lineOf(use));
+      return { ...use, step: stepOf.get(use.symbol_id)! };
+    });
+  return { uses: toStepUses(uses), unclear: toStepUses(unclear) };
 }
 
 type UsesOfNames = Map<string, { uses: number; calls: number[] }>;
@@ -519,6 +560,7 @@ function rankPlaces(
     .map((row) => {
       const step = steps[row.step]!;
       const rank: Rank = [
+        Number(!step.is_target),
         row.is_test,
         Number(!isNamedLikeHolder(row.callee_name, step)),
         row.callee_name.endsWith("]")
@@ -583,25 +625,24 @@ function listPlaces(callers: readonly RankedCaller[]): PossibleCalls {
     ({ file_path }) => file_path,
   );
   const more_places: string[] = [];
-  let listed = places.length;
   let chars = 0;
   for (const [file_path, inFile] of linesOfFile) {
     const lines = inFile.map(({ line_start }) => line_start).join();
     chars += file_path.length + lines.length;
     if (chars > MAX_CHARS_OF_MORE_PLACES) break;
     more_places.push(`${file_path}:${lines}`);
-    listed += inFile.length;
   }
-  const leftOut = callers.length - listed;
   return {
+    total: callers.length,
+    direct: callers.filter(({ rank: [isBehindTarget] }) => !isBehindTarget)
+      .length,
     places,
     ...(more_places.length > 0 && { more_places }),
-    ...(leftOut > 0 && { places_left_out: leftOut }),
   };
 }
 
 function compareRanks(a: Rank, b: Rank): number {
-  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3];
 }
 
 function listOtherUses(
@@ -624,24 +665,41 @@ const groupByName = <Use extends StepUse>(
   uses: readonly Use[],
   steps: readonly WalkStep[],
 ) =>
-  [...Map.groupBy(uses, ({ step }) => steps[step]!.name)].map(
-    ([name, found]) => {
-      const places = found
-        .toSorted(comparePlaces)
-        .map(({ file_path, line_start }) => `${file_path}:${line_start}`);
-      return { name, first: places[0]!, count: new Set(places).size };
-    },
-  );
+  [
+    ...Map.groupBy(
+      uses.toSorted((a, b) => a.step - b.step),
+      ({ step }) => steps[step]!.name,
+    ),
+  ].map(([name, found]) => {
+    const inOrder = found.toSorted(comparePlaces);
+    const places = inOrder.map(
+      ({ file_path, line_start }) => `${file_path}:${line_start}`,
+    );
+    return {
+      name,
+      files: [...new Set(inOrder.map(({ file_path }) => file_path))],
+      first: places[0]!,
+      count: new Set(places).size,
+    };
+  });
 
-const listPassedOn = (
-  passedOn: readonly StepUse[],
+function listPassedOn(
+  db: CodemapDatabase,
+  uses: readonly StepUse[],
   steps: readonly WalkStep[],
-) =>
-  groupByName(passedOn, steps).map(({ name, first, count }) => ({
+): PassedOn[] {
+  const names = groupByName(uses, steps);
+  const tests = findTestFiles(
+    db,
+    names.flatMap(({ files }) => files),
+  );
+  return names.map(({ name, files, first, count }) => ({
     name,
     first_use: first,
     uses: count,
+    ...(files.every((file) => tests.has(file)) && { only_tests: true }),
   }));
+}
 
 function listComponents(db: CodemapDatabase, steps: readonly WalkStep[]) {
   const imports = db

@@ -10,6 +10,7 @@ import { RENAMED_RECIPES } from "../renames";
 import { isStylesheet } from "../resolver";
 import { getTsconfigPath } from "../runtime";
 import { createTsconfigReader } from "../tsconfig";
+import { memberCallNotices } from "./member-call-notice";
 import { findMissingData } from "./missing-data";
 import { createUnfollowedImports, indexedGraph } from "./package-fallback";
 import type { ImportGraph } from "./package-fallback";
@@ -146,6 +147,7 @@ export function findAnswerNotices(
       ...missing.map(({ message }) => message),
       ...unsafeListNotices(db, query.recipeId),
       ...unreachedFolderNotice(db, query),
+      ...(query.recipeId === undefined ? memberCallNotices(db, query.sql) : []),
       ...(query.gaps ?? []),
     ],
     notMeasured: missing.find(({ isBlind }) => isBlind)?.message,

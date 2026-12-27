@@ -53,6 +53,8 @@ import { throwIfCallEnded } from "./server-call";
 export interface CountedGate {
   name: string;
   level: "error" | "warning" | "note";
+  /** From the config: what to do when it fails. */
+  message?: string;
   status: "pass" | "fail";
   count: number;
   /** `count` in words when several rows are one finding, such as "2 cycles, 7 rows". */
@@ -173,7 +175,7 @@ async function evaluateGate(
   unsafeListNotices: UnsafeListNotices,
   readMovedFiles: () => ReadonlyMap<string, string>,
 ): Promise<CountedGate> {
-  const { name, level, params } = gate;
+  const { name, level, message, params } = gate;
   const max = gate.max ?? 0;
   const recipe = findGateRecipe(gate, recipes);
   const sql = recipe?.sql ?? gate.sql;
@@ -343,6 +345,7 @@ async function evaluateGate(
   return {
     name,
     level,
+    ...(message !== undefined && { message }),
     status,
     ...found,
     max,

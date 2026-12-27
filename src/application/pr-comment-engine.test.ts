@@ -73,6 +73,14 @@ describe("renderReports", () => {
     expect(renderReports([gates, CHANGE]).markdown).toContain("`src/new.ts`");
   });
 
+  it("puts a failed gate first, whatever the order", () => {
+    const gates = { status: "fail", gates: [gate("pass"), gate("fail")] };
+    expect(headings([CHANGE, gates])?.[0]).toBe("## codemap gates");
+    expect(
+      headings([CHANGE, { status: "pass", gates: [gate("pass")] }]),
+    ).toEqual(["## Changes since `main` (01234567)", "## codemap gates"]);
+  });
+
   it("leaves out the gates of a project that has none", () => {
     expect(headings([NO_GATES, CHANGE])).toEqual([
       "## Changes since `main` (01234567)",
@@ -306,6 +314,55 @@ describe("a SARIF report", () => {
     expect(r.markdown).toContain("from run 0");
     expect(r.markdown).toContain("from run 1");
     expect(r.markdown).toContain("another from run 1");
+  });
+});
+
+describe("renderGateComment", () => {
+  it("starts with the failed gate and its reason, then the notices and the gates that pass", () => {
+    const cycle = (cycle_id: number, file_path: string, path: string) => ({
+      cycle_id,
+      cycle_size: 3,
+      kind: "static",
+      file_path,
+      path,
+    });
+    const failed = {
+      ...gate("fail"),
+      name: "No cycles",
+      message: "Move the shared part to a file of its own.",
+      count: 2,
+      counted: "2 cycles, 4 rows",
+      rows: [
+        cycle(1, "a.ts", "a.ts -> b.ts -> c.ts -> a.ts"),
+        cycle(1, "b.ts", "b.ts -> c.ts -> a.ts -> b.ts"),
+        cycle(1, "c.ts", "c.ts -> a.ts -> b.ts -> c.ts"),
+        cycle(2, "x.ts", "x.ts -> y.ts -> x.ts"),
+      ],
+    };
+    expect(
+      renderGateComment({
+        status: "fail",
+        generalWarning: "Something to know.",
+        gates: [gate("pass"), failed],
+      }),
+    ).toBe(`## codemap gates
+
+Status: fail
+
+### \`No cycles\`
+
+fail (error): 2 cycles, 4 rows, your limit is 0
+
+\`Move the shared part to a file of its own.\`
+
+- import cycle (static, 3 files): \`a.ts -> b.ts -> c.ts -> a.ts\`
+- import cycle (static, 3 files): \`x.ts -> y.ts -> x.ts\`
+
+- \`Something to know.\`
+
+### \`New files\`
+
+pass (error): 0 found, your limit is 0`);
   });
 });
 

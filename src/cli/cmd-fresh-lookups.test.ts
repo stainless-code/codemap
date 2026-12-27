@@ -341,7 +341,7 @@ describe("lookups after files changed", () => {
 const TOOLS: [string, (name: string) => object][] = [
   ["show", (name) => ({ name })],
   ["show", (name) => ({ name, source: true })],
-  ["impact", () => ({ target: "target", direction: "up" })],
+  ["impact", () => ({ target: "target", direction: "up", format: "json" })],
   ["trace", (name) => ({ from: name, to: "target" })],
   ["explore", () => ({ names: ["target"] })],
 ];
