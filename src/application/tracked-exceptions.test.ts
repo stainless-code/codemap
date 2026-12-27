@@ -52,7 +52,10 @@ function use(config: CodemapUserConfig = {}): void {
   configureResolver(root, null);
 }
 
+const letFileTimesPass = () => Bun.sleep(2);
+
 async function index(options: RunIndexOptions = {}) {
+  await letFileTimesPass();
   const db = openDb();
   try {
     return await runCodemapIndex(db, { quiet: true, ...options });
