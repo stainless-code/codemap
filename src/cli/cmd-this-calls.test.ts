@@ -280,15 +280,16 @@ describe("impact", () => {
   it("goes on from method to method, in both directions", () => {
     expect(
       impact("leaf", "up", "--depth", "3").matches.map(
-        (m) => `${m.depth} ${m.name} ${m.file_path.slice(4)}`,
+        (m) =>
+          `${m.depth} ${m.name} ${m.file_path.slice(4)}${m.via_base ? " via base" : ""}`,
       ),
     ).toEqual([
       "1 flush base.ts",
       "2 save base.ts",
-      "2 stop base.ts",
       "2 flush store.ts",
       "3 load store.ts",
       "3 run store.ts",
+      "2 stop base.ts via base",
     ]);
     expect(callees("load", "store.ts", 3)).toEqual([
       "1 calls flush",
