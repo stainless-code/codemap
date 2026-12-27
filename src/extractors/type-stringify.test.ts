@@ -36,3 +36,15 @@ it("names the one type that can be left when a value may be missing", () => {
     ["c", undefined],
   ]);
 });
+
+it("leaves out a type made only of literals", () => {
+  const src = `function text(): "ok" | false { return "ok"; }
+function count(): 0 | -1 { return 0; }`;
+  const { symbols } = extractFileData("/proj/x.ts", src, "x.ts");
+  expect(
+    symbols.map(({ signature, return_type }) => [signature, return_type]),
+  ).toEqual([
+    ["text()", null],
+    ["count()", null],
+  ]);
+});

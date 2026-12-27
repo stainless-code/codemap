@@ -1,0 +1,9 @@
+[
+  {
+    "name": "default",
+    "is_default": 1,
+    "re_export_imported_name": "ShopButton",
+    "local_line": 4,
+    "local_column": 15
+  }
+]

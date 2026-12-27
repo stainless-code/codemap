@@ -2,6 +2,7 @@
   {
     "file_path": "src/lib/cjs-require.cjs",
     "source": "./cjs-helper.cjs",
+    "specifiers": "[\"cjsHelper\"]",
     "resolved_path": "src/lib/cjs-helper.cjs",
     "dependency_target": "src/lib/cjs-helper.cjs"
   }

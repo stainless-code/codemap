@@ -200,6 +200,20 @@ describe("behavioralExtractor await in a loop", () => {
   });
 });
 
+it("marks an await inside a try block, but not the one after it", () => {
+  const src = `async function f() {
+  try { await risky(); } finally {}
+  await calm();
+}`;
+  const { asyncCalls } = extractFileData("/proj/x.ts", src, "x.ts");
+  expect(
+    asyncCalls.map((row) => [row.awaited_callee_name, row.in_try]),
+  ).toEqual([
+    ["risky", 1],
+    ["calm", 0],
+  ]);
+});
+
 describe("runtimeMarkersExtractor", () => {
   it("shortens a long thrown expression to 200 characters", () => {
     const src = `throw new Error("${"x".repeat(300)}");`;
