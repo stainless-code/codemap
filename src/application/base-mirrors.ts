@@ -15,7 +15,6 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { canonicalFsPath } from "../path-containment";
 import type { PathRemap } from "../path-containment";
 import { findGitTop, projectRepoPrefix } from "../repo-paths";
-import type { CommitArchive } from "./index-engine";
 
 export function readEntries(dir: string): Dirent[] | undefined {
   try {
@@ -292,22 +291,13 @@ function makeLink(target: string, dest: string): void {
   symlinkSync(target, dest, process.platform === "win32" ? "junction" : "dir");
 }
 
-export function findArchive(
-  projectRoot: string,
-  archivedProject: string,
-): CommitArchive {
-  const segments = projectPrefixSegments(projectRoot);
-  const up = segments.map(() => "..");
-  return {
-    repositoryTop: canonicalFsPath(join(projectRoot, ...up)),
-    archiveTop: canonicalFsPath(join(archivedProject, ...up)),
-  };
-}
-
 export function mirrorRemaps(
   headProjectRoot: string,
-  { repositoryTop, archiveTop }: CommitArchive,
+  archivedProject: string,
 ): PathRemap[] {
+  const up = projectPrefixSegments(headProjectRoot).map(() => "..");
+  const repositoryTop = canonicalFsPath(join(headProjectRoot, ...up));
+  const archiveTop = canonicalFsPath(join(archivedProject, ...up));
   const remaps: PathRemap[] = [];
   for (const levelSegments of mirrorLevelSegments(
     archiveTop,

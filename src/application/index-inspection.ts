@@ -4,6 +4,7 @@ import { readGitTree, startGitTree } from "./git-tree";
 import type { GitTree } from "./git-tree";
 import {
   getChangedFiles,
+  isMovedIndex,
   isRebuildFaster,
   getCurrentCommit,
   lookAtIndexedFiles,
@@ -15,6 +16,7 @@ import type {
   IndexedFilesLook,
 } from "./index-engine";
 import {
+  canUpdate,
   readIndexFingerprint,
   readIndexInputs,
   readTrackedManifests,
@@ -80,17 +82,6 @@ export async function inspectIndex(
   return inspectChanges(db, usable, listedAt, tree, seen, readsChurn);
 }
 
-export function inspectForArchive(
-  db: CodemapDatabase,
-  context: IndexContext,
-): IndexCheck {
-  const listedAt = Date.now();
-  const usable = readUsableContext(db, context);
-  return usable === undefined
-    ? { mode: "full" }
-    : inspectChanges(db, usable, listedAt, undefined);
-}
-
 function hasCommit(db: CodemapDatabase): boolean {
   return getMeta(db, "last_indexed_commit") !== "";
 }
@@ -118,20 +109,21 @@ function readUsableContext(
 
 function inspectInputs(
   db: CodemapDatabase,
-  context: IndexContext,
+  { config }: IndexContext,
   tree: GitTree | undefined,
 ) {
   const previous = readIndexFingerprint(db);
-  const head = context.archive
-    ? ""
-    : (tree?.head ?? getCurrentCommit(context.config.root));
+  const head = tree?.head ?? getCurrentCommit(config.root);
   const { resolverInputs, fingerprint: current } = readIndexInputs(
-    context,
+    config,
     head,
     tree ?? { files: readTrackedManifests(db) },
   );
-  if (previous?.extraction !== current.extraction) return undefined;
-  return { previous, current, resolverInputs, head };
+  const isMoved = isMovedIndex(db, config.root);
+  if (previous === undefined || !canUpdate(previous, current, isMoved)) {
+    return undefined;
+  }
+  return { previous, current, resolverInputs, head, isMoved };
 }
 
 function inspectChanges(
@@ -142,14 +134,15 @@ function inspectChanges(
   look?: IndexedFilesLook,
   readsChurn = true,
 ): IndexCheck {
-  const { config, archive } = context;
+  const { config } = context;
   const inputs = inspectInputs(db, context, tree);
   if (inputs === undefined) return { mode: "full" };
-  const { previous, current, resolverInputs, head } = inputs;
+  const { previous, current, resolverInputs, head, isMoved } = inputs;
 
-  const changes = getChangedFiles(db, config, tree, look, archive);
+  const changes = getChangedFiles(db, config, tree, look);
   if (changes === null || isRebuildFaster(changes)) return { mode: "full" };
   const isBehind =
+    isMoved ||
     haveFilesChanged(changes) ||
     isConfiguredAnew(db, config) ||
     previous.boundaries !== current.boundaries ||
