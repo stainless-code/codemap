@@ -61,7 +61,7 @@ Codemap can't read their functions and imports, so these are missing in every an
 
 `"autoIndex": false` in the [settings](/reference/config), or `--no-auto-index` with `query`, `affected`, `gate` or `verify`, answers from the index as it is. That is for a CI job that builds the index once, for example.
 
-- **No index:** the command says "There is no index" and names `codemap --full`. Run that, or take the setting out.
+- **No index:** the command stops with exit code 1 and says so. Run `codemap` once, or take the setting out.
 - **An old index:** run `codemap` before you trust an answer. Commands such as `show` and `impact` warn you. `query` does so only when the index is from another commit, not for edits that you haven't committed.
 - **A running server** still follows your edits, but never makes a new index.
 

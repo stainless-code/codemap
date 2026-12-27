@@ -171,7 +171,9 @@ fail  Unused exports (error)  392 found, your limit is 0
 
 ## Gates that can't see anything
 
-When one gate can't run, the whole run stops, whatever its `level`. You get the reason and exit code 1, and no result for the other gates. With `--json`, the answer is only `{"error": "…"}`, without `status` and `gates`. That happens when Codemap doesn't have what the question needs:
+When one gate can't run, the whole run stops, whatever its `level`. You get the reason and exit code 1, and no result for the other gates. With `--json`, the answer is only `{"error": "…"}`, without `status` and `gates`. A new gate of a pull request is different: with `--base`, the others still count, and `changes.gates` says why the new one can't run.
+
+A gate can't run when Codemap doesn't have what the question needs:
 
 - `clones` is asked, and the detection of copied code is off.
 - No coverage is loaded, or there is no Git history.
