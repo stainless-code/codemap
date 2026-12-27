@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, spyOn } from "bun:test";
-import { existsSync, readFileSync, renameSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { beforeEach, describe, expect, it } from "bun:test";
+import { readFileSync, renameSync, rmSync } from "node:fs";
+import { join } from "node:path";
 
 import { resolveCodemapConfig } from "../config";
 import type { CodemapUserConfig, ResolveCodemapConfigOpts } from "../config";
@@ -15,37 +15,30 @@ import {
   initGitRepository,
   writeProjectFiles,
 } from "../test-helpers/git-repo";
-import { indexRows } from "../test-helpers/index-rows";
+import {
+  indexRows,
+  RECORDED_TABLES,
+  recordedRows,
+} from "../test-helpers/index-rows";
+import {
+  pickWith,
+  randomCommits,
+  randomVariant,
+  WORKSPACE_FILES,
+} from "../test-helpers/random-commits";
 import {
   installCodemapTestTeardown,
   resetRuntimeForTest,
 } from "../test-helpers/runtime-reset";
 import { tempDirs } from "../test-helpers/temp-dirs";
-import {
-  seededRandom,
-  WORKSPACE_VARIANTS,
-} from "../test-helpers/workspace-variants";
+import { seededRandom } from "../test-helpers/workspace-variants";
 import { _wipeCacheForTests } from "./base-cache";
 import { withBaseIndex } from "./base-index";
-import * as indexInspection from "./index-inspection";
 import { runCodemapIndex } from "./run-index";
 
 installCodemapTestTeardown();
 const makeFolder = tempDirs();
 
-const RECORDED = [
-  "query_baselines",
-  "coverage",
-  "recipe_recency",
-  "file_churn",
-];
-const TIMES_AND_PLACES = [
-  "indexed_at",
-  "files_listed_at",
-  "index_settings",
-  "index_fingerprint",
-  "project_root",
-];
 const MARK_OF_PROJECT_INDEX = 1;
 
 let root: string;
@@ -76,27 +69,12 @@ interface Base {
 }
 
 function readBase(db: CodemapDatabase): Base {
-  const meta = db
-    .query<{ key: string; value: string }>("SELECT key, value FROM meta")
-    .all()
-    .filter(({ key }) => !TIMES_AND_PLACES.includes(key));
-  const recorded = RECORDED.map((table) => [
-    table,
-    db
-      .query<Record<string, unknown>>(`SELECT * FROM ${table}`)
-      .all()
-      .map((row) => ({ ...row, computed_at: null })),
-  ]);
   return {
     isCopied:
       db
         .query("SELECT 1 FROM files WHERE indexed_at = ?")
         .get(MARK_OF_PROJECT_INDEX) != null,
-    rows: {
-      ...indexRows(db),
-      ...Object.fromEntries(recorded),
-      meta: Object.fromEntries(meta.map(({ key, value }) => [key, value])),
-    },
+    rows: { ...indexRows(db), ...recordedRows(db) },
   };
 }
 
@@ -159,61 +137,13 @@ beforeEach(() => {
 });
 
 describe("the base index made from the index of the project", () => {
-  const FILES: Record<string, string> = {
-    ...Object.fromEntries(
-      Object.entries(WORKSPACE_VARIANTS).map(([path, [text]]) => [path, text!]),
-    ),
-    "tsconfig.json": '{ "compilerOptions": {} }',
-    "app/styles.css": '@import "./theme.css";\n.a { color: var(--main); }',
-    "app/theme.css": ":root { --main: red; }",
-    "app/notes.md": "TODO: write this",
-  };
-
   it.each([1, 2, 3])(
     "has the rows of one made from nothing, for random commits (seed %i)",
     async (seed) => {
       const next = seededRandom(seed);
-      const paths = Object.keys(WORKSPACE_VARIANTS);
-      const pick = <T>(from: readonly T[]): T => from[next(from.length)]!;
-      const variantOf = (path: string) => ({
-        [path]: pick(WORKSPACE_VARIANTS[path]!),
-      });
-      const steps: (() => void)[] = [
-        () => writeProjectFiles(root, variantOf(pick(paths))),
-        () => writeProjectFiles(root, variantOf(pick(paths))),
-        () => remove(pick(paths)),
-        () => {
-          const from = pick(
-            paths.filter((path) => existsSync(join(root, path))),
-          );
-          const to = join(root, dirname(from), `moved-${next(9)}.ts`);
-          renameSync(join(root, from), to);
-        },
-        () =>
-          writeProjectFiles(root, {
-            "tsconfig.json": pick([
-              '{ "compilerOptions": {} }',
-              '{ "compilerOptions": { "paths": { "@w/core": ["./app/child.ts"] } } }',
-            ]),
-          }),
-        () =>
-          writeProjectFiles(root, {
-            "app/theme.css": pick([
-              ":root { --main: red; }",
-              `.a{color:red}${".b{color:blue}".repeat(600)}`,
-            ]),
-          }),
-        () => {
-          const branch = `side-${steps.length}-${next(1e6)}`;
-          commit();
-          gitRun(root, "switch", "-q", "-c", branch, "HEAD");
-          commit({ [`app/${branch}.ts`]: 'export * from "./use";' });
-          gitRun(root, "switch", "-q", "main");
-          commit({ "app/notes.md": `FIXME: ${branch}` });
-          gitRun(root, "merge", "-q", "--no-ff", "-m", "merge", branch);
-        },
-      ];
-      for (const files of [{}, {}, FILES]) commit(files);
+      const pick = pickWith(next);
+      const edits = randomCommits(root, next, commit);
+      for (const files of [{}, {}, WORKSPACE_FILES]) commit(files);
       writeProjectFiles(root, {
         "node_modules/typescript/package.json": '{ "bin": { "tsc": "t.js" } }',
         "packages/ui/node_modules/eslint/package.json":
@@ -221,10 +151,10 @@ describe("the base index made from the index of the project", () => {
       });
       let copied = 0;
       for (let turn = 0; turn < 8; turn++) {
-        for (let edits = 1 + next(3); edits > 0; edits--) pick(steps)();
+        for (let left = 1 + next(3); left > 0; left--) pick(edits)();
         commit();
         writeProjectFiles(root, {
-          ...variantOf(pick(paths)),
+          ...randomVariant(next),
           "app/untracked.ts": 'export { helper } from "./late";',
         });
         await indexProject("incremental");
@@ -270,14 +200,14 @@ describe("the base index made from the index of the project", () => {
       expect.stringContaining("file_path=same.ts | name=same "),
     ]);
     expect(rows.dependencies).toEqual([]);
-    for (const table of RECORDED) expect(rows[table]).toEqual([]);
+    for (const table of RECORDED_TABLES) expect(rows[table]).toEqual([]);
   });
 
   it("has the churn of a `churn.file` at the base", async () => {
     const config = { churn: { file: "churn.json" } };
     const churn = (commits: number) =>
       JSON.stringify([{ file_path: "a.ts", commit_count: commits }]);
-    commit({ ...FILES, "a.ts": "", "churn.json": churn(3) });
+    commit({ ...WORKSPACE_FILES, "a.ts": "", "churn.json": churn(3) });
     commit({ "churn.json": churn(8) });
     use(root, config);
     await indexProject();
@@ -289,7 +219,7 @@ describe("the base index made from the index of the project", () => {
   });
 
   it("leaves the index of the project as it is", async () => {
-    commit(FILES);
+    commit(WORKSPACE_FILES);
     commit({ "app/late.ts": "export function late() {}" });
     await indexProject();
     const { databasePath } = getCodemapConfig();
@@ -298,10 +228,10 @@ describe("the base index made from the index of the project", () => {
     expect(readFileSync(databasePath).equals(before)).toBe(true);
   });
 
-  it.each(["VACUUM INTO", "DELETE FROM query_baselines", "COMMIT"])(
+  it.each(["DELETE FROM query_baselines", "COMMIT"])(
     "leaves the index of the project as it is when killed at `%s`",
     async (statement) => {
-      commit(FILES);
+      commit(WORKSPACE_FILES);
       commit({ "app/late.ts": "export function late() {}" });
       await indexProject();
       const { databasePath } = getCodemapConfig();
@@ -339,33 +269,10 @@ describe("the base index made from the index of the project", () => {
     },
   );
 
-  it("is right when the index changes while it is copied", async () => {
-    commit(FILES);
-    await indexProject();
-    const inspect = indexInspection.inspectForArchive;
-    const spy = spyOn(indexInspection, "inspectForArchive");
-    spy.mockImplementationOnce((db, context) => {
-      const check = inspect(db, context);
-      editProjectIndex((writer) => {
-        writer.run("DELETE FROM files WHERE path = 'app/late.ts'");
-        writer.run(
-          "UPDATE files SET content_hash = '' WHERE path = 'app/use.ts'",
-        );
-      });
-      return check;
-    });
-    try {
-      expect((await expectSameBase("HEAD")).isCopied).toBe(true);
-      expect(spy).toHaveBeenCalled();
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
   it("resolves imports again that lead to ignored files and installed packages", async () => {
     const libPackage = (main: string) => JSON.stringify({ name: "lib", main });
     commit({
-      ...FILES,
+      ...WORKSPACE_FILES,
       "app/built.ts":
         'import "../dist/out.js";\nimport "lib";\nimport "later";',
     });
@@ -415,7 +322,7 @@ describe("the base index made from the index of the project", () => {
   });
 
   it("doesn't start from an index that was committed", async () => {
-    commit({ ...FILES, ".gitignore": "" });
+    commit({ ...WORKSPACE_FILES, ".gitignore": "" });
     await indexProject();
     commit();
     gitRun(root, "rm", "-rq", "--cached", ".codemap");
@@ -429,30 +336,41 @@ describe("the base index made from the index of the project", () => {
       "`--with-clones` was for the project",
       () => use(root, {}, { clonesCli: true }),
     ],
-    [
-      "a tsconfig differs",
-      () =>
-        commit({ "app/tsconfig.json": '{ "extends": "../tsconfig.json" }' }),
-    ],
-    [
-      "a package.json has another entry",
-      () => commit({ "packages/core/package.json": '{ "name": "@w/core" }' }),
-    ],
   ])("is made from nothing when %s", async (_, change, userConfig = {}) => {
-    commit(FILES);
+    commit(WORKSPACE_FILES);
     change();
     await indexProject();
     const ref = gitRun(root, "rev-list", "--max-parents=0", "HEAD");
     expect((await expectSameBase(ref, userConfig)).isCopied).toBe(false);
   });
 
-  it("is made from nothing when an own package is installed from npm", async () => {
-    commit(FILES);
+  it.each<[string, Record<string, string>]>([
+    [
+      "a tsconfig differs",
+      {
+        "app/tsconfig.json":
+          '{ "compilerOptions": { "paths": { "./late": ["./child.ts"] } } }',
+      },
+    ],
+    [
+      "a package.json has another entry",
+      { "packages/core/package.json": '{ "name": "@w/core" }' },
+    ],
+  ])("resolves every import again when %s", async (_, files) => {
+    commit(WORKSPACE_FILES);
+    const ref = gitRun(root, "rev-parse", "HEAD");
+    commit(files);
+    await indexProject();
+    expect((await expectSameBase(ref)).isCopied).toBe(true);
+  });
+
+  it("resolves every import again when an own package is installed from npm", async () => {
+    commit(WORKSPACE_FILES);
     await indexProject();
     writeProjectFiles(root, {
       "node_modules/@w/core/package.json": '{ "name": "@w/core" }',
     });
-    expect((await expectSameBase("HEAD")).isCopied).toBe(false);
+    expect((await expectSameBase("HEAD")).isCopied).toBe(true);
   });
 
   it.each([
@@ -465,7 +383,7 @@ describe("the base index made from the index of the project", () => {
       "DELETE FROM meta WHERE key = 'last_indexed_commit'",
     ],
   ])("is made from nothing when the index %s", async (_, sql) => {
-    commit(FILES);
+    commit(WORKSPACE_FILES);
     await indexProject();
     editProjectIndex((db) => db.run(sql));
     expect((await expectSameBase("HEAD")).isCopied).toBe(false);
@@ -481,7 +399,7 @@ describe("the base index made from the index of the project", () => {
       );
     commit(files("a", 180));
     commit(files("b", 60));
-    commit(files("c", 61));
+    commit(files("c", 50));
     await indexProject();
     expect((await expectSameBase("HEAD~1")).isCopied).toBe(false);
     commit(files("b", 1));
@@ -517,9 +435,9 @@ describe("the base index made from the index of the project", () => {
     expect(near.rows.dependencies).toEqual([
       "from_path=src/use.ts | to_path=src/a.ts | kind=static",
     ]);
-    expect((await expectSameBase("HEAD~2")).isCopied).toBe(false);
+    expect((await expectSameBase("HEAD~2")).isCopied).toBe(true);
     const far = await expectSameBase("HEAD~3");
-    expect(far.isCopied).toBe(false);
+    expect(far.isCopied).toBe(true);
     expect(far.rows.dependencies).toEqual([]);
   });
 });

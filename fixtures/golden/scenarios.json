@@ -115,6 +115,16 @@
       "params": { "callee": "createClient" }
     },
     {
+      "id": "find-text",
+      "prompt": "Which lines of code outside of src/api contain createClient?",
+      "recipe": "find-text",
+      "params": {
+        "text": "createClient",
+        "outside": "src/api",
+        "code_only": true
+      }
+    },
+    {
       "id": "call-path",
       "prompt": "Shortest call path from createClient to handshake",
       "recipe": "call-path",

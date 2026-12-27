@@ -24,6 +24,7 @@ const NO_VALIDATE =
   "every question updates the index first, and `git status` lists the changed files";
 
 const REMOVED_NAMES: ReadonlyMap<string, string> = new Map([
+  ["apply_rows", "use `apply` with the argument `rows`"],
   ["--diff-input", USE_GIT_APPLY],
   ["--with-fts", USE_SEARCH],
   ["apply_diff_input", USE_GIT_APPLY],
@@ -33,6 +34,15 @@ const REMOVED_NAMES: ReadonlyMap<string, string> = new Map([
   ],
   ["ingest-churn", LOAD_CHURN_FILE],
   ["ingest_churn", LOAD_CHURN_FILE],
+  [
+    "node",
+    "use `explore`, which has the source, callers, callees and neighbouring files",
+  ],
+  [
+    "snippet",
+    "use `codemap show <name> --source`, or the tool `show` with `source: true`",
+  ],
+  ["symbols", "use `show`, which gives the same rows"],
   ["validate", NO_VALIDATE],
   ["with_fts", USE_SEARCH],
 ]);
@@ -44,7 +54,10 @@ export const REMOVED_TABLE_HINTS: ReadonlyMap<string, string> = new Map([
     "the rows of the setting `churn.file` are in `file_churn`",
   ],
   ["jsdoc_tags", "read the tags in `symbols.doc_comment`"],
-  ["source_fts", USE_SEARCH],
+  [
+    "source_fts",
+    'the table `hits` has every line with a text: `codemap query --text <text> "SELECT * FROM hits"`',
+  ],
   [
     "unresolved_calls",
     "use `SELECT * FROM calls WHERE callee_resolution_kind = 'unresolved' AND is_method_call = 0`",

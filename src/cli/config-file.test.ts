@@ -53,7 +53,7 @@ it("is byte for byte the same after each command", () => {
     ["query", "--recipe", "fan-in", "--print-plan"],
     ["query", "--recipe", "unused-imports"],
     ["show", "used"],
-    ["snippet", "used"],
+    ["show", "used", "--source"],
     ["impact", "used"],
     ["affected", "src/a.ts"],
     ["context"],

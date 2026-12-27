@@ -1,10 +1,18 @@
 import { spawnSync } from "node:child_process";
-import { appendFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
+import type { LimitedJob } from "./measure-limits";
 import {
   failureReason,
   highest,
@@ -76,9 +84,11 @@ export function everydayJobs(options: {
   folder: string;
   commit: string;
   known: KnownAnswers;
-  onlyLimited: boolean;
+  check?: { keptIndex: string; repeated?: LimitedJob };
 }) {
-  const { entry, folder, commit, known, onlyLimited } = options;
+  const { entry, folder, commit, known, check } = options;
+  const onlyLimited = check !== undefined;
+  const repeated = check?.repeated;
   const repeats = onlyLimited ? SHORT_JOB_REPEATS : 1;
   const stateDir = join(folder, STATE_DIR);
   const reportPath = `${folder}-performance.json`;
@@ -181,12 +191,20 @@ export function everydayJobs(options: {
     }
   }
 
+  const isRepeatDone = (): boolean =>
+    repeated !== undefined && jobs[repeated] !== undefined;
+
   async function job(
     name: string,
     run: () => Promise<Cost>,
     times = 1,
   ): Promise<void> {
+    if (isRepeatDone()) return;
     current = name;
+    if (repeated !== undefined && name !== repeated) {
+      await run();
+      return;
+    }
     const costs: Cost[] = [];
     for (let i = 0; i < times; i++) costs.push(await run());
     jobs[name] = {
@@ -219,7 +237,11 @@ export function everydayJobs(options: {
         ["--full", "--performance", ...options],
         { CODEMAP_PERFORMANCE_JSON: reportPath },
       );
-      return { ...cost, phases: phaseCosts(readReport(reportPath), cost.ms) };
+      return {
+        ...cost,
+        index_bytes: statSync(join(stateDir, "index.db")).size,
+        phases: phaseCosts(readReport(reportPath), cost.ms),
+      };
     });
 
   async function withServer(
@@ -409,7 +431,12 @@ export function everydayJobs(options: {
 
   async function runAll(): Promise<void> {
     if (!onlyLimited) await measureFirstLookups();
-    await fullIndexJob("Full index");
+    if (check?.repeated === undefined || check.repeated === "Full index") {
+      await fullIndexJob("Full index");
+    } else {
+      renameSync(check.keptIndex, stateDir);
+      await runCli([]);
+    }
 
     await cliJob("CLI: symbol lookup", show, isLookup);
     await cliJob(
@@ -426,6 +453,7 @@ export function everydayJobs(options: {
 
     const { file } = known.imported;
     await updateJob("Update after 1 edited file", [file], 0, repeats);
+    if (isRepeatDone()) return;
     commitWithGate();
     await letGitSettle();
     if (onlyLimited) {
@@ -462,8 +490,19 @@ export function everydayJobs(options: {
     );
   }
 
-  function cleanClone(): void {
+  function resetFiles(): void {
     git("reset", "--quiet", "--hard", commit);
+  }
+
+  function keepIndex(target: string): void {
+    resetFiles();
+    if (!existsSync(stateDir)) return;
+    rmSync(target, { recursive: true, force: true });
+    renameSync(stateDir, target);
+  }
+
+  function cleanClone(): void {
+    resetFiles();
     for (const written of [
       stateDir,
       reportPath,
@@ -493,6 +532,7 @@ export function everydayJobs(options: {
         const { reason, detail } = error;
         return { jobs, failure: { reason, job: current, detail } };
       } finally {
+        if (check !== undefined) keepIndex(check.keptIndex);
         cleanClone();
       }
     },

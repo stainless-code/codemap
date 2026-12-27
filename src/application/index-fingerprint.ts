@@ -23,12 +23,10 @@ import {
   isInFolder,
   linksOwnPackage,
 } from "../own-packages";
-import { applyPathRemaps } from "../path-containment";
 import { isPathExcluded } from "../runtime";
 import { createTsconfigReader } from "../tsconfig";
 import { MANIFEST_NAME } from "./git-tree";
 import type { GitTree } from "./git-tree";
-import type { CommitArchive, IndexContext } from "./index-engine";
 import { LOCKFILE_NAMES } from "./lockfile-peers";
 import { fileState } from "./outer-files";
 import { findTrackedExceptions } from "./tracked-exceptions";
@@ -54,14 +52,20 @@ export type GitListing = Pick<GitTree, "manifests"> & {
   files: Iterable<string>;
 };
 
-export interface IndexFingerprint {
-  extraction: string;
-  boundaries: string;
-  rules: string;
-  entryFiles: string;
-  installed: string;
-  churn: string;
-}
+const FINGERPRINT_PARTS = [
+  "settings",
+  "extraction",
+  "boundaries",
+  "rules",
+  "entryFiles",
+  "installed",
+  "churn",
+] as const;
+
+export type IndexFingerprint = Record<
+  (typeof FINGERPRINT_PARTS)[number],
+  string
+>;
 
 function fileFingerprint(path: string | null): string | null {
   if (path === null) return null;
@@ -78,22 +82,6 @@ function projectRelativePath(root: string, path: string): string | null {
     return null;
   }
   return rel === "" ? null : rel.split(sep).join("/");
-}
-
-function pathInProject(path: string, archive?: CommitArchive): string {
-  return archive
-    ? applyPathRemaps(path, [
-        { from: archive.archiveTop, to: archive.repositoryTop },
-      ])
-    : path;
-}
-
-function pathInArchive(path: string, archive?: CommitArchive): string {
-  return archive
-    ? applyPathRemaps(path, [
-        { from: archive.repositoryTop, to: archive.archiveTop },
-      ])
-    : path;
 }
 
 function isDependencyPath(path: string): boolean {
@@ -290,16 +278,14 @@ function realPathOf(path: string): string {
 function discoverManifestPaths(
   config: ResolvedCodemapConfig,
   gitFiles: Iterable<string>,
-  archive?: CommitArchive,
 ): {
   paths: string[];
   readable: boolean;
 } {
-  const { root, excludeDirNames, excludeTrackedDirNames } = config;
-  const excluded = archive ? excludeTrackedDirNames : excludeDirNames;
+  const { root, excludeDirNames } = config;
   const ignore = [
     "**/node_modules/**",
-    ...[...excluded].map((name) => `**/${name}/**`),
+    ...[...excludeDirNames].map((name) => `**/${name}/**`),
   ];
   try {
     const exceptions = findTrackedExceptions(config, gitFiles).filter((path) =>
@@ -339,17 +325,14 @@ function ancestorFolders(root: string): string[] {
 export function readResolverInputs(
   config: ResolvedCodemapConfig,
   git?: GitListing,
-  archive?: CommitArchive,
 ): ResolverInputs {
   const { root, tsconfigPath } = config;
-  const projectRoot = pathInProject(root, archive);
-  const keyOf = (path: string): string =>
-    inputKey(projectRoot, pathInProject(path, archive));
+  const keyOf = (path: string): string => inputKey(root, path);
   const files = new Map<string, string | null>();
 
   const manifests = git?.manifests
     ? { paths: git.manifests, readable: true }
-    : discoverManifestPaths(config, git?.files ?? [], archive);
+    : discoverManifestPaths(config, git?.files ?? []);
   const tsconfigs = [join(root, "tsconfig.json")];
   const parsed: ProjectManifest[] = [];
   for (const manifest of manifests.paths) {
@@ -399,14 +382,13 @@ export function readResolverInputs(
   ] as const) {
     files.set(key, hashContent(JSON.stringify([...value].sort())));
   }
-  for (const manifest of ancestorManifestPaths(projectRoot)) {
-    const path = pathInArchive(manifest, archive);
-    if (!existsSync(path)) continue;
+  for (const manifest of ancestorManifestPaths(root)) {
+    if (!existsSync(manifest)) continue;
     if (basename(manifest) === "tsconfig.json") {
-      tsconfigs.push(path);
+      tsconfigs.push(manifest);
       continue;
     }
-    files.set(manifest.split(sep).join("/"), manifestFingerprint(path));
+    files.set(manifest.split(sep).join("/"), manifestFingerprint(manifest));
   }
 
   const tsconfigFiles: string[] = [];
@@ -443,6 +425,28 @@ export function readResolverInputs(
   };
 }
 
+export function settingsFingerprint({
+  root,
+  include,
+  excludeDirNames,
+  excludeTrackedDirNames,
+  skipBundledFiles,
+  tsconfigPath,
+}: ResolvedCodemapConfig): string {
+  return hashContent(
+    JSON.stringify([
+      SCHEMA_VERSION,
+      include,
+      [...excludeDirNames].sort(),
+      [...excludeTrackedDirNames].sort(),
+      skipBundledFiles,
+      tsconfigPath === null || tsconfigPath === NEAREST_TSCONFIG
+        ? tsconfigPath
+        : relative(root, tsconfigPath),
+    ]),
+  );
+}
+
 export function computeIndexFingerprint(
   config: ResolvedCodemapConfig,
   head: string,
@@ -452,29 +456,11 @@ export function computeIndexFingerprint(
   }: Pick<ResolverInputs, "fingerprint" | "installed"> = readResolverInputs(
     config,
   ),
-  archive?: CommitArchive,
 ): IndexFingerprint {
-  const {
-    root,
-    include,
-    excludeDirNames,
-    excludeTrackedDirNames,
-    skipBundledFiles,
-    tsconfigPath,
-  } = config;
+  const settings = settingsFingerprint(config);
   return {
-    extraction: hashContent(
-      JSON.stringify([
-        SCHEMA_VERSION,
-        pathInProject(root, archive),
-        include,
-        [...excludeDirNames].sort(),
-        [...excludeTrackedDirNames].sort(),
-        skipBundledFiles,
-        tsconfigPath && pathInProject(tsconfigPath, archive),
-        fingerprint,
-      ]),
-    ),
+    settings,
+    extraction: hashContent(JSON.stringify([settings, fingerprint])),
     boundaries: hashContent(JSON.stringify(config.boundaries)),
     rules: hashContent(JSON.stringify(config.rules)),
     entryFiles: hashContent(JSON.stringify(config.entryFiles)),
@@ -493,14 +479,14 @@ export function computeIndexFingerprint(
 }
 
 export function readIndexInputs(
-  { config, archive }: Pick<IndexContext, "config" | "archive">,
+  config: ResolvedCodemapConfig,
   head: string,
   git?: GitListing,
 ): { resolverInputs: ResolverInputs; fingerprint: IndexFingerprint } {
-  const resolverInputs = readResolverInputs(config, git, archive);
+  const resolverInputs = readResolverInputs(config, git);
   return {
     resolverInputs,
-    fingerprint: computeIndexFingerprint(config, head, resolverInputs, archive),
+    fingerprint: computeIndexFingerprint(config, head, resolverInputs),
   };
 }
 
@@ -508,21 +494,30 @@ export function readIndexFingerprint(
   db: CodemapDatabase,
 ): IndexFingerprint | undefined {
   const parts = getMeta(db, META_INDEX_FINGERPRINT)?.split(":");
-  if (parts?.length !== 6) return undefined;
-  const [extraction, boundaries, rules, entryFiles, installed, churn] = parts;
-  return { extraction, boundaries, rules, entryFiles, installed, churn };
+  if (parts?.length !== FINGERPRINT_PARTS.length) return undefined;
+  return Object.fromEntries(
+    FINGERPRINT_PARTS.map((name, index) => [name, parts[index]]),
+  ) as IndexFingerprint;
+}
+
+export function canUpdate(
+  previous: IndexFingerprint,
+  current: IndexFingerprint,
+  isMoved: boolean,
+): boolean {
+  return isMoved
+    ? previous.settings === current.settings
+    : previous.extraction === current.extraction;
 }
 
 export function persistIndexFingerprint(
   db: CodemapDatabase,
   fingerprint: IndexFingerprint,
 ): void {
-  const { extraction, boundaries, rules, entryFiles, installed, churn } =
-    fingerprint;
   setMeta(
     db,
     META_INDEX_FINGERPRINT,
-    [extraction, boundaries, rules, entryFiles, installed, churn].join(":"),
+    FINGERPRINT_PARTS.map((name) => fingerprint[name]).join(":"),
   );
 }
 

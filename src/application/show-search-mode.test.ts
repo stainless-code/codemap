@@ -10,7 +10,7 @@ import {
   parseAndNormalizeSearchQuery,
   resolveExactNameFromParsedQuery,
   resolveShowLookupMode,
-  validateShowSnippetLookupArgs,
+  validateShowLookupArgs,
 } from "./show-search-mode";
 
 describe("parseAndNormalizeSearchQuery", () => {
@@ -49,11 +49,9 @@ describe("normalizeSearchInGlob", () => {
   });
 });
 
-describe("validateShowSnippetLookupArgs", () => {
+describe("validateShowLookupArgs", () => {
   it("rejects name and query together", () => {
-    expect(
-      validateShowSnippetLookupArgs({ name: "foo", query: "name:foo" }),
-    ).toEqual({
+    expect(validateShowLookupArgs({ name: "foo", query: "name:foo" })).toEqual({
       ok: false,
       error: "pass either name or query, not both.",
     });
@@ -61,7 +59,7 @@ describe("validateShowSnippetLookupArgs", () => {
 
   it("rejects kind/in with query", () => {
     expect(
-      validateShowSnippetLookupArgs({
+      validateShowLookupArgs({
         query: "name:foo",
         kind: "function",
       }),

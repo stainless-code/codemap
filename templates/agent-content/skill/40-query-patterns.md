@@ -12,11 +12,15 @@ when: Copy example SQL for lookups, dependencies, components, CSS, and aggregate
 SELECT name, kind, file_path, line_start, line_end, signature
 FROM symbols WHERE name = 'getConfig';
 
+-- Lines with a text, joined with the index: `codemap query --text localStorage "…"`, MCP/HTTP `texts: ["localStorage"]`
+SELECT h.file_path, h.line_start, h.symbol_name, f.commit_count
+FROM hits h LEFT JOIN file_churn f USING (file_path) WHERE h.section = 'code';
+
 -- Fuzzy symbol search
 SELECT name, kind, file_path, line_start
 FROM symbols WHERE name LIKE '%Config%' ORDER BY name;
 
--- Field-qualified search — CLI: `codemap show --query '…'`; MCP/HTTP `show` / `snippet` with `{query: …}`:
+-- Field-qualified search — CLI: `codemap show --query '…'`; MCP/HTTP `show` with `{query: …}`:
 -- Fast tier (equality index): positional `codemap show hashContent` or lone `name:Token` (no % wildcard, no kind/path/in/free text) → `name = ?`
 -- Slow tier (broader scan): `name:` with % as wildcard (`name:Auth%`, `name:%Auth%`); multi-field `kind:… name:… path:…`; free text → name LIKE
 -- Examples: `codemap show --query 'name:hashContent' --print-sql` (fast); `codemap show --query 'kind:function name:Auth path:src/' --print-sql` (slow)

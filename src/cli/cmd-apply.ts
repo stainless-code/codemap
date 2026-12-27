@@ -4,6 +4,7 @@ import { TextDecoder } from "node:util";
 
 import type { ApplyJsonPayload } from "../application/apply-engine";
 import {
+  applyInputError,
   ApplyRunError,
   gitCommitAfterApplyIfEligible,
   runApplyFromRecipe,
@@ -49,19 +50,21 @@ export function printApplyCmdHelp(): void {
 Apply diff hunks ({file_path, line_start, before_pattern, after_pattern}) to disk.
 
 Flags:
-  --params k=v[,k=v]   Parametrised recipes (recipe mode only).
   --rows -|<path>      JSON array of apply rows (stdin when -). Rows carrying an
                        evidence_hash (from \`query --surface\`) are refused when
                        their evidence no longer matches the index.
   --dry-run            Phase-1 validate only.
   --yes                Skip TTY confirmation (required for non-TTY).
+  --json               Structured envelope on stdout.
+  --help, -h           This help.
+
+With a recipe only:
+  --params k=v[,k=v]   Parametrised recipes.
   --force              Bypass auto_fixable and apply.autoApplyRecipes gates.
-  --until-empty        Fixpoint loop (recipe mode): apply → reindex → repeat.
+  --until-empty        Fixpoint loop: apply → reindex → repeat.
   --max-passes N       Cap for --until-empty (default 10).
   --commit "<msg>"     git add touched files + commit after clean apply.
                        Refuses when a touched file has uncommitted changes.
-  --json               Structured envelope on stdout.
-  --help, -h           This help.
 
 Exit codes: 0 clean; 1 conflicts or error.
 `);
@@ -195,28 +198,23 @@ export function parseApplyRest(rest: string[]):
     recipeId = a;
   }
 
-  if (recipeId === undefined && rowsPath === undefined) {
+  const given = (flag: string) => rest.includes(flag) || undefined;
+  const inputError = applyInputError(
+    {
+      rows: rowsPath,
+      recipe: recipeId,
+      params: given("--params"),
+      force: given("--force"),
+      until_empty: given("--until-empty"),
+      max_passes: given("--max-passes"),
+      commit_message: given("--commit"),
+    },
+    "flags",
+  );
+  if (inputError !== undefined) {
     return {
       kind: "error",
-      message: `codemap apply: pass <recipe-id> or --rows. Run \`codemap apply --help\`.`,
-    };
-  }
-  if (recipeId !== undefined && rowsPath !== undefined) {
-    return {
-      kind: "error",
-      message: `codemap apply: choose one of <recipe-id> or --rows.`,
-    };
-  }
-  if (params !== undefined && recipeId === undefined) {
-    return {
-      kind: "error",
-      message: `codemap apply: --params can only be used with <recipe-id>.`,
-    };
-  }
-  if (untilEmpty && recipeId === undefined) {
-    return {
-      kind: "error",
-      message: `codemap apply: --until-empty requires a <recipe-id>.`,
+      message: `${inputError} Run \`codemap apply --help\` for usage.`,
     };
   }
   if (dryRun && yes) {
@@ -262,7 +260,6 @@ export async function runApplyCmd(opts: ApplyOpts): Promise<void> {
         dryRun: parsed.dryRun,
         yes: parsed.yes,
         json: parsed.json,
-        commitMessage: parsed.commitMessage,
         projectRoot,
       });
       return;
@@ -447,7 +444,6 @@ async function runRowsApply(opts: {
   dryRun: boolean;
   yes: boolean;
   json: boolean;
-  commitMessage?: string;
   projectRoot: string;
 }): Promise<void> {
   const text = readUtf8Rows(opts.rowsPath);
@@ -477,15 +473,8 @@ async function runRowsApply(opts: {
     projectRoot: opts.projectRoot,
     rows: rows as Record<string, unknown>[],
     dryRun: opts.dryRun,
-    commitMessage: opts.commitMessage,
   });
-  await finishApply(payload, {
-    recipeId: "--rows",
-    dryRun: opts.dryRun,
-    json: opts.json,
-    commitMessage: opts.commitMessage,
-    projectRoot: opts.projectRoot,
-  });
+  emitResult(payload, { ...opts, recipeId: "--rows" });
 }
 
 async function finishApply(

@@ -71,11 +71,14 @@ function chooseSettings(
   };
 }
 
+export function forgetIndexSettings(db: CodemapDatabase): void {
+  deleteMeta(db, META_INDEX_SETTINGS);
+}
+
 export function withIndexSettings(
   db: CodemapDatabase,
   context: IndexContext,
 ): IndexContext {
-  if (context.archive) return context;
   const { config } = context;
   const { churnLines, ...settings } = chooseSettings(
     readSettings(db),

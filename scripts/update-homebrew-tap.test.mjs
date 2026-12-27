@@ -17,7 +17,9 @@ import { gzipSync } from "node:zlib";
 const SCRIPT = join(import.meta.dirname, "update-homebrew-tap.sh");
 const PAYLOAD = gzipSync(Buffer.from("fake codemap tarball bytes"));
 const EXPECTED_SHA256 = createHash("sha256").update(PAYLOAD).digest("hex");
-const VERSION = "9.9.9";
+const { version: VERSION } = JSON.parse(
+  readFileSync(join(import.meta.dirname, "../package.json"), "utf8"),
+);
 
 let server;
 let requestCount = 0;
@@ -223,6 +225,11 @@ exit 1
 
     expect(result.status).toBe(0);
     expect(requestCount).toBeGreaterThan(2);
+    expect(
+      result.stdout.match(
+        /waiting for npm to serve codemap .* of at most 30s/g,
+      ),
+    ).toHaveLength(2);
     expect(remoteFile(remote, "Formula/codemap.rb")).toContain(
       `sha256 "${EXPECTED_SHA256}"`,
     );
@@ -242,6 +249,23 @@ exit 1
     expect(`${result.stdout}${result.stderr}`).toContain("timed out");
     expect(remoteCommitCount(remote)).toBe(1);
     expect(remoteFile(remote, "Formula/codemap.rb")).toBeNull();
+  });
+
+  it("stops at the first answer for a version that this checkout doesn't release", async () => {
+    const registry = await startRegistry({ alwaysFail: true });
+    const { remote } = makeTapRemote();
+
+    const result = await runUpdate({
+      VERSION: "9.9.9",
+      NPM_REGISTRY: registry,
+      TAP_REMOTE_URL: `file://${remote}`,
+    });
+
+    expect(result.status).toBe(1);
+    expect(requestCount).toBe(1);
+    expect(result.stderr).toContain("codemap 9.9.9 doesn't exist");
+    expect(result.stderr).toContain(`this checkout releases ${VERSION}`);
+    expect(remoteCommitCount(remote)).toBe(1);
   });
 
   it("prints a notice and succeeds when TAP_GITHUB_TOKEN is not set", async () => {

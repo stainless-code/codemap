@@ -8,6 +8,7 @@ export interface Cost {
   ms: number;
   cpu_ms?: number;
   peak_memory_bytes?: number;
+  index_bytes?: number;
   phases?: Record<string, Cost>;
 }
 

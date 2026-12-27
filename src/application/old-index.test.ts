@@ -12,14 +12,23 @@ import {
   SCHEMA_VERSION,
   setMeta,
 } from "../db";
+import type { CodemapDatabase } from "../db";
 import { configureResolver } from "../resolver";
 import { initCodemap } from "../runtime";
-import { writeProjectFiles } from "../test-helpers/git-repo";
-import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import {
+  gitRun,
+  initGitRepository,
+  writeProjectFiles,
+} from "../test-helpers/git-repo";
+import {
+  installCodemapTestTeardown,
+  resetRuntimeForTest,
+} from "../test-helpers/runtime-reset";
 import { tempDirs } from "../test-helpers/temp-dirs";
+import { withBaseIndex } from "./base-index";
 import { readIndexCoverage } from "./index-coverage";
-import { runCodemapIndex } from "./run-index";
-import { handleAffected, handleShow, handleSnippet } from "./tool-handlers";
+import { indexProject, refreshStaleIndex, runCodemapIndex } from "./run-index";
+import { handleAffected, handleShow } from "./tool-handlers";
 
 const makeDir = tempDirs();
 const WORD = "zqxonlyinthetext";
@@ -38,19 +47,28 @@ beforeEach(() => {
     "a.ts": "export const a = 1;\n",
     [OLD_BASE]: WORD,
   });
-  initCodemap(resolveCodemapConfig(root, undefined));
-  configureResolver(root, null);
+  use(root);
   writeIndexOf015();
 });
 
-function writeIndexOf015(): void {
-  const db = openDb();
-  createSchema(db);
+function use(project: string): void {
+  resetRuntimeForTest();
+  initCodemap(resolveCodemapConfig(project, undefined));
+  configureResolver(project, null);
+}
+
+function addTextTable(db: CodemapDatabase): void {
   db.run(
     "CREATE VIRTUAL TABLE source_fts USING fts5(file_path UNINDEXED, content)",
   );
   const insert = "INSERT INTO source_fts (file_path, content) VALUES (?, ?)";
   for (const path of ["a.ts", "deleted.ts"]) db.run(insert, [path, TEXT]);
+}
+
+function writeIndexOf015(): void {
+  const db = openDb();
+  createSchema(db);
+  addTextTable(db);
   db.run("DELETE FROM source_fts WHERE file_path = 'deleted.ts'");
   db.run("INSERT INTO recipe_recency VALUES ('fan-in', ?, 7)", [Date.now()]);
   db.run("INSERT INTO coverage VALUES ('a.ts', 'a', 1, 50, 1, 2)");
@@ -61,8 +79,8 @@ function writeIndexOf015(): void {
   closeDb(db);
 }
 
-function filesWithWord(): string[] {
-  const state = join(root, ".codemap");
+function filesWithWord(project = root): string[] {
+  const state = join(project, ".codemap");
   return readdirSync(state, { recursive: true, encoding: "utf8" })
     .filter((path) => statSync(join(state, path)).isFile())
     .filter((path) => readFileSync(join(state, path)).includes(WORD));
@@ -113,7 +131,7 @@ it("leaves no text of a file behind, and keeps what only the index has", async (
 it.each([
   ["affected", () => handleAffected({ paths: ["a.ts"] }, root)],
   ["show", () => handleShow({ name: "a" }, root)],
-  ["snippet", () => handleSnippet({ name: "a" }, root)],
+  ["show with source", () => handleShow({ name: "a", source: true }, root)],
 ])("%s replaces an old index of a few files", async (_, call) => {
   writeProjectFiles(root, { "b.ts": "export const other = 1;\n" });
   const old = openDb();
@@ -134,6 +152,54 @@ it.each([
   } finally {
     closeDb(db);
   }
+});
+
+const readTables = (db: CodemapDatabase) =>
+  db
+    .query(
+      `SELECT (SELECT COUNT(*) FROM files WHERE path = 'a.ts') AS files,
+         (SELECT COUNT(*) FROM sqlite_schema WHERE name LIKE 'source_fts%') AS text_tables`,
+    )
+    .get();
+const NEW_TABLES = { files: 1, text_tables: 0 };
+
+function readOwnTables(): unknown {
+  const db = openDb();
+  try {
+    return readTables(db);
+  } finally {
+    closeDb(db);
+  }
+}
+
+it("gives a base, a new worktree and an update no text from an old index", async () => {
+  writeProjectFiles(root, { ".gitignore": ".codemap/\n" });
+  initGitRepository(root);
+  gitRun(root, "add", "-A");
+  gitRun(root, "commit", "-qm", "first");
+  await indexProject({ mode: "full", quiet: true });
+  const db = openDb();
+  addTextTable(db);
+  setMeta(db, "schema_version", "45");
+  closeDb(db);
+
+  const sha = gitRun(root, "rev-parse", "HEAD");
+  expect(await withBaseIndex({ sha, userConfig: {} }, readTables)).toEqual(
+    NEW_TABLES,
+  );
+  expect(filesWithWord()).toEqual(["index.db"]);
+
+  const worktree = join(makeDir("codemap-old-index-"), "copy");
+  gitRun(root, "worktree", "add", "-q", "--detach", worktree);
+  use(worktree);
+  await refreshStaleIndex();
+  expect(readOwnTables()).toEqual(NEW_TABLES);
+  expect(filesWithWord(worktree)).toEqual([]);
+
+  use(root);
+  await refreshStaleIndex();
+  expect(readOwnTables()).toEqual(NEW_TABLES);
+  expect(filesWithWord()).toEqual([]);
 });
 
 it("says so while another program reads the old index, and the next run removes it", async () => {

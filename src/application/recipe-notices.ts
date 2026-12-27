@@ -21,7 +21,7 @@ import { isListLimit } from "./recipe-params";
 import type { RecipeParam } from "./recipes-loader";
 import { checkRenameRecipe } from "./rename-recipe";
 import { topSpecifiers } from "./resolution-coverage";
-import { findUnreadFiles, unreadFilesNotice } from "./unread-files";
+import { findFilesLeftOutByInclude, leftOutFilesNotice } from "./unread-files";
 
 const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
   "unimported-exports",
@@ -49,6 +49,7 @@ export interface AnsweredQuery {
   recipeId: string | undefined;
   bindValues: readonly QueryBindValue[];
   changedFiles: Set<string> | undefined;
+  gaps?: readonly string[] | undefined;
 }
 
 interface RecipeQuery extends AnsweredQuery {
@@ -61,14 +62,14 @@ export interface AnswerNotices {
 }
 
 export function readAnswerNotices(
-  { sql, recipeId, bindValues, changedFiles }: AnsweredQuery,
+  { sql, recipeId, bindValues, changedFiles, gaps }: AnsweredQuery,
   root: string,
 ): AnswerNotices {
   const db = openReadonlyDb();
   try {
     const params =
       recipeId === undefined ? undefined : getQueryRecipeParams(recipeId);
-    const query = { sql, recipeId, params, bindValues };
+    const query = { sql, recipeId, params, bindValues, gaps };
     const { messages, notMeasured } = findAnswerNotices(
       db,
       query,
@@ -129,6 +130,7 @@ export function findAnswerNotices(
     messages: [
       ...missing.map(({ message }) => message),
       ...unsafeListNotices(db, query.recipeId),
+      ...(query.gaps ?? []),
     ],
     notMeasured: missing.find(({ isBlind }) => isBlind)?.message,
   };
@@ -141,23 +143,23 @@ export type UnsafeListNotices = (
 
 export function createUnsafeListNotices(root: string): UnsafeListNotices {
   let unfollowed: NamedImport[] | undefined;
-  let unread: string[] | undefined;
+  let leftOut: string[] | undefined;
   return (db, recipeId) => {
     if (recipeId === "package-mismatches") {
-      unread ??= findUnreadFiles();
-      const notice = unreadFilesNotice(
-        unread,
+      leftOut ??= findFilesLeftOutByInclude(db);
+      const notice = leftOutFilesNotice(
+        leftOut,
         "so a package that only they import is listed as not imported",
       );
       return notice === undefined ? [] : [notice];
     }
     if (recipeId === undefined || !DEAD_CODE_RECIPES.has(recipeId)) return [];
     unfollowed ??= findUnfollowedImports(db, root);
-    unread ??= findUnreadFiles();
+    leftOut ??= findFilesLeftOutByInclude(db);
     return [
       unfollowedImportsNotice(unfollowed, recipeId),
-      unreadFilesNotice(
-        unread,
+      leftOutFilesNotice(
+        leftOut,
         "so code that only they use is listed as unused",
       ),
       oldIgnoreCommentsNotice(db, recipeId),

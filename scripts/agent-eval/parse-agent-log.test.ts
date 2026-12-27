@@ -245,8 +245,8 @@ describe("run-probes helpers", () => {
     expect(bindValues.length).toBeGreaterThan(0);
   });
 
-  it("runProbeOnce throws on unknown goldenId", () => {
-    expect(() =>
+  it("runProbeOnce throws on unknown goldenId", async () => {
+    await expect(
       runProbeOnce(
         {
           id: "missing",
@@ -255,7 +255,7 @@ describe("run-probes helpers", () => {
         },
         new Map(),
       ),
-    ).toThrow(/unknown goldenId/);
+    ).rejects.toThrow(/unknown goldenId/);
   });
 
   it("main rejects missing probes file", async () => {
@@ -276,8 +276,8 @@ describe("run-probes helpers", () => {
     expect(result.stderr).toContain("Probes file not found");
   });
 
-  it("runProbeOnce throws when live mode missing fixtureRoot", () => {
-    expect(() =>
+  it("runProbeOnce throws when live mode missing fixtureRoot", async () => {
+    await expect(
       runProbeOnce(
         {
           id: "p",
@@ -295,7 +295,7 @@ describe("run-probes helpers", () => {
         ]),
         "live",
       ),
-    ).toThrow(/fixtureRoot required/);
+    ).rejects.toThrow(/fixtureRoot required/);
   });
 
   it("averageSamples rejects empty input", () => {
@@ -681,13 +681,13 @@ describe("live MCP arm", () => {
     }
   });
 
-  it("runLiveMcpArm returns rows via handleQuery", () => {
+  it("runLiveMcpArm returns rows via handleQuery", async () => {
     const root = join(import.meta.dir, "../../fixtures/minimal");
     initCodemap(resolveCodemapConfig(root, undefined));
     const prior = process.env.CODEMAP_MCP_TOOLS;
     process.env.CODEMAP_MCP_TOOLS = defaultLiveEvalMcpToolsEnv();
     try {
-      const metrics = runLiveMcpArm(
+      const metrics = await runLiveMcpArm(
         {
           id: "symbol-usePermissions",
           prompt: "Where is usePermissions?",
@@ -705,13 +705,13 @@ describe("live MCP arm", () => {
     }
   });
 
-  it("runLiveMcpArm returns rows via handleQueryRecipe", () => {
+  it("runLiveMcpArm returns rows via handleQueryRecipe", async () => {
     const root = join(import.meta.dir, "../../fixtures/minimal");
     initCodemap(resolveCodemapConfig(root, undefined));
     const prior = process.env.CODEMAP_MCP_TOOLS;
     process.env.CODEMAP_MCP_TOOLS = defaultLiveEvalMcpToolsEnv();
     try {
-      const metrics = runLiveMcpArm(
+      const metrics = await runLiveMcpArm(
         {
           id: "find-call-sites",
           prompt: "call sites",
@@ -730,13 +730,13 @@ describe("live MCP arm", () => {
     }
   });
 
-  it("runLiveMcpArm surfaces handler errors on ArmRunMetrics", () => {
+  it("runLiveMcpArm surfaces handler errors on ArmRunMetrics", async () => {
     const root = join(import.meta.dir, "../../fixtures/minimal");
     initCodemap(resolveCodemapConfig(root, undefined));
     const prior = process.env.CODEMAP_MCP_TOOLS;
     process.env.CODEMAP_MCP_TOOLS = defaultLiveEvalMcpToolsEnv();
     try {
-      const metrics = runLiveMcpArm(
+      const metrics = await runLiveMcpArm(
         {
           id: "bad-sql",
           prompt: "bad",
@@ -754,13 +754,13 @@ describe("live MCP arm", () => {
     }
   });
 
-  it("runLiveMcpArm marks empty results as failure with error", () => {
+  it("runLiveMcpArm marks empty results as failure with error", async () => {
     const root = join(import.meta.dir, "../../fixtures/minimal");
     initCodemap(resolveCodemapConfig(root, undefined));
     const prior = process.env.CODEMAP_MCP_TOOLS;
     process.env.CODEMAP_MCP_TOOLS = defaultLiveEvalMcpToolsEnv();
     try {
-      const metrics = runLiveMcpArm(
+      const metrics = await runLiveMcpArm(
         {
           id: "empty",
           prompt: "empty",

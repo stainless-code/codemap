@@ -18,14 +18,12 @@ describe("mcp-tool-annotations", () => {
     }
   });
 
-  it("apply tools carry destructiveHint", () => {
-    for (const name of ["apply", "apply_rows"] as const) {
-      expect(getMcpToolAnnotations(name)).toMatchObject({
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: false,
-      });
-    }
+  it("apply carries destructiveHint", () => {
+    expect(getMcpToolAnnotations("apply")).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+    });
   });
 
   it("reading tools carry readOnlyHint", () => {

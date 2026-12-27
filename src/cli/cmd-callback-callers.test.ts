@@ -81,11 +81,11 @@ describe("calls inside callbacks", () => {
     expect(out.path[0]?.caller_name).toBe("top");
   });
 
-  it("node neighborhood for outer contains helper", () => {
-    const out = JSON.parse(codemap(["node", "outer"])) as {
-      neighborhood: Neighbour[];
+  it("explore of outer contains helper", () => {
+    const out = JSON.parse(codemap(["explore", "outer"])) as {
+      rows: Neighbour[];
     };
-    expect(out.neighborhood.map((row) => row.name)).toContain("helper");
+    expect(out.rows.map((row) => row.name)).toContain("helper");
   });
 
   it("call-path recipe routes outer to helper", () => {

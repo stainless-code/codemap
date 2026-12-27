@@ -29,10 +29,13 @@ import {
   compareJobs,
   describeWorse,
   isWorse,
+  isWorthRepeating,
+  jobsToRepeat,
+  withRepeats,
   LIMITS_FILE,
   parseLimits,
 } from "./measure-limits";
-import type { Compared, Limits } from "./measure-limits";
+import type { Compared, LimitedJob, Limits } from "./measure-limits";
 import {
   failureReason,
   highest,
@@ -45,6 +48,7 @@ import {
 import type { Cost } from "./measure-process";
 
 const WORK_DIR = join(realpathSync(tmpdir()), "codemap-measure");
+const KEPT_INDEXES = join(WORK_DIR, `kept-indexes-${process.pid}`);
 const REPO_ROOT = resolve(import.meta.dirname, "..");
 const REPOSITORIES = JSON.parse(
   readFileSync(
@@ -62,11 +66,13 @@ Without one, all of the set.
   --everyday              measure the everyday jobs instead of a full index: first
                           lookup, searches, updates and the MCP server
   --check <commit>        compare dist/index.mjs with this commit in the jobs that have
-                          a limit, and fail when one got worse; measures twice as
-                          many runs before it fails
+                          a limit, and fail when one got worse; a job over its limit is
+                          measured again, and only the repeat counts
   --build <file|version>  a built dist/index.mjs, or a version from npm; give it
                           twice to compare two builds (default: dist/index.mjs)
   --runs <n>              runs of each build on each repository (default: 3)
+  --repeats <n>           with --check: runs of each build for a job that is measured
+                          again (default: 10)
   --max-load <n>          before each run, wait until the load average is below n
   --out <file>            where to save all runs as JSON`;
 
@@ -92,6 +98,7 @@ interface Run {
   index_bytes?: number;
   phases?: Record<string, Cost>;
   jobs?: Record<string, Cost>;
+  repeated?: LimitedJob;
   failure?: { reason: string; phase?: string; job?: string; detail: string };
 }
 
@@ -236,6 +243,10 @@ function prepareBuild(spec: string): Build {
   return { name: spec, entry };
 }
 
+process.on("exit", () =>
+  rmSync(KEPT_INDEXES, { recursive: true, force: true }),
+);
+
 let stopRun = (): void => {};
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
@@ -247,7 +258,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 async function measureEveryday(
   build: Build,
   repository: Repository,
-  onlyLimited: boolean,
+  check?: { keptIndex: string; repeated?: LimitedJob },
 ): Promise<Run> {
   const load = loadavg()[0]!;
   const jobs = everydayJobs({
@@ -255,7 +266,7 @@ async function measureEveryday(
     folder: repository.folder,
     commit: repository.commit,
     known: REPOSITORIES[repository.name]!.everyday,
-    onlyLimited,
+    check,
   });
   stopRun = () => jobs.stop();
   try {
@@ -264,6 +275,7 @@ async function measureEveryday(
       commit: repository.commit,
       build: build.name,
       load_average: Number(load.toFixed(2)),
+      repeated: check?.repeated,
       ...(await jobs.run()),
     };
   } finally {
@@ -469,17 +481,46 @@ function printTable(runs: Run[], builds: Build[]): void {
   ]);
 }
 
-function printComparison(repository: string, compared: Compared[]): void {
-  console.log(
-    `\n${repository}, fastest run and median peak memory of each side\n\n| Job | Measure | Before | After | Change | Limit |\n| --- | --- | ---: | ---: | ---: | ---: |`,
+function compareRuns(
+  runs: Run[],
+  builds: Build[],
+  limits: Limits,
+  jobs?: LimitedJob[],
+): Compared[] {
+  const [before, after] = builds.map(({ name }) =>
+    runs
+      .filter((run) => run.build === name && run.failure === undefined)
+      .map((run) => run.jobs ?? {}),
   );
-  for (const { job, what, before, after, percent, limit } of compared) {
+  return compareJobs(before!, after!, limits, jobs);
+}
+
+const percentText = (percent: number) =>
+  Number.isNaN(percent) ? "no value" : `${percent.toFixed(1)} %`;
+
+function printComparison(
+  repository: string,
+  compared: Compared[],
+  first: Compared[],
+): void {
+  console.log(
+    `\n${repository}, median of each build; the change is the median of the changes from run to run\n\n| Job | Measure | Runs of each | Before | After | Change | Limit |\n| --- | --- | ---: | ---: | ---: | ---: | ---: |`,
+  );
+  for (const row of compared) {
+    const { job, what, runs, before, after, percent, limit } = row;
     const [unit, divisor] = what === "CPU time" ? ["ms", 1] : ["MB", 1024 ** 2];
     const cells = [before, after].map(
       (value) => `${(value / divisor).toFixed(0)} ${unit}`,
     );
     console.log(
-      `| ${[job, what, ...cells, `${Number.isNaN(percent) ? "no value" : `${percent.toFixed(1)} %`}`, `${limit} %`].join(" | ")} |`,
+      `| ${[job, what, runs, ...cells, percentText(percent), `${limit} %`].join(" | ")} |`,
+    );
+  }
+  for (const [i, { job, what, runs, percent }] of first.entries()) {
+    const again = compared[i]!;
+    if (again === first[i] || !isWorthRepeating(first[i]!)) continue;
+    console.log(
+      `\n${job}, ${what}: over the limit with ${percentText(percent)} in ${runs} runs of each build, so it was measured again. Only the ${again.runs} new runs count: ${percentText(again.percent)}.`,
     );
   }
 }
@@ -501,6 +542,13 @@ function positive(name: string, value: string): number {
   return number;
 }
 
+function wholeNumber(name: string, value: string): number {
+  const number = positive(name, value);
+  if (!Number.isInteger(number))
+    usageError(`--${name} must be a whole number.`);
+  return number;
+}
+
 function readArguments() {
   try {
     return parseArgs({
@@ -508,6 +556,7 @@ function readArguments() {
       options: {
         build: { type: "string", multiple: true },
         runs: { type: "string", default: "3" },
+        repeats: { type: "string", default: "10" },
         "max-load": { type: "string" },
         out: { type: "string" },
         everyday: { type: "boolean", default: false },
@@ -523,8 +572,8 @@ function readArguments() {
 async function main(): Promise<void> {
   const { values, positionals } = readArguments();
   if (values.help) return console.log(USAGE);
-  const runs = positive("runs", values.runs);
-  if (!Number.isInteger(runs)) usageError("--runs must be a whole number.");
+  const runs = wholeNumber("runs", values.runs);
+  const repeats = wholeNumber("repeats", values.repeats);
   const maxLoad =
     values["max-load"] === undefined
       ? Infinity
@@ -587,44 +636,61 @@ async function main(): Promise<void> {
     },
     runs: [] as Run[],
   };
-  for (const repository of repositories) {
-    const repositoryRuns: Run[] = [];
-    const compare = (): Compared[] => {
-      if (limits === undefined) return [];
-      const [before, after] = builds.map(({ name }) =>
-        repositoryRuns
-          .filter((run) => run.build === name && run.failure === undefined)
-          .map((run) => run.jobs ?? {}),
-      );
-      const isMeasured = before!.length > 0 && after!.length > 0;
-      return isMeasured ? compareJobs(before!, after!, limits) : [];
-    };
-    let planned = runs;
-    for (let i = 0; i < planned; i++) {
+  const measureInTurns = async (
+    title: string,
+    turns: number,
+    measure: (build: Build) => Promise<Run>,
+  ): Promise<Run[]> => {
+    const measured: Run[] = [];
+    for (let i = 0; i < turns; i++) {
       for (const build of i % 2 === 0 ? builds : builds.toReversed()) {
         await waitForQuietMachine(maxLoad);
-        const run = everyday
-          ? await measureEveryday(build, repository, check !== undefined)
-          : await measureFullIndex(build, repository);
-        repositoryRuns.push(run);
+        const run = await measure(build);
+        measured.push(run);
         result.runs.push(run);
         writeFileSync(out, `${JSON.stringify(result, null, 2)}\n`);
         const cost = everyday
           ? ""
           : ` ${seconds([run.total_ms])}, ${gigabytes([run.peak_memory_bytes])},`;
         console.error(
-          `${repository.name} ${i + 1}/${planned} ${build.name}: ${run.failure?.reason ?? "ok"},${cost} load ${run.load_average}`,
+          `${title} ${i + 1}/${turns} ${build.name}: ${run.failure?.reason ?? "ok"},${cost} load ${run.load_average}`,
         );
       }
-      if (i + 1 === runs && compare().some(isWorse)) planned = runs * 2;
     }
+    return measured;
+  };
+  for (const repository of repositories) {
+    rmSync(KEPT_INDEXES, { recursive: true, force: true });
+    mkdirSync(KEPT_INDEXES);
+    const measure = (build: Build, repeated?: LimitedJob): Promise<Run> => {
+      if (!everyday) return measureFullIndex(build, repository);
+      const keptIndex = join(KEPT_INDEXES, String(builds.indexOf(build)));
+      return measureEveryday(
+        build,
+        repository,
+        limits && { keptIndex, repeated },
+      );
+    };
+    const firstRuns = await measureInTurns(repository.name, runs, measure);
     if (limits === undefined) {
-      printTable(repositoryRuns, builds);
+      printTable(firstRuns, builds);
       continue;
     }
-    printFailures(repositoryRuns);
-    const compared = compare();
-    printComparison(repository.name, compared);
+    printFailures(firstRuns);
+    if (firstRuns.some((run) => run.failure !== undefined)) continue;
+    const first = compareRuns(firstRuns, builds, limits);
+    const repeated: Compared[] = [];
+    for (const job of jobsToRepeat(first)) {
+      const again = await measureInTurns(
+        `${repository.name}, ${job} again`,
+        repeats,
+        (build) => measure(build, job),
+      );
+      printFailures(again);
+      repeated.push(...compareRuns(again, builds, limits, [job]));
+    }
+    const compared = withRepeats(first, repeated);
+    printComparison(repository.name, compared, first);
     for (const job of compared.filter(isWorse)) {
       worse.push(describeWorse(repository.name, builds[0]!.name, job));
     }

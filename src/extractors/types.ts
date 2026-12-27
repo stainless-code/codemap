@@ -1,4 +1,4 @@
-import type { Comment, Span, VisitorObject } from "oxc-parser";
+import type { Comment, ParamPattern, Span, VisitorObject } from "oxc-parser";
 
 import type {
   CallRow,
@@ -17,6 +17,7 @@ import type {
   TypeMemberRow,
   TypeHeritageRow,
 } from "../db";
+import type { ValueType } from "../value-type";
 import type {
   ParsedAsyncCall,
   ParsedDecorator,
@@ -110,6 +111,7 @@ export interface ExtractContext {
   readonly componentDetector: ComponentDetector;
   readonly nodesWithPushedScope: WeakSet<object>;
   readonly namedFunctions: WeakMap<object, NamedFunction>;
+  readonly valuesOfThenCallbacks: WeakMap<readonly ParamPattern[], ValueType>;
 }
 
 export interface NamedFunction {

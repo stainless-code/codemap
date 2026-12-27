@@ -43,7 +43,7 @@ Every `templates/recipes/<id>.sql` has **≥1** scenario in `fixtures/golden/sce
 
 **Read→apply (C.6):** `deprecated-symbols`, `find-symbol-references`, `find-jsx-usages`, `find-import-sites` frontmatter `actions[].command` → apply twins; `cmd-query.test.ts` rendered-command cases.
 
-**Input modes:** recipe id (above); `--rows` JSON file; `--until-empty` / `--commit` — all e2e in `cmd-apply.test.ts`. **`define_in`** homonym scope: goldens `rename-preview-homonym-scoped` / `rename-preview-homonym-unscoped` + `cmd-apply.test.ts`; **`codemap rename`** alias: `rename-alias.test.ts` + homonym e2e in `cmd-apply.test.ts`; exact edits in `cmd-rename.test.ts`, refusals and `skipped_uses` in `cmd-rename-report.test.ts`. MCP/HTTP: `apply` / `apply_rows` e2e in `mcp-server.test.ts` and `http-server.test.ts`; transport writes/consent/fixpoint in `tool-handlers.test.ts`.
+**Input modes:** recipe id (above); `--rows` JSON file; `--until-empty` / `--commit` — all e2e in `cmd-apply.test.ts`. **`define_in`** homonym scope: goldens `rename-preview-homonym-scoped` / `rename-preview-homonym-unscoped` + `cmd-apply.test.ts`; **`codemap rename`** alias: `rename-alias.test.ts` + homonym e2e in `cmd-apply.test.ts`; exact edits in `cmd-rename.test.ts`, refusals and `skipped_uses` in `cmd-rename-report.test.ts`. MCP/HTTP: `apply` e2e in `mcp-server.test.ts` and `http-server.test.ts`; transport writes/consent/fixpoint in `tool-handlers.test.ts`.
 
 ---
 

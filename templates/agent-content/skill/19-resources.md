@@ -3,7 +3,7 @@ topic: resources
 when: Use when listing MCP/HTTP resources, wiring `agents install`, or copying SQL examples.
 ---
 
-**Resources** — same URI set over MCP **and** HTTP (`GET /resources/{encoded-uri}` against `codemap serve`); identical resource bodies on both transports. Freshness split: `schema` / `skill` (index, topics, full) / `rule` / `mcp-instructions` lazy-cache per server process; `recipes` / `recipes/{id}` / `files/{path}` / `symbols/{name}` read live every call so recency fields and index mutations by the watcher stay fresh.
+**Resources** — same URI set over MCP **and** HTTP (`GET /resources/{encoded-uri}` against `codemap serve`); identical resource bodies on both transports. Freshness split: `schema` / `skill` (index, topics, full) / `rule` / `mcp-instructions` lazy-cache per server process; `recipes` / `recipes/{id}` / `files/{path}` read live every call so recency fields and index mutations by the watcher stay fresh.
 
 - **`codemap://recipes`** — every recipe as `{id, description, params: [{name, type, required, default?}]}`.
 - **`codemap://recipes/{id}`** — one recipe with everything, as in `codemap recipes --json`: also `sql`, `body`, `actions`, what each param means, `source: "bundled" | "project"`, `shadows: true` when it replaces a bundled one, `last_run_at` and `run_count`.
@@ -11,7 +11,6 @@ when: Use when listing MCP/HTTP resources, wiring `agents install`, or copying S
 - **`codemap://skill`** / **`codemap://skill/{topic}`** / **`codemap://skill/full`** / **`codemap://rule`** — this skill's topic index (`codemap skill`), one topic (`codemap skill <topic>`), the full skill (`codemap skill --full`), and the codemap rule (`codemap rule`).
 - **`codemap://mcp-instructions`** — the short text that the MCP server sends at the start (`instructions`).
 - **`codemap://files/{path}`** — per-file roll-up `{path, language, line_count, symbols, imports, exports, coverage}`; URI-encode path segments (MCP template uses `{+path}`). The path may be project-relative, repository-relative, or absolute inside the project. CLI twin: `codemap file <path>`. Live.
-- **`codemap://symbols/{name}`** — exact-name lookup only → `{matches, disambiguation?}`; optional `?in=<path-prefix>` filter. CLI twin: `codemap symbols <name>`. Use **`show`** / **`snippet`** tools (or CLI `--query`) for field-qualified discovery. Live.
 
 **Launching:** prefer **`codemap agents install --detect --mcp`** — writes a PM-aware MCP entry for each tool that is set up in the project: the installed copy (`npx codemap`, `pnpm exec codemap`, `yarn exec codemap`, `bunx codemap`), else a dlx run of the `package.json` version (`x.y.z` or a pre-release, optionally `^` / `~`) or `@latest`. In CI or sandboxes, use **`--agent cursor,copilot`** (comma-separated) instead of `--detect` to write only those. **`--print`** shows the entries and writes nothing. A project without a `package.json` gets plain `codemap`, from PATH. Manual wiring: stdio command + args `mcp`; spawn `cwd` is the project root unless `--root` overrides. Do not assume global `codemap` on PATH.
 

@@ -216,8 +216,8 @@ export async function runVerifyCmd(
     // `readPreparedQuery` runs its callback at most once, so the statement
     // runs once and the report is printed once. The cache keeps that true
     // even if the freshness contract ever widens.
-    let verified: VerifyRunOutcome | undefined;
-    const verify = (): VerifyRunOutcome => {
+    let verified: Promise<VerifyRunOutcome> | undefined;
+    const verify = (): Promise<VerifyRunOutcome> => {
       verified ??= runVerification(surface, collected.cited, opts.surface);
       return verified;
     };
@@ -256,7 +256,7 @@ function runVerification(
   surface: DecisionSurfaceDocument,
   cited: readonly CitedSignal[],
   surfacePath: string,
-): VerifyRunOutcome {
+): Promise<VerifyRunOutcome> {
   return verifySurface({
     surface,
     cited,

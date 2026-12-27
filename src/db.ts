@@ -5,14 +5,16 @@ import { pushCall, pushReference, setCaller } from "./packed-rows";
 import type { PackedRows, SymbolIds } from "./packed-rows";
 import { REMOVED_TABLE_HINTS } from "./renames";
 import { getCodemapConfig, getDatabasePath, isEphemeralMode } from "./runtime";
+import { SCRIPT_PART_KINDS } from "./script-parts";
 import { openCodemapDatabase } from "./sqlite-db";
 import type { CodemapDatabase, BindValues } from "./sqlite-db";
+import type { ValueType } from "./value-type";
 
 /**
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 46;
+export const SCHEMA_VERSION = 48;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -91,7 +93,36 @@ export function openDb(): CodemapDatabase {
   return openCodemapDatabase();
 }
 
+export const HITS_DDL = `CREATE TEMP TABLE hits (
+  -- Only in a query with a text to search for: --text, or texts over MCP and HTTP. One row per line, never stored.
+  file_path TEXT NOT NULL,
+  line_start INTEGER NOT NULL,
+  column_start INTEGER NOT NULL, -- of the first place in the line, from 0
+  text TEXT NOT NULL, -- the whole line
+  section TEXT NOT NULL, -- code, tests or other
+  symbol_name TEXT, -- the innermost function, class or test around the line
+  symbol_id INTEGER -- symbols.id, or NULL for a test and in a file that isn't indexed
+) STRICT`;
+
+let sharedReadonlyDb: CodemapDatabase | undefined;
+
+export function shareReadonlyDb<T>(read: (db: CodemapDatabase) => T): T {
+  const db = openReadonlyDb();
+  if (isEphemeralDatabase(db)) {
+    closeDb(db, { readonly: true });
+    return read(db);
+  }
+  sharedReadonlyDb = db;
+  try {
+    return read(db);
+  } finally {
+    sharedReadonlyDb = undefined;
+    closeDb(db, { readonly: true });
+  }
+}
+
 export function openReadonlyDb(): CodemapDatabase {
+  if (sharedReadonlyDb !== undefined) return sharedReadonlyDb;
   if (isEphemeralMode()) {
     const db = getEphemeralDatabase();
     if (!isEphemeralIndexBuilt()) throw new Error(EPHEMERAL_NOT_BUILT_MESSAGE);
@@ -106,6 +137,7 @@ export function openReadonlyDb(): CodemapDatabase {
 }
 
 export function closeDb(db: CodemapDatabase, opts?: { readonly?: boolean }) {
+  if (db === sharedReadonlyDb) return;
   if (isEphemeralDatabase(db)) {
     db.run("PRAGMA query_only = 0");
     return;
@@ -182,7 +214,7 @@ export function createTables(db: CodemapDatabase) {
       is_generator INTEGER NOT NULL DEFAULT 0,
       body_hash TEXT,
       class_scope_id INTEGER,
-      type_name TEXT
+      value_type TEXT
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS file_metrics (
@@ -328,7 +360,8 @@ export function createTables(db: CodemapDatabase) {
       -- key would need an index.
       caller_symbol_id INTEGER,
       this_class_scope_id INTEGER,
-      this_is_static INTEGER NOT NULL DEFAULT 0
+      this_is_static INTEGER NOT NULL DEFAULT 0,
+      receiver_type TEXT
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS call_sources (
@@ -783,7 +816,7 @@ built_in(path) AS (
       AND name IN (
         'page.tsx', 'page.ts', 'page.jsx', 'page.js',
         'layout.tsx', 'layout.ts', 'layout.jsx', 'layout.js',
-        'route.ts', 'route.js'
+        'route.tsx', 'route.ts', 'route.jsx', 'route.js'
       )
     )
   UNION ALL
@@ -826,6 +859,36 @@ built_in(path) AS (
     FROM files f
     WHERE ${TEST_PATH_GLOBS.map((glob) => `'/' || f.path GLOB '${glob}'`).join("\n      OR ")}
       OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path);
+
+    CREATE VIEW IF NOT EXISTS import_only_files AS
+    SELECT path FROM files WHERE language IN (${SCRIPT_PART_KINDS.map((kind) => `'${kind}'`).join()});
+
+    CREATE VIEW IF NOT EXISTS import_only_uses AS
+    SELECT s.id AS symbol_id, i.file_path,
+      COALESCE(p.imported_line, p.line) AS line_start,
+      COALESCE(p.imported_column, p.column_start) AS column_start,
+      p.kind = 'namespace' AS is_whole_module
+    FROM symbols s
+    CROSS JOIN exports e ON e.file_path = s.file_path AND e.is_re_export = 0
+      AND COALESCE(e.re_export_imported_name, e.name) = s.name
+    CROSS JOIN imports i ON i.resolved_path = e.file_path
+    CROSS JOIN import_specifiers p ON p.import_id = i.id
+      AND (p.imported_name = e.name OR p.kind = 'namespace')
+    CROSS JOIN import_only_files f ON f.path = i.file_path
+    WHERE s.is_exported = 1 AND s.scope_local_id = 0
+    UNION ALL
+    SELECT s.id, i.file_path,
+      COALESCE(p.imported_line, p.line),
+      COALESCE(p.imported_column, p.column_start),
+      p.kind = 'namespace'
+    FROM symbols s
+    CROSS JOIN re_export_chains r ON r.to_file = s.file_path
+      AND (r.to_name = s.name OR s.is_default_export = 1 AND r.to_name = 'default')
+    CROSS JOIN imports i ON i.resolved_path = r.from_file
+    CROSS JOIN import_specifiers p ON p.import_id = i.id
+      AND (p.imported_name = r.from_name OR p.kind = 'namespace')
+    CROSS JOIN import_only_files f ON f.path = i.file_path
+    WHERE s.is_exported = 1 AND s.scope_local_id = 0;
   `);
 }
 
@@ -1061,16 +1124,6 @@ export function eraseOldIndex(db: CodemapDatabase) {
     .query<{ busy: number }>("PRAGMA wal_checkpoint(TRUNCATE)")
     .get();
   if (checkpoint?.busy !== 0) throw new Error(OLD_INDEX_IN_USE_MESSAGE);
-}
-
-export function clearRecordedData(db: CodemapDatabase): void {
-  db.run(`
-    DELETE FROM query_baselines;
-    DELETE FROM coverage;
-    DELETE FROM recipe_recency;
-    DELETE FROM file_churn;
-    DELETE FROM meta WHERE key LIKE 'churn_%';
-  `);
 }
 
 export function hasIndexedFile(db: CodemapDatabase, path: string): boolean {
@@ -1327,7 +1380,7 @@ export interface SymbolRow {
   name_column_end?: number;
   scope_local_id?: number;
   class_scope_id?: number | null;
-  type_name?: string | null | undefined;
+  value_type?: ValueType | null | undefined;
   body_line_count?: number | null;
   param_count?: number | null;
   nesting_depth?: number | null;
@@ -1477,7 +1530,7 @@ export function firstSymbolIdAfter(
 }
 
 const SYMBOL_COLUMNS =
-  "file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_line, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash, class_scope_id, type_name";
+  "file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_line, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash, class_scope_id, value_type";
 
 const SYMBOL_VALUES = SYMBOL_COLUMNS.split(", ")
   .map(() => "?")
@@ -1512,7 +1565,7 @@ function pushSymbol(s: SymbolRow, v: BindValues): void {
     s.is_generator ?? 0,
     s.body_hash ?? null,
     s.class_scope_id ?? null,
-    s.type_name ?? null,
+    s.value_type == null ? null : JSON.stringify(s.value_type),
   );
 }
 
@@ -1911,11 +1964,12 @@ export interface CallRow {
   provenance?: "ast" | "creates" | null;
   caller_symbol_index?: number;
   this_class?: { scopeId: number; isStatic: boolean } | undefined;
+  receiver_type?: ValueType | undefined;
 }
 
 const INSERT_CALLS =
-  "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, is_optional_member, provenance, this_class_scope_id, this_is_static, caller_symbol_id)";
-const CALL_VALUES = "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+  "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, is_optional_member, provenance, this_class_scope_id, this_is_static, receiver_type, caller_symbol_id)";
+const CALL_VALUES = "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
 
 export function insertCalls(
   db: CodemapDatabase,
@@ -2353,6 +2407,7 @@ export function mergeFileChurnForPaths(
 
 export function clearFileChurn(db: CodemapDatabase) {
   db.run("DELETE FROM file_churn");
+  db.run("DELETE FROM meta WHERE key LIKE 'churn_%'");
 }
 
 export function pruneFileChurnOrphans(db: CodemapDatabase) {

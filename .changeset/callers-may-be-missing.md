@@ -5,7 +5,7 @@
 **`impact` says how far you can trust its list.** `terminated_by: "exhausted"` stood under lists that left callers out. Now it means that nothing was left out, and there are two other words:
 
 - **`callers_may_be_missing`**: calls may lead to a function of the list, and codemap can't tell. `possible_calls` names the places to read, code before tests, for every function of the walk. The answer starts with a sentence that names the first one.
-- **`not_everything_checked`**: no such call was found, and `not_checked` says what could still hide one. The function is passed on without a call, the same name is used on unknown objects elsewhere, or a function or class creates an object that holds it. The note also names `.vue`, `.svelte`, `.astro` and `.mdx` files, which codemap doesn't read.
+- **`not_everything_checked`**: no such call was found, and `not_checked` says what could still hide one. The function is passed on without a call, the same name is used on unknown objects elsewhere, a function or class creates an object that holds it, or a `.vue`, `.svelte`, `.astro` or `.mdx` file imports it, where codemap reads no calls.
 
 ```text
 # Callers may be missing from this list. codemap can't tell what `workflowService.delete` calls in src/project.service.ts:269, and 12 more like it. …

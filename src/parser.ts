@@ -42,6 +42,7 @@ import {
   createComponentDetector,
 } from "./extractors/components";
 import { dynamicImportsExtractor } from "./extractors/dynamic-imports";
+import { functionResultsExtractor } from "./extractors/function-results";
 import { extractVisibility } from "./extractors/jsdoc";
 import { jsxExtractor } from "./extractors/jsx";
 import { markersExtractor } from "./extractors/markers";
@@ -86,7 +87,11 @@ interface ExtractedData {
   cloneTokens?: CloneTokenStream;
 }
 
+export type ScriptLang = "ts" | "tsx" | "js" | "jsx";
+
 export interface ExtractFileOptions {
+  lang?: ScriptLang;
+  extractors?: readonly TierExtractor[];
   collectCloneTokens?: boolean;
   captureEditPositions?: boolean;
 }
@@ -132,6 +137,7 @@ export function buildMultiplexedVisitor(
 const EXTRACTORS_IN_CALL_ORDER: readonly TierExtractor[] = [
   symbolsExtractor,
   thisClassExtractor,
+  functionResultsExtractor,
   scopesExtractor,
   complexityExtractor,
   bodyHashExtractor,
@@ -155,14 +161,16 @@ export function extractFileData(
   options: ExtractFileOptions = {},
 ): ExtractedData {
   const ext = extname(filePath).toLowerCase();
-  const lang: "ts" | "tsx" | "js" | "jsx" =
-    ext === ".tsx"
+  const {
+    extractors = EXTRACTORS_IN_CALL_ORDER,
+    lang = ext === ".tsx"
       ? "tsx"
       : ext === ".jsx"
         ? "jsx"
         : ext === ".ts" || ext === ".mts" || ext === ".cts"
           ? "ts"
-          : "js";
+          : "js",
+  } = options;
 
   let result = oxcParser().parseSync(filePath, source, {
     lang,
@@ -304,15 +312,16 @@ export function extractFileData(
     componentDetector: createComponentDetector(),
     nodesWithPushedScope: new WeakSet(),
     namedFunctions: new WeakMap(),
+    valuesOfThenCallbacks: new WeakMap(),
     moduleHasSideEffects: false,
   };
 
   const multiplexedVisitor = new (oxcParser().Visitor)(
-    buildMultiplexedVisitor(EXTRACTORS_IN_CALL_ORDER, ctx),
+    buildMultiplexedVisitor(extractors, ctx),
   );
   multiplexedVisitor.visit(result.program);
 
-  for (const extractor of EXTRACTORS_IN_CALL_ORDER) {
+  for (const extractor of extractors) {
     extractor.finalize?.(ctx);
   }
 
@@ -483,10 +492,10 @@ function staticImportSpecifierRows(
   importIndex: number,
 ): ImportSpecifierRow[] {
   if (imp.entries.length === 0) {
-    const line = offsetToLine(lineMap, imp.start);
-    const lineStartOffset = lineMap[line - 1] ?? 0;
     const tokenStart = imp.moduleRequest.start;
     const tokenEnd = imp.moduleRequest.end;
+    const line = offsetToLine(lineMap, tokenStart);
+    const lineStartOffset = lineMap[line - 1] ?? 0;
     return [
       {
         file_path: filePath,

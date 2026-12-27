@@ -50,8 +50,8 @@ describe("in-repo test bench CLI smoke — fixtures/minimal", () => {
     expect(payload.matches.length).toBeGreaterThan(0);
   });
 
-  it("snippet returns source for a symbol", async () => {
-    const r = await runCli(["snippet", "usePermissions", "--json"]);
+  it("show --source returns the source of a symbol", async () => {
+    const r = await runCli(["show", "usePermissions", "--source", "--json"]);
     expect(r.exitCode).toBe(0);
     const payload = JSON.parse(r.out) as {
       matches: Array<{ source?: string; missing: boolean }>;

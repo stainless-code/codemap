@@ -20,6 +20,7 @@ import {
   runExclusiveIndexOperation,
   runScopedIndexFilesLocked,
 } from "./run-index";
+import { canStartFromWorktree } from "./worktree-index";
 
 export interface PreparedQueryScope {
   anchor: RecipeAnchor;
@@ -80,6 +81,7 @@ export async function applyScopedIndex(
   const config = getCodemapConfig();
   const databasePath = getDatabasePath();
   if (!scopedIndexApplies(databasePath)) return undefined;
+  if (!isEphemeralMode() && canStartFromWorktree(config)) return undefined;
   const includedFiles = collectFiles(runtimeIndexContext());
   const plan = buildQueryPlan({
     anchor: scope.anchor,

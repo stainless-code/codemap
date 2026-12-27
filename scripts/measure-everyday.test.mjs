@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -203,34 +203,68 @@ it("refuses a folder, because it knows no answers for it", () => {
   expect(result.stderr).toContain("need a repository of the set");
 });
 
-it.skipIf(!existsSync(DIST))(
-  "measures again and then fails the check when a job got worse",
-  () => {
-    const head = git(import.meta.dirname, "rev-parse", "HEAD");
-    const base = join(folder, "codemap-measure/builds", head, "dist");
-    mkdirSync(base, { recursive: true });
-    writeFileSync(
-      join(base, "index.mjs"),
-      `import { spawnSync } from "node:child_process";
+function installHeavyBase(shortcut) {
+  const head = git(import.meta.dirname, "rev-parse", "HEAD");
+  const base = join(folder, "codemap-measure/builds", head, "dist");
+  mkdirSync(base, { recursive: true });
+  writeFileSync(
+    join(base, "index.mjs"),
+    `import { spawnSync } from "node:child_process";
+import { appendFileSync, readFileSync } from "node:fs";
 const args = process.argv.slice(2);
-if (args[4] === "show") {
+const command = args[4] ?? "update";
+const log = ${JSON.stringify(join(folder, "base-calls"))};
+appendFileSync(log, command + "\\n");
+const calls = readFileSync(log, "utf8").split("\\n").filter((name) => name === command).length;
+if (command === "show" && (${shortcut})) {
   console.log(JSON.stringify([{ file_path: "src/greet.ts", line_start: 2 }]));
   process.exit(0);
 }
+Buffer.alloc(${600 * 1024 * 1024}, 1);
 const { status } = spawnSync("node", [${JSON.stringify(DIST)}, ...args], { stdio: "inherit" });
 process.exit(status ?? 1);
 `,
-    );
+  );
+}
 
-    const { status, stdout, runs } = runTiny(["--check", "HEAD"]);
+const baseCalls = (command) =>
+  readFileSync(join(folder, "base-calls"), "utf8")
+    .split("\n")
+    .filter((name) => name === command).length;
+
+describe.skipIf(!existsSync(DIST))("a job over its limit", () => {
+  it("fails the check when it is over the limit in the repeat too", () => {
+    installHeavyBase("true");
+
+    const { status, stdout, runs } = runTiny([
+      "--check",
+      "HEAD",
+      "--repeats",
+      "2",
+    ]);
 
     expect(status).toBe(1);
     expect(stdout).toMatch(
-      /tiny, CLI: symbol lookup: [\d.]+ % more CPU time than \w{8} \(limit 5 %\)\. If this is wanted/,
+      /tiny, CLI: symbol lookup: CPU time is [\d.]+ % above \w{8} \(limit 5 %, runs of each build: 2\)\. If this is wanted/,
     );
-    expect(runs).toHaveLength(4);
-    expect(stdout).toContain("| Full index | peak memory |");
+    expect(stdout).toMatch(
+      /CLI: symbol lookup, CPU time: over the limit with [\d.]+ % in 1 runs of each build/,
+    );
+    expect(stdout).toContain("| Full index | index size | 1 |");
     expect(Object.keys(runs[0].jobs)).toEqual([...LIMITED_JOBS]);
-  },
-  120_000,
-);
+    expect(runs.slice(2).map((run) => Object.keys(run.jobs))).toEqual(
+      Array.from({ length: 4 }, () => ["CLI: symbol lookup"]),
+    );
+    expect(baseCalls("--full")).toBe(1);
+  }, 180_000);
+
+  it("passes the check when only the first runs were over the limit", () => {
+    installHeavyBase("calls <= 4");
+
+    const { status, stdout } = runTiny(["--check", "HEAD", "--repeats", "2"]);
+
+    expect(stdout).toContain("CLI: symbol lookup, CPU time: over the limit");
+    expect(stdout).not.toContain("If this is wanted");
+    expect(status).toBe(0);
+  }, 180_000);
+});

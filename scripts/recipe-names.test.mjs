@@ -34,6 +34,7 @@ const CURRENT = [
   "find-skipped-tests",
   "find-swallowed-errors",
   "find-symbol-references",
+  "find-text",
   "functions-by-cognitive-complexity",
   "importers-of-file",
   "index-summary",
