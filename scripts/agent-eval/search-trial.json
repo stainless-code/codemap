@@ -1,0 +1,227 @@
+{
+  "vite": {
+    "url": "https://github.com/vitejs/vite",
+    "commit": "744c1c3c6a98234674b51a081467c4c17e16337f"
+  },
+  "tasks": [
+    {
+      "id": "vite-lock",
+      "repository": "vite",
+      "question": "A user reports the error \"Found another Vite build process for this project (PID 123).\" Which function throws it, which function calls that one directly, and which test files check this text?",
+      "fields": {
+        "thrown_by": "path#function",
+        "called_by": "path#function, every direct caller outside tests",
+        "tests": "path of every test file that checks the text"
+      },
+      "answer": {
+        "thrown_by": [
+          ["packages/vite/src/node/commandLock.ts#scanCommandLocks"]
+        ],
+        "called_by": [
+          [
+            "packages/vite/src/node/commandLock.ts#publish",
+            "packages/vite/src/node/commandLock.ts#createCommandLockController"
+          ]
+        ],
+        "tests": [
+          ["packages/vite/src/node/__tests__/commandLock.spec.ts"],
+          ["playground/cli-module/__tests__/cli-module.spec.ts"]
+        ]
+      }
+    },
+    {
+      "id": "vite-hosts-variable",
+      "repository": "vite",
+      "question": "Is the environment variable __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS still read? Which function reads it, which function calls that one directly, and which page of the docs folder describes it?",
+      "fields": {
+        "read_by": "path#function",
+        "called_by": "path#function, every direct caller outside tests",
+        "docs": "path"
+      },
+      "answer": {
+        "read_by": [
+          ["packages/vite/src/node/server/index.ts#resolveServerOptions"]
+        ],
+        "called_by": [["packages/vite/src/node/config.ts#resolveConfig"]],
+        "docs": [["docs/config/server-options.md"]]
+      }
+    },
+    {
+      "id": "vite-env-prefix",
+      "repository": "vite",
+      "question": "Vite stops with \"... which could lead unexpected exposure of sensitive information.\" Which function throws it, which functions call that one directly, and which test files check this text?",
+      "fields": {
+        "thrown_by": "path#function",
+        "called_by": "path#function, every direct caller outside tests",
+        "tests": "path of every test file that checks the text"
+      },
+      "answer": {
+        "thrown_by": [["packages/vite/src/node/env.ts#resolveEnvPrefix"]],
+        "called_by": [
+          ["packages/vite/src/node/config.ts#resolveConfig"],
+          ["packages/vite/src/node/plugins/html.ts#htmlEnvHook"]
+        ],
+        "tests": [["packages/vite/src/node/__tests__/config.spec.ts"]]
+      }
+    },
+    {
+      "id": "nest-export",
+      "repository": "nest",
+      "question": "An application stops with \"Nest cannot export a provider/module that is not a part of the currently processed module\". Which method throws the exception with this message, and which methods call that one directly?",
+      "fields": {
+        "thrown_by": "path#method",
+        "called_by": "path#method, every direct caller outside tests"
+      },
+      "answer": {
+        "thrown_by": [
+          ["packages/core/injector/module.ts#validateExportedProvider"]
+        ],
+        "called_by": [
+          [
+            "packages/core/injector/module.ts#addExportedProviderOrModule",
+            "packages/core/injector/module.ts#addExportedUnit"
+          ],
+          ["packages/core/injector/module.ts#addCustomExportedProvider"]
+        ]
+      }
+    },
+    {
+      "id": "nest-event-handler",
+      "repository": "nest",
+      "question": "A log says \"There is no matching event handler defined in the remote service. Event pattern: user.created\". Which methods write exactly this message to the log?",
+      "fields": {
+        "logged_by": "path#method, every one outside tests"
+      },
+      "answer": {
+        "logged_by": [
+          ["packages/microservices/server/server.ts#handleEvent"],
+          ["packages/microservices/server/server-kafka.ts#handleEvent"]
+        ]
+      }
+    },
+    {
+      "id": "nest-duplicate-route",
+      "repository": "nest",
+      "question": "A log says \"Duplicate route: GET /users is registered by both A#a and B#b.\" Which method puts the values into this message, which method calls that one directly, and which test files check for the text \"Duplicate route\"?",
+      "fields": {
+        "filled_by": "path#method that passes the values in",
+        "called_by": "path#method, every direct caller outside tests",
+        "tests": "path of every test file that checks for the text"
+      },
+      "answer": {
+        "filled_by": [
+          ["packages/core/router/route-conflict-detector.ts#describeConflict"]
+        ],
+        "called_by": [
+          ["packages/core/router/route-conflict-detector.ts#handle"]
+        ],
+        "tests": [
+          ["packages/core/test/router/route-conflict-detector.spec.ts"],
+          ["integration/route-conflict/e2e/conflict-policy.spec.ts"],
+          ["integration/route-conflict/e2e/conflict-policy-fastify.spec.ts"]
+        ]
+      },
+      "allowed": {
+        "filled_by": [
+          "packages/core/errors/messages.ts#DUPLICATE_ROUTE_MESSAGE"
+        ]
+      }
+    },
+    {
+      "id": "excalidraw-flags",
+      "repository": "excalidraw",
+      "question": ".env.development sets FAST_REFRESH, VITE_APP_DEV_DISABLE_LIVE_RELOAD, VITE_APP_COLLAPSE_OVERLAY and VITE_APP_DISABLE_PREVENT_UNLOAD. Which of them does nothing in this repository read any more, and which files read the others? A type declaration, a changelog and the .env files don't count as reading.",
+      "fields": {
+        "not_read": "name of every variable that nothing reads",
+        "read_in": "NAME path, for every file that reads one of the others"
+      },
+      "answer": {
+        "not_read": [["FAST_REFRESH"]],
+        "read_in": [
+          ["VITE_APP_DEV_DISABLE_LIVE_RELOAD excalidraw-app/index.html"],
+          ["VITE_APP_COLLAPSE_OVERLAY excalidraw-app/vite.config.mts"],
+          ["VITE_APP_DISABLE_PREVENT_UNLOAD excalidraw-app/App.tsx"],
+          ["VITE_APP_DISABLE_PREVENT_UNLOAD excalidraw-app/collab/Collab.tsx"]
+        ]
+      }
+    },
+    {
+      "id": "excalidraw-state-entry",
+      "repository": "excalidraw",
+      "question": "The app keeps its state in the local storage entry \"excalidraw-state\". Which functions read or write this entry? Leave out tests, test helpers and the scripts folder.",
+      "fields": {
+        "used_by": "path#function, every one"
+      },
+      "answer": {
+        "used_by": [
+          ["excalidraw-app/data/LocalData.ts#saveDataStateToLocalStorage"],
+          ["excalidraw-app/data/localStorage.ts#importFromLocalStorage"],
+          ["excalidraw-app/data/localStorage.ts#getTotalStorageSize"],
+          [
+            "excalidraw-app/ExcalidrawPlusIframeExport.tsx#handleMessage",
+            "excalidraw-app/ExcalidrawPlusIframeExport.tsx#ExcalidrawPlusIframeExport"
+          ]
+        ]
+      },
+      "allowed": {
+        "used_by": [
+          "excalidraw-app/components/TopErrorBoundary.tsx#componentDidCatch",
+          "excalidraw-app/components/TopErrorBoundary.tsx#errorSplash"
+        ]
+      }
+    },
+    {
+      "id": "excalidraw-dead-texts",
+      "repository": "excalidraw",
+      "question": "packages/excalidraw/locales/en.json has these texts: (1) \"Couldn't connect to the collab server. Please reload the page and try again.\" (2) \"Couldn't add item to the library\" (3) \"Loading external drawing will replace your existing content. Do you wish to continue?\" (4) \"Scene couldn't be restored from this image file\" (5) \"Live-collaboration session is now in progress.\" (6) \"Couldn't import scene from the supplied URL. ...\". Which of them can no user see any more, because no code uses their key, and which files show the others?",
+      "fields": {
+        "dead": "key without its section, for every text that no code uses",
+        "shown_in": "key without its section, a space, and the path of every file that uses it"
+      },
+      "answer": {
+        "dead": [
+          ["cannotResolveCollabServer"],
+          ["loadSceneOverridePrompt"],
+          ["desc_inProgressIntro"]
+        ],
+        "shown_in": [
+          [
+            "errorAddingToLibrary packages/excalidraw/components/LibraryMenu.tsx"
+          ],
+          ["cannotRestoreFromImage packages/excalidraw/components/App.tsx"],
+          ["invalidSceneUrl excalidraw-app/App.tsx"]
+        ]
+      }
+    },
+    {
+      "id": "excalidraw-clipboard-text",
+      "repository": "excalidraw",
+      "question": "Users see the message \"Couldn't copy to clipboard.\" Which functions can show it or throw an error with it? The text can have more than one translation key.",
+      "fields": {
+        "keys": "every translation key with its section",
+        "used_by": "path#function, every one that uses such a key"
+      },
+      "answer": {
+        "keys": [
+          ["alerts.couldNotCopyToClipboard"],
+          ["errors.copyToSystemClipboardFailed"]
+        ],
+        "used_by": [
+          ["packages/excalidraw/data/index.ts#exportCanvas"],
+          [
+            "excalidraw-app/share/ShareDialog.tsx#copyRoomLink",
+            "excalidraw-app/share/ShareDialog.tsx#ActiveRoomDialog"
+          ],
+          [
+            "packages/excalidraw/components/ShareableLinkDialog.tsx#copyRoomLink",
+            "packages/excalidraw/components/ShareableLinkDialog.tsx#ShareableLinkDialog"
+          ],
+          [
+            "packages/excalidraw/actions/actionClipboard.tsx#perform",
+            "packages/excalidraw/actions/actionClipboard.tsx#copyText"
+          ]
+        ]
+      }
+    }
+  ]
+}
