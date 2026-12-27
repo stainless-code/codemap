@@ -8,7 +8,7 @@ import type {
   VisitorObject,
 } from "oxc-parser";
 
-import type { DynamicImportRow } from "../db";
+import type { DynamicImportRow, SymbolRow } from "../db";
 import { offsetToLine } from "./offsets";
 import { originalOfMock, pathOfTestLoad } from "./test-loaders";
 import type { TierExtractor } from "./types";
@@ -52,16 +52,16 @@ function templateOf(
 
 function classifySource(
   source: string,
-  node: VisitorNode<"ImportExpression">,
+  src: Argument | undefined,
 ): {
   source_kind: "literal" | "template" | "expression";
   source_text: string;
 } {
-  const src = node.source;
   if (src?.type === "Literal" && typeof src.value === "string") {
     return { source_kind: "literal", source_text: src.value };
   }
-  const template = src && templateOf(src, source);
+  const template =
+    src && src.type !== "SpreadElement" ? templateOf(src, source) : undefined;
   if (template !== undefined) {
     return { source_kind: "template", source_text: `\`${template}\`` };
   }
@@ -113,11 +113,23 @@ function isAsyncFnNode(node: AsyncFunctionNode): boolean {
   return Boolean(node?.async);
 }
 
+const KINDS_OF_OWN_REQUIRE = ["const", "function", "let", "param", "var"];
+
+const isOwnRequire = ({ name, kind, value_type }: SymbolRow): boolean =>
+  name === "require" &&
+  KINDS_OF_OWN_REQUIRE.includes(kind) &&
+  value_type?.[0] !== "createRequire";
+
 export const dynamicImportsExtractor: TierExtractor = {
   tierId: "dynamic-imports",
   register(visitor, ctx) {
     const { dynamicImports, relPath, lineMap, source, scopes } = ctx;
     let asyncDepth = 0;
+    const isRequire = ({ callee }: VisitorNode<"CallExpression">): boolean =>
+      callee.type === "Identifier" &&
+      callee.name === "require" &&
+      !ctx.symbols.some(isOwnRequire) &&
+      !ctx.importSpecifiers.some(({ local_name }) => local_name === "require");
     const returnedTo = new Map<number, string>();
 
     const enterAsync = (node: AsyncFunctionNode) => {
@@ -164,6 +176,11 @@ export const dynamicImportsExtractor: TierExtractor = {
 
       CallExpression(node: VisitorNode<"CallExpression">) {
         const [callback, options] = node.arguments;
+        if (callback && options === undefined && isRequire(node)) {
+          const path = classifySource(source, callback);
+          if (path.source_kind !== "literal") addLoad(callback.start, path);
+          return;
+        }
         const returned = returnedImport(callback);
         if (returned !== undefined && !mayPickAnExport(options)) {
           const { start, end } = node.callee;
@@ -179,7 +196,7 @@ export const dynamicImportsExtractor: TierExtractor = {
       },
       ImportExpression(node: VisitorNode<"ImportExpression">) {
         addLoad(node.source?.start ?? node.start, {
-          ...classifySource(source, node),
+          ...classifySource(source, node.source),
           returned_to: returnedTo.get(node.start) ?? null,
         });
       },

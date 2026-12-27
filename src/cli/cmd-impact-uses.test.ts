@@ -339,11 +339,11 @@ describe("a default export that loads on demand", () => {
       ],
     });
     expect(note).toBe(
-      "No missing caller was found, but the whole module of `Tab` is passed on in 9 lines, first lazy/next.tsx:4 (`not_checked`).",
+      "No missing caller was found, but the whole module or object with `Tab` is passed on in 9 lines, first lazy/next.tsx:4 (`not_checked`).",
     );
     const { out } = await project.run(["impact", "Tab"]);
     expect(out).toContain(
-      "Tab: its whole module passed on 9x: lazy/next.tsx:4, lazy/own-lazy.tsx:2,",
+      "Tab: its whole module or object passed on 9x: lazy/next.tsx:4, lazy/own-lazy.tsx:2,",
     );
   });
 

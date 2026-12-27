@@ -140,6 +140,28 @@ export function flips(all) { all.find(kindOf).flip(); }`,
   "holds.ts": `export function toLock() { return { unlock() {} }; }
 export const lock = toLock();`,
 
+  "routes.ts": `export const routes = { visit() {} };
+export const others = { leave() {}, names: {} };
+export class Tour { static guide() {} }`,
+  "all-routes.ts": `import * as all from "./routes";
+import { others, routes, Tour } from "./routes";
+export function eachRoute() {
+  Object.values(routes).forEach((show: any) => show());
+  for (const [name, show] of Object.entries(
+    all.routes,
+  )) show();
+}
+export const copy = Object.assign({}, routes);
+export const names = [Object.keys(routes), Object.values(others.names)];
+export const lists = Object.values(copy).concat(routes, others);
+export const guides = Object.values(Tour);`,
+
+  "plugin.ts": "export function boot() {}\nexport function halt() {}",
+  "loads-plugin.js": `function start(path) { const plugin = require(path); plugin.boot(); }
+module.exports = start;`,
+  "halts.ts": `import { halt } from "./plugin";
+export function stops() { halt(); }`,
+
   "common.ts": `export class First { run() {} }
 export class Second { run() { new First().run(); } }`,
   "far-run.ts": others("run", 12),
@@ -231,6 +253,13 @@ describe("impact names the place", () => {
     ]);
   });
 
+  it("where a module comes from a path that only the run time knows", async () => {
+    expect(await placesOf("boot")).toEqual([
+      "callers_may_be_missing",
+      "loads-plugin.js start plugin.boot",
+    ]);
+  });
+
   it("where an import that can't be followed has another name", async () => {
     expect(await placesOf("pack")).toEqual([
       "callers_may_be_missing",
@@ -246,9 +275,31 @@ describe("impact says that nothing is left out", () => {
     expect(result.answer).toContain("codemap knows of no missing one.");
     expect(result).not.toHaveProperty("warning");
   });
+
+  it.each([
+    ["an object of which only another part is read as a list", "leave"],
+    ["a static method, which no list of a class has", "guide"],
+    ["a function that is only called, beside a module of the run time", "halt"],
+  ])("for %s", async (_, name) => {
+    const { answer, summary } = await up(name);
+    expect(summary.terminated_by).toBe("exhausted");
+    expect(answer).toContain("codemap knows of no");
+  });
 });
 
 describe("impact says in another word what it could not check", () => {
+  it("names each line that reads the object as a list or copies it", async () => {
+    const { note, not_checked } = await up("visit");
+    expect(not_checked).toEqual({
+      module_passed_on: [
+        { name: "visit", uses: 3, places: ["all-routes.ts:4,6,9"] },
+      ],
+    });
+    expect(note).toBe(
+      "No missing caller was found, but the whole module or object with `visit` is passed on in 3 lines, first all-routes.ts:4 (`not_checked`).",
+    );
+  });
+
   it("counts a common name once, with the functions that have it", async () => {
     const { summary, warning, note, possible_calls, not_checked } =
       await up("run");
@@ -343,7 +394,7 @@ describe("impact says in another word what it could not check", () => {
     ],
     [
       "pick",
-      "`pick` has no direct caller.\n2 more places may call it, codemap can't tell: `wrap().pick` in loads-module.ts:1, `own.pick` in takes-module.ts:2. Look at them.\nNot checked either: the whole module of `pick` is passed on in 2 lines, first loads-module.ts:1 (`not_checked`).",
+      "`pick` has no direct caller.\n2 more places may call it, codemap can't tell: `wrap().pick` in loads-module.ts:1, `own.pick` in takes-module.ts:2. Look at them.\nNot checked either: the whole module or object with `pick` is passed on in 2 lines, first loads-module.ts:1 (`not_checked`).",
     ],
   ])("doesn't call the list of %s complete", async (name, sentences) => {
     const { answer, warning, note } = await up(name);

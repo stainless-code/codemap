@@ -12,6 +12,7 @@ installCodemapTestTeardown();
 
 const FUNCTION = "function";
 const OBJECT = "object";
+const OPEN_OBJECT = "object whose functions a loop can read";
 
 const LEAVES: Record<
   string,
@@ -38,7 +39,7 @@ const LEAVES: Record<
       "lib.ts": 'import * as all from "./in";\nexport default all;',
     },
     export: "default",
-    is: OBJECT,
+    is: OPEN_OBJECT,
   },
   "a namespace import that is exported": {
     files: {
@@ -46,12 +47,12 @@ const LEAVES: Record<
       "lib.ts": 'import * as all from "./in";\nexport { all };',
     },
     export: "all",
-    is: OBJECT,
+    is: OPEN_OBJECT,
   },
   "an object literal": {
     files: { "lib.ts": "export const api = { NAME() {} };" },
     export: "api",
-    is: OBJECT,
+    is: OPEN_OBJECT,
   },
   "a class": {
     files: {
@@ -63,7 +64,7 @@ const LEAVES: Record<
   "a namespace": {
     files: { "lib.ts": "export namespace Unit { export function NAME() {} }" },
     export: "Unit",
-    is: OBJECT,
+    is: OPEN_OBJECT,
   },
 };
 
@@ -121,6 +122,14 @@ const USES: Record<string, Record<string, (value: string) => string>> = {
     "a key of the run time": (value) =>
       `for (const key of keys()) ${value}[key]();`,
   },
+};
+USES[OPEN_OBJECT] = {
+  ...USES[OBJECT],
+  "a loop over its values": (value) =>
+    `Object.values(${value}).forEach((run: any) => run());`,
+  "a loop over its entries": (value) =>
+    `for (const [key, run] of Object.entries(${value})) run();`,
+  "a copy": (value) => `use(Object.assign({}, ${value}));`,
 };
 
 const cases = Object.entries(LEAVES).flatMap(([leaves, lib]) =>

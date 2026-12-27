@@ -69,7 +69,7 @@ export function uncheckedOfTarget(
           : []),
         ...(uses === 1 ? [] : [`first ${first}`]),
       ];
-      return `the whole module of \`${name}\` is passed on ${where.join(", ")}`;
+      return `the whole module or object with \`${name}\` is passed on ${where.join(", ")}`;
     }),
     ...(same_name ?? [])
       .filter(isTarget)

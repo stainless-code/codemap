@@ -677,6 +677,28 @@ describe("extractFileData", () => {
       },
     );
 
+    it.each([
+      ["require(path);", ["expression", "path"]],
+      ["require(`./${name}`);", ["template", "`./${name}`"]],
+      ['require("./" + name);', ["template", "`./${name}`"]],
+      [
+        "const require = createRequire(import.meta.url); require(path);",
+        ["expression", "path"],
+      ],
+      ["class Box { require() {} } require(path);", ["expression", "path"]],
+      ['require("./x");', []],
+      ["require(path, done);", []],
+      ["require.resolve(path);", []],
+      ["define((require) => { require(path); });", []],
+      ['import { require } from "./own"; require(path);', []],
+      ["function require() {} require(path);", []],
+    ])("records a require of a path from elsewhere: %s", (code, expected) => {
+      const { dynamicImports } = extractFileData("/proj/x.ts", code, "x.ts");
+      expect(
+        dynamicImports.flatMap((r) => [r.source_kind, r.source_text]),
+      ).toEqual(expected);
+    });
+
     it("records a joined path like a template", () => {
       const sourceOf = (path: string) =>
         extractFileData("/proj/x.ts", `import(${path});`, "x.ts")
