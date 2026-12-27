@@ -730,8 +730,9 @@ SCCs of size ≥ 2 from `dependencies`. Computed via Tarjan after each index pas
 
 ### `dynamic_imports` — Dynamic `import()` sites (`STRICT`)
 
-Two things that aren't written as `import()` have rows here too:
+Three things that aren't written as `import()` have rows here too:
 
+- `require(path)`, when the path isn't a plain string (that one is in `imports`) and the file has no `require` of its own. One from `createRequire` counts.
 - `vi.importActual("./x")`, `vi.importMock`, `jest.requireActual` and `jest.requireMock`, as `literal`. Inside `vi.mock("./x", …)` or `jest.mock("./x", …)` of the same path they have no row, and neither has `typeof import("./x")`: such a mock only hands the exports back to the files that import them.
 - `import("./x").Shape` and `typeof import("./x")` in a type, with `source_kind = 'type'`. Nothing is loaded, so they add no edge to `dependencies`. They aren't in `imports`, because a `.d.ts` file with only such types still declares globals.
 
