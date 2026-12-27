@@ -4,14 +4,7 @@
 
 ## The Problem
 
-AI coding agents (Cursor, Copilot, Windsurf, etc.) discover code by scanning files at runtime — globbing directories, reading file contents, grepping for patterns, then reading more files to follow leads. On medium-to-large TypeScript trees, broad discovery questions often trigger:
-
-- **3-5 tool calls** (Glob → Read → Grep → Read → ...) per question
-- **Multi-MB source reads** loaded into context per broad scan
-- **Large token churn** from repeated full-file reads (roughly bytes / 4, before tool-call overhead)
-- **False positives** from regex that require additional reads to disambiguate
-
-This burns context window, wastes tokens, slows response time, and produces less accurate results.
+People and coding agents find their way in code by listing folders, searching for a text and reading files. A text search finds the word, also in comments and strings, and misses a use that goes through another name or a re-export. Who calls this function, what a change reaches and which tests cover it are questions about the structure of the code.
 
 ## When to reach for something else
 
@@ -24,61 +17,28 @@ Codemap is intentionally narrow. Pick the right tool for each question:
 - **Whole-file reading** — your editor / `Read` tool. Codemap returns paths, line ranges, signatures; the agent still reads the snippets it needs.
 - **Agent / decision-maker** — your agent host (Cursor, Claude Code, Codex). Codemap doesn't reason or generate; it answers.
 
-What Codemap **is**: a deterministic, AST-backed SQLite index of structural facts (symbols, imports, exports, components, calls, dependencies, CSS tokens, markers) that an agent can query in **one SQL round-trip** instead of scanning the tree.
+What Codemap **is**: a deterministic, AST-backed SQLite index of structural facts (symbols, imports, exports, components, calls, dependencies, CSS tokens, markers) that an agent can query with SQL or a recipe.
 
 For the canonical v1 product-shape contract — moats and floors — see [`roadmap.md § Non-goals (v1)`](./roadmap.md#non-goals-v1).
 
 ## The Solution
 
-A pre-built SQLite index (`.codemap/index.db`) that extracts and structures code metadata at index time. Agents query it with SQL instead of scanning files. Timings and methodology: [benchmark.md](./benchmark.md).
+A pre-built SQLite index (`.codemap/index.db`) that extracts and structures code metadata at index time. Commands, recipes and SQL read it. Timings and methodology: [benchmark.md](./benchmark.md).
 
 ## Bundled CLI recipes
 
 **Shipped SQL** for fan-out, fan-in, index stats, markers, components, etc. — **`codemap query --recipe`**, **`--json`**, **`codemap recipes --json`**, **`--print-sql`**, and examples: [README.md § CLI](../README.md#cli) (canonical). The examples for agents default to **`codemap query --json`**. Agent-oriented SQL and schema: **`codemap skill`**, which the skill of **`codemap agents install`** points to.
 
-## Speed Gains
+## What we may say
 
-### Headline pattern
+These hold, and a test or a measurement backs each of them. For the sentences in our texts, [claims.md](./claims.md) names it:
 
-Indexed queries stay **sub-millisecond** per scenario on typical trees; the traditional path scales with **how many files** it must read and scan. On a large application, overall speedups on the order of **tens to hundreds ×** are common for structural questions; exact ratios depend on the project and hardware. The [agent eval harness](./benchmark.md#agent-eval-harness) compares both ways on your tree.
+- The answers come from the structure of the code.
+- Codemap says when it knows that a caller may be missing.
+- No code leaves the machine.
+- Times of whole commands, from [benchmark.md § Numbers on the website](./benchmark.md#numbers-on-the-website).
 
-### Why even “small” wins matter
-
-The tightest scenarios are those where the traditional path only touches a small file set; the index still avoids repeated filesystem walks and keeps answers in one SQL round-trip. Wider scenarios widen the gap — see [architecture.md § SQLite Performance Configuration](./architecture.md#sqlite-performance-configuration) for PRAGMAs and indexes.
-
-## Token Efficiency
-
-This is the real value for AI agents. Speed matters, but token waste is the dominant cost.
-
-### Per-Question Savings
-
-Traditional cost **depends on the question**: scanning broad `app/**/*.{ts,tsx}`-style globs can read multi-MB source sets. Indexed queries return only result rows (typically a few KB at most).
-
-**Order-of-magnitude**: indexed discovery is vastly cheaper in tokens than “read every matching file” workflows for large trees.
-
-### Across a Typical Session
-
-Token cost compounds across a session. The savings are not "any single lookup" — they are "every lookup, multiplied". Concrete shapes:
-
-| Scenario                                                     | Without Codemap                                         | With Codemap                                          | Savings |
-| ------------------------------------------------------------ | ------------------------------------------------------- | ----------------------------------------------------- | ------- |
-| **Single symbol lookup** ("where is `UserService` defined?") | 1 Glob + 1–2 Reads to disambiguate ≈ **0.5–1K tokens**  | 1 SQL row → file/line range ≈ **~150 tokens**         | ~70–85% |
-| **Trace dependents** ("who imports `~/utils/date`?")         | Grep + read 5–10 files to resolve aliases ≈ **30–100K** | 1 SQL row set ≈ **~500 tokens**                       | ~95%    |
-| **10-file refactor session**                                 | 10× full file reads + grep traces ≈ **100–300K**        | 10× targeted SQL + 10× line-range reads ≈ **~10–25K** | ~85–90% |
-| **50-turn agent session** (mixed discovery + reads)          | ≈ **500K – 1M+ tokens**                                 | ≈ **30–60K tokens**                                   | ~90%+   |
-| **Tool calls per discovery question**                        | 3–5 (Glob → Read → Grep → Read → …)                     | 1 (`codemap query`)                                   | 60–80%  |
-
-> Token estimates assume **~4 bytes/token** and a medium TS codebase. Actual numbers vary by repo.
-
-### Real-World Context Window Impact
-
-Most AI models have context windows of 128K-200K tokens. Reading 9 MB of source consumes **~2.3M tokens** — that's **11-18× the entire context window**. In practice, AI agents read in chunks, but each chunk displaces earlier context, causing:
-
-- **Context eviction** — earlier conversation, instructions, and results get pushed out
-- **Repeated reads** — the agent re-reads files it already saw because they fell out of context
-- **Shallow exploration** — the agent stops searching early to preserve context budget
-
-The index eliminates this for structural questions. A query returning 50 matching rows is ~500 tokens — a tiny fraction of a 200K context window.
+Codemap makes no claim about saved tokens, saved cost or fewer tool calls. Our own trial with agents found no winner.
 
 ## Accuracy Gains
 
@@ -116,11 +76,10 @@ Other "AI-friendly code intelligence" tools occupy different points in the desig
 | Decides relevance | The agent (via SQL)                   | The tool (via static rules)                              | The tool (PageRank-style)           | The editor                  |
 | Scope             | Structural facts (definitions, edges) | Static-analysis verdicts                                 | Whole-repo summary                  | One file at a time          |
 | Storage           | Local SQLite (`.codemap/index.db`)    | In-process; emits findings                               | In-prompt context                   | In-process index            |
-| Token cost        | Per-query; tiny result rows           | Per-run; finding lists                                   | Upfront; bounded by token budget    | None (editor-side)          |
 | Best for          | Targeted "where / what / who" lookups | "Did this PR introduce dead code / dupes / complexity?"  | First-touch context priming         | Editor-time refactoring     |
 | Worst for         | Whole-file semantic understanding     | Granular structural lookups (different shape)            | Targeted line-range reads           | Cross-cutting graph queries |
 
-**Why this matters:** Codemap deliberately **doesn't try to be smart**. Other tools predict what context an agent will need; Codemap lets the agent decide and just makes each decision cheap. The same agent can use Codemap **and** a verdict-shaped linter **and** an LSP — they don't compete for the same slot.
+**Why this matters:** Codemap deliberately **doesn't try to be smart**. Other tools predict what context an agent will need; Codemap lets the agent decide. The same agent can use Codemap **and** a verdict-shaped linter **and** an LSP — they don't compete for the same slot.
 
 ### SQLite-backed code-index cohort
 
@@ -146,14 +105,3 @@ Several tools pre-index repos for AI agents (tree-sitter or AST parsers → SQLi
 **Test-impact selection** ships via **`codemap affected`** and the MCP **`affected`** tool (dep-graph walk → test paths). **Framework route extraction** (Express / React Router / NestJS inventory) remains trigger-gated in [roadmap § Backlog](./roadmap.md#backlog).
 
 For more on what Codemap deliberately does **not** do, see [When to reach for something else](#when-to-reach-for-something-else) above and [docs/roadmap.md § Non-goals](./roadmap.md#non-goals-v1).
-
-## Cost Summary
-
-| Dimension               | Without Index           | With Index                                    | Improvement                        |
-| ----------------------- | ----------------------- | --------------------------------------------- | ---------------------------------- |
-| **Speed**               | scales with files read  | sub-ms SQL for structural queries             | large on big trees                 |
-| **Tokens (large tree)** | multi-MB reads possible | tiny result sets from SQL                     | See [benchmark.md](./benchmark.md) |
-| **Tool calls/question** | 3-5                     | 1                                             | fewer                              |
-| **Accuracy**            | Regex (varies)          | AST + resolver where applicable               | Higher precision                   |
-| **Index build**         | —                       | amortized; see [benchmark.md](./benchmark.md) | —                                  |
-| **Storage**             | —                       | small SQLite file on disk                     | Negligible                         |

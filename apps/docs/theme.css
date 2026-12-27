@@ -1,49 +1,139 @@
+/* Ink on paper, brushed steel for objects, one blue. The hub of Stainless Code uses the
+   same material. #3b6cf6 is the colour of the mark and the lights. Text and buttons take
+   a darker or lighter step of it, because on paper it has too little contrast to read. */
 :root {
-  /* Zinc chrome (shared with sibling docs apps) + Codemap blue */
-  --blume-background: #fafafa;
-  --blume-foreground: #18181b;
-  --blume-muted: #f4f4f5;
-  --blume-muted-foreground: #52525b;
-  --blume-border: #e4e4e7;
-  --blume-accent: #1d4ed8;
+  --cm-blue: #3b6cf6;
+  --cm-paper: #ededea;
+  --cm-ink: #111111;
+  /* Second line of a large heading only: 3:1. */
+  --cm-ghost: #858580;
+  --cm-label: #5e5e5a;
+  --cm-label-strong: #4a4a47;
+  --cm-rule: rgb(0 0 0 / 0.14);
+  --cm-grid-major: rgb(0 0 0 / 0.07);
+  --cm-grid-minor: rgb(0 0 0 / 0.035);
+  --cm-wordmark: #111111;
+  --cm-steel:
+    repeating-linear-gradient(
+      90deg,
+      rgb(255 255 255 / 0.1) 0 1px,
+      rgb(0 0 0 / 0.025) 1px 3px
+    ),
+    linear-gradient(180deg, #ecece9, #d3d3cf);
+  --cm-steel-shadow:
+    inset 0 1px 0 #ffffff, inset 0 -2px 0 rgb(0 0 0 / 0.14),
+    0 50px 90px -40px rgb(0 0 0 / 0.45), 0 12px 24px -14px rgb(0 0 0 / 0.35);
+  --cm-screw: radial-gradient(circle at 35% 35%, #f4f4f2, #a9a9a4);
+  --cm-key: linear-gradient(180deg, #fafaf8, #e3e3df);
+  --cm-key-light: inset 0 1px 0 #ffffff, 0 5px 8px rgb(0 0 0 / 0.18);
+  --cm-key-edge: #a3a39e;
+
+  --blume-background: var(--cm-paper);
+  --blume-foreground: var(--cm-ink);
+  --blume-muted: #e1e1dd;
+  --blume-muted-foreground: var(--cm-label);
+  --blume-border: #cfcfca;
+  --blume-accent: #2a55d6;
   --blume-accent-foreground: #ffffff;
-  --blume-success: #15803d;
+  --blume-code-background: #f6f6f3;
+  --blume-success: #126e35;
 }
 
 :root[data-theme="dark"] {
-  --blume-background: #18181b;
-  --blume-foreground: #fafafa;
-  --blume-muted: #27272a;
-  --blume-muted-foreground: #a1a1aa;
-  --blume-border: #3f3f46;
-  --blume-accent: #60a5fa;
-  --blume-accent-foreground: #18181b;
+  --cm-paper: #111110;
+  --cm-ink: #ededea;
+  --cm-ghost: #6e6e69;
+  --cm-label: #9a9a95;
+  --cm-label-strong: #b5b5b0;
+  --cm-rule: rgb(255 255 255 / 0.14);
+  --cm-grid-major: rgb(255 255 255 / 0.06);
+  --cm-grid-minor: rgb(255 255 255 / 0.03);
+  --cm-wordmark: #080808;
+  --cm-steel:
+    repeating-linear-gradient(
+      90deg,
+      rgb(255 255 255 / 0.035) 0 1px,
+      rgb(0 0 0 / 0.04) 1px 3px
+    ),
+    linear-gradient(180deg, #3b3b39, #262624);
+  --cm-steel-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.18), inset 0 -2px 0 rgb(0 0 0 / 0.35),
+    0 50px 90px -40px rgb(0 0 0 / 0.9), 0 12px 24px -14px rgb(0 0 0 / 0.7);
+  --cm-screw: radial-gradient(circle at 35% 35%, #8a8a86, #3a3a38);
+  --cm-key: linear-gradient(180deg, #3f3f3d, #2c2c2a);
+  --cm-key-light:
+    inset 0 1px 0 rgb(255 255 255 / 0.15), 0 5px 8px rgb(0 0 0 / 0.5);
+  --cm-key-edge: #141413;
+
+  --blume-muted: #232322;
+  --blume-border: #333331;
+  --blume-accent: #7397fa;
+  --blume-accent-foreground: #111110;
+  --blume-code-background: #1c1c1b;
   --blume-success: #4ade80;
 }
 
-/* Logo hover: frame brightens; brand cell snaps toward center */
-.logo-frame {
-  opacity: 0.55;
+/* A physical key: it travels 3px when it is pressed. */
+.cm-key {
+  border-radius: 0.75rem;
+  background: var(--cm-key);
+  box-shadow:
+    var(--cm-key-light),
+    0 3px 0 var(--cm-key-edge);
+  color: var(--cm-ink);
   transition:
-    stroke-width 200ms ease,
-    opacity 200ms ease;
+    transform 90ms ease,
+    box-shadow 90ms ease;
 }
 
-.logo-select {
-  transform-box: fill-box;
-  transform-origin: center;
-  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+.cm-key:hover {
+  transform: translateY(1px);
+  box-shadow:
+    var(--cm-key-light),
+    0 2px 0 var(--cm-key-edge);
 }
 
-a:has(> span > .logo-svg):hover .logo-frame {
-  stroke-width: 2.35;
-  opacity: 0.85;
+.cm-key:is(:active, [aria-pressed="true"]) {
+  transform: translateY(3px);
+  box-shadow:
+    var(--cm-key-light),
+    0 0 0 var(--cm-key-edge);
 }
 
-a:has(> span > .logo-svg):hover .logo-select {
-  transform: translate(-2.25px, -2.25px);
+/* Pages with text: larger than Blume's 14px, code on a plate, heavy headings. */
+.prose {
+  --tw-prose-body: var(--cm-label-strong);
+  font-size: 1rem;
+  letter-spacing: 0.005em;
 }
 
-.landing-gutter {
-  padding-inline: max(1.5rem, calc((100vw - 72.5rem) / 2));
+.prose > :is(p, ul, ol):not([class]) {
+  color: var(--cm-label-strong);
+}
+
+.prose :is(h1, h2, h3, h4) {
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.prose h1 {
+  font-weight: 800;
+  letter-spacing: -0.045em;
+}
+
+.prose pre {
+  background: var(--blume-code-background) !important;
+  letter-spacing: 0;
+}
+
+@media (max-width: 47rem) {
+  .prose h1 {
+    font-size: 2.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-key {
+    transition: none;
+  }
 }

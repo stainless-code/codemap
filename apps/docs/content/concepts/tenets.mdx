@@ -1,11 +1,13 @@
 ---
-title: Tenets
-description: How Codemap decides what it does and what it doesn't do.
+title: Codemap measures, you decide
+description: "The rules behind Codemap, each with an example you can run: no judgements, every query visible, your limits, and unknown stays unknown."
+sidebar:
+  label: What Codemap decides
 search:
   tags: ["concept"]
 ---
 
-Each rule below comes with an example you can run. The answers are from Codemap 0.14 on its own code, shortened to the columns that matter. To get the same ones, [install Codemap](/guides/getting-started#install) 0.14 or later and check out this version:
+Each rule below comes with an example you can run. The answers are from Codemap 0.16 on its own code, shortened to the columns that matter. To get the same ones, [install Codemap](/start/quickstart#install) 0.16 or later and check out this version:
 
 ```bash
 git clone --depth 1 --branch '@stainless-code/codemap@0.13.1' https://github.com/stainless-code/codemap
@@ -25,7 +27,7 @@ codemap query --recipe large-functions --position --params row_limit=1 --json
 
 Our longest function has 760 lines and is longer than 99.9 % of the 3223 functions outside tests. Codemap doesn't say whether that is too long. You or your agent can, because you know what the function is for.
 
-Anybody can check the number. The same code, Git history, coverage report, settings and Codemap version give the same rows. See [Numbers with context](/recipes#numbers-with-context).
+Anybody can check the number. The same code, Git history, coverage report, settings and Codemap version give the same rows. See [Numbers with context](/reference/cli#numbers-with-context).
 
 ## Every recipe shows its SQL
 
@@ -90,14 +92,7 @@ codemap query --ephemeral --recipe files-largest --params row_limit=1 --json
 [{ "path": "src/application/heritage-resolver.test.ts", "line_count": 4200 }]
 ```
 
-This is what does use the network:
-
-- Installing Codemap downloads it.
-- If your project [pins a version](/guides/getting-started#pin-a-version-for-the-project) that you don't have yet, Codemap downloads that version from GitHub once.
-- In a partial clone, Git fetches the file contents you don't have yet from your remote, for the commit you are on and for older ones.
-- The [GitHub Action](/guides/github-action) runs on GitHub. It downloads Node, a package-manager detector and Codemap. It comments on the pull request unless you set `pr-comment: "false"`. With `mode: gate`, `recipe` or `command` it uploads its findings to Code Scanning unless you set `upload-sarif: "false"`.
-- `codemap serve` answers only your own machine, unless you give it another `--host`.
-- An agent that asks Codemap gets the rows, and usually sends them to its model provider.
+[Does my code leave my machine?](/start/your-code) lists what does use the network, for example the installation and the GitHub Action.
 
 ## Honest about its limits
 
@@ -106,12 +101,12 @@ codemap query --recipe index-summary --json
 ```
 
 ```json
-[{ "calls": 56466, "calls_with_target": 19763, "calls_unresolved": 22145 }]
+[{ "calls": 56466, "calls_with_target": 20571, "calls_unresolved": 21337 }]
 ```
 
-- Codemap couldn't resolve 22145 of these 56466 calls. Most are methods called on a value, where you need the type to know the target. Codemap doesn't work out types.
+- Codemap couldn't resolve 21337 of these 56466 calls. Most are methods called on a value, where you need the type to know the target. Codemap doesn't work out types.
 - It reads the structure of TypeScript, JavaScript and CSS. In shell, Markdown, JSON and YAML files it only counts lines and finds notes such as `TODO`. In `.vue`, `.svelte`, `.astro` and `.mdx` files it reads the imports, and nothing else: not the templates, the components or what the scripts declare. It doesn't read other languages.
 - The index has names, places and short parts of the code, such as signatures and doc comments, but no whole files. [`codemap search`](/guides/search) reads the files themselves to find a text.
 - It knows coverage only when you [load a report](/guides/coverage-churn).
 
-For renames, types or many languages, other tools are better. [When to skip](/concepts/when-to-skip) says which, and [Comparison](/concepts/comparison) names similar ones.
+For types, renaming methods or many languages, other tools are better. [Languages and limits](/start/languages-and-limits#when-another-tool-is-better) says which, and [Compare](/compare) names similar ones.

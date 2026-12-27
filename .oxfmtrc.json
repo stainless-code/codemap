@@ -10,6 +10,7 @@
     "dist",
     "coverage",
     "bun.lock",
+    "apps/docs/pages/_home/wall-data.json",
     "scripts/upgrade-packages/.cache",
     "scripts/upgrade-packages/artifact.json"
   ],

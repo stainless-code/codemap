@@ -2,8 +2,6 @@
 
 Forward-looking plans only — **not** a mirror of `src/`. **Doc index:** [README.md](./README.md). **Design / ship:** [architecture.md](./architecture.md), [packaging.md](./packaging.md). **Shipped features** (adapters, fixtures, `codemap agents install` — [agents.md](./agents.md)) live in `src/` and linked docs — not enumerated here.
 
-**Public curated subset** (user-facing): [`apps/docs/content/reference/roadmap.mdx`](../apps/docs/content/reference/roadmap.mdx) → `/reference/roadmap`. Keep this file as the maintainer SSOT; trim the public page by hand when Next / Backlog / non-goals move.
-
 ---
 
 ## Next
@@ -48,7 +46,7 @@ Soft constraints — describe shipped reality. Decided-but-unshipped flips live 
 - **No opinionated autofix engine** — codemap does not decide fixes like ESLint / codemod tools do. The shipped `codemap apply` path is a substrate-shaped executor: recipes or agents provide explicit diff rows, and codemap validates / applies those rows with confirmation gates.
 - **No runtime tracing** — production beacons / live execution telemetry are a different product class (live process data, not static analysis). Post-mortem coverage ingestion (`codemap ingest-coverage` reading Istanbul / LCOV / V8 protocol dumps from `NODE_V8_COVERAGE=...`) is the static-side adjacent capability — local-only, no SaaS aggregation.
 - **No JS execution at index time** — config files via `import()` is the only exception; recipe SQL is parsed but never `eval`'d. Rules that projects share must respect this too: globs in static config, no code of a package. _Safety floor — protects supply-chain attack surface._
-- **No telemetry upload** — what may use the network is listed in the [tenets](../apps/docs/content/concepts/tenets.mdx). Local recipe-recency tracking is opt-out and stays in `.codemap/index.db`. _Floor exists to resist accumulation pressure._
+- **No telemetry upload** — what may use the network is listed in [Does my code leave my machine?](../apps/docs/content/start/your-code.mdx). Local recipe-recency tracking is opt-out and stays in `.codemap/index.db`. _Floor exists to resist accumulation pressure._
 - **No remote-repo cloning** — `codemap github.com/x/y` (clone-and-index a remote URL) is demoware, not a real workflow; the user's local checkout is always the source of truth. Indexing another tree is `--root <path>` / `CODEMAP_ROOT`, never a network fetch. _Rejected in PR #23._
 - **No split-brain incremental index** — incremental / `--files` paths must update every table recipes and MCP tools query (core graph, heritage, bindings, …) for changed files in the **same pass**. Never ship lazy secondary surfaces where symbol lookup is fresh but another recipe path is stale. Incremental perf work belongs in [§ Performance and structure (trigger-gated)](#performance-and-structure-trigger-gated), not deferred consistency.
 

@@ -1,0 +1,113 @@
+---
+title: Forbid imports between folders
+description: Make sure that files in one folder never import from another, for example that the UI never imports server code, and check it in CI.
+sidebar:
+  label: Rules for imports
+search:
+  boost: 2
+  keywords: ["boundaries", "architecture", "layers", "forbid imports", "banned import", "module boundaries", "rules"]
+related:
+  - /guides/gates
+  - /reference/config
+---
+
+Write the rule into `.codemap/config.json`. Here, files in `src/ui` must never import from `src/server`:
+
+```json
+{
+  "boundaries": [
+    {
+      "name": "ui-never-imports-server",
+      "from_glob": "src/ui/**",
+      "to_glob": "src/server/**"
+    }
+  ]
+}
+```
+
+Then ask:
+
+```bash
+codemap boundaries
+```
+
+You get one row for each import that breaks the rule. In [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`, a rule that `packages/math/**` never imports `packages/excalidraw/**` finds two, shortened here:
+
+| `file_path` | `line` | `matched_value` |
+| --- | --- | --- |
+| `packages/math/global.d.ts` | 2 | `packages/excalidraw/global.d.ts` |
+| `packages/math/global.d.ts` | 3 | `packages/excalidraw/css.d.ts` |
+
+The rule looks at the file that an import leads to. An alias such as `@/server/db` or a long relative path makes no difference. Type imports, re-exports and `import("…")` count too.
+
+## Check it in CI
+
+`codemap boundaries --ci` ends with exit code 1 when the rule is broken. It also does when no rule is configured, so a lost config doesn't look like a pass.
+
+If the project breaks the rule in some places already, use a gate instead. This one counts only new places:
+
+```json
+{
+  "boundaries": [
+    {
+      "name": "ui-never-imports-server",
+      "from_glob": "src/ui/**",
+      "to_glob": "src/server/**"
+    }
+  ],
+  "gates": [
+    {
+      "name": "Imports between folders",
+      "recipe": "rule-violations",
+      "scope": "introduced",
+      "max": 0,
+      "level": "error"
+    }
+  ]
+}
+```
+
+Run it with `codemap gate --base origin/main`, or let the [GitHub Action](/guides/github-action) do it on every pull request. A gate counts from the moment it is on the base branch.
+
+## Forbid a package or a call
+
+A boundary is for folders of your project. For packages and function calls there are `rules`:
+
+```json
+{
+  "rules": [
+    {
+      "kind": "banned-import",
+      "name": "ui-no-lodash",
+      "from": "src/ui/**",
+      "source": "lodash*",
+      "message": "Use the helpers in src/ui/utils."
+    },
+    {
+      "kind": "banned-call",
+      "name": "no-console-debug",
+      "from": "src/**",
+      "callee": "console.debug"
+    }
+  ]
+}
+```
+
+`codemap query --recipe rule-violations` checks boundaries and rules together.
+
+## Allow one exception
+
+Put this comment above the import:
+
+```ts
+// codemap-ignore-next-line rule-violations
+import { db } from "../server/db";
+```
+
+## What it doesn't see
+
+- **A way through a third file.** If `src/ui` imports `src/shared`, and that imports `src/server`, no import breaks the rule. Add a rule for `src/shared` too.
+- **An import that leads nowhere,** for example of a package in your monorepo before you install the dependencies.
+- **A computed path,** such as `import(name)`.
+
+`*` matches `/` too, so `src/ui/*` and `src/ui/**` mean the same.

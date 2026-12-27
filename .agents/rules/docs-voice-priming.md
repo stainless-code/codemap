@@ -9,6 +9,6 @@ alwaysApply: false
 
 Before authoring or editing public docs prose, **read the [`docs-voice` skill](../skills/docs-voice/SKILL.md)**.
 
-Voice, peer framing (code-index / agent-context tools only — never store/adapter middlewares), card/header grammar, and anti-pitch live in the skill — not duplicated here.
+It has the rules for languages, claims, titles, other tools and the navigation. They are not repeated here.
 
 Product north-star: [`product-tenets`](../skills/product-tenets/SKILL.md).

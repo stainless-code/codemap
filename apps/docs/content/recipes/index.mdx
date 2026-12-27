@@ -1,304 +1,999 @@
 ---
-title: Recipes
-description: Bundled query recipes — find references, call sites, fan-in, and more.
+title: "All recipes: ready-made questions"
+description: "The built-in recipes, grouped by what you want to know: who uses something, import cycles, unused exports, coverage, copied code and more."
+sidebar:
+  label: Recipes
 search:
-  tags: ["recipe"]
   boost: 2
-  keywords: ["recipes", "catalog", "patterns"]
+  keywords: ["recipes", "catalog", "queries", "reports", "checks"]
+related:
+  - /reference/own-recipes
+  - /reference/cli
+  - /reference/gates
 ---
 
-Hand-rolling joins across `symbols`, `calls`, and `dependencies` is slow. Recipes are named SQL patterns — `codemap query --recipe <id>` (MCP: `query_recipe`). Prefer a recipe until you know the join paths.
-
-## Featured
-
-| Recipe                                                      | Outcome                                          |
-| ----------------------------------------------------------- | ------------------------------------------------ |
-| [fan-in](/recipes/fan-in) | Top files by how many others depend on them |
-
-A definition by name is `codemap show <name>`; the tests to run after a change are [`codemap affected`](/guides/affected).
-
-## Catalog truth
+A recipe is a question that Codemap can already answer. Run it like this, with your own values after `--params`:
 
 ```bash
-codemap recipes
-codemap recipes "call sites"
-codemap recipes "call sites" --json
-codemap query --print-sql <id>
+codemap query --recipe importers-of-file --params target=src/api/client.ts
 ```
 
-Search by a fragment of the ID or description, then copy an example command and replace its sample parameter values with values from your project. Use `codemap query --print-sql <id>` to inspect a recipe's SQL.
+Below each question you see the first row of a real answer, from the [small sample project](https://github.com/stainless-code/codemap/tree/main/fixtures/minimal) in Codemap's repository. `codemap recipes <word>` searches the list in the terminal. Nothing fits? [Write your own](/reference/own-recipes).
 
-CI presentation (`--format sarif` / `codeclimate` / `badge`): [Formats](/reference/formats). Diff-shape rows → [Apply](/guides/apply). Coverage / churn unlock: [Coverage & churn](/guides/coverage-churn).
+{/* generated: catalog */}
 
-Project recipes live in `.codemap/recipes/` by default ([Config](/guides/config)). Add a `category:` label to the companion Markdown frontmatter to group a recipe. Without a label, it appears under **Project recipes**. The companion Markdown can also declare params, [actions](#actions), and an anchor. On the command line, Codemap reads the values of `path`, `path_prefix`, `file`, `file_path`, `in_file`, `define_in`, `in`, `outside`, `target`, `entry` and `module` as [paths you type](/reference/cli#which-folder-is-the-project); the values of other params are passed on as typed. On an ID collision, the project recipe takes precedence.
+## Who uses it?
 
-## Actions
+For the callers of a function, start with `codemap impact <name>`. It also says when a caller may be missing. [Who uses this?](/guides/who-uses-this)
 
-Many recipes say what to do with a row: open it, review it, or run a command on it. These `actions` come once per answer, and only when the answer has rows:
-
-| Answer | Where the actions are |
-| --- | --- |
-| `codemap query --recipe <id> --json`, `codemap affected --json` | One line on stderr: `@codemap/actions [...]`. Stdout stays a plain array of rows |
-| MCP `query_recipe`, `affected` | A content block after the rows that starts with `@codemap/actions` |
-| HTTP `query_recipe`, `affected` | The header `X-Codemap-Actions`, percent-encoded JSON. Above 8 KiB it leaves out the descriptions |
-| `--group-by`, `--baseline`, `gate --json`, `affected --json --with-summary` | The key `actions` of the object. With `--baseline` they are for the `added` rows |
+### On which lines is a function called? \{#find-call-sites\}
 
 ```bash
-codemap query --recipe find-import-sites --params imported_name=useState --json 2> notes.txt | jq '.[].file_path'
-sed -n 's/^@codemap\/actions //p' notes.txt | jq '.[].command'
-```
-
-In a `command`, codemap has already filled in the params of the run. `{{row.source}}` stands for the column `source` of the row you act on. Words in capitals such as `NEW_SOURCE` are yours to choose.
-
-If your recipe has a column named `actions`, each row keeps its own.
-
-## Numbers with context
-
-"240 lines" says little. `--position` says where a number stands in this project, and `--base <ref>` what it was before your change:
-
-```bash
-codemap query --recipe large-functions --position --base main --changed-since main --json
+codemap query --recipe find-call-sites --params callee=createClient
 ```
 
 ```json
-[{ "name": "handler", "file_path": "src/booking.ts", "body_line_count": 240, "measured": "body_line_count",
-   "position_pct": 99.2, "compared_with": "2431 functions outside tests", "base_value": 200 }]
+{ "file_path": "src/api/client.ts", "caller_name": "legacyClient",
+ "caller_scope": "legacyClient", "callee_name": "createClient",
+ "line_start": 47, "column_start": 9, "column_end": 21, "args_count": 0,
+ "is_method_call": 0, "is_constructor_call": 0, "is_optional_chain": 0 }
 ```
 
-(Other columns left out.) This function is longer than 99.2 % of the 2431 functions outside tests, and it had 200 lines at the merge base with `main`. Over MCP and HTTP, pass `position: true` and `base: "main"` to `query_recipe`.
-
-| Column | Meaning |
+| Parameter | Meaning |
 | --- | --- |
-| `measured` | The name of the measured column |
-| `position_pct` | Things with a smaller value ÷ all things compared × 100, rounded down to one decimal. Equal values are not smaller, so they share a position. The smallest value has 0, and no value reaches 100 |
-| `compared_with` | What was compared, and how many. It is there in every row |
-| `base_value` | The value at the merge base of the ref and `HEAD` |
+| `callee` | Required. Callee name, or its last part (`foo` also finds `obj.foo` and `this.foo`). |
+| `path_prefix` | Optional file_path prefix, for example a folder such as apps/web/ (default ""; a literal prefix, not a LIKE pattern) |
+| `row_limit` | Maximum rows to return (default 200; -1 for all) |
 
-- Every thing that the recipe can list in this project is compared, whatever `row_limit`, `path_prefix` or `min_lines` you pass. Tests and other code are compared apart. The recipe `fan-in` lists files that are imported at least once, so only those are compared.
-- With fewer than 20 things there is no position: `position_pct` is `null`, and `compared_with` says why: `functions in tests: 7, a position needs 20`.
-- A value that wasn't measured is `null` and isn't compared.
-- `base_value` is `null` for a thing that wasn't there under the same path and name or wasn't measured there, and when a file has or had two functions of that name.
-- Coverage and Git history exist for the current code only, so recipes that read them refuse `--base`.
-- When the config at the merge base has other settings that decide what is indexed or counted, `--base` is refused and names them. The difference could come from the setting instead of the code.
-- The first run with a new merge base [copies your index and updates the copy](/guides/baselines#the-first-run-with-a-base) to that commit. After that it is kept, as for `codemap gate --base`.
+[All about `find-call-sites`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-call-sites.md)
 
-These recipes measure something: `churn-complexity`, `exports-by-coverage`, `fan-in`, `fan-out`, `files-by-coverage`, `files-by-duplicated-tokens`, `files-largest`, `functions-by-cognitive-complexity`, `large-functions` and `symbols-by-crap-score`.
-
-`--print-sql` with `--position` prints the whole calculation, ready to run:
+### Where is exactly this definition used? \{#find-symbol-references\}
 
 ```bash
-codemap query --json "$(codemap query --print-sql large-functions --position)"
+codemap query --recipe find-symbol-references --params name=createClient,file_path=src/api/client.ts
 ```
 
-A project recipe gets both when its Markdown file says what it measures:
-
-```yaml
----
-measure:
-  column: line_count # the measured column
-  things: stylesheets # plural noun for compared_with
-  path: file_path # column with the file
-  name: selector # column with the name; leave it out when the thing is the file
-params:
-  - name: row_limit
-    type: number
-    default: 20
-    no_limit: -1
-  - name: min_width
-    type: number
-    default: 0
-    changes_value: true
----
+```json
+{ "file_path": "src/api/client.ts", "line_start": 47, "column_start": 9,
+ "column_end": 21, "kind": "value", "is_write": 0,
+ "resolution_kind": "same-file", "scope_kind": "function",
+ "scope_owner": "legacyClient" }
 ```
 
-Each parameter says one of two things, or the recipe doesn't load:
+| Parameter | Meaning |
+| --- | --- |
+| `name` | Required. Symbol name to find references for (`extractFileData`, `useState`, `MyComponent`). |
+| `file_path` | Required. Project-relative file path of the symbol DEFINITION (`src/parser.ts`, `src/components/Button.tsx`). |
+| `path_prefix` | Only uses in files with this path prefix, for example a folder such as apps/web/ (default ""; a literal prefix, not a LIKE pattern) |
+| `row_limit` | Maximum rows to return (default 200; -1 for all) |
 
-- `no_limit: <value>`: it only shortens the list, and with this value it leaves nothing out. The position is worked out with this value.
-- `changes_value: true`: it changes the measured value or what is measured, so the value you pass counts for the comparison too. If a boolean parameter lists other things when it is true, name them: `things: functions`.
+Other things with the same name are left out. [All about `find-symbol-references`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-symbol-references.md)
 
-A fixed `WHERE` or `LIMIT` in the SQL always counts, so write a limit on the list as a parameter.
-
-`path` and `name` also say which rows are the same thing for `introduced` gates, `--baseline` and `signal_id`. If your recipe lists several things under one path and name, such as methods of two classes, add an `identity:` block list with the columns that tell them apart, and leave the numbers out. A recipe without `measure:` whose rows hold a signature, a reason, a count or another detail needs an `identity:` too; else a changed detail makes the row a new one.
-
-## Recipes that show only the first rows
-
-A project recipe that shows only the first rows by default takes the limit as a parameter `row_limit`, or `group_limit` when it counts groups, and names the value that shows them all:
-
-```yaml
-params:
-  - name: row_limit
-    type: number
-    default: 20
-    no_limit: -1
-```
-
-A [gate](/guides/gates#all-rows-count) uses this value, so it counts all rows. Neither parameter is part of a `signal_id`: a finding keeps its id, however long the list is.
-
-## Recipes with several rows for one finding
-
-When several rows of a project recipe are one finding, name the column that has the same value in all of them:
-
-```yaml
-group:
-  column: cycle_id # rows with the same value are one finding
-  noun: cycle # singular; more than one gets an "s"
-```
-
-Then a [gate](/guides/gates#one-cycle-is-one-finding), `--summary`, `--group-by` and `--format badge` count groups, and a gate says both numbers: `2 cycles, 7 rows`. All rows are still listed. With `--group-by`, a finding with rows in two folders counts in both, so the parts can add up to more than the total. A row without a value counts on its own. When the result has no such column, counting fails and names it.
-
-The value may change with every index, because an `introduced` gate finds new rows by their `identity:` and then counts the groups they are in now. Without an `identity:`, all other columns that aren't positions say what a row is, so a row that only changes its group isn't new. The bundled recipes `circular-imports`, `duplicates` and `clones` use it.
-
-## Anchors and `--print-plan`
-
-Every recipe declares what it is anchored on in `<id>.md` frontmatter:
-
-```yaml
----
-anchor: symbol # symbol | file | global
----
-```
-
-A trailing `#` comment after the value is not part of it, so the example above declares `symbol`.
-
-A recipe that omits `anchor:` derives one from its params: `name`, `symbol`, `symbol_name`, `callee`, `component_name`, or `imported_name` → `symbol`; `file`, `file_path`, `path`, `in_file`, or `changed_files` → `file`; anything else → `global`. Explicit frontmatter wins, so a recipe with an ambiguous param set can pin its scope. Project-local recipes follow the same rule.
-
-### Planner hints
-
-`anchor:` says where a run starts. Three optional frontmatter keys say how far past it the recipe's SQL walks, so the plan covers what the run reads instead of an under-sized one-hop scope:
-
-```yaml
----
-anchor: file
-plan_scope: importers # neighbours (default) | importers | calls | ancestors | descendants
-plan_depth_param: max_depth # recipe param that caps the walk
-plan_prefix: in_file # file param whose value is a path PREFIX
----
-```
-
-- `plan_scope: importers` — reverse `dependencies` closure: every file that transitively imports the anchor, within `plan_depth_param` hops.
-- `plan_scope: calls` — bidirectional `calls` closure to `plan_depth_param` hops, mapped back to the files declaring each reached name, plus one import hop from the declarations.
-- `plan_scope: ancestors` / `descendants` — the `type_heritage` base/subtype chain to `plan_depth_param` hops (`type-ancestors`, `type-descendants`).
-- `plan_prefix` — the SQL treats that param as `file_path LIKE <value> || '%'`, so the plan expands it to every included file the same `LIKE` matches, ASCII case folding and `%` / `_` wildcards included (`unused-imports` `in_file`). Without it a file anchor is one exact path, and a value that names a directory is reported and dropped rather than planned as a file.
-- `plan_depth_param` is optional: without it the walk is one hop. A graph scope needs the anchor it walks from — `importers` requires a `file` anchor, `calls` / `ancestors` / `descendants` require a `symbol` anchor — and an unknown scope, a scope on the wrong anchor, a depth cap without a multi-hop scope, a `plan_prefix` on a non-`file` anchor, or a depth/prefix naming an undeclared param fails the catalog load instead of planning silently wrong.
-
-`codemap query --recipe <id> --params … --print-plan` shows the files a scoped index would cover, without indexing or running the query:
+### Where does a name stand, whatever it means? \{#find-references\}
 
 ```bash
-codemap query --recipe find-references --params name=usePermissions --print-plan
-codemap query --recipe unused-imports --params in_file=src/lib/permissions.ts --print-plan --json
+codemap query --recipe find-references --params name=ProductCard
 ```
 
-| Anchor   | Files in the plan                                                                                                            |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `symbol` | Files declaring the symbol, every file the recipe's name-keyed tables hold for it, plus the recipe's walk (one import hop). Without an index, the by-name recipes [below](#answers-without-a-full-index) plan only the files that contain the name |
-| `file`   | The paths (exact, or every file under a `plan_prefix` value) plus their imports and importers — or the reverse closure         |
-| `global` | `full` — whole-repo recipes always need a complete index                                                                     |
+```json
+{ "file_path": "src/components/shop/index.ts", "line_start": 4,
+ "column_start": 9, "column_end": 20, "kind": "value", "is_write": 0,
+ "scope_kind": "module", "scope_owner": null }
+```
 
-When an index exists, the plan reads the tables the recipe's own SQL answers from: `symbols` for declarations and `dependencies` for the hop, plus the name-keyed tables a by-name recipe reads (`references`, `calls`, `exports`, `import_specifiers`, `jsx_elements`) — those hold the exact file list, so a reference two barrel hops away is still planned.
+| Parameter | Meaning |
+| --- | --- |
+| `name` | Required. Exact identifier name to find (`extractFileData`, `useState`, `MyComponent` — case-sensitive). |
+| `writes_only` | When true, list only the writes (`is_write=1`). Default: `false`. |
 
-Without a usable index the text says which state it found and whole-word text-scans the configured include set, resolving imports on disk for the one-hop neighbours including `tsconfig` `paths` aliases. Three states read differently: no index at the configured path, an index that predates the planner tables (`symbols`, `dependencies`) — run a full index to plan from it — and a read-only open failure, which needs the database file looked at. That fallback has no declaration table to read, so its import hop starts from every file that *mentions* the name; that is a superset of the declarations the indexed path hops from, never a narrower one. It also resolves every bare specifier of every include file (a bare specifier may be a `tsconfig` alias), so on a large repository a plan costs more than the scoped index it previews — build the index first if that matters.
+[All about `find-references`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-references.md)
 
-A recipe whose `plan_scope` walks a graph needs the persisted edges: without a usable index the plan is `full`, with a note saying to index the repo first. A run that supplies no anchor value at all (an omitted optional `in_file`, say) also reports `full` instead of an empty scoped set. Anchor values that cannot be planned are reported one per reason — outside the project root, a symlink (inside or out; links are skipped) or path through one, not a file in the project, a directory where an exact path is required, a prefix matching no included file — and left out rather than read; when every supplied value was dropped, the `full` note says that instead of claiming no value was supplied. `in_file=.` is inside the root: it is a prefix that matches no project path (`LIKE '.' || '%'`), so the plan is empty, not rejected. `--json` emits exactly `{anchor, mode: "scoped" | "full", files: [...]}`. `codemap recipes --json` and `codemap://recipes/<id>` carry the same `anchor`, plus any declared planner hints.
-
-### Answers without a full index
-
-On a project that has no index yet, these recipes index only the files that contain the name, and return the same rows as after a full index: `find-references`, `find-call-sites`, `find-import-sites` (without `module`), and `find-jsx-usages`.
+### Where is a name imported? \{#find-import-sites\}
 
 ```bash
-codemap query --json --recipe find-references --params name=usePermissions
-# stderr: Auto-indexed (scoped) 3 file(s) in 41ms.
-# stderr: Index coverage: partial — 3 of 5210 files indexed (scoped to usePermissions).
+codemap query --recipe find-import-sites --params imported_name=ProductCard
 ```
 
-`codemap affected`, and `unused-imports` with `in_file`, do the same with the files around the paths you pass. Add `--ephemeral` to get the answer without writing an index to disk. `codemap show <name>` also indexes only the files that contain the name.
+```json
+{ "file_path": "src/consumer.ts", "source": "~/components/shop", "line": 3,
+ "column_start": 20, "column_end": 31, "imported_name": "ProductCard",
+ "local_name": "ProductCard", "kind": "named", "is_type_only": 0 }
+```
 
-The next name adds its files to the same index. The first recipe that needs the whole repo builds the full index. The other symbol recipes always do, because they follow imports or walk a graph, and so do your project recipes by name and every recipe that reads Git churn. Codemap also builds the full index for the name `default`, for names that are not plain identifiers, and in larger repos for a name that more than a quarter of the files mention.
+| Parameter | Meaning |
+| --- | --- |
+| `imported_name` | Required. Name as exported by the source module (the LHS of `as`-aliasing — `foo` in `import { foo as bar }`). |
+| `module` | Module specifier as written (`./button`, `react`) or project-relative path of the target file (`src/button.ts`), which also matches imports through re-exports. Omit to list imports of the name from every module. |
 
-## Symbol & reference lookup
+[All about `find-import-sites`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-import-sites.md)
 
-| Id                         | Outcome                                                                 |
-| -------------------------- | ----------------------------------------------------------------------- |
-| `find-symbol-references`   | Binding-resolved references to a definition (name + defining file)      |
-| `find-references`          | Every identifier use matching a name; `writes_only=true` lists only the writes |
-| `find-call-sites`          | Parse-resolved call sites of a named function (AST provenance only)     |
-| `find-text`                | Every line with a text, in all files, with the function around it; `outside` leaves out a folder |
-| `find-export-sites`        | Exports and re-exports of a name, and where each re-export ends |
-| `find-import-sites`        | Import sites of a named binding, optionally from one module |
-| `find-jsx-usages`          | JSX element rows for a component / tag name                             |
-| `find-by-param-type`       | Parameters whose type annotation mentions a type |
-| `find-decorator-usage`     | Decorators with their target and arguments |
-| `find-dynamic-imports`     | Dynamic `import()` sites (literal specs may resolve to a path)          |
-| `visibility-tags`          | Symbols with JSDoc visibility tags (`public` / `private` / …)           |
-| `tests-by-file`            | Test counts per test file                                               |
-| `env-var-audit`            | Distinct `process.env.X` accesses with use count and file fan-out       |
+### Which files import this file? \{#importers-of-file\}
 
-## Graphs & types
+```bash
+codemap query --recipe importers-of-file --params target=src/components/shop/ShopButton.tsx
+```
 
-| Id                          | Outcome                                                                                          |
-| --------------------------- | ------------------------------------------------------------------------------------------------ |
-| `call-path`                 | Shortest path between two symbols on `calls` (optional import fallback; AST provenance)          |
-| `fan-in`                    | Top files by how many others depend on them, with coverage; `without_barrels` to skip barrels |
-| `fan-out`                   | Top files by dependency edge count, with sample targets |
-| `type-ancestors`            | Transitive `extends` + direct `implements` for a class / interface                               |
-| `type-descendants`          | Symbols that `extends` / `implements` a type (pass `file_path` to choose the base) |
-| `circular-imports`          | Files in import cycles with the shortest `path` back; type-only imports only on request          |
-| `find-barrel-files`         | Files flagged `is_barrel = 1`                                                                    |
-| `public-api`                | What a file or a package exports, through every re-export                                        |
-| `package-usage`             | Which libraries are used, or which names of one                                                  |
-| `importers-of-file`         | Who imports a file, and which names                                                              |
+```json
+{ "file_path": "src/components/shop/ShopButton.default.ts",
+ "kind": "import", "line_start": 2, "names": "ShopButton" }
+```
 
-## Usage & boundaries
+| Parameter | Meaning |
+| --- | --- |
+| `target` | Required. Project-relative file |
+| `row_limit` | Maximum rows to return (default 200; -1 for all) |
 
-| Id                              | Outcome                                                                              |
-| ------------------------------- | ------------------------------------------------------------------------------------ |
-| `deprecated-symbols`            | What is `@deprecated`, how much it is still used and where (`places=true`)          |
-| `unimported-exports`            | Exports that nothing imports, also not lazily; `used_in_file` tells if only `export` is extra, `exported_by` if a package or an entry file exports the name. Re-exports that no import goes through are listed too |
-| `unreached-files`               | Unused files: code files that no entry file leads to, over imports or over a path in a script, config or string. `unreached_importers` shows groups that only import each other, `named_in` who still names the file |
-| `package-mismatches`            | Packages that are declared and not imported, with the place that names them or the package that needs them as a peer, and packages that are imported and not declared |
-| `rule-violations`               | Imports and calls that break a `boundaries` or `rules` entry of the config, with line and message |
-| `exported-functions-without-callers` | Exported functions that nobody calls, with their measured coverage (null = not measured) |
-| `unused-imports`                 | One edit row per import line with unused specifiers removed (structural; not a formatter) |
+[All about `importers-of-file`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/importers-of-file.md)
 
-## Coverage & churn
+### Where is a component or tag used? \{#find-jsx-usages\}
 
-Needs coverage and/or churn data in the index — see [Coverage & churn](/guides/coverage-churn). Without it, `coverage_pct` is null or the list is empty, and a message says so.
+```bash
+codemap query --recipe find-jsx-usages --params component_name=article
+```
 
-| Id                           | Outcome                                                                                         |
-| ---------------------------- | ----------------------------------------------------------------------------------------------- |
-| `exports-by-coverage`      | Exported functions by measured coverage, lowest first, then unmeasured ones (null)                                         |
-| `files-by-coverage`          | Files ranked ascending by statement coverage                                                    |
-| `symbols-by-crap-score`            | Symbols by CRAP score over measured coverage (`CC² × (1 − coverage/100)³ + CC`); filter with `min_complexity` and `max_coverage` |
-| `churn-complexity`  | Files/symbols by churn × cyclomatic complexity (not the `most-imported` alias → `fan-in`)            |
+```json
+{ "file_path": "src/components/shop/ProductCard.tsx",
+ "component_name": "article", "line_start": 16, "line_end": 20,
+ "is_self_closing": 0, "is_fragment": 0, "is_lowercase": 1,
+ "children_count": 2 }
+```
 
-## Apply / migrate
+| Parameter | Meaning |
+| --- | --- |
+| `component_name` | Required. Tag name as written (`ProductCard`, `article`, `Sidebar.Tab`, `motion.div`). |
 
-Diff-shape rows (`file_path`, `line_start`, `before_pattern`, `after_pattern`) feed `codemap apply`. Workflow: [Apply](/guides/apply). Preview with `--format diff` / `diff-json`.
+[All about `find-jsx-usages`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-jsx-usages.md)
 
-| Id                     | Outcome                                                                      |
-| ---------------------- | ---------------------------------------------------------------------------- |
-| `rename-preview`       | Diff preview for symbol renames (also `codemap rename`)                      |
-| `migrate-deprecated`   | Migrate imports and uses of a deprecated symbol to a replacement             |
-| `migrate-import-source` | Exact-match import `source` path migration                                   |
-| `migrate-jsx-prop`     | JSX attribute name renames                                                   |
+### How does one function reach another? \{#call-path\}
 
-## Code shape
+```bash
+codemap query --recipe call-path --params from=createClient,to=handshake
+```
 
-| Id                         | Outcome                                                              |
-| -------------------------- | -------------------------------------------------------------------- |
-| `duplicates`               | Symbols whose `body_hash` collides (identical function bodies)       |
-| `clones`                   | Copy-pasted token spans grouped across files (opt-in `clones.enabled`) |
-| `files-by-duplicated-tokens`           | Files ranked by duplicated code tokens (opt-in `clones.enabled`)       |
-| `copies-of-file`           | Where else the code of a file is (opt-in `clones.enabled`)             |
-| `large-functions`          | Functions / methods with `body_line_count` ≥ 50                      |
-| `functions-by-cognitive-complexity` | Functions above cognitive-complexity threshold (default 15); `min_nesting` for deeply nested ones |
-| `find-await-in-loop`       | `await` sites inside loop bodies                                     |
-| `find-swallowed-errors`    | `catch` bodies that only log to `console.*`                          |
-| `find-console-calls`    | Every `console.*` call site                                          |
-| `find-skipped-tests`       | `describe.skip` / `it.skip` / `.only` / `.todo` sites                |
-| `files-largest`            | Top files by line count                                              |
+```json
+{ "file_path": "src/api/client.ts", "caller_name": "createClient",
+ "callee_name": "setupTransport", "line_start": 21, "hop": 1,
+ "via": "calls" }
+```
 
-## Index / ops
+| Parameter | Meaning |
+| --- | --- |
+| `from` | Required. Start symbol name (matches `calls.caller_name` / `calls.callee_name`). |
+| `to` | Required. End symbol name. |
+| `max_depth` | Maximum call hops to explore (cycle-safe). Default: `10`. |
+| `via` | Edge backend — `calls` (default), `dependencies`, or `all`. |
 
-| Id                      | Outcome                                                                  |
-| ----------------------- | ------------------------------------------------------------------------ |
-| `index-summary`         | Single row: counts for files, symbols, imports, components, dependencies, calls |
+[All about `call-path`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/call-path.md)
+
+### Where does a text stand, in any file? \{#find-text\}
+
+```bash
+codemap query --recipe find-text --params text=createClient,outside=src/api,code_only=true
+```
+
+```json
+{ "file_path": "src/components/shop/ApiBridge.tsx", "line_start": 1,
+ "symbol_name": null, "section": "code",
+ "text": "import { createClient } from \"~/api/client\";" }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `text` | Required. The text to search for, such as localStorage |
+| `regex` | The text is a JavaScript regular expression (default false) |
+| `ignore_case` | Any case (default false) |
+| `whole_word` | Whole words only (default false) |
+| `in` | Search only here, in a folder, a file or a pattern such as *.vue (default everywhere) |
+| `outside` | Leave out this folder, such as src/data (default none) |
+| `code_only` | Leave out tests and files that aren't code (default false) |
+
+For a quick look, `codemap search <text>` is shorter. [All about `find-text`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-text.md)
+
+## What is unused or outdated? \{#usage--boundaries\}
+
+A row is a place to look at, not a proof. [Before you delete](/guides/unused-code#before-you-delete)
+
+### Which exports does nobody import? \{#unimported-exports\}
+
+```bash
+codemap query --recipe unimported-exports
+```
+
+```json
+{ "name": "OldRadio", "kind": "re-export",
+ "file_path": "packages/kit/src/parts.ts", "is_default": 0,
+ "re_export_source": "./radio-old", "used_in_file": 0, "exported_by": null,
+ "is_entry_file": 0, "entry_rule": null, "reason": "no_direct_import",
+ "evidence_json": "[]" }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `path_prefix` | Optional file_path prefix, for example a folder such as apps/web/ (default ""; a literal prefix, not a LIKE pattern) |
+| `row_limit` | Maximum rows to return (default 50; -1 for all) |
+| `include_known_uses` | When false, leave out rows with used_in_file = 1, is_entry_file = 1, or exported_by 'public package' or 'entry file'. Default: `true`. |
+| `count_test_imports` | When false, an import from a test file is no use, so exports that only tests import are listed too. Exports of test files are left out. Default: `true`. |
+
+[All about `unimported-exports`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/unimported-exports.md)
+
+### Which exported functions does nobody call? \{#exported-functions-without-callers\}
+
+```bash
+codemap query --recipe exported-functions-without-callers
+```
+
+```json
+{ "name": "FormatPrice", "file_path": "src/components/shop/ShopButton.tsx",
+ "line_start": 4, "coverage_pct": 0, "is_entry_file": 0,
+ "entry_rule": null }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `path_prefix` | Optional file_path prefix, for example a folder such as apps/web/ (default ""; a literal prefix, not a LIKE pattern) |
+| `row_limit` | Maximum rows to return (default 100; -1 for all) |
+
+[All about `exported-functions-without-callers`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/exported-functions-without-callers.md)
+
+### Which imported names does a file not use? \{#unused-imports\}
+
+```bash
+codemap query --recipe unused-imports --params in_file=src/bench/stale-multi-import
+```
+
+```json
+{ "file_path": "src/bench/stale-multi-import.ts", "line_start": 1,
+ "line_end": 1, "source": "./stale-multi-helpers",
+ "unused_names": "[\"dropMe\"]", "link_only_names": "[]",
+ "location_kind": "import_specifier", "chain_depth": 0,
+ "before_pattern": "import { keepMe, dropMe } from \"./stale-multi-helpers\";",
+ "after_pattern": "import { keepMe } from \"./stale-multi-helpers\";" }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `in_file` | Optional file_path prefix filter. |
+| `include_type_only` | When true, include unused `import type { … }` specifiers. Default: `false`. |
+
+To write the edits: `codemap apply unused-imports --params in_file=src/bench/stale-multi-import --yes --force`
+
+[All about `unused-imports`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/unused-imports.md)
+
+### Which packages are unused, or used and not declared? \{#package-mismatches\}
+
+```bash
+codemap query --recipe package-mismatches
+```
+
+```json
+{ "file_path": "packages/kit/package.json", "package": "zod",
+ "finding": "not imported", "declared_as": "dependencies",
+ "evidence": "no mention found; peers not checked", "found_at": null,
+ "import_files": 0 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `path_prefix` | Optional prefix of the package.json path, for example a folder such as apps/web/ (default ""; a literal prefix, not a LIKE pattern) |
+| `finding` | Only `not imported` or only `not declared` (default both) |
+| `include_known_uses` | When false, leave out declared packages that a script or config file names, that another declared package requires as a peer, or that a file imports where they are not declared. Default: `true`. |
+| `row_limit` | Maximum rows to return (default 50; -1 for all) |
+
+[All about `package-mismatches`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/package-mismatches.md)
+
+### What is marked as deprecated, and is it still used? \{#deprecated-symbols\}
+
+```bash
+codemap query --recipe deprecated-symbols
+```
+
+```json
+{ "name": "now", "kind": "function", "uses": 4, "files": 3,
+ "reason": "used", "file_path": "src/utils/date.ts", "line_start": 5,
+ "column_start": null, "defined_in": "src/utils/date.ts:5", "used_in": null,
+ "component": null, "first_use": "src/components/shop/ProductCard.tsx:12",
+ "signature": "now(): number",
+ "doc_comment": "@deprecated Use `Date.now()` directly. Kept as a fixture for…" }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `places` | List every use, with the function and component around it, instead of one row per deprecated thing. Default: `false`. |
+
+[All about `deprecated-symbols`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/deprecated-symbols.md)
+
+## How do the files hang together?
+
+### Which files do most others import? \{#fan-in\}
+
+```bash
+codemap query --recipe fan-in
+```
+
+```json
+{ "to_path": "src/utils/date.ts", "fan_in": 3, "coverage_pct": 33.33 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `without_barrels` | When true, leave out files that only re-export. Default: `false`. |
+| `row_limit` | Maximum rows to return (default 15; -1 for all) |
+
+[All about `fan-in`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/fan-in.md)
+
+### Which files import the most others? \{#fan-out\}
+
+```bash
+codemap query --recipe fan-out
+```
+
+```json
+{ "from_path": "src/consumer.ts", "deps": 8,
+ "sample_targets": "src/api/client.ts | src/api/decorated.ts | src/components/sh…" }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `row_limit` | Maximum rows to return (default 10; -1 for all) |
+
+[All about `fan-out`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/fan-out.md)
+
+### Which files import each other? \{#circular-imports\}
+
+```bash
+codemap query --recipe circular-imports
+```
+
+```json
+{ "cycle_id": 1, "cycle_size": 2, "kind": "static",
+ "file_path": "src/lib/cache.ts",
+ "path": "src/lib/cache.ts -> src/lib/store.ts -> src/lib/cache.ts" }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `include_type_only` | When true, also list cycles that exist only through type-only imports. Default: `false`. |
+
+[All about `circular-imports`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/circular-imports.md)
+
+### Which imports or calls break our rules? \{#rule-violations\}
+
+```bash
+codemap query --recipe rule-violations --params kind=boundary
+```
+
+```json
+{ "file_path": "src/components/shop/ApiBridge.tsx", "line": 1,
+ "line_start": 1, "rule_name": "ui-no-api", "kind": "boundary",
+ "matched_value": "src/api/client.ts", "matched_via": "import",
+ "message": "src/components/** must not import src/api/**",
+ "reason": "boundary_deny_match",
+ "evidence_json": "[{\"rule_name\":\"ui-no-api\",\"kind\":\"boundary\",\"from_glob\":\"src…" }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `kind` | Only one kind of rule: boundary, banned-import or banned-call (default "", all of them) |
+
+The rules are yours: [Rules for imports](/guides/import-rules). [All about `rule-violations`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/rule-violations.md)
+
+### What does a file or package export? \{#public-api\}
+
+```bash
+codemap query --recipe public-api --params entry=src/components/shop/index.ts
+```
+
+```json
+{ "name": "ApiBridge", "kind": "value",
+ "file_path": "src/components/shop/ApiBridge.tsx", "line_start": 4,
+ "re_export_source": null }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `entry` | Required. Project-relative file, or the name or subpath of a package of the project (`@scope/pkg`, `@scope/pkg/sub`) |
+| `row_limit` | Maximum rows to return (default 500; -1 for all) |
+
+[All about `public-api`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/public-api.md)
+
+### Where is a name exported, and where does it come from? \{#find-export-sites\}
+
+```bash
+codemap query --recipe find-export-sites --params name=ProductCard
+```
+
+```json
+{ "file_path": "src/components/shop/ProductCard.tsx", "name": "ProductCard",
+ "kind": "value", "is_default": 0, "is_re_export": 0,
+ "re_export_source": null, "re_export_imported_name": null, "to_file": null,
+ "to_name": null, "truncated": null, "line_start": 10, "line_end": 23,
+ "column_start": 16, "column_end": 27 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `name` | Required. Exported name, or the name before `as` or `export default` (`Card` for `export default function Card`). `default` lists exports named `default`. |
+
+[All about `find-export-sites`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-export-sites.md)
+
+### Which files only pass exports on? \{#find-barrel-files\}
+
+```bash
+codemap query --recipe find-barrel-files
+```
+
+```json
+{ "path": "packages/kit/src/index.ts", "language": "ts", "is_barrel": 1,
+ "has_side_effects": 0 }
+```
+
+[All about `find-barrel-files`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-barrel-files.md)
+
+### What is loaded only when it is needed? \{#find-dynamic-imports\}
+
+```bash
+codemap query --recipe find-dynamic-imports
+```
+
+```json
+{ "file_path": "src/consumer.ts", "line_start": 17, "column_start": 17,
+ "source_kind": "literal", "source_text": "./lib/cache",
+ "resolved_path": "src/lib/cache.ts", "in_async_fn": 1 }
+```
+
+[All about `find-dynamic-imports`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-dynamic-imports.md)
+
+### Which packages do we use, and where? \{#package-usage\}
+
+```bash
+codemap query --recipe package-usage
+```
+
+```json
+{ "package": "@codemap-fixture/unresolved-orphan", "name": null, "files": 1,
+ "type_only_files": 0 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `package` | A library, such as `zod`. Without it the libraries are listed |
+| `row_limit` | Maximum rows to return (default 200; -1 for all) |
+
+[All about `package-usage`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/package-usage.md)
+
+## Types, parameters and tags
+
+### What extends or implements a type? \{#type-descendants\}
+
+```bash
+codemap query --recipe type-descendants --params symbol_name=Animal
+```
+
+```json
+{ "depth": 1, "descendant_name": "Both", "descendant_kind": "interface",
+ "descendant_file_path": "src/types/hierarchy.ts",
+ "descendant_line_start": 13, "relation": "extends",
+ "unresolved_base": null }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `symbol_name` | Required. Base class or interface name to walk downward from. |
+| `kind` | Optional `symbols.kind` filter on **descendant output rows** (`class`, `interface`, or `type`). |
+| `max_depth` | Maximum transitive `extends` hops (cycle-safe). Direct `implements` edges stay depth 1. Default: `10`. |
+| `file_path` | Optional project-relative path of the file that declares the base, to choose between types of one name. Descendants in other files are listed. |
+
+[All about `type-descendants`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/type-descendants.md)
+
+### What does a type extend or implement? \{#type-ancestors\}
+
+```bash
+codemap query --recipe type-ancestors --params symbol_name=Dog
+```
+
+```json
+{ "depth": 1, "ancestor_name": "Mammal", "ancestor_kind": "interface",
+ "ancestor_file_path": "src/types/hierarchy.ts", "ancestor_line_start": 5,
+ "relation": "extends" }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `symbol_name` | Required. Class or interface name to walk upward from. |
+| `kind` | Optional `symbols.kind` filter on the start symbol (`class` or `interface`). |
+| `max_depth` | Maximum `extends` hops (cycle-safe). Direct `implements` edges are always depth 1 only. Default: `10`. |
+| `file_path` | Optional project-relative path to disambiguate homonymous start symbols (`src/types/hierarchy.ts`). |
+
+[All about `type-ancestors`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/type-ancestors.md)
+
+### Which functions take a value of this type? \{#find-by-param-type\}
+
+```bash
+codemap query --recipe find-by-param-type --params type_text=ClientConfig
+```
+
+```json
+{ "file_path": "src/api/client.ts", "owner_name": "createClient",
+ "owner_kind": "function", "position": 0, "name": "config",
+ "type_text": "ClientConfig", "default_text": null, "is_rest": 0,
+ "is_optional": 1, "line_start": 20, "column_start": 29 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `type_text` | Required. Type to find in parameter annotations, as whole words (`AppState` also matches `AppState \| null`). Case-sensitive. |
+
+[All about `find-by-param-type`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-by-param-type.md)
+
+### Where are decorators used? \{#find-decorator-usage\}
+
+```bash
+codemap query --recipe find-decorator-usage
+```
+
+```json
+{ "file_path": "src/api/decorated.ts", "target_kind": "class",
+ "name": "sealed", "line": 3, "column_start": 0, "target_name": "ApiCache",
+ "args_text": null }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `name` | Decorator name without `@` or arguments (`Body`, `Injectable`). Omit to list every decorator. |
+
+[All about `find-decorator-usage`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-decorator-usage.md)
+
+### What is tagged as internal, private, alpha or beta? \{#visibility-tags\}
+
+```bash
+codemap query --recipe visibility-tags
+```
+
+```json
+{ "name": "_epochSeconds", "kind": "function", "visibility": "internal",
+ "file_path": "src/utils/date.ts", "line_start": 12,
+ "signature": "_epochSeconds(): number",
+ "doc_comment": "@internal Implementation helper — fixture for the `visibilit…" }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `visibility` | Only this tag - public, private, internal, alpha or beta (default all) |
+| `path_prefix` | Only files whose path starts with this text, such as src/lib/ (default all) |
+| `row_limit` | Maximum rows to return (default 100; -1 for all) |
+
+[All about `visibility-tags`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/visibility-tags.md)
+
+## What is big or complex?
+
+### Which functions are the longest? \{#large-functions\}
+
+```bash
+codemap query --recipe large-functions
+```
+
+```json
+{ "name": "labyrinth", "kind": "function", "parent_name": null,
+ "file_path": "src/lib/complexity-fixture.ts", "line_start": 22,
+ "line_end": 83, "body_line_count": 62, "param_count": 1, "complexity": 19,
+ "nesting_depth": 3 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `min_lines` | Smallest body to list, in source lines (default 50) |
+| `path_prefix` | Only files whose path starts with this text, such as src/lib/ (default all) |
+| `row_limit` | Maximum rows to return (default 50; -1 for all) |
+
+[All about `large-functions`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/large-functions.md)
+
+### Which functions branch and nest the most? \{#functions-by-cognitive-complexity\}
+
+```bash
+codemap query --recipe functions-by-cognitive-complexity
+```
+
+```json
+{ "name": "labyrinth", "kind": "function", "parent_name": null,
+ "file_path": "src/lib/complexity-fixture.ts", "line_start": 22,
+ "line_end": 83, "cognitive_complexity": 22, "complexity": 19,
+ "nesting_depth": 3 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `min_score` | Minimum cognitive complexity score (default 15 matches Sonar rule threshold) |
+| `min_nesting` | Minimum nesting depth (default 0) |
+| `row_limit` | Maximum rows to return (default 50; -1 for all) |
+
+[All about `functions-by-cognitive-complexity`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/functions-by-cognitive-complexity.md)
+
+### Which files are the longest? \{#files-largest\}
+
+```bash
+codemap query --recipe files-largest
+```
+
+```json
+{ "path": "src/lib/complexity-fixture.ts", "line_count": 105, "size": 1846,
+ "language": "ts" }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `row_limit` | Maximum rows to return (default 20; -1 for all) |
+
+[All about `files-largest`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/files-largest.md)
+
+### Which complex files change often? \{#churn-complexity\}
+
+```bash
+codemap query --recipe churn-complexity
+```
+
+```json
+{ "file_path": "src/lib/complexity-fixture.ts", "symbol_name": null,
+ "symbol_kind": null, "parent_name": null, "line_start": null,
+ "weighted_commits": 22.5, "commit_count": 28, "lines_added": 520,
+ "lines_removed": 180, "churn_trend": "accelerating", "max_complexity": 19,
+ "avg_complexity": 5.8, "churn_complexity_score": 427.5,
+ "churn_complexity_score_normalized": 100 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `row_limit` | Maximum rows to return (default 20; -1 for all) |
+| `min_complexity` | Minimum cyclomatic complexity (default 1) |
+| `by_symbol` | When true, one row per symbol; default false ranks files (max complexity in-file) |
+| `path_prefix` | Limit to files under this path prefix (e.g. src/lib/) |
+
+It reads the Git history. [All about `churn-complexity`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/churn-complexity.md)
+
+## What is tested?
+
+The tests to run for a change are `codemap affected`. [Which tests do I run?](/guides/tests-to-run)
+
+### Which functions are complex and barely tested? \{#symbols-by-crap-score\}
+
+```bash
+codemap query --recipe symbols-by-crap-score --params min_crap=15
+```
+
+```json
+{ "name": "labyrinth", "kind": "function", "parent_name": null,
+ "file_path": "src/lib/complexity-fixture.ts", "line_start": 22,
+ "line_end": 83, "complexity": 19, "coverage_pct": 100, "crap_score": 19 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `min_crap` | Minimum CRAP score (default 30) |
+| `min_complexity` | Minimum cyclomatic complexity (default 1) |
+| `max_coverage` | Maximum measured coverage in percent (default 100) |
+| `row_limit` | Maximum rows to return (default 50; -1 for all) |
+
+Load a [coverage report](/guides/coverage-churn) first. [All about `symbols-by-crap-score`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/symbols-by-crap-score.md)
+
+### Which exported functions do the tests reach least? \{#exports-by-coverage\}
+
+```bash
+codemap query --recipe exports-by-coverage
+```
+
+```json
+{ "name": "FormatPrice", "file_path": "src/components/shop/ShopButton.tsx",
+ "line_start": 4, "coverage_pct": 0 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `row_limit` | Maximum rows to return (default 20; -1 for all) |
+
+Load a [coverage report](/guides/coverage-churn) first. [All about `exports-by-coverage`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/exports-by-coverage.md)
+
+### Which files do the tests reach least? \{#files-by-coverage\}
+
+```bash
+codemap query --recipe files-by-coverage
+```
+
+```json
+{ "file_path": "src/api/client.ts", "hit_statements": 0,
+ "total_statements": 1, "coverage_pct": 0 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `row_limit` | Maximum rows to return (default 100; -1 for all) |
+
+Load a [coverage report](/guides/coverage-churn) first. [All about `files-by-coverage`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/files-by-coverage.md)
+
+### How many tests does each file have? \{#tests-by-file\}
+
+```bash
+codemap query --recipe tests-by-file
+```
+
+```json
+{ "file_path": "src/__tests__/smoke.test.ts", "framework": "vitest",
+ "describes": 2, "tests": 5, "skipped": 1, "only_marks": 1, "todos": 1 }
+```
+
+[All about `tests-by-file`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/tests-by-file.md)
+
+### Which tests are skipped, or run alone with `.only`? \{#find-skipped-tests\}
+
+```bash
+codemap query --recipe find-skipped-tests
+```
+
+```json
+{ "file_path": "src/__tests__/smoke.test.ts", "line_start": 10,
+ "kind": "it", "name": "focused example", "status": "only",
+ "framework": "vitest" }
+```
+
+[All about `find-skipped-tests`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-skipped-tests.md)
+
+## What is copied?
+
+### Which functions have the same body? \{#duplicates\}
+
+```bash
+codemap query --recipe duplicates --params min_body_lines=2
+```
+
+```json
+{ "name": "helper", "kind": "function",
+ "file_path": "src/bench/homonym-helper-a.ts", "line_start": 1,
+ "line_end": 3,
+ "body_hash": "e8d16be3d228ad8e8c6031f8519bdcebd650b1f8b98d74cc237d0fb06693…",
+ "body_line_count": 3, "duplicate_count": 5 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `min_count` | Minimum symbols sharing the same body_hash to surface (default 2) |
+| `path_prefix` | Optional file_path prefix filter (empty = all indexed paths) |
+| `min_body_lines` | Minimum function span in lines (default 6; leaves out one-liners and small constructors) |
+| `include_tests` | Include copies in test files (test suites, *.test.* / *.test-d.* / *.spec.* / *.e2e.*, and test, tests, __tests__ or __mocks__ folders) Default: `false`. |
+| `group_limit` | Maximum groups to return, with 10 places each (default 20; -1 for all groups with all places) |
+
+[All about `duplicates`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/duplicates.md)
+
+### Which blocks of code were copied? \{#clones\}
+
+```bash
+codemap query --recipe clones
+```
+
+```json
+{ "group_id": 1, "mode": "strict", "token_length": 55, "instance_count": 2,
+ "file_path": "src/bench/clone-block-a.ts", "line_start": 17,
+ "line_end": 26 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `min_tokens` | Minimum repeated run length in code tokens (default 40; structure markers do not count, and the index never stores anything shorter than its configured clones.minTokens) |
+| `min_count` | Minimum in-scope instances per clone group (default 2) |
+| `path_prefix` | Optional file_path prefix filter; instance_count is recomputed for the in-scope rows only |
+| `include_tests` | Include copies in test files (test suites, *.test.* / *.test-d.* / *.spec.* / *.e2e.*, and test, tests, __tests__ or __mocks__ folders) Default: `false`. |
+| `group_limit` | Maximum groups to return (default 50; -1 for all) |
+
+Needs `{ "clones": { "enabled": true } }` in the [settings](/reference/config). [All about `clones`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/clones.md)
+
+### Where else is the code of this file? \{#copies-of-file\}
+
+```bash
+codemap query --recipe copies-of-file --params target=src/bench/clone-block-a.ts
+```
+
+```json
+{ "token_length": 55, "line_start": 17, "line_end": 26,
+ "copy_file": "src/bench/clone-block-b.ts", "copy_line_start": 13,
+ "copy_line_end": 22 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `target` | Required. Project-relative file |
+| `row_limit` | Maximum rows to return (default 30; -1 for all) |
+
+Needs `{ "clones": { "enabled": true } }` in the [settings](/reference/config). [All about `copies-of-file`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/copies-of-file.md)
+
+### Which files have the most copied code? \{#files-by-duplicated-tokens\}
+
+```bash
+codemap query --recipe files-by-duplicated-tokens
+```
+
+```json
+{ "file_path": "src/bench/clone-block-a.ts", "duplicated_tokens": 55,
+ "total_tokens": 90, "clone_count": 1, "group_count": 1,
+ "shared_with_files": 1 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `min_tokens` | Minimum repeated run length in code tokens (default 40; structure markers do not count, and the index never stores anything shorter than its configured clones.minTokens) |
+| `path_prefix` | Optional file_path prefix filter (default ""; a literal prefix, not a LIKE pattern; every column except total_tokens is counted within it) |
+| `row_limit` | Maximum files to return (default 20) |
+| `include_tests` | Include copies in test files (test suites, *.test.* / *.test-d.* / *.spec.* / *.e2e.*, and test, tests, __tests__ or __mocks__ folders) Default: `false`. |
+
+Needs `{ "clones": { "enabled": true } }` in the [settings](/reference/config). [All about `files-by-duplicated-tokens`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/files-by-duplicated-tokens.md)
+
+## Errors, waiting, logging and settings
+
+### Which `catch` blocks do nothing with the error? \{#find-swallowed-errors\}
+
+```bash
+codemap query --recipe find-swallowed-errors
+```
+
+```json
+{ "file_path": "src/lib/cache.ts", "try_line_start": 20, "try_line_end": 22,
+ "catch_param": "err", "catch_is_empty": 0, "catch_logs_only": 1,
+ "catch_rethrows": 0 }
+```
+
+[All about `find-swallowed-errors`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-swallowed-errors.md)
+
+### Where does a loop wait each time? \{#find-await-in-loop\}
+
+```bash
+codemap query --recipe find-await-in-loop
+```
+
+```json
+{ "file_path": "src/consumer.ts", "caller_scope": "prefetch.$anon_2",
+ "awaited_expression": "await import(\"./lib/cache\")",
+ "awaited_callee_name": null, "line_start": 17, "in_loop": 1, "in_try": 0 }
+```
+
+[All about `find-await-in-loop`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-await-in-loop.md)
+
+### Where is `console` called? \{#find-console-calls\}
+
+```bash
+codemap query --recipe find-console-calls
+```
+
+```json
+{ "file_path": "src/consumer.ts", "line_start": 38, "column_start": 2,
+ "method": "debug" }
+```
+
+[All about `find-console-calls`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-console-calls.md)
+
+### Which environment variables does the code read? \{#env-var-audit\}
+
+```bash
+codemap query --recipe env-var-audit
+```
+
+```json
+{ "env_var": "CODEMAP_FIXTURE_API_KEY", "uses": 1, "files": 1 }
+```
+
+[All about `env-var-audit`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/env-var-audit.md)
+
+## Change code
+
+The rows of these recipes are edits, and so are those of [`unused-imports`](#unused-imports). `codemap query` only shows them. `codemap apply <recipe>` writes them: [Apply edits from rows](/reference/apply).
+
+### Rename a function, class, type or constant \{#rename-preview\}
+
+```bash
+codemap query --recipe rename-preview --params old=usePermissions,new=useAccess,kind=function
+```
+
+```json
+{ "file_path": "src/components/shop/ProductCard.tsx", "line_start": 1,
+ "line_end": 1, "before_pattern": "usePermissions",
+ "after_pattern": "useAccess", "location_kind": "import_specifier",
+ "chain_depth": 0, "column_start": 9 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `old` | Required. The symbol name being renamed. |
+| `new` | Required. The new symbol name. |
+| `kind` | Optional symbols.kind filter. |
+| `in_file` | Optional file_path prefix that narrows OUTPUT rows. Definition rows are kept when the defining file is under the prefix; import rows are kept when the importing file is under the prefix. The target symbol may live outside the prefix. |
+| `include_tests` | Include test / spec files in the preview. Default: `true`. |
+| `include_re_exports` | When false, omit single-hop re_export_chains rows from the preview. Default: `true`. |
+| `define_in` | When set, anchor `target_symbols` to the definition file (exact `symbols.file_path`). `call_rows` require binding resolution to that symbol — homonym-safe. Distinct from `in_file` (output row prefix only). |
+| `define_line` | With `define_in`, the line of the name in the definition that is meant, when the file has several. |
+
+To write the edits: `codemap apply rename-preview --params old=usePermissions,new=useAccess,kind=function --yes`
+
+`codemap rename <old> <new>` is shorter. [Rename](/guides/rename) [All about `rename-preview`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/rename-preview.md)
+
+### Replace a deprecated name with another one \{#migrate-deprecated\}
+
+```bash
+codemap query --recipe migrate-deprecated --params symbol=now,replacement=Date.now
+```
+
+```json
+{ "file_path": "src/components/shop/ProductCard.tsx", "line_start": 12,
+ "line_end": 12, "before_pattern": "now", "after_pattern": "Date.now",
+ "location_kind": "call_site", "chain_depth": 0, "column_start": 29 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `symbol` | Required. Name of the deprecated symbol. |
+| `replacement` | Required. New name (`clock`) or path (`Date.now`). |
+| `in_file` | Optional file_path prefix filter on output rows. |
+| `require_deprecated` | When true (default), the symbol must have @deprecated in its doc comment. |
+
+To write the edits: `codemap apply migrate-deprecated --params symbol=now,replacement=Date.now --yes --force`
+
+[All about `migrate-deprecated`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/migrate-deprecated.md)
+
+### Import from another file or package \{#migrate-import-source\}
+
+```bash
+codemap query --recipe migrate-import-source --params 'old_source=~/api/client,new_source=~/api/client-v2'
+```
+
+```json
+{ "file_path": "src/components/shop/ApiBridge.tsx", "line_start": 1,
+ "line_end": 1, "before_pattern": "~/api/client",
+ "after_pattern": "~/api/client-v2", "location_kind": "import_source",
+ "chain_depth": 0, "column_start": 30 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `old_source` | Required. Import source path to replace (exact match). |
+| `new_source` | Required. Replacement import source path. |
+| `in_file` | Optional file_path prefix filter. |
+
+To write the edits: `codemap apply migrate-import-source --params 'old_source=~/api/client,new_source=~/api/client-v2' --yes`
+
+[All about `migrate-import-source`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/migrate-import-source.md)
+
+### Rename a prop of a component \{#migrate-jsx-prop\}
+
+```bash
+codemap query --recipe migrate-jsx-prop --params old_name=data-id,new_name=data-testid,in_file=src/components/shop/ProductCard
+```
+
+```json
+{ "file_path": "src/components/shop/ProductCard.tsx", "line_start": 16,
+ "line_end": 16, "before_pattern": "data-id",
+ "after_pattern": "data-testid", "location_kind": "jsx_attribute",
+ "chain_depth": 0, "column_start": 15 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `old_name` | Required. JSX attribute name to replace (e.g. `data-id`). |
+| `new_name` | Required. New attribute name. |
+| `in_file` | Optional file_path prefix filter. |
+| `component_name` | Optional filter on the tag name as written (`article`, `Sidebar.Tab`). |
+
+To write the edits: `codemap apply migrate-jsx-prop --params old_name=data-id,new_name=data-testid,in_file=src/components/shop/ProductCard --yes --force`
+
+[All about `migrate-jsx-prop`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/migrate-jsx-prop.md)
+
+## The index itself
+
+### How much is in the index, and how much is unknown? \{#index-summary\}
+
+```bash
+codemap query --recipe index-summary
+```
+
+```json
+{ "files": 71, "symbols": 187, "imports": 36, "components": 6,
+ "dependencies": 42, "calls": 106, "calls_with_target": 39,
+ "calls_unresolved": 51 }
+```
+
+[All about `index-summary`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/index-summary.md)
+
+{/* end */}

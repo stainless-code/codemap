@@ -1,0 +1,51 @@
+---
+title: What Codemap is
+description: Codemap indexes your code and answers who uses a function, what a change can affect and which tests to run. What it is for, and what it doesn't do.
+search:
+  boost: 3
+  keywords: ["why", "about", "what is codemap", "price", "licence"]
+---
+
+You want to change `mutateElement` in [excalidraw](https://github.com/excalidraw/excalidraw). A text search finds the name on 269 lines. Some are calls, others are imports and comments, and four different things have this name. Which lines matter for your change?
+
+Codemap reads the structure of your code and follows the imports:
+
+```bash
+codemap impact mutateElement --in packages/element/src/mutateElement.ts --direction up --depth 1
+```
+
+`--in` names the file with the `mutateElement` you mean. Codemap lists its 27 callers, each with its file.
+
+## What people ask it
+
+| Question | Command |
+| --- | --- |
+| Who uses this, and what breaks if I change it? | [`codemap impact <name>`](/guides/who-uses-this) |
+| Which tests do I run for my change? | [`codemap affected --changed-since main`](/guides/tests-to-run) |
+| What did this branch change, and who uses that? | [`codemap changes --base main`](/guides/changes) |
+| Which exports does nobody import? | [`codemap query --recipe unimported-exports`](/guides/unused-code) |
+| Which function shows this error message? | [`codemap search 'Failed to fetch'`](/guides/search) |
+
+You can ask in the terminal. Your [coding agent](/agents) can ask the same questions, and a [check on pull requests](/guides/gates) can fail on the answers. If your question isn't in the list, you can write it [in SQL](/concepts/schema-overview).
+
+## Which languages it reads
+
+**Today:** TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads the imports. `codemap search` finds a text in every file that Git doesn't ignore, whatever the language. [The details, file type by file type](/start/languages-and-limits).
+
+## How it works
+
+Your first question reads the project once and saves what it found in one file, `.codemap/index.db`. For excalidraw, which has about 1,000 files, that took 3 seconds on an Apple M4 Max. When you edit something, your next question updates that file first. You [don't have to run anything](/concepts/index-lifecycle) in between.
+
+## What it doesn't do
+
+**It doesn't judge.** Codemap says that a function has 760 lines. It doesn't say that this is too long. You set the limits, because you know what the function is for. [Why we do it this way](/concepts/tenets).
+
+**It doesn't work out types,** so it can miss a caller. When it knows that one may be missing, it says so and lists the places to look at.
+
+**It changes your code only when you ask,** for example to [rename a function](/guides/rename).
+
+## What it costs
+
+Nothing. Codemap is open source under the MIT licence, also for use at work. You need no account, and [your code stays on your machine](/start/your-code).
+
+Next: [install it and ask your first question](/start/quickstart).

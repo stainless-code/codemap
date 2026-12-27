@@ -2,8 +2,7 @@
 /**
  * `blume validate` wrapper: drop BLUME_BROKEN_LINK on github-releases changelog
  * pages. Older release notes link to maintainer `docs/` paths that are not (and
- * must not be) mirrored as site pages — curated `/reference/roadmap` is the
- * public surface.
+ * must not be) mirrored as site pages.
  *
  * Forwards all CLI args to `blume validate --json` (adds `--json` if missing).
  * Exit 1 when any non-filtered error remains; `--strict` still elevates warnings.

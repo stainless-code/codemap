@@ -41,7 +41,7 @@ function parseArgs(argv: string[]): Options {
       console.log(
         `Usage: bun apps/docs/scripts/rewrite-api-links.ts [dir] [--clean]\n\n` +
           `  dir      Generated API markdown directory (default: ${DEFAULT_DIR})\n` +
-          `  --clean  Delete generated .mdx/.md files (keeps meta.ts + hand-authored index.mdx), then exit`,
+          `  --clean  Delete generated .mdx/.md files (keeps the hand-authored index.mdx), then exit`,
       );
       process.exit(0);
     }

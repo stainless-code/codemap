@@ -1,0 +1,94 @@
+---
+title: "Codemap and other tools: knip, rg, CodeGraph, Serena"
+description: When to take Codemap, when knip, fallow, Serena or another code tool fits better, and what each one reads, changes and sends out.
+mode: center
+seo:
+  title: Compare with knip, rg, CodeGraph and Serena
+sidebar:
+  label: Compare
+search:
+  boost: 2
+  keywords: ["alternatives", "comparison", "vs", "knip", "fallow", "serena", "codegraph", "ripgrep"]
+---
+
+**Use Codemap** when you want to ask your own questions about the structure of your code. Today it reads TypeScript, JavaScript and CSS. [Who imports this file?](/reference/cli) [Which tests does this change reach?](/guides/tests-to-run) [Which functions got longer?](/guides/changes) You ask with [SQL, recipes](/recipes) or commands. Codemap answers with facts that anyone can reproduce, and you or your agent decide what they mean.
+
+**Use something else** for one of these jobs:
+
+- **Clean up unused code.** [knip](https://github.com/webpro-nl/knip) and [fallow](https://github.com/fallow-rs/fallow) find unused files, exports and dependencies. Both can remove exports and dependencies for you, and knip also deletes files if you allow it. Codemap lists exports and packages that nothing imports. It has no recipe for unused files, and it deletes none of what it lists.
+- **Work in many languages, or search by meaning.** [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp) and [Auryn](https://github.com/FalkorDB/Auryn), which was called code-graph before, read Python, Go, Java and more. Both compute embeddings on your machine and can show the graph in your browser. Codemap has no embeddings, and draws only small Mermaid charts.
+- **Hand an agent the code in one call.** [codegraph](https://github.com/colbymchenry/codegraph) returns the source of the symbols an agent names, and how they call each other. [codedb](https://github.com/justrach/codedb) starts from a task in plain words.
+- **Follow types, or rename a method.** [Serena](https://github.com/oraios/serena) gives agents a language server. Codemap doesn't work out types, and [`codemap rename`](/guides/rename) refuses class members.
+
+You can use several of them side by side. Codemap also [finds text](/guides/search) and names the function around a hit if it knows one. For text over several lines, or help in your editor, see [Languages and limits](/start/languages-and-limits#when-another-tool-is-better).
+
+## What differs
+
+| Tool | Reads | You ask with | Changes your code | In CI | Sends out by default |
+| --- | --- | --- | --- | --- | --- |
+| **Codemap** | TypeScript, JavaScript, CSS, and imports in Vue, Svelte, Astro, MDX | SQL, recipes, commands | Renames, and edits you give it | [Your own gates](/guides/gates), SARIF, pull request comment, [affected tests](/guides/tests-to-run) | Nothing |
+| **knip** | TypeScript, JavaScript, and imports in Vue, Svelte, Astro, MDX | One command | Removes unused code | Can fail on findings, SARIF | Nothing |
+| **fallow** | TypeScript, JavaScript, CSS, Vue, Svelte, Astro, MDX | Commands, fixed agent tools | Removes unused code | Can fail on findings, SARIF, pull request comment, affected tests | Nothing |
+| **codebase-memory-mcp** | 165 languages and formats | A read-only subset of Cypher, fixed agent tools | No | Affected tests for C and C++, experimental | Nothing |
+| **Auryn** | 18 languages, SQL databases | Cypher (read-only), fixed agent tools | No | Affected tests, from recorded coverage | Nothing |
+| **codegraph** | More than 20 languages | One agent tool, commands | No | Affected tests, fails on import cycles | Usage statistics |
+| **codedb** | More than 20 languages, some without details | Fixed agent tools, commands | No | Nothing we found | Your task text, and code snippets until you build its local index. Usage statistics |
+| **Serena** | More than 40 languages | Fixed agent tools | Renames and edits symbols | Nothing we found | Usage statistics |
+
+"Fixed agent tools" means that an agent picks from a list of questions and can't write its own query. The last column leaves out downloads and updates. You can turn off everything it lists, and codedb says it doesn't store what it receives. An agent also sends the answers it gets to its model provider, whichever tool you take.
+
+## When an answer isn't complete
+
+Codemap doesn't see every call. When it knows that callers may be missing, `codemap impact` says so and lists the places to read. It can miss a call through a computed name, such as `api[name]()`. `codemap affected --json --with-summary` says when it stopped early or couldn't follow an import. codebase-memory-mcp, codegraph and fallow have warnings of this kind too.
+
+## What we measured
+
+### Finding a text
+
+We asked 20 questions on [excalidraw](https://github.com/excalidraw/excalidraw) and [nest](https://github.com/nestjs/nest), such as "where does this error come from?", on 27 December 2026. The table counts the 19 texts with fewer than 10,000 hits.
+
+| Tool | Right places printed, of 425 | Wrong | Characters | Median time | Names the function |
+| --- | --- | --- | --- | --- | --- |
+| `codemap search` | 273, and counts all 425 | 0 | 31,860 | 157 ms | yes |
+| `codemap search --limit -1` | 425 | 0 | 46,451 | 156 ms | yes |
+| `git grep --untracked` | 425 | 0 | 37,408 | 36 ms | no |
+| `rg` | 420 | 0 | 37,223 | 22 ms | no |
+| `rg --hidden -g '!.git'` | 425 | 0 | 37,627 | 22 ms | no |
+| Serena `search_for_pattern` | 425 | 0 | 42,617 | 601 ms | no |
+
+`rg` is about seven times faster. If you only need the lines, use it. Codemap prints a choice of many hits, always with the full number, and names the function around a hit if it knows one. `rg` leaves out hidden files unless you ask for them. Serena's time is without the start of its server.
+
+This was Codemap built from source after 0.15.0, Git 2.54.0, ripgrep 16.0.0 and Serena 2.1.0 on an Apple M1. To repeat it, run this in a clone of Codemap, with `rg` and `uvx` installed:
+
+```bash
+bun install && bun run build
+bun scripts/search-questions.ts --repositories /tmp/search-questions
+```
+
+### Agents at work
+
+Claude Sonnet 5.6 solved ten tasks on excalidraw, nest and [vite](https://github.com/vitejs/vite), each three times per set-up. One was "which function throws this error, who calls it, and which tests check the text?" Every set-up had the normal tools too.
+
+| | With Codemap and `search` | Only the normal tools | With CodeGraph 1.6.7 |
+| --- | --- | --- | --- |
+| Right answers, of 30 | 30 | 30 | 30 |
+| Characters read, median | 9,029 | 13,327 | 29,378 |
+| Characters read, all | 370,310 | 450,970 | 919,969 |
+| Tool calls, median | 5 | 5 | 4 |
+| Seconds, median | 11 | 12 | 12 |
+| Cost, all | $1.76 | $1.74 | $2.33 |
+
+Codemap and the normal tools came out even. The tasks were easy enough that everybody got them right. CodeGraph sends whole functions with the question, so its agents read more. It is made for questions about how code works, and these tasks were not of that kind. [The tasks, answers and rules](https://github.com/stainless-code/codemap/blob/main/scripts/agent-eval/search-trial.md) are in our repository.
+
+## How we chose
+
+Each tool is here because it does one of the four jobs above, reads TypeScript, and had a release in the three months before we checked. We stopped at two for each job, to keep the table short. [GitNexus](https://github.com/abhigyanpatwari/GitNexus), [Codanna](https://github.com/bartolli/codanna), [code-review-graph](https://github.com/tirth8205/code-review-graph) and others do similar work.
+
+We make Codemap, so check us. On 27 December 2026 we read the source code of each tool in one version: knip 6.58.0, fallow 4.0.1, codebase-memory-mcp 0.13.0, Auryn 1.11.0, codegraph 1.6.7, codedb 0.2.5868 and Serena 2.1.0, next to Codemap 0.16.0. We ran only the tools in [What we measured](#what-we-measured). The first table says what each tool is built to do, not how well it does it. If a cell is wrong, [open an issue](https://github.com/stainless-code/codemap/issues).
+
+## Same name, different product
+
+- [AZidan/codemap](https://github.com/AZidan/codemap) is a Python tool that finds the line range of a symbol, so that an agent reads less of a file.
+- [JordanCoin/codemap](https://github.com/JordanCoin/codemap) is a Go tool that shows agents the files of a project and what depends on them. Its Homebrew formula is also called `codemap`.
+
+This one is `@stainless-code/codemap` on npm and `stainless-code/tap/codemap` on Homebrew.

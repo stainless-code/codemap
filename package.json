@@ -1,7 +1,7 @@
 {
   "name": "@stainless-code/codemap",
   "version": "0.16.0",
-  "description": "Local codebase intelligence for AI agents — a SQLite index of symbols, imports, and calls. SQL and recipes instead of scanning the tree.",
+  "description": "Codemap indexes your code and answers who uses a function, what a change can affect and which tests to run. For developers and coding agents. Free, MIT.",
   "keywords": [
     "agents",
     "ai",
@@ -62,7 +62,9 @@
     "docs:audit": "bun run --filter '@stainless-code/codemap-docs' audit",
     "docs:build": "bun run --filter '@stainless-code/codemap-docs' build",
     "docs:check": "bun run --filter '@stainless-code/codemap-docs' check",
+    "docs:content": "bun run --filter '@stainless-code/codemap-docs' content",
     "docs:dev": "bun run --filter '@stainless-code/codemap-docs' dev",
+    "docs:generate": "bun apps/docs/scripts/generate.ts",
     "docs:preview": "bun run --filter '@stainless-code/codemap-docs' preview",
     "docs:validate": "bun run --filter '@stainless-code/codemap-docs' validate",
     "fix": "bun run lint:fix && bun run format",

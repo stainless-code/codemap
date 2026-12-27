@@ -1,16 +1,34 @@
 import { defineConfig } from "blume";
 import { orama } from "blume/search";
-import { filesystem, githubReleases } from "blume/sources";
+import { custom, filesystem } from "blume/sources";
 
 import { CURATED_POPULAR } from "./components/curated-popular";
+import { header, sidebar } from "./navigation";
+import { redirects } from "./redirects";
+import { changelogSource } from "./sources/changelog";
 
 const title = "Codemap";
-/** Custom `.astro` pages have no frontmatter — name OG cards (else humanized segment). */
-const homeTitle = `${title} — Query your codebase.`;
-const notFoundTitle = "Page not found";
-/** Capacity pitch — do not lead with the brand one-liner (docs-voice). */
 const description =
-  "Local codebase intelligence for AI agents — a SQLite index of symbols, imports, and calls. SQL and recipes instead of scanning the tree.";
+  "Codemap indexes your code and answers who uses a function, what a change can affect and which tests to run. For developers and coding agents. Free, MIT.";
+const site = "https://stainless-code.com";
+const repository = "https://github.com/stainless-code/codemap";
+
+/** What an agent needs before it reads a page. `llms.txt` shows it above the list of pages. */
+const forAgents = `Use Codemap when you need to know who calls or imports something, what a change reaches, which tests cover it, or which exports nothing uses. For the lines that contain a text, your own search is as good.
+
+Today it reads TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads only the imports. \`codemap search\` finds a text in every file that Git doesn't ignore.
+
+Without an install, run \`npx @stainless-code/codemap\` in place of \`codemap\`. The npm package \`codemap\` is another project.
+
+- \`codemap impact <name> --direction up --depth 1\`: the functions that call it
+- \`codemap affected --changed-since main\`: the test files that the branch can affect
+- \`codemap changes --base main\`: what the branch changed, and who uses that
+- \`codemap query --recipe unimported-exports\`: exports that nothing imports
+- \`codemap agents install --detect --mcp\`: a skill and the MCP server for the coding agents of a project
+
+On the home page, ${site}/codemap/, you can see these answers for a real project, excalidraw.
+
+The release notes are not in this file. They are at ${site}/codemap/changelog, and most commands in the notes before 0.12 are gone.`;
 
 export default defineConfig({
   title,
@@ -21,10 +39,10 @@ export default defineConfig({
   footer: {
     links: [
       { label: "Changelog", href: "/changelog" },
-      { label: "Website", href: "https://stainless-code.com" },
+      { label: "Website", href: site },
     ],
     socials: {
-      github: "https://github.com/stainless-code/codemap",
+      github: repository,
     },
   },
 
@@ -37,46 +55,43 @@ export default defineConfig({
 
   lastModified: "git",
 
+  redirects: redirects.map((redirect) => ({ ...redirect, status: 301 })),
+
   content: {
     sources: [
       filesystem({ root: "content" }),
-      githubReleases({
-        prefix: "changelog",
-        owner: "stainless-code",
-        repo: "codemap",
-        limit: 100,
-      }),
+      custom(
+        changelogSource({
+          name: "changelog",
+          prefix: "changelog",
+          owner: "stainless-code",
+          repo: "codemap",
+          site,
+        }),
+      ),
     ],
+  },
+
+  changelog: {
+    description:
+      "Every Codemap release, newest first: what is new, what works in another way now, and what to look at before you update.",
   },
 
   navigation: {
-    tabs: [
-      { label: "Guides", path: "/guides" },
-      { label: "Recipes", path: "/recipes" },
-      { label: "Concepts", path: "/concepts" },
-      { label: "Reference", path: "/reference" },
-    ],
-    featured: [
-      { label: "Changelog", href: "/changelog", icon: "sparkles" },
-      {
-        label: "GitHub",
-        href: "https://github.com/stainless-code/codemap",
-        icon: "github",
-      },
-    ],
-    sidebar: { display: "flat" },
+    tabs: header,
+    sidebar: { display: "flat", items: sidebar },
   },
 
-  // Accent + zinc backgrounds; full token map in theme.css.
+  // The full list of colors is in theme.css.
   theme: {
-    accent: { light: "#1d4ed8", dark: "#60a5fa" },
-    background: { light: "#fafafa", dark: "#18181b" },
-    radius: "sm",
+    accent: { light: "#2a55d6", dark: "#7397fa" },
+    background: { light: "#ededea", dark: "#111110" },
+    radius: "md",
     mode: "system",
     fonts: {
-      display: "inter-tight",
-      body: "inter",
-      mono: "geist-mono",
+      display: { name: "Inter Tight", weights: ["400..900"] },
+      body: { name: "Inter Tight", weights: ["400..900"] },
+      mono: "jetbrains-mono",
     },
   },
   search: {
@@ -92,7 +107,10 @@ export default defineConfig({
     externalLinks: true,
     code: {
       icons: true,
-      theme: { light: "github-light", dark: "github-dark" },
+      theme: {
+        light: "github-light-high-contrast",
+        dark: "github-dark-default",
+      },
     },
   },
 
@@ -101,23 +119,43 @@ export default defineConfig({
   export: { epub: true, pdf: true },
 
   agents: {
-    llmsTxt: true,
+    llmsTxt: { details: forAgents },
     agentReadability: true,
   },
 
   seo: {
     og: {
       enabled: true,
-      titles: { "/": homeTitle, "/404": notFoundTitle },
+      fonts: [
+        { name: "Inter Tight", weight: [400, 600] },
+        { name: "JetBrains Mono", weight: 400 },
+      ],
+      palette: {
+        accent: "#3b6cf6",
+        background: "#0b0b0a",
+        border: "#333331",
+        foreground: "#ededea",
+        muted: "#a3a39e",
+      },
+      titles: { "/404": "Page not found" },
     },
     rss: { enabled: true, types: ["changelog"] },
     sitemap: true,
     robots: true,
     structuredData: true,
+    software: {
+      license: "https://opensource.org/license/mit",
+      operatingSystem: "macOS, Linux, Windows",
+      price: 0,
+      sameAs: [
+        repository,
+        "https://www.npmjs.com/package/@stainless-code/codemap",
+      ],
+    },
   },
 
   deployment: {
-    site: "https://stainless-code.com",
+    site,
     base: "/codemap",
   },
 });

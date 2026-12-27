@@ -1,0 +1,104 @@
+---
+title: Set up Codemap for Claude Code, Cursor and other agents
+description: One command gives Claude Code, Cursor, Codex, Copilot or Gemini a small skill and the MCP server. What it writes, and how to take it out again.
+mode: center
+seo:
+  title: Set up for Claude Code, Cursor and other agents
+sidebar:
+  label: Agents
+search:
+  boost: 3
+  keywords: ["mcp", "claude code", "cursor", "codex", "copilot", "gemini", "skill", "agents"]
+---
+
+Your agent changes a function and has to know who calls it. With Codemap it asks once and gets the list, with the file of each caller and a warning when one may be missing.
+
+## Set it up
+
+[Install Codemap](/start/quickstart#install) first, or write `npx @stainless-code/codemap` in place of `codemap`. Then run the line for your agent in the folder of your project:
+
+```bash
+codemap agents install --agent claude-code --mcp
+codemap agents install --agent cursor --mcp
+codemap agents install --agent copilot --mcp
+codemap agents install --agent gemini --mcp
+codemap agents install --agent codex --mcp
+```
+
+For Codex, the command only shows the MCP entry. Copy it into `.codex/config.toml` yourself.
+
+For several agents, write `--agent claude-code,cursor`. With `--detect` instead of `--agent`, Codemap sets up the agents that already have files in your project. If it finds none, it writes only the skill, without an MCP entry, and says so. Then name your agent.
+
+Start your agent again and ask it something, for example "Who calls `yourFunction`, and which tests cover it?"
+
+## What it writes
+
+| Agent | Skill | MCP entry |
+| --- | --- | --- |
+| Claude Code | `.claude/skills` | `.mcp.json` |
+| Cursor | `.agents/skills` | `.cursor/mcp.json` |
+| GitHub Copilot | `.agents/skills` | `.mcp.json` |
+| Gemini CLI | `.agents/skills` | `.gemini/settings.json` |
+| Codex | `.agents/skills` | `.codex/config.toml`, which you change yourself |
+
+**The skill** is a small text file. It tells the agent when Codemap helps, and to run `codemap skill` for the rest. That text comes from the version you have, so an update of Codemap updates it too.
+
+**The MCP entry** starts `codemap mcp`, a server on your machine that gives the agent Codemap's commands as tools. It starts the Codemap of your project if there is one. [How it finds the right one](/reference/mcp#which-codemap-the-entry-starts).
+
+The skill alone is enough for an agent that can run commands. Leave out `--mcp` then. An agent that can't use a terminal needs the MCP server.
+
+Commit these files, and your whole team has the same setup.
+
+## Another agent
+
+OpenCode, Zed, goose, Qwen Code and Devin Desktop read `.agents/skills` as well. For them, this is enough:
+
+```bash
+codemap agents install
+```
+
+Claude Code doesn't read that folder. It needs `--agent claude-code` or `--detect`.
+
+- **An agent with another skills folder:** name the folder, for example `--dir .my-agent/skills`.
+- **An agent that reads only `AGENTS.md`:** use `--agent agents-md`. It adds one line to that file.
+- **All your projects at once:** use the skills folder of your user account, for example `--dir ~/.claude/skills`.
+- **A program that speaks HTTP and not MCP:** start [`codemap serve`](/reference/mcp#over-http).
+
+## What your agent can ask
+
+| Your agent wants to | MCP tool | Command |
+| --- | --- | --- |
+| Know who uses something | `impact` | `codemap impact <name> --direction up --depth 1` |
+| Find where it is, and see its code | `show` | `codemap show <name> --source` |
+| Choose the tests for a change | `affected` | `codemap affected --changed-since main` |
+| Review a branch | `changes` | `codemap changes --base main` |
+| Find an error message and its function | `search` | `codemap search 'Failed to fetch'` |
+| Ask anything else | `query`, `query_recipe` | `codemap query "<SQL>"` |
+
+There are 19 tools in all. [The whole list](/reference/mcp#tools).
+
+Agents also find their way without Codemap. In [our trial with ten tasks](/compare#agents-at-work), agents with it and agents without it did equally well.
+
+## Check it, or take it out
+
+```bash
+codemap agents status      # is everything there and up to date?
+codemap agents uninstall   # take it all out again
+```
+
+Codemap changes only what it wrote. If you edited one of its files, the file stays and `uninstall` tells you its name. In a file with other content, such as `.mcp.json`, only Codemap's part goes.
+
+Next to the skill there is a file `.codemap-managed`. It notes what Codemap wrote. Commit it together with the skill.
+
+In scripts and CI, nothing asks a question. `status` ends with exit code 1 when something is missing, changed or out of date.
+
+## If you used `codemap agents init`
+
+That command is gone. Run this once in each project where you used it:
+
+```bash
+codemap agents uninstall   # also removes what agents init wrote in 0.12 to 0.15
+codemap agents install --detect --mcp
+```
+
+What you changed yourself stays, and `uninstall` names it.
