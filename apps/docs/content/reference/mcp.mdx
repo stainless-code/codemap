@@ -43,12 +43,14 @@ More when it is needed:
 | `ingest_coverage`   | Load Istanbul / LCOV / V8 coverage                                   |
 | `apply`             | Apply a recipe’s diff rows (`yes: true` for writes)                  |
 | `apply_rows`        | Apply pre-built rows                                                 |
+| `search`            | Lines with a text in any file, and the function around each ([guide](/guides/search#over-mcp-and-http)) |
 
 ## Goal → tool (summary)
 
 | Goal                         | Tool                         | Recipe twin (when applicable)        |
 | ---------------------------- | ---------------------------- | ------------------------------------ |
 | Exact symbol                 | `show` / `snippet`           | — |
+| Text in any file             | `search`                     | —                                    |
 | Ad-hoc SQL                   | `query` / `query_batch`      | —                                    |
 | Named pattern                | `query_recipe`               | any catalog id                       |
 | Blast radius                 | `impact`                     | `fan-in` (file hubs)                 |

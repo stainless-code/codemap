@@ -20,6 +20,7 @@ import { pathRealpathEscapesProjectRoot } from "../path-containment";
 import { toProjectPath } from "../repo-paths";
 import { includeMatcher } from "./git-tree";
 import { listGitFiles } from "./index-engine";
+import { STATE_GENERATED_FILES } from "./state-dir";
 
 export type SearchSection = "code" | "tests" | "other";
 
@@ -52,11 +53,24 @@ export function listSearchFiles(
   inPath: string | undefined,
 ): string[] {
   const { root } = config;
-  const files = [...(listGitFiles(root) ?? listFolder(config, ""))].sort();
+  const files = (listProjectFiles(config) ?? listFolder(config, "")).sort();
   if (inPath === undefined) return files;
   const wanted = keepFilesIn(root, files, toProjectPath(root, inPath));
   if (wanted.length === 0) throw new Error(`No files in "${inPath}".`);
   return wanted;
+}
+
+function listProjectFiles({
+  root,
+  stateDir,
+}: ResolvedCodemapConfig): string[] | undefined {
+  const files = listGitFiles(root);
+  if (files === undefined) return undefined;
+  const folder = toProjectPath(root, stateDir);
+  const generated = STATE_GENERATED_FILES.map((name) => `${folder}/${name}`);
+  return [...files].filter(
+    (path) => !generated.some((name) => path.startsWith(name)),
+  );
 }
 
 function listFolder(config: ResolvedCodemapConfig, folder: string): string[] {

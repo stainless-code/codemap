@@ -77,6 +77,7 @@ import {
   handleQueryBatch,
   answerPreparedRecipe,
   handleSaveBaseline,
+  handleSearch,
   handleShow,
   handleSnippet,
   impactArgsSchema,
@@ -88,6 +89,7 @@ import {
   queryBatchArgsSchema,
   queryRecipeArgsSchema,
   saveBaselineArgsSchema,
+  searchArgsSchema,
   showArgsSchema,
   snippetArgsSchema,
 } from "./tool-handlers";
@@ -631,6 +633,14 @@ async function dispatchTool(
       result = await withAnyIndex("ingest_coverage", () =>
         handleIngestCoverage(r.value, opts.root),
       );
+      break;
+    }
+    case "search": {
+      const r = validate(searchArgsSchema, args, "search");
+      if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
+      const call = new AbortController();
+      res.once("close", () => call.abort());
+      result = await handleSearch(r.value, call.signal);
       break;
     }
     default: {

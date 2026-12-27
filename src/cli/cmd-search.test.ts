@@ -78,7 +78,7 @@ describe("options", () => {
   });
 
   test.each([
-    [[], "what to search for? For example: codemap search 'Cannot read'."],
+    [[], "what to search for? For example 'Cannot read'."],
     [
       ["--foo"],
       "unknown option \"--foo\". To search for it: codemap search -- '--foo'. All options: codemap search --help.",

@@ -6,7 +6,10 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 
 const CLI = join(import.meta.dir, "../index.ts");
 
-export type Ask = (tool: string, args: object) => Promise<string>;
+export interface Ask {
+  (tool: string, args: object, signal?: AbortSignal): Promise<string>;
+  pid: number;
+}
 
 export function serverClients(): Record<
   "startMcp" | "startHttp",
@@ -19,18 +22,22 @@ export function serverClients(): Record<
 
   async function startMcp(root: string): Promise<Ask> {
     const client = new Client({ name: "test", version: "0" });
-    await client.connect(
-      new StdioClientTransport({
-        command: process.execPath,
-        args: [CLI, "--root", root, "mcp"],
-        stderr: "ignore",
-      }),
-    );
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [CLI, "--root", root, "mcp"],
+      stderr: "ignore",
+    });
+    await client.connect(transport);
     stops.push(() => client.close());
-    return async (name, args) => {
-      const reply = await client.callTool({ name, arguments: { ...args } });
+    const ask = async (name: string, args: object, signal?: AbortSignal) => {
+      const reply = await client.callTool(
+        { name, arguments: { ...args } },
+        undefined,
+        { signal },
+      );
       return (reply.content as { text: string }[])[0]!.text;
     };
+    return Object.assign(ask, { pid: transport.pid! });
   }
 
   async function startHttp(root: string): Promise<Ask> {
@@ -52,14 +59,16 @@ export function serverClients(): Record<
         () => false,
       );
     while (server.exitCode === null && !(await isUp())) await Bun.sleep(50);
-    return async (name, args) => {
+    const ask = async (name: string, args: object, signal?: AbortSignal) => {
       const reply = await fetch(`${url}/tool/${name}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(args),
+        signal: signal ?? null,
       });
       return reply.text();
     };
+    return Object.assign(ask, { pid: server.pid });
   }
 
   return { startMcp, startHttp };

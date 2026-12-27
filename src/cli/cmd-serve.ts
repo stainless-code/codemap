@@ -182,6 +182,7 @@ wrapper):
   POST /tool/node
   POST /tool/apply
   POST /tool/apply_rows
+  POST /tool/search
   GET  /health                        Liveness probe (auth-exempt).
   GET  /tools                         Tool catalog.
   GET  /resources                     Resource catalog.

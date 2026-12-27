@@ -24,6 +24,7 @@ export const MCP_TOOL_NAMES = [
   "ingest_coverage",
   "decision_surface",
   "verify",
+  "search",
 ] as const;
 
 export type McpToolName = (typeof MCP_TOOL_NAMES)[number];

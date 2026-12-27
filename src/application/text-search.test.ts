@@ -56,6 +56,22 @@ describe("the files", () => {
     ]);
   });
 
+  test("don't include what Codemap generates, before Git ignores it", () => {
+    const root = project({
+      ".codemap/audit-cache/abc/a.ts": "// HIT",
+      ".codemap/errors.log": "HIT",
+      ".codemap/index.db-wal": "HIT\0",
+      ".codemap/recipes/hits.md": "HIT",
+      "a.ts": "// HIT",
+    });
+    const result = search(root);
+    expect(placesOf(result)).toEqual([
+      "a.ts:1:3",
+      ".codemap/recipes/hits.md:1:0",
+    ]);
+    expect(result.left_out.binary).toBe(0);
+  });
+
   test("without Git don't include installed packages", () => {
     const root = project(
       {
