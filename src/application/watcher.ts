@@ -656,12 +656,15 @@ function toRelativePosix(root: string, absPath: string): string {
 
 const MARKER_WAIT_MS = 250;
 const DISTRUST_MS = 10 * 60_000;
+const LATE_MARKERS_BEFORE_PAUSE = 3;
+const PAUSE_MS = 60_000;
 
 /**
  * External: the systems report changes in the order in which they were made.
  * Once the watcher reports a folder that was made just now, it has reported
  * every earlier change. Git doesn't list empty folders. An overloaded macOS
- * leaves out changes, in our test also about half of these folders.
+ * leaves out changes, in our test also about half of these folders. One whose
+ * `fseventsd` is stuck reports them seconds late.
  */
 function createMarkers(folder: string, checkWholeProject: () => void) {
   const prefix = `seen-${process.pid}-`;
@@ -669,6 +672,21 @@ function createMarkers(folder: string, checkWholeProject: () => void) {
   let made = 0;
   let lastSeen = 0;
   let lostOneAt: number | undefined;
+  let lateInARow = 0;
+  let lastLateAt = 0;
+
+  const isLate = () => lateInARow >= LATE_MARKERS_BEFORE_PAUSE;
+
+  const noteArrival = (inTime: boolean): boolean => {
+    if (inTime) {
+      if (isLate()) checkWholeProject();
+      lateInARow = 0;
+    } else {
+      lateInARow++;
+      lastLateAt = performance.now();
+    }
+    return inTime;
+  };
 
   const mayMissChanges = (): boolean => {
     if (lostOneAt === undefined) return false;
@@ -688,6 +706,7 @@ function createMarkers(folder: string, checkWholeProject: () => void) {
       arrivals.get(name)?.();
     },
     async isReported(): Promise<boolean> {
+      if (isLate() && performance.now() - lastLateAt < PAUSE_MS) return false;
       const name = `${prefix}${made + 1}`;
       const path = join(folder, name);
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -701,7 +720,9 @@ function createMarkers(folder: string, checkWholeProject: () => void) {
         mkdirSync(path);
         made++;
         rmdirSync(path);
-        return !mayMissChanges() && (await arrival) && !mayMissChanges();
+        return (
+          !mayMissChanges() && noteArrival(await arrival) && !mayMissChanges()
+        );
       } catch {
         return false;
       } finally {

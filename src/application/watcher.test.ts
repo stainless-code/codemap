@@ -670,6 +670,75 @@ describe("runWatchLoop — backend dispatch + path filter", () => {
     expect(batches).toEqual([[""]]);
   });
 
+  it("stops waiting for a minute once three markers in a row came late, then checks the whole project", async () => {
+    _resetWatchStateForTests();
+    const root = mkdtempSync(join(tmpdir(), "codemap-late-"));
+    mkdirSync(join(root, ".codemap"));
+    const batches: string[][] = [];
+    let see: (path: string) => void = () => {};
+    const handle = runWatchLoop({
+      root,
+      excludeDirNames: exclude,
+      debounceMs: 10_000,
+      backend: {
+        start: ({ onSeen }) => void (see = onSeen),
+        seesMarkers: () => true,
+        stop: async () => {},
+      },
+      onChange: (paths) => void batches.push([...paths]),
+    });
+    const report = (number: number) =>
+      see(join(root, ".codemap", `seen-${process.pid}-${number}`));
+    const ask = async (onTime?: number) => {
+      const start = Bun.nanoseconds();
+      const asked = catchUpWithDisk();
+      if (onTime !== undefined) report(onTime);
+      const isCurrent = await asked;
+      const waited = Bun.nanoseconds() - start > 200e6;
+      return { isCurrent, waited };
+    };
+    const onTime = { isCurrent: true, waited: false };
+    const late = { isCurrent: false, waited: true };
+    const paused = { isCurrent: false, waited: false };
+    const clock = spyOn(performance, "now");
+    const skipAhead = (ms: number) => {
+      const later = performance.now() + ms;
+      clock.mockImplementation(() => later);
+    };
+    try {
+      expect(await ask()).toEqual(late);
+      expect(await ask()).toEqual(late);
+      [1, 2].forEach(report);
+      expect(await ask(3)).toEqual(onTime);
+
+      for (const number of [4, 5, 6]) {
+        expect(await ask()).toEqual(late);
+        report(number);
+      }
+      expect(await ask()).toEqual(paused);
+      skipAhead(59_000);
+      expect(await ask()).toEqual(paused);
+
+      skipAhead(2_000);
+      expect(await ask()).toEqual(late);
+      report(7);
+      expect(await ask()).toEqual(paused);
+      expect(getWatchSyncState().pending_paths).toBe(0);
+
+      skipAhead(61_000);
+      expect(await ask(8)).toEqual(onTime);
+      expect(getWatchSyncState().pending_paths).toBe(1);
+      expect(await ask()).toEqual(late);
+      report(9);
+      expect(await ask(10)).toEqual(onTime);
+    } finally {
+      clock.mockRestore();
+      await handle.stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+    expect(batches).toEqual([[""]]);
+  });
+
   it.each([true, false])(
     "catchUpWithDisk gives up on a backend that reports no marker (sees them: %p)",
     async (seesMarkers) => {
