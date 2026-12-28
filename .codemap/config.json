@@ -1,0 +1,11 @@
+{
+  "gates": [
+    {
+      "name": "New import cycles",
+      "recipe": "circular-imports",
+      "scope": "introduced",
+      "max": 0,
+      "level": "error"
+    }
+  ]
+}

@@ -6,13 +6,14 @@ import { NEAREST_TSCONFIG } from "../constants";
 import type { ImportKind } from "../db";
 import { createDiskSpelling } from "../disk-spelling";
 import { discoverWorkspaceRoots } from "../group-by";
+import { importerKind } from "../import-paths";
 import {
   pathEscapesProjectRoot,
   pathTraversesSymlinkOutsideRoot,
   projectRelativePathFromResolved,
   projectRelativePathLexicalThenCanonical,
 } from "../path-containment";
-import { getRuntimeModuleResolver, importerKind } from "../resolver";
+import { getRuntimeModuleResolver } from "../resolver";
 import { getCodemapConfig, getTsconfigPath } from "../runtime";
 import { hasScriptParts } from "../script-parts";
 import type { CodemapDatabase } from "../sqlite-db";

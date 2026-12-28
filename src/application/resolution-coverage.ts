@@ -3,8 +3,8 @@ import { dirname, join } from "node:path";
 
 import type { CodemapDatabase, ImportRow } from "../db";
 import { getMeta, setMeta } from "../db";
+import { isDependencyPath, isStylesheet } from "../import-paths";
 import { createOwnPackages } from "../own-packages";
-import { isDependencyPath, isStylesheet } from "../resolver";
 import { getProjectRoot, getTsconfigPath } from "../runtime";
 import { createTsconfigReader } from "../tsconfig";
 

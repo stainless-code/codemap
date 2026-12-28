@@ -75,6 +75,7 @@ import { filterRowsByChangedFiles } from "../git-changed";
 import { gitSpawnEnv } from "../git-env";
 import { globPaths, globSync } from "../glob-sync";
 import { hashContent } from "../hash";
+import { isDependencyPath, isStylesheet } from "../import-paths";
 import type { ImportTarget } from "../import-places";
 import { PackageLoadError } from "../lazy-packages";
 import { createOwnPackages, packageNameOfSpecifier } from "../own-packages";
@@ -85,11 +86,7 @@ import {
   indexablePathStat,
   projectRelativePathFromResolved,
 } from "../path-containment";
-import {
-  getRuntimeModuleResolver,
-  isDependencyPath,
-  isStylesheet,
-} from "../resolver";
+import { getRuntimeModuleResolver } from "../resolver";
 import type { ModuleResolver } from "../resolver";
 import {
   getCodemapConfig,
