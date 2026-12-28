@@ -17,6 +17,7 @@ import {
   shortAnswer,
 } from "./callers.ts";
 import { data, opening, start, wall } from "./opening.ts";
+import { PICTURES } from "./pictures.ts";
 import { questions } from "./questions.ts";
 import dataUrl from "./wall-data.json?url";
 
@@ -72,8 +73,16 @@ const answers = [
     short: `function throws it, in line ${error.line}.`,
   },
 ];
-// `loading="lazy"`: a browser doesn't load the picture of the theme that is hidden.
-const themes = ["light", "dark"];
+/**
+ * Until the pins are there, a picture lies in the same place: the block before the first
+ * answer, or with it where nothing moves. `loading="lazy"`: the hidden ones don't load.
+ */
+const pictures = ["rest", "answer"].flatMap((state) =>
+  ["light", "dark"].map((theme) => ({ state, theme })),
+);
+const { wide, phone } = PICTURES;
+const places = `--wide-left: ${wide.left}; --wide-top: ${wide.top}; --wide-width: ${wide.width}; --phone-left: ${phone.left}; --phone-top: ${phone.top}; --phone-width: ${phone.width}`;
+const picture = (name: string) => withBase(`/pins/${name}.avif`);
 ---
 
 <section
@@ -87,20 +96,21 @@ const themes = ["light", "dark"];
     document.querySelector("[data-pins]").dataset.live = "";
   </script>
   <div class="view">
-    <div class="stage">
+    <div class="stage" style={places}>
       {
-        themes.map((theme) => (
-          <picture class={theme}>
+        pictures.map(({ state, theme }) => (
+          <picture class={`is-${state} ${theme}`}>
             <source
               media="(max-width:750px)"
-              srcset={withBase(`/pins/phone-${theme}.webp`)}
+              srcset={picture(`phone-${state}-${theme}`)}
             />
             <img
               alt={`A block of steel pins, one for each function and class of Codemap. The callers of ${first.text[1]} stand up in blue.`}
-              height="900"
+              height={wide.height * wide.unit}
               loading="lazy"
-              src={withBase(`/pins/wide-${theme}.webp`)}
-              width="1440"
+              src={picture(`wide-${state}-${theme}`)}
+              srcset={`${picture(`wide-${state}-${theme}`)}, ${picture(`wide-${state}-${theme}-2x`)} 1.5x`}
+              width={wide.width * wide.unit}
             />
           </picture>
         ))
@@ -225,22 +235,36 @@ const themes = ["light", "dark"];
   }
 
   .stage {
+    container-type: size;
     overflow: clip;
   }
 
-  canvas,
-  picture,
-  img {
+  canvas {
     position: absolute;
     inset: 0;
     display: block;
     width: 100%;
     height: 100%;
-    max-width: none;
   }
 
+  /* The camera of `block.ts` as lengths: the unit, and the middle of the block. */
   img {
-    object-fit: cover;
+    --unit: min(100cqh, 62.5cqw);
+    position: absolute;
+    top: calc(44.5cqh + var(--wide-top) * var(--unit));
+    left: calc(66.5cqw + var(--wide-left) * var(--unit));
+    width: calc(var(--wide-width) * var(--unit));
+    max-width: none;
+    height: auto;
+  }
+
+  @media (max-width: 750px) {
+    img {
+      --unit: 100cqh;
+      top: calc(50cqh + var(--phone-top) * var(--unit));
+      left: calc(62cqw + var(--phone-left) * var(--unit));
+      width: calc(var(--phone-width) * var(--unit));
+    }
   }
 
   canvas {
@@ -254,19 +278,54 @@ const themes = ["light", "dark"];
   }
 
   :global(:root:not([data-theme="dark"])) .dark,
-  :global(:root[data-theme="dark"]) .light:is(picture) {
+  :global(:root[data-theme="dark"]) .light:is(picture),
+  .pins:not([data-live]) .is-rest,
+  .pins[data-live] .is-answer {
     display: none;
   }
 
-  /* The picture stays below for a moment, so there is no blink between the two. */
+  @media (prefers-reduced-motion: reduce) {
+    .pins[data-live] .is-rest {
+      display: none;
+    }
+
+    :global(:root:not([data-theme="dark"])) .pins[data-live] .is-answer.light,
+    :global(:root[data-theme="dark"]) .pins[data-live] .is-answer.dark {
+      display: inline;
+    }
+  }
+
+  /* The same block twice, for the blink of an eye. `plus-lighter` adds the two up, so
+     nothing gets darker or lighter on the way. */
+  .stage {
+    isolation: isolate;
+  }
+
   .pins[data-ready] canvas {
     opacity: 1;
-    transition: opacity 240ms ease;
   }
 
   .pins[data-ready] picture {
     opacity: 0;
-    transition: opacity 120ms ease 200ms;
+  }
+
+  .pins[data-ready]:not([data-settled]) :is(canvas, picture) {
+    mix-blend-mode: plus-lighter;
+    transition: opacity 180ms linear;
+  }
+
+  .pins[data-settled] picture {
+    visibility: hidden;
+  }
+
+  /* Who scrolls before the pins are there would see the block jump, so it fades in. */
+  .pins[data-early] picture {
+    opacity: 0;
+    transition: opacity 160ms ease;
+  }
+
+  .pins[data-early] canvas {
+    transition: opacity 240ms ease;
   }
 
   .pins:not([data-live]) :is(canvas, .say, .keys, form, .dots) {
@@ -638,6 +697,15 @@ const themes = ["light", "dark"];
   }
 
   @media (min-width: 751px) and (max-width: 78rem) {
+    .say {
+      width: 15.5rem;
+      font-size: 0.9375rem;
+    }
+
+    .sum b {
+      font-size: 3rem;
+    }
+
     .bench label {
       font-size: 0;
     }
@@ -727,12 +795,6 @@ const themes = ["light", "dark"];
 
     .keys button {
       min-height: 3rem;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .pins[data-ready] :is(canvas, picture) {
-      transition: none;
     }
   }
 </style>

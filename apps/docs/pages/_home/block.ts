@@ -75,9 +75,27 @@ interface Options {
   /** Without motion, pins jump and don't spring. */
   isStill: boolean;
   onFrame(): void;
+  /** For `scripts/pin-pictures.ts`: this part of the view and nothing else. */
+  picture?: Picture;
+}
+
+/**
+ * The size of the block depends on this unit: the height of the canvas, or 1/1.6 of its
+ * width if that is less. A picture is measured in it, from the middle of the block, so
+ * that the page can lay it exactly under the pins. `Pins.astro` has the same numbers.
+ */
+export interface Picture {
+  view: "wide" | "phone";
+  left: number;
+  top: number;
+  width: number;
+  height: number;
 }
 
 const FIELD_OF_VIEW = 26;
+/** Where the middle of the block lies on the table, in parts of the canvas from its middle. */
+const TABLE = { wide: { x: 0.165, y: -0.055 }, phone: { x: 0.12, y: 0 } };
+const WIDEST = 1.6;
 /** Room for the header, and for the answer and the keys below the block. */
 export const ROOM = { top: 72, bottom: 226, side: 48 };
 const WIDE = 751;
@@ -116,14 +134,21 @@ function canvasTexture(
   return new CanvasTexture(canvas);
 }
 
+/** The same scratches on every visit, and in the pictures. */
+const seededRandom = (seed: number) => (): number => {
+  seed = (seed * 16807) % 2147483647;
+  return seed / 2147483647;
+};
+
 const brushedSteel = (): CanvasTexture => {
+  const random = seededRandom(7);
   const texture = canvasTexture(1024, 1024, (context) => {
     context.fillStyle = "#808080";
     context.fillRect(0, 0, 1024, 1024);
     for (let i = 0; i < 9000; i++) {
-      const grey = Math.floor(Math.random() * 255);
-      const [x, y] = [Math.random() * 1024, Math.random() * 1024];
-      const length = 200 + Math.random() * 700;
+      const grey = Math.floor(random() * 255);
+      const [x, y] = [random() * 1024, random() * 1024];
+      const length = 200 + random() * 700;
       context.fillStyle = `rgba(${grey},${grey},${grey},0.16)`;
       context.fillRect(x, y, length, 1);
       context.fillRect(x - 1024, y, length, 1);
@@ -290,7 +315,7 @@ function frameShape(halfWidth: number, halfDepth: number): Shape {
 /** Throws where there is no WebGL. */
 export function createBlock(
   canvas: HTMLCanvasElement,
-  { columns, rows, isDark, isStill, onFrame }: Options,
+  { columns, rows, isDark, isStill, onFrame, picture }: Options,
 ): Block {
   const renderer = new WebGLRenderer({
     canvas,
@@ -604,11 +629,11 @@ export function createBlock(
   function look(): void {
     const { clientWidth: width, clientHeight: depth } = canvas;
     if (width === 0 || depth === 0) return;
-    const isWide = innerWidth >= WIDE;
+    const isWide = picture ? picture.view === "wide" : innerWidth >= WIDE;
     const p = isWide ? progress : 0;
     const eased = p * p * (3 - 2 * p);
     const between = (from: number, to: number) => from + (to - from) * eased;
-    camera.aspect = width / depth;
+    camera.aspect = picture ? WIDEST : width / depth;
     const room = depth - ROOM.top - ROOM.bottom;
     const pixels = Math.min(
       (width - 2 * ROOM.side) / (halfWidth * 2),
@@ -616,9 +641,7 @@ export function createBlock(
     );
     const half = Math.tan((FIELD_OF_VIEW / 2) * (Math.PI / 180));
     const facing = width / pixels / (2 * half * camera.aspect) + 3;
-    const distance = isWide
-      ? between(170 * Math.max(1, 1.6 / camera.aspect), facing)
-      : 172;
+    const distance = isWide ? between(170, facing) : 172;
     const angle = isWide ? between(0.7, 1.5) : 0.8;
     block.rotation.y = isWide ? between(-0.5, 0) : -0.62;
     camera.position.set(
@@ -627,15 +650,30 @@ export function createBlock(
       Math.cos(angle) * distance,
     );
     camera.lookAt(isWide ? between(-4, 0) : 0, 0, 0);
+    // Smaller, not further away: that would change the perspective, and the picture with it.
+    camera.zoom = isWide ? between(Math.min(1, camera.aspect / WIDEST), 1) : 1;
     const middle = (ROOM.top + room / 2) / depth;
-    camera.setViewOffset(
-      width,
-      depth,
-      width * (isWide ? between(-0.165, 0) : -0.12),
-      isWide ? depth * between(0.055, 0.5 - middle) : 0,
-      width,
-      depth,
-    );
+    const { x, y } = isWide ? TABLE.wide : TABLE.phone;
+    if (picture) {
+      const unit = depth / picture.height;
+      camera.setViewOffset(
+        WIDEST * unit,
+        unit,
+        (WIDEST / 2 + picture.left) * unit,
+        (0.5 + picture.top) * unit,
+        width,
+        depth,
+      );
+    } else {
+      camera.setViewOffset(
+        width,
+        depth,
+        -width * between(x, 0),
+        depth * between(-y, isWide ? 0.5 - middle : 0),
+        width,
+        depth,
+      );
+    }
     camera.updateProjectionMatrix();
     scale = 1 - 0.68 * eased;
     wake();

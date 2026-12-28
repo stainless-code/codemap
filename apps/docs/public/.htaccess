@@ -45,6 +45,7 @@ ErrorDocument 404 /codemap/404.html
 # out of the index (canonical HTML pages are what should be crawled). robots.txt
 # is intentionally excluded.
 <IfModule mod_mime.c>
+  AddType image/avif .avif
   AddType text/plain .txt
   AddType text/markdown .md .mdx
   AddCharset UTF-8 .txt .md .mdx

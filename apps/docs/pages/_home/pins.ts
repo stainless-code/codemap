@@ -12,22 +12,14 @@ import {
 } from "./callers";
 import { createGrid } from "./grid";
 import type { Grid } from "./grid";
+import { BLUES, callerLights, lightsOf, WHITE } from "./lights";
 import type { questions } from "./questions";
 import { createTrace } from "./trace";
 
-const WHITE = "#ffffff";
-/** From a direct caller to one that is seven or more steps away. */
-const BLUES = [
-  "#7d9fff",
-  "#6e94fe",
-  "#5f89fd",
-  "#517efc",
-  "#4373fb",
-  "#3d6bf7",
-  "#2f5cf0",
-];
 /** Seconds until the logo gives way to the first answer. */
-const OPENING = 2.1;
+const OPENING = 2.3;
+/** Seconds until the picture of the block is gone: see `Pins.astro`. */
+const SWAP = 0.2;
 /** How far the page scrolls while the block turns, in heights of the window. */
 const TURN = { from: 0.06, over: 1.02 };
 
@@ -53,7 +45,9 @@ function logo({ columns, rows }: Grid): Lights {
     for (let y = y0; y < y1; y++) {
       for (let x = x0; x < x1; x++) {
         lights.set((top + y - 4) * columns + left + x - 4, {
-          at: isAnswer ? 0.62 + (x - x0) * 0.006 : 0.08 + x * 0.007 + y * 0.004,
+          at: isAnswer
+            ? SWAP + 0.62 + (x - x0) * 0.006
+            : SWAP + x * 0.007 + y * 0.004,
           color: "#4373fb",
           glow: isAnswer ? 1.15 : 0,
           height: isAnswer ? 7.2 : 4.6,
@@ -96,6 +90,11 @@ function createAnswers(
     isStill,
     rows: grid.rows,
     onFrame() {
+      // Only now the canvas has something to show in place of the picture.
+      if (root.dataset.ready === undefined) {
+        root.dataset.ready = "";
+        setTimeout(() => (root.dataset.settled = ""), SWAP * 1000);
+      }
       const top =
         named === undefined ? undefined : block.topOf(grid.cellOf[named]!);
       flag.hidden = top === undefined;
@@ -134,28 +133,12 @@ function createAnswers(
       .replace(/\s+/g, " ")
       .trim();
   }
-  const lightsOf = (entries: Iterable<readonly [number, Light]>): Lights =>
-    new Map([...entries].map(([pin, light]) => [grid.cellOf[pin]!, light]));
-
   function lightCallers(pin: number): Answer {
     const answer = wall.ask(pin);
     shown = answer;
     named = answer.own[0]!;
     flag.textContent = wall.labels[pin]!;
-    const users = answer.uses.dots.map((user) => [user, 1] as const);
-    const lights = new Map<number, Light>();
-    for (const [caller, steps] of [...users, ...answer.callers]) {
-      if (caller >= wall.count) continue;
-      lights.set(caller, {
-        at: 0.25 + steps * 0.13 + Math.random() * 0.12,
-        color: BLUES[Math.min(steps, BLUES.length) - 1]!,
-        height: Math.max(1.2, 6.4 - steps * 0.72),
-      });
-    }
-    for (const own of answer.own) {
-      lights.set(own, { at: 0, color: WHITE, glow: 1.5, height: 10.5 });
-    }
-    block.show(lightsOf(lights));
+    block.show(callerLights(answer, wall, grid));
     return answer;
   }
   function askCallers(pin: number, closestTo?: string): void {
@@ -202,22 +185,25 @@ function createAnswers(
   const lightAnswer: Record<Exclude<Key, "uses">, () => void> = {
     tests: () =>
       block.show(
-        lightsOf(sweep(tests.dots, { color: BLUES[0]!, height: 4.5 })),
+        lightsOf(grid, sweep(tests.dots, { color: BLUES[0]!, height: 4.5 })),
       ),
     changes: () =>
       block.show(
-        lightsOf([
+        lightsOf(grid, [
           ...sweep(changes.changedDots, { color: WHITE, height: 4 }),
           ...sweep(changes.addedDots, { color: BLUES[4]!, height: 5.5 }),
         ]),
       ),
     unused: () =>
       block.show(
-        lightsOf(sweep(unused.dots, { color: BLUES[4]!, height: 3.5 })),
+        lightsOf(grid, sweep(unused.dots, { color: BLUES[4]!, height: 3.5 })),
       ),
     error: () => {
       block.show(
-        lightsOf(sweep(error.dots, { color: WHITE, glow: 1.5, height: 10.5 })),
+        lightsOf(
+          grid,
+          sweep(error.dots, { color: WHITE, glow: 1.5, height: 10.5 }),
+        ),
       );
       named = error.dots[0];
       flag.textContent = error.name;
@@ -377,6 +363,12 @@ export async function startPins(
   document.addEventListener("astro:before-swap", () => page.abort(), {
     once: true,
   });
+  const noticeScroll = (): void => {
+    const isReady = root.dataset.ready !== undefined;
+    if (!isReady && scrollY > TURN.from * innerHeight) root.dataset.early = "";
+  };
+  addEventListener("scroll", noticeScroll, { passive: true, signal });
+  noticeScroll();
   let answer: ((question: Question) => void) | undefined;
   let asked: Question | undefined;
   /** Before the data is there, the last question waits for it. */
@@ -418,15 +410,17 @@ export async function startPins(
   }
 
   try {
+    const { fontFamily } = getComputedStyle(document.body);
     const [response, { createBlock }] = await Promise.all([
       fetch(root.dataset.src!),
       import("./block"),
+      // For the name on the edge of the block.
+      document.fonts.load(`700 82px ${fontFamily}`),
     ]);
     if (!response.ok) throw new Error(`${response.url}: ${response.status}`);
     const data = (await response.json()) as WallData;
     if (signal.aborted) return;
     answer = createAnswers(root, traceRoot, data, createBlock, signal);
-    root.dataset.ready = "";
     if (asked) answer(asked);
   } catch (error) {
     // No WebGL or no data: the picture and the list of answers stay.
