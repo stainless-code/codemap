@@ -354,16 +354,22 @@ const docs = contentHref("/start/introduction");
     line-height: 1.38;
   }
 
+  /* The one that stands out, in both themes: black on light paper, light on dark. */
   .ink {
-    background: #111111;
+    background: var(--cm-ink);
+    box-shadow: none;
   }
 
   .ink h3 {
     color: #7ea0ff;
   }
 
+  :global(:root[data-theme="dark"]) .ink h3 {
+    color: #2a55d6;
+  }
+
   .ink p {
-    color: #ededea;
+    color: var(--cm-paper);
   }
 
   .asks li {

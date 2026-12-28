@@ -57,13 +57,13 @@ import { data, opening, start, trace } from "./opening.ts";
     font-size: 0.875rem;
   }
 
-  /* The screen is dark in both themes, so its colours are fixed. */
+  /* The screen is dark in both themes, so the colours on it are fixed. */
   .screen {
     --line: rgb(255 255 255 / 0.14);
     --quiet: #a6a6a0;
     --lit: #7ea0ff;
     border-radius: 1.0625rem;
-    background: #121211;
+    background: var(--cm-screen);
     box-shadow: var(--cm-screen-shadow);
     color: #efefec;
     overflow: hidden;
