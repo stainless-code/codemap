@@ -86,9 +86,15 @@ export function unclearExportsNotice(
   const valueOf = (wanted: string): QueryBindValue | undefined =>
     bindValues[params.findIndex(({ name }) => name === wanted)];
   const prefix = valueOf("path_prefix") ?? "";
+  const file = valueOf("file_path") || "";
+  if (file && !db.query("SELECT 1 FROM files WHERE path = ?").get(file)) {
+    return [
+      `${file} isn't in the index, so this empty list says nothing about it. Check the path. For a folder use \`path_prefix\`.`,
+    ];
+  }
   const offers = readUserSql<UnclearExport>(db, UNCLEAR_EXPORTS_SQL, [
     prefix,
-    valueOf("file_path") ?? "",
+    file,
     Number(unit === "function"),
     Number(valueOf("count_test_imports") === 0),
   ]);
@@ -101,8 +107,7 @@ export function unclearExportsNotice(
   );
   const total = unclear.length;
   const isFile =
-    Boolean(valueOf("file_path")) ||
-    unclear.every(({ defined_in }) => defined_in === prefix);
+    file !== "" || unclear.every(({ defined_in }) => defined_in === prefix);
   const areNamed = isFile || total <= FEW_NAMES;
   const shown = areNamed ? modules : modules.slice(0, MAX_MODULES);
   const places = shown.map(([module, rows]) => {

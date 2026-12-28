@@ -135,3 +135,54 @@ describe("the index of the base is in the folder of --state-dir", () => {
     },
   );
 });
+
+describe.each([".codemap", "tools/state"])(
+  "a state folder %s that no .gitignore of the project names",
+  (stateDir) => {
+    const answers = (root: string) => {
+      const args = ["affected", "--json", "--with-summary"];
+      const { answer } = JSON.parse(run(root, stateDir, ...args).out);
+      const { files } = JSON.parse(
+        run(root, stateDir, ...COMMANDS.changes).out,
+      );
+      const query = ["query", "--json", "--changed-since", "HEAD"];
+      const sql = "SELECT '.codemap/.gitignore' AS path";
+      return {
+        affected: answer,
+        changes: files.changed,
+        query: JSON.parse(run(root, stateDir, ...query, sql).out).length,
+      };
+    };
+
+    it("is no change of the project, but an edited recipe in it is", () => {
+      const root = makeFolder("codemap-own-files-");
+      initGitRepository(root);
+      commitProjectFiles(root, "base", {
+        "codemap.config.json": "{}",
+        "u.ts": "export const u = 1;\n",
+        "u.test.ts": 'import { u } from "./u";\nu;\n',
+      });
+      run(root, stateDir);
+      expect(existsSync(join(root, stateDir, ".gitignore"))).toBe(true);
+      expect(answers(root)).toEqual({
+        affected: "No file has changed, so there is no test file to list.",
+        changes: 0,
+        query: 0,
+      });
+
+      writeProjectFiles(root, { "u.ts": "export const u = 2;\n" });
+      expect(answers(root)).toMatchObject({
+        affected: expect.stringContaining("1 test file imports `u.ts`,"),
+        changes: 1,
+      });
+
+      writeProjectFiles(root, {
+        [`${stateDir}/recipes/one.sql`]: "SELECT 1\n",
+      });
+      expect(answers(root)).toMatchObject({
+        affected: expect.stringContaining("one of the 2 changed files"),
+        changes: 2,
+      });
+    });
+  },
+);

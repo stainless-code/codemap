@@ -239,6 +239,15 @@ describe("a name in another file", () => {
       { "app/page.tsx": 'load("@site/widgets/Card");\n' },
       "docs/widgets/Card.tsx",
     ],
+    ...["import H from ", "export * from ", "const h = () => import("].map(
+      (start): [string, Files, string] => [
+        `a folder through an alias, after ${start}`,
+        {
+          "app/page.tsx": `${start}"@site/src/parts/Home"${start.endsWith("(") ? ")" : ""};\n`,
+        },
+        "docs/src/parts/Home/index.tsx",
+      ],
+    ),
     [
       "a path with a variable",
       { "app/page.tsx": "import(`../langs/${lang}.ts`);\n" },

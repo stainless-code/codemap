@@ -128,7 +128,9 @@ export function resolveRecipeParams(opts: {
         .map((part) => normalizePath(part))
         .join(CHANGED_FILES_SEPARATOR);
     }
-    return PATH_PARAMS.has(name) ? normalizePath(value) : value;
+    return PATH_PARAMS.has(name)
+      ? normalizePath(value.replace(/^(?:\.\/+)+/, ""))
+      : value;
   };
   const declared = opts.declared ?? [];
   const provided = opts.provided ?? {};
