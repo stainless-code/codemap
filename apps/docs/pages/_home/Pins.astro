@@ -99,7 +99,7 @@ const picture = (name: string) => withBase(`/pins/${name}.avif`);
     <div class="stage" style={places}>
       {
         pictures.map(({ state, theme }) => (
-          <picture class={`is-${state} ${theme}`}>
+          <picture class:list={[`is-${state}`, theme]}>
             <source
               media="(max-width:750px)"
               srcset={picture(`phone-${state}-${theme}`)}
