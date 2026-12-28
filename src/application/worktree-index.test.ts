@@ -547,6 +547,7 @@ describe("a project folder that was copied or moved with its index", () => {
     const folder = join(makeFolder("codemap-moved-"), "project");
     put(main, folder);
     rmSync(join(folder, "dist"), { recursive: true });
+    await Bun.sleep(5);
 
     const { isCopied, rows } = await expectRowsOfFullIndex(folder);
     expect(isCopied).toBe(true);

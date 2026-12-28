@@ -15,18 +15,17 @@ import {
   missingFilesMessage,
   runGit,
 } from "./application/git-tree";
-import { isStateOfNestedProject } from "./application/state-dir";
+import { createWrittenByCodemapCheck } from "./application/state-dir";
 import { createDiskSpelling, foldPath } from "./disk-spelling";
 import { gitSpawnEnv } from "./git-env";
-import { isInFolder } from "./own-packages";
-import { projectRepoPrefix, toProjectPath } from "./repo-paths";
+import { projectRepoPrefix } from "./repo-paths";
 import { getStateDir } from "./runtime";
 
 export function getFilesChangedSince(
   ref: string,
   root: string,
   env?: NodeJS.ProcessEnv,
-  options?: { renamesAsChanges?: boolean },
+  options?: { renamesAsChanges?: boolean; stateDir?: string | undefined },
 ): { ok: true; files: Set<string> } | { ok: false; error: string } {
   if (!ref || ref.trim() === "") {
     return { ok: false, error: "--changed-since requires a non-empty ref" };
@@ -99,9 +98,17 @@ export function getFilesChangedSince(
     .map((line) => line.slice("XY ".length + prefix.length));
 
   const spell = createDiskSpelling(root) ?? ((path: string) => path);
+  const isWrittenByCodemap = createWrittenByCodemapCheck(
+    root,
+    options?.stateDir ?? getStateDir(),
+  );
   return {
     ok: true,
-    files: new Set([...diffFiles, ...statusFiles].map(spell)),
+    files: new Set(
+      [...diffFiles, ...statusFiles]
+        .filter((path) => !isWrittenByCodemap(path))
+        .map(spell),
+    ),
   };
 }
 
@@ -166,15 +173,13 @@ export function readFilesChangedToWorkingTree(
   commit: string,
   root: string,
 ): { files: ChangedFile[]; outside_project: number } {
-  const stateDir = toProjectPath(root, getStateDir());
-  const isState = (path: string): boolean =>
-    isInFolder(stateDir, path) || isStateOfNestedProject(path);
-  const untracked = readGitPaths(root, [
-    "ls-files",
-    "--others",
-    "--exclude-standard",
-    "-z",
-  ]).filter((path) => !isState(path));
+  const isWrittenByCodemap = createWrittenByCodemapCheck(root, getStateDir());
+  const diskSpelling = createDiskSpelling(root);
+  const { tracked, untracked } = listFiles(
+    root,
+    { withTracked: diskSpelling !== undefined },
+    isWrittenByCodemap,
+  );
   const prefix = projectRepoPrefix(root);
   const records = withFilesInIndex(
     root,
@@ -203,7 +208,6 @@ export function readFilesChangedToWorkingTree(
       ? path.slice(prefix.length + 1)
       : undefined;
   };
-  const diskSpelling = createDiskSpelling(root);
   const spell = diskSpelling ?? ((path: string) => path);
   const repositories = untracked.filter((path) => path.endsWith("/"));
   const files: ChangedFile[] = repositories.map((path) => ({
@@ -220,24 +224,53 @@ export function readFilesChangedToWorkingTree(
     if (second !== undefined && status !== "D") file.after = spell(second);
     const path = file.after ?? file.before;
     if (path === undefined) outside++;
-    else if (!isState(path)) files.push(file);
+    else if (!isWrittenByCodemap(path)) files.push(file);
   }
-  if (diskSpelling === undefined) return { files, outside_project: outside };
+  const trackedOnDisk = tracked.map(spell);
+  const canBeRespelled =
+    diskSpelling !== undefined &&
+    (trackedOnDisk.some((path, i) => path !== tracked[i]) ||
+      files.some(
+        ({ before, after }) => before !== undefined && before !== after,
+      ));
+  if (!canBeRespelled) return { files, outside_project: outside };
 
-  const inBase = ["ls-tree", "-r", "--name-only", "-z", commit];
-  const listed = [
-    "ls-files",
-    "--cached",
-    "--others",
-    "--exclude-standard",
+  const inBase = readGitPaths(root, [
+    "ls-tree",
+    "-r",
+    "--name-only",
     "-z",
-  ];
-  const list = (args: string[]) =>
-    readGitPaths(root, args).filter((path) => !isState(path));
+    commit,
+  ]).filter((path) => !isWrittenByCodemap(path));
   return {
-    files: joinRespelled(files, list(inBase), list(listed).map(diskSpelling)),
+    files: joinRespelled(files, inBase, [
+      ...trackedOnDisk,
+      ...untracked.map(spell),
+    ]),
     outside_project: outside,
   };
+}
+
+function listFiles(
+  root: string,
+  { withTracked }: { withTracked: boolean },
+  isLeftOut: (path: string) => boolean,
+): { tracked: string[]; untracked: string[] } {
+  const tracked: string[] = [];
+  const untracked: string[] = [];
+  for (const entry of readGitPaths(root, [
+    "ls-files",
+    "-t",
+    "--others",
+    ...(withTracked ? ["--cached"] : []),
+    "--exclude-standard",
+    "-z",
+  ])) {
+    const path = entry.slice("? ".length);
+    if (isLeftOut(path)) continue;
+    (entry.startsWith("? ") ? untracked : tracked).push(path);
+  }
+  return { tracked, untracked };
 }
 
 /**

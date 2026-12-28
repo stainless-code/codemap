@@ -19,6 +19,7 @@ import { groupDirectRows, groupOf } from "./impact-groups";
 import type { DirectRows } from "./impact-groups";
 import {
   leftOutCodeNotes,
+  importedByItselfNote,
   missingCallersWarnings,
   outdatedIndexNote,
   SKIPPED_BASES_NOTE,
@@ -224,14 +225,14 @@ function checkCallers(
     return { uses: [], ofTarget: [], warnings: [], notes: gaps, terminated_by };
   }
   const isOpen = terminated_by === "exhausted";
-  const { possible_calls, not_checked, uses } = findPossibleCalls(db, callers, {
-    isListCut: !isOpen,
-  });
+  const { possible_calls, not_checked, uses, mayBeImportedByItself } =
+    findPossibleCalls(db, callers, { isListCut: !isOpen });
   const mayMissOne =
     possible_calls !== undefined ||
     matches.some(({ not_followed }) => not_followed);
   const unread = [
     callers.hasSkippedBases ? SKIPPED_BASES_NOTE : undefined,
+    mayBeImportedByItself ? importedByItselfNote(target.name) : undefined,
     ...gaps,
   ].filter((text) => text !== undefined);
   const warnings = possible_calls ? missingCallersWarnings(possible_calls) : [];

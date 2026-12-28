@@ -51,6 +51,7 @@ export function uncheckedOfTarget(
     own_versions = [],
     more_own_versions = 0,
     in_components,
+    imports_to_no_file,
   } = notChecked;
   const [version] = own_versions;
   const isTarget = (entry: { name: string }): boolean => entry.name === name;
@@ -95,6 +96,12 @@ export function uncheckedOfTarget(
       .map(
         ({ files, first_import }) =>
           `${count(files, "file")} whose calls codemap doesn't read ${files === 1 ? "imports" : "import"} it, first ${first_import}`,
+      ),
+    ...(imports_to_no_file ?? [])
+      .filter(isTarget)
+      .map(
+        ({ files, first_import }) =>
+          `${count(files, "file")} ${files === 1 ? "imports" : "import"} its name from a path that leads to no file, first ${first_import}`,
       ),
   ];
 }
@@ -144,6 +151,9 @@ export const unresolvedSubtypesNote = (
   ],
 ): string =>
   `\`${first.name}\` in ${placeOf(first)}${others.length > 0 ? ` and ${others.length} more` : ""} ${others.length > 0 ? "extend or implement" : "extends or implements"} a \`${name}\` that codemap can't resolve.`;
+
+export const importedByItselfNote = (name: string): string =>
+  `Nuxt or \`unplugin-auto-import\` can make \`${name}\` known without an import, and codemap doesn't see such uses.`;
 
 export function unfollowedImportsNote(
   who: "caller" | "importer",

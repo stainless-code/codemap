@@ -203,7 +203,7 @@ describe("resolveRecipeParams", () => {
     }
   });
 
-  it("leaves recipe values that are not project paths exactly as they were", () => {
+  it("takes a leading ./ off and leaves values that are not project paths as they were", () => {
     const repo = tempDir("codemap-recipe-preserve-");
     const project = join(repo, "apps", "web");
     mkdirSync(join(repo, ".git"), { recursive: true });
@@ -228,7 +228,7 @@ describe("resolveRecipeParams", () => {
       });
       expect(resolved).toEqual({
         ok: true,
-        values: ["https://a//b", "./x", "@scope/pkg/", "src/main.ts"],
+        values: ["https://a//b", "x", "@scope/pkg/", "src/main.ts"],
       });
       const atRoot = resolveRecipeParams({
         recipeId: "custom",

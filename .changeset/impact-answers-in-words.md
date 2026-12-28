@@ -19,6 +19,9 @@ packages/core/injector/injector.ts
 
 - **"codemap knows of no missing one" is about the direct callers.** Before, a doubt about a caller three steps away stood above a complete list of direct callers. Now the answer says which of the two it means, and names what could hide a direct caller.
 - **When several files define the name,** the answer names them with the callers of each, and says how to pick one. In nest, 3 files define `getArgByIndex`, and their callers are 9, 3 and 1.
+- **An import of the name that leads to no file is named,** such as `import { save } from "@/save"` when only `vite.config` knows `@`. Then `impact save` doesn't say "knows of no missing one". Declared packages and Node's own modules don't count. The fields are in `not_checked.imports_to_no_file`.
+- **A component that imports the object or instance with the function is named** like one that imports the function itself, because codemap doesn't read the calls in `.vue`, `.svelte`, `.astro` and `.mdx` files.
+- **With Nuxt or `unplugin-auto-import`** the answer for an exported function says that it can be used without an import.
 - **Many callers are counted by folder,** and the answer lists the nearest 50 rows, code before tests. It says how to list them all. For a function with 384 callers in n8n the MCP answer has 8,000 characters instead of 99,000.
 - **Classes and interfaces list what extends or implements them,** directly and through others. `impact PipeTransform` was empty in nest, now it has 49 rows. `explore` lists them too.
 - **A caller in a wrapped class field has the name of the field:** `onKey = debounce(() => save())` is listed as `onKey`, no longer as its class.

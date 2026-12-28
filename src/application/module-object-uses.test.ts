@@ -28,6 +28,7 @@ function createProject(files: Record<string, string>) {
     expect(status, stderr || stdout).toBe(0);
     return {
       rows: JSON.parse(stdout) as Row[],
+      messages: stderr,
       notice: stderr
         .split("\n")
         .find((line) => line.includes("hands on the whole module")),
@@ -444,6 +445,27 @@ busy();`,
     expect(ofFile.rows).toEqual([]);
     expect(ask("file_path=ui/big.tsx").rows).toHaveLength(1);
   });
+
+  it.each(["unimported-exports", "exported-functions-without-callers"])(
+    "%s takes ./ before a path and says when a file isn't in the index",
+    (recipe) => {
+      const one = createProject({
+        "ui/a.ts": "export function a() {}",
+        "ui/b.ts": "export function b() {}",
+      });
+      const ask = (param: string) =>
+        one("--recipe", recipe, "--params", param).rows.map(({ name }) => name);
+      expect(ask("file_path=./ui/a.ts")).toEqual(["a"]);
+      expect(ask("path_prefix=./ui/b")).toEqual(["b"]);
+      expect(ask("path_prefix=./")).toEqual(["a", "b"]);
+      const said = (param: string) =>
+        one("--recipe", recipe, "--params", param).messages;
+      const UNKNOWN =
+        "ui/zz.ts isn't in the index, so this empty list says nothing about it. Check the path. For a folder use `path_prefix`.";
+      expect(said("file_path=ui/a.ts")).not.toContain("isn't in the index");
+      expect(said("file_path=ui/zz.ts")).toContain(UNKNOWN);
+    },
+  );
 
   it("counts each export once, at its first place", () => {
     const many = createProject({

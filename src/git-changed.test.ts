@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { resolveCodemapConfig } from "./config";
 import {
   filterRowsByChangedFiles,
   getFilesChangedSince,
@@ -18,6 +19,12 @@ import {
   PATH_COLUMNS,
 } from "./git-changed";
 import { groupRowsBy } from "./group-by";
+import { initCodemap } from "./runtime";
+import { installCodemapTestTeardown } from "./test-helpers/runtime-reset";
+
+installCodemapTestTeardown();
+
+beforeEach(() => initCodemap(resolveCodemapConfig(tmpdir(), undefined)));
 
 let projectRoot: string;
 

@@ -10,7 +10,7 @@ import {
   statSync,
 } from "node:fs";
 import type { Dirent } from "node:fs";
-import { extname, join, posix } from "node:path";
+import { extname, join } from "node:path";
 
 import type { ResolvedCodemapConfig } from "../config";
 import { TEST_PATH_GLOBS } from "../db";
@@ -19,7 +19,7 @@ import { globSync } from "../glob-sync";
 import { pathRealpathEscapesProjectRoot } from "../path-containment";
 import { toProjectPath } from "../repo-paths";
 import { includeMatcher, listGitFiles } from "./git-tree";
-import { STATE_DIR_DEFAULT, STATE_GENERATED_FILES } from "./state-dir";
+import { createWrittenByCodemapCheck } from "./state-dir";
 import type { SearchRequest } from "./text-search";
 
 export type SearchSection = "code" | "tests" | "other";
@@ -57,7 +57,7 @@ export function listSearchFiles(
   }: Pick<SearchRequest, "inPath" | "files" | "allowNoFiles">,
 ): string[] {
   const { root } = config;
-  const isGenerated = createGeneratedCheck(config);
+  const isGenerated = createWrittenByCodemapCheck(root, config.stateDir);
   const listed =
     given ??
     listGitFiles({ root, excludeDirNames: new Set() }) ??
@@ -69,18 +69,6 @@ export function listSearchFiles(
     throw new Error(`No files in "${inPath}".`);
   }
   return wanted;
-}
-
-function createGeneratedCheck({
-  root,
-  stateDir,
-}: ResolvedCodemapConfig): (path: string) => boolean {
-  const folder = toProjectPath(root, stateDir);
-  const generated = STATE_GENERATED_FILES.flatMap((name) => [
-    `/${posix.join(folder, name)}`,
-    `/${STATE_DIR_DEFAULT}/${name}`,
-  ]);
-  return (path) => generated.some((name) => `/${path}`.startsWith(name));
 }
 
 function listFolder(
