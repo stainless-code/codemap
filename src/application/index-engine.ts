@@ -145,7 +145,11 @@ import {
   loadBarrels,
   withBarrels,
 } from "./heritage-resolver";
-import { compareImportFolders, lookAtImportFolders } from "./import-folders";
+import {
+  compareImportFolders,
+  lookAtImportFolders,
+  takeOverImportFolders,
+} from "./import-folders";
 import type { FoldersLook, ImportFolders } from "./import-folders";
 import { readMeta } from "./index-coverage";
 import { reportIndexProgress } from "./index-lock";
@@ -773,7 +777,7 @@ export function getChangedFiles(
     for (const path of deletedIndexed) existingPaths.delete(path);
     const next = new Set(changed);
     const importFolders = isMoved
-      ? undefined
+      ? takeOverImportFolders(look.importFolders)
       : compareImportFolders(
           root,
           look.importFolders,
@@ -924,7 +928,8 @@ function refreshUnchangedModuleEdges(
     for (const row of rows) {
       if (parsedPaths.has(row.file_path)) continue;
       const before = row.resolved_path;
-      const leadsAnywhere = isMoved || isAffected(row);
+      const isOutsideChanged = isAffected(row);
+      const leadsAnywhere = isMoved || isOutsideChanged;
       if (!leadsAnywhere && !haveFilesMoved) continue;
       const canLeadElsewhere =
         leadsAnywhere ||
@@ -933,7 +938,7 @@ function refreshUnchangedModuleEdges(
       const canMove =
         canLeadElsewhere || before === null || addedPaths.size > 0;
       if (!canMove) continue;
-      if (leadsAnywhere) resolved.add(row.file_path);
+      if (isOutsideChanged) resolved.add(row.file_path);
       const target = (
         leadsAnywhere ? resolver.resolveModuleSpecifier : resolve
       )(join(root, row.file_path), row.source, row.kind);
@@ -961,9 +966,9 @@ function refreshUnchangedModuleEdges(
     )
     .all()) {
     if (parsedPaths.has(row.file_path)) continue;
-    const leadsAnywhere = isMoved || isAffected(row);
-    if (!leadsAnywhere && !haveFilesMoved) continue;
-    if (leadsAnywhere) resolved.add(row.file_path);
+    const isOutsideChanged = isAffected(row);
+    if (!isMoved && !isOutsideChanged && !haveFilesMoved) continue;
+    if (isOutsideChanged) resolved.add(row.file_path);
     const target = resolveIndexedReExport(
       join(root, row.file_path),
       row.source,

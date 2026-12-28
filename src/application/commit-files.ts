@@ -17,8 +17,6 @@ const CHECKOUT_OPTIONS = [
   "filter.lfs.clean=cat",
   "-c",
   "core.longpaths=true",
-  "-c",
-  "checkout.workers=2",
 ];
 
 export interface CommitFile {

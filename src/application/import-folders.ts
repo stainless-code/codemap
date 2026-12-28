@@ -9,6 +9,7 @@ import type { ModuleResolver } from "../resolver";
 import { CHANGED_SINCE_READ, fileState, fileStateBefore } from "./outer-files";
 
 const META_IMPORT_FOLDERS = "import_folders";
+const NOT_READ = "not read";
 const EDITOR_OR_SYSTEM_FILE = /^\.DS_Store$|^\.#|[~#]$|\.sw[a-p]$/;
 
 interface FolderState {
@@ -100,6 +101,17 @@ export function compareImportFolders(
     known.set(folder, { state, otherNames });
   }
   return { known, isStale: newStates.size > 0, changed };
+}
+
+export function takeOverImportFolders({
+  known,
+  newStates,
+}: FoldersLook): ImportFolders {
+  for (const [folder, state] of newStates) {
+    if (state === undefined) known.delete(folder);
+    else known.set(folder, { state, otherNames: NOT_READ });
+  }
+  return { known, isStale: newStates.size > 0, changed: new Set() };
 }
 
 export function importFolderStates(
