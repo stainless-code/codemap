@@ -28,6 +28,11 @@ params:
     required: false
     default: true
     description: When false, an import from a test file is no use, so exports that only tests import are listed too. Exports of test files are left out.
+  - name: file_path
+    type: string
+    required: false
+    default: ""
+    description: Only the exports of this file (default "" for all files)
 actions:
   - type: review-uses
     auto_fixable: false
@@ -38,7 +43,21 @@ Exports without a detectable importer, with evidence for reviewing candidates.
 
 For a report, save the surface with `codemap query --surface .codemap/surfaces/review.json --recipe unimported-exports`, put each finding's `[codemap:sig_...]` token next to its claim in the report itself, and check with `codemap verify` (see `codemap skill citations`).
 
-Named imports count by their exported name, including when the consumer uses an alias. Imports through named and star re-exports count when the barrel chain resolves to the original export. A resolved namespace import conservatively counts every export exposed by that module, including through resolved barrel chains, even if the consumer never references a particular member. A lazy import (`import("./module")`) counts the same way, except for types, which it can't load. `export * as Radio from "./radio"` counts as a namespace import of `./radio` once something imports `Radio`.
+Named imports count by their exported name, including when the consumer uses an alias. Imports through named and star re-exports count when the barrel chain resolves to the original export.
+
+After `import * as radio from "./radio"`, only what the code takes from `radio` counts:
+
+- `radio.play`, `radio["play"]`, `const { play } = radio`, `(radio as any).play`, `spyOn(radio, "play")`, `vi.mocked(radio).play` and `{ play } as Partial<typeof radio>` count for `play`.
+- A place that hands on the whole object counts for all its exports except the types: `use(radio)`, `{ ...radio }`, `radio[key]`, `typeof radio` as a type. Codemap can't tell what is used there. A message says how many exports are left out for that reason alone, and names the places. Up to 10 exports, or those of one file, it names one by one.
+- `export { radio }`, or `export * as radio from "./radio"`, counts for what the importers take from it.
+
+The same goes for `await import("./radio")`, `import("./radio").then(…)` and `require("./radio")`. When the loaded module isn't in a variable of its own, as in `lazy(() => import("./radio"))`, it counts as handed on. `vi.mock(import("./radio"))` uses only the path.
+
+These count too:
+
+- **In types:** `import("./radio").Station` counts for `Station`, `typeof import("./radio")` for all values.
+- **In tests:** `vi.importActual("./radio")` and `jest.requireActual("./radio")` count like `import()`; `count_test_imports=0` leaves them out. Inside a mock of the same path they count for nothing, and neither does `importOriginal`: `vi.mock("./radio", async (importOriginal) => …)` only hands the exports back to the files that import them. `codemap impact` does name what such a mock calls.
+- **Paths with a variable:** ``import(`./stations/${name}.ts`)`` counts for all values of every file that it can load, also written as `"./stations/" + name + ".ts"`. The same goes for `import(path)` after `const path = "./radio"` in the same file. Only paths that start with `./` or `../` are followed, and a variable stands for one part of the path. Any other path, such as `import(settings.path)`, can load a file that is listed here.
 
 In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports and nothing else, so an import there counts as a use. A name that only a template uses, such as a component that a plugin or Nuxt imports by itself, is not known: its export is listed here.
 
@@ -63,6 +82,7 @@ Exports that a file sets with `module.exports` or `exports.name` are not known. 
 ```bash
 codemap query --recipe unimported-exports
 codemap query --recipe unimported-exports --params path_prefix=apps/web/,row_limit=200
+codemap query --recipe unimported-exports --params file_path=src/utils.ts
 codemap query --recipe unimported-exports --params include_known_uses=false,count_test_imports=false
 ```
 
@@ -73,10 +93,12 @@ What do only tests use? The rows that `count_test_imports=false` adds. What test
 `is_entry_file` is 1 for a file that something loads without an import. `entry_rule` says how Codemap knows that: `built-in` for the places below, `setting` for a pattern of `entryFiles` in the Codemap config. When both apply, it says `built-in`. What such a file re-exports counts too: the original export has `exported_by` = `entry file`, so a schema that a tool reads through `db/index.ts` needs only that file in `entryFiles`.
 
 - `page`, `layout` and `route` files below an `app/` folder, and SvelteKit's `+page`, `+layout`, `+server` and `+error` files.
-- In a Next.js app, next to a `next.config.*` or in a package that imports `next`: everything in `pages/` and `src/pages/`, and the other special files in `app/` and `src/app/`, such as `loading` or `sitemap`; also `middleware`, `proxy` and `instrumentation` in its folder or in `src/`.
+- In a Next.js app, next to a `next.config.*` or in a package that imports `next`: everything in `pages/` and `src/pages/`, and the other special files in `app/` and `src/app/`, such as `loading` or `sitemap`; also `middleware`, `proxy`, `instrumentation` and `mdx-components` in its folder or in `src/`.
 - In a package that declares `@sveltejs/kit`: `src/hooks`, `src/hooks.server`, `src/hooks.client`, `src/params` and everything in `src/params/`.
 - Next to an `astro.config.*`: `src/pages/`. Next to a `nuxt.config.*`: `server/api/` and `server/routes/`. Next to a `react-router.config.*` or `remix.config.*`: `app/routes/`.
 - `*.stories.*` files, of which Storybook reads every export.
+- `*.config.*` in the project root or next to a `package.json`, `content.config.*` in the `src/` of an Astro app, and in any folder the configs of `eslint`, `oxlint`, `prettier`, `stylelint` and `lint-staged`.
+- Files that a tool finds by the name: names that start with a dot, everything in `.storybook/`, `gulpfile.*`, `Gruntfile.*`, `vitest.workspace.*`, `*.bench.*`, `*.check.*` in a folder `__checks__`, and `_meta.*` in a package that declares `nextra`.
 
 ## Tuning axes for project-local overrides
 

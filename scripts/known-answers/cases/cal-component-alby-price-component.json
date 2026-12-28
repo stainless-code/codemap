@@ -1,0 +1,21 @@
+{
+  "kind": "components",
+  "question": "Which files, tests left out, use the component `AlbyPriceComponent` (packages/app-store/alby/components/AlbyPriceComponent.tsx)?",
+  "project": "cal.com",
+  "ask": {
+    "codemap": [
+      "impact",
+      "AlbyPriceComponent",
+      "--in",
+      "packages/app-store/alby/components/AlbyPriceComponent.tsx",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": ["packages/features/bookings/components/event-meta/Price.tsx"],
+  "found": "TypeScript language service, checked with git grep; used with `lazy` or `dynamic` and `import()`"
+}

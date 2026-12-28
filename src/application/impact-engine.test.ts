@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createTables } from "../db";
 import type { CodemapDatabase } from "../db";
 import { openCodemapDatabase } from "../sqlite-db";
-import { findImpact } from "./impact-engine";
+import { findImpact } from "./impact-answer";
 
 let db: CodemapDatabase;
 
@@ -105,7 +105,7 @@ describe("findImpact — symbol target via calls graph", () => {
     const r = findImpact(db, { target: "d", direction: "up" });
     const names = r.matches.map((m) => m.name).sort();
     expect(names).toEqual(["a", "b", "c"]);
-    for (const m of r.matches) expect(m.edge).toBe("called_by");
+    for (const m of r.matches) expect(m.edge).toBe("called_by_name");
   });
 
   it("direction=both unions up + down", () => {
@@ -345,8 +345,8 @@ describe("findImpact — one index version per answer", () => {
   });
 });
 
-describe("findImpact — limit termination", () => {
-  it("truncates at limit and reports terminated_by: limit", () => {
+describe("findImpact — limit", () => {
+  it("cuts the list and counts the rest", () => {
     seedFile("src/root.ts");
     seedSymbol("root", "src/root.ts");
     for (let i = 0; i < 10; i++) {
@@ -361,26 +361,53 @@ describe("findImpact — limit termination", () => {
       limit: 3,
     });
     expect(r.matches).toHaveLength(3);
-    expect(r.summary.terminated_by).toBe("limit");
+    expect(r.summary).toMatchObject({ nodes: 10, terminated_by: "exhausted" });
+    expect(r.answer).toContain("Shown: the nearest 3 of 10 rows");
   });
 
-  it("reports `limit`, not `depth`, when both apply", () => {
-    seedFile("src/a.ts");
-    seedFile("src/b.ts");
-    seedFile("src/c.ts");
-    seedSymbol("a", "src/a.ts");
-    seedSymbol("b", "src/b.ts");
-    seedSymbol("c", "src/c.ts");
-    seedCall("src/a.ts", "a", "b");
-    seedCall("src/b.ts", "b", "c");
-    const r = findImpact(db, {
-      target: "a",
-      direction: "down",
-      depth: 2,
-      limit: 1,
+  it("doesn't call a list complete when many imports lead to no file", () => {
+    seedFile("src/root.ts");
+    seedFile("src/caller.ts");
+    seedSymbol("root", "src/root.ts");
+    seedSymbol("caller", "src/caller.ts");
+    seedCall("src/caller.ts", "caller", "root");
+    for (let i = 0; i < 6; i++) seedImport("src/caller.ts", `./gone${i}`, null);
+    const { answer, note } = findImpact(db, {
+      target: "root",
+      direction: "up",
     });
-    expect(r.matches).toHaveLength(1);
-    expect(r.summary.terminated_by).toBe("limit");
+    expect(answer).toBe(
+      "`root` has no certain direct caller. 1 caller calls something with that name that codemap can't resolve, so it may be something else (`by_name`).",
+    );
+    expect(note).toBe(
+      "A caller may be missing: 6 imports of the project lead to no file in the index, such as `./gone0`.",
+    );
+  });
+
+  it("counts all direct callers, and stops the walk behind them when there are many", () => {
+    seedFile("src/root.ts");
+    seedSymbol("root", "src/root.ts");
+    for (let i = 0; i < 600; i++) {
+      const file = `src/${i < 400 ? "many" : "few"}/caller${i}.ts`;
+      seedFile(file);
+      seedSymbol(`caller${i}`, file);
+      seedCall(file, `caller${i}`, "root");
+    }
+    seedFile("src/behind.ts");
+    seedCall("src/behind.ts", "behind", "caller0");
+    const r = findImpact(db, { target: "root", direction: "up" });
+    expect(r.matches).toHaveLength(50);
+    expect(r.summary).toMatchObject({ nodes: 600, terminated_by: "limit" });
+    expect(r.answer).toStartWith(
+      "`root` has no certain direct caller. 600 callers call something with that name",
+    );
+    expect(r.answer).toEndWith(
+      "Shown: the nearest 50 of at least 600 rows, a higher `limit` shows more.",
+    );
+    expect(r.folders).toEqual([
+      { folder: "src/many", direct: 0, uncertain: 400 },
+      { folder: "src/few", direct: 0, uncertain: 200 },
+    ]);
   });
 
   it("does NOT report `limit` when exact-fit", () => {

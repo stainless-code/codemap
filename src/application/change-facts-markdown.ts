@@ -30,6 +30,7 @@ export function isWithoutFacts(facts: ChangeFacts): boolean {
   return (
     changed + added + removed + moved === 0 &&
     [
+      facts.changed_settings ?? [],
       facts.package_names,
       facts.removed_exports_in_use,
       facts.import_cycles,
@@ -120,6 +121,15 @@ function describeBase({ ref, commit }: ChangeFacts["base"]): string {
   return commit === ref ? short : `${code(ref)} (${short})`;
 }
 
+export const describeCycle = ({
+  kind,
+  files,
+  path,
+}: Pick<
+  ChangeFacts["import_cycles"][number],
+  "kind" | "files" | "path"
+>): string => `import cycle (${kind}, ${files} files): ${code(path)}`;
+
 const placeOf = ({ file_path, line_start }: CallPlace): string =>
   `${file_path}:${line_start}`;
 
@@ -150,6 +160,7 @@ function describeFiles({ files }: ChangeFacts): string {
 }
 
 function describeExports(facts: ChangeFacts): string {
+  const settings = facts.changed_settings ?? [];
   const sameNames = Map.groupBy(facts.package_names, ({ added, removed }) =>
     [
       added.length > 0 ? `added ${firstOf(added, NAMES_LISTED)}` : "",
@@ -170,10 +181,12 @@ function describeExports(facts: ChangeFacts): string {
       `${code(name)} is no longer exported by ${code(file_path)}, but still imported by ${firstOf(files_outside_change, LISTED)}`,
   );
   const cycles = facts.import_cycles.map(
-    ({ kind, files, path }) =>
-      `New import cycle (${kind}, ${files} files): ${code(path)}`,
+    (cycle) => `New ${describeCycle(cycle)}`,
   );
   return [
+    ...(settings.length === 0
+      ? []
+      : [`- Changed settings of Codemap: ${settings.map(code).join(", ")}`]),
     ...firstLines(packages, "other exports of packages"),
     ...firstLines(stillImported, "removed exports that are still imported"),
     ...firstLines(cycles, "new import cycles"),
@@ -467,6 +480,7 @@ function describeUnknown({
   unknown,
 }: ChangeFacts): string {
   const lines: string[] = [];
+  if (unknown.settings !== null) lines.push(code(unknown.settings));
   if (unknown.without_code.length > 0) {
     const types = unknown.without_code.map(
       ({ extension, files }) =>

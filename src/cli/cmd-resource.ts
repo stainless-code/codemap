@@ -21,13 +21,13 @@ interface ResourceCmdOpts {
 export function printFileCmdHelp(): void {
   console.log(`Usage: codemap file <path> [--compact]
 
-Per-file structural roll-up (symbols, imports, exports, coverage). Same JSON
-as MCP resource \`codemap://files/{path}\` / HTTP \`GET /resources/...\`.
+Symbols, imports, exports and coverage of one file. Same JSON as MCP
+resource \`codemap://files/{path}\` / HTTP \`GET /resources/...\`.
 
 Args:
-  <path>                File path: project-relative, repository-relative (when the
-                      project is a folder in its repository), or absolute inside
-                      the project.
+  <path>                File path: relative to the current folder, project-relative,
+                      repository-relative (when the project is a folder in its
+                      repository), or absolute inside the project.
 
 Flags:
   --compact             Minify JSON (default: pretty-printed).
@@ -108,7 +108,7 @@ export async function runFileCmd(
 export function printSchemaCmdHelp(): void {
   console.log(`Usage: codemap schema [--compact]
 
-DDL for every user table in the index DB. Same JSON as MCP resource
+Tables of the index, with the SQL that creates them. Same JSON as MCP resource
 \`codemap://schema\` / HTTP \`GET /resources/...\`.
 
 Flags:

@@ -66,8 +66,8 @@ For a patch, use `git apply edits.patch` (`--check` only validates). The next qu
 ## Path and content checks
 
 Apply reports a conflict for each row that targets Git metadata or resolves
-outside the project, including through a symlinked directory. Any conflict
-stops the batch before it writes files.
+outside the project, including through a symlinked directory. A conflict stops
+the batch before it writes files.
 
 Files that are not valid UTF-8 are refused for every apply mode, including
 `rename`, with a `file is not valid UTF-8` conflict naming the path; the whole
@@ -79,6 +79,13 @@ Apply compares the current file with its indexed SHA-256 hash when available.
 A change anywhere in the file can trigger a conflict, even if the line being
 edited still matches. Refresh the index and regenerate the edits when this
 happens.
+
+A file that somebody saves while apply runs is a conflict too. Apply reads all
+files again before it writes the first one, and each file once more right before
+it replaces it. If a file changes between these two checks, only this file stays
+as it is: the answer lists it under `conflicts` and the written ones under
+`files`. Apply locks nothing, so an edit that is saved in the moment between the
+last check and the replacement is still lost.
 
 For saved rows, include an optional `if_hash` with the SHA-256 hex digest of
 the file contents when you computed the row. That digest takes precedence

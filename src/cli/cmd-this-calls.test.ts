@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { ImpactResult } from "../application/impact-engine";
+import type { ImpactResult } from "../application/impact-answer";
 import type { CallPathHop, Neighbour } from "../application/trace-engine";
 
 const indexTs = join(import.meta.dir, "..", "index.ts");
@@ -286,9 +286,9 @@ describe("impact", () => {
       "1 flush base.ts",
       "2 save base.ts",
       "2 flush store.ts",
-      "3 load store.ts",
-      "3 run store.ts",
       "2 stop base.ts via base",
+      "3 run store.ts",
+      "3 load store.ts",
     ]);
     expect(callees("load", "store.ts", 3)).toEqual([
       "1 calls flush",

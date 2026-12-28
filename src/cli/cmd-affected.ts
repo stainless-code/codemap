@@ -16,7 +16,9 @@ import {
   readPreparedQuery,
   reportQueryFreshness,
 } from "../application/query-freshness";
+import { resolveStateDir } from "../application/state-dir";
 import { getCodemapConfig, getProjectRoot } from "../runtime";
+import type { TypedPaths } from "../typed-paths";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 
 export {
@@ -37,25 +39,21 @@ export interface AffectedOpts {
   noAutoIndex?: boolean | undefined;
 }
 
-export async function readChangedPathsFromStdin(
-  root: string,
-): Promise<string[]> {
+async function readPathsFromStdin(): Promise<string[]> {
   const chunks: Buffer[] = [];
   for await (const chunk of input) {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   }
   const text = Buffer.concat(chunks).toString("utf8");
-  return projectRelativeChangedPaths(
-    root,
-    text.split(/\r?\n/).map((line) => line.trim()),
-  );
+  return text.split(/\r?\n/).map((line) => line.trim());
 }
 
 export function printAffectedCmdHelp(): void {
   console.log(`Usage: codemap affected [--stdin] [--changed-since <ref>] [--params k=v] [--test-glob-only] [--no-auto-index] [--json [--with-summary]] [<path>...]
 
-List test files transitively impacted by changed source files (reverse BFS on
-\`dependencies\`). Output is file paths only — CI composes the runner command.
+List the test files that import a changed file, directly or through other files.
+Which of them run a certain function, codemap doesn't know: \`codemap impact\`
+lists the callers of one. stdout has only the list, stderr says what it is.
 With no index yet, a scoped index of the changed files' importer closure answers
 the run; partial coverage is reported on stderr. Pass \`--no-auto-index\` to read
 the existing index only (no scoped index, no refresh — for read-only CI).
@@ -66,9 +64,12 @@ Path sources (first match wins):
   3. --changed-since    git diff + working tree vs <ref>
   4. (default)          same as --changed-since HEAD
 
-Paths may be project-relative, repository-relative (as \`git diff
---name-only\` prints them, also for deleted files), or absolute inside
-the project. Paths of other packages are ignored.
+Paths may be relative to the current folder, project-relative,
+repository-relative (as \`git diff --name-only\` prints them, also for
+deleted files), or absolute inside the project. If the current folder and
+the project both have one, an argument means the one of the current folder,
+and a line of --stdin the one of the project. Paths of other packages are
+ignored.
 
 Flags:
   --params key=value    Pass recipe params (repeatable). Supported: test_glob,
@@ -88,9 +89,9 @@ Flags:
                         build or nowhere: the test counts as dependent on that
                         package as a whole, or on its entry files if all are
                         TypeScript. Actions come once, on stderr.
-  --with-summary        With --json, emit {actions?, matches, summary}
-                        instead: the same rows, plus {tests, max_depth_reached, terminated_by,
-                        coverage}. terminated_by is "depth" when max_depth left
+  --with-summary        With --json, emit {answer, actions?, matches, summary}
+                        instead: what the list is in words, the same rows, and
+                        {tests, max_depth_reached, terminated_by, coverage}. terminated_by is "depth" when max_depth left
                         files unvisited, "unresolved" when an import could
                         not be checked against a deleted file or a package.json
                         could not be read, else "exhausted".
@@ -260,22 +261,27 @@ export function parseAffectedRest(rest: string[]):
 
 async function resolveChangedPaths(opts: {
   root: string;
+  stateDir: string | undefined;
   stdin: boolean;
   changedSince: string | undefined;
   positionalPaths: string[];
+  typed: TypedPaths;
 }): Promise<{ ok: true; paths: string[] } | { ok: false; error: string }> {
-  if (opts.positionalPaths.length > 0) {
+  if (opts.positionalPaths.length > 0 || opts.stdin) {
+    const { inProject, inProjectFromGit } = opts.typed;
+    const paths =
+      opts.positionalPaths.length > 0
+        ? opts.positionalPaths.map(inProject)
+        : (await readPathsFromStdin()).map(inProjectFromGit);
     return {
       ok: true,
-      paths: projectRelativeChangedPaths(opts.root, opts.positionalPaths),
+      paths: projectRelativeChangedPaths(opts.root, paths),
     };
-  }
-  if (opts.stdin) {
-    return { ok: true, paths: await readChangedPathsFromStdin(opts.root) };
   }
   return resolveAffectedChangedPaths({
     root: opts.root,
     changedSince: opts.changedSince,
+    stateDir: resolveStateDir({ root: opts.root, cliFlag: opts.stateDir }),
   });
 }
 
@@ -349,9 +355,10 @@ function runRecipeAndPrintRows(
   }
 
   const rows = result.rows;
-  const { actions, ...warnings } = result;
+  const { actions, intro, ...warnings } = result;
   const isList = opts.json && opts.withSummary !== true;
-  for (const line of stderrNotes(isList ? result : warnings)) {
+  const notes = opts.json ? warnings : { intro, ...warnings };
+  for (const line of stderrNotes(isList ? result : notes)) {
     console.error(line);
   }
 
@@ -359,6 +366,7 @@ function runRecipeAndPrintRows(
     const payload =
       opts.withSummary === true
         ? {
+            answer: intro,
             ...(actions === undefined ? {} : { actions }),
             matches: rows,
             summary: summarizeAffected({
@@ -370,15 +378,6 @@ function runRecipeAndPrintRows(
           }
         : rows;
     console.log(JSON.stringify(payload));
-    return;
-  }
-
-  if (rows.length === 0) {
-    console.log(
-      opts.changedPaths.length === 0
-        ? "(no changed files — no affected tests)"
-        : "(no affected test files)",
-    );
     return;
   }
 
@@ -404,13 +403,16 @@ export async function runAffectedFromParsed(opts: {
   root: string;
   configFile: string | undefined;
   stateDir?: string | undefined;
+  typed: TypedPaths;
   parsed: Extract<ReturnType<typeof parseAffectedRest>, { kind: "run" }>;
 }): Promise<void> {
   const pathsResult = await resolveChangedPaths({
     root: opts.root,
+    stateDir: opts.stateDir,
     stdin: opts.parsed.stdin,
     changedSince: opts.parsed.changedSince,
     positionalPaths: opts.parsed.positionalPaths,
+    typed: opts.typed,
   });
   if (!pathsResult.ok) {
     if (opts.parsed.json) {
@@ -427,7 +429,8 @@ export async function runAffectedFromParsed(opts: {
     configFile: opts.configFile,
     stateDir: opts.stateDir,
     changedPaths: pathsResult.paths,
-    testGlob: opts.parsed.testGlob,
+    testGlob:
+      opts.parsed.testGlob && opts.typed.inProject(opts.parsed.testGlob),
     maxDepth: opts.parsed.maxDepth,
     testGlobOnly: opts.parsed.testGlobOnly,
     json: opts.parsed.json,

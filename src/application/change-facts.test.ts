@@ -164,10 +164,13 @@ describe("what counts as a change", () => {
       {
         "old.ts": `${steps("three")}export interface Props {\n  before: string;\n}\n`,
         "renamed.ts": "export function kept() {\n  return 1;\n}\n",
+        "new.ts": "export const one = 1;\n",
+        "other-name.ts": "export const two = 2;\n",
       },
       {
-        "new.ts": `${steps("four")}export interface Props {\n  after: number;\n}\n`,
-        "other-name.ts": "export function kept() {\n  return 1;\n}\n",
+        "new.ts": `export const one = 1;\n${steps("four")}export interface Props {\n  after: number;\n}\n`,
+        "other-name.ts":
+          "export const two = 2;\nexport function kept() {\n  return 1;\n}\n",
       },
       ["old.ts", "renamed.ts"],
     );
@@ -288,7 +291,7 @@ describe("what counts as a change", () => {
 
     it("keeps its methods as they were when it only moved", async () => {
       const facts = await change(
-        { "old.ts": classOf("Kept", ...methods) },
+        { "old.ts": classOf("Kept", ...methods), "new.ts": "" },
         { "new.ts": classOf("Kept", ...methods) },
         ["old.ts"],
       );
@@ -318,16 +321,40 @@ describe("what counts as a change", () => {
     );
   });
 
-  it("doesn't count the state folders of Codemap, also below the root", async () => {
+  it("counts the config and recipes in a state folder, not what codemap writes there", async () => {
     const facts = await change(
       { "app/.codemap/config.json": "{}\n", "a.ts": "export const a = 1;\n" },
       {
         "app/.codemap/config.json": '{"autoIndex":true}\n',
+        "app/.codemap/recipes/one.sql": "SELECT 1\n",
         ".codemap/recipes/one.sql": "SELECT 1\n",
+        "app/.codemap/.gitignore": "index.db\n",
+        "app/.codemap/errors.log": "x\n",
         "a.ts": "export const a = 2;\n",
       },
     );
-    expect(facts.files.changed).toBe(1);
+    expect(facts.files.changed).toBe(4);
+  });
+
+  it("follows a renamed file, not its copy in the cache of a project below the root", async () => {
+    const source = "export function kept() {\n  return 1;\n}\n";
+    const facts = await change(
+      { "app/a.ts": source },
+      { "app/b.ts": source, "app/.codemap/audit-cache/base/a.ts": source },
+      ["app/a.ts"],
+    );
+    expect(facts.files).toMatchObject({
+      changed: 1,
+      without_changed_declarations: ["app/b.ts"],
+    });
+  });
+
+  it("counts other files in a folder that only has the name of the state folder", async () => {
+    const facts = await change(
+      { "src/.codemap/a.ts": "export const a = 1;\n" },
+      { "src/.codemap/a.ts": "export const a = 2;\n" },
+    );
+    expect(summary(facts)).toEqual(["changed a"]);
   });
 
   it("reads both sides with the settings of the working tree", async () => {
@@ -457,8 +484,10 @@ describe("uses", () => {
           'import type * as z from "./index";\n\nexport type S = z.Shape;\n',
         "alias.ts":
           'import * as lib from "./lib";\n\nlib.shown();\nlib.hidden();\n',
-        "whole.ts":
+        "destructured.ts":
           'import * as z from "./checks";\n\nconst { trim } = z;\ntrim();\n',
+        "whole.ts":
+          'import * as z from "./checks";\n\nconst all = { ...z };\nall.trim();\n',
       },
       { "lib.ts": lib(2) },
     );
@@ -467,6 +496,7 @@ describe("uses", () => {
         "component.tsx:3",
         "deep.ts:3",
         "default.ts:4",
+        "destructured.ts:3",
         "named.ts:3",
         "star.ts:3",
         "value.ts:3",
@@ -496,6 +526,8 @@ describe("uses", () => {
           'export async function go() {\n  const { load } = await import("./other");\n  const lib = await import("./lib");\n  load();\n  lib.other();\n}\n',
         "other.ts": "export function load() {}\n",
         "lazy.ts": 'export const page = lazy(() => import("./lib"));\n',
+        "react-lazy.ts":
+          'import { lazy } from "react";\nexport const page = lazy(() => import("./lib"));\n',
         "renamed.ts":
           'export async function go() {\n  const { load: run } = await import("./lib");\n  run();\n}\n',
         "member.js": 'const main = require("./lib").default;\nmain();\n',
@@ -514,7 +546,7 @@ describe("uses", () => {
     });
     expect(placesOf(find(facts, "Size")).possible).toEqual([]);
     expect(placesOf(find(facts, "main"))).toEqual({
-      certain: ["whole.ts:5"],
+      certain: ["react-lazy.ts:2", "whole.ts:5"],
       possible: ["lazy.ts:1", "member.js:1"],
     });
   });
@@ -994,7 +1026,7 @@ describe("lost its last use", () => {
         "src/broken.ts":
           'import * as parts from "../lib/parts";\nparts.inBroken;\nconst = 1;\n',
         "src/whole.ts":
-          'import * as parts from "../lib/parts";\nconst { taken } = parts;\n',
+          'import * as parts from "../lib/parts";\nconst all = { ...parts };\n',
         "src/missing.ts":
           'import { unresolved } from "@/parts";\nunresolved;\n',
         "src/external.ts": 'import { sure } from "sure";\nsure;\n',
@@ -1022,7 +1054,6 @@ describe("lost its last use", () => {
       inBroken: ["src/broken.ts:2", whole],
       taken: [whole],
       unresolved: ["src/missing.ts:1", whole],
-      Typed: ["src/type.ts:1", whole],
       sure: [whole],
     });
     const of = (name: string) =>
@@ -1035,7 +1066,7 @@ describe("lost its last use", () => {
       "- Lost the last use: file `app/page.tsx` (framework entry)",
     );
     expect(lines).toContain(
-      "- Lost the last known use, but may be used in: `offered` `lib/parts.ts:1` (`src/whole.ts:2`, package export), `inVue` `lib/parts.ts:2` (`src/View.vue:5` +1), `inBroken` `lib/parts.ts:3` (`src/broken.ts:2` +1), `taken` `lib/parts.ts:4` (`src/whole.ts:2`), `unresolved` `lib/parts.ts:5` (`src/missing.ts:1` +1), `Typed` `lib/parts.ts:6` (`src/type.ts:1` +1), `sure` `lib/parts.ts:7` (`src/whole.ts:2`)",
+      "- Lost the last known use, but may be used in: `offered` `lib/parts.ts:1` (`src/whole.ts:2`, package export), `inVue` `lib/parts.ts:2` (`src/View.vue:5` +1), `inBroken` `lib/parts.ts:3` (`src/broken.ts:2` +1), `taken` `lib/parts.ts:4` (`src/whole.ts:2`), `unresolved` `lib/parts.ts:5` (`src/missing.ts:1` +1), `sure` `lib/parts.ts:7` (`src/whole.ts:2`)",
     );
     expect(lines).toContain(
       "- Uses of package exports outside this repository",
@@ -1320,6 +1351,7 @@ describe("packages that a change adds and removes", () => {
         "bumped/package.json": manifest({ dependencies: { a: "1" } }),
         "broken/package.json": manifest({ dependencies: { a: "1" } }),
         "gone/package.json": manifest({ dependencies: { a: "1" } }),
+        "new/package.json": manifest({}),
       },
       {
         "package.json": manifest({ dependencies: { b: "1" } }),
@@ -1581,6 +1613,7 @@ describe("the rest of the project", () => {
       without_changed_declarations: ["top.ts"],
     });
     expect(facts.unknown).toEqual({
+      settings: null,
       without_code: [
         { extension: ".md", files: 1 },
         { extension: ".py", files: 1 },
@@ -1929,6 +1962,7 @@ Left out: 1 of 2 declarations. The limit -1 lists all.
           moved: 0,
           only_comments: 0,
         },
+        changed_settings: [name],
         package_names: [{ entry: name, added: [name], removed: [name] }],
         removed_exports_in_use: [
           { name, file_path: name, files_outside_change: [name] },
@@ -1994,6 +2028,7 @@ Left out: 1 of 2 declarations. The limit -1 lists all.
         left_out: 0,
         removed_without_use_outside: [{ name, file_path: name }],
         unknown: {
+          settings: name,
           without_code: [{ extension: name, files: 1 }],
           not_indexed: [name],
           not_parsed: [name],

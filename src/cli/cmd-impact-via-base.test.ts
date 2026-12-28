@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 
-import type { ImpactResult } from "../application/impact-engine";
+import type { ImpactResult } from "../application/impact-answer";
 import type {
   ExploreComposeResult,
   TraceComposeResult,
@@ -125,6 +125,11 @@ ${Array.from({ length: 6 }, (_, n) => `export function turn${n}(dial: Dial) { di
 export function pushSolo(solo: Solo) { solo.push(); }`,
   "button.ts": "export const button = { push() {} };",
 
+  "tap.ts": `export interface Tap { open(): void; }
+export class Drain implements Tap { open() { leak(); } }
+export function leak() {}
+export function pour(tap: Tap) { tap.open(); }`,
+
   "idle.ts": `export interface Idle { rest(): void; }
 export class Cat implements Idle { rest() {} }
 export class Lynx extends Cat { rest() { super.rest(); } }`,
@@ -174,32 +179,38 @@ beforeAll(async () => {
 afterAll(() => project.remove());
 
 describe("callers through an interface or a base class", () => {
-  it("are marked with every caller behind them, after the certain ones", async () => {
+  it("are marked with every caller behind them, after the certain ones of the same step", async () => {
     const { matches, base_members } = await impact("archive", "flow.ts");
     expect(rows({ matches })).toEqual([
-      ...CERTAIN_CALLERS_OF_ARCHIVE,
+      "1 called_by direct",
+      "1 called_by run",
       "1 called_via_base deleteFolder *",
+      "2 called_by farAway",
       "2 called_by route *",
       "2 called_via_base start *",
+      "3 called_by both",
       "3 called_by main *",
+      "4 called_by behindBoth",
     ]);
     expect(base_members).toEqual([
       { member: "Handler.archive", file_path: "handler.ts", line_start: 1 },
     ]);
   });
 
-  it("make room for the certain ones when the list is cut", async () => {
+  it("make room for the certain ones of their step when the list is cut", async () => {
     const { matches, summary } = await impact(
       "archive",
       "flow.ts",
       "--limit",
-      "6",
+      "4",
     );
     expect(rows({ matches })).toEqual([
-      ...CERTAIN_CALLERS_OF_ARCHIVE,
+      "1 called_by direct",
+      "1 called_by run",
       "1 called_via_base deleteFolder *",
+      "2 called_by farAway",
     ]);
-    expect(summary.terminated_by).toBe("limit");
+    expect(summary.nodes).toBe(9);
   });
 
   it("have a mark in the printed list", async () => {
@@ -212,14 +223,13 @@ describe("callers through an interface or a base class", () => {
         "--direction",
         "up",
       ]);
-      return out.split("\n").filter((line) => line.startsWith("  ["));
+      return out.split("\n");
     };
     expect(await printed("archive", "flow.ts")).toContain(
-      "  [2] up called_by route (folder.ts) (via base)",
+      "folder.ts route (via base)",
     );
-    expect(await printed("step", "six-classes/own.ts")).toContain(
-      "  [1] up called_via_base takeStep (six-classes/base.ts) (via base) (not followed)",
-    );
+    const ofStep = await printed("step", "six-classes/own.ts");
+    expect(ofStep.join("\n")).toMatch(/^ {2}\d+ takeStep \(not followed\): /m);
   });
 
   it("aren't listed when the call can't run this class", async () => {
@@ -312,6 +322,129 @@ describe("a method that may stand in for a base member codemap can't name", () =
   });
 });
 
+describe("a version of the method in another class", () => {
+  const FILES_OF_VERSIONS: Record<string, string> = {
+    "shelf.ts": `export abstract class Shelf {
+  abstract list(): void;
+  sort(): void {}
+  clear(): void {}
+  static make(): void {}
+  own(): void {}
+  load(count: number): void;
+  load(name: string): void;
+  load(what: unknown): void {}
+}
+export interface Rack { fill(): void; }`,
+    "wood.ts": `import { Shelf, type Rack } from "./shelf";
+export class Wood extends Shelf implements Rack {
+  list(): void {}
+  sort(): void {}
+  clear(): void { super.clear(); }
+  fill(): void {}
+  make(): void {}
+  #own(): void {}
+  useOwn(): void { this.#own(); }
+  load(count: number): void;
+  load(name: string): void;
+  load(what: unknown): void {}
+}
+export class Oak extends Wood { list(): void {} }`,
+    "shop.ts": `import type { Shelf } from "./shelf";
+import type { Oak, Wood } from "./wood";
+export function lists(wood: Wood) { wood.list(); }
+export function listsTwice(oak: Oak) { oak.list(); oak.list(); }
+export function sorts(wood: Wood) { wood.sort(); wood.sort(); }
+export function clears(wood: Wood) { wood.clear(); }
+export function fills(wood: Wood) { wood.fill(); }
+export function makes(wood: Wood) { wood.make(); }
+export function both(shelf: Shelf, wood: Wood) { shelf.sort(); wood.sort(); }
+export function loads(wood: Wood) { wood.load(1); }`,
+    "wood.test.ts": `import { Shelf } from "./shelf";
+class FakeShelf extends Shelf { list(): void {} sort(): void {} }
+test("sorts", () => { const fake = new FakeShelf(); fake.sort(); fake.list(); });`,
+  };
+  let versions: ReturnType<typeof createRenameProject>;
+  beforeAll(async () => {
+    versions = createRenameProject();
+    await versions.index({ "package.json": "{}", ...FILES_OF_VERSIONS });
+  });
+  afterAll(() => versions.remove());
+
+  const ask = async (target: string, ...args: string[]) => {
+    const { out } = await versions.run(
+      ["impact", target, "--in", "shelf.ts", "--direction", "up"].concat(args),
+    );
+    return out;
+  };
+  const up = async (target: string) =>
+    JSON.parse(await ask(target, "--json")) as ImpactResult;
+
+  it("has calls that don't run this one, and the answer says where", async () => {
+    const { answer, matches, note, summary, not_checked } = await up("sort");
+    expect(answer).toBe("`sort` has 1 direct caller in 1 file.");
+    expect(matches.map(({ name }) => name)).toEqual(["both"]);
+    expect(note).toBe(
+      "No missing caller was found, but 3 calls of its version `Wood.sort` in wood.ts:4 aren't listed, first shop.ts:5 (`not_checked`).",
+    );
+    expect(summary.terminated_by).toBe("not_everything_checked");
+    expect(not_checked).toEqual({
+      own_versions: [
+        {
+          name: "Wood.sort",
+          file_path: "wood.ts",
+          line_start: 4,
+          calls: 3,
+          first_call: "shop.ts:5",
+        },
+      ],
+    });
+  });
+
+  it("is named for an abstract method, also below another version", async () => {
+    const { note, not_checked } = await up("list");
+    expect(note).toBe(
+      "No missing caller was found, but the calls of its versions in 2 classes aren't listed, such as `Wood.list` in wood.ts:3 (`not_checked`).",
+    );
+    expect(not_checked?.own_versions).toMatchObject([
+      { name: "Wood.list", calls: 1, first_call: "shop.ts:3" },
+      { name: "Oak.list", calls: 2, first_call: "shop.ts:4" },
+    ]);
+    expect(await ask("list")).toContain(
+      "\nOak.list (wood.ts:14) is a version of its own, called 2x, first in shop.ts:4: run impact for it\n",
+    );
+  });
+
+  it("counts once for each class, however many signatures it has", async () => {
+    const { note, not_checked } = await up("load");
+    expect(note).toBe(
+      "No missing caller was found, but 1 call of its version `Wood.load` in wood.ts:12 isn't listed, first shop.ts:10 (`not_checked`).",
+    );
+    expect(not_checked?.own_versions).toHaveLength(1);
+  });
+
+  it("is named for a member of an interface", async () => {
+    expect((await up("fill")).not_checked?.own_versions).toMatchObject([
+      { name: "Wood.fill", calls: 1, first_call: "shop.ts:7" },
+    ]);
+  });
+
+  it("leads here when it calls this one", async () => {
+    const { matches, summary } = await up("clear");
+    expect(matches.map(({ depth, name }) => `${depth} ${name}`)).toEqual([
+      "1 clear",
+      "2 clears",
+    ]);
+    expect(summary.terminated_by).toBe("exhausted");
+  });
+
+  it.each(["make", "own"])(
+    "isn't a static or #private member with the same name: %s",
+    async (target) => {
+      expect((await up(target)).not_checked).toBeUndefined();
+    },
+  );
+});
+
 describe("a base member that many classes implement", () => {
   it("is followed up to five classes, without test doubles", async () => {
     const { matches, summary, warning } = await impact(
@@ -333,9 +466,9 @@ describe("a base member that many classes implement", () => {
     );
     expect(rows({ matches })).toEqual([
       "1 called_by stepOwn",
+      "1 called_via_base takeStep * end",
       "2 called_by alsoDirect",
       "3 called_by behindDirect",
-      "1 called_via_base takeStep * end",
     ]);
     expect(summary.terminated_by).toBe("callers_may_be_missing");
     expect(warning).toBe(
@@ -363,12 +496,15 @@ describe("skip_via_base", () => {
   const summaryOf = (answer: ImpactResult) => ({
     rows: rows(answer),
     terminated_by: answer.summary.terminated_by,
+    answer: answer.answer,
     note: answer.note,
   });
 
   const SKIPPED: ReturnType<typeof summaryOf> = {
     rows: CERTAIN_CALLERS_OF_ARCHIVE,
     terminated_by: "not_everything_checked",
+    answer:
+      "`archive` has 2 direct callers in 2 files. 3 more callers are behind these, up to 4 steps away. codemap doesn't know whether a caller further up runs `archive`, because it reads no conditions.",
     note: "Callers that call an interface or a base class are left out (`skip_via_base`).",
   };
 
@@ -379,6 +515,7 @@ describe("skip_via_base", () => {
       direction: "up",
       depth: 0,
       skip_via_base: true,
+      format: "json",
     };
     const [mcp] = await askMcp(project.root, "impact", args);
     const http = await askHttp(project.root, "impact", args);
@@ -444,16 +581,14 @@ describe("the other walks over callers", () => {
     expect(note).toBe(
       "`main` reaches `archive` only through a call of an interface or a base class, which trace doesn't follow. impact for `archive` with direction up does, and marks these callers with `via_base`.",
     );
-    for (const [from, to] of [
-      ["run", "archive"],
-      ["shutDown", "archive"],
-      ["nothing", "archive"],
-      ["main", "nothing"],
-    ] as const) {
-      expect(await trace(from, to)).not.toHaveProperty("note");
-    }
+    const imports = await trace("pour", "leak", "--via", "dependencies");
+    expect(imports.note).toContain("through file imports");
+    expect(await trace("run", "archive")).not.toHaveProperty("note");
+    const unconnected = await trace("shutDown", "archive");
+    expect(unconnected.note).toStartWith("Codemap found no path");
     const cut = await trace("behindDirect", "step", "--max-depth", "1");
     expect(cut.path).toEqual([]);
-    expect(cut).not.toHaveProperty("note");
+    expect((await trace("behindDirect", "step")).path).toHaveLength(2);
+    expect(cut.note).toEndWith("Try `max_depth` 2.");
   });
 });

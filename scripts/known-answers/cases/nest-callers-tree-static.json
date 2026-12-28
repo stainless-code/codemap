@@ -1,0 +1,59 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests left out, call `InstanceWrapper.isDependencyTreeStatic` (packages/core/injector/instance-wrapper.ts)?",
+  "project": "nest",
+  "ask": {
+    "codemap": [
+      "impact",
+      "isDependencyTreeStatic",
+      "--in",
+      "packages/core/injector/instance-wrapper.ts",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    [
+      "packages/core/injector/abstract-instance-resolver.ts#AbstractInstanceResolver.find",
+      "packages/core/injector/abstract-instance-resolver.ts#pluckInstance"
+    ],
+    [
+      "packages/core/injector/abstract-instance-resolver.ts#AbstractInstanceResolver.resolvePerContext",
+      "packages/core/injector/abstract-instance-resolver.ts#pluckInstance"
+    ],
+    "packages/core/hooks/before-app-shutdown.hook.ts#callBeforeAppShutdownHook",
+    "packages/core/hooks/on-app-bootstrap.hook.ts#callModuleBootstrapHook",
+    "packages/core/hooks/on-app-shutdown.hook.ts#callAppShutdownHook",
+    "packages/core/hooks/on-module-destroy.hook.ts#callModuleDestroyHook",
+    "packages/core/hooks/on-module-init.hook.ts#callModuleInitHook",
+    "packages/core/hooks/utils/get-instances-grouped-by-hierarchy-level.ts#getInstancesGroupedByHierarchyLevel",
+    "packages/core/hooks/utils/get-instances-shared-with-previous-modules.ts#getInstancesSharedWithPreviousModules",
+    "packages/core/injector/injector.ts#Injector.loadController",
+    "packages/core/injector/injector.ts#Injector.loadProvider",
+    "packages/core/injector/instance-wrapper.ts#InstanceWrapper.cloneStaticInstance",
+    "packages/core/injector/instance-wrapper.ts#InstanceWrapper.isDependencyTreeDurable",
+    "packages/core/injector/instance-wrapper.ts#InstanceWrapper.isExplicitlyRequested",
+    "packages/core/injector/instance-wrapper.ts#InstanceWrapper.isInRequestScope",
+    "packages/core/injector/instance-wrapper.ts#InstanceWrapper.isLazyTransient",
+    "packages/core/injector/instance-wrapper.ts#InstanceWrapper.isStatic",
+    [
+      "packages/core/injector/module-ref.ts#ModuleRef.instantiateClass",
+      "packages/core/injector/module-ref.ts#callback"
+    ],
+    "packages/core/injector/module-ref.ts#ModuleRef.introspect",
+    "packages/core/inspector/graph-inspector.ts#GraphInspector.insertClassNode",
+    "packages/core/middleware/middleware-module.ts#MiddlewareModule.bindHandler",
+    "packages/core/router/router-explorer.ts#RouterExplorer.applyCallbackToRouter",
+    "packages/core/scanner.ts#DependenciesScanner.applyApplicationProviders",
+    "packages/microservices/listeners-controller.ts#ListenersController.registerPatternHandlers",
+    "packages/websockets/web-sockets-controller.ts#WebSocketsController.areGlobalScopedEnhancersDurable",
+    "packages/websockets/web-sockets-controller.ts#WebSocketsController.createRequestScopedEventHandler",
+    "packages/websockets/web-sockets-controller.ts#WebSocketsController.createRequestScopedHandler",
+    "packages/websockets/web-sockets-controller.ts#WebSocketsController.subscribeToServerEvents"
+  ],
+  "found": "TypeScript language service (all references, step by step); WebSocketsController.connectGatewayToServer left out: it only defines an object with a function of that name"
+}

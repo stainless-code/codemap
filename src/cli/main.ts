@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 import { CHANGE_FACTS } from "../application/change-facts-name.js";
 import { unsupportedNodeMessage } from "../sqlite-db.js";
 import {
@@ -23,7 +25,15 @@ function exitOnParseError(
   process.exit(exitCode);
 }
 
+function surviveClosedPipe(): void {
+  // External: when a reader such as `head` stops early, the next write emits an error, and one without a listener ends the process.
+  process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.code !== "EPIPE") throw error;
+  });
+}
+
 export async function main(): Promise<void> {
+  surviveClosedPipe();
   const nodeProblem = unsupportedNodeMessage(
     process.versions.node ?? "",
     process.versions.bun !== undefined || typeof Bun !== "undefined",
@@ -36,6 +46,8 @@ export async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const {
     root,
+    isAboveHere,
+    typed,
     configFile,
     stateDir,
     clonesCli,
@@ -43,6 +55,12 @@ export async function main(): Promise<void> {
     churnSinceCli,
     rest,
   } = parseBootstrapArgs(argv);
+
+  if (isAboveHere && usesProject(rest)) {
+    console.error(
+      `codemap: the project is ${root}. For this folder alone, add --root .`,
+    );
+  }
 
   const { runVersionPin } = await import("./version-pin.js");
   await runVersionPin({ root, stateDir, isMcp: rest[0] === "mcp" });
@@ -73,7 +91,7 @@ export async function main(): Promise<void> {
   if (rest[0] === "rename") {
     const { printRenameAliasHelp, resolveRenameAlias } =
       await import("./rename-alias.js");
-    if ((rest[1] === "--help" || rest[1] === "-h") && rest.length === 2) {
+    if (rest.includes("--help") || rest.includes("-h")) {
       printRenameAliasHelp();
       return;
     }
@@ -149,6 +167,8 @@ export async function main(): Promise<void> {
   if (rest[0] === "show") {
     const { parseShowRest, printShowCmdHelp, runShowCmd } =
       await import("./cmd-show.js");
+    const { readTypedQuery } =
+      await import("../application/search-query-parser.js");
     const parsed = parseShowRest(rest);
     if (parsed.kind === "help") {
       printShowCmdHelp();
@@ -161,8 +181,8 @@ export async function main(): Promise<void> {
       stateDir,
       name: parsed.name,
       kind: parsed.kindFilter,
-      inPath: parsed.inPath,
-      query: parsed.query,
+      inPath: parsed.inPath && typed.inProject(parsed.inPath),
+      query: parsed.query && readTypedQuery(parsed.query, typed),
       printSql: parsed.printSql,
       source: parsed.source,
       json: parsed.json,
@@ -179,7 +199,13 @@ export async function main(): Promise<void> {
       return;
     }
     if (parsed.kind === "error") exitOnParseError(parsed.message);
-    await runSearchCmd({ root, configFile, stateDir, ...parsed });
+    await runSearchCmd({
+      root,
+      configFile,
+      stateDir,
+      ...parsed,
+      inPath: parsed.inPath && typed.inProject(parsed.inPath),
+    });
     return;
   }
 
@@ -194,6 +220,7 @@ export async function main(): Promise<void> {
     if (parsed.kind === "error") exitOnParseError(parsed.message);
     await runMcpCmd({
       root,
+      isAboveHere,
       configFile,
       stateDir,
       watch: parsed.watch,
@@ -256,12 +283,12 @@ export async function main(): Promise<void> {
       root,
       configFile,
       stateDir,
-      target: parsed.target,
+      target: typed.inProjectIfFile(parsed.target),
       direction: parsed.direction,
       via: parsed.via,
       depth: parsed.depth,
       limit: parsed.limit,
-      inPath: parsed.inPath,
+      inPath: parsed.inPath && typed.inProject(parsed.inPath),
       skipViaBase: parsed.skipViaBase,
       summary: parsed.summary,
       json: parsed.json,
@@ -282,6 +309,7 @@ export async function main(): Promise<void> {
       root,
       configFile,
       stateDir,
+      typed,
       parsed,
     });
     return;
@@ -290,6 +318,7 @@ export async function main(): Promise<void> {
   if (rest[0] === "apply") {
     const { parseApplyRest, printApplyCmdHelp, runApplyCmd } =
       await import("./cmd-apply.js");
+    const { readTypedParams } = await import("../application/recipe-params.js");
     const parsed = parseApplyRest(rest);
     if (parsed.kind === "help") {
       printApplyCmdHelp();
@@ -301,12 +330,12 @@ export async function main(): Promise<void> {
       configFile,
       stateDir,
       recipeId: parsed.recipeId,
-      params: parsed.params,
+      params: readTypedParams(parsed.params, typed),
       dryRun: parsed.dryRun,
       yes: parsed.yes,
       force: parsed.force,
       json: parsed.json,
-      rowsPath: parsed.rowsPath,
+      rowsPath: parsed.rowsPath && typed.toOpen(parsed.rowsPath),
       untilEmpty: parsed.untilEmpty,
       maxPasses: parsed.maxPasses,
       commitMessage: parsed.commitMessage,
@@ -338,9 +367,9 @@ export async function main(): Promise<void> {
       root,
       configFile,
       stateDir,
-      surface: parsed.surface,
+      surface: typed.toOpen(parsed.surface),
       cites: parsed.cites,
-      docs: parsed.docs,
+      docs: parsed.docs.map(typed.toOpen),
       json: parsed.json,
       noAutoIndex: parsed.noAutoIndex,
     });
@@ -362,7 +391,7 @@ export async function main(): Promise<void> {
 
   if (rest[0] === "pr-comment") {
     const { runPrCommentCmd } = await import("./cmd-pr-comment.js");
-    runPrCommentCmd(rest.slice(1));
+    runPrCommentCmd(rest.slice(1), typed);
     return;
   }
 
@@ -382,7 +411,7 @@ export async function main(): Promise<void> {
       root,
       configFile,
       stateDir,
-      path: parsed.path,
+      path: resolve(typed.toOpen(parsed.path)),
       json: parsed.json,
       runtime: parsed.runtime,
     });
@@ -432,7 +461,7 @@ export async function main(): Promise<void> {
       configFile,
       stateDir,
       names: parsed.names,
-      inPath: parsed.inPath,
+      inPath: parsed.inPath && typed.inProject(parsed.inPath),
       depth: parsed.depth,
       kindFilter: parsed.kindFilter,
       budgetChars: parsed.budgetChars,
@@ -457,7 +486,7 @@ export async function main(): Promise<void> {
       root,
       configFile,
       stateDir,
-      path: parsed.path,
+      path: typed.inProject(parsed.path),
       compact: parsed.compact,
     });
     return;
@@ -502,7 +531,7 @@ export async function main(): Promise<void> {
       stateDir,
       stdin: parsed.stdin,
       noAutoIndex: parsed.noAutoIndex,
-      filePath: parsed.filePath,
+      filePath: parsed.filePath && typed.toOpen(parsed.filePath),
       summary: parsed.summary,
       changedSince: parsed.changedSince,
       groupBy: parsed.groupBy,
@@ -520,6 +549,7 @@ export async function main(): Promise<void> {
       runListBaselinesCmd,
       runQueryCmd,
     } = await import("./cmd-query.js");
+    const { readTypedParams } = await import("../application/recipe-params.js");
     const parsed = parseQueryRest(rest);
     if (parsed.kind === "help") {
       printQueryCmdHelp();
@@ -532,7 +562,13 @@ export async function main(): Promise<void> {
       process.exit(1);
     }
     if (parsed.kind === "printRecipeSql") {
-      if (!(await printRecipeSqlToStdout({ root, ...parsed }))) {
+      if (
+        !(await printRecipeSqlToStdout({
+          root,
+          ...parsed,
+          recipeParams: readTypedParams(parsed.recipeParams, typed),
+        }))
+      ) {
         process.exit(1);
       }
       return;
@@ -544,7 +580,7 @@ export async function main(): Promise<void> {
         configFile,
         stateDir,
         recipeId: parsed.recipeId,
-        recipeParams: parsed.recipeParams,
+        recipeParams: readTypedParams(parsed.recipeParams, typed),
         json: parsed.json,
       });
       return;
@@ -585,12 +621,15 @@ export async function main(): Promise<void> {
       groupBy: parsed.groupBy,
       saveBaseline: parsed.saveBaseline,
       baseline: parsed.baseline,
-      recipeParams: parsed.recipeParams,
+      recipeParams: readTypedParams(parsed.recipeParams, typed),
       withRowKeys: parsed.withRowKeys,
       surface: parsed.surface,
       position: parsed.position,
       base: parsed.base,
-      search: parsed.search,
+      search: parsed.search && {
+        ...parsed.search,
+        inPath: parsed.search.inPath && typed.inProject(parsed.search.inPath),
+      },
     });
     return;
   }
@@ -616,8 +655,27 @@ export async function main(): Promise<void> {
     clonesCli,
     churnLinesCli,
     churnSinceCli,
+    typed,
     rest,
   });
+}
+
+const WITHOUT_PROJECT: ReadonlySet<string | undefined> = new Set([
+  "--version",
+  "-V",
+  "version",
+  "skill",
+  "rule",
+  "pr-comment",
+]);
+
+function usesProject(args: readonly string[]): boolean {
+  const end = args.indexOf("--");
+  const flags = end === -1 ? args : args.slice(0, end);
+  return (
+    !WITHOUT_PROJECT.has(args[0]) &&
+    !flags.some((arg) => arg === "--help" || arg === "-h")
+  );
 }
 
 function wantsJsonOutput(args: readonly string[]): boolean {

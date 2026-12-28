@@ -10,7 +10,7 @@ import {
   statSync,
 } from "node:fs";
 import type { Dirent } from "node:fs";
-import { extname, join, posix } from "node:path";
+import { extname, join } from "node:path";
 
 import type { ResolvedCodemapConfig } from "../config";
 import { TEST_PATH_GLOBS } from "../db";
@@ -18,9 +18,8 @@ import { globMatches } from "../glob-match";
 import { globSync } from "../glob-sync";
 import { pathRealpathEscapesProjectRoot } from "../path-containment";
 import { toProjectPath } from "../repo-paths";
-import { includeMatcher } from "./git-tree";
-import { listGitFiles } from "./index-engine";
-import { STATE_GENERATED_FILES } from "./state-dir";
+import { includeMatcher, listGitFiles } from "./git-tree";
+import { createWrittenByCodemapCheck } from "./state-dir";
 import type { SearchRequest } from "./text-search";
 
 export type SearchSection = "code" | "tests" | "other";
@@ -58,7 +57,7 @@ export function listSearchFiles(
   }: Pick<SearchRequest, "inPath" | "files" | "allowNoFiles">,
 ): string[] {
   const { root } = config;
-  const isGenerated = createGeneratedCheck(config);
+  const isGenerated = createWrittenByCodemapCheck(root, config.stateDir);
   const listed =
     given ??
     listGitFiles({ root, excludeDirNames: new Set() }) ??
@@ -70,17 +69,6 @@ export function listSearchFiles(
     throw new Error(`No files in "${inPath}".`);
   }
   return wanted;
-}
-
-function createGeneratedCheck({
-  root,
-  stateDir,
-}: ResolvedCodemapConfig): (path: string) => boolean {
-  const folder = toProjectPath(root, stateDir);
-  const generated = STATE_GENERATED_FILES.map((name) =>
-    posix.join(folder, name),
-  );
-  return (path) => generated.some((name) => path.startsWith(name));
 }
 
 function listFolder(
@@ -138,7 +126,10 @@ type Problem =
 
 export type FileRead = { bytes: Buffer } | { problem: Problem };
 
-export function createFileReader(root: string): (path: string) => FileRead {
+export function createFileReader(
+  root: string,
+  mostBytes = MAX_FILE_MB * 1024 * 1024,
+): (path: string) => FileRead {
   let buffer = Buffer.allocUnsafe(1024 * 1024);
 
   const fill = (file: number, from: number, to: number): number => {
@@ -166,7 +157,7 @@ export function createFileReader(root: string): (path: string) => FileRead {
       if (buffer.subarray(0, headLength).includes(0)) {
         return { problem: "binary" };
       }
-      if (stat.size > MAX_FILE_MB * 1024 * 1024) return { problem: "too_big" };
+      if (stat.size > mostBytes) return { problem: "too_big" };
       if (stat.size > buffer.length) {
         buffer = Buffer.concat([buffer.subarray(0, headLength)], stat.size);
       }

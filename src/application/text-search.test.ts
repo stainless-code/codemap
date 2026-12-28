@@ -86,6 +86,19 @@ describe("the files", () => {
     },
   );
 
+  test("don't include it with another state folder either", () => {
+    const root = project({
+      ".codemap/audit-cache/abc/a.ts": "// HIT",
+      ".st/audit-cache/abc/a.ts": "// HIT",
+      ".st/recipes/hits.md": "HIT",
+    });
+    const stateDir = join(root, ".st");
+    const config = resolveCodemapConfig(root, undefined, { stateDir });
+    expect(placesOf(searchFiles(config, { texts: ["HIT"] }))).toEqual([
+      ".st/recipes/hits.md:1:0",
+    ]);
+  });
+
   test("without Git don't include installed packages", () => {
     const root = project(
       {

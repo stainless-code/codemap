@@ -113,7 +113,7 @@ function isWrapper(callee: Expression): boolean {
   );
 }
 
-function unwrapTypes(node: Expression): Expression {
+export function unwrapTypes(node: Expression): Expression {
   while (
     node.type === "ParenthesizedExpression" ||
     node.type === "TSAsExpression" ||
@@ -986,6 +986,8 @@ function extractClassMembers(
           symbolIndex: out.length,
           memberKind: "method",
         });
+      } else if (m.value) {
+        ctx.fieldValueAfter.set(m.decorators.at(-1) ?? m, out.length);
       }
       out.push(symbol);
     }

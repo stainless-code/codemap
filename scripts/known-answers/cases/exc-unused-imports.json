@@ -1,0 +1,22 @@
+{
+  "kind": "unused imports",
+  "question": "Which files in packages/excalidraw/ have an import that they never use, types included, tests left out?",
+  "project": "excalidraw",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "unused-imports",
+      "--params",
+      "in_file=packages/excalidraw/,include_type_only=true"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "packages/excalidraw/components/ColorPicker/HotkeyLabel.tsx",
+    "packages/excalidraw/components/ImageExportDialog.tsx",
+    "packages/excalidraw/components/dropdownMenu/DropdownMenuSeparator.tsx"
+  ],
+  "found": "TypeScript language service (unused names); an import of React that the JSX setting no longer needs counts"
+}

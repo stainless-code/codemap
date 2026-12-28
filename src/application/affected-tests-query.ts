@@ -5,9 +5,9 @@ export const AFFECTED_DEFAULT_MAX_DEPTH = 50;
 
 export const AFFECTED_TEST_ACTIONS = [
   {
-    type: "run-affected-tests",
+    type: "run-importing-tests",
     description:
-      "Test file paths only — CI composes the exit policy and runner command.",
+      "Run these test files to check the change. The list comes from imports and `testReads`, so codemap doesn't know which of them run a certain function.",
   },
 ];
 

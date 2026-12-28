@@ -364,6 +364,23 @@ describe("with the real codemap", () => {
   });
 
   it.each(["gate", "pull-request"])(
+    "passes when the change only renames a file, in mode %s",
+    (mode) => {
+      const source = changeWith([gate("error")]);
+      gitRun(source.root, "mv", "entry.ts", "renamed.ts");
+      commitProjectFiles(source.root, "rename");
+      const renamed = runReal(source, { mode });
+      expect([renamed.status, renamed.summary]).toEqual([
+        0,
+        expect.not.stringContaining("findingBase"),
+      ]);
+
+      commitProjectFiles(source.root, "change", { "renamed.ts": NEW_FINDING });
+      expect(runReal(source, { mode }).status).toBe(1);
+    },
+  );
+
+  it.each(["gate", "pull-request"])(
     "fails on warnings only with fail-on warning in mode %s",
     (mode) => {
       const warning = changeWith([gate("warning")]);
@@ -378,6 +395,44 @@ describe("with the real codemap", () => {
       expect(runReal(note, { mode, "fail-on": "warning" }).status).toBe(0);
     },
   );
+
+  it.each(["gate", "pull-request"])(
+    "fails on a gate that can't run in mode %s and reports the others",
+    (mode) => {
+      const broken = { ...gate("note"), name: "bad", sql: "SELECT nope" };
+      const source = changeWith([broken, gate("warning")]);
+      source.change();
+      const { status, stderr, summary } = runReal(source, {
+        mode,
+        "pr-comment": "true",
+      });
+      expect(status).toBe(1);
+      expect(stderr).toContain(`Gate "bad" can't run: sql: no such column`);
+      expect(summary).toContain("no such column: nope");
+      expect(summary).toContain("findingNew");
+      expect(summary).not.toContain("No findings");
+    },
+  );
+
+  it("runs no config of the pull request without any input, and says so", () => {
+    const source = changeWith([gate("error")]);
+    commitProjectFiles(source.root, "change", {
+      ".codemap/config.ts":
+        'import { writeFileSync } from "node:fs";\nwriteFileSync("ran", "");\nexport default {};\n',
+      "entry.ts": `${FINDING}export const added = 1;\n`,
+    });
+    const { status, stdout, summary } = runReal(source, {});
+    expect({ status, stdout }).toEqual({
+      status: 0,
+      stdout: expect.not.stringContaining("::error::"),
+    });
+    for (const what of ["a gate", "a setting"]) {
+      expect(summary).toContain(
+        `can't tell whether this change alters ${what}`,
+      );
+    }
+    expect(existsSync(join(source.root, "ran"))).toBe(false);
+  });
 
   describe("on GitHub's merge commit, with a newer main than the event", () => {
     const newFiles = {

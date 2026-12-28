@@ -1,0 +1,11 @@
+{
+  "kind": "left behind",
+  "question": "Which exports did the last commit leave behind without a use?",
+  "project": "excalidraw",
+  "ask": {
+    "codemap": ["changes", "--base", "HEAD^", "--json"]
+  },
+  "unit": "names",
+  "answer": [],
+  "found": "git grep -w for each name that the commit removes a use of, before and after"
+}

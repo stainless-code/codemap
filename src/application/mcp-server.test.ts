@@ -123,9 +123,9 @@ function subfolderProject(): { repo: string; project: string } {
   return { repo, project };
 }
 
-function readJson(result: unknown): any {
+function readJson(result: unknown, block = 0): any {
   const r = result as { content?: Array<{ type?: string; text?: string }> };
-  const first = r.content?.[0];
+  const first = r.content?.[block];
   if (first?.type !== "text" || first.text === undefined) {
     throw new Error("expected text content");
   }
@@ -180,7 +180,7 @@ describe("MCP server — initialize instructions", () => {
     try {
       const text = client.getInstructions()!;
       expect(text).toContain(
-        "The recipes named here show the first rows. `params: {row_limit: -1}` gives all.",
+        "The recipes named here show the first rows. `params: {row_limit: -1}` gives all. Pass `path_prefix` with it.",
       );
       const named = listQueryRecipeCatalog().filter(({ id }) =>
         text.includes(`\`${id}\``),
@@ -256,6 +256,43 @@ describe("MCP server — unknown arguments", () => {
     });
     expect(text).toContain('unknown argument "row_limit"');
     expect(text).toContain('params: {"row_limit":-1}');
+  });
+
+  it.each([
+    ["impact", "symbol"],
+    ["impact", "name"],
+    ["show", "symbol"],
+  ])("%s takes `%s` for the documented name", async (tool, guessed) => {
+    const { isError, text } = await callText(tool, { [guessed]: "nobody" });
+    expect(text).not.toContain("unknown argument");
+    expect(text).not.toContain("required");
+    expect(isError === true).toBe(tool === "impact");
+    const { client, server } = await makeClient();
+    try {
+      const { tools } = await client.listTools();
+      const { properties } = tools.find(
+        ({ name }) => name === tool,
+      )!.inputSchema;
+      expect(Object.keys(properties!)).not.toContain(guessed);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("refuses a second name for an argument that is there", async () => {
+    const { isError, text } = await callText("impact", {
+      target: "a",
+      symbol: "b",
+    });
+    expect(isError).toBe(true);
+    expect(text).toContain('unknown argument "symbol"');
+  });
+
+  it("names the right arguments in the first line, the required ones marked", async () => {
+    const { text } = await callText("impact", { function_name: "a" });
+    expect(text.split("\n")[0]).toContain(
+      'unknown argument "function_name". Known arguments: target (required), direction,',
+    );
   });
 
   it("refuses one inside a statement of query_batch", async () => {
@@ -1806,7 +1843,7 @@ describe("MCP server — impact tool", () => {
     try {
       const r = await client.callTool({
         name: "impact",
-        arguments: { target: "a", direction: "down", depth: 1 },
+        arguments: { format: "json", target: "a", direction: "down", depth: 1 },
       });
       const json = readJson(r);
       expect(json.target).toMatchObject({ kind: "symbol", name: "a" });
@@ -1826,7 +1863,7 @@ describe("MCP server — impact tool", () => {
     try {
       const r = await client.callTool({
         name: "impact",
-        arguments: { target: "src/a.ts", direction: "down" },
+        arguments: { format: "json", target: "src/a.ts", direction: "down" },
       });
       const json = readJson(r);
       expect(json.target.kind).toBe("file");
@@ -1844,7 +1881,12 @@ describe("MCP server — impact tool", () => {
     try {
       const r = await client.callTool({
         name: "impact",
-        arguments: { target: "a", direction: "down", summary: true },
+        arguments: {
+          format: "json",
+          target: "a",
+          direction: "down",
+          summary: true,
+        },
       });
       const json = readJson(r);
       expect(json.matches).toEqual([]);
@@ -1879,6 +1921,7 @@ describe("MCP server — impact tool", () => {
       const r = await client.callTool({
         name: "impact",
         arguments: {
+          format: "json",
           target: "dup",
           direction: "down",
           via: "calls",
@@ -1900,7 +1943,7 @@ describe("MCP server — impact tool", () => {
     try {
       const r = await client.callTool({
         name: "impact",
-        arguments: { target: "a", depth: 1.5 },
+        arguments: { format: "json", target: "a", depth: 1.5 },
       });
       expect((r as { isError?: boolean }).isError).toBe(true);
     } finally {
@@ -1950,7 +1993,7 @@ describe("MCP server — affected tool", () => {
         name: "affected",
         arguments: { paths: ["src/lib/util.ts"] },
       });
-      const json = readJson(r);
+      const json = readJson(r, 1);
       expect(json).toEqual([
         {
           test_path: "src/__tests__/util.test.ts",
@@ -1996,7 +2039,7 @@ describe("MCP server — affected tool", () => {
         name: "affected",
         arguments: { paths: [] },
       });
-      const json = readJson(r);
+      const json = readJson(r, 1);
       expect(json).toEqual([]);
     } finally {
       await server.close();

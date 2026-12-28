@@ -1,0 +1,32 @@
+{
+  "kind": "components",
+  "question": "Which files, tests left out, use the component `TimezoneSelect` (apps/web/modules/timezone/components/TimezoneSelect.tsx)?",
+  "project": "cal.com",
+  "ask": {
+    "codemap": [
+      "impact",
+      "TimezoneSelect",
+      "--in",
+      "apps/web/modules/timezone/components/TimezoneSelect.tsx",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "apps/web/components/getting-started/steps-views/UserSettings.tsx",
+    "apps/web/components/settings/TravelScheduleModal.tsx",
+    "apps/web/modules/bookings/components/EventMeta.tsx",
+    "apps/web/modules/bookings/components/SlotSelectionModalHeader.tsx",
+    "apps/web/modules/embed/components/Embed.tsx",
+    "apps/web/modules/event-types/components/tabs/advanced/EventAdvancedTab.tsx",
+    "apps/web/modules/settings/my-account/general-view.tsx",
+    "apps/web/modules/users/components/UserForm.tsx",
+    "apps/web/modules/users/components/UserTable/EditSheet/EditUserForm.tsx",
+    "packages/platform/atoms/availability/AvailabilitySettings.tsx"
+  ],
+  "found": "TypeScript language service, checked with git grep; used with `lazy` or `dynamic` and `import()`"
+}

@@ -164,7 +164,7 @@ describe("MCP resolution coverage — unresolvable fixture", () => {
       const impact = readJson(
         await client.callTool({
           name: "impact",
-          arguments: { target: "isolatedFn" },
+          arguments: { target: "isolatedFn", format: "json" },
         }),
       );
       expect(impact.matches).toEqual([]);
@@ -173,7 +173,7 @@ describe("MCP resolution coverage — unresolvable fixture", () => {
       const trace = readJson(
         await client.callTool({
           name: "trace",
-          arguments: { from: "isolatedFn", to: "missingFn" },
+          arguments: { from: "isolatedFn", to: "entry" },
         }),
       );
       expect(trace.path).toEqual([]);
@@ -190,13 +190,14 @@ describe("MCP resolution coverage — unresolvable fixture", () => {
         name: "affected",
         arguments: { paths: ["src/isolated.ts"] },
       });
-      expect(readJson(result)).toEqual([]);
-      const blocks = textBlocks(result);
-      expect(blocks).toHaveLength(4);
-      expect(blocks[1]).toStartWith("@codemap/index_freshness\n");
-      expect(blocks[2]).toStartWith("@codemap/graph_warning\n");
-      expect(blocks[2]).toContain("unresolved");
-      expect(blocks[3]).toStartWith("@codemap/affected_summary\n");
+      const [intro, list, ...blocks] = textBlocks(result);
+      expect(intro).toStartWith("No ");
+      expect(JSON.parse(list!)).toEqual([]);
+      expect(blocks).toHaveLength(3);
+      expect(blocks[0]).toStartWith("@codemap/index_freshness\n");
+      expect(blocks[1]).toStartWith("@codemap/graph_warning\n");
+      expect(blocks[1]).toContain("unresolved");
+      expect(blocks[2]).toStartWith("@codemap/affected_summary\n");
     } finally {
       await server.close();
     }
@@ -222,7 +223,10 @@ describe("HTTP resolution coverage — unresolvable fixture", () => {
   }, 60_000);
 
   it("impact carries the warning inside the JSON envelope", async () => {
-    const r = await postTool(port, "impact", { target: "isolatedFn" });
+    const r = await postTool(port, "impact", {
+      target: "isolatedFn",
+      format: "json",
+    });
     expect(r.json.matches).toEqual([]);
     expect(r.json.warning).toContain("unresolved");
   }, 60_000);
@@ -272,7 +276,7 @@ describe("transport surfaces — healthy fixture", () => {
         name: "affected",
         arguments: { paths: ["src/isolated.ts"] },
       });
-      expect(readJson(affected)).toEqual([]);
+      expect(JSON.parse(textBlocks(affected)[1]!)).toEqual([]);
       expect(
         textBlocks(affected).some((block) =>
           block.startsWith("@codemap/graph_warning\n"),

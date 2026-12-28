@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createCodemap } from "../api";
-import type { ImpactResult } from "../application/impact-engine";
+import type { ImpactResult } from "../application/impact-answer";
 import { handleImpact } from "../application/tool-handlers";
 import { resolveCodemapConfig } from "../config";
 import { initCodemap } from "../runtime";
@@ -96,7 +96,13 @@ describe("impact --depth 0 on a layered graph", () => {
       it(
         `returns every ${kind} ${direction} from ${target}`,
         () => {
-          const { matches, summary } = impact(target, "--direction", direction);
+          const { matches, summary } = impact(
+            target,
+            "--direction",
+            direction,
+            "--limit",
+            "100",
+          );
           expect(summary).toEqual({
             nodes: (LAYERS - 1) * WIDTH,
             max_depth_reached: LAYERS - 1,
@@ -120,7 +126,7 @@ describe("impact --depth 0 on a layered graph", () => {
   }
 
   it(
-    "returns the nearest nodes first when --limit cuts the walk",
+    "returns the nearest nodes first when --limit cuts the list, and counts all",
     () => {
       const { matches, summary } = impact(
         "src/layer0_0.ts",
@@ -134,7 +140,10 @@ describe("impact --depth 0 on a layered graph", () => {
           .slice(0, 4)
           .map((n) => `src/${n}.ts`),
       );
-      expect(summary.terminated_by).toBe("limit");
+      expect(summary).toMatchObject({
+        nodes: (LAYERS - 1) * WIDTH,
+        terminated_by: "exhausted",
+      });
     },
     WALK_LIMIT_MS + 5_000,
   );
@@ -161,7 +170,12 @@ describe("impact --depth 0 where every module imports and calls every other", ()
 });
 
 describe("impact while another process writes the index", () => {
-  const args = { target: "layer3_0", direction: "up", depth: 1 } as const;
+  const args = {
+    target: "layer3_0",
+    direction: "up",
+    depth: 1,
+    format: "json",
+  } as const;
   const names = layer(4);
 
   it("answers from the last committed index", async () => {

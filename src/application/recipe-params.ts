@@ -1,4 +1,5 @@
 import { createProjectPathNormalizer } from "../repo-paths";
+import type { TypedPaths } from "../typed-paths";
 import type { RecipeParam } from "./recipes-loader";
 
 const PATH_PARAMS: ReadonlySet<string> = new Set([
@@ -11,6 +12,14 @@ const PATH_PARAMS: ReadonlySet<string> = new Set([
   "path_prefix",
   "target",
 ]);
+
+const PATH_OR_NAME_PARAMS: ReadonlySet<string> = new Set([
+  "entry",
+  "module",
+  "target",
+]);
+
+const PATH_OR_PATTERN_PARAMS: ReadonlySet<string> = new Set(["in", "outside"]);
 
 const LIST_LIMITS: ReadonlySet<string> = new Set(["row_limit", "group_limit"]);
 
@@ -68,6 +77,25 @@ export function mergeParams(
   return { ...base, ...next };
 }
 
+export function readTypedParams(
+  params: RecipeParamValues | undefined,
+  { inProject, inProjectIfFile }: TypedPaths,
+): RecipeParamValues | undefined {
+  if (params === undefined) return undefined;
+  const read = (name: string, value: RecipeParamValue): RecipeParamValue => {
+    if (typeof value !== "string") return value;
+    const isSpecifier = name === "module" && value.startsWith(".");
+    if (isSpecifier) return value;
+    if (PATH_OR_NAME_PARAMS.has(name)) return inProjectIfFile(value);
+    return PATH_PARAMS.has(name) || PATH_OR_PATTERN_PARAMS.has(name)
+      ? inProject(value)
+      : value;
+  };
+  return Object.fromEntries(
+    Object.entries(params).map(([name, value]) => [name, read(name, value)]),
+  );
+}
+
 export function noLimits(
   declared: readonly RecipeParam[] = [],
 ): RecipeParamValues {
@@ -100,7 +128,9 @@ export function resolveRecipeParams(opts: {
         .map((part) => normalizePath(part))
         .join(CHANGED_FILES_SEPARATOR);
     }
-    return PATH_PARAMS.has(name) ? normalizePath(value) : value;
+    return PATH_PARAMS.has(name)
+      ? normalizePath(value.replace(/^(?:\.\/+)+/, ""))
+      : value;
   };
   const declared = opts.declared ?? [];
   const provided = opts.provided ?? {};

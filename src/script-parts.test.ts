@@ -173,6 +173,19 @@ it.each(["A.vue", "a.astro"])(
 );
 
 describe("the script parts of .astro files", () => {
+  it("are found quickly behind many comments", () => {
+    const comments = Array.from({ length: 26 }, (_, i) => `<!-- ${i} -->`);
+    const script = '<script>import "./a";</script>';
+    const start = performance.now();
+    expect(importsIn("a.astro", ...comments, script)).toEqual(["27 ./a"]);
+    expect(performance.now() - start).toBeLessThan(300);
+  });
+
+  it("have no frontmatter behind markup between two comments", () => {
+    const lines = ["<!-- a -->", "<p>b</p>", "<!-- c -->", "---"];
+    expect(importsIn("a.astro", ...lines, 'import "./d";')).toEqual([]);
+  });
+
   it("are the frontmatter and the scripts that Astro bundles", () => {
     const parsed = read(
       "a.astro",

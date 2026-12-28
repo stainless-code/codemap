@@ -2,6 +2,7 @@ import type { AffectedSummary } from "./affected-engine";
 import type { RecipeAction } from "./recipes-loader";
 
 export interface AnswerNotes {
+  intro?: string;
   warning?: string;
   generalWarning?: string;
   affectedSummary?: AffectedSummary;
@@ -39,8 +40,9 @@ export function mcpNotes(notes: AnswerNotes): string[] {
 }
 
 export function httpNotes(notes: AnswerNotes): [name: string, value: string][] {
-  const { warning, generalWarning, affectedSummary, actions } = notes;
+  const { intro, warning, generalWarning, affectedSummary, actions } = notes;
   return [
+    ...header("X-Codemap-Answer", intro),
     ...header("X-Codemap-Graph-Warning", warning),
     ...header("X-Codemap-Warning", generalWarning),
     ...header(
@@ -52,8 +54,9 @@ export function httpNotes(notes: AnswerNotes): [name: string, value: string][] {
 }
 
 export function stderrNotes(notes: AnswerNotes): string[] {
-  const { warning, generalWarning, actions } = notes;
+  const { intro, warning, generalWarning, actions } = notes;
   return [
+    ...(intro === undefined ? [] : [intro]),
     ...(warning === undefined ? [] : [warning]),
     ...(generalWarning === undefined ? [] : [generalWarning]),
     ...(actions === undefined

@@ -1,0 +1,27 @@
+{
+  "kind": "uses",
+  "question": "Which files import packages/features/di/modules/User.ts?",
+  "project": "cal.com",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=packages/features/di/modules/User.ts,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "packages/features/booking-audit/di/BookingAuditTaskConsumer.module.ts",
+    "packages/features/booking-audit/di/BookingAuditViewerService.module.ts",
+    "packages/features/bookings/di/BookingCancelService.module.ts",
+    "packages/features/bookings/di/RegularBookingService.module.ts",
+    "packages/features/di/containers/AvailableSlots.ts",
+    "packages/features/di/containers/UserRepository.ts",
+    "packages/features/di/modules/LuckyUser.ts",
+    "packages/features/di/modules/ManagedEventReassignment.ts"
+  ],
+  "found": "git grep for the import, read by hand"
+}

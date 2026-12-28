@@ -1,5 +1,3 @@
-import { resolve } from "node:path";
-
 import {
   assertEphemeralReadable,
   closeEphemeral,
@@ -9,6 +7,7 @@ import {
 } from "./application/ephemeral";
 import type { GateEnvelope, GateFormat } from "./application/gate-engine";
 import { formatGateResult } from "./application/gate-engine";
+import { withQueryTables } from "./application/hits-table";
 import { queryRows } from "./application/index-engine";
 import { readCheapIndexFreshness } from "./application/index-freshness";
 import type { IndexFreshness } from "./application/index-freshness";
@@ -25,6 +24,7 @@ import { loadUserConfig, resolveCodemapConfig } from "./config";
 import { parseCodemapUserConfig } from "./config-schema";
 import type { CodemapUserConfig } from "./config-schema";
 import { EPHEMERAL_NO_AUTO_INDEX_MESSAGE } from "./db";
+import { chooseProjectRoot } from "./project-root";
 import { configureResolver } from "./resolver";
 import {
   getDatabasePath,
@@ -51,7 +51,12 @@ export type {
   GateSettingChange,
   GateTrial,
 } from "./application/gate-changes";
-export type { GateEnvelope, GateFormat } from "./application/gate-engine";
+export type {
+  BrokenGate,
+  CountedGate,
+  GateEnvelope,
+  GateFormat,
+} from "./application/gate-engine";
 export type { GateArgs } from "./application/tool-handlers";
 export type { RunIndexOptions as IndexOptions } from "./application/run-index";
 /**
@@ -62,7 +67,7 @@ export type { CodemapDatabase } from "./db";
 /**
  * Options for {@link createCodemap}.
  *
- * @property root - Project root. When omitted: `CODEMAP_ROOT`, then `process.cwd()`.
+ * @property root - Project root. When omitted: `CODEMAP_ROOT`, then the project around `process.cwd()`, as on the command line.
  * @property configFile - Explicit path to `.codemap/config.{ts,js,json}` (same as CLI `--config`).
  * @property config - Inline overrides merged on top of the file-based config from the project root.
  */
@@ -109,13 +114,7 @@ export interface CodemapInitOptions {
 export async function createCodemap(
   options: CodemapInitOptions = {},
 ): Promise<Codemap> {
-  const envRoot = process.env.CODEMAP_ROOT;
-  const root =
-    options.root !== undefined
-      ? resolve(options.root)
-      : envRoot
-        ? resolve(envRoot)
-        : process.cwd();
+  const { root } = chooseProjectRoot({ given: options.root });
 
   const loaded = await loadUserConfig(root, options.configFile);
   const overrides = options.config && parseCodemapUserConfig(options.config);
@@ -135,6 +134,9 @@ export async function createCodemap(
   configureResolver(getProjectRoot(), getTsconfigPath());
   return new Codemap();
 }
+
+const readRows = (sql: string): unknown[] =>
+  withQueryTables(sql, undefined, () => queryRows(sql));
 
 /**
  * Handle for SQL queries, gates, and index runs after {@link createCodemap}.
@@ -177,7 +179,7 @@ export class Codemap {
    */
   query(sql: string): unknown[] {
     if (isEphemeralMode()) assertEphemeralReadable();
-    return queryRows(sql);
+    return readRows(sql);
   }
 
   /**
@@ -214,7 +216,7 @@ export class Codemap {
       return runExclusive(async () => {
         await ensureEphemeralIndexInOperation();
         return {
-          rows: queryRows(sql),
+          rows: readRows(sql),
           index_freshness: readCheapIndexFreshness(),
         };
       });
@@ -230,7 +232,8 @@ export class Codemap {
 
   /**
    * Evaluate configured gates. JSON returns the same verdict as `codemap gate --json`.
-   * A failed gate is part of the verdict. Invalid inputs or queries throw.
+   * A failed gate is part of the verdict, and so is one that can't run, such as
+   * one with a broken query: its `error` says why. Invalid inputs throw.
    *
    * With `base`, the gates, limits and project recipes come from the merge base
    * of that ref and `HEAD`, and `changes` says what the working tree does to

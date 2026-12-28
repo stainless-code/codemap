@@ -1,0 +1,43 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests left out, call `formatHumanName` (packages/core/src/format.ts)?",
+  "project": "medplum",
+  "ask": {
+    "codemap": [
+      "impact",
+      "formatHumanName",
+      "--in",
+      "packages/core/src/format.ts",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "packages/app/src/SecurityPage.tsx#SecurityPage",
+    "packages/app/src/admin/RescopeUserWidget.tsx#formatUser",
+    "packages/core/src/format.ts#typedValueToString",
+    "packages/core/src/types.ts#stringifyTypedValue",
+    "packages/core/src/utils.ts#getProfileResourceDisplayString",
+    "packages/react/src/AppShell/Header.tsx#Header",
+    "packages/react/src/AppShell/HeaderDropdown.tsx#HeaderDropdown",
+    "packages/react/src/AppShell/HeaderSearchInput.tsx#getResourceScore",
+    "packages/react/src/AppShell/Navbar.tsx#Navbar",
+    "packages/react/src/AppShell/Spotlight.tsx#patientToAction",
+    "packages/react/src/DiagnosticReportDisplay/DiagnosticReportDisplay.tsx#LabContactDisplay",
+    "packages/react/src/HumanNameDisplay/HumanNameDisplay.tsx#HumanNameDisplay",
+    "packages/react/src/LabOrdersPanel/LabListItem.tsx#getSubText",
+    "packages/react/src/LabOrdersPanel/LabOrderDetails.tsx#LabOrderDetails",
+    "packages/react/src/LabOrdersPanel/LabResultListItem.tsx#getSubText",
+    "packages/react/src/PatientSummary/PatientSummary.tsx#PatientSummary",
+    "packages/react/src/chat/ThreadInbox/ParticipantFilter.tsx#ParticipantItem",
+    "packages/react/src/chat/ThreadInbox/ThreadListItem.tsx#ThreadListItem",
+    "packages/server/src/fhir/lookups/humanname.ts#getNameString",
+    "packages/server/src/fhir/operations/csv.ts#csvEscape",
+    "packages/server/src/oauth/userinfo.ts#buildProfile"
+  ],
+  "found": "TypeScript language service (all references, step by step)"
+}

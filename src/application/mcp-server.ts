@@ -106,6 +106,7 @@ import {
 interface ServerOpts {
   version: string;
   root: string;
+  isAboveHere?: boolean;
   configFile?: string | undefined;
   stateDir?: string | undefined;
   env?: NodeJS.ProcessEnv | undefined;
@@ -136,6 +137,9 @@ function wrapToolResult(r: PreparedToolResult, preserveEnvelope = false) {
       ? r.payload
       : mergeIndexFreshnessIntoJsonPayload(r.payload, freshness);
     const content: Array<{ type: "text"; text: string }> = [
+      ...(r.intro === undefined
+        ? []
+        : [{ type: "text" as const, text: r.intro }]),
       { type: "text", text: JSON.stringify(payload) },
     ];
     if (
@@ -160,6 +164,13 @@ function wrapToolResult(r: PreparedToolResult, preserveEnvelope = false) {
   return { content };
 }
 
+function instructionsFor({ root, isAboveHere }: ServerOpts): string {
+  const project = isAboveHere
+    ? `The project is ${root}, a folder above the one this server started in. Paths in arguments and answers count from there.\n\n`
+    : "";
+  return project + readMcpInstructions();
+}
+
 export function createMcpServer(opts: ServerOpts): McpServer {
   const allowlistResolved = resolveMcpToolAllowlist(opts.env ?? process.env);
   const server = new McpServer(
@@ -168,7 +179,7 @@ export function createMcpServer(opts: ServerOpts): McpServer {
       version: opts.version,
     },
     {
-      instructions: readMcpInstructions(),
+      instructions: instructionsFor(opts),
     },
   );
 
@@ -396,7 +407,7 @@ function registerShowTool(server: McpServer, opts: ServerOpts): void {
     "show",
     withToolAnnotations("show", {
       description:
-        "Look up symbol(s) by exact name or field-qualified `query` search; returns {matches: [{name, kind, file_path, line_start, line_end, signature, ...}], disambiguation?}. Fast tier: exact `name` (optional `kind`, `in` filters) or `query` with lone `name:Token` (no % wildcard, no other query fields) uses equality index (`name = ?`). Slow tier: `name:` with `%` as wildcard (`name:Auth%`, `name:%Auth`, `name:%Auth%`; `_` is itself), multi-field query, or free text (names only, use `search` to find a text in the files). `source: true` adds to each match its code from disk (`source`), `stale` (the file changed since it was indexed, so the lines may have moved) and `missing` (the file is gone).",
+        "Look up symbol(s) by exact name, also `Class.method`, or field-qualified `query` search; returns {matches: [{name, kind, file_path, line_start, line_end, signature, ...}], disambiguation?, note?}. Fast tier: exact `name` (optional `kind`, `in` filters) or `query` with lone `name:Token` (no % wildcard, no other query fields) uses equality index (`name = ?`). Slow tier: `name:` with `%` as wildcard (`name:Auth%`, `name:%Auth`, `name:%Auth%`; `_` is itself), multi-field query, or free text (names only, use `search` to find a text in the files). `source: true` adds to each match its code from disk (`source`), `stale` (the file changed since it was indexed, so the lines may have moved) and `missing` (the file is gone).",
       inputSchema: showArgsSchema,
     }),
     async (args) => wrapToolResult(await handleShow(args, opts.root)),
@@ -421,7 +432,7 @@ function registerAffectedTool(server: McpServer, opts: ServerOpts): void {
     "affected",
     withToolAnnotations("affected", {
       description:
-        "List test files transitively impacted by changed source files (reverse BFS on `dependencies`). Same as `codemap affected`. Args: paths (explicit project-relative paths; when set, skips git — `paths: []` is explicit empty, omit paths for git discovery), changed_since (git ref when paths omitted; default HEAD; wins only when paths omitted), test_glob (SQLite GLOB; replaces default suffix globs when set), test_glob_only (when true, return only glob-matched files, excluding test_suites-only files), max_depth (non-negative integer BFS cap). Returns JSON array of {test_path, impact_depth, package_fallback?} — file paths only; CI composes the runner command. `package_fallback` names an import of an own package that leads to a build or nowhere, so the test counts as dependent on that package as a whole, or on its entry files if all are TypeScript. The last content block, `@codemap/affected_summary`, says whether that list is complete: `terminated_by` is `depth` when max_depth left files unvisited, `unresolved` when an import could not be checked against a deleted file or a package.json could not be read, else `exhausted`.",
+        "Which test files import a changed file, directly or through other files. It doesn't say which of them run a certain function, codemap doesn't know that: `impact` for the function lists its callers. Same as `codemap affected`. Args: paths (explicit project-relative paths; when set, skips git — `paths: []` is explicit empty, omit paths for git discovery), changed_since (git ref when paths omitted; default HEAD; wins only when paths omitted), test_glob (SQLite GLOB; replaces default suffix globs when set), test_glob_only (when true, return only glob-matched files, excluding test_suites-only files), max_depth (non-negative integer BFS cap). The first content block says in words what the list is, the second is the JSON array of {test_path, impact_depth, package_fallback?}. `package_fallback` names an import of an own package that leads to a build or nowhere, so the test counts as dependent on that package as a whole, or on its entry files if all are TypeScript. The last content block, `@codemap/affected_summary`, says whether every import was followed: `terminated_by` is `depth` when max_depth left files unvisited, `unresolved` when an import could not be checked against a deleted file or a package.json could not be read, else `exhausted`.",
       inputSchema: affectedArgsSchema,
     }),
     async (args) => wrapToolResult(await handleAffected(args, opts.root)),
@@ -445,7 +456,7 @@ function registerImpactTool(server: McpServer): void {
     "impact",
     withToolAnnotations("impact", {
       description:
-        "Walk the dependency / calls / imports graph from <target> and return the blast radius. Replaces composing `WITH RECURSIVE` queries by hand. Args: target (symbol name or file path), direction (up|down|both, default both), via (dependencies|calls|imports|all, default all — symbol targets walk calls; file targets walk dependencies+imports; mismatched explicit choices land in skipped_backends), depth (default 3, 0=unbounded but cycle-detected and limit-capped), limit (default 500), in (file or folder of the definition, when several files define the name; a plain file name is enough when one of them has it; no match is an error that names the files), skip_via_base (leaves out the callers that only call an interface or base class of the method), summary (leaves `matches` out). Homonym symbols without in union per-defining-file call graphs. Result envelope: {target, direction, via, depth_limit, matches: [{depth, direction, edge, kind, name?, file_path, line_start?, via_base?, not_followed?}], summary: {nodes, max_depth_reached, by_kind, terminated_by: 'depth'|'limit'|'callers_may_be_missing'|'not_everything_checked'|'exhausted'}, warning?, note?, base_members?, possible_calls?, not_checked?}. `via_base: true`: only reachable through a call of an interface or base class, so another class may run; the other rows come first. `not_followed: true`: the walk ends there, because many classes implement what it calls; run impact for it to go on. Only `exhausted` means that codemap knows of no missing call; it doesn't see `x[\"run\"]()` or `import(name)`. `callers_may_be_missing`: read the places in `possible_calls`, codemap can't tell what they call. `not_everything_checked`: no such call was found, `not_checked` says what could hide one. `line_start` is where the match itself is defined, not where it calls: recipe `find-call-sites` with `params: {callee}` gives the line of each call.",
+        "Who calls or uses a function, method or component, which classes extend or implement a type, which files import a file, and what is behind them. The answer is a short text: first how many, how sure and where, then each direct caller and each use without a call (`<Save />`, `list.map(save)`, `lazy(() => import(…))`) with file, line and code. Args: target (symbol name, `Class.method` or file path), direction (up = callers and importers, down = what it calls or imports, both = default), in (file or folder of the definition, when several files define the name; a plain file name is enough when one of them has it; no match is an error that names the files), depth (steps, default 3, 0 = no end), limit (rows to show, default 50, nearest first; the counts are of all), via (dependencies|calls|imports|all; a symbol has calls, a file the others), skip_via_base (leaves out the callers that only call an interface or base class of the method), summary (no rows), format (`json` for scripts, says the same). `codemap knows of no missing one` is about the direct callers, and such a list needs no second search; codemap only doesn't see `any[key]()`. Otherwise the answer names the places to look at. Marks of a row: `via base` = calls an interface or base class, another class may run; `by name` = only the name fits, may call something else; `not followed` = the walk ends there, run impact for it; `creates it` = creates the object that holds it. JSON: {answer, warning?, note?, folders?, more_folders?, target, direction, via, depth_limit, matches: [{depth, direction, edge, kind, name?, file_path, line_start?, call_lines?, calls?, call?, code?, via_base?, by_name?, not_followed?}], summary: {nodes, uses_without_call?, max_depth_reached, by_kind, terminated_by}, base_members?, possible_calls?, not_checked?}. `line_start` is the definition of the row (with `used_by` the line of the use), `call_lines` its calls.",
       inputSchema: impactArgsSchema,
     }),
     async (args) => wrapToolResult(await handleImpact(args)),
@@ -457,7 +468,7 @@ function registerTraceTool(server: McpServer, opts: ServerOpts): void {
     "trace",
     withToolAnnotations("trace", {
       description:
-        "Shortest call path between two symbols plus budget-capped snippets. Composes `call-path` recipe + disk reads (cross-file callee lookup). Args: from, to, max_depth?, via (calls|dependencies|all), budget_chars (adaptive default 15k/10k/6k when omitted; snippet source text only). Returns {from, to, via?, path, snippets, truncated, truncation?, snippets_skipped_reason?, note?}. The path does not go from an interface or base member to a method behind it; `note` says when that is the only way, and `impact` lists it. `truncated` is true when snippet budget hit (`truncation.snippets`); dependency hops omit auto-snippets (`snippets_skipped_reason`). Fall back to `query_recipe` call-path when unsure.",
+        "Shortest call path between two symbols plus budget-capped snippets. Composes `call-path` recipe + disk reads (cross-file callee lookup). Args: from, to, max_depth? (default 10), via (calls|dependencies|all, default calls), budget_chars (adaptive default 15k/10k/6k when omitted; snippet source text only). Returns {from, to, via?, path, snippets, truncated, truncation?, snippets_skipped_reason?, note?}. A name that isn't in the index is an error. `Class.method` works when nothing else has the name of the method. With an empty `path`, `note` says what was looked for, or what is in the way: a longer path than `max_depth`, or a call of an interface or base class, which `impact` follows. `truncated` is true when snippet budget hit (`truncation.snippets`); dependency hops omit auto-snippets (`snippets_skipped_reason`). Fall back to `query_recipe` call-path when unsure.",
       inputSchema: traceArgsSchema,
     }),
     async (args) => wrapToolResult(await handleTrace(args, opts.root)),
@@ -469,7 +480,7 @@ function registerExploreTool(server: McpServer, opts: ServerOpts): void {
     "explore",
     withToolAnnotations("explore", {
       description:
-        "One or more symbols with their source, callers, callees and neighbouring files. Same walk as `impact`. Args: names (non-empty array), in? (file or folder of the definitions), depth? (default 1, 0 = unbounded), kind? (of the neighbours), budget_chars? (limits the whole answer; default 45k/30k/18k characters by repo size). Returns {names, rows: [{symbol, name, edge, depth, kind, file_path, line_start, line_end, signature, via_base?, not_followed?}], snippets, truncated, truncation?, warning?}. Without a definition in the index a row has no kind and names the file of the call. When the answer is cut, `truncation.message` says how much is missing; `impact` lists all callers.",
+        "One or more symbols with their source, callers, callees and neighbouring files. Same walk as `impact`. Args: names (non-empty array, also `Class.method`), in? (file or folder of the definitions), depth? (default 1, 0 = unbounded), kind? (of the neighbours), budget_chars? (limits the whole answer; default 45k/30k/18k characters by repo size). Returns {names, rows: [{symbol, name, edge, depth, kind, file_path, line_start, line_end, signature, via_base?, by_name?, not_followed?}], snippets, truncated, truncation?, warning?}. Without a definition in the index a row has no kind and names the file of the call. When the answer is cut, `truncation.message` says how much is missing; `impact` counts all callers and lists them with a higher `limit`.",
       inputSchema: exploreArgsSchema,
     }),
     async (args) => wrapToolResult(await handleExplore(args, opts.root)),
@@ -481,7 +492,7 @@ function registerApplyTool(server: McpServer, opts: ServerOpts): void {
     "apply",
     withToolAnnotations("apply", {
       description:
-        "Apply diff hunks ({file_path, line_start, before_pattern, after_pattern}) to disk, either those a recipe describes (one per row) or your own. Args: recipe (id) or rows (array of hunks, plus optional if_hash, and signal_id + evidence_hash to anchor a row to a decision surface — an anchored row is refused when its evidence no longer matches the index), dry_run (preview only; phase-1 validates against current disk; no file is written), yes (required for the write path — non-TTY transports always need explicit consent; mutually exclusive with dry_run). With recipe only: params (k=v map for parametrised recipes), force (bypass auto_fixable / apply.autoApplyRecipes gates), until_empty (fixpoint: dry-run probe → apply → reindex touched files → repeat; adds passes + terminated_by), max_passes (cap for until_empty; default 10), commit_message (git add touched files + commit after clean apply; refused before writing when a touched file has uncommitted changes). Result envelope (same shape across modes): {mode: 'dry-run'|'apply', applied: bool, files: [{file_path, rows_applied, warnings?}], conflicts: [{file_path, line_start, before_pattern, actual_at_line, reason}], summary: {files, files_modified, rows, rows_applied, conflicts, files_with_conflicts}}; fixpoint runs add passes + terminated_by ∈ {empty, cap, conflicts, complete}. Q2 (c) all-or-nothing — any conflict aborts the whole run before any file is touched.",
+        "Apply diff hunks ({file_path, line_start, before_pattern, after_pattern}) to disk, either those a recipe describes (one per row) or your own. Args: recipe (id) or rows (array of hunks, plus optional if_hash, and signal_id + evidence_hash to anchor a row to a decision surface — an anchored row is refused when its evidence no longer matches the index), dry_run (preview only; phase-1 validates against current disk; no file is written), yes (required for the write path — non-TTY transports always need explicit consent; mutually exclusive with dry_run). With recipe only: params (k=v map for parametrised recipes), force (bypass auto_fixable / apply.autoApplyRecipes gates), until_empty (fixpoint: dry-run probe → apply → reindex touched files → repeat; adds passes + terminated_by), max_passes (cap for until_empty; default 10), commit_message (git add touched files + commit after clean apply; refused before writing when a touched file has uncommitted changes). Result envelope (same shape across modes): {mode: 'dry-run'|'apply', applied: bool, files: [{file_path, rows_applied, warnings?}], conflicts: [{file_path, line_start, before_pattern, actual_at_line, reason}], summary: {files, files_modified, rows, rows_applied, conflicts, files_with_conflicts}}; fixpoint runs add passes + terminated_by ∈ {empty, cap, conflicts, complete}. All-or-nothing: a conflict stops the whole run before any file is touched. The one exception is a file that is saved while others are being written: it stays as it is, and the envelope has `applied: true` with the written `files` and its `conflicts`.",
       inputSchema: applyArgsSchema,
     }),
     async (args, { signal }) =>

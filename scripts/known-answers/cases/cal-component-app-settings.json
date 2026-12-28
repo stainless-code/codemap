@@ -1,0 +1,21 @@
+{
+  "kind": "components",
+  "question": "Which files, tests left out, use the component `AppSettings` (packages/app-store/templates/general-app-settings/components/AppSettingsInterface.tsx)?",
+  "project": "cal.com",
+  "ask": {
+    "codemap": [
+      "impact",
+      "AppSettings",
+      "--in",
+      "packages/app-store/templates/general-app-settings/components/AppSettingsInterface.tsx",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": ["packages/app-store/apps.browser.generated.tsx"],
+  "found": "TypeScript language service, checked with git grep; used with `lazy` or `dynamic` and `import()`"
+}

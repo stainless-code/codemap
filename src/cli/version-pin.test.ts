@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -17,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { initGitRepository } from "../test-helpers/git-repo";
 import { removeTree } from "../test-helpers/remove-tree";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 
@@ -98,6 +100,7 @@ if (a[0] === "__grandchild") {
   process.exit(r.status ?? 1);
 }
 if (a[0] === "__exit") { console.log("fake-" + v + " exit:" + a[1] + " env:" + process.env.MARKER + " args:" + a.join(" ")); process.exit(Number(a[1] ?? 7)); }
+if (a[0] === "__root") { console.log(process.env.CODEMAP_ROOT); process.exit(0); }
 if (a[0] === "__cat") { console.log("fake-" + v + " env:" + process.env.MARKER); process.stdin.pipe(process.stdout); }
 else if (a[0] === "mcp") {
   let ints = 0;
@@ -1069,6 +1072,20 @@ describe("codemap version pin", () => {
     server.stop();
     expect(res.exitCode, res.err).toBe(0);
     expect(res.out).toContain(`fake-${pinVersion}`);
+  }, 60000);
+
+  it("the pinned version answers for the project around a subfolder", async () => {
+    const cache = tmp("codemap-pin-cache-");
+    seedCache(cache, pinVersion);
+    const project = makeProject(pinVersion);
+    writeFileSync(join(project, ".codemap/config.json"), "{}");
+    mkdirSync(join(project, "packages/x"), { recursive: true });
+    initGitRepository(project);
+    const { out, err } = await runCli(["__root"], {
+      cwd: join(project, "packages/x"),
+      env: cliEnv(cacheEnv(cache)),
+    });
+    expect(out.trim(), err).toBe(realpathSync(project));
   }, 60000);
 
   it("pinned child starting codemap again delegates normally", async () => {

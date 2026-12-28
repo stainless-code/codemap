@@ -1,0 +1,467 @@
+{
+  "version": "0.16.0",
+  "cases": {
+    "nest-callers-create-context": {
+      "right": 20,
+      "warned": 0,
+      "silent": 2,
+      "wrong": 0
+    },
+    "nest-callers-module-by-key": {
+      "right": 15,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "nest-callers-tree-static": {
+      "right": 17,
+      "warned": 5,
+      "silent": 6,
+      "wrong": 0
+    },
+    "nest-implements-logger": {
+      "right": 2,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "nest-implements-pipe": {
+      "right": 11,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "nest-implements-socket-adapter": {
+      "right": 1,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "nest-left-nothing": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "nest-unused-imports": {
+      "right": 1,
+      "warned": 0,
+      "silent": 1,
+      "wrong": 0
+    },
+    "exc-callers-arrow-above": {
+      "right": 8,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "exc-callers-common-bounds": {
+      "right": 37,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "exc-callers-embed-link": {
+      "right": 8,
+      "warned": 0,
+      "silent": 1,
+      "wrong": 1
+    },
+    "exc-callers-intersecting-frame": {
+      "right": 21,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "exc-callers-none-heading": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "exc-callers-none-observer": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "exc-exports-delete": {
+      "right": 2,
+      "warned": 0,
+      "silent": 6,
+      "wrong": 0
+    },
+    "exc-exports-private": {
+      "right": 0,
+      "warned": 0,
+      "silent": 9,
+      "wrong": 0
+    },
+    "exc-exports-unused": {
+      "right": 13,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "exc-left-nothing": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "exc-text-button-list": {
+      "right": 23,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "exc-text-nowhere": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "exc-unused-imports": {
+      "right": 3,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "exc-unused-imports-none": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "exc-left-behind": {
+      "right": 1,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "tse-callers-none-base-types": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "tse-exports-delete": {
+      "right": 1,
+      "warned": 0,
+      "silent": 2,
+      "wrong": 0
+    },
+    "tse-files-any-type": {
+      "right": 22,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "tse-rules-builtin-symbol": {
+      "right": 11,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "tse-rules-constraint-info": {
+      "right": 5,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "tse-rules-default-library": {
+      "right": 13,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "tse-rules-operator-precedence": {
+      "right": 5,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "tse-rules-static-string": {
+      "right": 6,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "tse-rules-type-specifier": {
+      "right": 7,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "med-callers-copy-binary": {
+      "right": 4,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "med-callers-date-parts": {
+      "right": 8,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "med-callers-human-name": {
+      "right": 21,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "med-callers-lru-delete": {
+      "right": 7,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "med-callers-lru-get": {
+      "right": 11,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "med-callers-read-history": {
+      "right": 1,
+      "warned": 0,
+      "silent": 2,
+      "wrong": 0
+    },
+    "med-callers-search-expression": {
+      "right": 8,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "med-implements-expression": {
+      "right": 14,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "med-implements-storage": {
+      "right": 1,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "med-operations-filter-paths": {
+      "right": 7,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "med-text-setting": {
+      "right": 21,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-callers-apps-status": {
+      "right": 6,
+      "warned": 1,
+      "silent": 2,
+      "wrong": 0
+    },
+    "cal-callers-get-booking": {
+      "right": 7,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-callers-get-calendar": {
+      "right": 14,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-address-input": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-alby-payment-component": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-alby-price-component": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-alby-setup": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-app-settings": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-apple-calendar-setup": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-assignment-warning-dialog": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-base-phone-input": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-booking-calendar-container": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-btcpay-payment-component": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-date-picker-with-range": {
+      "right": 0,
+      "warned": 1,
+      "silent": 1,
+      "wrong": 0
+    },
+    "cal-component-event-apps-tab": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-event-type-app-card": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-event-type-app-settings-interface": {
+      "right": 0,
+      "warned": 1,
+      "silent": 1,
+      "wrong": 0
+    },
+    "cal-component-event-type-description": {
+      "right": 0,
+      "warned": 1,
+      "silent": 1,
+      "wrong": 0
+    },
+    "cal-component-event-webhooks-tab": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-gcal-connect": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-install-app-button": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-managed-event-dialog": {
+      "right": 0,
+      "warned": 1,
+      "silent": 1,
+      "wrong": 0
+    },
+    "cal-component-multi-email": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-outlook-connect": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-premium-textfield": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-stripe-payment-form": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-timezone-select": {
+      "right": 0,
+      "warned": 1,
+      "silent": 9,
+      "wrong": 0
+    },
+    "cal-component-troubleshooter": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-component-turnstile-widget": {
+      "right": 0,
+      "warned": 1,
+      "silent": 1,
+      "wrong": 0
+    },
+    "cal-component-username-textfield": {
+      "right": 0,
+      "warned": 1,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-exports-delete": {
+      "right": 0,
+      "warned": 0,
+      "silent": 8,
+      "wrong": 0
+    },
+    "cal-implements-calendar": {
+      "right": 14,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cal-importers-user-module": {
+      "right": 8,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "n8n-uses-executions-has": {
+      "right": 24,
+      "warned": 0,
+      "silent": 3,
+      "wrong": 0
+    }
+  }
+}

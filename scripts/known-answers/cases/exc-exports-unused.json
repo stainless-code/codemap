@@ -1,0 +1,32 @@
+{
+  "kind": "unused exports",
+  "question": "Which exports of packages/common/src/utils.ts does no other file use, tests not counted?",
+  "project": "excalidraw",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "unimported-exports",
+      "--params",
+      "path_prefix=packages/common/src/utils.ts,row_limit=-1,count_test_imports=false"
+    ]
+  },
+  "unit": "names",
+  "answer": [
+    "CombineBrands",
+    "HasBrand",
+    "Unbrand",
+    "allowFullScreen",
+    "arrayToMapWithIndex",
+    "exitFullScreen",
+    "isFullScreen",
+    "isPrimitive",
+    "removeSelection",
+    "selectNode",
+    "setDateTimeForTests",
+    "setFeatureFlag",
+    "supportsEmoji"
+  ],
+  "found": "TypeScript language service (all references); compared with git grep -w"
+}

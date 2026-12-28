@@ -26,7 +26,7 @@ codemap recipes --json               # canonical list of every bundled + project
 
 **Churn columns:** `churn-complexity` rows add **`churn_complexity_score`** (`weighted_commits × complexity`), **`churn_complexity_score_normalized`**, **`churn_trend`** — distinct from outcome alias **`most-imported`** → `fan-in`. Without Git: `churn.file` in the config.
 
-**Dead-code evidence:** `exported-functions-without-callers` rows carry **`coverage_pct`** (0 = the measured tests never ran it, null = not measured) and **`is_entry_file`** (something loads the file without an import: a framework, or what `entryFiles` in the config names). This recipe and `unimported-exports` add a message when the list is cut, or unsafe because it can name code that is in use (stderr, MCP `@codemap/warning`, HTTP `X-Codemap-Warning`).
+**Dead-code evidence:** `exported-functions-without-callers` rows carry **`coverage_pct`** (0 = the measured tests never ran it, null = not measured) and **`is_entry_file`** (something loads the file without an import: a framework, or what `entryFiles` in the config names). `unreached-files` lists whole files that nothing leads to; a script started by hand is listed too, so ask before deleting. These two recipes and `unimported-exports` add a message when the list is cut, or unsafe because it can name code that is in use (stderr, MCP `@codemap/warning`, HTTP `X-Codemap-Warning`).
 
 **Limits for a pull request:** `codemap gate --base <ref> --json` lists the rows of a gate with `"scope": "introduced"` that weren't there at the merge base.
 
@@ -70,6 +70,7 @@ If the question matches any of these, use the index instead of grepping:
 | "Which packages are declared, but not imported?"             | `--recipe package-mismatches` (also imported, but not declared; `evidence` says what was found)                                                                          |
 | "Who imports this file, and which names?"                    | `--recipe importers-of-file --params target=<file>`                                                                                                                      |
 | "Where else is the code of this file?"                       | `--recipe copies-of-file --params target=<file>` (needs `codemap --with-clones` once)                                                                                    |
+| "Which files are unused?"                                    | `--recipe unreached-files` (code files that no entry file, test or package leads to; `named_in` = who still names it)                                                    |
 | "Which exports has nobody imported?"                         | `--recipe unimported-exports`                                                                                                                                            |
 | "Which deprecated things are still used, and where?"         | `--recipe deprecated-symbols` (`--params places=true` for every use)                                                                                                     |
 | "Which files does a change reach most from?"                 | `--recipe fan-in --params without_barrels=true` (importers per file, with measured `coverage_pct`)                                                                       |

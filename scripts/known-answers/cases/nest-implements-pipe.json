@@ -1,0 +1,30 @@
+{
+  "kind": "implementers",
+  "question": "Which classes, tests left out, name the interface `PipeTransform` (packages/common/interfaces/features/pipe-transform.interface.ts) after `implements`?",
+  "project": "nest",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "type-descendants",
+      "--params",
+      "symbol_name=PipeTransform,file_path=packages/common/interfaces/features/pipe-transform.interface.ts,kind=class,max_depth=1"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "packages/common/pipes/default-value.pipe.ts#DefaultValuePipe",
+    "packages/common/pipes/file/parse-file.pipe.ts#ParseFilePipe",
+    "packages/common/pipes/parse-array.pipe.ts#ParseArrayPipe",
+    "packages/common/pipes/parse-bool.pipe.ts#ParseBoolPipe",
+    "packages/common/pipes/parse-date.pipe.ts#ParseDatePipe",
+    "packages/common/pipes/parse-enum.pipe.ts#ParseEnumPipe",
+    "packages/common/pipes/parse-float.pipe.ts#ParseFloatPipe",
+    "packages/common/pipes/parse-int.pipe.ts#ParseIntPipe",
+    "packages/common/pipes/parse-uuid.pipe.ts#ParseUUIDPipe",
+    "packages/common/pipes/standard-schema-validation.pipe.ts#StandardSchemaValidationPipe",
+    "packages/common/pipes/validation.pipe.ts#ValidationPipe"
+  ],
+  "found": "TypeScript language service (type of each `implements`)"
+}

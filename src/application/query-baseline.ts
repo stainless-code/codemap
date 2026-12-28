@@ -9,6 +9,7 @@ import { getQueryRecipeIdentity } from "./query-recipes";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
 import type { RecipeAction } from "./recipes-loader";
 import { queryRowKey } from "./row-identity";
+import { readUserSql } from "./user-sql";
 
 export interface QueryBaselineMeta {
   name: string;
@@ -85,9 +86,7 @@ export function compareQueryBaseline(opts: {
 
     let currentRows: unknown[];
     try {
-      currentRows = db
-        .query(opts.sql)
-        .all(...(opts.bindValues ?? [])) as unknown[];
+      currentRows = readUserSql(db, opts.sql, opts.bindValues);
     } catch (err) {
       return {
         error: enrichQueryError(

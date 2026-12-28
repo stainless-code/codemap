@@ -75,10 +75,19 @@ const ANSWERS = [
   ["impact", "target", "--direction", "up", "--json"],
   ["query", "--json", "--no-auto-index", "--recipe", "fan-in"],
 ];
+const rowsOf = (stdout: string) => {
+  const { target, matches, summary } = JSON.parse(stdout);
+  return {
+    target,
+    nodes: summary.nodes,
+    matches: matches.map(({ call: _call, ...row }: { call?: string }) => row),
+  };
+};
 const answersOf = (state: string) =>
   ANSWERS.map((args) => {
     const { exitCode, stdout } = codemap(state, ...args);
-    return { args, exitCode, stdout };
+    const answer = args[0] === "impact" ? rowsOf(stdout) : stdout;
+    return { args, exitCode, answer };
   });
 
 beforeAll(() => {

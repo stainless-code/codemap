@@ -55,7 +55,7 @@ it("reads gate rows and file hashes from one snapshot", async () => {
   });
   try {
     const during = await runGates(limits, root);
-    expect(during.gates[0]!.rows).toEqual(before.gates[0]!.rows);
+    expect(during.gates).toEqual(before.gates);
     expect(opened).toBe(1);
   } finally {
     open.mockRestore();

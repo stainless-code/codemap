@@ -25,6 +25,7 @@ export interface OwnPackage {
 
 interface ManifestFile extends Omit<OwnPackage, "name"> {
   name: string | undefined;
+  imports: unknown;
   dependencies: Record<string, unknown>;
 }
 
@@ -69,11 +70,12 @@ function readManifest(root: string, directory: string): Manifest {
     const text = readFileSync(path, "utf8").replace(/^\uFEFF/, "");
     const manifest: Record<string, unknown> | null = JSON.parse(text);
     if (manifest === null || typeof manifest !== "object") return undefined;
-    const { name, exports, main, module, version } = manifest;
+    const { name, exports, imports, main, module, version } = manifest;
     return {
       name: typeof name === "string" ? name : undefined,
       directory,
       exports,
+      imports,
       main,
       module,
       types: manifest.types ?? manifest.typings,
@@ -128,6 +130,18 @@ export function createOwnPackages(
   }
 
   const packagesAround = (folder: string) => surroundingsOf(folder).packages;
+
+  function privateImportPlaces(folder: string, specifier: string): string[] {
+    for (const directory of foldersUpFrom(folder)) {
+      const manifest = manifestIn(directory);
+      if (typeof manifest !== "object") continue;
+      const { entry, rest } = entryOf(manifest.imports, specifier);
+      return exportedFiles(entry).map((file) =>
+        posix.join(directory, file.replaceAll("*", rest)),
+      );
+    }
+    return [];
+  }
 
   function packagesMeantBy(
     { file, specifier, resolvedPath }: NamedImport,
@@ -276,6 +290,7 @@ export function createOwnPackages(
   return {
     packagesAround,
     packageOfImport,
+    privateImportPlaces,
     packagesMeantBy,
     unreadableAround: (folder: string) => surroundingsOf(folder).unreadable,
   };
@@ -339,8 +354,9 @@ export function isInBuildFolder(
   { directory }: OwnPackage,
   path: string,
 ): boolean {
-  const [first = ""] = posix.relative(directory, path).split("/");
-  return BUILD_OUTPUT_SEGMENTS.has(first);
+  if (!isInFolder(directory, path)) return false;
+  const inside = directory === "." ? path : path.slice(directory.length + 1);
+  return BUILD_OUTPUT_SEGMENTS.has(inside.split("/", 1)[0]!);
 }
 
 export function ownImportLacksSourceEdge(
@@ -373,7 +389,7 @@ export function entryOf(
 ): { entry: unknown; rest: string } {
   const keys =
     typeof exports === "object" && exports !== null ? Object.keys(exports) : [];
-  if (!keys.some((key) => key.startsWith("."))) {
+  if (!keys.some((key) => /^[.#]/.test(key))) {
     return { entry: subpath === "." ? exports : undefined, rest: "" };
   }
   const entries = exports as Record<string, unknown>;

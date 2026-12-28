@@ -1,0 +1,32 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests left out, call `getBooking` (packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts), directly or through one of those functions?",
+  "project": "cal.com",
+  "ask": {
+    "codemap": [
+      "impact",
+      "getBooking",
+      "--in",
+      "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+      "--direction",
+      "up",
+      "--depth",
+      "2",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    [
+      "packages/trpc/server/routers/viewer/bookings/_router.tsx#bookingsRouter",
+      "packages/trpc/server/routers/viewer/bookings/_router.tsx#(top)"
+    ],
+    "apps/api/v2/src/platform/bookings/2024-08-13/services/booking-attendees.service.ts#BookingAttendeesService_2024_08_13.addAttendee",
+    "apps/api/v2/src/platform/bookings/2024-08-13/services/booking-guests.service.ts#BookingGuestsService_2024_08_13.addGuests",
+    "packages/features/bookings/services/BookingAttendeesRemoveService.ts#BookingAttendeesRemoveService.removeAttendee",
+    "packages/features/bookings/services/BookingAttendeesService.ts#BookingAttendeesService.addAttendee",
+    "packages/features/bookings/services/BookingAttendeesService.ts#BookingAttendeesService.removeAttendee",
+    "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts#addGuestsHandler"
+  ],
+  "found": "TypeScript language service (all references, step by step)"
+}

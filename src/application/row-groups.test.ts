@@ -4,6 +4,7 @@ import { findIntroducedRows } from "./row-groups";
 
 it("asks for renamed files only when an old row has no match", () => {
   const recipe = {
+    id: "circular-imports",
     identity: ["file_path"],
     group: { column: "cycle_id", noun: "cycle" },
   };

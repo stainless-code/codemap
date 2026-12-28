@@ -2,12 +2,13 @@ import type { ChangeFacts } from "./change-facts";
 import {
   CHANGES_COMMAND,
   describeChanges,
+  describeCycle,
   isWithoutFacts,
 } from "./change-facts-markdown";
 import { firstRows, fitComment } from "./fit-comment";
-import type { CommentParts } from "./fit-comment";
+import type { CommentParts, CommentRows } from "./fit-comment";
 import { describeGateCount, describeGateNotices } from "./gate-changes";
-import type { GateEnvelope } from "./gate-engine";
+import type { CountedGate, GateEnvelope } from "./gate-engine";
 import { code } from "./markdown-code";
 import { signalIdSuffix } from "./output-formatters";
 
@@ -33,12 +34,17 @@ interface SarifRule {
   properties?: { count?: number };
 }
 
+interface SarifNotification {
+  message: { text: string };
+}
+
 interface SarifDocument {
   version: string;
   runs: Array<{
     tool: { driver: { name: string; rules: SarifRule[] } };
     invocations?: Array<{
-      toolConfigurationNotifications?: Array<{ message: { text: string } }>;
+      toolExecutionNotifications?: SarifNotification[];
+      toolConfigurationNotifications?: SarifNotification[];
     }>;
     results: SarifResult[];
   }>;
@@ -59,9 +65,11 @@ export interface RenderedComment {
 
 export function renderReports(reports: readonly unknown[]): RenderedComment {
   const withGates = reports.filter((report) => !isWithoutGates(report));
-  const [first, ...others] = (withGates.length > 0 ? withGates : reports).map(
-    describeReport,
-  );
+  const shown = withGates.length > 0 ? withGates : reports;
+  const inGates = new Set(shown.flatMap(settingsNamedByGates));
+  const [first, ...others] = shown
+    .toSorted((a, b) => Number(hasFailedGate(b)) - Number(hasFailedGate(a)))
+    .map((report) => describeReport(report, inGates));
   if (first === undefined) throw new Error("no report to render.");
   const parts: CommentParts = [
     ...first.parts,
@@ -82,6 +90,12 @@ const hasKey = <Key extends string>(
 const isGateReport = (report: unknown): report is GateEnvelope =>
   hasKey(report, "gates") && Array.isArray(report.gates);
 
+const isFailed = ({ status }: GateEnvelope["gates"][number]): boolean =>
+  status === "fail";
+
+const hasFailedGate = (report: unknown): boolean =>
+  isGateReport(report) && report.gates.some(isFailed);
+
 function isWithoutGates(report: unknown): boolean {
   if (!isGateReport(report) || report.gates.length > 0) return false;
   const { changes } = report;
@@ -90,12 +104,24 @@ function isWithoutGates(report: unknown): boolean {
     : changes.gates.length === 0;
 }
 
-function describeReport(report: unknown): CommentSection {
+const settingsNamedByGates = (report: unknown): string[] =>
+  isGateReport(report) && report.changes && "gates" in report.changes
+    ? report.changes.settings
+    : [];
+
+function describeReport(
+  report: unknown,
+  namedByGates: ReadonlySet<string>,
+): CommentSection {
   if (isGateReport(report)) return describeGates(report);
   if (hasKey(report, "runs") && Array.isArray(report.runs))
     return describeSarif(report as unknown as SarifDocument);
   if (hasKey(report, "declarations") && hasKey(report, "lost_last_use")) {
-    const facts = report as unknown as ChangeFacts;
+    const all = report as unknown as ChangeFacts;
+    const settings = all.changed_settings?.filter(
+      (name) => !namedByGates.has(name),
+    );
+    const facts = { ...all, changed_settings: settings ?? null };
     return {
       parts: describeChanges(facts),
       command: CHANGES_COMMAND,
@@ -118,9 +144,19 @@ function describeSarif(doc: SarifDocument): CommentSection {
   const parts: CommentParts = ["## codemap findings", ""];
 
   const { runs } = doc;
-  const notices = runs
-    .flatMap((run) => run.invocations ?? [])
-    .flatMap((run) => run.toolConfigurationNotifications ?? []);
+  const invocations = runs.flatMap((run) => run.invocations ?? []);
+  const errors = invocations.flatMap(
+    (run) => run.toolExecutionNotifications ?? [],
+  );
+  if (errors.length > 0) {
+    parts.push(
+      ...errors.map(({ message }) => `- ❌ ${code(message.text)}`),
+      "",
+    );
+  }
+  const notices = invocations.flatMap(
+    (run) => run.toolConfigurationNotifications ?? [],
+  );
   if (notices.length > 0) {
     parts.push(...notices.map(({ message }) => `- ${code(message.text)}`), "");
   }
@@ -128,8 +164,9 @@ function describeSarif(doc: SarifDocument): CommentSection {
   const results = runs.flatMap((run) => run.results ?? []);
   const [firstResult] = results;
   if (firstResult === undefined) {
-    parts.push("✅ No findings.");
-    return { parts, command: undefined, isEmpty: notices.length === 0 };
+    if (errors.length === 0) parts.push("✅ No findings.");
+    const isEmpty = errors.length + notices.length === 0;
+    return { parts, command: undefined, isEmpty };
   }
 
   const byRule = Map.groupBy(results, ({ ruleId }) => ruleId);
@@ -219,24 +256,21 @@ function formatSarifLine(r: SarifResult): string {
 const codeSuffix = (text: string): string =>
   text === "" ? "" : ` ${code(text.trim())}`;
 
+type ReportedGate = GateEnvelope["gates"][number];
+
 function describeGates(result: GateEnvelope): CommentSection {
   const { status, gates, changes } = result;
+  const failed = gates.filter(isFailed);
+  const passed = gates.filter((gate) => !isFailed(gate));
   const notices = describeGateNotices(result);
-  const parts: CommentParts = [`## codemap gates\n\nStatus: ${status}`];
-  if (notices.length > 0)
-    parts.push("", ...notices.map((notice) => `- ${code(notice)}`));
-  const failed = gates.filter((gate) => gate.status === "fail");
-  const passed = gates.filter((gate) => gate.status === "pass");
-  for (const gate of [...failed, ...passed]) {
-    parts.push(
-      "",
-      `### ${code(gate.name)}`,
-      "",
-      `${gate.status} (${gate.level}): ${describeGateCount(gate)}`,
-    );
-    if (gate.status === "pass") continue;
-    parts.push("", firstRows(gate.rows, formatGateRow, GATE_COMMAND));
-  }
+  const parts: CommentParts = [
+    `## codemap gates\n\nStatus: ${status}`,
+    ...failed.flatMap(describeGate),
+    ...(notices.length > 0
+      ? ["", ...notices.map((notice) => `- ${code(notice)}`)]
+      : []),
+    ...passed.flatMap(describeGate),
+  ];
   const isChanged =
     changes !== undefined &&
     "gates" in changes &&
@@ -247,6 +281,46 @@ function describeGates(result: GateEnvelope): CommentSection {
     isEmpty: failed.length === 0 && !isChanged,
   };
 }
+
+function describeGate(gate: ReportedGate): (string | CommentRows)[] {
+  const heading = ["", `### ${code(gate.name)}`, ""];
+  const verdict = `${gate.status} (${gate.level})`;
+  if ("error" in gate) {
+    return [...heading, `${verdict}: can't run: ${code(gate.error)}`];
+  }
+  const counted = [...heading, `${verdict}: ${describeGateCount(gate)}`];
+  if (!isFailed(gate)) return counted;
+  const message = gate.message === undefined ? [] : ["", code(gate.message)];
+  return [...counted, ...message, "", gateRows(gate.rows)];
+}
+
+function gateRows(rows: CountedGate["rows"]): CommentRows {
+  if (rows.length === 0 || !rows.every(isCycleRow)) {
+    return firstRows(rows, formatGateRow, GATE_COMMAND);
+  }
+  const cycles = Map.groupBy(rows, ({ cycle_id }) => cycle_id);
+  return firstRows(
+    [...cycles.values()].map(([row]) => row!),
+    formatCycle,
+    GATE_COMMAND,
+  );
+}
+
+interface CycleRow {
+  [column: string]: unknown;
+  cycle_id: number;
+  cycle_size: number;
+  kind: string;
+  path: string;
+}
+
+const isCycleRow = (row: Record<string, unknown>): row is CycleRow =>
+  typeof row["cycle_id"] === "number" &&
+  typeof row["cycle_size"] === "number" &&
+  typeof row["path"] === "string";
+
+const formatCycle = (row: CycleRow): string =>
+  `${describeCycle({ kind: row.kind, files: row.cycle_size, path: row.path })}${codeSuffix(signalIdSuffix(row))}`;
 
 export function renderGateComment(result: GateEnvelope): string {
   return fitComment(describeGates(result).parts, GATE_COMMAND);

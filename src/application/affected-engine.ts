@@ -23,6 +23,7 @@ import { answerActions } from "./answer-notes";
 import type { ImpactTermination } from "./impact-engine";
 import { readIndexCoverage } from "./index-coverage";
 import type { IndexCoverage } from "./index-coverage";
+import { count } from "./name-paths";
 import {
   createPackageDependents,
   indexedGraph,
@@ -118,6 +119,7 @@ export function resolveAffectedChangedPaths(opts: {
   root: string;
   paths?: string[] | undefined;
   changedSince?: string | undefined;
+  stateDir?: string | undefined;
   errorStyle?: "cli" | "agent";
 }): { ok: true; paths: string[] } | { ok: false; error: string } {
   if (opts.paths !== undefined) {
@@ -129,6 +131,7 @@ export function resolveAffectedChangedPaths(opts: {
   const ref = opts.changedSince ?? "HEAD";
   const result = getFilesChangedSince(ref, opts.root, undefined, {
     renamesAsChanges: true,
+    stateDir: opts.stateDir,
   });
   if (!result.ok) {
     return {
@@ -565,6 +568,7 @@ interface AffectedRunOpts extends TestFilter {
 export function executeAffectedTests(opts: AffectedRunOpts):
   | {
       ok: true;
+      intro: string;
       rows: unknown[];
       warning?: string;
       generalWarning?: string;
@@ -580,9 +584,14 @@ export function executeAffectedTests(opts: AffectedRunOpts):
     testGlobOnly: opts.testGlobOnly,
   });
   if (joinChangedPaths(changedPaths).length === 0) {
-    return assessment.warnings.length === 0
-      ? { ok: true, rows: [] }
-      : { ok: true, rows: [], generalWarning: assessment.warnings.join("; ") };
+    return {
+      ok: true,
+      intro: "No file has changed, so there is no test file to list.",
+      rows: [],
+      ...(assessment.warnings.length > 0 && {
+        generalWarning: assessment.warnings.join("; "),
+      }),
+    };
   }
 
   const runQuery = (
@@ -623,17 +632,6 @@ export function executeAffectedTests(opts: AffectedRunOpts):
     rows = mergeAffectedRows(rows, extra.rows, 1);
   }
 
-  if (assessment.selected.length > 0 && depth >= 1) {
-    rows = mergeAffectedRows(
-      rows,
-      assessment.selected.map((link) => ({
-        test_path: link.test,
-        impact_depth: 1,
-      })),
-      0,
-    );
-  }
-
   const walk = walkAffected(
     {
       ...opts,
@@ -653,6 +651,17 @@ export function executeAffectedTests(opts: AffectedRunOpts):
     })),
     0,
   );
+  const linked = rows as AffectedRow[];
+  if (assessment.selected.length > 0 && depth >= 1) {
+    rows = mergeAffectedRows(
+      linked,
+      assessment.selected.map((link) => ({
+        test_path: link.test,
+        impact_depth: 1,
+      })),
+      0,
+    );
+  }
 
   const warnings = openEndWarnings(scan, walk);
   if (assessment.warnings.length > 0) {
@@ -669,11 +678,77 @@ export function executeAffectedTests(opts: AffectedRunOpts):
   }
   return {
     ok: true,
+    intro: describeAffected(linked, {
+      changedPaths,
+      addedByReads: rows.length - linked.length,
+      filter: opts,
+      cutAt: walk.isCut ? depth : undefined,
+    }),
     rows,
     ...answerActions(rows, AFFECTED_TEST_ACTIONS),
     ...(graphWarning !== undefined ? { warning: graphWarning } : {}),
     ...(warnings.length > 0 ? { generalWarning: warnings.join("\n") } : {}),
   };
+}
+
+interface AffectedRow {
+  test_path: string;
+  impact_depth: number;
+  package_fallback?: string;
+}
+
+function describeAffected(
+  linked: readonly AffectedRow[],
+  {
+    changedPaths,
+    addedByReads,
+    filter: { testGlob, testGlobOnly },
+    cutAt,
+  }: {
+    changedPaths: readonly string[];
+    addedByReads: number;
+    filter: TestFilter;
+    cutAt: number | undefined;
+  },
+): string {
+  const importing = linked.filter(({ impact_depth }) => impact_depth > 0);
+  const changedTests = linked.filter(({ impact_depth }) => impact_depth === 0);
+  const byPackage = importing.filter(
+    ({ package_fallback }) => package_fallback !== undefined,
+  ).length;
+  const [first] = changedPaths;
+  const what =
+    changedPaths.length === 1
+      ? `\`${first}\``
+      : `one of the ${changedPaths.length} changed files`;
+  const isOne = importing.length === 1;
+  const other = changedTests.length > 0 ? "other test file" : "test file";
+  const counted =
+    testGlob === undefined
+      ? ""
+      : `Counting only files that match \`${testGlob}\`${testGlobOnly ? "" : " or in which codemap finds a test"}, `;
+  return [
+    changedTests.length > 0
+      ? `${count(changedTests.length, "changed file")} ${changedTests.length === 1 ? "is a test file itself" : "are test files themselves"}.`
+      : "",
+    importing.length === 0
+      ? `${counted}${counted ? "no" : "No"} ${other} imports ${what}, directly or through other files.`
+      : `${counted}${count(importing.length, other)} ${isOne ? "imports" : "import"} ${what}, directly or through other files.`,
+    byPackage > 0
+      ? `For ${byPackage} of them codemap only knows the package that they import (\`package_fallback\`).`
+      : "",
+    addedByReads > 0
+      ? `The setting \`testReads\` adds ${count(addedByReads, "test file")}.`
+      : "",
+    cutAt === undefined
+      ? ""
+      : `The search stopped at \`max_depth\` ${cutAt}, so there may be more.`,
+    importing.length === 0
+      ? ""
+      : `codemap doesn't know ${isOne ? "whether it runs" : "which of them run"} a certain function. \`impact <function>\` lists the callers of one.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 export function affectedMaxDepth(maxDepth: number | undefined): number {

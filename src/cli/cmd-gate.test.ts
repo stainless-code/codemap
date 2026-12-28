@@ -178,7 +178,10 @@ it("rejects write SQL and leaves indexed rows intact", () => {
   setGates({ ...sqlGate, sql: "DELETE FROM symbols" });
   const result = run("gate", "--json");
   expect(result.code).toBe(1);
-  expect(JSON.parse(result.out).error).toContain(`Gate "${sqlGate.name}" sql`);
+  expect(JSON.parse(result.out)).toMatchObject({
+    status: "fail",
+    gates: [{ status: "fail", error: expect.stringMatching(/^sql: /) }],
+  });
   expect(
     JSON.parse(run("query", "--no-auto-index", "--json", sql).out),
   ).toEqual([{ name: "entry" }]);

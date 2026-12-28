@@ -1,10 +1,9 @@
-import { findImpact } from "../application/impact-engine";
+import { findImpact } from "../application/impact-answer";
 import type {
   ImpactBackend,
   ImpactDirection,
-  ImpactResult,
 } from "../application/impact-engine";
-import type { NotChecked, PossibleCalls } from "../application/possible-calls";
+import { formatImpact } from "../application/impact-text";
 import {
   readFreshLookup,
   reportQueryFreshness,
@@ -23,7 +22,7 @@ interface ImpactOpts {
   direction: ImpactDirection;
   via: ImpactBackend;
   depth: number;
-  limit: number;
+  limit: number | undefined;
   inPath: string | undefined;
   skipViaBase: boolean;
   summary: boolean;
@@ -45,13 +44,15 @@ const BACKENDS: ReadonlySet<ImpactBackend> = new Set([
 export function printImpactCmdHelp(): void {
   console.log(`Usage: codemap impact <target> [--in <path>] [--direction <d>] [--depth <N>] [--via <b>] [--limit <N>] [--skip-via-base] [--summary] [--json]
 
-Walk the dependency / calls / imports graph from <target> and return the
-blast radius — every symbol or file reachable in N hops. Replaces composing
-\`WITH RECURSIVE\` queries by hand.
+Who calls or uses a function or component, which classes extend or implement a
+type, which files import a file, and what is behind them. The answer starts with
+how many, how sure and where. Then comes each direct caller with the line and the
+code of its call, each use without a call, and the steps behind the callers by
+name.
 
 Args:
-  <target>            Symbol name (exact, case-sensitive) OR project-relative
-                      file path (auto-detected by '/' or by matching an
+  <target>            Symbol name (exact, case-sensitive), Class.method, OR file path, from
+                      the current folder or the project (auto-detected by '/' or by matching an
                       indexed files.path row). Symbol homonyms (same name in
                       multiple files): unscoped walks union per-defining-file
                       call graphs; use --in to pick one definition.
@@ -65,65 +66,110 @@ Flags:
                       (default). Symbol targets default to calls; file
                       targets default to dependencies + imports. Mismatched
                       explicit choices land in skipped_backends.
-  --limit <N>         Cap total result rows. Default 500. Truncation reports
-                      \`terminated_by: "limit"\` in summary.
+  --limit <N>         How many rows to list, nearest first. Default 50. The
+                      counts are of all rows, and the answer says how to list
+                      them all.
   --in <path>         The definition in this file or folder, when several files
                       define the name. A plain file name is enough when one of
                       them has it. Without a match, the error names the files.
   --skip-via-base     Leave out the callers that only call an interface or a base
                       class that the method stands in for.
-  --summary           Return only target + summary (skip per-node matches).
-  --json              Emit the JSON envelope. Required for --summary
-                      consumption in CI.
+  --summary           Leave the rows out.
+  --json              The same answer as JSON.
   --help, -h          Show this help.
 
-Output (JSON, all cases):
-  { "warning"?: "Callers may be missing from this list. ...",
-    "note"?: "No missing call was found, but ...",
+Output with --json:
+  { "answer": "\`save\` has 14 direct callers in 9 files. ...",
+    "warning"?: "2 more places may call it, codemap can't tell: ...",
+    "note"?: "No missing caller was found, but ...",
+    "folders"?: [ {folder, direct, uncertain?}, ... ],
+    "more_folders"?: {folders, direct, uncertain?},
     "target": {...}, "direction": "...", "via": [...], "depth_limit": N,
     "matches": [ {depth, direction, edge, kind, name?, file_path, line_start?,
-                  via_base?, not_followed?}, ... ],
-    "summary": { "nodes": N, "max_depth_reached": N, "by_kind": {...},
+                  via_base?, by_name?, not_followed?, call_lines?, calls?,
+                  call?, code?}, ... ],
+    "summary": { "nodes": N, "uses_without_call"?: N,
+                 "max_depth_reached": N, "by_kind": {...},
                  "terminated_by": "depth|limit|callers_may_be_missing|
                                    not_everything_checked|exhausted" },
     "skipped_backends"?: [ {backend, reason}, ... ],
     "base_members"?: [ {member, file_path, line_start}, ... ],
     "possible_calls"?: {
+      "total": N, "direct": N,
       "places": [ {caller_name, callee_name, file_path, line_start, calls, may_call}, ... ],
-      "more_places"?: [ "src/a.ts:12,45", ... ], "places_left_out"?: N },
+      "more_places"?: [ "src/a.ts:12,45", ... ] },
     "not_checked"?: {
       "same_name"?: [ {name, uses, more_uses?}, ... ],
-      "passed_on"?: [ {name, first_use, uses}, ... ],
+      "passed_on"?: [ {name, first_use, uses, only_tests?}, ... ],
+      "module_passed_on"?: [ {name, uses, places: [ "src/a.ts:12,45", ... ],
+                              more_uses?, only_tests?}, ... ],
       "creators"?: [ {name, file_path, line_start}, ... ],
-      "in_components"?: [ {name, first_import, files}, ... ] } }
+      "own_versions"?: [ {name, file_path, line_start, calls, first_call}, ... ],
+      "in_components"?: [ {name, first_import, files}, ... ],
+      "imports_to_no_file"?: [ {name, first_import, files}, ... ] } }
 
-"line_start" is where the match itself is defined. For the line of each call:
-codemap query --recipe find-call-sites --params callee=<name>
+"line_start" is where the row itself is defined. "call_lines" are the lines where
+a direct caller calls, up to 5 of them, and "calls" is the number of its calls
+when there is more than one. "call" is the code in the first line. It is left out
+when the file changed after the last index or is gone, and the note names the
+file. "folders" counts the direct callers by folder when there are more than 10,
+"more_folders" those of the folders it doesn't name. "uncertain" are callers that
+only call an interface or a base class, or that were found by name only.
+"summary.nodes" counts all rows, also those that --limit leaves out.
+
+"used_by" is a use without a call, one row for each line: <Save />, a function
+that is passed on (list.map(save)), or a component that lazy(), dynamic() or
+loadable() loads. "line_start" is the line of the use and "code" what is written
+there. The walk doesn't follow it. "summary.uses_without_call" is the number of
+these rows, and "summary.nodes" includes them. When --limit cuts the list, callers
+come first.
+
+When several files define the name, the answer names them with the callers of
+each. For a type, an enum or a constant it says so and counts the lines that use
+it.
+
+"extended_by" and "implemented_by" are the classes and interfaces that extend or
+implement the target.
 
 "via_base": true marks a caller that is only reachable through a call of an
 interface or a base class. That call has the edge "called_via_base" and may run
-another class. The other callers have no mark and come first. "base_members" names
-the interface or base members that the target stands in for. When more than 5
-classes implement such a member, its callers are listed with "not_followed": true
-and the walk ends there: run impact for the caller to go on.
+another class. "base_members" names the interface or base members that the target
+stands in for. When more than 5 classes implement such a member, its callers are
+listed with "not_followed": true and the walk ends there: run impact for the
+caller to go on.
 
-"terminated_by" says how far to trust the list:
+"by_name": true marks a caller that is only reachable through a call codemap
+can't resolve and that has the name of the function, such as save() after
+const { save } = useStore(). That call has the edge "called_by_name" and may call
+something else. In each step, rows without a mark come first, and those with
+"by_name" last.
+
+"codemap knows of no missing one" is about the direct callers. "terminated_by" is
+about the whole list:
   exhausted               Codemap knows of no missing call. It doesn't see a
-                          call through a key, such as x["run"](), on a module
-                          with a computed name, such as import(name), or on an
-                          object passed as an interface its class doesn't name.
+                          call through a key that is only known at run time on
+                          an object of unknown class, such as any[key](), or on
+                          an object passed as an interface its class doesn't
+                          name, unless a file uses both.
   callers_may_be_missing  Look at "possible_calls": calls that may lead to a
-                          function of the list, where codemap can't tell.
-                          Code comes before tests. Or at the rows with
-                          "not_followed".
+                          function of the list, where codemap can't tell. The
+                          first ones, "direct" says how many, may call the
+                          target itself. Code comes before tests. Or at the rows
+                          with "not_followed".
   not_everything_checked  No such call was found. "not_checked" says what else
                           could hide one: the same name on unknown objects or
                           on an interface that an object may stand in for, a
-                          function passed on without a call, a function or
-                          class that creates an object with a function of the
-                          list, a .vue, .svelte, .astro or .mdx file that
-                          imports one. codemap reads no calls in these files. The
-                          note says so when --skip-via-base left callers out.
+                          function, its whole module or its object passed on
+                          without a call, a function or class that creates an
+                          object with a function of the list, a .vue, .svelte,
+                          .astro or .mdx file that imports one, whose calls
+                          codemap doesn't read, or an import of the name whose
+                          path leads to no file. The note says so when
+                          --skip-via-base left callers out, or when Nuxt or
+                          unplugin-auto-import can import the function.
+  depth                   The walk stopped at --depth.
+  limit                   The walk stopped after 500 rows, or --limit when that
+                          is more. The direct callers are complete.
 
 A scoped (partial) index covers only the files earlier scoped runs needed; the
 walk needs edges for the whole tree, so impact refuses and asks for a complete
@@ -147,7 +193,7 @@ export function parseImpactRest(rest: string[]):
       direction: ImpactDirection;
       via: ImpactBackend;
       depth: number;
-      limit: number;
+      limit: number | undefined;
       inPath: string | undefined;
       skipViaBase: boolean;
       summary: boolean;
@@ -161,7 +207,7 @@ export function parseImpactRest(rest: string[]):
   let direction: ImpactDirection = "both";
   let via: ImpactBackend = "all";
   let depth = 3;
-  let limit = 500;
+  let limit: number | undefined;
   let inPath: string | undefined;
   let skipViaBase = false;
   let summary = false;
@@ -315,134 +361,40 @@ export async function runImpactCmd(opts: ImpactOpts): Promise<void> {
 
     // The walk needs the tree's edges, which a scoped index never wrote for
     // most files; the shared guard upgrades or refuses.
-    const result: ImpactResult = await readFreshLookup(
-      "codemap impact",
-      (freshness) => {
-        reportQueryFreshness(freshness);
-        const db = openReadonlyDb();
-        try {
-          const inPath =
-            opts.inPath !== undefined && opts.inPath.length > 0
-              ? toProjectPath(getProjectRoot(), opts.inPath)
-              : undefined;
-          return findImpact(db, {
-            target: opts.target,
-            direction: opts.direction,
-            via: opts.via,
-            depth: opts.depth,
-            limit: opts.limit,
-            inPath,
-            skipViaBase: opts.skipViaBase,
-            readUnreadFilesNotice: missingCallsNotice,
-          });
-        } finally {
-          closeDb(db, { readonly: true });
-        }
-      },
-    );
+    const answer = await readFreshLookup("codemap impact", (freshness) => {
+      reportQueryFreshness(
+        opts.json || freshness === null
+          ? freshness
+          : { ...freshness, warning: null },
+      );
+      const db = openReadonlyDb();
+      try {
+        const inPath =
+          opts.inPath !== undefined && opts.inPath.length > 0
+            ? toProjectPath(getProjectRoot(), opts.inPath)
+            : undefined;
+        return findImpact(db, {
+          target: opts.target,
+          direction: opts.direction,
+          via: opts.via,
+          depth: opts.depth,
+          limit: opts.limit,
+          inPath,
+          skipViaBase: opts.skipViaBase,
+          summary: opts.summary,
+          root: getProjectRoot(),
+          indexWarning: freshness?.warning ?? undefined,
+          readUnreadFilesNotice: missingCallsNotice,
+        });
+      } finally {
+        closeDb(db, { readonly: true });
+      }
+    });
 
-    const payload = opts.summary
-      ? { ...result, matches: [] as typeof result.matches }
-      : result;
-
-    if (opts.json) {
-      console.log(JSON.stringify(payload));
-      return;
-    }
-    renderTerminal(payload, opts.summary);
+    console.log(opts.json ? JSON.stringify(answer) : formatImpact(answer));
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     emitErrorMaybeJson(msg, opts.json);
-  }
-}
-
-function renderTerminal(result: ImpactResult, summaryOnly: boolean): void {
-  const { target, direction, via, depth_limit, summary } = result;
-  console.log(
-    `# impact ${target.kind}:${target.name} direction=${direction} via=${via.join("+") || "(none)"} depth=${depth_limit}`,
-  );
-  for (const line of [result.warning, result.note]) {
-    if (line !== undefined) console.log(`# ${line}`);
-  }
-  if (target.kind === "symbol" && target.matched_in.length === 0) {
-    console.error(`# no symbol named "${target.name}" found in symbols table.`);
-  }
-  if (result.skipped_backends !== undefined) {
-    for (const s of result.skipped_backends) {
-      console.error(`# skipped backend "${s.backend}": ${s.reason}`);
-    }
-  }
-  if (!summaryOnly) {
-    for (const m of result.matches) {
-      const label =
-        m.kind === "symbol" ? `${m.name} (${m.file_path || "?"})` : m.file_path;
-      const marks = [
-        m.via_base ? " (via base)" : "",
-        m.not_followed ? " (not followed)" : "",
-      ].join("");
-      console.log(`  [${m.depth}] ${m.direction} ${m.edge} ${label}${marks}`);
-    }
-  }
-  if (result.possible_calls !== undefined) {
-    renderPossibleCalls(result.possible_calls);
-  }
-  if (result.not_checked !== undefined) renderNotChecked(result.not_checked);
-  console.log(
-    `# nodes=${summary.nodes} max_depth=${summary.max_depth_reached} terminated_by=${summary.terminated_by}`,
-  );
-}
-
-function renderNotChecked(notChecked: NotChecked): void {
-  const {
-    same_name = [],
-    passed_on = [],
-    creators = [],
-    in_components = [],
-  } = notChecked;
-  console.log("# not_checked");
-  for (const { name, uses, more_uses } of same_name) {
-    console.log(
-      `  ${name}: ${uses}${more_uses ? "+" : ""} uses of this name on objects codemap doesn't know`,
-    );
-  }
-  for (const { name, first_use, uses } of passed_on) {
-    console.log(
-      `  ${name}: used without a call ${uses}x, first in ${first_use}`,
-    );
-  }
-  for (const { name, file_path, line_start } of creators) {
-    console.log(
-      `  ${name} (${file_path}:${line_start}) creates an object with a function of the list: run impact for it`,
-    );
-  }
-  for (const { name, first_import, files } of in_components) {
-    console.log(
-      `  ${name}: imported by ${files} files whose calls codemap doesn't read, first in ${first_import}`,
-    );
-  }
-  const {
-    more_same_name = 0,
-    more_passed_on = 0,
-    more_creators = 0,
-    more_in_components = 0,
-  } = notChecked;
-  const more =
-    more_same_name + more_passed_on + more_creators + more_in_components;
-  if (more > 0) console.log(`  and ${more} more`);
-}
-
-function renderPossibleCalls(possible: PossibleCalls): void {
-  const { places, more_places = [], places_left_out } = possible;
-  console.log("# possible_calls");
-  for (const place of places) {
-    const { caller_name, callee_name, file_path, line_start, may_call } = place;
-    console.log(
-      `  ${file_path}:${line_start} ${caller_name}: ${callee_name}() may call ${may_call.join(", ")}`,
-    );
-  }
-  for (const place of more_places) console.log(`  ${place}`);
-  if (places_left_out !== undefined) {
-    console.log(`  and ${places_left_out} more`);
   }
 }
 

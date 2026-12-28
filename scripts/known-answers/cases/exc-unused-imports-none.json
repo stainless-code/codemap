@@ -1,0 +1,19 @@
+{
+  "kind": "unused imports",
+  "question": "Which files in packages/element/ have an import that they never use, types included?",
+  "project": "excalidraw",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "unused-imports",
+      "--params",
+      "in_file=packages/element/,include_type_only=true"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [],
+  "found": "TypeScript language service (unused names)"
+}

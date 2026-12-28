@@ -39,9 +39,14 @@ import {
   runApplyUntilEmpty,
 } from "./apply-run";
 import type { ApplyRunResult } from "./apply-run";
-import { DEFAULT_CHANGE_LIMIT, withChangeFacts } from "./change-facts";
+import {
+  DEFAULT_CHANGE_BASE,
+  DEFAULT_CHANGE_LIMIT,
+  withChangeFacts,
+} from "./change-facts";
 import { renderChangeFacts } from "./change-facts-markdown";
 import { CHANGE_FACTS } from "./change-facts-name";
+import type { SettingsOfChange } from "./change-settings";
 import { buildContextEnvelope } from "./context-engine";
 import {
   buildDecisionSurfaceForQuery,
@@ -49,6 +54,7 @@ import {
 } from "./decision-surface";
 import type { DecisionSurfaceDocument } from "./decision-surface";
 import { ensureEphemeralIndexInOperation, runExclusive } from "./ephemeral";
+import { withoutRunningConfig } from "./follow-entry-files";
 import {
   assertBaseSnapshotGateAllowed,
   findScopedGate,
@@ -69,10 +75,15 @@ import {
   refuseCommittedIndex,
 } from "./gate-limits";
 import type { GateLimits } from "./gate-limits";
-import { findHitsForSql, findHitsOfRecipe, withHits } from "./hits-table";
+import {
+  findHitsForSql,
+  findHitsOfRecipe,
+  withQueryTables,
+} from "./hits-table";
 import type { Hits } from "./hits-table";
-import { findImpact, ImpactScopeError } from "./impact-engine";
-import type { ImpactBackend, ImpactDirection } from "./impact-engine";
+import { findImpact } from "./impact-answer";
+import { ImpactScopeError } from "./impact-engine";
+import { formatImpact } from "./impact-text";
 import { PartialIndexError } from "./index-coverage";
 import { getCurrentCommit } from "./index-engine";
 import type { IndexFreshness } from "./index-freshness";
@@ -128,6 +139,7 @@ import { IndexBuildingError, withOneIndexWait } from "./server-indexing";
 import { buildShowResult, withSource } from "./show-engine";
 import {
   executeShowLookup,
+  noMatchNote,
   resolveShowLookupMode,
   exactLookupScope,
 } from "./show-search-mode";
@@ -140,6 +152,7 @@ import {
   composeExploreResult,
   composeTraceResult,
   executeCallPath,
+  readTraceNames,
 } from "./trace-engine";
 import { missingCallsNotice } from "./unread-files";
 import {
@@ -192,14 +205,22 @@ export async function withPreparedQuery(
 
 async function withFreshLookup(
   tool: string,
-  answer: () => ToolResult,
+  answer: (freshness: IndexFreshness | null) => ToolResult,
   scope?: PreparedQueryScope,
   needsChurn?: boolean,
 ): Promise<PreparedToolResult> {
+  const answerOrNameError = (freshness: IndexFreshness | null): ToolResult => {
+    try {
+      return answer(freshness);
+    } catch (error) {
+      if (error instanceof ImpactScopeError) return indexReadErr(error);
+      throw error;
+    }
+  };
   try {
     return await readFreshLookup(
       tool,
-      withFreshness(answer),
+      withFreshness(answerOrNameError),
       scope,
       needsChurn,
     );
@@ -209,9 +230,13 @@ async function withFreshLookup(
 }
 
 const withFreshness =
-  (answer: () => ToolResult | Promise<ToolResult>) =>
+  (
+    answer: (
+      freshness: IndexFreshness | null,
+    ) => ToolResult | Promise<ToolResult>,
+  ) =>
   async (freshness: IndexFreshness | null): Promise<PreparedToolResult> => ({
-    ...(await answer()),
+    ...(await answer(freshness)),
     ...(freshness === null ? {} : { queryFreshness: freshness }),
   });
 
@@ -219,9 +244,10 @@ export async function withPreparedGate(
   args: GateArgs,
 ): Promise<PreparedToolResult> {
   try {
-    const { envelope, freshness } = await withOneIndexWait(() =>
-      runPreparedGate(args),
-    );
+    const run = () => withOneIndexWait(() => runPreparedGate(args));
+    const { envelope, freshness } = await (args.base === undefined
+      ? run()
+      : withoutRunningConfig(run));
     const result = gateToolResultFromEnvelope(args.format, envelope);
     return {
       ...result,
@@ -329,18 +355,69 @@ function tryGetGitRefSafe(): string | null {
   }
 }
 
-function toolArgs<Shape extends z.ZodRawShape>(shape: Shape) {
-  return z.strictObject(shape, {
+type OtherNames<Shape> = Partial<
+  Record<Extract<keyof Shape, string>, readonly string[]>
+>;
+
+/**
+ * External: this wraps zod's internal `_zod.run` (zod is pinned to 4.6.7). The MCP SDK lists the
+ * arguments only of an object schema. `z.preprocess` keeps that list, but when a required
+ * argument is missing, its error doesn't name the unknown argument first.
+ */
+function toolArgs<Shape extends z.ZodRawShape>(
+  shape: Shape,
+  otherNames: OtherNames<Shape> = {},
+) {
+  const schema = z.strictObject(shape, {
     error: (issue) =>
       issue.code === "unrecognized_keys"
         ? unknownArgumentsMessage(
             issue.keys as string[],
             issue.input as Record<string, unknown>,
-            Object.keys(shape),
+            Object.entries(shape).map(([name, type]) =>
+              (type as z.ZodType).safeParse(undefined).success
+                ? name
+                : `${name} (required)`,
+            ),
           )
         : undefined,
   });
+  const internals = schema._zod;
+  const { run } = internals;
+  internals.run = (payload, context) => {
+    payload.value = withDocumentedNames(payload.value, otherNames);
+    const result = run(payload, context);
+    if (!(result instanceof Promise)) result.issues.sort(byUnknownArgument);
+    return result;
+  };
+  return schema;
 }
+
+function withDocumentedNames<Shape>(
+  args: unknown,
+  otherNames: OtherNames<Shape>,
+): unknown {
+  if (typeof args !== "object" || args === null || Array.isArray(args)) {
+    return args;
+  }
+  const renamed = { ...args } as Record<string, unknown>;
+  for (const [name, others] of Object.entries<readonly string[] | undefined>(
+    otherNames,
+  )) {
+    const other = others?.find((key) => key in renamed);
+    if (other === undefined || name in renamed) continue;
+    renamed[name] = renamed[other];
+    delete renamed[other];
+  }
+  return renamed;
+}
+
+const byUnknownArgument = (
+  a: { code?: string | undefined },
+  b: { code?: string | undefined },
+): number =>
+  Number(b.code === "unrecognized_keys") -
+  Number(a.code === "unrecognized_keys");
 
 function unknownArgumentsMessage(
   unknown: string[],
@@ -460,7 +537,8 @@ export async function handleQuery(
     wholeWord: whole_word,
     inPath,
   };
-  return answerWithHits(
+  return answerWithTables(
+    sql,
     () => findHitsForSql(sql, request),
     (gaps) =>
       withNotices({ sql, gaps }, root, (isMeasured) =>
@@ -469,7 +547,8 @@ export async function handleQuery(
   );
 }
 
-async function answerWithHits(
+async function answerWithTables(
+  sql: string,
   find: () => Promise<Hits | undefined>,
   answer: (gaps: readonly string[]) => ToolResult,
 ): Promise<ToolResult> {
@@ -479,27 +558,31 @@ async function answerWithHits(
   } catch (error) {
     return err(error instanceof Error ? error.message : String(error));
   }
-  return withHits(hits, answer);
+  return withQueryTables(sql, hits, answer);
 }
 
-function answerRecipeWithHits(
+async function answerRecipeWithTables(
   { recipe, params: provided }: NoticeArgs,
   root: string,
   answer: (gaps: readonly string[]) => ToolResult,
 ): Promise<ToolResult> {
-  return answerWithHits(async () => {
-    const sql = recipe == null ? undefined : getQueryRecipeSql(recipe);
-    if (recipe == null || sql === undefined) return undefined;
-    const params = getQueryRecipeParams(recipe);
-    const resolved = resolveRecipeParams({
-      recipeId: recipe,
-      declared: params,
-      provided,
-      projectRoot: root,
-    });
-    if (!resolved.ok) return undefined;
-    return findHitsOfRecipe({ sql, params, bindValues: resolved.values });
-  }, answer);
+  const sql = recipe == null ? undefined : getQueryRecipeSql(recipe);
+  if (recipe == null || sql === undefined) return answer([]);
+  return answerWithTables(
+    sql,
+    async () => {
+      const params = getQueryRecipeParams(recipe);
+      const resolved = resolveRecipeParams({
+        recipeId: recipe,
+        declared: params,
+        provided,
+        projectRoot: root,
+      });
+      if (!resolved.ok) return undefined;
+      return findHitsOfRecipe({ sql, params, bindValues: resolved.values });
+    },
+    answer,
+  );
 }
 
 function answerQuery(
@@ -657,7 +740,7 @@ export function handleQueryRecipe(
   root: string,
   query?: MeasureQuery,
 ): Promise<ToolResult> {
-  return answerRecipeWithHits(args, root, (gaps) =>
+  return answerRecipeWithTables(args, root, (gaps) =>
     withNotices({ ...args, gaps }, root, (isMeasured) =>
       answerQueryRecipe(args, root, query, isMeasured),
     ),
@@ -930,7 +1013,7 @@ export function handleDecisionSurface(
   args: DecisionSurfaceArgs,
   root: string,
 ): Promise<ToolResult> {
-  return answerRecipeWithHits(args, root, (gaps) =>
+  return answerRecipeWithTables(args, root, (gaps) =>
     withNotices({ ...args, gaps }, root, () =>
       answerDecisionSurface(args, root),
     ),
@@ -1295,7 +1378,6 @@ function gateErrorStatus(error: unknown): ErrorStatus {
     error instanceof Error &&
     (error.message.startsWith("codemap gate: no index") ||
       /requires --base/.test(error.message) ||
-      error.message.startsWith('Gate "') ||
       error.message.startsWith("ephemeral mode can't evaluate"))
   ) {
     return 400;
@@ -1356,12 +1438,17 @@ export interface ChangesArgs {
 }
 
 export function handleChanges(
-  { base = "HEAD", limit = DEFAULT_CHANGE_LIMIT, format }: ChangesArgs,
+  {
+    base = DEFAULT_CHANGE_BASE,
+    limit = DEFAULT_CHANGE_LIMIT,
+    format,
+  }: ChangesArgs,
   root: string,
+  settings?: SettingsOfChange,
 ): Promise<PreparedToolResult> {
-  return withOneWait(async () => {
+  const answer = async () => {
     try {
-      return await withChangeFacts({ base, limit, root }, (read) =>
+      return await withChangeFacts({ base, limit, root, settings }, (read) =>
         withFreshLookup(`codemap ${CHANGE_FACTS}`, () => {
           const db = openReadonlyDb();
           try {
@@ -1381,7 +1468,8 @@ export function handleChanges(
     } catch (error) {
       return err(error instanceof Error ? error.message : String(error));
     }
-  });
+  };
+  return withoutRunningConfig(() => withOneWait(answer));
 }
 
 export const contextArgsSchema = toolArgs({
@@ -1436,7 +1524,7 @@ export function handleSaveBaseline(
   args: SaveBaselineArgs,
   root: string,
 ): Promise<ToolResult> {
-  return answerRecipeWithHits(args, root, () => saveBaseline(args, root));
+  return answerRecipeWithTables(args, root, () => saveBaseline(args, root));
 }
 
 function saveBaseline(args: SaveBaselineArgs, root: string): ToolResult {
@@ -1544,13 +1632,16 @@ export function handleDropBaseline(args: DropBaselineArgs): ToolResult {
   }
 }
 
-export const showArgsSchema = toolArgs({
-  name: z.string().min(1, "name must be a non-empty string").optional(),
-  kind: z.string().optional(),
-  in: z.string().optional(),
-  query: z.string().min(1, "query must be a non-empty string").optional(),
-  source: z.boolean().optional(),
-});
+export const showArgsSchema = toolArgs(
+  {
+    name: z.string().min(1, "name must be a non-empty string").optional(),
+    kind: z.string().optional(),
+    in: z.string().optional(),
+    query: z.string().min(1, "query must be a non-empty string").optional(),
+    source: z.boolean().optional(),
+  },
+  { name: ["symbol"] },
+);
 
 export interface ShowArgs {
   name?: string;
@@ -1571,11 +1662,12 @@ export async function handleShow(
     const db = openDb();
     try {
       const matches = executeShowLookup(db, mode, args.kind);
-      return ok(
-        buildShowResult(
+      return ok({
+        ...buildShowResult(
           args.source === true ? withSource(db, matches, root) : matches,
         ),
-      );
+        ...noMatchNote(db, mode, matches),
+      });
     } finally {
       closeDb(db, { readonly: true });
     }
@@ -1713,37 +1805,32 @@ async function answerAffected(
   }
 }
 
-export const impactArgsSchema = toolArgs({
-  target: z.string().min(1, "target must be a non-empty string"),
-  direction: z.enum(["up", "down", "both"]).optional(),
-  via: z.enum(["dependencies", "calls", "imports", "all"]).optional(),
-  depth: z.number().int().nonnegative().optional(),
-  limit: z.number().int().positive().optional(),
-  in: z.string().min(1).optional(),
-  skip_via_base: z.boolean().optional(),
-  summary: z.boolean().optional(),
-});
+export const impactArgsSchema = toolArgs(
+  {
+    target: z.string().min(1, "target must be a non-empty string"),
+    direction: z.enum(["up", "down", "both"]).optional(),
+    via: z.enum(["dependencies", "calls", "imports", "all"]).optional(),
+    depth: z.number().int().nonnegative().optional(),
+    limit: z.number().int().positive().optional(),
+    in: z.string().min(1).optional(),
+    skip_via_base: z.boolean().optional(),
+    summary: z.boolean().optional(),
+    format: z.enum(["text", "json"]).optional(),
+  },
+  { target: ["name", "symbol"] },
+);
 
-export interface ImpactArgs {
-  target: string;
-  direction?: ImpactDirection;
-  via?: ImpactBackend;
-  depth?: number;
-  limit?: number;
-  in?: string;
-  skip_via_base?: boolean;
-  summary?: boolean;
-}
-
-export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
-  return withFreshLookup("codemap impact", () => {
+export function handleImpact(
+  args: z.infer<typeof impactArgsSchema>,
+): Promise<PreparedToolResult> {
+  return withFreshLookup("codemap impact", (freshness) => {
     const db = openReadonlyDb();
     try {
       const inPath =
         args.in !== undefined && args.in.length > 0
           ? toProjectPath(getProjectRoot(), args.in)
           : undefined;
-      const result = findImpact(db, {
+      const answer = findImpact(db, {
         target: args.target,
         direction: args.direction,
         via: args.via,
@@ -1751,13 +1838,14 @@ export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
         limit: args.limit,
         inPath,
         skipViaBase: args.skip_via_base,
+        summary: args.summary,
+        root: getProjectRoot(),
+        indexWarning: freshness?.warning ?? undefined,
         readUnreadFilesNotice: missingCallsNotice,
       });
-      return ok(
-        args.summary === true
-          ? { ...result, matches: [] as typeof result.matches }
-          : result,
-      );
+      return args.format === "json"
+        ? ok(answer)
+        : { ok: true, format: "text", payload: formatImpact(answer) };
     } finally {
       closeDb(db, { readonly: true });
     }
@@ -1785,10 +1873,11 @@ export function handleTrace(
   root: string,
 ): Promise<PreparedToolResult> {
   return withFreshLookup("codemap trace", () => {
+    const { from, to } = readTraceNames(args);
     const pathResult = executeCallPath({
       root,
-      from: args.from,
-      to: args.to,
+      from,
+      to,
       maxDepth: args.max_depth,
       via: args.via,
     });
@@ -1800,14 +1889,15 @@ export function handleTrace(
     }
     const payload = composeTraceResult({
       root,
-      from: args.from,
-      to: args.to,
+      from,
+      to,
+      maxDepth: args.max_depth,
       via: args.via,
       path: pathResult.rows,
       budgetChars: args.budget_chars,
     });
     tryRecordRecipeRun("call-path");
-    return ok(payload);
+    return ok({ ...payload, from: args.from, to: args.to });
   });
 }
 

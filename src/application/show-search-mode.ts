@@ -1,5 +1,6 @@
 import type { CodemapDatabase } from "../db";
 import { toProjectPath } from "../repo-paths";
+import { splitMemberName, whyNoMember } from "./member-name";
 import type { PreparedQueryScope } from "./scoped-index";
 import {
   buildSymbolSearchSql,
@@ -12,7 +13,7 @@ import type {
   ParseSearchQueryResult,
 } from "./search-query-parser";
 import { findSymbolsByName } from "./show-engine";
-import type { SymbolMatch } from "./show-engine";
+import type { ShowResult, SymbolMatch } from "./show-engine";
 
 export function resolveExactNameFromParsedQuery(
   parsed: ParsedSearchQuery,
@@ -52,7 +53,7 @@ export function exactLookupScope(
   if (mode.kind !== "exact") return undefined;
   return {
     anchor: "symbol",
-    params: { name: mode.name },
+    params: { name: splitMemberName(mode.name)?.name ?? mode.name },
     sql: EXACT_NAME_LOOKUP_SQL,
     mentionsOnly: true,
   };
@@ -122,6 +123,18 @@ export function executeShowLookup(
   return exactName === undefined
     ? searchSymbols(db, mode.parsed)
     : findSymbolsByName(db, { name: exactName });
+}
+
+export function noMatchNote(
+  db: CodemapDatabase,
+  mode: ResolvedShowLookupMode,
+  matches: readonly SymbolMatch[],
+): Pick<ShowResult, "note"> {
+  const note =
+    mode.kind === "exact" && matches.length === 0
+      ? whyNoMember(db, mode.name)
+      : undefined;
+  return note === undefined ? {} : { note };
 }
 
 export function parseAndNormalizeSearchQuery(

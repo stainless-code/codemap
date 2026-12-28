@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 51;
+export const SCHEMA_VERSION = 52;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -89,8 +89,10 @@ export function closeEphemeralDatabase(): Error | null {
 }
 
 export function openDb(): CodemapDatabase {
-  if (isEphemeralMode()) return getEphemeralDatabase();
-  return openCodemapDatabase();
+  if (!isEphemeralMode()) return openCodemapDatabase();
+  const db = getEphemeralDatabase();
+  db.run("PRAGMA query_only = 0");
+  return db;
 }
 
 export const HITS_DDL = `CREATE TEMP TABLE hits (
@@ -104,14 +106,49 @@ export const HITS_DDL = `CREATE TEMP TABLE hits (
   symbol_id INTEGER -- symbols.id, for a function without a row there the id of the one around it, or NULL for a test and in a file that isn't indexed
 ) STRICT`;
 
+export const FILE_MENTIONS_DDL = `CREATE TEMP TABLE file_mentions (
+  -- Only in a query that reads it: the texts that name a file of unlinked_files. Never stored.
+  path TEXT NOT NULL, -- the file of unlinked_files
+  named_in TEXT NOT NULL, -- the file with the text, of any kind
+  line_start INTEGER NOT NULL,
+  is_note INTEGER NOT NULL -- 1 in documentation or a comment, which loads nothing
+) STRICT`;
+
+export const MODULE_OBJECT_USES_DDL = `CREATE TEMP TABLE module_object_uses (
+  -- Only in a query that reads it: what code takes from a module that it has as an object (import * as x, import(), require()). Never stored.
+  module TEXT NOT NULL, -- the file that is imported
+  name TEXT NOT NULL, -- the export that is taken, or '*' where the code hands on the whole object, so it can use any value in it
+  file_path TEXT NOT NULL,
+  line_start INTEGER NOT NULL -- of the first such place in the file
+) STRICT`;
+
+const QUERY_TABLES = [
+  "hits",
+  "file_mentions",
+  "unlinked_files",
+  "module_object_uses",
+];
+
+export function dropTempTable(db: CodemapDatabase, table: string): void {
+  db.run(`DROP TABLE IF EXISTS temp.${table}`);
+}
+
+export function changeTempTables<T>(db: CodemapDatabase, change: () => T): T {
+  const before = db
+    .query<{ query_only: number }>("PRAGMA query_only")
+    .get()?.query_only;
+  db.run("PRAGMA query_only = 0");
+  try {
+    return change();
+  } finally {
+    db.run(`PRAGMA query_only = ${before}`);
+  }
+}
+
 let sharedReadonlyDb: CodemapDatabase | undefined;
 
 export function shareReadonlyDb<T>(read: (db: CodemapDatabase) => T): T {
   const db = openReadonlyDb();
-  if (isEphemeralDatabase(db)) {
-    closeDb(db, { readonly: true });
-    return read(db);
-  }
   sharedReadonlyDb = db;
   try {
     return read(db);
@@ -140,6 +177,7 @@ export function closeDb(db: CodemapDatabase, opts?: { readonly?: boolean }) {
   if (db === sharedReadonlyDb) return;
   if (isEphemeralDatabase(db)) {
     db.run("PRAGMA query_only = 0");
+    for (const table of QUERY_TABLES) dropTempTable(db, table);
     return;
   }
   try {
@@ -350,7 +388,7 @@ export function createTables(db: CodemapDatabase) {
       callee_resolution_kind TEXT CHECK (
         callee_resolution_kind IS NULL OR callee_resolution_kind IN (
           'same-file', 'imported', 're-exported', 'library', 'global',
-          'unresolved'
+          'unresolved', 'key'
         )
       ),
       provenance TEXT CHECK (
@@ -427,7 +465,8 @@ export function createTables(db: CodemapDatabase) {
       is_optional_member INTEGER NOT NULL DEFAULT 0,
       is_shorthand INTEGER NOT NULL DEFAULT 0,
       unindexed_scope_local_id INTEGER,
-      is_qualifier INTEGER NOT NULL DEFAULT 0
+      is_qualifier INTEGER NOT NULL DEFAULT 0,
+      taken_members TEXT
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS bindings (
@@ -504,11 +543,13 @@ export function createTables(db: CodemapDatabase) {
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       line_start INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
-      source_kind TEXT NOT NULL CHECK (source_kind IN ('literal','template','expression')),
+      source_kind TEXT NOT NULL CHECK (source_kind IN ('literal','template','expression','type')),
       source_text TEXT,
       resolved_path TEXT,
       in_async_fn INTEGER NOT NULL DEFAULT 0,
-      scope_local_id INTEGER NOT NULL DEFAULT 0
+      scope_local_id INTEGER NOT NULL DEFAULT 0,
+      returned_to TEXT,
+      type_taken TEXT
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS jsx_elements (
@@ -845,7 +886,7 @@ built_in(path) AS (
   -- Next.js runs these from the root of an app, or from its src folder.
   SELECT path FROM code_files
   WHERE (
-      substr(name, 1, instr(name, '.') - 1) IN ('instrumentation', 'instrumentation-client')
+      substr(name, 1, instr(name, '.') - 1) IN ('instrumentation', 'instrumentation-client', 'mdx-components')
       OR name IN ('middleware.ts', 'middleware.js', 'proxy.ts', 'proxy.js')
     )
     AND CASE
@@ -867,6 +908,35 @@ built_in(path) AS (
   UNION ALL
   -- Storybook reads every export of these.
   SELECT path FROM code_files WHERE name GLOB '*.stories.*' AND name NOT GLOB '*.stories.*.*'
+  UNION ALL
+  -- Tools look for their config where they start: beside a package.json.
+  SELECT path FROM code_files
+  WHERE name GLOB '*.config.*'
+    AND (
+      dir = '' OR dir IN (SELECT dir FROM package_folders)
+      OR NOT EXISTS (SELECT 1 FROM package_folders)
+    )
+  UNION ALL
+  SELECT c.path
+  FROM code_files a
+  JOIN code_files c ON c.dir = a.dir || 'src/'
+  WHERE a.name GLOB 'astro.config.*' AND c.name GLOB 'content.config.*'
+  UNION ALL
+  -- Tools find these by their names.
+  SELECT path FROM code_files
+  WHERE name GLOB '.*' OR '/' || dir GLOB '*/.storybook/'
+    OR name GLOB '[gG]ulpfile.*' OR name GLOB '[gG]runtfile.*'
+    OR name GLOB 'vitest.workspace.*' OR name GLOB '*.bench.*'
+    -- These tools look for the config nearest to each file that they check.
+    OR name GLOB 'eslint.config.*' OR name GLOB 'oxlint.config.*' OR name GLOB 'prettier.config.*'
+    OR name GLOB 'stylelint.config.*' OR name GLOB 'lint-staged.config.*'
+    OR ('/' || dir GLOB '*/__checks__/*' AND name GLOB '*.check.*')
+  UNION ALL
+  SELECT c.path
+  FROM declared_packages n
+  JOIN code_files c
+    ON substr(c.dir, 1, length(n.declared_in) - length('package.json')) = substr(n.declared_in, 1, length(n.declared_in) - length('package.json'))
+  WHERE n.package = 'nextra' AND c.name GLOB '_meta.*'
 )
     SELECT path, MIN(rule) AS rule
     FROM (
@@ -887,6 +957,26 @@ built_in(path) AS (
     CREATE VIEW IF NOT EXISTS import_only_files AS
     SELECT path FROM files WHERE language IN (${SCRIPT_PART_KINDS.map((kind) => `'${kind}'`).join()});
 
+    CREATE VIEW IF NOT EXISTS unlinked_files AS
+    WITH RECURSIVE linked(path) AS (
+      SELECT path FROM framework_entry_files
+      UNION
+      SELECT path FROM test_files
+      UNION
+      SELECT file_path FROM package_entries WHERE kind = 'export'
+      UNION
+      SELECT path FROM import_only_files
+      UNION
+      -- TypeScript reads declarations, and pages load public files by URL.
+      SELECT path FROM files WHERE path GLOB '*.d.*ts' OR '/' || path GLOB '*/public/*'
+      UNION
+      SELECT d.to_path FROM linked l CROSS JOIN dependencies d ON d.from_path = l.path
+    )
+    SELECT path
+    FROM files
+    WHERE language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
+      AND path NOT IN (SELECT path FROM linked WHERE path IS NOT NULL);
+
     CREATE VIEW IF NOT EXISTS import_only_uses AS
     SELECT s.id AS symbol_id, i.file_path,
       COALESCE(p.imported_line, p.line) AS line_start,
@@ -896,9 +986,9 @@ built_in(path) AS (
     CROSS JOIN exports e ON e.file_path = s.file_path AND e.is_re_export = 0
       AND COALESCE(e.re_export_imported_name, e.name) = s.name
     CROSS JOIN imports i ON i.resolved_path = e.file_path
+    CROSS JOIN import_only_files f ON f.path = i.file_path
     CROSS JOIN import_specifiers p ON p.import_id = i.id
       AND (p.imported_name = e.name OR p.kind = 'namespace')
-    CROSS JOIN import_only_files f ON f.path = i.file_path
     WHERE s.is_exported = 1 AND s.scope_local_id = 0
     UNION ALL
     SELECT s.id, i.file_path,
@@ -909,9 +999,9 @@ built_in(path) AS (
     CROSS JOIN re_export_chains r ON r.to_file = s.file_path
       AND (r.to_name = s.name OR s.is_default_export = 1 AND r.to_name = 'default')
     CROSS JOIN imports i ON i.resolved_path = r.from_file
+    CROSS JOIN import_only_files f ON f.path = i.file_path
     CROSS JOIN import_specifiers p ON p.import_id = i.id
       AND (p.imported_name = r.from_name OR p.kind = 'namespace')
-    CROSS JOIN import_only_files f ON f.path = i.file_path
     WHERE s.is_exported = 1 AND s.scope_local_id = 0;
   `);
 }
@@ -1076,6 +1166,7 @@ function dropIndexTables(db: CodemapDatabase) {
   for (const table of REMOVED_TABLE_HINTS.keys())
     db.run(`DROP TABLE IF EXISTS ${table}`);
   db.run(`
+    DROP VIEW IF EXISTS unlinked_files;
     DROP VIEW IF EXISTS framework_entry_files;
     DROP VIEW IF EXISTS test_files;
     DROP VIEW IF EXISTS package_imports;
@@ -2113,11 +2204,13 @@ export interface DynamicImportRow {
   file_path: string;
   line_start: number;
   column_start: number;
-  source_kind: "literal" | "template" | "expression";
+  source_kind: "literal" | "template" | "expression" | "type";
   source_text: string | null;
   resolved_path: string | null;
   in_async_fn: number;
   scope_local_id: number;
+  returned_to: string | null;
+  type_taken: string | null;
 }
 
 export function insertDynamicImports(
@@ -2127,8 +2220,8 @@ export function insertDynamicImports(
   batchInsert(
     db,
     rows,
-    "INSERT INTO dynamic_imports (file_path, line_start, column_start, source_kind, source_text, resolved_path, in_async_fn, scope_local_id)",
-    "(?,?,?,?,?,?,?,?)",
+    "INSERT INTO dynamic_imports (file_path, line_start, column_start, source_kind, source_text, resolved_path, in_async_fn, scope_local_id, returned_to, type_taken)",
+    "(?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.file_path,
@@ -2139,6 +2232,8 @@ export function insertDynamicImports(
         r.resolved_path,
         r.in_async_fn,
         r.scope_local_id,
+        r.returned_to,
+        r.type_taken,
       ),
   );
 }
@@ -2276,11 +2371,12 @@ export interface ReferenceRow {
   is_shorthand?: number;
   unindexed_scope_local_id?: number | null;
   is_qualifier?: number;
+  taken_members?: string;
 }
 
 const INSERT_REFERENCES =
-  'INSERT INTO "references" (file_path, name, line_start, column_start, column_end, kind, scope_local_id, is_write, is_optional_member, is_shorthand, unindexed_scope_local_id, is_qualifier)';
-const REFERENCE_VALUES = "(?,?,?,?,?,?,?,?,?,?,?,?)";
+  'INSERT INTO "references" (file_path, name, line_start, column_start, column_end, kind, scope_local_id, is_write, is_optional_member, is_shorthand, unindexed_scope_local_id, is_qualifier, taken_members)';
+const REFERENCE_VALUES = "(?,?,?,?,?,?,?,?,?,?,?,?,?)";
 
 export function insertReferences(db: CodemapDatabase, rows: ReferenceRow[]) {
   batchInsert(db, rows, INSERT_REFERENCES, REFERENCE_VALUES, (r, v) => {

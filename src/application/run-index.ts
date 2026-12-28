@@ -8,6 +8,7 @@ import {
   deleteMeta,
   dropAll,
   eraseOldIndex,
+  getAllFileHashes,
   openDb,
   closeDb,
   EPHEMERAL_NOT_BUILT_MESSAGE,
@@ -31,7 +32,14 @@ import {
 } from "./churn-ingest";
 import type { ChurnRefreshMode } from "./churn-ingest";
 import { refreshInstalledPackages } from "./declared-packages";
-import { readGitTree } from "./git-tree";
+import { listGitFiles, readGitTree } from "./git-tree";
+import {
+  compareImportFolders,
+  lookAtImportFolders,
+  persistImportFolders,
+  storeImportFolders,
+} from "./import-folders";
+import type { ImportFolders } from "./import-folders";
 import { isFinishedIndex } from "./index-copy";
 import {
   hasIndexTables,
@@ -42,15 +50,14 @@ import {
 } from "./index-coverage";
 import {
   collectFiles,
-  listGitFiles,
   fetchTableStats,
   getChangedFiles,
   isMovedIndex,
   getCurrentCommit,
+  hasOutsideChange,
   indexFiles,
   isIndexableProjectPath,
   META_FILES_LISTED_AT,
-  META_LEFT_OUT_FILES,
   normalizeTargets,
   runtimeIndexContext,
   targetedReindex,
@@ -653,9 +660,12 @@ async function runCodemapIndexBody(
   }
 }
 
-function removeOldIndex(db: CodemapDatabase, { root }: { root: string }): void {
+function removeOldIndex(
+  db: CodemapDatabase,
+  { stateDir }: { stateDir: string },
+): void {
   eraseOldIndex(db);
-  tidyBaseCache(root);
+  tidyBaseCache(stateDir);
 }
 
 function listGitFilesOrLeaveErrorToCollect(
@@ -671,9 +681,9 @@ function listGitFilesOrLeaveErrorToCollect(
 function collectForRebuild(
   context: IndexContext,
   quiet: boolean,
-  bundled: string[],
   gitFiles?: ReadonlySet<string> | null,
 ): string[] {
+  const bundled: string[] = [];
   const files = collectFiles({ ...context, bundled, gitFiles });
   if (
     !quiet &&
@@ -779,9 +789,12 @@ async function refreshIndexTables(
   let churnChangedPaths: string[] | undefined;
   let deletedCount = 0;
   let importsChanged = true;
+  let resolvedFiles: string[] = [];
+  let removedFiles: string[] = [];
   let counted: IndexTableStats | undefined;
-  let leftOut: string[] = [];
-  let isWholeTree = false;
+  let importFolders: ImportFolders | undefined;
+  const hasInstalled = () =>
+    previous !== undefined && previous.installed !== fingerprint.installed;
   const startRebuild = () => {
     if (head !== "" && config.churn.file === null) {
       reading.history = readChurnHistoryAhead({
@@ -798,7 +811,7 @@ async function refreshIndexTables(
       churnMode = "full";
       if (!quiet) console.log("  Full rebuild requested...");
       phases?.enter("collect");
-      const files = collectForRebuild(context, quiet, leftOut, gitFiles);
+      const files = collectForRebuild(context, quiet, gitFiles);
       if (options.mode === "files") {
         const discovered = new Set(files);
         for (const path of options.files ?? []) {
@@ -828,6 +841,7 @@ async function refreshIndexTables(
         },
         context,
       );
+      ({ resolvedFiles } = run);
       result = {
         mode: "full",
         indexed: run.indexed,
@@ -836,10 +850,28 @@ async function refreshIndexTables(
       };
     } else if (mode === "files") {
       const targetFiles = options.files ?? [];
+      const indexed = new Set([
+        ...getAllFileHashes(db).keys(),
+        ...targetFiles.filter(
+          (path) =>
+            isIndexableProjectPath(config.root, path) &&
+            !isBundledFile(config, path),
+        ),
+      ]);
+      importFolders = compareImportFolders(
+        config.root,
+        lookAtImportFolders(db, config.root),
+        (path) => indexed.has(path),
+      );
+      const outside = {
+        folders: importFolders,
+        hasInstalled: hasInstalled(),
+      };
       beginIndexUpdate(db, targetFiles.length, config.ephemeral);
-      if (targetFiles.length === 0) {
+      if (targetFiles.length === 0 && !hasOutsideChange(outside)) {
         churnMode = "idle";
         churnChangedPaths = [];
+        importsChanged = false;
         result = {
           mode: "files",
           indexed: 0,
@@ -856,8 +888,9 @@ async function refreshIndexTables(
           quiet,
           context,
           phases,
+          outside,
         );
-        ({ importsChanged, stats: counted } = run);
+        ({ importsChanged, resolvedFiles, removedFiles, stats: counted } = run);
         result = {
           mode: "files",
           indexed: run.indexed,
@@ -881,30 +914,16 @@ async function refreshIndexTables(
             `  Incremental: ${diff.changed.length} changed, ${diff.deleted.length} deleted`,
           );
         }
-        const before = new Set<string>(
-          JSON.parse(getMeta(db, META_LEFT_OUT_FILES) ?? "[]") as string[],
-        );
-        // A file that this run stops indexing is left out from now on.
-        const now = new Set([
-          ...(diff.leftOut ?? []),
-          ...diff.deleted.filter(
-            (path) =>
-              existsSync(resolve(config.root, path)) &&
-              isBundledFile(config, path),
-          ),
-        ]);
-        leftOut = [...now];
-        isWholeTree = true;
-        const leftOutChange = {
-          added: (diff.leftOut ?? []).filter((path) => !before.has(path)),
-          gone: [...before].filter((path) => !now.has(path)),
+        ({ importFolders } = diff);
+        const outside = {
+          folders: importFolders,
+          hasInstalled: hasInstalled(),
         };
         if (
           isMoved ||
           diff.changed.length > 0 ||
           diff.deleted.length > 0 ||
-          leftOutChange.added.length > 0 ||
-          leftOutChange.gone.length > 0
+          hasOutsideChange(outside)
         ) {
           churnMode = diff.changed.length === 0 ? "deletions" : "incremental";
           churnChangedPaths = diff.changed;
@@ -922,12 +941,17 @@ async function refreshIndexTables(
               existingHashes: diff.existingHashes,
               phases,
               deletedPaths: diff.deleted,
-              leftOut: leftOutChange,
+              outside,
               commit,
             },
             context,
           );
-          ({ importsChanged, stats: counted } = run);
+          ({
+            importsChanged,
+            resolvedFiles,
+            removedFiles,
+            stats: counted,
+          } = run);
           stampTouchedFiles(db, diff.touched ?? []);
           result = {
             mode: "incremental",
@@ -959,7 +983,7 @@ async function refreshIndexTables(
           );
         }
         phases?.enter("collect");
-        const files = collectForRebuild(context, quiet, leftOut);
+        const files = collectForRebuild(context, quiet);
         phases?.enter("other");
         startRebuild();
         const run = await indexFiles(
@@ -974,6 +998,7 @@ async function refreshIndexTables(
           },
           context,
         );
+        ({ resolvedFiles } = run);
         result = {
           mode: "full",
           indexed: run.indexed,
@@ -993,11 +1018,7 @@ async function refreshIndexTables(
     throw error;
   }
   reconcileConfigDerivedRules(db, config);
-  if (
-    result.mode !== "full" &&
-    previous !== undefined &&
-    previous.installed !== fingerprint.installed
-  ) {
+  if (result.mode !== "full" && hasInstalled()) {
     refreshInstalledPackages(db, config.root);
   }
 
@@ -1045,14 +1066,23 @@ async function refreshIndexTables(
       : fetchTableStats(db)
     : undefined;
   phases?.enter("other");
+  const isUpdatedLater = !isExtractedCommit;
   db.transaction(() => {
     // A targeted run cannot certify discovery or extraction of legacy rows.
     if (result.mode === "incremental")
       setMeta(db, "last_indexed_commit", commit);
     if (result.mode !== "files")
       setMeta(db, META_FILES_LISTED_AT, String(listedAt));
-    if (result.mode === "full" || isWholeTree)
-      setMeta(db, META_LEFT_OUT_FILES, JSON.stringify(leftOut));
+    if (isUpdatedLater && importsChanged) {
+      const known = importFolders?.known ?? new Map();
+      persistImportFolders(db, config.root, context.resolver, known, {
+        resolvedFiles,
+        removedFiles,
+        readAt: listedAt,
+      });
+    } else if (isUpdatedLater && importFolders?.isStale) {
+      storeImportFolders(db, importFolders.known);
+    }
     // Every run that wrote rows records what it extracted from, a scoped
     // (`files`) run included: without it a later run cannot see that the
     // resolver inputs moved, and hash-based skipping keeps the stale edges.

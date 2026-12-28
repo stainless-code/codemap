@@ -1,6 +1,6 @@
 ---
 topic: schema
-when: Look up table DDL from the live index schema.
+when: Look up the DDL of tables and views from the live index schema.
 ---
 
 <!--
@@ -11,4 +11,4 @@ when: Look up table DDL from the live index schema.
 
 ## Schema reference
 
-See the DDL: `codemap query "SELECT name, sql FROM sqlite_schema WHERE type='table' ORDER BY name"` (live against the open index), MCP resource `codemap://schema` (cached after first read per server process), or HTTP `GET /resources/{encoded-uri}` (encoded `codemap://schema`) against `codemap serve`.
+See the DDL: `codemap query "SELECT name, sql FROM sqlite_schema WHERE type IN ('table', 'view') ORDER BY name"` (live against the open index), MCP resource `codemap://schema` (cached after first read per server process), or HTTP `GET /resources/{encoded-uri}` (encoded `codemap://schema`) against `codemap serve`.

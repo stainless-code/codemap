@@ -16,6 +16,11 @@ params:
     default: 100
     no_limit: -1
     description: Maximum rows to return (default 100; -1 for all)
+  - name: file_path
+    type: string
+    required: false
+    default: ""
+    description: Only the functions of this file (default "" for all files)
 actions:
   - type: review-uses
     auto_fixable: false
@@ -29,7 +34,7 @@ Combines two evidence axes:
 1. **Structural**: The exported function has no matching AST call or bound value or JSX read. Calls match by resolved symbol ID or by callee spelling; a call of a library's function or a test framework's global (`calls.callee_resolution_kind = 'library'`) doesn't count by its spelling. Functions without a body, such as `declare function`, are left out.
 2. **Runtime**: measured coverage of 0%, or none measured. A function that the tests ran is left out.
 
-Functions that a lazy import (`import("./module")`) can load are left out, also through a barrel.
+Functions that code can take from a whole module are left out too, also through a barrel: after `import * as api`, `import("./api")` or `require("./api")`, what the code takes by name, and every function of the module when it hands on the object (`use(api)`, `{ ...api }`, `api[key]`). A message says how many functions without a known call are left out for that last reason alone, and names the places.
 
 | `coverage_pct` | Meaning                                                                          |
 | -------------- | -------------------------------------------------------------------------------- |
@@ -47,6 +52,7 @@ Exports that a file sets with `module.exports` or `exports.name` are not known. 
 ```bash
 codemap query --recipe exported-functions-without-callers
 codemap query --recipe exported-functions-without-callers --params path_prefix=apps/web/,row_limit=200
+codemap query --recipe exported-functions-without-callers --params file_path=src/utils.ts
 ```
 
 ## Entry files
@@ -54,10 +60,12 @@ codemap query --recipe exported-functions-without-callers --params path_prefix=a
 `is_entry_file` is 1 for a file that something loads without an import. `entry_rule` says how Codemap knows that: `built-in` for the places below, `setting` for a pattern of `entryFiles` in the Codemap config. When both apply, it says `built-in`.
 
 - `page`, `layout` and `route` files below an `app/` folder, and SvelteKit's `+page`, `+layout`, `+server` and `+error` files.
-- In a Next.js app, next to a `next.config.*` or in a package that imports `next`: everything in `pages/` and `src/pages/`, and the other special files in `app/` and `src/app/`, such as `loading` or `sitemap`; also `middleware`, `proxy` and `instrumentation` in its folder or in `src/`.
+- In a Next.js app, next to a `next.config.*` or in a package that imports `next`: everything in `pages/` and `src/pages/`, and the other special files in `app/` and `src/app/`, such as `loading` or `sitemap`; also `middleware`, `proxy`, `instrumentation` and `mdx-components` in its folder or in `src/`.
 - In a package that declares `@sveltejs/kit`: `src/hooks`, `src/hooks.server`, `src/hooks.client`, `src/params` and everything in `src/params/`.
 - Next to an `astro.config.*`: `src/pages/`. Next to a `nuxt.config.*`: `server/api/` and `server/routes/`. Next to a `react-router.config.*` or `remix.config.*`: `app/routes/`.
 - `*.stories.*` files, of which Storybook reads every export.
+- `*.config.*` in the project root or next to a `package.json`, `content.config.*` in the `src/` of an Astro app, and in any folder the configs of `eslint`, `oxlint`, `prettier`, `stylelint` and `lint-staged`.
+- Files that a tool finds by the name: names that start with a dot, everything in `.storybook/`, `gulpfile.*`, `Gruntfile.*`, `vitest.workspace.*`, `*.bench.*`, `*.check.*` in a folder `__checks__`, and `_meta.*` in a package that declares `nextra`.
 
 ## Evidence of use
 

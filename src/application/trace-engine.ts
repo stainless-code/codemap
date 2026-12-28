@@ -1,7 +1,15 @@
 import type { CodemapDatabase } from "../db";
 import { closeDb, openDb, openReadonlyDb } from "../db";
-import { findWalkedImpact } from "./impact-engine";
+import {
+  compareCertainty,
+  findWalkedImpact,
+  ImpactScopeError,
+  notDefined,
+  resolveTarget,
+} from "./impact-engine";
 import type { ImpactNode } from "./impact-engine";
+import { placeOf } from "./impact-notes";
+import { whyNoMember } from "./member-name";
 import {
   applySourceCharBudget,
   cutToJsonLength,
@@ -42,6 +50,7 @@ export interface Neighbour {
   edge: ImpactNode["edge"];
   depth: number;
   via_base?: true;
+  by_name?: true;
   not_followed?: true;
   /** `file`, the kind of the symbol, or absent when no definition is known. */
   kind?: string;
@@ -106,26 +115,57 @@ function executeBundledRecipe(opts: {
   return { ok: true, rows: payload as Record<string, unknown>[] };
 }
 
-export function executeCallPath(opts: {
-  root: string;
+const DEFAULT_MAX_DEPTH = 10;
+
+const EDGES_BY_VIA = {
+  calls: "calls",
+  dependencies: "file imports",
+  all: "calls or file imports",
+};
+
+interface TraceSearch {
   from: string;
   to: string;
   maxDepth?: number | undefined;
-  via?: string | undefined;
-}):
+  via?: keyof typeof EDGES_BY_VIA | undefined;
+}
+
+export function readTraceNames({
+  from,
+  to,
+}: Pick<TraceSearch, "from" | "to">): Pick<TraceSearch, "from" | "to"> {
+  const db = openReadonlyDb();
+  try {
+    return { from: traceNameOf(db, from), to: traceNameOf(db, to) };
+  } finally {
+    closeDb(db, { readonly: true });
+  }
+}
+
+function traceNameOf(db: CodemapDatabase, asked: string): string {
+  const { name, member_of, matched_in } = resolveTarget(db, asked);
+  if (member_of === undefined) return asked;
+  const other = findSymbolsByName(db, { name }).find(
+    ({ kind, parent_name, file_path }) =>
+      kind !== "param" &&
+      (parent_name !== member_of || file_path !== matched_in[0]),
+  );
+  if (other === undefined) return name;
+  throw new ImpactScopeError(
+    `trace can't pick \`${asked}\`: it finds functions by \`${name}\` alone, and ${placeOf(other)} has another \`${name}\`. \`impact\` for \`${asked}\` lists its callers and what it calls.`,
+  );
+}
+
+export function executeCallPath(
+  opts: TraceSearch & { root: string },
+):
   | { ok: true; rows: CallPathHop[] }
   | { ok: false; error: string; kind: TraceFailureKind } {
-  const provided: Record<string, string | number | boolean> = {
-    from: opts.from,
-    to: opts.to,
-  };
-  if (opts.maxDepth !== undefined) provided.max_depth = opts.maxDepth;
-  if (opts.via !== undefined) provided.via = opts.via;
-
+  const { root, from, to, maxDepth = DEFAULT_MAX_DEPTH, via = "calls" } = opts;
   const result = executeBundledRecipe({
     recipeId: "call-path",
-    root: opts.root,
-    provided,
+    root,
+    provided: { from, to, max_depth: maxDepth, via },
   });
   if (!result.ok) return result;
   return { ok: true, rows: result.rows as unknown as CallPathHop[] };
@@ -263,10 +303,24 @@ export interface TraceComposeResult {
   note?: string;
 }
 
-function baseCallsNote(
+function assertKnownNames(db: CodemapDatabase, names: string[]): void {
+  const unknown = db
+    .query<{ name: string }>(
+      `SELECT wanted.value AS name FROM json_each(?) wanted
+       WHERE NOT EXISTS (SELECT 1 FROM symbols WHERE name = wanted.value)
+         AND NOT EXISTS (SELECT 1 FROM calls WHERE caller_name = wanted.value)
+         AND NOT EXISTS (SELECT 1 FROM calls WHERE callee_name = wanted.value)`,
+    )
+    .all(JSON.stringify(dedupeNames(names)))
+    .map(({ name }) => name);
+  if (unknown.length > 0) throw notDefined(db, ...unknown);
+}
+
+function callWayNote(
   db: CodemapDatabase,
   from: string,
   to: string,
+  maxDepth: number,
 ): string | undefined {
   const { matches } = findWalkedImpact(db, {
     target: to,
@@ -274,23 +328,51 @@ function baseCallsNote(
     depth: 0,
     limit: Number.MAX_SAFE_INTEGER,
   });
-  const callers = matches.filter(({ name }) => name === from);
-  if (callers.length === 0 || callers.some(({ via_base }) => !via_base)) {
-    return undefined;
+  const callers = matches.filter(
+    ({ name, by_name }) => name === from && !by_name,
+  );
+  const steps = callers
+    .filter(({ via_base }) => !via_base)
+    .map(({ depth }) => depth);
+  if (callers.length > 0 && steps.length === 0) {
+    return `\`${from}\` reaches \`${to}\` only through a call of an interface or a base class, which trace doesn't follow. impact for \`${to}\` with direction up does, and marks these callers with \`via_base\`.`;
   }
-  return `\`${from}\` reaches \`${to}\` only through a call of an interface or a base class, which trace doesn't follow. impact for \`${to}\` with direction up does, and marks these callers with \`via_base\`.`;
+  const nearest = Math.min(...steps);
+  if (steps.length > 0 && nearest > maxDepth) {
+    return `\`${from}\` reaches \`${to}\` in ${nearest} steps according to impact, more than \`max_depth\` ${maxDepth}. Try \`max_depth\` ${nearest}.`;
+  }
+  return undefined;
 }
 
-export function composeTraceResult(opts: {
-  root: string;
-  from: string;
-  to: string;
-  via?: string | undefined;
-  path: CallPathHop[];
-  budgetChars?: number | undefined;
-}): TraceComposeResult {
+function noPathNote(
+  db: CodemapDatabase,
+  { from, to, maxDepth = DEFAULT_MAX_DEPTH, via = "calls" }: TraceSearch,
+): string {
+  if (via !== "dependencies") {
+    const note = callWayNote(db, from, to, maxDepth);
+    if (note !== undefined) return note;
+  }
+  const doubt =
+    "It can't see every call or import, so this doesn't prove that there is none.";
+  if (from === to && via !== "dependencies") {
+    return `Codemap found no direct call of \`${from}\` to itself, and trace doesn't look for a longer way back. ${doubt}`;
+  }
+  const hint =
+    via === "calls" ? " `via` `all` looks through file imports too." : "";
+  return `Codemap found no path from \`${from}\` to \`${to}\` through ${EDGES_BY_VIA[via]} with \`max_depth\` ${maxDepth}. ${doubt}${hint}`;
+}
+
+export function composeTraceResult(
+  opts: TraceSearch & {
+    root: string;
+    path: CallPathHop[];
+    budgetChars?: number | undefined;
+  },
+): TraceComposeResult {
   const db = openDb();
   try {
+    const hasPath = opts.path.length > 0;
+    if (!hasPath) assertKnownNames(db, [opts.from, opts.to]);
     const budget = resolveEffectiveSnippetBudget(db, opts.budgetChars);
     const seen = new Set<string>();
     const matches: SymbolMatch[] = [];
@@ -318,14 +400,9 @@ export function composeTraceResult(opts: {
       opts.path,
       budgeted.items.length,
     );
-    const warning =
-      opts.path.length === 0
-        ? graphEmptyWarning(readResolutionCoverage(db))
-        : null;
-    const note =
-      opts.path.length === 0
-        ? baseCallsNote(db, opts.from, opts.to)
-        : undefined;
+    const warning = hasPath
+      ? null
+      : graphEmptyWarning(readResolutionCoverage(db));
     return {
       from: opts.from,
       to: opts.to,
@@ -340,7 +417,7 @@ export function composeTraceResult(opts: {
         ? { snippets_skipped_reason: snippetsSkippedReason }
         : {}),
       ...(warning !== null ? { warning } : {}),
-      ...(note !== undefined && { note }),
+      ...(!hasPath && { note: noPathNote(db, opts) }),
     };
   } finally {
     closeDb(db, { readonly: true });
@@ -365,6 +442,7 @@ function interleave<T>(lists: readonly T[][]): T[] {
 const EDGE_ORDER: readonly Neighbour["edge"][] = [
   "called_by",
   "called_via_base",
+  "called_by_name",
   "created_by",
   "calls",
   "creates",
@@ -374,7 +452,7 @@ const EDGE_ORDER: readonly Neighbour["edge"][] = [
 
 const byDepthAndEdge = (a: Neighbour, b: Neighbour): number =>
   Number(a.kind === "file") - Number(b.kind === "file") ||
-  Number(a.via_base ?? false) - Number(b.via_base ?? false) ||
+  compareCertainty(a, b) ||
   a.depth - b.depth ||
   EDGE_ORDER.indexOf(a.edge) - EDGE_ORDER.indexOf(b.edge);
 
@@ -436,11 +514,12 @@ function findNeighbourhood(
   const toNeighbours = (direction: "up" | "down"): Neighbour[] =>
     matches
       .filter((match) => match.direction === direction)
-      .map(({ name, edge, depth, via_base, not_followed, ...at }) => ({
+      .map(({ name, edge, depth, via_base, by_name, not_followed, ...at }) => ({
         ...(name === undefined ? {} : { name }),
         edge,
         depth,
         ...(via_base && { via_base }),
+        ...(by_name && { by_name }),
         ...(not_followed && { not_followed }),
         ...((at.symbolId === undefined
           ? undefined
@@ -624,7 +703,10 @@ export function composeExploreResult(opts: {
       const warnings = [
         ...(undefinedNames.length === 0
           ? []
-          : [`No definition of ${undefinedNames.join(", ")} in ${place}.`]),
+          : [
+              `No definition of ${undefinedNames.join(", ")} in ${place}.`,
+              ...names.flatMap((name) => whyNoMember(db, name) ?? []),
+            ]),
         ...new Set(found.flatMap(({ warning }) => warning ?? [])),
       ];
       return {

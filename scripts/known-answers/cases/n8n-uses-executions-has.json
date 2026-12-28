@@ -1,0 +1,46 @@
+{
+  "kind": "uses",
+  "question": "On which lines, tests left out, is the method `has` of the class `ActiveExecutions` (src/active-executions.ts) used?",
+  "project": "n8n",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "find-symbol-references",
+      "--params",
+      "name=has,file_path=src/active-executions.ts"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "src/active-executions.ts:366",
+    "src/active-executions.ts:393",
+    "src/executions/execution.service.ts:813",
+    "src/executions/execution.service.ts:828",
+    "src/memory-guard/memory-guard.service.ts:164",
+    "src/memory-guard/memory-guard.service.ts:528",
+    "src/memory-guard/run-data-tracker.ts:272",
+    "src/modules/agents/tools/workflow-tool-factory.ts:460",
+    "src/modules/agents/tools/workflow-tool-factory.ts:473",
+    "src/modules/apps/bindings/app-workflow.adapter.ts:583",
+    "src/modules/apps/bindings/app-workflow.adapter.ts:592",
+    "src/modules/instance-ai/eval/failed-execution-portability.service.ts:314",
+    "src/modules/instance-ai/instance-ai-execution-wait.ts:27",
+    "src/modules/instance-ai/instance-ai.adapter.service.ts:3363",
+    "src/modules/instance-ai/instance-ai.adapter.service.ts:3382",
+    "src/modules/instance-ai/instance-ai.adapter.service.ts:3395",
+    "src/modules/mcp/mcp.service.ts:1434",
+    "src/modules/mcp/mcp.service.ts:1533",
+    "src/modules/mcp/tools/test-workflow.tool.ts:329",
+    "src/node-execution/execute-node.service.ts:382",
+    "src/scaling/execution-stop.service.ts:58",
+    "src/scaling/execution-stop.service.ts:73",
+    "src/scaling/job-outcome-tracker.ts:107",
+    "src/wait-tracker.ts:206",
+    "src/webhooks/webhook-helpers.ts:1636",
+    "src/workflows/callable/callable-workflow-runner.service.ts:371",
+    "src/workflows/callable/callable-workflow-runner.service.ts:383"
+  ],
+  "found": "TypeScript language service, checked with git grep; `Container.get(ActiveExecutions).has(…)` read by hand, because the type comes from a package"
+}

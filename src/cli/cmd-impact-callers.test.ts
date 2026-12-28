@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { ImpactResult } from "../application/impact-engine";
+import type { ImpactResult } from "../application/impact-answer";
 
 const indexTs = join(import.meta.dir, "..", "index.ts");
 
@@ -201,14 +201,17 @@ describe("impact: callers that share a name", () => {
     ]);
   });
 
-  it("counts every caller against --limit and in --summary", () => {
+  it("counts every caller, also those that --limit or --summary leaves out", () => {
     const limited = up("target", 1, "--limit", "4");
     expect(limited.matches).toHaveLength(4);
-    expect(limited.summary.terminated_by).toBe("limit");
+    expect(limited.summary.nodes).toBe(5);
+    expect(limited.answer).toEndWith(
+      "Shown: the nearest 4 of 5 rows, `limit` 5 shows all.",
+    );
     expect(up("target", 1, "--summary").summary.nodes).toBe(5);
   });
 
-  it("says that --limit cut the answer when two functions share a name", () => {
+  it("lists two functions that share a name one by one", () => {
     const names = (limit: string) => {
       const { matches, summary } = down(
         "openAll",
@@ -217,12 +220,12 @@ describe("impact: callers that share a name", () => {
         "--limit",
         limit,
       );
-      return [summary.terminated_by, ...matches.map((m) => m.name)];
+      return [summary.nodes, ...matches.map((m) => m.name)];
     };
-    expect(names("3")).toEqual(["limit", "east", "west", "assist"]);
-    expect(names("4")).toEqual(["limit", "east", "west", "assist", "assist"]);
+    expect(names("3")).toEqual([6, "east", "west", "assist"]);
+    expect(names("4")).toEqual([6, "east", "west", "assist", "assist"]);
     expect(names("6")).toEqual([
-      "exhausted",
+      6,
       "east",
       "west",
       "assist",

@@ -22,11 +22,24 @@ codemap version                 # also: --version / -V
 codemap unlock                  # clear stale index.lock
 ```
 
+### Which folder is the project
+
+1. The folder of `--root`, else the one of `CODEMAP_ROOT`.
+2. Else, from the current folder up to the root of its Git repository, the nearest folder whose `.codemap/` has a config, or else the topmost one whose `.codemap/` has an index. With a relative `--state-dir`, that folder counts instead of `.codemap/`; an absolute one doesn't tell which project it belongs to, so this step is left out.
+3. Else the root of the Git repository, if Git tracks files in the current folder.
+4. Else the current folder.
+
+To make a package a project of its own, give it a config, for example `.codemap/config.json` with `{}`. An index left behind in a subfolder is no longer used when a folder above has one, and you can delete it.
+
+A worktree, a submodule and a repository inside a repository have a root of their own. When the project is a folder above, one line on stderr names it. Add `--root .` to use the current folder instead.
+
+Paths in answers count from the project. Paths you type count from the current folder, as with Git. When only the project has such a path, Codemap takes that one, so you can paste a path from an answer. If both have it, the one from the current folder wins, except in `codemap affected --stdin`: such a list comes from `git diff --name-only`, which prints from the root of the repository, so the one of the project wins.
+
 ## query
 
 Queries, recipes, and batches build a missing index and refresh it when indexed files change. A refresh uses incremental indexing when possible. A change to a resolver input — a `tsconfig.json`, a project file it inherits through `extends` or references, or a project `package.json` — rebuilds the index in full, because unchanged importers must be resolved again. Codemap reports the mode, file count, and elapsed time on stderr.
 
-With `--json` or `--format json`, SQL rows go to stdout as a JSON array in every index state. The indexing report is a single plain-text line on stderr, for example `Auto-indexed (incremental) 1 file(s) in 12ms.` `--files` takes paths relative to the project root or absolute ones; a path outside the project or a folder is an error, and nothing is indexed. These paths and those of the watcher are normalized to project-relative POSIX paths before comparison or storage; symbolic links and paths through them are skipped. Pass `--no-auto-index` to query the current index without refreshing it. Of `node_modules`, only the commands of declared packages are checked. For imports, run `codemap --full` after reinstalling packages.
+With `--json` or `--format json`, SQL rows go to stdout as a JSON array in every index state. The indexing report is a single plain-text line on stderr, for example `Auto-indexed (incremental) 1 file(s) in 12ms.` `--files` takes [paths as you type them](#which-folder-is-the-project) or absolute ones; a path outside the project or a folder is an error, and nothing is indexed. These paths and those of the watcher are normalized to project-relative POSIX paths before comparison or storage; symbolic links and paths through them are skipped. Pass `--no-auto-index` to query the current index without refreshing it. Codemap notices when a package in `node_modules` is installed or removed. Run `codemap --full` after you edit files inside an installed package.
 
 ```bash
 codemap query --json "<SQL>"
@@ -138,20 +151,47 @@ Every line with one of the texts, and the function it is in. It reads the files 
 
 ```bash
 codemap show <name> [--kind …] [--in <path>] [--query '…'] [--source] [--print-sql]
-codemap impact <target> [--direction up|down|both] [--via …] [--depth N] [--in <file>] [--skip-via-base]
+codemap impact <target> [--direction up|down|both] [--via …] [--depth N] [--in <file>] [--limit N] [--skip-via-base] [--summary] [--json]
 codemap changes [--base <ref>] [--limit <N>] [--json]
 codemap affected [paths…] [--stdin] [--changed-since <ref>] [--test-glob-only] [--no-auto-index] [--json [--with-summary]]
-codemap trace --from <a> --to <b>
+codemap trace --from <a> --to <b> [--max-depth N] [--via calls|dependencies|all]
 codemap explore <name>… [--in <path>] [--depth N] [--kind …] [--budget-chars N]
 ```
 
 These commands, `codemap context` and `codemap file` build a missing index and update an outdated one before they answer, like `query`. Without an index, `show` by exact name indexes only the files that contain the name.
 
-`terminated_by` says how far to trust the list of `codemap impact`. `exhausted`: codemap knows of no missing call. It doesn't see a call through a key (`x["run"]()`), on a module with a computed name (`import(name)`), or on an object that is passed as an interface its class doesn't name. `callers_may_be_missing`: `possible_calls` lists where to look, calls such as `workflowService.delete()` on an object whose class codemap can't tell. `not_everything_checked`: no such call was found, and `not_checked` says what could still hide one, for example a function that is passed on without a call.
+### The answer of `codemap impact`
 
-A row with `(via base)`, in JSON `via_base: true`, is a caller that only calls an interface or a base class, so the call may run another class. The rows without it come first. One guess is among them: a name taken out of an object, as in `const { save } = useStore()`, leads to the only function in the project with that name. When more than 5 classes implement what a caller calls, it is `(not followed)`: the walk ends there, and `codemap impact` for that caller goes on. `--skip-via-base` leaves all of these rows out.
+```text
+$ codemap impact loosen --direction up
+`loosen` has 6 direct callers (10 calls) in 3 files, 1 of them a test file. codemap knows of no missing one. 14 more callers are behind these, up to 3 steps away, where the walk stops. codemap doesn't know whether a caller further up runs `loosen`, because it reads no conditions.
 
-`codemap affected` may build or extend the index: with no usable index it indexes the changed files' importer closure (a scoped index) and reports `coverage: partial` on stderr. Pass `--no-auto-index` for a read-only run (frozen index in CI): it reads the existing index, answers a partial index only when that index covers the run's own plan, refuses with the `codemap --full` hint otherwise, and reports a missing index instead of creating one. With `--json`, `--with-summary` prints `{matches, summary}`, where `summary.terminated_by` says whether `max_depth` cut the walk short. See [Pick tests in CI](/guides/affected#pick-tests-in-ci).
+Direct callers:
+packages/router/node-router.ts
+  413 use: getCommonPrefix(path.map(p => getLiteralPrefix(loosen(p)))) (also line 414)
+  470 useExact: prefix: getLiteralPrefix(loosen(path)),
+…
+
+Callers, step 2:
+packages/router/route-table.ts add, reportIfShadowed, lookupFirst
+```
+
+The first lines say how many, how sure and where. When several files define the name, they are named with the callers of each, and `--in <file>` picks one. With more than 10 direct callers a line counts them by folder. Then comes each direct caller with the line and the code of its call, code before tests and near files first, and the steps behind it by name. `--limit` is the number of rows it lists, 50 by default, callers before uses. The counts are of all rows.
+
+**How sure.** `codemap knows of no missing one` is about the direct callers. codemap doesn't see a call through a key that is only known at run time on an object of unknown class (`any[key]()`), or on an object that is passed as an interface its class doesn't name, unless a file uses both. When something else could hide a caller, the answer names it instead: a call such as `workflowService.delete()` on an object whose class codemap can't tell, or a line that passes on the whole module of the function.
+
+- **`Class.method`** picks the method of one class: `codemap impact Cache.get`. `Cache#get` is the same. `show` and `explore` take it too, and `trace` when nothing else has the name of the method. When the class doesn't have the member itself, the answer says that and names what the class extends.
+- **Uses without a call** come after the direct callers, one row for each line with its code: `<Save />`, a function that is passed on (`list.map(save)`), or a component that React's `lazy`, `next/dynamic` or `@loadable/component` loads. The answer counts them on their own. The walk doesn't follow them: for `const Page = lazy(() => import("./page"))`, run `impact` for `Page` to see who shows it. When a function of your project loads the file instead, codemap can't tell what it takes from it, so the answer names the lines under `Not checked`.
+- **An outdated index** is named in the text, and then no list is called complete.
+- **Types, enums and constants** have no callers. The answer says so and counts the lines that use them.
+- **Classes and interfaces.** For a class or an interface, `impact` also lists what extends or implements it, directly and through others.
+- **`via base`** marks a caller that only calls an interface or a base class, so the call may run another class. When more than 5 classes implement what a caller calls, it is `not followed`: the walk ends there, and `codemap impact` for that caller goes on. `--skip-via-base` leaves all of these rows out.
+- **`by name`** is a guess: codemap can't resolve the call, and only its name leads to the function, as with `save()` after `const { save } = useStore()`.
+- **`--json`** has the same facts as fields. `summary.terminated_by` is about the whole list: `exhausted`, `callers_may_be_missing` with the places in `possible_calls`, `not_everything_checked` with the reasons in `not_checked`, or `depth` and `limit` when the walk stopped there. `codemap impact --help` lists all fields.
+
+`codemap trace` ends with an error and exit code 1 when a name isn't in the index, and names it. Between two known names without a path, `path` is empty and `note` says what was looked for: `calls` (the default), `dependencies` (file imports) or `all`, up to `--max-depth` steps (default 10). When only the depth is in the way, `note` gives the one to try. An empty `path` is no proof that there is no way, because codemap can't see every call.
+
+`codemap affected` may build or extend the index: with no usable index it indexes the changed files' importer closure (a scoped index) and reports `coverage: partial` on stderr. Pass `--no-auto-index` for a read-only run (frozen index in CI): it reads the existing index, answers a partial index only when that index covers the run's own plan, refuses with the `codemap --full` hint otherwise, and reports a missing index instead of creating one. With `--json`, `--with-summary` prints `{answer, actions?, matches, summary}`, where `summary.terminated_by` says whether `max_depth` cut the walk short. See [Pick tests in CI](/guides/affected#pick-tests-in-ci).
 
 ## Resource twins
 
@@ -194,7 +234,7 @@ codemap gate --init --write
 
 Without `--base`, the config and recipes of the working tree count. With `--base <ref>`, the gates, the project recipes they use, and all other settings come from the merge base of that ref and `HEAD`, and no `config.ts` of the change runs. The answer says what the change does to the gates, for example `limit 20 → 50 in this change`. The new version counts after the merge, and the answer says what it finds now. See [Limits come from the base branch](/guides/gates#limits-come-from-the-base-branch).
 
-Use `--format sarif` for SARIF 2.1.0 findings with each failed gate’s name and level. Use `--format annotations` for GitHub Actions annotations, or `--format markdown` for a PR summary that lists failed gates first. All of them say `23 found, your limit is 20` for a failed gate and name the gates that the change alters. SARIF has the count and limit in the gate's rule, and the changes in `toolConfigurationNotifications`.
+Use `--format sarif` for SARIF 2.1.0 findings with each failed gate’s name and level. Use `--format annotations` for GitHub Actions annotations, or `--format markdown` for a PR summary that lists failed gates first. All of them say `23 found, your limit is 20` for a failed gate and name the gates that the change alters. SARIF has the count and limit in the gate's rule, and the changes in `toolConfigurationNotifications`. A gate that can't run is in `toolExecutionNotifications`, with `executionSuccessful: false`.
 
 Add a `gates` array to your Codemap config. Each gate takes a recipe ID and optional `params`, or an inline SQL query.
 
@@ -218,17 +258,17 @@ Add a `gates` array to your Codemap config. Each gate takes a recipe ID and opti
 }
 ```
 
-`--list` prints each name and its recipe ID or SQL without running the query. `--json` prints `{status, changes?, gates}`, with `{name, level, status, count, counted?, max, warnings?, actions?, rows}` for each gate; `counted` is there when [several rows are one finding](/guides/gates#one-cycle-is-one-finding) and says both numbers, as in `2 cycles, 7 rows`; `actions` come from the recipe and are for every row. A gate counts all rows, also where the recipe shows only the first ones by default. `warnings` is a list with the messages that `codemap query` has for the same recipe or SQL, for example that a list is unsafe, and says when a `row_limit` or `group_limit` in the gate's `params` cuts rows. All formats show them, and they don't change `status`. Every row carries `signal_id` and `evidence_hash`, equal to what `codemap query --surface` gives for the same recipe or SQL, the same resolved params (defaults included, `row_limit` and `group_limit` left out), and the same row. Ids are computed from the hydrated query row (filled from disk for edit recipes) on every scope, and always describe the current index. Rows that share a row key share a `signal_id` but keep their own `evidence_hash`, as a surface does. A recipe column named `signal_id` or `evidence_hash` is overwritten with the computed values, so the id in gate output is always the surface id. Make the surface together with the gate run, before any file changes. An id stays the same when its code is edited, so a surface made later can report an old finding as `valid`. To be sure, check that the gate row's `evidence_hash` is also in the surface, on a row with the same id. If it isn't, the finding is out of date. A gate row has the same fields as the filled query row, so it can be passed directly to `apply --rows`. With `--format sarif`, each result carries both values in `partialFingerprints` — rule ids, levels, locations, and messages stay as they were. With `--format annotations` and `--format markdown`, each listed finding shows its `signal_id` so `codemap verify --surface <file> --doc <file>` finds it in that text. Gates are cheapest when their rows cite few files: hashes are read for only the files the rows cite, not the whole index. See [Cite gate findings](/guides/gates#cite-gate-findings) for the commands.
+`--list` prints each name and its recipe ID or SQL without running the query. `--json` prints `{status, changes?, gates}`, with `{name, level, message?, status, count, counted?, max, warnings?, actions?, rows}` for each gate; `counted` is there when [several rows are one finding](/guides/gates#one-cycle-is-one-finding) and says both numbers, as in `2 cycles, 7 rows`; `actions` come from the recipe and are for every row. A gate that can't run is `{name, level, status, error}` instead, with the status `fail` and the reason in `error`. A gate counts all rows, also where the recipe shows only the first ones by default. `warnings` is a list with the messages that `codemap query` has for the same recipe or SQL, for example that a list is unsafe, and says when a `row_limit` or `group_limit` in the gate's `params` cuts rows. All formats show them, and they don't change `status`. Every row carries `signal_id` and `evidence_hash`, equal to what `codemap query --surface` gives for the same recipe or SQL, the same resolved params (defaults included, `row_limit` and `group_limit` left out), and the same row. Ids are computed from the hydrated query row (filled from disk for edit recipes) on every scope, and always describe the current index. Rows that share a row key share a `signal_id` but keep their own `evidence_hash`, as a surface does. A recipe column named `signal_id` or `evidence_hash` is overwritten with the computed values, so the id in gate output is always the surface id. Make the surface together with the gate run, before any file changes. An id stays the same when its code is edited, so a surface made later can report an old finding as `valid`. To be sure, check that the gate row's `evidence_hash` is also in the surface, on a row with the same id. If it isn't, the finding is out of date. A gate row has the same fields as the filled query row, so it can be passed directly to `apply --rows`. With `--format sarif`, each result carries both values in `partialFingerprints` — rule ids, levels, locations, and messages stay as they were. With `--format annotations` and `--format markdown`, each listed finding shows its `signal_id` so `codemap verify --surface <file> --doc <file>` finds it in that text. Gates are cheapest when their rows cite few files: hashes are read for only the files the rows cite, not the whole index. See [Cite gate findings](/guides/gates#cite-gate-findings) for the commands.
 
 With `--base`, `changes` is `{gates, settings}`. Each entry of `gates` has a `name` and a `change` of `added`, `removed`, or `changed`; a changed one lists its `settings` as `{setting, from, to}`. `sql`, `message`, and `recipe_file`, the project recipe behind the gate, come without `from` and `to`. Added and changed gates are also tried on the current code, without counting: `after_merge` is `{count, counted?, max, warnings?}`, or `{error}` when the gate can't run. `settings` names the other settings that differ and decide what a gate counts. When Codemap would have to run a `config.ts` of the change to compare it, `changes` is `{unread}` with the reason.
 
 - `all` (default) counts every row the query returns.
-- `introduced` counts head rows that exceed the base count for their identity key. If a key occurs once at the base and twice at head, one row counts as introduced. For recipes that group their rows, it counts the groups with such a row, and a file that Git sees as renamed is the same file. It runs the same SQL with the same parameters on both indexes and uses the same identity rules as `query --with-row-keys`. For inline SQL, project stable identifiers such as a file path and symbol name. A query that needs coverage or Git history can't run with this scope, because Codemap has both for the current code only.
+- `introduced` counts head rows that exceed the base count for their identity key. If a key occurs once at the base and twice at head, one row counts as introduced. For recipes that group their rows, it counts the groups with such a row. A file that Git sees as renamed [is the same file](/guides/gates#a-renamed-file-keeps-its-findings). It runs the same SQL with the same parameters on both indexes and uses the same identity rules as `query --with-row-keys`. For inline SQL, project stable identifiers such as a file path and symbol name. A query that needs coverage or Git history can't run with this scope, because Codemap has both for the current code only.
 - `changed` counts rows with a matching project-relative path in `path`, `file_path`, `from_path`, `to_path`, or `resolved_path`. It includes files changed on the branch and working-tree changes.
 
 Both `introduced` and `changed` require `--base <ref>` and compare against the same merge base. In a shallow clone, fetch enough history for Git to find their common ancestor.
 
-A gate passes when its `count` is at most `max`, which defaults to `0`. The overall status is `fail` when an `error` gate exceeds its limit, `warn` when only `warning` or `note` gates exceed their limits, and `pass` otherwise. A completed run exits with code `1` for `fail` and `0` for `pass` or `warn`. Config and query errors also exit with code `1`. An optional `message` appears in terminal output when the gate exceeds its limit.
+A gate passes when its `count` is at most `max`, which defaults to `0`. The overall status is `fail` when an `error` gate exceeds its limit, `warn` when only `warning` or `note` gates exceed their limits, and `pass` otherwise. A gate that can't run, such as one with a broken query or an unknown recipe, makes it `fail` whatever its level, and the other gates still run. A completed run exits with code `1` for `fail` and `0` for `pass` or `warn`. Config errors also exit with code `1`. An optional `message` appears in terminal output when the gate exceeds its limit.
 
 ## Agents & transports
 

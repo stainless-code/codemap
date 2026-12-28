@@ -1,10 +1,12 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
+import * as fs from "node:fs";
 import {
   chmodSync,
   lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -1058,6 +1060,87 @@ describe("applyDiffPayload", () => {
       expect(result.applied).toBe(true);
       expect(result.summary.rows_applied).toBe(1);
       expect(readSource(root, "x.ts")).toBe("const bar = foo();\n");
+    });
+  });
+
+  describe("a file that somebody saves while apply runs", () => {
+    const files = ["a.ts", "b.ts", "c.ts"];
+    const rows = files.map((file_path) => ({
+      file_path,
+      line_start: 1,
+      before_pattern: "foo",
+      after_pattern: "bar",
+    }));
+    const project = () => {
+      const root = tmpProject();
+      for (const file of files) writeSource(root, file, "foo;\n");
+      return root;
+    };
+    const contents = (root: string) =>
+      Object.fromEntries(
+        readdirSync(root).map((file) => [file, readSource(root, file)]),
+      );
+    const conflict = {
+      file_path: "b.ts",
+      line_start: 1,
+      before_pattern: "foo",
+      actual_at_line: "foo; // mine",
+      reason: "file content changed since rows were computed",
+    };
+
+    it.each([
+      ["changed", (path: string) => writeFileSync(path, "foo; // mine\n")],
+      ["gone", (path: string) => rmSync(path)],
+    ])("is a conflict when it is %s, and nothing is written", (_, change) => {
+      const root = project();
+      let expected = {};
+      const result = applyDiffPayload({
+        rows,
+        projectRoot: root,
+        dryRun: false,
+        beforeWrite: () => {
+          change(join(root, "b.ts"));
+          expected = contents(root);
+        },
+      });
+      expect(result).toMatchObject({
+        applied: false,
+        files: [],
+        conflicts: [{ file_path: "b.ts" }],
+        summary: { conflicts: 1, files_with_conflicts: 1, files_modified: 0 },
+      });
+      expect(contents(root)).toEqual(expected);
+    });
+
+    it("keeps the edit when the other files are being written", () => {
+      const root = project();
+      const rename = spyOn(fs, "renameSync").mockImplementationOnce(
+        (from, to) => {
+          writeSource(root, "b.ts", "foo; // mine\n");
+          fs.copyFileSync(from, to);
+          fs.rmSync(from);
+        },
+      );
+      try {
+        const result = applyDiffPayload({
+          rows,
+          projectRoot: root,
+          dryRun: false,
+        });
+        expect(result).toMatchObject({
+          applied: true,
+          files: [{ file_path: "a.ts" }, { file_path: "c.ts" }],
+          conflicts: [conflict],
+          summary: { files_modified: 2, rows_applied: 2, conflicts: 1 },
+        });
+      } finally {
+        rename.mockRestore();
+      }
+      expect(contents(root)).toEqual({
+        "a.ts": "bar;\n",
+        "b.ts": "foo; // mine\n",
+        "c.ts": "bar;\n",
+      });
     });
   });
 

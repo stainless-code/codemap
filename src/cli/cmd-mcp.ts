@@ -70,12 +70,12 @@ Tools (19; snake_case — mirrors CLI verbs where a shell twin exists):
   list_baselines       Catalog of saved baselines.
   drop_baseline        Delete a baseline.
   ingest_coverage      Load Istanbul/LCOV/V8 coverage into the index.
-  context              Project bootstrap envelope.
+  context              Overview of the project, for the start of a session.
   show                 A symbol: file:line + signature, with source its code.
-  impact               Blast-radius walker; homonym symbols accept in scope.
+  impact               Callers and callees of a function, imports of a file.
   changes              Facts about a change: uses, size, tests, exports.
-  affected             Reverse-dependency walk to test paths.
-  trace                Shortest call path + budget-capped snippets.
+  affected             Test files that import what changed.
+  trace                Shortest call path between two functions, with code.
   explore              Symbols with their source, callers, callees, files.
   apply                Apply diff rows of a recipe, or your own, to disk
                        (confirmation gated).
@@ -83,7 +83,7 @@ Tools (19; snake_case — mirrors CLI verbs where a shell twin exists):
 
 Resources:
   Lazy-cached (constant for the server-process lifetime):
-    codemap://schema             DDL of every table (cached after first read).
+    codemap://schema             DDL of every table and view (cached after first read).
     codemap://skill              Skill topic index (same as \`codemap skill\`).
     codemap://skill/full         Full skill markdown (\`codemap skill --full\`).
     codemap://skill/{topic}      One skill topic (\`codemap skill <topic>\`).
@@ -92,8 +92,8 @@ Resources:
   Live read-per-call (no caching — see latest indexed state every read):
     codemap://recipes            Every recipe: id, one sentence, params.
     codemap://recipes/{id}       One recipe with everything, SQL included.
-    codemap://files/{path}       Per-file roll-up (symbols, imports,
-                                 exports, coverage). URI-encode the path.
+    codemap://files/{path}       Symbols, imports, exports and coverage
+                                 of one file. URI-encode the path.
                                  CLI: codemap file <path>.
 
 Output shape matches each tool's CLI JSON payload (always JSON for
@@ -116,7 +116,7 @@ Flags:
   --help, -h           Show this help.
 
 Global flags (parsed by bootstrap, forwarded to the server):
-  --root <dir>      Project root (defaults to cwd; respects CODEMAP_ROOT).
+  --root <dir>      Project folder (default: see codemap --help; respects CODEMAP_ROOT).
   --config <file>   Config file path (defaults to <state-dir>/config.{ts,js,json},
                     i.e. .codemap/config.{ts,js,json} unless --state-dir overrides).
 
@@ -133,6 +133,7 @@ the index waits up to 20 seconds for it, then says that it is being built.
 
 export async function runMcpCmd(opts: {
   root: string;
+  isAboveHere: boolean;
   configFile: string | undefined;
   stateDir?: string | undefined;
   watch: boolean;
@@ -146,6 +147,7 @@ export async function runMcpCmd(opts: {
   await runMcpServer({
     version: CODEMAP_VERSION,
     root: opts.root,
+    isAboveHere: opts.isAboveHere,
     configFile: opts.configFile,
     stateDir: opts.stateDir,
     watch,

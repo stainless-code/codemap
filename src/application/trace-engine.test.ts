@@ -149,7 +149,7 @@ describe("composeExploreResult", () => {
     seedCallGraph();
     const r = composeExploreResult({ root: benchDir, names: ["bar"] });
     expect(r.rows.map(({ name, edge }) => `${edge} ${name}`)).toEqual([
-      "called_by foo",
+      "called_by_name foo",
     ]);
     expect(r.snippets.map(({ name, source }) => [name, source])).toEqual([
       ["bar", "export function bar() {\n  return 1;\n}"],

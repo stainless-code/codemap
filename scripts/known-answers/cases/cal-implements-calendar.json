@@ -1,0 +1,33 @@
+{
+  "kind": "implementers",
+  "question": "Which classes, tests left out, name the interface `Calendar` (packages/types/Calendar.d.ts) after `implements`?",
+  "project": "cal.com",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "type-descendants",
+      "--params",
+      "symbol_name=Calendar,file_path=packages/types/Calendar.d.ts,kind=class,max_depth=1"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "packages/app-store/basecamp3/lib/CalendarService.ts#BasecampCalendarService",
+    "packages/app-store/exchange2013calendar/lib/CalendarService.ts#ExchangeCalendarService",
+    "packages/app-store/exchange2016calendar/lib/CalendarService.ts#ExchangeCalendarService",
+    "packages/app-store/exchangecalendar/lib/CalendarService.ts#ExchangeCalendarService",
+    "packages/app-store/feishucalendar/lib/CalendarService.ts#FeishuCalendarService",
+    "packages/app-store/googlecalendar/lib/CalendarService.ts#GoogleCalendarService",
+    "packages/app-store/ics-feedcalendar/lib/CalendarService.ts#ICSFeedCalendarService",
+    "packages/app-store/larkcalendar/lib/CalendarService.ts#LarkCalendarService",
+    "packages/app-store/office365calendar/lib/CalendarService.ts#Office365CalendarService",
+    "packages/app-store/sendgrid/lib/CalendarService.ts#SendgridCalendarService",
+    "packages/app-store/zohocalendar/lib/CalendarService.ts#ZohoCalendarService",
+    "packages/features/calendar-subscription/lib/cache/CalendarCacheWrapper.ts#CalendarCacheWrapper",
+    "packages/features/calendar-subscription/lib/telemetry/CalendarTelemetryWrapper.ts#CalendarTelemetryWrapper",
+    "packages/lib/CalendarService.ts#BaseCalendarService"
+  ],
+  "found": "TypeScript language service (type of each `implements`)"
+}

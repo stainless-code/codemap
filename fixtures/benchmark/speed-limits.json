@@ -3,5 +3,22 @@
   "cpu_percent": 5,
   "memory_percent": 8,
   "index_size_percent": 2,
-  "accepted": []
+  "accepted": [
+    {
+      "job": "CLI: impact",
+      "cpu_percent": 10,
+      "memory_percent": 7,
+      "reason": "0.17: impact checks where a caller may be missing and lists uses without a call. In typescript-eslint that takes 27 ms more, a good part of it for one garbage collection more (#663). n8n +3.4 %, vscode -3.8 %."
+    },
+    {
+      "job": "CLI: symbol lookup",
+      "cpu_percent": 4,
+      "reason": "0.17: in typescript-eslint one garbage collection more, about 12 ms (#663). vscode -6.6 %."
+    },
+    {
+      "job": "First `gate --base`",
+      "memory_percent": 8,
+      "reason": "0.17: vscode +5 % and +15 % in two runs. The live data is the same as before, only the moment of the garbage collection differs."
+    }
+  ]
 }

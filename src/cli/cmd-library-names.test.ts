@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import type { ImpactResult } from "../application/impact-engine";
+import type { ImpactResult } from "../application/impact-answer";
 import type { CallPathHop, Neighbour } from "../application/trace-engine";
 
 const indexTs = join(import.meta.dir, "..", "index.ts");
@@ -125,7 +125,8 @@ describe.each([
       direction,
       ...args,
     )
-      .matches.map((m) => `${m.depth} ${m.name}`)
+      .matches.filter(({ edge }) => edge !== "used_by")
+      .map((m) => `${m.depth} ${m.name}`)
       .toSorted();
   const callers = (target: string, ...args: string[]) =>
     walk(target, "up", ...args);

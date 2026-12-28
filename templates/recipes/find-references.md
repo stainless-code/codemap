@@ -43,7 +43,7 @@ What `is_write` says:
 
 | Source pattern                                   | Rows for `x`               |
 | ------------------------------------------------ | -------------------------- |
-| `x`, `o.x`, `o.x.y = 1` (read)                   | 1× `is_write=0`            |
+| `x`, `o.x`, `o["x"]`, `o.x.y = 1` (read)         | 1× `is_write=0`            |
 | `x = 1`, `o.x = 1` (simple assignment)           | 1× `is_write=1` only       |
 | `[x] = list`, `({ a: o.x } = p)` (destructuring) | 1× `is_write=1` only       |
 | `for (const x of list)`, `for (o.x in p)` (loop) | 1× `is_write=1` only       |
@@ -52,7 +52,7 @@ What `is_write` says:
 | `x++`, `o.x++`, `delete x`, `delete o.x`         | 2× — `is_write=0` and `=1` |
 | `function f(x = 1)` (parameter with a default)   | 2× — `is_write=0` and `=1` |
 
-Not listed: `o["x"]`, private `#x`, the keys of an object literal (`{ x: 1 }`) and class fields.
+Not listed: `o[key]`, `o[0]`, private `#x`, the keys of an object literal (`{ x: 1 }`) and class fields.
 
 For app-wide rename: every row's `(file_path, line_start, column_start, column_end)` is a TextEdit-ready coordinate. Pair with `codemap show` to anchor the rename.
 

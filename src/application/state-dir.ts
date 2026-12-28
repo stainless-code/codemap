@@ -1,5 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, posix, resolve } from "node:path";
+
+import { toProjectPath } from "../repo-paths";
 
 export const STATE_DIR_DEFAULT = ".codemap";
 
@@ -47,6 +49,19 @@ export const STATE_GITIGNORE_BODY = `# Managed by codemap — overwritten on nex
 # Generated artifacts only; user-authored config (config.*, recipes/) stays tracked.
 ${STATE_GENERATED_FILES.join("\n")}
 `;
+
+export function createWrittenByCodemapCheck(
+  root: string,
+  stateDir: string,
+): (path: string) => boolean {
+  const folder = toProjectPath(root, stateDir);
+  const names = [...STATE_GENERATED_FILES, STATE_GITIGNORE_NAME];
+  const here = names.map((name) => `/${posix.join(folder, name)}`);
+  const below = names.map((name) => `/${STATE_DIR_DEFAULT}/${name}`);
+  return (path) =>
+    here.some((own) => `/${path}`.startsWith(own)) ||
+    below.some((own) => `/${path}`.includes(own));
+}
 
 export interface EnsureStateGitignoreResult {
   before: string | undefined;

@@ -1,0 +1,21 @@
+{
+  "kind": "components",
+  "question": "Which files, tests left out, use the component `BasePhoneInput` (apps/web/components/phone-input/PhoneInput.tsx)?",
+  "project": "cal.com",
+  "ask": {
+    "codemap": [
+      "impact",
+      "BasePhoneInput",
+      "--in",
+      "apps/web/components/phone-input/PhoneInput.tsx",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": ["apps/web/components/phone-input/index.ts"],
+  "found": "TypeScript language service, checked with git grep; used with `lazy` or `dynamic` and `import()`"
+}

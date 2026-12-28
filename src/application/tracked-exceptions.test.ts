@@ -52,7 +52,10 @@ function use(config: CodemapUserConfig = {}): void {
   configureResolver(root, null);
 }
 
+const letFileTimesPass = () => Bun.sleep(2);
+
 async function index(options: RunIndexOptions = {}) {
+  await letFileTimesPass();
   const db = openDb();
   try {
     return await runCodemapIndex(db, { quiet: true, ...options });
@@ -123,7 +126,7 @@ describe("a folder name that is left out by default", () => {
     const own = { excludeDirNames: [...DEFAULT_EXCLUDE_DIR_NAMES] };
     use(own);
     expect(await check()).toBe("full");
-    expect(changedSettings({}, own)).toEqual(["excludeDirNames"]);
+    expect(changedSettings(".", {}, own)).toEqual(["excludeDirNames"]);
   });
 
   it.each([[["src/**/*.ts"]], [["src/{build,lib}/**/*.ts"]]])(

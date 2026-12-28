@@ -40,6 +40,7 @@ It needs Codemap 0.16 or later. On an event without a pull request it does nothi
 ## The comment
 
 - **One for each folder.** The Action finds its comment again by a hidden mark and updates it. When you run it for several folders, each one has its own comment with the folder in its first line. Runs with another `mode`, `recipe`, `params`, `baseline` or `command` have their own too.
+- **A failed gate comes first,** with its count, its limit and its `message` from your config. An import cycle shows its path. Everything else follows after it.
 - **No comment without a reason.** When a pull request changes only documentation, tests, comments or statements outside of any declaration, and no gate fails, the Action writes none. If there is one from an earlier push, it is updated.
 - **Several pushes at once** end with one comment, the one of the latest run.
 - **You can delete it.** The next run with something to say writes a new one.
@@ -60,7 +61,9 @@ Commit this file, or one with [your own gates](/guides/gates).
 
 The gates, their limits, and the project recipes they use [come from the base branch](/guides/gates#limits-come-from-the-base-branch), so a pull request can't raise its own limit. A pull request that adds gates learns what they find, and they count after its merge.
 
-A gate with level `error` fails the check. Set `fail-on: warning` to fail on warnings as well. A gate with level `note` never fails it.
+A gate with level `error` fails the check. Set `fail-on: warning` to fail on warnings as well. A gate with level `note` never fails it. A gate that can't run, such as one with a broken query, fails it whatever its level.
+
+Codemap itself runs no code of the pull request in the modes `pull-request`, `changes` and `gate`, also when it brings a [config that is code](/guides/config#a-config-that-is-code). The package manager that starts it can, through [its settings and `node_modules` in the checkout](/guides/gates#limits-come-from-the-base-branch), so give this workflow no secrets and no more permissions than it needs.
 
 Without the input `version`, the Action takes the CLI version from the checkout, so a pull request can choose an older one. Set `version: "0.16.0"` or later in the workflow: it wins over the project pin.
 
@@ -155,7 +158,7 @@ A GitHub runner takes longer for both, and it has to download the cache: here 33
 - The answers are the same with an old cache or none. Codemap compares the content of every file with it, and makes it from nothing when the settings or the stored format differ.
 - Install packages in both runs or in neither, because the index says where imports lead.
 - If `state-dir` or `databasePath` is set, use that path instead. With `working-directory`, put it in front.
-- Leave `.codemap/audit-cache/` out. It holds a copy of the files and the index for each base commit.
+- Leave `<state-dir>/audit-cache/` out (default `.codemap/audit-cache/`). It holds a copy of the files and the index for each base commit.
 
 ## Length of the comment
 

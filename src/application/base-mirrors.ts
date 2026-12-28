@@ -127,13 +127,6 @@ export function scanSnapshot(
   return { levelSegments, manifestIndex };
 }
 
-export function mirrorLevelSegments(
-  rootDir: string,
-  projectRoot: string,
-): string[][] {
-  return scanSnapshot(rootDir, projectRoot).levelSegments;
-}
-
 interface MirrorEntry {
   name: string;
   linkTarget: string;
@@ -292,17 +285,14 @@ function makeLink(target: string, dest: string): void {
 }
 
 export function mirrorRemaps(
-  headProjectRoot: string,
-  archivedProject: string,
+  top: string,
+  extractRoot: string,
+  levels: string[][],
 ): PathRemap[] {
-  const up = projectPrefixSegments(headProjectRoot).map(() => "..");
-  const repositoryTop = canonicalFsPath(join(headProjectRoot, ...up));
-  const archiveTop = canonicalFsPath(join(archivedProject, ...up));
+  const repositoryTop = canonicalFsPath(top);
+  const archiveTop = canonicalFsPath(extractRoot);
   const remaps: PathRemap[] = [];
-  for (const levelSegments of mirrorLevelSegments(
-    archiveTop,
-    headProjectRoot,
-  )) {
+  for (const levelSegments of levels) {
     const headModules = join(repositoryTop, ...levelSegments, "node_modules");
     if (!existsSync(headModules)) continue;
     remaps.push({

@@ -81,6 +81,7 @@ export interface ClassMembers {
   findAbove(owner: Owner, member: MemberName): Member | undefined;
   replacedBy(filePath: string, symbolId: number): ReplacedMembers;
   hasMoreVersionsOutsideTests(memberId: number, count: number): boolean;
+  calledVersionsBelow(filePath: string, symbolId: number): Member[];
 }
 
 const STATIC_SIGNATURE = /^(?:(?:private|protected) )?static /;
@@ -116,6 +117,18 @@ const CHILD_SYMBOL_SQL = `LEFT JOIN symbols child
          ON child.name = h.child_name AND child.file_path = h.child_file_path
            AND child.scope_local_id = h.child_scope_local_id
            AND (child.class_scope_id = h.child_class_scope_id OR child.kind = 'const')`;
+
+const CLASSES_BELOW_SQL = `
+  WITH RECURSIVE base AS (SELECT * FROM symbols WHERE id = ?),
+  below(id, file_path, class_scope_id, kind) AS (
+    SELECT own.id, own.file_path, own.class_scope_id, own.kind FROM base
+    CROSS JOIN symbols own ON own.name = base.parent_name AND own.file_path = base.file_path
+      AND own.kind IN ('class', 'interface')
+    UNION
+    SELECT child.id, h.child_file_path, h.child_class_scope_id, h.child_kind FROM below
+    CROSS JOIN type_heritage h ON h.base_symbol_id = below.id
+    ${CHILD_SYMBOL_SQL}
+  )`;
 
 export function createClassMembers(
   db: CodemapDatabase,
@@ -159,16 +172,7 @@ export function createClassMembers(
          AND h.child_class_scope_id = heirs.class_scope_id AND h.relation = 'implements')`,
   );
   const ownVersions = db.query<{ classes: number }>(
-    `WITH RECURSIVE base AS (SELECT * FROM symbols WHERE id = ?),
-     below(id, file_path, class_scope_id, kind) AS (
-       SELECT own.id, own.file_path, own.class_scope_id, own.kind FROM base
-       CROSS JOIN symbols own ON own.name = base.parent_name AND own.file_path = base.file_path
-         AND own.kind IN ('class', 'interface')
-       UNION
-       SELECT child.id, h.child_file_path, h.child_class_scope_id, h.child_kind FROM below
-       CROSS JOIN type_heritage h ON h.base_symbol_id = below.id
-       ${CHILD_SYMBOL_SQL}
-     )
+    `${CLASSES_BELOW_SQL}
      SELECT COUNT(*) AS classes FROM (
        SELECT 1 FROM below
        WHERE kind = 'class' AND EXISTS (
@@ -179,6 +183,16 @@ export function createClassMembers(
          AND NOT EXISTS (SELECT 1 FROM test_files t WHERE t.path = below.file_path)
        LIMIT ?
      )`,
+  );
+  const classesWithCalledVersion = db.query<Owner>(
+    `${CLASSES_BELOW_SQL}
+     SELECT DISTINCT below.file_path, below.class_scope_id
+     FROM below CROSS JOIN base
+     CROSS JOIN symbols version ON version.name = base.name
+       AND version.file_path = below.file_path
+       AND version.class_scope_id = below.class_scope_id AND version.id != base.id
+     WHERE EXISTS (SELECT 1 FROM calls c WHERE c.callee_symbol_id = version.id)
+       AND NOT EXISTS (SELECT 1 FROM test_files t WHERE t.path = below.file_path)`,
   );
   const files = new Map<string, FileMembers>();
   const heritage = new Map<string, Heritage[]>();
@@ -385,5 +399,12 @@ export function createClassMembers(
     },
     hasMoreVersionsOutsideTests: (memberId, count) =>
       ownVersions.get(memberId, count + 1)!.classes > count,
+    calledVersionsBelow(filePath, symbolId) {
+      const named = load(filePath).named.get(symbolId);
+      if (!named || named.member.isPrivate) return [];
+      return classesWithCalledVersion
+        .all(symbolId)
+        .flatMap((owner) => ownMember(owner, named.member) ?? []);
+    },
   };
 }

@@ -1,3 +1,5 @@
+import type { TypedPaths } from "../typed-paths";
+
 export const SEARCH_QUERY_FIELDS = ["kind", "name", "path", "in"] as const;
 
 export type SearchQueryField = (typeof SEARCH_QUERY_FIELDS)[number];
@@ -107,6 +109,24 @@ export function parseSearchQuery(input: string): ParseSearchQueryResult {
   return { ok: true, parsed };
 }
 
+export function readTypedQuery(query: string, typed: TypedPaths): string {
+  let tokens: string[];
+  try {
+    tokens = tokenizeSearchQuery(query);
+  } catch {
+    return query;
+  }
+  return tokens
+    .map((token) => {
+      const [, field, value] = /^(path|in):(.+)$/s.exec(token) ?? [];
+      if (field === undefined || value === undefined) return token;
+      const path = unquoteSearchValue(value);
+      const read = typed.inProject(path);
+      return read === path ? token : `${field}:${quoted(read)}`;
+    })
+    .join(" ");
+}
+
 export function tokenizeSearchQuery(input: string): string[] {
   const tokens: string[] = [];
   let i = 0;
@@ -166,6 +186,11 @@ function readQuotedSegment(
     i++;
   }
   return { value, nextIndex: i, closed: false };
+}
+
+function quoted(value: string): string {
+  const quote = value.includes('"') ? "'" : '"';
+  return quote + value + quote;
 }
 
 function unquoteSearchValue(raw: string): string {

@@ -55,13 +55,13 @@ Flags:
                        their evidence no longer matches the index.
   --dry-run            Phase-1 validate only.
   --yes                Skip TTY confirmation (required for non-TTY).
-  --json               Structured envelope on stdout.
+  --json               Print the result as JSON.
   --help, -h           This help.
 
 With a recipe only:
   --params k=v[,k=v]   Parametrised recipes.
   --force              Bypass auto_fixable and apply.autoApplyRecipes gates.
-  --until-empty        Fixpoint loop: apply → reindex → repeat.
+  --until-empty        Apply, index again and repeat until no edits are left.
   --max-passes N       Cap for --until-empty (default 10).
   --commit "<msg>"     git add touched files + commit after clean apply.
                        Refuses when a touched file has uncommitted changes.
@@ -138,9 +138,6 @@ export function parseApplyRest(rest: string[]):
     }
     if (a === "--max-passes") {
       const next = rest[i + 1];
-      if (next !== undefined && next.startsWith("-")) {
-        continue;
-      }
       if (next === undefined || !/^\d+$/.test(next)) {
         return {
           kind: "error",
@@ -159,7 +156,7 @@ export function parseApplyRest(rest: string[]):
     }
     if (a === "--commit") {
       const next = rest[i + 1];
-      if (next === undefined || next.startsWith("-")) {
+      if (!next || next.startsWith("-")) {
         return {
           kind: "error",
           message: `codemap apply: "--commit" requires a message string.`,
@@ -171,7 +168,7 @@ export function parseApplyRest(rest: string[]):
     }
     if (a === "--params") {
       const next = rest[i + 1];
-      if (next === undefined) {
+      if (!next || next.startsWith("-")) {
         return {
           kind: "error",
           message: `codemap apply: "--params" requires a value (k=v[,k=v]).`,
@@ -529,6 +526,10 @@ function renderOutcome(
   recipeId: string,
   dryRun: boolean,
 ): void {
+  if (result.applied && result.conflicts.length > 0) {
+    for (const line of partlyAppliedLines(result, recipeId)) console.log(line);
+    return;
+  }
   if (result.conflicts.length > 0) {
     console.log(
       `apply ${recipeId}: aborted (${result.summary.conflicts} conflicts in ${result.summary.files_with_conflicts} files); see --json for details`,
@@ -572,6 +573,32 @@ function renderOutcome(
   console.log(
     `apply ${recipeId}: modified ${result.summary.files_modified} files, applied ${result.summary.rows_applied} rows.`,
   );
+}
+
+function partlyAppliedLines(
+  result: ApplyJsonPayload,
+  recipeId: string,
+): string[] {
+  const leftAlone = new Set(
+    result.conflicts.map(
+      (conflict) => `  - ${conflict.file_path}: ${conflict.reason}`,
+    ),
+  );
+  const files = result.summary.files_with_conflicts;
+  const [loop, pass] =
+    result.passes === undefined
+      ? ["", ""]
+      : [
+          ` The loop stopped in pass ${result.passes}.`,
+          ` in pass ${result.passes}`,
+        ];
+  return [
+    `apply ${recipeId}: modified ${result.summary.files_modified} files, applied ${result.summary.rows_applied} rows, left ${files} ${files === 1 ? "file" : "files"} alone.${loop}`,
+    "Modified:",
+    ...result.files.map((file) => `  - ${file.file_path}`),
+    `Left alone${pass}:`,
+    ...leftAlone,
+  ];
 }
 
 function skippedUseLines(result: ApplyJsonPayload, recipeId: string): string[] {

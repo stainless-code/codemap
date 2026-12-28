@@ -175,12 +175,31 @@ export function functionShapeColumns(
   };
 }
 
+export function stringText(node: Expression): string | undefined {
+  if (node.type === "Literal") {
+    return typeof node.value === "string" ? node.value : undefined;
+  }
+  if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
+    return node.quasis[0]?.value.cooked ?? undefined;
+  }
+  if (node.type !== "BinaryExpression" || node.operator !== "+") {
+    return undefined;
+  }
+  const left = stringText(node.left as Expression);
+  const right = left === undefined ? undefined : stringText(node.right);
+  return right === undefined ? undefined : `${left}${right}`;
+}
+
 export function extractLiteralValue(
   init: Expression | null | undefined,
 ): string | null {
   if (!init) return null;
   let node = init;
-  if (node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression") {
+  if (
+    node.type === "TSAsExpression" ||
+    node.type === "TSSatisfiesExpression" ||
+    node.type === "TSTypeAssertion"
+  ) {
     node = node.expression;
   }
   if (node.type === "Literal") {
@@ -195,14 +214,7 @@ export function extractLiteralValue(
   ) {
     return String(-node.argument.value);
   }
-  if (
-    node.type === "TemplateLiteral" &&
-    node.expressions?.length === 0 &&
-    node.quasis?.length === 1
-  ) {
-    return node.quasis[0].value?.cooked ?? null;
-  }
-  return null;
+  return stringText(node) ?? null;
 }
 
 export function parameterName(param: ParamPattern): string {

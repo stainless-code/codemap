@@ -1,19 +1,11 @@
 -- Exports with no resolved importer, including consumers through barrels.
 -- Incomplete or unconsumed barrel paths and unresolved named imports are
 -- evidence for review. Default exports are skipped as possible entry points.
-WITH RECURSIVE params(path_prefix, row_limit, include_known_uses, count_test_imports) AS (
-  SELECT ?, ?, ?, ?
+WITH RECURSIVE params(path_prefix, row_limit, include_known_uses, count_test_imports, file_path) AS (
+  SELECT ?, ?, ?, ?, ?
 ),
 ignored_files AS MATERIALIZED (
   SELECT t.path FROM params p CROSS JOIN test_files t WHERE p.count_test_imports = 0
-),
-specifiers AS MATERIALIZED (
-  SELECT DISTINCT i.resolved_path AS path, s.imported_name AS name, s.kind = 'namespace' AS is_whole
-  FROM imports i
-  JOIN import_specifiers s ON s.import_id = i.id
-  WHERE i.resolved_path IS NOT NULL
-    AND s.kind != 'side-effect'
-    AND i.file_path NOT IN (SELECT path FROM ignored_files)
 ),
 entry_files AS MATERIALIZED (
   SELECT path, rule FROM framework_entry_files
@@ -23,15 +15,29 @@ re_exports AS MATERIALIZED (
     COALESCE(re_export_imported_name, '*') AS source_name
   FROM exports
   WHERE is_re_export = 1 AND re_export_resolved_path IS NOT NULL
+  UNION ALL
+  -- `import * as x` and `export { x }`
+  SELECT e.file_path, e.name, i.resolved_path, '*'
+  FROM import_specifiers s
+  JOIN imports i ON i.id = s.import_id AND i.resolved_path IS NOT NULL
+  JOIN exports e ON e.file_path = s.file_path AND e.is_re_export = 0
+   AND COALESCE(e.re_export_imported_name, e.name) = s.local_name
+  WHERE s.kind = 'namespace'
 ),
 -- Who reads a name of a file, also through barrels. The name '*' is all of them.
 reads(path, name, reader) AS (
-  SELECT path, iif(is_whole, '*', name), 'import' FROM specifiers
+  SELECT i.resolved_path, s.imported_name, 'import'
+  FROM imports i
+  CROSS JOIN import_specifiers s ON s.import_id = i.id
+  WHERE i.resolved_path IS NOT NULL
+    AND s.kind IN ('named', 'default')
+    AND i.file_path NOT IN (SELECT path FROM ignored_files)
   UNION
-  SELECT resolved_path, '*', 'lazy import'
-  FROM dynamic_imports
-  WHERE resolved_path IS NOT NULL
-    AND file_path NOT IN (SELECT path FROM ignored_files)
+  -- An object that is handed on whole holds the values, not the types.
+  SELECT module, name,
+    iif(name = '*' AND file_path NOT IN (SELECT path FROM import_only_files), 'whole object', 'import')
+  FROM module_object_uses
+  WHERE file_path NOT IN (SELECT path FROM ignored_files)
   UNION
   SELECT file_path, '*', iif(is_private, 'private package', 'public package')
   FROM package_entries
@@ -39,28 +45,43 @@ reads(path, name, reader) AS (
   UNION
   SELECT path, '*', 'entry file' FROM entry_files
   UNION
-  SELECT x.source_path, iif(x.name = '*' AND r.name != '*', r.name, x.source_name), r.reader
+  SELECT x.source_path, x.source_name, r.reader
   FROM reads r
-  JOIN re_exports x ON x.file_path = r.path
-   AND (
-     r.name IN ('*', x.name)
-     OR (x.name = '*' AND EXISTS (
-       SELECT 1 FROM exports o
-       WHERE o.name IN (r.name, '*') AND o.file_path = x.source_path
-     ))
-   )
+  CROSS JOIN re_exports x ON x.file_path = r.path AND x.name = r.name
+   -- module_object_uses says what an import takes from `export * as x`.
+   AND (r.reader != 'import' OR r.name = '*' OR x.source_name != '*')
+  UNION
+  SELECT x.source_path, x.source_name, r.reader
+  FROM reads r
+  CROSS JOIN re_exports x ON x.file_path = r.path AND x.name != '*'
+  WHERE r.name = '*'
+  UNION
+  SELECT x.source_path, r.name, r.reader
+  FROM reads r
+  CROSS JOIN re_exports x ON x.file_path = r.path AND x.name = '*'
+  WHERE r.name != '*' AND EXISTS (
+    SELECT 1 FROM exports o
+    WHERE o.name IN (r.name, '*') AND o.file_path = x.source_path
+  )
 ),
 read_exports(id, reader) AS MATERIALIZED (
-  SELECT e.id, r.reader
-  FROM reads r
-  JOIN exports e ON e.file_path = r.path
-   AND (
-     r.name IN ('*', e.name)
-     OR (e.name = '*' AND NOT EXISTS (
-       SELECT 1 FROM exports o WHERE o.file_path = r.path AND o.name = r.name
-     ))
-   )
-  WHERE r.reader != 'lazy import' OR e.is_type_only = 0
+  SELECT id, reader
+  FROM (
+    SELECT e.id, e.is_type_only, r.reader
+    FROM reads r
+    CROSS JOIN exports e ON e.file_path = r.path AND e.name = r.name
+    UNION ALL
+    SELECT e.id, e.is_type_only, r.reader
+    FROM reads r
+    CROSS JOIN exports e ON e.file_path = r.path
+    WHERE r.name = '*'
+    UNION ALL
+    SELECT e.id, e.is_type_only, r.reader
+    FROM reads r
+    CROSS JOIN exports e ON e.file_path = r.path AND e.name = '*'
+    WHERE NOT EXISTS (SELECT 1 FROM exports o WHERE o.file_path = r.path AND o.name = r.name)
+  )
+  WHERE reader != 'whole object' OR is_type_only = 0
 ),
 unresolved_specifiers AS MATERIALIZED (
   SELECT i.file_path, i.source, s.imported_name
@@ -86,11 +107,12 @@ unimported AS (
     ON s.file_path = e.file_path
    AND s.recipe_id = 'unimported-exports'
    AND s.line_number = 0
-  WHERE e.id NOT IN (SELECT id FROM read_exports WHERE reader IN ('import', 'lazy import'))
+  WHERE e.id NOT IN (SELECT id FROM read_exports WHERE reader IN ('import', 'whole object'))
     AND e.is_default = 0
     AND e.file_path NOT IN (SELECT path FROM ignored_files)
     AND s.id IS NULL
     AND substr(e.file_path, 1, length(p.path_prefix)) = p.path_prefix
+    AND p.file_path IN ('', e.file_path)
 ),
 outside_readers AS MATERIALIZED (
   SELECT id,

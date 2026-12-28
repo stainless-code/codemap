@@ -245,14 +245,16 @@ describe("codemap mcp while the first index run is going on", () => {
       const answers = new Set<string>();
       const ask = async (name: string, args: Record<string, unknown>) => {
         const reply = await client.callTool({ name, arguments: args });
-        return (reply.content as Array<{ text: string }>)[0]!.text;
+        return (reply.content as Array<{ text: string }>).map(
+          ({ text }) => text,
+        );
       };
       while (rebuilding) {
-        const shown = JSON.parse(await ask("show", { name: "greet" }));
+        const [found] = await ask("show", { name: "greet" });
+        const shown = JSON.parse(found!);
         answers.add(shown.matches?.[0]?.file_path ?? JSON.stringify(shown));
-        const tests = JSON.parse(
-          await ask("affected", { paths: ["src/a.ts"] }),
-        );
+        const [, list] = await ask("affected", { paths: ["src/a.ts"] });
+        const tests = JSON.parse(list!);
         answers.add(tests[0]?.test_path ?? JSON.stringify(tests));
       }
       await rebuilds;

@@ -1,6 +1,7 @@
 import type { CodemapDatabase } from "../db";
 import { hashContent } from "../hash";
 import { readUtf8WithinProjectRoot } from "../path-containment";
+import { splitMemberName } from "./member-name";
 
 export interface SymbolMatch {
   name: string;
@@ -29,9 +30,24 @@ export function findSymbolsByName(
   db: CodemapDatabase,
   opts: FindSymbolsOpts,
 ): SymbolMatch[] {
-  const clauses: string[] = ["name = ?"];
-  const params: (string | number)[] = [opts.name];
+  const found = selectSymbols(db, opts, ["name = ?"], [opts.name]);
+  const member = found.length === 0 ? splitMemberName(opts.name) : undefined;
+  return member === undefined
+    ? found
+    : selectSymbols(
+        db,
+        opts,
+        ["name = ?", "parent_name = ?"],
+        [member.name, member.holder],
+      );
+}
 
+function selectSymbols(
+  db: CodemapDatabase,
+  opts: FindSymbolsOpts,
+  clauses: string[],
+  params: string[],
+): SymbolMatch[] {
   if (opts.kind !== undefined && opts.kind.length > 0) {
     clauses.push("kind = ?");
     params.push(opts.kind);
@@ -133,6 +149,7 @@ export function withSource(
 
 export interface ShowResult {
   matches: (SymbolMatch & Partial<SymbolSource>)[];
+  note?: string;
   disambiguation?: {
     n: number;
     by_kind: Record<string, number>;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { readFileSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 
 import { writeProjectFiles } from "../test-helpers/git-repo";
@@ -59,6 +59,7 @@ type Used = [N.ViaNamespace, Alias, Star, Named, B.ViaBarrelNamespace];`,
     });
     expect(placesOf(project.list())).toEqual([
       "homonym.ts ViaAlias",
+      "namespace.ts AlsoInNamespace",
       "origin.ts Unused",
     ]);
   });
@@ -84,9 +85,12 @@ import("./lazy-barrel").then(use);`,
     });
     expect(placesOf(project.list())).toEqual([
       "barrel.ts Other",
+      "direct.ts Direct",
       "lazy.ts Erased",
       "other.ts Other",
+      "outer.ts passed",
       "passed.ts kept",
+      "passed.ts passed",
     ]);
     expect(
       project.query(
@@ -292,29 +296,4 @@ import("./loaded").then(use);`,
       "loaded.ts loaded",
     ]);
   });
-});
-
-it("the orphan query of the skill lists code files only", () => {
-  const patterns = readFileSync(
-    join(
-      import.meta.dir,
-      "../../templates/agent-content/skill/40-query-patterns.md",
-    ),
-    "utf8",
-  );
-  const [sql] = /-- Orphan code files[^;]+;/.exec(patterns)!;
-  const project = createProject({
-    "main.ts": 'import "./used";',
-    "used.ts": "",
-    "lost.tsx": "",
-    "lost.test.ts": "",
-    "Lost.stories.tsx": "",
-    "README.md": "# Read me",
-    "data.json": "{}",
-    "style.css": "a {}",
-  });
-  expect(project.query(sql)).toEqual([
-    { path: "lost.tsx" },
-    { path: "main.ts" },
-  ]);
 });

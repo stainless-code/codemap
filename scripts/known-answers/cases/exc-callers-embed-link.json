@@ -1,0 +1,34 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests left out, call `getEmbedLink` (packages/element/src/embeddable.ts), directly or through one of those functions?",
+  "project": "excalidraw",
+  "ask": {
+    "codemap": [
+      "impact",
+      "getEmbedLink",
+      "--in",
+      "packages/element/src/embeddable.ts",
+      "--direction",
+      "up",
+      "--depth",
+      "2",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    [
+      "packages/excalidraw/components/hyperlink/Hyperlink.tsx#Hyperlink",
+      "packages/excalidraw/components/hyperlink/Hyperlink.tsx#handleSubmit"
+    ],
+    "packages/excalidraw/components/App.clipboard.ts#AppClipboard.insertClipboardContent",
+    "packages/excalidraw/components/App.clipboard.ts#AppClipboard.pasteFromClipboard",
+    "packages/excalidraw/components/App.tsx#App.handleAppOnDrop",
+    "packages/excalidraw/components/App.tsx#App.insertEmbeddableElement",
+    "packages/excalidraw/components/App.tsx#App.render",
+    "packages/excalidraw/components/App.tsx#App.renderEmbeddables",
+    "packages/excalidraw/renderer/staticSvgScene.ts#renderElementToSvg",
+    "packages/excalidraw/renderer/staticSvgScene.ts#renderSceneToSvg"
+  ],
+  "found": "TypeScript language service (all references, step by step)"
+}

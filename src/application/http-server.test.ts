@@ -708,6 +708,7 @@ describe("http-server — POST /tool/{other tools}", () => {
     const r = await postTool(serverHandle.port, "impact", {
       target: "foo",
       direction: "down",
+      format: "json",
     });
     expect(r.status).toBe(200);
     expect(r.json.target).toMatchObject({ kind: "symbol", name: "foo" });

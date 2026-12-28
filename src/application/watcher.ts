@@ -24,6 +24,7 @@ import {
   isPathExcluded,
 } from "../runtime";
 import { findOuterIgnoreFiles, includeMatcher } from "./git-tree";
+import { importFolderStates } from "./import-folders";
 import { hasIndexTables } from "./index-coverage";
 import { keepIncludedFiles } from "./index-engine";
 import {
@@ -159,6 +160,7 @@ export function createDebouncer(
 }
 
 export const DEFAULT_DEBOUNCE_MS = 250;
+const IMPORT_FOLDERS = "./";
 
 let watchActive = false;
 
@@ -169,7 +171,9 @@ let watchAwaitBatch: (() => Promise<void>) | undefined;
 let watchCatchUp: (() => Promise<boolean>) | undefined;
 let watchBatches = 0;
 let watchOuterFiles: OuterFiles | undefined;
-let watchTsconfigFiles: ((files: string[], readAt: number) => void) | undefined;
+let watchImportInputs:
+  | ((db: CodemapDatabase, readAt: number) => void)
+  | undefined;
 let tsconfigFiles: readonly string[] = [];
 let watchReindexInFlight = false;
 let watchPrimeInFlight = false;
@@ -230,7 +234,7 @@ export function _resetWatchStateForTests(): void {
   watchCatchUp = undefined;
   watchOuterFiles?.stop();
   watchOuterFiles = undefined;
-  watchTsconfigFiles = undefined;
+  watchImportInputs = undefined;
   tsconfigFiles = [];
   watchReindexInFlight = false;
   watchPrimeInFlight = false;
@@ -252,6 +256,7 @@ function serverMayNotBuild(coverage: "full" | "any"): boolean {
 
 function decidesWhereImportsLead(fileOrFolder: string): boolean {
   return (
+    fileOrFolder === IMPORT_FOLDERS ||
     RESOLVER_FILE_NAMES.has(posix.basename(fileOrFolder)) ||
     tsconfigFiles.some((tsconfig) => isInFolder(fileOrFolder, tsconfig))
   );
@@ -264,7 +269,7 @@ async function updateAndFollow(
   await updateIndex();
   const db = openDb();
   try {
-    watchTsconfigFiles?.(readTsconfigFiles(db), readAt);
+    watchImportInputs?.(db, readAt);
   } finally {
     closeDb(db);
   }
@@ -377,7 +382,10 @@ export function createReindexOnChange(opts: {
         if (files.length === 0 && ![...paths].some(decidesWhereImportsLead)) {
           return;
         }
-        what = `reindex ${files.length} file(s)`;
+        what =
+          files.length === 0
+            ? "checked where imports lead"
+            : `reindex ${files.length} file(s)`;
         await updateAndFollow(() => reindexFiles(files));
       }
       if (!opts.quiet) {
@@ -476,6 +484,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
   const backend: WatchBackend = opts.backend ?? createBackend(isIgnored);
 
   const { indexFile } = exceptions;
+  let importFolders: ReadonlyMap<string, string> = new Map();
   const outerFiles = createOuterFiles(
     [
       ...findOuterIgnoreFiles(opts.root),
@@ -485,20 +494,24 @@ export function runWatchLoop(opts: WatchLoopOpts): {
     (changed) => {
       const { hasChanged, added } = exceptions.readAgain();
       backend.watchToo?.(added.map((path) => join(opts.root, path)));
-      if (hasChanged || changed.some((path) => path !== indexFile)) {
+      const others = changed.filter((path) => !importFolders.has(path));
+      if (hasChanged || others.some((path) => path !== indexFile)) {
         debouncer.trigger("");
       }
+      if (others.length < changed.length) debouncer.trigger(IMPORT_FOLDERS);
     },
   );
   exceptions.readAgain();
   watchOuterFiles = outerFiles;
-  watchTsconfigFiles = (files, readAt) => {
-    tsconfigFiles = files;
+  watchImportInputs = (db, readAt) => {
+    tsconfigFiles = readTsconfigFiles(db);
+    importFolders = importFolderStates(db, opts.root);
     outerFiles.follow(
-      files
+      tsconfigFiles
         .filter((file) => isAbsolute(file) || isIgnored(file))
         .map((file) => resolve(opts.root, file)),
       readAt,
+      importFolders,
     );
   };
 
@@ -514,19 +527,29 @@ export function runWatchLoop(opts: WatchLoopOpts): {
     );
   };
   const stateFolder = posix.dirname(recipesPrefix);
-  const markers = createMarkers(join(opts.root, stateFolder));
   let saidCheckAll = false;
+  const checkWholeProject = (): void => {
+    if (!saidCheckAll) {
+      saidCheckAll = true;
+      // eslint-disable-next-line no-console -- intentional: say why the whole project is checked
+      console.error(
+        "codemap watch: the system may not have reported every change, so codemap checks the whole project.",
+      );
+    }
+    debouncer.trigger("");
+  };
+  const markers = createMarkers(
+    join(opts.root, stateFolder),
+    checkWholeProject,
+  );
   backend.start({
     root: opts.root,
     onSeen: markers.onSeen,
     onEvent: (kind, absPath) => {
       const rel = toRelativePosix(opts.root, absPath);
-      if (rel === "" && kind === "tree" && !saidCheckAll) {
-        saidCheckAll = true;
-        // eslint-disable-next-line no-console -- intentional: say why the whole project is checked
-        console.error(
-          "codemap watch: the system may not have reported every change, so codemap checks the whole project.",
-        );
+      if (rel === "" && kind === "tree") {
+        checkWholeProject();
+        return;
       }
       if (posix.basename(rel) === ".gitignore" && !isIgnored(rel)) {
         debouncer.trigger("");
@@ -618,7 +641,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       watchAwaitBatch = undefined;
       watchCatchUp = undefined;
       watchOuterFiles = undefined;
-      watchTsconfigFiles = undefined;
+      watchImportInputs = undefined;
       watchReindexInFlight = false;
       watchPrimeInFlight = false;
       watchActive = false;
@@ -632,19 +655,40 @@ function toRelativePosix(root: string, absPath: string): string {
 }
 
 const MARKER_WAIT_MS = 250;
-let markerCount = 0;
+const DISTRUST_MS = 10 * 60_000;
 
 /**
  * External: the systems report changes in the order in which they were made.
  * Once the watcher reports a folder that was made just now, it has reported
- * every earlier change. Git doesn't list empty folders.
+ * every earlier change. Git doesn't list empty folders. An overloaded macOS
+ * leaves out changes, in our test also about half of these folders.
  */
-function createMarkers(folder: string) {
+function createMarkers(folder: string, checkWholeProject: () => void) {
+  const prefix = `seen-${process.pid}-`;
   const arrivals = new Map<string, () => void>();
+  let made = 0;
+  let lastSeen = 0;
+  let lostOneAt: number | undefined;
+
+  const mayMissChanges = (): boolean => {
+    if (lostOneAt === undefined) return false;
+    if (performance.now() - lostOneAt < DISTRUST_MS) return true;
+    lostOneAt = undefined;
+    checkWholeProject();
+    return false;
+  };
+
   return {
-    onSeen: (absPath: string) => arrivals.get(basename(absPath))?.(),
+    onSeen(absPath: string): void {
+      const name = basename(absPath);
+      if (!name.startsWith(prefix)) return;
+      const number = Number(name.slice(prefix.length));
+      if (number > lastSeen + 1) lostOneAt = performance.now();
+      lastSeen = Math.max(lastSeen, number);
+      arrivals.get(name)?.();
+    },
     async isReported(): Promise<boolean> {
-      const name = `seen-${process.pid}-${++markerCount}`;
+      const name = `${prefix}${made + 1}`;
       const path = join(folder, name);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const arrival = new Promise<boolean>((resolve) => {
@@ -655,8 +699,9 @@ function createMarkers(folder: string) {
       });
       try {
         mkdirSync(path);
+        made++;
         rmdirSync(path);
-        return await arrival;
+        return !mayMissChanges() && (await arrival) && !mayMissChanges();
       } catch {
         return false;
       } finally {

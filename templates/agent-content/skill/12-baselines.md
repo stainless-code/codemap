@@ -6,7 +6,7 @@ when: Use when comparing the code with an earlier state, a commit or a saved bas
 **Which command compares what:**
 
 - What does this change do, and who uses what it touches? `codemap changes --base <ref>`.
-- Which rows of a query or recipe weren't there at a commit, and are they over a limit? A gate with `"scope": "introduced"` and `codemap gate --base <ref> --json` (see `codemap skill gates`). It lists added rows only.
+- Which rows of a query or recipe weren't there at a commit, and are they over a limit? A gate with `"scope": "introduced"` and `codemap gate --base <ref> --json` (see `codemap skill gates`). It lists added rows only. The rows of a file that Git calls renamed stay old.
 - Which rows came **and went** since a moment that is no commit? A saved baseline.
 
 **Saved baselines:** save before you start, compare later with the same SQL or recipe:

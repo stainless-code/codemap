@@ -16,7 +16,7 @@ import { createCodemap } from "../api";
 import { closeDb, openDb } from "../db";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { executeAffectedTests } from "./affected-engine";
-import { findImpact } from "./impact-engine";
+import { findImpact } from "./impact-answer";
 import { composeTraceResult } from "./trace-engine";
 
 installCodemapTestTeardown();
@@ -231,7 +231,7 @@ describe("resolution coverage — empty graph warnings", () => {
     const trace = composeTraceResult({
       root,
       from: "isolatedFn",
-      to: "missingFn",
+      to: "entry",
       path: [],
     });
     expect(trace.path).toEqual([]);
@@ -254,7 +254,7 @@ describe("resolution coverage — empty graph warnings", () => {
     const trace = composeTraceResult({
       root,
       from: "isolatedFn",
-      to: "missingFn",
+      to: "entry",
       path: [],
     });
     expect(trace.path).toEqual([]);

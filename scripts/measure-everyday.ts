@@ -147,7 +147,8 @@ export function everydayJobs(options: {
     );
     const others = (files: unknown[]) =>
       [...new Set(files)].filter((file) => file !== known.file).sort();
-    const found = others(rowsOf(answer).map((row) => row.file_path));
+    const calls = rowsOf(answer).filter((row) => row.edge !== "used_by");
+    const found = others(calls.map((row) => row.file_path));
     return found.length > 0 && found.join("\n") === others(callers).join("\n");
   };
 
@@ -379,7 +380,13 @@ export function everydayJobs(options: {
   }
 
   async function measureServer(): Promise<void> {
-    const impact = { target: known.symbol, direction: "up", depth: 1 };
+    const impact = {
+      target: known.symbol,
+      direction: "up",
+      depth: 1,
+      limit: 1_000,
+      format: "json",
+    };
     await withServer(async (ask) => {
       await job("MCP: start to first answer, with an index", () =>
         ask("show", { name: known.symbol }, isLookup),
@@ -478,6 +485,7 @@ export function everydayJobs(options: {
         },
         times,
       );
+    removeBaseCopies();
     await gate("First", 1);
     await gate("Second", repeats);
 
@@ -503,12 +511,16 @@ export function everydayJobs(options: {
 
   function cleanClone(): void {
     resetFiles();
-    for (const written of [
-      stateDir,
-      reportPath,
-      join(folder, ".codemap/audit-cache"),
-    ]) {
+    removeBaseCopies();
+    for (const written of [stateDir, reportPath]) {
       rmSync(written, { recursive: true, force: true });
+    }
+  }
+
+  function removeBaseCopies(): void {
+    // External: 0.16.0 keeps them in `.codemap`, whatever the state folder is.
+    for (const holder of [stateDir, join(folder, ".codemap")]) {
+      rmSync(join(holder, "audit-cache"), { recursive: true, force: true });
     }
   }
 

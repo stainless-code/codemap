@@ -1,7 +1,9 @@
 import { resolve } from "node:path";
 
 import { CHANGE_FACTS } from "../application/change-facts-name";
+import { chooseProjectRoot } from "../project-root";
 import { RENAMED_COMMANDS, removedMessage, renamedMessage } from "../renames";
+import { createTypedPaths } from "../typed-paths";
 import { CODEMAP_VERSION } from "../version";
 
 /**
@@ -10,7 +12,7 @@ import { CODEMAP_VERSION } from "../version";
 export function printCliUsage(): void {
   console.log(`Usage: codemap [options] [command]
 
-Index (default): update .codemap/index.db for the project root (\`--root\` or cwd).
+Index (default): update .codemap/index.db of the project.
   codemap [--root DIR] [--config FILE] [--full]
   codemap [--root DIR] [--config FILE] --files <paths...>
 
@@ -21,20 +23,20 @@ Query:
   codemap recipes [<term>] [--json]   # browse or search recipes
   codemap query batch [--stdin | --file <path>] [--summary | --no-summary] [--changed-since <ref>] [--group-by <mode>] [--compact]
 
-Outcome aliases (thin wrappers around \`query --recipe <id>\`; pass-through flags):
+Short names for some recipes (they take the flags of query):
   codemap no-callers        # query --recipe exported-functions-without-callers
   codemap deprecated        # query --recipe deprecated-symbols
   codemap boundaries        # query --recipe rule-violations --params kind=boundary
   codemap most-imported     # query --recipe fan-in
   codemap least-covered     # query --recipe exports-by-coverage
 
-Context (project snapshot envelope for any agent):
+Context (an overview of the project as JSON, for agents):
   codemap context [--compact] [--for "<intent>"] [--include-snippets]
 
 Facts about a change (what it touches, who uses that, size, tests):
   codemap ${CHANGE_FACTS} [--base <ref>] [--limit N] [--json]
 
-Verify (check citations against a decision surface and the current index):
+Verify (check that rows cited from \`query --surface <file>\` are still true):
   codemap verify --surface <file> --cite <signal_id> | --doc <path> [--json]
 
 Gates (evaluate configured SQL and recipe thresholds; refreshes the index like query):
@@ -66,20 +68,20 @@ Text search (every place in the real files, with the function around it):
 
 Targeted reads (precise lookup by symbol name):
   codemap show <name> [--kind <k>] [--in <path>] [--source] [--json]   # file:line + signature, or the code too
-  codemap file <path> [--compact]                                      # per-file roll-up (MCP codemap://files twin)
-  codemap schema [--compact]                                           # index DDL (MCP codemap://schema twin)
+  codemap file <path> [--compact]                                      # symbols, imports, exports and coverage of one file
+  codemap schema [--compact]                                           # tables and columns of the index
 
-Graph composers (MCP trace / explore twins):
+How functions are connected (with their code):
   codemap trace --from <sym> --to <sym> [--max-depth N] [--via <b>] [--budget-chars N] [--compact]
   codemap explore <name>... [--in <path>] [--depth N] [--kind <k>] [--budget-chars N] [--compact]
 
-Impact analysis (graph walk for refactor blast-radius):
+Impact (who calls a function or imports a file, and what it calls or imports itself):
   codemap impact <target> [--in <path>] [--direction up|down|both] [--depth N] [--via <b>] [--limit N] [--skip-via-base] [--summary] [--json]
 
-Affected tests (reverse dep walk → test files to run):
+Affected tests (the test files that import what changed):
   codemap affected [--stdin] [--changed-since <ref>] [--json] [<path>...]
 
-Apply (substrate-shaped fix executor; diff-json row contract):
+Apply (write the edits of a recipe, or your own, to the files):
   codemap apply <recipe-id> [--params k=v[,k=v]] [--dry-run] [--yes] [--json]
   codemap apply --rows -|<file.json>
   codemap rename <old> <new> [--define-in <file_path> [--define-line <n>]] [--in-file <prefix>] [--kind <k>] [apply flags...]   # or: rename --params old=…,new=… — alias → apply rename-preview
@@ -93,9 +95,16 @@ Other:
   codemap version
   codemap --version, -V
 
+Paths you type are read from the current folder, or else from the project.
+Paths in answers count from the project.
+
 Environment: CODEMAP_ROOT (same as --root), CODEMAP_STATE_DIR (same as --state-dir)
 
 Options:
+  --root DIR      Project folder. Default: from the current one up to the root of the
+                  Git repository, the nearest folder with a config in .codemap/,
+                  else the topmost one with an index, else the root of the
+                  repository
   --full          Full rebuild
   --state-dir DIR State directory for codemap-managed files (default .codemap/ under root)
   --performance   Print time and peak memory of each phase, and the 10 slowest
@@ -106,6 +115,7 @@ Options:
   --with-churn-lines
                   Count added and removed lines per file in Git's history
                   (until churn.lines changes in the config)
+  --with-clones   Look for copied code (until clones changes in the config)
   --help, -h      Show this help
 `);
 }
@@ -209,8 +219,7 @@ export function validateIndexModeArgs(rest: string[]): void {
 }
 
 export function parseBootstrapArgs(argv: string[]) {
-  const envRoot = process.env.CODEMAP_ROOT;
-  let root = envRoot ? resolve(envRoot) : undefined;
+  let given: string | undefined;
   let configFile: string | undefined;
   let stateDir: string | undefined;
   let clonesCli: boolean | undefined;
@@ -224,11 +233,11 @@ export function parseBootstrapArgs(argv: string[]) {
       break;
     }
     if (a === "--root" && argv[i + 1]) {
-      root = resolve(argv[++i]);
+      given = argv[++i];
       continue;
     }
     if (a === "--config" && argv[i + 1]) {
-      configFile = resolve(argv[++i]);
+      configFile = argv[++i];
       continue;
     }
     if (a === "--state-dir" && argv[i + 1]) {
@@ -252,11 +261,14 @@ export function parseBootstrapArgs(argv: string[]) {
     }
     rest.push(a);
   }
-  if (!root) root = process.cwd();
   if (!stateDir) stateDir = process.env.CODEMAP_STATE_DIR;
+  const { root, isAboveHere } = chooseProjectRoot({ given, stateDir });
+  const typed = createTypedPaths(root);
   return {
     root,
-    configFile,
+    isAboveHere,
+    typed,
+    configFile: configFile && resolve(typed.toOpen(configFile)),
     stateDir,
     clonesCli,
     churnLinesCli,

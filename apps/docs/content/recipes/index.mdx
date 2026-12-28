@@ -30,7 +30,7 @@ Search by a fragment of the ID or description, then copy an example command and 
 
 CI presentation (`--format sarif` / `codeclimate` / `badge`): [Formats](/reference/formats). Diff-shape rows → [Apply](/guides/apply). Coverage / churn unlock: [Coverage & churn](/guides/coverage-churn).
 
-Project recipes live in `.codemap/recipes/` by default ([Config](/guides/config)). Add a `category:` label to the companion Markdown frontmatter to group a recipe. Without a label, it appears under **Project recipes**. The companion Markdown can also declare params, [actions](#actions), and an anchor. On an ID collision, the project recipe takes precedence.
+Project recipes live in `.codemap/recipes/` by default ([Config](/guides/config)). Add a `category:` label to the companion Markdown frontmatter to group a recipe. Without a label, it appears under **Project recipes**. The companion Markdown can also declare params, [actions](#actions), and an anchor. On the command line, Codemap reads the values of `path`, `path_prefix`, `file`, `file_path`, `in_file`, `define_in`, `in`, `outside`, `target`, `entry` and `module` as [paths you type](/reference/cli#which-folder-is-the-project); the values of other params are passed on as typed. On an ID collision, the project recipe takes precedence.
 
 ## Actions
 
@@ -253,6 +253,7 @@ The next name adds its files to the same index. The first recipe that needs the 
 | ------------------------------- | ------------------------------------------------------------------------------------ |
 | `deprecated-symbols`            | What is `@deprecated`, how much it is still used and where (`places=true`)          |
 | `unimported-exports`            | Exports that nothing imports, also not lazily; `used_in_file` tells if only `export` is extra, `exported_by` if a package or an entry file exports the name. Re-exports that no import goes through are listed too |
+| `unreached-files`               | Unused files: code files that no entry file leads to, over imports or over a path in a script, config or string. `unreached_importers` shows groups that only import each other, `named_in` who still names the file |
 | `package-mismatches`            | Packages that are declared and not imported, with the place that names them or the package that needs them as a peer, and packages that are imported and not declared |
 | `rule-violations`               | Imports and calls that break a `boundaries` or `rules` entry of the config, with line and message |
 | `exported-functions-without-callers` | Exported functions that nobody calls, with their measured coverage (null = not measured) |

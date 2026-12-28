@@ -10,6 +10,7 @@ import { RENAMED_RECIPES } from "../renames";
 import { isStylesheet } from "../resolver";
 import { getTsconfigPath } from "../runtime";
 import { createTsconfigReader } from "../tsconfig";
+import { memberCallNotices } from "./member-call-notice";
 import { findMissingData } from "./missing-data";
 import { createUnfollowedImports, indexedGraph } from "./package-fallback";
 import type { ImportGraph } from "./package-fallback";
@@ -25,12 +26,23 @@ import type { RecipeGroup, RecipeParam } from "./recipes-loader";
 import { checkRenameRecipe } from "./rename-recipe";
 import { topSpecifiers } from "./resolution-coverage";
 import { countFindings, countFindingsSql } from "./row-groups";
+import { unclearExportsNotice } from "./unclear-exports";
 import { findUnfollowedAliases } from "./unfollowed-aliases";
-import { findFilesLeftOutByInclude, leftOutFilesNotice } from "./unread-files";
+import {
+  findCodeNotCheckedOut,
+  findFilesLeftOutByInclude,
+  leftOutFilesNotice,
+  notCheckedOutNotice,
+} from "./unread-files";
+import { untiedUsesNotice } from "./untied-uses";
+import { readUserSql } from "./user-sql";
+
+const UNREACHED_FILES = "unreached-files";
 
 const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
   "unimported-exports",
   "exported-functions-without-callers",
+  UNREACHED_FILES,
 ]);
 
 const CUT_RECIPES: ReadonlySet<string> = new Set([
@@ -136,11 +148,56 @@ export function findAnswerNotices(
     messages: [
       ...missing.map(({ message }) => message),
       ...unsafeListNotices(db, query.recipeId),
+      ...unreachedFolderNotice(db, query),
+      ...unclearExportsNotice(db, query),
+      ...(query.recipeId !== undefined &&
+      getQueryRecipeCatalogEntry(query.recipeId)?.source === "bundled"
+        ? untiedUsesNotice(db, query)
+        : []),
+      ...(query.recipeId === undefined ? memberCallNotices(db, query.sql) : []),
       ...(query.gaps ?? []),
     ],
     notMeasured: missing.find(({ isBlind }) => isBlind)?.message,
   };
 }
+
+const FEWEST_IN_FOLDER = 10;
+
+function unreachedFolderNotice(
+  db: CodemapDatabase,
+  { sql, recipeId, params = [], bindValues }: Omit<RecipeQuery, "changedFiles">,
+): string[] {
+  const limit = params.findIndex(({ name }) => name === "row_limit");
+  const prefix = params.findIndex(({ name }) => name === "path_prefix");
+  if (recipeId !== UNREACHED_FILES || limit === -1) return [];
+  if (bindValues[prefix]) return [];
+  const rows = readUserSql<{ file_path?: unknown }>(
+    db,
+    sql,
+    bindValues.with(limit, -1),
+  ).map(({ file_path }) => String(file_path));
+  const rowsIn = (folder: string): number =>
+    rows.filter((path) => path.startsWith(folder)).length;
+  const count = db.query<{ files: number }>(
+    "SELECT COUNT(*) AS files FROM files WHERE substr(path, 1, length(?)) = ?",
+  );
+  const filesIn = (folder: string): number => count.get(folder, folder)!.files;
+  const crowded = [...new Set(rows.flatMap(foldersOf))]
+    .filter((folder) => rowsIn(folder) * 2 > rows.length)
+    .filter((folder) => rowsIn(folder) * 2 > filesIn(folder))
+    .filter((folder) => filesIn(folder) * 2 < filesIn(""))
+    .sort((a, b) => a.length - b.length);
+  const folder = crowded.findLast(
+    (one) => rowsIn(one) >= rowsIn(crowded[0]!) * 0.9,
+  );
+  if (folder === undefined || rowsIn(folder) < FEWEST_IN_FOLDER) return [];
+  return [
+    `${formatCount(rowsIn(folder))} of ${formatCount(rows.length)} rows are in ${folder}. If something loads the files there by their folder, add "${folder}**" to \`entryFiles\` in the Codemap config. Then they and what they import count as reached.`,
+  ];
+}
+
+const foldersOf = (path: string): string[] =>
+  [...path.matchAll(/\//g)].map(({ index }) => path.slice(0, index + 1));
 
 export type UnsafeListNotices = (
   db: CodemapDatabase,
@@ -150,6 +207,7 @@ export type UnsafeListNotices = (
 export function createUnsafeListNotices(root: string): UnsafeListNotices {
   let unfollowed: UnfollowedImports | undefined;
   let leftOut: string[] | undefined;
+  let notCheckedOut: string[] | undefined;
   return (db, recipeId) => {
     if (recipeId === "package-mismatches") {
       leftOut ??= findFilesLeftOutByInclude(db);
@@ -162,12 +220,14 @@ export function createUnsafeListNotices(root: string): UnsafeListNotices {
     if (recipeId === undefined || !DEAD_CODE_RECIPES.has(recipeId)) return [];
     unfollowed ??= findUnfollowedImports(db, root);
     leftOut ??= findFilesLeftOutByInclude(db);
+    notCheckedOut ??= findCodeNotCheckedOut();
     return [
       unfollowedImportsNotice(unfollowed, recipeId),
       leftOutFilesNotice(
         leftOut,
         "so code that only they use is listed as unused",
       ),
+      notCheckedOutNotice(notCheckedOut, recipeId === UNREACHED_FILES),
       oldIgnoreCommentsNotice(db, recipeId),
     ].filter((notice) => notice !== undefined);
   };
@@ -231,15 +291,14 @@ export function cutNotice(
       bindValues,
     );
     if (changedFiles !== undefined) {
-      return countOf(db.query(`SELECT * FROM ${list}`).all(...values));
+      return countOf(readUserSql(db, `SELECT * FROM ${list}`, values));
     }
-    return (
-      db
-        .query<{ n: number }>(
-          `SELECT ${countFindingsSql("listed", group)} AS n FROM ${list} listed`,
-        )
-        .get(...values)?.n ?? 0
+    const [counted] = readUserSql<{ n: number }>(
+      db,
+      `SELECT ${countFindingsSql("listed", group)} AS n FROM ${list} listed`,
+      values,
     );
+    return counted?.n ?? 0;
   };
   const isLimitOfCount =
     limits.length === 1 &&

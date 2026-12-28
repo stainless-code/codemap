@@ -1,11 +1,13 @@
 import type { CodemapUserConfig } from "../config";
+import { movedPaths, readFilesChangedToWorkingTree } from "../git-changed";
 import { getCodemapConfig } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
 import { resolveMergeBase } from "./base-cache";
 import { withBaseIndex } from "./base-index";
+import { readsFileMentions } from "./file-mentions";
 import { changedSettings } from "./gate-changes";
-import { readBaseSource } from "./gate-source";
-import { fillHitsOfCommit } from "./hits-table";
+import { readBaseSource, unusableBaseConfig } from "./gate-source";
+import { fillTablesOfCommit, readsHits } from "./hits-table";
 import type { RecipeRun } from "./hits-table";
 import { findMissingData, whyNoBase } from "./missing-data";
 import { enrichQueryError, measureAlias } from "./query-errors";
@@ -239,6 +241,7 @@ async function readBaseValues(
     db: CodemapDatabase,
     baseRoot: string,
     databasePath: string,
+    unwritten: readonly string[],
   ) => {
     const blind = findMissingData(db, {
       sql: recipe.sql,
@@ -248,18 +251,31 @@ async function readBaseValues(
     if (blind !== undefined) {
       throw new Error(`codemap: no base value. ${blind.message}`);
     }
-    await fillHitsOfCommit(recipe, {
+    await fillTablesOfCommit(recipe, {
       sha,
       userConfig,
       root: baseRoot,
       databasePath,
       db,
+      unwritten,
     });
     return readValues(db, recipe);
   };
-  const values = await withBaseIndex({ sha, userConfig }, readBase);
+  const values = await withBaseIndex(
+    {
+      sha,
+      userConfig,
+      withAllFiles: readsHits(recipe.sql) || readsFileMentions(recipe.sql),
+    },
+    readBase,
+  );
   if ("error" in values) throw baseError(values.error);
-  return values;
+  const moved = movedPaths(readFilesChangedToWorkingTree(sha, root).files);
+  return values.map(({ path, name, value }) => [
+    moved.get(path) ?? path,
+    name,
+    value,
+  ]);
 }
 
 async function readSameSettings(sha: string): Promise<CodemapUserConfig> {
@@ -271,12 +287,11 @@ async function readSameSettings(sha: string): Promise<CodemapUserConfig> {
     configFile,
     overrides,
   }).catch((error: unknown) => {
-    const reason = error instanceof Error ? error.message : String(error);
     throw new Error(
-      `codemap: no base value: the config at the merge base ${sha.slice(0, 10)} can't be used. ${reason}`,
+      `codemap: no base value: ${unusableBaseConfig(sha, error)}`,
     );
   });
-  const changed = changedSettings(base.config, user);
+  const changed = changedSettings(root, base.config, user);
   if (changed.length > 0) {
     throw new Error(
       `codemap: no base value: the merge base ${sha.slice(0, 10)} has other settings (${changed.join(", ")}), so the values can't be compared.`,
@@ -285,19 +300,22 @@ async function readSameSettings(sha: string): Promise<CodemapUserConfig> {
   return base.config;
 }
 
+interface BaseValue {
+  path: string;
+  name: string;
+  value: number | null;
+}
+
 function readValues(
   db: CodemapDatabase,
   { id, measure, everything }: MeasuringRecipe,
-): unknown[][] {
+): BaseValue[] {
   const { path, name, value } = thingSql(measureAlias(id), measure);
   const sql = `SELECT ${path} AS path, ${name} AS name, ${value} AS value FROM (
 ${everything}
 ) AS ${quoteName(measureAlias(id))} GROUP BY 1, 2 HAVING COUNT(*) = 1`;
   try {
-    return db
-      .query<{ path: string; name: string; value: number | null }>(sql)
-      .all()
-      .map((row) => [row.path, row.name, row.value]);
+    return db.query<BaseValue>(sql).all();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(enrichQueryError(message, db, sql));

@@ -1,8 +1,17 @@
-import { DEFAULT_CHANGE_LIMIT } from "../application/change-facts";
+import {
+  DEFAULT_CHANGE_BASE,
+  DEFAULT_CHANGE_LIMIT,
+  resolveBaseOfChange,
+} from "../application/change-facts";
 import { CHANGE_FACTS } from "../application/change-facts-name";
+import { readSettingsOfChange } from "../application/change-settings";
+import { resolveStateDir } from "../application/state-dir";
 import { handleChanges } from "../application/tool-handlers";
-import { getProjectRoot } from "../runtime";
-import { bootstrapCodemap } from "./bootstrap-codemap";
+import { canonicalFsPath } from "../path-containment";
+import {
+  assertProjectFolderExists,
+  bootstrapCodemap,
+} from "./bootstrap-codemap";
 import { emitJsonError, emitToolResult } from "./emit-tool-result";
 import { splitFlag } from "./split-flag";
 
@@ -27,8 +36,11 @@ A class that is new or gone is one entry, with its three most complex methods
 below it and all of them in --json.
 Also exports that packages gained or lost, removed exports that are still
 imported, new import cycles, packages that a package.json gained or lost,
-exports and files that lost their last use, and what Codemap can't know about
-this change.
+exports and files that lost their last use, changed settings of Codemap, and
+what Codemap can't know about this change.
+
+A config.ts or config.js of the working tree never runs: Codemap reads plain
+values from its text. If that isn't enough, the config of the merge base counts.
 
 Order: files outside the change that use the declaration, then the difference
 in lines. Added declarations that nothing outside the change but tests uses and
@@ -38,7 +50,7 @@ test files are not listed.
 Flags:
   --base <ref>   Branch, tag or commit (default HEAD: uncommitted work only).
                  The first run for a base commit builds its index under
-                 .codemap/audit-cache/; later runs reuse it.
+                 <state-dir>/audit-cache/; later runs reuse it.
   --limit <N>    Declarations to list (default ${DEFAULT_CHANGE_LIMIT}, -1 for all). The last line says
                  how many are missing, methods of new classes included.
   --json         JSON with every place of use, instead of Markdown.
@@ -101,12 +113,20 @@ export async function runChangesCmd(
     stateDir?: string | undefined;
   },
 ): Promise<void> {
-  const { base, limit, json } = opts;
+  const { base = DEFAULT_CHANGE_BASE, limit, json, configFile } = opts;
   try {
-    await bootstrapCodemap(opts);
+    const root = canonicalFsPath(opts.root);
+    assertProjectFolderExists(root);
+    const stateDir = resolveStateDir({ root, cliFlag: opts.stateDir });
+    const { configForBothSides, ...settings } = await readSettingsOfChange(
+      resolveBaseOfChange(base, root),
+      { root, stateDir, configFile },
+    );
+    await bootstrapCodemap({ ...opts, userConfig: configForBothSides });
     const result = await handleChanges(
       { base, limit, format: json ? "json" : "markdown" },
-      getProjectRoot(),
+      root,
+      settings,
     );
     emitToolResult(result, { json, pretty: false });
   } catch (error) {

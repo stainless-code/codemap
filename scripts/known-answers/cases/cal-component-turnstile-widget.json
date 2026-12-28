@@ -1,0 +1,24 @@
+{
+  "kind": "components",
+  "question": "Which files, tests left out, use the component `TurnstileWidget` (apps/web/modules/auth/components/Turnstile.tsx)?",
+  "project": "cal.com",
+  "ask": {
+    "codemap": [
+      "impact",
+      "TurnstileWidget",
+      "--in",
+      "apps/web/modules/auth/components/Turnstile.tsx",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "apps/web/modules/bookings/components/Booker.tsx",
+    "apps/web/modules/signup-view.tsx"
+  ],
+  "found": "TypeScript language service, checked with git grep; used with `lazy` or `dynamic` and `import()`"
+}

@@ -31,14 +31,19 @@ export function createRenameProject() {
     return { exitCode, out, err };
   }
 
+  function write(files: Record<string, string>) {
+    for (const [name, body] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, name)), { recursive: true });
+      writeFileSync(join(root, name), body);
+    }
+  }
+
   return {
     root,
     run,
+    write,
     async index(files: Record<string, string>) {
-      for (const [name, body] of Object.entries(files)) {
-        mkdirSync(dirname(join(root, name)), { recursive: true });
-        writeFileSync(join(root, name), body);
-      }
+      write(files);
       const index = await run(["--full"]);
       if (index.exitCode !== 0) throw new Error(index.err);
     },

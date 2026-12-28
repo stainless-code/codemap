@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { ImpactResult } from "../application/impact-engine";
+import type { ImpactResult } from "../application/impact-answer";
 import type { CallPathHop } from "../application/trace-engine";
 
 const indexTs = join(import.meta.dir, "..", "index.ts");
@@ -567,6 +567,64 @@ describe("a call on an object that was taken out of another one", () => {
     const found = targets("open.ts").filter((row) => /\.run >/.test(row));
     expect(found).toHaveLength(12);
     expect(found.filter((row) => !row.endsWith("> ?"))).toEqual([]);
+  });
+});
+
+describe("a call on an object with some of the members of a type", () => {
+  it("leads to the class, unless another type adds to it", () => {
+    write({
+      "some.ts": [
+        "export class Some {",
+        "  has(): void {}",
+        "  stop(): void {}",
+        "}",
+        "export interface Context { some: Some; other: number }",
+      ].join("\n"),
+      "uses-some.ts": [
+        'import type { Context, Some } from "./some";',
+        'type Has = Pick<Some, "has">;',
+        'export function pick(a: Pick<Some, "has">) { a.has(); }',
+        'export function omit(b: Omit<Some, "stop">) { b.has(); }',
+        "export function partial(c: Partial<Some>) { c.has?.(); }",
+        "export function named(d: Has) { d.has(); }",
+        'export function nested(e: Readonly<Pick<Some, "has">> | null) { e?.has(); }',
+        'export function taken(f: Pick<Context, "some">) { const { some } = f; some.has(); }',
+        'export function changed(g: Omit<Some, "has"> & { has(): void }) { g.has(); }',
+        'export function generic<T extends Some>(h: Pick<T, "has">) { h.has(); }',
+        'export function more(i: Pick<Context, "some"> & { id: string; then(): void }) { i.some.has(); }',
+        'type More = Some & { "stop"(): void };',
+        "export async function promised(j: Promise<More>) { (await j).has(); (await j).stop(); }",
+        "export function two(k: Some & Context) { k.has(); }",
+        "export function open(l: Some & { [key: string]: unknown }) { l.has(); }",
+        "export async function thenable(m: Some & { then(): void }) { (await m).has(); }",
+      ].join("\n"),
+    });
+    expect(targets("uses-some.ts")).toEqual([
+      "3 a.has > some.ts:2",
+      "4 b.has > some.ts:2",
+      "5 c.has > some.ts:2",
+      "6 d.has > some.ts:2",
+      "7 e.has > some.ts:2",
+      "8 some.has > some.ts:2",
+      "9 g.has > ?",
+      "10 h.has > ?",
+      "11 i.some.has > some.ts:2",
+      "13 *.has > some.ts:2",
+      "13 *.stop > ?",
+      "14 k.has > ?",
+      "15 l.has > ?",
+      "16 *.has > ?",
+    ]);
+    expect(
+      json<{ line_start: number }[]>(
+        "query",
+        "--json",
+        "--recipe",
+        "find-symbol-references",
+        "--params",
+        "name=has,file_path=src/some.ts",
+      ).map(({ line_start }) => line_start),
+    ).toEqual([3, 4, 5, 6, 7, 8, 11, 13]);
   });
 });
 

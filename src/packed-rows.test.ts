@@ -47,7 +47,7 @@ describe("packLargestTables", () => {
       packedReferences?: { width: number; values: BindValues };
     };
     expect(file.references).toBeUndefined();
-    expect(file.packedReferences?.width).toBe(11);
+    expect(file.packedReferences?.width).toBe(12);
     expect(file.packedReferences?.values[0]).toBe("x");
   });
 });

@@ -256,13 +256,14 @@ function wrap(inner: SqliteInner, readonly: boolean): CodemapDatabase {
       runSql(inner, sql, params);
     },
     query<T>(sql: string) {
-      const stmt = read(() => inner.query(sql));
+      let prepared: ReturnType<SqliteInner["query"]> | undefined;
+      const statement = () => (prepared ??= inner.query(sql));
       return {
         get(...params: unknown[]) {
-          return read(() => stmt.get(...params) as T | undefined);
+          return read(() => statement().get(...params) as T | undefined);
         },
         all(...params: unknown[]) {
-          return read(() => stmt.all(...params) as T[]);
+          return read(() => statement().all(...params) as T[]);
         },
       };
     },

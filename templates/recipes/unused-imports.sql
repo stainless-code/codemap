@@ -35,6 +35,7 @@ marked AS (
           FROM "references" r
           WHERE r.file_path = s.file_path
             AND r.name = s.local_name
+            AND r.kind != 'member'
             AND r.line_start NOT BETWEEN s.statement_line AND s.statement_line_end
         )
         AND NOT EXISTS (

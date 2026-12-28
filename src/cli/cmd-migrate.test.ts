@@ -363,4 +363,50 @@ describe("migrate-import-source", () => {
       "c.css": '/* react */ @import "preact";\n@import "./react";\n',
     });
   });
+
+  it.each([
+    ["old_source=old.css,new_source=new.css", "old.css", "new.css", "new.css"],
+    [
+      "old_source=(a)/old.css,new_source=(b)/new one.css",
+      "\\(a\\)/old.css",
+      "(b)/new one.css",
+      "\\(b\\)/new\\ one.css",
+    ],
+  ])(
+    "changes every form of `@import` with %s",
+    async (params, was, is, inUrl) => {
+      const sheet = (quoted: string, url: string) =>
+        lines(
+          `@import url(${url});`,
+          `@import "${quoted}"; @import url(${url}) screen;`,
+          `@import url( "${quoted}" ) print; /* "old.css" url(old.css) */`,
+          `@import URL(  ${url}  );\r`,
+          `@import`,
+          `  '${quoted}' layer(old.css);`,
+          `/* @import "old.css"; */ @import /* "old.css" */ "${quoted}";`,
+          `@import url(./old.css);`,
+          `a { color: red; } @import url(${url});`,
+        );
+      const run = await apply("migrate-import-source", params, {
+        "a.css": sheet(was, was),
+      });
+      expect(run.exitCode).toBe(0);
+      expect(run.changed).toEqual({ "a.css": sheet(is, inUrl) });
+    },
+  );
+
+  it("changes `import … = require()` and the script of a component", async () => {
+    const run = await apply(
+      "migrate-import-source",
+      "old_source=./old,new_source=./new",
+      {
+        "a.ts": 'import old = require("./old"); // "./old"\nold;\n',
+        "b.vue": '<script src="./old"></script>\n',
+      },
+    );
+    expect(run.changed).toEqual({
+      "a.ts": 'import old = require("./new"); // "./old"\nold;\n',
+      "b.vue": '<script src="./new"></script>\n',
+    });
+  });
 });

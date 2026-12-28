@@ -10,22 +10,34 @@ export interface Ask {
   (tool: string, args: object, signal?: AbortSignal): Promise<string>;
   pid: number;
   stderr(): string;
+  instructions?: string | undefined;
+}
+
+type Start = string | { cwd: string };
+
+function rootArgs(start: Start): string[] {
+  return typeof start === "string" ? ["--root", start] : [];
+}
+
+function folderOf(start: Start): string {
+  return typeof start === "string" ? process.cwd() : start.cwd;
 }
 
 export function serverClients(): Record<
   "startMcp" | "startHttp",
-  (root: string) => Promise<Ask>
+  (start: Start) => Promise<Ask>
 > {
   const stops: (() => Promise<unknown>)[] = [];
   afterEach(async () => {
     for (const stop of stops.splice(0)) await stop();
   });
 
-  async function startMcp(root: string): Promise<Ask> {
+  async function startMcp(start: Start): Promise<Ask> {
     const client = new Client({ name: "test", version: "0" });
     const transport = new StdioClientTransport({
       command: process.execPath,
-      args: [CLI, "--root", root, "mcp"],
+      args: [CLI, ...rootArgs(start), "mcp"],
+      cwd: folderOf(start),
       stderr: "pipe",
     });
     let stderr = "";
@@ -40,16 +52,20 @@ export function serverClients(): Record<
       );
       return (reply.content as { text: string }[])[0]!.text;
     };
-    return Object.assign(ask, { pid: transport.pid!, stderr: () => stderr });
+    return Object.assign(ask, {
+      pid: transport.pid!,
+      stderr: () => stderr,
+      instructions: client.getInstructions(),
+    });
   }
 
-  async function startHttp(root: string): Promise<Ask> {
+  async function startHttp(start: Start): Promise<Ask> {
     const probe = Bun.serve({ port: 0, fetch: () => new Response() });
     const port = String(probe.port);
     await probe.stop(true);
     const server = Bun.spawn(
-      [process.execPath, CLI, "--root", root, "serve", "--port", port],
-      { stdout: "ignore", stderr: "pipe" },
+      [process.execPath, CLI, ...rootArgs(start), "serve", "--port", port],
+      { cwd: folderOf(start), stdout: "ignore", stderr: "pipe" },
     );
     let stderr = "";
     void server.stderr.pipeTo(

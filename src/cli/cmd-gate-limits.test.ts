@@ -200,15 +200,21 @@ it.each<[string, Files, string, Setup?]>([
     "Git tracks .*audit-cache/",
   ],
   [
+    "a committed index of the base in another state folder",
+    { ".st/audit-cache/v1-abc/x": "", ".st/config.json": config(gate) },
+    "Git tracks \\.st/audit-cache/",
+    { args: ["--state-dir", ".st"] },
+  ],
+  [
     "a config file outside of the repository",
     {},
-    `${UNUSABLE}.*outside\\.json is outside of the repository`,
+    `${UNUSABLE}The config file must be inside the repository, .*outside\\.json is outside of it\\. Name one inside with \`--config\``,
     { args: ["--config", OUTSIDE] },
   ],
   [
     "a state directory outside of the repository",
     {},
-    `${UNUSABLE}.*outside\\.json is outside of the repository`,
+    `${UNUSABLE}The state directory must be inside the repository, .*outside\\.json is outside of it\\. Name one inside with \`--state-dir\``,
     { args: ["--state-dir", OUTSIDE] },
   ],
   [
@@ -235,16 +241,24 @@ it.each<[string, Files, string, Setup?]>([
     { [CONFIG]: config({ name }) },
     `^Codemap config .*config\\.json: gates\\.0.*\\(gate "${name}"\\): `,
   ],
-  [
-    "a broken recipe of the base",
-    {},
-    '^Gate "No old names" recipe: .* at \\.codemap.* is empty',
-    { base: { ...BASE, [SQL]: "" } },
-  ],
 ])("refuses %s", (_, head, reason, ...[setup]) => {
   const { code, error } = answerFor(head, setup);
   expect(code).toBe(1);
   expect(error).toMatch(new RegExp(reason));
+});
+
+it("fails a gate with a broken recipe of the base", () => {
+  expect(answerFor({}, { base: { ...BASE, [SQL]: "" } })).toMatchObject({
+    code: 1,
+    status: "fail",
+    gates: [
+      {
+        name,
+        status: "fail",
+        error: expect.stringMatching(/^recipe: .* at \.codemap.* is empty/),
+      },
+    ],
+  });
 });
 
 it("tries new gates without counting them", () => {

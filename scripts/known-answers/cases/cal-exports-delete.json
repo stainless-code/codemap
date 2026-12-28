@@ -1,0 +1,42 @@
+{
+  "kind": "unused exports",
+  "question": "Which of the exports in `among` does no code use, tests and their own file included?",
+  "project": "cal.com",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "unimported-exports",
+      "--params",
+      "path_prefix=packages/lib/constants.ts,row_limit=-1,include_known_uses=false"
+    ]
+  },
+  "unit": "names",
+  "among": [
+    "TRIAL_LIMIT_DAYS",
+    "DESKTOP_APP_LINK",
+    "ROADMAP",
+    "DEVELOPER_DOCS",
+    "SEO_IMG_OGIMG_VIDEO",
+    "FULL_NAME_LENGTH_MAX_LIMIT",
+    "ALLOWED_HOSTNAMES",
+    "RESERVED_SUBDOMAINS",
+    "IS_MAILHOG_ENABLED",
+    "MAX_NB_INVITES",
+    "DIRECTORY_IDS_TO_LOG",
+    "SCANNING_WORKFLOW_STEPS",
+    "RETELL_AI_TEST_MODE"
+  ],
+  "answer": [
+    "ALLOWED_HOSTNAMES",
+    "DESKTOP_APP_LINK",
+    "DEVELOPER_DOCS",
+    "DIRECTORY_IDS_TO_LOG",
+    "MAX_NB_INVITES",
+    "RETELL_AI_TEST_MODE",
+    "SCANNING_WORKFLOW_STEPS",
+    "TRIAL_LIMIT_DAYS"
+  ],
+  "found": "TypeScript language service: unused packages/lib; compared with git grep -w for each name"
+}

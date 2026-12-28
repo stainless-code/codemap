@@ -646,6 +646,95 @@ describe("extractFileData", () => {
       expect(expr?.in_async_fn).toBe(0);
     });
 
+    it.each([
+      ['lazy(() => import("./x"));', "lazy"],
+      [
+        'React.lazy(async () => { return await import("./x"); });',
+        "React.lazy",
+      ],
+      [
+        'dynamic<Props>(function () { return import("./x"); }, { ssr: false });',
+        "dynamic",
+      ],
+      [
+        'loadable(() => import("./x"), { fallback, resolveComponent: (m) => m.X });',
+        null,
+      ],
+      ['loadable(() => import("./x"), { resolveComponent });', null],
+      ['loadable(() => import("./x"), options);', null],
+      ['loadable(() => import("./x"), { ...options });', null],
+      ['lazy(() => import("./x").then(pick));', null],
+      ['lazy(() => { track(); return import("./x"); });', null],
+      ['lazy(() => retry(() => import("./x")));', "retry"],
+      ['lazy(import("./x"));', null],
+      ['import("./x");', null],
+    ])(
+      "records to which call a callback returns it: %s",
+      (code, returned_to) => {
+        expect(
+          extractFileData("/proj/x.ts", code, "x.ts").dynamicImports,
+        ).toMatchObject([{ source_text: "./x", returned_to }]);
+      },
+    );
+
+    it.each([
+      ["require(path);", ["expression", "path"]],
+      ["require(`./${name}`);", ["template", "`./${name}`"]],
+      ['require("./" + name);', ["template", "`./${name}`"]],
+      [
+        "const require = createRequire(import.meta.url); require(path);",
+        ["expression", "path"],
+      ],
+      ["class Box { require() {} } require(path);", ["expression", "path"]],
+      ['require("./x");', []],
+      ["require(path, done);", []],
+      ["require.resolve(path);", []],
+      ["define((require) => { require(path); });", []],
+      ['import { require } from "./own"; require(path);', []],
+      ["function require() {} require(path);", []],
+    ])("records a require of a path from elsewhere: %s", (code, expected) => {
+      const { dynamicImports } = extractFileData("/proj/x.ts", code, "x.ts");
+      expect(
+        dynamicImports.flatMap((r) => [r.source_kind, r.source_text]),
+      ).toEqual(expected);
+    });
+
+    it.each<
+      [code: string, rows: [column: number, returned_to: string | null][]]
+    >([
+      ['vi.importActual("./x");', [[16, null]]],
+      ['vi.mock("./x", () => vi.importActual("./x"));', [[37, "vi.mock"]]],
+      ['jest.mock("./x", () => jest.requireActual("./x"));', [[42, "vi.mock"]]],
+      ['vi.mock("./y", () => vi.importActual("./x"));', [[37, null]]],
+      ['vi.mock("./x", (load) => load());', [[25, "vi.mock"]]],
+      ['vi.mock("./x", (load) => wrap(load));', [[16, "vi.mock"]]],
+      ['vi.mock("./x", wrap);', [[15, "vi.mock"]]],
+      ['vi.mock("./x", async (load) => ({ ...(await load()) }));', []],
+      ['vi.mock("./x", () => ({}));\nload();', []],
+    ])("marks what a mock of the same path loads: %s", (code, rows) => {
+      const { dynamicImports } = extractFileData("/proj/x.ts", code, "x.ts");
+      expect(
+        dynamicImports.map((r) => [r.column_start, r.returned_to]),
+      ).toEqual(rows);
+    });
+
+    it("records a joined path like a template", () => {
+      const sourceOf = (path: string) =>
+        extractFileData("/proj/x.ts", `import(${path});`, "x.ts")
+          .dynamicImports.map((r) => [r.source_kind, r.source_text])
+          .flat();
+      expect(sourceOf('"./pages/" + n')).toEqual([
+        "template",
+        "`./pages/${n}`",
+      ]);
+      expect(sourceOf('dir + "/" + (i + 1) + `-${n}.ts`')).toEqual([
+        "template",
+        "`${dir}/${i + 1}-${n}.ts`",
+      ]);
+      expect(sourceOf("a + b")).toEqual(["expression", "a + b"]);
+      expect(sourceOf('n - "1"')).toEqual(["expression", 'n - "1"']);
+    });
+
     it("flags module-level side effects", () => {
       const src = `import { x } from "./m";\nx();\nfunction f() { y(); }\n`;
       const d = extractFileData("/proj/x.ts", src, "x.ts");

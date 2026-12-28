@@ -6,6 +6,7 @@ import type {
   ParamPattern,
   PropertyKey,
   TSInterfaceDeclaration,
+  TSIntersectionType,
   TSMethodSignature,
   TSType,
   TSTypeAliasDeclaration,
@@ -14,26 +15,40 @@ import type {
 
 import { withStep } from "../value-type";
 import type { ValueRoot, ValueType } from "../value-type";
+import { keyInBrackets } from "./member-key";
+import { testLoadOf } from "./test-loaders";
+import type { Mock } from "./test-loaders";
 import type { ExtractContext } from "./types";
 
 export interface Names {
   self?: ValueRoot | undefined;
   onlyInsideFunction?: ReadonlyMap<string, () => ValueType | undefined>;
+  mocks?: readonly Mock[];
 }
 
 export const MEMBER_NAMES: Names = { self: "this" };
 
-export function namesHere({ thisClass }: ExtractContext): Names {
+export function namesHere({ thisClass, mocks }: ExtractContext): Names {
   const current = thisClass.current();
   return {
     self: current && {
       this: current.scopeId,
       ...(current.isStatic && { isStatic: true }),
     },
+    mocks,
   };
 }
 
 const LONGEST_CHAIN = 20;
+
+const SAME_MEMBERS = new Set([
+  "NonNullable",
+  "Omit",
+  "Partial",
+  "Pick",
+  "Readonly",
+  "Required",
+]);
 
 const NOTHING = new Set(["TSNullKeyword", "TSUndefinedKeyword"]);
 
@@ -46,11 +61,12 @@ export function annotatedType(
       if (type.typeName.type !== "Identifier") return undefined;
       const { name } = type.typeName;
       if (names.onlyInsideFunction?.has(name)) return undefined;
-      return name === "Promise"
-        ? withStep(
-            annotatedType(type.typeArguments?.params[0], names),
-            "promise",
-          )
+      const argument = type.typeArguments?.params[0];
+      if (name === "Promise") {
+        return withStep(annotatedType(argument, names), "promise");
+      }
+      return argument && SAME_MEMBERS.has(name)
+        ? annotatedType(argument, names)
         : name;
     }
     case "TSThisType": {
@@ -71,6 +87,9 @@ export function annotatedType(
     case "TSParenthesizedType": {
       return annotatedType(type.typeAnnotation, names);
     }
+    case "TSIntersectionType": {
+      return typeWithMore(type, names);
+    }
     case "TSUnionType": {
       const [only, ...others] = type.types.filter(
         ({ type: kind }) => !NOTHING.has(kind),
@@ -81,6 +100,28 @@ export function annotatedType(
       return undefined;
     }
   }
+}
+
+function typeWithMore(
+  { types }: TSIntersectionType,
+  names: Names,
+): ValueType | undefined {
+  const added = types.filter((type) => type.type === "TSTypeLiteral");
+  const [only, ...others] = types.filter(
+    (type) => type.type !== "TSTypeLiteral",
+  );
+  const type = others.length === 0 ? annotatedType(only, names) : undefined;
+  const without = added
+    .flatMap(({ members }) => members)
+    .map((member) =>
+      member.type === "TSPropertySignature" ||
+      member.type === "TSMethodSignature"
+        ? keyName(member.key, member.computed)
+        : undefined,
+    );
+  return type !== undefined && without.every((name) => name !== undefined)
+    ? [{ type, without }]
+    : undefined;
 }
 
 export function valueTypeOf(
@@ -110,7 +151,10 @@ export function valueTypeOf(
       return names.self && [names.self];
     }
     case "MemberExpression": {
-      if (node.computed) return undefined;
+      if (node.computed) {
+        const key = keyInBrackets(node);
+        return key && withStep(inner(node.object), `.${key.name}`);
+      }
       const hash = node.property.type === "PrivateIdentifier" ? "#" : "";
       return withStep(inner(node.object), `.${hash}${node.property.name}`);
     }
@@ -127,6 +171,11 @@ export function valueTypeOf(
         : undefined;
     }
     case "CallExpression": {
+      const load = testLoadOf(node, names.mocks ?? []);
+      if (load) {
+        const module = { import: load.path };
+        return load.isPromise ? [module, "promise"] : [module];
+      }
       const [argument] = node.arguments;
       if (isPromiseAll(node.callee) && argument?.type === "ArrayExpression") {
         return withStep(settledElements(argument.elements, inner), "promise");

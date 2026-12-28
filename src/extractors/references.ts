@@ -3,33 +3,103 @@ import type {
   AssignmentTargetMaybeDefault,
   AssignmentTargetRest,
   BindingPattern,
+  BindingProperty,
   BindingRestElement,
   Expression,
+  MemberExpression,
+  ObjectExpression,
+  ObjectPattern,
   PropertyKey,
+  Span,
+  TSType,
+  TSTypeQuery,
   VisitorObject,
   TSGlobalDeclaration,
   TSModuleDeclaration,
   TSTypeName,
 } from "oxc-parser";
 
+import { keyInBrackets, quotedKey, textInBrackets } from "./member-key";
+import type { MemberKey } from "./member-key";
 import { identifierEnd, offsetToLine } from "./offsets";
+import { unwrapTypes } from "./symbols";
+import { testLoadIn, testLoadOf } from "./test-loaders";
 import type { TierExtractor } from "./types";
 import { trackUnindexedNames } from "./unindexed-names";
+import { keyName } from "./value-types";
 
 type VisitorNode<K extends keyof VisitorObject> = Parameters<
   NonNullable<VisitorObject[K]>
 >[0];
 
+function memberName(node: MemberExpression): MemberKey | undefined {
+  if (node.computed) return keyInBrackets(node);
+  return node.property.type === "Identifier" ? node.property : undefined;
+}
+
+type Named = Expression | TSTypeQuery["exprName"];
+
+const keysOf = ({
+  properties,
+}: ObjectExpression | ObjectPattern): (string | undefined)[] =>
+  properties.map((property) =>
+    property.type === "Property"
+      ? keyName(property.key, property.computed)
+      : undefined,
+  );
+
+function argumentsOf(
+  name: "spyOn" | "mocked",
+  call: Expression,
+): (Expression | undefined)[] {
+  if (call.type !== "CallExpression") return [];
+  const { callee } = call;
+  const called = callee.type === "MemberExpression" ? callee.property : callee;
+  return called.type === "Identifier" && called.name === name
+    ? call.arguments.map((argument) =>
+        argument.type === "SpreadElement" ? undefined : argument,
+      )
+    : [];
+}
+
+const isObjectKeys = (callee: Expression): boolean =>
+  callee.type === "MemberExpression" &&
+  callee.object.type === "Identifier" &&
+  callee.object.name === "Object" &&
+  memberName(callee)?.name === "keys";
+
+function objectOfType(type: TSType | undefined): Named | undefined {
+  if (type?.type === "TSTypeQuery") return type.exprName;
+  return type?.type === "TSTypeReference" &&
+    type.typeName.type === "Identifier" &&
+    type.typeName.name === "Partial"
+    ? objectOfType(type.typeArguments?.params[0])
+    : undefined;
+}
+
+function patternKey({ key, computed }: BindingProperty): MemberKey | undefined {
+  if (!computed && key.type === "Identifier") return key;
+  return key.type === "PrivateIdentifier" ? undefined : quotedKey(key);
+}
+
 export const referencesExtractor: TierExtractor = {
   tierId: "references",
   register(visitor, ctx) {
-    const { references, relPath, lineMap, scopes } = ctx;
+    const { references, relPath, lineMap, scopes, mocks } = ctx;
     const writePositions = new Set<number>();
     const suppressedReads = new Set<number>();
     const lookupSpaces = new Map<number, "type" | "value">();
     const shorthandStarts = new Set<number>();
     const otherModuleNames = new Set<number>();
     const qualifiers = new Set<number>();
+    const moduleObjects = new Set(
+      ctx.importSpecifiers
+        .filter(({ kind }) => kind === "namespace")
+        .map(({ local_name }) => local_name),
+    );
+    const takenMembers = new Map<number, string>();
+    const takenPatterns = new Set<ObjectPattern>();
+    const endOfMockThatLoads = new Map<string, number>();
     const unindexed = trackUnindexedNames(ctx);
 
     // External: oxc represents the entity name of extends/implements as an expression.
@@ -41,6 +111,58 @@ export const referencesExtractor: TierExtractor = {
       if (root.type !== "Identifier") return;
       lookupSpaces.set(root.start, "type");
       if (root !== expression) qualifiers.add(root.start);
+    }
+    function markTaken(
+      object: Named,
+      membersOf: () => readonly (string | undefined)[],
+    ): void {
+      if (object.type !== "Identifier") return;
+      const members = membersOf();
+      if (members.includes(undefined)) return;
+      takenMembers.set(object.start, JSON.stringify(members));
+    }
+    function markNothingTaken(...objects: readonly { type: string }[]): void {
+      for (const object of objects as readonly Named[]) {
+        if (object.type === "Identifier" && !moduleObjects.has(object.name)) {
+          takenMembers.set(object.start, "[]");
+        }
+      }
+    }
+    function markTypedLiteral({
+      expression,
+      typeAnnotation,
+    }: VisitorNode<"TSAsExpression"> | VisitorNode<"TSSatisfiesExpression">) {
+      const literal = unwrapTypes(expression);
+      const object = objectOfType(typeAnnotation);
+      if (object && literal.type === "ObjectExpression") {
+        markTaken(object, () => keysOf(literal));
+      }
+    }
+    function markCall(node: VisitorNode<"CallExpression">): void {
+      const type = objectOfType(node.typeArguments?.params[0]);
+      if (type && testLoadOf(node, mocks)) markTaken(type, () => []);
+      const [object, key] = argumentsOf("spyOn", node);
+      if (object && key?.type === "Literal") {
+        markTaken(object, () => [String(key.value)]);
+      }
+    }
+    function markMember(node: MemberExpression): void {
+      const { type, end } = node.object;
+      if (type === "MemberExpression") return;
+      if (type === "Identifier" && node.property.start === end + 1) {
+        if (!node.computed) return;
+      }
+      const [mocked] = argumentsOf("mocked", node.object);
+      const object = mocked ?? unwrapTypes(node.object);
+      const nextTo = object.end + (node.optional ? "?." : ".").length;
+      if (!node.computed && node.property.start === nextTo) return;
+      markTaken(object, () => [
+        node.computed ? textInBrackets(node) : node.property.name,
+      ]);
+    }
+    function markWrite({ start }: Span, suppressRead: boolean): void {
+      writePositions.add(start);
+      if (suppressRead) suppressedReads.add(start);
     }
     function markPatternWrites(
       node:
@@ -67,14 +189,12 @@ export const referencesExtractor: TierExtractor = {
         return;
       }
       if (node.type === "MemberExpression") {
-        if (!node.computed && node.property.type === "Identifier") {
-          markPatternWrites(node.property, suppressRead);
-        }
+        const key = memberName(node);
+        if (key) markWrite(key, suppressRead);
         return;
       }
       if (node.type === "Identifier") {
-        writePositions.add(node.start);
-        if (suppressRead) suppressedReads.add(node.start);
+        markWrite(node, suppressRead);
         return;
       }
       if (node.type === "ObjectPattern") {
@@ -142,6 +262,7 @@ export const referencesExtractor: TierExtractor = {
           ? scopes.lookupScopeId()
           : unindexed.scopeOf(name, kind === "type" ? "type" : "value"),
         is_qualifier: qualifiers.has(start) ? 1 : 0,
+        taken_members: takenMembers.get(start),
       });
     }
 
@@ -164,6 +285,13 @@ export const referencesExtractor: TierExtractor = {
       },
       UnaryExpression(node: VisitorNode<"UnaryExpression">) {
         if (node.operator === "delete") markPatternWrites(node.argument, false);
+        if (node.operator === "typeof") markNothingTaken(node.argument);
+      },
+      BinaryExpression(node: VisitorNode<"BinaryExpression">) {
+        if (node.operator === "in") markNothingTaken(node.right);
+      },
+      ExportSpecifier(node: VisitorNode<"ExportSpecifier">) {
+        markNothingTaken(node.local);
       },
       VariableDeclarator(node: VisitorNode<"VariableDeclarator">) {
         if (node.id.type === "Identifier") {
@@ -172,9 +300,46 @@ export const referencesExtractor: TierExtractor = {
         } else {
           markPatternWrites(node.id, node.init !== null);
         }
+        const { id, init } = node;
+        const mock = init && testLoadIn(init, mocks)?.ownMock;
+        if (mock && id.type === "Identifier") {
+          endOfMockThatLoads.set(id.name, mock.end);
+        }
+        if (id.type === "ObjectPattern" && init) {
+          markTaken(init, () => keysOf(id));
+          if (init.type === "Identifier" && moduleObjects.has(init.name)) {
+            if (takenMembers.has(init.start)) takenPatterns.add(id);
+          }
+        }
+      },
+      CallExpression(node: VisitorNode<"CallExpression">) {
+        markCall(node);
+        if (isObjectKeys(node.callee)) markNothingTaken(...node.arguments);
+      },
+      SpreadElement({ argument }: VisitorNode<"SpreadElement">) {
+        if (argument.type !== "Identifier") return;
+        const { name, start } = argument;
+        if (start < (endOfMockThatLoads.get(name) ?? 0)) {
+          takenMembers.set(start, "[]");
+        }
+      },
+      ...(moduleObjects.size > 0 && {
+        TSAsExpression: markTypedLiteral,
+        TSSatisfiesExpression: markTypedLiteral,
+      }),
+      ObjectPattern(node: VisitorNode<"ObjectPattern">) {
+        if (takenPatterns.has(node)) return;
+        for (const property of node.properties) {
+          if (property.type !== "Property" || property.shorthand) continue;
+          const key = patternKey(property);
+          if (key) pushRef(key.name, key.start, key.end, "member", 0);
+        }
       },
       ForOfStatement: markLoopWrites,
-      ForInStatement: markLoopWrites,
+      ForInStatement(node: VisitorNode<"ForInStatement">) {
+        markLoopWrites(node);
+        markNothingTaken(node.right);
+      },
       AssignmentPattern(node: VisitorNode<"AssignmentPattern">) {
         if (node.left?.type === "Identifier") {
           writePositions.add(node.left.start);
@@ -284,6 +449,7 @@ export const referencesExtractor: TierExtractor = {
         let root = node.exprName;
         while (root.type === "TSQualifiedName") root = root.left;
         if (root.type === "Identifier") lookupSpaces.set(root.start, "value");
+        markNothingTaken(node.exprName);
       },
       TSImportType(node: VisitorNode<"TSImportType">) {
         if (node.qualifier?.type === "Identifier") {
@@ -327,8 +493,9 @@ export const referencesExtractor: TierExtractor = {
         }
       },
       MemberExpression(node: VisitorNode<"MemberExpression">) {
-        if (node.computed || node.property?.type !== "Identifier") return;
-        const p = node.property;
+        markMember(node);
+        const p = memberName(node);
+        if (!p) return;
         const isOptional = node.optional ? 1 : 0;
         if (!suppressedReads.has(p.start)) {
           suppressedReads.add(p.start);

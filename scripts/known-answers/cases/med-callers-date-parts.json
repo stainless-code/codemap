@@ -1,0 +1,33 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests left out, call `isValidDateParts` (packages/core/src/calendar.ts), directly or through one of those functions?",
+  "project": "medplum",
+  "ask": {
+    "codemap": [
+      "impact",
+      "isValidDateParts",
+      "--in",
+      "packages/core/src/calendar.ts",
+      "--direction",
+      "up",
+      "--depth",
+      "2",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    [
+      "packages/core/src/fhirpath/functions.ts#functions",
+      "packages/core/src/fhirpath/functions.ts#toDate"
+    ],
+    "packages/core/src/fhirpath/functions.ts#isValidDate",
+    "packages/core/src/hl7.ts#parseHl7DateTime",
+    "packages/core/src/search/search.ts#isValidSearchValue",
+    "packages/core/src/typeschema/validation.ts#ResourceValidator.validateString",
+    "packages/core/src/typeschema/validation.ts#isValidCalendarDate",
+    "packages/server/src/dicom/qido-rs.ts#buildMatchFilters",
+    "packages/server/src/dicom/qido-rs.ts#dicomDateToFhirDate"
+  ],
+  "found": "TypeScript language service (all references, step by step)"
+}

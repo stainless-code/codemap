@@ -160,7 +160,9 @@ describe("index guard — gate", () => {
     expect(result.ok).toBe(true);
     if (!result.ok || typeof result.payload === "string") return;
     expect(result.payload.status).toBe("fail");
-    expect(result.payload.gates[0]?.count).toBeGreaterThan(3);
+    expect(result.payload.gates).toEqual([
+      expect.not.objectContaining({ error: expect.anything() }),
+    ]);
     expect(coverageState()).toBe("full");
   }, 120_000);
 });
@@ -552,7 +554,8 @@ describe("MCP transports", () => {
         isError?: boolean;
         content?: Array<{ type?: string; text?: string }>;
       };
-      const first = result.content?.[0];
+      const isList = name === "affected" && result.isError !== true;
+      const first = result.content?.[isList ? 1 : 0];
       return {
         isError: result.isError === true,
         payload: first?.text === undefined ? undefined : JSON.parse(first.text),

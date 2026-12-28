@@ -112,7 +112,7 @@ export type ResolvedRulePack =
  * process-global runtime after init and read for indexing / query / serve.
  */
 export interface ResolvedCodemapConfig {
-  /** Absolute project root (from CLI `--root`, env, or `process.cwd()`). */
+  /** Absolute project root (from CLI `--root`, env, or the folder the process is in). */
   readonly root: string;
   readonly gates: readonly GateConfig[];
   /**
@@ -247,6 +247,30 @@ export interface ResolveCodemapConfigOpts {
   ephemeral?: boolean | undefined;
 }
 
+export type FileSettings = Pick<
+  ResolvedCodemapConfig,
+  "include" | "excludeDirNames" | "excludeTrackedDirNames" | "skipBundledFiles"
+>;
+
+export function resolveFileSettings(
+  user: CodemapUserConfig | undefined,
+  isFolder: (path: string) => boolean,
+): FileSettings {
+  return {
+    include:
+      user?.include === undefined
+        ? [...DEFAULT_INCLUDE_PATTERNS]
+        : expandFolderPatterns(user.include, isFolder),
+    excludeDirNames: new Set(
+      user?.excludeDirNames ?? DEFAULT_EXCLUDE_DIR_NAMES,
+    ),
+    excludeTrackedDirNames: new Set(
+      user?.excludeDirNames ?? EXCLUDE_TRACKED_DIR_NAMES,
+    ),
+    skipBundledFiles: user?.skipBundledFiles !== false,
+  };
+}
+
 export function resolveCodemapConfig(
   root: string,
   user: CodemapUserConfig | undefined,
@@ -264,15 +288,12 @@ export function resolveCodemapConfig(
     : user?.databasePath
       ? resolve(absRoot, user.databasePath)
       : join(stateDir, STATE_DB_NAME);
-  const include =
-    user?.include !== undefined
-      ? expandFolderPatterns(user.include, absRoot)
-      : [...DEFAULT_INCLUDE_PATTERNS];
-  const excludeDirNames = new Set<string>(
-    user?.excludeDirNames ?? DEFAULT_EXCLUDE_DIR_NAMES,
-  );
-  const excludeTrackedDirNames = new Set<string>(
-    user?.excludeDirNames ?? EXCLUDE_TRACKED_DIR_NAMES,
+  const fileSettings = resolveFileSettings(
+    user,
+    (folder) =>
+      statSync(join(absRoot, folder), {
+        throwIfNoEntry: false,
+      })?.isDirectory() === true,
   );
   let tsconfigPath: string | null;
   if (user?.tsconfigPath === null) {
@@ -360,10 +381,7 @@ export function resolveCodemapConfig(
     stateDir,
     databasePath,
     ephemeral,
-    include,
-    excludeDirNames,
-    excludeTrackedDirNames,
-    skipBundledFiles: user?.skipBundledFiles !== false,
+    ...fileSettings,
     tsconfigPath,
     clones,
     configured: {
@@ -421,7 +439,7 @@ export function includeNoMatchMessage(patterns: readonly string[]): string {
 
 function expandFolderPatterns(
   patterns: readonly string[],
-  root: string,
+  isFolder: (path: string) => boolean,
 ): string[] {
   return patterns.map((pattern) => {
     const negated = pattern.startsWith("!");
@@ -430,12 +448,7 @@ function expandFolderPatterns(
     if (body.endsWith("/")) return `${prefix}${body}**`;
     const literal = body.replace(/^\.\//, "");
     if (/[*?[\]{}]/.test(literal)) return pattern;
-    if (
-      statSync(join(root, literal), { throwIfNoEntry: false })?.isDirectory()
-    ) {
-      return `${prefix}${body}/**`;
-    }
-    return pattern;
+    return isFolder(literal) ? `${prefix}${body}/**` : pattern;
   });
 }
 
@@ -452,7 +465,13 @@ export function findConfigFile({
     configFile === undefined
       ? STATE_CONFIG_BASENAMES.map((basename) => join(stateDir, basename))
       : [configFile];
-  return candidates.find((file) => existsSync(file));
+  const file = candidates.find((candidate) => existsSync(candidate));
+  if (file !== undefined && !statSync(file).isFile()) {
+    throw new Error(
+      `Codemap config ${file} isn't a regular file. Delete it, or put a file in its place.`,
+    );
+  }
+  return file;
 }
 
 export async function loadUserConfig(

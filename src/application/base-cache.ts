@@ -6,19 +6,25 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   renameSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
+import type { CodemapUserConfig } from "../config";
 import { SCHEMA_VERSION } from "../db";
 import { gitSpawnEnv } from "../git-env";
+import type { PathRemap } from "../path-containment";
 import { isProcessAlive } from "../process-alive";
 import { findGitTop, projectRepoPrefix } from "../repo-paths";
 import { isEphemeralMode } from "../runtime";
+import { createBaseFiles, filesByProjectPath } from "./base-files";
 import {
   materializeMirrors,
+  mirrorRemaps,
   readEntries,
   scanSnapshot,
   mirrorStampForLevels,
@@ -27,23 +33,29 @@ import {
   projectPrefixSegments,
   writeMirrorStamp,
 } from "./base-mirrors";
-import { extractCommitFiles } from "./commit-files";
+import {
+  createFolderMaker,
+  readCommit,
+  writeCommitFiles,
+  writeEmptyFiles,
+} from "./commit-files";
+import { count, namePaths } from "./name-paths";
 
-const CACHE_DIR_NAME = ".codemap/audit-cache";
 const MAX_CACHE_ENTRIES = 5;
 const MAX_CACHE_BYTES = 500 * 1024 * 1024;
 
-export function baseCacheDir(projectRoot: string): string {
-  return join(projectRoot, CACHE_DIR_NAME);
+export function baseCacheDir(stateDir: string): string {
+  return join(stateDir, "audit-cache");
 }
 
 export interface WorktreeCacheOpts {
   projectRoot: string;
+  stateDir: string;
   settings?: string;
 }
 
 function entryNamePrefix(): string {
-  return `v${SCHEMA_VERSION}.3-`;
+  return `v${SCHEMA_VERSION}.4-`;
 }
 
 function cacheEntryPath(sha: string, opts: WorktreeCacheOpts): string {
@@ -55,7 +67,7 @@ function cacheEntryPath(sha: string, opts: WorktreeCacheOpts): string {
       ? ""
       : `-${createHash("sha256").update(identity).digest("hex").slice(0, 16)}`;
   return join(
-    baseCacheDir(opts.projectRoot),
+    baseCacheDir(opts.stateDir),
     `${entryNamePrefix()}${sha}${suffix}`,
   );
 }
@@ -65,6 +77,7 @@ export interface PopulatedCacheEntry {
   dbPath: string;
   sha: string;
   indexedAt: number;
+  unwritten: string[];
 }
 
 export type WorktreeError =
@@ -155,17 +168,46 @@ export function lookupCacheEntry(
   const dbPath = worktreeDatabasePath(worktreePath);
   if (!existsSync(dbPath)) return undefined;
   if (!mirrorStampMatches(entryRoot, opts.projectRoot)) return undefined;
+  const unwritten = readUnwritten(entryRoot);
+  const stillForbidden = writeEmptyFiles(
+    unwritten.map((path) => ({ path })),
+    worktreePath,
+  );
+  if (stillForbidden.length < unwritten.length) return undefined;
   return {
     worktreePath,
     dbPath,
     sha,
     indexedAt: statSync(dbPath).mtimeMs,
+    unwritten,
   };
+}
+
+const UNWRITTEN_REL = join(".codemap", "unwritten.json");
+
+function readUnwritten(entryRoot: string): string[] {
+  const file = join(entryRoot, UNWRITTEN_REL);
+  return existsSync(file)
+    ? (JSON.parse(readFileSync(file, "utf8")) as string[])
+    : [];
+}
+
+export function warnUnwrittenFiles(paths: readonly string[]): void {
+  if (paths.length === 0) return;
+  console.error(
+    `Warning: the system doesn't allow writing ${count(paths.length, "file")} of the base commit, so the comparison leaves ${paths.length === 1 ? "it" : "them"} out: ${namePaths(paths)}. A sandbox can forbid that.`,
+  );
 }
 
 export interface PopulateOpts extends WorktreeCacheOpts {
   sha: string;
-  reindex: (worktreePath: string, commit: string) => Promise<void>;
+  userConfig?: CodemapUserConfig | undefined;
+  withAllFiles?: boolean | undefined;
+  reindex: (
+    worktreePath: string,
+    commit: string,
+    remapPrefixes: readonly PathRemap[],
+  ) => Promise<void>;
 }
 
 function ephemeralCacheRefusal(): WorktreeError {
@@ -200,54 +242,30 @@ async function populateWorktreeAndUse<T>(
   use: (entry: PopulatedCacheEntry) => T | Promise<T>,
 ): Promise<T | WorktreeError> {
   if (isEphemeralMode()) return ephemeralCacheRefusal();
-  const cacheRoot = baseCacheDir(opts.projectRoot);
+  const cacheRoot = baseCacheDir(opts.stateDir);
   mkdirSync(cacheRoot, { recursive: true });
 
-  const tmpName = `.tmp.${opts.sha}.${process.pid}.${Date.now()}.${randomUUID()}`;
-  const tmpPath = join(cacheRoot, tmpName);
-  const indexPath = `${tmpPath}.index`;
+  const tmpPath = join(cacheRoot, temporaryName(opts.sha));
   const finalPath = cacheEntryPath(opts.sha, opts);
 
   const segments = projectPrefixSegments(opts.projectRoot);
   let cleanup = true;
+  let written: ReturnType<typeof writeSnapshot>;
+  const reindexPath = join(tmpPath, ...segments);
   try {
-    mkdirSync(tmpPath, { recursive: true });
-    const top = findGitTop(opts.projectRoot) ?? opts.projectRoot;
-    const extractError = extractCommitFiles({
-      gitTop: top,
-      sha: opts.sha,
-      prefixSegments: segments,
-      withJsonOutsidePrefix: true,
-      destRoot: tmpPath,
-      indexPath,
-    });
-    if (extractError !== null) {
+    try {
+      written = writeSnapshot(opts, tmpPath, reindexPath);
+    } catch (error) {
       // `worktree-add-failed` code retained for API stability — external
       // consumers discriminate on `code`, not the underlying primitive.
-      return { code: "worktree-add-failed", error: extractError };
-    }
-
-    const reindexPath = join(tmpPath, ...segments);
-    if (existsSync(reindexPath) && !statSync(reindexPath).isDirectory()) {
-      rmSync(reindexPath, { force: true });
-    }
-    mkdirSync(reindexPath, { recursive: true });
-
-    const scan = scanSnapshot(tmpPath, opts.projectRoot);
-    const levels = planMirrorLevels(top, scan.levelSegments);
-    const stamp = mirrorStampForLevels(scan.levelSegments, levels);
-    const mirrorError = materializeMirrors(
-      tmpPath,
-      top,
-      levels,
-      scan.manifestIndex,
-    );
-    if (mirrorError !== null) {
-      return { code: "worktree-add-failed", error: mirrorError };
+      return {
+        code: "worktree-add-failed",
+        error: error instanceof Error ? error.message : String(error),
+      };
     }
 
     try {
-      await opts.reindex(reindexPath, opts.sha);
+      await opts.reindex(reindexPath, opts.sha, written.remapPrefixes);
     } catch (err) {
       return {
         code: "reindex-failed",
@@ -257,7 +275,15 @@ async function populateWorktreeAndUse<T>(
       };
     }
 
-    writeMirrorStamp(tmpPath, scan.levelSegments, stamp);
+    writeMirrorStamp(tmpPath, written.levelSegments, written.stamp);
+    if (written.unwritten.length > 0) {
+      writeFileSync(
+        join(tmpPath, UNWRITTEN_REL),
+        JSON.stringify(written.unwritten),
+      );
+    } else if (opts.withAllFiles) {
+      writeFileSync(join(reindexPath, WHOLE_COMMIT_REL), "");
+    }
 
     try {
       renameSync(tmpPath, finalPath);
@@ -278,11 +304,9 @@ async function populateWorktreeAndUse<T>(
     }
   } finally {
     if (cleanup) removeTreeBestEffort(tmpPath);
-    removeTreeBestEffort(indexPath);
-    removeTreeBestEffort(`${indexPath}.lock`);
   }
 
-  tidyBaseCache(opts.projectRoot, finalPath);
+  tidyBaseCache(opts.stateDir, finalPath);
 
   const worktreePath = join(finalPath, ...segments);
   return use({
@@ -290,8 +314,98 @@ async function populateWorktreeAndUse<T>(
     dbPath: worktreeDatabasePath(worktreePath),
     sha: opts.sha,
     indexedAt: Date.now(),
+    unwritten: written.unwritten,
   });
 }
+
+function writeSnapshot(
+  { projectRoot, sha, userConfig, withAllFiles }: PopulateOpts,
+  destRoot: string,
+  destProject: string,
+) {
+  mkdirSync(destRoot, { recursive: true });
+  const top = findGitTop(projectRoot) ?? projectRoot;
+  const files = createBaseFiles({
+    commit: readCommit(top, sha),
+    projectFolder: projectRepoPrefix(projectRoot),
+    destRoot,
+    userConfig,
+    withAllFiles,
+  });
+  files.writeKnownFiles();
+  if (existsSync(destProject) && !statSync(destProject).isDirectory()) {
+    rmSync(destProject, { force: true });
+  }
+  mkdirSync(destProject, { recursive: true });
+
+  const { levelSegments, manifestIndex } = scanSnapshot(destRoot, projectRoot);
+  const levels = planMirrorLevels(top, levelSegments);
+  const stamp = mirrorStampForLevels(levelSegments, levels);
+  const mirrorError = materializeMirrors(destRoot, top, levels, manifestIndex);
+  if (mirrorError !== null) throw new Error(mirrorError);
+  const remapPrefixes = mirrorRemaps(top, destRoot, levelSegments);
+  files.writeFilesNamedByOthers(remapPrefixes);
+  return {
+    levelSegments,
+    stamp,
+    remapPrefixes,
+    unwritten: files.forbiddenPaths(),
+  };
+}
+
+const WHOLE_COMMIT_REL = join(".codemap", "whole-commit");
+
+export function writeWholeCommit({
+  projectRoot,
+  stateDir,
+  sha,
+  baseRoot,
+}: Pick<PopulateOpts, "projectRoot" | "stateDir" | "sha"> & {
+  baseRoot: string;
+}): { paths: string[]; unwritten: string[] } {
+  const top = findGitTop(projectRoot) ?? projectRoot;
+  const commit = readCommit(top, sha);
+  const own = filesByProjectPath(commit, projectRepoPrefix(projectRoot));
+  const paths = [...own.keys()];
+  const marker = join(baseRoot, WHOLE_COMMIT_REL);
+  if (existsSync(marker)) return { paths, unwritten: [] };
+
+  const tmpPath = join(baseCacheDir(stateDir), temporaryName(sha));
+  const missing = [...own].filter(([path]) => {
+    const stat = lstatSync(join(baseRoot, path), { throwIfNoEntry: false });
+    return stat === undefined || (stat.isFile() && stat.size === 0);
+  });
+  mkdirSync(tmpPath);
+  try {
+    const unwritten = new Set(
+      writeCommitFiles(
+        commit,
+        missing.map(([, file]) => file),
+        tmpPath,
+      ),
+    );
+    const makeFolder = createFolderMaker(baseRoot);
+    for (const [path, file] of missing) {
+      const source = join(tmpPath, file.path);
+      const isWritten = lstatSync(source, { throwIfNoEntry: false });
+      if (isWritten && makeFolder(posix.dirname(path))) {
+        renameSync(source, join(baseRoot, path));
+      }
+    }
+    if (unwritten.size === 0) writeFileSync(marker, "");
+    return {
+      paths,
+      unwritten: missing
+        .filter(([, file]) => unwritten.has(file))
+        .map(([path]) => path),
+    };
+  } finally {
+    removeTreeBestEffort(tmpPath);
+  }
+}
+
+const temporaryName = (sha: string): string =>
+  `.tmp.${sha}.${process.pid}.${Date.now()}.${randomUUID()}`;
 
 function removeTreeBestEffort(path: string): void {
   try {
@@ -322,8 +436,8 @@ interface CacheEntryInfo {
   sizeBytes: number;
 }
 
-export function tidyBaseCache(projectRoot: string, protectPath?: string): void {
-  const cacheRoot = baseCacheDir(projectRoot);
+export function tidyBaseCache(stateDir: string, protectPath?: string): void {
+  const cacheRoot = baseCacheDir(stateDir);
   if (!existsSync(cacheRoot)) return;
 
   const now = Date.now();
@@ -388,8 +502,8 @@ function dirSizeBytes(path: string): number {
   return total;
 }
 
-export function _wipeCacheForTests(projectRoot: string): void {
-  const cacheRoot = baseCacheDir(projectRoot);
+export function _wipeCacheForTests(stateDir: string): void {
+  const cacheRoot = baseCacheDir(stateDir);
   if (!existsSync(cacheRoot)) return;
   for (const name of readdirSync(cacheRoot)) {
     removeTreeBestEffort(join(cacheRoot, name));
