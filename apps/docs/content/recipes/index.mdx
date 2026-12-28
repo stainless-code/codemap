@@ -923,11 +923,11 @@ codemap query --recipe rename-preview --params old=usePermissions,new=useAccess,
 | --- | --- |
 | `old` | Required. The name now. |
 | `new` | Required. The new name. |
-| `kind` | Only a definition of this kind, such as `function` or `class`. |
+| `kind` | The kind of the definition that is meant, such as `function` or `class`. A type and a value with the same name in the same place are renamed together. |
 | `in_file` | Only edits in files with this path prefix. The definition itself may be outside of it. |
 | `include_tests` | Also change test files. Default: `true`. |
 | `include_re_exports` | When false, leave out files that pass the name on (`export … from`). Default: `true`. |
-| `define_in` | The file with the definition that is meant. Other things with the same name are left alone. |
+| `define_in` | The file with the definition that is meant. Things with the same name in other files are left alone. |
 | `define_line` | With `define_in`, the line of the name in the definition that is meant, when the file has several. |
 
 To write the edits: `codemap apply rename-preview --params old=usePermissions,new=useAccess,kind=function --yes`

@@ -18,7 +18,7 @@ params:
   - name: kind
     type: string
     required: false
-    description: Only a definition of this kind, such as `function` or `class`.
+    description: The kind of the definition that is meant, such as `function` or `class`. A type and a value with the same name in the same place are renamed together.
   - name: in_file
     type: string
     required: false
@@ -36,7 +36,7 @@ params:
   - name: define_in
     type: string
     required: false
-    description: The file with the definition that is meant. Other things with the same name are left alone.
+    description: The file with the definition that is meant. Things with the same name in other files are left alone.
   - name: define_line
     type: number
     required: false

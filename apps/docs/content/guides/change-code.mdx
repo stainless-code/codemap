@@ -80,7 +80,7 @@ codemap affected
 
 The second line lists the tests to run.
 
-- **All or nothing:** Codemap checks each edit against the file on your disk. If one doesn't fit any more, it writes none.
+- **First the check, then the edits:** Codemap compares each edit with the file on your disk. If one doesn't fit, it writes none. [What happens when you save a file meanwhile](/reference/apply#an-edit-that-is-saved-meanwhile).
 - **The prop and the deprecated name need `--force` too,** because their edits are worth a look first.
 - **`--commit "<message>"`** commits the changed files. It refuses when one of them has changes of yours.
 
