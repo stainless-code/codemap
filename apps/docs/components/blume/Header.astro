@@ -80,7 +80,7 @@ const showNavToggle = hasDrawer && (hasSidebar || navigation.tabs.length > 0);
 const activeTab = ["/", "/404", "/brand"].includes(route)
   ? undefined
   : currentTabForRoute(navigation.tabs, route, navigation.root);
-const tabsNavClass = "hidden shrink-0 gap-1 md:flex";
+const tabsNavClass = "hidden shrink-0 gap-1 lg:flex";
 // An ink pill marks the current tab.
 const tabClass =
   "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 font-medium font-mono text-foreground text-xs transition-colors hover:bg-foreground/10 aria-[current=page]:bg-foreground aria-[current=page]:text-background";

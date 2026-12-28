@@ -205,9 +205,11 @@ function studio(renderer: WebGLRenderer, isDark: boolean): Texture {
     [[70, 16], [-6, 40, -34], isDark ? 7 : 11],
     [[10, 60], [-50, 18, 6], isDark ? 3 : 7],
     [[6, 46], [52, 16, -14], isDark ? 2.4 : 6],
-    [[120, 7], [0, 10, 70], isDark ? 1 : 3.2],
+    [[120, 7], [0, 10, 70], isDark ? 4.5 : 3.2],
     [[40, 40], [14, 60, 16], isDark ? 0.25 : 1.5],
-    [[200, 200], [0, -40, 0], isDark ? 0.03 : 0.35],
+    // The floor. Seen from above, the side of the block reflects it: without it, that side is
+    // black on black in the dark.
+    [[200, 200], [0, -40, 0], isDark ? 0.23 : 0.35],
   ];
   for (const [size, at, brightness] of boxes) {
     const box = new Mesh(
@@ -515,8 +517,8 @@ export function createBlock(
     scene.environmentIntensity = 0.95;
     steel.color.set(value ? 0x9a9ba1 : 0xe2e2e0);
     steel.roughness = value ? 0.24 : 0.2;
-    frameSteel.envMapIntensity = value ? 1 : 1.75;
-    frameSteel.color.set(value ? 0x77787e : 0xc6c6c3);
+    frameSteel.envMapIntensity = value ? 1.9 : 1.75;
+    frameSteel.color.set(value ? 0x9b9ca3 : 0xc6c6c3);
     sun.intensity = value ? 1.3 : 1.9;
     groundInk.opacity = value ? 0.9 : 0.62;
     renderer.toneMappingExposure = value ? 1.05 : 1;

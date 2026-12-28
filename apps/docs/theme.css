@@ -86,9 +86,10 @@
   --cm-key-light:
     inset 0 1px 0 rgb(255 255 255 / 0.15), 0 5px 8px rgb(0 0 0 / 0.5);
   --cm-key-edge: #141413;
-  --cm-well: linear-gradient(180deg, #161615 0%, #1f1f1d 100%);
+  /* Lighter than the paper with a fine edge: a dark hole in dark paper has no shape. */
+  --cm-well: linear-gradient(180deg, #1b1b1a 0%, #292927 100%);
   --cm-well-shadow:
-    inset 0 3px 6px rgb(0 0 0 / 0.6), inset 0 -1px 0 rgb(255 255 255 / 0.06),
+    inset 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 3px 6px rgb(0 0 0 / 0.45),
     0 1px 0 rgb(255 255 255 / 0.08);
   --cm-screen-shadow:
     inset 0 2px 6px rgb(0 0 0 / 0.7), 0 1px 0 rgb(255 255 255 / 0.08);
@@ -189,6 +190,49 @@ body {
   letter-spacing: 0;
 }
 
+/* Small text in a box stands on a plate: the lines of the paper would run through it. */
+.blume-table-scroll,
+main details.rounded-blume.border,
+[data-feedback-value] {
+  border-color: transparent;
+  background: var(--cm-plate);
+  box-shadow: var(--cm-plate-shadow);
+}
+
+.prose .blume-table-scroll {
+  --row: color-mix(in srgb, var(--cm-ink) 9%, transparent);
+  font-size: 0.9375rem;
+
+  & :is(th, td) {
+    padding: 0.8125rem 1rem;
+    border-color: var(--row);
+    vertical-align: baseline;
+  }
+
+  & th {
+    background: color-mix(in srgb, var(--cm-ink) 4%, transparent);
+    color: var(--cm-ink);
+    font-weight: 650;
+  }
+
+  & td {
+    color: color-mix(in srgb, var(--cm-ink) 82%, var(--cm-plate));
+  }
+
+  & tr {
+    border-color: var(--row);
+  }
+
+  /* The plate has the color of code in a text, so code needs its own here. */
+  & code {
+    background: color-mix(in srgb, var(--cm-ink) 7%, transparent);
+  }
+}
+
+[data-feedback-value]:hover {
+  background: color-mix(in srgb, var(--cm-ink) 6%, var(--cm-plate));
+}
+
 /* The menu on the left and the text start at the gutter of the header. */
 @media (min-width: 64rem) {
   [data-blume-doc-grid] > [data-blume-nav-drawer] {
@@ -210,18 +254,20 @@ body {
 
 /* The pins on every page: the question stands on paper, the answer lights up on the
    screen. First the place: a lit dot, as on the pressed key. */
+@media (min-width: 64rem) {
+  [data-blume-nav-drawer] nav a {
+    --dot: 0.625rem;
+    padding-inline-start: 1.625rem;
+  }
+
+  [data-blume-nav-drawer] nav a:is(:hover, [aria-current]) {
+    background: none;
+  }
+}
+
 [data-blume-nav-drawer] nav a,
 blume-toc a {
   position: relative;
-}
-
-[data-blume-nav-drawer] nav a {
-  --dot: 0.625rem;
-  padding-inline-start: 1.625rem;
-}
-
-[data-blume-nav-drawer] nav a:is(:hover, [aria-current]) {
-  background: none;
 }
 
 blume-toc ul {
@@ -234,7 +280,7 @@ details blume-toc ul {
   padding-inline-start: 1.25rem;
 }
 
-:is([data-blume-nav-drawer] nav, blume-toc) a::before {
+:is([data-blume-nav-drawer] nav, blume-toc) a:not(.menu a)::before {
   content: "";
   position: absolute;
   top: 50%;
@@ -246,12 +292,13 @@ details blume-toc ul {
 }
 
 @media (hover: hover) {
-  :is([data-blume-nav-drawer] nav, blume-toc) a:hover::before {
+  :is([data-blume-nav-drawer] nav, blume-toc) a:not(.menu a):hover::before {
     background: color-mix(in srgb, var(--cm-blue) 45%, transparent);
   }
 }
 
-:is([data-blume-nav-drawer] nav, blume-toc) a[aria-current]::before {
+:is([data-blume-nav-drawer] nav, blume-toc)
+  a[aria-current]:not(.menu a)::before {
   background: var(--cm-blue);
   box-shadow:
     0 0 0 3px rgb(59 108 246 / 0.22),
