@@ -43,7 +43,7 @@ Say what each tool is made for, and where it is better than Codemap. Check it in
 
 | What                                        | Text                                                                                            |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Headline                                    | Who calls this function? What breaks if I change it?                                            |
+| Headline                                    | What breaks if I change this function?                                                          |
 | Description of the site and the npm package | in [`blume.config.ts`](../../../apps/docs/blume.config.ts) and `package.json`, the same in both |
 | Experimental                                | "The API may change between minor releases, so pin your version." Only in the quickstart        |
 | Names                                       | Codemap in text, `codemap` for the command, `@stainless-code/codemap` for the package           |

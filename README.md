@@ -1,6 +1,6 @@
 # Codemap
 
-**Who calls this function? What breaks if I change it?** Codemap indexes your code and lists the functions, files and tests that a change can affect. For developers, and for coding agents such as Claude Code and Cursor.
+**What breaks if I change this function?** Codemap indexes your code and lists the functions, files and tests that a change can affect. For developers, and for coding agents such as Claude Code and Cursor.
 
 Today: TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads the imports. In other files, such as Python or SCSS, `codemap search` finds a text.
 

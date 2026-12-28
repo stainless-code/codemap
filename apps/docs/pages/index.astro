@@ -22,7 +22,7 @@ import Trace from "./_home/Trace.astro";
 const { config } = data;
 // The server sends /codemap to /codemap/. Every other address has no slash at the end.
 const homeUrl = `${config.site}${import.meta.env.BASE_URL.replace(/\/?$/, "/")}`;
-const headline = ["Who calls this function?", "What breaks if I change it?"];
+const headline = ["What breaks", "if I change this function?"];
 const title = "Codemap: who calls this function, and what breaks if I change it";
 const install = "npm i -g @stainless-code/codemap";
 const docs = contentHref("/start/introduction");
@@ -204,7 +204,7 @@ const docs = contentHref("/start/introduction");
     margin: 0;
     font-size: clamp(min(2.875rem, 13.5vw), min(5vw, 8.8svh), 5.75rem);
     font-weight: 800;
-    letter-spacing: -0.055em;
+    letter-spacing: -0.045em;
     line-height: 0.9;
     text-wrap: balance;
   }
