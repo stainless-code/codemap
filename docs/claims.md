@@ -64,7 +64,6 @@ A row is the proof, and below it the sentences as they stand in the text. `…` 
   - Every caller has an address
 - [`state-dir.test.ts`](../src/application/state-dir.test.ts) "DB name is 'index.db'"
   - The index is one file in your project.
-  - Codemap reads your code into one file on your computer.
   - Your first question reads the project into one SQLite file.
 - [`network.test.ts`](../src/network.test.ts) "only the download of a pinned version and the server on this machine use the network". By hand: turn off the network and ask
   - Codemap uploads no code and no usage data.
