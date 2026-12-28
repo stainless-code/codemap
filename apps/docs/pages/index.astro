@@ -132,15 +132,17 @@ const docs = contentHref("/start/introduction");
 
     <section>
       <h2>Ask it where you work</h2>
-      <ul class="plates places">
+      <ul class="places cm-plate">
         {
           places.map(({ title: place, text, href, command }) => (
-            <li class="cm-plate">
+            <li>
               <h3>
                 <a href={contentHref(href)}>{place}</a>
               </h3>
               <p>{text}</p>
-              <Copy text={command} well />
+              <div class="command">
+                <Copy text={command} well />
+              </div>
             </li>
           ))
         }
@@ -392,9 +394,31 @@ const docs = contentHref("/start/introduction");
     overflow-wrap: anywhere;
   }
 
-  .steps p,
-  .places p {
+  .steps p {
     margin-bottom: 0.75rem;
+  }
+
+  /* One command in each row, all in one column and on one line. */
+  .sheet .places {
+    padding: 0.375rem 1.625rem;
+  }
+
+  .places li {
+    display: grid;
+    grid-template-columns: 8.5rem minmax(0, 1fr) 35rem;
+    align-items: center;
+    gap: 0.5rem 1.5rem;
+    min-height: 5.75rem;
+    padding-block: 1.125rem;
+  }
+
+  .places li + li {
+    border-top: 1px solid var(--cm-rule);
+  }
+
+  .places h3 {
+    font-size: 1.25rem;
+    letter-spacing: -0.03em;
   }
 
   .sheet a {
@@ -478,6 +502,17 @@ const docs = contentHref("/start/introduction");
     filter: drop-shadow(0 22px 26px #000000);
   }
 
+  @media (max-width: 68rem) {
+    .places li {
+      grid-template-columns: 9.5rem minmax(0, 1fr);
+    }
+
+    .places .command {
+      grid-column: 1 / -1;
+      margin-top: 0.375rem;
+    }
+  }
+
   @media (max-width: 60rem) {
     .plates {
       grid-template-columns: 1fr;
@@ -491,8 +526,13 @@ const docs = contentHref("/start/introduction");
   @media (max-width: 47rem) {
     .two,
     dl,
-    .asks li {
+    .asks li,
+    .places li {
       grid-template-columns: 1fr;
+    }
+
+    .sheet .places {
+      padding-inline: 1.125rem;
     }
 
     .two p {
