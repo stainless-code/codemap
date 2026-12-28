@@ -12,6 +12,7 @@ import type {
 } from "oxc-parser";
 
 import type { ValueType } from "../value-type";
+import { stringText } from "./string-text";
 import { annotatedResult } from "./value-types";
 
 function qualifiedNameOf(
@@ -173,21 +174,6 @@ export function functionShapeColumns(
     is_generator: node?.generator ? 1 : 0,
     value_type: annotatedResult(node),
   };
-}
-
-export function stringText(node: Expression): string | undefined {
-  if (node.type === "Literal") {
-    return typeof node.value === "string" ? node.value : undefined;
-  }
-  if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
-    return node.quasis[0]?.value.cooked ?? undefined;
-  }
-  if (node.type !== "BinaryExpression" || node.operator !== "+") {
-    return undefined;
-  }
-  const left = stringText(node.left as Expression);
-  const right = left === undefined ? undefined : stringText(node.right);
-  return right === undefined ? undefined : `${left}${right}`;
 }
 
 export function extractLiteralValue(

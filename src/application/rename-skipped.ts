@@ -2,7 +2,7 @@ import type { Expression, MemberExpression } from "oxc-parser";
 
 import type { CodemapDatabase } from "../db";
 import { isOpenKey } from "../extractors/member-key";
-import { stringText } from "../extractors/type-stringify";
+import { stringText } from "../extractors/string-text";
 import type { ApplyInputRow, SkippedUseRow } from "./apply-engine";
 import type { RenameExports } from "./rename-exports";
 import { moduleObjectFiles, namespaceExportNames } from "./rename-modules";

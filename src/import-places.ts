@@ -1,9 +1,6 @@
 import { statSync } from "node:fs";
 import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 
-import { packageNameOfSpecifier } from "./own-packages";
-import type { OwnPackages } from "./own-packages";
-import type { SourceFinder } from "./own-source";
 import {
   importerKind,
   isCssFileSpecifier,
@@ -12,7 +9,10 @@ import {
   isPackageSpecifier,
   isStylesheet,
   withoutQuery,
-} from "./resolver";
+} from "./import-paths";
+import { packageNameOfSpecifier } from "./own-packages";
+import type { OwnPackages } from "./own-packages";
+import type { SourceFinder } from "./own-source";
 import { mappedTargets } from "./tsconfig";
 import type { TsconfigReader } from "./tsconfig";
 

@@ -190,11 +190,11 @@ function describeNotChecked({
     ),
     ...in_components.map(
       ({ name, first_import, files }) =>
-        `${name}: imported by ${files} files whose calls codemap doesn't read, first in ${first_import}`,
+        `${name}: imported by ${count(files, "file")} whose calls codemap doesn't read, first in ${first_import}`,
     ),
     ...imports_to_no_file.map(
       ({ name, first_import, files }) =>
-        `${name}: imported by ${files} files from a path that leads to no file, first in ${first_import}`,
+        `${name}: imported by ${count(files, "file")} from a path that leads to no file, first in ${first_import}`,
     ),
     ...(more > 0 ? [`and ${more} more`] : []),
   ].join("\n");

@@ -7,6 +7,16 @@ import type { ImportKind, ImportRow, DependencyRow } from "./db";
 import { DiskAnswers } from "./disk-answers";
 import { createDiskSpelling } from "./disk-spelling";
 import type { DiskSpelling } from "./disk-spelling";
+import {
+  EXTENSION_ALIAS,
+  importerKind,
+  isCssFileSpecifier,
+  isDependencyPath,
+  isPackageSpecifier,
+  isStylesheet,
+  withoutQuery,
+} from "./import-paths";
+import type { ImporterKind } from "./import-paths";
 import { createImportFolderFinder } from "./import-places";
 import { oxcResolver } from "./lazy-packages";
 import {
@@ -26,22 +36,7 @@ import { createTsconfigReader, mappedTargets } from "./tsconfig";
 import type { TsconfigReader } from "./tsconfig";
 
 let _projectRoot: string | null = null;
-type ImporterKind = "typescript" | "javascript" | "css";
 let runtimeResolver: ModuleResolver | null = null;
-
-const EXTENSION_ALIAS: Record<ImporterKind, Record<string, string[]>> = {
-  typescript: {
-    ".js": [".ts", ".tsx", ".js"],
-    ".mjs": [".mts", ".mjs"],
-    ".cjs": [".cts", ".cjs"],
-  },
-  javascript: {
-    ".js": [".js", ".ts", ".tsx"],
-    ".mjs": [".mjs", ".mts"],
-    ".cjs": [".cjs", ".cts"],
-  },
-  css: {},
-};
 
 /**
  * Those files run, so they stay the target, and a declaration only answers
@@ -59,48 +54,6 @@ const DECLARATION_OPTIONS = {
   mainFields: ["types", "typings"],
   modules: [],
 };
-
-export function isFirstChoice(
-  kind: ImporterKind,
-  place: string,
-  found: string | null,
-): boolean {
-  const extension = extname(place);
-  const [first] = EXTENSION_ALIAS[kind][extension] ?? [];
-  return first === undefined
-    ? found === place || found === `${place}.ts`
-    : found === place.slice(0, -extension.length) + first;
-}
-
-const JS_IMPORTER_EXTENSIONS = new Set([".js", ".jsx", ".mjs", ".cjs"]);
-
-export function isStylesheet(filePath: string): boolean {
-  return extname(filePath).toLowerCase() === ".css";
-}
-
-export function isCssFileSpecifier(source: string): boolean {
-  return /^(?:\.\.?\/|[^@/#~:][^:]*\.css(?:[?#]|$))/i.test(source);
-}
-
-export function isDependencyPath(path: string): boolean {
-  return /(?:^|\/)node_modules\//.test(path);
-}
-
-export function isPackageSpecifier(source: string): boolean {
-  return /^(?:@[^/]+\/)?[^./#@:][^/:]*(?:\/|$)/.test(source);
-}
-
-export function withoutQuery(specifier: string): string {
-  // `./icon.svg?raw` and `./worker?worker` use the file before the `?`.
-  return specifier.replace(/\?.*$/, "");
-}
-
-export function importerKind(absoluteFilePath: string): ImporterKind {
-  if (isStylesheet(absoluteFilePath)) return "css";
-  return JS_IMPORTER_EXTENSIONS.has(extname(absoluteFilePath).toLowerCase())
-    ? "javascript"
-    : "typescript";
-}
 
 export function configureResolver(
   projectRoot: string,

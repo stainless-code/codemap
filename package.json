@@ -1,6 +1,6 @@
 {
   "name": "@stainless-code/codemap",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Codemap indexes your code and answers who uses a function, what a change can affect and which tests to run. For developers and coding agents. Free, MIT.",
   "keywords": [
     "agents",

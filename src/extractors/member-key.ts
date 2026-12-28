@@ -1,6 +1,6 @@
 import type { Expression, MemberExpression, Span } from "oxc-parser";
 
-import { stringText } from "./type-stringify";
+import { stringText } from "./string-text";
 
 export interface MemberKey extends Span {
   name: string;

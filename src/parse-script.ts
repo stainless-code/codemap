@@ -3,7 +3,10 @@ import { createRequire } from "node:module";
 
 import type { ParseResult, ParserOptions, Severity } from "oxc-parser";
 
-import { computeParseTimeoutMs } from "./application/parse-timeout";
+import {
+  computeParseTimeoutMs,
+  ParseTimeoutError,
+} from "./application/parse-timeout";
 import { oxcParser } from "./lazy-packages";
 import { LIMITED_PROCESS } from "./limited-process";
 
@@ -42,13 +45,14 @@ export function parseScript(
   options: ParserOptions = {},
 ): ParseResult {
   const { parseSync } = oxcParser();
-  if (!mayBeTooDeep(text) || survivesTrial(file, text, options)) {
-    return parseSync(file, text, options);
-  }
+  const message = mayBeTooDeep(text)
+    ? whyTrialFails(file, text, options)
+    : undefined;
+  if (message === undefined) return parseSync(file, text, options);
   const { program, module, comments } = parseSync(file, "", options);
   const error = {
     severity: "Error" as Severity,
-    message: "nested too deeply to parse",
+    message,
     labels: [],
     helpMessage: null,
     codeframe: null,
@@ -56,16 +60,29 @@ export function parseScript(
   return { program, module, comments, errors: [error] };
 }
 
-function survivesTrial(...input: [string, string, ParserOptions]): boolean {
+function whyTrialFails(
+  ...input: [string, string, ParserOptions]
+): string | undefined {
   const { execPath = process.execPath, execArgv = [] } = LIMITED_PROCESS;
   const parser = createRequire(import.meta.url).resolve("oxc-parser");
-  const { status, stdout } = spawnSync(execPath, [...execArgv, "-e", TRIAL], {
-    input: JSON.stringify([parser, ...input]),
-    encoding: "utf8",
-    timeout: computeParseTimeoutMs(input[1].length),
-    windowsHide: true,
-  });
-  return status === 0 || !String(stdout).endsWith(TRIAL_STARTED);
+  const timeout = computeParseTimeoutMs(input[1].length);
+  const { status, stdout, error } = spawnSync(
+    execPath,
+    [...execArgv, "-e", TRIAL],
+    {
+      input: JSON.stringify([parser, ...input]),
+      encoding: "utf8",
+      timeout,
+      windowsHide: true,
+    },
+  );
+  if (status === 0) return undefined;
+  if (String(stdout).endsWith(TRIAL_STARTED)) {
+    return "nested too deeply to parse";
+  }
+  return (error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT"
+    ? new ParseTimeoutError(timeout).message
+    : undefined;
 }
 
 export function mayBeTooDeep(text: string): boolean {
