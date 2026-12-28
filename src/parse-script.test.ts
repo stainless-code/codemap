@@ -49,6 +49,18 @@ describe("parseScript", () => {
     }
   });
 
+  it("survives nesting when the computer is too busy to try it", () => {
+    const before = process.env["CODEMAP_PARSE_TIMEOUT_MS"];
+    process.env["CODEMAP_PARSE_TIMEOUT_MS"] = "1";
+    try {
+      const text = `x = ${"[".repeat(LEVELS)}${"]".repeat(LEVELS)};`;
+      expect(messagesOf("a.ts", text)).toEqual(["parse timed out after 1ms"]);
+    } finally {
+      if (before === undefined) delete process.env["CODEMAP_PARSE_TIMEOUT_MS"];
+      else process.env["CODEMAP_PARSE_TIMEOUT_MS"] = before;
+    }
+  });
+
   it("reads a file that only looks too deep", () => {
     const text = `export const a = "${"x".repeat(20_000)}";`;
     expect(mayBeTooDeep(text)).toBe(true);
