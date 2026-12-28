@@ -1,0 +1,83 @@
+---
+title: Rename a function in the whole project
+description: Rename a function, type or variable in every file. Look at the changes first, and see which uses you have to check by hand.
+sidebar:
+  label: Rename
+search:
+  boost: 2
+  keywords: ["rename", "refactor", "symbol", "move", "replace name"]
+related:
+  - /guides/who-uses-this
+  - /reference/apply
+---
+
+Try it first. This changes nothing:
+
+```bash
+codemap rename saveAsJSON saveJSON --dry-run
+```
+
+```text
+apply rename-preview --dry-run: would modify 4 files (6 rows).
+apply: 1 possible use not renamed — check by hand:
+  - packages/excalidraw/wysiwyg/textWysiwyg.test.tsx:965
+```
+
+This is [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`. Line 965 is `.spyOn(dataModule, "saveAsJSON")`. The name is in a string there, so you change it yourself.
+
+See every line before and after:
+
+```bash
+codemap query --recipe rename-preview --params old=saveAsJSON,new=saveJSON --format diff
+```
+
+Then write the changes. The output names the places again that it left alone. Change those yourself:
+
+```bash
+codemap rename saveAsJSON saveJSON --yes
+```
+
+At the end, list the tests to run:
+
+```bash
+codemap affected
+```
+
+## Several things with the same name
+
+**A plain rename takes them all.** In excalidraw, two files have a function `getRelevantAppStateProps`, and `codemap rename getRelevantAppStateProps getProps` changes both. Say in which file yours is defined:
+
+```bash
+codemap rename getRelevantAppStateProps getProps --define-in packages/excalidraw/components/canvases/StaticCanvas.tsx --dry-run
+```
+
+If the name has several definitions in that file, the rename stops and lists them. Choose one with `--define-line` and its line, or with `--kind` when only one has that kind.
+
+## What it changes
+
+The definition, imports, calls, types, JSX tags and re-exports, in all TypeScript and JavaScript files. A shorthand keeps its key: `{ size }` becomes `{ size: count }`.
+
+## What you check by hand
+
+**The places that the output lists.** Codemap found the name there and left it alone: in test mocks, `import()`, `require`, `declare module`, types in JSDoc, names behind two namespaces (`z.core.parse`) and a key of a whole module (``lib[`save`]`` or `lib[key]`), and in `.vue`, `.svelte`, `.astro` and `.mdx` files.
+
+**Other strings, comments and `obj[name]` on any other object.** Codemap doesn't look at them, so the output doesn't list them. Search for the old name afterwards:
+
+```bash
+codemap search saveAsJSON
+```
+
+## When it stops
+
+The rename changes nothing and tells you why:
+
+- **The new name is taken** in one of the places, or isn't a valid name.
+- **It is a method or another member of a class.** Codemap can't find every `obj.method()`. Your editor can do this one.
+
+To commit the result at once, use the longer form. It refuses files that have changes of yours:
+
+```bash
+codemap apply rename-preview --params old=saveAsJSON,new=saveJSON --yes --commit "refactor: rename saveAsJSON"
+```
+
+For edits that aren't a rename, see [Apply edits from rows](/reference/apply).

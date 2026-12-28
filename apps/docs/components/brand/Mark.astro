@@ -1,0 +1,51 @@
+---
+/** A logo of the family, drawn in the page, so that it follows the theme. */
+import {
+  answerPath,
+  bodyPath,
+  DIAL_PATH,
+  PANEL_PATH,
+} from "./drawings.ts";
+import type { Mark } from "./drawings.ts";
+import { TOOLS } from "./tools.ts";
+
+interface Props {
+  mark: Mark;
+  class?: string;
+}
+
+const { mark, class: className } = Astro.props;
+const color = TOOLS.find((tool) => tool.mark === mark)?.color;
+---
+
+<svg
+  aria-hidden="true"
+  class:list={["mark", className]}
+  fill="currentColor"
+  style={color && `--on-paper: ${color.light}; --in-dark: ${color.dark}`}
+  viewBox="4 4 40 40"
+>
+  {
+    mark === "stainless" ? (
+      <>
+        <path d={PANEL_PATH} fill-rule="evenodd" />
+        <path d={DIAL_PATH} />
+      </>
+    ) : (
+      <>
+        <path d={bodyPath(mark)} fill-rule="evenodd" />
+        <path class="answer" d={answerPath(mark)} />
+      </>
+    )
+  }
+</svg>
+
+<style>
+  .answer {
+    fill: var(--on-paper);
+  }
+
+  :global(:root[data-theme="dark"]) .answer {
+    fill: var(--in-dark);
+  }
+</style>

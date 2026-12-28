@@ -1,17 +1,18 @@
 ---
-title: GitHub Action
-description: One comment on each pull request with what it changes, and your gates as a check.
+title: Comment on every pull request with what it changes
+description: "A GitHub Action that writes one comment on each pull request: what changed, who uses it and which tests reach it. Setup in one file."
+sidebar:
+  label: Comment on pull requests
 search:
-  tags: ["guide", "ci", "action"]
+  boost: 2
+  keywords: ["github action", "workflow", "ci", "pr comment", "bot", "review"]
 related:
   - /guides/changes
   - /guides/gates
-  - /reference/formats
+  - /reference/github-action
 ---
 
-On a pull request, the Action writes one comment with the facts of [`codemap changes`](/guides/changes) and the result of [your gates](/guides/gates), if the project has any. With every push it updates that comment.
-
-## Minimal workflow
+Save this as `.github/workflows/codemap.yml`:
 
 ```yaml
 name: Codemap
@@ -24,227 +25,74 @@ jobs:
       contents: read
       pull-requests: write # for the comment
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # the base commit and the history up to it
+          fetch-depth: 0 # the Action compares with the base branch
       - uses: stainless-code/codemap@v0
 ```
 
-It needs Codemap 0.16 or later. On an event without a pull request it does nothing, unless you set `base`.
-
-- **`v0` moves with each release** of Codemap. Until 1.0, a release can change what the Action does; the changelog says so. To decide yourself when it changes, pin the commit of a release: `stainless-code/codemap@<full commit SHA>`.
-- **`fetch-depth: 2` is enough** and faster to download, as long as `actions/checkout` takes the commit it takes by default and you don't set `base`. Keep `0` when a gate uses the Git history, such as `churn-complexity`: with less history it counts too few commits.
-- **Only a gate can fail the check.** What `codemap changes` finds never does. The check also fails when Codemap can't run at all, for example when the checkout doesn't have the base commit.
-- **No gates yet?** Then the comment has only the facts.
+That is the whole setup. The next pull request that changes code gets a comment, and every push updates it.
 
 ## The comment
 
-- **One for each folder.** The Action finds its comment again by a hidden mark and updates it. When you run it for several folders, each one has its own comment with the folder in its first line. Runs with another `mode`, `recipe`, `params`, `baseline` or `command` have their own too.
-- **A failed gate comes first,** with its count, its limit and its `message` from your config. An import cycle shows its path. Everything else follows after it.
-- **No comment without a reason.** When a pull request changes only documentation, tests, comments or statements outside of any declaration, and no gate fails, the Action writes none. If there is one from an earlier push, it is updated.
-- **Several pushes at once** end with one comment, the one of the latest run.
-- **You can delete it.** The next run with something to say writes a new one.
-- **The report is always in the summary of the run**, also when the comment can't be written.
-
-The comment needs the permission `pull-requests: write`. Without it the check doesn't fail, and the log says what is missing. GitHub gives pull requests from forks a read-only token, so they get no comment, only the summary.
-
-Set `pr-comment: "false"` to turn the comment off.
-
-## Run gates on pull requests
-
-To start, `codemap gate --init --write` adds [two gates](/guides/gates#start-with-two-gates) to `.codemap/config.json`:
-
-- **New import cycles** (`circular-imports`, `error`): Which import cycles are new, or have a file that was in none before?
-- **New complex functions** (`functions-by-cognitive-complexity`, `warning`): Which functions have a cognitive complexity of 25 or more now and hadn't before?
-
-Commit this file, or one with [your own gates](/guides/gates).
-
-The gates, their limits, and the project recipes they use [come from the base branch](/guides/gates#limits-come-from-the-base-branch), so a pull request can't raise its own limit. A pull request that adds gates learns what they find, and they count after its merge.
-
-A gate with level `error` fails the check. Set `fail-on: warning` to fail on warnings as well. A gate with level `note` never fails it. A gate that can't run, such as one with a broken query, fails it whatever its level.
-
-Codemap itself runs no code of the pull request in the modes `pull-request`, `changes` and `gate`, also when it brings a [config that is code](/guides/config#a-config-that-is-code). The package manager that starts it can, through [its settings and `node_modules` in the checkout](/guides/gates#limits-come-from-the-base-branch), so give this workflow no secrets and no more permissions than it needs.
-
-Without the input `version`, the Action takes the CLI version from the checkout, so a pull request can choose an older one. Set `version: "0.16.0"` or later in the workflow: it wins over the project pin.
-
-By default, `actions/checkout` takes the commit in which GitHub merged the pull request into the base branch. The Action compares it with that base branch, so the comment has only the changes of the pull request, also when others have merged since. With another commit, for example `ref: ${{ github.event.pull_request.head.sha }}`, it compares with the base commit that GitHub names for the pull request. Set `base` to use another one or to run on another event, for example `base: origin/main` on a feature branch. The checkout must contain that commit and the history up to it.
-
-### Show gates in Code Scanning
-
-`mode: gate` runs only the gates and uploads what they find to Code Scanning, also when a gate fails:
-
-```yaml
-name: Codemap gates
-on:
-  pull_request:
-jobs:
-  gate:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      security-events: write # for Code Scanning
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: stainless-code/codemap@v0
-        with:
-          mode: gate
-```
-
-With `working-directory`, the paths in the file start at the root of the repository, where GitHub looks for them, and each folder has its own category, so one job can upload the findings of several folders.
-
-It writes no comment unless you set `pr-comment: "true"`. The SARIF has the count and the limit of each failed gate, and the gates that the pull request changes. Set `upload-sarif: "false"` when Code Scanning isn't available.
-
-### Annotations
-
-With `format: annotations`, GitHub shows each finding at its line in the pull request, without Code Scanning and without a permission:
-
-```yaml
-- uses: stainless-code/codemap@v0
-  with:
-    mode: recipe
-    recipe: deprecated-symbols
-    format: annotations
-```
-
-GitHub shows [at most 10 of each level per step](https://github.com/actions/toolkit/blob/main/docs/problem-matchers.md#limitations). The log and the file have all of them. With `command`, for example `gate --format annotations`, set the input `format: annotations` as well.
-
-## Keep the index between runs
-
-A runner starts without an index, so every run makes one of the whole project. Keep `.codemap/index.db` in the [cache of GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching) and Codemap only updates it. A run on `main` saves the index, and pull requests start from the newest one:
-
-```yaml
-name: Codemap
-on:
-  push:
-    branches: [main]
-  pull_request:
-jobs:
-  codemap:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/cache/restore@v4
-        with:
-          path: .codemap/index.db
-          key: codemap-${{ github.sha }}
-          restore-keys: codemap-
-      - if: github.event_name == 'pull_request'
-        uses: stainless-code/codemap@v0
-      - if: github.event_name == 'push'
-        run: npx --yes @stainless-code/codemap
-      - if: github.event_name == 'push'
-        uses: actions/cache/save@v4
-        with:
-          path: .codemap/index.db
-          key: codemap-${{ github.sha }}
-```
-
-`gate --base` on [cal.com](https://github.com/calcom/cal.com) (6,108 files), for a pull request with 13 changed files, measured on an Apple M2 Pro with Node 26:
-
-| Index                              | Time | Peak memory |
-| ---------------------------------- | ---: | ----------: |
-| None, the runner starts from empty | 13 s |      1.2 GB |
-| Of `main`, from the cache          |  5 s |      0.6 GB |
-
-A GitHub runner takes longer for both, and it has to download the cache: here 332 MB, about 50 MB compressed.
-
-- The answers are the same with an old cache or none. Codemap compares the content of every file with it, and makes it from nothing when the settings or the stored format differ.
-- Install packages in both runs or in neither, because the index says where imports lead.
-- If `state-dir` or `databasePath` is set, use that path instead. With `working-directory`, put it in front.
-- Leave `<state-dir>/audit-cache/` out (default `.codemap/audit-cache/`). It holds a copy of the files and the index for each base commit.
-
-## Length of the comment
-
-GitHub refuses a comment with more than 65,536 characters. Every Markdown report of Codemap stays below that, so it fits in a job summary too. Codemap leaves out rows, never a result: each gate or group of findings shows its count and gets the same room for its rows, at most 50 of them. Below its rows it says what is missing:
+This is the comment for a real change in [excalidraw](https://github.com/excalidraw/excalidraw), commit `a97628b`, a little shortened and without its formatting:
 
 ```text
-- … and 342 more: `codemap gate --json` with the same options lists all
+Changes since 49a005be
+2 files: 1 compared, 1 in tests, 0 not compared.
+
+Declarations
+1 changed.
+
+- convertElementTypes  function
+  packages/excalidraw/components/ConvertElementTypePopup.tsx:425: changed;
+  used in 2 files, 1 unchanged: packages/excalidraw/components/App.tsx:5228, …
+  lines 225 → 232 (98.4%), cognitive complexity 83 (99.6%);
+  used in 2 test files:
+  packages/excalidraw/tests/convertElementType.test.tsx +1
+
+Unknown
+- Uses of package exports outside this repository
+- Coverage wasn't measured
 ```
 
-`codemap changes` shows more than 50 declarations when you ask for them with `--limit` and they fit.
+One function changed. `App.tsx` uses it and isn't part of the pull request, so a reviewer may want to look there. 98.4% of the functions outside of tests have fewer lines. [What a branch changes](/guides/changes) explains the rest, and prints the same facts on your machine.
 
-With so many gates that not even their names and counts fit, the comment has only the status and the command.
+The comment lists facts, and these never fail the check. For that, [add a gate](/guides/gates): a failed one then stands at the top of the same comment, with its count, its limit and your message.
 
-## Modes
+## When there is no comment
 
-| `mode`         | What it does                                                                                       |
-| -------------- | -------------------------------------------------------------------------------------------------- |
-| `pull-request` | The default: `codemap changes` and `codemap gate`, as one comment                                    |
-| `changes`      | Only `codemap changes`, also when the project has gates                                            |
-| `gate`         | Only `codemap gate`, as SARIF for Code Scanning                                                    |
-| `recipe`       | `codemap query --recipe <id>`: set `recipe`, and `params` if it has any                             |
-| `command`      | Any command: set `command`. It is split at spaces and never goes through a shell                    |
+- **Nothing to say.** The pull request changes only documentation, tests or comments, and no gate fails. The one that adds the workflow is such a case.
+- **The pull request comes from a fork.** GitHub lets its workflow read, but not write. The report is in the summary of the run instead.
+- **The permission is missing.** `pull-requests: write` has to be in the workflow. Without it the log says so, and the check still passes.
 
-Only `pull-request` writes a comment by itself. The others do with `pr-comment: "true"`. For `recipe` and `command` it needs `format: sarif`, or the JSON of `codemap changes` or `codemap gate`.
+## What to change
 
-## Inputs
+| You want to | Do this |
+| --- | --- |
+| Decide yourself when the Action changes | Replace `v0`, which moves with each release, with the full commit SHA of one release |
+| Always run the same Codemap | Set `version: "0.16.0"` |
+| Check one folder of a monorepo | Set `working-directory: apps/web`. For more folders, [repeat the step](/reference/github-action#several-folders) |
+| Download less history | `fetch-depth: 2` is enough, unless you set `ref` or `base`, or a gate reads the Git history |
+| Have no comment, only the summary | Set `pr-comment: "false"` |
+| See findings at their lines in the diff | Use [Code Scanning or annotations](/reference/github-action#findings-at-their-lines) |
+| Take pull requests from people you don't know | Read [what they can bring with them](/reference/gates#pull-requests-you-dont-trust) |
+| Index a large project faster | [Keep the index between runs](/reference/github-action#keep-the-index-between-runs) |
 
-| Input               | Notes                                                                  |
-| ------------------- | ---------------------------------------------------------------------- |
-| `working-directory` | Monorepo subdirectory                                                  |
-| `package-manager`   | Override autodetect (`npm` / `pnpm` / `yarn` / `bun`, …)               |
-| `version`           | Pin CLI; wins over the project pin. Empty → project pin, installed copy, `package.json` version, or `@latest` |
-| `mode` / `recipe`   | See Modes                                                              |
-| `params`            | Multiline `key=value` for parametrised recipes (`mode: recipe`); lines starting with `#` are skipped |
-| `baseline`          | Saved baseline name → `query --baseline` (`mode: recipe`)              |
-| `base`              | Git ref to compare with, for `pull-request`, `changes` and `gate`. Empty → [the base of the pull request](#run-gates-on-pull-requests) |
-| `format`            | For `recipe`: `sarif` (default), `json`, `annotations` (see [Annotations](#annotations)), … `gate` takes only `sarif` |
-| `output-path`       | Where the report goes, absolute or from the working directory. Empty → `codemap.sarif`, and a temporary file for the Markdown of `pull-request` and `changes` |
-| `upload-sarif`      | Default `true`, for `gate`, `recipe` and `command`. Needs Advanced Security on private repos |
-| `pr-comment`        | Keeps one comment up to date. Empty → `true` for `pull-request`, `false` for the others |
-| `fail-on`           | With gates: `any` (default, same as `error`), `error` or `warning`. Other modes accept `any` or `never` |
-| `changed-since`     | Recipe mode only: filter rows to files changed since a ref. In other modes the Action warns that the input has no effect there |
-| `group-by`          | `owner` / `directory` / `package`                                      |
-| `state-dir`         | Override `.codemap/` (also where `.codemap/version` is read)           |
-| `token`             | SARIF upload + PR comment; empty → `github.token`                      |
-| `command`           | Raw CLI args, whitespace-split (overrides mode / recipe / …)           |
-
-The Action resolves the CLI version in this order: `version` input, the project pin at `<state-dir>/version` (default `<working-directory>/.codemap/version`), an installed `@stainless-code/codemap`, a declared version in `package.json`, then `@latest`. The step log line says which source won and why (`installed in node_modules`, `declared (Yarn PnP)`, and so on). A malformed pin fails the step with the file name and value; it never falls back to another version.
-
-Pin lookup uses the Action's `working-directory` and `state-dir` input only. If `command` passes `--root <dir>` (or `--state-dir`) for another folder, that folder's pin is ignored: the Action resolves the version from its own working directory and the guard below stops the started codemap from reading the other folder's pin.
-
-The Action sets `CODEMAP_PIN_RESOLVED=1` on both codemap steps for every source (version input, project pin, installed copy, declared dependency, or `@latest`). The started codemap does not re-read `.codemap/version`, download the standalone archive again, or switch back to the pin. A `version` input that differs from the pin wins. Outside the Action, `npx @stainless-code/codemap@1.2.3` in a pinned project still follows the pin, and `codemap agents install --mcp` does not freeze the pin into the MCP entry.
-
-With no `version` and no pin, an installed `@stainless-code/codemap` runs. If it is only declared in `package.json`, that version runs when it is a full `x.y.z` (pre-releases included), optionally with `^` or `~`. Anything else (`workspace:`, `file:`, git, URLs, `1.x`, `>=1.2.0`, tags such as `next`) runs `@latest`.
-
-## Outputs
-
-| Output           | Notes                                              |
-| ---------------- | -------------------------------------------------- |
-| `agent`          | Resolved package manager                           |
-| `exec`           | Shell-ready invoke string                          |
-| `install_method` | `project-installed` / `dlx-pinned` (version input, project pin, or package.json) / `dlx-latest` |
-| `output-file`    | Absolute path of the report                        |
-
-Recipe example:
+The settings go below `with:`:
 
 ```yaml
 - uses: stainless-code/codemap@v0
   with:
-    mode: recipe
-    recipe: deprecated-symbols
-    format: sarif
-    params: |
-      # optional key=value lines
-```
-
-Comment for two folders of a monorepo:
-
-```yaml
-- uses: stainless-code/codemap@v0
-  with:
+    version: "0.16.0"
     working-directory: apps/web
-- if: "!cancelled()" # also when a gate fails in the folder above
-  uses: stainless-code/codemap@v0
-  with:
-    working-directory: packages/api
 ```
 
-List recipe ids locally with `codemap recipes --json`. Baselines: [Saved baselines](/guides/baselines). Formats: [Formats](/reference/formats).
+All of them are in [GitHub Action settings](/reference/github-action).
+
+In another CI, this prints the same text, and you post it yourself:
+
+```bash
+codemap changes --base origin/main --json > /tmp/changes.json
+codemap pr-comment /tmp/changes.json
+```

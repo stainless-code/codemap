@@ -1,93 +1,61 @@
 ---
-title: Coverage & churn
-description: Load coverage and churn into the index so risk recipes have measured numbers.
+title: Find complex code that no test reaches
+description: Load a coverage report and list the functions that are complex and barely tested. Then see which files are complex and change often.
+sidebar:
+  label: Risky code
 search:
-  tags: ["guide", "coverage", "churn"]
+  boost: 2
+  keywords: ["coverage", "churn", "complexity", "hotspots", "istanbul", "lcov", "untested", "crap score", "technical debt"]
 related:
-  - /recipes
-  - /guides/baselines
-  - /guides/config
+  - /guides/tests-to-run
+  - /guides/gates
 ---
 
-Whether code is called is one kind of evidence, whether the tests ran it another. Load coverage, then use the [Coverage & churn recipes](/recipes#coverage--churn).
-
-## Ingest coverage
+Run your tests with coverage, then load the report. It goes into the index, so the first `codemap` builds that:
 
 ```bash
-codemap ingest-coverage coverage/coverage-final.json   # Istanbul
-codemap ingest-coverage lcov.info                      # LCOV
-codemap ingest-coverage ./coverage/tmp --runtime       # V8 directory
-codemap ingest-coverage ./coverage --json
+npx vitest run --coverage --coverage.reporter=json
+codemap
+codemap ingest-coverage coverage/coverage-final.json
+codemap query --recipe symbols-by-crap-score
 ```
 
-Auto-detects Istanbul `.json` / LCOV `.info`; pass `--runtime` for V8 dirs. MCP: `ingest_coverage` (`path`, optional `runtime`). Paths inside a report are matched as project-relative, repository-relative (when the project is a folder in its repository), or absolute inside the project. Files that are not in the index count as `unmatched_files`; when nothing in a report belongs to the project, the result says so and no coverage is ingested. Run `codemap` once first to build the index — without one, ingest refuses and names this.
+Any tool that writes Istanbul JSON or LCOV will do. In [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`, the list starts like this, shortened to four columns:
 
-## Churn from Git
+| `name` | `complexity` | `coverage_pct` | `crap_score` |
+| --- | --: | --: | --: |
+| `getBindingSideMidPoint` | 39 | 0.3 | 1544.43 |
+| `handleDelayedBindModeChange` | 37 | 0.9 | 1370.29 |
+| `bindingStrategyForNewSimpleArrowEndpointDragging` | 33 | 0.6 | 1102.55 |
 
-Git history fills `file_churn` on each index by default. Git counts commits by default, not lines, because for lines it compares every version of every file. To see in `churn-complexity` how many lines the commits of a file added and removed, turn it on:
+- **`complexity`** counts the ways through a function: each `if`, loop and `case` adds one.
+- **`coverage_pct`** is the part of its statements that the tests ran.
+- **`crap_score`** puts both into one number: complexity² × (1 − coverage)³ + complexity. A fully tested function scores its complexity. The list shows scores from 30 up.
 
-```json
-{ "churn": { "lines": true } }
-```
+A high score isn't a mistake. It says where a change is hard to check. What you do about it is up to you.
 
-`codemap --with-churn-lines` does the same until `churn.lines` changes in the config. Either way Codemap reads only the Git history again, not your files. Without it `lines_added` and `lines_removed` are `null` (not measured), and an answer that has them says so.
-
-In a partial clone, Codemap doesn't download the history: with `--filter=blob:none` commit counts and dates are complete and the lines stay `null`, also with `churn.lines`, and with `--filter=tree:0` there is no churn. To measure everything, complete the clone and index again (if its remote was removed, add it back first):
+For a limit of your own, for example at least 10 ways through and at most half of it tested:
 
 ```bash
-git config --unset remote.origin.partialclonefilter
-git fetch --refetch
-codemap --full
+codemap query --recipe symbols-by-crap-score --params min_crap=0,min_complexity=10,max_coverage=50
 ```
 
-## Churn without Git
+`files-by-coverage` lists whole files, and `exports-by-coverage` only what other files can use.
 
-A project without Git, or a clone without the full history, loads its history from a JSON file. Name the file in the config, relative to the project root:
+## Complex and often changed
 
-```json
-{ "churn": { "file": "churn.json" } }
-```
-
-The file is an array with one object per project file:
-
-```json
-[
-  {
-    "file_path": "src/api/client.ts",
-    "commit_count": 12,
-    "weighted_commits": 7.5,
-    "lines_added": 340,
-    "lines_removed": 120,
-    "last_commit_at": "2026-06-01T00:00:00Z",
-    "churn_trend": "stable"
-  }
-]
-```
-
-Only `file_path` is required, but `churn-complexity` ranks by `weighted_commits`, which is 0 without a value. `churn_trend` is `accelerating`, `stable` or `cooling`. Without `lines_added` and `lines_removed` the lines are `null` (not measured); `churn.lines` is only for Git.
-
-- **The file replaces Git's history.** A project file that it doesn't name has no churn, also in a Git repository.
-- **Keep the file.** Codemap reads it again when it or the index changes, so a new version counts with the next question, and a row counts as soon as its file is in the index.
-- **When the file is missing or not valid,** Codemap says why on stderr. The next full index then reads Git's history if there is any.
-
-To write the file from a full clone of the same project:
+This needs no coverage report, only the Git history:
 
 ```bash
-codemap query --json "SELECT file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend FROM file_churn" > churn.json
+codemap query --recipe churn-complexity
 ```
 
-## Recipes that unlock
+For each file, it multiplies the `complexity` of its most complex function with `weighted_commits`. That is the number of commits, but older ones count less: after 90 days half, after 180 a quarter. In excalidraw, `packages/excalidraw/components/App.tsx` comes first. Its 320 commits count as about 55, times 97. The older they get, the less they count. Add `--params by_symbol=true` for functions instead of files.
 
-| After ingest                         | Recipe ids                                                                 |
-| ------------------------------------ | -------------------------------------------------------------------------- |
-| Coverage | `exports-by-coverage`, `files-by-coverage`, `symbols-by-crap-score` |
-| Coverage (one column) | `exported-functions-without-callers`, `fan-in` |
-| Churn (Git or `churn.file`)          | `churn-complexity`                                                |
-
-Empty `file_churn` → check `context` / `churn_hint`. Full catalog: [Recipes](/recipes).
+Is your history somewhere else, or does your clone have only a part of it? [Git history in the settings](/reference/config#git-history).
 
 ## Not measured is not 0%
 
-`coverage_pct` is `null` when coverage was not measured, and 0 only when the tests ran and never reached the code. `symbols-by-crap-score` needs coverage. Without it the list is empty, a message says so, and `--summary` prints `not measured` (`null` in JSON). With it, functions that the report doesn't contain are left out.
+`coverage_pct` is empty (`null`) when nothing was measured. It is 0 only when the tests ran and never reached the code. Without a report, the first list is empty and says why. Functions that the report doesn't name are left out.
 
-For complex code that is barely tested: `codemap query --recipe symbols-by-crap-score --params min_crap=0,min_complexity=10,max_coverage=50`.
+Coverage belongs to the moment when you loaded it. After you change code or tests, run the tests and load the report again.

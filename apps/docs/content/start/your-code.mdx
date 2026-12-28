@@ -1,0 +1,43 @@
+---
+title: Does my code leave my machine?
+description: No. Codemap keeps its index in your project and uploads no code and no usage data. Here is the full list of what does use the network.
+sidebar:
+  label: Your code and the network
+search:
+  boost: 2
+  keywords: ["privacy", "telemetry", "offline", "security", "network", "cost", "licence"]
+---
+
+Codemap uploads no code and no usage data. There is no account and no Codemap server on the internet. The index is one file in your project, `.codemap/index.db`.
+
+You can check it. Turn off your network and ask something:
+
+```bash
+codemap impact yourFunction --direction up --depth 1
+```
+
+## What is in the index
+
+Names, places and short parts of your code, such as signatures, imports and doc comments. It holds no whole files. `codemap search` reads your files at the moment you ask.
+
+Codemap writes a `.gitignore` into `.codemap`, so the index doesn't get into your commits. Outside of the project it keeps only [its own program](/reference/install#outside-of-the-project), nothing of your code.
+
+## What does use the network
+
+| When | What happens |
+| --- | --- |
+| You install or update Codemap | npm, Homebrew or the script downloads it |
+| Your project [pins a version](/reference/install#pin-a-version) that you don't have | Codemap downloads that version from GitHub, once |
+| Your clone is partial (`git clone --filter`) | Git gets the file contents that are missing, from your own remote |
+| You use the [GitHub Action](/guides/github-action) | It runs on GitHub, downloads Node and Codemap, and writes a comment on the pull request. With gates it can also upload findings to GitHub Code Scanning. You can turn both off |
+| You start `codemap serve` | It answers only your own machine, unless you give it another `--host`. Then it asks for a token |
+
+That is the whole list.
+
+## What your coding agent sends
+
+If an agent asks Codemap, it gets the answer: names, places and sometimes lines of code. The agent usually sends that to the company that runs its model, as it does with every file it reads. Codemap has no part in this. The settings of your agent decide.
+
+## Cost and licence
+
+Codemap is free, also at work and in closed projects. The code is [on GitHub](https://github.com/stainless-code/codemap) under the MIT licence.

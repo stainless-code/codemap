@@ -20,4 +20,4 @@ Read both before you decide; neither is repeated here:
 
 - [`architecture-priming`](../../rules/architecture-priming.md) — STOP signals for structurally significant changes.
 - [`improve-codebase-architecture`](../improve-codebase-architecture/SKILL.md) · [`docs/architecture.md`](../../../docs/architecture.md)
-- [`docs-voice`](../docs-voice/SKILL.md) — public docs tone + peer framing (Canonical patterns).
+- [`docs-voice`](../docs-voice/SKILL.md) — how to write the public docs.

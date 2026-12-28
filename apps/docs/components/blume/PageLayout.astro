@@ -45,11 +45,9 @@ import {
   SWAP_STYLESHEET_INIT_SCRIPT,
   THEME_INIT_SCRIPT,
 } from "blume/components/layout/head-scripts.ts";
+import Footer from "./Footer.astro";
 import Header from "./Header.astro";
-import { currentTabForRoute } from "blume/components/layout/nav-utils.ts";
-import NavTabMenu from "blume/components/layout/NavTabMenu.astro";
-import DrawerSwitchers from "blume/components/layout/DrawerSwitchers.astro";
-import SiteFooter from "blume/components/layout/SiteFooter.astro";
+import MobileMenu from "./MobileMenu.astro";
 import SiteMetatags from "blume/components/layout/SiteMetatags.astro";
 import WebMcp from "blume/components/layout/WebMcp.astro";
 
@@ -72,6 +70,8 @@ interface Props {
   ogImage?: string | null;
   ogImageAlt?: string;
   ogImageSize?: { height: number; width: number };
+  /** The title of a shared link, when it isn't the one for search results. */
+  ogTitle?: string;
   canonical?: string | null;
   structuredDataEnabled?: boolean;
   lastModified?: string | Date | null;
@@ -104,6 +104,7 @@ const {
   ogImage,
   ogImageAlt,
   ogImageSize,
+  ogTitle,
   canonical,
   structuredDataEnabled,
   lastModified,
@@ -133,8 +134,6 @@ const description = page?.description ?? site.description;
 const route =
   page?.route ??
   stripBase(import.meta.env.BASE_URL ?? "/", Astro.url.pathname);
-const activeTab = currentTabForRoute(navigation.tabs, route, navigation.root);
-
 const markdownMirror = route === "/" ? withMountedBase("/index.md") : null;
 
 const ogSlug = route === "/" ? "index" : route.slice(1);
@@ -226,7 +225,7 @@ const localeRedirect = localeTargets
     {description && <meta content={description} name="description" />}
     <meta content="website" property="og:type" />
     <meta content={site.title} property="og:site_name" />
-    <meta content={pageTitle} property="og:title" />
+    <meta content={ogTitle ?? pageTitle} property="og:title" />
     {description && <meta content={description} property="og:description" />}
     {resolvedCanonical && <meta content={resolvedCanonical} property="og:url" />}
     {
@@ -268,7 +267,7 @@ const localeRedirect = localeTargets
       )
     }
     <meta content={twitterCard} name="twitter:card" />
-    <meta content={pageTitle} name="twitter:title" />
+    <meta content={ogTitle ?? pageTitle} name="twitter:title" />
     {description && <meta content={description} name="twitter:description" />}
     {xSite && <meta content={xSite} name="twitter:site" />}
     {xCreator && <meta content={xCreator} name="twitter:creator" />}
@@ -317,18 +316,7 @@ const localeRedirect = localeTargets
       transparent={transparentHeader}
     />
     <main id="blume-content"><slot /></main>
-    {
-      Astro.slots.has("footer") ? (
-        <slot name="footer" />
-      ) : (
-        <SiteFooter
-          footer={data.config.footer}
-          locale={locale}
-          navigation={navigation}
-          ui={strings}
-        />
-      )
-    }
+    <Footer />
     <WebMcp />
     {
       consent?.kind === "native" && (
@@ -347,38 +335,8 @@ const localeRedirect = localeTargets
             data-blume-nav-drawer
             id="blume-nav-drawer"
           >
-            <DrawerSwitchers
-              localeSwitch={localeSwitch}
-              route={route}
-              selectors={navigation.selectors}
-              switcherStrings={strings.languageSwitcher}
-            />
             <nav aria-label={navStrings.sections}>
-              <ul class="m-0 list-none p-0">
-                {navigation.tabs.map((tab) => (
-                  <li>
-                    {tab.items && tab.items.length > 0 ? (
-                      <NavTabMenu
-                        active={tab === activeTab}
-                        route={route}
-                        tab={tab}
-                        variant="drawer"
-                      />
-                    ) : (
-                      <a
-                        aria-current={tab === activeTab ? "page" : undefined}
-                        class="flex items-center gap-2 rounded-[0.65rem] px-2.5 py-1.5 font-medium text-muted-foreground text-sm transition-colors hover:bg-muted hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:text-foreground"
-                        href={withMountedBase(tab.href ?? tab.path)}
-                      >
-                        {tab.icon && (
-                          <Icon class="shrink-0" name={tab.icon} size={14} />
-                        )}
-                        <span class="flex-1 truncate">{tab.label}</span>
-                      </a>
-                    )}
-                  </li>
-                ))}
-              </ul>
+              <MobileMenu currentRoute={route} />
             </nav>
           </aside>
           <button

@@ -1,0 +1,821 @@
+---
+/**
+ * The block of pins: every function of Codemap is a pin, and five keys ask Codemap about
+ * it. It lies on the table below the headline, and turns to face you while you scroll.
+ * All five answers are in the HTML. Without scripts, without WebGL, or when the data
+ * doesn't arrive, a picture stays and the answers are a list below it. `data-live` is on
+ * the section while it can answer, `data-ready` once the pins are there.
+ */
+import { contentHref } from "blume/components/content/base-href.ts";
+import { withBase } from "blume/components/islands/base-path.ts";
+
+import {
+  callersCommand,
+  describeAnswer,
+  describePlace,
+  number,
+  shortAnswer,
+} from "./callers.ts";
+import { commandHtml } from "./command.ts";
+import { data, opening, start, wall } from "./opening.ts";
+import { PICTURES } from "./pictures.ts";
+import { questions } from "./questions.ts";
+import dataUrl from "./wall-data.json?url";
+
+const { tests, changes, unused, error } = data.answers;
+const first = describeAnswer(wall, start, opening);
+const short = shortAnswer(opening);
+
+const answers = [
+  {
+    dots: undefined,
+    key: "uses",
+    ...questions.uses,
+    command: callersCommand(wall, start, opening.callers.size),
+    ...first,
+    short: short.text,
+  },
+  {
+    key: "tests",
+    ...questions.tests,
+    number: tests.files,
+    text: [
+      `of ${number(tests.of)} test files reach `,
+      "search-engine.ts",
+      " through their imports.",
+    ],
+    dots: "The lit pins are the functions in them.",
+    short: `of ${number(tests.of)} test files reach search-engine.ts.`,
+  },
+  {
+    key: "changes",
+    ...questions.changes,
+    number: changes.changed,
+    text: [
+      `declarations changed since version 0.16, ${changes.added} are new and ${changes.removed} are gone.`,
+    ],
+    dots: "White pins changed, blue pins are new. Types and constants have no pin.",
+    short: "declarations changed since version 0.16.",
+  },
+  {
+    key: "unused",
+    ...questions.unused,
+    number: unused.exports,
+    text: ["exports in ", "src/", " with no import found."],
+    dots: "The lit pins are the functions among them, the others are types and values.",
+    short: "exports with no import found.",
+  },
+  {
+    dots: undefined,
+    key: "error",
+    ...questions.error,
+    number: error.dots.length,
+    text: ["function throws it: ", error.name, `, in line ${error.line}.`],
+    short: `function throws it, in line ${error.line}.`,
+  },
+];
+/**
+ * Until the pins are there, a picture lies in the same place: the block before the first
+ * answer, or with it where nothing moves. `loading="lazy"`: the hidden ones don't load.
+ */
+const pictures = ["rest", "answer"].flatMap((state) =>
+  ["light", "dark"].map((theme) => ({ state, theme })),
+);
+const { wide, phone } = PICTURES;
+const places = `--wide-left: ${wide.left}; --wide-top: ${wide.top}; --wide-width: ${wide.width}; --phone-left: ${phone.left}; --phone-top: ${phone.top}; --phone-width: ${phone.width}`;
+const picture = (name: string) => withBase(`/pins/${name}.avif`);
+---
+
+<section
+  aria-label="Codemap’s own code"
+  class="pins"
+  data-pins
+  data-src={dataUrl}
+  data-start={start}
+>
+  <script data-astro-rerun is:inline>
+    document.querySelector("[data-pins]").dataset.live = "";
+  </script>
+  <div class="view" data-view>
+    <div class="stage" style={places}>
+      {
+        pictures.map(({ state, theme }) => (
+          <picture class:list={[`is-${state}`, theme]}>
+            <source
+              media="(max-width:750px)"
+              srcset={picture(`phone-${state}-${theme}`)}
+            />
+            <img
+              alt={`A block of steel pins, one for each function and class of Codemap. The callers of ${first.text[1]} stand up in blue.`}
+              height={wide.height * wide.unit}
+              loading="lazy"
+              src={picture(`wide-${state}-${theme}`)}
+              srcset={`${picture(`wide-${state}-${theme}`)}, ${picture(`wide-${state}-${theme}-2x`)} 1.5x`}
+              width={wide.width * wide.unit}
+            />
+          </picture>
+        ))
+      }
+      <canvas
+        aria-label={`${number(wall.count)} steel pins, one for each function and class of Codemap. The pins in the answer stand up.`}
+        role="img"></canvas>
+      <p aria-hidden="true" class="flag" data-flag hidden></p>
+      <p aria-hidden="true" class="tip" data-tip hidden></p>
+    </div>
+
+    <div class="table">
+      <slot />
+    </div>
+
+    <form class="say">
+      <label data-change>
+        You change
+        <input
+          autocapitalize="off"
+          autocomplete="off"
+          enterkeyhint="search"
+          list="function-names"
+          name="name"
+          spellcheck="false"
+          value={first.text[1]}
+        />
+      </label>
+      <p data-asked hidden></p>
+      <p class="place" data-place>{describePlace(wall, data, start)}</p>
+      <div class="sum">
+        <b data-say-number>{number(short.number)}</b>
+        <p data-say-text>{short.text}</p>
+      </div>
+    </form>
+
+    <div class="bench">
+      <div class="read">
+        <div class="answers">
+          {
+            answers.map(({ key, label, href, command, number: value, text, dots, short: brief }, i) => (
+              <div
+                class="answer"
+                data-active={i === 0 ? "" : undefined}
+                data-answer={key}
+                data-short={brief}
+              >
+                <h2 data-question>{label}</h2>
+                <p class="number" data-number>
+                  {number(value)}
+                </p>
+                <div>
+                  <p class="text" data-text>
+                    {text[0]}
+                    {text[1] && <b>{text[1]}</b>}
+                    {text[2]}
+                    {dots && <span class="dots">{` ${dots}`}</span>}
+                  </p>
+                  <p class="ask">
+                    <code data-command set:html={commandHtml(command)} />
+                    <a href={contentHref(href)}>
+                      Guide<span class="sr-only">: {label}</span>
+                    </a>
+                  </p>
+                </div>
+              </div>
+            ))
+          }
+        </div>
+        <form>
+          <label>
+            You change
+            <input
+              autocapitalize="off"
+              autocomplete="off"
+              enterkeyhint="search"
+              list="function-names"
+              name="name"
+              spellcheck="false"
+              value={first.text[1]}
+            />
+          </label>
+          <button class="cm-key" type="submit">Ask</button>
+          <datalist id="function-names"></datalist>
+        </form>
+        <p class="sr-only" data-status role="status"></p>
+      </div>
+      <div
+        aria-label="Questions"
+        class="keys"
+        role="group"
+      >
+        {
+          answers.map(({ key, label }, i) => (
+            <button
+              aria-pressed={i === 0 ? "true" : "false"}
+              class="cm-key"
+              data-key={key}
+              type="button"
+            >
+              <i class="light" />
+              {label}
+            </button>
+          ))
+        }
+      </div>
+      <p class="source">
+        {`This is Codemap’s own code, version ${data.codemap}. Each pin is one of its ${number(wall.count)} functions and classes.`}
+        <span class="dots">{" Press one to ask about it."}</span>
+      </p>
+    </div>
+  </div>
+</section>
+
+<style>
+  .pins {
+    --table: 1;
+    --facing: 0;
+    --edge: max(var(--gutter), (100vw - 85rem) / 2);
+    position: relative;
+    margin-top: -4rem;
+  }
+
+  .stage {
+    container-type: size;
+    overflow: clip;
+  }
+
+  canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* The camera of `block.ts` as lengths: the unit, and the middle of the block. */
+  img {
+    --unit: min(100cqh, 62.5cqw);
+    position: absolute;
+    top: calc(44.5cqh + var(--wide-top) * var(--unit));
+    left: calc(66.5cqw + var(--wide-left) * var(--unit));
+    width: calc(var(--wide-width) * var(--unit));
+    max-width: none;
+    height: auto;
+  }
+
+  @media (max-width: 750px) {
+    img {
+      --unit: 100cqh;
+      top: calc(50cqh + var(--phone-top) * var(--unit));
+      left: calc(62cqw + var(--phone-left) * var(--unit));
+      width: calc(var(--phone-width) * var(--unit));
+    }
+  }
+
+  canvas {
+    cursor: pointer;
+    opacity: 0;
+    touch-action: pan-y;
+  }
+
+  picture {
+    pointer-events: none;
+  }
+
+  :global(:root:not([data-theme="dark"])) .dark,
+  :global(:root[data-theme="dark"]) .light:is(picture),
+  .pins:not([data-live]) .is-rest,
+  .pins[data-live] .is-answer {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pins[data-live] .is-rest {
+      display: none;
+    }
+
+    :global(:root:not([data-theme="dark"])) .pins[data-live] .is-answer.light,
+    :global(:root[data-theme="dark"]) .pins[data-live] .is-answer.dark {
+      display: inline;
+    }
+  }
+
+  /* The same block twice, for the blink of an eye. `plus-lighter` adds the two up, so
+     nothing gets darker or lighter on the way. */
+  .stage {
+    isolation: isolate;
+  }
+
+  .pins[data-ready] canvas {
+    opacity: 1;
+  }
+
+  .pins[data-ready] picture {
+    opacity: 0;
+  }
+
+  .pins[data-ready]:not([data-settled]) :is(canvas, picture) {
+    mix-blend-mode: plus-lighter;
+    transition: opacity 180ms linear;
+  }
+
+  .pins[data-settled] picture {
+    visibility: hidden;
+  }
+
+  /* Who scrolls before the pins are there would see the block jump, so it fades in. */
+  .pins[data-early] picture {
+    opacity: 0;
+    transition: opacity 160ms ease;
+  }
+
+  .pins[data-early] canvas {
+    transition: opacity 240ms ease;
+  }
+
+  .pins:not([data-live]) :is(canvas, .say, .keys, form, .dots) {
+    display: none;
+  }
+
+  .tip,
+  .flag {
+    position: absolute;
+    z-index: 3;
+    top: 0;
+    left: 0;
+    margin: 0;
+    pointer-events: none;
+    white-space: pre;
+  }
+
+  .tip {
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    background: #111111;
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.17),
+      0 8px 20px rgb(0 0 0 / 0.3);
+    color: #ededea;
+    font: 500 0.75rem / 1.55 var(--blume-font-mono);
+  }
+
+  .flag {
+    padding: 0.1875rem 0.5625rem;
+    border-radius: 0.375rem;
+    background: #ffffff;
+    box-shadow: 0 6px 16px rgb(0 0 0 / 0.27);
+    color: #111111;
+    font: 600 0.8125rem / 1.5 var(--blume-font-mono);
+  }
+
+  .flag::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    width: 1.5px;
+    height: 14px;
+    background: #ffffff;
+  }
+
+  [hidden] {
+    display: none;
+  }
+
+  /* ---- the answer at the top */
+  .say {
+    color: var(--cm-label-strong);
+    line-height: 1.3;
+  }
+
+  .say p {
+    margin: 0;
+  }
+
+  input {
+    border-radius: 0.625rem;
+    background: var(--cm-well);
+    box-shadow: var(--cm-well-shadow);
+    color: var(--cm-ink);
+    font: 600 0.9375rem var(--blume-font-mono);
+  }
+
+  .say input {
+    field-sizing: content;
+    max-width: 100%;
+    min-width: 6rem;
+    margin-inline-start: 0.375rem;
+    padding: 0.4375rem 0.75rem;
+  }
+
+  .say [data-asked] {
+    color: var(--cm-ink);
+    font-size: 1.125rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .say .place {
+    margin-top: 0.5rem;
+    color: var(--cm-label);
+    font: 0.8125rem / 1.45 var(--blume-font-mono);
+    overflow-wrap: anywhere;
+  }
+
+  .sum {
+    display: flex;
+    align-items: center;
+    gap: 0.875rem;
+    margin-top: 0.375rem;
+  }
+
+  .sum b {
+    flex: none;
+    color: var(--cm-ink);
+    font-size: 4rem;
+    font-weight: 800;
+    letter-spacing: -0.055em;
+    line-height: 0.95;
+  }
+
+  .sum p {
+    text-wrap: pretty;
+  }
+
+  /* ---- the answer and the keys below the block */
+  .bench {
+    padding-inline: var(--edge);
+  }
+
+  .read {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem 2rem;
+  }
+
+  .answers {
+    display: grid;
+    flex: 1;
+    gap: 1.5rem;
+  }
+
+  .answer {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 0.25rem 1.375rem;
+  }
+
+  /* `visibility`, not `display`: the longest answer sets the height for all. */
+  .pins[data-live] .answer {
+    grid-area: 1 / 1;
+  }
+
+  .pins[data-live] .answer:not([data-active]) {
+    visibility: hidden;
+  }
+
+  .answer h2 {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 1.125rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  /* The pressed key shows the question already. */
+  .pins[data-live] .answer h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .number {
+    margin: 0;
+    font-size: 4.5rem;
+    font-weight: 800;
+    letter-spacing: -0.055em;
+    line-height: 0.95;
+  }
+
+  .text {
+    max-width: 44rem;
+    margin: 0;
+    font-size: 1.0625rem;
+    line-height: 1.35;
+    text-wrap: pretty;
+  }
+
+  .ask {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 1.25rem;
+    margin: 0.25rem 0 0;
+    color: var(--cm-label);
+    font: 0.8125rem / 1.5 var(--blume-font-mono);
+  }
+
+  .ask code {
+    font: inherit;
+    overflow-wrap: anywhere;
+  }
+
+  .ask code::before {
+    content: "$ " / "";
+    color: var(--blume-accent);
+  }
+
+  .ask a {
+    color: var(--cm-ink);
+    text-decoration: underline;
+    text-decoration-color: var(--cm-ghost);
+    text-underline-offset: 0.3em;
+  }
+
+  .ask a:hover {
+    text-decoration-color: currentColor;
+  }
+
+  .bench form {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.625rem;
+    color: var(--cm-label-strong);
+    white-space: nowrap;
+  }
+
+  .bench input {
+    width: 14rem;
+    height: 2.75rem;
+    margin-inline-start: 0.5rem;
+    padding: 0 0.875rem;
+  }
+
+  .bench form button {
+    height: 2.75rem;
+    padding-inline: 1.125rem;
+    font-weight: 700;
+  }
+
+  .keys {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0.75rem;
+    margin-top: 1rem;
+  }
+
+  .keys button {
+    display: grid;
+    grid-template-columns: 0.5rem 1fr;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 3.5rem;
+    padding: 0.5rem 1rem;
+    font-size: 1.0625rem;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    line-height: 1.2;
+    text-align: start;
+  }
+
+  .keys .light {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--cm-key-edge);
+    box-shadow: inset 0 1px 1px rgb(0 0 0 / 0.3);
+  }
+
+  :global(:root[data-theme="dark"]) .keys .light {
+    background: #6e6e69;
+  }
+
+  /* Hover wakes a key, a click selects it. */
+  @media (hover: hover) {
+    .keys button:hover .light {
+      background: color-mix(in srgb, var(--cm-blue) 55%, var(--cm-key-edge));
+    }
+  }
+
+  .keys button[aria-pressed="true"] .light {
+    background: var(--cm-blue);
+    box-shadow:
+      0 0 0 3px rgb(59 108 246 / 0.22),
+      0 0 12px var(--cm-blue);
+  }
+
+  .source {
+    margin: 0.875rem 0 0;
+    color: var(--cm-label);
+    font-size: 0.875rem;
+  }
+
+  @media (min-width: 751px) {
+    .view {
+      position: relative;
+      height: 100svh;
+      min-height: 42.5rem;
+    }
+
+    .stage {
+      position: absolute;
+      inset: 0;
+    }
+
+    .table {
+      position: absolute;
+      z-index: 2;
+      bottom: 2.5rem;
+      left: var(--edge);
+      opacity: var(--table);
+      pointer-events: none;
+    }
+
+    .table :global(:is(a, button)) {
+      pointer-events: auto;
+    }
+
+    .say {
+      position: absolute;
+      z-index: 2;
+      top: 5.1rem;
+      right: var(--edge);
+      width: 19rem;
+      opacity: var(--table);
+    }
+
+    .pins[data-live] {
+      height: 225svh;
+
+      & .view {
+        position: sticky;
+        top: 0;
+      }
+
+      & .bench {
+        position: absolute;
+        z-index: 2;
+        inset: auto 0 1rem;
+        visibility: hidden;
+        opacity: var(--facing);
+        transform: translateY(calc((1 - var(--facing)) * 24px));
+      }
+    }
+
+    .pins[data-facing] {
+      & .bench {
+        visibility: visible;
+      }
+
+      & :is(.say, .table) {
+        visibility: hidden;
+      }
+    }
+
+    /* Nothing turns here, so the answers follow below the picture. */
+    .pins:not([data-live]) {
+      --first: max(100svh, 42.5rem);
+
+      & .view {
+        height: auto;
+        min-height: 0;
+        padding-top: calc(var(--first) + 1rem);
+      }
+
+      & .stage {
+        bottom: auto;
+        height: var(--first);
+        mask: linear-gradient(#000 calc(100% - 8rem), transparent);
+      }
+
+      & .table {
+        top: calc(var(--first) - 2.5rem);
+        bottom: auto;
+        translate: 0 -100%;
+      }
+    }
+  }
+
+  @media (min-width: 751px) and (max-width: 78rem) {
+    .say {
+      width: 15.5rem;
+      font-size: 0.9375rem;
+    }
+
+    .sum b {
+      font-size: 3rem;
+    }
+
+    .bench label {
+      font-size: 0;
+    }
+
+    .bench input {
+      width: 11rem;
+      margin: 0;
+    }
+
+    .keys button {
+      padding-inline: 0.75rem;
+      font-size: 0.9375rem;
+    }
+
+    .text {
+      font-size: 1rem;
+    }
+  }
+
+  @media (max-width: 750px) {
+    .view {
+      padding-top: 4.75rem;
+    }
+
+    .table {
+      padding-inline: var(--gutter);
+    }
+
+    .stage {
+      position: relative;
+      height: 21rem;
+      margin-top: 0.875rem;
+      mask: linear-gradient(#000 calc(100% - 3rem), transparent);
+    }
+
+    /* The picture comes after the headline, and before the answer. */
+    .view {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .table {
+      order: -1;
+    }
+
+    .say {
+      display: none;
+    }
+
+    .bench {
+      padding-top: 0.5rem;
+    }
+
+    .read {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .bench form {
+      order: -1;
+    }
+
+    .bench label {
+      display: flex;
+      flex: 1;
+      align-items: center;
+    }
+
+    .bench input {
+      flex: 1;
+      width: 0;
+    }
+
+    .answer {
+      grid-template-columns: 1fr;
+      align-content: start;
+    }
+
+    .number {
+      font-size: 3.5rem;
+    }
+
+    .keys {
+      grid-template-columns: 1fr;
+      gap: 0.625rem;
+    }
+
+    .keys button {
+      min-height: 3rem;
+    }
+  }
+</style>
+
+<style is:global>
+  /* The block turns right below the header. A corner that comes too high fades out. */
+  [data-blume-header][data-over-pins] {
+    background: linear-gradient(var(--cm-paper) 62%, transparent);
+    backdrop-filter: none;
+    animation: none;
+  }
+</style>
+
+<script>
+  import { startPins } from "./pins.ts";
+
+  document.addEventListener("astro:page-load", () => {
+    const root = document.querySelector<HTMLElement>("[data-pins]");
+    if (root) {
+      void startPins(root, document.querySelector("[data-trace]"));
+    }
+  });
+</script>

@@ -1,49 +1,475 @@
+/* Ink on paper, brushed steel for objects, one blue. The tokens have the values of
+   stainless-code.com. These differ, and have to:
+   - `--blume-accent`: a tool may use its colour, the main site uses ink. #3b6cf6 is the
+     mark and the lights. Text takes a darker or lighter step of it, for 4.5:1.
+   - `--blume-success`: #15803d has 4.3:1 on paper.
+   - the text sizes: pages with a sidebar and much code need smaller ones. */
 :root {
-  /* Zinc chrome (shared with sibling docs apps) + Codemap blue */
-  --blume-background: #fafafa;
-  --blume-foreground: #18181b;
-  --blume-muted: #f4f4f5;
-  --blume-muted-foreground: #52525b;
-  --blume-border: #e4e4e7;
-  --blume-accent: #1d4ed8;
+  --cm-blue: #3b6cf6;
+  --cm-paper: #ededea;
+  --cm-ink: #111111;
+  /* Second line of a large heading only: 3:1. */
+  --cm-ghost: #858580;
+  --cm-label: #5e5e5a;
+  --cm-label-strong: #4a4a47;
+  --cm-rule: rgb(0 0 0 / 0.14);
+  --cm-grid-major: rgb(0 0 0 / 0.07);
+  --cm-grid-minor: rgb(0 0 0 / 0.035);
+  --cm-wordmark: #111111;
+  --cm-steel:
+    repeating-linear-gradient(
+      90deg,
+      rgb(255 255 255 / 0.1) 0 1px,
+      rgb(0 0 0 / 0.025) 1px 3px
+    ),
+    linear-gradient(180deg, #ecece9, #d3d3cf);
+  --cm-steel-shadow:
+    inset 0 1px 0 #ffffff, inset 0 -2px 0 rgb(0 0 0 / 0.12),
+    0 50px 90px -40px rgb(0 0 0 / 0.45), 0 12px 24px -14px rgb(0 0 0 / 0.3);
+  --cm-highlight: rgb(255 255 255 / 0.95);
+  --cm-screw: radial-gradient(circle at 35% 35%, #f4f4f2, #a9a9a4);
+  --cm-plate: #f6f6f3;
+  --cm-plate-shadow:
+    inset 0 0 0 1px rgb(0 0 0 / 0.08), 0 1px 0 rgb(255 255 255 / 0.9);
+  --cm-key: linear-gradient(180deg, #fafaf8, #e3e3df);
+  --cm-key-light: inset 0 1px 0 #ffffff, 0 5px 8px rgb(0 0 0 / 0.18);
+  --cm-key-edge: #a3a39e;
+  /* Small text on a key or on steel. */
+  --cm-key-label: #4a4a47;
+  --cm-well: linear-gradient(180deg, #c2c2be 0%, #dadad6 100%);
+  --cm-well-shadow:
+    inset 0 3px 6px rgb(0 0 0 / 0.28), inset 0 -1px 0 rgb(255 255 255 / 0.8),
+    0 1px 0 rgb(255 255 255 / 0.9);
+  /* Dark in both themes: the lights of an answer are made for it. */
+  --cm-screen: #0b0b0a;
+  --cm-screen-shadow:
+    inset 0 2px 6px rgb(0 0 0 / 0.6), 0 1px 0 rgb(255 255 255 / 0.8);
+  /* Where a table goes on beyond the edge. */
+  --cm-more: rgb(0 0 0 / 0.2);
+  --gutter: 1rem;
+
+  --blume-muted: #e1e1dd;
+  --blume-border: #cfcfca;
+  --blume-accent: #2a55d6;
   --blume-accent-foreground: #ffffff;
-  --blume-success: #15803d;
+  --blume-code-background: #f6f6f3;
+  --blume-success: #126e35;
+}
+
+@media (min-width: 48rem) {
+  :root {
+    --gutter: 2.5rem;
+  }
 }
 
 :root[data-theme="dark"] {
-  --blume-background: #18181b;
-  --blume-foreground: #fafafa;
-  --blume-muted: #27272a;
-  --blume-muted-foreground: #a1a1aa;
-  --blume-border: #3f3f46;
-  --blume-accent: #60a5fa;
-  --blume-accent-foreground: #18181b;
+  --cm-paper: #111110;
+  --cm-ink: #ededea;
+  --cm-ghost: #6e6e69;
+  --cm-label: #8e8e89;
+  --cm-label-strong: #a3a39e;
+  --cm-rule: rgb(255 255 255 / 0.14);
+  --cm-grid-major: rgb(255 255 255 / 0.06);
+  --cm-grid-minor: rgb(255 255 255 / 0.03);
+  --cm-wordmark: #62625e;
+  --cm-steel:
+    repeating-linear-gradient(
+      90deg,
+      rgb(255 255 255 / 0.035) 0 1px,
+      rgb(0 0 0 / 0.04) 1px 3px
+    ),
+    linear-gradient(180deg, #3b3b39, #262624);
+  --cm-steel-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.18), inset 0 -2px 0 rgb(0 0 0 / 0.35),
+    0 50px 90px -40px rgb(0 0 0 / 0.9), 0 12px 24px -14px rgb(0 0 0 / 0.7);
+  --cm-highlight: rgb(255 255 255 / 0.35);
+  --cm-screw: radial-gradient(circle at 35% 35%, #8a8a86, #3a3a38);
+  --cm-plate: #1c1c1b;
+  --cm-plate-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  --cm-key: linear-gradient(180deg, #3f3f3d, #2c2c2a);
+  --cm-key-light:
+    inset 0 1px 0 rgb(255 255 255 / 0.15), 0 5px 8px rgb(0 0 0 / 0.5);
+  --cm-key-edge: #141413;
+  --cm-key-label: #b9b9b4;
+  /* Lighter than the paper with a fine edge: a dark hole in dark paper has no shape. */
+  --cm-well: linear-gradient(180deg, #1b1b1a 0%, #292927 100%);
+  --cm-well-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 3px 6px rgb(0 0 0 / 0.45),
+    0 1px 0 rgb(255 255 255 / 0.08);
+  --cm-more: rgb(255 255 255 / 0.16);
+  /* Darker than the paper, and with an edge: without them it is no box. */
+  --cm-screen: #050505;
+  --cm-screen-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.2), inset 0 2px 6px #000000;
+
+  --blume-muted: #232322;
+  --blume-border: #333331;
+  --blume-accent: #7397fa;
+  --blume-accent-foreground: #111110;
+  --blume-code-background: #1c1c1b;
   --blume-success: #4ade80;
 }
 
-/* Logo hover: frame brightens; brand cell snaps toward center */
-.logo-frame {
-  opacity: 0.55;
+/* Both selectors: Blume sets these again under its own dark selector. The paper has a
+   line every 24px and a stronger one every 120px. */
+:root,
+:root[data-theme="dark"] {
+  --blume-background: var(--cm-paper);
+  --blume-foreground: var(--cm-ink);
+  --blume-muted-foreground: var(--cm-label);
+  --blume-radius: 0.875rem;
+  --blume-background-image:
+    linear-gradient(var(--cm-grid-major) 1px, transparent 1px),
+    linear-gradient(90deg, var(--cm-grid-major) 1px, transparent 1px),
+    linear-gradient(var(--cm-grid-minor) 1px, transparent 1px),
+    linear-gradient(90deg, var(--cm-grid-minor) 1px, transparent 1px);
+  --blume-background-image-repeat: repeat;
+  --blume-background-image-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+}
+
+/* The paper scrolls with the page. */
+body {
+  background-attachment: scroll;
+  background-position: 0 0;
+}
+
+::selection {
+  background: var(--cm-ink);
+  color: var(--cm-paper);
+}
+
+/* A sheet of the paper, a little lighter, for a text that stands alone. */
+.cm-plate {
+  border-radius: 1.25rem;
+  background: var(--cm-plate);
+  box-shadow: var(--cm-plate-shadow);
+}
+
+/* A physical key: it travels 3px when it is pressed. */
+.cm-key {
+  border-radius: 0.75rem;
+  background: var(--cm-key);
+  box-shadow:
+    var(--cm-key-light),
+    0 3px 0 var(--cm-key-edge);
+  color: var(--cm-ink);
   transition:
-    stroke-width 200ms ease,
-    opacity 200ms ease;
+    transform 90ms ease,
+    box-shadow 90ms ease;
 }
 
-.logo-select {
-  transform-box: fill-box;
-  transform-origin: center;
-  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+.cm-key:hover {
+  transform: translateY(1px);
+  box-shadow:
+    var(--cm-key-light),
+    0 2px 0 var(--cm-key-edge);
 }
 
-a:has(> span > .logo-svg):hover .logo-frame {
-  stroke-width: 2.35;
-  opacity: 0.85;
+.cm-key:is(:active, [aria-pressed="true"]) {
+  transform: translateY(3px);
+  box-shadow:
+    var(--cm-key-light),
+    0 0 0 var(--cm-key-edge);
 }
 
-a:has(> span > .logo-svg):hover .logo-select {
-  transform: translate(-2.25px, -2.25px);
+/* A part of a command that no line may break. */
+.cm-whole {
+  white-space: nowrap;
 }
 
-.landing-gutter {
-  padding-inline: max(1.5rem, calc((100vw - 72.5rem) / 2));
+/* Pages with text: larger than Blume's 14px, code on a plate, heavy headings. */
+.prose {
+  --tw-prose-body: var(--cm-label-strong);
+  font-size: 1rem;
+  letter-spacing: 0.005em;
+}
+
+.prose > :is(p, ul, ol):not([class]) {
+  color: var(--cm-label-strong);
+}
+
+.prose :is(h1, h2, h3, h4) {
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.prose :is(h5, h6) {
+  margin-block: 1.75em 0.5em;
+  color: var(--cm-ink);
+  font-weight: 650;
+}
+
+.prose h1 {
+  font-weight: 800;
+  letter-spacing: -0.045em;
+}
+
+.prose pre {
+  background: var(--blume-code-background) !important;
+  letter-spacing: 0;
+}
+
+/* Small text in a box stands on a plate: the lines of the paper would run through it. */
+.blume-table-scroll,
+main details.rounded-blume.border,
+.prose blume-tabs,
+[data-blume-related] .rounded-blume,
+[data-feedback-value] {
+  border-color: transparent;
+  background: var(--cm-plate);
+  box-shadow: var(--cm-plate-shadow);
+}
+
+.prose .blume-table-scroll {
+  --row: color-mix(in srgb, var(--cm-ink) 9%, transparent);
+  font-size: 0.9375rem;
+
+  & :is(th, td) {
+    padding: 0.8125rem 1rem;
+    border-color: var(--row);
+    vertical-align: baseline;
+  }
+
+  & th {
+    background: color-mix(in srgb, var(--cm-ink) 4%, transparent);
+    color: var(--cm-ink);
+    font-weight: 650;
+  }
+
+  & td {
+    color: color-mix(in srgb, var(--cm-ink) 82%, var(--cm-plate));
+  }
+
+  & tr {
+    border-color: var(--row);
+  }
+
+  /* The plate has the color of code in a text, so code needs its own here. */
+  & code {
+    background: color-mix(in srgb, var(--cm-ink) 7%, transparent);
+    font-size: 0.8125rem;
+  }
+}
+
+/* A shadow at the edge where it goes on. The two covers scroll with the content, so at
+   the end they lie on the shadow and it is gone. */
+.blume-table-scroll {
+  --fill: var(--cm-plate);
+  background:
+    linear-gradient(90deg, var(--fill) 40%, transparent) left / 3rem 100%
+      no-repeat local,
+    linear-gradient(270deg, var(--fill) 40%, transparent) right / 3rem 100%
+      no-repeat local,
+    linear-gradient(90deg, var(--cm-more), transparent) left / 0.875rem 100%
+      no-repeat scroll,
+    linear-gradient(270deg, var(--cm-more), transparent) right / 0.875rem 100%
+      no-repeat scroll,
+    var(--fill);
+}
+
+/* Code fades out there. Not with the focus on it: the ring would fade too. */
+.prose pre > code:not(:focus-visible) {
+  mask: linear-gradient(90deg, #000 calc(100% - 1.25rem), transparent);
+}
+
+/* Room for a few words in each column. Without it, a phone gives a sentence the width of
+   its longest word. */
+@media (max-width: 47rem) {
+  .prose .blume-table-scroll {
+    & :is(th, td) {
+      padding-inline: 0.75rem;
+    }
+
+    & td:nth-child(n + 2) {
+      min-width: 8.5rem;
+    }
+
+    & td:nth-child(n + 3):last-child {
+      min-width: 12rem;
+    }
+  }
+}
+
+/* "Release" in the changelog: Blume sets it at 10px. */
+main .text-\[0\.65rem\] {
+  font-size: 0.75rem;
+}
+
+/* In the search: the word you typed, and how many results each part has. */
+dialog mark {
+  color: var(--cm-ink);
+}
+
+dialog button > .opacity-60 {
+  opacity: 1;
+}
+
+[data-feedback-value]:hover {
+  background: color-mix(in srgb, var(--cm-ink) 6%, var(--cm-plate));
+}
+
+/* The menu on the left and the text start at the gutter of the header. */
+@media (min-width: 64rem) {
+  [data-blume-doc-grid] > [data-blume-nav-drawer] {
+    padding-inline-start: calc(var(--gutter) - 0.625rem);
+  }
+}
+
+@media (max-width: 63.99rem) {
+  [data-blume-doc-grid] > main {
+    padding-inline: var(--gutter);
+  }
+}
+
+@media (max-width: 47rem) {
+  .prose h1 {
+    font-size: 2.25rem;
+  }
+}
+
+/* The pins on every page: the question stands on paper, the answer lights up on the
+   screen. First the place: a lit dot, as on the pressed key. */
+@media (min-width: 64rem) {
+  [data-blume-nav-drawer] nav a {
+    --dot: 0.625rem;
+    padding-inline-start: 1.625rem;
+  }
+
+  [data-blume-nav-drawer] nav a:is(:hover, [aria-current]) {
+    background: none;
+  }
+}
+
+[data-blume-nav-drawer] nav a,
+blume-toc a {
+  position: relative;
+}
+
+blume-toc ul {
+  --dot: -1rem;
+  padding-inline-start: 1rem;
+}
+
+details blume-toc ul {
+  --dot: -0.5rem;
+  padding-inline-start: 1.25rem;
+}
+
+:is([data-blume-nav-drawer] nav, blume-toc) a:not(.menu a)::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  inset-inline-start: var(--dot);
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  translate: 0 -50%;
+}
+
+@media (hover: hover) {
+  :is([data-blume-nav-drawer] nav, blume-toc) a:not(.menu a):hover::before {
+    background: color-mix(in srgb, var(--cm-blue) 45%, transparent);
+  }
+}
+
+:is([data-blume-nav-drawer] nav, blume-toc)
+  a[aria-current]:not(.menu a)::before {
+  background: var(--cm-blue);
+  box-shadow:
+    0 0 0 3px rgb(59 108 246 / 0.22),
+    0 0 12px var(--cm-blue);
+}
+
+/* Then the answer. Every `text` block is something Codemap printed, and so is JSON, SQL
+   or Markdown ("md", or "Markdown" once the page's script ran) right after a command.
+   Other answers have the title "Answer". On printed paper they are plates like the rest. */
+@media screen {
+  .prose
+    pre:is(
+      [data-language="text" i],
+      [data-language="bash" i]
+        + :is(
+          [data-language="json" i],
+          [data-language="sql" i],
+          [data-language^="m" i]
+        ),
+      [data-title="Answer"]
+    ) {
+    --blume-border: #4a4a47;
+    --blume-accent: #7397fa;
+    padding-top: 1.125rem;
+    border: 0;
+    background: var(--cm-screen) !important;
+    box-shadow: var(--cm-screen-shadow);
+    color: #ededea !important;
+
+    &::before,
+    &::after {
+      content: none;
+    }
+
+    & span {
+      color: var(--shiki-dark, inherit);
+    }
+
+    & > code {
+      padding-inline-end: 3.5rem;
+    }
+
+    & > [data-blume-copy] {
+      background: #232322;
+      color: #a3a39e;
+    }
+
+    & > [data-blume-copy]:hover {
+      color: #ededea;
+    }
+  }
+
+  .prose pre[data-language="bash" i]:has(+ pre) {
+    margin-bottom: 0.75rem;
+  }
+
+  .prose pre[data-language="bash" i] + pre {
+    margin-top: 0.75rem;
+  }
+}
+
+/* And in the answer, the name you asked for. See asked-names.ts. */
+@media screen {
+  ::highlight(asked) {
+    color: #7ea0ff;
+    text-shadow: 0 0 10px rgb(59 108 246 / 0.9);
+  }
+}
+
+/* As in a terminal, a long line goes on in the next one, here with an indent. */
+.prose
+  pre:is(
+    [data-language="text" i],
+    [data-language="bash" i] + [data-language^="m" i]
+  ) {
+  & > code {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  & .line {
+    display: inline-block;
+    width: 100%;
+    padding-inline-start: 4ch;
+    text-indent: -4ch;
+  }
+}
+
+/* Blume keeps 4.5rem clear at the top, so that a heading doesn't land behind the header.
+   The controls of the header are in that strip: without this, a focus scrolls the page. */
+[data-blume-header] :is(a, button, input) {
+  scroll-margin-top: -4.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-key {
+    transition: none;
+  }
 }

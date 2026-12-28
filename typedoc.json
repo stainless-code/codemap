@@ -24,7 +24,7 @@
   "interfacePropertiesFormat": "table",
   "classPropertiesFormat": "table",
   "typeDeclarationFormat": "table",
-  "name": "Modules",
+  "name": "All exports of the library",
   "includeVersion": false,
   "readme": "none",
   "entryPointStrategy": "resolve",
@@ -78,6 +78,10 @@
   "gitRevision": "main",
   "logLevel": "Info",
   "frontmatterGlobals": {
+    "description": "Every function, class and type that the package @stainless-code/codemap exports, with its parameters and what it returns.",
+    "sidebar": {
+      "label": "All exports"
+    },
     "search": {
       "tags": ["api", "reference"]
     }

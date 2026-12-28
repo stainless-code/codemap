@@ -274,6 +274,9 @@ jobs:
       - name: Validate docs links
         run: bun run docs:validate -- --strict
 
+      - name: Check the texts of the docs
+        run: bun run docs:content
+
       - name: Typecheck docs site
         run: bun run docs:check -- --isolated
 

@@ -3,10 +3,21 @@
 # is scoped to /codemap, so this lands at /codemap/.htaccess). Do NOT list
 # .htaccess in the workflow exclude — it rides along in dist/.
 
-# Don't list directories; serve index.html for clean URLs (/codemap/guides/getting-started
-# resolves to guides/getting-started/index.html).
+# Don't list directories.
 Options -Indexes
 DirectoryIndex index.html
+
+# Page addresses have no slash at the end, as their canonical links say. Apache would
+# add one for every folder; the rules at the end of this file serve the page instead.
+# Don't redirect <route>/ to <route>: until 0.16 the server sent a permanent redirect the
+# other way, browsers keep that one, and the two together are an endless loop.
+# The home page keeps its slash, and rewrite rules here don't see /codemap without it.
+<IfModule mod_rewrite.c>
+<IfModule mod_alias.c>
+  DirectorySlash Off
+  RedirectMatch 301 ^/codemap$ /codemap/
+</IfModule>
+</IfModule>
 
 # Block direct access to dotfiles (e.g. the FTP-deploy sync-state file).
 # .well-known/ stays reachable: requests target files inside it whose names
@@ -34,6 +45,7 @@ ErrorDocument 404 /codemap/404.html
 # out of the index (canonical HTML pages are what should be crawled). robots.txt
 # is intentionally excluded.
 <IfModule mod_mime.c>
+  AddType image/avif .avif
   AddType text/plain .txt
   AddType text/markdown .md .mdx
   AddCharset UTF-8 .txt .md .mdx
@@ -89,6 +101,9 @@ ErrorDocument 404 /codemap/404.html
 <IfModule mod_rewrite.c>
 RewriteEngine On
 
+# Moved pages, written here by scripts/write-addresses.ts from redirects.ts.
+# @redirects
+
 RewriteCond %{REQUEST_URI} \.(css|js|mjs|map|png|jpe?g|webp|gif|svg|avif|ico|woff2?|ttf|otf|eot|xml|txt|json|pdf|mp4|webm|mp3|wav|ogg|zip)$ [NC]
 RewriteRule ^ - [L]
 RewriteCond %{REQUEST_URI} \.mdx?$ [NC]
@@ -110,4 +125,8 @@ RewriteCond %{HTTP:Accept} !text/markdown(?:\s*;\s*(?!q\s*=)[^;,]+)*\s*;\s*q\s*=
 RewriteCond %{REQUEST_FILENAME} !\.md$ [NC]
 RewriteCond %{DOCUMENT_ROOT}/codemap/$1.md -f
 RewriteRule ^(.+?)/?$ /codemap/$1.md [L,T=text/markdown]
+
+# /codemap/<route> -> its index.html
+RewriteCond %{REQUEST_FILENAME}/index.html -f
+RewriteRule ^(.+[^/])$ /codemap/$1/index.html [L]
 </IfModule>

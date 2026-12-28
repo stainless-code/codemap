@@ -1,191 +1,76 @@
 ---
-title: Search for a text
-description: Find an error message, a setting or a CSS class in every file, with the function around each hit.
+title: Find a text and the function it is in
+description: Find an error message, a setting or a CSS class in all text files that Git doesn't ignore, with the function around each hit.
+seo:
+  title: Find which function an error message comes from
+sidebar:
+  label: Search for a text
 search:
-  tags: ["guide", "cli"]
-  keywords: ["search", "text", "grep", "ripgrep", "regex", "string", "find"]
+  boost: 2
+  keywords: ["search", "text", "grep", "ripgrep", "regex", "string", "find", "error message"]
 related:
-  - /guides/cli-overview
-  - /reference/cli
-  - /concepts/when-to-skip
+  - /guides/who-uses-this
+  - /start/languages-and-limits
 ---
 
-You have an error message, an environment variable or a storage key, but no name to look up. `codemap search` finds every line with that text and says which function it is in:
+You have an error message or a setting, and you want to know which code it belongs to:
+
+```bash
+codemap search VITE_APP_WS_SERVER_URL
+```
 
 ```text
-$ codemap search VITE_APP_WS_SERVER_URL
 5 lines in 5 files contain "VITE_APP_WS_SERVER_URL".
 code: 3 lines in 3 files
 excalidraw-app/collab/Collab.tsx
   startCollaboration  605-961  in Collab
     663: socketIOClient(import.meta.env.VITE_APP_WS_SERVER_URL, {
-excalidraw-app/vite-env.d.ts
-  ImportMetaEnv  4-45
-    12: VITE_APP_WS_SERVER_URL: string;
-packages/excalidraw/vite-env.d.ts
-  ImportMetaEnv  5-56
-    16: VITE_APP_WS_SERVER_URL: string;
-
+…
 other files: 2 lines in 2 files
 .env.development
   10: VITE_APP_WS_SERVER_URL=http://localhost:3002
-.env.production
-  15: VITE_APP_WS_SERVER_URL=https://oss-collab.excalidraw.com
-
-Not searched: 294 binary files.
-Callers: codemap impact <name> --in <file>
 ```
 
-`605-961` are the lines of the function, and `Collab` is the class around it. `codemap impact startCollaboration --in <file>` takes the name as it stands there. When the hit is on the first line of the function, the range stands in front of that line instead.
+Line 663 is in the function `startCollaboration`, which goes from line 605 to 961 and belongs to `Collab`. With this name you can go on, for example [ask who calls it](/guides/who-uses-this). The example is from [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`, shortened.
 
-Some functions have a name but no entry in the index: those that are returned, passed on or exported as a value. They stand behind the name that does:
+Codemap reads the files as they are now. It needs no index and writes nothing.
 
-```text
-packages/vite/src/node/server/middlewares/transform.ts
-  transformMiddleware > viteTransformMiddleware  143-364
-    169: return next(e)
-    360: return next(e)
-
-Callers: codemap impact <name> --in <file>. Of "a > b" take a: b has no entry in the index.
-```
-
-The line is in `viteTransformMiddleware`. `transformMiddleware` returns that function, and `codemap impact` counts its calls there. With nothing around it, the first name is `<module>`, the top level of the file.
-
-It reads the files as they are now, so a file you have just edited is right. It needs no index and writes nothing. An index makes it faster, and only counts for files that haven't changed since.
+If you only need the lines, take `rg`. It is [faster](/compare#finding-a-text).
 
 ## Ask for less, or for more
 
 ```bash
-codemap search 'Cannot read' 'Cannot find'       # lines with one of the texts
-codemap search -i localstorage                   # any case
-codemap search -w id                             # not in "width"
-codemap search --regex '\bdebounce\('            # a JavaScript regular expression
-codemap search localStorage --in packages/core   # a folder, a file, or a pattern such as '*.vue'
-codemap search localStorage --only code          # or: tests, other
-codemap search localStorage -C 2                 # two lines around each hit
-codemap search localStorage --limit -1           # all hits
-codemap search localStorage --json
-codemap search -- --with-tests                   # a text that starts with "-"
+codemap search 'Cannot read' 'Cannot find'   # one of these texts
+codemap search -i localstorage               # any case
+codemap search -w id                         # not in "width"
+codemap search --regex '\bdebounce\('        # a regular expression
+codemap search localStorage --in src/data    # a folder, a file, or '*.vue'
+codemap search localStorage --only code      # or tests, or other
+codemap search localStorage -C 2             # two lines around each hit
+codemap search localStorage --limit -1       # all hits
 ```
 
-A text is taken as it is: `$`, `(` and `.` mean themselves. Put it in single quotes, so that your shell leaves it alone.
+Put the text in single quotes, so that your shell leaves it alone. `$`, `(` and `.` mean themselves, except with `--regex`.
 
-## What it shows of many hits
-
-Hits come in the order code, tests, other files, and inside those by path and line. The first hit is not the most important one.
-
-Up to 50 hits are all shown. Of more, you see up to 50 in code, 10 in tests and 10 in other files, and 3 per function. Long lines are cut around the hit, and an answer without `--limit` stays below 10,000 characters. The first line always has the full number, and the lines that aren't shown are counted per folder:
+Up to 50 hits are all shown. When there are more, you see the first three of each function and at most 50 in code, 10 in tests and 10 in other files. The first line has the full number:
 
 ```text
 175 lines in 103 files contain "localStorage". Shown: 70. All: --limit -1. Narrower: --in <folder>.
 ```
 
-## All hits in SQL
-
-`codemap query --text` searches in the same way and gives your SQL every line as the table `hits`. So you can join the lines with everything in the index: symbols, files, [coverage](/guides/coverage-churn), Git history.
-
-```bash
-codemap query --text localStorage "SELECT file_path, line_start, symbol_name, text FROM hits"
-codemap query --text localStorage "
-  SELECT h.file_path, h.line_start, s.name, c.coverage_pct
-  FROM hits h
-  JOIN symbols s ON s.id = h.symbol_id
-  LEFT JOIN coverage c ON c.file_path = s.file_path AND c.name = s.name AND c.line_start = s.line_start
-  WHERE h.section = 'code'"
-codemap query --text localStorage "
-  SELECT h.file_path, count(*) AS lines, f.commit_count
-  FROM hits h JOIN file_churn f USING (file_path)
-  GROUP BY h.file_path ORDER BY f.commit_count DESC"
-```
-
-| Column | Holds |
-| --- | --- |
-| `file_path`, `line_start` | Where the line is |
-| `column_start` | The first place in the line, from 0 |
-| `text` | The whole line |
-| `section` | `code`, `tests` or `other` |
-| `symbol_name` | The innermost function, class or test around the line, or `NULL` |
-| `symbol_id` | The `id` of that function or class in `symbols`, or of the one around it when it has no row there. `NULL` for a test, in files that aren't indexed, and in files that are newer than the index |
-
-- `--regex`, `-i`, `-w`, `--in` and several `--text` work as above. The rest is SQL: `WHERE section = 'code'`, `LIMIT 20`.
-- The table exists for this one query and is never stored. Without `--text` there is no table `hits`, and the error says so.
-- What wasn't searched is said on stderr, so the rows on stdout stay JSON with `--json`. The number of files that are newer than the index is there too, for example with `--no-auto-index`.
-- `query batch` takes no text.
-
-For the lines alone there is the recipe `find-text`, which can also leave out a folder. A [gate can use it](/guides/gates#keep-a-text-in-one-folder).
-
-```bash
-codemap query --recipe find-text --params text=localStorage,outside=src/data
-```
+Hits come by path: first code, then tests, then other files. The first one is not the most important one.
 
 ## What it doesn't find
 
 - **A text that the code puts together.** `Cannot ${method}` is in the code, `Cannot GET` is not. Search for the part that is written there.
 - **A text over several lines.** Search goes line by line.
-- **Files that Git ignores.** Outside of a Git repository `.gitignore` isn't read: files it names are searched, and only the folders that the index leaves out, such as `node_modules`, are not.
+- **Files that Git ignores.** In a folder without Git, only folders such as `node_modules` are left out.
+- **Binary files, and files over 20 MB.** The last line of the answer counts what wasn't searched.
 
-Everything else that wasn't searched is in one line at the end of the answer:
+Codemap knows the functions of JavaScript and TypeScript files. In other files you get the line alone.
 
-```text
-Not searched: 294 binary files, 1 repository (libs/other), 1 link out of the project (docs/shared).
-```
+## Use the hits further
 
-- Binary files, which include UTF-16 text, and files over 20 MB.
-- Other repositories inside the project, such as submodules. Run it there.
-- Links out of the project, and named pipes. Git doesn't list a pipe, so in a Git repository only a link to one is counted.
-- Files it can't read.
-- Files that aren't UTF-8, when the text has letters such as `é`. Plain ASCII is found in them too.
-- Files where a regular expression takes longer than a second. After three of them it stops with an error.
-
-Generated files that contain the text, such as minified code, are named without their lines. If nothing was found, it says how many lines would match in any case.
-
-Functions and tests are known for JavaScript and TypeScript. In other files you get the line alone, and for code such as `.vue` or `.py` the answer says that functions are unknown there. A file with a syntax error says so. Of a callback without a name, or a function with a computed name such as `[Symbol.iterator]`, you see the class or function around it. The same goes for a function that is assigned to a plain variable (`done = () => {…}`) or stands in front of an `as`.
-
-"Tests" are files in a folder such as `test` or `__tests__`, or with a name such as `a.spec.ts`. With an index, it is every file with a test in it.
-
-## JSON
-
-`--json` prints one object, with the same choice of hits:
-
-| Field | Meaning |
-| --- | --- |
-| `lines`, `files` | How many there are in all |
-| `shown` | Number of `hits` |
-| `sections` | The numbers of `code`, `tests` and `other`, and in `not_shown` what is missing, per folder |
-| `hits` | `file_path`, `line_start`, `column_start`, `column_end` (from 0, the end is not included), `text`, `section`, and `symbol` with `name`, `kind`, `inside` (the class, object or function around it, or `null`), `line_start`, `line_end`, or `null` |
-| `hits[].symbol.indexed_as` | Only for a function without an entry in the index: the symbol around it that has one, with the same fields, or `null` |
-| `hits[].cut` | Only on a long line: where `text` starts in it, and its length |
-| `hits[].before`, `after` | The lines around it, with `-C` |
-| `hits[].more_in_symbol` | More lines of the same function that aren't shown |
-| `searched_files` | Number of text files that were read |
-| `any_case` | Only without a hit: the numbers when the case doesn't count |
-| `left_out` | `binary` (a number), and the paths in `repositories`, `links`, `pipes`, `generated`, `too_big`, `unreadable`, `not_utf8`, `too_slow` |
-| `unparsed` | Files with a syntax error, whose functions are unknown |
-| `languages_without_functions` | Endings of code files in `hits` whose functions are unknown, such as `.vue` |
-
-The exit code is 0, also when nothing was found, and 1 after an error.
-
-## Over MCP and HTTP
-
-The tool `search` gives the same answer as the command, as text or with `format: "json"` as JSON:
-
-```json
-{ "texts": ["Cannot read", "Cannot find"], "only": "code", "in": "packages/core" }
-```
-
-| Argument | Command |
-| --- | --- |
-| `texts` | The texts, as a list |
-| `regex`, `ignore_case`, `whole_word` | `--regex`, `-i`, `-w` |
-| `in`, `only`, `context`, `limit` | `--in`, `--only`, `-C`, `--limit` |
-| `format` | `"text"` (default) or `"json"` |
-
-- It doesn't wait for the index, also not while the first one is being built, and the server answers other calls meanwhile.
-- Two searches run at a time. More wait their turn, so an eleventh starts when nine are done.
-- A cancelled call, or a closed HTTP connection, stops the search.
-- An answer of more than 10,000 lines is refused, with those of `context`.
-- The table `hits` of `query` and of recipes is filled by the same kind of search, in the same queue. Above 200,000 lines or 30 million characters the call is refused, and the table is never cut. The command has no limit.
-
-## Next to `rg`
-
-`rg` is faster, a few milliseconds instead of a tenth of a second, and replaces, sorts and searches binary files. Use `codemap search` when you want to know which function a line is in, or when the answer has to stay short.
+- **In SQL,** to join the lines with coverage or Git history: `codemap query --text localStorage "SELECT file_path, line_start, symbol_name FROM hits"`. [The table `hits`](/reference/cli#the-table-hits).
+- **In a gate,** to keep a text in one folder: [localStorage only in src/data](/guides/gates#add-your-own).
+- **In a script,** with `--json`. [All fields](/reference/cli#search).

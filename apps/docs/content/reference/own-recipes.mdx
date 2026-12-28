@@ -1,0 +1,174 @@
+---
+title: Write your own recipe
+description: Save a query under a name, so that your team, your agent and your pull requests can use it like a built-in recipe. One SQL file is enough.
+sidebar:
+  label: Your own recipes
+search:
+  boost: 2
+  keywords: ["custom recipe", "sql file", "project recipe", "parameters", "identity", "measure", "actions"]
+related:
+  - /recipes
+  - /concepts/schema-overview
+  - /reference/gates
+---
+
+You ask the same SQL again and again, or want it in a [gate](/guides/gates). Save it as `.codemap/recipes/long-files.sql`:
+
+```sql
+SELECT path, line_count
+FROM files
+WHERE line_count > 1000
+ORDER BY line_count DESC
+```
+
+The name of the file is the name of the recipe:
+
+```bash
+codemap query --recipe long-files
+```
+
+It also works in gates and over MCP, and `codemap recipes` lists it. Commit the file, and your team has it too. The columns you can use are in [Tables for SQL](/concepts/schema-overview).
+
+## Describe it and take parameters
+
+Put a Markdown file with the same name next to it, `.codemap/recipes/long-files.md`. The first line below the header is the description:
+
+```md
+---
+category: House rules
+params:
+  - name: min_lines
+    type: number
+    default: 1000
+    description: Shortest file to list
+---
+
+Files that are too long for us, longest first.
+```
+
+Each parameter needs a `?` in the SQL, in the same order:
+
+```sql
+WITH params(min_lines) AS (SELECT ?)
+SELECT f.path, f.line_count
+FROM files f, params p
+WHERE f.line_count >= p.min_lines
+ORDER BY f.line_count DESC
+```
+
+```bash
+codemap query --recipe long-files --params min_lines=5000
+```
+
+On the command line, the values of `path`, `path_prefix`, `file`, `file_path`, `in_file`, `define_in`, `in`, `outside`, `target`, `entry` and `module` are read as [paths that you type](/reference/cli#which-folder-is-the-project). Other values are passed on as they are.
+
+| Field of a parameter | Value |
+| --- | --- |
+| `name` | Required |
+| `type` | `string`, `number` or `boolean`. Required |
+| `required` | `true` when the recipe can't run without it |
+| `default` | The value when nobody gives one |
+| `description` | Shown by `codemap recipes long-files` |
+| `no_limit` | The value that leaves no row out, see [Show only the first rows](#show-only-the-first-rows) |
+| `changes_value` | `true` when it changes the number that the recipe [measures](#measure-something) |
+
+`category` is the heading in the list of recipes. Without it, that is "Project recipes".
+
+## Show only the first rows
+
+Call the parameter for the limit `row_limit`, or `group_limit` when it counts groups. Name the value that shows all:
+
+```yaml
+params:
+  - name: row_limit
+    type: number
+    default: 20
+    no_limit: -1
+```
+
+The SQL ends with `LIMIT (SELECT row_limit FROM params)`. A gate then [counts all rows](/reference/gates#all-rows-count), not only the first 20.
+
+## Which rows are the same
+
+Gates with `introduced`, [saved lists](/reference/cli#saved-lists) and `signal_id` compare the rows of two runs. By default, all columns except positions such as `line_start` have to be equal. If a row has a count, a reason or a signature, a change there makes it a new row. Name the columns that say what the row is:
+
+```yaml
+identity:
+  - file_path
+  - name
+```
+
+## Several rows for one finding
+
+Three files in one import cycle are three rows and one finding. Name the column that is the same in all of them:
+
+```yaml
+group:
+  column: cycle_id
+  noun: cycle
+```
+
+Gates, `--summary`, `--group-by` and the badge then count cycles, as in `2 cycles, 7 rows`. The noun gets an "s" when there are more. With `--group-by`, a finding with rows in two folders counts in both.
+
+## Measure something
+
+A recipe with a number can say where that number stands in the project, with [`--position` and `--base`](/reference/cli#numbers-with-context):
+
+```yaml
+measure:
+  column: line_count
+  things: files
+  path: path
+```
+
+| Field | Value |
+| --- | --- |
+| `column` | The measured column |
+| `things` | What is compared, in the plural, such as `functions` |
+| `path` | The column with the file |
+| `name` | The column with the name. Leave it out when the thing is the file |
+
+Each parameter then has to say one of two things. `no_limit: <value>` means that it only shortens the list. `changes_value: true` means that it changes the number or what is measured. A boolean that lists other things when it is true can name them with `things`.
+
+`path` and `name` also say which rows are the same. When several things have the same path and name, add an `identity` without the number.
+
+A fixed `WHERE` in the SQL counts too: with `line_count > 1000`, only files above that are compared.
+
+## Say what to do with a row
+
+```yaml
+actions:
+  - type: split-file
+    description: Agree on a way to split it before you start.
+    command: codemap impact {{row.path}} --direction up
+```
+
+They come [once per answer](/reference/cli#actions-of-a-recipe). `{{name}}` stands for a parameter, and `{{row.path}}` for a column of the row. `auto_fixable: true` lets [`codemap apply`](/reference/apply) write the rows without `--force`.
+
+## Read the lines with a text
+
+The table `hits` has every line with the text of the parameter `text`:
+
+```sql
+WITH params(text) AS (SELECT ?)
+SELECT file_path, line_start FROM hits
+```
+
+Parameters named `regex`, `ignore_case`, `whole_word` and `in` set the [options of the search](/reference/cli#search).
+
+## Which files it needs
+
+`codemap query --recipe <id> --print-plan` names the files that a recipe needs. Four optional lines in the header make this more exact. They don't change the rows:
+
+| Line | Value |
+| --- | --- |
+| `anchor` | Where it starts: `symbol`, `file` or `global`. Default: by the names of the parameters, such as `name` or `file_path` |
+| `plan_scope` | How far it goes: `neighbours` (default), `importers` from a file, or `calls`, `ancestors` or `descendants` from a symbol |
+| `plan_depth_param` | The parameter that limits the number of steps |
+| `plan_prefix` | The parameter with the start of a path, when it can mean a whole folder |
+
+## When something is wrong
+
+- **It isn't in the list:** the command says `skipped a recipe` and why. The others still work.
+- **It has the name of a built-in recipe:** yours wins.
+- **SQL that writes** is refused. A recipe starts with `SELECT` or `WITH`.

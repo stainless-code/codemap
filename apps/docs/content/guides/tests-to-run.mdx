@@ -1,0 +1,76 @@
+---
+title: Which tests do I run for my change?
+description: List only the test files that your branch can affect, and use the list in CI with a safe way back to all tests.
+seo:
+  title: Run only the tests affected by your change
+sidebar:
+  label: Which tests to run
+search:
+  boost: 2
+  keywords: ["affected", "tests", "ci", "changed files", "test selection", "slow tests"]
+related:
+  - /guides/changes
+  - /guides/who-uses-this
+---
+
+You changed a few files and don't want to wait for every test. On your branch:
+
+```bash
+codemap affected --changed-since main
+```
+
+```text
+1 changed file is a test file itself. 89 other test files import one of the 2 changed files, directly or through other files. …
+packages/platform-fastify/test/adapters/fastify-adapter.spec.ts	(depth 0)
+packages/platform-fastify/test/adapters/fastify-async-hooks.spec.ts	(depth 1)
+packages/platform-fastify/test/adapters/fastify-custom-constraints.spec.ts	(depth 1)
+…
+```
+
+This is commit `80e3d50` of [nest](https://github.com/nestjs/nest), a change of the Fastify adapter and its test. Codemap lists 90 of the 735 test files. It follows the imports backwards, from the changed files to the tests. `depth` is the number of steps, and 0 means that the test file itself changed. Changes that you haven't committed count too.
+
+If many tests import one big file, a change there still lists most of them.
+
+## Run them
+
+Put your own test runner at the end:
+
+```bash
+tests=$(codemap affected --changed-since main --json) &&
+  jq -r '.[].test_path' <<<"$tests" | xargs -r npx vitest run
+```
+
+Keep the `&&`. When Codemap fails, for example because there is no branch `main`, the line then ends with an error. In one pipe it would run no test and still look fine. `echo "$tests"` shows the reason.
+
+You can also ask for files instead of a branch: `codemap affected src/cache.ts`.
+
+## In CI
+
+Run the short list only when it is complete, and all tests otherwise:
+
+```bash
+if result=$(codemap affected --changed-since origin/main --json --with-summary) &&
+  [ "$(jq -r '.summary.terminated_by' <<<"$result")" = "exhausted" ]; then
+  jq -r '.matches[].test_path' <<<"$result" | xargs -r npx vitest run
+else
+  npx vitest run
+fi
+```
+
+`"exhausted"` means that Codemap followed every import it could find. If the command fails, for example because a shallow checkout has no `origin/main`, all tests run.
+
+## What it can't know
+
+**Which of the tests run your function.** The list comes from the imports. `codemap impact <function> --direction up` lists the callers, also those in tests.
+
+**Tests that read a file instead of importing it.** Run all tests when a config, SQL or fixture file changes, or name the files in `.codemap/config.json`:
+
+```json
+{ "testReads": [{ "test": "test/source-scan.test.ts", "globs": ["src/**"] }] }
+```
+
+**An import into build output,** such as `../dist/index.js`. Codemap doesn't connect it with the source, and the list still counts as complete. An import of your own package by its name is fine.
+
+**A project with `autoIndex: false`.** Run `codemap` first, because the index can be older than your files.
+
+The [reference](/reference/cli#affected) has the other options, the fields of the JSON, and the rare cases where an import isn't found.

@@ -1,0 +1,251 @@
+---
+title: Gate settings and counting rules
+description: All fields of a gate, what counts as new, how limits are taken from the base branch, exit codes, output formats and how to cite a finding.
+sidebar:
+  label: Gate settings
+related:
+  - /guides/gates
+  - /guides/github-action
+  - /recipes
+---
+
+How to set up a gate is in [Fail a pull request](/guides/gates). This page has the details.
+
+## Fields
+
+Gates are the list `gates` in the [config](/reference/config). An unknown field is an error.
+
+| Field | Value |
+| --- | --- |
+| `name` | Required, and different for each gate |
+| `recipe` or `sql` | Exactly one of them: the id of a [recipe](/recipes), also one of your own, or one read-only query |
+| `params` | Parameters of the recipe, such as `{ "min_score": 25 }` |
+| `scope` | `all` (default), `introduced` or `changed` |
+| `max` | The largest count that passes. Default: 0 |
+| `level` | Required: `error`, `warning` or `note` |
+| `message` | A text of your own, shown when the gate is over its limit |
+
+## Commands
+
+```bash
+# name and question of each gate, runs nothing
+codemap gate --list
+
+# compare with the base branch
+codemap gate --base origin/main
+
+# only when every gate has the scope "all"
+codemap gate
+
+# show the two gates to start with, then add them
+codemap gate --init
+codemap gate --init --write
+```
+
+- **`--init`** skips a gate whose name or recipe the config already has, and leaves everything else as it is. It never changes a `config.ts` or `config.js`: it shows what to add. With `--write` it then ends with exit code 1, or 0 when both gates are there already. With `--json` it prints `{config_file, can_write, written, add, skipped}`.
+- **The index** is built or updated first. `--no-auto-index` leaves it as it is, and warns when it is old. When an update fails, there is no result, only the reason and exit code 1.
+- **Git history:** `--base` needs the commit where the branch started. In a shallow clone, fetch enough history for it.
+
+## Exit codes
+
+| Result | Exit code |
+| --- | --- |
+| Every gate is within its limit: `pass` | 0 |
+| Only gates with `warning` or `note` are over their limit: `warn` | 0 |
+| A gate with `error` is over its limit: `fail` | 1 |
+| [A gate can't run](#gates-that-cant-see-anything), whatever its level | 1 |
+| The config is invalid, `--base` is missing or unknown | 1 |
+
+In the GitHub Action, `fail-on: warning` also fails the check for a `warning`.
+
+## Which rows count
+
+- **`all`** counts every row of the answer.
+- **`introduced`** asks the same question at the merge base and now, and counts what is new.
+- **`changed`** counts rows in files that the branch or your uncommitted edits change. It needs a column `path`, `file_path`, `from_path`, `to_path` or `resolved_path`. Rows without one don't count.
+
+### What is new
+
+Codemap compares what a row found, not the details next to it. Line numbers don't take part, so code that only moves down isn't new.
+
+- **A function over a limit** is new when it wasn't over it at the base. One that was over it and gets worse isn't new.
+- **A renamed function is new,** also one that moves to another file or class.
+- **A renamed file** [keeps its old findings](#a-renamed-file).
+- **The same row twice:** with one at the base and two now, one is new.
+- **In your own SQL,** select columns that stay the same, such as the path and the name. Leave out counts and lengths, because a row with another number is a new row.
+
+To see how the numbers of old functions changed, put those of the base next to them:
+
+```bash
+codemap query --recipe functions-by-cognitive-complexity --changed-since origin/main --position --base origin/main
+```
+
+### A renamed file
+
+What was there before a rename stays old, committed or not. Codemap takes the renames from Git, which calls a file renamed when at least half of its content is the same. A rename that changes only the case is followed too.
+
+These findings count as new:
+
+- **In a copy,** because the first file is still there.
+- **When Git sees no rename:** the file changed too much, two files swap their names, or one replaces another.
+- **From the new place,** such as an import that a [boundary](/guides/import-rules) forbids in the new folder.
+- **With the old path inside a text,** such as the `"./old-name"` of an unused import.
+
+In your own SQL, this works for the columns `path`, `file_path`, `from_path`, `to_path` and `resolved_path`. With another name, as in `SELECT file_path AS file`, a renamed file is new.
+
+### Coverage and Git history
+
+Codemap has both for the current code only, so there is nothing to compare with. An `introduced` gate on `exports-by-coverage`, `files-by-coverage`, `symbols-by-crap-score` or `churn-complexity` can't run. Use `changed` or `all`.
+
+### All rows count
+
+Many recipes show only the first rows, such as 50. A gate counts all of them. Only a `row_limit` or `group_limit` in the gate's own `params` stays, and the answer says when it cuts rows:
+
+```text
+pass  Unused exports (error)  50 found, your limit is 60
+  unimported-exports shows 50 of 404 rows. For the rest, raise the parameter row_limit (-1 for all) or pass a folder as path_prefix.
+```
+
+A recipe of your own [names the value that shows all rows](/reference/own-recipes#show-only-the-first-rows).
+
+### One cycle is one finding
+
+In `circular-imports`, `duplicates` and `clones`, several rows are one finding: the files of a cycle, or the places of the same code. There `max` is a number of cycles or groups. The answer lists every row:
+
+```text
+fail  Import cycles (error)  2 cycles, 7 rows, your limit is 1
+```
+
+With `introduced`, a cycle or group counts once, however many of its rows are new:
+
+| What the change does | Counts | Rows listed |
+| --- | ---: | --- |
+| A new cycle, or the first copy of a function | 1 | all of the new one |
+| More files in an old cycle, or more copies in an old group | 1 | the new ones |
+| A cycle splits in two | 0 | none |
+| A file leaves a cycle, or a copy is removed | 0 | none |
+| All copies of a function change in the same way | 0 | none |
+| Git sees the files as renamed | 0 | none |
+| Two old cycles become one, without another file | 0 | none |
+
+- Type-only imports make no cycle.
+- With `all`, a cycle that splits in two counts as two.
+- The first copy of a function gives two rows, the copy and the original.
+- A recipe of your own can [group its rows](/reference/own-recipes#several-rows-for-one-finding) too.
+
+## Limits come from the base branch
+
+`codemap gate --base origin/main` takes the gates, the project recipes they use and all other settings from the merge base. A pull request can't pass by raising its limit, removing a gate or changing the SQL behind it. The answer says what it tried:
+
+```text
+Gates: fail
+fail  New import cycles (error)  1 cycle, 2 rows, your limit is 0
+Gate "New import cycles": limit 0 → 5 in this change. It counts after the merge: 1 cycle, 2 rows, limit 5.
+```
+
+- **Raise a limit** in its own pull request, before the code that needs it.
+- **Add a gate** in any pull request. It doesn't count yet, but Codemap tries it and says what it will find, or why it can't run. Fix that before the merge.
+- **Remove a gate,** and it still counts until the merge.
+- **Change another setting,** such as `include`, `rules` or `boundaries`, and the answer names it. The gates count with the old one.
+
+Without `--base`, the config and the recipes of your working tree count.
+
+### A config that is code
+
+`codemap gate --base` never runs a `config.ts` or `config.js` of the pull request. It reads the new limits from the text of the file, which works for plain values in `export default { … }`, with or without `defineConfig`, and in `module.exports = { … }`. For a value from a variable, an import or a function, the answer says that it can't tell what changed.
+
+`codemap changes` works the same way. The other commands that read your code run the config of the checkout: `codemap query`, `codemap search` and the rest, also `codemap gate` without `--base`. [Who runs the config](/reference/config#who-runs-this-file).
+
+With `--base`, the version at the merge base does run, on a copy of that commit. It can import files of your repository, the modules of Node and `@stainless-code/codemap`, but no other installed package.
+
+### Pull requests you don't trust
+
+**Running Codemap on a pull request needs the same trust as running its tests.** `codemap changes` and `codemap gate --base` run no code of the pull request, and neither does the GitHub Action in the modes `pull-request`, `changes` and `gate`. But the package manager that starts Codemap can: the pull request can bring a `node_modules` with another Codemap, or an `.npmrc` or `bunfig.toml` that says where to download it.
+
+So give the job nothing to steal:
+
+- **Use the event `pull_request`.** For a pull request from a fork, GitHub then gives a token that can only read, and no secrets. Never use `pull_request_target` with a checkout of the pull request.
+- **Set `persist-credentials: false`** for `actions/checkout`, so that no token stays in the checkout.
+- **Set `version`** in the Action, so that the pull request can't choose the version. The points about `node_modules` and `.npmrc` remain.
+
+Two more things to know:
+
+- **Look for new ignore comments.** `// codemap-ignore-next-line <recipe>` and `// codemap-ignore-file <recipe>` are code, so they count at once. SQL of your own doesn't read them.
+- **The state directory** and the config have to be inside the repository, and Git must not track what Codemap writes, such as `.codemap/index.db`. Otherwise the run fails.
+
+## Messages
+
+A gate shows the same messages as `codemap query`. They don't change the result, but read them before you act on it:
+
+```text
+fail  Unused exports (error)  404 found, your limit is 0
+  This list is unsafe: 3 imports of the project's own packages can't be followed to the source, so code that only they use is listed as unused. …
+```
+
+## Gates that can't see anything
+
+A gate that can't run fails the whole run, whatever its `level`, and says why. The other gates still count:
+
+```text
+Gates: fail
+pass  New import cycles (error)  0 cycles, 0 rows, your limit is 0
+fail  Old names (warning)  can't run: sql: no such column: nope. Use `codemap schema` to list columns.
+```
+
+With `--json`, such a gate has `error` in place of `count`, `max` and `rows`. A new gate of a pull request is different: it doesn't fail the run, and `changes.gates` says why it can't run.
+
+A gate can't run when Codemap doesn't have what the question needs:
+
+- Its SQL is broken, its recipe doesn't exist, or a required parameter is missing.
+- `clones` is asked, and the detection of copied code is off.
+- No coverage is loaded, or there is no Git history.
+- A recipe asks about exports, and more files use `module.exports` or `exports.name` than ES exports.
+- `rule-violations` is asked, and the config has no `boundaries` or `rules`.
+
+In your own SQL, a table after `LEFT JOIN` may be empty. `exported-functions-without-callers` works without coverage too.
+
+## Output formats
+
+`--format` takes `json`, `sarif`, `annotations` or `markdown`. `--json` is short for the first.
+
+```json title="Answer"
+{
+  "status": "fail",
+  "changes": { "gates": [], "settings": [] },
+  "gates": [
+    {
+      "name": "New import cycles",
+      "level": "error",
+      "status": "fail",
+      "count": 1,
+      "counted": "1 cycle, 2 rows",
+      "max": 0,
+      "rows": [{ "file_path": "packages/math/src/point.ts", "signal_id": "sig_b6e6…", "evidence_hash": "5985…" }]
+    }
+  ]
+}
+```
+
+- **JSON:** `message` is there when the config has one, and `counted` when several rows are one finding. `warnings` has the messages, and `actions` says what the recipe suggests for its rows. Without any gate, `status` is `pass` too, and `generalWarning` says why.
+- **`changes`** is there with `--base`. Each entry of `gates` has `name` and `change` (`added`, `removed` or `changed`), the changed `settings` as `{setting, from, to}`, and `after_merge` with the count or an `error`. `settings` names the other settings that differ. `sql`, `message` and `recipe_file`, the project recipe behind the gate, come without `from` and `to`. When a config can't be read without running it, `changes` is `{unread}` with the reason.
+- **SARIF 2.1.0** has the findings of each failed gate, with its level, its count and its limit. What the pull request does to the gates is in `toolConfigurationNotifications`, and a gate that can't run in `toolExecutionNotifications`.
+- **Annotations** are the lines that GitHub shows in a pull request.
+- **Markdown** has the failed gates first, each with its count, its limit and your `message`. An import cycle is one line with its path. It always [fits in a GitHub comment](/reference/github-action#length-of-the-comment).
+
+Agents and programs get the same through [MCP and HTTP](/reference/mcp#gate-evaluation).
+
+## Cite gate findings
+
+Each row has a `signal_id`, so that a review can point at a finding and anyone can check later that it exists. Save the rows of the same question together with the gate run, then check the id:
+
+```bash
+codemap query --recipe circular-imports --surface rows.json
+codemap gate --base origin/main --json
+codemap verify --surface rows.json --cite <signal_id>
+```
+
+- **Use the same recipe or SQL and the same `params`.** Pass `--params row_limit=-1` when the recipe has that parameter and the gate doesn't set it. Otherwise the file lacks rows that the gate has.
+- **Save the rows before any file changes.** An id stays the same when its code is edited. The finding is still current when the `evidence_hash` is the same too.
+- **One file covers one question.** Ids of another gate are `unknown` in it.
+- **A whole report** can be checked at once when all failed gates ask the same question: `codemap verify --surface rows.json --doc gate.md`.
+- **To edit code,** rows of a gate can go into `codemap apply --rows`, like those of the recipe.

@@ -1,7 +1,7 @@
 {
   "name": "Codemap",
   "short_name": "Codemap",
-  "description": "Query your codebase — local codebase intelligence for AI agents",
+  "description": "Who uses a function, what a change can affect and which tests to run",
   "icons": [
     {
       "src": "/codemap/web-app-manifest-192x192.png",
@@ -16,7 +16,7 @@
       "purpose": "maskable"
     }
   ],
-  "theme_color": "#1d4ed8",
-  "background_color": "#fafafa",
+  "theme_color": "#3b6cf6",
+  "background_color": "#ededea",
   "display": "standalone"
 }

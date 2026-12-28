@@ -1,121 +1,71 @@
 ---
 name: docs-voice
-description: Voice, tone, and format for the public Codemap docs (`apps/docs`, built with Blume). Use when authoring or editing apps/docs prose — landing, guides, concepts, recipes, reference, generated API — or deciding headline grammar, benefit framing, peer framing, or anti-pitch wording.
+description: How to write the public Codemap docs (`apps/docs`), the README and the npm description. Use when writing or changing a page, a title, a description, the home page, a comparison with another tool, or the navigation.
 ---
 
-# Docs voice — Codemap docs (`apps/docs`, built with Blume)
+# Docs voice
 
-Keep landing, guides, concepts, recipes, reference, and generated API reading like one voice.
+The reader changes code for a living, has never heard of our words, and often reads English as a second language. An agent may read the page for them.
 
-## Voice in one line
+`bun run docs:content` checks what a script can check: lengths, word list, sentences, commands, recipes, navigation. Its rules are in [`content-rules.ts`](../../../apps/docs/scripts/content-rules.ts), and this page doesn't repeat them. General rules against machine prose are in [`unslop`](../unslop/SKILL.md). Two of them are for essays and not for docs: "Use I" and "Let some mess in".
 
-Senior-dev to senior-dev: concrete, SQL-literate, dry, honest about scope. No
-hype. The differentiators are radical honesty (say what's planned / diverges /
-was rejected) and the "when **not** to use it" anti-pitch — keep both.
+## Every page
 
-## Do
+- **Start with the reader's question or problem,** in their words. Then the shortest command that answers it, then its real output, then what the output means.
+- **One page, one job.** The title says what the reader gets. The name of a feature is not a title.
+- **Short sentences, common words.** Explain a word of ours the first time, or do without it.
+- **A real command with real output beats an adjective.** Run every command with the version you write about, in a project that readers can clone, and name project and commit.
+- **Show the shortest way.** A command before a recipe, a recipe before SQL. SQL only where nothing shorter answers.
+- **`seo.title` is for search results,** in the words that people search for. The title on the page stays the reader's question.
+- **The description is an answer, not a list of topics.** It is the text in search results and in `llms.txt`. Don't repeat it in the first sentence, because the page shows it above.
+- **Say what doesn't work,** where the reader needs it, and name the tool that does it better.
 
-- **Lead with the pain, then the mechanism.** "Agents burn tokens scanning files
-  to find one symbol…" → then "`codemap query --json` returns the row in one SQL
-  round-trip."
-- **Concrete before abstract.** Name `codemap query` / `--recipe` / `createCodemap`
-  / `defineConfig` before the coinage "predicate-as-API" or "structural index."
-- **CLI-first AND programmatic.** Show the CLI shape first; pair with the library
-  shape (`createCodemap`, `defineConfig`, adapters) when the page is API-shaped.
-  The published package entry is the SSOT for generated `/reference/api` (TypeDoc).
-- **SQL is the API.** When a page answers a structural question, show the SQL or
-  the `--recipe` — not a paragraph of prose pretending to be the answer. Recipes
-  are named SQL patterns; cite the recipe id.
-- **Section headers by page type.** Marketing = period-terminated benefit
-  sentence ("Query your codebase."); guides = action verb ("Find a symbol with
-  one query"); reference = precise noun; concepts = model noun + consequence.
-- **Card titles = the outcome; card bodies = the API / SQL.**
-- **One idea per sentence in leads.** Short claim first, then expand.
-- **State experimental / pre-1.0 status once per surface, one wording** (see
-  Canonical patterns).
-- **Sidebar icons: all-or-none per sibling list.** Blume does not reserve an
-  icon column — sparse `sidebar.icon` jaggeds labels. Guides, Concepts,
-  Recipes, Reference leaves: none unless every peer has a natural glyph.
-  Section `meta.ts` icons and tab icons stay.
-- **Peer framing is structural, not brand-vs-brand.** When comparing, contrast
-  axes (query API, semantic layer, extraction depth, CI substrate) — see
-  [`docs/why-codemap.md`](../../../docs/why-codemap.md) § Codemap vs alternatives.
-  Do not clone peer design in prose; reach for the underlying spec
-  ([`plan-pr-inspiration-discipline`](../../rules/plan-pr-inspiration-discipline.md)).
+## Languages
 
-## Don't
+Codemap is meant to support more languages.
 
-- Don't open a page with a 60+ word sentence.
-- Don't restate the frontmatter `description` in the first body sentence — the
-  docs site renders `description` as the page subtitle, so an echoing opener
-  duplicates content. Open with a concrete scenario/pain instead.
-- Don't title cards with bare feature nouns ("Fan-in") when the outcome is the
-  hook ("Find what depends on a file in one query").
-- Don't manufacture social proof, download counts, "trusted by", or maturity
-  adjectives ("production-grade", "battle-tested", "world-class") at pre-1.0 —
-  live queries, source, the changelog, and the benchmark are the proof.
-- Don't claim Codemap owns semantic search, refactoring, or editor ergonomics —
-  peers (LSP, embeddings, verdict linters) own those slots; Codemap owns
-  structural facts + predicate-as-API. Say when to reach for something else.
-- Don't hype ("blazing-fast", "revolutionary", "AI-powered"). Indexed queries
-  are sub-ms; let the number and the benchmark carry it.
-- Don't treat store/adapter middlewares as competitors — different problem
-  space. Codemap's peers are code-index / agent-context tools; the contrast is
-  structural-SQL + recipes vs pre-baked graph verbs / embeddings.
-- Don't invent Lucide icons for prose nav leaves to "fill out" a section —
-  strip to none instead of decorating half the list.
-- Don't paste maintainer internals (`src/` module names, CI wiring, dual-file
-  sync, dogfood paths) into public pages — see
-  [`consumer-surfaces`](../../rules/consumer-surfaces.md).
+- Headlines, titles, descriptions, addresses, navigation and share pictures don't tie it to one. A page that is about one language may name it.
+- What works today stands as a plain fact in one clearly visible place on the home page, in the introduction and in Languages and limits, and starts with "Today:". Never hide it.
+- No promise and no date for another language.
 
-## Canonical patterns (use verbatim)
+## Claims
 
-- **Experimental disclaimer** (banner / pill / callout / stability page):
-  "Experimental — the API may change between minor releases. Pin your version."
-- **Pre-1.0 semver:** breaking changes are expected and ship in **minor
-  releases** (`0.x` → `0.y`), **not majors**. Schema-breaking changes that force
-  a `.codemap/index.db` rebuild are the trigger for `minor`; everything else
-  (additive CLI, public types, docs) is `patch`.
-- **Brand one-liner** (memorable beat, not hype): "Query your codebase."
-  Home title / OG: `Codemap — Query your codebase.`
-- **Site / OG / npm description** (never lead with the brand one-liner):
-  "Local codebase intelligence for AI agents — a SQLite index of symbols,
-  imports, and calls. SQL and recipes instead of scanning the tree."
-  Same string in `blume.config.ts`, `package.json`, and the homepage Hero sub;
-  README may expand after the bold one-liner.
-- **Category label** (what it is — pair with the brand beat, then the
-  mechanism): "local codebase intelligence" / "codebase intelligence tool".
-  Same breath as SQLite / SQL / recipes — never as a standalone slogan.
-- **Public site URL:** `https://stainless-code.com/codemap` (canonical user
-  docs). Root `README.md` is the npm landing digest; maintainer `docs/` is
-  separate.
-- **Peer set:** other codebase intelligence / code-index / agent-context tools
-  — static-analysis linters (knip / ts-prune / jscpd / ESLint), Aider RepoMap,
-  LSP servers, and the SQLite-backed cohort (srclight, ctxpp, KotaDB, …). Not
-  store/adapter middlewares.
-- **Anti-pitch source of truth:** [`docs/why-codemap.md`](../../../docs/why-codemap.md)
-  § When to reach for something else — link, don't restate.
+- A sentence of the README, the home page or the comparison with a number, a comparison, or a word such as "all", "never" or "nothing" needs a row in [`docs/claims.md`](../../../docs/claims.md). Change a claim, change its row. `docs:content` checks it.
+- Every number needs a line in [`docs/benchmark.md` § Numbers on the website](../../../docs/benchmark.md#numbers-on-the-website) with source, version and date. Without a line, it goes.
+- Nothing that says or suggests that agents answer better, faster or cheaper with Codemap, and nothing about saved tokens or fewer tool calls. Our own trials with agents didn't show it.
+- No popularity, no praise ("fast", "powerful", "production-grade"). Give the measured time of a whole command.
+- What Codemap decides and what it leaves to the user: [`product-tenets`](../product-tenets/SKILL.md).
 
-## Product tenets
+## Other tools
 
-Decisions and messaging should align with [`product-tenets`](../product-tenets/SKILL.md).
+Say what each tool is made for, and where it is better than Codemap. Check it in the tool's source or docs, with version and date. Compare with tools that answer questions about code: linters for unused code, code indexes for agents, language servers, text search. Don't copy their texts.
 
-## Verify
+## Fixed texts
 
-`content/**` MDX is excluded from oxfmt (nested `.oxfmtrc.json` ignores
-`content/**` — the `:::` directive collapse bug); `.astro` is not oxfmt-managed.
-Build green before commit ([`verify-after-each-step`](../../rules/verify-after-each-step.md)):
+| What                                        | Text                                                                                            |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Headline                                    | What breaks if I change this function?                                                          |
+| Title of the home page in search results    | Codemap: code impact analysis for developers and AI agents                                      |
+| Description of the site and the npm package | in [`blume.config.ts`](../../../apps/docs/blume.config.ts) and `package.json`, the same in both |
+| Experimental                                | "The API may change between minor releases, so pin your version." Only in the quickstart        |
+| Names                                       | Codemap in text, `codemap` for the command, `@stainless-code/codemap` for the package           |
+
+## Structure
+
+- [`navigation.ts`](../../../apps/docs/navigation.ts) is the one list of pages. A page is in it exactly once.
+- A page that moves or goes gets a line in [`redirects.ts`](../../../apps/docs/redirects.ts). `guides/gates.mdx` and `guides/search.mdx` keep file and address, and `/install.sh` and `/install.ps1` never move: released versions and other sites point there.
+- A new setting or variable needs a line in [`reference/config.mdx`](../../../apps/docs/content/reference/config.mdx), and a new MCP tool a text in [`tool-notes.ts`](../../../apps/docs/scripts/tool-notes.ts). `docs:content` compares both with the code.
+- The recipe catalog, the tables for SQL and the MCP tools are generated, between `{/* generated: … */}` and `{/* end */}`. Change [`recipe-questions.ts`](../../../apps/docs/scripts/recipe-questions.ts), [`table-notes.ts`](../../../apps/docs/scripts/table-notes.ts) or the recipe file, then run `bun run docs:generate`. A new recipe or table without a text there fails `docs:content`.
+- A table with the column `Field` or `JSON` in the pages about commands and the index is compared with real answers, in [`real-answers.ts`](../../../apps/docs/scripts/real-answers.ts). Write `coverage.coverage`, not `coverage`, when the value is inside of an object.
+- A new command or option needs a heading or a line in [`reference/cli.mdx`](../../../apps/docs/content/reference/cli.mdx). `docs:content` compares the page with `--help`.
+- No sidebar icon on a page, unless every page of its group has one.
+- Nothing about how this repository works inside: [`consumer-surfaces`](../../rules/consumer-surfaces.md).
+
+## Before you commit
 
 ```bash
-bun run docs:validate -- --strict && bun run docs:check -- --isolated && bun run docs:build && bun run docs:audit
+bun run docs:api
+bun run docs:content && bun run docs:validate -- --strict && bun run docs:check -- --isolated && bun run docs:build && bun run docs:audit
 ```
 
-Scheduled drift sync: [`update-docs`](../update-docs/SKILL.md).
-
-## Reference
-
-- Priming: [`docs-voice-priming`](../../rules/docs-voice-priming.md)
-- Tenets: [`product-tenets`](../product-tenets/SKILL.md)
-- Lifecycle / README surfaces: [`docs-governance`](../docs-governance/SKILL.md)
-- Anti-pitch + peer framing: [`docs/why-codemap.md`](../../../docs/why-codemap.md)
-- Consumer-vs-maintainer split: [`consumer-surfaces`](../../rules/consumer-surfaces.md)
+Then read the built page once as a stranger. `oxfmt` doesn't format `content/**`, because it breaks the `:::` notes.

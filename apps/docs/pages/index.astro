@@ -1,51 +1,612 @@
 ---
-import PageLayout from "../components/blume/PageLayout.astro";
 import data from "blume:data";
-import Batteries from "./_home/Batteries.astro";
-import FinalCta from "./_home/FinalCta.astro";
-import Hero from "./_home/Hero.astro";
-import HowItWorks from "./_home/HowItWorks.astro";
-import UseCases from "./_home/UseCases.astro";
-import Footer from "../components/blume/Footer.astro";
+import { contentHref } from "blume/components/content/base-href.ts";
+import { withBase } from "blume/components/islands/base-path.ts";
+
+import PageLayout from "../components/blume/PageLayout.astro";
+import { number } from "./_home/callers.ts";
+import {
+  asks,
+  facts,
+  places,
+  problem,
+  promises,
+  steps,
+} from "./_home/content.ts";
+import Copy from "./_home/Copy.astro";
+import { opening, start, wall } from "./_home/opening.ts";
+import Pins from "./_home/Pins.astro";
+import Sample from "./_home/Sample.astro";
+import Trace from "./_home/Trace.astro";
 
 const { config } = data;
-const pageTitle = `${config.title} — Query your codebase.`;
-
-const copyScript = `(()=>{const CHECK='<svg class="size-4" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24" width="16"><path d="M20 6 9 17l-5-5"/></svg>';document.addEventListener("click",async(e)=>{const b=e.target.closest("[data-blume-copy-install]");if(!b){return;}try{await navigator.clipboard.writeText(b.dataset.command);}catch{return;}const o=b.innerHTML;b.innerHTML=CHECK;setTimeout(()=>{b.innerHTML=o;},1500);});})();`;
+// The server sends /codemap to /codemap/. Every other address has no slash at the end.
+const homeUrl = `${config.site}${import.meta.env.BASE_URL.replace(/\/?$/, "/")}`;
+const headline = ["What breaks", "if I change this function?"];
+/** For search results: what kind of tool it is. A shared link asks the question. */
+const title = "Codemap: code impact analysis for developers and AI agents";
+const shareTitle = `Codemap: ${headline.join(" ").replace(/^W/, "w")}`;
+const install = "npm i -g @stainless-code/codemap";
+const docs = contentHref("/start/introduction");
 ---
 
 <PageLayout
   analytics={config.analytics}
-  banner={config.banner}
-  favicon={config.favicon}
   appleIcon={config.appleIcon}
+  banner={config.banner}
+  canonical={homeUrl}
+  favicon={config.favicon}
   fontCssVars={data.fontCssVars}
   logo={config.logo}
   navigation={data.navigation}
-  ogEnabled={config.og.enabled}
-  page={{ description: config.description, route: "/", title: pageTitle }}
+  ogImage="/home.png"
+  ogTitle={shareTitle}
+  ogImageAlt={`${headline.join(" ")} Beside it, a block of steel pins, one for each function and class of Codemap, and the answer: ${number(opening.callers.size)} callers of ${wall.names[start]}.`}
+  ogImageSize={{ width: 1200, height: 630 }}
+  page={{ description: config.description, route: "/", title }}
   searchEnabled={config.search.enabled}
   site={{ description: config.description, title: config.title }}
   siteUrl={config.site}
   themeMode={config.theme.mode}
   x={config.x}
 >
-  <Hero />
-  <UseCases />
-  <HowItWorks />
-  <Batteries />
-  <FinalCta />
-  <script is:inline set:html={copyScript} />
-  <Footer
-    navigation={data.navigation}
-    site={{ description: config.description, title: config.title }}
-    slot="footer"
-    ui={data.ui}
-  />
+  <Pins>
+    <h1 class="headline">{headline[0]} <span>{headline[1]}</span></h1>
+    <p class="lead">
+      Codemap lists who calls it, with file and line, and which tests to run.
+      Ask it yourself, or let your coding agent ask.
+    </p>
+    <div class="go">
+      <Copy text={install} />
+      <a class="cm-key" href={docs}>Read the docs</a>
+    </div>
+  </Pins>
+
+  <section class="address">
+    <h2>Every pin has an address</h2>
+    <Trace />
+  </section>
+  <span aria-hidden="true" class="wordmark">Codemap</span>
+
+  <div class="sheet">
+    <ul class="plates first">
+      {
+        promises.map(({ title: promise, text }) => (
+          <li class="cm-plate">
+            <h3>{promise}</h3>
+            <p>{text}</p>
+          </li>
+        ))
+      }
+    </ul>
+
+    <section>
+      <h2>The problem</h2>
+      <div class="two">
+        <div class="cm-plate">
+          <h3>With a text search</h3>
+          <p>{problem.before}</p>
+        </div>
+        <div class="cm-plate ink">
+          <h3>With Codemap</h3>
+          <p>{problem.after}</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>What else you can ask</h2>
+      <ul class="asks cm-plate">
+        {
+          asks.map(({ question, command, text, href }) => (
+            <li>
+              <h3>{question}</h3>
+              <p>
+                <a href={contentHref(href)}>
+                  <code>{command}</code>
+                </a>{" "}
+                {text}
+              </p>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section>
+      <h2>What an answer looks like</h2>
+      <Sample />
+    </section>
+
+    <section>
+      <h2>How it works</h2>
+      <ol class="plates steps">
+        {
+          steps.map(({ title: step, text, command }) => (
+            <li class="cm-plate">
+              <h3>{step}</h3>
+              <p>{text}</p>
+              <code>{command}</code>
+            </li>
+          ))
+        }
+      </ol>
+    </section>
+
+    <section>
+      <h2>Ask it where you work</h2>
+      <ul class="places cm-plate">
+        {
+          places.map(({ title: place, text, href, command }) => (
+            <li>
+              <h3>
+                <a href={contentHref(href)}>{place}</a>
+              </h3>
+              <p>{text}</p>
+              <div class="command">
+                <Copy text={command} well />
+              </div>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section>
+      <h2>Good to know</h2>
+      <dl class="cm-plate">
+        {
+          facts.map(({ title: fact, text, href, link }) => (
+            <div>
+              <dt>{fact}</dt>
+              <dd>
+                {text} <a href={contentHref(href)}>{link}</a>
+              </dd>
+            </div>
+          ))
+        }
+        <div class="beside">
+          <dt>It works beside your other tools</dt>
+          <dd>
+            Your editor knows the types while you write. Codemap answers for the
+            whole project: in your terminal, for your agent and in a pull
+            request.{" "}
+            <a href={contentHref("/compare")}>Compare Codemap with other tools</a>
+          </dd>
+        </div>
+      </dl>
+    </section>
+  </div>
+
+  <section class="end">
+    <div>
+      <div>
+        <h2>{headline[0]} <span>{headline[1]}</span></h2>
+        <div class="go">
+          <Copy text={install} />
+          <a class="cm-key" href={docs}>Read the docs</a>
+        </div>
+      </div>
+      <a class="steel" href={contentHref("/brand")}>
+        <img
+          alt="The Codemap logo in black steel. Go to the brand page"
+          height="400"
+          loading="lazy"
+          src={withBase("/brand/steel/black.webp")}
+          width="400"
+        />
+      </a>
+    </div>
+  </section>
+  <p class="sr-only" data-copy-status role="status"></p>
 </PageLayout>
 
 <style>
-  :global(header[data-blume-header]) {
-    padding-inline: max(1.5rem, calc((100vw - 72.5rem) / 2));
+  .headline {
+    max-width: 11.5ch;
+    margin: 0;
+    font-size: clamp(min(2.875rem, 13.5vw), min(5vw, 8.8svh), 5.75rem);
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    line-height: 0.9;
+    text-wrap: balance;
+  }
+
+  .headline span,
+  .end h2 span {
+    display: block;
+    color: var(--cm-ghost);
+  }
+
+  .lead {
+    max-width: 33rem;
+    margin: 1.125rem 0 1.25rem;
+    color: var(--cm-label-strong);
+    font-size: 1.125rem;
+    line-height: 1.42;
+    text-wrap: pretty;
+  }
+
+  .go {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+
+  .go a {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.8125rem 1.125rem;
+    font-weight: 650;
+  }
+
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 1.125rem;
+    margin: 0 0 1.875rem;
+    font-size: clamp(1.875rem, 3.6vw, 2.625rem);
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1.1;
+  }
+
+  .address h2::after,
+  .sheet h2::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--cm-rule);
+  }
+
+  .address {
+    width: min(100% - 2 * var(--gutter), 85rem);
+    margin-inline: auto;
+    padding-top: 4rem;
+    scroll-margin-top: 4rem;
+  }
+
+  .wordmark {
+    display: block;
+    height: 0.9em;
+    margin-top: -0.17em;
+    overflow: hidden;
+    color: var(--cm-wordmark);
+    font-size: 22vw;
+    font-weight: 900;
+    letter-spacing: -0.065em;
+    line-height: 0.74;
+    text-align: center;
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  .sheet {
+    width: min(100% - 2 * var(--gutter), 72.5rem);
+    margin-inline: auto;
+    padding-block: 3.5rem 6.25rem;
+  }
+
+  .sheet section {
+    padding-top: 5.75rem;
+  }
+
+  .sheet :is(ul, ol) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .sheet p {
+    margin: 0;
+    color: var(--cm-label-strong);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  h3 {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: -0.035em;
+    line-height: 1.2;
+  }
+
+  .plates,
+  .two {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  .cm-plate {
+    padding: 1.5rem 1.625rem;
+  }
+
+  .plates li {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .first h3 {
+    font-size: 1.25rem;
+    letter-spacing: -0.03em;
+  }
+
+  .two {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .two > div {
+    padding: 2rem;
+  }
+
+  .two h3 {
+    margin-bottom: 1rem;
+    color: var(--cm-label);
+    font-size: 1rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+
+  .two p {
+    color: var(--cm-ink);
+    font-size: 1.375rem;
+    letter-spacing: -0.02em;
+    line-height: 1.38;
+  }
+
+  /* The one that stands out, in both themes: black on light paper, light on dark. */
+  .ink {
+    background: var(--cm-ink);
+    box-shadow: none;
+  }
+
+  .ink h3 {
+    color: #7ea0ff;
+  }
+
+  :global(:root[data-theme="dark"]) .ink h3 {
+    color: #2a55d6;
+  }
+
+  .ink p {
+    color: var(--cm-paper);
+  }
+
+  .asks li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    align-items: baseline;
+    gap: 0.375rem 2.5rem;
+    padding-block: 1.25rem;
+  }
+
+  .asks li + li {
+    border-top: 1px solid var(--cm-rule);
+  }
+
+  .asks h3 {
+    font-size: 1.375rem;
+    letter-spacing: -0.03em;
+  }
+
+  .asks code {
+    color: var(--cm-ink);
+    font: 700 0.9em var(--blume-font-mono);
+  }
+
+  .steps code {
+    margin-top: auto;
+    padding-top: 0.9375rem;
+    border-top: 1px solid var(--cm-rule);
+    font: 600 0.8125rem / 1.5 var(--blume-font-mono);
+    overflow-wrap: anywhere;
+  }
+
+  .steps p {
+    margin-bottom: 0.75rem;
+  }
+
+  /* One command in each row, all in one column and on one line. */
+  .sheet :is(.places, .asks, dl) {
+    padding: 0.375rem 1.625rem;
+  }
+
+  .places li {
+    display: grid;
+    grid-template-columns: 8.5rem minmax(0, 1fr) 35rem;
+    align-items: center;
+    gap: 0.5rem 1.5rem;
+    min-height: 5.75rem;
+    padding-block: 1.125rem;
+  }
+
+  .places li + li {
+    border-top: 1px solid var(--cm-rule);
+  }
+
+  .places h3 {
+    font-size: 1.25rem;
+    letter-spacing: -0.03em;
+  }
+
+  .sheet a {
+    text-decoration: underline;
+    text-decoration-color: var(--cm-ghost);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.25em;
+  }
+
+  .sheet a:hover {
+    text-decoration-color: currentColor;
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 3rem;
+    margin: 0;
+  }
+
+  dl div {
+    padding-block: 1.375rem;
+  }
+
+  /* One line across for each row of two, and none above the first. */
+  dl div:nth-child(n + 3) {
+    border-top: 1px solid var(--cm-rule);
+  }
+
+  @media (min-width: 47.01rem) {
+    dl div:nth-child(2n + 1):not(.beside) {
+      margin-inline-end: -3rem;
+      padding-inline-end: 3rem;
+    }
+  }
+
+  .beside {
+    grid-column: 1 / -1;
+  }
+
+  .beside dd {
+    max-width: 46rem;
+  }
+
+  dt {
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+  }
+
+  dd {
+    margin: 0.25rem 0 0;
+    color: var(--cm-label-strong);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  dd a {
+    color: var(--cm-ink);
+  }
+
+  .end {
+    border-top: 1px solid var(--cm-rule);
+    background: #111111;
+    color: #ededea;
+  }
+
+  .end > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 20.625rem;
+    align-items: center;
+    gap: 2.5rem;
+    width: min(100% - 2 * var(--gutter), 72.5rem);
+    margin-inline: auto;
+    padding-block: 4.5rem;
+  }
+
+  .end h2 {
+    display: block;
+    margin-bottom: 1.625rem;
+    font-size: clamp(2.125rem, 5vw, 4rem);
+    text-wrap: balance;
+  }
+
+  .end h2 span {
+    text-wrap: balance;
+    color: #858580;
+  }
+
+  .end img {
+    width: 100%;
+    height: auto;
+    filter: drop-shadow(0 22px 26px #000000);
+  }
+
+  @media (max-width: 68rem) {
+    .places li {
+      grid-template-columns: 9.5rem minmax(0, 1fr);
+    }
+
+    .places .command {
+      grid-column: 1 / -1;
+      margin-top: 0.375rem;
+    }
+  }
+
+  @media (max-width: 60rem) {
+    .plates {
+      grid-template-columns: 1fr;
+    }
+
+    .end > div {
+      grid-template-columns: minmax(0, 1fr) 12.5rem;
+    }
+  }
+
+  @media (max-width: 47rem) {
+    .two,
+    dl,
+    .asks li,
+    .places li {
+      grid-template-columns: 1fr;
+    }
+
+    dl div + div {
+      border-top: 1px solid var(--cm-rule);
+    }
+
+    .sheet :is(.places, .asks, dl) {
+      padding-inline: 1.125rem;
+    }
+
+    .two p {
+      font-size: 1.1875rem;
+    }
+
+    .address {
+      padding-top: 3.75rem;
+    }
+
+    .sheet {
+      padding-block: 2.5rem 4rem;
+    }
+
+    .sheet section {
+      padding-top: 4.375rem;
+    }
+
+    .end > div {
+      grid-template-columns: 1fr;
+      padding-block: 3rem;
+    }
+
+    .steel {
+      order: -1;
+      width: 11rem;
+      margin-inline-start: -0.625rem;
+    }
   }
 </style>
+
+<script>
+  document.addEventListener("astro:page-load", () => {
+    const status = document.querySelector("[data-copy-status]");
+    for (const button of document.querySelectorAll<HTMLElement>("[data-copy]")) {
+      const state = button.querySelector("[data-copy-state]")!;
+      const say = (text: string): void => {
+        state.textContent = text;
+        if (status) status.textContent = text;
+        setTimeout(() => (state.textContent = "Copy"), 1500);
+      };
+      button.addEventListener("click", () => {
+        navigator.clipboard.writeText(button.dataset.copy!).then(
+          () => say("Copied"),
+          () => say("Couldn’t copy"),
+        );
+      });
+    }
+  });
+</script>

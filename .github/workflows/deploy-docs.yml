@@ -129,7 +129,7 @@ jobs:
           else
             for TAG in $TAGS; do
               ATTEMPT=0
-              until curl -sSL "$SITE/changelog" | grep -qF "$TAG"; do
+              until curl -sSL "$SITE/changelog" | grep -qF "Release ${TAG##*@}"; do
                 ATTEMPT=$((ATTEMPT + 1))
                 if [ "$ATTEMPT" -ge 3 ]; then exit 1; fi
                 sleep 30

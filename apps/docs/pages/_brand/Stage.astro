@@ -1,0 +1,233 @@
+---
+/**
+ * The logo in 3D. It starts as a picture, and the 3D code loads once the page is idle.
+ * Without WebGL the picture stays, and the keys switch pictures.
+ */
+import { withBase } from "blume/components/islands/base-path.ts";
+
+const finishes = [
+  ["engraved", "Engraved"],
+  ["black", "Black steel"],
+  ["milled", "Milled"],
+  ["tinted", "Colored steel"],
+] as const;
+---
+
+<div class="stage" data-pictures={withBase("/brand/steel")} data-stage>
+  <div class="view">
+    <img
+      alt="The Codemap logo in steel"
+      data-poster
+      height="1200"
+      src={withBase("/brand/steel/stage-engraved.webp")}
+      width="1200"
+    />
+    <canvas aria-hidden="true" data-canvas></canvas>
+  </div>
+  <div class="controls">
+    <div aria-label="Finish" class="finishes" role="group">
+      {
+        finishes.map(([finish, name]) => (
+          <button
+            aria-pressed={finish === "engraved" ? "true" : "false"}
+            data-finish={finish}
+            type="button"
+          >
+            {name}
+          </button>
+        ))
+      }
+    </div>
+    <div class="actions">
+      <button class="cm-key" data-play hidden type="button">Play the motion</button>
+      <button class="cm-key" data-save hidden type="button">Save this view</button>
+    </div>
+  </div>
+</div>
+
+<style>
+  .view {
+    position: relative;
+    height: min(62vw, 34rem);
+  }
+
+  img,
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    filter: drop-shadow(0 34px 26px rgb(0 0 0 / 0.29))
+      drop-shadow(0 6px 6px rgb(0 0 0 / 0.17));
+  }
+
+  img {
+    object-fit: contain;
+  }
+
+  canvas {
+    visibility: hidden;
+    cursor: grab;
+    touch-action: pan-y;
+  }
+
+  canvas:active {
+    cursor: grabbing;
+  }
+
+  [data-ready] canvas {
+    visibility: visible;
+  }
+
+  [data-ready] img {
+    visibility: hidden;
+  }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-top: 1rem;
+  }
+
+  .finishes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 0.75rem;
+    background: var(--cm-well);
+    box-shadow: var(--cm-well-shadow);
+  }
+
+  .finishes button {
+    min-height: 2.5rem;
+    padding-inline: 0.875rem;
+    border-radius: 0.5625rem;
+    color: var(--cm-label-strong);
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  .finishes button:hover {
+    color: var(--cm-ink);
+  }
+
+  .finishes button[aria-pressed="true"] {
+    background: var(--cm-ink);
+    color: var(--cm-paper);
+  }
+
+  .actions {
+    display: flex;
+    gap: 0.625rem;
+  }
+
+  .actions button {
+    padding: 0.75rem 1rem;
+    font-size: 0.9375rem;
+    font-weight: 650;
+  }
+
+  .actions [hidden] {
+    display: none;
+  }
+
+  @media (max-width: 47rem) {
+    .view {
+      height: 84vw;
+    }
+
+    .finishes {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      width: 100%;
+    }
+
+    .actions,
+    .actions button {
+      flex: 1;
+    }
+  }
+</style>
+
+<script>
+  import type { Finish, SteelStage } from "../../components/brand/steel.ts";
+
+  document.addEventListener("astro:page-load", () => {
+    const root = document.querySelector<HTMLElement>("[data-stage]");
+    if (!root) return;
+    const find = <T extends HTMLElement>(selector: string) =>
+      root.querySelector<T>(selector)!;
+    const canvas = find<HTMLCanvasElement>("[data-canvas]");
+    const poster = find<HTMLImageElement>("[data-poster]");
+    let stage: SteelStage | undefined;
+    let hasLeft = false;
+    // A steel plate for a light page, a black one for a dark page.
+    let finish: Finish =
+      document.documentElement.dataset.theme === "dark" ? "black" : "engraved";
+
+    const show = () => {
+      for (const button of root.querySelectorAll<HTMLElement>("[data-finish]")) {
+        button.setAttribute(
+          "aria-pressed",
+          String(button.dataset.finish === finish),
+        );
+      }
+      const isLarge = finish === "engraved" || finish === "black";
+      poster.src = `${root.dataset.pictures}/${isLarge ? "stage-" : ""}${finish}.webp`;
+      stage?.show("codemap", finish);
+    };
+    root.addEventListener("click", (event) => {
+      const button =
+        event.target instanceof Element
+          ? event.target.closest<HTMLElement>("[data-finish]")
+          : null;
+      if (!button) return;
+      finish = button.dataset.finish as Finish;
+      show();
+    });
+    show();
+
+    const start = async () => {
+      const { createSteelStage } =
+        await import("../../components/brand/steel.ts");
+      if (hasLeft) return;
+      try {
+        stage = createSteelStage(canvas);
+      } catch {
+        // No WebGL: the picture stays.
+        return;
+      }
+      const play = find("[data-play]");
+      const save = find("[data-save]");
+      play.hidden = false;
+      save.hidden = false;
+      play.addEventListener("click", () => stage?.play());
+      save.addEventListener("click", () => {
+        const link = document.createElement("a");
+        const look = find("[data-finish][aria-pressed='true']").textContent;
+        link.href = stage?.snapshot(1600) ?? "";
+        link.download = `codemap-${look.trim().toLowerCase().replaceAll(" ", "-")}.png`;
+        link.click();
+      });
+      stage.show("codemap", finish);
+      root.toggleAttribute("data-ready", true);
+    };
+    if ("requestIdleCallback" in window) {
+      requestIdleCallback(() => void start(), { timeout: 1500 });
+    } else {
+      setTimeout(() => void start(), 200);
+    }
+    document.addEventListener(
+      "astro:before-swap",
+      () => {
+        hasLeft = true;
+        stage?.dispose();
+      },
+      { once: true },
+    );
+  });
+</script>

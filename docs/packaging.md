@@ -35,7 +35,7 @@ Same schema and CLI; implementation differs by runtime. Details: [architecture.m
 
 ## Standalone archives
 
-For machines without Node or Bun, every release since 0.12 has an archive per platform with its own Node. It is an extra way to install, npm stays the main one. [`release/contract.json`](../release/contract.json) is the source of truth for platforms, file names, members and the release tag. A [version pin](https://stainless-code.com/codemap/guides/getting-started#pin-a-version-for-the-project) downloads the same archives.
+For machines without Node or Bun, every release since 0.12 has an archive per platform with its own Node. It is an extra way to install, npm stays the main one. [`release/contract.json`](../release/contract.json) is the source of truth for platforms, file names, members and the release tag. A [version pin](https://stainless-code.com/codemap/reference/install#pin-a-version) downloads the same archives.
 
 **Layout:** `codemap` (a `/bin/sh` launcher), `LICENSE`, `README.md` and `lib/` with the official Node, `dist/`, `templates/` and the production `node_modules` of that platform. The launcher finds `lib/` next to its real path: keep them together, a symlink to `codemap` is fine. On Windows the launcher is `codemap.cmd`, which doesn't follow symlinks, so its folder belongs on `PATH`. The version of Node and its checksums are pinned in [`scripts/build-standalone.ts`](../scripts/build-standalone.ts).
 

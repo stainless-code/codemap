@@ -1,0 +1,117 @@
+---
+title: Apply edits from rows
+description: How codemap apply checks each edit against the file before it writes, which fields a row needs, and what stops the run.
+sidebar:
+  label: Changing files
+search:
+  keywords: ["apply", "codemod", "rows", "edits", "commit", "patch", "before_pattern"]
+related:
+  - /guides/rename
+  - /reference/formats
+---
+
+You have a list of edits, from a recipe, a script or an agent. `codemap apply` checks each one against the file on your disk, then writes all of them or none.
+
+To rename something, use [`codemap rename`](/guides/rename).
+
+## From a recipe
+
+```bash
+codemap apply unused-imports --dry-run          # checks, writes nothing
+codemap apply unused-imports --yes --force      # writes
+```
+
+Without `--yes`, a terminal asks you first, and a script stops. A recipe whose rows need a look, such as `unused-imports`, also wants `--force`. The setting `apply.autoApplyRecipes` limits `--yes` to the recipes that it names.
+
+The recipes with edits are under [Change code](/recipes#change-code). To look at the edits first, use `codemap query --recipe <id> --format diff`.
+
+## From your own rows
+
+```bash
+codemap apply --rows edits.json --dry-run
+codemap apply --rows - --yes < edits.json
+```
+
+The file is a JSON array with one object per edit:
+
+```json
+[
+  {
+    "file_path": "src/a.ts",
+    "line_start": 12,
+    "before_pattern": "import { x, unused } from \"./x\";",
+    "after_pattern": "import { x } from \"./x\";"
+  }
+]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `file_path` | Path below the project folder |
+| `line_start` | Line, from 1 |
+| `before_pattern` | Text that has to be on this line now. It can't be empty |
+| `after_pattern` | What comes in its place |
+| `column_start` | Optional. Where the text starts, from 0. Without it, the first place in the line that no other row takes |
+| `if_hash` | Optional. SHA-256 of the file when you made the row. If the file differs, the run stops |
+| `signal_id`, `evidence_hash` | Optional. From a gate or `codemap query --surface`. See [Rows with evidence](#rows-with-evidence) |
+
+Several rows can change the same line. A row with a missing or wrong field is an error, and nothing is skipped.
+
+`--rows` writes exactly what the rows say. It doesn't check whether a new name is taken, as `codemap rename` does. It can't be combined with a recipe, `--params`, `--force`, `--until-empty`, `--max-passes` or `--commit`.
+
+For a patch file, use `git apply`. The output of `--format diff` has no lines around the changes, so it needs `git apply --unidiff-zero`.
+
+## What stops the run
+
+One conflict stops all edits before the first file is written:
+
+- The line doesn't have `before_pattern` any more.
+- The file changed since it was indexed, also in another place. Ask the recipe again.
+- The path leads out of the project, also through a link, or into `.git`.
+- The file isn't valid UTF-8. A byte order mark stays where it is.
+- `column_start` isn't a whole number from 0 up.
+
+## An edit that is saved meanwhile
+
+Codemap reads all files again before it writes the first one, and each file once more right before it replaces it.
+
+- **Changed before the first write:** a conflict like the others. Nothing is written.
+- **Changed after it:** only that file stays as it is. The answer lists it under `conflicts` and the written ones under `files`, and the exit code is 1.
+
+Codemap locks nothing. An edit that is saved between the last check and the replacement is lost.
+
+## Several passes, and a commit
+
+```bash
+codemap apply migrate-import-source \
+  --params old_source=@old/pkg,new_source=@new/pkg \
+  --yes --until-empty --max-passes 10
+
+codemap apply rename-preview \
+  --params old=foo,new=bar \
+  --yes --commit "refactor: rename foo to bar"
+```
+
+`--until-empty` writes, updates the index and asks the recipe again, until no rows come. `migrate-import-source` also changes `@import url(old.css)` in CSS.
+
+`--commit` commits the files that were written. If one of them has changes of yours that aren't committed, the run stops before it writes and names the file. If the commit itself fails, for example in a hook, the edits stay on your disk, and the error lists the files.
+
+## Rows with evidence
+
+A row from a gate, or from the file that [`codemap query --surface`](/reference/cli#verify) writes, has a `signal_id` and an `evidence_hash`. `apply` then checks that the row still says the same about the current code:
+
+```bash
+codemap query --recipe rename-preview --params old=helper,new=worker --surface surface.json
+jq '.rows' surface.json > rows.json
+codemap apply --rows rows.json --yes
+```
+
+| Message | What to do |
+| --- | --- |
+| `evidence stale` | The file changed, also when the code only moved. Ask the recipe again and use the new rows |
+| `evidence unverifiable` | There is no index, or the path isn't in it. Write `src/a.ts` and not `./src/a.ts` |
+| `invalid evidence_hash` | The hash was cut or changed. Copy it whole |
+
+## Over MCP and HTTP
+
+The tool `apply` takes a `recipe` or `rows`, and `yes: true` to write. A recipe that needs `--force` needs `force: true`. A row with evidence goes in flat: the fields of `row` next to `signal_id` and `evidence_hash`. [All tools](/reference/mcp#tools).

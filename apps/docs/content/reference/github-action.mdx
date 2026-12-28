@@ -1,0 +1,218 @@
+---
+title: GitHub Action inputs and outputs
+description: Every input, output and mode of the Codemap GitHub Action, which commit it compares with, which Codemap version it runs and how to cache the index.
+sidebar:
+  label: GitHub Action settings
+related:
+  - /guides/github-action
+  - /guides/gates
+  - /reference/formats
+---
+
+The setup is in [Comment on pull requests](/guides/github-action). This page has the details. The Action needs Codemap 0.16.0 or later.
+
+## Modes
+
+| `mode` | What it does |
+| --- | --- |
+| `pull-request` | The default: `codemap changes` and your gates, as one comment |
+| `changes` | Only `codemap changes`, also when the project has gates |
+| `gate` | Only the gates, as SARIF for Code Scanning |
+| `recipe` | One recipe: set `recipe`, and `params` if it has any |
+| `command` | Any command: set `command`. It is split at spaces and never goes through a shell |
+
+## Inputs
+
+All of them are optional.
+
+| Input | Value |
+| --- | --- |
+| `mode` | See above |
+| `base` | The commit to compare with, for `pull-request`, `changes` and `gate`. Default: [the base of the pull request](#which-commit-it-compares-with) |
+| `fail-on` | With gates: `error` (`any` means the same and is the default) or `warning`. In other modes: `any` or `never` |
+| `pr-comment` | `"true"` or `"false"`. Default: `"true"` for `pull-request`, `"false"` for the others |
+| `version` | The Codemap version to run. Default: [the one of the project](#which-codemap-it-runs) |
+| `working-directory` | A folder of a monorepo. Default: the root of the repository |
+| `state-dir` | Another folder than `.codemap` |
+| `package-manager` | `npm`, `pnpm`, `yarn`, `yarn@berry` or `bun`. It decides what starts Codemap, for example `npx` or `bunx`. Default: what the project uses |
+| `token` | For the comment and the upload. Default: `github.token` |
+| `output-path` | Where the report goes, absolute or from the working directory. Default: `codemap.sarif`, or a temporary file for Markdown |
+| `upload-sarif` | Default: `"true"`. Uploads the report to Code Scanning in the modes `gate`, `recipe` and `command`, when `format` is `sarif`. A private repository needs GitHub Code Security for it, which was a part of Advanced Security |
+
+These are for `mode: recipe`, and `group-by` also for `command`:
+
+| Input | Value |
+| --- | --- |
+| `recipe` | The id. `codemap recipes` lists all |
+| `params` | One `key=value` per line. Lines that start with `#` are skipped |
+| `format` | `sarif` (default), `json`, `annotations`, `mermaid` or `diff` |
+| `changed-since` | Only rows in files that changed since this commit |
+| `baseline` | The name of a [saved list](/reference/cli#saved-lists) to compare with |
+| `group-by` | `owner`, `directory` or `package` |
+
+`command` takes everything after `codemap`. When it is set, `mode`, `recipe`, `params`, `baseline`, `base` and `changed-since` have no effect. Set `format` to the same as in the command, because the Action doesn't read it from there:
+
+```yaml
+- uses: stainless-code/codemap@v0
+  with:
+    command: gate --base origin/main --format annotations
+    format: annotations
+```
+
+## Outputs
+
+| Output | Value |
+| --- | --- |
+| `output-file` | Absolute path of the report |
+| `agent` | The package manager |
+| `exec` | The command that started Codemap |
+| `install_method` | `project-installed`, `dlx-pinned` or `dlx-latest` |
+
+## Which commit it compares with
+
+By default, `actions/checkout` takes the commit in which GitHub merged the pull request into the base branch. The Action compares it with that base branch. So the comment has only the changes of the pull request, also when others have merged since.
+
+With another commit, such as `ref: ${{ github.event.pull_request.head.sha }}`, it compares with the base commit that GitHub names for the pull request. Set `base` to choose one yourself, or to run on an event without a pull request. The checkout needs that commit and the history up to it.
+
+Without a pull request and without `base`, `pull-request` and `changes` do nothing, and `gate` fails.
+
+`fetch-depth: 2` is enough for the default checkout. Keep `0` when you set `ref` or `base`, or when a gate uses the Git history, such as `churn-complexity`: with less history it counts too few commits.
+
+## Which Codemap it runs
+
+The first of these that is there:
+
+1. the input `version`
+2. the file `version` in `state-dir`, by default `.codemap/version` below `working-directory`
+3. the installed `@stainless-code/codemap`
+4. its version in `package.json`, when it is one full version such as `0.16.0`, `^0.16.0` or `0.17.0-rc.1`
+5. the latest release, also for `0.x`, `>=0.16.0`, `next`, `workspace:` or a Git address in `package.json`
+
+The log says which one it took. A `version` file with something else than one exact version fails the step.
+
+All but the first come from the checkout, so a pull request can change them. Codemap itself runs no code of the pull request in the modes `pull-request`, `changes` and `gate`. The package manager that starts it can, so [give the job no secrets](/reference/gates#pull-requests-you-dont-trust).
+
+## The comment
+
+- **One for each use.** The Action finds its comment by a hidden mark and updates it. Each folder has its own, and so does each `mode`, `recipe`, `params`, `baseline` and `command`.
+- **An old comment is updated,** also when a later push leaves nothing to say.
+- **Several pushes at once** end with one comment, that of the latest run.
+- **You can delete it.** The next run with something to say writes a new one.
+- **The summary of the run** has the same report, also when the comment can't be written.
+- **The check** fails when a gate says so or can't run, and when Codemap can't run at all.
+- **In the modes `gate`, `recipe` and `command`,** comment and summary come only with `pr-comment: "true"`. This works with SARIF, and with the JSON of `codemap changes` or `codemap gate`.
+
+### Length of the comment
+
+GitHub refuses a comment with more than 65,536 characters. Every Markdown report of Codemap stays below that. It leaves out rows, never a result: each gate or group shows its count and at most 50 rows, and says how many are missing:
+
+```text
+- … and 342 more: `codemap gate --json` with the same options lists all
+```
+
+With so many gates that their names and counts don't fit, the comment has only the status and the command.
+
+## Findings at their lines
+
+### Code Scanning
+
+`mode: gate` uploads what the gates find, also when one fails. It writes a comment only with `pr-comment: "true"`:
+
+```yaml
+name: Codemap gates
+on:
+  pull_request:
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # for Code Scanning
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: stainless-code/codemap@v0
+        with:
+          mode: gate
+```
+
+Each folder has its own category, so one job can upload the findings of several folders.
+
+### Annotations
+
+These need no Code Scanning and no permission. Set `format: annotations`:
+
+```yaml
+- uses: stainless-code/codemap@v0
+  with:
+    mode: recipe
+    recipe: deprecated-symbols
+    format: annotations
+```
+
+GitHub shows [at most 10 of each level per step](https://github.com/actions/toolkit/blob/main/docs/problem-matchers.md#limitations). The log has all of them.
+
+## Several folders
+
+Repeat the step for each folder of a monorepo. Each one gets its own comment:
+
+```yaml
+- uses: stainless-code/codemap@v0
+  with:
+    working-directory: apps/web
+- if: "!cancelled()" # also when a gate fails in the folder above
+  uses: stainless-code/codemap@v0
+  with:
+    working-directory: packages/api
+```
+
+## Keep the index between runs
+
+A runner starts without an index, so each run reads the whole project. With the [cache of GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching), a run on `main` saves the index, and pull requests start from the newest one:
+
+```yaml
+name: Codemap
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  codemap:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/cache/restore@v6
+        with:
+          path: .codemap/index.db
+          key: codemap-${{ github.sha }}
+          restore-keys: codemap-
+      - if: github.event_name == 'pull_request'
+        uses: stainless-code/codemap@v0
+      - if: github.event_name == 'push'
+        run: npx --yes @stainless-code/codemap
+      - if: github.event_name == 'push'
+        uses: actions/cache/save@v6
+        with:
+          path: .codemap/index.db
+          key: codemap-${{ github.sha }}
+```
+
+`codemap gate --base` with the [two gates to start with](/guides/gates#start-with-two-gates) in excalidraw, 1,030 files, on an Apple M4 Max:
+
+| Index | Time | Peak memory |
+| --- | ---: | ---: |
+| None | 3.5 s | 1.3 GB |
+| Of the base branch | 0.9 s | 0.11 GB |
+
+A GitHub runner takes longer for both, and has to download the index first, here 150 MB before compression. So try it with your project before you keep it.
+
+- **An old cache does no harm.** Codemap compares every file with it, and starts from nothing when the settings or the format differ.
+- **Install packages in both runs or in neither,** because the index says where imports lead.
+- **Another folder:** put `working-directory` in front of the path, and use your own path when you set `state-dir` or `databasePath`.
+- **Leave out `audit-cache/`** in `.codemap/`, or in your `state-dir`. It has a copy of the files and an index for each base commit.

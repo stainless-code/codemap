@@ -1,0 +1,135 @@
+---
+/**
+ * A command that copies itself, always on one line. The script is in `index.astro`.
+ * As a key, the whole of it copies. In a well, a command that is too long for a small
+ * screen scrolls beside its button.
+ */
+interface Props {
+  text: string;
+  /** Sunk into its plate, not a key on its own. */
+  well?: boolean;
+}
+
+const { text, well = false } = Astro.props;
+const label = `Copy: ${text}`;
+---
+
+{
+  well ? (
+    <div class="well">
+      <code tabindex="0">{text}</code>
+      <button aria-label={label} data-copy={text} type="button">
+        <span data-copy-state>Copy</span>
+      </button>
+    </div>
+  ) : (
+    <button class="cm-key" data-copy={text} type="button">
+      <code>{text}</code>
+      <span data-copy-state>Copy</span>
+    </button>
+  )
+}
+
+<style>
+  .cm-key,
+  .well {
+    display: flex;
+    align-items: center;
+    color: var(--cm-ink);
+  }
+
+  .cm-key {
+    gap: 0.875rem;
+    padding: 0.8125rem 1.0625rem;
+    text-align: start;
+  }
+
+  .well {
+    height: 3rem;
+    padding-inline-end: 0.3125rem;
+    border-radius: 0.6875rem;
+    background: var(--cm-well);
+    box-shadow: var(--cm-well-shadow);
+  }
+
+  code {
+    flex: 1;
+    min-width: 0;
+    font: 500 0.875rem / 1.45 var(--blume-font-mono);
+    white-space: nowrap;
+  }
+
+  .cm-key code::before {
+    content: "$ " / "";
+    color: var(--blume-accent);
+  }
+
+  .well code {
+    padding: 0.5rem 1rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    /* Fades out where it goes on. */
+    mask: linear-gradient(90deg, #000 calc(100% - 1rem), transparent);
+  }
+
+  /* Wide enough for "Copied", so the command beside it stays in its place. */
+  span {
+    flex: none;
+    min-width: 2.75rem;
+    color: var(--cm-key-label);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    text-align: end;
+  }
+
+  .well button {
+    display: grid;
+    flex: none;
+    place-items: center;
+    height: 2.375rem;
+    padding-inline: 0.75rem;
+    border-radius: 0.5rem;
+  }
+
+  .well button span {
+    text-align: center;
+  }
+
+  .well button:hover {
+    background: color-mix(in srgb, var(--cm-ink) 8%, transparent);
+  }
+
+  .well button:hover span {
+    color: var(--cm-ink);
+  }
+
+  @media (max-width: 47rem) {
+    .well code {
+      padding-inline: 0.75rem;
+      font-size: 0.75rem;
+    }
+
+    .well button {
+      padding-inline: 0.5rem;
+    }
+  }
+
+  @media (max-width: 26rem) {
+    .cm-key {
+      padding-inline: 0.875rem;
+    }
+
+    .cm-key code {
+      font-size: min(0.8125rem, 3.2vw);
+    }
+  }
+
+  @media (max-width: 22rem) {
+    .cm-key {
+      gap: 0.5rem;
+      padding-inline: 0.625rem;
+    }
+  }
+</style>

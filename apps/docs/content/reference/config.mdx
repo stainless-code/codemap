@@ -1,0 +1,261 @@
+---
+title: Settings and environment variables
+description: Every setting in .codemap/config and every environment variable, with its default and what it does. Codemap also works without any of them.
+sidebar:
+  label: Settings
+search:
+  boost: 2
+  keywords: ["config", "configuration", "settings", "include", "exclude", "tsconfig", "env", "environment variables", "CODEMAP_ROOT", "CODEMAP_WATCH"]
+related:
+  - /reference/gates
+  - /guides/import-rules
+  - /reference/install
+---
+
+Codemap needs no settings. If you want some, write them into `.codemap/config.json`:
+
+```json
+{
+  "include": ["src/**/*.{ts,tsx}", "src/**/*.css"],
+  "entryFiles": ["db/migrations/**"]
+}
+```
+
+A setting that doesn't exist is an error, so that a typo in `gates` can't mean "no gates". The message names all settings.
+
+## All settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `include` | Code, CSS, Markdown, JSON and other settings files | [Which files are read](#which-files-are-read) |
+| `excludeDirNames` | `node_modules`, `dist`, `build` and more | [Names of folders to leave out](#leave-out-a-folder-that-git-tracks) |
+| `skipBundledFiles` | `true` | Leaves out minified code and bundled tools |
+| `tsconfigPath` | The nearest one of each file | [One `tsconfig.json` for all files](#where-imports-lead), or `null` for no aliases |
+| `entryFiles` | None | [Files that something loads without an import](#files-that-something-loads-without-an-import) |
+| `testReads` | None | [Tests that read files](#tests-that-read-files) |
+| `boundaries` | None | [Folders that must not import each other](#rules-for-imports-and-calls) |
+| `rules` | None | [Packages and calls that you don't want](#rules-for-imports-and-calls) |
+| `gates` | None | [Limits for pull requests](/reference/gates) |
+| `clones.enabled` | `false` | [Finds copied code](#copied-code) |
+| `clones.minTokens` | 40 | The shortest copy, in words and signs of the code |
+| `clones.mode` | `"strict"` | There is no other one yet |
+| `churn.lines` | `false` | [Counts the changed lines in the Git history](#git-history) |
+| `churn.halfLifeDays` | 90 | After so many days, a commit counts half |
+| `churn.since` | The whole history | Counts only commits after this one |
+| `churn.file` | Git | A JSON file in place of the Git history |
+| `apply.autoApplyRecipes` | All that are marked as safe | [The recipes that `codemap apply` may write](/reference/apply#from-a-recipe) with `--yes` |
+| `autoIndex` | `true` | Updates the index before each answer. [What changes without it](/concepts/index-lifecycle#without-automatic-updates) |
+| `watchSyncTimeoutMs` | 30000 | How long an answer waits for an update that is running, in milliseconds |
+| `recipeRecency` | `true` | Remembers in the index when each recipe ran, so that agents see the ones you use |
+| `root` | [Found by Codemap](/reference/cli#which-folder-is-the-project) | The project folder |
+| `databasePath` | `.codemap/index.db` | Where the index is |
+| `$schema` | None | For your editor. Codemap ignores it |
+
+A setting counts from the next command on. A running server reads the file when it starts, so restart it after a change. Only `entryFiles` it reads again by itself.
+
+## A config in TypeScript or JavaScript
+
+`.codemap/config.ts` and `.codemap/config.js` work too, and come before a `config.json`:
+
+```ts
+export default {
+  include: ["src/**/*.{ts,tsx}"],
+};
+```
+
+It can also be an async function that returns the object. When `@stainless-code/codemap` is a dependency of the project, `defineConfig` gives you types in the editor. Otherwise leave this import out, because it fails:
+
+```ts
+import { defineConfig } from "@stainless-code/codemap";
+
+export default defineConfig({
+  include: ["src/**/*.{ts,tsx}"],
+});
+```
+
+### Who runs this file
+
+`codemap changes` and `codemap gate --base` never run the config of the working tree, so a pull request can't run code through it. They read plain values from the text of the file: in `export default { … }`, with or without `defineConfig`, or in `module.exports = { … }`.
+
+Some configs can't be read that way: a value needs a variable, an import or a function, or the file has more than 30,000 characters or 500 opening brackets. Then Codemap uses the config from the merge base instead, and the answer says so. It may run that copy, but installed packages aren't there. So a config that imports one stops these two commands with an error.
+
+Every other command that reads the config runs the file, and `codemap mcp`, `codemap serve` and `createCodemap` do when they start. For their `changes` and `gate`, what they loaded then counts.
+
+Without `--base`, `codemap changes` compares with your last commit, so the config there is the one of the merge base. To look at the branch of somebody else, name your own: `codemap changes --base main`.
+
+### Codemap leaves it alone
+
+Codemap never changes such a file. `codemap gate --init --write` then only shows the gates, and you copy them. It writes them only into a `config.json`, and nothing else changes that file.
+
+## Which files are read
+
+`include` replaces the default patterns, it doesn't add to them. A pattern that ends with `/` or names a folder means everything in that folder. When the patterns match nothing, Codemap says so, and a gate fails.
+
+By default these files are left out:
+
+- **Files that Git ignores.**
+- **Untracked files in folders for output:** `dist`, `build`, `coverage`, `vendor`, `storybook-static`, `.next`, `.output`, `.turbo`, `.cache` and `.parcel-cache`. A file that Git tracks there is read, so `src/build/` with source code is in the index.
+- **Everything in `node_modules`.**
+- **Minified and bundled code:** `*.min.js`, `*.min.css`, `.yarn/releases/`, `.pnp.*`, and larger files with very long lines. `"skipBundledFiles": false` reads them.
+- **Files that often hold passwords,** such as `.npmrc`, `.envrc`, `.bashrc` and `secrets.toml`.
+- **Symbolic links.**
+
+### Leave out a folder that Git tracks
+
+If your repository contains built files in `dist`, name that folder in `excludeDirNames`:
+
+```json
+{ "excludeDirNames": ["node_modules", "dist"] }
+```
+
+Every folder with one of these names is left out then, also when Git tracks its files. The list replaces the default one. Folders that Git ignores stay out anyway, so you only name the others.
+
+[`codemap search`](/reference/cli#search) doesn't use the settings for files. It still finds a text in this `dist`, because Git tracks it.
+
+What it reads in each kind of file is in [Languages and limits](/start/languages-and-limits).
+
+## Where imports lead
+
+Each file uses its nearest `tsconfig.json`, with everything that this one `extends`. So `@/` can mean something else in each app of a monorepo. `tsconfigPath` sets one file for all. Its `references` are not followed then, so don't name a file that only references others.
+
+- **`customConditions`** of the `tsconfig.json` count, so an import of your own package can lead to its source. Conditions that only a bundler or test runner sets don't.
+- **Your own packages** lead to their source by name, also before you install. When the `package.json` only names a build, Codemap uses `outDir` and `rootDir`, or the one file with the same name.
+- **A `jsconfig.json`** is read only when `tsconfigPath` names it.
+
+A change of a `tsconfig.json`, or of the parts of a `package.json` that decide where imports lead, makes Codemap read the project again. It also notices when a package is installed or removed. Only after you edit a file inside an installed package, run `codemap --full`.
+
+## Files that something loads without an import
+
+A framework or tool loads some files by their name or folder. Codemap knows those of Next.js, SvelteKit, Astro, Nuxt, React Router, Remix, Docusaurus, Storybook and Nextra, and files such as `*.config.*` next to a `package.json`, `gulpfile.*`, `Gruntfile.*`, `*.bench.*` and those that start with a dot. Name yours:
+
+```json
+{ "entryFiles": ["db/migrations/**", "**/*.credentials.ts"] }
+```
+
+[`unimported-exports`](/recipes#unimported-exports) and [`exported-functions-without-callers`](/recipes#exported-functions-without-callers) then list them last, and [`unreached-files`](/recipes#unreached-files) lists neither them nor what they import. What such a file passes on from others counts too. For a database schema behind `db/index.ts`, name only that file.
+
+`*` matches `/` too, and `**/*.credentials.ts` doesn't match a file in the project folder itself. A pattern that matches nothing is named in a message.
+
+## Tests that read files
+
+`codemap affected` follows imports. A test that reads a file instead, for example an SQL file or a snapshot, needs an entry:
+
+```json
+{ "testReads": [{ "test": "test/source-scan.test.ts", "globs": ["src/**"] }] }
+```
+
+When a changed file matches one of the `globs`, `affected` lists the test, also when the file was deleted. `*` matches `/` too. An entry that matches nothing gives a warning.
+
+## Rules for imports and calls
+
+How to use them is in [Forbid imports between folders](/guides/import-rules). All patterns match `/` with `*` too.
+
+| Field of `boundaries` | Value |
+| --- | --- |
+| `name` | Required, and different for each entry |
+| `from_glob` | Files that import |
+| `to_glob` | Files that they must not import |
+| `action` | `deny` is the default. `allow` has no effect yet |
+
+| Field of `rules` | Value |
+| --- | --- |
+| `kind` | `banned-import` or `banned-call` |
+| `name` | Required |
+| `source` | For `banned-import`: the package or file, such as `lodash*` |
+| `callee` | For `banned-call`: the function, such as `console.debug` |
+| `from` | Only in these files. Default: everywhere |
+| `message` | A text for whoever breaks the rule |
+
+## Copied code
+
+The recipes [`clones`](/recipes#clones), [`copies-of-file`](/recipes#copies-of-file) and [`files-by-duplicated-tokens`](/recipes#files-by-duplicated-tokens) need this:
+
+```json
+{ "clones": { "enabled": true } }
+```
+
+It is off because the index gets larger and each update takes longer. `codemap --with-clones` turns it on until you change the setting. [`duplicates`](/recipes#duplicates) finds whole functions with the same body and works without it.
+
+## Git history
+
+[`churn-complexity`](/recipes#churn-complexity) and `codemap changes` need nothing here. Codemap reads the Git history by itself and counts the commits of each file.
+
+To count the lines that the commits added and removed too, turn it on. It is off because Git then compares every version of every file:
+
+```json
+{ "churn": { "lines": true } }
+```
+
+Until then, `lines_added` and `lines_removed` are `null`. `codemap --with-churn-lines` does the same until you change the setting.
+
+### A clone with a part of the history
+
+Codemap doesn't download what is missing. After `git clone --filter=blob:none` the commits are complete and the lines stay `null`. After `--filter=tree:0` there is no history at all. To complete the clone:
+
+```bash
+git config --unset remote.origin.partialclonefilter
+git fetch --refetch
+codemap --full
+```
+
+### History from a file
+
+Without Git, name a JSON file with one object per file:
+
+```json
+{ "churn": { "file": "churn.json" } }
+```
+
+```json
+[
+  {
+    "file_path": "src/api/client.ts",
+    "commit_count": 12,
+    "weighted_commits": 7.5,
+    "lines_added": 340,
+    "lines_removed": 120,
+    "last_commit_at": "2026-06-01T00:00:00Z",
+    "churn_trend": "stable"
+  }
+]
+```
+
+Only `file_path` is required. `churn-complexity` sorts by `weighted_commits`, which is 0 without a value. `churn_trend` is `accelerating`, `stable`, `cooling` or `null`. The file takes the place of Git, so a file that it doesn't name has no history.
+
+You can write it from a complete clone of the same project:
+
+```bash
+codemap query --json "SELECT file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend FROM file_churn" > churn.json
+```
+
+## The folder .codemap
+
+| In it | Belongs into Git |
+| --- | --- |
+| `config.json`, `config.ts` or `config.js` | Yes |
+| `recipes/`: [your own recipes](/reference/own-recipes) | Yes |
+| `version`: [the pinned version](/reference/install#pin-a-version) | Yes |
+| `index.db` and the files next to it, `audit-cache/`, `index.lock`, `errors.log` | No |
+
+Codemap writes a `.gitignore` there that leaves out the last row. Another folder: `--state-dir <dir>` or `CODEMAP_STATE_DIR`.
+
+## Environment variables
+
+An option of the command wins over a variable.
+
+| Variable | What it does |
+| --- | --- |
+| `CODEMAP_ROOT` | The project folder, as `--root` |
+| `CODEMAP_STATE_DIR` | Another folder than `.codemap`, as `--state-dir` |
+| `CODEMAP_WATCH` | `0`: `codemap mcp` and `codemap serve` [don't follow your edits](/concepts/index-lifecycle#while-you-edit). `1`: they do, also on a Windows drive in WSL |
+| `CODEMAP_MCP_TOOLS` | [Only these MCP tools](/reference/mcp#offer-only-some-tools), separated by commas |
+| `CODEMAP_PARSE_WORKERS` | How many files are read at the same time, at most 32 |
+| `CODEMAP_PARSE_TIMEOUT_MS` | Longest time for one file, in milliseconds. Default: 10 to 30 seconds, by its size |
+| `CODEMAP_WORKER_RECYCLE_EVERY` | A worker is replaced after so many files, to free memory. Default: 250 |
+| `CODEMAP_DOWNLOAD_URL` | Where to download a [pinned version](/reference/install#pin-a-version). Default: the releases on GitHub |
+| `CODEMAP_DOWNLOAD_TIMEOUT_MS` | Longest time for that download. Default: 300000 |
+| `XDG_CACHE_HOME` | The folder for [what Codemap keeps outside of the project](/reference/install#outside-of-the-project). Default: `~/.cache`. On Windows it is always `%LOCALAPPDATA%` |
+| `NODE_DISABLE_COMPILE_CACHE` | `1`: keep no compiled code there |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | [A proxy for the download](/reference/install#behind-a-proxy). Node reads them only with `NODE_USE_ENV_PROXY=1` |
+
+The token of `codemap serve` has no variable. Use [`--token`](/reference/cli#serve).

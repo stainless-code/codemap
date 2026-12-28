@@ -1,0 +1,117 @@
+---
+title: Install, pin a version, update, remove
+description: Every way to install Codemap on macOS, Linux and Windows, one version for the whole team, work behind a proxy, and how to remove all of it.
+sidebar:
+  label: Install, pin, remove
+search:
+  keywords: ["proxy", "windows", "homebrew", "uninstall", "upgrade", "pin"]
+---
+
+Most people need only the [quickstart](/start/quickstart#install). This page has the rest.
+
+## Ways to install
+
+| Way | Needs | Command |
+| --- | --- | --- |
+| npm, pnpm, yarn or Bun, in a project | Node 22.14 or newer | `npm i -D @stainless-code/codemap`, then `npx codemap` |
+| The same, on your machine | Node 22.14 or newer | `npm i -g @stainless-code/codemap` |
+| Bun without Node | Bun 1.0.31 or newer | `bunx @stainless-code/codemap` |
+| Homebrew on macOS or Linux | Homebrew. It installs Node too | `brew install stainless-code/tap/codemap` |
+| Script on macOS or Linux | Nothing. It brings its own Node | `curl -fsSL https://stainless-code.com/codemap/install.sh \| sh` |
+| Script on Windows | PowerShell 5.1 or 7. It brings its own Node | `irm https://stainless-code.com/codemap/install.ps1 \| iex` |
+
+The scripts work on macOS with Apple silicon or Intel, on Linux with glibc on x64 or arm64, and on Windows x64. Windows on ARM runs the x64 version through emulation. `install.sh` uses `curl`, `tar`, `find`, `cmp`, and `sha256sum` or `shasum`.
+
+If this site is down, you find both scripts next to the [latest release](https://github.com/stainless-code/codemap/releases/latest).
+
+Node 23 is an exception: there you need 23.6 or newer. With 23.0 to 23.5, Codemap stops with a message.
+
+## Options of the scripts
+
+The script puts Codemap into `~/.codemap-cli`, on Windows into `%LOCALAPPDATA%\codemap-cli`. If that folder isn't in your PATH, the script adds it. In fish it prints the command for you instead.
+
+Another version or another folder:
+
+```bash
+curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_VERSION=0.16.0 sh
+curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_INSTALL=/your/folder sh
+```
+
+```powershell
+$env:CODEMAP_VERSION = '0.16.0'   # before the install command, CODEMAP_INSTALL works the same way
+```
+
+## Pin a version
+
+Write one exact version into `.codemap/version` and commit the file:
+
+```bash
+mkdir -p .codemap
+echo 0.16.0 > .codemap/version
+```
+
+Every `codemap` that starts in the project then runs this version, also from a subfolder and as a server for your agent. `codemap --version` shows it.
+
+- **If you don't have it yet,** Codemap downloads it from GitHub once, checks it, and keeps it for all your projects.
+- **A Codemap in `node_modules`** always runs itself. There the pin does nothing.
+- **`npx @stainless-code/codemap@1.2.3`** follows the pin too. To run another version, change the file.
+- **The GitHub Action** has its own setting `version`, which wins over the pin.
+- **Only versions from 0.12 on** can be pinned. For an older one you get an error that says how to install it.
+
+### Outside of the project
+
+Codemap keeps two things in `~/.cache/codemap`, on Windows in `%LOCALAPPDATA%\codemap`:
+
+- **`versions`:** the downloaded versions, with a folder per system and version.
+- **`compiled`:** its own code in the form that Node starts faster, about 1 MB for each version. `NODE_DISABLE_COMPILE_CACHE=1` turns this off.
+
+Codemap deletes nothing there. You can, at any time.
+
+In a container without a home folder, a pinned version can't be downloaded. Codemap then says which variable to set: `HOME` or `XDG_CACHE_HOME`.
+
+## Behind a proxy
+
+Only the download of a pinned version needs this. npm, Homebrew and the scripts use their own proxy settings.
+
+```bash
+export NODE_USE_ENV_PROXY=1
+export HTTPS_PROXY=http://proxy.example.com:8080
+```
+
+Codemap reads `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`, but not `ALL_PROXY`. Without `NODE_USE_ENV_PROXY=1`, Node ignores all of them. If the download fails, the error names the proxy setting and says how to install that version with npm instead.
+
+## Update
+
+Update Codemap the way you installed it. With the script, run the install command again. The next command rebuilds the index if the new version needs that.
+
+Restart running Codemap servers after an update, also the ones that your editor or agent started.
+
+## Remove Codemap
+
+First in each project, as long as you still have the command:
+
+```bash
+codemap agents uninstall     # the skill and the MCP entry
+```
+
+If you put the skill into another folder with `--dir`, name that folder again: `codemap agents uninstall --dir ~/.claude/skills`. An entry that you copied into `.codex/config.toml`, and a workflow with the GitHub Action, you delete yourself.
+
+Then delete the folder `.codemap` in the project. If you wrote settings or recipes, they are in this folder too.
+
+Now the program itself:
+
+| Installed with | Remove it with |
+| --- | --- |
+| npm in a project | `npm uninstall @stainless-code/codemap` |
+| npm on your machine | `npm uninstall -g @stainless-code/codemap` |
+| Homebrew | `brew uninstall codemap` |
+| Script on macOS or Linux | `curl -fsSL https://stainless-code.com/codemap/install.sh \| sh -s -- --uninstall` |
+| Script on Windows | `& ([scriptblock]::Create((irm https://stainless-code.com/codemap/install.ps1))) -Uninstall` |
+
+The scripts also take out what they added to your PATH. If you chose another folder with `CODEMAP_INSTALL`, name it again when you uninstall:
+
+```bash
+curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_INSTALL=/your/folder sh -s -- --uninstall
+```
+
+At the end, delete the folder [outside of the project](#outside-of-the-project): `~/.cache/codemap`, on Windows `%LOCALAPPDATA%\codemap`.
