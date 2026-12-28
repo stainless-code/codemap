@@ -95,7 +95,7 @@ const picture = (name: string) => withBase(`/pins/${name}.avif`);
   <script data-astro-rerun is:inline>
     document.querySelector("[data-pins]").dataset.live = "";
   </script>
-  <div class="view">
+  <div class="view" data-view>
     <div class="stage" style={places}>
       {
         pictures.map(({ state, theme }) => (
@@ -800,9 +800,9 @@ const picture = (name: string) => withBase(`/pins/${name}.avif`);
 </style>
 
 <style is:global>
-  /* The block goes up to the edge of the window, so the header has no paper there. */
+  /* The block turns right below the header. A corner that comes too high fades out. */
   [data-blume-header][data-over-pins] {
-    background: none;
+    background: linear-gradient(var(--cm-paper) 62%, transparent);
     backdrop-filter: none;
     animation: none;
   }

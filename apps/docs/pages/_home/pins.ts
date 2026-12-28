@@ -298,6 +298,7 @@ function createAnswers(
 
   // ---- the page: the block turns while it scrolls, and follows the theme
   const header = document.querySelector<HTMLElement>("[data-blume-header]");
+  const view = find("[data-view]");
   const follow = (): void => {
     const isWide = innerWidth >= 751;
     const scrolled = scrollY / innerHeight;
@@ -310,9 +311,10 @@ function createAnswers(
       String(isWide ? Math.max(0, (progress - 0.78) / 0.22) : 1),
     );
     root.toggleAttribute("data-facing", progress > 0.8);
+    // Once the block scrolls away, it goes behind the header, which then has to be solid.
     header?.toggleAttribute(
       "data-over-pins",
-      isWide && root.getBoundingClientRect().bottom > innerHeight * 0.5,
+      isWide && view.getBoundingClientRect().top > -1,
     );
     if (!tip.hidden) putDown();
   };

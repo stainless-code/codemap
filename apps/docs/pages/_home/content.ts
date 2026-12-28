@@ -115,10 +115,10 @@ export const facts = [
     link: "What uses the network",
   },
   {
-    title: "It says when it isn't sure",
-    text: "Codemap doesn't work out types. When it knows that a caller may be missing, it tells you and lists the places to read.",
+    title: "It says when it isn’t sure",
+    text: "When it knows that a caller may be missing, it tells you and lists the places to read. It doesn’t work out types.",
     href: "/start/languages-and-limits#what-it-cant-tell-you",
-    link: "What it can't tell you",
+    link: "What it can’t tell you",
   },
   {
     title: "Free",
