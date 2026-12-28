@@ -37,3 +37,35 @@ it.each([
   });
   expect(text.split("\n").at(-1)).toBe(expected);
 });
+
+it("says 1 file, not 1 files", () => {
+  const imported = (files: number) => ({
+    name: "save",
+    first_import: "run.ts:1",
+    files,
+  });
+  const text = formatImpact({
+    answer: "An answer.",
+    target: { kind: "symbol", name: "save", matched_in: ["save.ts"] },
+    direction: "up",
+    via: ["calls"],
+    depth_limit: 3,
+    matches: [],
+    summary: {
+      nodes: 0,
+      max_depth_reached: 0,
+      by_kind: {},
+      terminated_by: "callers_may_be_missing",
+    },
+    not_checked: {
+      in_components: [imported(1), imported(2)],
+      imports_to_no_file: [imported(1), imported(2)],
+    },
+  });
+  expect(text.match(/imported by \d+ files? /g)).toEqual([
+    "imported by 1 file ",
+    "imported by 2 files ",
+    "imported by 1 file ",
+    "imported by 2 files ",
+  ]);
+});
