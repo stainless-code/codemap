@@ -37,7 +37,7 @@ const direct = [...opening.callers.values()].filter((steps) => steps === 1);
       ))
     }
   </ol>
-  <pre><code><b>$ codemap impact {name} --direction up</b>
+  <pre><code><b>$ codemap impact {name} <span class="cm-whole">--direction up</span></b>
 <span class="part">`{name}` has <mark>{direct.length} direct callers</mark> (79 calls) in 27 files, 13 of them test files. […]</span>
 <span class="part">Further up, callers may be missing: <mark>2 places may call</mark> a function that leads here. […]</span>
 <span class="part">By folder: <mark>src/application 35</mark>, src 2, src/extractors 1</span>

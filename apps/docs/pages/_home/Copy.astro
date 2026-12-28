@@ -17,13 +17,13 @@ const label = `Copy: ${text}`;
 {
   well ? (
     <div class="well">
-      <code>{text}</code>
+      <code tabindex="0">{text}</code>
       <button aria-label={label} data-copy={text} type="button">
         <span data-copy-state>Copy</span>
       </button>
     </div>
   ) : (
-    <button aria-label={label} class="cm-key" data-copy={text} type="button">
+    <button class="cm-key" data-copy={text} type="button">
       <code>{text}</code>
       <span data-copy-state>Copy</span>
     </button>
@@ -78,7 +78,7 @@ const label = `Copy: ${text}`;
   span {
     flex: none;
     min-width: 2.75rem;
-    color: var(--cm-label-strong);
+    color: var(--cm-key-label);
     font-size: 0.8125rem;
     font-weight: 600;
     text-align: end;
@@ -123,6 +123,13 @@ const label = `Copy: ${text}`;
 
     .cm-key code {
       font-size: min(0.8125rem, 3.2vw);
+    }
+  }
+
+  @media (max-width: 22rem) {
+    .cm-key {
+      gap: 0.5rem;
+      padding-inline: 0.625rem;
     }
   }
 </style>

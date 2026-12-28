@@ -4,6 +4,7 @@
  */
 import type { Answer, Wall, WallData } from "./callers";
 import { callersCommand, number } from "./callers";
+import { commandHtml, escape } from "./command";
 
 const SHOWN = 7;
 const PICKS = [
@@ -13,13 +14,6 @@ const PICKS = [
   "resolveRecipeParams",
 ];
 const REPOSITORY = "https://github.com/stainless-code/codemap";
-
-const escape = (text: string): string =>
-  text.replace(
-    /[&<>"]/g,
-    (sign) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[sign]!,
-  );
 
 export function createTrace(wall: Wall, data: WallData) {
   const siteOf = new Map<string, number>();
@@ -128,7 +122,7 @@ export function createTrace(wall: Wall, data: WallData) {
             `<button aria-pressed="${pin === index}" data-pin="${pin}" type="button">${name}</button>`,
         )
         .join("");
-      return `<div class="picks"><span>You change</span><span aria-label="Function" role="group">${buttons}</span></div><div class="map">${callers(answer)}${middle(index, ends)}${calls(answer)}</div><div class="command"><code>${escape(callersCommand(wall, index, answer.callers.size))}</code><span>${number(answer.callers.size)} ${answer.callers.size === 1 ? "caller" : "callers"} in all${more}.</span></div>`;
+      return `<div class="picks"><span>You change</span><span aria-label="Function" role="group">${buttons}</span></div><div class="map">${callers(answer)}${middle(index, ends)}${calls(answer)}</div><div class="command"><code>${commandHtml(callersCommand(wall, index, answer.callers.size))}</code><span>${number(answer.callers.size)} ${answer.callers.size === 1 ? "caller" : "callers"} in all${more}.</span></div>`;
     },
   };
 }

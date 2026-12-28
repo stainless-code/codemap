@@ -30,12 +30,12 @@ const s = { ...EN_UI.page, ...strings };
     >
       {prev ? (
         <a
-          class="flex max-w-[48%] flex-1 items-center gap-2 cm-key px-4 py-3 max-md:max-w-full"
+          class="flex max-w-[48%] flex-1 items-center gap-2 cm-key px-4 py-3 max-md:w-full max-md:max-w-full"
           href={withBase(prev.route)}
         >
           <Icon class="rtl:-scale-x-100" name="arrow-left" size={16} />
           <span>
-            <span class="block text-muted-foreground text-xs max-md:hidden">
+            <span class="block text-(--cm-key-label) text-xs max-md:hidden">
               {s.previous}
             </span>
             <span class="block font-medium">{prev.label}</span>
@@ -46,11 +46,11 @@ const s = { ...EN_UI.page, ...strings };
       )}
       {next && (
         <a
-          class="ms-auto flex max-w-[48%] flex-1 items-center justify-end gap-2 cm-key px-4 py-3 text-end max-md:max-w-full"
+          class="ms-auto flex max-w-[48%] flex-1 items-center justify-end gap-2 cm-key px-4 py-3 text-end max-md:w-full max-md:max-w-full"
           href={withBase(next.route)}
         >
           <span>
-            <span class="block text-muted-foreground text-xs max-md:hidden">
+            <span class="block text-(--cm-key-label) text-xs max-md:hidden">
               {s.next}
             </span>
             <span class="block font-medium">{next.label}</span>

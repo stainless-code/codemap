@@ -1,0 +1,14 @@
+---
+/**
+ * Code in a text. A browser may break a line after any hyphen, and then `--depth` ends up
+ * as `--` and `depth`, which nobody can type. So an option or a name stays in one piece.
+ */
+const inner = await Astro.slots.render("default");
+const html = inner.includes("<")
+  ? inner
+  : inner.replace(/-*[^\s-]*-[^\s]*/g, (word) =>
+      word.length > 32 ? word : `<span class="cm-whole">${word}</span>`,
+    );
+---
+
+<code {...Astro.props} set:html={html} />

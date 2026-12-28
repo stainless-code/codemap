@@ -121,7 +121,7 @@ const mistakes = [
     </header>
     <Stage />
     <p class="kit">
-      <span>To copy the logo from any page, right-click it in the header.</span>
+      <span class="hint">To copy the logo from any page, right-click it in the header.</span>
       <a class="cm-key" download href={file("brand.zip")}>Download all files</a>
     </p>
 
@@ -335,6 +335,13 @@ const mistakes = [
     gap: 1rem;
     margin: 2rem 0 0;
     color: var(--cm-label-strong);
+  }
+
+  /* No right click with a finger. */
+  @media (hover: none) {
+    .hint {
+      display: none;
+    }
   }
 
   .kit a {

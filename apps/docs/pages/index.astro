@@ -202,7 +202,7 @@ const docs = contentHref("/start/introduction");
   .headline {
     max-width: 11.5ch;
     margin: 0;
-    font-size: clamp(2.875rem, min(5vw, 8.8svh), 5.75rem);
+    font-size: clamp(min(2.875rem, 13.5vw), min(5vw, 8.8svh), 5.75rem);
     font-weight: 800;
     letter-spacing: -0.055em;
     line-height: 0.9;
@@ -502,9 +502,11 @@ const docs = contentHref("/start/introduction");
     display: block;
     margin-bottom: 1.625rem;
     font-size: clamp(2.125rem, 5vw, 4rem);
+    text-wrap: balance;
   }
 
   .end h2 span {
+    text-wrap: balance;
     color: #858580;
   }
 

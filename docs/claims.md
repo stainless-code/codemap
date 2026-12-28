@@ -75,7 +75,7 @@ A row is the proof, and below it the sentences as they stand in the text. `…` 
 
 ## Comparison: Codemap
 
-- The same code gives the same rows: [Tenets](../apps/docs/content/concepts/tenets.mdx#codemap-measures-you-decide), commands to repeat
+- The same code gives the same rows: [Tenets](../apps/docs/content/concepts/tenets.mdx#no-judgements), commands to repeat
   - Codemap answers with facts that anyone can reproduce
 - [`unreached-files.test.ts`](../src/application/unreached-files.test.ts) "has a group that only imports itself, and nothing that a page uses", [`unused-export-recipes.test.ts`](../src/application/unused-export-recipes.test.ts) "lists only exports without a resolved consumer", [`declared-packages.test.ts`](../src/application/declared-packages.test.ts) "counts every kind of import, and @types/x for x"
   - Codemap lists [files that nothing uses](/guides/unused-code#files-that-nothing-uses), and exports and packages that nothing imports.

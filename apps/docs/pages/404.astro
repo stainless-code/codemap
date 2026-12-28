@@ -65,12 +65,12 @@ const popular = CURATED_POPULAR.map(({ route, label }) => ({
     </div>
     <nav
       aria-label="Start here"
-      class="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 border-border border-t pt-6 text-muted-foreground text-sm"
+      class="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 border-border border-t pt-6 text-muted-foreground text-sm"
     >
       <span class="text-xs tracking-wider uppercase">Start here</span>
       {
         popular.map((link) => (
-          <a class="transition-colors hover:text-foreground" href={link.href}>
+          <a class="py-1 transition-colors hover:text-foreground" href={link.href}>
             {link.label}
           </a>
         ))

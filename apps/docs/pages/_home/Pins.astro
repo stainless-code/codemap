@@ -16,6 +16,7 @@ import {
   number,
   shortAnswer,
 } from "./callers.ts";
+import { commandHtml } from "./command.ts";
 import { data, opening, start, wall } from "./opening.ts";
 import { PICTURES } from "./pictures.ts";
 import { questions } from "./questions.ts";
@@ -170,7 +171,7 @@ const picture = (name: string) => withBase(`/pins/${name}.avif`);
                     {dots && <span class="dots">{` ${dots}`}</span>}
                   </p>
                   <p class="ask">
-                    <code data-command>{command}</code>
+                    <code data-command set:html={commandHtml(command)} />
                     <a href={contentHref(href)}>
                       Guide<span class="sr-only">: {label}</span>
                     </a>

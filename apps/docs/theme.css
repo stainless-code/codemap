@@ -34,6 +34,8 @@
   --cm-key: linear-gradient(180deg, #fafaf8, #e3e3df);
   --cm-key-light: inset 0 1px 0 #ffffff, 0 5px 8px rgb(0 0 0 / 0.18);
   --cm-key-edge: #a3a39e;
+  /* Small text on a key or on steel. */
+  --cm-key-label: #4a4a47;
   --cm-well: linear-gradient(180deg, #c2c2be 0%, #dadad6 100%);
   --cm-well-shadow:
     inset 0 3px 6px rgb(0 0 0 / 0.28), inset 0 -1px 0 rgb(255 255 255 / 0.8),
@@ -42,6 +44,8 @@
   --cm-screen: #0b0b0a;
   --cm-screen-shadow:
     inset 0 2px 6px rgb(0 0 0 / 0.6), 0 1px 0 rgb(255 255 255 / 0.8);
+  /* Where a table goes on beyond the edge. */
+  --cm-more: rgb(0 0 0 / 0.2);
   --gutter: 1rem;
 
   --blume-muted: #e1e1dd;
@@ -86,11 +90,13 @@
   --cm-key-light:
     inset 0 1px 0 rgb(255 255 255 / 0.15), 0 5px 8px rgb(0 0 0 / 0.5);
   --cm-key-edge: #141413;
+  --cm-key-label: #b9b9b4;
   /* Lighter than the paper with a fine edge: a dark hole in dark paper has no shape. */
   --cm-well: linear-gradient(180deg, #1b1b1a 0%, #292927 100%);
   --cm-well-shadow:
     inset 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 3px 6px rgb(0 0 0 / 0.45),
     0 1px 0 rgb(255 255 255 / 0.08);
+  --cm-more: rgb(255 255 255 / 0.16);
   --cm-screen-shadow:
     inset 0 2px 6px rgb(0 0 0 / 0.7), 0 1px 0 rgb(255 255 255 / 0.08);
 
@@ -164,6 +170,11 @@ body {
     0 0 0 var(--cm-key-edge);
 }
 
+/* A part of a command that no line may break. */
+.cm-whole {
+  white-space: nowrap;
+}
+
 /* Pages with text: larger than Blume's 14px, code on a plate, heavy headings. */
 .prose {
   --tw-prose-body: var(--cm-label-strong);
@@ -180,6 +191,12 @@ body {
   letter-spacing: -0.03em;
 }
 
+.prose :is(h5, h6) {
+  margin-block: 1.75em 0.5em;
+  color: var(--cm-ink);
+  font-weight: 650;
+}
+
 .prose h1 {
   font-weight: 800;
   letter-spacing: -0.045em;
@@ -193,6 +210,8 @@ body {
 /* Small text in a box stands on a plate: the lines of the paper would run through it. */
 .blume-table-scroll,
 main details.rounded-blume.border,
+.prose blume-tabs,
+[data-blume-related] .rounded-blume,
 [data-feedback-value] {
   border-color: transparent;
   background: var(--cm-plate);
@@ -226,7 +245,61 @@ main details.rounded-blume.border,
   /* The plate has the color of code in a text, so code needs its own here. */
   & code {
     background: color-mix(in srgb, var(--cm-ink) 7%, transparent);
+    font-size: 0.8125rem;
   }
+}
+
+/* A shadow at the edge where it goes on. The two covers scroll with the content, so at
+   the end they lie on the shadow and it is gone. */
+.blume-table-scroll {
+  --fill: var(--cm-plate);
+  background:
+    linear-gradient(90deg, var(--fill) 40%, transparent) left / 3rem 100%
+      no-repeat local,
+    linear-gradient(270deg, var(--fill) 40%, transparent) right / 3rem 100%
+      no-repeat local,
+    linear-gradient(90deg, var(--cm-more), transparent) left / 0.875rem 100%
+      no-repeat scroll,
+    linear-gradient(270deg, var(--cm-more), transparent) right / 0.875rem 100%
+      no-repeat scroll,
+    var(--fill);
+}
+
+/* Code fades out there. Not with the focus on it: the ring would fade too. */
+.prose pre > code:not(:focus-visible) {
+  mask: linear-gradient(90deg, #000 calc(100% - 1.25rem), transparent);
+}
+
+/* Room for a few words in each column. Without it, a phone gives a sentence the width of
+   its longest word. */
+@media (max-width: 47rem) {
+  .prose .blume-table-scroll {
+    & :is(th, td) {
+      padding-inline: 0.75rem;
+    }
+
+    & td:nth-child(n + 2) {
+      min-width: 8.5rem;
+    }
+
+    & td:nth-child(n + 3):last-child {
+      min-width: 12rem;
+    }
+  }
+}
+
+/* "Release" in the changelog: Blume sets it at 10px. */
+main .text-\[0\.65rem\] {
+  font-size: 0.75rem;
+}
+
+/* In the search: the word you typed, and how many results each part has. */
+dialog mark {
+  color: var(--cm-ink);
+}
+
+dialog button > .opacity-60 {
+  opacity: 1;
 }
 
 [data-feedback-value]:hover {

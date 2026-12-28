@@ -123,7 +123,7 @@ const clickScript = `(()=>{const dr=()=>{const h=document.querySelector("[data-b
   </div>
   {
     navigation.tabs.length > 0 && (
-      <nav aria-label={n.sections} class={tabsNavClass}>
+      <nav aria-label="Main" class={tabsNavClass}>
         {navigation.tabs.map((tab) =>
           tab.items && tab.items.length > 0 ? (
             <NavTabMenu

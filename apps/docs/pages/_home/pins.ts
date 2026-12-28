@@ -10,6 +10,7 @@ import {
   readWall,
   shortAnswer,
 } from "./callers";
+import { commandHtml } from "./command";
 import { createGrid } from "./grid";
 import type { Grid } from "./grid";
 import { BLUES, callerLights, lightsOf, WHITE } from "./lights";
@@ -155,10 +156,8 @@ function createAnswers(
       after,
       closestTo ? ` This is the closest match to “${closestTo}”.` : "",
     );
-    find("[data-active] [data-command]").textContent = callersCommand(
-      wall,
-      pin,
-      answer.callers.size,
+    find("[data-active] [data-command]").innerHTML = commandHtml(
+      callersCommand(wall, pin, answer.callers.size),
     );
     const short = shortAnswer(answer);
     sayAbove(number(short.number), short.text);
