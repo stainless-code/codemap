@@ -18,6 +18,11 @@ on:
 permissions:
   contents: read
 
+# A new commit on a pull request stops the run of the one before. Each commit on main keeps its run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   skip-ci:
     name: Gate (skip full CI for version PRs?)
@@ -104,8 +109,48 @@ jobs:
       - name: Run typecheck
         run: bun run typecheck
 
-  test:
-    name: 🔬 Test
+  unit-tests:
+    name: 🔬 Unit tests
+    needs: skip-ci
+    if: needs['skip-ci'].outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      # Some tests also run the built package on Node, and skip that without dist/.
+      - name: Build the package for the Node tests
+        run: bun run build
+
+      - name: Give the tests their own temporary folder
+        run: |
+          mkdir "$RUNNER_TEMP/test-tmp"
+          echo "TMPDIR=$RUNNER_TEMP/test-tmp" >> "$GITHUB_ENV"
+
+      - name: Run half of the unit tests
+        run: bun run test --shard=${{ matrix.shard }}/2
+
+      - name: Fail if the tests left temporary files behind
+        if: ${{ !cancelled() }}
+        run: |
+          left="$(ls -A "$TMPDIR")"
+          if [ -n "$left" ]; then
+            echo "::error::The tests left these in the temporary folder:"
+            echo "$left"
+            exit 1
+          fi
+
+  script-tests:
+    name: 🔬 Script tests
     needs: skip-ci
     if: needs['skip-ci'].outputs.skip != 'true'
     runs-on: ubuntu-latest
@@ -127,9 +172,6 @@ jobs:
           mkdir "$RUNNER_TEMP/test-tmp"
           echo "TMPDIR=$RUNNER_TEMP/test-tmp" >> "$GITHUB_ENV"
 
-      - name: Run unit tests with coverage
-        run: bun run test:coverage
-
       - name: Run scripts tests (Action helpers + TS↔mjs sync)
         run: bun run test:scripts
 
@@ -148,6 +190,17 @@ jobs:
             echo "$left"
             exit 1
           fi
+
+  # Branch protection requires a check with exactly this name.
+  test:
+    name: 🔬 Test
+    needs: [skip-ci, unit-tests, script-tests]
+    if: always() && needs['skip-ci'].outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless all tests passed
+        if: needs['unit-tests'].result != 'success' || needs['script-tests'].result != 'success'
+        run: exit 1
 
   build:
     name: 🧰 Build
