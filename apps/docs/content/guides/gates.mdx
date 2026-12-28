@@ -52,7 +52,7 @@ This adds two gates to `.codemap/config.json`. If your config is a `config.ts` o
 }
 ```
 
-Leave one out when your linter checks the same, such as `import/no-cycle` of ESLint or the complexity rule of Sonar. Both together took about 3.5 seconds in [excalidraw](https://github.com/excalidraw/excalidraw), about 1,000 files, on a laptop and without an index.
+Both together took about 3.5 seconds in [excalidraw](https://github.com/excalidraw/excalidraw), about 1,000 files, on a laptop and without an index.
 
 Commit the file and merge it. From then on, the gates count for every other pull request.
 
@@ -80,7 +80,7 @@ Remove one of the two imports, and the gate passes. If the cycle is wanted, rais
 
 ## Add your own
 
-Two more are ready to copy: [new unused exports](/guides/unused-code#keep-new-ones-out) and [imports between folders](/guides/import-rules#check-it-in-ci).
+Three more are ready to copy: [new unused exports](/guides/unused-code#keep-new-ones-out), [new copied functions](/guides/copied-code#keep-new-copies-out) and [imports between folders](/guides/import-rules#check-it-in-ci).
 
 Any [recipe](/recipes) or line of SQL can be a gate. This one warns when a pull request adds more than 20 files:
 

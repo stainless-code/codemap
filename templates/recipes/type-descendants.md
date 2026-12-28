@@ -11,20 +11,20 @@ params:
   - name: symbol_name
     type: string
     required: true
-    description: Base class or interface name to walk downward from.
+    description: Name of the base class or interface.
   - name: kind
     type: string
     required: false
-    description: Optional `symbols.kind` filter on **descendant output rows** (`class`, `interface`, or `type`).
+    description: List only a `class`, an `interface` or a `type`.
   - name: max_depth
     type: number
     required: false
     default: 10
-    description: Maximum transitive `extends` hops (cycle-safe). Direct `implements` edges stay depth 1.
+    description: How many steps of `extends` to follow at most. `implements` is always one step.
   - name: file_path
     type: string
     required: false
-    description: Optional project-relative path of the file that declares the base, to choose between types of one name. Descendants in other files are listed.
+    description: The file that declares the base, when several have the name. What extends it is listed from all files.
 actions:
   - type: trace-type-descendants
     description: "Heritage rows — pair with `codemap show` on `descendant_name` + `descendant_file_path`. A row with `unresolved_base` names a base of that name that could not be resolved, so check whether it is the one you meant."

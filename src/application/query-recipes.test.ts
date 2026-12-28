@@ -336,7 +336,7 @@ describe("query-recipes shim — params metadata", () => {
       { name: "imported_name", type: "string", required: true },
       { name: "module", type: "string", required: false },
     ]);
-    expect(entry?.params?.[0]?.description).toContain("source module");
+    expect(entry?.params?.[0]?.description).toContain("module exports");
   });
 });
 

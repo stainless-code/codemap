@@ -7,7 +7,7 @@
  * domain, so each page named stainless-code.com "Codemap". The domain has one name, and
  * that is the one of the main site.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const HOME = "https://stainless-code.com/codemap";
@@ -34,6 +34,16 @@ const rules = moved.map(({ from, to, status }) => {
 });
 
 replaceOnce(".htaccess", MARKER, rules.join("\n"));
+
+// Blume also writes a page for each redirect. For `guides/apply.md` that is a folder with
+// this name, and where the server has a file with it, the upload stops. The rules do it all.
+for (const { from } of moved) {
+  if (!/\.mdx?$/.test(from)) continue;
+  rmSync(join(dist, from.replace("/codemap/", "")), {
+    force: true,
+    recursive: true,
+  });
+}
 replaceOnce("sitemap.xml", `<loc>${HOME}</loc>`, `<loc>${HOME}/</loc>`);
 
 const JSON_LD =

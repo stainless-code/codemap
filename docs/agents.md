@@ -19,7 +19,7 @@ One small skill file tells an agent when Codemap helps and to run `codemap skill
 
 This repository has the skill in [`.agents/`](../.agents/) too, written by `bun src/index.ts agents install`. Its rule `.agents/rules/codemap.md` and its MCP entries, which run from source, are its own.
 
-**Query examples** in the served rule and skill lead with **`codemap query --json`** (agents and automation). Omit **`--json`** when you want **`console.table`** in a terminal, see [README.md § CLI](../README.md#cli).
+**Query examples** in the served rule and skill lead with **`codemap query --json`** (agents and automation). Omit **`--json`** when you want **`console.table`** in a terminal, see [Commands and options](../apps/docs/content/reference/cli.mdx).
 
 ## Commands
 

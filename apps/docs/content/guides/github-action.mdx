@@ -56,7 +56,7 @@ Unknown
 - Coverage wasn't measured
 ```
 
-One function changed. `App.tsx` uses it and isn't part of the pull request, so a reviewer may want to look there. 98.4% of the functions outside of tests have fewer lines. [What a branch changes](/guides/changes) explains the rest, and prints the same facts on your machine.
+One function changed. `App.tsx` uses it and isn't part of the pull request, so a reviewer may want to look there. 98.4% of the functions outside of tests have fewer lines. [What did this branch change?](/guides/changes) explains the rest, and how to get the same list on your machine.
 
 The comment lists facts, and these never fail the check. For that, [add a gate](/guides/gates): a failed one then stands at the top of the same comment, with its count, its limit and your message.
 
@@ -71,7 +71,7 @@ The comment lists facts, and these never fail the check. For that, [add a gate](
 | You want to | Do this |
 | --- | --- |
 | Decide yourself when the Action changes | Replace `v0`, which moves with each release, with the full commit SHA of one release |
-| Always run the same Codemap | Set `version: "0.16.0"` |
+| Always run the same Codemap | Set `version: "0.17.0"` |
 | Check one folder of a monorepo | Set `working-directory: apps/web`. For more folders, [repeat the step](/reference/github-action#several-folders) |
 | Download less history | `fetch-depth: 2` is enough, unless you set `ref` or `base`, or a gate reads the Git history |
 | Have no comment, only the summary | Set `pr-comment: "false"` |
@@ -84,7 +84,7 @@ The settings go below `with:`:
 ```yaml
 - uses: stainless-code/codemap@v0
   with:
-    version: "0.16.0"
+    version: "0.17.0"
     working-directory: apps/web
 ```
 

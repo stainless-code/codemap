@@ -1,121 +1,101 @@
 # Codemap
 
-**What breaks if I change this function?** Codemap indexes your code and lists the functions, files and tests that a change can affect. For developers, and for coding agents such as Claude Code and Cursor.
+**What breaks if I change this function?** Codemap lists who calls it, with file and line, and which tests to run. Ask it yourself, or let your coding agent ask.
 
-Today: TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads the imports. In other files, such as Python or SCSS, `codemap search` finds a text.
+```bash
+npx @stainless-code/codemap impact bumpVersion --direction up --depth 1
+```
 
-- **Answers from the structure** of your code, and says when it knows that a caller may be missing.
-- **Also** finds a text: `codemap search 'Cannot read'` shows the lines with it, and the function around them if it knows one. Of many hits it shows a choice, and says how many there are.
+```text
+`bumpVersion` has 8 direct callers (12 calls) in 4 files.
 
-Codemap measures, you decide: the [tenets](https://stainless-code.com/codemap/concepts/tenets) say what it does and doesn't do, with an example for each.
+Direct callers:
+packages/element/src/duplicate.ts
+  117 duplicateElement: bumpVersion(copy);
+  545 reconcileDuplicatedElements: bumpVersion(duplicate);
+…
+```
 
-**Docs:** [https://stainless-code.com/codemap](https://stainless-code.com/codemap)
+This is from [excalidraw](https://github.com/excalidraw/excalidraw), shortened. Codemap also says when it knows that a caller may be missing, and where to look.
 
----
+**Docs:** [stainless-code.com/codemap](https://stainless-code.com/codemap)
 
-## What you get
+## What you can ask
 
-Structural questions answered with **one query** — symbol definitions, import direction, components, CSS tokens, `@deprecated` symbols, and more. Named patterns ship as recipes (`codemap query --recipe …`); full catalog and schema live in the docs.
+| Question                                                                                                  | Command                                                    |
+| --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| [Who uses this, and what breaks if I change it?](https://stainless-code.com/codemap/guides/who-uses-this) | `codemap impact <name>`                                    |
+| [Which tests do I run for my change?](https://stainless-code.com/codemap/guides/tests-to-run)             | `codemap affected --changed-since main`                    |
+| [What did this branch change, and who uses that?](https://stainless-code.com/codemap/guides/changes)      | `codemap changes --base main`                              |
+| [Which function shows this error message?](https://stainless-code.com/codemap/guides/search)              | `codemap search 'Failed to fetch'`                         |
+| [Which exports does nobody import?](https://stainless-code.com/codemap/guides/unused-code)                | `codemap query --recipe unimported-exports`                |
+| [Which files import each other?](https://stainless-code.com/codemap/guides/import-cycles)                 | `codemap query --recipe circular-imports`                  |
+| [Where is code copied?](https://stainless-code.com/codemap/guides/copied-code)                            | `codemap query --recipe duplicates`                        |
+| [Which complex files change often?](https://stainless-code.com/codemap/guides/coverage-churn)             | `codemap query --recipe churn-complexity`                  |
+| [Can I rename this everywhere?](https://stainless-code.com/codemap/guides/rename)                         | `codemap rename <old> <new> --dry-run`                     |
+| [Can I change this import everywhere?](https://stainless-code.com/codemap/guides/change-code)             | `codemap apply migrate-import-source --dry-run --params …` |
 
----
+There are more ready-made questions in the [recipe catalog](https://stainless-code.com/codemap/recipes). If yours isn't there, ask it in [SQL](https://stainless-code.com/codemap/concepts/schema-overview): what Codemap reads goes into a SQLite file in your project, `.codemap/index.db`.
 
 ## Install
 
-With npm or Bun — the installed `codemap` command runs on Node **`>=22.14.0`**, and on Node 23 from **`23.6.0`** on. With only Bun (**`>=1.0.31`**), run `bunx @stainless-code/codemap` instead:
-
 ```bash
-npm install -g @stainless-code/codemap
-# or: bun add -g @stainless-code/codemap
+npm i -D @stainless-code/codemap              # in one project, then: npx codemap
+npm i -g @stainless-code/codemap              # on your machine, needs Node 22.14 or newer
+brew install stainless-code/tap/codemap       # macOS and Linux
+curl -fsSL https://stainless-code.com/codemap/install.sh | sh    # macOS and Linux, brings its own Node
 ```
 
-With Homebrew on macOS or Linux — the formula installs Node as a dependency:
-
-```bash
-brew install stainless-code/tap/codemap
-```
-
-Or with the standalone installer — no Node or Bun needed. On macOS (Apple silicon and Intel) and Linux (x64 and arm64, glibc):
-
-```bash
-curl -fsSL https://stainless-code.com/codemap/install.sh | sh
-```
-
-On Windows x64 (ARM64 runs the x64 build through emulation):
+On Windows, without Node:
 
 ```powershell
 irm https://stainless-code.com/codemap/install.ps1 | iex
 ```
 
-`install.sh` needs curl, tar, find, cmp, and `sha256sum` or `shasum`; `install.ps1` needs Windows PowerShell 5.1 or PowerShell 7.
+The npm package `codemap` without the `@stainless-code` prefix is another project. Bun, proxies, pinned versions and how to remove it: [Install, pin, remove](https://stainless-code.com/codemap/reference/install).
 
-Pin a version with `CODEMAP_VERSION=0.12.0` on `sh`, after the pipe (`curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_VERSION=0.12.0 sh`; in PowerShell: `$env:CODEMAP_VERSION = '0.12.0'` first). Choose the install folder with `CODEMAP_INSTALL` (default `~/.codemap-cli`, or `%LOCALAPPDATA%\codemap-cli` on Windows). Uninstall with `curl -fsSL https://stainless-code.com/codemap/install.sh | sh -s -- --uninstall`; for a custom folder, name it again: `curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_INSTALL=/your/folder sh -s -- --uninstall`. In PowerShell, uninstall with the script's `-Uninstall` switch: `& ([scriptblock]::Create((irm https://stainless-code.com/codemap/install.ps1))) -Uninstall`. If the docs site is down, both installers are also release assets: `https://github.com/stainless-code/codemap/releases/latest/download/install.sh` and `install.ps1`.
-
-Or try it first. This command writes nothing into your project:
+## For your coding agent
 
 ```bash
-npx @stainless-code/codemap query --ephemeral --recipe find-references --params name=foo
+codemap agents install --detect --mcp
 ```
 
-The npm package `codemap` without the `@stainless-code` prefix is another project.
+This sets up the agents that your project already uses, such as Claude Code, Cursor, Copilot or Gemini, with a small skill and an MCP server. They can then ask the same questions. [What it writes](https://stainless-code.com/codemap/agents).
 
----
+## On every pull request
 
-## CLI
+The GitHub Action writes one comment: what changed, who uses it, and which tests reach it.
 
-```bash
-codemap                                                      # incremental index
-codemap query --json --recipe find-references --params name=foo
-codemap query --json "SELECT name, file_path FROM symbols WHERE name = 'foo'"
-codemap query --json --ephemeral "SELECT COUNT(*) FROM symbols"  # in memory, writes nothing into the project
-codemap gate --init                                          # show gates to start with, --write adds them
-codemap gate --base origin/main --json                       # evaluate the gates for your branch
-codemap show foo
-codemap agents install --detect --mcp                        # a skill and an MCP entry for your coding agents
+```yaml
+- uses: actions/checkout@v7
+  with:
+    fetch-depth: 0
+- uses: stainless-code/codemap@v0
 ```
 
-Full command reference, recipes, MCP/HTTP, config, and the GitHub Action: **[docs site](https://stainless-code.com/codemap)**.
+It can also fail a pull request on [limits that you set](https://stainless-code.com/codemap/guides/gates), such as a new import cycle. [The whole workflow file](https://stainless-code.com/codemap/guides/github-action).
 
----
+## What it reads
 
-## Programmatic API (ESM)
+Today: TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads the imports. In other files, such as Python or SCSS, `codemap search` finds a text. [Languages and limits](https://stainless-code.com/codemap/start/languages-and-limits).
+
+Codemap uploads no code and no usage data. [What uses the network](https://stainless-code.com/codemap/start/your-code).
+
+## From your own code
 
 ```ts
-// On-disk index: reads and writes <project>/.codemap/index.db
 import { createCodemap } from "@stainless-code/codemap";
 
-const cm = await createCodemap({ root: "/path/to/repo" });
-await cm.index({ mode: "incremental" });
-const rows = cm.query("SELECT name FROM symbols LIMIT 5");
+const codemap = await createCodemap({ root: "/path/to/project" });
+const { rows } = await codemap.queryAsync("SELECT name FROM symbols LIMIT 5");
 ```
 
-```ts
-// Ephemeral: answer from an in-memory index, writing nothing under .codemap/.
-// The mode is process-wide, so keep it in its own script — one process cannot
-// hold both an on-disk and an in-memory handle.
-import { createCodemap } from "@stainless-code/codemap";
-
-const scratch = await createCodemap({ root: "/path/to/repo", ephemeral: true });
-const count = (await scratch.queryAsync("SELECT COUNT(*) AS n FROM symbols"))
-  .rows;
-```
-
-API reference: [https://stainless-code.com/codemap/reference/api](https://stainless-code.com/codemap/reference/api).
-
----
+[The library](https://stainless-code.com/codemap/reference/api).
 
 ## Development
 
-Contributor workflow, checks, and conventions: [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md).
-
-```bash
-bun install
-bun run check
-```
-
-Maintainer hub: [docs/README.md](docs/README.md).
-
----
+How to build and test Codemap: [CONTRIBUTING.md](.github/CONTRIBUTING.md). Notes for maintainers: [docs/README.md](docs/README.md).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

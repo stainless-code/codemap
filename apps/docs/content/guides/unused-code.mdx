@@ -40,9 +40,9 @@ For excalidraw, that leaves 8 of 404 rows.
 
 ## Before you delete
 
-A row is a place to look at, not a proof.
+Three checks:
 
-1. **Read the messages below the list.** They say when the list is unsafe, for example because imports of your own packages couldn't be followed. Installing the dependencies often helps. They also count the exports that Codemap left out, because the code hands on the whole module as an object (`use(api)`) and it can't tell what is used. It names them when they are at most 10, or when you ask for one file with `--params file_path=src/api.ts`.
+1. **Read the messages below the list.** They say when the list is unsafe, for example because imports of your own packages couldn't be followed. Installing the dependencies often helps. They also count the exports that Codemap left out, because the code passes the whole module on as an object (`use(api)`), so it can't tell what is used. It names them when they are at most 10, or when you ask for one file with `--params file_path=src/api.ts`.
 2. **Search for the name:** `codemap search EncryptedData`. This also finds it in strings, templates and settings.
 3. **Think of what loads files by itself:** a framework, a migration tool, a plugin. Codemap knows [some frameworks and tools](/reference/config#files-that-something-loads-without-an-import). Name the others in `.codemap/config.json`, and their rows go to the end of the list:
 
@@ -91,7 +91,7 @@ codemap apply unused-imports --dry-run
 codemap apply unused-imports --yes --force
 ```
 
-There is no recipe for functions that aren't exported, and Codemap deletes no files or exports. [knip](/compare) can.
+Codemap lists files and exports, but never deletes them. For functions that aren't exported there is no recipe.
 
 ## Keep new ones out
 

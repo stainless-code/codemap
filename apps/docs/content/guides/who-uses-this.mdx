@@ -37,7 +37,7 @@ First comes how many callers there are and how sure that is, then each caller wi
 
 ## How far does it go?
 
-`--depth 2` adds the callers of the callers. That makes 36 functions here. If you change what `bumpVersion` returns, these are the places to think about. Codemap reads no conditions, so it doesn't know whether a caller further up really runs `bumpVersion`. Without `--depth`, Codemap goes three steps.
+`--depth 2` adds the callers of the callers. That makes 36 functions here. If you change what `bumpVersion` returns, these are the places to think about. Codemap doesn't look at conditions, so a caller further up may never run `bumpVersion`. Without `--depth`, Codemap goes three steps.
 
 The answer lists the nearest 50 and counts all of them. A higher `--limit` shows more.
 

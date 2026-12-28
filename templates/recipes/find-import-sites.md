@@ -10,7 +10,7 @@ params:
   - name: imported_name
     type: string
     required: true
-    description: Name as exported by the source module (the LHS of `as`-aliasing — `foo` in `import { foo as bar }`).
+    description: The name that the module exports, `foo` in `import { foo as bar }`.
   - name: module
     type: string
     required: false

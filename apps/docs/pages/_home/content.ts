@@ -18,7 +18,7 @@ export const problem = {
   before:
     "A text search finds the name, not who calls the function. So you open a file, search for the next name and open the next file. A caller behind other callers is easy to miss.",
   after:
-    "The calls are already in the index. You ask, and get the callers with file and line, also those that reach it through others.",
+    "The calls are already in the index. You ask, and get the callers with file and line, the callers behind them, and the places to read when one may be missing.",
 };
 
 export const asks = [
@@ -35,7 +35,37 @@ export const asks = [
     href: "/guides/rename",
   },
   {
-    question: "How do I stop it getting worse?",
+    question: "Can I change this import everywhere?",
+    command: "codemap apply",
+    text: "changes imports, props and old names. You see each edit first.",
+    href: "/guides/change-code",
+  },
+  {
+    question: "Which files import each other?",
+    command: "codemap query -r circular-imports",
+    text: "lists each file in a cycle, with the shortest way back to it.",
+    href: "/guides/import-cycles",
+  },
+  {
+    question: "Where is code copied?",
+    command: "codemap query -r duplicates",
+    text: "finds functions with the same body. Copied blocks too, once you turn that on.",
+    href: "/guides/copied-code",
+  },
+  {
+    question: "Which complex files change often?",
+    command: "codemap query -r churn-complexity",
+    text: "puts complexity and the Git history together.",
+    href: "/guides/coverage-churn",
+  },
+  {
+    question: "Does the UI import server code?",
+    command: "codemap boundaries",
+    text: "lists the imports that break your rules.",
+    href: "/guides/import-rules",
+  },
+  {
+    question: "How do I keep new problems out?",
     command: "codemap gate",
     text: "fails a pull request on limits that you set, such as a new import cycle.",
     href: "/guides/gates",
@@ -58,7 +88,7 @@ export const parts = [
   { title: "Where", text: "The folders, so you see how far it goes." },
   {
     title: "The calls",
-    text: "Its line, the function around it and the code.",
+    text: "Each with its line, the function around it and the code.",
   },
 ];
 
@@ -75,7 +105,7 @@ export const steps = [
   },
   {
     title: "Decide",
-    text: "You get facts, not a grade. What they mean is up to you.",
+    text: "Act on the answer, or set a limit that each pull request has to keep.",
     command: "codemap gate",
   },
 ];
@@ -95,7 +125,7 @@ export const places = [
   },
   {
     title: "Pull request",
-    text: "Comments what the change touches, and can fail on your limits.",
+    text: "A comment says what the change touches. The check can fail on your limits.",
     command: "uses: stainless-code/codemap@v0",
     href: "/guides/github-action",
   },

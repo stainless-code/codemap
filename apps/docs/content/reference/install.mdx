@@ -33,12 +33,12 @@ The script puts Codemap into `~/.codemap-cli`, on Windows into `%LOCALAPPDATA%\c
 Another version or another folder:
 
 ```bash
-curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_VERSION=0.16.0 sh
+curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_VERSION=0.17.0 sh
 curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_INSTALL=/your/folder sh
 ```
 
 ```powershell
-$env:CODEMAP_VERSION = '0.16.0'   # before the install command, CODEMAP_INSTALL works the same way
+$env:CODEMAP_VERSION = '0.17.0'   # before the install command, CODEMAP_INSTALL works the same way
 ```
 
 ## Pin a version
@@ -47,7 +47,7 @@ Write one exact version into `.codemap/version` and commit the file:
 
 ```bash
 mkdir -p .codemap
-echo 0.16.0 > .codemap/version
+echo 0.17.0 > .codemap/version
 ```
 
 Every `codemap` that starts in the project then runs this version, also from a subfolder and as a server for your agent. `codemap --version` shows it.

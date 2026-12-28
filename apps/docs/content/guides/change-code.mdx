@@ -1,0 +1,87 @@
+---
+title: Change an import, a prop or an old name everywhere
+description: Move imports to another package, rename a prop of a component, or replace a deprecated function in the whole project. See each edit before it is written.
+seo:
+  title: "Codemods: change imports, props and old names everywhere"
+sidebar:
+  label: Change code everywhere
+search:
+  boost: 2
+  keywords: ["codemod", "migrate", "migration", "replace import", "rename prop", "deprecated", "refactor", "jscodeshift", "apply"]
+related:
+  - /guides/rename
+  - /reference/apply
+---
+
+A package gets a new name, a prop gets a better one, or a function is deprecated. A search and replace also hits strings, comments and other things with the same name. Codemap knows which places are meant, and shows you each edit first.
+
+The examples are from [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`.
+
+## Import from another package or file
+
+```bash
+codemap apply migrate-import-source --params old_source=lodash.throttle,new_source=lodash/throttle --dry-run
+```
+
+```text
+apply migrate-import-source --dry-run: would modify 8 files (8 rows).
+```
+
+`--dry-run` checks everything and writes nothing. To read the edits as a diff:
+
+```bash
+codemap query --recipe migrate-import-source --params old_source=lodash.throttle,new_source=lodash/throttle --format diff
+```
+
+```diff
+--- a/excalidraw-app/collab/Collab.tsx
++++ b/excalidraw-app/collab/Collab.tsx
+@@ -41,1 +41,1 @@
+-import throttle from "lodash.throttle";
++import throttle from "lodash/throttle";
+```
+
+Then write them with `--yes` in place of `--dry-run`. This also changes `export … from`, `require("…")` and `@import` in CSS. An `import("…")` stays as it is, and the output names it.
+
+## Rename a prop of a component
+
+```bash
+codemap apply migrate-jsx-prop --params component_name=IconButton,old_name=title,new_name=tooltip --dry-run
+```
+
+Of all the places in excalidraw where something has a `title`, this finds the 38 on an `IconButton`, in 26 files. Without `component_name`, it takes the attribute on every tag.
+
+It changes the places that use the component. The prop inside the component, and props that come in with `{...props}`, you change yourself.
+
+## Replace a deprecated function
+
+excalidraw marks `getSceneVersion` as `@deprecated` and says to use `hashElementsVersion`:
+
+```bash
+codemap apply migrate-deprecated --params symbol=getSceneVersion,replacement=hashElementsVersion --dry-run
+```
+
+```text
+apply migrate-deprecated --dry-run: would modify 2 files (10 rows).
+apply: 1 possible use not changed — check by hand:
+  - packages/excalidraw/index.tsx:430
+```
+
+It changes the imports and the calls, also behind another name, as in `import { getSceneVersion as version }`. Line 430 passes the function on to users of the package, so that one is yours to decide.
+
+Codemap swaps the name, not the meaning. Here the new function gives a different number, so a line that compares two versions with `>` needs a look. The deprecated function itself stays until you delete it. `codemap deprecated` lists what is marked, and whether something still uses it.
+
+## Write the edits
+
+```bash
+codemap apply migrate-import-source --params old_source=lodash.throttle,new_source=lodash/throttle --yes
+codemap affected
+```
+
+The second line lists the tests to run.
+
+- **First the check, then the edits:** Codemap compares each edit with the file on your disk. If one doesn't fit, it writes none. [What happens when you save a file meanwhile](/reference/apply#an-edit-that-is-saved-meanwhile).
+- **The prop and the deprecated name need `--force` too,** because their edits are worth a look first.
+- **`--commit "<message>"`** commits the changed files. It refuses when one of them has changes of yours.
+
+To rename something of your own, use [`codemap rename`](/guides/rename). A script or an agent can hand over [its own list of edits](/reference/apply#from-your-own-rows), with the same checks.
