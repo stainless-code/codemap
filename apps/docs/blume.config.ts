@@ -9,7 +9,7 @@ import { changelogSource } from "./sources/changelog";
 
 const title = "Codemap";
 const description =
-  "Codemap indexes your code and answers who uses a function, what a change can affect and which tests to run. For developers and coding agents. Free, MIT.";
+  "See who calls a function, what a change can break, which tests to run and what is unused. Runs on your machine: CLI, MCP server, GitHub Action. Free, MIT.";
 const site = "https://stainless-code.com";
 const repository = "https://github.com/stainless-code/codemap";
 

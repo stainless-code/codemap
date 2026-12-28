@@ -23,7 +23,9 @@ const { config } = data;
 // The server sends /codemap to /codemap/. Every other address has no slash at the end.
 const homeUrl = `${config.site}${import.meta.env.BASE_URL.replace(/\/?$/, "/")}`;
 const headline = ["What breaks", "if I change this function?"];
-const title = "Codemap: who calls this function, and what breaks if I change it";
+/** For search results: what kind of tool it is. A shared link asks the question. */
+const title = "Codemap: code impact analysis for developers and AI agents";
+const shareTitle = `Codemap: ${headline.join(" ").replace(/^W/, "w")}`;
 const install = "npm i -g @stainless-code/codemap";
 const docs = contentHref("/start/introduction");
 ---
@@ -38,6 +40,7 @@ const docs = contentHref("/start/introduction");
   logo={config.logo}
   navigation={data.navigation}
   ogImage="/home.png"
+  ogTitle={shareTitle}
   ogImageAlt={`${headline.join(" ")} Beside it, a block of steel pins, one for each function and class of Codemap, and the answer: ${number(opening.callers.size)} callers of ${wall.names[start]}.`}
   ogImageSize={{ width: 1200, height: 630 }}
   page={{ description: config.description, route: "/", title }}

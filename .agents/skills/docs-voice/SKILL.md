@@ -16,6 +16,7 @@ The reader changes code for a living, has never heard of our words, and often re
 - **Short sentences, common words.** Explain a word of ours the first time, or do without it.
 - **A real command with real output beats an adjective.** Run every command with the version you write about, in a project that readers can clone, and name project and commit.
 - **Show the shortest way.** A command before a recipe, a recipe before SQL. SQL only where nothing shorter answers.
+- **`seo.title` is for search results,** in the words that people search for. The title on the page stays the reader's question.
 - **The description is an answer, not a list of topics.** It is the text in search results and in `llms.txt`. Don't repeat it in the first sentence, because the page shows it above.
 - **Say what doesn't work,** where the reader needs it, and name the tool that does it better.
 
@@ -44,6 +45,7 @@ Say what each tool is made for, and where it is better than Codemap. Check it in
 | What                                        | Text                                                                                            |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | Headline                                    | What breaks if I change this function?                                                          |
+| Title of the home page in search results    | Codemap: code impact analysis for developers and AI agents                                      |
 | Description of the site and the npm package | in [`blume.config.ts`](../../../apps/docs/blume.config.ts) and `package.json`, the same in both |
 | Experimental                                | "The API may change between minor releases, so pin your version." Only in the quickstart        |
 | Names                                       | Codemap in text, `codemap` for the command, `@stainless-code/codemap` for the package           |

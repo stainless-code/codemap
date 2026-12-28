@@ -70,6 +70,8 @@ interface Props {
   ogImage?: string | null;
   ogImageAlt?: string;
   ogImageSize?: { height: number; width: number };
+  /** The title of a shared link, when it isn't the one for search results. */
+  ogTitle?: string;
   canonical?: string | null;
   structuredDataEnabled?: boolean;
   lastModified?: string | Date | null;
@@ -102,6 +104,7 @@ const {
   ogImage,
   ogImageAlt,
   ogImageSize,
+  ogTitle,
   canonical,
   structuredDataEnabled,
   lastModified,
@@ -222,7 +225,7 @@ const localeRedirect = localeTargets
     {description && <meta content={description} name="description" />}
     <meta content="website" property="og:type" />
     <meta content={site.title} property="og:site_name" />
-    <meta content={pageTitle} property="og:title" />
+    <meta content={ogTitle ?? pageTitle} property="og:title" />
     {description && <meta content={description} property="og:description" />}
     {resolvedCanonical && <meta content={resolvedCanonical} property="og:url" />}
     {
@@ -264,7 +267,7 @@ const localeRedirect = localeTargets
       )
     }
     <meta content={twitterCard} name="twitter:card" />
-    <meta content={pageTitle} name="twitter:title" />
+    <meta content={ogTitle ?? pageTitle} name="twitter:title" />
     {description && <meta content={description} name="twitter:description" />}
     {xSite && <meta content={xSite} name="twitter:site" />}
     {xCreator && <meta content={xCreator} name="twitter:creator" />}
