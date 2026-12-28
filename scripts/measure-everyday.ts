@@ -147,7 +147,7 @@ export function everydayJobs(options: {
     );
     const others = (files: unknown[]) =>
       [...new Set(files)].filter((file) => file !== known.file).sort();
-    const calls = rowsOf(answer).filter((row) => row.edge === "called_by");
+    const calls = rowsOf(answer).filter((row) => row.edge !== "used_by");
     const found = others(calls.map((row) => row.file_path));
     return found.length > 0 && found.join("\n") === others(callers).join("\n");
   };

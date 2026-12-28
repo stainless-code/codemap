@@ -42,6 +42,10 @@ beforeEach(() => {
       `import { greetPerson } from "./greet";\nexport function caller${i}() {\n  greetPerson();\n}\n`,
     );
   }
+  write(
+    "handler.ts",
+    'import { greetPerson } from "./greet";\nexport const handlers = [greetPerson];\n',
+  );
   git(origin, "init", "-q");
   git(origin, "config", "uploadpack.allowAnySHA1InWant", "true");
   git(origin, "add", ".");
@@ -80,7 +84,7 @@ function runTiny(args, answers = {}) {
           symbol: "greetPerson",
           file: "src/greet.ts",
           line: 2,
-          imported: { file: "src/greet.ts", by: 5 },
+          imported: { file: "src/greet.ts", by: 6 },
           edits: "src",
           ...answers,
         },
@@ -151,7 +155,7 @@ it.each([
   ["a lookup", { line: 3 }, "First lookup without an index, `show`"],
   [
     "a recipe",
-    { imported: { file: "src/greet.ts", by: 6 } },
+    { imported: { file: "src/greet.ts", by: 7 } },
     "CLI: recipe over all files",
   ],
 ])(
