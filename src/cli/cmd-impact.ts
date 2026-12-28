@@ -105,7 +105,8 @@ Output with --json:
                               more_uses?, only_tests?}, ... ],
       "creators"?: [ {name, file_path, line_start}, ... ],
       "own_versions"?: [ {name, file_path, line_start, calls, first_call}, ... ],
-      "in_components"?: [ {name, first_import, files}, ... ] } }
+      "in_components"?: [ {name, first_import, files}, ... ],
+      "imports_to_no_file"?: [ {name, first_import, files}, ... ] } }
 
 "line_start" is where the row itself is defined. "call_lines" are the lines where
 a direct caller calls, up to 5 of them, and "calls" is the number of its calls
@@ -161,8 +162,11 @@ about the whole list:
                           function, its whole module or its object passed on
                           without a call, a function or class that creates an
                           object with a function of the list, a .vue, .svelte,
-                          .astro or .mdx file that imports one. codemap reads no calls in these files. The
-                          note says so when --skip-via-base left callers out.
+                          .astro or .mdx file that imports one, whose calls
+                          codemap doesn't read, or an import of the name whose
+                          path leads to no file. The note says so when
+                          --skip-via-base left callers out, or when Nuxt or
+                          unplugin-auto-import can import the function.
   depth                   The walk stopped at --depth.
   limit                   The walk stopped after 500 rows, or --limit when that
                           is more. The direct callers are complete.

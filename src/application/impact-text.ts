@@ -149,12 +149,14 @@ function describeNotChecked({
   creators = [],
   own_versions = [],
   in_components = [],
+  imports_to_no_file = [],
   more_same_name = 0,
   more_passed_on = 0,
   more_module_passed_on = 0,
   more_creators = 0,
   more_own_versions = 0,
   more_in_components = 0,
+  more_imports_to_no_file = 0,
 }: NotChecked): string {
   const more =
     more_same_name +
@@ -162,7 +164,8 @@ function describeNotChecked({
     more_module_passed_on +
     more_creators +
     more_own_versions +
-    more_in_components;
+    more_in_components +
+    more_imports_to_no_file;
   return [
     "Not checked:",
     ...same_name.map(
@@ -188,6 +191,10 @@ function describeNotChecked({
     ...in_components.map(
       ({ name, first_import, files }) =>
         `${name}: imported by ${files} files whose calls codemap doesn't read, first in ${first_import}`,
+    ),
+    ...imports_to_no_file.map(
+      ({ name, first_import, files }) =>
+        `${name}: imported by ${files} files from a path that leads to no file, first in ${first_import}`,
     ),
     ...(more > 0 ? [`and ${more} more`] : []),
   ].join("\n");

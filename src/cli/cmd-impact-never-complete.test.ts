@@ -59,6 +59,11 @@ const LEAVES: Record<
     export: "default",
     is: OPEN_OBJECT,
   },
+  "a frozen object": {
+    files: { "lib.ts": "export const api = Object.freeze({ NAME() {} });" },
+    export: "api",
+    is: OPEN_OBJECT,
+  },
   "a class": {
     files: {
       "lib.ts": "class Box { NAME() {} }\nexport const box = new Box();",
@@ -89,6 +94,17 @@ const ARRIVES: Record<
   "import()": (name) => [
     `const { ${name}: got } = await import("./lib");`,
     "got",
+  ],
+  "import from an alias that nobody explains": (name) => [
+    name === "default"
+      ? 'import got from "@/lib";'
+      : `import { ${name} as got } from "@/lib";`,
+    "got",
+  ],
+  "a re-export from an alias that nobody explains": (name) => [
+    'import { got } from "./barrel";',
+    "got",
+    `export { ${name} as got } from "~/lib";`,
   ],
   "a barrel with a new name": (name) => [
     'import { got } from "./barrel";',
@@ -147,25 +163,36 @@ USES[OPEN_OBJECT] = {
 };
 
 const cases = Object.entries(LEAVES).flatMap(([leaves, lib]) =>
-  Object.entries(ARRIVES).flatMap(([arrives, arrive]) =>
-    Object.entries(USES[lib.is]!).map(([uses, use]) => ({
-      title: `${leaves}, ${arrives}, ${uses}`,
-      lib,
-      arrive,
-      use,
-    })),
-  ),
+  Object.entries(ARRIVES)
+    .filter(([arrives]) => !(lib.files["in.ts"] && arrives.includes("alias")))
+    .flatMap(([arrives, arrive]) =>
+      [
+        ...Object.entries(USES[lib.is]!).map(
+          ([uses, use]) => [uses, "use.ts", use] as const,
+        ),
+        ...(arrives.startsWith("import {")
+          ? [["a component", "use.vue", USES[lib.is]!["a call"]!] as const]
+          : []),
+      ].map(([uses, file, use]) => ({
+        title: `${leaves}, ${arrives}, ${uses}`,
+        lib,
+        arrive,
+        file,
+        use,
+      })),
+    ),
 );
 
 const FILES = Object.fromEntries(
-  cases.flatMap(({ lib, arrive, use }, index) => {
+  cases.flatMap(({ lib, arrive, file, use }, index) => {
     const [statement, value, barrel] = arrive(lib.export);
+    const code = statement.startsWith("import")
+      ? `${statement}\nexport function user() {\n  ${use(value)}\n}`
+      : `export async function user() {\n  ${statement}\n  ${use(value)}\n}`;
     const files = {
       ...lib.files,
       ...(barrel && { "barrel.ts": barrel }),
-      "use.ts": statement.startsWith("import")
-        ? `${statement}\nexport function user() {\n  ${use(value)}\n}`
-        : `export async function user() {\n  ${statement}\n  ${use(value)}\n}`,
+      [file]: file === "use.vue" ? `<script>\n${code}\n</script>` : code,
     };
     return Object.entries(files).map(([path, text]) => [
       `case${index}/${path}`,
@@ -201,7 +228,9 @@ describe("impact doesn't call a list complete that leaves out", () => {
         direction: "up",
         root: project.root,
       });
-      const isNamed = JSON.stringify(facts).includes(`case${index}/use.ts`);
+      const isNamed = ["use.", "barrel."].some((file) =>
+        JSON.stringify(facts).includes(`case${index}/${file}`),
+      );
       return !isNamed && answer.includes("codemap knows of no") ? [title] : [];
     });
     expect(missed).toEqual([]);

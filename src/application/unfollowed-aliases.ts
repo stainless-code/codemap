@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { isBuiltin } from "node:module";
+import { join, posix } from "node:path";
 
 import type { CodemapDatabase } from "../db";
 import { packageNameOfSpecifier } from "../own-packages";
@@ -15,8 +16,8 @@ const CODE_ENDING = new RegExp(
 const PACKAGE_NAME = /^(?:@[a-z\d][\w.~-]*\/)?[a-z\d][\w.-]*(?:\/|$)/i;
 
 /** External: SvelteKit, Nuxt, Nuxt I18n and unplugin-icons make these modules up. https://svelte.dev/docs/kit/$app-environment https://nuxt.com/docs/4.x/guide/concepts/auto-imports https://i18n.nuxtjs.org https://github.com/unplugin/unplugin-icons */
-const NO_ALIAS =
-  /^(?:[./]|(?:\$app|\$env|\$service-worker|#imports|#components|#app|#build|#i18n|~icons)(?:\/|$))|:/;
+const MADE_UP =
+  /^(?:\$app|\$env|\$service-worker|#imports|#components|#app|#build|#i18n|~icons)(?:\/|$)|:/;
 
 export function findUnfollowedAliases(
   db: CodemapDatabase,
@@ -27,7 +28,7 @@ export function findUnfollowedAliases(
   let paths: ReadonlySet<string> | undefined;
   let packages: ReadonlySet<string> | undefined;
   return unresolved.filter(({ file, specifier }) => {
-    if (NO_ALIAS.test(specifier)) return false;
+    if (/^[./]/.test(specifier) || MADE_UP.test(specifier)) return false;
     const canBePackage = PACKAGE_NAME.test(specifier);
     if (canBePackage) {
       packages ??= readDeclaredPackages(db);
@@ -41,6 +42,25 @@ export function findUnfollowedAliases(
     );
   });
 }
+
+export function createUnfollowedImportCheck(
+  db: CodemapDatabase,
+): (specifier: string) => boolean {
+  let packages: ReadonlySet<string> | undefined;
+  let paths: ReadonlySet<string> | undefined;
+  return (specifier) => {
+    if (MADE_UP.test(specifier) || isBuiltin(specifier)) return false;
+    if (!PACKAGE_NAME.test(specifier)) return true;
+    packages ??= readDeclaredPackages(db);
+    if (packages.has(packageNameOfSpecifier(specifier))) return false;
+    paths ??= endsOfCodePaths(db);
+    return paths.has(pathBehindAlias(specifier));
+  };
+}
+
+export const isNamedLikeFile = (specifier: string, file: string): boolean =>
+  posix.basename(importedPath(specifier)) ===
+  posix.basename(importedPath(file));
 
 function leadsIntoProject(
   { isAlias, mappingsFor }: TsconfigReader,
