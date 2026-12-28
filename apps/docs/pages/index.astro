@@ -1,18 +1,31 @@
 ---
 import data from "blume:data";
 import { contentHref } from "blume/components/content/base-href.ts";
+import { withBase } from "blume/components/islands/base-path.ts";
 
 import PageLayout from "../components/blume/PageLayout.astro";
 import { number } from "./_home/callers.ts";
-import { facts, places } from "./_home/content.ts";
+import {
+  asks,
+  facts,
+  places,
+  problem,
+  promises,
+  steps,
+} from "./_home/content.ts";
+import Copy from "./_home/Copy.astro";
 import { opening, start, wall } from "./_home/opening.ts";
-import Wall from "./_home/Wall.astro";
+import Pins from "./_home/Pins.astro";
+import Sample from "./_home/Sample.astro";
+import Trace from "./_home/Trace.astro";
 
 const { config } = data;
 // The server sends /codemap to /codemap/. Every other address has no slash at the end.
 const homeUrl = `${config.site}${import.meta.env.BASE_URL.replace(/\/?$/, "/")}`;
-const headline = ["Who uses this?", "What breaks if I change it?"];
-const title = "Codemap: who uses this code, and what breaks if I change it";
+const headline = ["Who calls this function?", "What breaks if I change it?"];
+const title = "Codemap: who calls this function, and what breaks if I change it";
+const install = "npm i -g @stainless-code/codemap";
+const docs = contentHref("/start/introduction");
 ---
 
 <PageLayout
@@ -25,7 +38,7 @@ const title = "Codemap: who uses this code, and what breaks if I change it";
   logo={config.logo}
   navigation={data.navigation}
   ogImage="/home.png"
-  ogImageAlt={`${headline.join(" ")} Below, a wall of dots, one for each function and class of excalidraw, and the answer: ${number(opening.callers.size)} callers of ${wall.names[start]}.`}
+  ogImageAlt={`${headline.join(" ")} Beside it, a block of steel pins, one for each function and class of Codemap, and the answer: ${number(opening.callers.size)} callers of ${wall.names[start]}.`}
   ogImageSize={{ width: 1200, height: 630 }}
   page={{ description: config.description, route: "/", title }}
   searchEnabled={config.search.enabled}
@@ -34,108 +47,224 @@ const title = "Codemap: who uses this code, and what breaks if I change it";
   themeMode={config.theme.mode}
   x={config.x}
 >
-  <section class="hero">
-    <div class="intro">
-      <h1>{headline[0]} <span>{headline[1]}</span></h1>
-      <p>
-        Codemap reads your code and then answers. This is a real project,
-        excalidraw: each dot is a function or a class.
-        <span class="dots">{" Press one."}</span>
-      </p>
+  <Pins>
+    <h1 class="headline">{headline[0]} <span>{headline[1]}</span></h1>
+    <p class="lead">
+      Codemap reads your code into one file on your computer. You or your agent
+      ask a question, and the answer comes with file and line.
+    </p>
+    <div class="go">
+      <Copy text={install} />
+      <a class="cm-key" href={docs}>Read the docs</a>
     </div>
-    <Wall />
-    <span aria-hidden="true" class="wordmark">Codemap</span>
+  </Pins>
+
+  <section class="address">
+    <h2>Every pin has an address</h2>
+    <Trace />
   </section>
+  <span aria-hidden="true" class="wordmark">Codemap</span>
 
   <div class="sheet">
-    <h2>Ask it where you work</h2>
-    <ul class="places">
+    <ul class="plates first">
       {
-        places.map(({ title: place, href, command }) => (
-          <li>
-            <h3>
-              <a href={contentHref(href)}>{place}</a>
-            </h3>
-            <button
-              aria-label={`Copy: ${command}`}
-              class="cm-key"
-              data-copy={command}
-              type="button"
-            >
-              <code>{command}</code>
-              <span data-copy-state>copy</span>
-            </button>
+        promises.map(({ title: promise, text }) => (
+          <li class="cm-plate">
+            <h3>{promise}</h3>
+            <p>{text}</p>
           </li>
         ))
       }
     </ul>
-    <p class="sr-only" data-copy-status role="status"></p>
-    <dl>
-      {
-        facts.map(({ title: fact, text, href, link }) => (
-          <div>
-            <dt>{fact}</dt>
-            <dd>
-              {text} <a href={contentHref(href)}>{link}</a>
-            </dd>
-          </div>
-        ))
-      }
-    </dl>
+
+    <section>
+      <h2>The problem</h2>
+      <div class="two">
+        <div class="cm-plate">
+          <h3>With a text search</h3>
+          <p>{problem.before}</p>
+        </div>
+        <div class="cm-plate ink">
+          <h3>With Codemap</h3>
+          <p>{problem.after}</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>What else you can ask</h2>
+      <ul class="asks">
+        {
+          asks.map(({ question, command, text, href }) => (
+            <li>
+              <h3>{question}</h3>
+              <p>
+                <a href={contentHref(href)}>
+                  <code>{command}</code>
+                </a>{" "}
+                {text}
+              </p>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section>
+      <h2>What an answer looks like</h2>
+      <Sample />
+    </section>
+
+    <section>
+      <h2>How it works</h2>
+      <ol class="plates steps">
+        {
+          steps.map(({ title: step, text, command }) => (
+            <li class="cm-plate">
+              <h3>{step}</h3>
+              <p>{text}</p>
+              <code>{command}</code>
+            </li>
+          ))
+        }
+      </ol>
+    </section>
+
+    <section>
+      <h2>Ask it where you work</h2>
+      <ul class="plates places">
+        {
+          places.map(({ title: place, text, href, command }) => (
+            <li class="cm-plate">
+              <h3>
+                <a href={contentHref(href)}>{place}</a>
+              </h3>
+              <p>{text}</p>
+              <Copy text={command} well />
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section>
+      <h2>Good to know</h2>
+      <dl>
+        {
+          facts.map(({ title: fact, text, href, link }) => (
+            <div>
+              <dt>{fact}</dt>
+              <dd>
+                {text} <a href={contentHref(href)}>{link}</a>
+              </dd>
+            </div>
+          ))
+        }
+      </dl>
+      <p class="instead">
+        <b>When you don’t need it.</b> For types while you edit, or for another
+        language, use a language server. <a href={contentHref("/compare")}
+          >Compare Codemap with other tools</a
+        >
+      </p>
+    </section>
   </div>
+
+  <section class="end">
+    <div>
+      <div>
+        <h2>{headline[0]} <span>{headline[1]}</span></h2>
+        <div class="go">
+          <Copy text={install} />
+          <a class="cm-key" href={docs}>Read the docs</a>
+        </div>
+      </div>
+      <a class="steel" href={contentHref("/brand")}>
+        <img
+          alt="The Codemap logo in black steel. Go to the brand page"
+          height="400"
+          loading="lazy"
+          src={withBase("/brand/steel/black.webp")}
+          width="400"
+        />
+      </a>
+    </div>
+  </section>
+  <p class="sr-only" data-copy-status role="status"></p>
 </PageLayout>
 
 <style>
-  .hero {
-    padding: 1.375rem var(--gutter) 0;
-    overflow-x: clip;
-  }
-
-  .intro {
-    display: grid;
-    grid-template-columns: 1fr 20rem;
-    align-items: end;
-    gap: 1rem 2.5rem;
-    margin-bottom: 1.625rem;
-  }
-
-  .intro,
-  .hero > :global(.wall) {
-    max-width: 96rem;
-    margin-inline: auto;
-  }
-
-  h1 {
+  .headline {
+    max-width: 11.5ch;
     margin: 0;
-    font-size: clamp(2.375rem, 5vw, 5rem);
+    font-size: clamp(2.875rem, min(5vw, 8.8svh), 5.75rem);
     font-weight: 800;
-    letter-spacing: -0.05em;
-    line-height: 0.95;
+    letter-spacing: -0.055em;
+    line-height: 0.9;
+    text-wrap: balance;
   }
 
-  h1 span {
+  .headline span,
+  .end h2 span {
     display: block;
     color: var(--cm-ghost);
   }
 
-  .intro:has(+ :global(.wall:not([data-live]))) .dots {
-    display: none;
+  .lead {
+    max-width: 33rem;
+    margin: 1.125rem 0 1.25rem;
+    color: var(--cm-label-strong);
+    font-size: 1.125rem;
+    line-height: 1.42;
+    text-wrap: pretty;
   }
 
-  .intro p {
-    margin: 0;
-    color: var(--cm-label-strong);
-    line-height: 1.45;
-    text-wrap: pretty;
+  .go {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+
+  .go a {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.8125rem 1.125rem;
+    font-weight: 650;
+  }
+
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 1.125rem;
+    margin: 0 0 1.875rem;
+    font-size: clamp(1.875rem, 3.6vw, 2.625rem);
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1.1;
+  }
+
+  .address h2::after,
+  .sheet h2::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--cm-rule);
+  }
+
+  .address {
+    width: min(100% - 2 * var(--gutter), 85rem);
+    margin-inline: auto;
+    padding-top: 4rem;
+    scroll-margin-top: 4rem;
   }
 
   .wordmark {
     display: block;
-    height: 0.7em;
-    margin-top: max(-5vw, -5rem);
+    height: 0.9em;
+    margin-top: -0.17em;
     overflow: hidden;
     color: var(--cm-wordmark);
-    font-size: min(21.5vw, 21.5rem);
+    font-size: 22vw;
     font-weight: 900;
     letter-spacing: -0.065em;
     line-height: 0.74;
@@ -145,40 +274,127 @@ const title = "Codemap: who uses this code, and what breaks if I change it";
   }
 
   .sheet {
-    width: min(100% - 2 * var(--gutter), 77.5rem);
+    width: min(100% - 2 * var(--gutter), 72.5rem);
     margin-inline: auto;
-    padding-block: 6rem 5.5rem;
+    padding-block: 3.5rem 6.25rem;
   }
 
-  h2 {
+  .sheet section {
+    padding-top: 5.75rem;
+  }
+
+  .sheet :is(ul, ol) {
     margin: 0;
-    font-size: clamp(2rem, 4.2vw, 3.5rem);
-    font-weight: 800;
-    letter-spacing: -0.045em;
-    line-height: 1;
-  }
-
-  .places {
-    margin: 2rem 0 0;
     padding: 0;
-    border-bottom: 1px solid var(--cm-rule);
     list-style: none;
   }
 
-  .places li {
-    display: grid;
-    grid-template-columns: 17rem 1fr;
-    align-items: center;
-    gap: 0.5rem 2rem;
-    padding-block: 1.25rem;
-    border-top: 1px solid var(--cm-rule);
+  .sheet p {
+    margin: 0;
+    color: var(--cm-label-strong);
+    line-height: 1.5;
+    text-wrap: pretty;
   }
 
   h3 {
     margin: 0;
-    font-size: 1.375rem;
+    font-size: 1.5rem;
     font-weight: 700;
+    letter-spacing: -0.035em;
+    line-height: 1.2;
+  }
+
+  .plates,
+  .two {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  .cm-plate {
+    padding: 1.5rem 1.625rem;
+  }
+
+  .plates li {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .first h3 {
+    font-size: 1.25rem;
     letter-spacing: -0.03em;
+  }
+
+  .two {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .two > div {
+    padding: 2rem;
+  }
+
+  .two h3 {
+    margin-bottom: 1rem;
+    color: var(--cm-label);
+    font-size: 1rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+
+  .two p {
+    color: var(--cm-ink);
+    font-size: 1.375rem;
+    letter-spacing: -0.02em;
+    line-height: 1.38;
+  }
+
+  .ink {
+    background: #111111;
+  }
+
+  .ink h3 {
+    color: #7ea0ff;
+  }
+
+  .ink p {
+    color: #ededea;
+  }
+
+  .asks li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    align-items: baseline;
+    gap: 0.375rem 2.5rem;
+    padding: 1.25rem 0.25rem;
+    border-top: 1px solid var(--cm-rule);
+  }
+
+  .asks li:last-child {
+    border-bottom: 1px solid var(--cm-rule);
+  }
+
+  .asks h3 {
+    font-size: 1.375rem;
+    letter-spacing: -0.03em;
+  }
+
+  .asks code {
+    color: var(--cm-ink);
+    font: 700 0.9em var(--blume-font-mono);
+  }
+
+  .steps code {
+    margin-top: auto;
+    padding-top: 0.9375rem;
+    border-top: 1px solid var(--cm-rule);
+    font: 600 0.8125rem / 1.5 var(--blume-font-mono);
+    overflow-wrap: anywhere;
+  }
+
+  .steps p,
+  .places p {
+    margin-bottom: 0.75rem;
   }
 
   .sheet a {
@@ -192,78 +408,118 @@ const title = "Codemap: who uses this code, and what breaks if I change it";
     text-decoration-color: currentColor;
   }
 
-  .places button {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    min-height: 3rem;
-    padding: 0.875rem 1.125rem;
-    font: 0.875rem / 1.45 var(--blume-font-mono);
-    text-align: start;
-  }
-
-  .places code {
-    font: inherit;
-    overflow-wrap: anywhere;
-  }
-
-  .places button span {
-    flex: none;
-    color: var(--cm-label-strong);
-  }
-
   dl {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 2.25rem 3rem;
-    margin: 5.5rem 0 0;
+    gap: 0 3rem;
+    margin: 0;
+  }
+
+  dl div {
+    padding-block: 1.25rem;
+    border-top: 1px solid var(--cm-rule);
   }
 
   dt {
-    font-size: 1.1875rem;
+    font-size: 1.25rem;
     font-weight: 700;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.03em;
   }
 
   dd {
-    max-width: 34rem;
-    margin: 0.375rem 0 0;
+    margin: 0.25rem 0 0;
     color: var(--cm-label-strong);
     line-height: 1.5;
     text-wrap: pretty;
   }
 
-  @media (max-width: 62rem) {
-    .intro {
+  dd a {
+    color: var(--cm-ink);
+  }
+
+  .sheet .instead {
+    margin-top: 1.25rem;
+    font-size: 1.125rem;
+  }
+
+  .instead :is(b, a) {
+    color: var(--cm-ink);
+  }
+
+  .end {
+    border-top: 1px solid var(--cm-rule);
+    background: #111111;
+    color: #ededea;
+  }
+
+  .end > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 20.625rem;
+    align-items: center;
+    gap: 2.5rem;
+    width: min(100% - 2 * var(--gutter), 72.5rem);
+    margin-inline: auto;
+    padding-block: 4.5rem;
+  }
+
+  .end h2 {
+    display: block;
+    margin-bottom: 1.625rem;
+    font-size: clamp(2.125rem, 5vw, 4rem);
+  }
+
+  .end h2 span {
+    color: #858580;
+  }
+
+  .end img {
+    width: 100%;
+    height: auto;
+    filter: drop-shadow(0 22px 26px #000000);
+  }
+
+  @media (max-width: 60rem) {
+    .plates {
       grid-template-columns: 1fr;
     }
 
-    .intro p {
-      max-width: 34rem;
+    .end > div {
+      grid-template-columns: minmax(0, 1fr) 12.5rem;
     }
   }
 
   @media (max-width: 47rem) {
-    .hero {
-      padding-top: 0.5rem;
+    .two,
+    dl,
+    .asks li {
+      grid-template-columns: 1fr;
     }
 
-    .intro {
-      padding-inline: 0.25rem;
+    .two p {
+      font-size: 1.1875rem;
     }
 
-    .wordmark {
-      margin-top: 1.5rem;
+    .address {
+      padding-top: 3.75rem;
     }
 
     .sheet {
-      padding-block: 4rem;
+      padding-block: 2.5rem 4rem;
     }
 
-    .places li,
-    dl {
+    .sheet section {
+      padding-top: 4.375rem;
+    }
+
+    .end > div {
       grid-template-columns: 1fr;
+      padding-block: 3rem;
+    }
+
+    .steel {
+      order: -1;
+      width: 11rem;
+      margin-inline-start: -0.625rem;
     }
   }
 </style>
@@ -276,12 +532,12 @@ const title = "Codemap: who uses this code, and what breaks if I change it";
       const say = (text: string): void => {
         state.textContent = text;
         if (status) status.textContent = text;
-        setTimeout(() => (state.textContent = "copy"), 1500);
+        setTimeout(() => (state.textContent = "Copy"), 1500);
       };
       button.addEventListener("click", () => {
         navigator.clipboard.writeText(button.dataset.copy!).then(
-          () => say("copied"),
-          () => say("couldn't copy"),
+          () => say("Copied"),
+          () => say("Couldn’t copy"),
         );
       });
     }

@@ -1,20 +1,20 @@
 /**
- * Writes the data of the wall on the home page:
+ * Writes the data of the pins on the home page, one for each function of Codemap itself:
  *
  *   bun apps/docs/scripts/wall-data.ts <clone> <codemap>
  *
- * `<clone>` is a clone of excalidraw at the commit that the page shows, and `<codemap>`
- * the path to the program of the release that answers. The ports 7971 to 7976 have to be
- * free. It asks `codemap impact` twice for every name on the wall, for the direct and for
- * all callers, so it takes 10 to 20 minutes. It writes the file only when the page gets
- * each of these answers right.
+ * `<clone>` is a clone of this repository at the tag of a release, with its other tags, and
+ * `<codemap>` the path to the program of the same release. The ports 7971 to 7976 have to
+ * be free. It asks `codemap impact` twice for every name, for the direct and for all
+ * callers, so it takes 5 to 20 minutes. It writes the file only when the page gets each of
+ * these answers right.
  *
  * After a new run, check what doesn't come from the file:
  *
- * - `public/home.png` (shared links) and `public/wall.png` (without JavaScript) are pictures
- *   of the first answer.
+ * - The pictures of the first answer: `public/home.png` for shared links, and those in
+ *   `public/pins/`, which the page shows until the pins are there.
  * - The text for `home.png` in `pages/index.astro` describes that picture.
- * - `docs/benchmark.md`, "Numbers on the website", names the numbers of the wall.
+ * - `docs/benchmark.md`, "Numbers on the website", names the numbers of the pins.
  */
 import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
@@ -320,7 +320,7 @@ const changes = answerTo<{
   files: { changed: number };
   declarations: { changed: number; added: number; removed: number };
   list: Place[];
-}>(questions.changes.command);
+}>(`${questions.changes.command} --limit 5000`);
 const changedPlaces = changes.list.flatMap((place) => [
   place,
   ...(place.methods ?? []),
@@ -375,6 +375,22 @@ const usesOf = (dot: number): string => {
         ...[...new Set(users)].map((user) => user.toString(36)),
       ].join(" ");
 };
+/** The first line where one function calls another. */
+const sites = db
+  .query<{ from: number; to: number; line: number }, []>(
+    `SELECT caller_symbol_id AS "from", callee_symbol_id AS "to", min(line_start) AS line
+     FROM calls WHERE caller_symbol_id IS NOT NULL AND callee_symbol_id IS NOT NULL
+     GROUP BY 1, 2`,
+  )
+  .all()
+  .flatMap(({ from, to, line }) => {
+    const caller = byId.get(from);
+    const callee = byId.get(to);
+    const isOnPage = [caller, callee].every(
+      (node) => node !== undefined && node < dots.length,
+    );
+    return isOnPage ? [[callee!, caller!, line]] : [];
+  });
 const data: WallData = {
   commit: run("git", ["rev-parse", "--short=7", "HEAD"]).trim(),
   codemap: run(program, ["--version"]).trim(),
@@ -400,6 +416,11 @@ const data: WallData = {
     )
     .join(","),
   uses: dots.map((_, dot) => usesOf(dot)).join(","),
+  lines: dots.map(({ line }) => line),
+  lengths: dots.map(({ line, end }) => end - line + 1),
+  sites: sites
+    .map((site) => site.map((part) => part.toString(36)).join("."))
+    .join(" "),
   corrections: {},
   answers: {
     tests: {

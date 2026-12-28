@@ -28,6 +28,9 @@
     0 50px 90px -40px rgb(0 0 0 / 0.45), 0 12px 24px -14px rgb(0 0 0 / 0.3);
   --cm-highlight: rgb(255 255 255 / 0.95);
   --cm-screw: radial-gradient(circle at 35% 35%, #f4f4f2, #a9a9a4);
+  --cm-plate: #f6f6f3;
+  --cm-plate-shadow:
+    inset 0 0 0 1px rgb(0 0 0 / 0.08), 0 1px 0 rgb(255 255 255 / 0.9);
   --cm-key: linear-gradient(180deg, #fafaf8, #e3e3df);
   --cm-key-light: inset 0 1px 0 #ffffff, 0 5px 8px rgb(0 0 0 / 0.18);
   --cm-key-edge: #a3a39e;
@@ -35,7 +38,7 @@
   --cm-well-shadow:
     inset 0 3px 6px rgb(0 0 0 / 0.28), inset 0 -1px 0 rgb(255 255 255 / 0.8),
     0 1px 0 rgb(255 255 255 / 0.9);
-  /* One dark in both themes: the lights of the wall are made for it. */
+  /* One dark in both themes: the lights of an answer are made for it. */
   --cm-screen: #0b0b0a;
   --cm-screen-shadow:
     inset 0 2px 6px rgb(0 0 0 / 0.6), 0 1px 0 rgb(255 255 255 / 0.8);
@@ -77,6 +80,8 @@
     0 50px 90px -40px rgb(0 0 0 / 0.9), 0 12px 24px -14px rgb(0 0 0 / 0.7);
   --cm-highlight: rgb(255 255 255 / 0.35);
   --cm-screw: radial-gradient(circle at 35% 35%, #8a8a86, #3a3a38);
+  --cm-plate: #1c1c1b;
+  --cm-plate-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
   --cm-key: linear-gradient(180deg, #3f3f3d, #2c2c2a);
   --cm-key-light:
     inset 0 1px 0 rgb(255 255 255 / 0.15), 0 5px 8px rgb(0 0 0 / 0.5);
@@ -124,15 +129,11 @@ body {
   color: var(--cm-paper);
 }
 
-/* "by Stainless Code", next to the mark or in the footer. */
-.signature img {
-  width: auto;
-  height: 1.125rem;
-}
-
-:root:not([data-theme="dark"]) .signature img:last-child,
-:root[data-theme="dark"] .signature img:first-child {
-  display: none;
+/* A sheet of the paper, a little lighter, for a text that stands alone. */
+.cm-plate {
+  border-radius: 1.25rem;
+  background: var(--cm-plate);
+  box-shadow: var(--cm-plate-shadow);
 }
 
 /* A physical key: it travels 3px when it is pressed. */
@@ -207,7 +208,7 @@ body {
   }
 }
 
-/* The wall on every page: the question stands on paper, the answer lights up on the
+/* The pins on every page: the question stands on paper, the answer lights up on the
    screen. First the place: a lit dot, as on the pressed key. */
 [data-blume-nav-drawer] nav a,
 blume-toc a {

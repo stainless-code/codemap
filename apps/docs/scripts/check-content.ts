@@ -12,7 +12,7 @@ import { z } from "zod";
 
 import { codemapUserConfigSchema } from "../../../src/config-schema";
 import { header, sidebar } from "../navigation";
-import { facts, places } from "../pages/_home/content";
+import { asks, facts, places } from "../pages/_home/content";
 import { data, opening, wall } from "../pages/_home/opening";
 import { questions } from "../pages/_home/questions";
 import {
@@ -141,7 +141,7 @@ function checkNavigation(): void {
       report(route, ["is in navigation.ts more than once"]);
     }
   }
-  const home = [...Object.values(questions), ...facts, ...places].map(
+  const home = [...Object.values(questions), ...facts, ...places, ...asks].map(
     ({ href }) => href.split("#")[0]!,
   );
   for (const { route } of pages) {
@@ -155,8 +155,8 @@ function checkNavigation(): void {
   }
 }
 
-/** The lists of the wall belong together: one entry per function, one count per file. */
-function checkWall(): void {
+/** The lists of the pins belong together: one entry per function, one count per file. */
+function checkPins(): void {
   const dots = data.perFile.reduce((sum, count) => sum + count, 0);
   const { tests, changes, unused, error } = data.answers;
   const lit = [
@@ -181,11 +181,13 @@ function checkWall(): void {
     [data.flags.length === dots, "one flag per function"],
     [wall.edges.length >= dots, "one list of callers per function"],
     [wall.uses.length === dots, "one entry about uses per function"],
+    [data.lines.length === dots, "one line per function"],
+    [data.lengths.length === dots, "one length per function"],
     [
       callers.every(isIn(wall.edges.length + data.files.length)),
       "only callers that are in the list or a file",
     ],
-    [lit.every(isIn(dots)), "only lit dots that are on the wall"],
+    [lit.every(isIn(dots)), "only lit pins that are on the page"],
     [opening.callers.size > 0, "callers for the first answer"],
   ];
   report(
@@ -268,7 +270,8 @@ function checkClaims(): void {
   )!;
   const home = [
     "index.astro",
-    "_home/Wall.astro",
+    "_home/Pins.astro",
+    "_home/Sample.astro",
     "_home/callers.ts",
     "_home/content.ts",
   ].map((file) => textsInSource(read(`apps/docs/pages/${file}`)));
@@ -290,7 +293,7 @@ const next = versionOfDeploy();
 const guides = sidebar.find((group) => group.label === "Guides")!.items;
 
 checkNavigation();
-checkWall();
+checkPins();
 checkUnique("title");
 checkUnique("description");
 checkSettings();

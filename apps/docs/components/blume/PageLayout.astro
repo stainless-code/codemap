@@ -134,8 +134,8 @@ const description = page?.description ?? site.description;
 const route =
   page?.route ??
   stripBase(import.meta.env.BASE_URL ?? "/", Astro.url.pathname);
-// The home page and the 404 page are in no section.
-const activeTab = ["/", "/404"].includes(route)
+// These pages are in no section.
+const activeTab = ["/", "/404", "/brand"].includes(route)
   ? undefined
   : currentTabForRoute(navigation.tabs, route, navigation.root);
 

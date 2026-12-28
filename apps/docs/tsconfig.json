@@ -1,11 +1,13 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "types": ["bun", "node"]
   },
   "include": [
     "blume.config.ts",
     "components/**/*.ts",
+    "pages/**/*.ts",
     "scripts/**/*.ts",
     "sources/**/*.ts"
   ]

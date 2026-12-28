@@ -1,0 +1,63 @@
+---
+/** A command that copies itself. The script is in `index.astro`. */
+interface Props {
+  text: string;
+  /** Sunk into its plate, not a key on its own. */
+  well?: boolean;
+}
+
+const { text, well = false } = Astro.props;
+---
+
+<button
+  aria-label={`Copy: ${text}`}
+  class:list={well ? "well" : "cm-key"}
+  data-copy={text}
+  type="button"
+>
+  <code>{text}</code>
+  <span data-copy-state>Copy</span>
+</button>
+
+<style>
+  button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.875rem;
+    padding: 0.8125rem 1.0625rem;
+    color: var(--cm-ink);
+    text-align: start;
+  }
+
+  .well {
+    margin-top: auto;
+    border-radius: 0.6875rem;
+    background: var(--cm-well);
+    box-shadow: var(--cm-well-shadow);
+  }
+
+  code {
+    flex: 1;
+    min-width: 0;
+    font: 500 0.875rem / 1.45 var(--blume-font-mono);
+    overflow-wrap: anywhere;
+  }
+
+  .well code {
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  .cm-key code::before {
+    content: "$ " / "";
+    color: var(--blume-accent);
+  }
+
+  span {
+    flex: none;
+    color: var(--cm-label-strong);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+</style>

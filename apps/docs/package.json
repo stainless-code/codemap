@@ -12,6 +12,10 @@
     "validate": "bun scripts/validate.ts"
   },
   "dependencies": {
-    "blume": "2.2.5"
+    "blume": "2.2.5",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0"
   }
 }

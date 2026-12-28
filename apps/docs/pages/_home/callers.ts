@@ -1,10 +1,10 @@
 /**
- * Who calls a function of the wall, directly or through others. The page, its build and
+ * Who calls a function of the page, directly or through others. The page, its build and
  * `scripts/wall-data.ts` share this code, and the script compares every answer with the
  * one of `codemap impact`.
  */
 export interface WallData {
-  /** Commit of the project on the wall. */
+  /** Commit of the code that the page shows. */
   commit: string;
   codemap: string;
   files: string[];
@@ -25,6 +25,11 @@ export interface WallData {
    * then the functions around them in base 36. Empty where there are none.
    */
   uses: string;
+  /** For each function its first line in the file, and how many lines it has. */
+  lines: number[];
+  lengths: number[];
+  /** `callee.caller.line` in base 36: the first line where one function calls another. */
+  sites: string;
   /** Where the walk below differs from `impact`: `[caller, distance]`, and 0 for no caller. */
   corrections: Record<number, [number, number][]>;
   answers: {
@@ -94,7 +99,7 @@ export interface Answer {
   own: number[];
   /** Caller and its distance. From `wall.count` on it is a field of a class, or the top level of a file. */
   callers: Map<number, number>;
-  /** Lines that use it without a call, and the functions of the wall around them. */
+  /** Lines that use it without a call, and the functions around them. */
   uses: { lines: number; dots: number[] };
 }
 
@@ -203,7 +208,7 @@ export function describeAnswer(
         : `: ${number(direct)} directly and ${number(callers.size - direct)} through others.`;
   const noDot =
     outside.length > 0
-      ? ` Outside of functions, so without a dot: ${number(outside.length)}.`
+      ? ` Outside of functions, so without a pin: ${number(outside.length)}.`
       : "";
   const alsoUsed =
     uses.lines > 0
@@ -218,3 +223,32 @@ export function describeAnswer(
     ],
   };
 }
+
+/** The same in a few words, for the top of the page. */
+export function shortAnswer({ callers, uses }: Answer): {
+  number: number;
+  text: string;
+} {
+  if (callers.size === 0 && uses.lines > 0) {
+    return {
+      number: uses.lines,
+      text: `${uses.lines === 1 ? "line uses" : "lines use"} it without a call.`,
+    };
+  }
+  const direct = [...callers.values()].filter((steps) => steps === 1).length;
+  if (callers.size === 0) return { number: 0, text: "callers found." };
+  return {
+    number: callers.size,
+    text: `${callers.size === 1 ? "caller" : "callers"} can break. ${number(direct)} ${direct === 1 ? "calls" : "call"} it directly.`,
+  };
+}
+
+const lineCount = (lines: number): string =>
+  `${number(lines)} ${lines === 1 ? "line" : "lines"}`;
+
+export const describePlace = (
+  { files, fileOf }: Wall,
+  { lengths }: WallData,
+  index: number,
+): string =>
+  [lineCount(lengths[index]!), "in", files[fileOf[index]!]!].join(" ");

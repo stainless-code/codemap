@@ -1,0 +1,187 @@
+---
+/** A real answer, shortened, with a number at each of its parts. */
+import { opening, start, wall } from "./opening.ts";
+import { parts } from "./content.ts";
+
+const name = wall.names[start];
+const calls = [
+  {
+    file: "src/application/apply-engine.ts",
+    lines: [
+      [225, "applyDiffPayload: cached = { source, hash: hashContent(source) };"],
+    ],
+  },
+  {
+    file: "src/application/decision-surface.ts",
+    lines: [
+      [
+        159,
+        "signalRecipeKey: return recipeId ?? `sql:${hashContent(sql.trim())}`;",
+      ],
+      [168, "computeSignalId: const digest = hashContent("],
+      [192, "computeEvidenceHash: return hashContent("],
+    ],
+  },
+] as const;
+const direct = [...opening.callers.values()].filter((steps) => steps === 1);
+---
+
+<div class="sample">
+  <ol class="cm-plate">
+    {
+      parts.map(({ title, text }) => (
+        <li>
+          <h3>{title}</h3>
+          <p>{text}</p>
+        </li>
+      ))
+    }
+  </ol>
+  <pre><code><b>$ codemap impact {name} --direction up</b>
+<span class="part">`{name}` has <mark>{direct.length} direct callers</mark> (79 calls) in 27 files, 13 of them test files. […]</span>
+<span class="part">Further up, callers may be missing: <mark>2 places may call</mark> a function that leads here. […]</span>
+<span class="part">By folder: <mark>src/application 35</mark>, src 2, src/extractors 1</span>
+<span class="part">Direct callers:
+{calls.map(({ file, lines }) => (
+  <>{file}{"\n"}{lines.map(([line, code]) => <>{"  "}<mark>{line}</mark> {code}{"\n"}</>)}</>
+))}[…]</span></code></pre>
+</div>
+
+<style>
+  .sample {
+    display: grid;
+    grid-template-columns: minmax(0, 0.62fr) minmax(0, 1.38fr);
+    gap: 1rem;
+  }
+
+  ol {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    margin: 0;
+    padding: 0.625rem;
+    counter-reset: part;
+    list-style: none;
+  }
+
+  li {
+    display: grid;
+    flex: 1;
+    grid-template-columns: 1.75rem 1fr;
+    align-content: center;
+    column-gap: 0.875rem;
+    padding: 0.875rem 1rem;
+    border-radius: 0.75rem;
+    counter-increment: part;
+    transition: background 120ms ease;
+  }
+
+  li::before,
+  .part::before {
+    content: counter(part);
+    display: grid;
+    place-items: center;
+    width: 1.625rem;
+    height: 1.625rem;
+    border-radius: 50%;
+    background: var(--cm-ink);
+    color: var(--cm-paper);
+    font: 700 0.8125rem / 1 var(--blume-font-mono);
+  }
+
+  li::before {
+    grid-row: span 2;
+  }
+
+  h3 {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.3;
+  }
+
+  li p {
+    margin: 0.125rem 0 0;
+    color: var(--cm-label-strong);
+    line-height: 1.4;
+    text-wrap: pretty;
+  }
+
+  pre {
+    margin: 0;
+    padding: 1.625rem 1.75rem 1.625rem 1.25rem;
+    border-radius: 1.25rem;
+    background: #121211;
+    box-shadow: var(--cm-screen-shadow);
+    color: #d8d8d3;
+    counter-reset: part;
+    font: 0.84375rem / 1.7 var(--blume-font-mono);
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  code {
+    display: grid;
+    gap: 0.375rem;
+    font: inherit;
+  }
+
+  code > b {
+    padding: 0 0.75rem 0.375rem 3.125rem;
+    color: #ffffff;
+    font-weight: 600;
+  }
+
+  .part {
+    position: relative;
+    display: block;
+    padding: 0.4375rem 0.75rem 0.4375rem 3.125rem;
+    border-radius: 0.625rem;
+    counter-increment: part;
+    transition: background 120ms ease;
+    white-space: pre-wrap;
+  }
+
+  .part::before {
+    position: absolute;
+    top: 0.375rem;
+    left: 0.625rem;
+    background: #2f62f0;
+    color: #ffffff;
+  }
+
+  mark {
+    background: none;
+    color: #7ea0ff;
+    font-weight: 600;
+  }
+
+  /* Point at one side, and its part on the other side lights up too. */
+  @media (hover: hover) {
+    .sample:has(:is(li, .part):nth-of-type(1):hover) :is(li, .part):nth-of-type(1),
+    .sample:has(:is(li, .part):nth-of-type(2):hover) :is(li, .part):nth-of-type(2),
+    .sample:has(:is(li, .part):nth-of-type(3):hover) :is(li, .part):nth-of-type(3),
+    .sample:has(:is(li, .part):nth-of-type(4):hover) :is(li, .part):nth-of-type(4) {
+      background: rgb(59 108 246 / 0.16);
+    }
+  }
+
+  @media (max-width: 60rem) {
+    .sample {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 47rem) {
+    pre {
+      padding: 1.125rem 0.625rem;
+      font-size: 0.78125rem;
+    }
+
+    code > b,
+    .part {
+      padding-inline-start: 2.75rem;
+    }
+  }
+</style>

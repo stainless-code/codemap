@@ -13,14 +13,13 @@ import type {
 } from "blume/core/types.ts";
 import Icon from "blume/components/Icon.astro";
 import LanguageSwitcher from "blume/components/layout/LanguageSwitcher.astro";
-import Logo from "blume/components/layout/Logo.astro";
 import { currentTabForRoute } from "blume/components/layout/nav-utils.ts";
 import NavSelector from "blume/components/layout/NavSelector.astro";
 import NavTabMenu from "blume/components/layout/NavTabMenu.astro";
 import { resolveSlot } from "blume/components/layout/overrides.ts";
 import Search from "blume/components/layout/Search.astro";
 
-import Signature from "./Signature.astro";
+import Lockup from "./Lockup.astro";
 import ThemeSwitch from "./ThemeSwitch.astro";
 
 interface Props {
@@ -53,8 +52,6 @@ interface Props {
 }
 
 const {
-  site,
-  logo,
   navigation,
   route,
   searchEnabled,
@@ -76,12 +73,11 @@ const {
 
 const n = { ...EN_UI.nav, ...navStrings };
 
-const LogoSlot = resolveSlot(layout.Logo, Logo);
 const SearchSlot = resolveSlot(layout.Search, Search);
 
 const showNavToggle = hasDrawer && (hasSidebar || navigation.tabs.length > 0);
-// The home page and the 404 page are in no section.
-const activeTab = ["/", "/404"].includes(route)
+// These pages are in no section.
+const activeTab = ["/", "/404", "/brand"].includes(route)
   ? undefined
   : currentTabForRoute(navigation.tabs, route, navigation.root);
 const tabsNavClass = "hidden shrink-0 gap-1 md:flex";
@@ -114,8 +110,7 @@ const clickScript = `(()=>{const dr=()=>{const h=document.querySelector("[data-b
   data-blume-header-transparent={transparent ? "" : undefined}
 >
   <div class="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-    <LogoSlot locale={locale} logo={logo} site={site} />
-    <Signature class="ms-1 max-sm:hidden" />
+    <Lockup />
     {
       navigation.selectors.length > 0 && (
         <div class:list={["flex items-center gap-1.5", switcherClass]}>
@@ -308,16 +303,6 @@ const clickScript = `(()=>{const dr=()=>{const h=document.querySelector("[data-b
   [data-blume-nav-open] .menu-button span::before {
     rotate: -90deg;
     translate: none;
-  }
-  [data-blume-header] a:has(.logo-svg) {
-    gap: 0.625rem;
-    font-size: 1.0625rem;
-    font-weight: 700;
-    letter-spacing: -0.01em;
-  }
-  [data-blume-header] span:has(> .logo-svg),
-  [data-blume-header] .logo-svg {
-    height: 1.5rem;
   }
   [data-blume-nav-open] [data-blume-header] {
     background-color: var(--blume-background);

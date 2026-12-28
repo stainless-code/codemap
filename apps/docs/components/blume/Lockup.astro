@@ -1,0 +1,439 @@
+---
+/**
+ * The company mark, a slash and the logo of the tool, with a list of the other tools
+ * behind the arrow. Right-click one of the two logos to copy it or to get all files. The
+ * same files are on the brand page, linked from the footer, for phones and for anyone who
+ * never finds this.
+ */
+import { contentHref } from "blume/components/content/base-href.ts";
+import { withBase } from "blume/components/islands/base-path.ts";
+
+import Mark from "../brand/Mark.astro";
+import { COMPANY_SITE, TOOLS } from "../brand/tools.ts";
+
+const brands = [
+  {
+    id: "stainless-code",
+    name: "Stainless Code",
+    copies: [
+      ["wordmark", "wordmark-black", "wordmark-white"],
+      ["logo", "logo-black", "logo-white"],
+    ],
+    links: [["Brand page", `${COMPANY_SITE}/brand`]],
+  },
+  {
+    id: "codemap",
+    name: "Codemap",
+    copies: [
+      ["wordmark", "wordmark-on-light", "wordmark-on-dark"],
+      ["logo", "logo-on-light", "logo-on-dark"],
+    ],
+    links: [
+      ["Download all files", withBase("/brand/codemap/codemap-brand.zip")],
+      ["Brand page", contentHref("/brand")],
+    ],
+  },
+] as const;
+const file = (brand: string, name: string) =>
+  withBase(`/brand/${brand}/${brand}-${name}.svg`);
+---
+
+<div class="lockup">
+  <a aria-label="Stainless Code" data-brand="stainless-code" href={COMPANY_SITE}>
+    <Mark class="company" mark="stainless" />
+  </a>
+  <svg aria-hidden="true" class="slash" viewBox="0 0 14 40">
+    <path d="M1.5 38.5 12.5 1.5"></path>
+  </svg>
+  <a class="tool" data-brand="codemap" href={withBase("/")}>
+    <Mark mark="codemap" />
+    Codemap
+  </a>
+  <button
+    aria-controls="tools-menu"
+    aria-expanded="false"
+    aria-haspopup="menu"
+    aria-label="All tools"
+    data-tools
+    type="button"
+  >
+    <svg aria-hidden="true" viewBox="0 0 16 16">
+      <path d="m4 6 4 4 4-4"></path>
+    </svg>
+  </button>
+</div>
+
+<div
+  aria-label="Tools of Stainless Code"
+  class="menu tools"
+  data-menu="tools"
+  id="tools-menu"
+  popover="manual"
+  role="menu"
+>
+  {
+    TOOLS.map(({ mark, name, question }) => (
+      <a
+        aria-current={mark === "codemap" ? "page" : undefined}
+        href={mark === "codemap" ? withBase("/") : `${COMPANY_SITE}/${mark}`}
+        role="menuitem"
+      >
+        <Mark mark={mark} />
+        <span>
+          <b>{name}</b>
+          {question}
+        </span>
+      </a>
+    ))
+  }
+</div>
+
+{
+  brands.map(({ id, name, copies, links }) => (
+    <div
+      aria-label={`${name} logo`}
+      class="menu brand"
+      data-menu={id}
+      popover="manual"
+      role="menu"
+    >
+      <div class="copies">
+        {copies.map(([kind, light, dark]) => (
+          <button
+            data-copy-logo
+            data-dark={file(id, dark)}
+            data-light={file(id, light)}
+            role="menuitem"
+            type="button"
+          >
+            <span class="tile">
+              <img
+                alt=""
+                class="on-light"
+                height="36"
+                loading="lazy"
+                src={file(id, light)}
+              />
+              <img
+                alt=""
+                class="on-dark"
+                height="36"
+                loading="lazy"
+                src={file(id, dark)}
+              />
+            </span>
+            <span data-label>Copy {kind}</span>
+          </button>
+        ))}
+      </div>
+      {links.map(([label, href]) => (
+        <a
+          download={href.endsWith(".zip") ? "" : undefined}
+          href={href}
+          role="menuitem"
+        >
+          <svg aria-hidden="true" viewBox="0 0 20 20">
+            <path
+              d={
+                href.endsWith(".zip")
+                  ? "M10 3v9m0 0 3.500-3.500M10 12 6.500 8.500M3.500 13v3.500h13V13"
+                  : "M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z"
+              }
+            />
+          </svg>
+          {label}
+        </a>
+      ))}
+    </div>
+  ))
+}
+
+<style>
+  .lockup {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.5rem;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .lockup a {
+    display: flex;
+    align-items: center;
+    border-radius: 0.5rem;
+    -webkit-touch-callout: none;
+  }
+
+  .lockup :global(.mark) {
+    flex: none;
+    width: 1.625rem;
+    height: 1.625rem;
+  }
+
+  .tool {
+    gap: 0.5625rem;
+    font-size: 1.3125rem;
+    font-weight: 750;
+    letter-spacing: -0.045em;
+  }
+
+  .slash {
+    width: 0.5rem;
+    height: 1.375rem;
+    fill: none;
+    stroke: var(--cm-ghost);
+    stroke-linecap: round;
+    stroke-width: 2;
+  }
+
+  .lockup button {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    margin-inline-start: -0.375rem;
+    border-radius: 0.5rem;
+    color: var(--cm-label);
+  }
+
+  .lockup button svg {
+    width: 1.125rem;
+    height: 1.125rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
+    transition: rotate 150ms ease;
+  }
+
+  .lockup button:is(:hover, [aria-expanded="true"]) {
+    background: color-mix(in srgb, var(--cm-ink) 8%, transparent);
+    color: var(--cm-ink);
+  }
+
+  .lockup button[aria-expanded="true"] svg {
+    rotate: 180deg;
+  }
+
+  .menu {
+    position: fixed;
+    inset: auto;
+    width: min(24rem, calc(100vw - 1.25rem));
+    margin: 0;
+    padding: 0.5rem;
+    border: 0;
+    border-radius: 1.25rem;
+    background: var(--cm-plate);
+    box-shadow:
+      0 0 0 1px var(--cm-rule),
+      0 26px 60px -18px rgb(0 0 0 / 0.45),
+      0 6px 14px -4px rgb(0 0 0 / 0.2);
+    color: var(--cm-ink);
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  .tools {
+    width: min(21rem, calc(100vw - 1.25rem));
+  }
+
+  .menu a {
+    display: flex;
+    align-items: center;
+    gap: 0.8125rem;
+    padding: 0.625rem 0.75rem;
+    border-radius: 0.75rem;
+  }
+
+  .tools :global(.mark) {
+    flex: none;
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+
+  .tools span {
+    color: var(--cm-label-strong);
+    font-size: 0.875rem;
+    font-weight: 450;
+    line-height: 1.35;
+  }
+
+  .tools b {
+    display: block;
+    color: var(--cm-ink);
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .tools [aria-current] {
+    background: color-mix(in srgb, var(--cm-ink) 4%, transparent);
+  }
+
+  .copies {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr;
+    gap: 0.25rem;
+    margin-bottom: 0.5rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--cm-rule);
+  }
+
+  .copies button {
+    padding: 0.375rem 0.375rem 0.625rem;
+    border-radius: 0.875rem;
+    text-align: start;
+  }
+
+  .tile {
+    display: grid;
+    place-items: center;
+    height: 5.5rem;
+    margin-bottom: 0.625rem;
+    padding-inline: 0.75rem;
+    border-radius: 0.625rem;
+    background: var(--cm-paper);
+    box-shadow: inset 0 0 0 1px var(--cm-rule);
+  }
+
+  img {
+    width: auto;
+    height: 2.25rem;
+    max-width: 100%;
+  }
+
+  .on-dark,
+  :global(:root[data-theme="dark"]) .on-light {
+    display: none;
+  }
+
+  :global(:root[data-theme="dark"]) .on-dark {
+    display: block;
+  }
+
+  [data-label] {
+    padding-inline: 0.375rem;
+  }
+
+  .brand a svg {
+    width: 1.25rem;
+    height: 1.25rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.6;
+  }
+
+  [role="menuitem"]:is(:hover, :focus-visible) {
+    outline: none;
+    background: color-mix(in srgb, var(--cm-ink) 8%, transparent);
+  }
+
+  @media (max-width: 47rem) {
+    .lockup {
+      gap: 0.375rem;
+    }
+
+    .tool {
+      font-size: 1.1875rem;
+    }
+  }
+</style>
+
+<script>
+  import { copyFile, sayFor } from "../brand/copy.ts";
+
+  const GAP = 10;
+  let opener: HTMLElement | null = null;
+
+  /** `popover="manual"`: with "auto" the browser closes it on the mouse-up of the right-click. */
+  const openMenu = () =>
+    document.querySelector<HTMLElement>("[data-menu]:popover-open");
+  const itemsOf = (menu: HTMLElement) => [
+    ...menu.querySelectorAll<HTMLElement>("[role='menuitem']"),
+  ];
+
+  const close = (returnFocus = false) => {
+    openMenu()?.hidePopover();
+    if (opener?.hasAttribute("aria-expanded")) {
+      opener.setAttribute("aria-expanded", "false");
+    }
+    if (returnFocus) opener?.focus();
+    opener = null;
+  };
+  const open = (name: string, from: HTMLElement) => {
+    close();
+    const menu = document.querySelector<HTMLElement>(`[data-menu="${name}"]`);
+    if (!menu) return;
+    opener = from;
+    const box = from.getBoundingClientRect();
+    menu.showPopover();
+    const left = Math.min(box.left, innerWidth - menu.offsetWidth - GAP);
+    menu.style.left = `${Math.max(GAP, left)}px`;
+    menu.style.top = `${box.bottom + GAP}px`;
+    itemsOf(menu)[0]?.focus({ preventScroll: true });
+  };
+  const elementOf = (event: Event) =>
+    event.target instanceof Element ? event.target : null;
+
+  // On the document, so it survives page changes under the ClientRouter.
+  document.addEventListener("contextmenu", (event) => {
+    const target = elementOf(event);
+    if (target?.closest("[data-menu]")) return;
+    const logo = target?.closest<HTMLElement>("[data-brand]");
+    if (!logo) return close();
+    event.preventDefault();
+    open(logo.dataset.brand!, logo);
+  });
+  document.addEventListener("pointerdown", (event) => {
+    const target = elementOf(event);
+    if (!target?.closest("[data-menu], [data-tools]")) close();
+  });
+  addEventListener("scroll", () => close(), { passive: true });
+  addEventListener("resize", () => close());
+  document.addEventListener("astro:before-swap", () => close());
+
+  document.addEventListener("keydown", (event) => {
+    const menu = openMenu();
+    if (!menu) return;
+    if (event.key === "Escape" || event.key === "Tab") {
+      event.preventDefault();
+      close(true);
+      return;
+    }
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[
+      event.key
+    ];
+    if (!step) return;
+    event.preventDefault();
+    const items = itemsOf(menu);
+    const now = items.findIndex((item) => item === document.activeElement);
+    items[(now + step + items.length) % items.length]?.focus();
+  });
+
+  document.addEventListener("click", async (event) => {
+    const target = elementOf(event);
+    const arrow = target?.closest<HTMLElement>("[data-tools]");
+    if (arrow) {
+      if (opener === arrow) return close();
+      open("tools", arrow);
+      arrow.setAttribute("aria-expanded", "true");
+      return;
+    }
+    const button = target?.closest<HTMLElement>("[data-copy-logo]");
+    if (button) {
+      const isDark = document.documentElement.dataset.theme === "dark";
+      const copied = await copyFile(
+        (isDark ? button.dataset.dark : button.dataset.light) ?? "",
+      );
+      const label = button.querySelector<HTMLElement>("[data-label]");
+      if (label) sayFor(label, copied ? "Copied" : "Couldn’t copy");
+      setTimeout(() => close(true), 900);
+      return;
+    }
+    if (target?.closest("[data-menu] a")) close();
+  });
+</script>

@@ -27,7 +27,7 @@ Without an install, run \`npx @stainless-code/codemap\` in place of \`codemap\`.
 - \`codemap query --recipe unreached-files\`: files that nothing uses
 - \`codemap agents install --detect --mcp\`: a skill and the MCP server for the coding agents of a project
 
-On the home page, ${site}/codemap/, you can see these answers for a real project, excalidraw.
+On the home page, ${site}/codemap/, you can see these answers for the code of Codemap itself.
 
 The release notes are not in this file. They are at ${site}/codemap/changelog, and most commands in the notes before 0.12 are gone.`;
 

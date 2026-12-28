@@ -1,7 +1,8 @@
 ---
 import { contentHref } from "blume/components/content/base-href.ts";
 
-import Signature from "./Signature.astro";
+import Mark from "../brand/Mark.astro";
+import { COMPANY_SITE, TOOLS } from "../brand/tools.ts";
 
 const groups = [
   {
@@ -9,20 +10,22 @@ const groups = [
     links: [
       ["Changelog", contentHref("/changelog")],
       ["GitHub", "https://github.com/stainless-code/codemap"],
+      ["Brand", contentHref("/brand")],
     ],
   },
   {
     label: "Other tools of Stainless Code",
-    links: ["Persist", "Layers", "Lossless", "Verdict"].map((name) => [
-      name,
-      `https://stainless-code.com/${name.toLowerCase()}`,
-    ]),
+    links: TOOLS.filter(({ mark }) => mark !== "codemap").map(
+      ({ mark, name }) => [name, `${COMPANY_SITE}/${mark}`],
+    ),
   },
 ];
 ---
 
 <footer data-blume-footer>
-  <Signature />
+  <a aria-label="Stainless Code" data-brand="stainless-code" href={COMPANY_SITE}>
+    <Mark mark="stainless" />
+  </a>
   {
     groups.map(({ label, links }) => (
       <nav aria-label={label}>
@@ -49,6 +52,12 @@ const groups = [
     border-top: 1px solid var(--cm-rule);
     color: var(--cm-label);
     font: 0.8125rem var(--blume-font-mono);
+  }
+
+  footer :global(.mark) {
+    width: 1.75rem;
+    height: 1.75rem;
+    color: var(--cm-ink);
   }
 
   nav:last-child {

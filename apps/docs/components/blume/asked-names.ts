@@ -1,5 +1,5 @@
 /**
- * Lights the name that a command asks for in the answer below it, as the wall lights dots.
+ * Lights the name that a command asks for in the answer below it, as the home page lights pins.
  * The colour is in theme.css. A highlight changes no element, so nothing moves, and a
  * browser without it, or without scripts, shows the plain answer.
  */

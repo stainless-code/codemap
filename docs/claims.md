@@ -34,23 +34,38 @@ A row is the proof, and below it the sentences as they stand in the text. `…` 
 ## Home
 
 - [`wall-data.ts`](../apps/docs/scripts/wall-data.ts) runs the commands of the page and compares the callers of every name with `codemap impact`, last on the date in [the benchmark](./benchmark.md#numbers-on-the-website)
-  - … Below, a wall of dots, one for each function and class of excalidraw, and the answer: … callers of ….
-  - each dot is a function or a class.
+  - … Beside it, a block of steel pins, one for each function and class of Codemap, and the answer: … callers of ….
+  - A block of steel pins, one for each function and class of Codemap. The callers of … stand up in blue.
+  - … steel pins, one for each function and class of Codemap.
+  - This is Codemap’s own code, version …. Each pin is one of its … functions and classes.
+  - Press one to ask about it.
+  - Every pin has an address
   - of … test files reach
-  - declarations changed in the last commit, … are new and … are gone.
-  - Types and constants have no dot.
-  - exports with no import found.
+  - declarations changed since version 0.16, … are new and … are gone.
+  - declarations changed since version 0.16.
+  - Types and constants have no pin.
+  - with no import found.
   - , in line ….
-  - The callers of … are lit.
-  - … dots, one for each function and class of excalidraw.
+  - … can break.
+  - … … it directly.
+  - … it without a call.
   - the … functions called
   - … directly and … through others.
-  - Outside of functions, so without a dot:
+  - Outside of functions, so without a pin:
   - Lines that use it without a call:
   - without a call, such as <X />.…
   - There may be …, and the answer lists where to look.
+- The answer of `codemap impact hashContent --direction up`, shortened, in [the benchmark](./benchmark.md#numbers-on-the-website)
+  - (79 calls) in 27 files, 13 of them test files. […]
+  - 2 places may call
+  - src/application 35
+  - , src 2, src/extractors 1
+- [Ask who calls a function](../apps/docs/content/guides/who-uses-this.mdx) shows each caller with file and line
+  - Every caller has an address
 - [`state-dir.test.ts`](../src/application/state-dir.test.ts) "DB name is 'index.db'"
   - The index is one file in your project.
+  - Codemap reads your code into one file on your computer.
+  - Your first question reads the project into one SQLite file.
 - [`network.test.ts`](../src/network.test.ts) "only the download of a pinned version and the server on this machine use the network". By hand: turn off the network and ask
   - Codemap uploads no code and no usage data.
   - No account.
