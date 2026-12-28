@@ -10,33 +10,33 @@ params:
   - name: old
     type: string
     required: true
-    description: The symbol name being renamed.
+    description: The name now.
   - name: new
     type: string
     required: true
-    description: The new symbol name.
+    description: The new name.
   - name: kind
     type: string
     required: false
-    description: Optional symbols.kind filter.
+    description: Only a definition of this kind, such as `function` or `class`.
   - name: in_file
     type: string
     required: false
-    description: Optional file_path prefix that narrows OUTPUT rows. Definition rows are kept when the defining file is under the prefix; import rows are kept when the importing file is under the prefix. The target symbol may live outside the prefix.
+    description: Only edits in files with this path prefix. The definition itself may be outside of it.
   - name: include_tests
     type: boolean
     required: false
     default: true
-    description: Include test / spec files in the preview.
+    description: Also change test files.
   - name: include_re_exports
     type: boolean
     required: false
     default: true
-    description: When false, omit single-hop re_export_chains rows from the preview.
+    description: When false, leave out files that pass the name on (`export … from`).
   - name: define_in
     type: string
     required: false
-    description: When set, anchor `target_symbols` to the definition file (exact `symbols.file_path`). `call_rows` require binding resolution to that symbol — homonym-safe. Distinct from `in_file` (output row prefix only).
+    description: The file with the definition that is meant. Other things with the same name are left alone.
   - name: define_line
     type: number
     required: false

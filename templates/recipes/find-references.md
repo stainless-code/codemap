@@ -5,7 +5,7 @@ params:
   - name: name
     type: string
     required: true
-    description: Exact identifier name to find (`extractFileData`, `useState`, `MyComponent` — case-sensitive).
+    description: The exact name, upper and lower case count (`extractFileData`, `useState`, `MyComponent`).
   - name: writes_only
     type: boolean
     required: false

@@ -46,7 +46,7 @@ export const recipeGroups: Group[] = [
     title: "What is unused or outdated?",
     anchor: "usage--boundaries",
     intro:
-      "A row is a place to look at, not a proof. [Before you delete](/guides/unused-code#before-you-delete)",
+      "Three checks [before you delete](/guides/unused-code#before-you-delete) something.",
     recipes: {
       "unimported-exports": { question: "Which exports does nobody import?" },
       "exported-functions-without-callers": {
@@ -69,7 +69,10 @@ export const recipeGroups: Group[] = [
     recipes: {
       "fan-in": { question: "Which files do most others import?" },
       "fan-out": { question: "Which files import the most others?" },
-      "circular-imports": { question: "Which files import each other?" },
+      "circular-imports": {
+        question: "Which files import each other?",
+        note: "How to read it, and find the import to cut: [Import cycles](/guides/import-cycles).",
+      },
       "rule-violations": {
         question: "Which imports or calls break our rules?",
         note: "The rules are yours: [Rules for imports](/guides/import-rules).",
@@ -142,6 +145,7 @@ export const recipeGroups: Group[] = [
   },
   {
     title: "What is copied?",
+    intro: "With examples: [Copied code](/guides/copied-code).",
     recipes: {
       duplicates: { question: "Which functions have the same body?" },
       clones: {
@@ -174,7 +178,7 @@ export const recipeGroups: Group[] = [
   {
     title: "Change code",
     intro:
-      "The rows of these recipes are edits, and so are those of [`unused-imports`](#unused-imports). `codemap query` only shows them. `codemap apply <recipe>` writes them: [Apply edits from rows](/reference/apply).",
+      "The rows of these recipes are edits, and so are those of [`unused-imports`](#unused-imports). `codemap query` only shows them. `codemap apply <recipe>` writes them. [Change code everywhere](/guides/change-code) has examples.",
     recipes: {
       "rename-preview": {
         question: "Rename a function, class, type or constant",

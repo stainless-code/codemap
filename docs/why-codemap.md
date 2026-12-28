@@ -27,7 +27,7 @@ A pre-built SQLite index (`.codemap/index.db`) that extracts and structures code
 
 ## Bundled CLI recipes
 
-**Shipped SQL** for fan-out, fan-in, index stats, markers, components, etc. — **`codemap query --recipe`**, **`--json`**, **`codemap recipes --json`**, **`--print-sql`**, and examples: [README.md § CLI](../README.md#cli) (canonical). The examples for agents default to **`codemap query --json`**. Agent-oriented SQL and schema: **`codemap skill`**, which the skill of **`codemap agents install`** points to.
+**Shipped SQL** for fan-out, fan-in, index stats, markers, components, etc. — **`codemap query --recipe`**, **`--json`**, **`codemap recipes --json`**, **`--print-sql`**, and examples: [Commands and options](../apps/docs/content/reference/cli.mdx) (canonical). The examples for agents default to **`codemap query --json`**. Agent-oriented SQL and schema: **`codemap skill`**, which the skill of **`codemap agents install`** points to.
 
 ## What we may say
 

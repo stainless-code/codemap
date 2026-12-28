@@ -1,0 +1,85 @@
+---
+title: Where is code copied?
+description: Find functions with the same body and copied blocks inside longer ones, see which files share the most code, and stop new copies in pull requests.
+seo:
+  title: Find duplicate code and keep new copies out
+sidebar:
+  label: Copied code
+search:
+  boost: 2
+  keywords: ["duplicate code", "copy paste", "copied code", "clones", "duplicates", "jscpd", "dry", "refactor"]
+related:
+  - /guides/gates
+  - /guides/coverage-churn
+  - /reference/config
+---
+
+You fix a bug, and a week later it is back, because the same lines stand in a second file. Start with whole functions that have the same body:
+
+```bash
+codemap query --recipe duplicates --params path_prefix=packages/element/
+```
+
+In [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`, the first group is a method that is there twice in one file:
+
+| `name` | `file_path` | `line_start` | `line_end` |
+| --- | --- | --- | --- |
+| `unbindAffected` | `packages/element/src/binding.ts` | 3017 | 3050 |
+| `unbindAffected` | `packages/element/src/binding.ts` | 3133 | 3162 |
+
+The bodies have the same structure. Names, texts and numbers in them can differ, so look at the code before you merge two functions: `codemap show unbindAffected --source`.
+
+`path_prefix` keeps the search to one folder. Without it, generated code can fill the top of the list.
+
+## Blocks inside longer functions
+
+Often only a part of a function is copied. Codemap finds these too, once you turn it on:
+
+```json
+{ "clones": { "enabled": true } }
+```
+
+This goes into `.codemap/config.json`. It is off by default, because the index gets larger and each update takes longer. Then ask:
+
+```bash
+codemap query --recipe clones
+```
+
+| `group_id` | `file_path` | `line_start` |
+| --- | --- | --- |
+| 3 | `packages/excalidraw/components/MobileToolbar.tsx` | 309 |
+| 3 | `packages/excalidraw/components/Toolbar.tsx` | 179 |
+
+These are the same 39 lines of menu items, once in the toolbar for phones and once in the other. Rows with the same `group_id` belong together, and the longest copies come first. Codemap compares the words and signs of the code, so line breaks and spaces make no difference.
+
+Copies in tests are left out. `--params include_tests=true` adds them.
+
+## One file and its copies
+
+You are about to change a file and want to know where its code also stands:
+
+```bash
+codemap query --recipe copies-of-file --params target=packages/excalidraw/components/Toolbar.tsx
+```
+
+Here that names four blocks, all of them in `MobileToolbar.tsx`. For the files with the most copied code, ask `files-by-duplicated-tokens`.
+
+## Keep new copies out
+
+This gate fails a pull request that copies a function. Old copies don't count. Put it into `.codemap/config.json`:
+
+```json
+{
+  "gates": [
+    {
+      "name": "New copied functions",
+      "recipe": "duplicates",
+      "scope": "introduced",
+      "max": 0,
+      "level": "error"
+    }
+  ]
+}
+```
+
+For copied blocks, take `clones` as the `recipe`, with the setting above. [Fail a pull request](/guides/gates) says how to run it.

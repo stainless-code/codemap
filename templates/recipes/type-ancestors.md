@@ -11,20 +11,20 @@ params:
   - name: symbol_name
     type: string
     required: true
-    description: Class or interface name to walk upward from.
+    description: Name of the class or interface to start from.
   - name: kind
     type: string
     required: false
-    description: Optional `symbols.kind` filter on the start symbol (`class` or `interface`).
+    description: Only when the start is a `class` or an `interface`.
   - name: max_depth
     type: number
     required: false
     default: 10
-    description: Maximum `extends` hops (cycle-safe). Direct `implements` edges are always depth 1 only.
+    description: How many steps of `extends` to follow at most. `implements` is always one step.
   - name: file_path
     type: string
     required: false
-    description: Optional project-relative path to disambiguate homonymous start symbols (`src/types/hierarchy.ts`).
+    description: The file that declares it, when several have the name (`src/types/hierarchy.ts`).
 actions:
   - type: trace-type-ancestors
     description: "Heritage rows — pair with `codemap show` on `ancestor_name` + `ancestor_file_path`."

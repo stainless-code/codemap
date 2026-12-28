@@ -18,7 +18,9 @@ The reader changes code for a living, has never heard of our words, and often re
 - **Show the shortest way.** A command before a recipe, a recipe before SQL. SQL only where nothing shorter answers.
 - **`seo.title` is for search results,** in the words that people search for. The title on the page stays the reader's question.
 - **The description is an answer, not a list of topics.** It is the text in search results and in `llms.txt`. Don't repeat it in the first sentence, because the page shows it above.
-- **Say what doesn't work,** where the reader needs it, and name the tool that does it better.
+- **Say what doesn't work,** where the reader needs it. Other tools belong on the comparison page and in Languages and limits, not in a guide.
+- **Say once that Codemap measures and the reader decides,** in the tenets and the introduction. Don't end other pages with it.
+- **Show what Codemap can do.** A new command or recipe that answers a question of its own needs a place in a guide, not only in the reference.
 
 ## Languages
 

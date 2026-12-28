@@ -6,30 +6,22 @@ A row is the proof, and below it the sentences as they stand in the text. `…` 
 
 ## README
 
-- Each rule in [Tenets](../apps/docs/content/concepts/tenets.mdx) has a command to repeat, and its numbers are in [the benchmark](./benchmark.md#numbers-on-the-website)
-  - the [tenets](https://stainless-code.com/codemap/concepts/tenets) say what it does and doesn't do, with an example for each.
-- One query each in [the golden scenarios](../fixtures/golden/scenarios.json) "symbol-usePermissions", "importers-of-file", "components-no-false-positives", "css-variables", "deprecated-symbols"
-  - Structural questions answered with **one query** — symbol definitions, import direction, components, CSS tokens, `@deprecated` symbols, and more.
-- [`cli.test.ts`](../src/cli.test.ts) "flags Node below 22.14.0 with one line, spares newer and Bun", and `engines` in [`package.json`](../package.json) ">=1.0.31"
-  - With npm or Bun — the installed `codemap` command runs on Node **`>=22.14.0`**, and on Node 23 from **`23.6.0`** on.
-  - With only Bun (**`>=1.0.31`**), run `bunx @stainless-code/codemap` instead:
-- [`smoke.sh`](../scripts/standalone/smoke.sh) starts each archive with "env -i PATH=/usr/bin:/bin", and the archive has its own Node
-  - Or with the standalone installer — no Node or Bun needed.
+- [Ask who calls a function](../apps/docs/content/guides/who-uses-this.mdx) shows each caller with file and line
+  - Codemap also says when it knows that a caller may be missing, and where to look.
+- [`recipes/`](../apps/docs/content/recipes/index.mdx) is generated from the recipe files
+  - There are more ready-made questions in the [recipe catalog](https://stainless-code.com/codemap/recipes).
+- [`cli.test.ts`](../src/cli.test.ts) "flags Node below 22.14.0 with one line, spares newer and Bun". [`smoke.sh`](../scripts/standalone/smoke.sh) starts each archive with "env -i PATH=/usr/bin:/bin", and the archive has its own Node
+  - in one project, then:
+  - npx codemap on your machine, needs Node 22.14 or newer macOS and Linux macOS and Linux, brings its own Node
 - [`standalone.yml`](../.github/workflows/standalone.yml) "PowerShell installer tests (PowerShell 7)", "PowerShell installer tests (Windows PowerShell 5.1)"
-  - `install.ps1` needs Windows PowerShell 5.1 or PowerShell 7.
-- [`cmd-query-ephemeral.test.ts`](../src/cli/cmd-query-ephemeral.test.ts) "creates no state dir when none exists", "answers recipe rows and writes nothing"
-  - This command writes nothing into your project:
-  - in memory, writes nothing into the project
-  - answer from an in-memory index, writing nothing under .codemap/.
-- [`api-ephemeral.test.ts`](../src/api-ephemeral.test.ts) "a persistent runtime cannot switch to ephemeral mode", "a later createCodemap() without ephemeral cannot leave ephemeral mode"
-  - one process cannot hold both an on-disk and an in-memory handle.
+  - On Windows, without Node:
 - [`codemap` on npm](https://www.npmjs.com/package/codemap)
   - The npm package `codemap` without the `@stainless-code` prefix is another project.
-
+- [`action-comment.test.mjs`](../scripts/action-comment.test.mjs), and [the guide](../apps/docs/content/guides/github-action.mdx#the-comment) with a real comment
+  - ## On every pull request
+  - The GitHub Action writes one comment:
 - [Languages and limits](../apps/docs/content/start/languages-and-limits.mdx#file-type-by-file-type) says it for each file type; [`script-parts.test.ts`](../src/script-parts.test.ts) reads Vue, Svelte, Astro and MDX
   - Today: TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads the imports. In other files, such as Python or SCSS, `codemap search` finds a text.
-- [`text-search-choice.test.ts`](../src/application/text-search-choice.test.ts) "of more hits it is 50 in code, 10 in tests and 10 in other files", [`text-search-format.test.ts`](../src/application/text-search-format.test.ts) "a choice says how many lines there are, what is missing and how to get it"
-  - shows the lines with it, and the function around them if it knows one. Of many hits it shows a choice, and says how many there are.
 
 ## Home
 
@@ -62,6 +54,15 @@ A row is the proof, and below it the sentences as they stand in the text. `…` 
   - , src 2, src/extractors 1
 - [Ask who calls a function](../apps/docs/content/guides/who-uses-this.mdx) shows each caller with file and line
   - Every caller has an address
+  - Each with its line, the function around it and the code.
+- [`circular-imports.test.ts`](../src/application/circular-imports.test.ts) "gives every file its shortest way back to itself"
+  - lists each file in a cycle, with the shortest way back to it.
+- [`cmd-apply.test.ts`](../src/cli/cmd-apply.test.ts) "emits the dry-run envelope without touching disk", "rejects non-TTY apply without --yes / --dry-run"
+  - You see each edit first.
+- [Copied code](../apps/docs/content/guides/copied-code.mdx#blocks-inside-longer-functions) says how to turn it on
+  - Copied blocks too, once you turn that on.
+- [Fail a pull request](../apps/docs/content/guides/gates.mdx)
+  - Act on the answer, or set a limit that each pull request has to keep.
 - [`state-dir.test.ts`](../src/application/state-dir.test.ts) "DB name is 'index.db'"
   - The index is one file in your project.
   - Your first question reads the project into one SQLite file.
@@ -71,6 +72,7 @@ A row is the proof, and below it the sentences as they stand in the text. `…` 
 
 - [What it can't tell you](../apps/docs/content/start/languages-and-limits.mdx#what-it-cant-tell-you), with a command to repeat
   - When it knows that a caller may be missing, it tells you and lists the places to read.
+  - You ask, and get the callers with file and line, the callers behind them, and the places to read when one may be missing.
 
 ## Comparison: Codemap
 
@@ -142,6 +144,6 @@ Read in the source of the linked version on 2026-12-27.
 - [AZidan/codemap](https://github.com/AZidan/codemap), its README
   - AZidan/codemap is a Python tool that finds the line range of a symbol, so that an agent reads less of a file.
 - The versions linked above and their release dates. The oldest is [Serena 2.1.0 of 19 October](https://github.com/oraios/serena/releases/tag/v2.1.0)
-  - what each one reads, changes and sends out.
+  - What each one reads, how you ask it, what it changes and what it sends out.
   - Each tool is here because it does one of the four jobs above, reads TypeScript, and had a release in the three months before we checked. We stopped at two for each job, to keep the table short.
   - On 27 December 2026 we read the source code of each tool in one version: knip 6.58.0, fallow 4.0.1, codebase-memory-mcp 0.13.0, Auryn 1.11.0, codegraph 1.6.7, codedb 0.2.5868 and Serena 2.1.0, next to Codemap 0.17.0. We ran only the tools in [What we measured](#what-we-measured). The first table says what each tool is built to do, not how well it does it.

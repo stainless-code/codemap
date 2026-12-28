@@ -1,6 +1,8 @@
 ---
 title: "All recipes: ready-made questions"
 description: "The built-in recipes, grouped by what you want to know: who uses something, import cycles, unused exports, coverage, copied code and more."
+seo:
+  title: "Ready-made queries: cycles, unused code, copies, tests"
 sidebar:
   label: Recipes
 search:
@@ -83,7 +85,7 @@ codemap query --recipe find-references --params name=ProductCard
 
 | Parameter | Meaning |
 | --- | --- |
-| `name` | Required. Exact identifier name to find (`extractFileData`, `useState`, `MyComponent` — case-sensitive). |
+| `name` | Required. The exact name, upper and lower case count (`extractFileData`, `useState`, `MyComponent`). |
 | `writes_only` | When true, list only the writes (`is_write=1`). Default: `false`. |
 
 [All about `find-references`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-references.md)
@@ -102,7 +104,7 @@ codemap query --recipe find-import-sites --params imported_name=ProductCard
 
 | Parameter | Meaning |
 | --- | --- |
-| `imported_name` | Required. Name as exported by the source module (the LHS of `as`-aliasing — `foo` in `import { foo as bar }`). |
+| `imported_name` | Required. The name that the module exports, `foo` in `import { foo as bar }`. |
 | `module` | Module specifier as written (`./button`, `react`) or project-relative path of the target file (`src/button.ts`), which also matches imports through re-exports. Omit to list imports of the name from every module. |
 
 [All about `find-import-sites`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-import-sites.md)
@@ -158,10 +160,10 @@ codemap query --recipe call-path --params from=createClient,to=handshake
 
 | Parameter | Meaning |
 | --- | --- |
-| `from` | Required. Start symbol name (matches `calls.caller_name` / `calls.callee_name`). |
-| `to` | Required. End symbol name. |
-| `max_depth` | Maximum call hops to explore (cycle-safe). Default: `10`. |
-| `via` | Edge backend — `calls` (default), `dependencies`, or `all`. |
+| `from` | Required. Name of the function where the way starts. |
+| `to` | Required. Name of the function where it ends. |
+| `max_depth` | How many steps to follow at most. Default: `10`. |
+| `via` | What to follow. `calls`, `dependencies` (imports between files) or `all`. Default: `calls`. |
 
 [All about `call-path`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/call-path.md)
 
@@ -191,7 +193,7 @@ For a quick look, `codemap search <text>` is shorter. [All about `find-text`](ht
 
 ## What is unused or outdated? \{#usage--boundaries\}
 
-A row is a place to look at, not a proof. [Before you delete](/guides/unused-code#before-you-delete)
+Three checks [before you delete](/guides/unused-code#before-you-delete) something.
 
 ### Which exports does nobody import? \{#unimported-exports\}
 
@@ -374,7 +376,7 @@ codemap query --recipe circular-imports
 | --- | --- |
 | `include_type_only` | When true, also list cycles that exist only through type-only imports. Default: `false`. |
 
-[All about `circular-imports`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/circular-imports.md)
+How to read it, and find the import to cut: [Import cycles](/guides/import-cycles). [All about `circular-imports`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/circular-imports.md)
 
 ### Which imports or calls break our rules? \{#rule-violations\}
 
@@ -498,10 +500,10 @@ codemap query --recipe type-descendants --params symbol_name=Animal
 
 | Parameter | Meaning |
 | --- | --- |
-| `symbol_name` | Required. Base class or interface name to walk downward from. |
-| `kind` | Optional `symbols.kind` filter on **descendant output rows** (`class`, `interface`, or `type`). |
-| `max_depth` | Maximum transitive `extends` hops (cycle-safe). Direct `implements` edges stay depth 1. Default: `10`. |
-| `file_path` | Optional project-relative path of the file that declares the base, to choose between types of one name. Descendants in other files are listed. |
+| `symbol_name` | Required. Name of the base class or interface. |
+| `kind` | List only a `class`, an `interface` or a `type`. |
+| `max_depth` | How many steps of `extends` to follow at most. `implements` is always one step. Default: `10`. |
+| `file_path` | The file that declares the base, when several have the name. What extends it is listed from all files. |
 
 [All about `type-descendants`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/type-descendants.md)
 
@@ -519,10 +521,10 @@ codemap query --recipe type-ancestors --params symbol_name=Dog
 
 | Parameter | Meaning |
 | --- | --- |
-| `symbol_name` | Required. Class or interface name to walk upward from. |
-| `kind` | Optional `symbols.kind` filter on the start symbol (`class` or `interface`). |
-| `max_depth` | Maximum `extends` hops (cycle-safe). Direct `implements` edges are always depth 1 only. Default: `10`. |
-| `file_path` | Optional project-relative path to disambiguate homonymous start symbols (`src/types/hierarchy.ts`). |
+| `symbol_name` | Required. Name of the class or interface to start from. |
+| `kind` | Only when the start is a `class` or an `interface`. |
+| `max_depth` | How many steps of `extends` to follow at most. `implements` is always one step. Default: `10`. |
+| `file_path` | The file that declares it, when several have the name (`src/types/hierarchy.ts`). |
 
 [All about `type-ancestors`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/type-ancestors.md)
 
@@ -757,6 +759,8 @@ codemap query --recipe find-skipped-tests
 
 ## What is copied?
 
+With examples: [Copied code](/guides/copied-code).
+
 ### Which functions have the same body? \{#duplicates\}
 
 ```bash
@@ -900,7 +904,7 @@ codemap query --recipe env-var-audit
 
 ## Change code
 
-The rows of these recipes are edits, and so are those of [`unused-imports`](#unused-imports). `codemap query` only shows them. `codemap apply <recipe>` writes them: [Apply edits from rows](/reference/apply).
+The rows of these recipes are edits, and so are those of [`unused-imports`](#unused-imports). `codemap query` only shows them. `codemap apply <recipe>` writes them. [Change code everywhere](/guides/change-code) has examples.
 
 ### Rename a function, class, type or constant \{#rename-preview\}
 
@@ -917,13 +921,13 @@ codemap query --recipe rename-preview --params old=usePermissions,new=useAccess,
 
 | Parameter | Meaning |
 | --- | --- |
-| `old` | Required. The symbol name being renamed. |
-| `new` | Required. The new symbol name. |
-| `kind` | Optional symbols.kind filter. |
-| `in_file` | Optional file_path prefix that narrows OUTPUT rows. Definition rows are kept when the defining file is under the prefix; import rows are kept when the importing file is under the prefix. The target symbol may live outside the prefix. |
-| `include_tests` | Include test / spec files in the preview. Default: `true`. |
-| `include_re_exports` | When false, omit single-hop re_export_chains rows from the preview. Default: `true`. |
-| `define_in` | When set, anchor `target_symbols` to the definition file (exact `symbols.file_path`). `call_rows` require binding resolution to that symbol — homonym-safe. Distinct from `in_file` (output row prefix only). |
+| `old` | Required. The name now. |
+| `new` | Required. The new name. |
+| `kind` | Only a definition of this kind, such as `function` or `class`. |
+| `in_file` | Only edits in files with this path prefix. The definition itself may be outside of it. |
+| `include_tests` | Also change test files. Default: `true`. |
+| `include_re_exports` | When false, leave out files that pass the name on (`export … from`). Default: `true`. |
+| `define_in` | The file with the definition that is meant. Other things with the same name are left alone. |
 | `define_line` | With `define_in`, the line of the name in the definition that is meant, when the file has several. |
 
 To write the edits: `codemap apply rename-preview --params old=usePermissions,new=useAccess,kind=function --yes`

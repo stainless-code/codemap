@@ -10,21 +10,21 @@ params:
   - name: from
     type: string
     required: true
-    description: Start symbol name (matches `calls.caller_name` / `calls.callee_name`).
+    description: Name of the function where the way starts.
   - name: to
     type: string
     required: true
-    description: End symbol name.
+    description: Name of the function where it ends.
   - name: max_depth
     type: number
     required: false
     default: 10
-    description: Maximum call hops to explore (cycle-safe).
+    description: How many steps to follow at most.
   - name: via
     type: string
     required: false
     default: calls
-    description: Edge backend — `calls` (default), `dependencies`, or `all`.
+    description: What to follow. `calls`, `dependencies` (imports between files) or `all`.
 actions:
   - type: trace-call-path
     description: "Ordered hop rows — read a caller with `codemap show <caller_name> --in <file_path> --source`."

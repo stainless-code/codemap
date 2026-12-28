@@ -18,10 +18,12 @@ New here? Read [What Codemap is](/start/introduction) first.
 Go to a project and replace `yourFunction` with a name from your code:
 
 ```bash
-npx @stainless-code/codemap query --ephemeral --recipe find-call-sites --params callee=yourFunction
+npx @stainless-code/codemap impact yourFunction --direction up --depth 1
 ```
 
-You get a table of every call: the file, the function around it and the line. `--ephemeral` means that Codemap keeps its index in memory, so it leaves no files in your project. You need Node 22.14 or newer.
+You see who calls it, each with the file, the line and the code of the call. You need Node 22.14 or newer.
+
+Codemap keeps what it read in a new folder, `.codemap`. Delete the folder, and your project is as before.
 
 ## Install
 
@@ -92,7 +94,7 @@ npx codemap search 'Failed to fetch'                   # which function shows th
 npx codemap query --recipe unimported-exports          # which exports does nobody import?
 ```
 
-A row of `unimported-exports` is a place to look at, not a proof. Something outside of your project may use the export. [What to check before you delete](/guides/unused-code#before-you-delete).
+Something outside of your project may use an export from the last list. [What to check before you delete](/guides/unused-code#before-you-delete).
 
 ## Tell your coding agent
 
@@ -105,6 +107,8 @@ This sets up each agent that already has files in your project. If it finds none
 ## Pin a version for the project
 
 A version in `package.json` is enough when everybody installs with a package manager. If some of you use Homebrew or the script, write the version into `.codemap/version` and commit the file. Each of those installs then runs this version when you start it in the project. [How a pin works](/reference/install#pin-a-version).
+
+The API may change between minor releases, so pin your version.
 
 ## Remove it
 
@@ -122,5 +126,3 @@ curl -fsSL https://stainless-code.com/codemap/install.sh | sh -s -- --uninstall
 ```
 
 It also takes the line out of your shell settings that put Codemap on the PATH. For Windows, and for versions that a pin downloaded, see [Remove Codemap](/reference/install#remove-codemap).
-
-Codemap is young. The API may change between minor releases, so pin your version.
