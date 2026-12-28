@@ -134,7 +134,8 @@ $ codemap impact History.undo --direction up --depth 1
 Read these places before you decide that nobody uses it. When nothing can hide a direct caller, the first line ends with "codemap knows of no missing one". Other places that can hide one are under "Not checked". For example:
 
 - Code passes on the function, or the whole module or object with it, as in `use(module)` or `register(handlers)`.
-- A `.vue`, `.svelte`, `.astro` or `.mdx` file imports it. Codemap doesn't read the calls there.
+- A `.vue`, `.svelte`, `.astro` or `.mdx` file imports it or the object with it. Codemap doesn't read the calls there.
+- A file imports the name from a path that leads to no file, such as `@/save` when only `vite.config` knows what `@` is.
 
 A caller marked `by name` is a guess: only the name fits.
 

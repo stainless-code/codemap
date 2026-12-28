@@ -113,7 +113,12 @@ The first lines say how many callers there are, how sure that is, and where they
 
 ### Is the list complete? \{#lookups--graphs\}
 
-"codemap knows of no missing one" is about the direct callers. When something could hide one, the answer names it instead: a call such as `workflowService.delete()` on an object whose class Codemap can't tell, or a line that passes on the whole module or object with the function.
+"codemap knows of no missing one" is about the direct callers. When something could hide one, the answer names it instead. For example:
+
+- a call such as `workflowService.delete()` on an object whose class Codemap can't tell
+- a line that passes on the whole module or object with the function
+- an import of the name from a path that leads to no file
+- Nuxt or `unplugin-auto-import`, which can make a function known without an import
 
 It can't warn you about two kinds of calls:
 
