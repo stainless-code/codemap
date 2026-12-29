@@ -48,6 +48,9 @@ async function waitUntil(condition: () => boolean): Promise<void> {
 const COUNT_HITS = "SELECT count(*) AS n FROM hits";
 const asQuery = (request: object) => ({ sql: COUNT_HITS, ...request });
 
+const withoutFreshness = (answer: string) =>
+  answer.replace(/,"index_freshness":.*$/s, "}");
+
 describe.each(["startMcp", "startHttp"] as const)("%s", (start) => {
   test("answers like the command, as text and as JSON", async () => {
     const root = project({
@@ -85,7 +88,7 @@ describe.each(["startMcp", "startHttp"] as const)("%s", (start) => {
   }, 60_000);
 
   test("answers another tool while a search is running", async () => {
-    const root = project({ "a.txt": "HIT\n".repeat(1_000_000) });
+    const root = project({ "a.txt": "HIT\n".repeat(5_000_000) });
     const ask = await servers[start](root);
     await ask("show", { name: "save" });
     let isOpen = true;
@@ -174,7 +177,8 @@ describe.each(["startMcp", "startHttp"] as const)("%s", (start) => {
         await Bun.sleep(5);
       }
       expect(most).toBeLessThanOrEqual(2);
-      expect(new Set(await Promise.all(answers)).size).toBe(3);
+      const found = (await Promise.all(answers)).map(withoutFreshness);
+      expect(new Set(found).size).toBe(3);
     },
     60_000,
   );
