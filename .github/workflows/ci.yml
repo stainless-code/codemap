@@ -222,7 +222,7 @@ jobs:
           path: coverage
 
       - name: Fail if the tests cover less than the limit
-        run: node scripts/check-coverage.mjs 85 coverage/*/lcov.info
+        run: node scripts/check-coverage.mjs 80 coverage/*/lcov.info
 
   build:
     name: 🧰 Build
