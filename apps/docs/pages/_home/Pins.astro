@@ -16,6 +16,7 @@ import {
   number,
   shortAnswer,
 } from "./callers.ts";
+import Plate from "../_pins/Plate.astro";
 import { commandHtml } from "./command.ts";
 import { data, opening, start, wall } from "./opening.ts";
 import { PICTURES } from "./pictures.ts";
@@ -147,6 +148,8 @@ const picture = (name: string) => withBase(`/pins/${name}.avif`);
         <p data-say-text>{short.text}</p>
       </div>
     </form>
+
+    <div class="maker"><Plate functions={wall.count} /></div>
 
     <div class="bench">
       <div class="read">
@@ -632,6 +635,14 @@ const picture = (name: string) => withBase(`/pins/${name}.avif`);
       pointer-events: none;
     }
 
+    .maker {
+      position: absolute;
+      z-index: 2;
+      top: 6.5rem;
+      left: var(--edge);
+      opacity: var(--table);
+    }
+
     .table :global(:is(a, button)) {
       pointer-events: auto;
     }
@@ -668,7 +679,7 @@ const picture = (name: string) => withBase(`/pins/${name}.avif`);
         visibility: visible;
       }
 
-      & :is(.say, .table) {
+      & :is(.say, .table, .maker) {
         visibility: hidden;
       }
     }
