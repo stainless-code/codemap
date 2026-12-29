@@ -60,8 +60,8 @@ export interface Block {
   /** Lifts the pins around a cell, like a hand under the block. */
   lift(cell: number | undefined): void;
   cellUnder(point: { clientX: number; clientY: number }): number | undefined;
-  /** The top of a pin inside of the canvas, once it stands up. */
-  topOf(cell: number): { x: number; y: number } | undefined;
+  /** The top of a pin inside of the canvas, once it stands up, or if it rose this high. */
+  topOf(cell: number, rise?: number): { x: number; y: number } | undefined;
   /** 0 is the block on the table, 1 is the block that faces you. */
   turn(progress: number): void;
   setDark(isDark: boolean): void;
@@ -75,6 +75,8 @@ interface Options {
   /** Without motion, pins jump and don't spring. */
   isStill: boolean;
   onFrame(): void;
+  /** On a wide screen, the part of the canvas on the left that has text on it. */
+  textWidth?: number;
   /** For `scripts/pin-pictures.ts`: this part of the view and nothing else. */
   picture?: Picture;
 }
@@ -317,7 +319,7 @@ function frameShape(halfWidth: number, halfDepth: number): Shape {
 /** Throws where there is no WebGL. */
 export function createBlock(
   canvas: HTMLCanvasElement,
-  { columns, rows, isDark, isStill, onFrame, picture }: Options,
+  { columns, rows, isDark, isStill, onFrame, picture, textWidth = 0 }: Options,
 ): Block {
   const renderer = new WebGLRenderer({
     canvas,
@@ -636,9 +638,11 @@ export function createBlock(
     const eased = p * p * (3 - 2 * p);
     const between = (from: number, to: number) => from + (to - from) * eased;
     camera.aspect = picture ? WIDEST : width / depth;
-    const room = depth - ROOM.top - ROOM.bottom;
+    // Beside a text there are no keys below the block.
+    const bottom = textWidth > 0 ? ROOM.side : ROOM.bottom;
+    const room = depth - ROOM.top - bottom;
     const pixels = Math.min(
-      (width - 2 * ROOM.side) / (halfWidth * 2),
+      (width * (1 - textWidth) - 2 * ROOM.side) / (halfWidth * 2),
       room / (halfDepth * 2),
     );
     const half = Math.tan((FIELD_OF_VIEW / 2) * (Math.PI / 180));
@@ -670,7 +674,7 @@ export function createBlock(
       camera.setViewOffset(
         width,
         depth,
-        -width * between(x, 0),
+        -width * between(x + textWidth * 0.36, textWidth / 2),
         depth * between(-y, isWide ? 0.5 - middle : 0),
         width,
         depth,
@@ -746,9 +750,9 @@ export function createBlock(
         column >= 0 && row >= 0 && column < columns && row < rows;
       return isInside ? row * columns + column : undefined;
     },
-    topOf(cell) {
-      if (height[cell]! < 3) return undefined;
-      point.set(xOf(cell), height[cell]! * scale + 0.2, zOf(cell));
+    topOf(cell, rise = height[cell]!) {
+      if (rise < 3) return undefined;
+      point.set(xOf(cell), rise * scale + 0.2, zOf(cell));
       block.localToWorld(point).project(camera);
       return {
         x: ((point.x + 1) / 2) * canvas.clientWidth,
