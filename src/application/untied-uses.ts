@@ -1,5 +1,6 @@
 import type { CodemapDatabase } from "../db";
 import { findImpact } from "./impact-answer";
+import { isProperty } from "./impact-engine";
 import {
   missingCallersWarnings,
   placeOf,
@@ -34,8 +35,8 @@ export function untiedUsesNotice(
   const name = String(bindValues[at("name")]);
   const file = String(bindValues[at("file_path")]);
   const definitions = db
-    .query<{ file_path: string; is_member: number; is_property: number }>(
-      `SELECT file_path, kind IN ('getter', 'setter', 'property') AS is_property, parent_name IS NOT NULL OR kind IN ('method', 'getter', 'setter', 'property') AS is_member
+    .query<{ file_path: string; is_member: number }>(
+      `SELECT file_path, parent_name IS NOT NULL OR kind IN ('method', 'getter', 'setter', 'property') AS is_member
        FROM symbols WHERE name = ? ORDER BY file_path = ? DESC, file_path`,
     )
     .all(name, file);
@@ -71,7 +72,7 @@ export function untiedUsesNotice(
     inPath: file,
     direction: "up",
     depth: 1,
-    limit: inFile.every(({ is_property }) => is_property === 1)
+    limit: isProperty(db, { target: name, files: [file] })
       ? USES_OF_PROPERTY
       : Number.MAX_SAFE_INTEGER,
   });

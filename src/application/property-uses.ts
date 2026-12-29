@@ -58,6 +58,7 @@ const USES_OF_NAME_SQL = `
     SELECT NULL, s.file_path, s.name_line, s.name_column_start, 0
     FROM wanted CROSS JOIN symbols s ON s.name = wanted.name
     WHERE s.kind IN ('method', 'getter', 'setter') AND s.class_scope_id IS NULL
+      AND s.id NOT IN (SELECT id FROM targets)
   ),
   jsx_attributes_of_name AS (
     SELECT NULL, e.file_path, a.line, a.column_start, 0

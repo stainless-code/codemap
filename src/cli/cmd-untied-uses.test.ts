@@ -17,6 +17,12 @@ const FILES = {
 }
 export const used = 1;
 export function unused() {}`,
+  "often/made.ts": `export class Made {
+  constructor(readonly often: number) {}
+}`,
+  "often/both.ts": `export class Both { twice = 1; }
+export function sum(twice) { return twice; }`,
+  "often/uses.ts": "any.often;\nany.twice;\n".repeat(600),
   "src/use.ts": `import { C, used } from "./c";
 export function reads(c: C) { return c.size + used; }
 export function saves(c: C) { c.save(); }
@@ -82,6 +88,15 @@ describe("find-symbol-references", () => {
     );
     const { warning } = await askHttp(project.root, "query_recipe", args);
     expect(warning).toBe(SIZE);
+  });
+
+  it.each([
+    ["often", "often/made.ts"],
+    ["twice", "often/both.ts"],
+  ])("stops at 500 uses of the property %s", async (name, file_path) => {
+    expect((await ask({ name, file_path })).notice).toContain(
+      "At least 500 places use something with that name",
+    );
   });
 
   it("says of a private property which search finds its uses", async () => {

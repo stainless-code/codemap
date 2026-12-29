@@ -113,13 +113,19 @@ export class Tag { label = "a"; }
 export class Sign { label = "b"; }
 export const viaInterface = (named: Named) => named.label;
 export const viaTag = (tag: Tag) => tag.label;`,
-  "shapes/heir.ts": `export interface HasRank { rank: number }
+  "shapes/heir.ts": `export class HasRank { rank = 0; }
 export class Officer { rank = 1; }
 export class Captain extends Officer implements HasRank {}
 export const viaOfficer = (officer: Officer) => officer.rank;`,
   "shapes/mixed.ts": `export class Root { depth = 1; }
 export class Other { depth = 1; }
 export const ofRoot = (root: Root) => root.depth;`,
+
+  "literal/own.ts":
+    "export const make = () => ({ get ownGetter() { return 1; } });",
+
+  "token/open.ts": "export class Open { token = 1; }",
+  "token/hidden.ts": "export class Hidden { #token = 1; }",
 
   "secret/pin.ts": `export class Safe {
   #pin = 1;
@@ -399,6 +405,18 @@ describe("codemap impact Class.property", () => {
     expect(down.answer).toBe("`Safe.#code` calls nothing in the index.");
     const search = ["search", "#code", "--in", "secret/pin.ts"];
     expect((await project.run(search)).out).toStartWith("2 lines in 1 file");
+  });
+
+  it("doesn't list the declaration of a getter in an object", async () => {
+    expect(usesOf(await ask("ownGetter"))).toEqual([]);
+  });
+
+  it("says that a private property of the same name isn't covered", async () => {
+    const { target, note } = await ask("token");
+    expect(target.matched_in).toEqual(["token/open.ts"]);
+    expect(note).toStartWith(
+      "The private `#token` in token/hidden.ts is another property and not covered.",
+    );
   });
 
   it("lists the callers of a private method", async () => {

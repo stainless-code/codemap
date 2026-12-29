@@ -127,6 +127,12 @@ export function usesOfOthersNote(
   return `${lines} ${isOne ? "uses" : "use"} the name \`${name}\` for another class and ${isOne ? "is" : "are"} left out.`;
 }
 
+export const privateNamesakesNote = (
+  name: string,
+  files: readonly string[],
+): string =>
+  `The private \`#${name}\` in ${namePaths(files)} is another property and not covered.`;
+
 export function privatePropertyNote({
   name,
   matched_in: [file, ...others],

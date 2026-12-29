@@ -49,6 +49,7 @@ export interface PropertyTarget<Definition> {
   kind: PropertyKind;
   isPrivate: boolean;
   definitions: readonly Definition[];
+  privateNamesakes: readonly Definition[];
 }
 
 export function propertyAmong<Definition extends NamedDefinition>(
@@ -67,6 +68,7 @@ export function propertyAmong<Definition extends NamedDefinition>(
       kind,
       isPrivate: asksPrivate === named.length > 0,
       definitions: picked,
+      privateNamesakes: !asksPrivate && named.length > 0 ? others : [],
     }
   );
 }

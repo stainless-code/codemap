@@ -83,6 +83,7 @@ export interface ImpactTarget {
   member_of?: string;
   property_kind?: PropertyKind;
   is_private?: true;
+  also_private_in?: string[];
   matched_in: string[];
 }
 
@@ -168,30 +169,8 @@ export function walkImpact(
   const depthLimit = depthRaw === 0 ? UNBOUNDED_DEPTH_SENTINEL : depthRaw;
   const limit = opts.limit ?? DEFAULT_LIMIT;
 
-  let target = resolveTarget(db, opts.target);
+  const { target, namesakes, property } = findTarget(db, opts);
   const { backends, skipped } = resolveBackends(viaOpt, target.kind);
-  if (opts.files !== undefined && target.kind === "symbol") {
-    const files = new Set(opts.files);
-    target = {
-      ...target,
-      matched_in: target.matched_in.filter((file) => files.has(file)),
-    };
-  }
-  const namesakes =
-    target.kind === "symbol" && backends.length > 0
-      ? (findDefinitions(db, [target.name]).get(target.name) ?? [])
-      : [];
-  const property = propertyAmong(
-    namesakes.filter(isTargetIn(target)),
-    splitMemberName(opts.target)?.asksPrivate ?? false,
-  );
-  if (property !== undefined) {
-    target = {
-      ...target,
-      property_kind: property.kind,
-      ...(property.isPrivate && { is_private: true }),
-    };
-  }
   const directions: Array<"up" | "down"> =
     direction === "both" ? ["up", "down"] : [direction];
 
@@ -277,6 +256,48 @@ export function walkImpact(
   if (warnings.length > 0) result.warning = warnings.join(" ");
   return { result, callers };
 }
+
+type AskedTarget = Pick<WalkOptions, "target" | "files">;
+
+function findTarget(
+  db: CodemapDatabase,
+  { target: asked, files }: AskedTarget,
+): Pick<WalkOpts, "target" | "namesakes" | "property"> {
+  const target = resolveTarget(db, asked);
+  if (target.kind === "file") {
+    return { target, namesakes: [], property: undefined };
+  }
+  if (files !== undefined) {
+    const wanted = new Set(files);
+    target.matched_in = target.matched_in.filter((file) => wanted.has(file));
+  }
+  const namesakes = findDefinitions(db, [target.name]).get(target.name) ?? [];
+  const property = propertyAmong(
+    namesakes.filter(isTargetIn(target)),
+    splitMemberName(asked)?.asksPrivate ?? false,
+  );
+  if (property === undefined) return { target, namesakes, property };
+  const covered = new Set(property.definitions.map((one) => one.file_path));
+  const privateIn = new Set(
+    property.privateNamesakes
+      .map((one) => one.file_path)
+      .filter((file) => !covered.has(file)),
+  );
+  return {
+    target: {
+      ...target,
+      property_kind: property.kind,
+      ...(property.isPrivate && { is_private: true }),
+      matched_in: target.matched_in.filter((file) => !privateIn.has(file)),
+      ...(privateIn.size > 0 && { also_private_in: [...privateIn] }),
+    },
+    namesakes,
+    property,
+  };
+}
+
+export const isProperty = (db: CodemapDatabase, asked: AskedTarget): boolean =>
+  findTarget(db, asked).property !== undefined;
 
 export function resolveTarget(db: CodemapDatabase, raw: string): ImpactTarget {
   const looksLikeFile = raw.includes("/") || raw.includes("\\");

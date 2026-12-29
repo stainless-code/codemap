@@ -107,7 +107,7 @@ The first lines say how many callers there are, how sure that is, and where they
 - **`Class.method` or `Class#method`** asks for the method of one class. When the class doesn't have it itself, the answer says so and names what the class extends. `show` and `explore` take such a name too, and `trace` when nothing else has the name of the method.
 - **Callers of callers** may never run the function, because Codemap reads no conditions. The answer says so.
 - **Uses without a call** come after the direct callers, one row for each line: `<Save />`, a function that is passed on, or a component that `lazy`, `next/dynamic` or `@loadable/component` loads. They are counted on their own and not followed. In JSON they have the `edge` `used_by`, and `summary.uses_without_call` is their number.
-- **`Class.property`** lists the lines that use a property, a getter or a setter: first those where Codemap knows the class or interface of the object, then those where only the name fits. Lines on an object of another, unrelated class are left out and counted. The list stops after 500 uses, or `--limit` when that is more, and then the number is "at least".
+- **`Class.property`** lists the lines that use a property, a getter or a setter: first those where Codemap knows the class or interface of the object, then those where only the name fits. For a property of a class, lines on an object of another, unrelated class are left out and counted. The list stops after 500 uses, or `--limit` when that is more, and then the number is "at least".
 - **For a private `#name`** the answer only names the search for its uses.
 - **In JSON,** `target.property_kind` says what a property is, and `target.is_private` marks a `#name`. `summary.uses` counts the lines, and `summary.uses_by_name` those where only the name fits.
 - **For a class or an interface,** the answer also lists what extends or implements it, directly and through others.
@@ -136,7 +136,7 @@ With `--json`, `summary.terminated_by` is about the whole list, also the steps b
 | `callers_may_be_missing` | `possible_calls.places` lists places to look at. The first ones, as many as `direct` says, may call the target itself |
 | `not_everything_checked` | No such call was found. `not_checked` says what could still hide one |
 | `depth` | The list ended at `--depth` |
-| `limit` | Codemap stopped after 500 rows, or after `--limit` when that is more. The direct callers are complete |
+| `limit` | Codemap stopped after 500 rows, or after `--limit` when that is more. The direct callers are complete, the uses of a property may not be |
 
 `codemap impact --help` names all fields.
 

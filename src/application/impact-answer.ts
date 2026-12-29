@@ -23,6 +23,7 @@ import {
   missingCallersWarnings,
   outdatedIndexNote,
   placeOf,
+  privateNamesakesNote,
   privatePropertyNote,
   SKIPPED_BASES_NOTE,
   objectKeysNote,
@@ -287,6 +288,8 @@ function checkCallers(
     callers.hasSkippedBases ? SKIPPED_BASES_NOTE : undefined,
     mayBeImportedByItself ? importedByItselfNote(target.name) : undefined,
     target.is_private ? privatePropertyNote(target) : undefined,
+    target.also_private_in &&
+      privateNamesakesNote(target.name, target.also_private_in),
     propertyUses?.linesOfOtherClasses
       ? usesOfOthersNote(target.name, propertyUses)
       : undefined,
