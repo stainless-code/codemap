@@ -8,8 +8,7 @@ import {
   findImportsToNoFile,
   mayBeImportedByItself,
 } from "./importable-steps";
-import { findModuleObjectUses } from "./module-object-uses";
-import type { NamedUse, Use } from "./module-object-uses";
+import type { ModuleObjectSearch, NamedUse, Use } from "./module-object-uses";
 import { NOT_CLOSING_TAG_SQL, NOT_IMPORT_OR_EXPORT_SQL } from "./reference-sql";
 import { findTestFiles } from "./test-files";
 import { findCallsThroughUnnamedInterfaces } from "./unnamed-interfaces";
@@ -63,7 +62,7 @@ interface ModulePassedOn {
   only_tests?: true;
 }
 
-export type UseWithoutCall = Omit<NamedUse, "id">;
+export type UseWithoutCall = Omit<NamedUse, "id" | "written">;
 
 export interface NotChecked {
   same_name?: { name: string; uses: number; more_uses?: true }[];
@@ -98,6 +97,8 @@ export interface OpenCalls {
   namedBaseMembers: ReadonlySet<number>;
   otherVariables: ReadonlySet<number>;
   unknownBareCalls: UnknownBareCalls;
+  callsOfObjectFunctions: ReadonlySet<number>;
+  findModuleObjectUses: ModuleObjectSearch;
   isCaller: (
     call: Pick<PlaceRow, "file_path" | "caller_name" | "caller_symbol_id">,
   ) => boolean;
@@ -211,6 +212,7 @@ const USES_OF_NAME_SQL = `
         AND (c.callee_symbol_id IS NULL
           OR wanted.value AND ${IS_OF_REPLACEABLE_MEMBER_SQL})
         AND (c.id IS NOT NULL OR r.id NOT IN (SELECT value FROM json_each(?)))
+        AND (c.id IS NULL OR c.id NOT IN (SELECT value FROM json_each(?)))
       LIMIT ${MAX_COUNTED_USES + 1}
     )
   ) AS call_ids
@@ -432,6 +434,8 @@ export function findPossibleCalls(
     namedBaseMembers,
     otherVariables,
     unknownBareCalls,
+    callsOfObjectFunctions,
+    findModuleObjectUses,
     isCaller,
     creators,
     ownVersions,
@@ -461,6 +465,7 @@ export function findPossibleCalls(
   const importables = findImportables(db, steps, objects);
   const throughModule = findUsesThroughModule(
     db,
+    findModuleObjectUses,
     steps,
     isAsked,
     objects,
@@ -471,6 +476,7 @@ export function findPossibleCalls(
     [...stepsInObjects].map((step) => steps[step]!),
     unknownBareCalls,
     throughModule.references,
+    callsOfObjectFunctions,
   );
   const members = steps.flatMap((step, index) =>
     step.holder === undefined ? [] : [{ ...step, step: index }],
@@ -615,6 +621,7 @@ interface UsesThroughModule {
 
 function findUsesThroughModule(
   db: CodemapDatabase,
+  findModuleObjectUses: ModuleObjectSearch,
   steps: readonly WalkStep[],
   isAsked: (step: WalkStep) => boolean,
   objects: ReadonlyMap<number, readonly number[]>,
@@ -628,7 +635,7 @@ function findUsesThroughModule(
     ),
   );
   const symbolIds = [...stepOf.keys()];
-  const all = findModuleObjectUses(db, [...symbolIds, ...objects.keys()]);
+  const all = findModuleObjectUses([...symbolIds, ...objects.keys()]);
   const objectsPassedOn = findObjectsPassedOn(db, objects, all.uses);
   const isOfStep = ({ symbol_id }: Use) => stepOf.has(symbol_id);
   const found = {
@@ -725,6 +732,7 @@ function findUsesOfNames(
   steps: readonly WalkStep[],
   unknownBareCalls: UnknownBareCalls,
   knownReferences: readonly number[],
+  knownCalls: ReadonlySet<number>,
 ): UsesOfNames {
   const found: UsesOfNames = new Map();
   const wanted = new Map<string, boolean>();
@@ -735,6 +743,7 @@ function findUsesOfNames(
     .query<{ name: string; call_ids: string }>(USES_OF_NAME_SQL)
     .all(
       JSON.stringify(knownReferences),
+      JSON.stringify([...knownCalls]),
       JSON.stringify(Object.fromEntries(wanted)),
     )) {
     const ids = JSON.parse(call_ids) as (number | null)[];

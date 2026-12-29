@@ -22,6 +22,7 @@ interface NamedPlace extends Place {
   is_closing_tag?: number;
   column_start: number;
   name: string;
+  written: string;
 }
 
 export interface Use extends Place {
@@ -413,6 +414,32 @@ interface ModuleObjectUses {
   unclear: Use[];
 }
 
+export type ModuleObjectSearch = (
+  symbolIds: readonly number[],
+) => ModuleObjectUses;
+
+export function createModuleObjectSearch(
+  db: CodemapDatabase,
+): ModuleObjectSearch {
+  const searched = new Set<number>();
+  const known: ModuleObjectUses = { uses: [], unclear: [] };
+  return (symbolIds) => {
+    const wanted = new Set(symbolIds);
+    const missing = [...wanted].filter((id) => !searched.has(id));
+    if (missing.length > 0) {
+      const { uses, unclear } = findModuleObjectUses(db, missing);
+      for (const id of missing) searched.add(id);
+      known.uses.push(...uses);
+      known.unclear.push(...unclear);
+    }
+    const isWanted = ({ symbol_id }: Use) => wanted.has(symbol_id);
+    return {
+      uses: known.uses.filter(isWanted),
+      unclear: known.unclear.filter(isWanted),
+    };
+  };
+}
+
 export function findModuleObjectUses(
   db: CodemapDatabase,
   symbolIds: readonly number[],
@@ -449,7 +476,14 @@ function findUses<Item extends { space: Space | null }>(
     const { default_source: name, column_start } = local;
     if (name !== null) {
       for (const item of endsAlong(modules.get(module)!, taken.split("."))) {
-        uses.push({ item, file_path, line_start, column_start, name });
+        uses.push({
+          item,
+          file_path,
+          line_start,
+          column_start,
+          name,
+          written: name,
+        });
       }
     }
     for (const item of names?.below ?? []) {
@@ -463,7 +497,10 @@ function findUses<Item extends { space: Space | null }>(
   }
   let objects = readLocalReferences(db, modules, locals);
   while (objects.length > 0) {
-    const members = readMembers(db, objects);
+    const members = readMembers(
+      db,
+      objects.filter(({ names }) => names.below.length > 0),
+    );
     objects = objects.flatMap((object) => {
       const { id, is_closing_tag, space, names } = object;
       const { file_path, line_start, column_start, name } = object;
@@ -472,12 +509,19 @@ function findUses<Item extends { space: Space | null }>(
         items
           .filter((item) => item.space === null || item.space === space)
           .map((item) => ({ item, ...named }));
-      uses.push(...at(names.ends, { ...place, id, is_closing_tag }));
+      uses.push(
+        ...at(names.ends, {
+          ...place,
+          id,
+          is_closing_tag,
+          written: object.written,
+        }),
+      );
       const member = members.get(object.id);
       if (member === undefined && object.taken_members !== null) {
         for (const name of JSON.parse(object.taken_members) as string[]) {
           const taken = names.member(name);
-          uses.push(...at(taken?.ends ?? [], place));
+          uses.push(...at(taken?.ends ?? [], { ...place, written: name }));
           unclear.push(...at(taken?.below ?? [], place));
         }
         return [];
@@ -633,19 +677,13 @@ function readLocalReferences<Item>(
     });
 }
 
-function readMembers<Item>(
+export function readMembers(
   db: CodemapDatabase,
-  objects: readonly ModuleObject<Item>[],
+  objects: readonly { id: number; written: string }[],
 ): Map<number, MemberReference> {
   const rows = db
     .query<MemberReference>(MEMBERS_SQL)
-    .all(
-      JSON.stringify(
-        objects
-          .filter(({ names }) => names.below.length > 0)
-          .map(({ id, written }) => [id, written]),
-      ),
-    );
+    .all(JSON.stringify(objects.map(({ id, written }) => [id, written])));
   return new Map(rows.map((row) => [row.object_id, row]));
 }
 

@@ -22,6 +22,8 @@ import { isComponentCandidate } from "./components";
 import { recordClassHeritage, recordInterfaceHeritage } from "./heritage";
 import { buildJsDocIndex, findJsDoc } from "./jsdoc";
 import type { JsDocEntry } from "./jsdoc";
+import { memberName, propertyKeyName } from "./member-name";
+import { objectPathsOf } from "./object-paths";
 import { identifierEnd, offsetToLine } from "./offsets";
 import {
   patternType,
@@ -38,6 +40,7 @@ import {
   stringifyTypeParams,
 } from "./type-stringify";
 import type { ExtractContext, TierExtractor } from "./types";
+import { unwrapTypes } from "./unwrap-types";
 import {
   aliasedType,
   annotatedResult,
@@ -51,30 +54,6 @@ import {
 type VisitorNode<K extends keyof VisitorObject> = Parameters<
   NonNullable<VisitorObject[K]>
 >[0];
-
-function identifierKeyName(key: PropertyKey): string | null {
-  if (key.type === "Identifier" || key.type === "PrivateIdentifier") {
-    return key.name;
-  }
-  return null;
-}
-
-function propertyKeyName(key: PropertyKey): string | number | null {
-  const identifierName = identifierKeyName(key);
-  if (identifierName) return identifierName;
-  if (
-    key.type === "Literal" &&
-    (typeof key.value === "string" || typeof key.value === "number")
-  ) {
-    return key.value;
-  }
-  return null;
-}
-
-export function memberName(key: PropertyKey, computed: boolean): string | null {
-  if (computed && key.type !== "Literal") return null;
-  return propertyKeyName(key)?.toString() || null;
-}
 
 function keyWithoutQuotes(key: PropertyKey): Span {
   const quote = key.type === "Literal" && typeof key.value === "string" ? 1 : 0;
@@ -111,19 +90,6 @@ function isWrapper(callee: Expression): boolean {
     callee.object.name === "React" &&
     RETURN_THE_FUNCTION_THEY_GET.has(callee.property.name)
   );
-}
-
-export function unwrapTypes(node: Expression): Expression {
-  while (
-    node.type === "ParenthesizedExpression" ||
-    node.type === "TSAsExpression" ||
-    node.type === "TSSatisfiesExpression" ||
-    node.type === "TSNonNullExpression" ||
-    node.type === "TSTypeAssertion"
-  ) {
-    node = node.expression;
-  }
-  return node;
 }
 
 function heldFunction(
@@ -209,6 +175,7 @@ function registerSymbolHandlers(
     namedExports: Set<string>;
     defaultExports: Set<string>;
   }[] = [];
+  let objectPaths: ReadonlyMap<object, string> = new Map();
   const isDeclarationFile = /\.d\.[cm]?ts$/.test(relPath);
 
   function isNamedExport(node: object, name: string): boolean {
@@ -319,6 +286,7 @@ function registerSymbolHandlers(
     computed: boolean,
     value: VisitorNode<"Property">["value"],
     memberKind: "method" | "getter" | "setter" = "method",
+    objectPath?: string,
   ) {
     const name = memberName(key, computed);
     if (!name || !isFunctionInit(value)) return;
@@ -341,6 +309,7 @@ function registerSymbolHandlers(
       ...nameTokenColumns(keyWithoutQuotes(key), lineStart, lineMap),
       body_line_count: lineEnd - lineStart + 1,
       param_count: value.params?.length ?? 0,
+      object_path: objectPath,
       ...functionShapeColumns(value),
     });
   }
@@ -369,7 +338,10 @@ function registerSymbolHandlers(
   }
 
   Object.assign(visitor, {
-    Program: collectModuleSignatures,
+    Program(program: Program) {
+      collectModuleSignatures(program);
+      objectPaths = objectPathsOf(program, source);
+    },
     ExportNamedDeclaration(node: ExportNamedDeclaration) {
       if (moduleContexts.at(-1)?.globalAugmentation) return;
       if (moduleContexts.length > 0 && node.declaration) {
@@ -479,7 +451,14 @@ function registerSymbolHandlers(
     },
     Property(node: VisitorNode<"Property">) {
       const kind = { init: "method", get: "getter", set: "setter" } as const;
-      addMethod(node, node.key, node.computed, node.value, kind[node.kind]);
+      addMethod(
+        node,
+        node.key,
+        node.computed,
+        node.value,
+        kind[node.kind],
+        objectPaths.get(node),
+      );
     },
     PropertyDefinition(node: VisitorNode<"PropertyDefinition">) {
       const name = memberName(node.key, node.computed);

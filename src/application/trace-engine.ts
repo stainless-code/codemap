@@ -7,7 +7,7 @@ import {
   notDefined,
   resolveTarget,
 } from "./impact-engine";
-import type { ImpactNode } from "./impact-engine";
+import type { ImpactNode, WalkedNode } from "./impact-engine";
 import { placeOf } from "./impact-notes";
 import { whyNoMember } from "./member-name";
 import {
@@ -341,7 +341,27 @@ function callWayNote(
   if (steps.length > 0 && nearest > maxDepth) {
     return `\`${from}\` reaches \`${to}\` in ${nearest} steps according to impact, more than \`max_depth\` ${maxDepth}. Try \`max_depth\` ${nearest}.`;
   }
+  if (steps.length > 0 && isCalledInObject(db, matches)) {
+    return `\`${from}\` reaches \`${to}\` through a call of a function in an object, which trace doesn't follow. impact for \`${to}\` with direction up does.`;
+  }
   return undefined;
+}
+
+function isCalledInObject(
+  db: CodemapDatabase,
+  callers: readonly WalkedNode[],
+): boolean {
+  const called = callers.flatMap(({ calls }) =>
+    calls ? [...calls.callee_ids] : [],
+  );
+  return (
+    db
+      .query(
+        `SELECT 1 FROM json_each(?) called
+         CROSS JOIN symbols s ON s.id = called.value AND s.object_path IS NOT NULL`,
+      )
+      .get(JSON.stringify(called)) != null
+  );
 }
 
 function noPathNote(

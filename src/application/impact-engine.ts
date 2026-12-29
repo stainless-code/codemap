@@ -8,6 +8,8 @@ import {
   unfollowedWarning,
 } from "./impact-notes";
 import { splitMemberName, whyNoMember } from "./member-name";
+import { createModuleObjectSearch } from "./module-object-uses";
+import { findCertainCallsInObjects } from "./object-function-calls";
 import type {
   OpenCalls,
   UnknownBareCalls,
@@ -482,6 +484,7 @@ interface Definition {
   name_column_start: number;
   name_column_end: number;
   signature: string;
+  object_path: string | null;
 }
 
 const IS_FROM_OBJECT_SQL = `(s.kind IN ('const', 'let', 'var') AND (
@@ -502,7 +505,7 @@ const KIND_SQL = `CASE WHEN s.kind = 'param' AND s.class_scope_id IS NOT NULL
 
 const DEFINITION_SQL = `s.id, s.file_path, s.name, s.parent_name, ${KIND_SQL} AS kind,
               s.line_start, s.line_end, s.scope_local_id,
-              s.name_column_start, s.name_column_end, s.signature,
+              s.name_column_start, s.name_column_end, s.signature, s.object_path,
               s.kind IN ('method', 'getter', 'setter', 'property') AND EXISTS (
                 SELECT 1 FROM scopes own
                 WHERE own.file_path = s.file_path
@@ -527,6 +530,7 @@ interface CallSite {
   callee_resolution_kind: string | null;
   receiver_symbol_id: number | null;
   creates: number;
+  object_function_id?: number;
 }
 
 const LINKS_FROM_STRONGEST = [
@@ -687,7 +691,7 @@ const UNKNOWN_VALUE_SQL = `s.kind IN ('param', 'const', 'let', 'var')
 
 function findCallSites(
   db: CodemapDatabase,
-  column: "callee_name" | "callee_symbol_id" | "caller_name",
+  column: "id" | "callee_name" | "callee_symbol_id" | "caller_name",
   values: Iterable<string | number>,
 ): CallSite[] {
   const wanted = [...values];
@@ -1009,6 +1013,26 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
       targetStep.inFile.add(`${targetName}\0${file}`);
     }
   }
+  const callsOfObjectFunctions = new Set<number>();
+  const findModuleObjectUses = createModuleObjectSearch(db);
+  const callsInObjects = remember(
+    (ids: readonly number[]) => {
+      const found = new Map(
+        findCertainCallsInObjects(db, ids, findModuleObjectUses).map((call) => [
+          call.call_id,
+          call.function_id,
+        ]),
+      );
+      for (const id of found.keys()) callsOfObjectFunctions.add(id);
+      return findCallSites(db, "id", found.keys()).flatMap((call) => {
+        const object_function_id = found.get(call.id);
+        return object_function_id === undefined
+          ? []
+          : { ...call, object_function_id };
+      });
+    },
+    (call) => call.object_function_id,
+  );
   const stepFrom = (frontier: Caller[]): CallerStep => {
     const ids = new Set<number>();
     const members: Definition[] = [];
@@ -1046,19 +1070,31 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
   };
 
   const callersOf = (
-    { ids, anywhere, inFile, names, importable, isOnlyAName }: CallerStep,
+    {
+      ids,
+      members,
+      anywhere,
+      inFile,
+      names,
+      importable,
+      isOnlyAName,
+    }: CallerStep,
     bases: BaseMembers,
     callsOfBases: readonly CallSite[] = [],
   ): Caller[] => {
+    const inObjects = members.filter(({ object_path }) => object_path !== null);
     const calls = [
       ...[...callsNamed(names).values()].flat(),
       ...findCallSites(db, "callee_symbol_id", ids),
       ...callsOfBases,
+      ...[...callsInObjects(inObjects.map(({ id }) => id)).values()].flat(),
     ];
     const callers = new Map<string, Caller>();
     for (const call of calls) {
       const id = call.callee_symbol_id;
-      const isResolved = id !== null && ids.has(id);
+      const isResolved =
+        call.object_function_id !== undefined || (id !== null && ids.has(id));
+      const isSameName = id !== null && idsFromObject.has(id);
       const isViaBase = id !== null && !isResolved && bases.has(id);
       const isCalled =
         isResolved ||
@@ -1094,7 +1130,7 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
           ? "created_by"
           : isViaBase
             ? "called_via_base"
-            : isOnlyAName || (isResolved && !idsFromObject.has(id))
+            : isOnlyAName || (isResolved && !isSameName)
               ? "called_by"
               : "same_name",
       };
@@ -1127,6 +1163,8 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
     stepFrom,
     callersOf,
     unknownBareCalls,
+    callsOfObjectFunctions,
+    findModuleObjectUses,
     targetCalls,
   };
 }
@@ -1311,6 +1349,8 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): CallerWalk {
     idsFromObject: search.idsFromObject,
     otherVariables: search.otherVariables,
     unknownBareCalls: search.unknownBareCalls,
+    callsOfObjectFunctions: search.callsOfObjectFunctions,
+    findModuleObjectUses: search.findModuleObjectUses,
     isCaller,
     ownVersions: findOwnVersions(targets, isCaller),
     creators: findUsedCreators(
@@ -1356,7 +1396,13 @@ function describeCalls(calls: readonly CallSite[]): CallsOfCaller {
   return {
     lines: inOrder.map(({ line_start }) => line_start),
     first: inOrder[0]!,
-    callee_ids: new Set(calls.map(({ callee_symbol_id }) => callee_symbol_id)),
+    callee_ids: new Set(
+      calls.flatMap(({ callee_symbol_id, object_function_id }) =>
+        object_function_id === undefined
+          ? callee_symbol_id
+          : [callee_symbol_id, object_function_id],
+      ),
+    ),
   };
 }
 
