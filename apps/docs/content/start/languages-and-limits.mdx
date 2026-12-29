@@ -45,17 +45,3 @@ $ codemap impact History.undo --direction up --depth 1
 **Which lines your tests run.** It knows that only after you [load a coverage report](/guides/coverage-churn).
 
 **Whether something is good or bad.** You get numbers and places. The limits are [yours](/guides/gates).
-
-## When another tool is better
-
-| You want to | Take |
-| --- | --- |
-| See the lines that contain a text, and nothing more | `rg`. It is faster. [We measured it](/compare#finding-a-text) |
-| Find a text that goes over several lines, or replace text | `rg` or your editor |
-| See types while you write, or rename a method of a class | Your editor. Codemap [renames](/guides/rename) functions, types and variables |
-| Know what a Vue, Svelte or Astro template uses | The language server of the framework |
-| Remove unused files, exports and packages in one go | [knip](/compare). Codemap lists them, and you decide |
-| Search by meaning ("where do we handle payments?") | A tool with embeddings. [Compare](/compare) names two |
-| Ask who calls what in many languages | A tool for many languages. [Compare](/compare) names some |
-
-You can use several of them next to each other.
