@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "audit": "bun scripts/check-addresses.ts && blume audit --fail-on error --skip BLUME_AUDIT_LINK_TO_BROKEN",
-    "build": "bun scripts/copy-installers.ts && blume build && bun scripts/write-addresses.ts",
+    "build": "bun scripts/copy-installers.ts && blume build && bun scripts/write-addresses.ts && bun scripts/write-changelog.ts",
     "check": "blume check",
     "content": "bun scripts/check-content.ts",
     "dev": "blume dev",

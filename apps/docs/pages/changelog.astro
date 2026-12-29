@@ -1,0 +1,836 @@
+---
+import { getCollection } from "astro:content";
+import data from "blume:data";
+import { withMountedBase } from "blume/components/islands/base-path.ts";
+
+import PageLayout from "../components/blume/PageLayout.astro";
+import { toReleases } from "./_changelog/releases.ts";
+
+const { config } = data;
+const pathOf = new Map(
+  data.routes
+    .filter(({ collection }) => collection === "staged")
+    .map(({ entryId, path }) => [entryId, path]),
+);
+const releases = toReleases(await getCollection("staged" as "docs"), (id) =>
+  withMountedBase(pathOf.get(id) ?? "/changelog"),
+);
+const newest = releases[0]!;
+const command = "npm i -D @stainless-code/codemap@latest";
+const now = releases.filter(({ old }) => !old);
+const old = releases.filter((release) => release.old);
+/** Good for every update. */
+const always =
+  "Restart running Codemap servers, also the ones that your editor or agent started.";
+const title = "Codemap changelog: what is new since your version";
+const description =
+  "Every Codemap release, newest first. Pick the version you have to see what is new for you, and what to change before you update.";
+
+const day = new Intl.DateTimeFormat("en", {
+  dateStyle: "long",
+  timeZone: "UTC",
+});
+const html = (text: string) =>
+  text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(/`([^`]+)`/gu, "<code>$1</code>");
+---
+
+<PageLayout
+  analytics={config.analytics}
+  appleIcon={config.appleIcon}
+  banner={config.banner}
+  favicon={config.favicon}
+  fontCssVars={data.fontCssVars}
+  logo={config.logo}
+  navigation={data.navigation}
+  ogImage="/home.png"
+  ogImageAlt="A block of steel pins. Some of them stand up in blue."
+  ogImageSize={{ width: 1200, height: 630 }}
+  page={{ description, route: "/changelog", title }}
+  searchEnabled={config.search.enabled}
+  site={{ description: config.description, title: config.title }}
+  siteUrl={config.site}
+  themeMode={config.theme.mode}
+  x={config.x}
+>
+  <div class="changelog" data-changelog data-newest={newest.version}>
+    <header>
+        <h1>What is new <span>since your version.</span></h1>
+        <p class="lead">
+          Every block is a release, and every pin is a change in it. Pick the
+          version you have, and the pins light up in each one after it.
+        </p>
+    </header>
+
+    <div class="side">
+      <div class="panel" data-panel hidden>
+        <label>
+          <span>You have</span>
+          <span class="cm-key">
+            <select data-have>
+              <option value="">pick a version</option>
+              {releases.map(({ version }) => <option>{version}</option>)}
+            </select>
+            <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" /></svg>
+          </span>
+        </label>
+        <p class="screen" data-answer role="status">
+          The newest is {newest.version}.
+        </p>
+        <div class="before" data-before hidden>
+          <h2>Before you update</h2>
+          <ul>
+            {
+              now.flatMap(({ before = [], version }) =>
+                before.map((step) => (
+                  <li data-step={version}>
+                    <span class="from">{version}</span>
+                    <Fragment set:html={html(step)} />
+                  </li>
+                )),
+              )
+            }
+            <li>
+              <span class="from">Always</span>
+              {always}
+            </li>
+          </ul>
+        </div>
+        <button class="cm-key copy" data-update hidden type="button">
+          <code>{command}</code>
+          <span data-state>Copy</span>
+        </button>
+      </div>
+    </div>
+
+    <ol>
+      {
+        now.map((release) => (
+          <li
+            class:list={[release.small && "small"]}
+            data-release={release.version}
+            id={`v${release.version}`}
+          >
+            <div aria-hidden="true" class="block">
+              <b>{release.version}</b>
+              <span class="pins">{Array.from({ length: release.changes }, () => <i />)}</span>
+            </div>
+            <article>
+              <p class="when">
+                <time datetime={release.date.toISOString().slice(0, 10)}>
+                  {day.format(release.date)}
+                </time>
+                <span>
+                  {release.changes === 1 ? "1 change" : `${release.changes} changes`}
+                </span>
+                <span class="yours" data-yours hidden>You have this one</span>
+              </p>
+              <h2>
+                <a href={release.href}>
+                  <span class="sr-only">{release.version}: </span>
+                  <Fragment set:html={html(release.headline)} />
+                </a>
+              </h2>
+              {release.points && (
+                <ul>
+                  {release.points.map((point) => <li set:html={html(point)} />)}
+                </ul>
+              )}
+              {release.before && (
+                <div class="note">
+                  <h3>Before you update</h3>
+                  {release.before.map((step) => <p set:html={html(step)} />)}
+                </div>
+              )}
+            </article>
+          </li>
+        ))
+      }
+    </ol>
+
+    <details class="old" data-old>
+      <summary>
+        <h2>{old.length} releases before 0.12</h2>
+        <span>Most commands in these notes are gone.</span>
+      </summary>
+      <ul>
+        {
+          old.map((release) => (
+            <li data-release={release.version} id={`v${release.version}`}>
+              <a href={release.href}>
+                <b>{release.version}</b>
+                <span aria-hidden="true" class="pins">
+                  {Array.from({ length: release.changes }, () => <i />)}
+                </span>
+                <time datetime={release.date.toISOString().slice(0, 10)}>
+                  {day.format(release.date)}
+                </time>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </details>
+  </div>
+</PageLayout>
+
+<style>
+  .changelog {
+    display: grid;
+    grid-template: "title side" auto "blocks side" auto "old side" 1fr / minmax(0, 1fr) 24rem;
+    column-gap: 4rem;
+    max-width: 85rem;
+    margin-inline: auto;
+    padding: clamp(2.5rem, 6vw, 5rem) var(--gutter) 5rem;
+  }
+
+  header {
+    grid-area: title;
+  }
+
+  /* Beside the blocks and in sight, so a choice moves nothing. */
+  .side {
+    grid-area: side;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: clamp(2.75rem, 6.2vw, 5.5rem);
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    line-height: 0.92;
+    text-wrap: balance;
+  }
+
+  h1 span {
+    display: block;
+    color: var(--cm-ghost);
+  }
+
+  h2,
+  h3,
+  p,
+  ul,
+  ol {
+    margin: 0;
+    padding: 0;
+  }
+
+  ul,
+  ol {
+    list-style: none;
+  }
+
+  .lead {
+    max-width: 30rem;
+    margin-top: 1.5rem;
+    color: var(--cm-label-strong);
+    font-size: 1.125rem;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .changelog :global(code) {
+    font-family: var(--blume-font-mono);
+    font-size: 0.875em;
+    overflow-wrap: anywhere;
+  }
+
+  /* The question of this page, on steel. */
+  .panel {
+    position: sticky;
+    top: 6rem;
+    display: grid;
+    gap: 0.875rem;
+    padding: 1.125rem;
+    border-radius: 1.25rem;
+    background: var(--cm-steel);
+    box-shadow: var(--cm-steel-shadow);
+  }
+
+  .panel[hidden],
+  .panel [hidden] {
+    display: none;
+  }
+
+  label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-inline-start: 0.25rem;
+    font-size: 1.125rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  label .cm-key {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  label .cm-key:has(:focus-visible) {
+    outline: 2px solid var(--cm-ink);
+    outline-offset: 3px;
+  }
+
+  select {
+    appearance: none;
+    min-height: 2.75rem;
+    padding: 0 2.5rem 0 1rem;
+    border: 0;
+    border-radius: inherit;
+    outline: 0;
+    background: none;
+    color: var(--cm-ink);
+    font: 650 0.9375rem var(--blume-font-mono);
+    cursor: pointer;
+  }
+
+  option {
+    background: var(--cm-plate);
+  }
+
+  label svg {
+    position: absolute;
+    inset-inline-end: 0.875rem;
+    width: 1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    pointer-events: none;
+  }
+
+  .screen {
+    padding: 0.875rem 1rem;
+    border-radius: 0.75rem;
+    background: var(--cm-screen);
+    box-shadow: var(--cm-screen-shadow);
+    color: #7397fa;
+    font: 500 0.875rem / 1.5 var(--blume-font-mono);
+  }
+
+  .before {
+    padding: 0.875rem 1rem 1rem;
+    border-radius: 0.75rem;
+    background: var(--cm-plate);
+    box-shadow: var(--cm-plate-shadow);
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+
+  .before h2 {
+    margin-bottom: 0.375rem;
+    font-size: 0.9375rem;
+    font-weight: 700;
+  }
+
+  .before ul {
+    max-height: min(22rem, 40vh);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  .from {
+    display: block;
+    color: var(--cm-label);
+    font: 700 0.75rem / 1.6 var(--blume-font-mono);
+  }
+
+  .before li + li {
+    margin-top: 0.625rem;
+    padding-top: 0.625rem;
+    border-top: 1px solid var(--cm-rule);
+  }
+
+  .copy {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-height: 2.75rem;
+    padding: 0.5rem 1rem;
+    text-align: start;
+  }
+
+  .copy code {
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  .copy span {
+    flex: none;
+    min-width: 2.75rem;
+    color: var(--cm-key-label);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    text-align: end;
+  }
+
+  /* One trace runs through the blocks, the newest on top. */
+  ol {
+    --block: 10rem;
+    position: relative;
+    grid-area: blocks;
+    margin-top: clamp(2.5rem, 5vw, 3.5rem);
+  }
+
+  .changelog {
+    --face: linear-gradient(145deg, #e9e9e6, #c9c9c5);
+    --face-shadow:
+      inset 0 1px 0 #ffffff, inset 0 -3px 0 rgb(0 0 0 / 0.16),
+      0 16px 20px -14px rgb(0 0 0 / 0.5);
+    --pin: radial-gradient(circle at 35% 28%, #ffffff, #bdbdb8 70%);
+    --pin-shadow: 0 1px 2px rgb(0 0 0 / 0.45), 0 0 0 1px rgb(0 0 0 / 0.08);
+  }
+
+  :global(:root[data-theme="dark"]) .changelog {
+    --face: linear-gradient(145deg, #434341, #2a2a28);
+    --face-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.2), inset 0 -3px 0 rgb(0 0 0 / 0.4),
+      0 16px 20px -14px #000000;
+    --pin: radial-gradient(circle at 35% 28%, #8f8f8a, #4b4b48 70%);
+    --pin-shadow: 0 1px 2px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(0 0 0 / 0.25);
+  }
+
+  ol > li {
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--block) minmax(0, 1fr);
+    gap: 3rem;
+    padding-block: 2.25rem;
+    scroll-margin-top: 5rem;
+  }
+
+  ol > li::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(var(--block) / 2 - 1px);
+    width: 2px;
+    background: var(--cm-ghost);
+  }
+
+  ol > li:first-child::before {
+    top: 2.5rem;
+  }
+
+  li[data-new]::before {
+    background: var(--cm-blue);
+  }
+
+  .block {
+    position: relative;
+    display: grid;
+    gap: 0.625rem;
+    align-self: start;
+    padding: 0.75rem 0.75rem 0.9375rem;
+    border-radius: 0.625rem;
+    background: var(--face);
+    box-shadow: var(--face-shadow);
+  }
+
+  .block b {
+    font: 750 1.375rem / 1 var(--blume-font-mono);
+    letter-spacing: -0.04em;
+  }
+
+  .pins {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, 0.5rem);
+    gap: 0.25rem;
+  }
+
+  .pins i {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--pin);
+    box-shadow: var(--pin-shadow);
+    transition: background 240ms ease;
+  }
+
+  .small .block {
+    margin-inline: 1rem;
+  }
+
+  .small .block b {
+    font-size: 1.0625rem;
+  }
+
+  /* Without a choice the newest one is lit. */
+  .changelog:not([data-chosen]) ol > li:first-child .pins i,
+  li[data-new] .pins i {
+    background: radial-gradient(circle at 35% 28%, #a9c0ff, var(--cm-blue) 65%);
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.45),
+      0 0 6px rgb(59 108 246 / 0.55);
+  }
+
+  .old {
+    grid-area: old;
+    margin-top: 2rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--cm-rule);
+  }
+
+  .old summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 1rem;
+    padding-block: 0.5rem;
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .old summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .old summary::before {
+    content: "+" / "";
+    width: 0.75rem;
+    font: 700 1.25rem / 1 var(--blume-font-mono);
+  }
+
+  .old[open] summary::before {
+    content: "−" / "";
+  }
+
+  .old h2 {
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+  }
+
+  .old summary span {
+    color: var(--cm-label);
+    font-size: 0.9375rem;
+  }
+
+  .old ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(8.75rem, 1fr));
+    align-items: start;
+    gap: 0.75rem;
+    margin-top: 1rem;
+  }
+
+  .old a {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.625rem 0.75rem 0.75rem;
+    border-radius: 0.625rem;
+    background: var(--face);
+    box-shadow: var(--face-shadow);
+  }
+
+  .old a:hover {
+    translate: 0 1px;
+  }
+
+  .old b {
+    font: 700 1rem / 1 var(--blume-font-mono);
+  }
+
+  .old time {
+    color: var(--cm-key-label);
+    font-size: 0.75rem;
+  }
+
+  .old li[data-yours] a {
+    outline: 2px solid var(--cm-blue);
+    outline-offset: 3px;
+  }
+
+  article {
+    max-width: 46rem;
+  }
+
+  .when {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    color: var(--cm-label);
+    font: 0.8125rem / 1.5 var(--blume-font-mono);
+  }
+
+  .yours {
+    color: var(--blume-accent);
+    font-weight: 700;
+  }
+
+  .yours[hidden] {
+    display: none;
+  }
+
+  article h2 {
+    margin-top: 0.25rem;
+    font-size: clamp(1.5rem, 2.6vw, 2.125rem);
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1.1;
+    text-wrap: balance;
+  }
+
+  .small article h2 {
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.25;
+  }
+
+  article h2 a {
+    text-decoration: underline;
+    text-decoration-color: transparent;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.18em;
+    transition: text-decoration-color 150ms ease;
+  }
+
+  article h2 a:hover {
+    text-decoration-color: var(--cm-blue);
+  }
+
+  article ul {
+    margin-top: 0.875rem;
+    color: var(--cm-label-strong);
+    line-height: 1.55;
+  }
+
+  article ul li {
+    position: relative;
+    padding-inline-start: 1.25rem;
+    text-wrap: pretty;
+  }
+
+  article ul li + li {
+    margin-top: 0.375rem;
+  }
+
+  article ul li::before {
+    content: "";
+    position: absolute;
+    top: 0.625em;
+    inset-inline-start: 0;
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 50%;
+    background: var(--cm-ghost);
+  }
+
+  .note {
+    margin-top: 1.125rem;
+    padding: 0.875rem 1.125rem 1rem;
+    border-radius: 0.875rem;
+    background: var(--cm-plate);
+    box-shadow: var(--cm-plate-shadow);
+    font-size: 0.9375rem;
+    line-height: 1.55;
+  }
+
+  .note p + p {
+    margin-top: 0.5rem;
+  }
+
+  .note h3 {
+    margin-bottom: 0.125rem;
+    font-size: 0.9375rem;
+    font-weight: 700;
+  }
+
+  /* Too tall to stay in sight as a whole: it scrolls along. */
+  @media (max-height: 48rem) {
+    .panel {
+      position: static;
+    }
+  }
+
+  @media (max-width: 63.99rem) {
+    .changelog {
+      grid-template: "title" auto "side" auto "blocks" auto "old" auto / minmax(0, 1fr);
+    }
+
+    .side {
+      margin-top: 2rem;
+    }
+
+    .panel {
+      position: static;
+      max-width: 32rem;
+    }
+  }
+
+  @media (max-width: 47rem) {
+    ol {
+      --block: 5.25rem;
+    }
+
+    ol > li {
+      gap: 1.125rem;
+      padding-block: 1.5rem;
+    }
+
+    .block {
+      gap: 0.5rem;
+      padding: 0.5rem 0.5rem 0.6875rem;
+    }
+
+    .block b {
+      font-size: 1.0625rem;
+    }
+
+    .pins {
+      grid-template-columns: repeat(auto-fill, 0.3125rem);
+      gap: 0.1875rem;
+    }
+
+    .pins i {
+      width: 0.3125rem;
+      height: 0.3125rem;
+    }
+
+    .small .block {
+      margin-inline: 0.375rem;
+    }
+
+    .small .block b {
+      font-size: 0.9375rem;
+    }
+
+    .copy code {
+      font-size: 0.75rem;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pins i,
+    article h2 a {
+      transition: none;
+    }
+  }
+</style>
+
+<script>
+  const KEY = "codemap-changelog-version";
+  const read = () => {
+    try {
+      return localStorage.getItem(KEY) ?? "";
+    } catch {
+      return "";
+    }
+  };
+  const write = (version: string) => {
+    try {
+      if (version) {
+        localStorage.setItem(KEY, version);
+      } else {
+        localStorage.removeItem(KEY);
+      }
+    } catch {
+      // The page works without it.
+    }
+  };
+
+  const start = () => {
+    const page = document.querySelector<HTMLElement>("[data-changelog]");
+    if (!page || page.dataset.ready) {
+      return;
+    }
+    page.dataset.ready = "";
+    const find = <T extends HTMLElement>(name: string) =>
+      page.querySelector<T>(`[data-${name}]`)!;
+    const [panel, have, answer, before, update] = [
+      find("panel"),
+      find<HTMLSelectElement>("have"),
+      find("answer"),
+      find("before"),
+      find<HTMLButtonElement>("update"),
+    ];
+    const releases = [
+      ...page.querySelectorAll<HTMLElement>("[data-release]"),
+    ];
+    const newest = page.dataset.newest!;
+
+    const show = () => {
+      const yours = releases.findIndex(
+        ({ dataset }) => dataset.release === have.value,
+      );
+      const chosen = yours !== -1;
+      const isNew = (version?: string) =>
+        chosen &&
+        releases.findIndex(({ dataset }) => dataset.release === version) <
+          yours;
+      page.toggleAttribute("data-chosen", chosen);
+      for (const [index, release] of releases.entries()) {
+        release.toggleAttribute("data-new", chosen && index < yours);
+        const mark = release.querySelector<HTMLElement>("[data-yours]");
+        if (mark) {
+          mark.hidden = index !== yours;
+        } else {
+          release.toggleAttribute("data-yours", index === yours);
+        }
+      }
+      const steps = [
+        ...before.querySelectorAll<HTMLElement>("[data-step]"),
+      ].filter((step) => {
+        step.hidden = !isNew(step.dataset.step);
+        return !step.hidden;
+      });
+      before.hidden = !chosen || yours === 0;
+      const list = before.querySelector("ul")!;
+      if (list.scrollHeight > list.clientHeight) {
+        list.tabIndex = 0;
+      } else {
+        list.removeAttribute("tabindex");
+      }
+      update.hidden = !chosen || yours === 0;
+      answer.textContent = !chosen
+        ? `The newest is ${newest}.`
+        : yours === 0
+          ? "You have the newest one."
+          : [
+              `${yours} ${yours === 1 ? "release" : "releases"} since then.`,
+              steps.length === 0
+                ? "Nothing to change."
+                : `${steps.length} ${steps.length === 1 ? "thing" : "things"} to look at first.`,
+            ].join(" ");
+    };
+
+    have.value = read();
+    if (have.selectedIndex === -1) {
+      have.value = "";
+    }
+    have.addEventListener("change", () => {
+      write(have.value);
+      show();
+    });
+    update.addEventListener("click", async () => {
+      const state = update.querySelector("[data-state]")!;
+      try {
+        await navigator.clipboard.writeText(
+          update.querySelector("code")!.textContent!,
+        );
+        state.textContent = "Copied";
+      } catch {
+        state.textContent = "Select it";
+      }
+      setTimeout(() => {
+        state.textContent = "Copy";
+      }, 1600);
+    });
+    const old = find<HTMLDetailsElement>("old");
+    if (old.querySelector(location.hash.startsWith("#v") ? `[id="${CSS.escape(location.hash.slice(1))}"]` : ":not(*)")) {
+      old.open = true;
+    }
+    panel.hidden = false;
+    show();
+  };
+
+  document.addEventListener("astro:page-load", start);
+  start();
+</script>
