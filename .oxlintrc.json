@@ -12,6 +12,7 @@
   "rules": {
     "eslint/prefer-const": "error",
     "import/consistent-type-specifier-style": ["error", "prefer-top-level"],
+    "import/no-cycle": "error",
     "typescript/consistent-type-definitions": ["error", "interface"],
     "typescript/no-confusing-non-null-assertion": "error",
     "typescript/no-unnecessary-boolean-literal-compare": "error",

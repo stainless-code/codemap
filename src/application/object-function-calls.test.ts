@@ -234,6 +234,9 @@ const DOUBTFUL: Record<string, Files> = {
   "`this` that writes the member": lib(
     "export const api = { save() {}, reset() { this.save = null; } };",
   ),
+  "`super` that writes the member": lib(
+    "export const api = { save() {}, reset() { super.save = null; } };",
+  ),
   "`this` that writes another member": lib(
     "export const api = { size: 1, save() { this.size = 2; } };",
   ),

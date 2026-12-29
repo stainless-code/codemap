@@ -54,20 +54,23 @@ interface UsesOfThis {
   read: Set<string>;
 }
 
+const isThis = ({ type }: Node): boolean =>
+  type === "ThisExpression" || type === "Super";
+
 function collectUsesOfThis(
   node: Node,
   uses: UsesOfThis,
   isWritten = false,
 ): void {
   if (node.type === "ClassBody") return;
-  if (node.type === "ThisExpression") {
+  if (isThis(node)) {
     uses.mayReplace = true;
     return;
   }
   if (node.type === "MemberExpression") {
     const { object, property, computed } = node;
     const name = memberName(property, computed);
-    if (object.type === "ThisExpression" && name !== null) {
+    if (isThis(object) && name !== null) {
       uses.mayReplace ||= isWritten;
       uses.read.add(name);
       return;
@@ -127,7 +130,7 @@ export function objectPathsOf(
     for (const { value } of properties) {
       if (
         isFunction(value) &&
-        source.slice(value.start, value.end).includes("this")
+        /\b(?:this|super)\b/.test(source.slice(value.start, value.end))
       ) {
         collectUsesOfThis(value, uses);
       }
