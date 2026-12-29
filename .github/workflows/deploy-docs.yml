@@ -123,7 +123,8 @@ jobs:
         if: steps.gate.outputs.release != 'false'
         run: |
           SITE="https://stainless-code.com/codemap"
-          TAGS="$(git tag --points-at HEAD)"
+          # `v0` moves with each release and has no entry of its own.
+          TAGS="$(git tag --points-at HEAD --list '*@*')"
           if [ -z "$TAGS" ]; then
             curl -sSfL -o /dev/null "$SITE/"
           else
