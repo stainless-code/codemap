@@ -10,20 +10,21 @@ alwaysApply: false
 
 When authoring under `docs/plans/**` or `templates/recipes/**`, cite **open specs** and **primitive sources**, not peer-tool implementations.
 
-Codemap occupies a specific niche in the SQLite-backed-code-index cohort (peers: `srclight`, `Sverklo`, `ctxpp`, `KotaDB`, `codemogger`, etc.). Differentiation is intrinsic — predicate-as-API + pure structural + JS/TS/CSS-ecosystem-deep extraction. Cloning peer features dilutes the niche; reaching for the underlying spec keeps the design grounded.
+Codemap occupies a specific niche in the SQLite-backed-code-index cohort (peers: `srclight`, `Sverklo`, `ctxpp`, `KotaDB`, `codemogger`, etc.). Differentiation is intrinsic — predicate-as-API + pure structural + few languages read in depth, each with a stated level ([Strategy](../../docs/roadmap.md#strategy)). Cloning peer features dilutes the niche; reaching for the underlying spec keeps the design grounded.
 
 ## Top inspiration sources
 
-| Source                                                                         | When to consult                                                                                                                                                                                    |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [LSP spec](https://microsoft.github.io/language-server-protocol/)              | Before any agent / editor integration shape (`Diagnostic[]`, `code_action`, `code_lens`, `hover`, custom notification mechanism). Protocol authority.                                              |
-| [SQLite docs](https://www.sqlite.org/docs.html) (virtual tables, WAL, PRAGMA)  | Before any schema change — `WITHOUT ROWID`, WAL implications, query optimiser behaviour. Authoritative for any schema decision.                                                                    |
-| [oxc](https://oxc.rs) AST node reference                                       | Before any new `symbols` column or extraction (complexity counters, future per-symbol facts) — node kinds, traversal patterns.                                                                     |
-| [Lightning CSS docs](https://lightningcss.dev/)                                | Before any CSS extraction surface change — visitor API, selector parsing.                                                                                                                          |
-| [JSON-RPC 2.0](https://www.jsonrpc.org/specification) + MCP spec               | Before any MCP tool / resource addition — message envelope, error shape.                                                                                                                           |
-| [TC39 proposals](https://github.com/tc39/proposals) + tsgo / tsc release notes | Before any TS-syntax-sensitive parser work — language additions that affect AST shape.                                                                                                             |
-| Existing codemap surface (`docs/architecture.md`, `recipes --json`, `db.ts`)   | Always before extending — every recipe / column / engine should compose with what's already shipped, not duplicate it.                                                                             |
-| Internal third-party graph audits (when run)                                   | Source of grounded failure modes (e.g. closed-dead-subgraph cases — N-file packs with self-imports where no file is reachable from a real entry point). Anonymous; cite the pattern, not the repo. |
+| Source                                                                                                     | When to consult                                                                                                                                                                                    |
+| ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [LSP spec](https://microsoft.github.io/language-server-protocol/)                                          | Before any agent / editor integration shape (`Diagnostic[]`, `code_action`, `code_lens`, `hover`, custom notification mechanism). Protocol authority.                                              |
+| [SQLite docs](https://www.sqlite.org/docs.html) (virtual tables, WAL, PRAGMA)                              | Before any schema change — `WITHOUT ROWID`, WAL implications, query optimiser behaviour. Authoritative for any schema decision.                                                                    |
+| [oxc](https://oxc.rs) AST node reference                                                                   | Before any new `symbols` column or extraction (complexity counters, future per-symbol facts) — node kinds, traversal patterns.                                                                     |
+| [tree-sitter docs](https://tree-sitter.github.io/tree-sitter/) + the grammar and reference of the language | Before a new language — node kinds, and the rules for modules and names.                                                                                                                           |
+| [Lightning CSS docs](https://lightningcss.dev/)                                                            | Before any CSS extraction surface change — visitor API, selector parsing.                                                                                                                          |
+| [JSON-RPC 2.0](https://www.jsonrpc.org/specification) + MCP spec                                           | Before any MCP tool / resource addition — message envelope, error shape.                                                                                                                           |
+| [TC39 proposals](https://github.com/tc39/proposals) + tsgo / tsc release notes                             | Before any TS-syntax-sensitive parser work — language additions that affect AST shape.                                                                                                             |
+| Existing codemap surface (`docs/architecture.md`, `recipes --json`, `db.ts`)                               | Always before extending — every recipe / column / engine should compose with what's already shipped, not duplicate it.                                                                             |
+| Internal third-party graph audits (when run)                                                               | Source of grounded failure modes (e.g. closed-dead-subgraph cases — N-file packs with self-imports where no file is reachable from a real entry point). Anonymous; cite the pattern, not the repo. |
 
 Pick-specific sources — VSCode Extension API, peer-tool LSP implementations, etc. — belong in the plan PR that needs them, not in this rule. Inline-cite them where they apply.
 
@@ -48,6 +49,6 @@ The exception: empirical evidence about user demand (e.g. _"Three peers all expo
 
 ## Reference
 
-- Cohort positioning + differentiation axes (predicate-as-API + pure structural + JS/TS/CSS-deep extraction): see this rule's intro paragraph above.
+- Cohort positioning + differentiation axes (predicate-as-API + pure structural + depth per language): see this rule's intro paragraph above.
 - Tier system rationale (this is a Tier-2 rule): [`agents-tier-system`](./agents-tier-system.md).
 - File-layout convention: [`agents-first-convention`](./agents-first-convention.md).

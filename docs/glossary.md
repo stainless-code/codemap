@@ -392,7 +392,7 @@ One row per JSX element or fragment in `.tsx`/`.jsx` files and in `.js`/`.mjs`/`
 
 ### language adapter
 
-A `LanguageAdapter` registered in `src/adapters/builtin.ts` that maps file extensions to a parser (`parse(ctx) → ParsedFilePayload`). Built-ins: `builtin.ts-js` (oxc), `builtin.css` (lightningcss), one for each kind of [import-only file](#import-only-file--import_only_files-import_only_uses-views), `builtin.text` (markers-only). Future community adapters can register additional ones.
+A `LanguageAdapter` registered in `src/adapters/builtin.ts` that maps file extensions to a parser (`parse(ctx) → ParsedFilePayload`). Built-ins: `builtin.ts-js` (oxc), `builtin.css` (lightningcss), one for each kind of [import-only file](#import-only-file--import_only_files-import_only_uses-views), `builtin.text` (markers-only). All adapters are built in ([Strategy](./roadmap.md#strategy)).
 
 ### `last_indexed_commit`
 

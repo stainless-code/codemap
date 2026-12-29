@@ -6,17 +6,31 @@ Forward-looking plans only — **not** a mirror of `src/`. **Doc index:** [READM
 
 ## Next
 
-- **Community language adapters** — optional packages (e.g. Tree-sitter) with a **peerDependency** on `@stainless-code/codemap` and a public **registration** API beyond built-ins in [`src/adapters/`](../src/adapters/).
+- **An answer to a plain question** — an agent asks "how does saving work?" and gets the few functions that matter, with their code, their callers and the reason for each. First a trial with agents, then the feature. See [§ Agent & indexing ops](#agent--indexing-ops).
+- **More languages, built in** — the part that builds the index moves to Rust, then Python comes first. Plan: [`plans/rust-core.md`](./plans/rust-core.md).
 - **Agent tooling** — evaluate [TanStack Intent](https://tanstack.com/intent/latest/docs/overview) for versioned skills in `node_modules` (optional; **`codemap agents install`** remains the default).
 
 ---
 
 ## Strategy
 
-| Layer                  | Role                                                                         |
-| ---------------------- | ---------------------------------------------------------------------------- |
-| **Core**               | Schema, incremental indexing, git invalidation, `dependencies`, CLI, `query` |
-| **Community adapters** | Future optional packages; **peerDependency** on `@stainless-code/codemap`    |
+**Position: Codemap shows what a change touches, before and after you make it, in any codebase.**
+
+| When              | The question                               | What answers it today                              |
+| ----------------- | ------------------------------------------ | -------------------------------------------------- |
+| Before the change | How does this work, and who depends on it? | `explore`, `impact`, `trace`, `search`             |
+| During the change | Did this edit break something?             | `changes`, `affected`, run by hand or by the agent |
+| After the change  | What did it add, remove or make worse?     | `changes`, gates, the GitHub Action                |
+
+- Every answer says what is certain, what is possible and what is unknown.
+- SQL is the engine and stays open to everyone ([Moat A](#moats-load-bearing)). It isn't the headline.
+- "Any codebase" is the aim. Public pages name only the languages that work today ([docs-voice](../.agents/skills/docs-voice/SKILL.md)).
+
+| Layer         | Role                                                                                                                 |
+| ------------- | -------------------------------------------------------------------------------------------------------------------- |
+| **Core**      | Schema, incremental indexing, git invalidation, `dependencies`, CLI, `query`                                         |
+| **Languages** | Built in. Nothing to install or register, and each one [states its level](./plans/rust-core.md#levels-of-a-language) |
+| **Packs**     | Text only: recipes, gates, entry files and patterns for a framework. Plan: [`plans/packs.md`](./plans/packs.md)      |
 
 ---
 
@@ -40,8 +54,7 @@ Soft constraints — describe shipped reality. Decided-but-unshipped flips live 
 - **No opinionated rule engine / fix engine / severity levels** — verdict-shaped lints (`knip`, `jscpd`, `eslint`) are a different product class. Predicate-as-API recipes (`exported-functions-without-callers`, `exports-by-coverage`, `visibility-tags`, `find-barrel-files`, `deprecated-symbols`, …) are in scope and shipping; they're upstream of [Moat A](#moats-load-bearing). **Suppression comments** ship as opt-in substrate (`// codemap-ignore-{next-line,file} <recipe-id>` → `suppressions` table; recipes JOIN to honor) — no severity, no suppression-by-default, no universal-honor; consumer-chosen, not policy.
 - **No renderer runtime** — skyline / ASCII art / animated diagrams; the index emits structured rows. Shape-only output formatters (`--format mermaid` shipped; `--format sarif` / `annotations` for CI; D2 / Graphviz on demand) are in scope.
 - **No daemon for one-shot CLI** — sub-100ms cold-start floor preserved for `query` / `show` / etc.; they spawn no watcher. The inherently long-running modes default-ON since 2026-05: `mcp` / `serve` boot the chokidar watcher in-process so every tool reads a live index. Pass `--no-watch` or set `CODEMAP_WATCH=0` to opt out for ephemeral / fire-and-forget invocations. Standalone `codemap watch` decouples the watcher from a transport.
-- **Embedded intent classification** beyond the thin keyword classifier in `codemap context --for "<intent>"` — deeper routing belongs in the agent host (Cursor / Claude Code / MCP client).
-- **No LLM in the box** — embedded intent classification, semantic search over symbol names, embedding-driven recipe routing, "smart" context ranking — the agent host owns this. We supply structure; they supply meaning.
+- **No LLM in the box** — no model, no embeddings, no semantic search over symbol names, no guessing what somebody wants beyond the thin keyword classifier in `codemap context --for "<intent>"`. The agent host owns meaning, we supply structure. Ranking is fine under three conditions: fixed rules, the same rows for the same index and question, and each row says why it is there.
 - **No feature for a single editor** — the command line, MCP, HTTP and the GitHub Action run the same recipes.
 - **No opinionated autofix engine** — codemap does not decide fixes like ESLint / codemod tools do. The shipped `codemap apply` path is a substrate-shaped executor: recipes or agents provide explicit diff rows, and codemap validates / applies those rows with confirmation gates.
 - **No reading of a framework's settings** — a framework gets a built-in entry rule only when all three are true: it loads files by their folder, without an import; it is widely used, or a real project reported it; and a few folder names are enough. A folder with another name goes into `entryFiles`, which works for any framework.
@@ -61,6 +74,7 @@ Prioritized agent & indexing ops queue (2026-05). Reference: [agents.md](./agent
 
 **P2 — strategic (trigger-gated where noted)**
 
+- [ ] **An answer to a plain question** — rank functions by fixed rules (words of the question in name, path and body, and how many callers), then give their code and how they call each other. Trial first: [`scripts/agent-eval/understand-trial.md`](../scripts/agent-eval/understand-trial.md) has the limits. The rules have to be readable as SQL over the index and the table `hits` ([Moat A](#moats-load-bearing)). Belongs to [#766](https://github.com/stainless-code/codemap/issues/766). Effort: M.
 - [ ] **Framework route extraction** — Express / React Router / NestJS `http_routes` substrate. Plan: [`plans/framework-route-extraction.md`](./plans/framework-route-extraction.md). Effort: L.
 - [ ] **Cross-project MCP root** — optional `root` on tools + DB cache. Plan: [`plans/cross-project-mcp-root.md`](./plans/cross-project-mcp-root.md). Effort: M.
 
@@ -79,8 +93,9 @@ Long-running MCP / HTTP sessions dominate agent workflows; one-shot CLI keeps th
 
 ### Core substrate & platform
 
+- [ ] **Rust core** — the part that builds the index moves to Rust, so that codemap can read any codebase: built-in languages with a stated level, less time and memory. Go or no-go after the second slice. Plan: [`plans/rust-core.md`](./plans/rust-core.md). Effort: XL.
 - [ ] **Substrate extraction (tiers 7–8, 13)** — CSS rule depth, project settings, ORM/SQL tracking, and other AST surfaces discarded at parse time. Plan: [`plans/substrate-extraction.md`](./plans/substrate-extraction.md). Effort: XL (sequential tracer bullets).
-- [ ] **Entry file rules that projects share** — a file with globs, like `entryFiles`, that more than one project can use. Only rules, no code that runs. No date: waits until people want to pass their setting on.
+- [ ] **Packs** — recipes, gates, entry files and patterns for a framework that more than one project can use. Text only, no code that runs. Plan: [`plans/packs.md`](./plans/packs.md). Effort: M.
 - [ ] **LSP diagnostic-push + VSCode extension** — recipes-as-`Diagnostic[]` server + paired extension; explicitly **not** a go-to-def / references shim (`tsserver` covers those). Plan: [`plans/lsp-diagnostic-push.md`](./plans/lsp-diagnostic-push.md). Effort: XL.
 - [ ] **`organize-imports` diff-shape recipe** — deterministic single-file import sort/group; `imports.line_number` + `source` substrate sufficient. Review-first (`auto_fixable: false`). Effort: S.
 - [ ] **`codemap-to-tsmorph` Path B adapter** — separate package experiment: `query_recipe` discovery → `ts-morph` / `jscodeshift` transforms for AST-shape edits codemap's substring executor defers (see [architecture § Rejected apply-path alternatives](./architecture.md#apply--input-modes-transport-and-policy)). Not an in-tree AST writer (Path A rejected). Effort: M.
@@ -98,10 +113,9 @@ Long-running MCP / HTTP sessions dominate agent workflows; one-shot CLI keeps th
   - **Sync git subprocess collapse** — if git-subprocess time becomes measurable in incremental wall.
   - **Persistent read-only connection pool** — when `mcp` / `serve` on 10k+ file trees reports contention. Long-running transports only, not the one-shot CLI.
   - **CI dependency install / `package-manager-detector` vendoring** — after timing the existing CI install steps confirms meaningful savings.
-- [ ] **Repo-structure conversion (codemap itself: flat → monorepo)** — tracked decision, not a backlog item to ship. Default bias: stay flat until a trigger fires (packages of our own, such as shared rules, ship separately, OR a user needs engines that the public API doesn't offer, OR a second product emerges). Options and triggers: [`plans/lsp-diagnostic-push.md § Repo-structure tradeoffs`](./plans/lsp-diagnostic-push.md#repo-structure-tradeoffs-canonical-home-for-the-monorepo-vs-flat-decision). Don't convert preemptively.
+- [ ] **Repo-structure conversion (codemap itself: flat → monorepo)** — tracked decision, not a backlog item to ship. Default bias: stay flat until a trigger fires (packages of our own ship separately, OR a user needs engines that the public API doesn't offer, OR a second product emerges). Options and triggers: [`plans/lsp-diagnostic-push.md § Repo-structure tradeoffs`](./plans/lsp-diagnostic-push.md#repo-structure-tradeoffs-canonical-home-for-the-monorepo-vs-flat-decision). Don't convert preemptively.
 - [ ] **Monorepo / workspace awareness** — discover workspaces from `pnpm-workspace.yaml` / `package.json` and index per-workspace dependency graphs (separate from the codemap-itself repo-structure decision above; this is about indexing user repos)
 - [ ] **Cross-agent handoff artifact** — _speculative_; layered prefix/delta JSON written on session-stop, read on session-start. Complementary to indexing rather than core to it; revisit if user demand emerges
-- [ ] **Adapter scaffolding** — `codemap create-adapter --name [name]` generates adapter + test + fixture boilerplate; blocked on community adapter registration API (could land with manual registration)
 - [ ] **Config loader** — two candidates: (a) [c12](https://unjs.io/packages/c12) — battle-tested (Nuxt/Nitro), adds extends, env overrides, RC files, watching; still executes config via `jiti`. (b) AST-based extraction with `oxc-parser` — faster, no side effects, safer in untrusted repos; can't handle async/dynamic configs, needs `import()` fallback. Current: native `import()` in `config.ts`
 - [ ] Optional **GitHub Actions** `workflow_dispatch` — run the golden queries against a **public** corpus only (never private app code). Distinct from the shipped [agent-eval external workflow](../.github/workflows/agent-eval-external.yml) (in-repo fixtures only).
 - [ ] **Sass / Less / SCSS:** [Lightning CSS](https://lightningcss.dev/) is CSS-only; preprocessors need a compile step before CSS parsing — see [architecture.md § CSS](./architecture.md#css--css-parserts-lightningcss)

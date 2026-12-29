@@ -6,6 +6,10 @@
 
 People and coding agents find their way in code by listing folders, searching for a text and reading files. A text search finds the word, also in comments and strings, and misses a use that goes through another name or a re-export. Who calls this function, what a change reaches and which test files import it are questions about the structure of the code.
 
+## Position
+
+**Codemap shows what a change touches, before and after you make it, in any codebase.** The [roadmap](./roadmap.md#strategy) says what that means for the product. "Any codebase" is where it goes. Today Codemap reads TypeScript, JavaScript and CSS, and the imports of Vue, Svelte, Astro and MDX files.
+
 ## When to reach for something else
 
 Codemap is intentionally narrow. Pick the right tool for each question:
@@ -79,7 +83,7 @@ Other "AI-friendly code intelligence" tools occupy different points in the desig
 | Best for          | "Who calls this / what breaks / which tests" lookups | "Is this line a mistake?" while you type and in CI             | "What can I delete or merge?"                 | First-touch context priming         | Editor-time refactoring     |
 | Worst for         | Whole-file semantic understanding                    | Questions that no rule asks, such as all callers of a function | Granular structural lookups (different shape) | Targeted line-range reads           | Cross-cutting graph queries |
 
-**Why this matters:** Codemap deliberately **doesn't try to be smart**. Other tools predict what context an agent will need; Codemap lets the agent decide. The same agent can use Codemap **and** a verdict-shaped linter **and** an LSP — they don't compete for the same slot.
+**Why this matters:** Codemap doesn't guess. Its answers come from fixed rules that you can read, and they say what is unknown. What to do with them is up to the agent. The same agent can use Codemap **and** a verdict-shaped linter **and** an LSP — they don't compete for the same slot.
 
 **Next to a linter:** a rule checks a line, Codemap answers a question. It names every caller it finds of a function and the callers behind them, the tests that import a file, what a branch changed, and complexity next to coverage and Git churn. A few recipes find what a lint rule finds too, such as import cycles or `await` in a loop. If your linter already checks one of those, keep that check there.
 
@@ -87,22 +91,22 @@ Other "AI-friendly code intelligence" tools occupy different points in the desig
 
 Several tools pre-index repos for AI agents (tree-sitter or AST parsers → SQLite or graph DB → MCP/CLI). The cohort includes srclight, ctxpp, KotaDB, codemogger, `@squirrelsoft/code-index`, QuickAST, and others. None share all three codemap axes at once:
 
-| Axis             | Codemap                                         | Typical cohort peer                                            |
-| ---------------- | ----------------------------------------------- | -------------------------------------------------------------- |
-| Query API        | **SQL + recipes** (predicate-as-API)            | Pre-baked MCP graph verbs or GraphRAG → Cypher                 |
-| Semantic layer   | **Pure structural** — no LLM in the box         | Task-context bundling or NL Q&A over the index                 |
-| Extraction depth | **JS/TS/CSS-ecosystem** via oxc + Lightning CSS | Broader language count; often shallower per-language substrate |
-| CI substrate     | SARIF, gates, baselines, GitHub Action          | Usually absent                                                 |
+| Axis             | Codemap                                                                                             | Typical cohort peer                             |
+| ---------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Query API        | **SQL + recipes** (predicate-as-API)                                                                | Pre-baked MCP graph verbs or GraphRAG → Cypher  |
+| Semantic layer   | **Pure structural** — no LLM in the box                                                             | Task-context bundling or NL Q&A over the index  |
+| Extraction depth | Few languages, read in depth. More [with a stated level](./plans/rust-core.md#levels-of-a-language) | Many languages, often with less detail for each |
+| CI substrate     | SARIF, gates, baselines, GitHub Action                                                              | Usually absent                                  |
 
-| Scenario                                                                      | Reach for                                               |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Compose a custom structural lint as SQL                                       | **Codemap**                                             |
-| Fail a pull request only on the import boundaries it newly breaks, with SARIF | **Codemap**                                             |
-| Coverage-aware export analysis                                                | **Codemap**                                             |
-| Polyglot "who calls X" across many languages                                  | Multi-language index tools (outside codemap's TS focus) |
-| Express/Next route inventory from framework plugins                           | Framework-aware index tools; codemap backlog            |
-| Explore codebase in a 3D graph UI                                             | Graph visualization products (different lane)           |
-| Ask NL questions over the whole repo                                          | Agent host + embeddings (not codemap)                   |
+| Scenario                                                                      | Reach for                                             |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Compose a custom structural lint as SQL                                       | **Codemap**                                           |
+| Fail a pull request only on the import boundaries it newly breaks, with SARIF | **Codemap**                                           |
+| Coverage-aware export analysis                                                | **Codemap**                                           |
+| Polyglot "who calls X" across many languages                                  | Multi-language index tools, until Codemap reads yours |
+| Express/Next route inventory from framework plugins                           | Framework-aware index tools; codemap backlog          |
+| Explore codebase in a 3D graph UI                                             | Graph visualization products (different lane)         |
+| Ask NL questions over the whole repo                                          | Agent host + embeddings (not codemap)                 |
 
 **Test-impact selection** ships via **`codemap affected`** and the MCP **`affected`** tool (dep-graph walk → test paths). **Framework route extraction** (Express / React Router / NestJS inventory) remains trigger-gated in [roadmap § Backlog](./roadmap.md#backlog).
 
