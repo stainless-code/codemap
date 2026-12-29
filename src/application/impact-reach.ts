@@ -4,7 +4,7 @@ import { groupOf } from "./impact-groups";
 import type { DirectRows } from "./impact-groups";
 import { placeOf } from "./impact-notes";
 import { count } from "./name-paths";
-import type { NoFunction } from "./target-kind";
+import type { NoFunction, PropertyKind } from "./target-kind";
 
 const DEFINITIONS_NAMED = 4;
 const NAMED_OF_MANY = 3;
@@ -19,10 +19,12 @@ export interface Reach {
   isRecursive: boolean;
   isSure: boolean;
   noFunction: NoFunction | undefined;
+  propertyKind: PropertyKind | undefined;
+  isCut: boolean;
 }
 
 export function describeReach(reach: Reach): string {
-  const { walk, direct, noFunction } = reach;
+  const { walk, direct, noFunction, propertyKind } = reach;
   const { target, direction, skipped_backends = [] } = walk;
   const [skipped] = skipped_backends;
   if (skipped !== undefined) return `Nothing to follow: ${skipped.reason}.`;
@@ -36,8 +38,10 @@ export function describeReach(reach: Reach): string {
             ? describeImporters(reach)
             : noFunction
               ? describeNoFunction(labelOf(target), noFunction, direct.uses)
-              : describeCallers(reach)),
-          ...describeUses(reach),
+              : propertyKind
+                ? describeProperty(reach, propertyKind)
+                : describeCallers(reach)),
+          ...(propertyKind ? [] : describeUses(reach)),
           ...describeSubtypes(reach),
           ...describeBehind(reach),
         ]),
@@ -129,6 +133,41 @@ function describeNoFunction(
     first === undefined
       ? "codemap knows of no use of it."
       : `${count(uses.length, "line")} in ${count(files, "file")} ${uses.length === 1 ? "uses" : "use"} it, first ${placeOf(first)}.`,
+  ];
+}
+
+function describeProperty(
+  { walk, direct, tests, isCut }: Reach,
+  kind: PropertyKind,
+): string[] {
+  const { uses = [], certain = [], via_base = [], by_name = [] } = direct;
+  const callers = certain.length + via_base.length + by_name.length;
+  const guesses = uses.filter((row) => row.by_name).length;
+  const sure = uses.length - guesses;
+  const what = `\`${labelOf(walk.target)}\` is a ${kind}`;
+  const calls =
+    callers === 0
+      ? []
+      : [
+          `${count(callers, "function")} ${callers === 1 ? "calls" : "call"} what it holds.`,
+        ];
+  if (uses.length === 0) {
+    return calls.length > 0
+      ? [`${what}.`, ...calls]
+      : [`${what}, and codemap knows of no use of it.`];
+  }
+  const isOne = uses.length === 1;
+  return [
+    `${what}.`,
+    `${guesses === 0 ? "It" : "The name"} is used in ${isCut ? "at least " : ""}${count(uses.length, "line")} of ${inFiles(uses, tests)}.`,
+    ...(guesses === 0
+      ? []
+      : [
+          sure === 0
+            ? `Only the name fits, so ${isOne ? "it" : "they"} may use another one.`
+            : `For ${sure} of them codemap knows that ${sure === 1 ? "it uses" : "they use"} this one, for the other${guesses === 1 ? "" : "s"} only the name fits.`,
+        ]),
+    ...calls,
   ];
 }
 

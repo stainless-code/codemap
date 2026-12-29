@@ -21,6 +21,8 @@ import {
 } from "./resolution-coverage";
 import { looksLikeDirectory } from "./show-engine";
 import { findSubtypes } from "./subtypes";
+import { propertyKindOf } from "./target-kind";
+import type { PropertyKind } from "./target-kind";
 
 export type ImpactDirection = "up" | "down" | "both";
 
@@ -63,7 +65,10 @@ export interface CallsOfCaller {
 export interface WalkedNode extends ImpactNode {
   symbolId?: number | undefined;
   calls?: CallsOfCaller;
-  use?: UseWithoutCall;
+  use?: Pick<
+    UseWithoutCall,
+    "file_path" | "line_start" | "column_start" | "name"
+  >;
 }
 
 export interface BaseMember {
@@ -76,6 +81,7 @@ export interface ImpactTarget {
   kind: ImpactTargetKind;
   name: string;
   member_of?: string;
+  property_kind?: PropertyKind;
   matched_in: string[];
 }
 
@@ -92,6 +98,8 @@ export type ImpactTermination =
 export interface ImpactSummary {
   nodes: number;
   uses_without_call?: number;
+  uses?: number;
+  uses_by_name?: number;
   max_depth_reached: number;
   by_kind: Record<string, number>;
   terminated_by: ImpactTermination;
@@ -743,6 +751,7 @@ export interface CallerWalk extends OpenCalls {
   nodes: WalkedNode[];
   fileOfTarget: ReadonlyMap<number, string>;
   isRecursive: boolean;
+  propertyKind: PropertyKind | undefined;
   baseMembers: BaseMember[];
   hasSkippedBases: boolean;
   idsFromObject: ReadonlySet<number>;
@@ -928,6 +937,7 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
           .map(({ id }) => id)
       : [],
   );
+  const propertyKind = propertyKindOf(targets);
   const isDefined = namesakes.some(isOwn);
   const { isUnknownValue, isFromObject } = createUnknownValueCheck(db);
   const unknownBareCalls: UnknownBareCalls = new Map();
@@ -944,7 +954,7 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
   const targetStep: CallerStep = {
     ids: targetIds,
     members: targets,
-    names: new Set([targetName]),
+    names: new Set(propertyKind === undefined ? [targetName] : []),
     anywhere: new Set(),
     inFile: new Set(),
     importable: new Set([targetName]),
@@ -1069,6 +1079,7 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
   return {
     targets,
     targetIds,
+    propertyKind,
     idsFromObject,
     otherVariables,
     targetStep,
@@ -1241,7 +1252,7 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): CallerWalk {
     hasSkippedBases: opts.skipViaBase && viaBase.length > 0,
     steps: stepsOf(
       [
-        ...targets,
+        ...(search.propertyKind === undefined ? targets : []),
         ...callers.flatMap(({ symbolId, depth, not_followed }) => {
           const definition = byId.get(symbolId);
           return definition !== undefined &&
@@ -1255,6 +1266,7 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): CallerWalk {
     ),
     fileOfTarget: new Map(targets.map(({ id, file_path }) => [id, file_path])),
     isRecursive,
+    propertyKind: search.propertyKind,
     namedBaseMembers,
     idsFromObject: search.idsFromObject,
     otherVariables: search.otherVariables,

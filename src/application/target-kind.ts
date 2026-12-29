@@ -23,6 +23,25 @@ const USES_SQL = `
   CROSS JOIN "references" r ON r.id = b.reference_id
   WHERE r.is_write = 0 AND ${NOT_IMPORT_OR_EXPORT_SQL}`;
 
+export type PropertyKind =
+  | "property"
+  | "getter"
+  | "setter"
+  | "getter and setter";
+
+export function propertyKindOf(
+  definitions: readonly { kind: string }[],
+): PropertyKind | undefined {
+  const kinds = new Set(definitions.map(({ kind }) => kind));
+  const isGetter = kinds.delete("getter");
+  const isSetter = kinds.delete("setter");
+  const isProperty = kinds.delete("property");
+  if (kinds.size > 0) return undefined;
+  if (isProperty) return "property";
+  if (isGetter) return isSetter ? "getter and setter" : "getter";
+  return isSetter ? "setter" : undefined;
+}
+
 export interface NoFunction {
   what: string;
   mayHoldFunction: boolean;

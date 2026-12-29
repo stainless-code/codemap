@@ -88,7 +88,7 @@ Output with --json:
     "matches": [ {depth, direction, edge, kind, name?, file_path, line_start?,
                   via_base?, by_name?, not_followed?, call_lines?, calls?,
                   call?, code?}, ... ],
-    "summary": { "nodes": N, "uses_without_call"?: N,
+    "summary": { "nodes": N, "uses_without_call"?: N, "uses"?: N, "uses_by_name"?: N,
                  "max_depth_reached": N, "by_kind": {...},
                  "terminated_by": "depth|limit|callers_may_be_missing|
                                    not_everything_checked|exhausted" },
@@ -123,6 +123,13 @@ loadable() loads. "line_start" is the line of the use and "code" what is written
 there. The walk doesn't follow it. "summary.uses_without_call" is the number of
 these rows, and "summary.nodes" includes them. When --limit cuts the list, callers
 come first.
+
+For a property, a getter or a setter, "used_by" is any line that uses it: a read,
+a write, a call, const { scope } = wrapper or { scope }. Without "by_name" codemap
+knows that the object is of this class or interface, with it only the name fits.
+"summary.uses" counts these lines, "summary.uses_by_name" the guesses among them.
+"target.property_kind" says what it is. A line that builds an object with
+"scope: …" isn't in the index: the note names the search that finds it.
 
 When several files define the name, the answer names them with the callers of
 each. For a type, an enum or a constant it says so and counts the lines that use
@@ -169,7 +176,8 @@ about the whole list:
                           unplugin-auto-import can import the function.
   depth                   The walk stopped at --depth.
   limit                   The walk stopped after 500 rows, or --limit when that
-                          is more. The direct callers are complete.
+                          is more. The direct callers are complete, the uses of
+                          a property may not be.
 
 A scoped (partial) index covers only the files earlier scoped runs needed; the
 walk needs edges for the whole tree, so impact refuses and asks for a complete

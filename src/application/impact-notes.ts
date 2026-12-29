@@ -112,6 +112,12 @@ export const uncheckedNote = (
 ): string =>
   `${mayMissOne ? "Not checked either:" : "No missing caller was found, but"} ${facts.join(", and ")} (\`not_checked\`).`;
 
+export const usesOfOthersNote = (name: string, lines: number): string =>
+  `${count(lines, "more line")} ${lines === 1 ? "uses" : "use"} the name \`${name}\` for another class or interface and ${lines === 1 ? "is" : "are"} left out.`;
+
+export const objectKeysNote = (name: string): string =>
+  `codemap doesn't list the lines that build an object with \`${name}: …\`. To find them: \`codemap search -w "${name}:"\`.`;
+
 export const SKIPPED_BASES_NOTE =
   "Callers that call an interface or a base class are left out (`skip_via_base`).";
 

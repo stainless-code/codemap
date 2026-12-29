@@ -107,6 +107,7 @@ The first lines say how many callers there are, how sure that is, and where they
 - **`Class.method` or `Class#method`** asks for the method of one class. When the class doesn't have it itself, the answer says so and names what the class extends. `show` and `explore` take such a name too, and `trace` when nothing else has the name of the method.
 - **Callers of callers** may never run the function, because Codemap reads no conditions. The answer says so.
 - **Uses without a call** come after the direct callers, one row for each line: `<Save />`, a function that is passed on, or a component that `lazy`, `next/dynamic` or `@loadable/component` loads. They are counted on their own and not followed. In JSON they have the `edge` `used_by`, and `summary.uses_without_call` is their number.
+- **`Class.property`** lists the lines that use a property, a getter or a setter: first those where Codemap knows the class of the object, then those where only the name fits. The list stops after 500 uses, or `--limit` when that is more, and then the number is "at least". In JSON, `target.property_kind` says what it is, `summary.uses` counts the lines, and `summary.uses_by_name` those where only the name fits.
 - **For a class or an interface,** the answer also lists what extends or implements it, directly and through others.
 - **A type, an enum or a constant** has no callers. The answer says so and counts the lines that use it.
 - **An old index** is named in the answer, and then no list is called complete.

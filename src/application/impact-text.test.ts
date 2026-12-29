@@ -69,3 +69,32 @@ it("says 1 file, not 1 files", () => {
     "imported by 2 files ",
   ]);
 });
+
+it("says 1 use, not 1 uses", () => {
+  const text = formatImpact({
+    answer: "An answer.",
+    target: { kind: "symbol", name: "save", matched_in: ["save.ts"] },
+    direction: "up",
+    via: ["calls"],
+    depth_limit: 3,
+    matches: [],
+    summary: {
+      nodes: 0,
+      max_depth_reached: 0,
+      by_kind: {},
+      terminated_by: "not_everything_checked",
+    },
+    not_checked: {
+      same_name: [
+        { name: "one", uses: 1 },
+        { name: "two", uses: 2 },
+        { name: "many", uses: 100, more_uses: true },
+      ],
+    },
+  });
+  expect(text.match(/\S+ uses? of/g)).toEqual([
+    "1 use of",
+    "2 uses of",
+    "100+ uses of",
+  ]);
+});

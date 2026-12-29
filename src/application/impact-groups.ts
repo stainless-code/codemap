@@ -1,4 +1,4 @@
-import type { ImpactNode } from "./impact-engine";
+import type { ImpactNode, ImpactTarget } from "./impact-engine";
 
 const GROUP_OF_EDGE = {
   called_by: "certain",
@@ -42,7 +42,15 @@ const HEADINGS: Record<ImpactGroup, { direct: string; behind: string }> = {
 export const groupOf = ({ edge }: Pick<ImpactNode, "edge">): ImpactGroup =>
   GROUP_OF_EDGE[edge];
 
-export function headingOf(row: Pick<ImpactNode, "depth" | "edge">): string {
+export function headingOf(
+  row: Pick<ImpactNode, "depth" | "edge" | "by_name">,
+  { property_kind }: Pick<ImpactTarget, "property_kind">,
+): string {
+  if (property_kind !== undefined && groupOf(row) === "uses") {
+    return row.by_name
+      ? "Only the name fits, may use another one"
+      : "Uses this one";
+  }
   const { direct, behind } = HEADINGS[groupOf(row)];
   return row.depth === 1 ? direct : `${behind}, step ${row.depth}`;
 }

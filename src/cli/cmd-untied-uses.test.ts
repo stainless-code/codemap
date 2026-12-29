@@ -67,7 +67,7 @@ async function ask(params: Record<string, string>) {
 }
 
 const SIZE =
-  "Codemap can't tie any use to `size` of src/c.ts. 1 use of the name `size` is on objects codemap doesn't know. To see them, search the files for `.size`.";
+  "Codemap can't tie any use to `size` of src/c.ts. `impact` for `size` finds 1 place, first in src/use.ts.";
 
 describe("find-symbol-references", () => {
   it("says how many uses of a property it can't place, on every surface", async () => {
