@@ -8,3 +8,5 @@
 # Trial of `search`
 
 `search-trial.ts` asks real agents ten tasks with Codemap, without it and with CodeGraph. The rules and the last result: [`search-trial.md`](search-trial.md).
+
+`understand-trial.ts` asks 27 questions about how a project works, with a prototype that ranks functions, without a tool and with CodeGraph. The rules: [`understand-trial.md`](understand-trial.md).
