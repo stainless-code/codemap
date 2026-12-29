@@ -7,6 +7,7 @@ export const header = [
   { label: "Docs", path: "/", href: "/start/introduction" },
   { label: "Agents", path: "/agents" },
   { label: "Compare", path: "/compare" },
+  { label: "Roadmap", path: "/roadmap" },
   { label: "Changelog", path: "/changelog" },
 ];
 
