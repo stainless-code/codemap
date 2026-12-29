@@ -77,7 +77,7 @@ const SearchSlot = resolveSlot(layout.Search, Search);
 
 const showNavToggle = hasDrawer && (hasSidebar || navigation.tabs.length > 0);
 // These pages are in no section.
-const activeTab = ["/", "/404", "/brand"].includes(route)
+const activeTab = ["/", "/404", "/brand", "/pins"].includes(route)
   ? undefined
   : currentTabForRoute(navigation.tabs, route, navigation.root);
 const tabsNavClass = "hidden shrink-0 gap-1 lg:flex";

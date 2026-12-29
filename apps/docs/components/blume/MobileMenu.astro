@@ -31,7 +31,7 @@ const lines: Record<string, string> = {
   Compare: "with others.",
   Changelog: "by release.",
 };
-const activeTab = ["/", "/404", "/brand"].includes(currentRoute)
+const activeTab = ["/", "/404", "/brand", "/pins"].includes(currentRoute)
   ? undefined
   : currentTabForRoute(navigation.tabs, currentRoute, navigation.root);
 const groups = navigation.sidebar.flatMap((node) =>
