@@ -43,10 +43,12 @@ import type { ImportFolders } from "./import-folders";
 import { isFinishedIndex } from "./index-copy";
 import {
   hasIndexTables,
+  hasTable,
   META_COVERAGE_STATE,
   beginPartialCoverage,
   markFullCoverage,
   markPartialCoverage,
+  readMeta,
 } from "./index-coverage";
 import {
   collectFiles,
@@ -291,7 +293,8 @@ export function indexProject(
 
 function holdsRecordings(db: CodemapDatabase): boolean {
   return (
-    hasIndexTables(db) &&
+    hasTable(db, "query_baselines") &&
+    hasTable(db, "coverage") &&
     db
       .query(
         "SELECT 1 FROM query_baselines UNION ALL SELECT 1 FROM coverage LIMIT 1",
@@ -349,19 +352,10 @@ async function runCodemapIndexLocked(
 type TargetedPriorCoverage = "full" | "partial" | "none";
 
 function targetedPriorCoverage(db: CodemapDatabase): TargetedPriorCoverage {
-  const metaTable = db
-    .query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'meta'")
-    .get();
-  if (!metaTable) return "none";
-  const stored = getMeta(db, META_COVERAGE_STATE);
+  const stored = readMeta(db, META_COVERAGE_STATE);
   if (stored === "partial") return "partial";
   if (stored === "full") return "full";
-  const filesTable = db
-    .query(
-      "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'files'",
-    )
-    .get();
-  if (!filesTable) return "none";
+  if (!hasIndexTables(db)) return "none";
   const row = db.query<{ n: number }>("SELECT count(*) AS n FROM files").get();
   return (row?.n ?? 0) > 0 ? "full" : "none";
 }

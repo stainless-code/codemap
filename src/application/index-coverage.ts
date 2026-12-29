@@ -140,32 +140,17 @@ export function markFullCoverage(db: CodemapDatabase): void {
 }
 
 export function readMeta(db: CodemapDatabase, key: string): string | undefined {
-  if (!hasMetaTable(db)) return undefined;
+  if (!hasTable(db, "meta")) return undefined;
   return getMeta(db, key);
 }
 
-const INDEX_TABLES: readonly string[] = ["files", "meta", "symbols"];
+export const hasIndexTables = (db: CodemapDatabase): boolean =>
+  hasTable(db, "files");
 
-export function hasIndexTables(db: CodemapDatabase): boolean {
-  const placeholders = INDEX_TABLES.map(() => "?").join(", ");
-  return Boolean(
-    db
-      .query<{ name: string }>(
-        `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${placeholders})`,
-      )
-      .get(...INDEX_TABLES),
-  );
-}
-
-function hasMetaTable(db: CodemapDatabase): boolean {
-  return Boolean(
-    db
-      .query<{ name: string }>(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'",
-      )
-      .get(),
-  );
-}
+export const hasTable = (db: CodemapDatabase, name: string): boolean =>
+  db
+    .query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?")
+    .get(name) != null;
 
 function readMetaArray(db: CodemapDatabase, key: string): string[] {
   const raw = readMeta(db, key);
