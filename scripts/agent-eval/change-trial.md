@@ -33,7 +33,7 @@ Four agents wrote up to nine each, for excalidraw, nest, vite and Actual Budget 
 - **Kept** are the tasks where at least one of the three sessions forgot a place. At most 24, those with the largest share of forgotten places first.
 - **The trial ends here** if fewer than 10 tasks are left, or if Haiku forgot less than 10 % of all places.
 
-**2. The comparison,** with new sessions. The first round doesn't count: its tasks were chosen by its results. Same models, three arms in turn, three sessions at once.
+**2. The comparison,** with new sessions. The first round doesn't count: its tasks were chosen by its results. Same models, three arms in turn, two sessions at once.
 
 | Arm      | Set-up                                                                 |
 | -------- | ---------------------------------------------------------------------- |
@@ -43,7 +43,7 @@ Four agents wrote up to nine each, for excalidraw, nest, vite and Actual Budget 
 
 The third arm shows whether the facts help or only being asked again.
 
-All arms have Bash, Read, Grep, Glob, Edit and Write, the installed packages with their type checker and tests, and no network. No codemap to ask, no subagents. Every session starts from a clean copy, can't see the tasks, the other sessions or the home folder, and ends after 15 minutes at the latest.
+All arms have Bash, Read, Grep, Glob, Edit and Write, the installed packages with their type checker and tests, stand-ins for npm, npx, pnpm and yarn that work without a network, and no network. No codemap to ask, no subagents. Every session starts from a clean copy, can't see the tasks, the other sessions or the home folder, and ends after 15 minutes at the latest.
 
 ## Limits
 

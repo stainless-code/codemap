@@ -15,7 +15,8 @@ import { join, resolve } from "node:path";
 const USAGE = `usage: bun scripts/agent-eval/change-trial.ts <prepare|calibrate|run|judge|report> <folder>
 
 The rules are in change-trial.md. <folder>/projects has the installed projects,
-<folder>/tasks the tasks, <folder>/tool the built codemap and the prototype.
+<folder>/tasks the tasks, <folder>/tool the built codemap and the prototype,
+<folder>-bin stand-ins for npm, npx, pnpm and yarn that work without a network.
 
   prepare    copies the projects, one copy of each for every session at a time
   calibrate  every task without a tool, to find the ones that agents fail
@@ -30,8 +31,15 @@ const ROUNDS = [
   { model: "sonnet", run: 1 },
   { model: "haiku", run: 2 },
 ] as const;
-const AT_ONCE = 3;
-const FREE_MEGABYTES = 2_500;
+const AT_ONCE = 2;
+const FREE_MEGABYTES = 3_500;
+const FEW_WORKERS = {
+  VITEST_MAX_WORKERS: "2",
+  VITEST_MAX_THREADS: "2",
+  VITEST_MAX_FORKS: "2",
+  VITEST_MIN_THREADS: "1",
+  VITEST_MIN_FORKS: "1",
+};
 const TIME_LIMIT_MS = 15 * 60_000;
 const MOST_DOLLARS = { calibrate: 30, run: 60 };
 const DRAWS = 10_000;
@@ -191,20 +199,25 @@ function ask(round: Round, one: Run, slot: number): Promise<void> {
   ];
   const { USER = "", CLAUDE_CONFIG_DIR } = process.env;
   return new Promise((done) => {
-    const child = spawn("/usr/bin/claude", args, {
-      cwd,
-      env: {
-        HOME: homedir(),
-        USER,
-        PATH: "/usr/bin:/bin",
-        CI: "1",
-        DISABLE_AUTOUPDATER: "1",
-        CODEMAP_STATE_DIR: stateOf(slot, one.task.project),
-        ...(CLAUDE_CONFIG_DIR && { CLAUDE_CONFIG_DIR }),
+    const child = spawn(
+      "/usr/bin/nice",
+      ["-n", "10", "/usr/bin/claude", ...args],
+      {
+        cwd,
+        env: {
+          HOME: homedir(),
+          USER,
+          PATH: `${folder}-bin:/usr/bin:/bin`,
+          CI: "1",
+          ...FEW_WORKERS,
+          DISABLE_AUTOUPDATER: "1",
+          CODEMAP_STATE_DIR: stateOf(slot, one.task.project),
+          ...(CLAUDE_CONFIG_DIR && { CLAUDE_CONFIG_DIR }),
+        },
+        stdio: ["ignore", "pipe", "inherit"],
+        timeout: TIME_LIMIT_MS,
       },
-      stdio: ["ignore", "pipe", "inherit"],
-      timeout: TIME_LIMIT_MS,
-    });
+    );
     const chunks: Buffer[] = [];
     child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
     child.on("close", () => {
@@ -240,7 +253,7 @@ function judge(round: Round, one: Run, slot: number): Promise<Verdict> {
       ["run", join(cwd, task.test), "--reporter=json", `--outputFile=${out}`, ...(task.vitestArgs ?? [])],
       {
         cwd: base,
-        env: { ...process.env, CI: "1" },
+        env: { ...process.env, ...FEW_WORKERS, CI: "1" },
         stdio: "ignore",
         timeout: 180_000,
       },
