@@ -142,7 +142,7 @@
   "overrides": {
     "@hono/node-server": "1.19.17",
     "@mapbox/node-pre-gyp": {
-      "tar": "8.0.5"
+      "tar": "8.1.6"
     },
     "body-parser": "2.4.0",
     "cross-spawn": "^7.1.2",
