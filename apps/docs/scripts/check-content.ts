@@ -131,7 +131,7 @@ function checkNavigation(): void {
     ...sidebar.flatMap((group) => group.items),
     ...header.map((entry) => entry.path).filter((path) => path !== "/"),
   ];
-  const own = new Set(["/changelog", GENERATED_PAGE]);
+  const own = new Set(["/changelog", "/roadmap", GENERATED_PAGE]);
   const routes = new Set(pages.map((page) => page.route));
   for (const route of new Set(listed)) {
     if (!routes.has(route) && !own.has(route)) {

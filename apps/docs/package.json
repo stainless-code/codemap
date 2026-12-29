@@ -9,6 +9,7 @@
     "content": "bun scripts/check-content.ts",
     "dev": "blume dev",
     "preview": "blume preview",
+    "roadmap": "bun scripts/check-roadmap.ts",
     "validate": "bun scripts/validate.ts"
   },
   "dependencies": {
