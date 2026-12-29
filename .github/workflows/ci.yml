@@ -137,7 +137,15 @@ jobs:
           echo "TMPDIR=$RUNNER_TEMP/test-tmp" >> "$GITHUB_ENV"
 
       - name: Run half of the unit tests
-        run: bun run test --shard=${{ matrix.shard }}/2
+        run: bun run test --shard=${{ matrix.shard }}/2 --coverage --coverage-reporter=lcov --coverage-dir="$RUNNER_TEMP/coverage"
+
+      - name: Keep what these tests covered
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ matrix.shard }}
+          path: ${{ runner.temp }}/coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Fail if the tests left temporary files behind
         if: ${{ !cancelled() }}
@@ -201,6 +209,20 @@ jobs:
       - name: Fail unless all tests passed
         if: needs['unit-tests'].result != 'success' || needs['script-tests'].result != 'success'
         run: exit 1
+
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download what both halves covered
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          path: coverage
+
+      - name: Fail if the tests cover less than the limit
+        run: node scripts/check-coverage.mjs 85 coverage/*/lcov.info
 
   build:
     name: 🧰 Build
