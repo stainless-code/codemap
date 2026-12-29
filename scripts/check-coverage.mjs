@@ -62,5 +62,6 @@ if (argv[1] && import.meta.url === pathToFileURL(argv[1]).href) {
       `Not measured, so counted as not covered (${missing.length} files): ${missing.sort().join(", ")}`,
     );
   }
-  if (covered === 0 || percent < Number(limit)) exit(1);
+  const isEnough = covered > 0 && percent >= Number(limit);
+  if (!isEnough) exit(1);
 }

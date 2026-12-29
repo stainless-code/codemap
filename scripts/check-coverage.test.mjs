@@ -40,7 +40,7 @@ test("counts a file that no test loads as not covered", () => {
   ).toEqual({ lines: 4, covered: 1, missing: ["src/b.ts"] });
 });
 
-test("fails below the limit and without any report", () => {
+test("fails below the limit, without any report and with a limit that is no number", () => {
   const root = mkdtempSync(join(tmpdir(), "check-coverage-"));
   try {
     mkdirSync(join(root, "src"));
@@ -59,6 +59,7 @@ test("fails below the limit and without any report", () => {
     ]);
     expect(check(51, HALF)[0]).toBe(1);
     expect(check(0, "")[0]).toBe(1);
+    expect(check("80 %", HALF)[0]).toBe(1);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
