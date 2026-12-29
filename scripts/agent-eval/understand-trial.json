@@ -1,0 +1,722 @@
+{
+  "repositories": {
+    "excalidraw": {
+      "url": "https://github.com/excalidraw/excalidraw",
+      "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c"
+    },
+    "vite": {
+      "url": "https://github.com/vitejs/vite",
+      "commit": "744c1c3c6a98234674b51a081467c4c17e16337f"
+    },
+    "medplum": {
+      "url": "https://github.com/medplum/medplum",
+      "commit": "96792af53aeab3c7a85eaac3d3eab5b2eb89e22d"
+    }
+  },
+  "tasks": [
+    {
+      "id": "excalidraw-newcomer",
+      "repository": "excalidraw",
+      "question": "Ten people are drawing together in a live session when an eleventh opens the link. The newcomer gets the current drawing from one of the ten, not ten copies. How do the ten settle who hands it over without a server choosing one, and what happens if the person who should do it has just left?",
+      "fields": {
+        "decides": "the function that works out, on each participant's own side, whether to hand over the drawing right away or how long to wait first",
+        "stands_down": "the function that makes a waiting participant give up its turn once it hears that somebody else has taken care of the newcomer",
+        "hands_over": "the function that, on the participant whose turn it is, first tells the others and then sends the drawing to the newcomer alone"
+      },
+      "answer": {
+        "decides": ["excalidraw-app/collab/joinAnswers.ts#JoinAnswers.joined"],
+        "stands_down": [
+          "excalidraw-app/collab/joinAnswers.ts#JoinAnswers.answered"
+        ],
+        "hands_over": ["excalidraw-app/collab/Portal.tsx#Portal.answerJoin"]
+      },
+      "proof": {
+        "decides": "excalidraw-app/collab/joinAnswers.ts:72-106: counts the members that were in the room before this one and either sends at once (none) or sets a timer of count * step, capped. Portal.open only passes the news of the join on; listed() only keeps the member list; the local `answer` closure only runs the outcome.",
+        "stands_down": "excalidraw-app/collab/joinAnswers.ts:112-116: clears the timer of that newcomer and remembers it was served. reset() also clears timers but for this member's own (re)join, and handleMessage in Collab.tsx only routes the message here.",
+        "hands_over": "excalidraw-app/collab/Portal.tsx:473-497: awaits broadcastJoinAnswered, then calls broadcastScene with the newcomer's socket as recipient. broadcastScene is the general sender for every update and broadcastJoinAnswered only sends the notice."
+      }
+    },
+    {
+      "id": "excalidraw-two-tabs",
+      "repository": "excalidraw",
+      "question": "I have my drawing open in two browser tabs, without any live session. I change something in one and switch to the other: it shows the change. How does the second tab know that its copy is out of date, and why doesn't a tab sitting in the background write its old copy over the fresh one?",
+      "fields": {
+        "compares": "the function that tells a tab whether what is stored in the browser is more recent than what this tab itself last knew of",
+        "marks": "the function that leaves the mark of a save behind, both for the other tabs and for the tab that saved",
+        "blocks": "the function that says whether a tab must keep from saving at this moment"
+      },
+      "answer": {
+        "compares": [
+          "excalidraw-app/data/tabSync.ts#isBrowserStorageStateNewer"
+        ],
+        "marks": ["excalidraw-app/data/tabSync.ts#updateBrowserStateVersion"],
+        "blocks": ["excalidraw-app/data/LocalData.ts#LocalData.isSavePaused"]
+      },
+      "proof": {
+        "compares": "excalidraw-app/data/tabSync.ts:12-15: compares the timestamp in localStorage with this tab's in-memory one. The debounced syncData in App.tsx:597 only asks it and then loads; it makes no comparison itself.",
+        "marks": "excalidraw-app/data/tabSync.ts:17-25: writes the time to localStorage and to the in-memory copy. saveDataStateToLocalStorage (LocalData.ts:75) writes the drawing and calls this for the mark; resetBrowserStateVersions sets both to -1 on leaving a session, not on a save.",
+        "blocks": "excalidraw-app/data/LocalData.ts:170-172: returns document.hidden || locker.isLocked(). LocalData.save and onChange in App.tsx only ask it; pauseSave/resumeSave only set the lock for live sessions and know nothing of background tabs."
+      }
+    },
+    {
+      "id": "excalidraw-note-letters",
+      "repository": "excalidraw",
+      "question": "While I type a long text on a sticky note, the letters get smaller and smaller, and only when they are as small as they may be does the paper itself get taller. When I delete text, the letters grow back, but never past the size I once chose. Where is each of these steps decided?",
+      "fields": {
+        "letter_size": "the function that searches for the largest letter size at which the text still has room",
+        "paper_height": "the function that works out that the paper has to be taller than the user made it",
+        "chosen_size": "the function that makes a size picked by hand on a note's text the upper limit instead of the size actually shown",
+        "typing": "the function that, with each change made in the open text editor, puts the new text and the new measures of letters and paper into the drawing"
+      },
+      "answer": {
+        "letter_size": ["packages/element/src/stickyNote.ts#fitStickyNoteFont"],
+        "paper_height": [
+          "packages/element/src/stickyNote.ts#getStickyNoteLayout"
+        ],
+        "chosen_size": [
+          "packages/element/src/stickyNote.ts#getBaseFontSizeUpdate"
+        ],
+        "typing": ["packages/excalidraw/components/App.text.ts#updateElement"]
+      },
+      "proof": {
+        "letter_size": "packages/element/src/stickyNote.ts:595-669: a binary search over the sizes between the chosen one and the smallest. Its caller getStickyNoteLayout supplies the limits and a closure that measures one given size, but does not choose.",
+        "paper_height": "packages/element/src/stickyNote.ts:677 (height at 742-744): height = max(baseHeight, fitted text height + inset). updateStickyNoteLayout and relayoutStickyNotes only apply the result; getStickyNoteMinSize is the lower limit for creating and resizing; redrawTextBoundingBox grows other shapes and returns early for notes.",
+        "chosen_size": "packages/element/src/stickyNote.ts:417-425: returns { baseFontSize } for text on a note and { fontSize } for any other text. normalizeStickyNoteFontSize only clamps the number, getBaseFontSize only reads it, and the actions in actionProperties.tsx:322 only call it.",
+        "typing": "packages/excalidraw/components/App.text.ts:230: the named function inside AppText.handleTextWysiwyg; it calls getStickyNoteLayout with the new text and replaces both elements in the scene. updateStickyNoteLayout does the same for resizes and style changes, but is not called while typing."
+      }
+    },
+    {
+      "id": "excalidraw-undo-jump",
+      "repository": "excalidraw",
+      "question": "In a shared drawing I undo once, and two or more of my steps are gone from the undo list at once: somebody else had already removed the shape that my last step was about. How does undo notice that a step would change nothing I can see, and what keeps the changes that undo itself makes from ending up in the undo list as new steps of mine?",
+      "fields": {
+        "goes_on": "the function that keeps taking further steps off the list until one has had an effect on the screen",
+        "judges": "the function that compares one shape as it was with what it has become and says whether a person could see any difference",
+        "keeps_out": "the function that turns away changes which come from undo itself, so that they don't become new steps"
+      },
+      "answer": {
+        "goes_on": ["packages/history/src/history.ts#History.perform"],
+        "judges": [
+          "packages/history/src/delta.ts#ElementsDelta.checkForVisibleDifference"
+        ],
+        "keeps_out": ["packages/history/src/history.ts#History.record"]
+      },
+      "proof": {
+        "goes_on": "packages/history/src/history.ts:170-248: the while loop that applies an entry, breaks on containsVisibleChange and otherwise pops the next. undo and redo only call it with the two stacks swapped; History.pop takes one entry.",
+        "judges": "packages/history/src/delta.ts:1388-1454: reduces both sides to what paints (deleted = nothing) and compares property by property. ElementsDelta.applyTo runs it over all shapes involved and returns the total; HistoryDelta.applyTo combines that with the app state.",
+        "keeps_out": "packages/history/src/history.ts:118-121: returns early when the delta is an instance of HistoryDelta. The store (store.ts emitDurableIncrement) emits undo's changes like any other, and App.tsx:3886 passes all of them on, so only this function holds them back."
+      }
+    },
+    {
+      "id": "excalidraw-next-boxes",
+      "repository": "excalidraw",
+      "question": "With a box selected I hold Ctrl (Cmd) and press an arrow key several times: a row of new boxes with arrows appears as a preview, and it avoids boxes that already belong to the same diagram, but may land on top of an unrelated shape. Only when I let go of Ctrl do the boxes become real. What decides where the previewed boxes go, what counts as being in the way, and what ends the preview?",
+      "fields": {
+        "places": "the function that works out the positions of all boxes of the preview together, in one row or column next to the starting box",
+        "in_the_way": "the function that gathers the existing boxes that the preview has to avoid",
+        "ends": "the function that recognises that the key was let go, clears the preview and gives back the boxes to be kept",
+        "keeps": "the function that then has the previewed boxes put into the drawing and the first of them selected"
+      },
+      "answer": {
+        "places": ["packages/element/src/flowchart.ts#placeCluster"],
+        "in_the_way": [
+          "packages/element/src/flowchart.ts#getConnectedFlowchartNodes"
+        ],
+        "ends": [
+          "packages/excalidraw/components/App.flowchart.ts#AppFlowchart.resolveKeyboardEventToOperation"
+        ],
+        "keeps": [
+          "packages/excalidraw/components/App.flowchart.ts#AppFlowchart.handleKeyEvent"
+        ]
+      },
+      "proof": {
+        "places": "packages/element/src/flowchart.ts:151-231: computes the band next to the parent, the occupied stretches and from them the list of positions. findNearestFreeSlot solves only the one-dimensional search for a free stretch, and addNewNodes builds boxes and arrows from the positions.",
+        "in_the_way": "packages/element/src/flowchart.ts:98-140: walks the arrow links from the selected box and returns every box reached. This is why unrelated shapes are ignored; placeCluster only filters what it is given, and isNodeInFlowchart only answers whether one box has an arrow.",
+        "ends": "packages/excalidraw/components/App.flowchart.ts:98 (key release part at the end): when Ctrl/Cmd is no longer held and a preview exists it reads pendingNodes, clears the creator and returns 'committed'. handleKeyEvent acts on that result; FlowChartCreator.clear only resets the fields.",
+        "keeps": "packages/excalidraw/components/App.flowchart.ts:54 (case 'committed'): calls app.insertNewElements with the nodes, selectAndReveal for the first and captureUpdate. selectAndReveal only selects; insertNewElements is the general insertion for any new shapes."
+      }
+    },
+    {
+      "id": "excalidraw-shape-collections",
+      "repository": "excalidraw",
+      "question": "When I go to the public library site from the editor and pick a collection of shapes there, it's added without a question. When a friend sends me a link that adds the same collection, I'm asked first. How does the editor tell the two apart, and why don't I get the shapes twice if I add the same collection again?",
+      "fields": {
+        "departure": "the function that gives the trip to the library site something along by which the editor recognises its own request later",
+        "tells_apart": "the function that decides on return whether the user has to be asked",
+        "asks": "the function that puts the question to the user and drops the whole thing on a no",
+        "already_there": "the function that looks at one incoming item and says whether the collection already has it"
+      },
+      "answer": {
+        "departure": [
+          "packages/excalidraw/components/LibraryMenuBrowseButton.tsx#LibraryMenuBrowseButton"
+        ],
+        "tells_apart": [
+          "packages/excalidraw/data/library.ts#importLibraryFromURL"
+        ],
+        "asks": ["packages/excalidraw/data/library.ts#Library.updateLibrary"],
+        "already_there": ["packages/excalidraw/data/library.ts#isUniqueItem"]
+      },
+      "proof": {
+        "departure": "packages/excalidraw/components/LibraryMenuBrowseButton.tsx:7-24: builds the link with token=${id}, the id of this editor instance. LibraryMenu and LibraryMenuControlButtons only pass the id through.",
+        "tells_apart": "packages/excalidraw/data/library.ts:718, decision at 741: shouldPrompt = idToken !== excalidrawAPI.id. It is the named function inside useHandleLibrary; parseLibraryTokensFromUrl only reads the values from the address, validateLibraryUrl only checks the site the file comes from.",
+        "asks": "packages/excalidraw/data/library.ts:287, window.confirm at 323: shows the question if `prompt` is set and rejects with AbortError on a no. setLibrary only swallows that error and does the queueing.",
+        "already_there": "packages/excalidraw/data/library.ts:122-141: compares the shapes of the item by id and versionNonce, in order. mergeLibraryItems only loops over the items and asks it; persistLibraryUpdate merges by item id when saving, later and for another purpose."
+      }
+    },
+    {
+      "id": "excalidraw-drop-in-frame",
+      "repository": "excalidraw",
+      "question": "I drag a shape and drop it with the pointer clearly inside a frame. Usually it becomes part of the frame, but when some other shape that lies over the frame is under the pointer, it sometimes doesn't. And when it does become part of it, its place among the layers changes as well. Where is each of these decided?",
+      "fields": {
+        "which_frame": "the function that decides, from the pointer's position and what lies there, which frame is meant, or that none is",
+        "on_drop": "the function that runs when the dragged shapes are let go and brings their membership in frames up to date, both joining and leaving",
+        "layer": "the function that works out at which place in the layer order the arrivals are inserted"
+      },
+      "answer": {
+        "which_frame": [
+          "packages/excalidraw/components/App.tsx#App.getTopLayerFrameAtSceneCoords"
+        ],
+        "on_drop": [
+          "packages/excalidraw/components/App.selectionTool.ts#AppSelectionTool.handleSelectionDragOnPointerUp"
+        ],
+        "layer": [
+          "packages/element/src/frame.ts#getFrameChildrenInsertionIndex"
+        ]
+      },
+      "proof": {
+        "which_frame": "packages/excalidraw/components/App.tsx:6816-6892: takes the frames under the pointer, looks up the topmost other shape there and returns null if that shape lies above the frame and belongs to none. isCursorInFrame tests the bare area only; getTargetFrame in frame.ts reads the frame that was already found; updateFrameToHighlight only stores it.",
+        "on_drop": "packages/excalidraw/components/App.selectionTool.ts:1155-1244: finds the frame, calls addElementsToFrame or drops the group membership, then updateFrameMembershipOfSelectedElements, and replaces the scene. addElementsToFrame handles joining only and updateFrameMembershipOfSelectedElements leaving only; the pointer-up handler in App.tsx just calls this one.",
+        "layer": "packages/element/src/frame.ts:555-572: walks from the top and returns the place just below the frame or just above its highest child. addElementsToFrame does the insertion with this value; syncMovedIndices only gives the moved shapes new order keys."
+      }
+    },
+    {
+      "id": "excalidraw-svg-letters",
+      "repository": "excalidraw",
+      "question": "A drawing exported as SVG shows the hand-drawn lettering even on a computer that doesn't have the font, and still the file is small. How does the export find out what it needs of each font, how does it avoid fetching font files that are of no use for this drawing, and what happens when the work done in the background for it breaks down?",
+      "fields": {
+        "needs": "the function that goes through the drawing and notes, for each font, which letters are used",
+        "leaves_out": "the function that decides, for a single font file, that it has nothing for these letters and needn't be fetched",
+        "falls_back": "the function that carries on in the foreground when the background work fails, and gives up on the background for later files too"
+      },
+      "answer": {
+        "needs": ["packages/excalidraw/fonts/Fonts.ts#Fonts.getCharsPerFamily"],
+        "leaves_out": [
+          "packages/excalidraw/fonts/ExcalidrawFontFace.ts#ExcalidrawFontFace.toCSS"
+        ],
+        "falls_back": [
+          "packages/excalidraw/subset/subset-main.ts#subsetWoff2GlyphsByCodepoints"
+        ]
+      },
+      "proof": {
+        "needs": "packages/excalidraw/fonts/Fonts.ts:1042-1063: collects each character of originalText in a set per fontFamily. getUniqueFamilies only collects the fonts and getCharacters only joins a finished set; generateFontFaceDeclarations calls them all.",
+        "leaves_out": "packages/excalidraw/fonts/ExcalidrawFontFace.ts:87-91: returns undefined before getContent is called if the letters are outside the file's range. getUnicodeRangeRegex only builds the pattern, and fontFacesStylesGenerator only skips the empty result afterwards.",
+        "falls_back": "packages/excalidraw/subset/subset-main.ts:21, catch block from 49: sets shouldUseWorkers = false and runs subsetToBase64 directly. WorkerPool in workers.ts only reports the failure; subsetToBase64's own catch deals with the cutting itself failing (keeps the whole font); getContent's loop deals with failed downloads."
+      }
+    },
+    {
+      "id": "excalidraw-video-click",
+      "repository": "excalidraw",
+      "question": "I paste the address of a film from a well-known video site and get a player on the canvas. Dragging it moves it, and clicking near its edge only selects it, but a click in the inner part starts the film, at the second given in the address. For addresses of unknown sites there is no player at all. Where are these things decided?",
+      "fields": {
+        "starts": "the function that, on a click, tells the player to begin",
+        "inner_part": "the function that says whether a point lies in the part of the player that reacts to clicks",
+        "second": "the function that works out from the address at which second the film starts",
+        "unknown_site": "the function that decides whether a site may be shown as a player, with the host application's own rules taken into account"
+      },
+      "answer": {
+        "starts": [
+          "packages/excalidraw/components/App.tsx#App.handleIframeLikeCenterClick"
+        ],
+        "inner_part": [
+          "packages/excalidraw/components/App.tsx#App.isIframeLikeElementCenter"
+        ],
+        "second": [
+          "packages/element/src/embeddable.ts#parseYouTubeLikeTimestamp"
+        ],
+        "unknown_site": [
+          "packages/element/src/embeddable.ts#embeddableURLValidator"
+        ]
+      },
+      "proof": {
+        "starts": "packages/excalidraw/components/App.tsx:1496-1662: checks button, tool, distance and duration of the click, then posts playVideo to the player. handleIframeLikeElementHover only sets the pointer and the hint; handleInteractiveContentPointerUp only calls this one.",
+        "inner_part": "packages/excalidraw/components/App.tsx:1679-1699: true for the middle third in both directions, without modifier keys. isIframeLikeInteractive is about whether an embed can be used at all, not about a point.",
+        "second": "packages/element/src/embeddable.ts:65-92: reads t/start and turns forms like 1m30s into seconds. getEmbedLink only puts the number into the player's address.",
+        "unknown_site": "packages/element/src/embeddable.ts:536-569: applies the validateEmbeddable rule of the host, then the built-in list. matchHostname only compares one address with a list; App.updateEmbeddables only stores the outcome; getEmbedLink accepts any address."
+      }
+    },
+    {
+      "id": "vite-comeback",
+      "repository": "vite",
+      "question": "I stop the dev server and start it again a minute later. The page that was still open finds out by itself and loads anew. But as long as its tab is in the background, it stops trying after the first attempt. And the freshly started server answers these attempts, although they come without the secret that a page normally has to show. How does this work on both sides?",
+      "fields": {
+        "paces": "the function in the browser code that decides, round after round, whether to try the server again now or to sit it out until somebody looks at the page",
+        "admits": "the function on the server that rules that such an attempt may in, even without the secret",
+        "hangs_up": "the function on the server that takes such an attempt and ends it at once, so that it is never treated as a connected page"
+      },
+      "answer": {
+        "paces": [
+          "packages/vite/src/client/client.ts#waitForSuccessfulPingInternal"
+        ],
+        "admits": ["packages/vite/src/node/server/ws.ts#shouldHandle"],
+        "hangs_up": ["packages/vite/src/node/server/ws.ts#handleUpgrade"]
+      },
+      "proof": {
+        "paces": "packages/vite/src/client/client.ts:497 defines it; line 548: the loop; line 549: tries only while the page is visible; line 555: otherwise waits. The neighbour waitForSuccessfulPing only chooses between a shared worker and the main thread, and the inner ping does one single attempt.",
+        "admits": "packages/vite/src/node/server/ws.ts:169 defines it; line 174: lets the attempt in before any other check; line 191: the secret is asked for only further down. hasValidToken only compares the secret and is never reached for such an attempt; the ws package calls the function assigned to wss.shouldHandle in its own handleUpgrade.",
+        "hangs_up": "packages/vite/src/node/server/ws.ts:200 defines it; line 210: the special case; line 211: closes at once and returns; line 214: skipped, so the page never counts as connected. The upgrade listeners before it only pass on whether it is such an attempt; the one in the separate-port case may destroy a request, but then it was not accepted."
+      }
+    },
+    {
+      "id": "vite-settled",
+      "repository": "vite",
+      "question": "On the very first start of a project, the browser has to wait for third-party libraries until the dev server believes that it has seen everything the page loads up front. How does the server find out that nothing more is coming, and what does it do with the libraries then?",
+      "fields": {
+        "enrols": "the function that signs up a requested file as work in progress, and leaves out files that are themselves libraries bundled in advance",
+        "declares": "the function that runs after a short quiet period, looks once more whether work is open, and only then declares the end",
+        "reacts": "the function that runs once the end is declared, compares the libraries met on the way with those found in advance, and either uses the finished bundle or drops it and orders a new one"
+      },
+      "answer": {
+        "enrols": [
+          "packages/vite/src/node/server/transformRequest.ts#doTransform"
+        ],
+        "declares": [
+          "packages/vite/src/node/server/environment.ts#callOnCrawlEndWhenIdle"
+        ],
+        "reacts": ["packages/vite/src/node/optimizer/optimizer.ts#onCrawlEnd"]
+      },
+      "proof": {
+        "enrols": "packages/vite/src/node/server/transformRequest.ts:145 defines it; line 189: leaves out the bundled libraries; line 190: signs up the rest. registerRequestProcessing in environment.ts only keeps the list and knows nothing about libraries; loadAndTransform does the work but does not sign up.",
+        "declares": "packages/vite/src/node/server/environment.ts:496 defines it; line 497: the second look; line 498: declares the end. checkIfCrawlEndAfterTimeout only starts the 50 ms timer and declares nothing; cancel also resolves, but on shutdown and without looking.",
+        "reacts": "packages/vite/src/node/optimizer/optimizer.ts:643 defines it; line 690: compares both lists; line 696: drops the bundle; line 716: or uses it, by calling runOptimizer(result) just below. runOptimizer compares old and new bundles by hash to decide on a page reload; it does not compare what was met with what was found in advance."
+      }
+    },
+    {
+      "id": "vite-lost-styles",
+      "repository": "vite",
+      "question": "I delete the line that imports a stylesheet from a component, with the page open. The look disappears without the page being loaded anew. When I put the line back, the styles return, although the browser had already loaded that very stylesheet before. Who finds out that the stylesheet has no user left, and what happens until it is off the page?",
+      "fields": {
+        "notices": "the function that, after the edited file was processed again, works out which things it used before have no user left",
+        "announces": "the function that tells the browser about them and also marks them so that they are loaded afresh if the line comes back",
+        "takes_out": "the function that finally takes the styles out of the document"
+      },
+      "answer": {
+        "notices": [
+          "packages/vite/src/node/server/moduleGraph.ts#EnvironmentModuleGraph.updateModuleInfo"
+        ],
+        "announces": [
+          "packages/vite/src/node/server/hmr.ts#handlePrunedModules"
+        ],
+        "takes_out": ["packages/vite/src/client/client.ts#removeStyle"]
+      },
+      "proof": {
+        "notices": "packages/vite/src/node/server/moduleGraph.ts:272 defines it; line 317: takes the edited file off the list of users; line 318: no user left; line 352: hands the set back. onFileDelete also takes users away, but only for deleted files, and it reports nothing; the import analysis transform only passes the result on.",
+        "announces": "packages/vite/src/node/server/hmr.ts:976 defines it; line 985: the mark that gives a later import a new address; line 990: the message to the browser. Nothing else in the server sends a message of this type; updateModules sends updates and reloads only.",
+        "takes_out": "packages/vite/src/client/client.ts:617 defines it; line 624: removes a linked sheet; line 629: removes the style element. HMRClient.prunePaths only runs the callbacks; the stylesheet's own callback, written in plugins/css.ts, calls this function. updateStyle only adds or changes."
+      }
+    },
+    {
+      "id": "vite-light-touch",
+      "repository": "vite",
+      "question": "I change a small helper that is used deep down in my app. The server works through the helper from scratch, but the files above it, which had been processed before, are served almost as they were, only with a fresh address for what changed. Where is it settled how thoroughly each file has to be done again, and where does the light treatment happen?",
+      "fields": {
+        "grades": "the function that walks from the changed file up to its users and settles for each one whether it must be processed from scratch or gets the light treatment",
+        "touches_up": "the function that gives the light treatment: it takes the earlier result and exchanges only the addresses in it",
+        "finds_spot": "the function that climbs the same way up, but in search of the places where the change can be swapped in on the running page"
+      },
+      "answer": {
+        "grades": [
+          "packages/vite/src/node/server/moduleGraph.ts#EnvironmentModuleGraph.invalidateModule"
+        ],
+        "touches_up": [
+          "packages/vite/src/node/server/transformRequest.ts#handleModuleSoftInvalidation"
+        ],
+        "finds_spot": ["packages/vite/src/node/server/hmr.ts#propagateUpdate"]
+      },
+      "proof": {
+        "grades": "packages/vite/src/node/server/moduleGraph.ts:186 defines it; line 201: keeps the earlier result for the light treatment; line 240: settles it for each user; line 243: goes on upwards. ModuleGraph.invalidateModule in mixedModuleGraph.ts only delegates to this one, and DevEnvironment.invalidateModule handles a request from the browser.",
+        "touches_up": "packages/vite/src/node/server/transformRequest.ts:447 defines it; line 452: starts from the earlier result; line 500: the fresh address; line 504: exchanges it in the code. getCachedTransformResult only calls it; getImportModule in importAnalysis.ts adds the same mark, but as part of processing from scratch.",
+        "finds_spot": "packages/vite/src/node/server/hmr.ts:809 defines it; line 832: a file that takes the change itself; line 865: a user that takes it; line 890: climbs on. updateModules only starts the climb and sends the outcome; isNodeWithinCircularImports climbs too, but looks for import loops."
+      }
+    },
+    {
+      "id": "vite-forbidden-file",
+      "repository": "vite",
+      "question": "The dev server refuses to hand out some files that do exist on my disk, while an address with nothing behind it just ends as 'not found'. If my own code imports a picture from outside the project, I get it. A private key, however, I never get, not even when my code imports it. And for most scripts nobody checks at all before they are processed. How are these cases told apart?",
+      "fields": {
+        "tells_apart": "the function that tells a file that has to be refused from an address where there is no file",
+        "ranks": "the function that holds the rules in their order, so that a ban beats the fact that my own code imports the file",
+        "concerns": "the function that sees from the form of a request, for example as plain text, whether the rules have to be asked before a file is processed"
+      },
+      "answer": {
+        "tells_apart": [
+          "packages/vite/src/node/server/middlewares/static.ts#checkLoadingAccess"
+        ],
+        "ranks": [
+          "packages/vite/src/node/server/middlewares/static.ts#isFileLoadingAllowed"
+        ],
+        "concerns": [
+          "packages/vite/src/node/server/middlewares/transform.ts#isServerAccessDeniedForTransform"
+        ]
+      },
+      "proof": {
+        "tells_apart": "packages/vite/src/node/server/middlewares/static.ts:360 defines it; line 367: asks whether the file is there; line 368: refuse; line 372: let others answer. shouldServe in sirvOptions only reacts to the three outcomes, and respondWithAccessDenied only writes the refusal.",
+        "ranks": "packages/vite/src/node/server/middlewares/static.ts:322 defines it; line 351: the ban comes first; line 353: then files imported by the project's code; line 355: then the allowed folders. isFileServingAllowed is a deprecated wrapper, and checkLoadingAccess knows no single rule.",
+        "concerns": "packages/vite/src/node/server/middlewares/transform.ts:69 defines it; line 79: form of the request; line 91: any other form goes through unchecked. loadAndTransform calls it and throws the error, but does not look at the form of the request itself."
+      }
+    },
+    {
+      "id": "vite-broken-config",
+      "repository": "vite",
+      "question": "While the dev server runs I save its config with a mistake in it. It complains, but my page keeps working. I correct the mistake, and the server starts over, on the same address as before, even though that is not the one in my config, because that one had been taken at the first start. Which code is behind the three steps?",
+      "fields": {
+        "spots": "the function that recognizes that the changed file belongs to the set-up of the server and not to the app, and therefore starts over instead of updating the page",
+        "keeps_old": "the function that sets up the new server first, and leaves the old one running if that fails",
+        "same_address": "the function that chooses between the port from the config and the one that was really in use"
+      },
+      "answer": {
+        "spots": ["packages/vite/src/node/server/hmr.ts#handleHMRUpdate"],
+        "keeps_old": ["packages/vite/src/node/server/index.ts#restartServer"],
+        "same_address": ["packages/vite/src/node/server/index.ts#startServer"]
+      },
+      "proof": {
+        "spots": "packages/vite/src/node/server/hmr.ts:411 defines it; line 426: compares with the config; line 434: the decision; line 446: starts over and returns. onHMRUpdate and onFileChange in server/index.ts pass every file on; reloadOnTsconfigChange only knows the TypeScript config.",
+        "keeps_old": "packages/vite/src/node/server/index.ts:1464 defines it; line 1486: new server first; line 1496: reports the failure and returns; line 1505: the old one is closed only after success. The restart method around it only merges several requests into a loop, and restartServerWithUrls only prints addresses afterwards; _createServer throws and knows nothing of an old server.",
+        "same_address": "packages/vite/src/node/server/index.ts:1210 defines it; line 1226: is the config's port unchanged; line 1227: then take the port really used. restartServer only copies both values to the new server; httpServerStart in http.ts only looks for a free port from the given one on."
+      }
+    },
+    {
+      "id": "vite-style-order",
+      "repository": "vite",
+      "question": "In the built site, the styles of a shared part have to come before the styles of the part that uses it, so that the latter can override them. This order is worked out once for what the page loads up front and separately for parts that load on demand. Where? And if the stylesheet of such an on-demand part could not be loaded because the network was gone, why does a second click not simply bring back the old failure?",
+      "fields": {
+        "up_front": "the function that works out the order of the stylesheets for what the page itself loads up front",
+        "on_demand": "the function that works out the order for a part that is loaded on demand",
+        "second_try": "the function that lets several requests share one running load of the same address, and forgets the load if it failed"
+      },
+      "answer": {
+        "up_front": [
+          "packages/vite/src/node/plugins/html.ts#getCssFilesForChunk"
+        ],
+        "on_demand": [
+          "packages/vite/src/node/plugins/importAnalysisBuild.ts#visit",
+          "packages/vite/src/node/plugins/importAnalysisBuild.ts#collectPreloadDependencies"
+        ],
+        "second_try": [
+          "packages/vite/src/node/plugins/importAnalysisBuild.ts#preloadOnce"
+        ]
+      },
+      "proof": {
+        "up_front": "packages/vite/src/node/plugins/html.ts:380 defines it; line 403: first what the chunk uses; line 427: then its own styles. The bundle step of buildHtmlPlugin only turns the list into link tags.",
+        "on_demand": "packages/vite/src/node/plugins/importAnalysisBuild.ts:65 defines it; line 76: the named inner function that does the walk; line 86: first what the chunk uses; line 89: then its own styles. The innermost named function is visit, and collectPreloadDependencies is the function around it, so both spellings are accepted. collectStaticImports only collects scripts that are loaded already and knows no styles.",
+        "second_try": "packages/vite/src/node/plugins/importAnalysisBuild.ts:189 defines it; line 194: shares the load; line 207: forgets a failed one. preload, which runs in the browser too, builds the link element and replaces the failed one, but whether it gets that far on the second click is settled here; handlePreloadError only reports."
+      }
+    },
+    {
+      "id": "vite-small-picture",
+      "repository": "vite",
+      "question": "After a build, small pictures have become text inside my code, while bigger ones are files of their own. But the tab icon that my page links to, which lies among my sources like the pictures, stays a file however small it is, and when I build a library, even a huge picture ends up inside the code. Where is each of the three settled?",
+      "fields": {
+        "ordinary": "the function that settles it for an ordinary picture by its size",
+        "tab_icon": "the function that makes sure that the tab icon stays a file",
+        "library": "the function that settles it for a library before the size is even looked at"
+      },
+      "answer": {
+        "ordinary": [
+          "packages/vite/src/node/plugins/asset.ts#shouldInlineByDefault"
+        ],
+        "tab_icon": [
+          "packages/vite/src/node/plugins/html.ts#getLinkShouldInline"
+        ],
+        "library": [
+          "packages/vite/src/node/plugins/asset.ts#getAssetInlineOverride"
+        ]
+      },
+      "proof": {
+        "ordinary": "packages/vite/src/node/plugins/asset.ts:878 defines it; line 888: reads the limit; line 896: compares the size. resolveBuiltAsset only calls it and stores the outcome; assetToDataURL only does the conversion.",
+        "tab_icon": "packages/vite/src/node/plugins/html.ts:186 defines it; line 193: the kinds of link that stay files, the icon among them; line 194: a firm no, or no opinion. processAssetUrl and urlToBuiltUrl only pass this no on; getAssetInlineOverride has no opinion on an icon.",
+        "library": "packages/vite/src/node/plugins/asset.ts:867 defines it; line 873: a library build; line 874: always into the code. resolveBuiltAsset calls it first and asks for the size only if it returns undefined; the look at the library build in assetToDataURL only prints a warning."
+      }
+    },
+    {
+      "id": "vite-server-lines",
+      "repository": "vite",
+      "question": "When my code runs on the server during development through Vite's own runner and throws, the error names the lines of my source file and not those of the code that really ran. Assume that Vite does this itself and does not leave it to Node. How does the knowledge about the lines get to the runner, and what happens to the changed error output when the runners are shut down again?",
+      "fields": {
+        "attaches": "the function that attaches the knowledge about the lines to the code before it goes to the runner, moved down by the lines that the runner puts in front",
+        "reads": "the function on the side of the runner that takes this knowledge off the code when it is first needed and keeps it for the next time",
+        "undoes": "the function that brings the original error output back, but only when no runner is left that needs the changed one"
+      },
+      "answer": {
+        "attaches": [
+          "packages/vite/src/node/ssr/fetchModule.ts#inlineSourceMap"
+        ],
+        "reads": [
+          "packages/vite/src/module-runner/evaluatedModules.ts#EvaluatedModules.getModuleSourceMapById"
+        ],
+        "undoes": [
+          "packages/vite/src/module-runner/sourcemap/interceptor.ts#resetInterceptor"
+        ]
+      },
+      "proof": {
+        "attaches": "packages/vite/src/node/ssr/fetchModule.ts:294 defines it; line 317: moves it down; line 322: attaches it to the code. fetchModule only calls it; ssrTransform creates the map but does not attach it to the code.",
+        "reads": "packages/vite/src/module-runner/evaluatedModules.ts:131 defines it; line 134: kept from before; line 137: takes it off the code; line 139: keeps it. extractInlineSourceMap only cuts out the text and keeps nothing; getRunnerSourceMap in interceptor.ts only asks each runner's modules in turn; retrieveSourceMap there is for files that the runner did not load.",
+        "undoes": "packages/vite/src/module-runner/sourcemap/interceptor.ts:48 defines it; line 49: signs the runner off; line 53: only when none is left; line 54: brings the original back. ModuleRunner.close only calls the reset function it was given; interceptStackTrace does the opposite and just returns a function that calls this one."
+      }
+    },
+    {
+      "id": "medplum-dead-receiver",
+      "repository": "medplum",
+      "question": "Our server is set up not to bother broken receivers forever. Another company's system is told by it each time a certain kind of record changes. Their system has been broken for days. At first the server patiently tries again, but one day it no longer tells them anything at all, although nobody on our side changed the setup. Had a single message got through in between, the server would have begun counting afresh. How does the server come to that point?",
+      "fields": {
+        "gives_up": "the function that, after one failed attempt, chooses between another attempt later and treating this message as lost for good",
+        "counts": "the function that adds a lost message to the recent ones of this receiver and finds out whether there are now too many",
+        "switches_off": "the function that changes the setup itself so that nothing is sent any more, and leaves a note of why",
+        "forgives": "the function that throws away what was remembered about lost messages once one gets through"
+      },
+      "answer": {
+        "gives_up": [
+          "packages/server/src/workers/subscription.ts#catchJobError"
+        ],
+        "counts": [
+          "packages/server/src/workers/subscription-failure-tracker.ts#recordSubscriptionFailure"
+        ],
+        "switches_off": [
+          "packages/server/src/workers/subscription.ts#autoDisableSubscription"
+        ],
+        "forgives": [
+          "packages/server/src/workers/subscription-failure-tracker.ts#clearSubscriptionFailures"
+        ]
+      },
+      "proof": {
+        "gives_up": "packages/server/src/workers/subscription.ts:1108 compares the attempts made with the allowed number; below it the error is thrown again so the queue retries, at the limit an unrecoverable error is thrown. sendRestHook only reports the failure and deliverSubscriptionJob only passes it on.",
+        "counts": "packages/server/src/workers/subscription-failure-tracker.ts:88 adds an entry to a time-sorted set, counts the entries inside each time window and returns the limit that was reached. getSubscriptionAutoDisableTriggers only loads the limits, catchJobError only acts on the result.",
+        "switches_off": "packages/server/src/workers/subscription.ts:1129 patches the status from active to off with an error text and writes an audit event in the same transaction. Nothing else in the delivery path writes the subscription.",
+        "forgives": "packages/server/src/workers/subscription-failure-tracker.ts:134 removes the stored set; it is called after every successful delivery (subscription.ts:812). No other function empties it; recordSubscriptionFailure only prunes entries that are too old."
+      }
+    },
+    {
+      "id": "medplum-unseen-field",
+      "repository": "medplum",
+      "question": "A receptionist is not allowed to see one of the fields of a patient record. They open the record, correct the phone number and send the whole record back, naturally without that field. Afterwards a doctor still sees the field with its old content. Who saved it from being wiped, on the basis of which of the receptionist's rules, and what does the receptionist get to see in the reply to the save?",
+      "fields": {
+        "keeps": "the function that brings the old content of the field into the record that is about to be stored",
+        "picks_rule": "the function that goes through a person's rules in order and returns the first one that fits this record and this action",
+        "reply": "the function that works out, for someone who may write the record but perhaps not read it, what is left in the reply to a save"
+      },
+      "answer": {
+        "keeps": [
+          "packages/server/src/fhir/repo.ts#Repository.restoreReadonlyFields"
+        ],
+        "picks_rule": [
+          "packages/core/src/access.ts#satisfiedAccessPolicies",
+          "packages/core/src/access.ts#satisfiedAccessPolicy"
+        ],
+        "reply": [
+          "packages/server/src/fhir/repo.ts#Repository.redactWriteResult"
+        ]
+      },
+      "proof": {
+        "keeps": "packages/server/src/fhir/repo.ts:3004 copies each read-only and hidden top-level field from the previous version onto the incoming record (copyElement, line 3024). updateResourceImpl only calls it; the functions that remove hidden fields work the other way round.",
+        "picks_rule": "packages/core/src/access.ts:140 uses find over the policy entries, so the first entry that matches type, action and criteria wins. satisfiedAccessPolicy (line 121) is the single-action form that restoreReadonlyFields calls and hands straight on, so it is accepted too. shallowMatchesResourcePolicy and matchesResourcePolicyFilters only judge one entry.",
+        "reply": "packages/server/src/fhir/repo.ts:3043 looks for a read or search rule for the result and otherwise also removes the fields that were just brought back. removePolicyHiddenFields only removes the fields of the rules it is given; removeHiddenFields serves reads and searches; toCallerView serves writes made by another repository."
+      }
+    },
+    {
+      "id": "medplum-half-done-group",
+      "repository": "medplum",
+      "question": "Several changes can be sent to the server as one group, where either all of them count or none. The server also keeps quick copies of records so that it need not ask the database each time. Say the first four changes of such a group went well and the fifth fails: how come nobody gets to see one of the first four from the quick copies, and why does the group itself not trip over an outdated copy while it is running?",
+      "fields": {
+        "sets_aside": "the function that looks for itself whether a group is still open and then either puts a change to a quick copy on a waiting list or carries it out at once",
+        "makes_final": "the function that makes the group final in the database and only then sets the waiting changes to the quick copies going",
+        "looks_past": "the function that makes the reading of a single record from inside an open group behave as if there were no quick copy"
+      },
+      "answer": {
+        "sets_aside": [
+          "packages/server/src/fhir/repository/repository-connection.ts#RepositoryConnection.queueResourceCacheWrite"
+        ],
+        "makes_final": [
+          "packages/server/src/fhir/repository/repository-connection.ts#RepositoryConnection.commitTransaction"
+        ],
+        "looks_past": [
+          "packages/server/src/fhir/repo.ts#Repository.getCacheEntry"
+        ]
+      },
+      "proof": {
+        "sets_aside": "packages/server/src/fhir/repository/repository-connection.ts:975 checks the kind and state of the current scope and either pushes onto cacheWrites or writes to Redis. Repository.setCacheEntry and Repository.queueCacheWrite only build and hand on the write, without looking at the scope.",
+        "makes_final": "packages/server/src/fhir/repository/repository-connection.ts:757 runs COMMIT and in the same step calls flushResourceCacheWrites with the waiting list; for an inner group it hands the list to the outer one. flushResourceCacheWrites only carries out the list, withTransaction only drives begin, commit and rollback.",
+        "looks_past": "packages/server/src/fhir/repo.ts:3304 returns undefined when the repository is in its own transaction, so readResourceImpl goes on to the database. getCacheEntries does the same for lists of references only; getResourceCacheEntry in resource-cache.ts knows nothing of transactions."
+      }
+    },
+    {
+      "id": "medplum-borrowed-file",
+      "repository": "medplum",
+      "question": "I save a record that contains a link to a PDF on somebody else's web server. A little later the record points to a copy of the file on our side, and whoever opens the record gets a link that works only for a while. If a program then sends the record back with that short-lived link in it, the stored record is still fine afterwards. How does all this work?",
+      "fields": {
+        "queues": "the function that, after a save, goes through the file links in the record and decides for which of them a copy has to be made",
+        "copies": "the function that gets the file, stores it and puts the new address into the record",
+        "hands_out": "the function that, for one stored file, tries to read it with the rights of the person asking and answers with either a short-lived link or a plain internal address",
+        "recognises": "the function that sees that an address in a record, in whichever of its forms, means one of our own files, and gets out which one"
+      },
+      "answer": {
+        "queues": ["packages/server/src/workers/download.ts#addDownloadJobs"],
+        "copies": ["packages/server/src/workers/download.ts#execDownloadJob"],
+        "hands_out": [
+          "packages/server/src/fhir/rewrite.ts#Rewriter.getAttachmentPresignedUrl"
+        ],
+        "recognises": ["packages/server/src/fhir/rewrite.ts#normalizeBinaryUrl"]
+      },
+      "proof": {
+        "queues": "packages/server/src/workers/download.ts:97 loops over the attachments and skips our own addresses, addresses the project does not want and links that did not change. isExternalUrl and isUrlAllowedByProject each answer only one part; execDispatchJob starts it for every saved record without looking at links.",
+        "copies": "packages/server/src/workers/download.ts:213 fetches the address, creates the Binary, writes the content and patches the record if the link is still in it. The storage classes only write bytes.",
+        "hands_out": "packages/server/src/fhir/rewrite.ts:219 reads the Binary through the caller's repository; on an error it returns the plain reference, otherwise the signed address. getPresignedUrl in storage/loader.ts only signs and does not check whether the person may read the file.",
+        "recognises": "packages/server/src/fhir/rewrite.ts:250 compares the address with the API address, the storage address and the plain form and returns the id. rewriteAttachmentUrl uses that id on saving to store the plain form; containsBinaryUrl only asks whether there is any such address."
+      }
+    },
+    {
+      "id": "medplum-nightly-end",
+      "repository": "medplum",
+      "question": "A program can be set up to run every night, with a last day. After that day the runs stop for good although nobody touches the setup. The same happens if the program belongs to another project that no longer shares it. If instead the project loses the permission for such runs, they only pause, and go on once it gets the permission back. And if someone points the setup at a different program but leaves the times alone, that change is still noticed. Where is each of these settled?",
+      "fields": {
+        "at_run_time": "the function that, when a run is due, finds that it must not happen and tells apart 'stop for good' and 'only leave out this one'",
+        "times": "the function that works out from such a setup the times that count for it now, or that there are none any more",
+        "on_save": "the function that decides, by comparing the setup before and after a save, whether the timetable has to be touched",
+        "still_shared": "the function that finds out whether a project may still run a program that belongs to another project"
+      },
+      "answer": {
+        "at_run_time": ["packages/server/src/workers/cron.ts#resolveCronJob"],
+        "times": ["packages/server/src/workers/cron.ts#getCronStringForCron"],
+        "on_save": ["packages/server/src/workers/cron.ts#shouldUpdateSchedule"],
+        "still_shared": ["packages/server/src/bots/utils.ts#canProjectReadBot"]
+      },
+      "proof": {
+        "at_run_time": "packages/server/src/workers/cron.ts:248 unregisters the job when the times are over, the program or the identity is gone, but only returns without a run when the project lacks the feature. execBot in the same file just does nothing if it gets no answer; unregisterCronJob only carries out the stop.",
+        "times": "packages/server/src/workers/cron.ts:216 returns nothing if the setup is inactive, past its end or has unusable times. isPastEndTime only compares the date; getCronString only chooses between the two kinds of setup; getCronStringForBot does not know a last day.",
+        "on_save": "packages/server/src/workers/cron.ts:153 compares the times that count and also the target program and the identity. addCronJobs asks it and then changes the timetable, but does not itself compare the two versions in this way.",
+        "still_shared": "packages/server/src/bots/utils.ts:281 compares the owner of the program with the project itself and with the linked projects that share programs. getAllowedProjects only lists the linked projects, and isBotEnabledForProject only looks at the project's own permission to run programs."
+      }
+    },
+    {
+      "id": "medplum-two-tabs",
+      "repository": "medplum",
+      "question": "The web app is open in two browser tabs. Both notice at the same time that their login is about to run out, and the key for extending it can be used only once. Normally the user notices nothing. But if somebody turns up with such a used key an hour later, the whole login is ended. How do the browser side and the server side arrange this between them?",
+      "fields": {
+        "browser_spares": "the function in the client library that notices that another tab has already got a new login and so does not ask the server",
+        "swaps": "the server function that replaces the key by a new one in such a way that only one of two simultaneous requests can succeed",
+        "excuses": "the server function that decides whether a key that was already used is let through this once",
+        "ends_login": "the server function that ends the whole login when a used key turns up too late"
+      },
+      "answer": {
+        "browser_spares": [
+          "packages/core/src/client.ts#MedplumClient.runRefreshWithLock",
+          "packages/core/src/client.ts#run"
+        ],
+        "swaps": [
+          "packages/server/src/oauth/token.ts#rotateLoginRefreshSecret"
+        ],
+        "excuses": [
+          "packages/server/src/oauth/token.ts#isWithinRefreshGracePeriod"
+        ],
+        "ends_login": ["packages/server/src/oauth/token.ts#handleRefreshToken"]
+      },
+      "proof": {
+        "browser_spares": "packages/core/src/client.ts:4369 waits for a lock shared by the tabs, then takes over a newer token from storage and returns if it is good enough. The check sits in the local function `run` (line 4370) inside this method, so both spellings are accepted. refresh only prevents double requests inside one tab; setupStorageListener only copies tokens over and never decides about a request.",
+        "swaps": "packages/server/src/oauth/token.ts:490 sends a patch that first tests the old secret and then replaces it, and answers with nothing when the test fails. handleRefreshToken compares the secrets beforehand too, but that alone would not stop two simultaneous requests.",
+        "excuses": "packages/server/src/oauth/token.ts:447 requires the key to be the one just replaced, from the same network address and less than 30 seconds ago.",
+        "ends_login": "packages/server/src/oauth/token.ts:431 patches the login to revoked after the excuse was refused. revokeLogin in oauth/utils.ts has the fitting name but is deliberately not used on this path."
+      }
+    },
+    {
+      "id": "medplum-left-screen",
+      "repository": "medplum",
+      "question": "A screen of the web app updates itself while others work on the same data. If I leave it and come back about six seconds later, the live connection for that data was never cut. If I stay away for a minute it is gone, and the server also stops comparing changes with it. Who waits, who brings it back, and who clears up on each side?",
+      "fields": {
+        "notices": "the client function that looks now and then for live feeds that nobody has wanted for too long",
+        "revives": "the client function that, when somebody wants a feed again during the waiting time, takes back the planned removal",
+        "signs_off": "the client function that strikes one single feed from the client's own lists and tells the server about it",
+        "server_clears": "the server function that removes the feed from all shared places: the list compared with changes, its stored copy and the count per person"
+      },
+      "answer": {
+        "notices": [
+          "packages/core/src/subscriptions/index.ts#SubscriptionManager.gcUnrefEntries"
+        ],
+        "revives": [
+          "packages/core/src/subscriptions/index.ts#SubscriptionManager.addCriteria"
+        ],
+        "signs_off": [
+          "packages/core/src/subscriptions/index.ts#SubscriptionManager.removeCriteriaEntry"
+        ],
+        "server_clears": [
+          "packages/server/src/ws/subscriptions.ts#markInMemorySubscriptionsInactive"
+        ]
+      },
+      "proof": {
+        "notices": "packages/core/src/subscriptions/index.ts:623 compares the time since the last user left with a grace period and removes what is over it. removeCriteria only notes the time when the last user leaves; the hook useSubscription has its own short delay but only for giving up its share.",
+        "revives": "packages/core/src/subscriptions/index.ts:566 finds the entry with no users, clears the noted time and counts up again. MedplumClient.subscribeToCriteria only calls it; SubscriptionManager.subscribeToCriteria sets up a connection for an entry that has none.",
+        "signs_off": "packages/core/src/subscriptions/index.ts:388 deletes the entry from the maps and sends the unbind message with its token. sendUnbind only sends; closeWebSocket ends the whole connection.",
+        "server_clears": "packages/server/src/ws/subscriptions.ts:740 calls removeActiveSubscriptions, unlinks the stored entries and cleans the set of each author. unsubscribeWsFromSubscription only clears the lookups in the memory of one server process; removeActiveSubscriptions does only the first of the three."
+      }
+    },
+    {
+      "id": "medplum-queued-behind",
+      "repository": "medplum",
+      "question": "The program that runs in the hospital network passes on messages from the lab machines and can keep those of one patient in order while those of other patients go ahead. The first message about patient A keeps failing on our server, and a second one about A has already arrived. What makes the second one wait, how is it settled that the first one is through or given up, and how does the second one get its turn?",
+      "fields": {
+        "sends_or_parks": "the function that takes the next message out of the store and then either gives it to a free sender or puts it aside",
+        "place_taken": "the function that looks in the store for an earlier message of the same patient that is not finished",
+        "again_or_over": "the function that, after a failed attempt, weighs the kind of failure, the attempts so far and the setup, and either plans a new attempt or closes the message",
+        "back_in_line": "the function of the store that makes exactly one of the waiting messages eligible again"
+      },
+      "answer": {
+        "sends_or_parks": [
+          "packages/agent/src/queue/dispatcher.ts#ChannelDispatcher.loop"
+        ],
+        "place_taken": [
+          "packages/agent/src/queue/durable-queue.ts#DurableQueue.isPartitionBlocked"
+        ],
+        "again_or_over": [
+          "packages/agent/src/queue/worker.ts#ChannelQueueWorker.handleFailure"
+        ],
+        "back_in_line": [
+          "packages/agent/src/queue/durable-queue.ts#DurableQueue.wakePartition"
+        ]
+      },
+      "proof": {
+        "sends_or_parks": "packages/agent/src/queue/dispatcher.ts:166 claims a row, asks whether the patient's place is taken and calls either markDelayed or slot.assign. assign only runs a message it is given; markDelayed only writes the state.",
+        "place_taken": "packages/agent/src/queue/durable-queue.ts:1332 runs the query for a lower id with the same key in an unfinished state. claimNext only takes the lowest free message and does not know about patients; isClaimPaused is about a change of the setup.",
+        "again_or_over": "packages/agent/src/queue/worker.ts:952 calls scheduleRetry or markRejected/markFailed. applyServerResponse only sorts the server's answer into kinds; computeRetryDelayMs only works out how long to wait.",
+        "back_in_line": "packages/agent/src/queue/durable-queue.ts:1370 sets the oldest parked row of this key back to queued. ChannelQueueWorker.releasePartition calls it but belongs to the sender; flipDelayedToQueued frees all rows of a channel and is for a failed change of the setup."
+      }
+    },
+    {
+      "id": "medplum-vanished-question",
+      "repository": "medplum",
+      "question": "In our forms, a question can appear only after a certain answer to another one. I answer such an extra question, then change the first answer so that it disappears, and send the form: my extra answer is not in what arrives. But if I change the first answer back before sending, the extra question returns with my text still in it. How does the form manage both?",
+      "fields": {
+        "applies": "the function that has the last word on whether a question counts at the moment, taking together all the ways of setting a condition",
+        "draws": "the component that leaves the question out on the screen",
+        "leaves_out": "the function that works through the answers level by level, groups within groups, and drops those of questions that do not count",
+        "reports": "the function that, after each edit, has the calculated answers worked out again and gives the trimmed answers to the surrounding page, while the full ones stay in memory"
+      },
+      "answer": {
+        "applies": [
+          "packages/react-hooks/src/useQuestionnaireForm/utils.ts#isQuestionEnabled"
+        ],
+        "draws": [
+          "packages/react/src/QuestionnaireForm/QuestionnaireFormItemArray.tsx#QuestionnaireFormItemArray"
+        ],
+        "leaves_out": [
+          "packages/react-hooks/src/useQuestionnaireForm/utils.ts#filterEnabledResponseItems"
+        ],
+        "reports": [
+          "packages/react-hooks/src/useQuestionnaireForm/useQuestionnaireForm.ts#emitChange"
+        ]
+      },
+      "proof": {
+        "applies": "packages/react-hooks/src/useQuestionnaireForm/utils.ts:133 checks permanent hiding, then the formula, then the simple conditions. isQuestionEnabledViaExtension and isQuestionEnabledViaEnabledWhen each know only one way of setting a condition.",
+        "draws": "packages/react/src/QuestionnaireForm/QuestionnaireFormItemArray.tsx:32 returns null for an item that does not count at the moment. QuestionnaireFormItem draws one given question and does not check conditions.",
+        "leaves_out": "packages/react-hooks/src/useQuestionnaireForm/utils.ts:101 calls itself for nested items and skips answers of questions that do not count. removeDisabledItems starts it at the top level and only wraps the result in a new response.",
+        "reports": "packages/react-hooks/src/useQuestionnaireForm/useQuestionnaireForm.ts:258 is called by every edit function, calls updateCalculatedExpressions and passes the result of removeDisabledItems to onChange. onChangeAnswer only changes one answer in memory; updateCalculatedExpressions reports nothing."
+      }
+    }
+  ]
+}
