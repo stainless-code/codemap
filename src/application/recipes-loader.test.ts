@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  DEFAULT_FILE_ANCHOR_PARAMS,
   FILE_ANCHOR_PARAMS,
   RECIPE_ANCHORS,
   SYMBOL_ANCHOR_PARAMS,
@@ -924,6 +925,9 @@ describe("deriveRecipeAnchor — params fallback", () => {
   it("derives global for unroutable params and for no params", () => {
     expect(deriveRecipeAnchor(undefined)).toBe("global");
     expect(deriveRecipeAnchor([])).toBe("global");
+    expect(deriveRecipeAnchor([{ name: "target", type: "string" }])).toBe(
+      "global",
+    );
     expect(deriveRecipeAnchor([{ name: "min_count", type: "number" }])).toBe(
       "global",
     );
@@ -980,6 +984,8 @@ describe("bundled recipes — every recipe declares an anchor", () => {
     expect(anchor("find-references")).toBe("symbol");
     expect(anchor("find-call-sites")).toBe("symbol");
     expect(anchor("unused-imports")).toBe("file");
+    expect(anchor("importers-of-file")).toBe("file");
+    expect(anchor("copies-of-file")).toBe("global");
     expect(anchor("duplicates")).toBe("global");
     expect(anchor("circular-imports")).toBe("global");
     expect(anchor("migrate-jsx-prop")).toBe("global");
@@ -1003,7 +1009,7 @@ describe("bundled recipes — every recipe declares an anchor", () => {
         (param) =>
           param.required === true &&
           (SYMBOL_ANCHOR_PARAMS.has(param.name) ||
-            FILE_ANCHOR_PARAMS.has(param.name)),
+            DEFAULT_FILE_ANCHOR_PARAMS.has(param.name)),
       );
       if (recipe.anchor === "global" && requiredScope) {
         problems.push(`${recipe.id}: global anchor, required scope param`);

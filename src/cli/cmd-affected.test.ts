@@ -425,6 +425,37 @@ describe("codemap affected — unindexed repo (scoped indexing)", () => {
     expect(r.err).toContain("Auto-indexed (scoped)");
     expect(r.err).toContain("Index coverage: partial");
   }, 120_000);
+
+  it("finds a test that loads the file with importActual, requireActual or in a mock", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-affected-loaders-"));
+    afterAll(() => rmSync(root, { recursive: true, force: true }));
+    for (const [file, text] of Object.entries({
+      "package.json": "{}\n",
+      "src/x.ts": "export const x = 1;\n",
+      "src/other.test.ts": 'it("other", () => {});\n',
+      "src/actual.test.ts":
+        'it("a", async () => { await vi.importActual("./x"); });\n',
+      "src/jest.test.ts":
+        'it("a", () => { jest.requireActual<{ x: number }>("./x"); });\n',
+      "src/mock.test.ts":
+        'vi.mock("./x", async (load) => {\n  const { x } = await load();\n  return { x };\n});\nit("a", () => {});\n',
+    })) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), text);
+    }
+
+    const r = await runCli(["affected", "src/x.ts", "--json"], {
+      env: { CODEMAP_ROOT: root },
+    });
+
+    const rows = JSON.parse(r.out) as Array<{ test_path: string }>;
+    expect(rows.map((row) => row.test_path)).toEqual([
+      "src/actual.test.ts",
+      "src/jest.test.ts",
+      "src/mock.test.ts",
+    ]);
+    expect(r.err).toContain("Auto-indexed (scoped)");
+  }, 120_000);
 });
 
 function twoChainRoot(): string {
@@ -1414,6 +1445,20 @@ describe("codemap affected — own-package name imports", () => {
     const root = ownRoot(DIST_LIB, false);
     expect(await affectedLib(root)).toMatchObject(FOUND);
   }, 180_000);
+
+  it.each([
+    'it("a", async () => { await vi.importActual<{ mode: "dev" }>("@me/lib"); });',
+    'it("a", () => { jest.requireActual("@me/lib"); });',
+    'vi.mock("@me/lib", async (load) => await load());\nit("a", () => {});',
+  ])(
+    "finds a test that loads the package with no index yet: %s",
+    async (code) => {
+      const root = ownRoot(DIST_LIB, false);
+      writeFileSync(join(root, APP_TEST), `${code}\n`);
+      expect(await affectedLib(root)).toMatchObject(FOUND);
+    },
+    180_000,
+  );
 
   it("finds the test under --test-glob-only and for a deleted file", async () => {
     const root = ownRoot(DIST_LIB, true);

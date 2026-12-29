@@ -607,14 +607,20 @@ function findImportNames(source: string): CssImportName[] {
   return names;
 }
 
+const nameOf = ({ escapedName }: CssImportName): string =>
+  unescapeCssUrl(escapedName).trim();
+
+export const findStylesheetImports = (source: string): string[] =>
+  findImportNames(source).map(nameOf);
+
 export function findImportNamesByRow(
   source: string,
 ): Map<`${number}:${string}`, CssImportName[]> {
   const starts = lineStarts(source);
   return Map.groupBy(
     findImportNames(source),
-    ({ statementStart, escapedName }) =>
-      `${lineAtOffset(starts, statementStart)}:${unescapeCssUrl(escapedName).trim()}` as const,
+    (name) =>
+      `${lineAtOffset(starts, name.statementStart)}:${nameOf(name)}` as const,
   );
 }
 

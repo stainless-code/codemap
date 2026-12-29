@@ -282,6 +282,179 @@ describe("symbol recipes on a partial index", () => {
   });
 });
 
+describe("importers-of-file on a project without an index", () => {
+  const importers = (target = "src/x.ts", ...flags: string[]) =>
+    run("importers-of-file", `target=${target}`, ...flags);
+  const kinds = (rows: Record<string, unknown>[]) =>
+    rows.map((row) => [row["file_path"], row["kind"], row["names"]]);
+
+  beforeEach(() => {
+    write(
+      "src/x.ts",
+      'import "./y";\nexport const x = 1;\nexport class X {}\n',
+    );
+    write("src/y.ts", "export const y = 1;\n");
+    write("src/other.ts", 'import { y } from "./y";\ny;\n');
+  });
+
+  it("lists every kind of import and reads only the files around the target", () => {
+    write("src/barrel.ts", 'export { x } from "./x";\n');
+    write("src/common.cjs", 'const { x } = require("./x");\nx;\n');
+    write("src/escaped.ts", 'import { x } from "./\\x78";\nx;\n');
+    write("src/lazy.ts", 'export const lazy = () => import("./x");\n');
+    write("src/type.ts", 'export type T = import("./x").X;\n');
+    write("src/use.ts", 'import { x, X } from "./x";\nx;\nnew X();\n');
+    write("src/behind.ts", 'import { x } from "./barrel";\nx;\n');
+    write(
+      "test/actual.test.ts",
+      'const { x } = await vi.importActual <{ x: number; mode: "dev" }>("../src/x");\nx;\n',
+    );
+    write(
+      "test/jest.test.ts",
+      'const { x } = jest.requireActual("../src/x");\nx;\n',
+    );
+    write(
+      "test/original.test.ts",
+      'vi.mock("../src/x", async (load) => {\n  const { x } = await load();\n  return { x };\n});\n',
+    );
+
+    const result = importers();
+
+    expect(kinds(result.out)).toEqual([
+      ["src/barrel.ts", "re-export", "x"],
+      ["src/common.cjs", "require", null],
+      ["src/escaped.ts", "import", "x"],
+      ["src/lazy.ts", "dynamic", null],
+      ["src/type.ts", "type", "X"],
+      ["src/use.ts", "import", "x,X"],
+      ["test/actual.test.ts", "dynamic", null],
+      ["test/jest.test.ts", "dynamic", null],
+      ["test/original.test.ts", "dynamic", null],
+    ]);
+    expect(result.coverage).toEqual({ indexed: 10, total: 13 });
+  });
+
+  it("answers from memory with --ephemeral", () => {
+    write("src/use.ts", 'import { x } from "./x";\nx;\n');
+
+    const { out, err } = importers("src/x.ts", "--ephemeral");
+
+    expect(kinds(out)).toEqual([["src/use.ts", "import", "x"]]);
+    expect(err).toContain("Ephemeral: indexed 2 file(s)");
+    expect(readdirSync(root)).toEqual(["src"]);
+  });
+
+  it("drops a file that no longer imports the target", () => {
+    write("src/type.ts", 'export type T = import("./x").X;\n');
+    write("src/use.ts", 'import { x } from "./x";\nx;\n');
+    expect(paths(importers().out)).toEqual(["src/type.ts", "src/use.ts"]);
+
+    write("src/type.ts", "export type T = 1;\n");
+    write("src/use.ts", "export const use = 1;\n");
+
+    const result = importers();
+    expect(result.out).toEqual([]);
+    expect(result.coverage).toBeDefined();
+  });
+
+  it("finds the importer of a file that isn't indexed itself", () => {
+    write("src/x.scss", "a { color: red; }\n");
+    write("src/use.ts", 'import "./x.scss";\n');
+
+    for (const flags of [["--ephemeral"], []]) {
+      expect(kinds(importers("src/x.scss", ...flags).out)).toEqual([
+        ["src/use.ts", "import", null],
+      ]);
+    }
+  });
+
+  it("finds stylesheets that import one, also without quotes", () => {
+    write("src/x.css", "a { color: red; }\n");
+    write("src/bare.css", "@import url(./x.css);\n");
+    write("src/quoted.css", '@import "./x.css";\n');
+    write("src/upper.css", '@IMPORT URL("./x.css");\n');
+
+    expect(paths(importers("src/x.css").out)).toEqual([
+      "src/bare.css",
+      "src/quoted.css",
+      "src/upper.css",
+    ]);
+  });
+
+  it("doesn't index a target that Git ignores", () => {
+    spawn("git", "init", "-q", root);
+    write(".gitignore", "src/made.ts\n");
+    write("src/made.ts", 'import { x } from "./x";\nexport const made = x;\n');
+    write("src/use.ts", 'import { made } from "./made";\nmade;\n');
+
+    const result = importers("src/made.ts");
+    expect(paths(result.out)).toEqual(["src/use.ts"]);
+    expect(result.coverage).toEqual({ indexed: 1, total: 4 });
+  });
+
+  it("drops a file that another question indexed and that no longer imports it", () => {
+    write("src/use.ts", 'import { x } from "./x";\nexport const needle = x;\n');
+    expect(paths(run("find-references", "name=needle").out)).toEqual([
+      "src/use.ts",
+    ]);
+    write("src/use.ts", "export const needle = 2;\n");
+
+    expect(importers().out).toEqual([]);
+  });
+
+  it("drops the importers of a file that was deleted or renamed", () => {
+    write("src/use.ts", 'import { x } from "./x";\nx;\n');
+    expect(paths(importers().out)).toEqual(["src/use.ts"]);
+    expect(paths(importers("src/y.ts").out)).toEqual([
+      "src/other.ts",
+      "src/x.ts",
+    ]);
+    rmSync(join(root, "src/x.ts"));
+
+    expect(importers().out).toEqual([]);
+    expect(paths(importers("src/y.ts").out)).toEqual(["src/other.ts"]);
+  });
+
+  it("needs no full index for a deleted file, whatever else gets a text", () => {
+    write("src/use.ts", 'import { x } from "./x";\nx;\n');
+    write(
+      "src/app.ts",
+      'export const state = useState<string>("idle");\nexport const hello = () => ("hello");\n',
+    );
+    rmSync(join(root, "src/x.ts"));
+
+    const plan = cli(
+      "query",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=src/x.ts",
+      "--print-plan",
+      "--json",
+    );
+
+    expect(JSON.parse(plan.out)).toEqual({
+      anchor: "file",
+      mode: "scoped",
+      files: ["src/use.ts"],
+    });
+  });
+
+  it("drops an importer that Git ignores now", () => {
+    spawn("git", "init", "-q", root);
+    write("src/use.ts", 'import { x } from "./x";\nx;\n');
+    expect(paths(importers().out)).toEqual(["src/use.ts"]);
+    write(".gitignore", "src/use.ts\n");
+
+    expect(importers().out).toEqual([]);
+  });
+
+  it("finds nothing for a file that isn't there", () => {
+    expect(importers("src/gone.ts").out).toEqual([]);
+    expect(importers("src/gone.ts", "--ephemeral").out).toEqual([]);
+  });
+});
+
 describe("--ephemeral on a project without an index", () => {
   it.each([
     ["find-references", "name=ProductCard", "find-references"],

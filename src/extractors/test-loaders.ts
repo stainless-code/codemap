@@ -11,6 +11,8 @@ export const TEST_LOADERS = [
 
 export const RETURNED_TO_MOCK = "vi.mock";
 
+export const MOCKS = ["mock", "doMock"];
+
 const isPath = (node: Expression | undefined): node is StringLiteral =>
   node?.type === "Literal" && typeof node.value === "string";
 
@@ -80,8 +82,6 @@ export function testLoadIn(
   const call = value.type === "AwaitExpression" ? value.argument : value;
   return call.type === "CallExpression" ? testLoadOf(call, mocks) : undefined;
 }
-
-const MOCKS = ["mock", "doMock"];
 
 /** External: Vitest gives the factory a loader of the original. https://vitest.dev/api/vi.html#vi-mock */
 export function mockOf(call: CallExpression): Mock | undefined {
