@@ -1,5 +1,37 @@
 # @stainless-code/codemap
 
+## 0.18.0
+
+### Minor Changes
+
+- [#808](https://github.com/stainless-code/codemap/pull/808) [`71cb880`](https://github.com/stainless-code/codemap/commit/71cb8808b9c461093aaf2eadbaf991e6ca5c0708) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **`impact` follows `api.save()` to the function in the object.** With `export const api = { save() {} }`, a call in any file is now a direct caller of `save`, and the callers behind it are listed too. Before, `impact` only said that the place may call it. This also works for arrow functions, for `Object.freeze`, for objects inside the object, and through re-exports and `import * as`.
+
+  It stays "may call it" when code could replace the function: after `api.save = other`, `register(api)`, or `vi.spyOn(api, "save")` in any file, and when the object holds a spread or a value from elsewhere. `explore` shows the new callers. `trace` still doesn't follow such a call, but its note now points to `impact`.
+
+  `symbols` has a new column, `object_path` (`api.save`). The index is built again once after the update.
+
+- [#803](https://github.com/stainless-code/codemap/pull/803) [`e0c99d7`](https://github.com/stainless-code/codemap/commit/e0c99d7f7276b360c9e5a5b2c53051d50fb664f1) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **`importers-of-file` answers without indexing the whole project first.** When there is no index yet, or with `--ephemeral`, Codemap looks through the import paths of your files and indexes only the files that import yours. On excalidraw that took 0.4 seconds instead of 2.8, on n8n 16 instead of 134. The rows are the same as with a full index. A later question that needs the whole project still indexes all of it.
+
+  **`affected` finds more tests when there is no index yet:** those that load the changed file only through `vi.importActual`, `jest.requireActual` or the original that Vitest hands to a mock, and those behind a stylesheet with `@import url(./x.css)` without quotes. With a full index they were always listed.
+
+- [#804](https://github.com/stainless-code/codemap/pull/804) [`71a3f9e`](https://github.com/stainless-code/codemap/commit/71a3f9e546fd148750b6b3b1f9ad229aad184efb) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **`codemap impact Class.property` lists the lines that use a property.** Before, it said that the property has "no direct caller". Now the first line says that it is a property, a getter or a setter, and how many lines use the name. Then come the lines with their code: first those where codemap knows that the object is of this class or interface, then those where only the name fits. For a property of a class, lines that use the name for another, unrelated class are left out and counted. codemap doesn't list the lines that build an object with `scope: …`, and the answer names the search that finds them. For a private `#name` it names the search for all uses.
+
+  When `find-symbol-references` finds nothing for a property, its message now says how many places `impact` finds and where the first one is. Before, it only said to search for the name.
+
+  In JSON, `target.property_kind` says what it is, `target.is_private` marks a `#name`, `summary.uses` counts the lines, and `summary.uses_by_name` those where only the name fits.
+
+### Patch Changes
+
+- [#799](https://github.com/stainless-code/codemap/pull/799) [`4e70f6c`](https://github.com/stainless-code/codemap/commit/4e70f6c216128c144cc958c38af9841af313b23c) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **A server answers faster when macOS is slow to report changes.** `show`, `impact`, `trace`, `explore` and `changes` over MCP and HTTP wait up to a quarter of a second for the system to report the last edit, and then codemap checks the files itself. After three late reports in a row, it now checks them right away for a minute, before it waits again. The answers count every saved edit, as before.
+
+- [#794](https://github.com/stainless-code/codemap/pull/794) [`24ed22c`](https://github.com/stainless-code/codemap/commit/24ed22ce1c6ce098b96de879a28821a696b96840) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **`impact` says "imported by 1 file" now, not "1 files",** in the list of what it didn't check.
+
+- [#796](https://github.com/stainless-code/codemap/pull/796) [`16af9d4`](https://github.com/stainless-code/codemap/commit/16af9d49eb763274f5ec6ab5772ae6475b538104) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **The README no longer says that Codemap saves tokens or tool calls,** because our own trials with agents didn't show it. For the same reason, the skill, the rule and the website say what Codemap answers, and not that agents do better with it. `codemap agents status` calls the skill in your project out of date after the update: run `codemap agents install` again. Its example for gates now has `--base origin/main`, which the gates of `codemap gate --init --write` need.
+
+- [#797](https://github.com/stainless-code/codemap/pull/797) [`5e4c448`](https://github.com/stainless-code/codemap/commit/5e4c448843a7494f61af2d3738ba0ea6867965ac) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **The README shows what you can ask, with the command for each question,** such as who calls a function, which tests a change reaches and what a branch changed. The parameters of the recipes for call paths, type hierarchies, imports, references and renames are described in plain words, in `codemap recipes <id>` too.
+
+- [#812](https://github.com/stainless-code/codemap/pull/812) [`5700f16`](https://github.com/stainless-code/codemap/commit/5700f1658814b9d2b7f4c8acdf1100e1d1b3a82c) Thanks [@SutuSebastian](https://github.com/SutuSebastian)! - **An update that you stop halfway no longer blocks the next question.** The first run after an update of Codemap may build the index again. If that run was stopped, `impact`, `explore` and `query` failed with `no such table: files` until you ran `codemap` once. Now the next question builds the index.
+
 ## 0.17.0
 
 ### Minor Changes
