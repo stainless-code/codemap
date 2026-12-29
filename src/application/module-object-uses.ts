@@ -463,7 +463,10 @@ function findUses<Item extends { space: Space | null }>(
   }
   let objects = readLocalReferences(db, modules, locals);
   while (objects.length > 0) {
-    const members = readMembers(db, objects);
+    const members = readMembers(
+      db,
+      objects.filter(({ names }) => names.below.length > 0),
+    );
     objects = objects.flatMap((object) => {
       const { id, is_closing_tag, space, names } = object;
       const { file_path, line_start, column_start, name } = object;
@@ -633,19 +636,13 @@ function readLocalReferences<Item>(
     });
 }
 
-function readMembers<Item>(
+export function readMembers(
   db: CodemapDatabase,
-  objects: readonly ModuleObject<Item>[],
+  objects: readonly { id: number; written: string }[],
 ): Map<number, MemberReference> {
   const rows = db
     .query<MemberReference>(MEMBERS_SQL)
-    .all(
-      JSON.stringify(
-        objects
-          .filter(({ names }) => names.below.length > 0)
-          .map(({ id, written }) => [id, written]),
-      ),
-    );
+    .all(JSON.stringify(objects.map(({ id, written }) => [id, written])));
   return new Map(rows.map((row) => [row.object_id, row]));
 }
 

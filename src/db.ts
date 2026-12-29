@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 52;
+export const SCHEMA_VERSION = 53;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -252,7 +252,8 @@ export function createTables(db: CodemapDatabase) {
       is_generator INTEGER NOT NULL DEFAULT 0,
       body_hash TEXT,
       class_scope_id INTEGER,
-      value_type TEXT
+      value_type TEXT,
+      object_path TEXT
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS file_metrics (
@@ -1496,6 +1497,7 @@ export interface SymbolRow {
   scope_local_id?: number;
   class_scope_id?: number | null;
   value_type?: ValueType | null | undefined;
+  object_path?: string | undefined;
   body_line_count?: number | null;
   param_count?: number | null;
   nesting_depth?: number | null;
@@ -1645,7 +1647,7 @@ export function firstSymbolIdAfter(
 }
 
 const SYMBOL_COLUMNS =
-  "file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_line, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash, class_scope_id, value_type";
+  "file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_line, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash, class_scope_id, value_type, object_path";
 
 const SYMBOL_VALUES = SYMBOL_COLUMNS.split(", ")
   .map(() => "?")
@@ -1681,6 +1683,7 @@ function pushSymbol(s: SymbolRow, v: BindValues): void {
     s.body_hash ?? null,
     s.class_scope_id ?? null,
     s.value_type == null ? null : JSON.stringify(s.value_type),
+    s.object_path ?? null,
   );
 }
 

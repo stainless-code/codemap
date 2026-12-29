@@ -137,10 +137,11 @@ describe("a call through a key that is written out", () => {
     expect(await callersOf("lift", "literal/box.ts")).toEqual([
       "called_by onTheWay",
     ]);
-    expect(await callersOf("Block:exit", "selectors/rules.ts")).toEqual([]);
+    expect(await callersOf("Block:exit", "selectors/rules.ts")).toEqual([
+      "called_by leave",
+    ]);
     expect(await placesOf("Block:exit", "selectors/rules.ts")).toEqual([
-      "callers_may_be_missing",
-      "leave: rules.Block:exit > Block:exit",
+      "exhausted",
     ]);
   });
 

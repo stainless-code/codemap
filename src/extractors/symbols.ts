@@ -22,6 +22,7 @@ import { isComponentCandidate } from "./components";
 import { recordClassHeritage, recordInterfaceHeritage } from "./heritage";
 import { buildJsDocIndex, findJsDoc } from "./jsdoc";
 import type { JsDocEntry } from "./jsdoc";
+import { objectPathsOf } from "./object-paths";
 import { identifierEnd, offsetToLine } from "./offsets";
 import {
   patternType,
@@ -209,6 +210,7 @@ function registerSymbolHandlers(
     namedExports: Set<string>;
     defaultExports: Set<string>;
   }[] = [];
+  let objectPaths: ReadonlyMap<object, string> = new Map();
   const isDeclarationFile = /\.d\.[cm]?ts$/.test(relPath);
 
   function isNamedExport(node: object, name: string): boolean {
@@ -319,6 +321,7 @@ function registerSymbolHandlers(
     computed: boolean,
     value: VisitorNode<"Property">["value"],
     memberKind: "method" | "getter" | "setter" = "method",
+    objectPath?: string,
   ) {
     const name = memberName(key, computed);
     if (!name || !isFunctionInit(value)) return;
@@ -341,6 +344,7 @@ function registerSymbolHandlers(
       ...nameTokenColumns(keyWithoutQuotes(key), lineStart, lineMap),
       body_line_count: lineEnd - lineStart + 1,
       param_count: value.params?.length ?? 0,
+      object_path: objectPath,
       ...functionShapeColumns(value),
     });
   }
@@ -369,7 +373,10 @@ function registerSymbolHandlers(
   }
 
   Object.assign(visitor, {
-    Program: collectModuleSignatures,
+    Program(program: Program) {
+      collectModuleSignatures(program);
+      objectPaths = objectPathsOf(program, source);
+    },
     ExportNamedDeclaration(node: ExportNamedDeclaration) {
       if (moduleContexts.at(-1)?.globalAugmentation) return;
       if (moduleContexts.length > 0 && node.declaration) {
@@ -479,7 +486,14 @@ function registerSymbolHandlers(
     },
     Property(node: VisitorNode<"Property">) {
       const kind = { init: "method", get: "getter", set: "setter" } as const;
-      addMethod(node, node.key, node.computed, node.value, kind[node.kind]);
+      addMethod(
+        node,
+        node.key,
+        node.computed,
+        node.value,
+        kind[node.kind],
+        objectPaths.get(node),
+      );
     },
     PropertyDefinition(node: VisitorNode<"PropertyDefinition">) {
       const name = memberName(node.key, node.computed);

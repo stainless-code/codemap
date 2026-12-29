@@ -98,6 +98,7 @@ export interface OpenCalls {
   namedBaseMembers: ReadonlySet<number>;
   otherVariables: ReadonlySet<number>;
   unknownBareCalls: UnknownBareCalls;
+  callsOfObjectFunctions: ReadonlySet<number>;
   isCaller: (
     call: Pick<PlaceRow, "file_path" | "caller_name" | "caller_symbol_id">,
   ) => boolean;
@@ -211,6 +212,7 @@ const USES_OF_NAME_SQL = `
         AND (c.callee_symbol_id IS NULL
           OR wanted.value AND ${IS_OF_REPLACEABLE_MEMBER_SQL})
         AND (c.id IS NOT NULL OR r.id NOT IN (SELECT value FROM json_each(?)))
+        AND (c.id IS NULL OR c.id NOT IN (SELECT value FROM json_each(?)))
       LIMIT ${MAX_COUNTED_USES + 1}
     )
   ) AS call_ids
@@ -432,6 +434,7 @@ export function findPossibleCalls(
     namedBaseMembers,
     otherVariables,
     unknownBareCalls,
+    callsOfObjectFunctions,
     isCaller,
     creators,
     ownVersions,
@@ -471,6 +474,7 @@ export function findPossibleCalls(
     [...stepsInObjects].map((step) => steps[step]!),
     unknownBareCalls,
     throughModule.references,
+    callsOfObjectFunctions,
   );
   const members = steps.flatMap((step, index) =>
     step.holder === undefined ? [] : [{ ...step, step: index }],
@@ -725,6 +729,7 @@ function findUsesOfNames(
   steps: readonly WalkStep[],
   unknownBareCalls: UnknownBareCalls,
   knownReferences: readonly number[],
+  knownCalls: ReadonlySet<number>,
 ): UsesOfNames {
   const found: UsesOfNames = new Map();
   const wanted = new Map<string, boolean>();
@@ -735,6 +740,7 @@ function findUsesOfNames(
     .query<{ name: string; call_ids: string }>(USES_OF_NAME_SQL)
     .all(
       JSON.stringify(knownReferences),
+      JSON.stringify([...knownCalls]),
       JSON.stringify(Object.fromEntries(wanted)),
     )) {
     const ids = JSON.parse(call_ids) as (number | null)[];

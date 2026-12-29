@@ -163,6 +163,11 @@ const FILES: Record<string, string> = {
     "function chime() {}",
     "export const bell = { ring() { chime(); } };",
   ].join("\n"),
+  "gate.ts": "export const gate = { swing() {} };",
+  "door.ts": [
+    'import { gate } from "./gate";',
+    "export function visit() { gate.swing(); }",
+  ].join("\n"),
   "fields.ts": [
     'import { helper } from "./helper";',
     "export class Panel {",
@@ -381,6 +386,31 @@ describe("the other answers about a method", () => {
       "makeStore creates save",
       "save calls helper",
     ]);
+  });
+
+  it("trace names impact for a call of a function in an object, and only then", () => {
+    const note = (from: string, to: string) =>
+      (
+        JSON.parse(codemap("trace", "--from", from, "--to", to)) as {
+          note: string;
+        }
+      ).note;
+    expect(trace("visit", "swing")).toEqual([]);
+    expect(note("visit", "swing")).toBe(
+      "`visit` reaches `swing` through a call of a function in an object, which trace doesn't follow. impact for `swing` with direction up does.",
+    );
+    expect(note("answer", "swing")).toStartWith(
+      "Codemap found no path from `answer` to `swing`",
+    );
+  });
+
+  it("explore lists the caller of a function in an object", () => {
+    const { rows } = JSON.parse(codemap("explore", "swing")) as {
+      rows: { name?: string; edge: string; file_path: string }[];
+    };
+    expect(rows.map(({ edge, name }) => `${edge} ${name}`)).toContain(
+      "called_by visit",
+    );
   });
 
   it("trace tells functions with one name in one file apart", () => {
