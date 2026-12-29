@@ -23,6 +23,8 @@ import {
 } from "./resolution-coverage";
 import { looksLikeDirectory } from "./show-engine";
 import { findSubtypes } from "./subtypes";
+import { propertyAmong } from "./target-kind";
+import type { PropertyKind, PropertyTarget } from "./target-kind";
 
 export type ImpactDirection = "up" | "down" | "both";
 
@@ -65,7 +67,10 @@ export interface CallsOfCaller {
 export interface WalkedNode extends ImpactNode {
   symbolId?: number | undefined;
   calls?: CallsOfCaller;
-  use?: UseWithoutCall;
+  use?: Pick<
+    UseWithoutCall,
+    "file_path" | "line_start" | "column_start" | "name"
+  >;
 }
 
 export interface BaseMember {
@@ -78,11 +83,16 @@ export interface ImpactTarget {
   kind: ImpactTargetKind;
   name: string;
   member_of?: string;
+  property_kind?: PropertyKind;
+  is_private?: true;
+  also_private_in?: string[];
   matched_in: string[];
 }
 
-export const labelOf = ({ name, member_of }: ImpactTarget): string =>
-  member_of === undefined ? name : `${member_of}.${name}`;
+export function labelOf({ name, member_of, is_private }: ImpactTarget): string {
+  const written = is_private ? `#${name}` : name;
+  return member_of === undefined ? written : `${member_of}.${written}`;
+}
 
 export type ImpactTermination =
   | "depth"
@@ -94,6 +104,8 @@ export type ImpactTermination =
 export interface ImpactSummary {
   nodes: number;
   uses_without_call?: number;
+  uses?: number;
+  uses_by_name?: number;
   max_depth_reached: number;
   by_kind: Record<string, number>;
   terminated_by: ImpactTermination;
@@ -159,15 +171,8 @@ export function walkImpact(
   const depthLimit = depthRaw === 0 ? UNBOUNDED_DEPTH_SENTINEL : depthRaw;
   const limit = opts.limit ?? DEFAULT_LIMIT;
 
-  let target = resolveTarget(db, opts.target);
+  const { target, namesakes, property } = findTarget(db, opts);
   const { backends, skipped } = resolveBackends(viaOpt, target.kind);
-  if (opts.files !== undefined && target.kind === "symbol") {
-    const files = new Set(opts.files);
-    target = {
-      ...target,
-      matched_in: target.matched_in.filter((file) => files.has(file)),
-    };
-  }
   const directions: Array<"up" | "down"> =
     direction === "both" ? ["up", "down"] : [direction];
 
@@ -180,6 +185,8 @@ export function walkImpact(
     for (const backend of backends) {
       const walkOpts: WalkOpts = {
         target,
+        namesakes,
+        property,
         scoped: opts.files !== undefined || target.member_of !== undefined,
         direction: dir,
         backend,
@@ -251,6 +258,48 @@ export function walkImpact(
   if (warnings.length > 0) result.warning = warnings.join(" ");
   return { result, callers };
 }
+
+type AskedTarget = Pick<WalkOptions, "target" | "files">;
+
+function findTarget(
+  db: CodemapDatabase,
+  { target: asked, files }: AskedTarget,
+): Pick<WalkOpts, "target" | "namesakes" | "property"> {
+  const target = resolveTarget(db, asked);
+  if (target.kind === "file") {
+    return { target, namesakes: [], property: undefined };
+  }
+  if (files !== undefined) {
+    const wanted = new Set(files);
+    target.matched_in = target.matched_in.filter((file) => wanted.has(file));
+  }
+  const namesakes = findDefinitions(db, [target.name]).get(target.name) ?? [];
+  const property = propertyAmong(
+    namesakes.filter(isTargetIn(target)),
+    splitMemberName(asked)?.asksPrivate ?? false,
+  );
+  if (property === undefined) return { target, namesakes, property };
+  const covered = new Set(property.definitions.map((one) => one.file_path));
+  const privateIn = new Set(
+    property.privateNamesakes
+      .map((one) => one.file_path)
+      .filter((file) => !covered.has(file)),
+  );
+  return {
+    target: {
+      ...target,
+      property_kind: property.kind,
+      ...(property.isPrivate && { is_private: true }),
+      matched_in: target.matched_in.filter((file) => !privateIn.has(file)),
+      ...(privateIn.size > 0 && { also_private_in: [...privateIn] }),
+    },
+    namesakes,
+    property,
+  };
+}
+
+export const isProperty = (db: CodemapDatabase, asked: AskedTarget): boolean =>
+  findTarget(db, asked).property !== undefined;
 
 export function resolveTarget(db: CodemapDatabase, raw: string): ImpactTarget {
   const looksLikeFile = raw.includes("/") || raw.includes("\\");
@@ -346,6 +395,8 @@ function resolveBackends(
 
 interface WalkOpts {
   target: ImpactTarget;
+  namesakes: readonly Definition[];
+  property: PropertyTarget<Definition> | undefined;
   scoped: boolean;
   direction: "up" | "down";
   backend: "dependencies" | "calls" | "imports";
@@ -715,7 +766,7 @@ const isCallOfUnknownValue = (call: CallSite): boolean =>
     : !isDefinition(call.callee_kind) && !isLibraryCall(call);
 
 /** A bare name rarely means a member, so members count only among themselves. */
-function isShared(definitions: Definition[]): boolean {
+function isShared(definitions: readonly Definition[]): boolean {
   const declared = definitions.filter((definition) => !definition.is_member);
   const places = new Set<string>();
   for (const { file_path, parent_name, kind } of declared.length > 0
@@ -735,7 +786,7 @@ type BaseMembers = Map<
 
 interface CallerStep {
   ids: Set<number>;
-  members: Definition[];
+  members: readonly Definition[];
   names: Set<string>;
   anywhere: Set<string>;
   inFile: Set<string>;
@@ -902,10 +953,11 @@ function createBaseCalls(db: CodemapDatabase) {
 }
 
 function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
+  const { namesakes, property } = opts;
   const { name: targetName, matched_in } = opts.target;
   const targetFiles = new Set(matched_in);
-  const namesakes = findDefinitions(db, [targetName]).get(targetName) ?? [];
-  const inTargetFiles = namesakes.filter(isTargetIn(opts.target));
+  const inTargetFiles =
+    property?.definitions ?? namesakes.filter(isTargetIn(opts.target));
   const required = new Set(
     findCallSites(db, "callee_name", [targetName])
       .filter(isLibraryCall)
@@ -948,7 +1000,7 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
   const targetStep: CallerStep = {
     ids: targetIds,
     members: targets,
-    names: new Set([targetName]),
+    names: new Set(property === undefined ? [targetName] : []),
     anywhere: new Set(),
     inFile: new Set(),
     importable: new Set([targetName]),
@@ -1279,7 +1331,7 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): CallerWalk {
     hasSkippedBases: opts.skipViaBase && viaBase.length > 0,
     steps: stepsOf(
       [
-        ...targets,
+        ...(opts.property === undefined ? targets : []),
         ...callers.flatMap(({ symbolId, depth, not_followed }) => {
           const definition = byId.get(symbolId);
           return definition !== undefined &&
@@ -1370,9 +1422,9 @@ function definitionNode(definition: Definition): string {
 function walkCallees(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
   const { name: targetName, matched_in } = opts.target;
   const targetFiles = new Set(matched_in);
-  const targets = (
-    findDefinitions(db, [targetName]).get(targetName) ?? []
-  ).filter(isTargetIn(opts.target));
+  const targets =
+    opts.property?.definitions ??
+    opts.namesakes.filter(isTargetIn(opts.target));
   const targetIds = new Set(targets.map(({ id }) => id));
 
   const { isUnknownValue } = createUnknownValueCheck(db);

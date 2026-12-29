@@ -3,20 +3,21 @@ import { placeOf } from "./impact-notes";
 import { count } from "./name-paths";
 
 const MEMBER_NAME =
-  /^(?<holder>[\p{ID_Continue}$]+)(?:\.#?|#)(?<name>[\p{ID_Continue}$]+)$/u;
+  /^(?<holder>[\p{ID_Continue}$]+)(?<mark>\.#?|#)(?<name>[\p{ID_Continue}$]+)$/u;
 
 const HOLDERS_NAMED = 3;
 
 export interface MemberName {
   holder: string;
   name: string;
+  asksPrivate: boolean;
 }
 
 export function splitMemberName(asked: string): MemberName | undefined {
-  const { holder, name } = MEMBER_NAME.exec(asked)?.groups ?? {};
+  const { holder, mark, name } = MEMBER_NAME.exec(asked)?.groups ?? {};
   return holder === undefined || name === undefined
     ? undefined
-    : { holder, name };
+    : { holder, name, asksPrivate: mark === ".#" };
 }
 
 export function whyNoMember(

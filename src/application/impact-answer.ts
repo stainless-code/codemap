@@ -22,17 +22,24 @@ import {
   importedByItselfNote,
   missingCallersWarnings,
   outdatedIndexNote,
+  placeOf,
+  privateNamesakesNote,
+  privatePropertyNote,
   SKIPPED_BASES_NOTE,
+  objectKeysNote,
   uncheckedNote,
   uncheckedOfTarget,
   unfollowedImportsNote,
   unresolvedSubtypesNote,
+  usesOfOthersNote,
 } from "./impact-notes";
 import { describeReach } from "./impact-reach";
 import { createCodeReader } from "./line-code";
 import type { CodePlace, LeftOut } from "./line-code";
 import { findPossibleCalls } from "./possible-calls";
 import type { NotChecked, PossibleCalls } from "./possible-calls";
+import { findPropertyUses } from "./property-uses";
+import type { PropertyUses } from "./property-uses";
 import { readSnapshot } from "./read-snapshot";
 import {
   graphEmptyWarning,
@@ -97,15 +104,25 @@ export function findImpact(
   }: FindImpactOpts,
 ): ImpactResult {
   return readSnapshot(db, () => {
+    const most = Math.max(limit, WALKED_AT_LEAST);
     const files = inPath ? definingFiles(db, opts.target, inPath) : undefined;
     const { result: walk, callers } = walkImpact(db, {
       ...opts,
       files,
-      limit: Math.max(limit, WALKED_AT_LEAST),
+      limit: most,
     });
     const { matches: walked, summary, warning, ...rest } = walk;
     const { certain, via_base, by_name } = groupDirectRows(walked);
     const { target } = walk;
+    const propertyUses =
+      callers && target.property_kind && !target.is_private
+        ? findPropertyUses(
+            db,
+            new Set(callers.fileOfTarget.keys()),
+            most,
+            placesOfCalls(walked),
+          )
+        : undefined;
     const isGraphBroken = walked.length === 0 && warning !== undefined;
     if (
       target.kind === "symbol" &&
@@ -128,6 +145,7 @@ export function findImpact(
         ? checkImporters(db, walk, { isIndexed, gaps })
         : checkCallers(db, walk, callers, {
             noFunction,
+            propertyUses,
             gaps: [
               ...gaps,
               walked.length > 0 ? unfollowedCallersNote(db) : undefined,
@@ -156,11 +174,12 @@ export function findImpact(
           !isGraphBroken &&
           doubts.ofTarget.length + doubts.uses.length === 0,
         noFunction,
+        areUsesCut: propertyUses?.isCut ?? false,
       }),
       ...(isSummary || shown.length === rows.length
         ? []
         : [
-            summary.terminated_by === "limit"
+            doubts.terminated_by === "limit"
               ? `Shown: the nearest ${shown.length} of at least ${rows.length} rows, a higher \`limit\` shows more.`
               : `Shown: the nearest ${shown.length} of ${rows.length} rows, \`limit\` ${rows.length} shows all.`,
           ]),
@@ -173,7 +192,7 @@ export function findImpact(
       ...rest,
       matches,
       summary: {
-        ...countUses(summary, doubts.uses.length),
+        ...countUses(summary, doubts.uses, propertyUses !== undefined),
         terminated_by: doubts.terminated_by,
       },
       ...(doubts.possible_calls && { possible_calls: doubts.possible_calls }),
@@ -182,16 +201,49 @@ export function findImpact(
   });
 }
 
-const countUses = (summary: ImpactSummary, uses: number): ImpactSummary =>
-  uses === 0
-    ? summary
-    : {
-        ...summary,
-        nodes: summary.nodes + uses,
-        uses_without_call: uses,
-        max_depth_reached: Math.max(summary.max_depth_reached, 1),
-        by_kind: { symbol: summary.nodes + uses },
-      };
+const placesOfCalls = (rows: readonly WalkedNode[]): ReadonlySet<string> =>
+  new Set(
+    rows.flatMap(({ depth, edge, file_path, calls }) =>
+      depth === 1 && edge !== "created_by" && calls !== undefined
+        ? calls.lines.map((line_start) => placeOf({ file_path, line_start }))
+        : [],
+    ),
+  );
+
+function countUses(
+  summary: ImpactSummary,
+  uses: readonly WalkedNode[],
+  isOfProperty: boolean,
+): ImpactSummary {
+  if (uses.length === 0) return summary;
+  const nodes = summary.nodes + uses.length;
+  return {
+    ...summary,
+    nodes,
+    ...(isOfProperty
+      ? {
+          uses: uses.length,
+          uses_by_name: uses.filter(({ by_name }) => by_name).length,
+        }
+      : { uses_without_call: uses.length }),
+    max_depth_reached: Math.max(summary.max_depth_reached, 1),
+    by_kind: { symbol: nodes },
+  };
+}
+
+const rowOfUse = (
+  use: NonNullable<WalkedNode["use"]>,
+  isByName: boolean,
+): WalkedNode => ({
+  depth: 1,
+  direction: "up",
+  edge: "used_by",
+  kind: "symbol",
+  file_path: use.file_path,
+  line_start: use.line_start,
+  ...(isByName && { by_name: true }),
+  use,
+});
 
 const joined = (
   key: "note" | "warning",
@@ -215,9 +267,11 @@ function checkCallers(
   callers: CallerWalk,
   {
     noFunction,
+    propertyUses,
     gaps,
   }: {
     noFunction: NoFunction | undefined;
+    propertyUses: PropertyUses | undefined;
     gaps: readonly (string | undefined)[];
   },
 ): Doubts {
@@ -233,6 +287,15 @@ function checkCallers(
   const unread = [
     callers.hasSkippedBases ? SKIPPED_BASES_NOTE : undefined,
     mayBeImportedByItself ? importedByItselfNote(target.name) : undefined,
+    target.is_private ? privatePropertyNote(target) : undefined,
+    target.also_private_in &&
+      privateNamesakesNote(target.name, target.also_private_in),
+    propertyUses?.linesOfOtherClasses
+      ? usesOfOthersNote(target.name, propertyUses)
+      : undefined,
+    propertyUses && target.property_kind === "property"
+      ? objectKeysNote(target.name)
+      : undefined,
     ...gaps,
   ].filter((text) => text !== undefined);
   const warnings = possible_calls ? missingCallersWarnings(possible_calls) : [];
@@ -247,16 +310,13 @@ function checkCallers(
     callers.fileOfTarget.keys(),
   );
   return {
-    uses: uses.map((use) => ({
-      depth: 1,
-      direction: "up",
-      edge: "used_by",
-      kind: "symbol",
-      file_path: use.file_path,
-      line_start: use.line_start,
-      ...(callers.idsFromObject.has(use.symbol_id) && { by_name: true }),
-      use,
-    })),
+    uses: propertyUses
+      ? propertyUses.uses.map(({ by_name, ...place }) =>
+          rowOfUse({ ...place, name: target.name }, by_name),
+        )
+      : uses.map((use) =>
+          rowOfUse(use, callers.idsFromObject.has(use.symbol_id)),
+        ),
     ofTarget: [
       ...(possible_calls?.direct ? warnings : []),
       ...unchecked,
@@ -270,10 +330,12 @@ function checkCallers(
       ...unread,
       first && unresolvedSubtypesNote(target.name, [first, ...others]),
     ],
-    terminated_by:
-      isOpen && mayMissOne
+    terminated_by: propertyUses?.isCut
+      ? "limit"
+      : isOpen && mayMissOne
         ? "callers_may_be_missing"
-        : isOpen && (not_checked || uses.length + unread.length > 0)
+        : isOpen &&
+            (not_checked || propertyUses || uses.length + unread.length > 0)
           ? "not_everything_checked"
           : terminated_by,
     ...(possible_calls && { possible_calls }),

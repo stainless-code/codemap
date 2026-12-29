@@ -67,6 +67,31 @@ packages/excalidraw/components/LayerUI.tsx
 
 This includes a function that is passed on, as in `onClick={save}`, and a component that loads on demand with React's `lazy`, `next/dynamic` or `@loadable/component`. Codemap doesn't follow such a use. For `const Page = lazy(() => import("./page"))`, ask again for `Page`.
 
+## Where is this property used?
+
+Write its class or interface in front. This example is from [nest](https://github.com/nestjs/nest) at commit `13de92c`:
+
+```text
+$ codemap impact InstanceWrapper.subtype --direction up
+`InstanceWrapper.subtype` is a property. The name is used in 19 lines of 7 files, 3 of them test files. For 1 of them codemap knows that it uses this one, for the others only the name fits.
+Lines that build an object with `subtype: …` are not listed. To find them: `codemap search -w "subtype:"`.
+
+Uses this one:
+packages/core/inspector/graph-inspector.ts
+  130: subtype: wrapper.subtype,
+
+Only the name fits, may use another one:
+packages/core/inspector/graph-inspector.ts
+  189: subtype: entry.subtype,
+  199: subtype: entry.subtype,
+packages/core/scanner.ts
+  613: subtype,
+  623: subtype,
+…
+```
+
+The list has reads, writes and calls, `const { subtype } = wrapper`, and an object with `{ subtype }`. Codemap finds them by the name. So read the second part before you change something: some of these lines can mean another `subtype`. It works for a getter and a setter too. For a private `#name`, Codemap doesn't list the uses, and the answer names the search for them.
+
 ## Several things have this name
 
 ```bash

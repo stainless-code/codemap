@@ -19,6 +19,7 @@ export interface Reach {
   isRecursive: boolean;
   isSure: boolean;
   noFunction: NoFunction | undefined;
+  areUsesCut: boolean;
 }
 
 export function describeReach(reach: Reach): string {
@@ -36,8 +37,10 @@ export function describeReach(reach: Reach): string {
             ? describeImporters(reach)
             : noFunction
               ? describeNoFunction(labelOf(target), noFunction, direct.uses)
-              : describeCallers(reach)),
-          ...describeUses(reach),
+              : target.property_kind
+                ? describeProperty(reach)
+                : describeCallers(reach)),
+          ...(target.property_kind ? [] : describeUses(reach)),
           ...describeSubtypes(reach),
           ...describeBehind(reach),
         ]),
@@ -129,6 +132,53 @@ function describeNoFunction(
     first === undefined
       ? "codemap knows of no use of it."
       : `${count(uses.length, "line")} in ${count(files, "file")} ${uses.length === 1 ? "uses" : "use"} it, first ${placeOf(first)}.`,
+  ];
+}
+
+function describeProperty({
+  walk: { target },
+  direct,
+  tests,
+  areUsesCut,
+}: Reach): string[] {
+  const { uses = [], certain = [], via_base = [], by_name = [] } = direct;
+  const callers = certain.length + via_base.length + by_name.length;
+  const guesses = uses.filter((row) => row.by_name).length;
+  const sure = uses.length - guesses;
+  const kind =
+    target.property_kind === "getter and setter"
+      ? "getter and a setter"
+      : target.property_kind;
+  const what = `\`${labelOf(target)}\` is a ${target.is_private ? "private " : ""}${kind}`;
+  const calls =
+    callers === 0
+      ? []
+      : [
+          `${count(callers, "function")} ${callers === 1 ? "calls" : "call"} what it holds.`,
+        ];
+  if (target.is_private) {
+    return [
+      `${what}. Only its class can use it, and codemap doesn't list its uses.`,
+      ...calls,
+    ];
+  }
+  if (uses.length === 0) {
+    return calls.length > 0
+      ? [`${what}.`, ...calls]
+      : [`${what}, and codemap knows of no use of it.`];
+  }
+  const isOne = uses.length === 1;
+  return [
+    `${what}.`,
+    `${guesses === 0 ? "It" : "The name"} is used in ${areUsesCut ? "at least " : ""}${count(uses.length, "line")} of ${inFiles(uses, tests)}.`,
+    ...(guesses === 0
+      ? []
+      : [
+          sure === 0
+            ? `Only the name fits, so ${isOne ? "it" : "they"} may use another one.`
+            : `For ${sure} of them codemap knows that ${sure === 1 ? "it uses" : "they use"} this one, for the other${guesses === 1 ? "" : "s"} only the name fits.`,
+        ]),
+    ...calls,
   ];
 }
 

@@ -44,15 +44,16 @@ const BACKENDS: ReadonlySet<ImpactBackend> = new Set([
 export function printImpactCmdHelp(): void {
   console.log(`Usage: codemap impact <target> [--in <path>] [--direction <d>] [--depth <N>] [--via <b>] [--limit <N>] [--skip-via-base] [--summary] [--json]
 
-Who calls or uses a function or component, which classes extend or implement a
-type, which files import a file, and what is behind them. The answer starts with
-how many, how sure and where. Then comes each direct caller with the line and the
-code of its call, each use without a call, and the steps behind the callers by
-name.
+Who calls or uses a function, component or property, which classes extend or
+implement a type, which files import a file, and what is behind them. The answer
+starts with how many, how sure and where. Then comes each direct caller with the
+line and the code of its call, each use without a call, and the steps behind the
+callers by name.
 
 Args:
-  <target>            Symbol name (exact, case-sensitive), Class.method, OR file path, from
-                      the current folder or the project (auto-detected by '/' or by matching an
+  <target>            Symbol name (exact, case-sensitive), Class.method,
+                      Class.property, OR file path, from the current folder or
+                      the project (auto-detected by '/' or by matching an
                       indexed files.path row). Symbol homonyms (same name in
                       multiple files): unscoped walks union per-defining-file
                       call graphs; use --in to pick one definition.
@@ -88,7 +89,7 @@ Output with --json:
     "matches": [ {depth, direction, edge, kind, name?, file_path, line_start?,
                   via_base?, by_name?, not_followed?, call_lines?, calls?,
                   call?, code?}, ... ],
-    "summary": { "nodes": N, "uses_without_call"?: N,
+    "summary": { "nodes": N, "uses_without_call"?: N, "uses"?: N, "uses_by_name"?: N,
                  "max_depth_reached": N, "by_kind": {...},
                  "terminated_by": "depth|limit|callers_may_be_missing|
                                    not_everything_checked|exhausted" },
@@ -123,6 +124,14 @@ loadable() loads. "line_start" is the line of the use and "code" what is written
 there. The walk doesn't follow it. "summary.uses_without_call" is the number of
 these rows, and "summary.nodes" includes them. When --limit cuts the list, callers
 come first.
+
+For a property, a getter or a setter, "used_by" is any line that uses it: a read,
+a write, a call, const { scope } = wrapper or { scope }. Without "by_name" codemap
+knows that the object is of this class or interface, with it only the name fits.
+"summary.uses" counts these lines, "summary.uses_by_name" the guesses among them.
+"target.property_kind" says what it is. A line that builds an object with
+"scope: …" isn't in the index: the note names the search that finds it. The
+same goes for the uses of a private #name ("target.is_private").
 
 When several files define the name, the answer names them with the callers of
 each. For a type, an enum or a constant it says so and counts the lines that use
@@ -169,7 +178,8 @@ about the whole list:
                           unplugin-auto-import can import the function.
   depth                   The walk stopped at --depth.
   limit                   The walk stopped after 500 rows, or --limit when that
-                          is more. The direct callers are complete.
+                          is more. The direct callers are complete, the uses of
+                          a property may not be.
 
 A scoped (partial) index covers only the files earlier scoped runs needed; the
 walk needs edges for the whole tree, so impact refuses and asks for a complete

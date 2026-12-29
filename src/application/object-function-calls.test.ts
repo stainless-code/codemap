@@ -424,6 +424,47 @@ describe("behind a call of a function in a const object", () => {
   });
 });
 
+describe("an object with the properties of an interface", () => {
+  beforeAll(() =>
+    indexProject({
+      "type.ts":
+        "export interface Store { size: number; load: () => void; save(): void }",
+      "store.ts":
+        'import type { Store } from "./type";\nexport const store: Store = { size: 1, load: () => {}, save() {} };',
+      "use.ts": `import { store } from "./store";
+export function open() { store.load(); }
+export function close() { store.save(); return store.size; }
+export function pass(on) { on(store.load); }`,
+    }),
+  );
+  afterAll(() => db.close());
+
+  const lines = (target: string, inPath?: string) =>
+    up(target, inPath === undefined ? {} : { inPath }).matches.flatMap(
+      ({ edge, by_name, file_path, line_start, call_lines }) =>
+        (call_lines ?? [line_start]).map(
+          (line) => `${edge}${by_name ? "?" : ""} ${file_path}:${line}`,
+        ),
+    );
+
+  it.each([
+    ["the function", "save", "store.ts", ["called_by use.ts:3"]],
+    ["the method", "Store.save", undefined, ["called_by use.ts:3"]],
+    ["both", "save", undefined, ["called_by use.ts:3"]],
+    ["a property", "Store.size", undefined, ["used_by use.ts:3"]],
+    [
+      "a property that holds a function",
+      "Store.load",
+      undefined,
+      ["called_by use.ts:2", "used_by use.ts:4", "used_by? store.ts:2"],
+    ],
+    ["the function behind it", "load", "store.ts", ["called_by use.ts:2"]],
+    ["a name that is both", "load", undefined, ["called_by use.ts:2"]],
+  ])("has each line once for %s", (_, target, inPath, expected) => {
+    expect(lines(target, inPath)).toEqual(expected);
+  });
+});
+
 describe("an updated index", () => {
   beforeAll(() =>
     indexProject({ ...lib(API), "third.ts": 'import { api } from "./lib";' }),

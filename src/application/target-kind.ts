@@ -1,4 +1,5 @@
 import type { CodemapDatabase } from "../db";
+import { memberNameOf } from "./class-members";
 import { placeOf } from "./impact-notes";
 import { findModuleObjectUses } from "./module-object-uses";
 import { NOT_IMPORT_OR_EXPORT_SQL } from "./reference-sql";
@@ -22,6 +23,55 @@ const USES_SQL = `
   CROSS JOIN bindings b ON b.resolved_symbol_id = target.value
   CROSS JOIN "references" r ON r.id = b.reference_id
   WHERE r.is_write = 0 AND ${NOT_IMPORT_OR_EXPORT_SQL}`;
+
+export type PropertyKind =
+  | "property"
+  | "getter"
+  | "setter"
+  | "getter and setter";
+
+function propertyKindOf(
+  definitions: readonly { kind: string }[],
+): PropertyKind | undefined {
+  const kinds = new Set(definitions.map(({ kind }) => kind));
+  const isGetter = kinds.delete("getter");
+  const isSetter = kinds.delete("setter");
+  const isProperty = kinds.delete("property");
+  if (kinds.size > 0) return undefined;
+  if (isProperty) return "property";
+  if (isGetter) return isSetter ? "getter and setter" : "getter";
+  return isSetter ? "setter" : undefined;
+}
+
+type NamedDefinition = { kind: string } & Parameters<typeof memberNameOf>[0];
+
+export interface PropertyTarget<Definition> {
+  kind: PropertyKind;
+  isPrivate: boolean;
+  definitions: readonly Definition[];
+  privateNamesakes: readonly Definition[];
+}
+
+export function propertyAmong<Definition extends NamedDefinition>(
+  definitions: readonly Definition[],
+  asksPrivate: boolean,
+): PropertyTarget<Definition> | undefined {
+  const { named = [], others = [] } = Object.groupBy(
+    definitions.filter(({ kind }) => kind !== "param"),
+    (definition) =>
+      memberNameOf(definition).isPrivate === asksPrivate ? "named" : "others",
+  );
+  const picked = named.length > 0 ? named : others;
+  const kind = propertyKindOf(picked);
+  return (
+    kind && {
+      kind,
+      isPrivate: asksPrivate === named.length > 0,
+      definitions: picked,
+      privateNamesakes: !asksPrivate && named.length > 0 ? others : [],
+    }
+  );
+}
 
 export interface NoFunction {
   what: string;

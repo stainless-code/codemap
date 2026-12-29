@@ -360,12 +360,17 @@ describe("a caller in a field of a class", () => {
     ]);
   });
 
-  it("isn't the function itself, but the answer says that it calls itself", async () => {
+  it("isn't the function itself: a property lists the line, a function says that it calls itself", async () => {
     const { answer, matches } = await up("onTurn");
-    expect(matches.map(({ edge, name }) => `${edge} ${name}`)).toEqual([
-      "created_by Keys",
+    expect(
+      matches.map(({ edge, name, line_start }) => [edge, name, line_start]),
+    ).toEqual([
+      ["created_by", "Keys", 2],
+      ["used_by", undefined, 9],
     ]);
-    expect(answer).toStartWith("`onTurn` has no direct caller. It also calls");
+    expect(answer).toStartWith(
+      "`onTurn` is a property. It is used in 1 line of 1 file.",
+    );
     expect((await up("again")).answer).toBe(
       "`again` has 1 direct caller in 1 file. It also calls itself. codemap knows of no missing one.",
     );

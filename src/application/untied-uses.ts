@@ -1,5 +1,6 @@
 import type { CodemapDatabase } from "../db";
 import { findImpact } from "./impact-answer";
+import { isProperty } from "./impact-engine";
 import {
   missingCallersWarnings,
   placeOf,
@@ -9,6 +10,8 @@ import { count, namePaths } from "./name-paths";
 import type { QueryBindValue } from "./query-engine";
 import type { RecipeParam } from "./recipes-loader";
 import { readUserSql } from "./user-sql";
+
+const USES_OF_PROPERTY = 500;
 
 const RECIPE = "find-symbol-references";
 
@@ -64,13 +67,22 @@ export function untiedUsesNotice(
     ];
   }
   if (!isEmpty && !inFile.some(({ is_member }) => is_member === 1)) return [];
-  const { matches, possible_calls, not_checked } = findImpact(db, {
+  const { target, answer, note, summary, ...impact } = findImpact(db, {
     target: name,
     inPath: file,
     direction: "up",
     depth: 1,
-    limit: Number.MAX_SAFE_INTEGER,
+    limit: isProperty(db, { target: name, files: [file] })
+      ? USES_OF_PROPERTY
+      : Number.MAX_SAFE_INTEGER,
   });
+  if (target.is_private) {
+    return [
+      `Codemap can't tie any use to \`${name}\` of ${file}. ${answer} ${note}`,
+    ];
+  }
+  const { matches, possible_calls, not_checked } = impact;
+  const atLeast = summary.terminated_by === "limit" ? "at least " : "";
   const byName = matches.filter(({ by_name }) => by_name);
   const certain = matches.length - byName.length;
   const unlisted = byName
@@ -87,12 +99,12 @@ export function untiedUsesNotice(
   const doubts = [
     ...(found > 0
       ? [
-          `\`impact\` for \`${name}\` finds ${count(found, "place")}, first in ${matches.find(({ by_name }) => !by_name)!.file_path}.`,
+          `\`impact\` for \`${name}\` finds ${atLeast}${count(found, "place")}, first in ${matches.find(({ by_name }) => !by_name)!.file_path}.`,
         ]
       : []),
     ...(unlisted.length > 0
       ? [
-          `${count(unlisted.length, "place")} ${unlisted.length === 1 ? "uses" : "use"} something with that name that codemap can't resolve, so it may be something else: ${namePaths(unlisted)}. Look at ${unlisted.length === 1 ? "it" : "them"}.`,
+          `${atLeast && "At least "}${count(unlisted.length, "place")} ${unlisted.length === 1 ? "uses" : "use"} something with that name that codemap can't resolve, so it may be something else: ${namePaths(unlisted)}. Look at ${unlisted.length === 1 ? "it" : "them"}.`,
         ]
       : []),
     ...(possible_calls?.direct
