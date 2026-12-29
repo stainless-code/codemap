@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 const USAGE = `usage: bun scripts/agent-eval/change-trial.ts <prepare|calibrate|run|judge|report> <folder>
 
@@ -22,7 +22,9 @@ The rules are in change-trial.md. <folder>/projects has the installed projects,
   calibrate  every task without a tool, to find the ones that agents fail
   run        the kept tasks (kept.json) in all arms
   judge      runs the hidden tests again on every saved change
-  report     prints the tables of a round: report <folder> calibrate|run`;
+  report     prints the tables of a round: report <folder> calibrate|run
+
+ONLY=<start of the id> takes a part of the tasks in the first round.`;
 
 const ARMS = ["check", "none", "reminder"] as const;
 const MODELS = { haiku: "claude-haiku-5-5", sonnet: "claude-sonnet-5-6" };
@@ -92,6 +94,7 @@ const readTask = (id: string): Task =>
   JSON.parse(readFileSync(join(folder, "tasks", id, "task.json"), "utf8"));
 const allTasks = (): Task[] =>
   readdirSync(join(folder, "tasks"))
+    .filter((id) => id.startsWith(process.env["ONLY"] ?? ""))
     .sort()
     .map((id) => readTask(id));
 const keptTasks = (): Task[] =>
@@ -111,9 +114,30 @@ function must(program: string, args: string[], cwd: string, input?: string) {
   return stdout;
 }
 
+const built = new Map<string, string[]>();
+function builtIn(project: string): string[] {
+  let paths = built.get(project);
+  if (paths === undefined) {
+    paths = must(
+      "git",
+      ["ls-files", "-o", "-i", "--exclude-standard", "--directory"],
+      join(folder, "projects", project),
+    )
+      .split("\n")
+      .filter((path) => path && !/node_modules|^\.yarn\//.test(path));
+    built.set(project, paths);
+  }
+  return paths;
+}
+
 function clean(cwd: string): void {
+  const project = basename(cwd);
   must("git", ["reset", "--hard", "--quiet", "trial-base"], cwd);
-  must("git", ["clean", "-fdxq", "-e", "node_modules"], cwd);
+  must("git", ["clean", "-fdxq", "-e", "node_modules", "-e", ".yarn"], cwd);
+  for (const path of builtIn(project))
+    cpSync(join(folder, "projects", project, path), join(cwd, path), {
+      recursive: true,
+    });
 }
 
 function prepare(): void {
