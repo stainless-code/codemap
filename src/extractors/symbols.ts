@@ -22,6 +22,7 @@ import { isComponentCandidate } from "./components";
 import { recordClassHeritage, recordInterfaceHeritage } from "./heritage";
 import { buildJsDocIndex, findJsDoc } from "./jsdoc";
 import type { JsDocEntry } from "./jsdoc";
+import { memberName, propertyKeyName } from "./member-name";
 import { objectPathsOf } from "./object-paths";
 import { identifierEnd, offsetToLine } from "./offsets";
 import {
@@ -39,6 +40,7 @@ import {
   stringifyTypeParams,
 } from "./type-stringify";
 import type { ExtractContext, TierExtractor } from "./types";
+import { unwrapTypes } from "./unwrap-types";
 import {
   aliasedType,
   annotatedResult,
@@ -52,30 +54,6 @@ import {
 type VisitorNode<K extends keyof VisitorObject> = Parameters<
   NonNullable<VisitorObject[K]>
 >[0];
-
-function identifierKeyName(key: PropertyKey): string | null {
-  if (key.type === "Identifier" || key.type === "PrivateIdentifier") {
-    return key.name;
-  }
-  return null;
-}
-
-function propertyKeyName(key: PropertyKey): string | number | null {
-  const identifierName = identifierKeyName(key);
-  if (identifierName) return identifierName;
-  if (
-    key.type === "Literal" &&
-    (typeof key.value === "string" || typeof key.value === "number")
-  ) {
-    return key.value;
-  }
-  return null;
-}
-
-export function memberName(key: PropertyKey, computed: boolean): string | null {
-  if (computed && key.type !== "Literal") return null;
-  return propertyKeyName(key)?.toString() || null;
-}
 
 function keyWithoutQuotes(key: PropertyKey): Span {
   const quote = key.type === "Literal" && typeof key.value === "string" ? 1 : 0;
@@ -112,19 +90,6 @@ function isWrapper(callee: Expression): boolean {
     callee.object.name === "React" &&
     RETURN_THE_FUNCTION_THEY_GET.has(callee.property.name)
   );
-}
-
-export function unwrapTypes(node: Expression): Expression {
-  while (
-    node.type === "ParenthesizedExpression" ||
-    node.type === "TSAsExpression" ||
-    node.type === "TSSatisfiesExpression" ||
-    node.type === "TSNonNullExpression" ||
-    node.type === "TSTypeAssertion"
-  ) {
-    node = node.expression;
-  }
-  return node;
 }
 
 function heldFunction(

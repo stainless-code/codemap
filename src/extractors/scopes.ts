@@ -2,9 +2,9 @@ import type { Span, VisitorObject } from "oxc-parser";
 
 import type { ScopeRow } from "../db";
 import { buildJsDocIndex } from "./jsdoc";
+import { memberName } from "./member-name";
 import { offsetToLine } from "./offsets";
 import { pushDestructuredVars, pushParams, pushTypeParams } from "./params";
-import { memberName } from "./symbols";
 import type { NamedFunction, ScopeTracker, TierExtractor } from "./types";
 
 type VisitorNode<K extends keyof VisitorObject> = Parameters<

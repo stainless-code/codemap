@@ -22,10 +22,10 @@ import type {
 import { keyInBrackets, quotedKey, textInBrackets } from "./member-key";
 import type { MemberKey } from "./member-key";
 import { identifierEnd, offsetToLine } from "./offsets";
-import { unwrapTypes } from "./symbols";
 import { testLoadIn, testLoadOf } from "./test-loaders";
 import type { TierExtractor } from "./types";
 import { trackUnindexedNames } from "./unindexed-names";
+import { unwrapTypes } from "./unwrap-types";
 import { keyName } from "./value-types";
 
 type VisitorNode<K extends keyof VisitorObject> = Parameters<

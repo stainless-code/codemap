@@ -7,7 +7,8 @@ import type {
 } from "oxc-parser";
 
 import { oxcParser } from "../lazy-packages";
-import { memberName, unwrapTypes } from "./symbols";
+import { memberName } from "./member-name";
+import { unwrapTypes } from "./unwrap-types";
 
 const VALUES_WITHOUT_FUNCTION = new Set([
   "BinaryExpression",
