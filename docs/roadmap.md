@@ -6,7 +6,6 @@ Forward-looking plans only — **not** a mirror of `src/`. **Doc index:** [READM
 
 ## Next
 
-- **An answer to a plain question** — an agent asks "how does saving work?" and gets the few functions that matter, with their code, their callers and the reason for each. First a trial with agents, then the feature. See [§ Agent & indexing ops](#agent--indexing-ops).
 - **More languages, built in** — the part that builds the index moves to Rust, then Python comes first. Plan: [`plans/rust-core.md`](./plans/rust-core.md).
 - **Agent tooling** — evaluate [TanStack Intent](https://tanstack.com/intent/latest/docs/overview) for versioned skills in `node_modules` (optional; **`codemap agents install`** remains the default).
 
@@ -74,7 +73,7 @@ Prioritized agent & indexing ops queue (2026-05). Reference: [agents.md](./agent
 
 **P2 — strategic (trigger-gated where noted)**
 
-- [ ] **An answer to a plain question** — rank functions by fixed rules (words of the question in name, path and body, and how many callers), then give their code and how they call each other. Trial first: [`scripts/agent-eval/understand-trial.md`](../scripts/agent-eval/understand-trial.md) has the limits. The rules have to be readable as SQL over the index and the table `hits` ([Moat A](#moats-load-bearing)). Belongs to [#766](https://github.com/stainless-code/codemap/issues/766). Effort: M.
+- [ ] **An answer to a plain question** (trigger-gated) — rank functions by fixed rules, then give their code and how they call each other. In [our trial](../scripts/agent-eval/understand-trial.md#result-29-december-2026) agents found as much without it, and Haiku stopped searching too early with it. **Trigger:** a kind of question that agents get wrong without a tool. The rules have to be readable as SQL over the index and the table `hits` ([Moat A](#moats-load-bearing)). Effort: M.
 - [ ] **Framework route extraction** — Express / React Router / NestJS `http_routes` substrate. Plan: [`plans/framework-route-extraction.md`](./plans/framework-route-extraction.md). Effort: L.
 - [ ] **Cross-project MCP root** — optional `root` on tools + DB cache. Plan: [`plans/cross-project-mcp-root.md`](./plans/cross-project-mcp-root.md). Effort: M.
 
