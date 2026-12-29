@@ -360,7 +360,7 @@ describe("a caller in a field of a class", () => {
     ]);
   });
 
-  it("isn't the function itself, but the answer says that it calls itself", async () => {
+  it("isn't the function itself: a property lists the line, a function says that it calls itself", async () => {
     const { answer, matches } = await up("onTurn");
     expect(
       matches.map(({ edge, name, line_start }) => [edge, name, line_start]),

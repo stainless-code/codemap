@@ -1,4 +1,5 @@
 import type { CodemapDatabase } from "../db";
+import { memberNameOf } from "./class-members";
 import { placeOf } from "./impact-notes";
 import { findModuleObjectUses } from "./module-object-uses";
 import { NOT_IMPORT_OR_EXPORT_SQL } from "./reference-sql";
@@ -29,7 +30,7 @@ export type PropertyKind =
   | "setter"
   | "getter and setter";
 
-export function propertyKindOf(
+function propertyKindOf(
   definitions: readonly { kind: string }[],
 ): PropertyKind | undefined {
   const kinds = new Set(definitions.map(({ kind }) => kind));
@@ -40,6 +41,34 @@ export function propertyKindOf(
   if (isProperty) return "property";
   if (isGetter) return isSetter ? "getter and setter" : "getter";
   return isSetter ? "setter" : undefined;
+}
+
+type NamedDefinition = { kind: string } & Parameters<typeof memberNameOf>[0];
+
+export interface PropertyTarget<Definition> {
+  kind: PropertyKind;
+  isPrivate: boolean;
+  definitions: readonly Definition[];
+}
+
+export function propertyAmong<Definition extends NamedDefinition>(
+  definitions: readonly Definition[],
+  asksPrivate: boolean,
+): PropertyTarget<Definition> | undefined {
+  const { named = [], others = [] } = Object.groupBy(
+    definitions.filter(({ kind }) => kind !== "param"),
+    (definition) =>
+      memberNameOf(definition).isPrivate === asksPrivate ? "named" : "others",
+  );
+  const picked = named.length > 0 ? named : others;
+  const kind = propertyKindOf(picked);
+  return (
+    kind && {
+      kind,
+      isPrivate: asksPrivate === named.length > 0,
+      definitions: picked,
+    }
+  );
 }
 
 export interface NoFunction {

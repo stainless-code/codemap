@@ -10,6 +10,8 @@ import type { QueryBindValue } from "./query-engine";
 import type { RecipeParam } from "./recipes-loader";
 import { readUserSql } from "./user-sql";
 
+const USES_OF_PROPERTY = 500;
+
 const RECIPE = "find-symbol-references";
 
 export function untiedUsesNotice(
@@ -32,8 +34,8 @@ export function untiedUsesNotice(
   const name = String(bindValues[at("name")]);
   const file = String(bindValues[at("file_path")]);
   const definitions = db
-    .query<{ file_path: string; is_member: number }>(
-      `SELECT file_path, parent_name IS NOT NULL OR kind IN ('method', 'getter', 'setter', 'property') AS is_member
+    .query<{ file_path: string; is_member: number; is_property: number }>(
+      `SELECT file_path, kind IN ('getter', 'setter', 'property') AS is_property, parent_name IS NOT NULL OR kind IN ('method', 'getter', 'setter', 'property') AS is_member
        FROM symbols WHERE name = ? ORDER BY file_path = ? DESC, file_path`,
     )
     .all(name, file);
@@ -64,13 +66,22 @@ export function untiedUsesNotice(
     ];
   }
   if (!isEmpty && !inFile.some(({ is_member }) => is_member === 1)) return [];
-  const { matches, possible_calls, not_checked } = findImpact(db, {
+  const { target, answer, note, summary, ...impact } = findImpact(db, {
     target: name,
     inPath: file,
     direction: "up",
     depth: 1,
-    limit: Number.MAX_SAFE_INTEGER,
+    limit: inFile.every(({ is_property }) => is_property === 1)
+      ? USES_OF_PROPERTY
+      : Number.MAX_SAFE_INTEGER,
   });
+  if (target.is_private) {
+    return [
+      `Codemap can't tie any use to \`${name}\` of ${file}. ${answer} ${note}`,
+    ];
+  }
+  const { matches, possible_calls, not_checked } = impact;
+  const atLeast = summary.terminated_by === "limit" ? "at least " : "";
   const byName = matches.filter(({ by_name }) => by_name);
   const certain = matches.length - byName.length;
   const unlisted = byName
@@ -87,12 +98,12 @@ export function untiedUsesNotice(
   const doubts = [
     ...(found > 0
       ? [
-          `\`impact\` for \`${name}\` finds ${count(found, "place")}, first in ${matches.find(({ by_name }) => !by_name)!.file_path}.`,
+          `\`impact\` for \`${name}\` finds ${atLeast}${count(found, "place")}, first in ${matches.find(({ by_name }) => !by_name)!.file_path}.`,
         ]
       : []),
     ...(unlisted.length > 0
       ? [
-          `${count(unlisted.length, "place")} ${unlisted.length === 1 ? "uses" : "use"} something with that name that codemap can't resolve, so it may be something else: ${namePaths(unlisted)}. Look at ${unlisted.length === 1 ? "it" : "them"}.`,
+          `${atLeast && "At least "}${count(unlisted.length, "place")} ${unlisted.length === 1 ? "uses" : "use"} something with that name that codemap can't resolve, so it may be something else: ${namePaths(unlisted)}. Look at ${unlisted.length === 1 ? "it" : "them"}.`,
         ]
       : []),
     ...(possible_calls?.direct

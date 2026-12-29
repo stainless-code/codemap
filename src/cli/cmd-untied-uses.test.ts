@@ -12,6 +12,7 @@ const FILES = {
   "src/c.ts": `export class C {
   size = 0;
   lonely = 1;
+  #pin = 1;
   save() {}
 }
 export const used = 1;
@@ -81,6 +82,12 @@ describe("find-symbol-references", () => {
     );
     const { warning } = await askHttp(project.root, "query_recipe", args);
     expect(warning).toBe(SIZE);
+  });
+
+  it("says of a private property which search finds its uses", async () => {
+    expect((await ask({ name: "pin" })).notice).toBe(
+      'Codemap can\'t tie any use to `pin` of src/c.ts. `#pin` is a private property. Only its class can use it, and codemap doesn\'t list its uses. To find them: `codemap search "#pin" --in "src/c.ts"`.',
+    );
   });
 
   it("names the calls that a list of a method leaves out", async () => {

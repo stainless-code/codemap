@@ -68,8 +68,68 @@ export function stop(task: Task) { task.done(); }`,
 export const grow = (box: Box) => { box.size = 2; };`,
 
   "made/service.ts": `export class Service {
-  constructor(private readonly store: Store) { store.open(); }
+  constructor(
+    private readonly store: Store,
+    private readonly unused: number,
+  ) {
+    store.open();
+  }
 }`,
+
+  "typed/target.ts": `export class Target { mark = 1; }
+export function makeTarget(): Target { return new Target(); }
+export const ofFunction = () => makeTarget.mark;`,
+
+  "typed/again.ts": `export class Alpha { v = 1; }
+export class Beta { v = 2; }
+export function swap() {
+  let x = new Alpha();
+  x = new Beta();
+  return x.v;
+}
+export function typed(once: Alpha) {
+  once = other;
+  return once.v;
+}`,
+
+  "typed/pair.ts": `export class Pair {
+  get metric() { return 1; }
+  set metric(value) {}
+}
+export function read(pair: Pair) {
+  ${"pair.metric;\n  ".repeat(260)}
+}
+export const make = () => ({ get metric() { return 1; } });`,
+
+  "crowd/one.ts": "export class Crowded { crowd = 1; }",
+  "crowd/other.ts": `export class Loud { crowd = 1; }
+export function many(loud: Loud) {
+  ${"loud.crowd;\n  ".repeat(1100)}
+}`,
+  "crowd/two.ts": "export const last = (any) => any.crowd;",
+
+  "shapes/given.ts": `export interface Named { label: string }
+export class Tag { label = "a"; }
+export class Sign { label = "b"; }
+export const viaInterface = (named: Named) => named.label;
+export const viaTag = (tag: Tag) => tag.label;`,
+  "shapes/heir.ts": `export interface HasRank { rank: number }
+export class Officer { rank = 1; }
+export class Captain extends Officer implements HasRank {}
+export const viaOfficer = (officer: Officer) => officer.rank;`,
+  "shapes/mixed.ts": `export class Root { depth = 1; }
+export class Other { depth = 1; }
+export const ofRoot = (root: Root) => root.depth;`,
+
+  "secret/pin.ts": `export class Safe {
+  #pin = 1;
+  pin = 2;
+  #code = 3;
+  #open() { return this.#pin; }
+  use() { return this.#open() + this.#code; }
+}
+export const show = (safe: Safe) => safe.pin;
+export const other = (any) => any.code;`,
 
   "view/props.tsx": `export interface PanelProps { heading: string }
 export const Panel = ({ heading }: PanelProps) => <b>{heading}</b>;
@@ -118,7 +178,7 @@ beforeAll(async () => {
 afterAll(() => project.remove());
 
 const WRAPPER_SCOPE = `\`Wrapper.scope\` is a property. The name is used in 9 lines of 4 files, 1 of them a test file. For 4 of them codemap knows that they use this one, for the others only the name fits.
-2 more lines use the name \`scope\` for another class or interface and are left out. codemap doesn't list the lines that build an object with \`scope: …\`. To find them: \`codemap search -w "scope:"\`.
+2 more lines use the name \`scope\` for another class and are left out. codemap doesn't list the lines that build an object with \`scope: …\`. To find them: \`codemap search -w "scope:"\`.
 
 Uses this one:
 core/read.ts
@@ -217,13 +277,44 @@ describe("codemap impact Class.property", () => {
       "Config.timeout",
       ["statics/config.ts:5"],
     ],
-    ["one of an object is not used on the class", "Config.title", []],
+    [
+      "one of an object is hardly used on the class",
+      "Config.title",
+      ["statics/config.ts:6 by name"],
+    ],
     [
       "JSX sets a property of an interface",
       "PanelProps.heading",
       ["view/props.tsx:2 by name", "view/props.tsx:3 by name"],
     ],
-    ["a constructor parameter is one", "Service.store", ["made/service.ts:2"]],
+    ["a constructor parameter is one", "Service.store", ["made/service.ts:6"]],
+    ["the declaration isn't a use", "Service.unused", []],
+    [
+      "a function isn't what it returns",
+      "Target.mark",
+      ["typed/target.ts:3 by name"],
+    ],
+    [
+      "a variable that is written again can hold something else",
+      "Alpha.v",
+      ["typed/again.ts:10", "typed/again.ts:6 by name"],
+    ],
+    [
+      "an object of a class can pass as an interface",
+      "Named.label",
+      ["shapes/given.ts:4", "shapes/given.ts:5 by name"],
+    ],
+    [
+      "an interface can hold an object of a class",
+      "Tag.label",
+      ["shapes/given.ts:5", "shapes/given.ts:4 by name"],
+    ],
+    [
+      "bases of one heir are related",
+      "HasRank.rank",
+      ["shapes/heir.ts:4 by name"],
+    ],
+    ["another class isn't this one", "Other.depth", []],
   ])("knows that %s", async (_rule, target, expected) => {
     expect(usesOf(await ask(target))).toEqual(expected);
   });
@@ -231,7 +322,7 @@ describe("codemap impact Class.property", () => {
   it("counts a call through it as a use", async () => {
     const result = await ask("Job.done");
     expect(result.answer).toBe(
-      "`Job.done` is a property. The name is used in 2 lines of 1 file. Only the name fits, so they may use another one. 1 function calls what it holds.",
+      "`Job.done` is a property. The name is used in 3 lines of 1 file. Only the name fits, so they may use another one. 1 function calls what it holds.",
     );
     expect(
       result.matches.map(({ edge, file_path, line_start, call_lines }) => [
@@ -243,11 +334,12 @@ describe("codemap impact Class.property", () => {
       ["called_by", "held/job.ts", 2],
       ["used_by", "held/job.ts", 3],
       ["used_by", "held/job.ts", 4],
+      ["used_by", "held/job.ts", 6],
     ]);
   });
 
   it.each([
-    ["Box.size", "a getter and setter"],
+    ["Box.size", "a getter and a setter"],
     ["Box.width", "a getter"],
     ["Box.height", "a setter"],
   ])("says what %s is", async (target, kind) => {
@@ -274,5 +366,44 @@ describe("codemap impact Class.property", () => {
     );
     expect(usesOf(result)[0]).toBe("many/zz-near.ts:2");
     expect(result.summary.terminated_by).toBe("limit");
+  });
+
+  it("counts each use once, also for a getter with a setter", async () => {
+    const { answer, note } = await ask("Pair.metric");
+    expect(answer).toStartWith(
+      "`Pair.metric` is a getter and a setter. The name is used in 261 lines of 1 file. For 260 of them",
+    );
+    expect(note).toBeUndefined();
+  });
+
+  it("reads on when many lines belong to another class", async () => {
+    const result = await ask("Crowded.crowd");
+    expect(usesOf(result)).toEqual(["crowd/two.ts:1 by name"]);
+    expect(result.note).toStartWith(
+      "1,100 more lines use the name `crowd` for another class and are left out.",
+    );
+    expect((await ask("Other.depth")).note).toStartWith(
+      "1 line uses the name `depth` for another class and is left out.",
+    );
+  });
+
+  it("says that it doesn't list the uses of a private property", async () => {
+    const answer =
+      '`Safe.#code` is a private property. Only its class can use it, and codemap doesn\'t list its uses.\nTo find them: `codemap search "#code" --in "secret/pin.ts"`.';
+    expect(await askText("Safe.#code")).toBe(answer);
+    expect(await askText("Safe.code")).toBe(answer);
+    const { target, matches } = await ask("Safe.#pin");
+    expect([target.is_private, matches]).toEqual([true, []]);
+    expect(usesOf(await ask("Safe.pin"))).toEqual(["secret/pin.ts:8"]);
+    const down = await ask("Safe.#code", "--direction", "down");
+    expect(down.answer).toBe("`Safe.#code` calls nothing in the index.");
+    const search = ["search", "#code", "--in", "secret/pin.ts"];
+    expect((await project.run(search)).out).toStartWith("2 lines in 1 file");
+  });
+
+  it("lists the callers of a private method", async () => {
+    const { answer, matches } = await ask("Safe.#open", "--depth", "1");
+    expect(answer).toStartWith("`Safe.open` has 1 direct caller in 1 file.");
+    expect(matches.map(({ name }) => name)).toEqual(["use"]);
   });
 });

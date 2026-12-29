@@ -36,7 +36,7 @@ $ codemap impact History.undo --direction up --depth 1
 …
 ```
 
-**Every use of a property.** `codemap impact InstanceWrapper.subtype` lists the lines that use the name `subtype`. Only where the code names the class of the object does Codemap know that a line is about this property. Even `this.subtype` inside the class counts as a guess. It doesn't list the lines that build an object with `subtype: …`, and the answer names the search for them. It doesn't know the members of a `type`, and it reads no uses in `.vue`, `.svelte`, `.astro` and `.mdx` files.
+**Every use of a property.** `codemap impact InstanceWrapper.subtype` lists the lines that use the name `subtype`. Only where the code names the class or interface of the object does Codemap know that a line is about this property. Even `this.subtype` inside the class counts as a guess. It doesn't list the lines that build an object with `subtype: …`, and the answer names the search for them. It lists no uses of a private `#name`. It doesn't know the members of a `type`, and it reads no uses in `.vue`, `.svelte`, `.astro` and `.mdx` files.
 
 **A call through a name that only the running program knows.** Codemap reads `api["save"]()` like `api.save()`. With `api[key]()`, it names the line for every function of `api`, as a place to look at. When it knows neither the key nor what `api` is, it can't warn you.
 

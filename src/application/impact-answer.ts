@@ -23,6 +23,7 @@ import {
   missingCallersWarnings,
   outdatedIndexNote,
   placeOf,
+  privatePropertyNote,
   SKIPPED_BASES_NOTE,
   objectKeysNote,
   uncheckedNote,
@@ -112,12 +113,11 @@ export function findImpact(
     const { matches: walked, summary, warning, ...rest } = walk;
     const { certain, via_base, by_name } = groupDirectRows(walked);
     const { target } = walk;
-    const property_kind = callers?.propertyKind;
     const propertyUses =
-      callers && property_kind
+      callers && target.property_kind && !target.is_private
         ? findPropertyUses(
             db,
-            callers.fileOfTarget.keys(),
+            new Set(callers.fileOfTarget.keys()),
             most,
             placesOfCalls(walked),
           )
@@ -173,8 +173,7 @@ export function findImpact(
           !isGraphBroken &&
           doubts.ofTarget.length + doubts.uses.length === 0,
         noFunction,
-        propertyKind: property_kind,
-        isCut: doubts.terminated_by === "limit",
+        areUsesCut: propertyUses?.isCut ?? false,
       }),
       ...(isSummary || shown.length === rows.length
         ? []
@@ -190,7 +189,6 @@ export function findImpact(
       ...joined("note", [...doubts.notes, ...leftOutCodeNotes(leftOut)]),
       ...countFolders(direct),
       ...rest,
-      target: { ...target, ...(property_kind && { property_kind }) },
       matches,
       summary: {
         ...countUses(summary, doubts.uses, propertyUses !== undefined),
@@ -288,10 +286,13 @@ function checkCallers(
   const unread = [
     callers.hasSkippedBases ? SKIPPED_BASES_NOTE : undefined,
     mayBeImportedByItself ? importedByItselfNote(target.name) : undefined,
-    propertyUses?.linesOfOtherTypes
-      ? usesOfOthersNote(target.name, propertyUses.linesOfOtherTypes)
+    target.is_private ? privatePropertyNote(target) : undefined,
+    propertyUses?.linesOfOtherClasses
+      ? usesOfOthersNote(target.name, propertyUses)
       : undefined,
-    propertyUses && objectKeysNote(target.name),
+    propertyUses && target.property_kind === "property"
+      ? objectKeysNote(target.name)
+      : undefined,
     ...gaps,
   ].filter((text) => text !== undefined);
   const warnings = possible_calls ? missingCallersWarnings(possible_calls) : [];
@@ -330,7 +331,8 @@ function checkCallers(
       ? "limit"
       : isOpen && mayMissOne
         ? "callers_may_be_missing"
-        : isOpen && (not_checked || uses.length + unread.length > 0)
+        : isOpen &&
+            (not_checked || propertyUses || uses.length + unread.length > 0)
           ? "not_everything_checked"
           : terminated_by,
     ...(possible_calls && { possible_calls }),
