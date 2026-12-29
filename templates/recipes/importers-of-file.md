@@ -1,5 +1,5 @@
 ---
-anchor: global
+anchor: file
 category: Graphs & types
 identity:
   - file_path

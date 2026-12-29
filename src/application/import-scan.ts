@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 
 import { getAdapterForExtension } from "../adapters/builtin";
+import { MOCKS, TEST_LOADERS } from "../extractors/test-loaders";
 import { parseScript } from "../parse-script";
 import { extractFileData } from "../parser";
 import { getRuntimeModuleResolver } from "../resolver";
@@ -12,6 +13,11 @@ import { ResolutionCache } from "./query-planner";
 import type { ScannedImport, SpecifierIndex } from "./query-planner";
 
 const SCRIPT = /\.[cm]?[jt]sx?$/i;
+const FACTORY_WITHOUT_LOADER = String.raw`\(\s*["'][^"'\n]*["'],?\s*(?:\)|\{|(?:async\s*)?\(\)\s*=>)`;
+const SEEN_ONLY_BY_FULL_EXTRACTION = new RegExp(
+  String.raw`\b(?:require|${TEST_LOADERS.join("|")})\b` +
+    String.raw`|\b(?:vi|vitest)\s*\.\s*(?:${MOCKS.join("|")})\b(?!${FACTORY_WITHOUT_LOADER})`,
+);
 const TEST_CALL = new RegExp(
   String.raw`(?<![\w$]|(?<!\.\.)\.)(?:describe|it|test|suite|context)\b` +
     String.raw`(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\r\n]*(?![^\r\n])|[)!?.]|\b(?:skip|only|todo|each)\b)*` +
@@ -164,9 +170,8 @@ function parseImports(file: string, source: string): ScannedImport[] {
     ].map(([, specifier = ""]) => asImport(specifier));
   }
   const { module, errors } = parseScript(file, source);
-  // Only the full extraction sees `require`, and it knows how to read JSX in a
-  // `.js` file.
-  if (errors.length > 0 || /\brequire\b/.test(source)) {
+  const mayBeJsxInJsFile = errors.length > 0;
+  if (mayBeJsxInJsFile || SEEN_ONLY_BY_FULL_EXTRACTION.test(source)) {
     return parseImportsFully(file, source);
   }
   return [

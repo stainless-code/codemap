@@ -157,9 +157,10 @@ function staleImporterFiles(
       const placeholders = batch.map(() => "?").join(", ");
       for (const row of db
         .query<{ from_path: string }>(
-          `SELECT DISTINCT from_path FROM dependencies WHERE to_path IN (${placeholders})`,
+          `SELECT from_path FROM dependencies WHERE to_path IN (${placeholders})
+           UNION SELECT file_path FROM dynamic_imports WHERE resolved_path IN (${placeholders})`,
         )
-        .all(...batch)) {
+        .all(...batch, ...batch)) {
         if (plannedSet.has(row.from_path)) continue;
         stale.add(row.from_path);
       }

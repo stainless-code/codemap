@@ -5,6 +5,7 @@ import { basename, dirname, extname, posix, resolve } from "node:path";
 import { NEAREST_TSCONFIG } from "../constants";
 import type { ImportKind } from "../db";
 import { createDiskSpelling } from "../disk-spelling";
+import { MOCKS, TEST_LOADERS } from "../extractors/test-loaders";
 import { discoverWorkspaceRoots } from "../group-by";
 import { importerKind } from "../import-paths";
 import {
@@ -1161,7 +1162,8 @@ function scanImportSpecifiers(
 const SPECIFIER_TRIVIA = String.raw`(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\r\n]*(?![^\r\n]))*`;
 
 const SPECIFIER_PATTERN = new RegExp(
-  String.raw`\b(from|import|require)\b` +
+  String.raw`\b(from|import|require|${[...TEST_LOADERS, ...MOCKS].join("|")})\b` +
+    String.raw`(?:<[^"']*>)?` +
     SPECIFIER_TRIVIA +
     String.raw`(?:url)?\(?` +
     SPECIFIER_TRIVIA +
@@ -1176,7 +1178,7 @@ function importSpecifiers(source: string): ScannedImport[] {
   return [SPECIFIER_PATTERN, SCRIPT_SRC_PATTERN]
     .flatMap((pattern) => [...source.matchAll(pattern)])
     .map(([, keyword, specifier = ""]) => ({
-      specifier,
+      specifier: unescape(specifier),
       kind: keyword === "require" ? "require" : "import",
     }));
 }

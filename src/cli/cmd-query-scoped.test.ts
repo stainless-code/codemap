@@ -282,6 +282,98 @@ describe("symbol recipes on a partial index", () => {
   });
 });
 
+describe("importers-of-file on a project without an index", () => {
+  const importers = (target = "src/x.ts", ...flags: string[]) =>
+    run("importers-of-file", `target=${target}`, ...flags);
+  const kinds = (rows: Record<string, unknown>[]) =>
+    rows.map((row) => [row["file_path"], row["kind"], row["names"]]);
+
+  beforeEach(() => {
+    write(
+      "src/x.ts",
+      'import "./y";\nexport const x = 1;\nexport class X {}\n',
+    );
+    write("src/y.ts", "export const y = 1;\n");
+    write("src/other.ts", 'import { y } from "./y";\ny;\n');
+  });
+
+  it("lists every kind of import and reads only the files around the target", () => {
+    write("src/barrel.ts", 'export { x } from "./x";\n');
+    write("src/common.cjs", 'const { x } = require("./x");\nx;\n');
+    write("src/escaped.ts", 'import { x } from "./\\x78";\nx;\n');
+    write("src/lazy.ts", 'export const lazy = () => import("./x");\n');
+    write("src/type.ts", 'export type T = import("./x").X;\n');
+    write("src/use.ts", 'import { x, X } from "./x";\nx;\nnew X();\n');
+    write("src/behind.ts", 'import { x } from "./barrel";\nx;\n');
+    write(
+      "test/actual.test.ts",
+      'const { x } = await vi.importActual<{ x: number }>("../src/x");\nx;\n',
+    );
+    write(
+      "test/jest.test.ts",
+      'const { x } = jest.requireActual("../src/x");\nx;\n',
+    );
+    write(
+      "test/original.test.ts",
+      'vi.mock("../src/x", async (load) => {\n  const { x } = await load();\n  return { x };\n});\n',
+    );
+
+    const result = importers();
+
+    expect(kinds(result.out)).toEqual([
+      ["src/barrel.ts", "re-export", "x"],
+      ["src/common.cjs", "require", null],
+      ["src/escaped.ts", "import", "x"],
+      ["src/lazy.ts", "dynamic", null],
+      ["src/type.ts", "type", "X"],
+      ["src/use.ts", "import", "x,X"],
+      ["test/actual.test.ts", "dynamic", null],
+      ["test/jest.test.ts", "dynamic", null],
+      ["test/original.test.ts", "dynamic", null],
+    ]);
+    expect(result.coverage).toEqual({ indexed: 11, total: 13 });
+  });
+
+  it("answers from memory with --ephemeral", () => {
+    write("src/use.ts", 'import { x } from "./x";\nx;\n');
+
+    const { out, err } = importers("src/x.ts", "--ephemeral");
+
+    expect(kinds(out)).toEqual([["src/use.ts", "import", "x"]]);
+    expect(err).toContain("Ephemeral: indexed 3 file(s)");
+    expect(readdirSync(root)).toEqual(["src"]);
+  });
+
+  it("drops a file that no longer imports the target", () => {
+    write("src/type.ts", 'export type T = import("./x").X;\n');
+    write("src/use.ts", 'import { x } from "./x";\nx;\n');
+    expect(paths(importers().out)).toEqual(["src/type.ts", "src/use.ts"]);
+
+    write("src/type.ts", "export type T = 1;\n");
+    write("src/use.ts", "export const use = 1;\n");
+
+    const result = importers();
+    expect(result.out).toEqual([]);
+    expect(result.coverage).toBeDefined();
+  });
+
+  it("finds the importer of a file that isn't indexed itself", () => {
+    write("src/x.scss", "a { color: red; }\n");
+    write("src/use.ts", 'import "./x.scss";\n');
+
+    for (const flags of [["--ephemeral"], []]) {
+      expect(kinds(importers("src/x.scss", ...flags).out)).toEqual([
+        ["src/use.ts", "import", null],
+      ]);
+    }
+  });
+
+  it("finds nothing for a file that isn't there", () => {
+    expect(importers("src/gone.ts").out).toEqual([]);
+    expect(importers("src/gone.ts", "--ephemeral").out).toEqual([]);
+  });
+});
+
 describe("--ephemeral on a project without an index", () => {
   it.each([
     ["find-references", "name=ProductCard", "find-references"],
