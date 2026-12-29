@@ -97,12 +97,9 @@ export function findCertainCallsInObjects(
     db,
     [
       ...directUses,
-      ...uses.map(({ symbol_id, id, name }) => ({
-        id: id!,
-        object_id: symbol_id,
-        written: name,
-        taken_members: null,
-      })),
+      ...uses.flatMap(({ symbol_id: object_id, id, name: written }) =>
+        id === undefined ? [] : { id, object_id, written, taken_members: null },
+      ),
     ].flatMap(({ object_id, ...use }) => {
       const inObject = functionsOf.get(object_id);
       return inObject === undefined ? [] : { ...use, functions: inObject };
