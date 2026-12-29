@@ -49,9 +49,6 @@ const CERTAIN: Record<string, Files> = {
     "export const api: { save(): void } = { save() {} };",
   ),
   "Object.freeze": lib("export const api = Object.freeze({ save() {} });"),
-  "a spread in front": lib(
-    "const base = { load() {}, size: 1 };\nexport const api = { ...base, save() {} };",
-  ),
   "data next to it": lib(
     'export const api = { size: 60 * 1000, off: -1, name: "a", tags: ["b", { c: null }], none: undefined, save() {} };',
   ),
@@ -92,6 +89,17 @@ const CERTAIN: Record<string, Files> = {
   "a key in brackets": caller(USE.replace(".save", '["save"]')),
   "optional chaining": caller(USE.replace(".save", "?.save")),
   "an optional call": caller(USE.replace("save()", "save?.()")),
+  "a key in brackets behind a namespace import": caller(
+    'import * as all from "./lib";\nfunction user() { all.api["save"](); }',
+  ),
+  "a namespace import with a call on the next lines": caller(
+    'import * as all from "./lib";\nfunction user() { all.api\n  .save(); }',
+  ),
+  "an object in the object with a call on the next lines": {
+    "lib.ts": "export const api = { files: { save() {} } };",
+    "use.ts":
+      'import { api } from "./lib";\nfunction user() { api.files\n  .save(); }',
+  },
   "`!`": caller(USE.replace("api.", "api!.")),
   "a call on the next line": caller(USE.replace("api.", "api\n  .")),
   "the same file": {
@@ -139,14 +147,66 @@ const DOUBTFUL: Record<string, Files> = {
   "a second member with that name": lib(
     "export const api = { save() {}, save: 1 };",
   ),
-  "a spread from another file": {
-    ...lib(
-      'import { base } from "./base";\nexport const api = { ...base, save() {} };',
-    ),
-    "base.ts": "export const base = { reset() { this.save = null; } };",
+  "a spread in front": lib(
+    "const base = { load() {} };\nbase.load = function () { this.save = null; };\nexport const api = { ...base, save() {} };",
+  ),
+  "an export as default after an import": {
+    ...lib(API),
+    "index.ts": 'import { api } from "./lib";\nexport default api;',
+    "third.ts": 'import api from "./index";\napi.save = null;',
   },
-  "a spread whose function writes the member": lib(
-    "const base: any = { reset() { this.save = null; } };\nexport const api = { ...base, save() {} };",
+  "an export as default that a namespace import takes": {
+    ...lib(API),
+    "index.ts": 'import { api } from "./lib";\nexport default api;',
+    "third.ts": 'import * as index from "./index";\nindex.default.save = null;',
+  },
+  "an export with another name after an import": {
+    ...lib(API),
+    "index.ts": 'import { api } from "./lib";\nexport { api as store };',
+    "third.ts": 'import { store } from "./index";\nstore.save = null;',
+  },
+  "an export as another const": {
+    ...lib(API),
+    "index.ts": 'import { api } from "./lib";\nexport const store = api;',
+    "third.ts": 'import { store } from "./index";\nstore.save = null;',
+  },
+  "module.exports": {
+    ...lib(API),
+    "index.js": 'const { api } = require("./lib");\nmodule.exports = api;',
+    "third.js": 'require("./index").save = null;',
+  },
+  "`export =` after an import": {
+    ...lib(API),
+    "index.ts": 'import { api } from "./lib";\nexport = api;',
+    "third.ts": 'import store = require("./index");\nstore.save = null;',
+  },
+  "a write through a namespace import and a key": {
+    ...lib(API),
+    "third.ts": 'import * as all from "./lib";\nall.api["save"] = null;',
+  },
+  "a write through a namespace import on the next lines": {
+    ...lib(API),
+    "third.ts": 'import * as all from "./lib";\nall.api\n  .save = null;',
+  },
+  ...Object.fromEntries(
+    [
+      "(function () { this.save = null; }) as () => void",
+      "(function () { this.save = null; }) satisfies () => void",
+      "<() => void>function () { this.save = null; }",
+      "(function () { this.save = null; })!",
+    ].map((reset) => [
+      `a function in a type that writes the member: ${reset}`,
+      lib(`export const api = { save() {}, reset: ${reset} };`),
+    ]),
+  ),
+  "a function in a type in an inner object": {
+    "lib.ts":
+      "export const api = { files: { save() {}, reset: (function () { this.save = null; }) as () => void } as const };",
+    "use.ts":
+      'import { api } from "./lib";\nfunction user() { api.files.save(); }',
+  },
+  "a member called __proto__": lib(
+    "export const api = { save() {}, __proto__: { load() {} } };",
   ),
   "a function from outside as a member": lib(
     "function reset() { this.save = null; }\nexport const api = { save() {}, reset };",

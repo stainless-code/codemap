@@ -351,8 +351,8 @@ function isCalledInObject(
   db: CodemapDatabase,
   callers: readonly WalkedNode[],
 ): boolean {
-  const called = callers.flatMap(({ depth, calls }) =>
-    depth === 1 && calls ? [...calls.callee_ids] : [],
+  const called = callers.flatMap(({ calls }) =>
+    calls ? [...calls.callee_ids] : [],
   );
   return (
     db

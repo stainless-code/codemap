@@ -972,10 +972,12 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
         ]),
       );
       for (const id of found.keys()) callsOfObjectFunctions.add(id);
-      return findCallSites(db, "id", found.keys()).map((call) => ({
-        ...call,
-        object_function_id: found.get(call.id)!,
-      }));
+      return findCallSites(db, "id", found.keys()).flatMap((call) => {
+        const object_function_id = found.get(call.id);
+        return object_function_id === undefined
+          ? []
+          : { ...call, object_function_id };
+      });
     },
     (call) => call.object_function_id,
   );
@@ -1040,6 +1042,7 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
       const id = call.callee_symbol_id;
       const isResolved =
         call.object_function_id !== undefined || (id !== null && ids.has(id));
+      const isSameName = id !== null && idsFromObject.has(id);
       const isViaBase = id !== null && !isResolved && bases.has(id);
       const isCalled =
         isResolved ||
@@ -1075,7 +1078,7 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
           ? "created_by"
           : isViaBase
             ? "called_via_base"
-            : isOnlyAName || (isResolved && !idsFromObject.has(id!))
+            : isOnlyAName || (isResolved && !isSameName)
               ? "called_by"
               : "same_name",
       };

@@ -62,7 +62,7 @@ interface ModulePassedOn {
   only_tests?: true;
 }
 
-export type UseWithoutCall = Omit<NamedUse, "id">;
+export type UseWithoutCall = Omit<NamedUse, "id" | "written">;
 
 export interface NotChecked {
   same_name?: { name: string; uses: number; more_uses?: true }[];

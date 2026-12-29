@@ -22,6 +22,7 @@ interface NamedPlace extends Place {
   is_closing_tag?: number;
   column_start: number;
   name: string;
+  written: string;
 }
 
 export interface Use extends Place {
@@ -475,7 +476,14 @@ function findUses<Item extends { space: Space | null }>(
     const { default_source: name, column_start } = local;
     if (name !== null) {
       for (const item of endsAlong(modules.get(module)!, taken.split("."))) {
-        uses.push({ item, file_path, line_start, column_start, name });
+        uses.push({
+          item,
+          file_path,
+          line_start,
+          column_start,
+          name,
+          written: name,
+        });
       }
     }
     for (const item of names?.below ?? []) {
@@ -501,12 +509,19 @@ function findUses<Item extends { space: Space | null }>(
         items
           .filter((item) => item.space === null || item.space === space)
           .map((item) => ({ item, ...named }));
-      uses.push(...at(names.ends, { ...place, id, is_closing_tag }));
+      uses.push(
+        ...at(names.ends, {
+          ...place,
+          id,
+          is_closing_tag,
+          written: object.written,
+        }),
+      );
       const member = members.get(object.id);
       if (member === undefined && object.taken_members !== null) {
         for (const name of JSON.parse(object.taken_members) as string[]) {
           const taken = names.member(name);
-          uses.push(...at(taken?.ends ?? [], place));
+          uses.push(...at(taken?.ends ?? [], { ...place, written: name }));
           unclear.push(...at(taken?.below ?? [], place));
         }
         return [];

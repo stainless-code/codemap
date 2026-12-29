@@ -1,4 +1,10 @@
-import type { Expression, Node, ObjectExpression, Program } from "oxc-parser";
+import type {
+  Expression,
+  Node,
+  ObjectExpression,
+  ObjectProperty,
+  Program,
+} from "oxc-parser";
 
 import { oxcParser } from "../lazy-packages";
 import { memberName, unwrapTypes } from "./symbols";
@@ -10,8 +16,10 @@ const VALUES_WITHOUT_FUNCTION = new Set([
   "UnaryExpression",
 ]);
 
-const isFunction = ({ type }: Node): boolean =>
-  type === "FunctionExpression" || type === "ArrowFunctionExpression";
+function isFunction(value: Expression): boolean {
+  const { type } = unwrapTypes(value);
+  return type === "FunctionExpression" || type === "ArrowFunctionExpression";
+}
 
 const isObjectFreeze = (callee: Expression): boolean =>
   callee.type === "MemberExpression" &&
@@ -31,26 +39,24 @@ function literalOf(value: Expression): ObjectExpression | undefined {
     : literalOf(argument);
 }
 
-const holdsFunction = ({ properties }: ObjectExpression): boolean =>
-  properties.some((property) => {
-    if (property.type === "SpreadElement") return false;
-    if (isFunction(property.value)) return true;
-    const inside = literalOf(property.value);
-    return inside !== undefined && holdsFunction(inside);
+const propertiesOf = ({ properties }: ObjectExpression): ObjectProperty[] =>
+  properties.filter((property) => property.type === "Property");
+
+const holdsFunction = (literal: ObjectExpression): boolean =>
+  propertiesOf(literal).some(({ value }) => {
+    const inside = literalOf(value);
+    return isFunction(value) || (inside !== undefined && holdsFunction(inside));
   });
 
-function isReplaceable(
-  { properties }: ObjectExpression,
+const isReplaceable = (
+  literal: ObjectExpression,
   index: number,
   name: string,
-): boolean {
-  return properties.some((other, at) => {
-    if (at === index) return false;
-    const otherName =
-      other.type === "Property" ? memberName(other.key, other.computed) : null;
-    return otherName === name || (otherName === null && at > index);
+): boolean =>
+  propertiesOf(literal).some(({ key, computed }, at) => {
+    const other = memberName(key, computed);
+    return at !== index && (other === name || (other === null && at > index));
   });
-}
 
 interface UsesOfThis {
   mayReplace: boolean;
@@ -96,62 +102,46 @@ function collectUsesOfThis(
   }
 }
 
+function isWrittenHere(value: Expression): boolean {
+  const node = literalOf(value) ?? unwrapTypes(value);
+  if (isFunction(node) || VALUES_WITHOUT_FUNCTION.has(node.type)) return true;
+  if (node.type === "Identifier") return node.name === "undefined";
+  if (node.type === "ArrayExpression") {
+    return node.elements.every(
+      (element) =>
+        element === null ||
+        (element.type !== "SpreadElement" && isWrittenHere(element)),
+    );
+  }
+  return (
+    node.type === "ObjectExpression" &&
+    node.properties.every(
+      (property) =>
+        property.type === "Property" &&
+        memberName(property.key, property.computed) !== "__proto__" &&
+        isWrittenHere(property.value),
+    )
+  );
+}
+
 export function objectPathsOf(
   { body }: Program,
   source: string,
 ): ReadonlyMap<object, string> {
   const paths = new Map<object, string>();
-  const literals = new Map<string, ObjectExpression>();
-
-  const spreadLiteral = (value: Expression): ObjectExpression | undefined =>
-    value.type === "Identifier" ? literals.get(value.name) : undefined;
-
-  const isAllWrittenHere = (value: Expression): boolean => {
-    const node = literalOf(value) ?? unwrapTypes(value);
-    if (isFunction(node) || VALUES_WITHOUT_FUNCTION.has(node.type)) return true;
-    if (node.type === "Identifier") return node.name === "undefined";
-    if (node.type === "ArrayExpression") {
-      return node.elements.every(
-        (element) =>
-          element === null ||
-          (element.type !== "SpreadElement" && isAllWrittenHere(element)),
-      );
-    }
-    return (
-      node.type === "ObjectExpression" &&
-      node.properties.every((property) => {
-        if (property.type === "Property") {
-          return isAllWrittenHere(property.value);
-        }
-        const spread = spreadLiteral(property.argument);
-        return spread !== undefined && isAllWrittenHere(spread);
-      })
-    );
-  };
-
-  const readUsesOfThis = (
-    { properties }: ObjectExpression,
-    uses: UsesOfThis = { mayReplace: false, read: new Set() },
-  ): UsesOfThis => {
-    for (const property of properties) {
-      if (property.type === "SpreadElement") {
-        const spread = spreadLiteral(property.argument);
-        if (spread) readUsesOfThis(spread, uses);
-      } else if (
-        isFunction(property.value) &&
-        source.slice(property.start, property.end).includes("this")
-      ) {
-        collectUsesOfThis(property.value, uses);
-      }
-    }
-    return uses;
-  };
 
   const addPaths = (literal: ObjectExpression, holder: string): void => {
-    const { mayReplace, read } = readUsesOfThis(literal);
-    if (mayReplace) return;
-    for (const [index, property] of literal.properties.entries()) {
-      if (property.type === "SpreadElement") continue;
+    const uses: UsesOfThis = { mayReplace: false, read: new Set() };
+    for (const { value } of propertiesOf(literal)) {
+      if (
+        isFunction(value) &&
+        source.slice(value.start, value.end).includes("this")
+      ) {
+        collectUsesOfThis(value, uses);
+      }
+    }
+    if (uses.mayReplace) return;
+    for (const [index, property] of propertiesOf(literal).entries()) {
       const name = memberName(property.key, property.computed);
       if (
         name === null ||
@@ -162,7 +152,7 @@ export function objectPathsOf(
       }
       const path = `${holder}.${name}`;
       const inside = literalOf(property.value);
-      if (inside && !read.has(name)) addPaths(inside, path);
+      if (inside && !uses.read.has(name)) addPaths(inside, path);
       if (isFunction(property.value) && property.kind === "init") {
         paths.set(property, path);
       }
@@ -179,10 +169,9 @@ export function objectPathsOf(
     for (const { id, init } of declaration.declarations) {
       const literal = init && literalOf(init);
       if (id.type !== "Identifier" || !literal) continue;
-      if (holdsFunction(literal) && isAllWrittenHere(literal)) {
+      if (holdsFunction(literal) && isWrittenHere(literal)) {
         addPaths(literal, id.name);
       }
-      literals.set(id.name, literal);
     }
   }
   return paths;

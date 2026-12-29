@@ -163,7 +163,10 @@ const FILES: Record<string, string> = {
     "function chime() {}",
     "export const bell = { ring() { chime(); } };",
   ].join("\n"),
-  "gate.ts": "export const gate = { swing() {} };",
+  "gate.ts": [
+    "function creak() {}",
+    "export const gate = { swing() { creak(); } };",
+  ].join("\n"),
   "door.ts": [
     'import { gate } from "./gate";',
     "export function visit() { gate.swing(); }",
@@ -398,6 +401,9 @@ describe("the other answers about a method", () => {
     expect(trace("visit", "swing")).toEqual([]);
     expect(note("visit", "swing")).toBe(
       "`visit` reaches `swing` through a call of a function in an object, which trace doesn't follow. impact for `swing` with direction up does.",
+    );
+    expect(note("visit", "creak")).toBe(
+      "`visit` reaches `creak` through a call of a function in an object, which trace doesn't follow. impact for `creak` with direction up does.",
     );
     expect(note("answer", "swing")).toStartWith(
       "Codemap found no path from `answer` to `swing`",
