@@ -307,7 +307,7 @@ describe("importers-of-file on a project without an index", () => {
     write("src/behind.ts", 'import { x } from "./barrel";\nx;\n');
     write(
       "test/actual.test.ts",
-      'const { x } = await vi.importActual<{ x: number }>("../src/x");\nx;\n',
+      'const { x } = await vi.importActual <{ x: number; mode: "dev" }>("../src/x");\nx;\n',
     );
     write(
       "test/jest.test.ts",
@@ -331,7 +331,7 @@ describe("importers-of-file on a project without an index", () => {
       ["test/jest.test.ts", "dynamic", null],
       ["test/original.test.ts", "dynamic", null],
     ]);
-    expect(result.coverage).toEqual({ indexed: 11, total: 13 });
+    expect(result.coverage).toEqual({ indexed: 10, total: 13 });
   });
 
   it("answers from memory with --ephemeral", () => {
@@ -340,7 +340,7 @@ describe("importers-of-file on a project without an index", () => {
     const { out, err } = importers("src/x.ts", "--ephemeral");
 
     expect(kinds(out)).toEqual([["src/use.ts", "import", "x"]]);
-    expect(err).toContain("Ephemeral: indexed 3 file(s)");
+    expect(err).toContain("Ephemeral: indexed 2 file(s)");
     expect(readdirSync(root)).toEqual(["src"]);
   });
 
@@ -366,6 +366,56 @@ describe("importers-of-file on a project without an index", () => {
         ["src/use.ts", "import", null],
       ]);
     }
+  });
+
+  it("finds stylesheets that import one, also without quotes", () => {
+    write("src/x.css", "a { color: red; }\n");
+    write("src/bare.css", "@import url(./x.css);\n");
+    write("src/quoted.css", '@import "./x.css";\n');
+    write("src/upper.css", '@IMPORT URL("./x.css");\n');
+
+    expect(paths(importers("src/x.css").out)).toEqual([
+      "src/bare.css",
+      "src/quoted.css",
+      "src/upper.css",
+    ]);
+  });
+
+  it("doesn't index a target that Git ignores", () => {
+    spawn("git", "init", "-q", root);
+    write(".gitignore", "src/made.ts\n");
+    write("src/made.ts", 'import { x } from "./x";\nexport const made = x;\n');
+    write("src/use.ts", 'import { made } from "./made";\nmade;\n');
+
+    expect(paths(importers("src/made.ts").out)).toEqual(["src/use.ts"]);
+    expect(importers("src/x.ts").out).toEqual([]);
+  });
+
+  it("drops a file that another question indexed and that no longer imports it", () => {
+    write("src/use.ts", 'import { x } from "./x";\nexport const needle = x;\n');
+    expect(paths(run("find-references", "name=needle").out)).toEqual([
+      "src/use.ts",
+    ]);
+    write("src/use.ts", "export const needle = 2;\n");
+
+    expect(importers().out).toEqual([]);
+  });
+
+  it("drops the importers of a file that was deleted or renamed", () => {
+    write("src/use.ts", 'import { x } from "./x";\nx;\n');
+    expect(paths(importers().out)).toEqual(["src/use.ts"]);
+    rmSync(join(root, "src/x.ts"));
+
+    expect(importers().out).toEqual([]);
+  });
+
+  it("drops an importer that Git ignores now", () => {
+    spawn("git", "init", "-q", root);
+    write("src/use.ts", 'import { x } from "./x";\nx;\n');
+    expect(paths(importers().out)).toEqual(["src/use.ts"]);
+    write(".gitignore", "src/use.ts\n");
+
+    expect(importers().out).toEqual([]);
   });
 
   it("finds nothing for a file that isn't there", () => {

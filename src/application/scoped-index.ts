@@ -102,21 +102,17 @@ export async function applyScopedIndex(
   if (plan.index === "unreadable-index") return undefined;
 
   const anchors = scopeAnchorValues(scope);
-  const stale =
-    scope.anchor === "file"
-      ? staleImporterFiles(databasePath, plan.files, anchors)
-      : heldFiles(databasePath, plan.files);
+  const toCheckAgain = filesToCheckAgain(databasePath, plan.files);
   const included = new Set(includedFiles);
   if (
-    scope.anchor === "symbol" &&
-    stale.some(
+    toCheckAgain.some(
       (file) => !included.has(file) && existsSync(join(config.root, file)),
     )
   ) {
     // A targeted run can refresh or delete a file's rows, but not drop the rows of a file that still exists and has left the include set.
     return undefined;
   }
-  const files = [...plan.files, ...stale];
+  const files = [...plan.files, ...toCheckAgain];
   const started = performance.now();
   const result = await runScopedIndexFilesLocked({
     files,
@@ -135,46 +131,10 @@ export async function applyScopedIndex(
   };
 }
 
-function staleImporterFiles(
+function filesToCheckAgain(
   databasePath: string,
   planned: readonly string[],
-  anchors: readonly string[],
 ): string[] {
-  const targets = [...new Set([...anchors, ...planned])];
-  if (targets.length === 0 || !existsSync(databasePath)) return [];
-  const plannedSet = new Set(planned);
-  const stale = new Set<string>();
-  let db: CodemapDatabase;
-  try {
-    db = openCodemapDatabase(databasePath, true);
-  } catch {
-    return [];
-  }
-  try {
-    const CHUNK = 500;
-    for (let i = 0; i < targets.length; i += CHUNK) {
-      const batch = targets.slice(i, i + CHUNK);
-      const placeholders = batch.map(() => "?").join(", ");
-      for (const row of db
-        .query<{ from_path: string }>(
-          `SELECT from_path FROM dependencies WHERE to_path IN (${placeholders})
-           UNION SELECT file_path FROM dynamic_imports WHERE resolved_path IN (${placeholders})`,
-        )
-        .all(...batch, ...batch)) {
-        if (plannedSet.has(row.from_path)) continue;
-        stale.add(row.from_path);
-      }
-    }
-  } catch {
-    return [];
-  } finally {
-    db.close();
-  }
-  return [...stale];
-}
-
-/** One of them may have mentioned the name when it was indexed and changed since, so all are checked again. */
-function heldFiles(databasePath: string, planned: readonly string[]): string[] {
   if (!existsSync(databasePath)) return [];
   const db = openCodemapDatabase(databasePath, true);
   try {

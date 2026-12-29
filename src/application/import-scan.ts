@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 
 import { getAdapterForExtension } from "../adapters/builtin";
+import { findStylesheetImports } from "../css-parser";
 import { MOCKS, TEST_LOADERS } from "../extractors/test-loaders";
 import { parseScript } from "../parse-script";
 import { extractFileData } from "../parser";
@@ -163,12 +164,7 @@ function parseImportsFully(file: string, source: string): ScannedImport[] {
 
 function parseImports(file: string, source: string): ScannedImport[] {
   if (hasScriptParts(file)) return parseImportsFully(file, source);
-  if (!SCRIPT.test(file)) {
-    const code = source.replace(/\/\*[^]*?\*\//g, "");
-    return [
-      ...code.matchAll(/@import\s+(?:url\(\s*)?["']([^"'\n]+)["']/gi),
-    ].map(([, specifier = ""]) => asImport(specifier));
-  }
+  if (!SCRIPT.test(file)) return findStylesheetImports(source).map(asImport);
   const { module, errors } = parseScript(file, source);
   const mayBeJsxInJsFile = errors.length > 0;
   if (mayBeJsxInJsFile || SEEN_ONLY_BY_FULL_EXTRACTION.test(source)) {

@@ -925,6 +925,9 @@ describe("deriveRecipeAnchor — params fallback", () => {
   it("derives global for unroutable params and for no params", () => {
     expect(deriveRecipeAnchor(undefined)).toBe("global");
     expect(deriveRecipeAnchor([])).toBe("global");
+    expect(deriveRecipeAnchor([{ name: "target", type: "string" }])).toBe(
+      "global",
+    );
     expect(deriveRecipeAnchor([{ name: "min_count", type: "number" }])).toBe(
       "global",
     );

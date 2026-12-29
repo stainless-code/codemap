@@ -1,5 +1,6 @@
 ---
 anchor: file
+plan_scope: importers
 category: Graphs & types
 identity:
   - file_path

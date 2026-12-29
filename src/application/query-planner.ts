@@ -3,11 +3,12 @@ import { builtinModules } from "node:module";
 import { basename, dirname, extname, posix, resolve } from "node:path";
 
 import { NEAREST_TSCONFIG } from "../constants";
+import { findStylesheetImports } from "../css-parser";
 import type { ImportKind } from "../db";
 import { createDiskSpelling } from "../disk-spelling";
 import { MOCKS, TEST_LOADERS } from "../extractors/test-loaders";
 import { discoverWorkspaceRoots } from "../group-by";
-import { importerKind } from "../import-paths";
+import { importerKind, isStylesheet } from "../import-paths";
 import {
   pathEscapesProjectRoot,
   pathTraversesSymlinkOutsideRoot,
@@ -122,7 +123,7 @@ export function buildQueryPlan(opts: BuildQueryPlanOpts): QueryPlan {
   const databasePath = opts.databasePath ?? config.databasePath;
   const autoIndex = opts.autoIndex ?? config.autoIndex;
   if (opts.anchor === "file") {
-    return buildFilePlan(root, databasePath, opts.params, opts.plan, autoIndex);
+    return buildFilePlan(root, databasePath, autoIndex, opts);
   }
   return buildSymbolPlan(
     root,
@@ -147,9 +148,8 @@ interface FileAnchorSelection {
 function buildFilePlan(
   root: string,
   databasePath: string,
-  params: RecipeParamValues | undefined,
-  plan: RecipePlanHints | undefined,
   autoIndex: boolean,
+  { params, plan, includedFiles }: BuildQueryPlanOpts,
 ): QueryPlan {
   const anchors = selectFileAnchors(root, params, plan);
   let probe = probePlannerIndex(databasePath, filePlanTables(anchors));
@@ -194,7 +194,7 @@ function buildFilePlan(
       const specifiers = (): SpecifierIndex =>
         (diskSpecifiers ??= scanImportSpecifiers(
           root,
-          collectFiles(runtimeIndexContext()),
+          includedFiles ?? collectFiles(runtimeIndexContext()),
         ));
       const scope = plan?.scope ?? "neighbours";
       if (scope !== "neighbours") {
@@ -264,7 +264,10 @@ function buildFilePlan(
       return {
         anchor: "file",
         mode: "scoped",
-        files: [...files].sort(),
+        files: (db === undefined
+          ? [...files].filter((file) => specifiers().has(file))
+          : [...files]
+        ).sort(),
         notes: anchors.notes,
         index: probe.status,
         ...(scope === "importers" ? { specifiers: diskSpecifiers } : {}),
@@ -1143,7 +1146,7 @@ function scanIncludeSet(
   for (const relPath of includeFiles) {
     const source = readTextFile(root, relPath);
     if (source === undefined) continue;
-    specifierIndex.set(relPath, importSpecifiers(source));
+    specifierIndex.set(relPath, importSpecifiers(relPath, source));
     if (patterns.some((pattern) => pattern.test(source))) matched.add(relPath);
   }
   return { matched, specifierIndex };
@@ -1163,7 +1166,6 @@ const SPECIFIER_TRIVIA = String.raw`(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\r\n]*(?![
 
 const SPECIFIER_PATTERN = new RegExp(
   String.raw`\b(from|import|require|${[...TEST_LOADERS, ...MOCKS].join("|")})\b` +
-    String.raw`(?:<[^"']*>)?` +
     SPECIFIER_TRIVIA +
     String.raw`(?:url)?\(?` +
     SPECIFIER_TRIVIA +
@@ -1171,11 +1173,22 @@ const SPECIFIER_PATTERN = new RegExp(
   "g",
 );
 
+const GENERIC_CALL_PATTERN = new RegExp(
+  `(>)${SPECIFIER_TRIVIA}\\(${SPECIFIER_TRIVIA}["']([^"'\\r\\n]+)["']`,
+  "g",
+);
+
 const SCRIPT_SRC_PATTERN =
   /<(script)\s(?:[^>]*\s)?src\s*=\s*["']?([^"'\s>]+)/gi;
 
-function importSpecifiers(source: string): ScannedImport[] {
-  return [SPECIFIER_PATTERN, SCRIPT_SRC_PATTERN]
+function importSpecifiers(relPath: string, source: string): ScannedImport[] {
+  if (isStylesheet(relPath)) {
+    return findStylesheetImports(source).map((specifier) => ({
+      specifier,
+      kind: "import",
+    }));
+  }
+  return [SPECIFIER_PATTERN, GENERIC_CALL_PATTERN, SCRIPT_SRC_PATTERN]
     .flatMap((pattern) => [...source.matchAll(pattern)])
     .map(([, keyword, specifier = ""]) => ({
       specifier: unescape(specifier),
@@ -1843,7 +1856,7 @@ function specifiersOf(
   const indexed = specifierIndex.get(relPath);
   if (indexed !== undefined) return indexed;
   const source = readTextFile(root, relPath);
-  return source === undefined ? [] : importSpecifiers(source);
+  return source === undefined ? [] : importSpecifiers(relPath, source);
 }
 
 interface CandidateHints {

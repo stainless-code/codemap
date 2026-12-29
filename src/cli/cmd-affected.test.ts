@@ -1446,6 +1446,20 @@ describe("codemap affected — own-package name imports", () => {
     expect(await affectedLib(root)).toMatchObject(FOUND);
   }, 180_000);
 
+  it.each([
+    'it("a", async () => { await vi.importActual<{ mode: "dev" }>("@me/lib"); });',
+    'it("a", () => { jest.requireActual("@me/lib"); });',
+    'vi.mock("@me/lib", async (load) => await load());\nit("a", () => {});',
+  ])(
+    "finds a test that loads the package with no index yet: %s",
+    async (code) => {
+      const root = ownRoot(DIST_LIB, false);
+      writeFileSync(join(root, APP_TEST), `${code}\n`);
+      expect(await affectedLib(root)).toMatchObject(FOUND);
+    },
+    180_000,
+  );
+
   it("finds the test under --test-glob-only and for a deleted file", async () => {
     const root = ownRoot(DIST_LIB, true);
     const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
