@@ -334,6 +334,16 @@ const never = [
         border: 0;
       }
 
+      /* All texts lie on one spot. Without this, the last list covers the link of the
+         chosen one. */
+      & .parts section {
+        pointer-events: none;
+      }
+
+      & .parts li[data-chosen] {
+        pointer-events: auto;
+      }
+
       /* Each text says it above its question. */
       & .parts h2 {
         position: absolute;
