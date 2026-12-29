@@ -141,6 +141,8 @@ Read these places before you decide that nobody uses it. When nothing can hide a
 
 A caller marked `by name` is a guess: only the name fits.
 
+With `const api = { save() {} }`, a call `api.save()` counts as a direct caller as long as no code can replace `save`. After `api.save = other` or `register(api)` in any file, it is only a place that may call it.
+
 Codemap follows `api["save"]()` like `api.save()`. It can't warn you about `any[key]()` when it knows neither the key nor the object, and it can't see a caller in another repository.
 
 [How sure an answer is](/reference/cli#lookups--graphs).
