@@ -61,12 +61,17 @@ export const SYMBOL_ANCHOR_PARAMS: ReadonlySet<string> = new Set([
   "imported_name",
 ]);
 
-export const FILE_ANCHOR_PARAMS: ReadonlySet<string> = new Set([
+export const DEFAULT_FILE_ANCHOR_PARAMS: ReadonlySet<string> = new Set([
   "file",
   "file_path",
   "path",
   "in_file",
   "changed_files",
+]);
+
+export const FILE_ANCHOR_PARAMS: ReadonlySet<string> = new Set([
+  ...DEFAULT_FILE_ANCHOR_PARAMS,
+  "target",
 ]);
 
 export type RecipePlanScope =
@@ -95,7 +100,7 @@ export function deriveRecipeAnchor(
 ): RecipeAnchor {
   const names = (params ?? []).map((p) => p.name);
   if (names.some((n) => SYMBOL_ANCHOR_PARAMS.has(n))) return "symbol";
-  if (names.some((n) => FILE_ANCHOR_PARAMS.has(n))) return "file";
+  if (names.some((n) => DEFAULT_FILE_ANCHOR_PARAMS.has(n))) return "file";
   return "global";
 }
 
