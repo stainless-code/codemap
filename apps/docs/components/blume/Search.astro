@@ -1,0 +1,1065 @@
+---
+/**
+ * Search, and the few things you can do from the keyboard. On the left the pages, on the
+ * right the page itself: its real tables and code, rolled to the words you typed. Opening
+ * it lands on that heading.
+ */
+import type { UIStrings } from "blume/core/i18n-ui.ts";
+import { withBase } from "blume/components/islands/base-path.ts";
+import Icon from "blume/components/Icon.astro";
+
+import { sidebar } from "../../navigation.ts";
+import { COMPANY_SITE, TOOLS } from "../brand/tools.ts";
+
+interface Props {
+  popularPages?: { label: string; route: string }[];
+  strings?: Partial<UIStrings["search"]>;
+}
+
+const { popularPages = [] } = Astro.props;
+const self = "Codemap";
+const install = "npm i -D @stainless-code/codemap";
+const repository = "https://github.com/stainless-code/codemap";
+
+const partOf = (route: string) =>
+  sidebar.find(({ items }) => items.includes(route))?.label ?? "";
+const pages = popularPages.map(({ label, route }) => ({
+  href: withBase(route),
+  label,
+  part: partOf(route),
+}));
+
+/** Found by their name and by these words. */
+const actions = [
+  {
+    act: "copy",
+    label: "Copy the install command",
+    part: "Do",
+    text: install,
+    words: "install npm add copy command",
+  },
+  {
+    act: "theme",
+    label: "Switch between light and dark",
+    part: "Do",
+    text: "The switch at the top right does the same, and can follow your system.",
+    words: "theme dark light mode night",
+  },
+  {
+    act: "link",
+    href: repository,
+    label: `${self} on GitHub`,
+    part: "Do",
+    text: "The code, the issues and the discussions.",
+    words: "github source code issues repository",
+  },
+  ...TOOLS.filter(({ name }) => name !== self).map(({ mark, name, question }) => ({
+    act: "link",
+    href: `${COMPANY_SITE}/${mark}`,
+    label: name,
+    part: "Other tools",
+    text: question,
+    words: `${question} tool`,
+  })),
+];
+---
+
+<site-search class="contents">
+  <button
+    aria-keyshortcuts="Meta+K Control+K"
+    aria-label="Search"
+    class="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+    data-blume-tooltip={"Search (\u2066⌘K\u2069)"}
+    data-open
+    type="button"
+  >
+    <Icon name="search" size={18} />
+  </button>
+
+  <dialog aria-label="Search" data-blume-search-dialog>
+    <div class="screen">
+      <Icon name="search" size={18} />
+      <input
+        aria-autocomplete="list"
+        aria-controls="site-search-list"
+        aria-expanded="false"
+        aria-label="Search the docs"
+        autocapitalize="off"
+        autocomplete="off"
+        autocorrect="off"
+        data-input
+        enterkeyhint="go"
+        placeholder="What are you looking for?"
+        role="combobox"
+        spellcheck="false"
+        type="text"
+      />
+      <button class="close" data-close type="button">
+        <span aria-hidden="true" class="esc">Esc</span><span class="word">Close</span>
+      </button>
+    </div>
+    <div class="plate">
+      <div class="found">
+        <p class="message" data-message hidden></p>
+        <div aria-label="Results" data-list id="site-search-list" role="listbox"></div>
+      </div>
+      <div aria-hidden="true" class="view" data-view inert></div>
+    </div>
+    <p class="keys">
+      <span aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> choose</span>
+      <span aria-hidden="true"><kbd>↵</kbd> <span data-enter>open</span></span>
+      <span class="count" data-count role="status"></span>
+    </p>
+  </dialog>
+
+  <script
+    data-index
+    is:inline
+    set:html={JSON.stringify({ actions, pages }).replaceAll("<", "\\u003c")}
+    type="application/json"
+  />
+</site-search>
+
+<style is:global>
+  site-search dialog {
+    --edge: 0.625rem;
+    width: min(64rem, calc(100vw - 3rem));
+    height: min(38rem, calc(100dvh - 8rem));
+    margin: 12vh auto auto;
+    padding: var(--edge);
+    overflow: visible;
+    border: 0;
+    border-radius: 1.375rem;
+    background: var(--cm-steel);
+    box-shadow:
+      var(--cm-steel-shadow),
+      0 0 0 1px rgb(0 0 0 / 0.12);
+    color: var(--cm-ink);
+
+    &[open] {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      animation: site-search-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    &::backdrop {
+      background: rgb(17 17 16 / 0.45);
+      animation: site-search-dim 180ms ease;
+    }
+
+    & p {
+      margin: 0;
+    }
+
+    & .screen {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0 0.625rem 0 1.125rem;
+      border-radius: 0.875rem;
+      background: var(--cm-screen);
+      box-shadow: var(--cm-screen-shadow);
+      color: #8e8e89;
+    }
+
+    & .screen:focus-within {
+      box-shadow:
+        var(--cm-screen-shadow),
+        0 0 0 2px var(--cm-blue);
+    }
+
+    & input {
+      flex: 1;
+      min-width: 0;
+      height: 3.5rem;
+      border: 0;
+      outline: 0;
+      background: none;
+      color: #ededea;
+      caret-color: #7397fa;
+      font: 500 1.1875rem var(--blume-font-body, inherit);
+      letter-spacing: -0.015em;
+    }
+
+    & input::placeholder {
+      color: #8e8e89;
+      opacity: 1;
+    }
+
+    & .close {
+      flex: none;
+      min-width: 2.75rem;
+      min-height: 2.25rem;
+      border-radius: 0.5rem;
+      background: #232322;
+      color: #c9c9c4;
+      font: 600 0.75rem var(--blume-font-mono);
+      cursor: pointer;
+    }
+
+    & .word {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    @media (pointer: coarse) {
+      & .close {
+        min-width: 4rem;
+        min-height: 2.75rem;
+        font: 600 0.875rem var(--blume-font-body, inherit);
+      }
+
+      & .word {
+        position: static;
+        width: auto;
+        height: auto;
+        clip-path: none;
+      }
+
+      & .esc {
+        display: none;
+      }
+    }
+
+    & .close:hover {
+      background: #333331;
+      color: #ededea;
+    }
+
+    & .plate {
+      display: grid;
+      grid-template-columns: minmax(0, 25rem) minmax(0, 1fr);
+      margin-top: var(--edge);
+      overflow: hidden;
+      border-radius: 0.875rem;
+      background: var(--cm-plate);
+      box-shadow: var(--cm-plate-shadow);
+    }
+
+    & .found {
+      padding: 0.5rem;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+    }
+
+    & .group {
+      padding: 0.75rem 0.75rem 0.375rem;
+      color: var(--cm-label);
+      font-size: 0.8125rem;
+      font-weight: 600;
+    }
+
+    & .message {
+      padding: 1rem 0.75rem 0.25rem;
+      font-size: 0.9375rem;
+      line-height: 1.5;
+    }
+
+    & [role="option"] {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      column-gap: 1rem;
+      width: 100%;
+      padding: 0.5625rem 0.75rem 0.5625rem 2rem;
+      border-radius: 0.625rem;
+      color: var(--cm-ink);
+      font-size: 0.9375rem;
+      line-height: 1.4;
+      text-align: start;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    /* A pin. The chosen one is lit. */
+    & [role="option"]::before {
+      content: "";
+      position: absolute;
+      top: 0.9375rem;
+      inset-inline-start: 0.75rem;
+      width: 0.5rem;
+      height: 0.5rem;
+      border-radius: 50%;
+      background: color-mix(in srgb, var(--cm-ink) 16%, transparent);
+    }
+
+    & [aria-selected="true"] {
+      background: color-mix(in srgb, var(--cm-ink) 7%, transparent);
+    }
+
+    & [aria-selected="true"]::before {
+      background: var(--cm-blue);
+      box-shadow:
+        0 0 0 3px color-mix(in srgb, var(--cm-blue) 24%, transparent),
+        0 0 12px var(--cm-blue);
+    }
+
+    & .name {
+      min-width: 0;
+      overflow: hidden;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    & .part {
+      color: var(--cm-label-strong);
+      font-size: 0.8125rem;
+      line-height: 1.3125rem;
+      white-space: nowrap;
+    }
+
+    & .text {
+      grid-column: 1 / -1;
+      overflow: hidden;
+      color: var(--cm-label-strong);
+      font-size: 0.8125rem;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    & mark {
+      border-radius: 0.125rem;
+      background: rgb(59 108 246 / 0.24);
+      color: var(--cm-ink);
+    }
+
+    & .view {
+      position: relative;
+      overflow: hidden;
+      border-inline-start: 1px solid var(--cm-rule);
+      background: var(--cm-paper);
+      mask: linear-gradient(#000 calc(100% - 4rem), transparent);
+    }
+
+    & .page {
+      padding: 1.5rem 1.75rem 6rem;
+      zoom: 0.8;
+      animation: site-search-dim 140ms ease;
+    }
+
+    & .page.prose {
+      max-width: none;
+    }
+
+    & .page.prose > :first-child {
+      margin-top: 0;
+    }
+
+    /* Tabs that no script has filled: the first one stands for all. */
+    & blume-tabs:has([data-blume-tablist]:empty) {
+      & > :first-child,
+      & [data-blume-tab-panel] ~ [data-blume-tab-panel] {
+        display: none;
+      }
+    }
+
+    & .do {
+      display: grid;
+      align-content: center;
+      justify-items: center;
+      gap: 0.75rem;
+      height: 100%;
+      padding: 2rem;
+      text-align: center;
+    }
+
+    & .do strong {
+      font-size: 1.5rem;
+      font-weight: 800;
+      letter-spacing: -0.035em;
+    }
+
+    & .do span {
+      max-width: 22rem;
+      color: var(--cm-label-strong);
+      line-height: 1.5;
+      text-wrap: balance;
+    }
+
+    & .do code {
+      padding: 0.75rem 1rem;
+      border-radius: 0.75rem;
+      background: var(--cm-screen);
+      box-shadow: var(--cm-screen-shadow);
+      color: #7397fa;
+      font: 500 0.875rem var(--blume-font-mono);
+    }
+
+    & .keys {
+      display: flex;
+      align-items: center;
+      gap: 1.25rem;
+      min-height: 1.75rem;
+      padding: var(--edge) 0.5rem 0;
+      color: var(--cm-key-label);
+      font-size: 0.8125rem;
+    }
+
+    & .count {
+      margin-inline-start: auto;
+    }
+
+    & kbd {
+      display: inline-grid;
+      place-items: center;
+      min-width: 1.375rem;
+      height: 1.375rem;
+      margin-inline-end: 0.25rem;
+      border-radius: 0.375rem;
+      background: var(--cm-key);
+      box-shadow: 0 1px 0 1px var(--cm-key-edge);
+      color: var(--cm-ink);
+      font: 600 0.75rem var(--blume-font-mono);
+    }
+  }
+
+  ::highlight(site-search) {
+    background-color: rgb(59 108 246 / 0.3);
+  }
+
+  /* No keyboard to choose with, so no page beside the list. */
+  @media (max-width: 55rem) {
+    site-search dialog {
+      & .plate {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      & .view {
+        display: none;
+      }
+    }
+  }
+
+  @media (max-width: 47rem) {
+    site-search dialog {
+      --edge: 0.5rem;
+      width: calc(100vw - 1rem);
+      max-width: none;
+      height: calc(100dvh - 1rem);
+      max-height: none;
+      margin: 0.5rem auto;
+
+      & [role="option"] {
+        padding-block: 0.6875rem;
+      }
+
+      & [role="option"]::before {
+        top: 1.0625rem;
+      }
+
+      & .keys > [aria-hidden] {
+        display: none;
+      }
+
+      & .count {
+        margin-inline: 0.375rem;
+      }
+    }
+  }
+
+  @keyframes site-search-in {
+    from {
+      opacity: 0;
+      transform: translateY(-0.75rem) scale(0.985);
+    }
+  }
+
+  @keyframes site-search-dim {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    site-search dialog[open],
+    site-search dialog::backdrop,
+    site-search .page {
+      animation: none;
+    }
+  }
+</style>
+
+<script>
+  import { navigate } from "astro:transitions/client";
+  import { mountBase } from "blume/components/islands/base-path.ts";
+  import { track } from "blume/components/layout/analytics-client.ts";
+  import { createSearchTracker } from "blume/components/layout/search/analytics.ts";
+  import { SEARCH_LIMIT } from "blume/components/layout/search/types.ts";
+  import type { SearchFn, SearchHit } from "blume/components/layout/search/types.ts";
+
+  interface Action {
+    act: "copy" | "link" | "theme";
+    href?: string;
+    label: string;
+    part: string;
+    text: string;
+    words: string;
+  }
+
+  interface Page {
+    href: string;
+    label: string;
+    part: string;
+  }
+
+  interface Row {
+    element: HTMLElement;
+    action?: Action;
+    /** The address of the page, without a heading. */
+    href?: string;
+    /** Its place among the results, for the statistics. */
+    position?: number;
+  }
+
+  /** The content of a page, or its description when it is more than text. */
+  interface Sheet {
+    content?: HTMLElement;
+    title: string;
+    text: string;
+  }
+
+  // Module scope outlives a change of page, the element doesn't.
+  let client: Promise<SearchFn> | undefined;
+  const loadClient = () => {
+    client ??= import("blume:search-client")
+      .then(({ createSearch }) => createSearch({ typing: true }))
+      .catch((error: unknown) => {
+        client = undefined;
+        throw error;
+      });
+    return client;
+  };
+
+  const sheets = new Map<string, Promise<Sheet>>();
+  const loadSheet = (href: string): Promise<Sheet> => {
+    let sheet = sheets.get(href);
+    if (!sheet) {
+      sheet = fetch(href)
+        .then((response) => {
+          if (!response.ok) {
+            throw new Error(String(response.status));
+          }
+          return response.text();
+        })
+        .then((html) => {
+          const page = new DOMParser().parseFromString(html, "text/html");
+          const content = page.querySelector<HTMLElement>("main article.prose");
+          for (const part of content?.querySelectorAll(
+            "script, style, [data-blume-page-end], blume-toc, nav",
+          ) ?? []) {
+            part.remove();
+          }
+          // A second element with the same id would catch the links of the page.
+          for (const part of content?.querySelectorAll<HTMLElement>("[id]") ??
+            []) {
+            part.dataset.spot = part.id;
+            part.removeAttribute("id");
+          }
+          content?.setAttribute("class", "prose page");
+          return {
+            content: content ?? undefined,
+            title: page.querySelector("h1")?.textContent?.trim() ?? page.title,
+            text:
+              page
+                .querySelector('meta[name="description"]')
+                ?.getAttribute("content") ?? "",
+          };
+        });
+      sheets.set(href, sheet);
+      sheet.catch(() => sheets.delete(href));
+    }
+    return sheet;
+  };
+
+  const make = (name: string, className: string, text = "") => {
+    const element = document.createElement(name);
+    element.className = className;
+    element.textContent = text;
+    return element;
+  };
+
+  /** One line has room for a few words, so it starts just before the first match. */
+  const fromMatch = (html: string) => {
+    const at = html.indexOf("<mark>");
+    if (at < 28) {
+      return html;
+    }
+    const start = html.lastIndexOf(" ", at - 16);
+    return start < 1 ? html : `…${html.slice(start + 1)}`;
+  };
+
+  const escaped = (word: string) => word.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&");
+
+  class SiteSearch extends HTMLElement {
+    #dialog!: HTMLDialogElement;
+    #input!: HTMLInputElement;
+    #list!: HTMLElement;
+    #view!: HTMLElement;
+    #message!: HTMLElement;
+    #count!: HTMLElement;
+    #enter!: HTMLElement;
+    #pages: Page[] = [];
+    #actions: Action[] = [];
+    #rows: Row[] = [];
+    #chosen = -1;
+    #turn = 0;
+    #timer = 0;
+    #listening?: AbortController;
+    #tracker = createSearchTracker(track);
+
+    connectedCallback() {
+      const find = <T extends HTMLElement>(selector: string) =>
+        this.querySelector<T>(selector)!;
+      this.#dialog = find("dialog");
+      this.#input = find("[data-input]");
+      this.#list = find("[data-list]");
+      this.#view = find("[data-view]");
+      this.#message = find("[data-message]");
+      this.#count = find("[data-count]");
+      this.#enter = find("[data-enter]");
+      const index = JSON.parse(find("[data-index]").textContent!);
+      this.#pages = index.pages;
+      this.#actions = index.actions;
+
+      this.#listening = new AbortController();
+      const { signal } = this.#listening;
+      const open = find("[data-open]");
+      if (!/mac|iphone|ipad|ipod/iu.test(navigator.platform)) {
+        open.dataset.blumeTooltip = "Search (\u2066Ctrl K\u2069)";
+      }
+      open.addEventListener("click", () => this.open(), { signal });
+      find("[data-close]").addEventListener(
+        "click",
+        () => this.#dialog.close(),
+        { signal },
+      );
+      this.#input.addEventListener("input", () => void this.#search(), {
+        signal,
+      });
+      this.#dialog.addEventListener("keydown", (event) => this.#key(event), {
+        signal,
+      });
+      this.#dialog.addEventListener(
+        "click",
+        (event) => {
+          if (event.target === this.#dialog) {
+            const box = this.#dialog.getBoundingClientRect();
+            const inside =
+              event.clientX > box.left &&
+              event.clientX < box.right &&
+              event.clientY > box.top &&
+              event.clientY < box.bottom;
+            if (!inside) {
+              this.#dialog.close();
+            }
+          }
+        },
+        { signal },
+      );
+      this.#dialog.addEventListener(
+        "close",
+        () => {
+          this.#lock(false);
+          this.#tracker.closed();
+        },
+        { signal },
+      );
+      document.addEventListener(
+        "keydown",
+        (event) => {
+          const { target } = event;
+          const typing =
+            target instanceof HTMLElement &&
+            (target.isContentEditable ||
+              target.matches("input, textarea, select"));
+          if (
+            event.key.toLowerCase() === "k" &&
+            (event.metaKey || event.ctrlKey) &&
+            !event.shiftKey &&
+            !event.altKey
+          ) {
+            event.preventDefault();
+            if (this.#dialog.open) {
+              this.#dialog.close();
+            } else {
+              this.open();
+            }
+          } else if (event.key === "/" && !typing && !this.#dialog.open) {
+            event.preventDefault();
+            this.open();
+          }
+        },
+        { signal },
+      );
+    }
+
+    disconnectedCallback() {
+      this.#listening?.abort();
+      clearTimeout(this.#timer);
+      this.#lock(false);
+    }
+
+    open() {
+      if (this.#dialog.open) {
+        return;
+      }
+      this.#dialog.showModal();
+      this.#lock(true);
+      this.#input.focus();
+      this.#input.select();
+      void this.#search();
+    }
+
+    #lock(on: boolean) {
+      document.documentElement.toggleAttribute(
+        "data-blume-search-dialog-open",
+        on,
+      );
+    }
+
+    get #query() {
+      return this.#input.value.trim();
+    }
+
+    get #words() {
+      return this.#query.toLowerCase().split(/\s+/u).filter(Boolean);
+    }
+
+    async #search() {
+      this.#turn += 1;
+      const turn = this.#turn;
+      const query = this.#query;
+      if (!query) {
+        this.#show([], "");
+        return;
+      }
+      let hits: SearchHit[];
+      try {
+        const search = await loadClient();
+        ({ hits } = await search(query));
+      } catch {
+        if (turn === this.#turn) {
+          this.#show([], "The search didn’t load. Check your connection and type again.");
+        }
+        return;
+      }
+      if (turn !== this.#turn) {
+        return;
+      }
+      // A page with all your words in its name is the one you mean.
+      const words = this.#words;
+      const named = ({ title }: SearchHit) => {
+        const name = title.replaceAll(/<\/?mark>/gu, "").toLowerCase();
+        return words.every((word) => name.includes(word));
+      };
+      hits = [...hits.filter(named), ...hits.filter((hit) => !named(hit))];
+      this.#tracker.settled(query, hits.length);
+      this.#show(
+        hits,
+        hits.length === 0 ? `Nothing found for “${query}”.` : "",
+      );
+    }
+
+    /** Everything in the list, in one go. */
+    #show(hits: SearchHit[], message: string) {
+      const words = this.#words;
+      const actions = this.#actions.filter(({ label, words: more }) => {
+        const all = `${label} ${more}`.toLowerCase().split(/\s+/u);
+        return words.every((word) => all.some((own) => own.startsWith(word)));
+      });
+      this.#rows = [];
+      this.#chosen = -1;
+      this.#list.replaceChildren();
+      this.#message.textContent = actions.length > 0 ? "" : message;
+      this.#message.hidden = !this.#message.textContent;
+
+      if (hits.length > 0) {
+        this.#group(
+          "Pages",
+          hits.map((hit, index) => this.#hit(hit, index + 1)),
+        );
+      } else if (actions.length === 0 || words.length === 0) {
+        this.#group(
+          words.length === 0 ? "Start here" : "Try one of these",
+          this.#pages.map((page) => this.#page(page)),
+        );
+      }
+      for (const part of new Set(actions.map((action) => action.part))) {
+        this.#group(
+          part,
+          actions
+            .filter((action) => action.part === part)
+            .map((action) => this.#action(action)),
+        );
+      }
+      this.#count.textContent =
+        words.length === 0 || hits.length === 0
+          ? ""
+          : hits.length === 1
+            ? "1 page"
+            : `${hits.length === SEARCH_LIMIT ? "The best " : ""}${hits.length} pages`;
+      this.#input.setAttribute(
+        "aria-expanded",
+        String(this.#rows.length > 0),
+      );
+      this.#list.parentElement!.scrollTop = 0;
+      this.#choose(0);
+    }
+
+    #group(label: string, rows: Row[]) {
+      if (rows.length === 0) {
+        return;
+      }
+      const group = make("div", "");
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", label);
+      const heading = make("p", "group", label);
+      heading.setAttribute("aria-hidden", "true");
+      group.append(heading, ...rows.map(({ element }) => element));
+      this.#list.append(group);
+      for (const row of rows) {
+        const index = this.#rows.push(row) - 1;
+        row.element.id = `site-search-${index}`;
+        row.element.tabIndex = -1;
+        row.element.setAttribute("role", "option");
+        row.element.setAttribute("aria-selected", "false");
+        // Not `mouseenter`: a list that moves under a still pointer is no choice.
+        row.element.addEventListener("mousemove", () => {
+          if (this.#chosen !== index) {
+            this.#choose(index, false);
+          }
+        });
+        row.element.addEventListener("click", (event) => {
+          const { altKey, ctrlKey, metaKey, shiftKey } = event;
+          if (row.href && (altKey || ctrlKey || metaKey || shiftKey)) {
+            return;
+          }
+          event.preventDefault();
+          this.#go(row);
+        });
+      }
+    }
+
+    #hit(hit: SearchHit, position: number): Row {
+      const href = mountBase(import.meta.env.BASE_URL, hit.url);
+      const element = make("a", "") as HTMLAnchorElement;
+      element.href = href;
+      const name = make("span", "name");
+      // Escaped by the search client, with nothing but <mark> in it.
+      name.innerHTML = hit.title;
+      const text = make("span", "text");
+      text.innerHTML = fromMatch(hit.excerpt);
+      const part = hit.url.startsWith("/changelog")
+        ? "Changelog"
+        : hit.section === "Docs"
+          ? ""
+          : (hit.section ?? "");
+      element.append(name, make("span", "part", part), text);
+      return { element, href, position };
+    }
+
+    #page({ href, label, part }: Page): Row {
+      const element = make("a", "") as HTMLAnchorElement;
+      element.href = href;
+      element.append(make("span", "name", label), make("span", "part", part));
+      return { element, href };
+    }
+
+    #action(action: Action): Row {
+      const element = make(action.href ? "a" : "div", "");
+      if (action.href) {
+        (element as HTMLAnchorElement).href = action.href;
+      }
+      element.append(make("span", "name", action.label));
+      if (action.part !== "Do") {
+        element.append(make("span", "part", action.text));
+      }
+      return { element, action };
+    }
+
+    #choose(index: number, scroll = true) {
+      const row = this.#rows[index];
+      this.#rows[this.#chosen]?.element.setAttribute("aria-selected", "false");
+      if (!row) {
+        this.#input.removeAttribute("aria-activedescendant");
+        this.#view.replaceChildren();
+        return;
+      }
+      this.#chosen = index;
+      row.element.setAttribute("aria-selected", "true");
+      this.#input.setAttribute("aria-activedescendant", row.element.id);
+      if (scroll) {
+        row.element.scrollIntoView({ block: "nearest" });
+      }
+      this.#enter.textContent =
+        row.action?.act === "copy"
+          ? "copy"
+          : row.action?.act === "theme"
+            ? "switch"
+            : "open";
+      clearTimeout(this.#timer);
+      if (row.action) {
+        this.#preview(row.action.label, row.action.text, row.action.act === "copy");
+        return;
+      }
+      // Whoever runs through the list doesn't load every page on the way.
+      this.#timer = window.setTimeout(() => void this.#look(row), 90);
+    }
+
+    #preview(title: string, text: string, command = false) {
+      const box = make("div", "do");
+      box.append(make("strong", "", title), make(command ? "code" : "span", "", text));
+      this.#view.replaceChildren(box);
+      this.#view.scrollTop = 0;
+    }
+
+    /** Shows the page of a row, rolled to the words, and lets its link end there. */
+    async #look(row: Row) {
+      if (getComputedStyle(this.#view).display === "none") {
+        return;
+      }
+      let sheet: Sheet;
+      try {
+        sheet = await loadSheet(row.href!);
+      } catch {
+        if (this.#rows[this.#chosen] === row) {
+          this.#view.replaceChildren();
+        }
+        return;
+      }
+      if (this.#rows[this.#chosen] !== row) {
+        return;
+      }
+      if (!sheet.content) {
+        this.#preview(sheet.title, sheet.text);
+        return;
+      }
+      const page = sheet.content.cloneNode(true) as HTMLElement;
+      this.#view.replaceChildren(page);
+      this.#view.scrollTop = 0;
+      const words = this.#words;
+      CSS.highlights?.delete("site-search");
+      if (words.length === 0) {
+        return;
+      }
+      const pattern = new RegExp(words.map(escaped).join("|"), "giu");
+      const ranges: Range[] = [];
+      const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode as Text;
+        for (const { 0: found, index } of node.data.matchAll(pattern)) {
+          const range = new Range();
+          range.setStart(node, index);
+          range.setEnd(node, index + found.length);
+          ranges.push(range);
+        }
+      }
+      if (window.Highlight) {
+        CSS.highlights?.set("site-search", new Highlight(...ranges));
+      }
+      const parent = (range: Range) => range.startContainer.parentElement!;
+      // In the title of the page: it is about this, so start at the top.
+      const title = page.querySelector("h1")?.textContent?.toLowerCase() ?? "";
+      if (words.every((word) => title.includes(word))) {
+        return;
+      }
+      const spots = [...page.querySelectorAll<HTMLElement>("[data-spot]")].filter(
+        (spot) => spot.matches("h2, h3, details"),
+      );
+      const spot =
+        spots.find((heading) => {
+          const text = (
+            heading.querySelector("summary") ?? heading
+          ).textContent!.toLowerCase();
+          return words.every((word) => text.includes(word));
+        }) ??
+        (ranges[0] &&
+          spots.findLast(
+            (heading) =>
+              heading.contains(parent(ranges[0]!)) ||
+              heading.compareDocumentPosition(parent(ranges[0]!)) &
+                Node.DOCUMENT_POSITION_FOLLOWING,
+          ));
+      if (!spot) {
+        return;
+      }
+      if (spot instanceof HTMLDetailsElement) {
+        spot.open = true;
+      }
+      (row.element as HTMLAnchorElement).href =
+        `${row.href}#${spot.dataset.spot}`;
+      const by =
+        spot.getBoundingClientRect().top - this.#view.getBoundingClientRect().top;
+      this.#view.scrollTop = Math.max(0, by - 24);
+    }
+
+    #key(event: KeyboardEvent) {
+      if (event.isComposing) {
+        return;
+      }
+      const last = this.#rows.length - 1;
+      const next = {
+        ArrowDown: this.#chosen === last ? 0 : this.#chosen + 1,
+        ArrowUp: this.#chosen <= 0 ? last : this.#chosen - 1,
+      }[event.key];
+      if (next !== undefined) {
+        event.preventDefault();
+        this.#choose(next);
+      } else if (event.key === "Enter" && event.target === this.#input) {
+        event.preventDefault();
+        const row = this.#rows[this.#chosen];
+        if (row?.href && (event.metaKey || event.ctrlKey)) {
+          window.open((row.element as HTMLAnchorElement).href, "_blank");
+        } else if (row) {
+          this.#go(row);
+        }
+      }
+    }
+
+    #go(row: Row) {
+      const { action, element, position } = row;
+      if (action?.act === "copy") {
+        void navigator.clipboard.writeText(action.text).then(
+          () => {
+            this.#count.textContent = "Copied";
+          },
+          () => {
+            this.#count.textContent = "Your browser didn’t allow it";
+          },
+        );
+        return;
+      }
+      if (action?.act === "theme") {
+        const dark = document.documentElement.dataset.theme === "dark";
+        const input = document.querySelector<HTMLInputElement>(
+          `[data-theme-mode][value="${dark ? "light" : "dark"}"]`,
+        );
+        if (input) {
+          input.checked = true;
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        return;
+      }
+      const { href } = element as HTMLAnchorElement;
+      if (position) {
+        this.#tracker.selected(this.#query, position, row.href!);
+      }
+      this.#dialog.close();
+      if (action) {
+        location.assign(href);
+      } else {
+        void navigate(href);
+      }
+    }
+  }
+
+  if (!customElements.get("site-search")) {
+    customElements.define("site-search", SiteSearch);
+  }
+</script>
