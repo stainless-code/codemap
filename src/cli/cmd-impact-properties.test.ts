@@ -178,7 +178,7 @@ beforeAll(async () => {
 afterAll(() => project.remove());
 
 const WRAPPER_SCOPE = `\`Wrapper.scope\` is a property. The name is used in 9 lines of 4 files, 1 of them a test file. For 4 of them codemap knows that they use this one, for the others only the name fits.
-2 more lines use the name \`scope\` for another class and are left out. codemap doesn't list the lines that build an object with \`scope: …\`. To find them: \`codemap search -w "scope:"\`.
+2 more lines use the name \`scope\` for another class and are left out. Lines that build an object with \`scope: …\` are not listed. To find them: \`codemap search -w "scope:"\`.
 
 Uses this one:
 core/read.ts
@@ -349,7 +349,7 @@ describe("codemap impact Class.property", () => {
 
   it("says when it knows of no use", async () => {
     expect(await askText("Lonely.nobody")).toBe(
-      '`Lonely.nobody` is a property, and codemap knows of no use of it.\ncodemap doesn\'t list the lines that build an object with `nobody: …`. To find them: `codemap search -w "nobody:"`.',
+      '`Lonely.nobody` is a property, and codemap knows of no use of it.\nLines that build an object with `nobody: …` are not listed. To find them: `codemap search -w "nobody:"`.',
     );
   });
 

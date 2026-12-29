@@ -137,7 +137,7 @@ export function privatePropertyNote({
 }
 
 export const objectKeysNote = (name: string): string =>
-  `codemap doesn't list the lines that build an object with \`${name}: …\`. To find them: \`codemap search -w "${name}:"\`.`;
+  `Lines that build an object with \`${name}: …\` are not listed. To find them: \`codemap search -w "${name}:"\`.`;
 
 export const SKIPPED_BASES_NOTE =
   "Callers that call an interface or a base class are left out (`skip_via_base`).";
