@@ -8,8 +8,7 @@ import {
   findImportsToNoFile,
   mayBeImportedByItself,
 } from "./importable-steps";
-import { findModuleObjectUses } from "./module-object-uses";
-import type { NamedUse, Use } from "./module-object-uses";
+import type { ModuleObjectSearch, NamedUse, Use } from "./module-object-uses";
 import { NOT_CLOSING_TAG_SQL, NOT_IMPORT_OR_EXPORT_SQL } from "./reference-sql";
 import { findTestFiles } from "./test-files";
 import { findCallsThroughUnnamedInterfaces } from "./unnamed-interfaces";
@@ -99,6 +98,7 @@ export interface OpenCalls {
   otherVariables: ReadonlySet<number>;
   unknownBareCalls: UnknownBareCalls;
   callsOfObjectFunctions: ReadonlySet<number>;
+  findModuleObjectUses: ModuleObjectSearch;
   isCaller: (
     call: Pick<PlaceRow, "file_path" | "caller_name" | "caller_symbol_id">,
   ) => boolean;
@@ -435,6 +435,7 @@ export function findPossibleCalls(
     otherVariables,
     unknownBareCalls,
     callsOfObjectFunctions,
+    findModuleObjectUses,
     isCaller,
     creators,
     ownVersions,
@@ -464,6 +465,7 @@ export function findPossibleCalls(
   const importables = findImportables(db, steps, objects);
   const throughModule = findUsesThroughModule(
     db,
+    findModuleObjectUses,
     steps,
     isAsked,
     objects,
@@ -619,6 +621,7 @@ interface UsesThroughModule {
 
 function findUsesThroughModule(
   db: CodemapDatabase,
+  findModuleObjectUses: ModuleObjectSearch,
   steps: readonly WalkStep[],
   isAsked: (step: WalkStep) => boolean,
   objects: ReadonlyMap<number, readonly number[]>,
@@ -632,7 +635,7 @@ function findUsesThroughModule(
     ),
   );
   const symbolIds = [...stepOf.keys()];
-  const all = findModuleObjectUses(db, [...symbolIds, ...objects.keys()]);
+  const all = findModuleObjectUses([...symbolIds, ...objects.keys()]);
   const objectsPassedOn = findObjectsPassedOn(db, objects, all.uses);
   const isOfStep = ({ symbol_id }: Use) => stepOf.has(symbol_id);
   const found = {

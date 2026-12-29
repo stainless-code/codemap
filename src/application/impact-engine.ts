@@ -8,6 +8,7 @@ import {
   unfollowedWarning,
 } from "./impact-notes";
 import { splitMemberName, whyNoMember } from "./member-name";
+import { createModuleObjectSearch } from "./module-object-uses";
 import { findCertainCallsInObjects } from "./object-function-calls";
 import type {
   OpenCalls,
@@ -961,10 +962,11 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
     }
   }
   const callsOfObjectFunctions = new Set<number>();
+  const findModuleObjectUses = createModuleObjectSearch(db);
   const callsInObjects = remember(
     (ids: readonly number[]) => {
       const found = new Map(
-        findCertainCallsInObjects(db, ids).map((call) => [
+        findCertainCallsInObjects(db, ids, findModuleObjectUses).map((call) => [
           call.call_id,
           call.function_id,
         ]),
@@ -1107,6 +1109,7 @@ function createCallerSearch(db: CodemapDatabase, opts: WalkOpts) {
     callersOf,
     unknownBareCalls,
     callsOfObjectFunctions,
+    findModuleObjectUses,
     targetCalls,
   };
 }
@@ -1292,6 +1295,7 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): CallerWalk {
     otherVariables: search.otherVariables,
     unknownBareCalls: search.unknownBareCalls,
     callsOfObjectFunctions: search.callsOfObjectFunctions,
+    findModuleObjectUses: search.findModuleObjectUses,
     isCaller,
     ownVersions: findOwnVersions(targets, isCaller),
     creators: findUsedCreators(

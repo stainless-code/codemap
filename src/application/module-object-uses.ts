@@ -413,6 +413,32 @@ interface ModuleObjectUses {
   unclear: Use[];
 }
 
+export type ModuleObjectSearch = (
+  symbolIds: readonly number[],
+) => ModuleObjectUses;
+
+export function createModuleObjectSearch(
+  db: CodemapDatabase,
+): ModuleObjectSearch {
+  const searched = new Set<number>();
+  const known: ModuleObjectUses = { uses: [], unclear: [] };
+  return (symbolIds) => {
+    const wanted = new Set(symbolIds);
+    const missing = [...wanted].filter((id) => !searched.has(id));
+    if (missing.length > 0) {
+      const { uses, unclear } = findModuleObjectUses(db, missing);
+      for (const id of missing) searched.add(id);
+      known.uses.push(...uses);
+      known.unclear.push(...unclear);
+    }
+    const isWanted = ({ symbol_id }: Use) => wanted.has(symbol_id);
+    return {
+      uses: known.uses.filter(isWanted),
+      unclear: known.unclear.filter(isWanted),
+    };
+  };
+}
+
 export function findModuleObjectUses(
   db: CodemapDatabase,
   symbolIds: readonly number[],

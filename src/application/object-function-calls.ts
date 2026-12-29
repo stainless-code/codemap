@@ -3,7 +3,8 @@ import {
   findImportsInComponents,
   findImportsToNoFile,
 } from "./importable-steps";
-import { findModuleObjectUses, readMembers } from "./module-object-uses";
+import { readMembers } from "./module-object-uses";
+import type { ModuleObjectSearch } from "./module-object-uses";
 import { NOT_IMPORT_OR_EXPORT_SQL } from "./reference-sql";
 
 export interface ObjectFunctionCall {
@@ -14,18 +15,26 @@ export interface ObjectFunctionCall {
 interface ObjectFunction {
   id: number;
   object_id: number;
+  is_exported: number;
   path: string[];
 }
 
-interface ObjectUse {
+interface MemberHolder {
   id: number;
   written: string;
   taken_members: string | null;
+}
+
+interface DirectUse extends MemberHolder {
+  object_id: number;
+}
+
+interface ObjectUse extends MemberHolder {
   functions: readonly ObjectFunction[];
 }
 
 const FUNCTIONS_SQL = `
-  SELECT f.id, f.object_path, object.id AS object_id
+  SELECT f.id, f.object_path, object.id AS object_id, object.is_exported
   FROM json_each(?) wanted
   CROSS JOIN symbols f ON f.id = wanted.value
   CROSS JOIN symbols object ON object.file_path = f.file_path AND object.scope_local_id = 0
@@ -57,57 +66,85 @@ const MEMBER_USES_SQL = `
 export function findCertainCallsInObjects(
   db: CodemapDatabase,
   functionIds: readonly number[],
+  findModuleObjectUses: ModuleObjectSearch,
 ): ObjectFunctionCall[] {
-  if (functionIds.length === 0) return [];
-  const functions = db
-    .query<{ id: number; object_id: number; object_path: string }>(
-      FUNCTIONS_SQL,
-    )
-    .all(JSON.stringify(functionIds))
-    .map(({ object_path, ...ids }) => ({
-      ...ids,
-      path: object_path.split(".").slice(1),
-    }));
-  const functionsOf = Map.groupBy(functions, ({ object_id }) => object_id);
-  const objectIds = [...functionsOf.keys()];
-  const throughModule = findModuleObjectUses(db, objectIds);
-  const unclear = new Set(throughModule.unclear.map((use) => use.symbol_id));
-  const uses = db
-    .query<Omit<ObjectUse, "functions"> & { object_id: number }>(USES_SQL)
-    .all(JSON.stringify(objectIds))
-    .map(({ object_id, ...use }) => ({
-      ...use,
-      functions: functionsOf.get(object_id)!,
-    }));
-  for (const { symbol_id, id, name } of throughModule.uses) {
-    if (id === undefined) unclear.add(symbol_id);
-    else {
-      uses.push({
-        id,
+  const functions = readFunctions(db, functionIds);
+  if (functions.length === 0) return [];
+  const { uses, unclear } = findModuleObjectUses(
+    functions.flatMap(({ object_id, is_exported }) =>
+      is_exported ? object_id : [],
+    ),
+  );
+  const handedOn = new Set(
+    [...unclear, ...uses.filter(({ id }) => id === undefined)].map(
+      ({ symbol_id }) => symbol_id,
+    ),
+  );
+  const functionsOf = Map.groupBy(
+    functions.filter(({ object_id }) => !handedOn.has(object_id)),
+    ({ object_id }) => object_id,
+  );
+  const directUses = db
+    .query<DirectUse>(USES_SQL)
+    .all(JSON.stringify([...functionsOf.keys()]));
+  const { calls, replaceable } = followMembers(
+    db,
+    [
+      ...directUses,
+      ...uses.map(({ symbol_id, id, name }) => ({
+        id: id!,
+        object_id: symbol_id,
         written: name,
         taken_members: null,
-        functions: functionsOf.get(symbol_id)!,
-      });
-    }
-  }
-  const { calls, replaceable } = followMembers(db, uses);
-  const isCertain = ({ id, object_id }: ObjectFunction) =>
-    !replaceable.has(id) && !unclear.has(object_id);
-  const importables = functions.filter(isCertain).map((each) => ({
-    step: each.id,
-    symbol_id: each.object_id,
-    is_target: true,
-  }));
-  const unread = new Set(
+      })),
+    ].flatMap(({ object_id, ...use }) => {
+      const inObject = functionsOf.get(object_id);
+      return inObject === undefined ? [] : { ...use, functions: inObject };
+    }),
+  );
+  const found = calls.filter(
+    ({ function_id }) => !replaceable.has(function_id),
+  );
+  const unread = findUnreadImports(db, functions, found);
+  return found.filter(({ function_id }) => !unread.has(function_id));
+}
+
+const readFunctions = (
+  db: CodemapDatabase,
+  ids: readonly number[],
+): ObjectFunction[] =>
+  ids.length === 0
+    ? []
+    : db
+        .query<Omit<ObjectFunction, "path"> & { object_path: string }>(
+          FUNCTIONS_SQL,
+        )
+        .all(JSON.stringify(ids))
+        .map(({ object_path, ...found }) => ({
+          ...found,
+          path: object_path.split(".").slice(1),
+        }));
+
+function findUnreadImports(
+  db: CodemapDatabase,
+  functions: readonly ObjectFunction[],
+  calls: readonly ObjectFunctionCall[],
+): ReadonlySet<number> {
+  const called = new Set(calls.map(({ function_id }) => function_id));
+  const importables = functions
+    .filter(({ id, is_exported }) => is_exported && called.has(id))
+    .map(({ id, object_id }) => ({
+      step: id,
+      symbol_id: object_id,
+      is_target: true,
+    }));
+  if (importables.length === 0) return new Set();
+  return new Set(
     [
       ...findImportsInComponents(db, importables),
       ...findImportsToNoFile(db, importables),
     ].map(({ step }) => step),
   );
-  const certain = new Set(
-    importables.flatMap(({ step }) => (unread.has(step) ? [] : step)),
-  );
-  return calls.filter(({ function_id }) => certain.has(function_id));
 }
 
 function followMembers(
