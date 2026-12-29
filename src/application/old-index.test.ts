@@ -7,6 +7,7 @@ import { resolveCodemapConfig } from "../config";
 import {
   closeDb,
   createSchema,
+  eraseOldIndex,
   getMeta,
   openDb,
   SCHEMA_VERSION,
@@ -28,7 +29,7 @@ import { tempDirs } from "../test-helpers/temp-dirs";
 import { withBaseIndex } from "./base-index";
 import { readIndexCoverage } from "./index-coverage";
 import { indexProject, refreshStaleIndex, runCodemapIndex } from "./run-index";
-import { handleAffected, handleShow } from "./tool-handlers";
+import { handleAffected, handleImpact, handleShow } from "./tool-handlers";
 
 const makeDir = tempDirs();
 const WORD = "zqxonlyinthetext";
@@ -152,6 +153,20 @@ it.each([
   } finally {
     closeDb(db);
   }
+});
+
+it.each([
+  ["affected", () => handleAffected({ paths: ["a.ts"] }, root)],
+  ["impact", () => handleImpact({ target: "a" })],
+  ["show", () => handleShow({ name: "a" }, root)],
+])("%s works after a rebuild that was stopped", async (_, call) => {
+  const old = openDb();
+  eraseOldIndex(old);
+  closeDb(old);
+
+  expect(await call()).toMatchObject({ ok: true });
+
+  expectOnlyNewIndex();
 });
 
 const readTables = (db: CodemapDatabase) =>
