@@ -69,17 +69,19 @@ The same questions with the index, and with a text search:
 
 Other "AI-friendly code intelligence" tools occupy different points in the design space. Each one is solving a different problem:
 
-| Axis              | **Codemap**                           | Static-analysis tools (knip / ts-prune / jscpd / ESLint) | [Aider RepoMap](https://aider.chat) | LSP servers                 |
-| ----------------- | ------------------------------------- | -------------------------------------------------------- | ----------------------------------- | --------------------------- |
-| Primary thesis    | Query structure with **SQL**          | Detect dead code / dupes / complexity                    | Summarize repo into a context blob  | Per-edit semantic helpers   |
-| Output shape      | Result rows from a SQL query          | Findings with severity / fix suggestions                 | Markdown / token-budgeted text      | LSP messages over stdio     |
-| Decides relevance | The agent (via SQL)                   | The tool (via static rules)                              | The tool (PageRank-style)           | The editor                  |
-| Scope             | Structural facts (definitions, edges) | Static-analysis verdicts                                 | Whole-repo summary                  | One file at a time          |
-| Storage           | Local SQLite (`.codemap/index.db`)    | In-process; emits findings                               | In-prompt context                   | In-process index            |
-| Best for          | Targeted "where / what / who" lookups | "Did this PR introduce dead code / dupes / complexity?"  | First-touch context priming         | Editor-time refactoring     |
-| Worst for         | Whole-file semantic understanding     | Granular structural lookups (different shape)            | Targeted line-range reads           | Cross-cutting graph queries |
+| Axis              | **Codemap**                                          | Linters (ESLint / oxlint / Biome)                              | Dead-code and copy finders (knip / jscpd)     | [Aider RepoMap](https://aider.chat) | LSP servers                 |
+| ----------------- | ---------------------------------------------------- | -------------------------------------------------------------- | --------------------------------------------- | ----------------------------------- | --------------------------- |
+| Primary thesis    | Query structure with **SQL**                         | Find bugs and enforce rules                                    | Find unused code / copied code                | Summarize repo into a context blob  | Per-edit semantic helpers   |
+| Output shape      | Result rows from a SQL query                         | Findings with severity, many with a fix                        | Findings                                      | Markdown / token-budgeted text      | LSP messages over stdio     |
+| Decides relevance | The agent (via SQL)                                  | The rules you turn on                                          | The tool (via static rules)                   | The tool (PageRank-style)           | The editor                  |
+| Scope             | Structural facts (definitions, edges)                | Mostly one file; some rules use types or the import graph      | Whole project                                 | Whole-repo summary                  | One file at a time          |
+| Storage           | Local SQLite (`.codemap/index.db`)                   | In-process; emits findings                                     | In-process; emits findings                    | In-prompt context                   | In-process index            |
+| Best for          | "Who calls this / what breaks / which tests" lookups | "Is this line a mistake?" while you type and in CI             | "What can I delete or merge?"                 | First-touch context priming         | Editor-time refactoring     |
+| Worst for         | Whole-file semantic understanding                    | Questions that no rule asks, such as all callers of a function | Granular structural lookups (different shape) | Targeted line-range reads           | Cross-cutting graph queries |
 
 **Why this matters:** Codemap deliberately **doesn't try to be smart**. Other tools predict what context an agent will need; Codemap lets the agent decide. The same agent can use Codemap **and** a verdict-shaped linter **and** an LSP — they don't compete for the same slot.
+
+**Next to a linter:** a rule checks a line, Codemap answers a question. It names every caller it finds of a function and the callers behind them, the tests that import a file, what a branch changed, and complexity next to coverage and Git churn. A few recipes find what a lint rule finds too, such as import cycles or `await` in a loop. If your linter already checks one of those, keep that check there.
 
 ### SQLite-backed code-index cohort
 
@@ -92,15 +94,15 @@ Several tools pre-index repos for AI agents (tree-sitter or AST parsers → SQLi
 | Extraction depth | **JS/TS/CSS-ecosystem** via oxc + Lightning CSS | Broader language count; often shallower per-language substrate |
 | CI substrate     | SARIF, gates, baselines, GitHub Action          | Usually absent                                                 |
 
-| Scenario                                            | Reach for                                               |
-| --------------------------------------------------- | ------------------------------------------------------- |
-| Compose a custom structural lint as SQL             | **Codemap**                                             |
-| CI boundary enforcement + SARIF                     | **Codemap**                                             |
-| Coverage-aware export analysis                      | **Codemap**                                             |
-| Polyglot "who calls X" across many languages        | Multi-language index tools (outside codemap's TS focus) |
-| Express/Next route inventory from framework plugins | Framework-aware index tools; codemap backlog            |
-| Explore codebase in a 3D graph UI                   | Graph visualization products (different lane)           |
-| Ask NL questions over the whole repo                | Agent host + embeddings (not codemap)                   |
+| Scenario                                                                      | Reach for                                               |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Compose a custom structural lint as SQL                                       | **Codemap**                                             |
+| Fail a pull request only on the import boundaries it newly breaks, with SARIF | **Codemap**                                             |
+| Coverage-aware export analysis                                                | **Codemap**                                             |
+| Polyglot "who calls X" across many languages                                  | Multi-language index tools (outside codemap's TS focus) |
+| Express/Next route inventory from framework plugins                           | Framework-aware index tools; codemap backlog            |
+| Explore codebase in a 3D graph UI                                             | Graph visualization products (different lane)           |
+| Ask NL questions over the whole repo                                          | Agent host + embeddings (not codemap)                   |
 
 **Test-impact selection** ships via **`codemap affected`** and the MCP **`affected`** tool (dep-graph walk → test paths). **Framework route extraction** (Express / React Router / NestJS inventory) remains trigger-gated in [roadmap § Backlog](./roadmap.md#backlog).
 
