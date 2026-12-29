@@ -43,11 +43,11 @@ Four agents wrote up to nine each, for excalidraw, nest, vite and Actual Budget 
 
 The third arm shows whether the facts help or only being asked again.
 
-All arms have Bash, Read, Grep, Glob, Edit and Write, the installed packages with their type checker and tests, stand-ins for npm, npx, pnpm and yarn that work without a network, and no network. No codemap to ask, no subagents. Every session starts from a clean copy, can't see the tasks, the other sessions or the home folder, and ends after 15 minutes at the latest.
+All arms have Bash, Read, Grep, Glob, Edit and Write, the installed packages with their type checker and tests, stand-ins for npm, npx, pnpm and yarn that work without a network, and no network. No codemap to ask, no subagents. Every session starts from a clean copy, can't see the tasks, the other sessions or the home folder, and ends after 25 minutes at the latest.
 
 ## Limits
 
-Build it if all five hold. **Forgotten** is a place whose hidden test fails. A session without a result has forgotten everything. **Draws:** the tasks are drawn 10,000 times with replacement.
+Build it if all five hold. **Forgotten** is a place whose hidden test fails. A session that changed nothing has forgotten everything. One that reached the time limit is judged by what it had changed. **Draws:** the tasks are drawn 10,000 times with replacement.
 
 1. **It helps, Haiku:** `check` forgets at least a third fewer places than `none`, and fewer in at least 90 % of the draws.
 2. **The facts help, not the question:** with both models together, `check` forgets at least 20 % fewer places than `reminder`, and fewer in at least 80 % of the draws.
@@ -58,3 +58,10 @@ Build it if all five hold. **Forgotten** is a place whose hidden test fails. A s
 If 1, 3, 4 and 5 hold and 2 doesn't, codemap doesn't need the check: a sentence in its instructions for agents does the same.
 
 The runner stops at list prices of 30 US dollars for the first round and 60 for the second.
+
+## Changes after the first run
+
+Both were made during the first round, before the comparison and before any session with the prototype.
+
+- **Time limit:** 25 minutes, not 15. One Sonnet session had made its change completely and was still updating the project's own tests when it was stopped. It was run again.
+- **Sessions that reach the limit** are judged by their change so far. Before, the text said that a session without a result has forgotten everything.

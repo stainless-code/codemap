@@ -42,7 +42,8 @@ const FEW_WORKERS = {
   VITEST_MIN_THREADS: "1",
   VITEST_MIN_FORKS: "1",
 };
-const TIME_LIMIT_MS = 15 * 60_000;
+const TIME_LIMIT_MS = 25 * 60_000;
+const NEVER_STARTED_MS = 60_000;
 const MOST_DOLLARS = { calibrate: 30, run: 60 };
 const DRAWS = 10_000;
 const TOOLS = "Bash Read Grep Glob Edit Write ToolSearch";
@@ -352,7 +353,9 @@ async function runAll(round: Round): Promise<void> {
   const work = async (_: unknown, slot: number) => {
     for (let next = waiting.shift(); next; next = waiting.shift()) {
       while (freeMegabytes() < FREE_MEGABYTES) await Bun.sleep(5_000);
+      const started = Date.now();
       await ask(round, next, slot);
+      const lasted = Date.now() - started;
       const session = readSession(pathOf(round, next, "jsonl"));
       spent += session.usd;
       const verdict = await judge(round, next, slot);
@@ -367,7 +370,10 @@ async function runAll(round: Round): Promise<void> {
         verdict.error ? "ERROR" : "",
         spent.toFixed(2),
       );
-      if ((session.failed && session.ms === 0) || spent > MOST_DOLLARS[round]) {
+      if (
+        (session.failed && lasted < NEVER_STARTED_MS) ||
+        spent > MOST_DOLLARS[round]
+      ) {
         waiting.length = 0;
         console.log(`Stopped: ${session.text.slice(0, 300)}`);
       }
