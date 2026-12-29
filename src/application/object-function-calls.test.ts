@@ -424,6 +424,23 @@ describe("behind a call of a function in a const object", () => {
   });
 });
 
+it("counts none of 105 calls as a use that isn't checked", async () => {
+  const users = Array.from(
+    { length: 105 },
+    (_, at) => `function user${at}() { api.save(); }`,
+  );
+  await indexProject({
+    "lib.ts": API,
+    "use.ts": ['import { api } from "./lib";', ...users].join("\n"),
+  });
+  const answer = up("save");
+  db.close();
+  expect(answer.answer).toStartWith(
+    "`save` has 105 direct callers in 1 file. codemap knows of no missing one.",
+  );
+  expect(answer.not_checked).toBeUndefined();
+});
+
 describe("an object with the properties of an interface", () => {
   beforeAll(() =>
     indexProject({
