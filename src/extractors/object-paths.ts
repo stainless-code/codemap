@@ -49,16 +49,6 @@ const holdsFunction = (literal: ObjectExpression): boolean =>
     return isFunction(value) || (inside !== undefined && holdsFunction(inside));
   });
 
-const isReplaceable = (
-  literal: ObjectExpression,
-  index: number,
-  name: string,
-): boolean =>
-  propertiesOf(literal).some(({ key, computed }, at) => {
-    const other = memberName(key, computed);
-    return at !== index && (other === name || (other === null && at > index));
-  });
-
 interface UsesOfThis {
   mayReplace: boolean;
   read: Set<string>;
@@ -132,8 +122,9 @@ export function objectPathsOf(
   const paths = new Map<object, string>();
 
   const addPaths = (literal: ObjectExpression, holder: string): void => {
+    const properties = propertiesOf(literal);
     const uses: UsesOfThis = { mayReplace: false, read: new Set() };
-    for (const { value } of propertiesOf(literal)) {
+    for (const { value } of properties) {
       if (
         isFunction(value) &&
         source.slice(value.start, value.end).includes("this")
@@ -142,15 +133,18 @@ export function objectPathsOf(
       }
     }
     if (uses.mayReplace) return;
-    for (const [index, property] of propertiesOf(literal).entries()) {
-      const name = memberName(property.key, property.computed);
-      if (
-        name === null ||
-        name.includes(".") ||
-        isReplaceable(literal, index, name)
-      ) {
-        continue;
-      }
+    const names = properties.map(({ key, computed }) =>
+      memberName(key, computed),
+    );
+    const lastAt = new Map(names.map((name, at) => [name, at]));
+    const repeated = new Set(
+      names.filter((name, at) => lastAt.get(name) !== at),
+    );
+    const lastUnknownAt = lastAt.get(null) ?? -1;
+    for (const [at, property] of properties.entries()) {
+      const name = names[at] ?? null;
+      const isReplaceable = repeated.has(name) || at < lastUnknownAt;
+      if (name === null || name.includes(".") || isReplaceable) continue;
       const path = `${holder}.${name}`;
       const inside = literalOf(property.value);
       if (inside && !uses.read.has(name)) addPaths(inside, path);
