@@ -79,6 +79,7 @@
     "docs:dev": "bun run --filter '@stainless-code/codemap-docs' dev",
     "docs:generate": "bun apps/docs/scripts/generate.ts",
     "docs:preview": "bun run --filter '@stainless-code/codemap-docs' preview",
+    "docs:roadmap": "bun run --filter '@stainless-code/codemap-docs' roadmap",
     "docs:validate": "bun run --filter '@stainless-code/codemap-docs' validate",
     "fix": "bun run lint:fix && bun run format",
     "fix:changes": "bun run lint:fix:changes && bun run format:changes",
