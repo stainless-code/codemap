@@ -387,8 +387,9 @@ describe("importers-of-file on a project without an index", () => {
     write("src/made.ts", 'import { x } from "./x";\nexport const made = x;\n');
     write("src/use.ts", 'import { made } from "./made";\nmade;\n');
 
-    expect(paths(importers("src/made.ts").out)).toEqual(["src/use.ts"]);
-    expect(importers("src/x.ts").out).toEqual([]);
+    const result = importers("src/made.ts");
+    expect(paths(result.out)).toEqual(["src/use.ts"]);
+    expect(result.coverage).toEqual({ indexed: 1, total: 4 });
   });
 
   it("drops a file that another question indexed and that no longer imports it", () => {
@@ -404,9 +405,39 @@ describe("importers-of-file on a project without an index", () => {
   it("drops the importers of a file that was deleted or renamed", () => {
     write("src/use.ts", 'import { x } from "./x";\nx;\n');
     expect(paths(importers().out)).toEqual(["src/use.ts"]);
+    expect(paths(importers("src/y.ts").out)).toEqual([
+      "src/other.ts",
+      "src/x.ts",
+    ]);
     rmSync(join(root, "src/x.ts"));
 
     expect(importers().out).toEqual([]);
+    expect(paths(importers("src/y.ts").out)).toEqual(["src/other.ts"]);
+  });
+
+  it("needs no full index for a deleted file, whatever else gets a text", () => {
+    write("src/use.ts", 'import { x } from "./x";\nx;\n');
+    write(
+      "src/app.ts",
+      'export const state = useState<string>("idle");\nexport const hello = () => ("hello");\n',
+    );
+    rmSync(join(root, "src/x.ts"));
+
+    const plan = cli(
+      "query",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=src/x.ts",
+      "--print-plan",
+      "--json",
+    );
+
+    expect(JSON.parse(plan.out)).toEqual({
+      anchor: "file",
+      mode: "scoped",
+      files: ["src/use.ts"],
+    });
   });
 
   it("drops an importer that Git ignores now", () => {

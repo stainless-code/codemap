@@ -1164,8 +1164,10 @@ function scanImportSpecifiers(
  */
 const SPECIFIER_TRIVIA = String.raw`(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\r\n]*(?![^\r\n]))*`;
 
+const LOADERS = [...TEST_LOADERS, ...MOCKS].join("|");
+
 const SPECIFIER_PATTERN = new RegExp(
-  String.raw`\b(from|import|require|${[...TEST_LOADERS, ...MOCKS].join("|")})\b` +
+  String.raw`\b(from|import|require|${LOADERS})\b` +
     SPECIFIER_TRIVIA +
     String.raw`(?:url)?\(?` +
     SPECIFIER_TRIVIA +
@@ -1173,8 +1175,14 @@ const SPECIFIER_PATTERN = new RegExp(
   "g",
 );
 
-const GENERIC_CALL_PATTERN = new RegExp(
-  `(>)${SPECIFIER_TRIVIA}\\(${SPECIFIER_TRIVIA}["']([^"'\\r\\n]+)["']`,
+const LOADER_WITH_TYPES_PATTERN = new RegExp(
+  String.raw`\b(${LOADERS})\b` +
+    SPECIFIER_TRIVIA +
+    String.raw`<[^]{0,1000}?>` +
+    SPECIFIER_TRIVIA +
+    String.raw`\(` +
+    SPECIFIER_TRIVIA +
+    String.raw`["']([^"'\r\n]+)["']`,
   "g",
 );
 
@@ -1188,7 +1196,7 @@ function importSpecifiers(relPath: string, source: string): ScannedImport[] {
       kind: "import",
     }));
   }
-  return [SPECIFIER_PATTERN, GENERIC_CALL_PATTERN, SCRIPT_SRC_PATTERN]
+  return [SPECIFIER_PATTERN, LOADER_WITH_TYPES_PATTERN, SCRIPT_SRC_PATTERN]
     .flatMap((pattern) => [...source.matchAll(pattern)])
     .map(([, keyword, specifier = ""]) => ({
       specifier: unescape(specifier),
