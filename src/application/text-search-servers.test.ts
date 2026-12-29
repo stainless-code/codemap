@@ -48,6 +48,9 @@ async function waitUntil(condition: () => boolean): Promise<void> {
 const COUNT_HITS = "SELECT count(*) AS n FROM hits";
 const asQuery = (request: object) => ({ sql: COUNT_HITS, ...request });
 
+const withoutFreshness = (answer: string) =>
+  answer.replace(/,"index_freshness":.*$/s, "}");
+
 describe.each(["startMcp", "startHttp"] as const)("%s", (start) => {
   test("answers like the command, as text and as JSON", async () => {
     const root = project({
@@ -85,7 +88,7 @@ describe.each(["startMcp", "startHttp"] as const)("%s", (start) => {
   }, 60_000);
 
   test("answers another tool while a search is running", async () => {
-    const root = project({ "a.txt": "HIT\n".repeat(1_000_000) });
+    const root = project({ "a.txt": "HIT\n".repeat(5_000_000) });
     const ask = await servers[start](root);
     await ask("show", { name: "save" });
     let isOpen = true;
@@ -150,34 +153,45 @@ describe.each(["startMcp", "startHttp"] as const)("%s", (start) => {
   );
 
   test.skipIf(process.platform === "win32")(
-    "runs at most two searches at a time, the others wait",
+    "runs at most two searches at a time",
     async () => {
-      const long = `${"no\n".repeat(5_000_000)}HIT\n`;
-      const root = project({ "a.txt": long, "b.txt": long });
-      const ask = await servers[start](root);
-      await ask("show", { name: "save" });
-      const query = asQuery({ texts: ["HIT"] });
-      const recipe = { recipe: "find-text", params: { text: "HIT" } };
-      const summary = { ...recipe, summary: true };
-      const calls = [
-        ...Array.from({ length: 5 }, () => ["query", query] as const),
-        ...Array.from({ length: 5 }, () => ["query_recipe", summary] as const),
-        ["search", { texts: ["HIT"] }] as const,
-      ];
-      let open = calls.length;
-      const answers = calls.map(([tool, args]) =>
-        ask(tool, args).finally(() => open--),
+      const ask = await servers[start](project(SLOW.files));
+      const call = new AbortController();
+      const answers = Array.from({ length: 6 }, () =>
+        ask("search", SLOW.request, call.signal).catch(() => {}),
       );
+      await waitUntil(() => searchesOf(ask.pid).length === 2);
       let most = 0;
-      while (open > 0) {
+      const end = Date.now() + 1_000;
+      while (Date.now() < end) {
         most = Math.max(most, searchesOf(ask.pid).length);
         await Bun.sleep(5);
       }
-      expect(most).toBeLessThanOrEqual(2);
-      expect(new Set(await Promise.all(answers)).size).toBe(3);
+      call.abort();
+      await Promise.all(answers);
+      expect(most).toBe(2);
     },
     60_000,
   );
+
+  test("answers all when more than two ask at once", async () => {
+    const ask = await servers[start](project({ "a.txt": "HIT\n" }));
+    await ask("show", { name: "save" });
+    const query = asQuery({ texts: ["HIT"] });
+    const recipe = { recipe: "find-text", params: { text: "HIT" } };
+    const answers = await Promise.all([
+      ...Array.from({ length: 5 }, () => ask("query", query)),
+      ...Array.from({ length: 5 }, () =>
+        ask("query_recipe", { ...recipe, summary: true }),
+      ),
+      ask("search", { texts: ["HIT"] }),
+    ]);
+    expect([...new Set(answers.map(withoutFreshness))]).toEqual([
+      '[{"n":1}]',
+      '{"count":1}',
+      expect.stringContaining('1 line in 1 file contains "HIT".'),
+    ]);
+  }, 60_000);
 });
 
 test("a cancelled call that waits its turn ends at once", async () => {
