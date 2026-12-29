@@ -4,6 +4,8 @@ import type { ContentSource, SourceContext } from "blume/sources";
 import { githubReleasesSource } from "blume/sources/github-releases.ts";
 import type { GithubReleasesSourceOptions } from "blume/sources/github-releases.ts";
 
+import { NOTES } from "../pages/_changelog/notes";
+
 /** The part of a release page's front matter that this file reads. */
 type ReleaseData = Record<string, unknown> & {
   changelog: { version: string };
@@ -29,6 +31,34 @@ const withoutSecondTitle = (notes: string): string =>
     )
     .join("");
 
+const HEADINGS: Record<string, string> = {
+  Major: "Before you update",
+  Minor: "New",
+  Patch: "Fixed and improved",
+};
+
+/** Thanking yourself reads odd. */
+const MAINTAINER = "github.com/sutusebastian";
+
+/** What changed comes first, the pull request last. Thanks only go to guests. */
+const forReaders = (notes: string): string =>
+  notes
+    .replaceAll(
+      /^(#{2,3}) (Major|Minor|Patch) Changes$/gm,
+      (_, level: string, kind: string) => `${level} ${HEADINGS[kind]}`,
+    )
+    .replaceAll(
+      /^- (\[#\d+\]\([^)]+\))?(?: ?\[`[0-9a-f]+`\]\([^)]+\))?(?: Thanks (.+?)!)? - +(\S.*)$/gm,
+      (_, pull = "", guests = "", text: string) => {
+        const thanks =
+          guests && !guests.toLowerCase().includes(MAINTAINER)
+            ? `thanks to ${guests}`
+            : "";
+        const end = [pull, thanks].filter(Boolean).join(", ");
+        return end ? `- ${text} (${end})` : `- ${text}`;
+      },
+    );
+
 /** GitHub releases as pages. `llms.txt` leaves out all of them, search engines those before 0.12. */
 export function changelogSource(
   options: GithubReleasesSourceOptions,
@@ -49,13 +79,22 @@ export function changelogSource(
         entries: result.entries.map((entry) => {
           const release = entry.data as ReleaseData;
           const version = versionOf(release);
+          const headline = NOTES[version]?.headline.replace(/[^?]$/, "$&.");
           const data = {
             ...release,
             title: `Release ${version}`,
+            mode: "center",
             ai: { exclude: true },
-            seo: { ...release.seo, noindex: isBefore012(version) },
+            ...(headline && { description: headline }),
+            seo: {
+              ...release.seo,
+              ...(headline && {
+                description: `Codemap ${version}: ${headline}`,
+              }),
+              noindex: isBefore012(version),
+            },
           };
-          const text = withoutSecondTitle(entry.body.text);
+          const text = `${forReaders(withoutSecondTitle(entry.body.text))}\n\nEvery other release is in the [changelog](/changelog).`;
           return {
             ...entry,
             data,

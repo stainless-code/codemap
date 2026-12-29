@@ -290,20 +290,6 @@ main details.rounded-blume.border,
   }
 }
 
-/* "Release" in the changelog: Blume sets it at 10px. */
-main .text-\[0\.65rem\] {
-  font-size: 0.75rem;
-}
-
-/* In the search: the word you typed, and how many results each part has. */
-dialog mark {
-  color: var(--cm-ink);
-}
-
-dialog button > .opacity-60 {
-  opacity: 1;
-}
-
 [data-feedback-value]:hover {
   background: color-mix(in srgb, var(--cm-ink) 6%, var(--cm-plate));
 }
